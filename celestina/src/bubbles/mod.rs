@@ -1,20 +1,20 @@
-//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, shown as
-//! a group of bubbles and offered by the `Mod+K` selector. Shipped off
-//! (parity design §4.1), on since the cutover (CEL-2-M) unless `shell.json`
+//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, shown in
+//! the corner of each output ([`crate::corner`], CEL-D-019) and offered by the
+//! `Mod+K` selector. Shipped off (parity design §4.1), on since the cutover (CEL-2-M) unless `shell.json`
 //! says off.
 //!
 //! [`BubblesHandle`] holds the Melibea worker the settings ask for and
 //! nothing else, like [`crate::phone::PhoneHandle`]: `duties.bubbles` on has
 //! the worker, off has none, and [`BubblesHandle::apply`] moves between them
-//! live. The state the pieces read is [`Bubbles`], kept by the app and updated
-//! by [`reduce`]; a duty that is off, and a Melibea that is absent, refused or
-//! lost, all read as no windows. Starting the worker is behind [`Spawner`] so
-//! the rules are tested without a socket.
+//! live. The state the corners and the selector read is [`Bubbles`], kept by
+//! the app and updated by [`reduce`]; a duty that is off, and a Melibea that
+//! is absent, refused or lost, all read as no windows. Starting the worker is
+//! behind [`Spawner`] so the rules are tested without a socket.
 //!
 //! A window whose projection names no icon gets the one of its application,
 //! found by its `app_id` with the lookup the Activity page's rows use
 //! ([`AppIcons`]); [`fill_icons`] does it on the worker's thread, so the
-//! loop never reads a `.desktop` file and the pieces stay pure.
+//! loop never reads a `.desktop` file and painting stays pure.
 
 use std::cell::RefCell;
 use std::io;
@@ -42,7 +42,7 @@ pub struct BubblesNews {
     pub event: MelibeaEvent,
 }
 
-/// How far Melibea can be reached, as the pieces tell it.
+/// How far Melibea can be reached.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
     /// No socket, or nobody listening on it (a normal state; also the state
@@ -65,13 +65,6 @@ pub struct Bubbles {
     pub link: Link,
 }
 
-/// No windows and no link: what a duty that is off shows, and what tests
-/// build a context with.
-pub static NONE: Bubbles = Bubbles {
-    windows: Vec::new(),
-    link: Link::Absent,
-};
-
 impl Bubbles {
     /// Whether anything is worth drawing: a live link with at least one
     /// window.
@@ -84,8 +77,8 @@ impl Bubbles {
 /// Applies one worker event to `state`. The projection replaces the windows
 /// whole; anything that withdraws it empties them, so a stale bubble never
 /// outlives its source. An action's answer changes no state: the next
-/// projection does. Returns whether the state changed (and the bar must be
-/// drawn again).
+/// projection does. Returns whether the state changed (and what shows it
+/// must be drawn again).
 pub fn reduce(state: &mut Bubbles, event: &MelibeaEvent) -> bool {
     let next = match event {
         MelibeaEvent::Windows(windows) => Bubbles {
@@ -136,8 +129,14 @@ pub fn fill_icons(event: &mut MelibeaEvent, mut lookup: impl FnMut(&str) -> Opti
             .as_deref()
             .filter(|app_id| !app_id.is_empty())
             .and_then(&mut lookup)
-            .filter(|name| !name.starts_with('/'));
+            .filter(|name| is_theme_name(name));
     }
+}
+
+/// Whether `name` is drawn as a theme icon: a name, not empty and not a file
+/// path.
+pub(crate) fn is_theme_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('/')
 }
 
 /// Writes what the shell does not show to the journal: how Melibea answered

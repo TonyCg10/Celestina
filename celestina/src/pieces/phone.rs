@@ -151,7 +151,6 @@ mod tests {
             tray_hidden: &[],
             tray_open: false,
             phone,
-            bubbles: &crate::bubbles::NONE,
             sysmon: None,
             weather: None,
             today: None,

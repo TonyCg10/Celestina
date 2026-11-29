@@ -14,10 +14,11 @@ in [the handover note](docs/handover.md).
 
 ## User contract
 
-- The Island, the launcher, the banners and the tray are the shell's surfaces,
-  with the wallpaper when its duty is on; a notification is the Island itself
-  growing into a notice (older live ones wait as sheets under it), and the
-  Island's page shows the newest one as a card; there is no dock
+- The Island, the launcher, the banners, the tray and the corner of minimized
+  windows are the shell's surfaces, with the wallpaper when its duty is on; a
+  notification is the Island itself growing into a notice (older live ones wait
+  as sheets under it), and the Island's page shows the newest one as a card;
+  there is no dock, and the corner is not one
   ([ADR 0003](docs/decisions/0003-no-dock.md)).
 - The wallpaper duty (`duties.wallpaper` in `~/.config/celestina/shell.json`)
   is on unless the file says `off` (since the cutover, CEL-2-M). When it is
@@ -144,6 +145,32 @@ in [the handover note](docs/handover.md).
   Melibea's
   socket; it never starts either service. Evidence:
   [CEL-2-J](docs/evidence/2026-10-17-phone-and-bubbles.md).
+- Minimized windows live in the corner: a surface (`celestina-corner`) in the
+  bottom-left corner of every output, shown while the bubbles duty is on,
+  Melibea answers and at least one window is minimized or being dragged. Every
+  output shows the same list. A fullscreen window covers it.
+  - At rest it is a small concave sliver, 48 px, that follows the screen's
+    corner.
+  - The pointer entering it opens a radial of 156 px whose only background is
+    the compositor's blur, with the windows on one arc and the most recently
+    minimized one in the middle. Leaving it by more than 20 px closes it. A
+    compositor without blur, or `--no-blur`, gets an opaque fill instead.
+  - A click on a window's plate restores it, from that plate.
+  - The wheel turns the arc one window per step (15 px of scroll, at most four
+    steps per event); the order never changes, and with more than five windows
+    the others wait beyond the ends.
+  - While a window is dragged, the radial opens on the output under the
+    pointer and shows that window's icon dimmed in the middle, brighter inside
+    the drop zone. niri minimizes the window if it is released there; the shell
+    never minimizes anything because of a drop. After the drop the radial stays
+    open while the window travels to the middle and becomes the main one, until
+    the pointer moves (it stays open within 176 px of the corner) or 1.2 s
+    pass.
+  - The corner takes no keyboard: `celestina bubbles select` and the
+    compositor's restore bind are the keyboard path.
+
+  The fading blur and the drag need the fork's niri and
+  [two blocks in its configuration](#the-corner-in-niris-configuration).
 - The lock duty (`duties.lock` in `~/.config/celestina/shell.json`) is on
   unless the file says `off`; it fails closed, so a value that is neither `on`
   nor `off` reads as off
@@ -182,6 +209,7 @@ in [the handover note](docs/handover.md).
 | `crates/celestina-paint` | The `Painter` contract over femtovg, the Haze material, text and icons (§5.3) |
 | `crates/celestina-ui` | The node tree, taffy layout, keyed reconciliation, animation, hit-test, focus, the text field (§5.4) |
 | `src/` | The product: Island, launcher, notifications, tray, the bar and its pieces (including sysmon, weather and clock), and the providers on worker threads |
+| `src/corner/` | The corner of minimized windows (CEL-D-019): one layer surface per output, its pure geometry, carousel and state, and its painting |
 | `src/sheet/` | The capsule sheets (CEL-D-002): the owner of the open sheet, its pure geometry and clocks, and the bodies a bar capsule grows into (the volume's level card first); the Island wires it in `src/island/sheets.rs` |
 | `src/lock/` | The shell's side of the lock: the supervisor of `celestina-lock`, the logind delay-inhibitor worker, the header-only backdrop bundle and the notices |
 | `crates/celestina-lock` | The lock binary: an `ext-session-lock-v1` client with covers, a CPU painter into `wl_shm`, the password field and the only unlock |
@@ -271,6 +299,36 @@ of the configuration (never the live file) for a leftover `noctalia` spawn, a
 missing `celestina` start and the `swaylock` recovery bind.
 [The handover note](docs/handover.md) has the order of the switch-over and the
 way back.
+
+### The corner in niri's configuration
+
+The [corner of minimized windows](#user-contract) needs these two blocks in
+niri's configuration. Both need the niri fork with Melibea's M13 (the blur
+falloff, the drop zone and the move events); a niri without it refuses them.
+
+```kdl
+layer-rule {
+    match namespace="^celestina-corner$"
+    background-effect {
+        xray false
+        noise 0.0
+        saturation 1.0
+        falloff-inner 94
+        falloff-outer 156
+    }
+}
+
+minimize-drop-zone {
+    corner "bottom-left"
+    radius 200
+    anchor x=65 y=-105 width=40 height=40
+}
+```
+
+The layer rule makes the open radial the compositor's blur alone, fading out
+between 94 and 156 px from the screen's corner. With the zone, niri reports a
+window's move to the shell and minimizes a window released inside it; `anchor`
+is the radial's middle plate.
 
 ### The nested session
 

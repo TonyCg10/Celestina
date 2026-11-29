@@ -231,7 +231,6 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
-            bubbles: &crate::bubbles::NONE,
             media: &crate::island::pages::media::NO_MEDIA,
         };
         f(&cx)
@@ -277,6 +276,20 @@ mod tests {
             assert!(zones.unknown_logged.is_empty());
             zones.build_with(&l, cx, &fake);
             assert_eq!(zones.unknown_logged.len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_layout_naming_bubbles_ignores_it_and_logs_once() {
+        with_cx(|cx| {
+            let mut zones = Zones::new();
+            let l = layout(&[], &[], &["bubbles"]);
+            let z = zones.build(&l, cx);
+            assert!(z.end.is_none(), "the piece is gone: nothing is drawn");
+            assert_eq!(zones.unknown_logged.len(), 1);
+            assert!(zones.unknown_logged.contains("bubbles"));
+            zones.build(&l, cx);
+            assert_eq!(zones.unknown_logged.len(), 1, "logged once per generation");
         });
     }
 

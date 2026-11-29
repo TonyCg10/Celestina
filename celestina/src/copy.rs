@@ -1009,9 +1009,6 @@ pub fn bar_brightness_state(percent: u8) -> String {
 /// piece ("Phone").
 pub const PAGE_PHONE: &str = "Teléfono";
 
-/// The accessible name of the bar's bubbles piece ("Minimised windows").
-pub const PIECE_BUBBLES: &str = "Ventanas minimizadas";
-
 /// A battery charge as the bar and the page show it ("80 %"), with a
 /// no-break space before the sign.
 #[must_use]
@@ -1068,17 +1065,6 @@ pub fn bubble_restore(title: &str) -> String {
         title
     };
     format!("Restaurar {title}")
-}
-
-/// The accessible name of the overflow bubble, which opens the selector of
-/// the `hidden` windows that do not fit ("{n} more minimised windows").
-#[must_use]
-pub fn bubbles_more(hidden: usize) -> String {
-    if hidden == 1 {
-        "1 ventana minimizada más".to_owned()
-    } else {
-        format!("{hidden} ventanas minimizadas más")
-    }
 }
 
 /// The placeholder of the `Mod+K` selector's search field

@@ -482,6 +482,11 @@ impl Painter {
         }
     }
 
+    /// Fills `path` non-zero with `color`, with no grain and no haze.
+    pub fn fill_path(&mut self, path: &ShapePath, color: Color) {
+        self.backend.fill_path(path, color);
+    }
+
     /// Draws `run` with its top-left corner at (`x`, `y`) in `color`.
     pub fn glyphs(&mut self, run: &TextRun, x: f32, y: f32, color: Color) {
         let dpr = run.dpr;

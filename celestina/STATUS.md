@@ -1,6 +1,6 @@
 # Celestina status
 
-- **Updated:** 2026-11-25
+- **Updated:** 2026-11-28
 - **Version:** the one `celestina/Cargo.toml` carries, set by each landing
 - **Implementation:** CEL-1 (1.0.0) and every unit of the parity program
   CEL-2 are landed on `main`; CEL-2-M (the cutover) closed the program after
@@ -89,4 +89,9 @@
 - **After CEL-2-M-LOCK-POLKIT:** the lock's residual
   (a pre-exec window of microseconds before the signal mask, accepted by the
   author on 2026-10-23, ADR 0022 A5) is a unit of its own.
+- **CEL-D-019:** the corner of minimized windows replaces the bar's bubbles; it
+  lands after the fork's M13, two blocks in niri's configuration and the
+  `celestina-style/DESIGN.md` exception for the corner (row STYLE-CORNER-1 of
+  STYLE-T1)
+  ([evidence](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)).
 - **Blockers:** none.

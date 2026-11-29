@@ -114,6 +114,8 @@ pub enum Anchoring {
     Bottom,
     /// Anchored to the bottom and right edges, at the spec's size.
     BottomRight,
+    /// Anchored to the bottom and left edges, at the spec's size.
+    BottomLeft,
 }
 
 impl Anchoring {
@@ -128,6 +130,7 @@ impl Anchoring {
             Anchoring::Fill => (Anchor::all(), (0, 0)),
             Anchoring::Bottom => (Anchor::BOTTOM, size),
             Anchoring::BottomRight => (Anchor::BOTTOM | Anchor::RIGHT, size),
+            Anchoring::BottomLeft => (Anchor::BOTTOM | Anchor::LEFT, size),
         }
     }
 }
@@ -1449,6 +1452,14 @@ mod tests {
         assert_eq!(
             Anchoring::BottomRight.request((396, 88)),
             (Anchor::BOTTOM | Anchor::RIGHT, (396, 88))
+        );
+    }
+
+    #[test]
+    fn a_bottom_left_surface_anchors_the_bottom_and_left_edges_at_its_size() {
+        assert_eq!(
+            Anchoring::BottomLeft.request((220, 220)),
+            (Anchor::BOTTOM | Anchor::LEFT, (220, 220))
         );
     }
 

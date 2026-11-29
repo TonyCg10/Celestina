@@ -16,6 +16,7 @@ use celestina_wayland::{OutputId, SurfaceId};
 use crate::command::Verb;
 use crate::launcher::Switch;
 use crate::providers::niri::{NiriModel, NiriRequest};
+use crate::providers::niri_move::MoveEvent;
 use crate::providers::notifications::NotificationsEvent;
 
 /// One value a worker hands to the event loop.
@@ -24,6 +25,10 @@ pub enum Message {
     /// The compositor's reduced state, sent whole whenever it changed (at most
     /// once per coalescing window), and empty when the connection is lost.
     Niri(NiriModel),
+    /// An interactive move of the author's niri (a window dragged by the
+    /// pointer), sent at once and never coalesced; `Lost` when the stream
+    /// ended with a move in flight.
+    NiriMove(MoveEvent),
     /// The suite's appearance file changed: reduced motion and text scale.
     Appearance(celestina_settings::Appearance),
     /// A compositor request was refused because the request queue was full or

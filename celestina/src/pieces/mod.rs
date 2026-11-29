@@ -52,7 +52,6 @@
 pub mod battery;
 pub mod bluetooth;
 pub mod brightness;
-pub mod bubbles;
 pub mod clipboard;
 pub mod clock;
 pub mod conn_glyph;
@@ -78,7 +77,6 @@ use celestina_ui::{Key, View};
 use celestina_shell::phone::PhoneState;
 
 use crate::{
-    bubbles::Bubbles,
     connectivity::state::ConnectivityState,
     island::pages::{
         clipboard::ClipboardPanel, media::MediaState, HistoryRow, NameOwner, PageView, TrayRow,
@@ -198,9 +196,6 @@ pub struct BarCx<'a> {
     /// The phone as Magnetita lists it (CEL-2-J); `Absent` while the duty
     /// is off.
     pub phone: &'a PhoneState,
-    /// The minimised windows Melibea keeps (CEL-2-J); empty while the duty
-    /// is off.
-    pub bubbles: &'a Bubbles,
     /// The players and the one shown (CEL-2-D).
     pub media: &'a MediaState,
 }
@@ -350,11 +345,6 @@ pub enum PieceAction {
     /// A request to the connectivity workers (CEL-2-F): the Island forwards
     /// it, and the workers check it again before they act.
     Connectivity(Action),
-    /// Bring the minimised window with this id back; the Island anchors the
-    /// transition to the node the input landed on.
-    RestoreWindow(u64),
-    /// Open the selector of minimised windows.
-    OpenSelector,
     /// Something the media worker does to the shown player.
     Media(MediaCommand),
 }
@@ -422,7 +412,6 @@ pub static PIECES: &[&dyn Piece] = &[
     &volume::Volume,
     &brightness::Brightness,
     &phone::Phone,
-    &bubbles::Bubbles,
     &media::Media,
     &session::Session,
 ];
@@ -483,11 +472,11 @@ mod tests {
                 "volume",
                 "brightness",
                 "phone",
-                "bubbles",
                 "media",
                 "session"
             ]
         );
+        assert!(piece("bubbles").is_none(), "the bar piece is gone");
         assert_eq!(
             PageId::all(),
             [
@@ -642,7 +631,6 @@ mod tests {
             connectivity: &ConnectivityState::default(),
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
-            bubbles: &crate::bubbles::NONE,
             media: &crate::island::pages::media::NO_MEDIA,
         };
         piece(id)
@@ -842,8 +830,8 @@ mod key_tests {
                     with_face.push(p.id().as_str());
                 }
             }
-            // The set is what the bar's clicks open today: the tray and the
-            // bubbles open none.
+            // The set is what the bar's clicks open today: the tray opens
+            // none.
             assert_eq!(
                 with_face,
                 [
@@ -928,13 +916,11 @@ mod key_tests {
 pub(crate) mod tests_support {
     use celestina_shell::{
         connectivity::{ChargeState, Service},
-        melibea::Window,
         phone::Phone as Device,
     };
 
     use super::*;
     use crate::{
-        bubbles::Link,
         connectivity::{power::PowerEvent, state::sample},
         media::PlayerView,
         providers::niri::Workspace,
@@ -964,7 +950,6 @@ pub(crate) mod tests_support {
             connectivity: state,
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
-            bubbles: &crate::bubbles::NONE,
             media: &crate::island::pages::media::NO_MEDIA,
         })
     }
@@ -1023,31 +1008,6 @@ pub(crate) mod tests_support {
         })
     }
 
-    /// A minimised window as Melibea lists it.
-    pub(crate) fn bubble_window(
-        id: u64,
-        title: Option<&str>,
-        app_id: Option<&str>,
-        icon: Option<&str>,
-    ) -> Window {
-        Window {
-            id,
-            app_id: app_id.map(str::to_owned),
-            title: title.map(str::to_owned),
-            icon_name: icon.map(str::to_owned),
-        }
-    }
-
-    /// `n` minimised windows without an icon, ids from 1, over `link`.
-    pub(crate) fn bubbles_state(n: u64, link: Link) -> Bubbles {
-        Bubbles {
-            windows: (1..=n)
-                .map(|id| bubble_window(id, Some(&format!("w{id}")), Some("app"), None))
-                .collect(),
-            link,
-        }
-    }
-
     /// One player on the bus.
     pub(crate) fn media_player(playing: bool, artist: &str, title: &str) -> PlayerView {
         PlayerView {
@@ -1079,8 +1039,7 @@ pub(crate) mod tests_support {
     /// A shell state under which every piece of [`PIECES`] has something to
     /// show, with the nodes a piece draws only sometimes where one state can
     /// hold them (the unread mark, the paused mark, the charging bolt, the
-    /// Wi-Fi bars, the overflow bubble, a bubble with an icon and one
-    /// without). A new piece adds its state here: the table-wide key test
+    /// Wi-Fi bars). A new piece adds its state here: the table-wide key test
     /// fails for a piece this draws nothing for.
     pub(crate) struct Everything {
         connectivity: ConnectivityState,
@@ -1091,7 +1050,6 @@ pub(crate) mod tests_support {
         weather: WeatherReading,
         clipboard: ClipboardPanel,
         phone: PhoneState,
-        bubbles: Bubbles,
         media: MediaState,
     }
 
@@ -1102,8 +1060,6 @@ pub(crate) mod tests_support {
                 sample::battery(ChargeState::Charging, 64.0)
                     .map_or(Service::Unavailable, Service::Ready),
             ));
-            let mut bubbles = bubbles_state(bubbles::MAX_VISIBLE as u64 + 1, Link::Live);
-            bubbles.windows[0].icon_name = Some("app".to_owned());
             Everything {
                 connectivity,
                 model: NiriModel {
@@ -1120,7 +1076,6 @@ pub(crate) mod tests_support {
                     ..ClipboardPanel::default()
                 },
                 phone: phone_device(Some(80), false),
-                bubbles,
                 media: media_state(vec![media_player(true, "Artist", "Title")]),
             }
         }
@@ -1147,7 +1102,6 @@ pub(crate) mod tests_support {
                         brightness: Some(70),
                     },
                     phone: &self.phone,
-                    bubbles: &self.bubbles,
                     media: &self.media,
                     ..*base
                 })

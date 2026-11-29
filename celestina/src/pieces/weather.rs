@@ -132,7 +132,6 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
-            bubbles: &crate::bubbles::NONE,
             media: &crate::island::pages::media::NO_MEDIA,
         })
     }

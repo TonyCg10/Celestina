@@ -15,7 +15,7 @@ Open questions belong to the
 |---|---|---|
 | [0001](0001-pure-rust-shell-on-wayland.md) | accepted | A pure Rust shell on Wayland, for niri only |
 | [0002](0002-halted-qt-shell-is-history.md) | superseded | The halted Qt shell is history at `celestina-qt/`; salvage is by copy (superseded by 0023) |
-| [0003](0003-no-dock.md) | accepted | No dock |
+| [0003](0003-no-dock.md) | accepted | No dock (amended 2026-11-28: the corner of minimized windows is not one) |
 | [0004](0004-femtovg-behind-a-painter.md) | accepted | femtovg behind a Painter contract |
 | [0005](0005-cosmic-text-only-text-stack.md) | accepted | cosmic-text is the only text stack |
 | [0006](0006-tokens-are-data.md) | accepted | Tokens are data |
@@ -32,7 +32,7 @@ Open questions belong to the
 | [0017](0017-connectivity-popups-are-island-pages.md) | proposed | A connectivity piece opens an Island page, not a popup surface |
 | [0018](0018-connectivity-reads-state-and-offers-a-closed-action-list.md) | proposed | Connectivity state is read, and the shell sends only a closed list of actions |
 | [0019](0019-connectivity-secrets-never-pass-through-the-shell.md) | proposed | No secret passes through the shell |
-| [0020](0020-phone-and-bubbles.md) | accepted | Phone and bubbles: Melibea v1 by default with a per-action v2 hint, an absent socket is a state, one selector for the bubbles |
+| [0020](0020-phone-and-bubbles.md) | accepted | Phone and bubbles: Melibea v1 by default with a per-action v2 hint, an absent socket is a state, one selector for the bubbles (amended 2026-11-28: the corner replaces the bar piece) |
 | [0021](0021-polkit-agent.md) | proposed | The shell is the session's polkit agent behind the `polkit` duty, on by default since 0026 (number provisional) |
 | [0022](0022-session-lock.md) | proposed | The session lock is three processes, locked on every failure, with the PAM verdict as its only way out; on by default since 0026 (number provisional) |
 | [0023](0023-qt-shell-retired.md) | accepted | The Qt shell is retired and removed from the tree; supersedes 0002 (number provisional) |

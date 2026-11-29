@@ -43,7 +43,6 @@ use celestina_wayland::{CloseReason, FrameCx, InputEvent, PopupId, PopupShell, S
 
 use crate::{
     bar::silhouette::{self, Shape},
-    bubbles::Bubbles,
     clipboard::{verbs::ClipboardVerb, ClipboardState},
     command::Verb,
     connectivity::state::ConnectivityState,
@@ -148,17 +147,6 @@ pub enum IslandAction {
     /// A transport button of the Phone page: the app asks Magnetita for
     /// the same request `phone media` makes.
     PhoneMedia(MediaKind),
-    /// A bubble of the bar: restore the minimised window `window_id`. The
-    /// transition may be anchored to the bubble, `bubble` (a rect of the
-    /// surface, which covers the output `output`), when it is known.
-    RestoreWindow {
-        window_id: u64,
-        output: String,
-        bubble: Option<Rect>,
-    },
-    /// The overflow bubble: the app opens the selector of minimised
-    /// windows.
-    OpenSelector,
     /// A Media page button or player row, or the Media piece's middle
     /// click: the media worker runs the command on the shown player.
     Media(MediaCommand),
@@ -207,8 +195,6 @@ pub struct Shared<'a> {
     /// Whether `duties.phone` is on: the Phone tab and `island open phone`
     /// exist only then (CEL-2-J).
     pub phone_duty: bool,
-    /// The minimised windows Melibea keeps (CEL-2-J).
-    pub bubbles: &'a Bubbles,
 }
 
 /// Whether the bar's clipboard piece draws something else for `new` than
@@ -383,8 +369,6 @@ pub struct Island {
     /// the surface asks for no keyboard while it does. The app sets it
     /// before every frame and input call.
     keyboard_claimed: bool,
-    /// The minimised windows the bar's pieces read (CEL-2-J).
-    bubbles: Bubbles,
     /// The pixmaps uploaded for the items' icons.
     icons: IconCache,
     /// The players the Media piece and page show (CEL-2-D).
@@ -496,7 +480,6 @@ impl Island {
             phone: PhoneState::Absent,
             phone_duty: false,
             keyboard_claimed: false,
-            bubbles: Bubbles::default(),
             icons: IconCache::default(),
             media: MediaState::default(),
             covers: HashMap::new(),
@@ -623,7 +606,6 @@ impl Island {
             connectivity: &self.connectivity,
             levels: self.levels,
             phone: &self.phone,
-            bubbles: &self.bubbles,
             media: &self.media,
         }
     }
@@ -807,7 +789,6 @@ impl Island {
             brightness,
             phone,
             phone_duty,
-            bubbles,
         } = *shared;
         let now = cx.now;
         self.set_reduced_motion(reduced);
@@ -876,10 +857,6 @@ impl Island {
         }
         if *phone != self.phone {
             self.phone = phone.clone();
-            seen = true;
-        }
-        if *bubbles != self.bubbles {
-            self.bubbles = bubbles.clone();
             seen = true;
         }
         if tray.generation != self.tray_generation || self.dpr != self.tray_dpr {
@@ -1947,12 +1924,6 @@ impl Island {
                 PieceAction::Brightness(action) => out.push(IslandAction::Brightness(action)),
                 PieceAction::Notification(command) => out.push(IslandAction::Notification(command)),
                 PieceAction::Connectivity(action) => out.push(IslandAction::Connectivity(action)),
-                PieceAction::RestoreWindow(window_id) => out.push(IslandAction::RestoreWindow {
-                    window_id,
-                    output: self.output.clone(),
-                    bubble: self.bar.as_ref().and_then(|bar| bar.node_rect(key)),
-                }),
-                PieceAction::OpenSelector => out.push(IslandAction::OpenSelector),
                 PieceAction::Media(command) => out.push(IslandAction::Media(command)),
             }
             if open && !scroll && self.state.is_open() {

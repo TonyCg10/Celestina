@@ -13,13 +13,18 @@
 //! - **stream** — opens `$NIRI_SOCKET`, sends `EventStream` and reads lines.
 //!   Each line is parsed on its own ([`parse_event`]) rather than through
 //!   `niri_ipc::socket::Socket::read_events`, because the author's patched
-//!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`):
-//!   an unknown variant is logged once per name and skipped, and the stream
-//!   continues. A line that is complete JSON but does not decode is logged once
-//!   per name and skipped too. Only a closed connection (which is also what a
-//!   truncated line means) or a failure to connect ends the session; the worker
-//!   then publishes an empty model, so the Island shows its fallback, and
-//!   reconnects after one second.
+//!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`,
+//!   the interactive move events). A variant unknown to niri-ipc is first
+//!   tried as a move event ([`parse_move_event`]): one that reads is
+//!   published at once as [`StreamNews::Move`], neither coalesced nor logged.
+//!   Any other unknown variant, a malformed move line included, is logged
+//!   once per name and skipped, and the stream continues. A line that is
+//!   complete JSON but does not decode is logged once per name and skipped
+//!   too. Only a closed connection (which is also what a truncated line
+//!   means) or a failure to connect ends the session; the worker then
+//!   publishes [`MoveEvent::Lost`] if a move was in flight and an empty
+//!   model, so the Island shows its fallback, and reconnects after one
+//!   second.
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
 //!   and sends each as a typed `Request::Action` over a short-lived socket of
 //!   its own. A full queue refuses at once ([`NiriProvider::request`]), never
@@ -47,6 +52,7 @@ use niri_ipc::state::{EventStreamState, EventStreamStatePart};
 use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 
 use crate::message::Message;
+use crate::providers::niri_move::{parse_move_event, MoveEvent};
 use crate::providers::Worker;
 
 /// How many focus requests may wait for the request worker. A person cannot
@@ -589,12 +595,12 @@ pub(super) fn read_line_bounded(
 
 /// Starts the stream worker and the request worker.
 ///
-/// The stream worker publishes [`Message::Niri`] through `sender`; the
-/// returned [`NiriProvider`] queues requests for the request worker. When
-/// `shutdown` is raised the stream worker stops within a quarter second and
-/// the request worker once its current request (if any) has returned; the
-/// stream worker also stops when the loop stops receiving, and the request
-/// worker when the provider is dropped.
+/// The stream worker publishes [`Message::Niri`] and [`Message::NiriMove`]
+/// through `sender`; the returned [`NiriProvider`] queues requests for the
+/// request worker. When `shutdown` is raised the stream worker stops within a
+/// quarter second and the request worker once its current request (if any)
+/// has returned; the stream worker also stops when the loop stops receiving,
+/// and the request worker when the provider is dropped.
 ///
 /// # Errors
 ///
@@ -606,7 +612,13 @@ pub fn spawn(
     let stream_shutdown = Arc::clone(shutdown);
     let path = std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from);
     let stream = Worker::spawn("niri-stream", shutdown, move || {
-        let mut publish = |model: NiriModel| sender.send(Message::Niri(model)).is_ok();
+        let mut publish = |news: StreamNews| {
+            let message = match news {
+                StreamNews::Model(model) => Message::Niri(model),
+                StreamNews::Move(event) => Message::NiriMove(event),
+            };
+            sender.send(message).is_ok()
+        };
         stream_worker(path.as_deref(), &mut publish, &stream_shutdown);
     })?;
     let (requests, queue) = mpsc::sync_channel(REQUEST_QUEUE);
@@ -615,6 +627,14 @@ pub fn spawn(
         request_worker(&queue, &request_shutdown);
     })?;
     Ok((NiriProvider { requests }, stream, request))
+}
+
+/// What the stream worker hands its sink: the reduced state, coalesced, or
+/// one interactive move event of the author's niri, at once.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StreamNews {
+    Model(NiriModel),
+    Move(MoveEvent),
 }
 
 /// Why a session ended without an error.
@@ -626,20 +646,22 @@ enum Ended {
 
 /// Runs sessions against the socket at `path` until shutdown or until the
 /// loop is gone, withdrawing the model whenever a session that published one
-/// ends, and reconnecting after [`RECONNECT_DELAY`].
+/// ends (after [`MoveEvent::Lost`] when it ended mid-move), and reconnecting
+/// after [`RECONNECT_DELAY`].
 ///
 /// A panic inside a session (a reducer `expect` not caught by
 /// [`check_applicable`]) is caught here and handled as a failed session, so
 /// the thread never dies with a stale model on screen.
 fn stream_worker(
     path: Option<&Path>,
-    publish: &mut dyn FnMut(NiriModel) -> bool,
+    publish: &mut dyn FnMut(StreamNews) -> bool,
     shutdown: &AtomicBool,
 ) {
     let mut log = ConnectionLog::new();
     let mut skipped = SkipLog::default();
     while !shutdown.load(Ordering::Acquire) {
         let mut published = false;
+        let mut moving = false;
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             session(
                 path,
@@ -648,6 +670,7 @@ fn stream_worker(
                 &mut log,
                 &mut skipped,
                 &mut published,
+                &mut moving,
             )
         }))
         .unwrap_or(Err(SessionError::Panicked));
@@ -663,8 +686,12 @@ fn stream_worker(
                 }
             }
         }
-        // The last model is no longer the compositor's state.
-        if published && !publish(NiriModel::default()) {
+        // A move in flight cannot end on a stream that is gone, and the last
+        // model is no longer the compositor's state.
+        if moving && !publish(StreamNews::Move(MoveEvent::Lost)) {
+            return;
+        }
+        if published && !publish(StreamNews::Model(NiriModel::default())) {
             return;
         }
         if !sleep_unless_shutdown(RECONNECT_DELAY, shutdown) {
@@ -707,16 +734,18 @@ fn millis_since(start: Instant) -> u64 {
 
 /// One connection to the socket at `path`, from the handshake until it ends.
 ///
-/// Every changed model goes to `publish`, which answers `false` once the loop
-/// is gone; `published` records whether anything went out, so the caller can
-/// withdraw it when the connection is lost.
+/// Every changed model and every move event goes to `publish`, which answers
+/// `false` once the loop is gone; `published` records whether a model went
+/// out and `moving` whether a move started and has not ended, so the caller
+/// can withdraw both when the connection is lost.
 fn session(
     path: Option<&Path>,
-    publish: &mut dyn FnMut(NiriModel) -> bool,
+    publish: &mut dyn FnMut(StreamNews) -> bool,
     shutdown: &AtomicBool,
     log: &mut ConnectionLog,
     skipped: &mut SkipLog,
     published: &mut bool,
+    moving: &mut bool,
 ) -> Result<Ended, SessionError> {
     let path = path.ok_or(SessionError::NoSocket)?;
     let stream = UnixStream::connect(path).map_err(SessionError::Connect)?;
@@ -757,7 +786,7 @@ fn session(
             let mut model = reduce(&state);
             icons.fill(&mut model);
             if last.as_ref() != Some(&model) {
-                if !publish(model.clone()) {
+                if !publish(StreamNews::Model(model.clone())) {
                     return Ok(Ended::RuntimeGone);
                 }
                 *published = true;
@@ -794,15 +823,23 @@ fn session(
                     coalescer.mark();
                 }
             }
-            Ok(None) => {
-                if let Some(name) = variant_name(text) {
-                    if skipped.first(&name) {
-                        tracing::info!(
-                            "niri: skipping the {name} event, unknown to niri-ipc 26.4.0"
-                        );
+            Ok(None) => match parse_move_event(text) {
+                Some(event) => {
+                    *moving = !matches!(event, MoveEvent::Ended { .. });
+                    if !publish(StreamNews::Move(event)) {
+                        return Ok(Ended::RuntimeGone);
                     }
                 }
-            }
+                None => {
+                    if let Some(name) = variant_name(text) {
+                        if skipped.first(&name) {
+                            tracing::info!(
+                                "niri: skipping the {name} event, unknown to niri-ipc 26.4.0"
+                            );
+                        }
+                    }
+                }
+            },
             Err(error @ ParseError::Truncated(_)) => return Err(SessionError::Protocol(error)),
             Err(error) => {
                 let name = error.variant().unwrap_or("unnamed").to_owned();
@@ -1256,16 +1293,21 @@ mod tests {
         (path, server)
     }
 
-    fn run_session(path: &Path) -> (Result<Ended, SessionError>, Vec<NiriModel>, SkipLog) {
+    /// One session against `path`: how it ended, everything it published,
+    /// the names it logged, and whether it ended with a move in flight.
+    fn run_session_news(
+        path: &Path,
+    ) -> (Result<Ended, SessionError>, Vec<StreamNews>, SkipLog, bool) {
         let shutdown = AtomicBool::new(false);
-        let mut models = Vec::new();
-        let mut publish = |model: NiriModel| {
-            models.push(model);
+        let mut news = Vec::new();
+        let mut publish = |item: StreamNews| {
+            news.push(item);
             true
         };
         let mut log = ConnectionLog::new();
         let mut skipped = SkipLog::default();
         let mut published = false;
+        let mut moving = false;
         let ended = session(
             Some(path),
             &mut publish,
@@ -1273,8 +1315,26 @@ mod tests {
             &mut log,
             &mut skipped,
             &mut published,
+            &mut moving,
         );
-        assert_eq!(published, !models.is_empty());
+        let models = news
+            .iter()
+            .filter(|item| matches!(item, StreamNews::Model(_)))
+            .count();
+        assert_eq!(published, models > 0);
+        (ended, news, skipped, moving)
+    }
+
+    /// [`run_session_news`] for the models alone.
+    fn run_session(path: &Path) -> (Result<Ended, SessionError>, Vec<NiriModel>, SkipLog) {
+        let (ended, news, skipped, _) = run_session_news(path);
+        let models = news
+            .into_iter()
+            .filter_map(|item| match item {
+                StreamNews::Model(model) => Some(model),
+                StreamNews::Move(_) => None,
+            })
+            .collect();
         (ended, models, skipped)
     }
 
@@ -1315,6 +1375,103 @@ mod tests {
     }
 
     #[test]
+    fn a_session_publishes_move_events_in_order_and_does_not_log_them() {
+        let (path, server) = fake_niri(
+            "moves",
+            vec![
+                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
+                    .to_owned(),
+                "{\"InteractiveMoveChanged\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":true}}\n"
+                    .to_owned(),
+                "{\"InteractiveMoveEnded\":{\"window\":7,\"minimized\":true}}\n".to_owned(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, skipped, moving) = run_session_news(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(
+            news,
+            vec![
+                StreamNews::Move(MoveEvent::Started {
+                    window: 7,
+                    output: "DP-1".to_owned(),
+                    in_zone: false,
+                }),
+                StreamNews::Move(MoveEvent::Changed {
+                    window: 7,
+                    output: "DP-1".to_owned(),
+                    in_zone: true,
+                }),
+                StreamNews::Move(MoveEvent::Ended {
+                    window: 7,
+                    minimized: true,
+                }),
+            ]
+        );
+        assert!(skipped.is_empty());
+        assert!(!moving);
+    }
+
+    #[test]
+    fn a_hostile_move_line_is_skipped_like_an_unknown_event() {
+        let (path, server) = fake_niri(
+            "hostile-move",
+            vec![
+                "{\"InteractiveMoveStarted\":{\"window\":\"7\",\"output\":\"DP-1\"}}\n".to_owned(),
+                workspaces_line(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, mut skipped, moving) = run_session_news(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(news.len(), 1, "{news:?}");
+        assert!(matches!(news[0], StreamNews::Model(_)));
+        assert!(!skipped.first("InteractiveMoveStarted"));
+        assert!(!moving);
+    }
+
+    #[test]
+    fn a_session_that_ends_mid_move_publishes_lost() {
+        let (path, server) = fake_niri(
+            "lost",
+            vec![
+                workspaces_line(),
+                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
+                    .to_owned(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let shutdown = AtomicBool::new(false);
+        let mut news = Vec::new();
+        let mut publish = |item: StreamNews| {
+            // The withdrawn model is the last thing the lost session owes.
+            if item == StreamNews::Model(NiriModel::default()) {
+                shutdown.store(true, Ordering::Release);
+            }
+            news.push(item);
+            true
+        };
+        stream_worker(Some(&path), &mut publish, &shutdown);
+        server.join().expect("the fake niri ends");
+
+        assert_eq!(news.len(), 4, "{news:?}");
+        assert!(matches!(&news[0], StreamNews::Model(model) if model.workspaces.len() == 2));
+        assert!(matches!(
+            news[1],
+            StreamNews::Move(MoveEvent::Started { window: 7, .. })
+        ));
+        assert_eq!(news[2], StreamNews::Move(MoveEvent::Lost));
+        assert_eq!(news[3], StreamNews::Model(NiriModel::default()));
+    }
+
+    #[test]
     fn a_session_cut_mid_line_ends_with_a_protocol_error() {
         let (path, server) = fake_niri(
             "cut",
@@ -1335,13 +1492,14 @@ mod tests {
     #[test]
     fn no_socket_is_a_session_error_not_a_panic() {
         let shutdown = AtomicBool::new(false);
-        let mut publish = |_: NiriModel| true;
+        let mut publish = |_: StreamNews| true;
         let ended = session(
             None,
             &mut publish,
             &shutdown,
             &mut ConnectionLog::new(),
             &mut SkipLog::default(),
+            &mut false,
             &mut false,
         );
         assert!(matches!(ended, Err(SessionError::NoSocket)));
@@ -1416,7 +1574,10 @@ mod tests {
 
         let shutdown = AtomicBool::new(false);
         let mut models = Vec::new();
-        let mut publish = |model: NiriModel| {
+        let mut publish = |news: StreamNews| {
+            let StreamNews::Model(model) = news else {
+                return true;
+            };
             models.push(model);
             // The model, its withdrawal, and the model again after the
             // reconnection: then the test has seen enough.
@@ -1447,7 +1608,10 @@ mod tests {
         let mut models = Vec::new();
         // The first publication panics inside the session, standing in for a
         // reducer `expect` that `check_applicable` does not know about.
-        let mut publish = |model: NiriModel| {
+        let mut publish = |news: StreamNews| {
+            let StreamNews::Model(model) = news else {
+                return true;
+            };
             calls += 1;
             assert!(calls > 1, "a panic inside the session, on purpose");
             models.push(model);

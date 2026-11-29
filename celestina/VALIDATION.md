@@ -817,9 +817,8 @@ None has been run and none is closed by an agent.
   `~/.config/celestina/shell.json` before starting the shell. The piece lives
   on the bar, so the same file also sets `"duties": {"phone":
   "on"}` and puts the id `phone` in the bar's end zone, for example
-  `"bar": {"end": ["bubbles", "phone", "tray"]}` (the ids `bubbles` and
-  `phone` belong to the piece table; the zones are `start`, `centre` and
-  `end`). Noctalia's phone widget stays active: this row checks that the two show the phone
+  `"bar": {"end": ["phone", "tray"]}` (the id `phone` belongs to the piece
+  table; the zones are `start`, `centre` and `end`). Noctalia's phone widget stays active: this row checks that the two show the phone
   without interfering, and it does not switch Noctalia off
 - **Procedure:** start the shell and run `celestina island open phone`. Compare
   the battery percentage and the charging state on the Phone page and on the
@@ -849,41 +848,38 @@ None has been run and none is closed by an agent.
 - **Status:** pending
 - **Related implementation:** CEL-2-J (the `bubbles` duty, off by default, the
   Melibea worker over its socket with the v1 default and the v2 transition
-  hint, the bubbles piece and the `bubbles minimize` verb)
+  hint and the `bubbles minimize` verb); CEL-D-019 (the corner of minimized
+  windows replaced the bar piece, its `+N` bubble and its bar id, so this row's
+  steps now read from the corner)
 - **Requires:** the deployed shell started by hand in the author's niri
   session, with the patched niri that accepts the anchored transition (the
   one `~/.local/lib/celestina/niri` the nested smoke also prefers); Melibea
   running as the author's own service; `duties.bubbles` set to `"on"` in
-  `~/.config/celestina/shell.json` before starting the shell. The bubbles
-  live on the bar, so the same file also sets `"duties": {
-  "bubbles": "on"}` and puts the id `bubbles` in the bar's end zone, for
-  example `"bar": {"end": ["bubbles", "phone", "tray"]}`. The author binds
+  `~/.config/celestina/shell.json` before starting the shell. The author binds
   a key of their own to `celestina bubbles minimize` (the shell binds no key)
   and, for the last step, uses a Melibea that speaks only v1 if one is at
   hand; if none is, that step stays not run
 - **Procedure:** with the duty on, minimise a window with the key bound to
-  `celestina bubbles minimize` and check that a bubble appears in the bubbles
-  group with the window's icon. Minimise more windows than the group shows and
-  check that the overflow bubble reads `+N` with the number of hidden windows
-  and that clicking it opens the selector. Click a bubble and check that the
-  window comes back on its own output at the place it left, with the
-  transition anchored to the bubble. Watch the same minimise and restore
-  again with reduced motion on in the author's appearance settings and check
-  that the transition is disabled and the window still changes state. Then,
-  with a Melibea that speaks only v1, minimise and restore once: the windows
-  must still change state, the anchor is dropped, and the journal says once
-  that Melibea speaks v1 only. Stop Melibea and check that the bubbles
-  disappear and that the journal gets one line per change of state, not one
-  per reconnection attempt: the worker's `melibea: unavailable: ...` (or
-  `melibea: absent: ...` once the socket is gone) with the loop's matching
-  `bubbles: Melibea is unavailable` (or `... is absent`), and then, when
-  Melibea is back, `melibea: subscribed` with the bubbles drawn again
-- **Pass condition:** a minimised window becomes a bubble and a click restores
-  it; `+N` counts the hidden windows and opens the selector; the anchored
-  transition runs with the patched niri and the window ends where it should;
-  reduced motion disables the transition; a v1-only Melibea is served with no
-  anchor and no error; a missing Melibea shows no bubbles and no error beyond
-  those lines, written once per change of state
+  `celestina bubbles minimize`, open the corner and check that the window is
+  there with its icon. Click it and check that the window comes back on its own
+  output at the place it left, with the transition anchored to the plate. Watch
+  the same minimise and restore again with reduced motion on in the author's
+  appearance settings and check that the transition is disabled and the window
+  still changes state. Then, with a Melibea that speaks only v1, minimise and
+  restore once: the windows must still change state, the anchor is dropped, and
+  the journal says once that Melibea speaks v1 only. Stop Melibea and check
+  that the corner disappears and that the journal gets one line per change of
+  state, not one per reconnection attempt: the worker's
+  `melibea: unavailable: ...` (or `melibea: absent: ...` once the socket is
+  gone) with the loop's matching `bubbles: Melibea is unavailable` (or `... is
+  absent`), and then, when Melibea is back, `melibea: subscribed` with the
+  corner drawn again
+- **Pass condition:** a minimised window shows in the corner and a click
+  restores it; the anchored transition runs with the patched niri and the
+  window ends where it should; reduced motion disables the transition; a
+  v1-only Melibea is served with no anchor and no error; a missing Melibea
+  shows no corner and no error beyond those lines, written once per change of
+  state
 - **Result:** not run
 - **Evidence:** none
 
@@ -2226,3 +2222,83 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-016](docs/evidence/2026-11-27-cel-d-016-app-menus.md)
+
+## VAL-CEL-D-019 — Minimized windows live in the corner
+
+- **Status:** pending
+- **Related implementation:** CEL-D-019 (a `celestina-corner` surface in the
+  bottom-left corner of every output replaces the bar's bubbles: a concave
+  scale at rest, a blur-only radial with every window on one arc, restore by
+  click, the wheel turns the arc, and a dragged window shows where it will
+  land)
+- **Requires:** the fork with M13 installed and running (a new login after the
+  install); the `celestina-corner` layer rule and the `minimize-drop-zone`
+  block of the [README](README.md#the-corner-in-niris-configuration) in the
+  live niri configuration (the author's edits); the deployed shell after the
+  landing of CEL-D-019; Melibea running and `duties.bubbles` on; at least
+  seven windows of different applications to minimize, a mouse with a wheel and
+  a touchpad
+- **Procedure:** the numbered steps below
+  1. Rest: minimize one window and look at the three outputs; restore it.
+  2. Open: put the pointer in the corner, over a busy window and over the
+     wallpaper, then move it away slowly.
+  3. Arc: minimize five windows and open the corner; minimize two more and
+     turn the wheel both ways.
+  4. Restore: on each output, click the main plate; open again and click a
+     side plate.
+  5. Drag: on each output, drag a window by its title bar into the corner and
+     release it there; drag another, move it into the zone and out again, and
+     release it outside.
+  6. Fullscreen: make a window fullscreen and move the pointer into the corner.
+  7. Look: open the corner and leave it at rest over light and over dark
+     windows.
+  8. Bar: look at the bar; start the shell with a `shell.json` whose `bar`
+     zones still name `"bubbles"`.
+  9. Duty: set `duties.bubbles` to `"off"`, then back to `"on"`, with the shell
+     running.
+  10. Reduced motion: switch it on and open, close, turn and drag again.
+  11. Idle cost: start the shell with `celestina --metrics`, leave the radial
+      closed for a while, then open and still, quit and read the report.
+  12. After a drop: release a window in the zone and keep the pointer still,
+      then move it out of the corner; release another one near the zone's
+      edge, past the radial (180 to 200 px from the corner), and wait.
+  13. Opening edge: open and close the radial several times over a light and
+      over a dark window, watching the edge of the blur while it grows and
+      shrinks.
+  14. Wheel hardware: turn the arc with the real mouse wheel, notch by notch
+      and fast, and with a two-finger scroll on the touchpad.
+- **Pass condition:** each step meets the condition with its number
+  1. With one minimized window the scale shows in the bottom-left corner of each
+     of the three outputs and follows the monitor's corner; with none there is
+     nothing.
+  2. The pointer in the corner opens the radial; the blur fades to nothing by
+     156 px with no line; no tint, no border; leaving by more than 20 px closes
+     it.
+  3. Five windows sit at the approved places; with seven, the wheel brings the
+     hidden ones in; the order never changes; no "+N".
+  4. A click on a main and on a side plate restores that window, travelling from
+     that plate, on each output.
+  5. Starting to drag a window opens the radial on the output under the pointer
+     with the window's icon dimmed in the middle; it brightens inside the zone;
+     dropping there minimizes and the window becomes the main one; dropping
+     outside does nothing new.
+  6. Over a fullscreen window the corner neither shows nor takes the pointer.
+  7. The look is acceptable over light and over dark windows (the author
+     accepted the nearly invisible plates over light on 2026-11-28).
+  8. The bar no longer shows bubbles; a `shell.json` that still names
+     `"bubbles"` starts cleanly.
+  9. With the duty off there is no corner; back on, it returns without a
+     restart.
+  10. Nothing slides.
+  11. With the radial closed, and with it open and still, the shell draws no
+      frame.
+  12. With the pointer in the corner the radial stays open after the drop, with
+      the new window as the main one; it closes when the pointer leaves.
+      Released past the radial, the radial stays open while the window lands
+      as the main one, then closes after about a second.
+  13. No hard edge of the blur is bothersome while the radial grows or shrinks.
+  14. One notch moves every window one slot, a fast turn stays followable and
+      the touchpad turns the arc under control, without spinning it.
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-019](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)

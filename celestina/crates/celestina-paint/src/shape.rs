@@ -7,7 +7,7 @@ use celestina_wayland::Rect;
 
 /// Control-point factor of a quarter circle as one cubic; femtovg's
 /// `rounded_rect` uses the same approximation.
-const KAPPA: f32 = 0.552_284_7;
+pub const KAPPA: f32 = 0.552_284_7;
 
 /// A straight side of a rounded rect under this length is not drawn, px.
 const MIN_SIDE: f32 = 0.01;

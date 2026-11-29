@@ -106,9 +106,8 @@ cutover_run() {
   "bar": {
     "start": ["workspaces", "phone", "notifications"],
     "centre": ["weather", "clock"],
-    "end": ["bubbles", "sysmon", "tray", "network", "bluetooth",
-            "volume", "brightness", "clipboard", "media", "battery",
-            "power-profile"],
+    "end": ["sysmon", "tray", "network", "bluetooth", "volume",
+            "brightness", "clipboard", "media", "battery", "power-profile"],
     "tray_hidden": ["nm-applet", "blueman", "blueman-tray"]
   }
 }

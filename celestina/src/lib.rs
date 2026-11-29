@@ -16,6 +16,7 @@ pub mod clipboard;
 pub mod command;
 pub mod connectivity;
 pub mod copy;
+pub mod corner;
 pub mod energy;
 pub mod glance;
 pub mod island;

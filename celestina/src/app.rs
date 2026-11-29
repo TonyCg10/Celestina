@@ -23,6 +23,7 @@ use celestina_settings::Appearance;
 use celestina_shell::notifications::Notification;
 use celestina_shell::phone::PhoneState;
 use celestina_shell::settings::{BarLayout, Duties, Duty, Settings};
+use celestina_ui::Reduced;
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputEvent, OutputId,
     OutputInfo, RuntimeCtl, RuntimeError, Sender, Shell, SurfaceCtl, SurfaceId,
@@ -40,6 +41,7 @@ use crate::{
     clipboard::{ClipboardDuty, ClipboardMessage, ClipboardState},
     command::{Presence, Verb},
     connectivity::{self, state::ConnectivityState, ConnectivityHandle, Forwarded},
+    corner::{self, Corners},
     energy::{self, EnergyHandle},
     error_chain,
     glance::{self, GlanceHandle},
@@ -655,6 +657,9 @@ pub struct App {
     pages_seen: Vec<OutputId>,
     /// The catchers under the Islands that show something (CEL-D-003).
     catchers: Catchers,
+    /// The corners of minimized windows, one per output while the bubbles
+    /// duty is on (CEL-D-019).
+    corners: Corners,
     /// Why the run stopped on a failure, for the binary to report.
     fatal: Rc<OnceCell<String>>,
     refusal_logged: bool,
@@ -771,6 +776,7 @@ impl App {
             banners_retiring: Vec::new(),
             pages_seen: Vec::new(),
             catchers: Catchers::default(),
+            corners: Corners::default(),
             fatal,
             refusal_logged: false,
             metrics,
@@ -1051,7 +1057,9 @@ impl App {
     }
 
     /// Brings the phone and bubbles workers to `settings`; a duty that went
-    /// off takes its state with it, and the bars are drawn again once.
+    /// off takes its state with it. Only the phone's shows on the bars, which
+    /// are then drawn again; the bubbles' shows in the corners and the
+    /// selector.
     fn apply_phone_and_bubbles(&mut self, settings: &Settings, ctl: &mut RuntimeCtl<'_>) {
         let mut changed = false;
         if let Some(handle) = self.phone.get() {
@@ -1063,7 +1071,6 @@ impl App {
             if handle.apply(settings) && !handle.running() {
                 self.bubble_closes.clear();
                 if bubbles::reduce(&mut self.bubbles_state, &MelibeaEvent::Absent) {
-                    changed = true;
                     self.refresh_selector(ctl);
                 }
             }
@@ -1071,6 +1078,43 @@ impl App {
         if changed {
             self.redraw_all(ctl);
         }
+        self.sync_corners(settings.duties.bubbles == Duty::On, ctl);
+    }
+
+    /// The corners follow the bubbles duty `on`: one per output while it is
+    /// on, none while it is off; then they show the state in force.
+    fn sync_corners(&mut self, on: bool, ctl: &mut RuntimeCtl<'_>) {
+        if on {
+            for info in self.outputs.clone() {
+                if self.corners.has_output(info.id) {
+                    continue;
+                }
+                match ctl.create_layer_surface(corner::spec(info.id)) {
+                    Ok(surface) => self.corners.add(&info, surface),
+                    Err(err) => {
+                        tracing::error!(output = %info.name, %err, "no corner on this output")
+                    }
+                }
+            }
+        } else {
+            for surface in self.corners.take_all() {
+                ctl.destroy_surface(surface);
+            }
+        }
+        self.corners_follow(ctl);
+    }
+
+    /// The corners show the projection, the duty and reduced motion in
+    /// force; the ones whose picture changed are drawn again.
+    fn corners_follow(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let on = self.settings.current().duties.bubbles == Duty::On;
+        let draw = self.corners.sync(
+            &self.bubbles_state,
+            on,
+            Instant::now(),
+            Reduced::spatial(self.appearance.reduced_motion),
+        );
+        Self::redraw_surfaces(ctl, &draw);
     }
 
     /// Passes a clipboard verb (from the command socket or the Island's
@@ -1299,7 +1343,7 @@ impl App {
         self.bubble_closes.observe(&news.event);
         if bubbles::reduce(&mut self.bubbles_state, &news.event) {
             self.refresh_selector(ctl);
-            self.redraw_all(ctl);
+            self.corners_follow(ctl);
         }
     }
 
@@ -2047,7 +2091,7 @@ impl App {
         }
     }
 
-    /// `bubbles select` (`Mod+K`, and the overflow bubble): closes the open
+    /// `bubbles select` (`Mod+K`): closes the open
     /// selector (a toggle), or opens one where the launcher opens. The
     /// launcher of applications, if open, is replaced by it: one overlay at
     /// a time. With the bubbles duty off nothing happens but a journal line.
@@ -2266,19 +2310,6 @@ impl App {
                 }
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
                 IslandAction::PhoneMedia(kind) => self.phone_media(kind),
-                IslandAction::RestoreWindow {
-                    window_id,
-                    output,
-                    bubble,
-                } => self.restore_window(window_id, &output, bubble),
-                IslandAction::OpenSelector => {
-                    // Opening a surface needs the runtime: the loop hears
-                    // the verb `Mod+K` sends.
-                    let verb = Message::Command(Verb::BubblesSelect);
-                    if !self.sender.get().is_some_and(|s| s.send(verb).is_ok()) {
-                        tracing::warn!("bubbles select: the loop cannot be reached; no selector");
-                    }
-                }
                 IslandAction::Media(command) => match self.media.get() {
                     Some(media) => media.command(command),
                     None => tracing::debug!(?command, "no media control: the command is dropped"),
@@ -3461,6 +3492,7 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 self.output_added(&info, ctl);
+                self.sync_corners(self.settings.current().duties.bubbles == Duty::On, ctl);
                 self.wallpapers.output_added(
                     &info,
                     self.settings.current(),
@@ -3481,6 +3513,9 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 tracing::debug!(output = %info.name, "output changed; the Island keeps its surface");
+                if let Some(surface) = self.corners.output_changed(&info) {
+                    Self::redraw_surfaces(ctl, &[surface]);
+                }
                 self.osds.output_changed(&info);
                 self.wallpapers.output_changed(
                     &info,
@@ -3546,6 +3581,8 @@ impl Shell for App {
                 // while its Island still exists: `Sheets` has no Drop flush.
                 self.islands.close_level_sheets(output);
                 self.catchers.remove_output(output);
+                // Its surface went with the output.
+                self.corners.remove_output(output);
                 let gone = self.islands.remove_output(output);
                 if self.keyboard.is_some_and(|k| gone.contains(&k)) {
                     self.keyboard = None;
@@ -3700,6 +3737,21 @@ impl Shell for App {
             }
             return;
         }
+        if self.corners.owns(cx.surface) {
+            match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+                Some(Ok(mut painter)) => self.corners.frame(
+                    cx,
+                    &mut painter,
+                    &self.bubbles_state,
+                    Reduced::spatial(self.appearance.reduced_motion),
+                ),
+                _ => {
+                    tracing::warn!("the painter is in use; the corner's frame is skipped");
+                    cx.ctl.request_redraw();
+                }
+            }
+            return;
+        }
         if self
             .banners
             .as_ref()
@@ -3732,7 +3784,6 @@ impl Shell for App {
             brightness: self.controls.readings.by_output(),
             phone: &self.phone_state,
             phone_duty: self.settings.current().duties.phone == Duty::On,
-            bubbles: &self.bubbles_state,
         };
         island.set_keyboard_claimed(claimed);
         island.frame(
@@ -3780,6 +3831,23 @@ impl Shell for App {
             // never reaches the window under it.
             if catcher::closes(&ev) {
                 self.post(Message::CatcherPress(surface));
+            }
+            return;
+        }
+        if self.corners.owns(surface) {
+            // The corner's pointer never reaches the Island.
+            let (redraw, restore) = self.corners.input(
+                surface,
+                &ev,
+                &self.bubbles_state,
+                Instant::now(),
+                Reduced::spatial(self.appearance.reduced_motion),
+            );
+            if redraw {
+                ctl.request_redraw();
+            }
+            if let Some((window_id, output, plate)) = restore {
+                self.restore_window(window_id, &output, Some(plate));
             }
             return;
         }
@@ -3864,6 +3932,16 @@ impl Shell for App {
                     }
                 }
                 self.model = Some(model);
+                if let Some(model) = self.model.as_ref() {
+                    // A move published before the model knew its window.
+                    let draw = self.corners.model_changed(
+                        model,
+                        &self.bubbles_state,
+                        Instant::now(),
+                        Reduced::spatial(self.appearance.reduced_motion),
+                    );
+                    Self::redraw_surfaces(ctl, &draw);
+                }
                 // The notices follow the focus to another output, a card
                 // as much as the surface.
                 if self.banners.is_some() || self.islands.any_notice() {
@@ -3874,6 +3952,7 @@ impl Shell for App {
                 if appearance == self.appearance {
                     return;
                 }
+                let text_scale = self.appearance.text_scale != appearance.text_scale;
                 self.appearance = appearance;
                 let theme = self.theme();
                 let reduced = self.appearance.reduced_motion;
@@ -3886,6 +3965,12 @@ impl Shell for App {
                     None => {}
                 }
                 self.redraw_all(ctl);
+                self.corners_follow(ctl);
+                if text_scale {
+                    // The initials are set in the body size.
+                    let draw = self.corners.with_plates(Instant::now());
+                    Self::redraw_surfaces(ctl, &draw);
+                }
             }
             Message::NiriRequestRefused(request) => self.refused(request),
             Message::Command(verb) => {
@@ -4058,6 +4143,16 @@ impl Shell for App {
             Message::OverviewClosed { surface } => ctl.destroy_surface(surface),
             Message::SyncCatchers => self.sync_catchers(ctl),
             Message::CatcherPress(surface) => self.catcher_pressed(surface, ctl),
+            Message::NiriMove(event) => {
+                let draw = self.corners.moved(
+                    &event,
+                    self.model.as_ref(),
+                    &self.bubbles_state,
+                    Instant::now(),
+                    Reduced::spatial(self.appearance.reduced_motion),
+                );
+                Self::redraw_surfaces(ctl, &draw);
+            }
             Message::OverviewCaptureTimeout(generation) => {
                 let steps = self.overview.flow.timeout(generation);
                 if !steps.is_empty() {

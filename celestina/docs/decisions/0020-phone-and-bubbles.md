@@ -1,7 +1,7 @@
 # ADR 0020: Phone and minimised windows: v1 by default, a guard on the socket, one selector
 
 - **Date:** 2026-10-17
-- **Status:** accepted
+- **Status:** accepted · **Amended:** 2026-11-28
 
 ## Context
 
@@ -104,3 +104,14 @@ Melibea changes its protocol incompatibly (a new version is needed in the
 shared contract, not in this shell), the author asks for minimising from the
 selector or for digit shortcuts, or a duty is needed that the socket cannot
 express.
+
+## Amendment (2026-11-28): the corner replaces the bar piece
+
+CEL-D-019
+([design](../../../docs/superpowers/specs/2026-11-28-celestina-corner-bubbles-design.md),
+[ADR 0003](0003-no-dock.md)). The bubbles piece of the bar no longer exists:
+the minimized windows show in the corner of each output. The text above is
+kept as written. Where it says that the bubbles piece draws nothing, no corner
+is drawn; where it says the bubble's rectangle (D1's anchor), read the
+rectangle of the corner's plate, in the coordinates of the corner's output.
+D1's protocol rules, D2's socket guard and D3's selector are unchanged.
