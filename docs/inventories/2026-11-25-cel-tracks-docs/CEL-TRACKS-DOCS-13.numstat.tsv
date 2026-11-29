@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-13 exact change inventory
+
+Base revision	cba8ed8fa7d3405f63e43a5e8438f49041aceb2d
+Pathspec	docs/evidence/2026-11-28-cel-tracks-docs-13.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-13.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-11-28-celestina-cel-d-019-plan.md
+Pathspec	docs/superpowers/specs/2026-11-28-celestina-corner-bubbles-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+46	0	d2242a69573b9edce6d1b9c91785cbeba518f2208b4a30f657b0ae86bd94bda9	docs/evidence/2026-11-28-cel-tracks-docs-13.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-13.numstat.tsv
+2	1	c83fcda20519a3ae1e01946b6f87d0ed9e3aa589eb0da4fba3c7352bb28bd3b8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+379	0	b69081e744319e87b06ea0267925393afaac4ac104327c9dace76ca4fd3222a5	docs/superpowers/plans/2026-11-28-celestina-cel-d-019-plan.md
+209	0	9b82f8078f6cb244c02c967a69cb29f9413715d15ca94137b246fe2063c69d22	docs/superpowers/specs/2026-11-28-celestina-corner-bubbles-design.md
