@@ -1,5 +1,5 @@
-//! The network piece: Wi-Fi signal bars (or a wired or VPN glyph) for the
-//! link that is up, dimmed when nothing is. A click opens the Network page.
+//! The network piece: the `wifi` icon (or a wired or VPN glyph) for the link
+//! that is up, dimmed when nothing is. A click opens the Network page.
 //! Absent while NetworkManager is.
 
 use celestina_paint::Role;
@@ -7,13 +7,9 @@ use celestina_shell::connectivity::{NetKind, NetSection, NetState};
 use celestina_ui::{Key, View};
 
 use super::{
-    conn_glyph::{self, ICON},
-    BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
+    conn_glyph, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
 };
-use crate::{
-    copy,
-    island::pages::{network::Network as Page, rows::signal_bars},
-};
+use crate::{copy, island::pages::network::Network as Page};
 
 /// The network piece.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +22,7 @@ fn node_key() -> Key {
 /// What the piece shows of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Glance {
-    Wifi(u8),
+    Wifi,
     Ethernet,
     Vpn,
     Connecting,
@@ -46,7 +42,7 @@ fn glance_of(section: &NetSection) -> Glance {
         .find(|row| row.kind() != NetKind::Vpn)
     {
         return match row.kind() {
-            NetKind::Wifi => Glance::Wifi(row.signal()),
+            NetKind::Wifi => Glance::Wifi,
             _ => Glance::Ethernet,
         };
     }
@@ -70,7 +66,7 @@ fn glance_of(section: &NetSection) -> Glance {
 /// The icon the glance is drawn with, and the subtitle repeats.
 fn glance_icon(glance: Glance) -> &'static str {
     match glance {
-        Glance::Wifi(_) | Glance::Connecting | Glance::Idle => "wifi",
+        Glance::Wifi | Glance::Connecting | Glance::Idle => "wifi",
         Glance::Ethernet => "link",
         Glance::Vpn => "cloud",
         Glance::WifiOff => "unplug",
@@ -90,10 +86,7 @@ impl Piece for Network {
         let section = cx.connectivity.network().ready().copied()?;
         let glyph = Key::named("network-glyph");
         let child = match glance_of(section) {
-            Glance::Wifi(signal) => conn_glyph::boxed(
-                glyph,
-                signal_bars("network", signal, ICON * 0.7, Role::TextHi, Role::TextFaint),
-            ),
+            Glance::Wifi => conn_glyph::icon(glyph, glance_icon(Glance::Wifi), Role::TextHi),
             Glance::Ethernet => {
                 conn_glyph::icon(glyph, glance_icon(Glance::Ethernet), Role::TextHi)
             }
@@ -109,8 +102,8 @@ impl Piece for Network {
         Some(conn_glyph::tap(cx.theme, node_key(), [child]))
     }
 
-    /// The glyph the bar shows (the Wi-Fi bars, drawn from boxes, read as the
-    /// `wifi` icon); the page's icon while the service has no reading.
+    /// The glyph the bar shows (the `wifi` icon for a connected Wi-Fi); the
+    /// page's icon while the service has no reading.
     fn face(&self, cx: &BarCx<'_>) -> Option<Face> {
         let icon = cx
             .connectivity
@@ -186,6 +179,33 @@ mod tests {
         None
     }
 
+    /// The first node keyed `key` in `v`'s subtree.
+    fn find(v: &View, key: Key) -> Option<&View> {
+        let mut stack = vec![v];
+        while let Some(n) = stack.pop() {
+            if n.key == key {
+                return Some(n);
+            }
+            stack.extend(n.children.iter());
+        }
+        None
+    }
+
+    /// A connected Wi-Fi row at `signal`.
+    fn wifi_at(signal: u8) -> celestina_shell::connectivity::NetRow {
+        celestina_shell::connectivity::NetRow::new(celestina_shell::connectivity::NetDraft {
+            id: "w",
+            kind: NetKind::Wifi,
+            name: "w",
+            state: NetState::Connected,
+            signal,
+            security: NetSecurity::Open,
+            known: true,
+            address: None,
+        })
+        .expect("fixture row")
+    }
+
     #[test]
     fn the_piece_is_absent_until_networkmanager_answers() {
         let state = ConnectivityState::default();
@@ -205,7 +225,7 @@ mod tests {
         let cases = [
             (
                 NetSection::new(true, false, [row(NetKind::Wifi, NetState::Connected, "w")]),
-                Glance::Wifi(70),
+                Glance::Wifi,
             ),
             (
                 NetSection::new(
@@ -244,9 +264,91 @@ mod tests {
                 shapes.push((icon_name(&v), keys(&v).len()));
             });
         }
+        assert_eq!(shapes[0].0, Some("wifi"));
         assert_eq!(shapes[1].0, Some("link"));
         assert_eq!(shapes[2].0, Some("cloud"));
         assert_eq!(shapes[5].0, Some("unplug"));
+    }
+
+    #[test]
+    fn a_connected_wifi_shows_the_wifi_icon_in_text_hi() {
+        let state = state_with(NetSection::new(true, false, [wifi_at(95)]));
+        with_state(&state, |cx| {
+            let v = Network.bar(cx).expect("piece");
+            let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
+            assert_eq!(
+                glyph.kind,
+                ViewKind::Icon {
+                    key: celestina_paint::IconKey::Semantic("wifi"),
+                    tint: Some(Role::TextHi),
+                    size: 18.0,
+                }
+            );
+            assert!(glyph.children.is_empty());
+        });
+    }
+
+    #[test]
+    fn the_bar_does_not_show_signal_strength() {
+        let weak = state_with(NetSection::new(true, false, [wifi_at(5)]));
+        let strong = state_with(NetSection::new(true, false, [wifi_at(95)]));
+        let a = with_state(&weak, |cx| Network.bar(cx));
+        let b = with_state(&strong, |cx| Network.bar(cx));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn the_other_states_keep_their_tint() {
+        let cases = [
+            (
+                NetSection::new(true, false, [row(NetKind::Wifi, NetState::Connecting, "c")]),
+                "wifi",
+                Role::Accent,
+            ),
+            (
+                NetSection::new(
+                    true,
+                    false,
+                    [row(NetKind::Wifi, NetState::Disconnected, "d")],
+                ),
+                "wifi",
+                Role::TextFaint,
+            ),
+            (
+                NetSection::new(false, false, Vec::new()),
+                "unplug",
+                Role::TextFaint,
+            ),
+            (
+                NetSection::new(
+                    true,
+                    false,
+                    [row(NetKind::Ethernet, NetState::Connected, "e")],
+                ),
+                "link",
+                Role::TextHi,
+            ),
+            (
+                NetSection::new(true, false, [row(NetKind::Vpn, NetState::Connected, "v")]),
+                "cloud",
+                Role::TextHi,
+            ),
+        ];
+        for (section, name, role) in cases {
+            let state = state_with(section);
+            with_state(&state, |cx| {
+                let v = Network.bar(cx).expect("piece");
+                let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
+                assert_eq!(
+                    glyph.kind,
+                    ViewKind::Icon {
+                        key: celestina_paint::IconKey::Semantic(name),
+                        tint: Some(role),
+                        size: 18.0,
+                    }
+                );
+            });
+        }
     }
 
     #[test]

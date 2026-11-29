@@ -66,8 +66,8 @@ pub type NetworkWatcher = Box<dyn FnMut(Arc<AtomicBool>) -> Option<WatchGuard> +
 /// to two minutes); past this a later failure mark is not this join's.
 pub const JOIN_FOLLOW: Duration = Duration::from_secs(180);
 
-/// The signal steps kept: four bars of 25 each, as the piece and the page
-/// draw them (`island::pages::rows::signal_bars`).
+/// The signal steps kept: four bars of 25 each, as the page draws them
+/// (`island::pages::rows::signal_bars`).
 pub const SIGNAL_STEP: u8 = 25;
 
 /// `signal` (0..=100) rounded up to its bar step, so that 1..=25 is one bar

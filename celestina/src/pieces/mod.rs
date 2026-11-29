@@ -351,7 +351,8 @@ pub enum PieceAction {
 
 /// What a piece shows of itself when its sheet opens: the icon and the text
 /// that become the sheet's subtitle (CEL-D-008). The text is the very string
-/// the piece's bar view shows (one function per piece builds both); a piece
+/// the piece's bar view shows (one function per piece builds both), except
+/// the system monitor's, whose bar view draws meters (CEL-D-021); a piece
 /// with none leaves it `None` and the subtitle shows the menu's name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
@@ -869,6 +870,12 @@ mod key_tests {
                 let view = p.bar(cx).expect("a piece with text is drawn");
                 let mut shown = Vec::new();
                 texts(&view, &mut shown);
+                // The system load draws meters: its figures are the
+                // subtitle's alone.
+                if p.id().as_str() == crate::glance::SYSMON_PIECE {
+                    assert!(shown.is_empty(), "figures in the bar: {shown:?}");
+                    continue;
+                }
                 assert!(
                     shown.contains(&text),
                     "{:?}: {text:?} is not among {shown:?}",

@@ -4,7 +4,6 @@
 
 use celestina_paint::{Role, Theme};
 use celestina_ui::{view, Key, View};
-use taffy::JustifyContent;
 
 use crate::island::view::centred;
 
@@ -33,12 +32,4 @@ pub fn tap(theme: &Theme, key: Key, children: impl IntoIterator<Item = View>) ->
 #[must_use]
 pub fn icon(key: Key, name: &'static str, role: Role) -> View {
     view::icon(key, name, ICON).tint(role)
-}
-
-/// `inner` centred in a [`ICON`] square, for a glyph drawn from boxes.
-#[must_use]
-pub fn boxed(key: Key, inner: View) -> View {
-    let mut square = centred(view::row(key)).size(ICON, ICON);
-    square.style.justify_content = JustifyContent::CENTER;
-    square.child(inner)
 }

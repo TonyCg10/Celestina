@@ -1,0 +1,79 @@
+# CEL-D-021 exact change inventory
+
+Base revision	a61984f29146c4adb12d97597c71887d1431827a
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-ui/src/layout.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi.md
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/bar-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/capsule-before-after-6x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/capsule-menu-8x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/dots-before-after-6x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/fall-90-to-10-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/fill-ends-24x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/handles-before-after-8x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/loads-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/menus-1.25.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/menus-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/meters-8x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/meters-before-after-20x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/page-graph-mid-slide-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/preview-and-nest-1.25.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/preview-and-nest-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/wifi-states-1.5.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-021.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/connectivity/network.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/pieces/conn_glyph.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/network.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/sheet/subtitle.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	4b5f064661cdd1c62878a230129e9fe41cad58eef66cb8c8863aad5b1dfc5b22	celestina/Cargo.lock
+1	1	b94fcee6519f59d7665b3b75daba6a5c96a69cd67cf00f4e3dfc9ef6bdc1b27f	celestina/Cargo.toml
+7	5	71095433695428e6c341b896b5c2c7b3a71062f95549a3708feb395ca0086221	celestina/README.md
+38	0	947eff3c5729a006d4df70e9b779c2c18ef9f5ceea7bfc072df823ca48848363	celestina/VALIDATION.md
+111	3	707242b76f9ee88c9eb76db2960ecb4568f1cf6aff336025a8cce2e4d08711e1	celestina/crates/celestina-paint/src/backend.rs
+27	2	8f9d43841b7567b50e3a64c143d3268a003e7e3ffbb928ec6151cf095e68accc	celestina/crates/celestina-ui/src/layout.rs
+4	0	f0e47d757d1773e27a6bcaac07362edb6fd7db82b7e1cf0e77dd421bd1561acc	celestina/crates/celestina-ui/src/reconcile.rs
+2	0	d1b80c838be07af919cf7feb80356aec5d05dd801e97b2eaed96c59d3a25914e	celestina/crates/celestina-ui/src/tree.rs
+14	0	c31b32f7ea59fbb75dbcd261ced734b3cf2b52d2dec6ed57e4e1f9b99f127c21	celestina/crates/celestina-ui/src/view.rs
+257	0	4ff68ea6e3128a222721b73aeda4d2d70eace37d1598f0094b6197a073eeddb5	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi.md
+-	-	2a0b134d96579d147323f2873ea6f74b53cfef4d0059fcf0a4ba5d9247a27e0f	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/bar-1.5.png
+-	-	e7c3c96cc533a6f4aaf40c0b157310c759c43f4d6fbd46e7e1f70eecab2bbd3c	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/capsule-before-after-6x.png
+-	-	eb82433d06fe1ac8f62ea3c13d601671061ae18de190b400b7b4884778e311ac	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/capsule-menu-8x.png
+-	-	42da81fd6394f7ca067102a6f0b0cd9e9eeabfe91a77e331db78823092854f2d	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/dots-before-after-6x.png
+-	-	1e326aaf0925b8e8c9294b28f4a3bf7bac65a2ed46de6a2ef4459adfe3ceef67	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/fall-90-to-10-1.5.png
+-	-	17b3814e51ff1d36e9c812f902acaf3367e87a3b3434e7ab5223d27df428b2a7	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/fill-ends-24x.png
+-	-	86cfe351e57704b29d788843f7cb68c3e6d0a8513b4268b210352ce2016b6549	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/handles-before-after-8x.png
+-	-	1b0adcabcb2a958fe9b428a0d21805634f74ec091ffc93d435106e715e59daa8	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/loads-1.5.png
+-	-	b9579cec8556d32aed84b7cb13e9890f988249b7e62f24ff946067654e99321b	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/menus-1.25.jpg
+-	-	9eaaa319656eebc06d88bfbfea935a32398cd46d5e3534ca5e8560e5eebbbbdc	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/menus-1.5.jpg
+-	-	492eaf7ec9c547302e830ef22f000b9339320118252be4da510a89de7e2c0bb2	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/meters-8x.png
+-	-	57bd616230e2cd9e641db6ed120d7ee0dc8edbe73e062904e5dea20dcfa328fa	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/meters-before-after-20x.png
+-	-	0951d2050b54755e773eb0d753506a9742b7cee697e440c0c2607bd6969671e5	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/page-graph-mid-slide-1.5.png
+-	-	816521fa9b8b56f6ae8d98cbc50e375a723bb8cd62ca7127a5814b793333dc26	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/preview-and-nest-1.25.jpg
+-	-	9222ed4d5f55e5531b1c0aabc590775fed3ccc3cb3249810ec15756bee8dec67	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/preview-and-nest-1.5.jpg
+-	-	00f4d24c41729c299c2343703a150d959e25319f41d05b5f7fd6ea7a0db7f9af	celestina/docs/evidence/2026-11-28-cel-d-021-meters-wifi/wifi-states-1.5.png
+79	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-021.numstat.tsv
+1	0	b57a18aa6cbb16541b0ba173d630c3ee2ad6b8be76ef8aad144c7eadfb1779cb	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+2	2	bc160462d247abd23c25c8f7bd0bb1b6135aa3c341c9420b41232b287e4bebfb	celestina/src/connectivity/network.rs
+1	1	5c5f4e6fcedc5b64d83e8edbd514288aacad09a9fbea34c223872853d197871e	celestina/src/copy.rs
+0	9	88ee89d85f092a3b10dfed0954c491ab7236758c156de45b940adc912735a1bb	celestina/src/pieces/conn_glyph.rs
+8	1	e0b0ea88b423e5788997dc19452e3aa947c58258138421a4aa90121b6a47b465	celestina/src/pieces/mod.rs
+120	18	f82bd6f5a8b748614a894b70a346f6bbe4852347029a80979402fc8bc89ef39c	celestina/src/pieces/network.rs
+210	47	eb4b8b30751fe03db0edb01d6963a6c7aebcc348b4f9fb554b4dc0572a44abc4	celestina/src/pieces/sysmon.rs
+3	2	6f374be1109b1910ebc208fc8abeb8dfedd8f7488a012214323d7831cf2cb711	celestina/src/sheet/subtitle.rs
+1	0	2b63dec07b56148041698b88ce9b738143d2f781e8cda53e701d745cf2d900f3	docs/version-history.tsv

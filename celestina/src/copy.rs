@@ -511,7 +511,7 @@ pub fn month_title(year: i32, month: u8) -> String {
     format!("{head}{} de {year}", chars.as_str())
 }
 
-/// The bar's system meter ("CPU 23% · RAM 41%").
+/// The System menu's subtitle ("CPU 23% · RAM 41%").
 #[must_use]
 pub fn bar_sysmon(cpu: u8, ram: u8) -> String {
     format!("{SYSMON_CPU} {cpu}% · {SYSMON_RAM} {ram}%")

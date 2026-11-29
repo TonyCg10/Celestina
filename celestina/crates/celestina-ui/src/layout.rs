@@ -151,7 +151,8 @@ impl Tree {
     /// Starts the slide of every node the last `apply` moved: its offset
     /// jumps by how far it moved relative to its parent (whose own slide
     /// already carries it), from wherever it is drawn now, and eases back
-    /// to 0. Reduced motion makes it a step.
+    /// to 0. A still node, by its view or by [`Tree::slide_with`], starts
+    /// none. Reduced motion makes every slide a step.
     fn start_slides(&mut self) {
         let at = self.applied_at;
         let reduced = self.spatial();
@@ -171,7 +172,7 @@ impl Tree {
                 // Out of layout: its frozen rects did not move.
                 continue;
             }
-            let jumps = still.contains(&slot.key);
+            let jumps = slot.still || still.contains(&slot.key);
             let moved = slot.moved_from.take().map_or(parent_moved, |old| {
                 (old.x - slot.rect.x, old.y - slot.rect.y)
             });
@@ -556,6 +557,30 @@ mod tests {
         plain.apply(capsule(Some(0), 138.0), t0);
         plain.layout_measured(AVAILABLE, fake_measure);
         assert_eq!(plain.offset(id(&plain, cap), t0), (-38.0, 0.0));
+    }
+
+    #[test]
+    fn a_still_node_jumps_instead_of_sliding() {
+        let (moving, fixed) = (Key::named("moving"), Key::named("fixed"));
+        // Two 4 px bars standing on the floor of a 20 px column, `h` tall.
+        let bars = |h: f32| {
+            let bar = |key| view::col(key).absolute(0.0, 20.0 - h).size(4.0, h);
+            view::col(Key::named("root"))
+                .size(10.0, 20.0)
+                .child(bar(moving))
+                .child(bar(fixed).still())
+        };
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_secs(1);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(bars(2.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(bars(16.0), t1);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let (moving, fixed) = (id(&tree, moving), id(&tree, fixed));
+        assert_eq!(tree.painted_rect(fixed, t1), tree.rect(fixed));
+        // The control: without `still` the bar starts from where it was.
+        assert_eq!(tree.painted_rect(moving, t1).y, 18.0);
     }
 
     #[test]

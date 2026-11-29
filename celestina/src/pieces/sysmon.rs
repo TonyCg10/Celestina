@@ -1,23 +1,40 @@
-//! The System monitor piece: `CPU 23% · RAM 41%` in tabular figures, coloured
-//! by how loaded the busier meter is, and the System page. A click opens the
-//! page. With no reading (no `/proc`, or the monitor withdrew it) the piece
-//! is absent rather than showing zeros.
+//! The System monitor piece: the CPU and memory icons, each with a vertical
+//! meter coloured by how loaded its own figure is, and the System page. The
+//! bar shows no figure; the page sheet's subtitle reads `CPU 23% · RAM 41%`.
+//! A click opens the page. With no reading (no `/proc`, or the monitor
+//! withdrew it) the piece is absent rather than showing zeros.
 
-use celestina_paint::{Role, Weight};
+use celestina_paint::Role;
 use celestina_shell::glance::Load;
 use celestina_ui::{view, Key, View};
 
-use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
+use super::{
+    conn_glyph::ICON, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId,
+    PieceInput,
+};
 use crate::{
     copy, glance,
-    island::{
-        pages::sysmon::Sysmon as Page,
-        view::{centred, text_style},
-    },
+    island::{pages::sysmon::Sysmon as Page, view::centred},
 };
 
-/// The space around the text that still counts as the widget.
+/// The space around the groups that still counts as the widget.
 const HIT_PAD: f32 = 5.0;
+/// The space between the CPU group and the memory group.
+const GROUP_GAP: f32 = 8.0;
+/// The space between a group's icon and its meter.
+const ICON_GAP: f32 = 4.0;
+/// A meter's size and corner radius.
+const METER_W: f32 = 4.0;
+const METER_H: f32 = 14.0;
+const METER_RADIUS: f32 = 2.0;
+/// The least share of its track a meter fills, so that an idle one shows.
+const METER_FLOOR: f32 = 0.06;
+
+/// How tall a meter's fill is at `percent`: that share of the track, never
+/// under [`METER_FLOOR`] and never over the whole of it.
+fn fill_height(percent: u8) -> f32 {
+    METER_H * (f32::from(percent.min(100)) / 100.0).max(METER_FLOOR)
+}
 
 /// The System monitor piece.
 #[derive(Clone, Copy, Debug)]
@@ -27,9 +44,9 @@ fn widget_key() -> Key {
     Key::named("sysmon")
 }
 
-/// The colour of the readout at `load`: the theme's accent for an elevated
-/// meter and its danger colour for a critical one (the theme has no warning
-/// role).
+/// The colour of a meter's icon and fill at `load`: the theme's accent for an
+/// elevated meter and its danger colour for a critical one (the theme has no
+/// warning role).
 #[must_use]
 pub fn load_role(load: Load) -> Role {
     match load {
@@ -39,9 +56,33 @@ pub fn load_role(load: Load) -> Role {
     }
 }
 
-/// The readout the bar shows and the sheet's subtitle repeats.
+/// The readout the sheet's subtitle shows.
 fn text_of(reading: &crate::providers::sysmon::SysReading) -> String {
     copy::bar_sysmon(reading.cpu, reading.ram)
+}
+
+/// Group `slot` (0 CPU, 1 memory): `icon` beside a meter filled to
+/// `percent`, both in the colour of that value alone. The fill is a still
+/// node: a new reading is a step, and the fill never leaves its track's floor.
+fn group(slot: u64, icon: &'static str, percent: u8) -> View {
+    let role = load_role(Load::of(percent));
+    let height = fill_height(percent);
+    let fill = view::row(Key::indexed("sysmon-fill", slot))
+        .size(METER_W, height)
+        .absolute(0.0, METER_H - height)
+        .radius(METER_RADIUS)
+        .fill(role)
+        .still();
+    let track = view::row(Key::indexed("sysmon-track", slot))
+        .size(METER_W, METER_H)
+        .radius(METER_RADIUS)
+        .fill(Role::ControlFill)
+        .clip()
+        .child(fill);
+    centred(view::row(Key::indexed("sysmon-group", slot)))
+        .gap(ICON_GAP)
+        .child(view::icon(Key::indexed("sysmon-icon", slot), icon, ICON).tint(role))
+        .child(track)
 }
 
 impl Piece for Sysmon {
@@ -55,18 +96,17 @@ impl Piece for Sysmon {
 
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let reading = cx.sysmon?;
-        let role = load_role(Load::of(reading.cpu.max(reading.ram)));
+        let groups = centred(view::row(Key::named("sysmon-groups")))
+            .gap(GROUP_GAP)
+            .child(group(0, "cpu", reading.cpu))
+            .child(group(1, "memory-stick", reading.ram));
         Some(
             centred(view::row(widget_key()))
                 .padding(HIT_PAD)
                 .radius(cx.theme.radius_md)
                 .interactive()
                 .focusable()
-                .child(view::text(
-                    Key::named("sysmon-text"),
-                    &text_of(reading),
-                    text_style(cx.theme.type_scale.body, Weight::Regular, true, role),
-                )),
+                .child(groups),
         )
     }
 
@@ -92,8 +132,11 @@ impl Piece for Sysmon {
 
 #[cfg(test)]
 mod tests {
-    use celestina_paint::Theme;
-    use celestina_ui::ViewKind;
+    use std::time::{Duration, Instant};
+
+    use celestina_paint::{IconKey, Theme};
+    use celestina_ui::{NodeId, Tree, ViewKind};
+    use taffy::{Dimension, LengthPercentage, LengthPercentageAuto};
 
     use super::*;
     use crate::{
@@ -135,36 +178,156 @@ mod tests {
         assert!(with(None, |cx| Sysmon.bar(cx)).is_none());
     }
 
-    #[test]
-    fn the_widget_reads_cpu_and_ram_in_tabular_figures() {
-        let r = reading(23, 41);
-        let v = with(Some(&r), |cx| Sysmon.bar(cx)).expect("a widget");
-        assert_eq!(v.key, widget_key());
-        assert!(v.interactive && v.focusable);
-        let text = &v.children[0];
-        let ViewKind::Text { text, style, .. } = &text.kind else {
-            panic!("a text");
-        };
-        assert_eq!(text, "CPU 23% · RAM 41%");
-        assert!(style.tabular);
-        assert_eq!(style.role, Role::TextHi);
+    fn find(v: &View, key: Key) -> Option<&View> {
+        if v.key == key {
+            return Some(v);
+        }
+        v.children.iter().find_map(|c| find(c, key))
+    }
+
+    fn node(v: &View, name: &str, slot: u64) -> View {
+        find(v, Key::indexed(name, slot))
+            .unwrap_or_else(|| panic!("{name} {slot}"))
+            .clone()
+    }
+
+    fn widget(cpu: u8, ram: u8) -> View {
+        let r = reading(cpu, ram);
+        with(Some(&r), |cx| Sysmon.bar(cx)).expect("a widget")
+    }
+
+    fn any_text(v: &View) -> bool {
+        matches!(v.kind, ViewKind::Text { .. }) || v.children.iter().any(any_text)
     }
 
     #[test]
-    fn the_colour_follows_the_busier_meter() {
-        let role = |cpu, ram| {
-            let r = reading(cpu, ram);
-            let v = with(Some(&r), |cx| Sysmon.bar(cx)).expect("a widget");
-            let ViewKind::Text { style, .. } = &v.children[0].kind else {
-                panic!("a text");
-            };
-            style.role
-        };
-        assert_eq!(role(79, 79), Role::TextHi);
-        assert_eq!(role(80, 10), Role::Accent);
-        assert_eq!(role(10, 89), Role::Accent);
-        assert_eq!(role(10, 90), Role::Danger);
-        assert_eq!(role(100, 100), Role::Danger);
+    fn the_piece_shows_two_icons_with_meters_and_no_figure() {
+        let v = widget(23, 41);
+        assert_eq!(v.key, widget_key());
+        assert!(v.interactive && v.focusable);
+        assert!(!any_text(&v), "the bar shows no figure");
+        let groups = find(&v, Key::named("sysmon-groups")).expect("the groups");
+        assert_eq!(groups.style.gap.width, LengthPercentage::length(8.0));
+        for (slot, name) in [(0, "cpu"), (1, "memory-stick")] {
+            let group = node(&v, "sysmon-group", slot);
+            assert_eq!(group.style.gap.width, LengthPercentage::length(4.0));
+            assert_eq!(
+                node(&v, "sysmon-icon", slot).kind,
+                ViewKind::Icon {
+                    key: IconKey::Semantic(name),
+                    tint: Some(Role::TextHi),
+                    size: 18.0,
+                }
+            );
+            let track = node(&v, "sysmon-track", slot);
+            assert_eq!(track.style.size.width, Dimension::length(4.0));
+            assert_eq!(track.style.size.height, Dimension::length(14.0));
+            assert!(matches!(
+                track.kind,
+                ViewKind::Box { fill: Some(Role::ControlFill), radius, .. } if radius == 2.0
+            ));
+            assert!(track.clip);
+        }
+    }
+
+    #[test]
+    fn each_group_takes_the_colour_of_its_own_value() {
+        use Role::{Accent, Danger, TextHi};
+        for (cpu, ram, roles) in [
+            (79, 79, [TextHi, TextHi]),
+            (79, 80, [TextHi, Accent]),
+            (89, 90, [Accent, Danger]),
+            (90, 10, [Danger, TextHi]),
+            (100, 89, [Danger, Accent]),
+        ] {
+            let v = widget(cpu, ram);
+            for (slot, role) in (0..).zip(roles) {
+                let icon = node(&v, "sysmon-icon", slot);
+                assert!(
+                    matches!(icon.kind, ViewKind::Icon { tint, .. } if tint == Some(role)),
+                    "icon {slot} at {cpu}, {ram}: {:?}",
+                    icon.kind
+                );
+                let fill = node(&v, "sysmon-fill", slot);
+                assert!(
+                    matches!(fill.kind, ViewKind::Box { fill, radius, .. }
+                        if fill == Some(role) && radius == 2.0),
+                    "fill {slot} at {cpu}, {ram}: {:?}",
+                    fill.kind
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_meter_fills_to_its_percentage_with_a_six_percent_floor() {
+        for (percent, height) in [(0, 0.84), (6, 0.84), (50, 7.0), (100, 14.0), (255, 14.0)] {
+            let got = fill_height(percent);
+            assert!((got - height).abs() < 0.001, "{percent}: {got}");
+        }
+        let v = widget(0, 50);
+        for (slot, percent) in [(0, 0), (1, 50)] {
+            let fill = node(&v, "sysmon-fill", slot);
+            let height = fill_height(percent);
+            assert_eq!(fill.style.size.height, Dimension::length(height));
+            assert_eq!(
+                fill.style.inset.top,
+                LengthPercentageAuto::length(14.0 - height)
+            );
+        }
+    }
+
+    /// The node `name` of group `slot` in a laid-out tree.
+    fn laid(tree: &Tree, name: &str, slot: u64) -> NodeId {
+        tree.node_by_key(Key::indexed(name, slot))
+            .unwrap_or_else(|| panic!("{name} {slot}"))
+    }
+
+    fn lay_out(tree: &mut Tree, view: View, at: Instant) {
+        tree.apply(view, at);
+        tree.layout_measured((400.0, 40.0), |_, _, _| (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_laid_out_fills_stand_on_their_tracks() {
+        for (cpu, ram) in [(0, 23), (99, 100)] {
+            let mut tree = Tree::new(false, &Theme::dark());
+            lay_out(&mut tree, widget(cpu, ram), Instant::now());
+            let groups = tree
+                .node_by_key(Key::named("sysmon-groups"))
+                .expect("the groups");
+            assert_eq!(tree.rect(groups).w, 60.0);
+            for slot in 0..2 {
+                let track = tree.rect(laid(&tree, "sysmon-track", slot));
+                let fill = tree.rect(laid(&tree, "sysmon-fill", slot));
+                assert_eq!((track.w, track.h), (4.0, 14.0));
+                assert_eq!((fill.x, fill.w), (track.x, track.w));
+                assert_eq!(fill.y + fill.h, track.y + track.h, "at {cpu}, {ram}");
+                assert!(fill.y >= track.y, "{fill:?} above {track:?}");
+                assert!(fill.h >= 1.0, "{fill:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_falling_load_steps_the_meter() {
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_secs(10);
+        let mut tree = Tree::new(false, &Theme::dark());
+        lay_out(&mut tree, widget(90, 90), t0);
+        lay_out(&mut tree, widget(10, 10), t1);
+        for slot in 0..2 {
+            let fill = laid(&tree, "sysmon-fill", slot);
+            assert_eq!(tree.painted_rect(fill, t1), tree.rect(fill));
+        }
+        assert!(!tree.is_animating(t1), "a meter change is a step");
+    }
+
+    #[test]
+    fn the_menu_subtitle_keeps_both_figures() {
+        let r = reading(23, 41);
+        let face = with(Some(&r), |cx| Sysmon.face(cx)).expect("a face");
+        assert_eq!(face.text.as_deref(), Some("CPU 23% · RAM 41%"));
     }
 
     #[test]

@@ -15,7 +15,7 @@ use femtovg::renderer::OpenGl;
 use femtovg::rgb::FromSlice;
 use femtovg::{
     Canvas, CompositeOperation, DrawCommand, FillRule, GlyphDrawCommands, ImageFilter, ImageFlags,
-    ImageId, ImageSource, Paint, Path, PixelFormat, Quad, RenderTarget,
+    ImageId, ImageSource, Paint, Path, PixelFormat, Quad, RenderTarget, Solidity,
 };
 
 use crate::color::Color;
@@ -117,9 +117,24 @@ fn gradient_axis(x: f32, y0: f32, y1: f32) -> (f32, f32, f32, f32) {
     (x, y0, x, y1)
 }
 
+/// The tree's rounded rect: [`ShapePath::rounded`], marked `Solid`.
+///
+/// femtovg's own `rounded_rect` keeps a side whose length is `2r` (a pill, a
+/// circle, a 1 px meter fill) as a zero-length line. femtovg 0.27 never merges
+/// the repeated point, so the contour reads as concave (a full outward fringe)
+/// and the fringe at that point extrudes twice as far: the spike of CEL-D-021.
+/// `ShapePath::rounded` leaves such sides out, and `Solid` turns its clockwise
+/// contour into the winding femtovg treats as convex (half a fringe). A
+/// radius of zero, negative or NaN is a plain rect, as in femtovg.
 fn rounded(rect: Rect, radius: f32) -> Path {
-    let mut path = Path::new();
-    path.rounded_rect(rect.x, rect.y, rect.w, rect.h, radius.max(0.0));
+    if radius.is_nan() || radius <= 0.0 {
+        let mut path = Path::new();
+        path.rect(rect.x, rect.y, rect.w, rect.h);
+        return path;
+    }
+    // An infinite radius asks for the largest corner, which the clamp gives.
+    let mut path = fv_path(&ShapePath::rounded(rect, radius.min(f32::MAX)));
+    path.solidity(Solidity::Solid);
     path
 }
 
@@ -732,6 +747,8 @@ fn page_placement(q: &GlyphQuad) -> Option<Rect> {
 
 #[cfg(test)]
 mod tests {
+    use femtovg::Verb;
+
     use super::*;
     use crate::theme::{Role, Theme};
 
@@ -756,6 +773,97 @@ mod tests {
             ]
         );
         assert!(ops(&ShapePath::new()).is_empty());
+    }
+
+    /// The femtovg verbs of `path` as [`PathOp`]s, and whether a `Solid`
+    /// verb closes it.
+    fn verbs(path: &Path) -> (Vec<PathOp>, bool) {
+        let mut out = Vec::new();
+        let mut solid = false;
+        for verb in path.verbs() {
+            match verb {
+                Verb::MoveTo(x, y) => out.push(PathOp::Move(x, y)),
+                Verb::LineTo(x, y) => out.push(PathOp::Line(x, y)),
+                Verb::BezierTo(a, b, c, d, x, y) => out.push(PathOp::Bezier(a, b, c, d, x, y)),
+                Verb::Close => out.push(PathOp::Close),
+                Verb::Solid => solid = true,
+                Verb::Hole => panic!("a hole in a rounded rect"),
+            }
+        }
+        (out, solid)
+    }
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn the_tree_rounded_rect_is_the_shape_path_one_marked_solid() {
+        // A 1 px meter fill (h = 2r after the clamp), a pill, a circle and a
+        // card: every one is `ShapePath::rounded`, so no side of zero length
+        // reaches femtovg, and `Solid` makes femtovg wind it as convex.
+        for (r, radius) in [
+            (rect(10.0, 23.16, 4.0, 0.84), 2.0),
+            (rect(0.0, 0.0, 120.0, 40.0), 20.0),
+            (rect(5.0, 5.0, 8.0, 8.0), 4.0),
+            (rect(0.0, 0.0, 300.0, 200.0), 12.0),
+        ] {
+            let (got, solid) = verbs(&rounded(r, radius));
+            assert_eq!(got, ops(&ShapePath::rounded(r, radius)), "{r:?}");
+            assert!(solid, "{r:?}");
+        }
+        let dot = rect(5.0, 5.0, 8.0, 8.0);
+        assert_eq!(
+            verbs(&rounded(dot, f32::INFINITY)).0,
+            ops(&ShapePath::rounded(dot, 4.0))
+        );
+    }
+
+    #[test]
+    fn a_short_meter_fill_has_no_zero_length_side() {
+        let (got, _) = verbs(&rounded(rect(10.0, 23.16, 4.0, 0.84), 2.0));
+        let mut at = (0.0, 0.0);
+        for op in &got {
+            match *op {
+                PathOp::Move(x, y) => at = (x, y),
+                PathOp::Line(x, y) => {
+                    let len = (x - at.0).hypot(y - at.1);
+                    assert!(len >= 0.01, "line of {len} to {x},{y} in {got:?}");
+                    at = (x, y);
+                }
+                PathOp::Bezier(.., x, y) => at = (x, y),
+                PathOp::Close => {}
+            }
+        }
+        // Top side, two end caps of two quarter cubics each, bottom side.
+        let lines = got
+            .iter()
+            .filter(|op| matches!(op, PathOp::Line(..)))
+            .count();
+        let cubics = got
+            .iter()
+            .filter(|op| matches!(op, PathOp::Bezier(..)))
+            .count();
+        assert_eq!((lines, cubics), (2, 4), "{got:?}");
+    }
+
+    #[test]
+    fn a_square_cornered_tree_rect_is_a_plain_rect() {
+        for radius in [0.0, -3.0, f32::NAN] {
+            let (got, solid) = verbs(&rounded(rect(1.0, 2.0, 30.0, 4.0), radius));
+            assert_eq!(
+                got,
+                vec![
+                    PathOp::Move(1.0, 2.0),
+                    PathOp::Line(1.0, 6.0),
+                    PathOp::Line(31.0, 6.0),
+                    PathOp::Line(31.0, 2.0),
+                    PathOp::Close,
+                ],
+                "{radius}"
+            );
+            assert!(!solid, "{radius}");
+        }
     }
 
     #[test]

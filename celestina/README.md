@@ -35,11 +35,13 @@ in [the handover note](docs/handover.md).
 - The glance pieces `sysmon`, `weather` and `clock` are in no default zone.
   Place them by id in the `bar` zones of `~/.config/celestina/shell.json`,
   for example `{"bar": {"end": ["sysmon", "weather", "clock", "tray"]}}`
-  (zones are `start`, `centre` and `end`). `sysmon` shows `CPU n% · RAM m%`,
-  coloured at 80 % and 90 %, and opens the Sistema page; `clock` shows the
-  short date and opens the Reloj page (a Monday-first month calendar with
-  Previous, Today and Next, and the weather reading); `weather` shows the
-  temperature and opens the Reloj page, and is absent without a fresh reading.
+  (zones are `start`, `centre` and `end`). `sysmon` shows the CPU and memory
+  icons, each with a vertical meter, coloured from its own value at 80 % and
+  at 90 % (the figures are in its menu's subtitle), and opens the Sistema
+  page; `clock` shows the short date and opens the Reloj page (a Monday-first
+  month calendar with Previous, Today and Next, and the weather reading);
+  `weather` shows the temperature and opens the Reloj page, and is absent
+  without a fresh reading.
   The Spanish condition words are fixed by Open-Meteo's code:
 
   | Code | Words shown |

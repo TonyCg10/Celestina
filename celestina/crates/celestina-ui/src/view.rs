@@ -71,6 +71,11 @@ pub struct View {
     /// subtree; a change turns on the open spring (the theme's slow step
     /// with the overshoot easing), or at once under reduced motion.
     pub rotation: f32,
+    /// Drawn at its new place at once when a reconciliation moves it;
+    /// ancestors' slides still carry it. Meant for a node with nothing
+    /// inside it: under a sliding ancestor, what it holds would be carried
+    /// twice.
+    pub still: bool,
     pub children: Vec<View>,
 }
 
@@ -87,6 +92,7 @@ impl View {
             clip: false,
             opacity: 1.0,
             rotation: 0.0,
+            still: false,
             children: Vec::new(),
         }
     }
@@ -218,6 +224,14 @@ impl View {
     /// angle is none).
     pub fn rotate(mut self, degrees: f32) -> View {
         self.rotation = if degrees.is_finite() { degrees } else { 0.0 };
+        self
+    }
+
+    /// The node jumps to the place a reconciliation moves it to instead of
+    /// sliding there ([`View::still`]); a size that changes at once, such as
+    /// a meter's fill, then never floats away from its floor.
+    pub fn still(mut self) -> View {
+        self.still = true;
         self
     }
 

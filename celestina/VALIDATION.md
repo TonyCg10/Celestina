@@ -442,6 +442,9 @@ None has been run and none is closed by an agent.
 - **Status:** pending
 - **Related implementation:** CEL-2-K (the `sysmon` piece and the Sistema
   page)
+- **Note:** since CEL-D-021 the bar shows two icons with meters instead of
+  `CPU n% · RAM m%`; read the figures in the menu's subtitle, and expect each
+  group to take its own colour (see `VAL-CEL-D-021`)
 - **Requires:** the author's niri session with the deployed shell; `"sysmon"`
   added to a zone of `bar` in `~/.config/celestina/shell.json`; Hematita or any
   other monitor to compare against; a way to load the CPU (a stress run)
@@ -590,6 +593,8 @@ None has been run and none is closed by an agent.
 - **Related implementation:** CEL-2-F (the network worker over
   `cuprita-core`'s NetworkManager client, the network piece and the `network`
   page)
+- **Note:** since CEL-D-021 a connected Wi-Fi's piece shows the `wifi` icon;
+  compare the signal bars on the page's rows only (see `VAL-CEL-D-021`)
 - **Requires:** the deployed shell started by hand in the author's niri
   session; `network` placed in `bar.end` of
   `~/.config/celestina/shell.json` (the piece has no duty of its own);
@@ -2136,6 +2141,9 @@ None has been run and none is closed by an agent.
   before the piece and moves inward only as far as it must to stay inside the
   capsule's span; a start capsule's window ends 16 px after the piece by the
   same rule; a piece at the capsule's outer end keeps the old place)
+- **Note:** since CEL-D-021 the system load piece has no digits; open the
+  first piece's menu as written, and for the width change use a battery or
+  level digit
 - **Requires:** the deployed shell after the landing of CEL-D-017 and a layout
   whose end capsule holds the system load (CPU, RAM) first, then network,
   Bluetooth, volume and the session (power) piece last, and whose start capsule
@@ -2355,3 +2363,33 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-020](docs/evidence/2026-11-28-cel-d-020-hit-cells.md)
+
+## VAL-CEL-D-021 — The system load meters and the Wi-Fi icon
+
+- **Status:** pending
+- **Related implementation:** CEL-D-021 (the system load piece draws the CPU
+  and memory icons, each with a vertical meter in the colour of its own value,
+  instead of text; a connected Wi-Fi's piece draws the `wifi` icon instead of
+  signal bars)
+- **Requires:** the deployed shell after the landing of CEL-D-021, `sysmon`
+  and `network` in a zone of `bar`, a Wi-Fi connection and a way to load the
+  CPU (a stress run)
+- **Procedure:** read the two groups of the system load piece at rest. Load the
+  CPU above 80 % and then above 90 %, and let it fall. Open the system menu and
+  compare the figures in its subtitle with the meters. Look at the network
+  piece with Wi-Fi connected, with Wi-Fi disconnected and with Wi-Fi off. With
+  Wi-Fi connected again, open the network menu. Press both pieces and their
+  neighbours. Look closely at the workspace dots and pill, the slider handles
+  and the switch knobs: since the fill fix they draw about half a device px
+  slimmer at the edge, without the points they had at top, bottom and sides
+- **Pass condition:** the bar shows two icons with meters and no figure; only
+  the loaded group turns blue from 80 % and red from 90 %; a meter moves in one
+  step about every 10 s, without sliding; the menu's subtitle has both figures;
+  a connected Wi-Fi shows the same arcs in the bar as in its menu's subtitle,
+  disconnected shows them faint and off shows the unplugged icon; the page's
+  rows keep their signal bars; the 4 px meters read sharp on each monitor's
+  scale; both pieces are as easy to hit as their neighbours; dots, pills and
+  handles read round and even, not thinner than wanted
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-021](docs/evidence/2026-11-28-cel-d-021-meters-wifi.md)

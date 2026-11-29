@@ -86,6 +86,8 @@ pub(crate) struct Slot {
     /// Degrees clockwise about the node's centre: the view's rotation, which
     /// turns on the open spring when it changes.
     pub rotation: Animated,
+    /// The view's [`crate::View::still`]: a move starts no slide.
+    pub still: bool,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.
