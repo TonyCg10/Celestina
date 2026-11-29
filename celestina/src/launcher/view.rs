@@ -132,12 +132,6 @@ pub fn clear_key() -> Key {
     Key::named("launcher-clear")
 }
 
-/// The hold-Backspace sweep in the pill.
-#[must_use]
-pub fn sweep_key() -> Key {
-    Key::named("launcher-sweep")
-}
-
 /// The calculator's row, always the first: its own node, so it enters and
 /// leaves with its own entrance.
 #[must_use]
@@ -247,19 +241,6 @@ impl ListScroll {
         }
     }
 }
-
-/// The wash that sweeps the query away while Backspace is held: it grows
-/// from the text's end towards its start.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sweep {
-    /// 0 (just started) to 1 (the whole text).
-    pub progress: f32,
-    /// The text's end, logical px from the field's left edge.
-    pub text_end: f32,
-}
-
-/// The wash's distance from the pill's top and bottom.
-const SWEEP_INSET: f32 = 10.0;
 
 /// The card's logical size with `theme` over `source`: the card's width;
 /// the field, the tab row (the launcher only) and the area of eight rows,
@@ -397,26 +378,18 @@ pub fn launcher(
     theme: &Theme,
     state: &LauncherState,
     surface: (f32, f32),
-    sweep: Option<Sweep>,
     scroll: &ListScroll,
 ) -> View {
     let at = card_rect(surface, card_size(theme, &state.source));
     view::col(surface_key())
         .size(surface.0, surface.1)
-        .child(card(fit, theme, state, sweep, scroll).absolute(at.x, at.y))
+        .child(card(fit, theme, state, scroll).absolute(at.x, at.y))
 }
 
-/// The card for `state` in `theme`, with the `sweep` over the query while
-/// there is one (the launcher of applications only) and the list scrolled
-/// as `scroll` says; `fit` cuts the grid's names to their cells.
+/// The card for `state` in `theme`, with the list scrolled as `scroll`
+/// says; `fit` cuts the grid's names to their cells.
 #[must_use]
-pub fn card(
-    fit: Fit<'_>,
-    theme: &Theme,
-    state: &LauncherState,
-    sweep: Option<Sweep>,
-    scroll: &ListScroll,
-) -> View {
+pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScroll) -> View {
     let (w, h) = card_size(theme, &state.source);
     let (placeholder, note) = match &state.source {
         Source::Apps => (copy::LAUNCHER_PLACEHOLDER, None),
@@ -444,17 +417,6 @@ pub fn card(
             .grow(),
         );
     let apps = matches!(state.source, Source::Apps);
-    if let Some(sweep) = sweep.filter(|_| apps) {
-        // First, so the text and the glyphs draw over it.
-        let text_end = sweep.text_end.max(0.0);
-        let width = text_end * sweep.progress.clamp(0.0, 1.0);
-        let field_left = theme.spacing.lg + SEARCH_ICON + theme.spacing.sm;
-        let wash = view::col(sweep_key())
-            .size(width, theme.top_bar - 2.0 * SWEEP_INSET)
-            .fill(Role::AccentSoft)
-            .absolute(field_left + text_end - width, SWEEP_INSET);
-        pill.children.insert(0, wash);
-    }
     if apps {
         pill = pill.child(clear_button(!state.query.text().is_empty()));
     }
@@ -926,7 +888,7 @@ mod tests {
         let (_, state) = many(30);
         assert_eq!(state.rows.len(), 30);
         let scroll = scrolled(&theme, &state, 0.0, false);
-        let v = card(&mut whole, &theme, &state, None, &scroll);
+        let v = card(&mut whole, &theme, &state, &scroll);
         let a = area(&v);
         assert!(a.clip, "the area clips");
         assert_eq!(
@@ -961,7 +923,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, offset, true),
         );
         let keys: Vec<_> = rows_of(&v).iter().map(|r| r.key).collect();
@@ -990,7 +951,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 0.0, false),
         );
         let first = &rows_of(&v)[0];
@@ -1007,7 +967,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 0.0, true),
         );
         let thumb = area(&v)
@@ -1039,7 +998,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 0.0, false),
         );
         let thumb = area(&hidden)
@@ -1050,13 +1008,7 @@ mod tests {
         assert_eq!(thumb.opacity, 0.0);
 
         let (_, few) = many(5);
-        let v = card(
-            &mut whole,
-            &theme,
-            &few,
-            None,
-            &scrolled(&theme, &few, 0.0, true),
-        );
+        let v = card(&mut whole, &theme, &few, &scrolled(&theme, &few, 0.0, true));
         assert!(area(&v).children.iter().all(|c| c.key != thumb_key()));
         assert!(!area(&v).interactive, "nothing to scroll: no wheel target");
     }
@@ -1083,7 +1035,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 0.0, true),
         );
         assert_eq!(rows_of(&v).len(), 8);
@@ -1098,7 +1049,7 @@ mod tests {
         let surface = (2560.0, 1440.0);
         let mut tree = Tree::new(false, &theme);
         tree.apply(
-            launcher(&mut whole, &theme, &state, surface, None, &scroll),
+            launcher(&mut whole, &theme, &state, surface, &scroll),
             Instant::now(),
         );
         tree.layout_measured(surface, fake_measure);
@@ -1134,14 +1085,7 @@ mod tests {
         let surface = (2560.0, 1440.0);
         let at = card_rect(surface, size);
         tree.apply(
-            launcher(
-                &mut whole,
-                &theme,
-                &state,
-                surface,
-                None,
-                &ListScroll::default(),
-            ),
+            launcher(&mut whole, &theme, &state, surface, &ListScroll::default()),
             t0,
         );
         tree.layout_measured(surface, fake_measure);
@@ -1180,14 +1124,7 @@ mod tests {
         }
         state.set_query("ab", &index);
         tree.apply(
-            launcher(
-                &mut whole,
-                &theme,
-                &state,
-                surface,
-                None,
-                &ListScroll::default(),
-            ),
+            launcher(&mut whole, &theme, &state, surface, &ListScroll::default()),
             t0,
         );
         tree.layout_measured(surface, fake_measure);
@@ -1196,7 +1133,7 @@ mod tests {
             Some("ab".to_owned())
         );
         // One answer now; the rows that left fade out in the tree.
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(rows_of(&v).len(), 1);
     }
 
@@ -1207,7 +1144,7 @@ mod tests {
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
         state.set_query("a", &index);
         state.move_selection(1);
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let rows = rows_of(&v);
         let fills: Vec<_> = rows
             .iter()
@@ -1250,7 +1187,7 @@ mod tests {
         let theme = Theme::dark();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
         state.set_query("/zzz", &[]);
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let rows = rows_of(&v);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].key, Key::named("launcher-empty"));
@@ -1277,13 +1214,7 @@ mod tests {
             link: Link::Live,
         });
         assert_eq!(
-            note_text(&card(
-                &mut whole,
-                &theme,
-                &empty,
-                None,
-                &ListScroll::default()
-            )),
+            note_text(&card(&mut whole, &theme, &empty, &ListScroll::default())),
             copy::SELECTOR_NO_WINDOWS
         );
         for link in [Link::Absent, Link::Refused, Link::Unavailable] {
@@ -1292,13 +1223,7 @@ mod tests {
                 link,
             });
             assert_eq!(
-                note_text(&card(
-                    &mut whole,
-                    &theme,
-                    &gone,
-                    None,
-                    &ListScroll::default()
-                )),
+                note_text(&card(&mut whole, &theme, &gone, &ListScroll::default())),
                 copy::SELECTOR_UNAVAILABLE,
                 "{link:?}"
             );
@@ -1315,13 +1240,7 @@ mod tests {
         });
         some.set_query("zzz", &[]);
         assert_eq!(
-            note_text(&card(
-                &mut whole,
-                &theme,
-                &some,
-                None,
-                &ListScroll::default()
-            )),
+            note_text(&card(&mut whole, &theme, &some, &ListScroll::default())),
             copy::LAUNCHER_EMPTY
         );
     }
@@ -1348,7 +1267,7 @@ mod tests {
             ],
             link: Link::Live,
         });
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let rows = rows_of(&v);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.interactive));
@@ -1384,7 +1303,7 @@ mod tests {
         let index = [entry("aa", "Aa")];
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
         let pill = |state: &LauncherState| {
-            card(&mut whole, &theme, state, None, &ListScroll::default())
+            card(&mut whole, &theme, state, &ListScroll::default())
                 .children
                 .remove(0)
         };
@@ -1428,54 +1347,6 @@ mod tests {
             .all(|c| c.key != clear_key()));
     }
 
-    #[test]
-    fn the_sweep_is_a_wash_that_grows_from_the_texts_end_inside_the_pill() {
-        let theme = Theme::dark();
-        let state = LauncherState::new(std::collections::HashMap::new(), None);
-        let sweep = Sweep {
-            progress: 0.5,
-            text_end: 120.0,
-        };
-        let v = card(
-            &mut whole,
-            &theme,
-            &state,
-            Some(sweep),
-            &ListScroll::default(),
-        );
-        let node = v.children[0]
-            .children
-            .iter()
-            .find(|c| c.key == sweep_key())
-            .expect("the pill holds the sweep");
-        let field_left = theme.spacing.lg + SEARCH_ICON + theme.spacing.sm;
-        assert!(matches!(
-            node.kind,
-            ViewKind::Box {
-                fill: Some(Role::AccentSoft),
-                ..
-            }
-        ));
-        assert_eq!(node.style.position, taffy::Position::Absolute);
-        assert_eq!(node.style.size.width, taffy::Dimension::length(60.0));
-        assert_eq!(node.style.size.height, taffy::Dimension::length(28.0));
-        assert_eq!(node.style.inset.top, LengthPercentageAuto::length(10.0));
-        assert_eq!(
-            node.style.inset.left,
-            LengthPercentageAuto::length(field_left + 120.0 - 60.0),
-            "the right edge stays at the text's end"
-        );
-        assert!(!node.interactive);
-        let first = &v.children[0].children[0];
-        assert_eq!(first.key, sweep_key(), "under the text: the first child");
-
-        let none = card(&mut whole, &theme, &state, None, &ListScroll::default());
-        assert!(none.children[0]
-            .children
-            .iter()
-            .all(|c| c.key != sweep_key()));
-    }
-
     fn calc_state(copied: bool) -> LauncherState {
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
         state.set_query("2*(3+4)^2", &[]);
@@ -1490,7 +1361,6 @@ mod tests {
             &mut whole,
             &theme,
             &calc_state(false),
-            None,
             &ListScroll::default(),
         );
         let row = &rows_of(&v)[0];
@@ -1553,7 +1423,6 @@ mod tests {
             &mut whole,
             &theme,
             &calc_state(true),
-            None,
             &ListScroll::default(),
         );
         let row = &rows_of(&v)[0];
@@ -1616,13 +1485,7 @@ mod tests {
         let theme = Theme::dark();
         assert_eq!(card_size(&theme, &Source::Apps), (560.0, 444.0));
         assert_eq!(card_size(&theme, &bubbles_state().source), (560.0, 400.0));
-        let v = card(
-            &mut whole,
-            &theme,
-            &bubbles_state(),
-            None,
-            &ListScroll::default(),
-        );
+        let v = card(&mut whole, &theme, &bubbles_state(), &ListScroll::default());
         assert!(
             find(&v, tabs_key()).is_none(),
             "the selector has no tab row"
@@ -1633,7 +1496,7 @@ mod tests {
     fn the_tab_row_holds_a_tab_per_visible_tab_then_the_view_button() {
         let theme = Theme::dark();
         let (_, state) = many(3);
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let row = find(&v, tabs_key()).expect("the launcher has a tab row");
         assert_eq!(row.style.size.height, taffy::Dimension::length(36.0));
         let keys: Vec<_> = row.children.iter().map(|c| c.key).collect();
@@ -1652,7 +1515,7 @@ mod tests {
         assert!(button.interactive);
         assert_eq!(icon_name(&button.children[0]), "view-grid");
         let grid = gridded(3);
-        let v = card(&mut whole, &theme, &grid, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &grid, &ListScroll::default());
         let button = find(&v, view_button_key()).expect("view button");
         assert_eq!(icon_name(&button.children[0]), "view-list");
     }
@@ -1662,7 +1525,7 @@ mod tests {
         let theme = Theme::dark();
         let (_, state) = many(3);
         assert_eq!(state.tab, Tab::All);
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let tabs = &find(&v, tabset_key()).expect("tab set").children;
         let (recent, all) = (&tabs[0], &tabs[1]);
         assert!(matches!(
@@ -1705,11 +1568,11 @@ mod tests {
     fn a_typed_query_dims_the_tabs_but_not_the_view_button() {
         let theme = Theme::dark();
         let (index, mut state) = many(3);
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(find(&v, tabset_key()).expect("set").opacity, 1.0);
         state.set_query("to", &index);
         assert!(state.searching());
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(find(&v, tabset_key()).expect("set").opacity, 0.45);
         assert_eq!(find(&v, view_button_key()).expect("button").opacity, 1.0);
     }
@@ -1718,9 +1581,8 @@ mod tests {
     fn the_content_node_is_keyed_by_the_tab_and_the_layout_not_by_the_query() {
         let theme = Theme::dark();
         let (index, mut state) = many(3);
-        let key = |s: &LauncherState| {
-            content(&card(&mut whole, &theme, s, None, &ListScroll::default())).key
-        };
+        let key =
+            |s: &LauncherState| content(&card(&mut whole, &theme, s, &ListScroll::default())).key;
         let all = key(&state);
         assert_eq!(all, content_key(Tab::All, false));
         state.set_query("to", &index);
@@ -1731,7 +1593,7 @@ mod tests {
         state.view = ListView::Grid;
         assert_eq!(key(&state), content_key(Tab::All, true));
         assert!(find(
-            &card(&mut whole, &theme, &state, None, &ListScroll::default()),
+            &card(&mut whole, &theme, &state, &ListScroll::default()),
             inner_key()
         )
         .is_some());
@@ -1743,7 +1605,7 @@ mod tests {
         let state = gridded(14);
         assert!(use_grid(&state));
         let scroll = scrolled(&theme, &state, 0.0, false);
-        let v = card(&mut whole, &theme, &state, None, &scroll);
+        let v = card(&mut whole, &theme, &state, &scroll);
         let cells = rows_of(&v);
         assert_eq!(cells.len(), 14);
         let width = LAUNCHER_W - 2.0 * theme.spacing.md;
@@ -1795,7 +1657,7 @@ mod tests {
             asked = width;
             fit_end(s, width, |t| t.chars().count() as f32 * 10.0)
         };
-        let v = card(&mut fit, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut fit, &theme, &state, &ListScroll::default());
         let ViewKind::Text { text, .. } = &rows_of(&v)[0].children[1].kind else {
             panic!("the name is text");
         };
@@ -1833,7 +1695,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 0.0, false),
         );
         let items = rows_of(&v);
@@ -1873,7 +1734,7 @@ mod tests {
         state.set_query("/", &[]);
         assert!(state.rows.iter().all(|r| matches!(r, Row::Switch(_))));
         assert!(!use_grid(&state));
-        let v = card(&mut whole, &theme, &state, None, &ListScroll::default());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(
             rows_of(&v)[0].style.size.height,
             taffy::Dimension::length(theme.row_height)
@@ -1909,7 +1770,6 @@ mod tests {
             &mut whole,
             &theme,
             &state,
-            None,
             &scrolled(&theme, &state, 800.0, true),
         );
         let keys: Vec<_> = rows_of(&v).iter().map(|c| c.key).collect();
@@ -1926,9 +1786,8 @@ mod tests {
         state.update(&[entry("aa", "Aa")]);
         assert_eq!(state.tab, Tab::Recent);
         assert!(state.rows.is_empty());
-        let text = |s: &LauncherState| {
-            note_text(&card(&mut whole, &theme, s, None, &ListScroll::default()))
-        };
+        let text =
+            |s: &LauncherState| note_text(&card(&mut whole, &theme, s, &ListScroll::default()));
         assert_eq!(text(&state), copy::LAUNCHER_RECENT_EMPTY);
         state.set_query("zzz", &[entry("aa", "Aa")]);
         assert_eq!(text(&state), copy::LAUNCHER_EMPTY);

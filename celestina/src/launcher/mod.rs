@@ -61,7 +61,6 @@ use crate::island::state::SILHOUETTE_STEP;
 /// The launcher's layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-overlay";
 
-const XKB_KEY_BACKSPACE: u32 = 0xff08;
 const XKB_KEY_TAB: u32 = 0xff09;
 const XKB_KEY_ISO_LEFT_TAB: u32 = 0xfe20;
 const XKB_KEY_DELETE: u32 = 0xffff;
@@ -73,34 +72,6 @@ const XKB_KEY_LOWER_G: u32 = 0x67;
 const XKB_KEY_UPPER_G: u32 = 0x47;
 const XKB_KEY_LOWER_V: u32 = 0x76;
 const XKB_KEY_UPPER_V: u32 = 0x56;
-
-/// How long a held Backspace sweeps the query before it empties it.
-pub const SWEEP: Duration = Duration::from_millis(450);
-
-/// How long Backspace must stay down before the sweep starts: niri's default
-/// key-repeat delay, so the hold feels like the start of a repeat. The
-/// launcher times the hold itself so the sweep does not wait on the
-/// compositor's delay; a repeat that arrives first starts it at once.
-pub const HOLD_DELAY: Duration = Duration::from_millis(600);
-
-/// The state of a Backspace press (design §5.3): the first press deletes one
-/// grapheme as the field does; held for [`HOLD_DELAY`] (or repeated), with
-/// text left to sweep, it starts the sweep, which empties the query at its
-/// end unless the key is released first.
-#[derive(Clone, Copy, Debug)]
-enum Hold {
-    Idle,
-    /// A plain Backspace went down at `since` and is not released.
-    Pressed {
-        since: Instant,
-    },
-    /// Backspace went down during a composition: until it is released it
-    /// edits as the field does and never sweeps.
-    Blocked,
-    Sweeping {
-        since: Instant,
-    },
-}
 
 /// How long the launcher stays open after the calculator's result is copied,
 /// so the row can say "Copied" before it closes.
@@ -172,8 +143,6 @@ pub struct Launcher {
     stale: bool,
     /// The keyboard moved the selection: the selected row shows the ring.
     keyboard_moved: bool,
-    /// The hold-Backspace sweep (the launcher of applications only).
-    hold: Hold,
     /// The clipboard duty runs, so the calculator row can copy.
     can_copy: bool,
     /// When the result was copied; the launcher finishes [`COPY_CLOSE`]
@@ -189,9 +158,9 @@ pub struct Launcher {
     /// The next layout moves the column at once (the wheel, a new answer)
     /// instead of sliding it.
     jump_next: bool,
-    /// The grid's names cut to their cells, by name and width, so a rebuild
-    /// (each frame of the sweep) measures none twice. Emptied when the theme
-    /// changes and when it outgrows [`NAMES_KEPT`].
+    /// The grid's names cut to their cells, by name and width, so each
+    /// rebuild measures none twice. Emptied when the theme changes and when it
+    /// outgrows [`NAMES_KEPT`].
     names: HashMap<(String, u32), String>,
 }
 
@@ -248,7 +217,6 @@ impl Launcher {
                 theme,
                 &state,
                 (0.0, 0.0),
-                None,
                 &view::ListScroll::default(),
             ),
             Instant::now(),
@@ -276,7 +244,6 @@ impl Launcher {
             state,
             stale: false,
             keyboard_moved: false,
-            hold: Hold::Idle,
             can_copy: false,
             copied_at: None,
             finished: false,
@@ -366,15 +333,9 @@ impl Launcher {
 
     /// Draws one frame: the card, the selected row's ring once the keyboard
     /// moved it, the blur and input regions, the caret for the input method.
-    pub fn frame(
-        &mut self,
-        cx: &mut FrameCx<'_>,
-        painter: &mut Painter,
-        reduced: bool,
-        index: &[DesktopEntry],
-    ) {
+    pub fn frame(&mut self, cx: &mut FrameCx<'_>, painter: &mut Painter, reduced: bool) {
         let now = cx.now;
-        let sweep_due = self.advance(now, index);
+        let due = self.advance(now);
         self.tree.set_reduced_motion(reduced);
         if painter.theme() != &self.theme {
             self.theme = painter.theme().clone();
@@ -404,7 +365,7 @@ impl Launcher {
         if let Some(caret) = self.caret() {
             cx.ctl.set_text_input_rect(caret);
         }
-        if sweep_due || self.tree.is_animating(now) {
+        if due || self.tree.is_animating(now) {
             cx.ctl.request_redraw();
         }
     }
@@ -424,12 +385,12 @@ impl Launcher {
     }
 
     /// Moves the launcher's timed parts to `now`: the wait after a copy
-    /// and the hold-Backspace sweep. Returns whether another frame is due
+    /// and the scroll bar's linger. Returns whether another frame is due
     /// for either.
-    fn advance(&mut self, now: Instant, index: &[DesktopEntry]) -> bool {
+    fn advance(&mut self, now: Instant) -> bool {
         let copying = self.advance_copy(now);
         let lingering = self.advance_thumb(now);
-        self.advance_sweep(now, index) || copying || lingering
+        copying || lingering
     }
 
     /// While the scroll bar lingers a frame is due; once [`THUMB_LINGER`]
@@ -514,60 +475,6 @@ impl Launcher {
         true
     }
 
-    /// Moves the hold-Backspace sweep to `now`: the view is rebuilt while it
-    /// runs, and at its end the query is cleared. Returns whether another
-    /// frame is due for it.
-    fn advance_sweep(&mut self, now: Instant, index: &[DesktopEntry]) -> bool {
-        if let Hold::Pressed { since } = self.hold {
-            if now.saturating_duration_since(since) < HOLD_DELAY {
-                return true;
-            }
-            self.start_sweep(now);
-            if !matches!(self.hold, Hold::Sweeping { .. }) {
-                return false;
-            }
-        }
-        let Hold::Sweeping { since } = self.hold else {
-            return false;
-        };
-        if now.saturating_duration_since(since) >= SWEEP {
-            self.hold = Hold::Idle;
-            self.clear_query(index);
-            return false;
-        }
-        self.stale = true;
-        true
-    }
-
-    /// Starts the sweep at `now` when there is text to sweep and no
-    /// composition; otherwise the hold stays as it is.
-    fn start_sweep(&mut self, now: Instant) {
-        if !self.composing() && !self.state.query.text().is_empty() {
-            self.hold = Hold::Sweeping { since: now };
-            self.stale = true;
-        } else {
-            self.hold = Hold::Idle;
-        }
-    }
-
-    /// The sweep to draw at `now`, while Backspace is held long enough.
-    fn sweep(&self, now: Instant) -> Option<view::Sweep> {
-        let Hold::Sweeping { since } = self.hold else {
-            return None;
-        };
-        let field = self.tree.field(view::FIELD)?;
-        let text = field.run().map_or(0.0, |r| r.size().0);
-        // The wash stays inside the field however far the text runs past it.
-        let visible = self
-            .tree
-            .node_by_key(view::field_key())
-            .map_or(0.0, |id| self.tree.rect(id).w);
-        Some(view::Sweep {
-            progress: now.saturating_duration_since(since).as_secs_f32() / SWEEP.as_secs_f32(),
-            text_end: (text - field.scroll_x()).clamp(0.0, visible.max(0.0)),
-        })
-    }
-
     /// Builds the view when it is stale and lays the tree out (a no-op when
     /// nothing changed), so input hits what the next frame paints. Nothing
     /// is laid out before the first frame tells the surface's size, so the
@@ -600,7 +507,6 @@ impl Launcher {
     /// Builds the view when it is stale; `fit` cuts the grid's names.
     fn apply(&mut self, now: Instant, fit: view::Fit<'_>) {
         if self.stale {
-            let sweep = self.sweep(now);
             self.sync_extent();
             let scroll = view::ListScroll::new(
                 &self.theme,
@@ -615,7 +521,7 @@ impl Launcher {
                 self.tree.slide_with(Duration::ZERO, ONE_UI.into(), &[]);
             }
             self.tree.apply(
-                view::launcher(fit, &self.theme, &self.state, self.size, sweep, &scroll),
+                view::launcher(fit, &self.theme, &self.state, self.size, &scroll),
                 now,
             );
             self.stale = false;
@@ -726,7 +632,6 @@ impl Launcher {
         let mut outcome = Outcome::default();
         let events = match ev {
             InputEvent::FocusLost => {
-                self.hold = Hold::Idle;
                 outcome.action = Some(LauncherAction::Close);
                 return outcome;
             }
@@ -875,83 +780,11 @@ impl Launcher {
                 outcome.paste = true;
                 return outcome;
             }
-            InputEvent::Key {
-                keysym: XKB_KEY_BACKSPACE,
-                pressed: false,
-                ..
-            } => {
-                // A release ends the hold; a sweep in flight is cancelled and
-                // the text stays.
-                if matches!(self.hold, Hold::Sweeping { .. }) {
-                    self.stale = true;
-                    outcome.changed = true;
-                }
-                self.hold = Hold::Idle;
-                return outcome;
-            }
-            InputEvent::Key {
-                keysym: XKB_KEY_BACKSPACE,
-                modifiers:
-                    Modifiers {
-                        ctrl: false,
-                        alt: false,
-                        logo: false,
-                        // Shift and Caps Lock do not change what a held
-                        // Backspace means, as in the field.
-                        ..
-                    },
-                pressed: true,
-                ..
-            } if !self.state.is_selector() => match self.hold {
-                Hold::Blocked => self.input.key(&mut self.tree, ev),
-                Hold::Idle => {
-                    self.hold = if self.composing() {
-                        Hold::Blocked
-                    } else {
-                        Hold::Pressed { since: now }
-                    };
-                    self.input.key(&mut self.tree, ev)
-                }
-                Hold::Pressed { .. } => {
-                    self.start_sweep(now);
-                    outcome.changed = true;
-                    return outcome;
-                }
-                Hold::Sweeping { .. } => return outcome,
-            },
-            // A repeated Backspace does what a press does while the key is
-            // held: it starts the sweep, or is swallowed by one that runs.
-            // With no hold it deletes as the field does and starts none.
-            InputEvent::KeyRepeat {
-                keysym: XKB_KEY_BACKSPACE,
-                modifiers:
-                    Modifiers {
-                        ctrl: false,
-                        alt: false,
-                        logo: false,
-                        ..
-                    },
-                ..
-            } if !self.state.is_selector() => match self.hold {
-                Hold::Pressed { .. } => {
-                    self.start_sweep(now);
-                    outcome.changed = true;
-                    return outcome;
-                }
-                Hold::Sweeping { .. } => return outcome,
-                Hold::Blocked | Hold::Idle => self.input.key(&mut self.tree, ev),
-            },
-            // Another key's release (a letter let go after Backspace went
-            // down) leaves the hold alone.
-            InputEvent::Key { pressed: false, .. } => self.input.key(&mut self.tree, ev),
             InputEvent::Key { .. }
             | InputEvent::KeyRepeat { .. }
             | InputEvent::Preedit { .. }
             | InputEvent::CommitText(_)
-            | InputEvent::Paste(_) => {
-                self.hold = Hold::Idle;
-                self.input.key(&mut self.tree, ev)
-            }
+            | InputEvent::Paste(_) => self.input.key(&mut self.tree, ev),
             InputEvent::PointerPress { x, y, .. }
                 if self.sized() && !self.card().contains(*x, *y) =>
             {
@@ -1079,7 +912,6 @@ impl Launcher {
         }
         self.keyboard_moved = false;
         self.copied_at = None;
-        self.hold = Hold::Idle;
         self.scroll_to_top();
         self.stale = true;
     }
@@ -1108,13 +940,6 @@ impl Launcher {
         self.keyboard_moved = false;
         self.scroll_to_top();
         self.stale = true;
-    }
-
-    /// The input method is composing text in the field.
-    fn composing(&self) -> bool {
-        self.tree
-            .field(view::FIELD)
-            .is_some_and(|f| f.preedit().is_some())
     }
 
     /// Whether Delete does nothing in the search field, so the selector may
@@ -1187,6 +1012,7 @@ mod tests {
 
     const RETURN: u32 = 0xff0d;
     const ESCAPE: u32 = 0xff1b;
+    const XKB_KEY_BACKSPACE: u32 = 0xff08;
 
     fn entry(id: &str, name: &str) -> DesktopEntry {
         DesktopEntry {
@@ -1586,35 +1412,6 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_backspace_starts_the_sweep_then_is_swallowed() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        assert_eq!(text(&l), "stea");
-        assert!(matches!(l.hold, Hold::Pressed { .. }));
-        let o = l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, t0 + MS(10));
-        assert!(o.changed && o.action.is_none());
-        assert!(sweeping(&l));
-        assert_eq!(text(&l), "stea", "the repeat deletes nothing");
-        l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, t0 + MS(40));
-        assert!(sweeping(&l));
-        assert_eq!(text(&l), "stea", "later repeats are swallowed");
-    }
-
-    #[test]
-    fn a_repeated_backspace_with_no_hold_deletes_as_the_field_does() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, t0);
-        assert_eq!(text(&l), "stea");
-        assert!(matches!(l.hold, Hold::Idle), "a repeat starts no hold");
-    }
-
-    #[test]
     fn without_windows_the_selector_chooses_nothing_and_still_closes() {
         for windows in [bubbles(&[]), Bubbles::default()] {
             let mut l = selector(&windows);
@@ -1798,171 +1595,101 @@ mod tests {
             .unwrap_or_default()
     }
 
-    fn sweeping(l: &Launcher) -> bool {
-        matches!(l.hold, Hold::Sweeping { .. })
-    }
-
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
     #[test]
-    fn holding_backspace_sweeps_then_clears() {
+    fn repeated_backspace_deletes_one_grapheme_each_repeat() {
         let index = [entry("aa", "Aa")];
         let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
+        typed(&mut l, "abc", &index);
         let t0 = Instant::now();
+        // One grapheme of two scalars at the end.
+        l.handle(&InputEvent::Paste("e\u{301}".to_owned()), &index, t0);
         l.handle(&backspace(true, false, false), &index, t0);
-        assert_eq!(text(&l), "stea", "the first press deletes one letter");
-        assert!(!sweeping(&l));
-        // The first repeat starts the sweep and deletes nothing.
-        let o = l.handle(&backspace(true, false, false), &index, t0 + MS(10));
-        assert!(o.changed && o.action.is_none());
-        assert_eq!(text(&l), "stea");
-        assert!(sweeping(&l));
-        l.handle(&backspace(true, false, false), &index, t0 + MS(40));
-        assert_eq!(text(&l), "stea", "later repeats are swallowed");
-        // Half way: the text is still there and a frame is due.
-        assert!(l.advance(t0 + MS(10) + SWEEP / 2, &index));
-        assert_eq!(text(&l), "stea");
-        // At the end the query is empty, in the field and in the state.
-        assert!(!l.advance(t0 + MS(10) + SWEEP, &index));
-        assert_eq!(text(&l), "");
-        assert_eq!(l.state().query.text(), "");
-        assert!(matches!(l.hold, Hold::Idle));
-        assert!(l.stale);
-    }
-
-    #[test]
-    fn releasing_before_the_end_keeps_the_text_and_a_new_query_answers() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        l.handle(&backspace(true, false, false), &index, t0);
-        assert!(sweeping(&l));
-        let o = l.handle(&backspace(false, false, false), &index, t0 + MS(200));
-        assert!(o.changed, "the sweep leaves the view");
-        assert!(matches!(l.hold, Hold::Idle));
-        assert!(!l.advance(t0 + SWEEP, &index));
-        assert_eq!(text(&l), "stea");
-        // Review focus 5: the next typing answers as usual.
-        typed(&mut l, "m", &index);
-        assert_eq!(l.state().query.text(), "steam");
-        l.handle(&backspace(true, false, false), &index, t0 + SWEEP);
-        assert_eq!(text(&l), "stea", "a fresh press is one grapheme again");
-        assert!(!sweeping(&l));
-    }
-
-    #[test]
-    fn repeats_never_delete_letters() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        for i in 0..6 {
-            l.handle(&backspace(true, false, false), &index, t0 + MS(i * 30));
+        assert_eq!(text(&l), "abc", "the press deletes the whole grapheme");
+        for (i, want) in [(0, "ab"), (1, "a"), (2, "")] {
+            let at = t0 + MS(290 + 21 * i);
+            let o = l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, at);
+            assert!(o.changed && o.action.is_none());
+            assert_eq!(text(&l), want);
+            assert_eq!(l.state().query.text(), want);
         }
-        assert_eq!(text(&l), "stea", "one grapheme, not six");
-    }
-
-    #[test]
-    fn a_repeat_on_an_empty_query_starts_no_sweep() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "a", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
+        // The frame the last repeat asked for is built, as `input` does.
+        l.apply(t0 + MS(332), &mut |s, _, _| s.to_owned());
+        let past = l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, t0 + MS(353));
+        assert!(!past.changed, "an empty field asks for no frame");
+        assert_eq!(past.action, None, "the launcher stays open");
         assert_eq!(text(&l), "");
-        l.handle(&backspace(true, false, false), &index, t0 + MS(30));
-        assert!(!sweeping(&l));
-        assert!(matches!(l.hold, Hold::Idle));
-        assert!(!l.advance(t0 + HOLD_DELAY * 2, &index));
+        let up = l.handle(&backspace(false, false, false), &index, t0 + MS(360));
+        assert_eq!(up.action, None);
+        assert_eq!(text(&l), "");
     }
 
     #[test]
-    fn another_keys_release_keeps_the_hold() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        let release_m = InputEvent::Key {
-            keysym: 0x6d,
-            utf8: Some("m".to_owned()),
-            modifiers: Modifiers::default(),
-            pressed: false,
-            serial: 2,
-        };
-        l.handle(&release_m, &index, t0 + MS(20));
-        assert!(matches!(l.hold, Hold::Pressed { .. }));
-        assert!(l.advance(t0 + HOLD_DELAY, &index));
-        assert!(sweeping(&l));
-    }
-
-    #[test]
-    fn a_hold_with_no_repeats_sweeps_after_the_delay() {
+    fn a_held_backspace_with_no_repeat_deletes_once() {
         let index = [entry("aa", "Aa")];
         let mut l = launcher(&index);
         typed(&mut l, "steam", &index);
         let t0 = Instant::now();
         l.handle(&backspace(true, false, false), &index, t0);
         assert_eq!(text(&l), "stea");
-        assert!(
-            l.advance(t0 + HOLD_DELAY - MS(1), &index),
-            "a frame keeps timing"
-        );
-        assert!(!sweeping(&l));
-        assert!(l.advance(t0 + HOLD_DELAY, &index));
-        assert!(sweeping(&l));
-        assert!(!l.advance(t0 + HOLD_DELAY + SWEEP, &index));
-        assert_eq!(text(&l), "");
-        assert_eq!(l.state().query.text(), "");
+        assert!(!l.advance(t0 + MS(2000)), "no timer is left");
+        assert_eq!(text(&l), "stea");
+        assert_eq!(l.state().query.text(), "stea");
     }
 
     #[test]
-    fn a_ctrl_backspace_is_not_a_hold() {
+    fn a_repeated_ctrl_backspace_deletes_a_word_each_repeat() {
         let index = [entry("aa", "Aa")];
         let mut l = launcher(&index);
         typed(&mut l, "one two three", &index);
         let t0 = Instant::now();
         l.handle(&backspace(true, false, true), &index, t0);
         assert_eq!(text(&l), "one two ");
-        l.handle(&backspace(true, false, true), &index, t0 + MS(30));
-        assert_eq!(text(&l), "one ", "a repeat deletes the next word");
-        assert!(matches!(l.hold, Hold::Idle));
+        let ctrl_repeat = InputEvent::KeyRepeat {
+            keysym: XKB_KEY_BACKSPACE,
+            utf8: None,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+            serial: 1,
+        };
+        l.handle(&ctrl_repeat, &index, t0 + MS(290));
+        assert_eq!(text(&l), "one ");
+        l.handle(&ctrl_repeat, &index, t0 + MS(311));
+        assert_eq!(text(&l), "");
+        assert_eq!(l.state().query.text(), "");
     }
 
     #[test]
-    fn a_preedit_blocks_the_hold() {
+    fn shift_backspace_repeats_delete_too() {
+        let index = [entry("aa", "Aa")];
+        let mut l = launcher(&index);
+        typed(&mut l, "steam", &index);
+        let t0 = Instant::now();
+        l.handle(&backspace(true, true, false), &index, t0);
+        assert_eq!(text(&l), "stea");
+        let shift_repeat = InputEvent::KeyRepeat {
+            keysym: XKB_KEY_BACKSPACE,
+            utf8: None,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+            serial: 1,
+        };
+        l.handle(&shift_repeat, &index, t0 + MS(290));
+        assert_eq!(text(&l), "ste");
+        assert_eq!(l.state().query.text(), "ste");
+    }
+
+    #[test]
+    fn a_backspace_during_a_composition_edits_as_the_field_does() {
         let index = [entry("aa", "Aa")];
         let mut l = launcher(&index);
         typed(&mut l, "abcdef", &index);
-        l.handle(
-            &InputEvent::Preedit {
-                text: "ni".to_owned(),
-                cursor: 2,
-            },
-            &index,
-            Instant::now(),
-        );
-        assert!(l
-            .tree
-            .field(view::FIELD)
-            .is_some_and(|f| f.preedit().is_some()));
         let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        l.handle(&backspace(true, false, false), &index, t0 + MS(30));
-        // The first press ended the composition (a fresh press afterwards),
-        // so the repeat started nothing.
-        assert!(!sweeping(&l));
-        assert!(!l.advance(t0 + SWEEP * 2, &index));
-        let kept = l.state().query.text().to_owned();
-        assert!(kept.len() >= 4, "two presses deleted at most two: {kept:?}");
-
-        // A composition that starts during a hold ends it.
-        l.handle(&backspace(false, false, false), &index, t0);
-        l.handle(&backspace(true, false, false), &index, t0);
-        assert!(matches!(l.hold, Hold::Pressed { .. }));
         l.handle(
             &InputEvent::Preedit {
                 text: "ni".to_owned(),
@@ -1971,69 +1698,30 @@ mod tests {
             &index,
             t0,
         );
-        l.handle(&backspace(true, false, false), &index, t0 + MS(30));
-        assert!(!sweeping(&l));
-        assert!(!l.advance(t0 + SWEEP * 2, &index));
-        assert!(!l.state().query.text().is_empty(), "no sweep emptied it");
+        let has_preedit = |l: &Launcher| {
+            l.tree
+                .field(view::FIELD)
+                .is_some_and(|f| f.preedit().is_some())
+        };
+        assert!(has_preedit(&l));
+        l.handle(&backspace(true, false, false), &index, t0);
+        assert!(!has_preedit(&l), "the press ends the composition");
+        assert_eq!(text(&l), "abcde");
+        l.handle(&repeat(XKB_KEY_BACKSPACE, None), &index, t0 + MS(290));
+        assert_eq!(text(&l), "abcd");
+        assert_eq!(l.state().query.text(), "abcd");
     }
 
     #[test]
-    fn shift_backspace_deletes_one_and_a_single_press_never_sweeps() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, true, false), &index, t0);
-        assert_eq!(text(&l), "stea");
-        assert!(!sweeping(&l));
-        l.handle(&backspace(false, true, false), &index, t0 + MS(100));
-        assert!(!l.advance(t0 + HOLD_DELAY * 2, &index));
-        assert_eq!(text(&l), "stea");
-    }
-
-    #[test]
-    fn focus_loss_during_the_sweep_leaves_no_hold_behind() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        l.handle(&backspace(true, false, false), &index, t0);
-        assert!(sweeping(&l));
-        let o = l.handle(&InputEvent::FocusLost, &index, t0 + MS(100));
-        assert_eq!(o.action, Some(LauncherAction::Close));
-        assert!(matches!(l.hold, Hold::Idle));
-        assert!(!l.advance(t0 + SWEEP * 2, &index));
-        assert_eq!(text(&l), "stea");
-        // The next open starts idle.
-        assert!(matches!(launcher(&index).hold, Hold::Idle));
-    }
-
-    #[test]
-    fn any_other_key_ends_the_hold() {
-        let index = [entry("aa", "Aa")];
-        let mut l = launcher(&index);
-        typed(&mut l, "steam", &index);
-        let t0 = Instant::now();
-        l.handle(&backspace(true, false, false), &index, t0);
-        l.handle(&key(u32::from('x'), Some("x"), false), &index, t0);
-        assert!(matches!(l.hold, Hold::Idle));
-        l.handle(&backspace(true, false, false), &index, t0);
-        l.handle(&backspace(true, false, false), &index, t0);
-        assert!(sweeping(&l));
-        l.handle(&key(XKB_KEY_LEFT, None, false), &index, t0);
-        assert!(matches!(l.hold, Hold::Idle));
-    }
-
-    #[test]
-    fn the_selector_has_no_sweep() {
+    fn the_selector_repeats_backspace_as_the_field_does() {
         let mut l = selector(&bubbles(&[1, 2]));
-        typed(&mut l, "ab", &[]);
+        typed(&mut l, "abc", &[]);
         let t0 = Instant::now();
         l.handle(&backspace(true, false, false), &[], t0);
-        l.handle(&backspace(true, false, false), &[], t0 + MS(30));
-        assert_eq!(text(&l), "", "the repeat deletes as the field does");
-        assert!(matches!(l.hold, Hold::Idle));
+        assert_eq!(text(&l), "ab");
+        l.handle(&repeat(XKB_KEY_BACKSPACE, None), &[], t0 + MS(290));
+        assert_eq!(text(&l), "a");
+        assert_eq!(l.state().query.text(), "a");
     }
 
     #[test]
@@ -2049,17 +1737,14 @@ mod tests {
             "a copy does not close at once"
         );
         assert!(l.state().copied && l.stale, "the row says it copied");
-        assert!(
-            l.advance(t0 + Duration::from_millis(100), &index),
-            "redraws"
-        );
+        assert!(l.advance(t0 + Duration::from_millis(100)), "redraws");
         assert!(!l.take_finished());
-        l.advance(t0 + Duration::from_millis(349), &index);
+        l.advance(t0 + Duration::from_millis(349));
         assert!(!l.take_finished(), "not yet at +349 ms");
-        l.advance(t0 + Duration::from_millis(350), &index);
+        l.advance(t0 + Duration::from_millis(350));
         assert!(l.take_finished(), "done at +350 ms");
         assert!(!l.take_finished(), "and only once");
-        assert!(!l.advance(t0 + Duration::from_millis(400), &index));
+        assert!(!l.advance(t0 + Duration::from_millis(400)));
         assert!(!l.take_finished());
     }
 
@@ -2073,7 +1758,7 @@ mod tests {
         assert_eq!(enter.action, Some(LauncherAction::Copy("4".to_owned())));
         l.copy_refused();
         assert!(!l.state().copied, "the row does not say copied");
-        assert!(!l.advance(t0 + COPY_CLOSE, &index));
+        assert!(!l.advance(t0 + COPY_CLOSE));
         assert!(!l.take_finished(), "the launcher stays open");
         let again = l.handle(&key(RETURN, None, false), &index, t0 + COPY_CLOSE);
         assert_eq!(
@@ -2105,7 +1790,7 @@ mod tests {
         let enter = l.handle(&key(RETURN, None, false), &index, t0);
         assert_eq!(enter.action, None);
         assert!(!l.state().copied && !l.stale, "nothing changes");
-        assert!(!l.advance(t0 + Duration::from_secs(1), &index));
+        assert!(!l.advance(t0 + Duration::from_secs(1)));
         assert!(!l.take_finished(), "and the launcher stays open");
     }
 
@@ -2118,7 +1803,7 @@ mod tests {
         l.handle(&key(RETURN, None, false), &index, t0);
         let esc = l.handle(&key(ESCAPE, None, false), &index, t0);
         assert_eq!(esc.action, Some(LauncherAction::Close));
-        l.advance(t0 + Duration::from_millis(500), &index);
+        l.advance(t0 + Duration::from_millis(500));
         assert!(!l.take_finished(), "the close reset the wait");
     }
 
@@ -2131,7 +1816,7 @@ mod tests {
         l.handle(&key(RETURN, None, false), &index, t0);
         let lost = l.handle(&InputEvent::FocusLost, &index, t0);
         assert_eq!(lost.action, Some(LauncherAction::Close));
-        l.advance(t0 + Duration::from_millis(500), &index);
+        l.advance(t0 + Duration::from_millis(500));
         assert!(!l.take_finished());
     }
 
@@ -2144,7 +1829,7 @@ mod tests {
         l.handle(&key(RETURN, None, false), &index, t0);
         typed(&mut l, "3", &index);
         assert!(!l.state().copied);
-        l.advance(t0 + Duration::from_millis(500), &index);
+        l.advance(t0 + Duration::from_millis(500));
         assert!(!l.take_finished());
     }
 
@@ -2359,21 +2044,15 @@ mod tests {
         let t0 = Instant::now();
         wheel_over_row(&mut l, 2, 120.0, &index, t0);
         l.stale = false;
-        assert!(
-            l.advance(t0 + Duration::from_millis(799), &index),
-            "a frame is due"
-        );
+        assert!(l.advance(t0 + Duration::from_millis(799)), "a frame is due");
         assert!(!l.stale, "nothing to rebuild while it lingers");
         assert!(l.thumb_until.is_some());
-        assert!(!l.advance(t0 + Duration::from_millis(800), &index));
+        assert!(!l.advance(t0 + Duration::from_millis(800)));
         assert!(l.thumb_until.is_none());
         assert!(l.stale, "rebuilt once with the bar hidden");
         relayout(&mut l, t0 + Duration::from_millis(800));
         assert!(!l.stale);
-        assert!(
-            !l.advance(t0 + Duration::from_millis(900), &index),
-            "and no more"
-        );
+        assert!(!l.advance(t0 + Duration::from_millis(900)), "and no more");
         assert!(!l.stale);
         // Another move starts the 800 ms again.
         wheel_over_row(&mut l, 5, 40.0, &index, t0 + Duration::from_secs(2));

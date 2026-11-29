@@ -1,0 +1,35 @@
+# CEL-I-019 exact change inventory
+
+Base revision	8b87ccc06b1920d885f030b0e9a50f903e8bfe49
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace.md
+Pathspec	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/emptied-still-held.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/held-to-the-end.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/released-midway.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/rows-released-midway.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-019.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/launcher/view.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	e86b52deb43f3ee9a47fd686b2d98cba62139056df3992e4593483f4ed0ebc8f	celestina/Cargo.lock
+1	1	b79ad8e1fdf81856585a3284ed76afe3168032d5c8fc0c79805ddb7bfd4f7b81	celestina/Cargo.toml
+28	8	b0518763c369be16215327ffa23c1b9804e764562b4462e12b2fd167cb47cf41	celestina/VALIDATION.md
+88	0	ca4c97574b6ae09a9401d37b1483b83bd65e143e8c76077b6fe3f604ce8a0f98	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace.md
+-	-	5ad45a1fdde4cee5e9a122c49cac3e814488c016e95b46aeeb0052a4990cf111	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/emptied-still-held.png
+-	-	879b2a56fe18f705a1341b3c33b74635529e4de0cb4694d4ecf4a9a799a7dfd9	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/held-to-the-end.png
+-	-	568d8c240ef6937bd69f652ae49c8c3bdbcc95dcf1f47dd7389b46b7aaa8dc57	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/released-midway.png
+-	-	17a037a70bc3eca7529b708486e06e2af43f76d0f8d43822ce01f06ebdedf810	celestina/docs/evidence/2026-11-28-cel-i-019-plain-backspace/rows-released-midway.png
+35	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-019.numstat.tsv
+1	0	80a9b34bf74e423a26660ae53b627e70c3f95212138ed023ddaa8db8d0d081ac	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	6	a2a24f8bd25a444b409048a0ade09ffcd469d673753d7f56197c852ce0834de3	celestina/src/app.rs
+97	418	82619c4f5f79f366e579dc5cd25450caf99022100fff66d85a8186327c5bbc99	celestina/src/launcher/mod.rs
+31	172	ac56f38bc84f8dad4c8e46d8f0d408c051235e0b996419d1d9f9979c76c19ac9	celestina/src/launcher/view.rs
+1	0	861315ca6636fbcea31b5189f03b54f54ddda77e9b277a49de783d0dcfd2de7f	docs/version-history.tsv

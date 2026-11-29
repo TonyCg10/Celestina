@@ -1833,13 +1833,13 @@ None has been run and none is closed by an agent.
   the launcher's query and empties it; a clear button sits in the field while
   it holds text; Ctrl+Backspace and Ctrl+Delete delete a word in every field)
 - **Requires:** the deployed shell after the landing of CEL-I-014
+- **Note:** since CEL-I-019 a held Backspace deletes one letter on each key
+  repeat and nothing sweeps (see `VAL-CEL-I-019`); the related implementation
+  above describes CEL-I-014 as it landed
 - **Procedure:** open the launcher; type a word and press the clear button;
-  type two words and press Ctrl+Backspace; type a word and hold Backspace for
-  a second; type again, hold Backspace and let go before the field empties
+  type two words and press Ctrl+Backspace
 - **Pass condition:** the button shows only with text and empties the field;
-  Ctrl+Backspace removes the last word; the held Backspace deletes one letter,
-  then a blue wash sweeps the text and the field empties; letting go early
-  keeps the text
+  Ctrl+Backspace removes the last word
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-014](docs/evidence/2026-11-27-cel-i-014-quick-clear.md)
@@ -1998,9 +1998,9 @@ None has been run and none is closed by an agent.
   Escape with a menu open over a menu window; in the overview hold Tab
 - **Pass condition:** (1) after the usual delay the letter keeps typing at
   the rate of the other applications; a tap deletes one letter and a hold
-  sweeps the query empty as before. (2) the selection keeps walking and wraps
-  at the ends. (3) the slider keeps stepping. (4) the focus keeps moving down
-  the entries. (5) Return launches the application once; Escape closes one
+  keeps deleting at that rate (since CEL-I-019). (2) the selection keeps
+  walking and wraps at the ends. (3) the slider keeps stepping. (4) the focus
+  keeps moving down the entries. (5) Return launches the application once; Escape closes one
   level only; the overview switches once
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
@@ -2302,3 +2302,23 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-019](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)
+
+## VAL-CEL-I-019 — A held Backspace deletes like any text box
+
+- **Status:** pending
+- **Related implementation:** CEL-I-019 (a held Backspace in the launcher
+  deletes one character on the press and one on each key repeat; the sweep of
+  CEL-I-014 is gone)
+- **Requires:** the deployed shell after the landing of CEL-I-019
+- **Procedure:** open the launcher, type a sentence and hold Backspace to the
+  end; type again, hold it and let go midway; do the same in a text box of
+  another application and compare; type two words and press Ctrl+Backspace;
+  type again and press the clear button; open the `Mod+K` selector, type, and
+  hold Backspace
+- **Pass condition:** one letter goes on the press, then, after the usual
+  delay, one per repeat at the other application's pace; no blue band appears;
+  letting go stops at once; the empty field keeps the launcher open;
+  Ctrl+Backspace, the clear button and the selector work as before
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-I-019](docs/evidence/2026-11-28-cel-i-019-plain-backspace.md)
