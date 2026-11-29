@@ -1,0 +1,15 @@
+# STYLE-CORNER-1 exact change inventory
+
+Base revision	d4946e62305e40d0c7dbcf2b59673b47ef714555
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/docs/evidence/2026-11-28-corner-glass-exception.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-CORNER-1.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+18	1	02e71edd28ecfd1979fd88bc077875cbeb8a2b2bb97d6dd0c1f4649371a652d4	celestina-style/DESIGN.md
+42	0	66df9db8b6783b5b4331413fcecec791e775498a2d5430793859ed5bc536e3b9	celestina-style/docs/evidence/2026-11-28-corner-glass-exception.md
+15	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-CORNER-1.numstat.tsv
+7	1	a8a8e8f21af0a1a41c6a45dd821800d79bb3e5f4c89e9d127a2d2b681c845e9d	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md

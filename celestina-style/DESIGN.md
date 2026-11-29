@@ -81,7 +81,8 @@ implemented.
   buttons 15 and toast 14.
 - Glass: the phone's Haze recipe, exactly — a σ ≈ 12 px blur, Haze's grain at
   0.15 under the tint, the canvas colour at 0.70 over it. No desaturation, no
-  outline, no lit edge. Frosted and matte, not a refractive lens.
+  outline, no lit edge. Frosted and matte, not a refractive lens. One surface
+  has a named exception (§5.3).
 - Samsung's current visual-depth guidance treats blur and dim as restrained
   hierarchy tools rather than decoration to apply everywhere. Celestina follows
   that boundary with two opt-in shell roles: dense matte material only for
@@ -247,6 +248,22 @@ only; because its normal highlight tint is
 itself translucent, the usual visible tint is approximately two percent. These
 values describe Celestina's adaptation of the supplied One UI 8.5 image, not a
 claim about Samsung's private implementation.
+
+**Named exception: the corner of minimized windows.** The shell's surface of
+minimized windows, in the bottom-left corner of every output (namespace
+`celestina-corner`), is the one place where glass is blur only. Its open
+radial, a quarter disc of radius 156 logical px around the screen corner, has
+no tint, no grain, no outline and no lit edge. Its only background is the
+compositor's blur, full up to radius 94 and fading to nothing at 156; the
+compositor owns that fade. Where the compositor cannot blur, the radial paints
+the opaque fallback like any other glass. The resting scale and the window
+plates use the ordinary control plate (`controlFill`, `controlHover`,
+`controlPressed`) over that blur, and are nearly invisible over light windows;
+the author saw that and accepted it on 2026-11-28. The exception covers this
+surface alone: every other glass surface keeps the recipe above. The author
+approved it on 2026-11-28 with version 9 of the drag-to-bubble preview; the
+surface's design is
+`docs/superpowers/specs/2026-11-28-celestina-corner-bubbles-design.md`.
 
 An opt-in contextual membrane keeps its vertical travel proportional to the
 stable width of the menu it carries: ratio `0.06` within the inclusive range
