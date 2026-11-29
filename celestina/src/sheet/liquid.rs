@@ -7,10 +7,11 @@
 //! that retract: the pinch-off. Ports of the approved preview's `smax`,
 //! `profileW` and `liquidPath`. Every sub-path is closed and clockwise on
 //! screen (y down), so a non-zero fill unites them with the rounded rects
-//! they touch. These are free numbers: no constant of any one drop lives
+//! they touch; what reaches a capsule's edge is drawn as part of the
+//! capsule's own outline ([`joined`]). These are free numbers: no constant of any one drop lives
 //! here.
 
-use celestina_paint::ShapePath;
+use celestina_paint::{Rect, ShapePath};
 
 /// How far above the edge a joined contour starts, px: it overlaps the
 /// capsule's own glass in the same path.
@@ -21,6 +22,8 @@ const STEP: f32 = 0.5;
 const BULB_SAMPLES: usize = 64;
 /// A run whose half-width stays under this is empty, px.
 const MIN_WIDTH: f32 = 0.05;
+/// Samples closer than this in depth are one, px.
+const SAME_Y: f32 = 1e-3;
 /// Smoothing of the edge/thread join and of the thread/bulb join, px.
 const K1: f32 = 3.0;
 const K2: f32 = 4.0;
@@ -136,30 +139,15 @@ pub fn half_width(l: &Liquid, y: f32) -> f32 {
     w
 }
 
-/// The contour's half-widths at depth `y`, right and left of the centre,
-/// each `inset` px narrower. The profile is symmetric: an `edge` narrows its
-/// root in [`half_width`] instead of cutting one side.
-fn sides(l: &Liquid, y: f32, inset: f32) -> (f32, f32) {
-    let w = half_width(l, y) - inset;
-    (w, w)
-}
-
-/// Adds the liquid as closed clockwise polygons, one per run where the
-/// half-widths are over 0.05 px (`liquidPath`): the right side down, the left
-/// side up. Every half-width is `inset` px narrower (a non-finite or negative
-/// inset counts as 0), and the contour starts `margin` px above the edge (a
-/// non-finite or negative margin counts as 0: 2 where the capsule's own glass
-/// is in the same path, so they overlap; 0 where the tree paints it).
-/// Non-finite input adds nothing.
-pub fn contour(path: &mut ShapePath, l: &Liquid, inset: f32, margin: f32) {
+/// The liquid's runs, top down: the (y, half-width) samples of each stretch
+/// whose half-width is over 0.05 px, two samples or more. The samples start
+/// `margin` px above the edge (a non-finite or negative margin counts as 0:
+/// 2 where a capsule's glass is behind them, 0 where the tree paints it).
+/// Non-finite input gives none.
+fn runs(l: &Liquid, margin: f32) -> Vec<Vec<(f32, f32)>> {
     if !l.finite() {
-        return;
+        return Vec::new();
     }
-    let inset = if inset.is_finite() {
-        inset.max(0.0)
-    } else {
-        0.0
-    };
     let margin = if margin.is_finite() {
         margin.max(0.0)
     } else {
@@ -172,7 +160,7 @@ pub fn contour(path: &mut ShapePath, l: &Liquid, inset: f32, margin: f32) {
         None => bot.max(l.yw + 1.0),
     };
     if bot - top > MAX_SPAN {
-        return;
+        return Vec::new();
     }
     let mut ys: Vec<f32> = Vec::new();
     let mut i = 0u32;
@@ -193,39 +181,126 @@ pub fn contour(path: &mut ShapePath, l: &Liquid, inset: f32, margin: f32) {
     }
     ys.push(bot);
     ys.sort_by(f32::total_cmp);
+    // femtovg keeps a repeated point as a side of no length and spikes at it.
+    ys.dedup_by(|a, b| (*a - *b).abs() < SAME_Y);
 
-    let mut runs: Vec<Vec<(f32, f32, f32)>> = Vec::new();
+    let mut runs: Vec<Vec<(f32, f32)>> = Vec::new();
     let mut open = false;
     for y in ys {
         if y < top || y > bot {
             continue;
         }
-        let (wr, wl) = sides(l, y, inset);
-        if wr + wl > 2.0 * MIN_WIDTH {
+        let w = half_width(l, y);
+        if w > MIN_WIDTH {
             if !open {
                 runs.push(Vec::new());
                 open = true;
             }
             if let Some(run) = runs.last_mut() {
-                run.push((y, wr, wl));
+                run.push((y, w));
             }
         } else {
             open = false;
         }
     }
-    for run in runs.iter().filter(|r| r.len() >= 2) {
-        for (n, &(y, wr, _)) in run.iter().enumerate() {
-            if n == 0 {
-                path.move_to(l.cx + wr, y);
-            } else {
-                path.line_to(l.cx + wr, y);
+    runs.retain(|run| run.len() >= 2);
+    runs
+}
+
+/// A run as a closed clockwise polygon (`liquidPath`): the right side down,
+/// the left side up. The profile is symmetric: an `edge` narrows its root in
+/// [`half_width`] instead of cutting one side.
+fn polygon(path: &mut ShapePath, cx: f32, run: &[(f32, f32)]) {
+    for (n, &(y, w)) in run.iter().enumerate() {
+        if n == 0 {
+            path.move_to(cx + w, y);
+        } else {
+            path.line_to(cx + w, y);
+        }
+    }
+    for &(y, w) in run.iter().rev() {
+        path.line_to(cx - w, y);
+    }
+    path.close();
+}
+
+/// A run that reaches the edge, as the polyline that leaves it right of the
+/// centre and comes back left of it ([`ShapePath::rounded_rect_hanging`]),
+/// its two ends held to the flat bottom `flat`; `None` for a run that starts
+/// under the edge, ends above it or has no root on the flat bottom.
+fn hang(l: &Liquid, run: &[(f32, f32)], flat: (f32, f32)) -> Option<Vec<(f32, f32)>> {
+    let (first, last) = (run.first()?.0, run.last()?.0);
+    let w = half_width(l, l.y0);
+    if first > l.y0 || last <= l.y0 + SAME_Y || w <= MIN_WIDTH {
+        return None;
+    }
+    // The bulb that swells on the edge is wider than the room near a rounded
+    // end: its root stops there, and the rest of it hangs under the curve.
+    let (from, to) = ((l.cx + w).min(flat.1), (l.cx - w).max(flat.0));
+    if from - to <= MIN_WIDTH {
+        return None;
+    }
+    let below = || run.iter().copied().filter(|&(y, _)| y > l.y0 + SAME_Y);
+    let right = below().map(|(y, w)| (l.cx + w, y));
+    let left = below().rev().map(|(y, w)| (l.cx - w, y));
+    let points = std::iter::once((from, l.y0))
+        .chain(right)
+        .chain(left)
+        .chain(std::iter::once((to, l.y0)));
+    Some(points.collect())
+}
+
+/// Adds the liquid as closed clockwise polygons, one per run ([`runs`] with
+/// `margin`).
+pub fn contour(path: &mut ShapePath, l: &Liquid, margin: f32) {
+    for run in runs(l, margin) {
+        polygon(path, l.cx, &run);
+    }
+}
+
+/// A run that joins a capsule's outline: the x-span it covers and its
+/// polyline.
+struct Hung {
+    left: f32,
+    right: f32,
+    points: Vec<(f32, f32)>,
+}
+
+/// Adds the rounded rect `capsule` with the liquids that hang from its bottom
+/// edge as part of its outline, then every other run as a polygon of its own.
+/// A run joins the outline when it reaches the edge on the flat bottom and is
+/// clear, side to side, of the ones that joined before it.
+pub fn joined(path: &mut ShapePath, capsule: Rect, radius: f32, liquids: &[Liquid]) {
+    let r = radius.min(capsule.w / 2.0).min(capsule.h / 2.0).max(0.0);
+    let flat = (capsule.x + r, capsule.x + capsule.w - r);
+    let bottom = capsule.y + capsule.h;
+    let mut hangs: Vec<Hung> = Vec::new();
+    let mut loose = ShapePath::new();
+    for l in liquids {
+        for run in runs(l, TOP_MARGIN) {
+            let reach = run.iter().map(|&(_, w)| w).fold(0.0, f32::max);
+            let (left, right) = (l.cx - reach, l.cx + reach);
+            let hung = hang(l, &run, flat).filter(|_| {
+                (l.y0 - bottom).abs() < SAME_Y
+                    && hangs.iter().all(|h| right < h.left || left > h.right)
+            });
+            match hung {
+                Some(points) => hangs.push(Hung {
+                    left,
+                    right,
+                    points,
+                }),
+                // What stays above the edge is under the capsule's glass.
+                None if run.last().is_some_and(|&(y, _)| y <= bottom + SAME_Y) => {}
+                None => polygon(&mut loose, l.cx, &run),
             }
         }
-        for &(y, _, wl) in run.iter().rev() {
-            path.line_to(l.cx - wl, y);
-        }
-        path.close();
     }
+    // Right to left, the way the bottom side is walked.
+    hangs.sort_by(|a, b| b.left.total_cmp(&a.left));
+    let hangs: Vec<Vec<(f32, f32)>> = hangs.into_iter().map(|h| h.points).collect();
+    path.rounded_rect_hanging(capsule, radius, &hangs);
+    path.append(&loose);
 }
 
 #[cfg(test)]
@@ -293,7 +368,7 @@ mod tests {
 
     fn made(l: &Liquid) -> ShapePath {
         let mut p = ShapePath::new();
-        contour(&mut p, l, 0.0, TOP_MARGIN);
+        contour(&mut p, l, TOP_MARGIN);
         p
     }
 
@@ -312,39 +387,6 @@ mod tests {
         let two = made(&pinched());
         assert_eq!(two.flatten(8).len(), 2);
         assert!(area(&two) > 0.0);
-    }
-
-    #[test]
-    fn the_liquid_contour_narrows_by_the_inset() {
-        let l = Liquid {
-            bulb: Some(Bulb {
-                cy: CAPSULE_BOTTOM + 30.0,
-                rx: 12.0,
-                ry: 12.0,
-            }),
-            ..pendant()
-        };
-        let cy = CAPSULE_BOTTOM + 30.0;
-        let inset = 0.25;
-        let mut p = ShapePath::new();
-        contour(&mut p, &l, inset, TOP_MARGIN);
-        let reach = p
-            .flatten(8)
-            .iter()
-            .flatten()
-            .filter(|(_, y)| (y - cy).abs() < 0.01)
-            .map(|(x, _)| x - l.cx)
-            .fold(f32::MIN, f32::max);
-        assert!(
-            (reach - (half_width(&l, cy) - inset)).abs() < 0.01,
-            "{reach}"
-        );
-        // A bad inset counts as 0.
-        for bad in [-1.0, f32::NAN, f32::INFINITY] {
-            let mut q = ShapePath::new();
-            contour(&mut q, &l, bad, TOP_MARGIN);
-            assert_eq!(q, made(&l), "inset {bad}");
-        }
     }
 
     /// The capsule the liquid hangs from in the edge tests: 200 wide, its
@@ -411,7 +453,7 @@ mod tests {
         assert!(frames.len() > 80);
         for (t, l) in frames {
             let mut p = ShapePath::new();
-            contour(&mut p, &l, 0.0, TOP_MARGIN);
+            contour(&mut p, &l, TOP_MARGIN);
             for (x, y) in p.flatten(8).iter().flatten() {
                 // Strictly above the edge: a bulb hanging under the curve's
                 // foot touches the edge line without rising past the capsule.
@@ -445,7 +487,7 @@ mod tests {
             .find(|(t, l)| *t > 0.3 && l.bulb.is_some())
             .expect("a frame with a bulb");
         let mut p = ShapePath::new();
-        contour(&mut p, &l, 0.0, TOP_MARGIN);
+        contour(&mut p, &l, TOP_MARGIN);
         let b = l.bulb.expect("bulb");
         assert!(p.contains(1800.0, b.cy));
     }
@@ -454,17 +496,17 @@ mod tests {
     fn a_piece_in_mid_capsule_has_exactly_the_contour_it_had_without_an_edge() {
         for (t, l) in frames_at(1800.0, CAPSULE) {
             let mut with = ShapePath::new();
-            contour(&mut with, &l, 0.0, TOP_MARGIN);
+            contour(&mut with, &l, TOP_MARGIN);
             let mut without = ShapePath::new();
-            contour(&mut without, &Liquid { edge: None, ..l }, 0.0, TOP_MARGIN);
+            contour(&mut without, &Liquid { edge: None, ..l }, TOP_MARGIN);
             assert_eq!(with, without, "t {t}");
         }
     }
 
     #[test]
     fn the_edge_limit_has_no_step() {
-        // Near the end each side's half-width is continuous in y: the
-        // allowance grows with depth, it never jumps.
+        // Near the end the half-width is continuous in y: the allowance
+        // grows with depth, it never jumps.
         let cx = CAPSULE.x + CAPSULE.w - 28.0;
         let mut checked = 0;
         for (t, l) in frames_at(cx, CAPSULE) {
@@ -472,25 +514,22 @@ mod tests {
             bot = bot.max(l.bulb.map_or(l.yw + 1.0, |b| b.cy + b.ry));
             let mut y = l.y0 + 1.0;
             while y <= bot {
-                let (r0, l0) = sides(&l, y, 0.0);
-                let (r1, l1) = sides(&l, y + 0.05, 0.0);
-                for (a, b) in [(r0, r1), (l0, l1)] {
-                    if a.min(b) > 1.0 {
-                        assert!((b - a).abs() <= 0.6, "t {t} y {y}: {a} -> {b}");
-                        checked += 1;
-                    }
+                let (a, b) = (half_width(&l, y), half_width(&l, y + 0.05));
+                if a.min(b) > 1.0 {
+                    assert!((b - a).abs() <= 0.6, "t {t} y {y}: {a} -> {b}");
+                    checked += 1;
                 }
                 y += 0.05;
             }
         }
-        assert!(checked > 1000);
+        assert!(checked > 500);
     }
 
     #[test]
     fn the_top_margin_is_the_callers() {
         let top = |margin: f32| {
             let mut p = ShapePath::new();
-            contour(&mut p, &pendant(), 0.0, margin);
+            contour(&mut p, &pendant(), margin);
             p.bounds().map(|b| b.y)
         };
         assert_eq!(top(2.0), Some(46.0));
@@ -583,7 +622,7 @@ mod tests {
         let cx = capsule.x + capsule.w - 29.0;
         for (t, l) in frames_at(cx, capsule) {
             let mut p = ShapePath::new();
-            contour(&mut p, &l, 0.0, TOP_MARGIN);
+            contour(&mut p, &l, TOP_MARGIN);
             for poly in p.flatten(1) {
                 let (lo, hi) = poly
                     .iter()

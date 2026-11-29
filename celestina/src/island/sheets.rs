@@ -43,6 +43,9 @@ pub(super) struct GlassPath {
     /// does not paint it too; `None` for a window's own glass.
     pub joined: Option<usize>,
     pub path: ShapePath,
+    /// `path` without the capsule it is joined to ([`drop::hanging`]); the
+    /// whole path when it is joined to none.
+    pub hanging: ShapePath,
     pub opacity: f32,
 }
 
@@ -260,13 +263,10 @@ impl Island {
     /// whose glass fades (reduced motion) is a path of its own at that
     /// opacity. While a capsule itself fades (its pieces are leaving) it
     /// keeps the tree's glass and its windows are paths of their own: the
-    /// window's glass fades with nothing but reduced motion. Every path is
-    /// built `0.5 / dpr` px inside, as the painted geometry the blur's bands
-    /// follow.
+    /// window's glass fades with nothing but reduced motion.
     pub(super) fn glass_paths(&self, now: Instant) -> Vec<GlassPath> {
         let anchor = self.sheet_anchor(now);
         let glass = self.sheets.glass(anchor.as_ref(), self.size, now);
-        let inset = 0.5 / self.dpr;
         let radius = self.theme.radius_lg;
         let opacity_of = |zone: usize| {
             self.bar
@@ -278,9 +278,11 @@ impl Island {
         for g in &glass {
             if !joins(&g) {
                 if g.frame.glass > 0.0 {
+                    let path = drop::shape(None, &[(g.frame, g.source)]);
                     out.push(GlassPath {
                         joined: None,
-                        path: drop::shape(None, &[(g.frame, g.source)], inset),
+                        hanging: path.clone(),
+                        path,
                         opacity: g.frame.glass,
                     });
                 }
@@ -301,10 +303,11 @@ impl Island {
                 .and_then(|bar| bar.capsule_extent(g.zone, now))
                 .filter(|r| r.w > 0.0 && r.h > 0.0)
                 .map(|r| (r, radius));
-            let path = drop::shape(capsule, &frames, inset);
+            let path = drop::shape(capsule, &frames);
             if !path.is_empty() {
                 out.push(GlassPath {
                     joined: Some(g.zone),
+                    hanging: drop::hanging(capsule, &frames),
                     path,
                     opacity: 1.0,
                 });

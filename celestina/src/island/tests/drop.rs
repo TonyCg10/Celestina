@@ -3,6 +3,7 @@
 //! hangs from it and by the bar's tree otherwise, and the path lies under
 //! the bar's content.
 
+use celestina_paint::{Seg, ShapePath};
 use celestina_shell::settings::BarLayout;
 
 use super::*;
@@ -12,6 +13,7 @@ use crate::{
     sheet::{
         drop::DropFrame,
         geometry::{self, Hit},
+        liquid,
     },
 };
 
@@ -68,6 +70,59 @@ fn an_open_window_and_its_capsule_are_one_haze_path() {
             .bar
             .as_ref()
             .is_some_and(|b| b.tree_paints_glass(zone)));
+    }
+}
+
+#[test]
+fn the_capsule_silhouette_is_the_same_with_its_menu_open() {
+    // At rest the tree paints the capsule's rounded rect; with a menu the
+    // glass path paints it. Both are that rect itself, at any scale, so
+    // opening and closing a menu moves no edge of the capsule (CEL-D-024).
+    for dpr in [1.0, 1.25, 1.5] {
+        let (mut island, t0) = level_island();
+        island.dpr = dpr;
+        let rest = extent(&island, 3, t0).expect("the capsule");
+        let capsule = ShapePath::rounded(rest, island.theme.radius_lg);
+        let check = |island: &mut Island, now: Instant| {
+            let paths = frame(island, now);
+            let joined = paths.iter().find(|p| p.joined == Some(3));
+            if let Some(joined) = joined {
+                // Every step of the capsule's outline is there; only what
+                // hangs from its flat bottom is spliced into that side.
+                let own = capsule.segs();
+                let bottom = own
+                    .iter()
+                    .position(|s| matches!(s, Seg::Line(_, y) if *y == rest.y + rest.h))
+                    .expect("a flat bottom");
+                let segs = joined.path.segs();
+                assert_eq!(segs.get(..bottom), own.get(..bottom), "at {dpr}");
+                let end = segs.iter().position(|s| *s == Seg::Close).expect("closed");
+                let tail = own.len() - bottom;
+                assert_eq!(
+                    segs.get(end + 1 - tail..=end),
+                    own.get(bottom..),
+                    "at {dpr}"
+                );
+                for seg in segs.get(bottom..end + 1 - tail).unwrap_or_default() {
+                    assert!(
+                        matches!(seg, Seg::Line(_, y) if *y >= rest.y + rest.h),
+                        "at {dpr}: {seg:?}"
+                    );
+                }
+            }
+            assert_eq!(extent(island, 3, now), Some(rest), "at {dpr}");
+            joined.is_some()
+        };
+        assert!(!check(&mut island, t0), "the tree paints it at rest");
+        assert!(open_on(&mut island, volume(), t0));
+        for n in (0..=700).step_by(10) {
+            assert!(check(&mut island, t0 + ms(n)), "joined +{n} ms");
+        }
+        let close = t0 + ms(800);
+        island.close_sheet(close);
+        for n in (0..=560).step_by(10) {
+            check(&mut island, close + ms(n));
+        }
     }
 }
 
@@ -387,6 +442,40 @@ fn the_region_never_misses_a_painted_pixel_through_a_whole_open_and_close() {
     }
 }
 
+/// The region's pixels above the rows a drop's liquid starts on: the
+/// capsules' own.
+fn capsule_region(bands: &[Rect]) -> std::collections::BTreeSet<(i32, i32)> {
+    let rows = (geometry::CAPSULE_BOTTOM - liquid::TOP_MARGIN) as i32;
+    (0..rows)
+        .flat_map(|y| (0..1920).map(move |x| (x, y)))
+        .filter(|&(x, y)| covers(bands, (x as f32 + 0.5, y as f32 + 0.5)))
+        .collect()
+}
+
+#[test]
+fn the_capsules_blur_region_is_the_same_with_its_menu_open() {
+    // The compositor blurs what the region holds: a joined capsule must hold
+    // the pixels it holds at rest, or its outline changes as the menu opens
+    // (CEL-D-024).
+    let (mut island, t0) = level_island();
+    frame(&mut island, t0);
+    let rest = capsule_region(&island.blur_bands(t0));
+    assert!(!rest.is_empty(), "premise: the capsules are in the region");
+    assert!(open_on(&mut island, volume(), t0));
+    for n in (0..=700).step_by(50) {
+        frame(&mut island, t0 + ms(n));
+        let now = capsule_region(&island.blur_bands(t0 + ms(n)));
+        assert!(now == rest, "open +{n} ms");
+    }
+    let close = t0 + ms(800);
+    island.close_sheet(close);
+    for n in (0..=560).step_by(40) {
+        frame(&mut island, close + ms(n));
+        let now = capsule_region(&island.blur_bands(close + ms(n)));
+        assert!(now == rest, "close +{n} ms");
+    }
+}
+
 #[test]
 fn the_region_covers_two_drops_at_once() {
     let (mut island, t) = settled();
@@ -455,8 +544,7 @@ fn the_region_has_at_most_64_rects_for_a_capsule_a_window_and_a_neck() {
             .sum();
         assert!(count <= 64, "{label}: {count} rects");
         most = most.max(count);
-        // A capsule joined to a path is in its bands once: the region holds
-        // no more than the paths and the capsules left.
+        // The region holds no more than the paths' bands and the capsules'.
         let capsules = island.shapes(now).len();
         let bands = island.blur_bands(now).len();
         assert!(bands <= count + capsules * 24, "{label}: {bands} rects");

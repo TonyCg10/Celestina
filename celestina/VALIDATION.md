@@ -2393,3 +2393,23 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-021](docs/evidence/2026-11-28-cel-d-021-meters-wifi.md)
+
+## VAL-CEL-D-024 — The capsule keeps its size under its menu
+
+- **Status:** pending
+- **Related implementation:** CEL-D-024 (the glass of a capsule with a menu,
+  of the drop and of the menu window is painted with its edge on the geometry,
+  as the bar's own capsules are)
+- **Requires:** the deployed shell after the landing of CEL-D-024, each of the
+  author's monitor scales
+- **Procedure:** open and close a menu from a piece of each capsule several
+  times, watching the capsule's outline. Open a menu and switch to another
+  piece of the same capsule. Watch the drop's thread and bulb as the window
+  opens and closes, and look at the open window's edge
+- **Pass condition:** no capsule grows or shrinks when its menu opens or
+  closes; the drop shows no points, gaps or dark seam; the window, now half a
+  device px slimmer at its edge than before (one when it fades on its own, as
+  with reduced motion), reads sharp
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-024](docs/evidence/2026-11-29-cel-d-024-capsule-growth.md)

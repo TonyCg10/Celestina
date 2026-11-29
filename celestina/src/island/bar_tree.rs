@@ -726,15 +726,7 @@ impl BarTree {
     /// the haze's corner `radius`: what the blur and input regions cover.
     #[must_use]
     pub fn shapes(&self, now: Instant, radius: f32) -> Vec<Shape> {
-        self.shapes_without(now, radius, &[])
-    }
-
-    /// [`BarTree::shapes`] without the capsules of the zones in `skip`: the
-    /// ones whose glass a Haze path holds, with its own bands.
-    #[must_use]
-    pub fn shapes_without(&self, now: Instant, radius: f32, skip: &[usize]) -> Vec<Shape> {
         (0..zone_keys().len())
-            .filter(|zone| !skip.contains(zone))
             .filter(|&zone| {
                 self.zone_node(zone)
                     .is_some_and(|id| self.tree.effective_opacity(id, now) > 0.0)

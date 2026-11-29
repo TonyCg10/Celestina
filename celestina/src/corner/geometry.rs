@@ -43,7 +43,8 @@ pub fn distance(x: f32, y: f32) -> f32 {
 /// finite or too small to draw.
 ///
 /// One contour, counter-clockwise on screen, the order the renderer takes as
-/// convex: not for a union with the clockwise sub-paths of [`ShapePath`].
+/// solid and so leaves as it is; [`ShapePath`]'s clockwise sub-paths it turns
+/// round, and [`ShapePath::contains`] reads each sub-path on its own.
 #[must_use]
 pub fn quarter_disc(radius: f32) -> ShapePath {
     let handle = KAPPA * radius;

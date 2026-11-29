@@ -1452,30 +1452,19 @@ impl Island {
     }
 
     /// The blur region at `now`: the bands of the capsules and of the
-    /// Island's rect, and the bands of every glass path (a window, its drop,
-    /// its neck and the capsule they hang from, CEL-D-013). A capsule joined
-    /// to a path is left out of the first set, for its path holds it: the
-    /// region would cover it twice and spend rects on the bound. Every frame
-    /// covers every pixel the glass paints. The one exception is a window
-    /// whose glass fades under reduced motion: below
-    /// [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
+    /// Island's rect, and the bands of what hangs from them (a window, its
+    /// drop and its neck, CEL-D-013). A capsule joined to a glass path keeps
+    /// the bands it has at rest, so its outline does not change as a menu
+    /// opens (CEL-D-024). Every frame covers every pixel the glass paints.
+    /// The one exception is a window whose glass fades under reduced motion:
+    /// below [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
     pub(super) fn blur_bands(&self, now: Instant) -> Vec<Rect> {
-        let paths = self.glass_paths(now);
-        let joined: Vec<usize> = paths.iter().filter_map(|p| p.joined).collect();
-        let radius = self.theme.radius_lg;
-        let mut shapes = self
-            .bar
-            .as_ref()
-            .map_or_else(Vec::new, |bar| bar.shapes_without(now, radius, &joined));
-        if self.paints_capsule(now) {
-            shapes.push((self.state.rect(now, self.size.0), radius));
-        }
-        let mut bands = silhouette::union(&shapes);
-        for p in &paths {
+        let mut bands = silhouette::union(&self.shapes(now));
+        for p in &self.glass_paths(now) {
             if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {
                 continue;
             }
-            bands.extend(slices_of_path(&p.path, SILHOUETTE_STEP));
+            bands.extend(slices_of_path(&p.hanging, SILHOUETTE_STEP));
         }
         bands
     }

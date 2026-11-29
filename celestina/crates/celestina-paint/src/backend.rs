@@ -117,15 +117,14 @@ fn gradient_axis(x: f32, y0: f32, y1: f32) -> (f32, f32, f32, f32) {
     (x, y0, x, y1)
 }
 
-/// The tree's rounded rect: [`ShapePath::rounded`], marked `Solid`.
+/// The tree's rounded rect: [`ShapePath::rounded`] through [`fv_path`].
 ///
 /// femtovg's own `rounded_rect` keeps a side whose length is `2r` (a pill, a
 /// circle, a 1 px meter fill) as a zero-length line. femtovg 0.27 never merges
 /// the repeated point, so the contour reads as concave (a full outward fringe)
 /// and the fringe at that point extrudes twice as far: the spike of CEL-D-021.
-/// `ShapePath::rounded` leaves such sides out, and `Solid` turns its clockwise
-/// contour into the winding femtovg treats as convex (half a fringe). A
-/// radius of zero, negative or NaN is a plain rect, as in femtovg.
+/// `ShapePath::rounded` leaves such sides out. A radius of zero, negative or
+/// NaN is a plain rect, as in femtovg.
 fn rounded(rect: Rect, radius: f32) -> Path {
     if radius.is_nan() || radius <= 0.0 {
         let mut path = Path::new();
@@ -133,9 +132,7 @@ fn rounded(rect: Rect, radius: f32) -> Path {
         return path;
     }
     // An infinite radius asks for the largest corner, which the clamp gives.
-    let mut path = fv_path(&ShapePath::rounded(rect, radius.min(f32::MAX)));
-    path.solidity(Solidity::Solid);
-    path
+    fv_path(&ShapePath::rounded(rect, radius.min(f32::MAX)))
 }
 
 /// One femtovg path call, mirrored so a test can read what `fv_path` draws
@@ -161,13 +158,23 @@ pub(crate) fn ops(path: &ShapePath) -> Vec<PathOp> {
         .collect()
 }
 
-/// A femtovg path of `path`'s sub-paths. femtovg keeps each contour's own
-/// winding (no `solidity` verb is emitted), so clockwise sub-paths stack.
+/// A femtovg path of `path`'s sub-paths, each marked `Solid`.
+///
+/// femtovg takes a solid contour to run counter-clockwise on screen and builds
+/// its anti-alias fringe from that: on a clockwise one, as [`ShapePath`] winds
+/// them, the whole fringe lies outside and the edge sits one buffer px beyond
+/// the geometry (the menu glass that made its capsule grow, CEL-D-024).
+/// `Solid` turns a clockwise contour round and leaves a counter-clockwise one
+/// as it is. Every contour ends up wound the same way, so under non-zero
+/// overlapping ones are still their union.
 fn fv_path(path: &ShapePath) -> Path {
     let mut out = Path::new();
     for op in ops(path) {
         match op {
-            PathOp::Move(x, y) => out.move_to(x, y),
+            PathOp::Move(x, y) => {
+                out.move_to(x, y);
+                out.solidity(Solidity::Solid);
+            }
             PathOp::Line(x, y) => out.line_to(x, y),
             PathOp::Bezier(a, b, c, d, x, y) => out.bezier_to(a, b, c, d, x, y),
             PathOp::Close => out.close(),
@@ -549,7 +556,9 @@ impl Backend {
             .fill_path(&rounded(rect, radius), &Paint::color(fv_color(color)));
     }
 
-    /// Fills `path` non-zero: its clockwise sub-paths are their union.
+    /// Fills `path` non-zero. Every sub-path is solid whichever way it runs
+    /// (see [`fv_path`]): overlapping ones are their union and none cuts a
+    /// hole.
     pub(crate) fn fill_path(&mut self, path: &ShapePath, color: Color) {
         let paint = Paint::color(fv_color(color)).with_fill_rule(FillRule::NonZero);
         self.canvas.fill_path(&fv_path(path), &paint);
@@ -864,6 +873,23 @@ mod tests {
             );
             assert!(!solid, "{radius}");
         }
+    }
+
+    #[test]
+    fn a_glass_path_contour_reaches_femtovg_as_the_trees_rounded_rect_does() {
+        // A capsule at rest is the tree's rounded rect; with its menu it is
+        // the first contour of the glass path, the window the second. Both
+        // must reach femtovg with the same verbs, winding included, or the
+        // edge moves and the capsule grows as the menu opens (CEL-D-024):
+        // femtovg 0.27 puts the whole fringe of a clockwise contour outside.
+        let capsule = rect(100.0, 8.0, 400.0, 40.0);
+        let window = rect(180.0, 56.0, 320.0, 200.0);
+        let mut joined = ShapePath::rounded(capsule, 20.0);
+        joined.rounded_rect(window, 20.0);
+        let all = |path: Path| path.verbs().map(|v| format!("{v:?}")).collect::<Vec<_>>();
+        let mut tree = all(rounded(capsule, 20.0));
+        tree.extend(all(rounded(window, 20.0)));
+        assert_eq!(all(fv_path(&joined)), tree);
     }
 
     #[test]

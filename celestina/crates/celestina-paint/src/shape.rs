@@ -80,6 +80,16 @@ impl ShapePath {
     /// is skipped, the cubics meeting there. A rect of 0.3 px or less on
     /// a side, or a non-finite one, adds nothing.
     pub fn rounded_rect(&mut self, rect: Rect, radius: f32) {
+        self.rounded_rect_hanging(rect, radius, &[]);
+    }
+
+    /// [`ShapePath::rounded_rect`] whose bottom side leaves the edge once per
+    /// polyline of `hangs` and comes back to it, so what hangs from the rect
+    /// is part of its outline and not a contour that crosses it. Each polyline
+    /// starts and ends on the flat part of the bottom side, its start right of
+    /// its end, and they come from right to left without overlapping. Steps
+    /// under 0.01 px are skipped, as the short sides are.
+    pub fn rounded_rect_hanging(&mut self, rect: Rect, radius: f32, hangs: &[Vec<(f32, f32)>]) {
         let Rect { x, y, w, h } = rect;
         let finite = [x, y, w, h, radius].iter().all(|v| v.is_finite());
         if !finite || w <= 0.3 || h <= 0.3 {
@@ -106,8 +116,13 @@ impl ShapePath {
             (right - k, bottom),
             (right - r, bottom),
         );
-        if wide {
-            self.line_to(x + r, bottom);
+        let mut at = (right - r, bottom);
+        let along = hangs.iter().flatten().copied();
+        for to in along.chain([(x + r, bottom)]) {
+            if (to.0 - at.0).hypot(to.1 - at.1) >= MIN_SIDE {
+                self.line_to(to.0, to.1);
+                at = to;
+            }
         }
         self.cubic_to((x + k, bottom), (x, bottom - k), (x, bottom - r));
         if tall {

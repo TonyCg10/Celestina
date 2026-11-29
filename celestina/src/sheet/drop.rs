@@ -9,7 +9,7 @@
 //! `dropOpenV4` and `dropCloseV4` for `d1`. No painter, no GL, no clock of
 //! its own.
 
-use celestina_paint::{Rect, Seg, ShapePath};
+use celestina_paint::{Rect, ShapePath};
 use celestina_ui::{CubicBezier, Easing, ONE_UI, SINE_IN_OUT_80};
 
 use super::geometry::CAPSULE_BOTTOM;
@@ -341,86 +341,64 @@ pub fn close_frame(t: f32, from: Rect, from_radius: f32, src: Source) -> DropFra
     liquid_frame(cx, liquid, bulb)
 }
 
-/// The number of contours of `path`.
-fn contours(path: &ShapePath) -> usize {
-    path.segs()
+/// The one path of a capsule's glass and its windows: the capsule's rounded
+/// rect (when it is part of the shape) with what hangs from its edge as part
+/// of its outline ([`liquid::joined`]), the liquid that hangs clear of it,
+/// and per frame its rounded rect when it is drawn. The sources are kept for
+/// the caller's pairing; the liquid already carries its own centre. Without a
+/// capsule it is [`hanging`] alone. Every part is the geometry itself: the
+/// painter puts a path's edge where it puts the tree's rounded rect
+/// (CEL-D-024).
+pub fn shape(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> ShapePath {
+    let Some((rect, radius)) = capsule else {
+        return hanging(None, frames);
+    };
+    let edge = flat_bottom(rect, radius);
+    let liquids: Vec<Liquid> = frames
         .iter()
-        .filter(|s| matches!(s, Seg::Move(..)))
-        .count()
+        .filter_map(|(frame, _)| frame.liquid)
+        .map(|l| Liquid {
+            edge: Some(edge),
+            ..l
+        })
+        .collect();
+    let mut path = ShapePath::new();
+    liquid::joined(&mut path, rect, radius, &liquids);
+    for (frame, _) in frames.iter().filter(|(frame, _)| frame.drawn) {
+        path.rounded_rect(frame.rect, frame.radius);
+    }
+    path
 }
 
-/// The one path of a capsule's glass and its windows: the capsule's rounded
-/// rect (when it is part of the shape), then per frame its rounded rect when
-/// it is drawn and its liquid contour, all hanging from the capsule's bottom
-/// edge. The sources are kept for the caller's pairing; the liquid already
-/// carries its own centre. With a capsule, each liquid is held to the
-/// capsule's flat bottom (a piece near a rounded end hangs no top out past
-/// the curve) and starts 2 px above the edge, inside the capsule's glass;
-/// without one it starts at the edge, so it does not overlap the capsule
-/// glass the bar's tree paints.
-///
-/// `inset` is the device inset in logical px (callers pass `0.5 / dpr`).
-/// femtovg 0.27 (`path/cache.rs`, `expand_fill`, 537-594) gives a path of
-/// exactly one convex contour half a fringe (the fill inset by `woff`) and
-/// every other path a full fringe outward, so the edge of a joined path sits
-/// half a device px further out than the same rect through the tree. Every
-/// part is built `inset` px inside to cancel that, except when the path is
-/// exactly one rounded rect (no capsule, one drawn frame, no liquid run): a
-/// concave contour, such as a liquid alone, gets the full fringe. A
-/// non-finite or negative `inset` counts as 0.
-pub fn shape(
-    capsule: Option<(Rect, f32)>,
-    frames: &[(DropFrame, Source)],
-    inset: f32,
-) -> ShapePath {
-    let inset = if inset.is_finite() {
-        inset.max(0.0)
-    } else {
-        0.0
-    };
-    // The capsule's flat bottom, and the room the liquid has above its edge.
-    let edge = capsule.map(|(rect, radius)| {
-        let r = radius.min(rect.w / 2.0).min(rect.h / 2.0).max(0.0);
-        (rect.x + r, rect.x + rect.w - r)
-    });
+/// The x-range of a capsule's flat bottom.
+fn flat_bottom(rect: Rect, radius: f32) -> (f32, f32) {
+    let r = radius.min(rect.w / 2.0).min(rect.h / 2.0).max(0.0);
+    (rect.x + r, rect.x + rect.w - r)
+}
+
+/// The windows and the liquid of the frames, each a contour of its own. With a
+/// capsule, each liquid is held to the capsule's flat bottom (a piece near a
+/// rounded end hangs no top out past the curve) and starts 2 px above the
+/// edge, inside the capsule's glass; without one it starts at the edge, so it
+/// does not overlap the capsule glass the bar's tree paints. What the blur
+/// region adds to the capsule's own.
+pub fn hanging(capsule: Option<(Rect, f32)>, frames: &[(DropFrame, Source)]) -> ShapePath {
+    let edge = capsule.map(|(rect, radius)| flat_bottom(rect, radius));
     let margin = if capsule.is_some() {
         liquid::TOP_MARGIN
     } else {
         0.0
     };
-    let build = |d: f32, with_liquid: bool| {
-        let mut path = ShapePath::new();
-        let rrect = |path: &mut ShapePath, r: Rect, radius: f32| {
-            let r = Rect {
-                x: r.x + d,
-                y: r.y + d,
-                w: r.w - 2.0 * d,
-                h: r.h - 2.0 * d,
-            };
-            path.rounded_rect(r, (radius - d).max(0.0));
-        };
-        if let Some((rect, radius)) = capsule {
-            rrect(&mut path, rect, radius);
+    let mut path = ShapePath::new();
+    for (frame, _) in frames {
+        if frame.drawn {
+            path.rounded_rect(frame.rect, frame.radius);
         }
-        for (frame, _) in frames {
-            if frame.drawn {
-                rrect(&mut path, frame.rect, frame.radius);
-            }
-            if let (true, Some(l)) = (with_liquid, &frame.liquid) {
-                liquid::contour(&mut path, &Liquid { edge, ..*l }, d, margin);
-            }
+        if let Some(l) = &frame.liquid {
+            liquid::contour(&mut path, &Liquid { edge, ..*l }, margin);
         }
-        path
-    };
-    let plain = build(0.0, true);
-    let lone_rect = capsule.is_none()
-        && matches!(frames, [(f, _)] if f.drawn)
-        && contours(&plain) == 1
-        && contours(&build(0.0, false)) == 1;
-    if inset == 0.0 || lone_rect {
-        return plain;
     }
-    build(inset, true)
+    path
 }
 
 #[cfg(test)]
@@ -464,7 +442,7 @@ mod tests {
     }
 
     fn subpaths(f: &DropFrame) -> usize {
-        shape(None, &[(*f, SRC)], 0.0).flatten(8).len()
+        shape(None, &[(*f, SRC)]).flatten(8).len()
     }
 
     #[test]
@@ -617,7 +595,7 @@ mod tests {
                         f.blur,
                     ];
                     assert!(nums.iter().all(|v| v.is_finite()), "{src:?} t {t}: {f:?}");
-                    let path = shape(None, &[(f, src)], 0.0);
+                    let path = shape(None, &[(f, src)]);
                     if let Some(b) = path.bounds() {
                         assert!([b.x, b.y, b.w, b.h].iter().all(|v| v.is_finite()));
                     }
@@ -639,59 +617,39 @@ mod tests {
         let f = open(0.34);
         let l = lq(&f);
         let b = l.bulb.expect("bulb");
-        let p = shape(Some((capsule, 20.0)), &[(f, SRC)], 0.0);
+        let p = shape(Some((capsule, 20.0)), &[(f, SRC)]);
         assert!(p.contains(1800.0, 28.0));
         assert!(p.contains(1800.0, (CAPSULE_BOTTOM + l.yw) / 2.0));
         assert!(p.contains(1800.0, b.cy));
         assert!(!p.contains(1850.0, b.cy));
         // The bulb is not painted on the capsule's side of the thread.
         assert!(!p.contains(1800.0 + 20.0, CAPSULE_BOTTOM + 3.0));
-        // The capsule and the liquid are two sub-paths of one fill.
-        assert_eq!(p.flatten(8).len(), 2);
+        // The hanging liquid is part of the capsule's own outline.
+        assert_eq!(p.flatten(8).len(), 1);
     }
 
     #[test]
-    fn the_joined_path_is_inset_by_half_a_device_pixel() {
-        let capsule = Rect {
-            x: 1700.0,
-            y: 8.0,
-            w: 200.0,
-            h: 40.0,
-        };
-        let f = open(0.34);
-        let p = shape(Some((capsule, 20.0)), &[(f, SRC)], 0.25);
-        assert_eq!(
-            p.segs().first(),
-            Some(&Seg::Move(1700.0 + 0.25 + 19.75, 8.25))
-        );
-        assert!(!p.contains(1700.1, 28.0));
-        assert!(p.contains(1700.5, 28.0));
-        assert!(p.contains(1800.0, 28.0));
-        // The liquid is narrower by the same inset.
-        let wide = shape(Some((capsule, 20.0)), &[(f, SRC)], 0.0);
-        let b = lq(&f).bulb.expect("bulb");
-        let (x0, x1) = (1800.0 - b.rx, 1800.0 + b.rx);
-        assert!(wide.contains(x1 - 0.1, b.cy) && !p.contains(x1 - 0.1, b.cy));
-        assert!(wide.contains(x0 + 0.1, b.cy) && !p.contains(x0 + 0.1, b.cy));
-        // A lone window is one contour: not inset.
-        let win = DropFrame::window(
-            Rect {
-                x: 1700.0,
-                y: 56.0,
-                w: 200.0,
-                h: 100.0,
-            },
-            20.0,
-        );
-        let alone = shape(None, &[(win, SRC)], 0.25);
-        assert_eq!(alone.segs().first(), Some(&Seg::Move(1720.0, 56.0)));
-        // Bad insets count as 0.
-        for bad in [-1.0, f32::NAN] {
-            assert_eq!(
-                shape(Some((capsule, 20.0)), &[(f, SRC)], bad),
-                wide,
-                "inset {bad}"
-            );
+    fn nothing_crosses_the_capsules_edge_as_a_contour_of_its_own() {
+        // Two contours that cross are anti-aliased one over the other: on a
+        // translucent glass whose edge sits where the tree's does, that left
+        // near-black pixels at the drop's root (CEL-D-024). So whatever
+        // reaches the edge is in the capsule's contour, and every other
+        // contour hangs clear of it.
+        for cx in [CAPSULE.x + CAPSULE.w / 2.0, CAPSULE.x + CAPSULE.w - 28.0] {
+            let src = Source { cx, w: 24.0 };
+            for i in 0..=1000 {
+                let t = i as f32 / 1000.0;
+                for f in [
+                    open_frame(t, R, src, OVERSHOOT, 20.0),
+                    close_frame(t, R, 20.0, src),
+                ] {
+                    let p = shape(Some((CAPSULE, 20.0)), &[(f, src)]);
+                    for poly in p.flatten(8).iter().skip(1) {
+                        let top = poly.iter().map(|(_, y)| *y).fold(f32::MAX, f32::min);
+                        assert!(top > CAPSULE_BOTTOM + 0.5, "cx {cx} t {t}: top {top}");
+                    }
+                }
+            }
         }
     }
 
@@ -701,44 +659,6 @@ mod tests {
         w: 200.0,
         h: 40.0,
     };
-
-    #[test]
-    fn a_liquid_without_a_capsule_is_inset_like_any_concave_contour() {
-        // Only a path of exactly one rounded rect keeps its edge; a liquid
-        // alone (one concave contour) gets femtovg's full fringe, so it is
-        // built inside by the inset too.
-        let f = open(0.34);
-        assert!(!f.drawn);
-        let b = lq(&f).bulb.expect("bulb");
-        let x1 = 1800.0 + b.rx;
-        let wide = shape(None, &[(f, SRC)], 0.0);
-        let inset = shape(None, &[(f, SRC)], 0.25);
-        assert_eq!(subpaths(&f), 1, "premise: one contour");
-        assert!(wide.contains(x1 - 0.1, b.cy) && !inset.contains(x1 - 0.1, b.cy));
-        // A lone drawn window, and a drawn window whose liquid adds nothing,
-        // are one rounded rect: not inset.
-        let win = DropFrame::window(R, 20.0);
-        assert_eq!(
-            shape(None, &[(win, SRC)], 0.25).segs().first(),
-            Some(&Seg::Move(1520.0, 56.0))
-        );
-        let with_nothing = DropFrame {
-            liquid: Some(Liquid {
-                a: 0.0,
-                m: -10.0,
-                bulb: None,
-                ..lq(&open(0.52))
-            }),
-            ..win
-        };
-        assert_eq!(
-            shape(None, &[(with_nothing, SRC)], 0.25).segs().first(),
-            Some(&Seg::Move(1520.0, 56.0))
-        );
-        // Two frames are never one rounded rect.
-        let two = shape(None, &[(win, SRC), (win, SRC)], 0.25);
-        assert_eq!(two.segs().first(), Some(&Seg::Move(1520.0, 56.25)));
-    }
 
     #[test]
     fn the_liquid_stays_inside_a_rounded_capsule_end_when_joined() {
@@ -764,8 +684,8 @@ mod tests {
                 open_frame(i as f32 / 100.0, R, src, OVERSHOOT, 20.0),
                 close_frame(i as f32 / 100.0, R, 20.0, src),
             ] {
-                let p = shape(Some((CAPSULE, 20.0)), &[(f, src)], 0.0);
-                for poly in p.flatten(8).iter().skip(1) {
+                let p = shape(Some((CAPSULE, 20.0)), &[(f, src)]);
+                for poly in p.flatten(8) {
                     for (x, y) in poly.iter().filter(|(_, y)| *y <= CAPSULE_BOTTOM - ABOVE) {
                         assert!(rr.contains(*x, *y), "t {i}%: ({x}, {y}) pokes out");
                         seen += 1;
@@ -777,20 +697,20 @@ mod tests {
     }
 
     #[test]
-    fn a_joined_liquid_starts_2_px_above_the_edge_and_a_loose_one_at_it() {
+    fn a_liquid_behind_a_capsule_starts_2_px_above_the_edge_and_a_loose_one_at_it() {
         let f = open(0.2);
         let top = |p: &ShapePath, n: usize| {
             p.flatten(8)
                 .get(n)
                 .map(|poly| poly.iter().map(|(_, y)| *y).fold(f32::MAX, f32::min))
         };
-        let joined = shape(Some((CAPSULE, 20.0)), &[(f, SRC)], 0.0);
-        let top_joined = top(&joined, 1).expect("the liquid");
+        let behind = hanging(Some((CAPSULE, 20.0)), &[(f, SRC)]);
+        let top_joined = top(&behind, 0).expect("the liquid");
         assert!(
             (top_joined - (CAPSULE_BOTTOM - 2.0)).abs() < 1e-3,
             "{top_joined}"
         );
-        let loose = shape(None, &[(f, SRC)], 0.0);
+        let loose = shape(None, &[(f, SRC)]);
         let top_loose = top(&loose, 0).expect("the liquid");
         assert!((top_loose - CAPSULE_BOTTOM).abs() < 1e-3, "{top_loose}");
     }
