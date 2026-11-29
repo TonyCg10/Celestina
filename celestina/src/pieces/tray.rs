@@ -12,8 +12,8 @@ use celestina_paint::Role;
 use celestina_ui::{view, Key, View};
 
 use super::{
-    notifications::attention_dot, Axis, BarCx, Face, Gesture, PageEntry, PageId, Piece,
-    PieceAction, PieceId, PieceInput, SheetKind,
+    conn_glyph::LONE_W, notifications::attention_dot, Axis, BarCx, Face, Gesture, PageEntry,
+    PageId, Piece, PieceAction, PieceId, PieceInput, SheetKind,
 };
 use crate::{
     copy,
@@ -27,13 +27,14 @@ use crate::{
 /// The space around an icon that still counts as the icon.
 const HIT_PAD: f32 = 4.0;
 /// The space between two icons.
-const GAP: f32 = 2.0;
-/// The chevron's box: an icon's 24 px and the space around it.
-const CHEVRON_BOX: f32 = ICON_SIZE + 2.0 * HIT_PAD;
+const GAP: f32 = 4.0;
+/// The chevron's height, a tray icon's: its 24 px and the space around it.
+/// Its width is a lone glyph's ([`LONE_W`]).
+const CHEVRON_H: f32 = ICON_SIZE + 2.0 * HIT_PAD;
 /// The chevron glyph's size.
 const CHEVRON_GLYPH: f32 = 18.0;
 /// Where the attention dot sits in the chevron's box.
-const DOT_AT: (f32, f32) = (21.0, 2.0);
+const DOT_AT: (f32, f32) = (17.0, 2.0);
 /// How much of a passive item's icon shows.
 const PASSIVE_OPACITY: f32 = 0.5;
 
@@ -101,9 +102,10 @@ fn hidden_attention(cx: &BarCx<'_>) -> bool {
     hidden_rows(cx.items, cx.tray_hidden).any(|(_, row)| row.status == Status::NeedsAttention)
 }
 
-/// The chevron: the box and states of a tray icon, the Lucide `chevron-up`
-/// glyph (turned while the window is open; the bar's open pill lights the
-/// box, CEL-D-014), and the accent dot while a hidden app needs attention.
+/// The chevron: a tray icon's height and states in a lone glyph's width, the
+/// Lucide `chevron-up` glyph (turned while the window is open; the bar's open
+/// pill lights the box, CEL-D-014), and the accent dot while a hidden app
+/// needs attention.
 fn chevron(cx: &BarCx<'_>) -> View {
     let glyph = view::icon(Key::named("tray-hidden-icon"), "chevron-up", CHEVRON_GLYPH)
         .tint(Role::TextHi)
@@ -114,7 +116,7 @@ fn chevron(cx: &BarCx<'_>) -> View {
     // the box, as a tray icon sits in its plate.
     let mut row = centred(view::row(chevron_key()));
     row.style.justify_content = taffy::JustifyContent::CENTER;
-    row.size(CHEVRON_BOX, CHEVRON_BOX)
+    row.size(LONE_W, CHEVRON_H)
         .radius(cx.theme.radius_md)
         .interactive()
         .focusable()
@@ -558,8 +560,8 @@ mod tests {
         let bare = vec![row(0, "", true)];
         let v = with(&bare, &[""], |cx| Tray.bar(cx)).expect("icons");
         assert!(find(&v, chevron_key()).is_none());
-        // One hidden app: the chevron is the first node, 32 px, radius 12,
-        // interactive and focusable, with the 18 px glyph.
+        // One hidden app: the chevron is the first node, 28 x 32 px, radius
+        // 12, interactive and focusable, with the 18 px glyph.
         let v = with(&rows, &["nm-applet"], |cx| Tray.bar(cx)).expect("icons");
         assert_eq!(v.children[0].key, chevron_key(), "at the left end");
         let chevron = &v.children[0];
@@ -567,7 +569,7 @@ mod tests {
         assert_eq!(
             (chevron.style.size.width, chevron.style.size.height),
             (
-                taffy::Dimension::length(32.0),
+                taffy::Dimension::length(28.0),
                 taffy::Dimension::length(32.0)
             )
         );
@@ -585,6 +587,8 @@ mod tests {
             } if size == 18.0
         ));
         assert_eq!(v.children.len(), 3, "the chevron and the two shown apps");
+        // 4 px between neighbours: two icons' cells are 36 px.
+        assert_eq!(v.style.gap.width, taffy::LengthPercentage::length(4.0));
         // Every app hidden: only the chevron is left, so the tray is not
         // absent.
         let all = with(&rows, &["nm-applet", "steam", "blueman"], |cx| Tray.bar(cx))
@@ -638,7 +642,7 @@ mod tests {
         // A shown app that needs attention does not light the chevron.
         rows[1].status = Status::NeedsAttention;
         assert!(dot(&rows, &["nm-applet"]).is_none());
-        // A hidden one does: 7 px, accent, at (21, 2) of the 32 px box.
+        // A hidden one does: 7 px, accent, at (17, 2) of the 28 px box.
         let mark = dot(&rows, &["steam"]).expect("the dot");
         assert!(matches!(
             mark.kind,
@@ -651,7 +655,7 @@ mod tests {
         assert_eq!(mark.style.position, taffy::Position::Absolute);
         assert_eq!(
             mark.style.inset.left,
-            taffy::LengthPercentageAuto::length(21.0)
+            taffy::LengthPercentageAuto::length(17.0)
         );
         assert_eq!(
             mark.style.inset.top,

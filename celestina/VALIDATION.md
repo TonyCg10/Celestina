@@ -2039,6 +2039,8 @@ None has been run and none is closed by an agent.
   window's header row is a title)
 - **Requires:** the deployed shell after the landing of CEL-D-014 and a layout
   whose end capsule holds volume, brightness and the tray
+- **Note:** since `CEL-D-020` the pill is 32 px tall and shows anywhere in the
+  piece's cell (see `VAL-CEL-D-020`)
 - **Procedure:** (1) open the volume menu, hover and press the open piece, and
   turn the wheel on it; (2) switch to brightness; (3) right-click the volume
   piece; (4) open the chevron's window; (5) close with Escape and by pressing
@@ -2322,3 +2324,34 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-I-019](docs/evidence/2026-11-28-cel-i-019-plain-backspace.md)
+
+## VAL-CEL-D-020 — Every pixel of a capsule answers
+
+- **Status:** pending
+- **Related implementation:** CEL-D-020 (each bar piece answers over the
+  capsule's whole height and half of the gap on each side, the end pieces over
+  the end padding too; the hover and open pill is 32 px tall; the session piece
+  is 2 px wider, the tray's chevron 4 px narrower and shown tray icons 2 px
+  further apart)
+- **Requires:** the deployed shell after the landing of CEL-D-020 and the
+  author's layout; for step 5, an unread notification and a paused clipboard
+- **Procedure:** (1) hover along each capsule from end to end, at its top,
+  middle and bottom; (2) open a menu, then click in the space between two
+  icons, at a capsule's end and at its top edge; (3) open a menu and click
+  between two capsules; (4) open the menus of the first, a middle and the last
+  piece of the end capsule; (5) hover the notifications bell with a
+  notification unread and the clipboard with recording paused
+- **Pass condition:** a pill 32 px tall shows under the pointer everywhere in
+  a capsule; a click in a former gap acts on the nearest piece and never closes
+  the menu as a click outside (the open piece's own cell still closes its
+  menu); a click between capsules closes it; the session and chevron pills are
+  28 px wide and every other pill as wide as before; the pieces between the
+  chevron and the session sit 2 px to the left of where they did, the system
+  load 2 px to the right and the session glyph 1 px to the left, and each menu
+  opens with its piece; the unread dot and the pause mark sit where they did
+  and, with the pill showing, stick out a little above it, which the author
+  accepts or asks to change. A pill under a resting pointer may stay on the old
+  piece until the pointer moves, if the pieces move under it
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-020](docs/evidence/2026-11-28-cel-d-020-hit-cells.md)

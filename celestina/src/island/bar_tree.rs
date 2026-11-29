@@ -12,6 +12,12 @@
 //! a growing Island. A rebuild that moves no capsule lets the pieces inside
 //! move as the tree moves them, and a press's recoil run on.
 //!
+//! A piece's node is its pill, what is painted and what a menu is placed by.
+//! The pointer finds it in its cell instead (CEL-D-020, [`crate::bar::cells`]):
+//! [`BarTree::sync_cells`] hands the painted tree one hit rect per piece, from
+//! the capsule as painted and the pills in it, before each frame and each
+//! pointer event, so no pixel of a capsule is dead, a slide included.
+//!
 //! The piece a capsule sheet is open on stays in its slot (CEL-D-014): no
 //! lift, no hidden node, no crossfade. [`OpenPiece`] holds the clocks of its
 //! look, and each frame [`BarTree::sync_open`] hands the painted tree the
@@ -36,12 +42,13 @@ use celestina_wayland::InputEvent;
 
 use super::{
     open_piece::OpenPiece,
-    state::{CAPSULE_H, TOP_GAP},
+    state::{CAPSULE_H, PILL_H, TOP_GAP},
     view::centred,
     ScrollRemainder, BTN_MIDDLE, BTN_RIGHT,
 };
 use crate::{
     bar::{
+        cells::cells,
         layout::{place, Placement, ZoneWidths},
         silhouette::Shape,
         view::{zone_key, ZoneViews, Zones},
@@ -88,8 +95,8 @@ pub struct BarInput {
     /// (`PieceAction::None` included: a click that asked for nothing is
     /// still a click).
     pub asked: Vec<(Key, Gesture, PieceAction)>,
-    /// Whether the event landed on a piece's node rather than on a
-    /// capsule's empty stretch.
+    /// Whether the event landed in a piece's cell, which is anywhere in a
+    /// capsule that holds a piece.
     pub on_piece: bool,
 }
 
@@ -116,6 +123,9 @@ pub struct BarTree {
     /// The keys the painted tree holds a look for, as the last frame synced
     /// them: the ones to clear when their clocks end.
     held: Vec<Key>,
+    /// The keys the painted tree has a cell for, as the last sync left them:
+    /// the ones to clear when they get none.
+    celled: Vec<Key>,
     /// The corner radius of the open pill, from the theme.
     pill_radius: f32,
     /// The hidden tray apps or the chevron changed since the last update:
@@ -149,9 +159,6 @@ fn bar_tree(reduced: bool, theme: &Theme) -> Tree {
     tree.set_hit_painted(true);
     tree
 }
-
-/// The height of a piece's pill when the bar has no rect for it.
-const PILL_H: f32 = 28.0;
 
 /// The open spring of `theme`: `motion.slow` with the overshoot easing.
 fn spring_of(theme: &Theme) -> (Duration, Easing) {
@@ -191,6 +198,7 @@ impl BarTree {
             scroll: ScrollRemainder::default(),
             open: OpenPiece::new(theme, reduced),
             held: Vec::new(),
+            celled: Vec::new(),
             pill_radius: theme.radius_md,
             lift_changed: false,
             spring: spring_of(theme),
@@ -439,9 +447,45 @@ impl BarTree {
     /// Paints the bar, every capsule, with the open piece's pill and
     /// opacity as the clocks have them at `now`.
     pub fn paint(&mut self, painter: &mut Painter, now: Instant) {
-        self.sync_extents(now);
+        self.sync_cells(now);
         self.sync_open(now);
         self.tree.paint(painter, now);
+    }
+
+    /// Hands the painted tree the capsules' extents at `now` and, inside
+    /// each, the cell of every piece node that shows: the part of the capsule
+    /// the pointer finds it in. A node still wholly faded out takes no cell,
+    /// so its neighbours cover its place, and a node the last sync gave a cell
+    /// and this one does not loses it.
+    fn sync_cells(&mut self, now: Instant) {
+        // A cell is clipped to its capsule as painted: both are this moment's.
+        self.sync_extents(now);
+        let stale = std::mem::take(&mut self.celled);
+        for zone in 0..zone_keys().len() {
+            let Some(capsule) = self.capsule_extent(zone, now) else {
+                continue;
+            };
+            let (tree, views) = (&self.tree, &self.views);
+            let shows = |key: Key| {
+                tree.node_by_key(key)
+                    .is_some_and(|id| tree.effective_opacity(id, now) > 0.0)
+            };
+            let (keys, pills): (Vec<Key>, Vec<Rect>) = views
+                .cells(zone)
+                .iter()
+                .filter(|&&key| shows(key))
+                .filter_map(|&key| Some((key, pill_in(tree, views, key, now)?)))
+                .unzip();
+            for (key, cell) in keys.into_iter().zip(cells(capsule, &pills)) {
+                self.tree.set_hit_rect(key, Some(cell));
+                self.celled.push(key);
+            }
+        }
+        for key in stale {
+            if !self.celled.contains(&key) {
+                self.tree.set_hit_rect(key, None);
+            }
+        }
     }
 
     /// Hands the painted tree the open piece's look at `now`: a plate for
@@ -733,11 +777,13 @@ impl BarTree {
     }
 
     /// A pointer event on the bar: hover and press through the tree's
-    /// interaction, then what each gesture on a piece's node asks of the
-    /// piece. A left click is the primary gesture; the middle and right
+    /// interaction, over the pieces' cells, then what each gesture on a
+    /// piece's node asks of the piece. A left click is the primary gesture; the middle and right
     /// buttons act on release, as the Tray page's rows do; the wheel goes
     /// in whole steps per node, the rest kept for the next turn.
     pub fn pointer(&mut self, ev: &InputEvent, base: &BarCx<'_>, now: Instant) -> BarInput {
+        // A press between two frames uses the cells of that moment.
+        self.sync_cells(now);
         let events = self.input.pointer(&mut self.tree, ev, now);
         let hovered = self.tree.highlight().hovered.map(|id| self.tree.key_of(id));
         let mut gestures: Vec<(Key, Gesture)> = Vec::new();
@@ -1272,6 +1318,209 @@ mod tests {
             assert_eq!(bar.pill_of(first, after(t0, 400)), bar.node_rect(first));
             // A piece the bar does not hold has none.
             assert!(bar.pill_of(Key::named("nothing"), t0).is_none());
+        });
+    }
+
+    /// A time at which a bar just [`built`] has faded its nodes in.
+    fn later() -> Instant {
+        after(Instant::now(), 1000)
+    }
+
+    /// What a pointer motion to (`x`, `y`) at `now` finds: whether it is on a
+    /// piece, and the hovered node.
+    fn motion(
+        bar: &mut BarTree,
+        cx: &BarCx<'_>,
+        (x, y): (f32, f32),
+        now: Instant,
+    ) -> (bool, Option<Key>) {
+        let input = bar.pointer(&InputEvent::PointerMotion { x, y }, cx, now);
+        (input.on_piece, bar.hovered_key())
+    }
+
+    /// Every whole x of `rect`, at its top, middle and bottom, is on a piece.
+    fn assert_no_dead_pixel(bar: &mut BarTree, cx: &BarCx<'_>, rect: Rect, now: Instant) {
+        let mut x = rect.x;
+        while x < rect.x + rect.w {
+            for y in [rect.y + 0.5, rect.y + rect.h / 2.0, rect.y + rect.h - 0.5] {
+                let (on_piece, hovered) = motion(bar, cx, (x, y), now);
+                assert!(on_piece && hovered.is_some(), "dead at ({x}, {y})");
+            }
+            x += 1.0;
+        }
+    }
+
+    /// The two-capsule bar of the cell tests, and when to ask it.
+    fn two_capsules(cx: &BarCx<'_>) -> (BarTree, Instant) {
+        let layout = only(&["notifications"], &["brightness", "session"]);
+        (built(&layout, cx), later())
+    }
+
+    fn rect_of(bar: &BarTree, name: &str) -> Rect {
+        bar.node_rect(Key::named(name)).expect("a node")
+    }
+
+    #[test]
+    fn every_point_of_a_capsule_hovers_a_piece() {
+        with_cx(|cx| {
+            let (mut bar, t) = two_capsules(cx);
+            for zone in [0, 3] {
+                let rect = bar.zone_rect(zone).expect("a capsule");
+                assert_no_dead_pixel(&mut bar, cx, rect, t);
+                let right = (rect.x + rect.w - 0.5, rect.y + 20.0);
+                assert!(motion(&mut bar, cx, right, t).0, "the far edge");
+            }
+        });
+    }
+
+    #[test]
+    fn the_gap_is_split_at_its_middle() {
+        with_cx(|cx| {
+            let (mut bar, t) = two_capsules(cx);
+            let (left, right) = (rect_of(&bar, "brightness"), rect_of(&bar, "session"));
+            let middle = (left.x + left.w + right.x) / 2.0;
+            let y = left.y + left.h / 2.0;
+            assert_eq!(
+                motion(&mut bar, cx, (middle - 0.5, y), t).1,
+                Some(Key::named("brightness"))
+            );
+            assert_eq!(
+                motion(&mut bar, cx, (middle + 0.5, y), t).1,
+                Some(Key::named("session"))
+            );
+        });
+    }
+
+    #[test]
+    fn the_pill_is_32_tall_and_keeps_its_width() {
+        with_cx(|cx| {
+            let (bar, t) = two_capsules(cx);
+            // Brightness: its padding, icon, gap and `70 %` at 7 px a char.
+            let percent = crate::copy::osd_percent(70).chars().count() as f32;
+            let brightness = 2.0 * 5.0 + 18.0 + 4.0 + 7.0 * percent;
+            for (name, zone, width) in [
+                ("bell", 0, 28.0),
+                ("brightness", 3, brightness),
+                ("session", 3, 28.0),
+            ] {
+                let pill = bar.pill_of(Key::named(name), t).expect("a pill");
+                let capsule = bar.zone_rect(zone).expect("a capsule");
+                assert_eq!(
+                    (pill.y, pill.h, pill.w),
+                    (capsule.y + 4.0, 32.0, width),
+                    "{name}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn the_marks_of_the_bell_and_the_clipboard_stay_where_they_were() {
+        use crate::island::pages::{
+            clipboard::{ClipboardPanel, NO_CLIPBOARD},
+            HistoryRow,
+        };
+        with_cx(|base| {
+            let history = [HistoryRow::default()];
+            let clipboard = ClipboardPanel {
+                on: true,
+                paused: true,
+                ..NO_CLIPBOARD.clone()
+            };
+            let cx = BarCx {
+                history: &history,
+                clipboard: &clipboard,
+                ..*base
+            };
+            let bar = built(&only(&["notifications", "clipboard"], &[]), &cx);
+            let capsule = bar.zone_rect(0).expect("start");
+            // Where a 40 px node had them: 2.5 px under the capsule's top.
+            // The 32 px node starts 4 px lower, and its marks do not.
+            let today = (capsule.y + 2.5).round();
+            for name in ["bell-unread", "clipboard-paused"] {
+                assert_eq!(rect_of(&bar, name).y, today, "{name}");
+            }
+        });
+    }
+
+    #[test]
+    fn the_hover_fill_is_the_pill_not_the_cell() {
+        with_cx(|cx| {
+            let (mut bar, t) = two_capsules(cx);
+            let session = Key::named("session");
+            let pill = rect_of(&bar, "session");
+            let at = (pill.x - 2.0, pill.y + 1.0);
+            assert_eq!(motion(&mut bar, cx, at, t).1, Some(session));
+            assert_eq!(bar.box_roles(session), (Some(Role::ControlHover), None));
+            assert_eq!(bar.node_rect(session).map(|r| r.w), Some(28.0));
+        });
+    }
+
+    #[test]
+    fn the_cells_follow_a_tray_slide() {
+        with_cx(|base| {
+            let rows = tray_rows(3);
+            let cx = BarCx {
+                items: &rows,
+                ..*base
+            };
+            let t0 = Instant::now();
+            let mut bar = tray_bar(base, &only(&[], &["tray"]), &rows, t0);
+            let hidden = after(t0, 1000);
+            hide_apps(&mut bar, base, &rows, &["app2"], hidden);
+            for ms in [0, 60, 175, 400] {
+                let now = after(hidden, ms);
+                let extent = bar.capsule_extent(3, now).expect("the tray's capsule");
+                assert_no_dead_pixel(&mut bar, &cx, extent, now);
+            }
+        });
+    }
+
+    #[test]
+    fn a_piece_that_leaves_takes_its_cell_with_it() {
+        with_cx(|cx| {
+            let t0 = Instant::now();
+            let mut bar = built(&only(&[], &["brightness", "session"]), cx);
+            let t = later();
+            let session = Key::named("session");
+            let pill = rect_of(&bar, "session");
+            let at = (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0);
+            assert_eq!(motion(&mut bar, cx, at, t).1, Some(session));
+            assert!(bar.tree.hit_rect_of(session).is_some());
+            assert!(bar.set_layout(&only(&[], &["brightness"])));
+            bar.update(cx, 1920.0, 300.0, t0, &mut lay());
+            assert_eq!(
+                motion(&mut bar, cx, at, t).1,
+                Some(Key::named("brightness"))
+            );
+            assert_eq!(bar.tree.hit_rect_of(session), None);
+            let capsule = bar.zone_rect(3).expect("a capsule");
+            assert_eq!(
+                bar.tree.hit_rect_of(Key::named("brightness")),
+                Some(capsule),
+                "the last piece takes the whole capsule"
+            );
+        });
+    }
+
+    #[test]
+    fn the_space_between_capsules_answers_nothing() {
+        with_cx(|cx| {
+            let (mut bar, t) = two_capsules(cx);
+            let start = bar.zone_rect(0).expect("start");
+            let end = bar.zone_rect(3).expect("end");
+            for x in [
+                start.x - 1.0,
+                start.x + start.w,
+                start.x + start.w + 10.0,
+                end.x - 1.0,
+            ] {
+                assert_eq!(
+                    motion(&mut bar, cx, (x, start.y + 20.0), t),
+                    (false, None),
+                    "{x}"
+                );
+            }
         });
     }
 }

@@ -42,12 +42,16 @@ impl Piece for Session {
         copy::PIECE_SESSION
     }
 
+    /// As wide as the other lone glyphs, its smaller glyph in the middle.
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
-        Some(conn_glyph::tap(
+        let mut node = conn_glyph::tap(
             cx.theme,
             node_key(),
             [view::icon(Key::named("session-icon"), ICON, GLYPH).tint(Role::TextHi)],
-        ))
+        )
+        .width(conn_glyph::LONE_W);
+        node.style.justify_content = taffy::JustifyContent::CENTER;
+        Some(node)
     }
 
     fn page(&self) -> Option<PageEntry> {
@@ -82,6 +86,9 @@ mod tests {
                 let v = Session.bar(cx).expect("always shown");
                 assert_eq!(v.key, node_key());
                 assert!(v.interactive && v.focusable);
+                // A lone icon's 28 px, the 16 px glyph in the middle.
+                assert_eq!(v.style.size.width, taffy::Dimension::length(28.0));
+                assert_eq!(v.style.justify_content, taffy::JustifyContent::CENTER);
                 let ViewKind::Icon { key, tint, size } = &v.children[0].kind else {
                     panic!("an icon");
                 };

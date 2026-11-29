@@ -12,6 +12,11 @@ use crate::pieces::{self, PageId};
 
 /// Capsule height, logical px.
 pub const CAPSULE_H: f32 = 40.0;
+/// How tall a bar piece's hover and open pill is, centred in its capsule,
+/// logical px (CEL-D-020).
+pub const PILL_H: f32 = 32.0;
+/// How far under its capsule's top a pill starts, logical px.
+pub const PILL_TOP: f32 = (CAPSULE_H - PILL_H) / 2.0;
 /// Gap between the surface top and the Island, logical px.
 pub const TOP_GAP: f32 = 8.0;
 /// The page size a page gets unless it asks for another, logical px.

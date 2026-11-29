@@ -13,7 +13,7 @@ use celestina_ui::{view, Key, View};
 use super::{BarCx, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
     copy,
-    island::{pages::clipboard::Clipboard as Page, view::centred},
+    island::{pages::clipboard::Clipboard as Page, state::PILL_TOP, view::centred},
 };
 
 /// The icon's size, logical px.
@@ -60,7 +60,9 @@ impl Piece for Clipboard {
         let mark = cx.clipboard.paused.then(|| {
             view::icon(Key::named("clipboard-paused"), "media-pause", MARK)
                 .tint(Role::Accent)
-                .absolute(HIT_PAD + ICON - MARK / 2.0, HIT_PAD / 2.0)
+                // 2.5 px under the capsule's top; the node itself starts
+                // `PILL_TOP` lower than the capsule.
+                .absolute(HIT_PAD + ICON - MARK / 2.0, HIT_PAD / 2.0 - PILL_TOP)
         });
         Some(
             centred(view::row(icon_key()))

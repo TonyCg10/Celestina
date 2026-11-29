@@ -16,7 +16,10 @@ use celestina_shell::settings::{BarLayout, MAX_ZONE_IDS};
 use celestina_ui::{view, Key, View};
 
 use crate::{
-    island::{state::CAPSULE_H, view::CAPSULE_PADDING},
+    island::{
+        state::{CAPSULE_H, PILL_H},
+        view::{centred, CAPSULE_PADDING},
+    },
     pieces::{self, BarCx},
 };
 
@@ -34,6 +37,8 @@ pub struct ZoneViews {
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
+    /// Each zone's hit nodes, left to right ([`ZoneViews::cells`]).
+    cells: [Vec<Key>; 4],
 }
 
 impl ZoneViews {
@@ -42,6 +47,26 @@ impl ZoneViews {
     #[must_use]
     pub fn owner(&self, key: Key) -> Option<&str> {
         self.owners.get(&key).map(String::as_str)
+    }
+
+    /// The hit nodes of zone `zone`'s capsule (numbered as [`zone_key`]),
+    /// left to right, each of which gets a cell of it ([`super::cells`]): for
+    /// each piece its root when it is interactive, else the topmost
+    /// interactive nodes under it. None for a zone with no capsule.
+    #[must_use]
+    pub fn cells(&self, zone: usize) -> &[Key] {
+        self.cells.get(zone).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Adds the topmost interactive nodes of `view`, itself included, in order.
+fn hit_nodes(keys: &mut Vec<Key>, view: &View) {
+    if view.interactive {
+        keys.push(view.key);
+        return;
+    }
+    for child in &view.children {
+        hit_nodes(keys, child);
     }
 }
 
@@ -99,6 +124,7 @@ impl Zones {
         let mut owners = HashMap::new();
         let mut clashed = false;
         let (centre_left, centre_right) = split_centre(&layout.centre);
+        let mut cells: [Vec<Key>; 4] = Default::default();
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
             for id in ids.iter().take(MAX_ZONE_IDS) {
@@ -108,6 +134,7 @@ impl Zones {
                 match resolve(id) {
                     Some(Some(piece)) => {
                         own(&mut owners, &piece, id, &mut clashed);
+                        hit_nodes(&mut cells[zone_index(name)], &piece);
                         children.push(piece);
                     }
                     Some(None) => {}
@@ -132,6 +159,7 @@ impl Zones {
             centre_right,
             end,
             owners,
+            cells,
         }
     }
 }
@@ -148,18 +176,19 @@ pub fn split_centre(centre: &[String]) -> (&[String], &[String]) {
 }
 
 /// The capsule of zone `name` around its pieces, or `None` with no piece.
-/// Unplaced: the Island sets the rect from `bar::layout`.
+/// Each piece is centred in it, [`PILL_H`] tall. Unplaced: the Island sets
+/// the rect from `bar::layout`.
 fn capsule(theme: &Theme, name: &str, pieces: Vec<View>) -> Option<View> {
     if pieces.is_empty() {
         return None;
     }
     Some(
-        view::row(zone_key(zone_index(name)))
+        centred(view::row(zone_key(zone_index(name) as u64)))
             .height(CAPSULE_H)
             .padding_xy(CAPSULE_PADDING, 0.0)
             .gap(theme.spacing.sm)
             .haze(theme.radius_lg)
-            .children(pieces),
+            .children(pieces.into_iter().map(|piece| piece.height(PILL_H))),
     )
 }
 
@@ -172,7 +201,7 @@ pub fn zone_key(index: u64) -> Key {
 
 /// A stable index per zone name, so each capsule keeps its identity (hover,
 /// focus) across rebuilds.
-fn zone_index(name: &str) -> u64 {
+fn zone_index(name: &str) -> usize {
     match name {
         "start" => 0,
         "centre-left" => 1,
@@ -390,6 +419,51 @@ mod tests {
             // A capsule's own node, and a node nobody drew, have no owner.
             assert_eq!(z.owner(zone_key(0)), None);
             assert_eq!(z.owner(Key::named("ghost")), None);
+        });
+    }
+
+    #[test]
+    fn a_capsule_centres_its_pieces_at_the_pill_height() {
+        with_cx(|cx| {
+            let z = Zones::new().build_with(&layout(&["a", "b"], &[], &[]), cx, &fake);
+            let start = z.start.expect("start");
+            assert_eq!(start.style.align_items, taffy::AlignItems::CENTER);
+            assert_eq!(start.children.len(), 2);
+            for piece in &start.children {
+                assert_eq!(piece.style.size.height, taffy::Dimension::length(PILL_H));
+            }
+        });
+    }
+
+    #[test]
+    fn the_cells_are_the_topmost_interactive_nodes_in_order() {
+        let node = |name: &str| view::row(Key::named(name)).size(5.0, 5.0);
+        // `a` is one hit node; `b` is a plain row of two, each with a hit
+        // node inside it.
+        let pieces = |id: &str| -> Option<Option<View>> {
+            let inner = |name: &str, deep: u64| {
+                node(name)
+                    .interactive()
+                    .child(view::row(Key::indexed("deep", deep)).interactive())
+            };
+            match id {
+                "a" => Some(Some(node("a").interactive())),
+                "b" => Some(Some(
+                    view::row(Key::named("b")).children([inner("b1", 1), inner("b2", 2)]),
+                )),
+                _ => None,
+            }
+        };
+        with_cx(|cx| {
+            let z = Zones::new().build_with(&layout(&["a", "b"], &[], &[]), cx, &pieces);
+            assert_eq!(
+                z.cells(0),
+                [Key::named("a"), Key::named("b1"), Key::named("b2")]
+            );
+            // A zone with no capsule, and one there is not, have none.
+            for zone in [1, 2, 3, 4] {
+                assert!(z.cells(zone).is_empty(), "zone {zone}");
+            }
         });
     }
 

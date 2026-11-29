@@ -174,6 +174,9 @@ pub struct Tree {
     /// Boxes painted, clipped and reported at a rect of their own instead
     /// of their layout rect ([`Tree::set_extent`]).
     pub(crate) extents: Vec<(Key, Rect)>,
+    /// Nodes that answer the pointer in a rect of their own instead of the
+    /// one they are drawn in ([`Tree::set_hit_rect`]).
+    pub(crate) hit_rects: Vec<(Key, Rect)>,
     /// Boxes whose Haze is painted by someone else ([`Tree::set_glassless`]).
     pub(crate) glassless: Vec<Key>,
     /// Plates painted inside boxes ([`Tree::set_plate`]).
@@ -231,6 +234,7 @@ impl Tree {
             slider_metrics: SliderMetrics::of(theme),
             fault: None,
             extents: Vec::new(),
+            hit_rects: Vec::new(),
             glassless: Vec::new(),
             plates: Vec::new(),
             helds: Vec::new(),
@@ -249,6 +253,28 @@ impl Tree {
         if let Some(rect) = rect {
             self.extents.push((key, rect));
         }
+    }
+
+    /// The node keyed `key` answers the pointer in `rect`, in painted
+    /// surface coordinates with no slide added, instead of its own rect,
+    /// until `None` gives that back. Only the hit-test reads it: paint, the
+    /// highlight fills, the focus ring and the clip its children get stay on
+    /// the node's own rect, and its ancestors' clips still bound it. A bar
+    /// piece whose cell is larger than its pill answers so.
+    pub fn set_hit_rect(&mut self, key: Key, rect: Option<Rect>) {
+        self.hit_rects.retain(|(k, _)| *k != key);
+        if let Some(rect) = rect {
+            self.hit_rects.push((key, rect));
+        }
+    }
+
+    /// The hit rect set for the node `key`, if one is.
+    #[must_use]
+    pub fn hit_rect_of(&self, key: Key) -> Option<Rect> {
+        self.hit_rects
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, r)| *r)
     }
 
     /// While `glassless` is set the box keyed `key` skips its Haze: someone
@@ -429,7 +455,8 @@ impl Tree {
     }
 
     /// Absolute rect in logical px after `layout`; empty for a stale id.
-    /// Hit areas are these rects: slides and recoils are visual only.
+    /// Hit areas are these rects, unless [`Tree::set_hit_rect`] gave a node
+    /// another one: slides and recoils are visual only.
     pub fn rect(&self, id: NodeId) -> Rect {
         self.slot(id).map_or(EMPTY, |s| s.rect)
     }

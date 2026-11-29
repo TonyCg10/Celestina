@@ -7,7 +7,7 @@ use celestina_ui::{view, Key, View};
 use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
     copy,
-    island::{pages::notifications::Notifications as Page, view::centred},
+    island::{pages::notifications::Notifications as Page, state::PILL_TOP, view::centred},
 };
 
 /// The bell's icon size, logical px.
@@ -76,7 +76,9 @@ impl Piece for Notifications {
             attention_dot(
                 Key::named("bell-unread"),
                 HIT_PAD + BELL - MARK,
-                HIT_PAD / 2.0,
+                // 2.5 px under the capsule's top; the node itself starts
+                // `PILL_TOP` lower than the capsule.
+                HIT_PAD / 2.0 - PILL_TOP,
             )
         });
         Some(

@@ -463,10 +463,11 @@ pub(crate) fn focus_order(tree: &Tree) -> Vec<NodeId> {
 }
 
 /// The topmost interactive node under (`x`, `y`): the last in paint order
-/// whose laid-out rect holds the point, inside every ancestor's clip, drawn
-/// with an effective opacity above 0 at `now`, and neither hidden nor in a
-/// leaving subtree. Slides and the recoil scale are visual only, unless the
-/// tree asks to hit what is painted ([`Tree::set_hit_painted`]).
+/// whose laid-out rect (or the one [`Tree::set_hit_rect`] gave it) holds the
+/// point, inside every ancestor's clip, drawn with an effective opacity above
+/// 0 at `now`, and neither hidden nor in a leaving subtree. Slides and the
+/// recoil scale are visual only, unless the tree asks to hit what is painted
+/// ([`Tree::set_hit_painted`]).
 pub(crate) fn hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<NodeId> {
     let mut found = None;
     let mut stack: Vec<(NodeId, Option<Rect>, f32)> =
@@ -485,7 +486,8 @@ pub(crate) fn hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<NodeId> {
         } else {
             slot.rect
         };
-        if slot.interactive && opacity > 0.0 && inside_clip && rect.contains(x, y) {
+        let answers = tree.hit_rect_of(slot.key).unwrap_or(rect);
+        if slot.interactive && opacity > 0.0 && inside_clip && answers.contains(x, y) {
             found = Some(id);
         }
         let child_clip = if slot.clip && matches!(slot.kind, ViewKind::Box { .. }) {
@@ -528,7 +530,7 @@ mod tests {
 
     use celestina_wayland::Modifiers;
 
-    use celestina_paint::Theme;
+    use celestina_paint::{Role, Theme};
 
     use super::*;
     use crate::{
@@ -536,7 +538,7 @@ mod tests {
         key::Key,
         testing::{card, card_with_rows, dur, fake_measure, id, row_key, row_view, AVAILABLE},
         tree::NodeId,
-        view,
+        view::{self, View},
     };
 
     fn setup() -> (Tree, Interaction, [NodeId; 3]) {
@@ -720,6 +722,83 @@ mod tests {
             ia.pointer(&mut tree, &motion(100.0, 120.0), t0),
             vec![UiEvent::HoverChanged(Key::named("overlay"), true)]
         );
+    }
+
+    /// A 30 x 10 root row holding two interactive 10 x 10 boxes, `a` at x 0
+    /// and `b` at x 20; `root` may dress the row. Returns `a`.
+    fn two_boxes(root: impl FnOnce(View) -> View) -> (Tree, NodeId) {
+        let child = |name: &str, x: f32| {
+            view::col(Key::named(name))
+                .absolute(x, 0.0)
+                .size(10.0, 10.0)
+                .interactive()
+        };
+        let row = view::row(Key::named("root"))
+            .size(30.0, 10.0)
+            .child(child("a", 0.0))
+            .child(child("b", 20.0));
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(root(row), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let a = id(&tree, Key::named("a"));
+        (tree, a)
+    }
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    /// The node a pointer motion at (`x`, 5) hovers.
+    fn hovered_at(tree: &mut Tree, x: f32) -> Option<NodeId> {
+        Interaction::new().pointer(tree, &motion(x, 5.0), Instant::now());
+        tree.highlight().hovered
+    }
+
+    #[test]
+    fn a_hit_rect_widens_where_a_node_answers() {
+        let (mut tree, a) = two_boxes(|row| row);
+        let key = Key::named("a");
+        tree.set_hit_rect(key, Some(rect(0.0, 0.0, 15.0, 10.0)));
+        assert_eq!(tree.hit_rect_of(key), Some(rect(0.0, 0.0, 15.0, 10.0)));
+        assert_eq!(hovered_at(&mut tree, 12.0), Some(a));
+        assert_eq!(hovered_at(&mut tree, 16.0), None);
+        tree.set_hit_rect(key, None);
+        assert_eq!(hovered_at(&mut tree, 12.0), None);
+        assert_eq!(tree.hit_rect_of(key), None);
+    }
+
+    #[test]
+    fn the_hover_fill_stays_on_the_node_rect() {
+        let (mut tree, a) = two_boxes(|row| row);
+        tree.set_hit_rect(Key::named("a"), Some(rect(0.0, 0.0, 15.0, 10.0)));
+        assert_eq!(hovered_at(&mut tree, 12.0), Some(a));
+        assert_eq!(tree.box_roles(a), (Some(Role::ControlHover), None));
+        assert_eq!(tree.rect(a), rect(0.0, 0.0, 10.0, 10.0));
+        assert_eq!(
+            tree.painted_rect(a, Instant::now()),
+            rect(0.0, 0.0, 10.0, 10.0)
+        );
+    }
+
+    #[test]
+    fn a_hit_rect_never_reaches_past_an_ancestors_clip() {
+        let (mut tree, a) = two_boxes(View::clip);
+        tree.set_hit_rect(Key::named("a"), Some(rect(-10.0, 0.0, 25.0, 10.0)));
+        assert_eq!(hovered_at(&mut tree, -5.0), None);
+        assert_eq!(hovered_at(&mut tree, 12.0), Some(a));
+    }
+
+    #[test]
+    fn a_hit_rect_follows_the_painted_hit_mode() {
+        let (mut tree, a) = two_boxes(|row| row);
+        if let Some(slot) = tree.slot_mut(a) {
+            slot.offset_x = crate::anim::Animated::new(100.0);
+        }
+        tree.set_hit_painted(true);
+        tree.set_hit_rect(Key::named("a"), Some(rect(0.0, 0.0, 15.0, 10.0)));
+        // As given: the node's slide is not added to it.
+        assert_eq!(hovered_at(&mut tree, 12.0), Some(a));
+        assert_eq!(hovered_at(&mut tree, 112.0), None);
     }
 
     #[test]

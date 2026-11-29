@@ -12,6 +12,9 @@ use crate::island::view::centred;
 pub const ICON: f32 = 18.0;
 /// The space around a glyph that still counts as the glyph.
 pub const HIT_PAD: f32 = 5.0;
+/// How wide a piece that is a lone glyph is: its pill, and 4 px less than its
+/// cell on each side.
+pub const LONE_W: f32 = ICON + 2.0 * HIT_PAD;
 
 /// The clickable node `key` around `children` (already sized to the glyph
 /// box): keyed, interactive and focusable.

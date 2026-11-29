@@ -3558,16 +3558,22 @@ mod tests {
             "a click outside the page and the bar"
         );
 
-        // A press on a capsule's empty stretch is a press outside the page.
+        // A press between two capsules is a press outside the page.
         island.open(PageId::ACTIVITY, t0);
         let start = start_zone(&island);
-        let empty = (start.x + 2.0, start.y + start.h / 2.0);
-        assert!(island.on_bar(empty.0, empty.1, t0));
-        assert!(feed(&mut island, press(empty.0, empty.1, BTN_LEFT), t0).is_empty());
-        assert!(
-            !island.state.is_open(),
-            "a press on the bar but on no piece"
-        );
+        let between = (start.x + start.w + 10.0, start.y + start.h / 2.0);
+        assert!(!island.on_bar(between.0, between.1, t0));
+        assert!(feed(&mut island, press(between.0, between.1, BTN_LEFT), t0).is_empty());
+        assert!(!island.state.is_open(), "a press between two capsules");
+
+        // A capsule's end padding is its first piece's (CEL-D-020): a press
+        // there is on a piece, so the press alone closes nothing.
+        island.open(PageId::ACTIVITY, t0);
+        let padding = (start.x + 2.0, start.y + start.h / 2.0);
+        assert!(island.on_bar(padding.0, padding.1, t0));
+        assert!(feed(&mut island, press(padding.0, padding.1, BTN_LEFT), t0).is_empty());
+        assert!(island.state.is_open(), "a press on a piece");
+        feed(&mut island, release(padding.0, padding.1, BTN_LEFT), t0);
 
         island.open(PageId::ACTIVITY, t0);
         feed(&mut island, InputEvent::FocusLost, t0);

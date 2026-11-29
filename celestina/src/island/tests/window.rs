@@ -110,14 +110,68 @@ fn a_press_on_another_piece_of_the_capsule_switches() {
 }
 
 #[test]
-fn a_press_on_the_glass_of_its_own_capsule_closes() {
+fn a_press_between_two_capsules_closes() {
     let (mut island, t) = settled();
     let end = zone(island.bar.as_ref().and_then(|b| b.capsule_extent(3, t)));
-    // The capsule's padding is empty glass, not a slot: a press there is on
-    // no piece.
-    let at = (end.x + 1.0, end.y + end.h / 2.0);
+    // Beside the capsule there is no cell: a press there is on no piece.
+    let at = (end.x - 4.0, end.y + end.h / 2.0);
+    assert!(!island.on_bar(at.0, at.1, t), "premise: between capsules");
     assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
     assert!(!island.sheets.is_open());
+}
+
+#[test]
+fn a_press_in_a_former_gap_keeps_the_menu_open() {
+    let session = Key::named("session");
+    // The volume's menu is open.
+    let (island, _) = settled();
+    let left = bar_rect(&island, volume());
+    let next = bar_rect(&island, brightness_key());
+    let last = bar_rect(&island, session);
+    let capsule = end_capsule(&island);
+    assert!(
+        (next.x - (left.x + left.w) - 8.0).abs() < 0.01,
+        "premise: neighbours, {left:?} and {next:?}"
+    );
+    let (x, middle) = centre(next);
+    for (name, at, piece) in [
+        (
+            "the gap, past its middle",
+            ((left.x + left.w + next.x) / 2.0 + 1.0, middle),
+            next,
+        ),
+        ("the top edge", (x, capsule.y + 1.0), next),
+        ("the bottom edge", (x, capsule.y + capsule.h - 1.0), next),
+        (
+            "the end padding",
+            (capsule.x + capsule.w - 1.0, middle),
+            last,
+        ),
+    ] {
+        // What a press on the piece itself asks for and leaves open.
+        let (mut island, t) = settled();
+        let wanted = click_at(&mut island, centre(piece), BTN_LEFT, t);
+        let on = island.sheets.piece();
+        assert!(
+            !wanted.is_empty() || on == Some(session),
+            "{name}: premise: the piece is asked for its menu"
+        );
+        let (mut island, t) = settled();
+        let got = click_at(&mut island, at, BTN_LEFT, t);
+        assert_eq!(got, wanted, "{name}");
+        assert_eq!(island.sheets.piece(), on, "{name}");
+        assert!(island.sheets.is_open(), "{name}: not a press outside");
+    }
+}
+
+#[test]
+fn the_menu_opens_from_the_pills_extent() {
+    let (island, t) = settled();
+    let node = bar_rect(&island, volume());
+    let capsule = end_capsule(&island);
+    let pill = island.sheet_anchor(t).expect("an anchor").pill;
+    assert_eq!((pill.x, pill.w), (node.x, node.w));
+    assert_eq!((pill.y, pill.h), (capsule.y + 4.0, 32.0));
 }
 
 #[test]

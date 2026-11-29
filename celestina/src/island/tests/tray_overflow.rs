@@ -263,7 +263,7 @@ fn the_chevron_glyph_sits_in_the_centre_of_its_box() {
     let (island, _) = overflow_island();
     let chevron = bar_rect(&island, chevron_key());
     let glyph = bar_rect(&island, Key::named("tray-hidden-icon"));
-    assert_eq!((chevron.w, chevron.h), (32.0, 32.0));
+    assert_eq!((chevron.w, chevron.h), (28.0, 32.0));
     assert!(
         (glyph.x + glyph.w / 2.0 - (chevron.x + chevron.w / 2.0)).abs() < 0.01
             && (glyph.y + glyph.h / 2.0 - (chevron.y + chevron.h / 2.0)).abs() < 0.01,
