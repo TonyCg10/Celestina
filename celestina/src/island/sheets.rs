@@ -19,7 +19,7 @@ use celestina_wayland::{InputEvent, KeyboardInteractivity, SurfaceCtl};
 use super::{
     output_point,
     pages::tray::{index_of, row_key, TrayRow},
-    workspaces::rows_for,
+    workspaces::{mission_rows, rows_for, window_count, MissionRow},
     Island, IslandAction, Measure, XKB_KEY_F10, XKB_KEY_MENU,
 };
 use crate::{
@@ -30,8 +30,8 @@ use crate::{
         drop::{self, DropFrame, Source},
         geometry::{self, Edge, Hit},
         workspaces::workspaces_view,
-        Anchor, BodyOutcome, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody, WindowGlass,
-        WorkspacesBody,
+        Anchor, BodyOutcome, MissionBody, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody,
+        WindowGlass, WorkspacesBody,
     },
     tray::{card::CardToggle, menu::ShellEntry, pane::MenuOutcome, ItemId, MenuTree, TrayCommand},
 };
@@ -350,8 +350,9 @@ impl Island {
         self.close(now);
     }
 
-    /// What a piece's sheet request does: the open piece again closes its
-    /// sheet; the session menu is built here and a page is built and
+    /// What a piece's sheet request does: the open piece asking again for the
+    /// kind it shows closes it, and asking for another kind opens that one in
+    /// its place; the session menu is built here and a page is built and
     /// measured here with `measure`; a level sheet asks the app to build the body.
     pub(super) fn sheet_request(
         &mut self,
@@ -360,7 +361,7 @@ impl Island {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> Option<IslandAction> {
-        if self.sheets.piece() == Some(key) {
+        if self.sheets.piece() == Some(key) && self.sheets.kind() == Some(kind) {
             self.close_sheet(now);
             return None;
         }
@@ -377,6 +378,10 @@ impl Island {
             }
             SheetKind::Workspaces => {
                 self.open_workspaces_sheet(key, now);
+                return None;
+            }
+            SheetKind::MissionControl => {
+                self.open_mission_sheet(key, now);
                 return None;
             }
             SheetKind::TrayOverflow => {
@@ -569,6 +574,48 @@ impl Island {
         };
         if let Some(body) = self.sheets.workspaces_body_mut() {
             body.apply(view, ids, now);
+        }
+    }
+
+    /// The mission control's rows and its count of windows, from the model:
+    /// the workspaces of this output that hold a window and every window on
+    /// them. `None` while none does.
+    fn mission_list(&self) -> Option<(Vec<MissionRow>, usize)> {
+        let model = self.model.as_ref()?;
+        let rows = mission_rows(model, &self.output);
+        (!rows.is_empty()).then(|| (rows, window_count(model, &self.output)))
+    }
+
+    /// Opens the mini mission control as the sheet of `piece`, through the
+    /// same gates as any sheet. `false` when no workspace of the output holds
+    /// a window or the bar has no such piece.
+    fn open_mission_sheet(&mut self, piece: Key, now: Instant) -> bool {
+        let Some((rows, count)) = self.mission_list() else {
+            return false;
+        };
+        let body = MissionBody::new(&self.theme, self.reduced, rows, count, now);
+        self.open_sheet_at(
+            piece,
+            SheetKind::MissionControl,
+            SheetBody::Mission(Box::new(body)),
+            now,
+        )
+    }
+
+    /// Takes the model's windows into the open mission control: the focus and
+    /// hover stay and the sheet follows a new size; with no window left it
+    /// closes.
+    pub(super) fn apply_mission_sheet(&mut self, now: Instant) {
+        if self.sheets.mission_body_mut().is_none() {
+            return;
+        }
+        let Some((rows, count)) = self.mission_list() else {
+            self.sheets.drop_queue();
+            self.close_sheet(now);
+            return;
+        };
+        if let Some(body) = self.sheets.mission_body_mut() {
+            body.apply(rows, count, now);
         }
     }
 
@@ -795,15 +842,29 @@ impl Island {
             return;
         };
         // What the page read while the request waited was not watched, and a
-        // workspaces list built at the click may be out of date.
+        // list built at the click may be out of date.
         if matches!(
             request.kind,
-            SheetKind::Page(_) | SheetKind::Workspaces | SheetKind::TrayOverflow
+            SheetKind::Page(_)
+                | SheetKind::Workspaces
+                | SheetKind::MissionControl
+                | SheetKind::TrayOverflow
         ) {
             self.stale = true;
         }
         self.sheets
             .open(request, &anchor, &self.theme, now, self.reduced);
+    }
+
+    /// The frame's part after the views were built again, with the caller's
+    /// `measure`: the open page sheet is built again and the titles the open
+    /// mission control took from the model are cut, so the same frame lays
+    /// both out as they will show.
+    pub(super) fn refit_sheets(&mut self, now: Instant, measure: &mut Measure<'_>) {
+        self.refit_page_sheet(now, measure);
+        if let Some(body) = self.sheets.mission_body_mut() {
+            body.fit(now, measure);
+        }
     }
 
     /// The frame's part after the layout: the window follows its capsule and
@@ -1017,6 +1078,11 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::FocusWorkspace(id)]
+            }
+            BodyOutcome::FocusWindow(id) => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::FocusWindow(id)]
             }
             BodyOutcome::Activate { key, keyboard }
                 if self.sheets.kind() == Some(SheetKind::TrayOverflow) =>

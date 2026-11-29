@@ -1640,6 +1640,8 @@ None has been run and none is closed by an agent.
   the list; the wheel over the piece steps workspaces, open or not;
   [design](../docs/superpowers/specs/2026-11-25-celestina-capsule-sheets-design.md),
   [plan](../docs/superpowers/plans/2026-11-25-celestina-capsule-sheets-plan.md))
+- **Note:** since CEL-D-022 a right click on the piece opens mission control
+  (see `VAL-CEL-D-022`); the list's left click is unchanged
 - **Requires:** the deployed shell after the landing of CEL-D-005, the
   `workspaces` piece in the bar, and windows on at least two workspaces
 - **Procedure:** press the workspaces piece at the start of the bar. Read the
@@ -2413,3 +2415,40 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-024](docs/evidence/2026-11-29-cel-d-024-capsule-growth.md)
+
+## VAL-CEL-D-022 — A right click on the workspaces piece shows its windows
+
+- **Status:** pending
+- **Related implementation:** CEL-D-022 (a right click on the workspaces piece
+  opens a menu window with this output's windows as icon and title tiles, one
+  row per workspace; a click on a tile focuses its window)
+- **Requires:** the deployed shell after the landing of CEL-D-022, the
+  `workspaces` piece in the bar and windows on two or more workspaces of one
+  output, one of them floating; a second output for step 8
+- **Procedure:** (1) right-click the piece and read the rows against the
+  output's workspaces and windows. (2) Hover a tile, then click one on another
+  workspace. (3) Open the list with a left click, then right-click,
+  left-click, and right-click twice. (4) With mission control open, open and
+  close a window, tiled and floating, move the focus with the keyboard, then
+  close every window of the output. (5) Right-click with no window on the
+  output. Then, with the pointer resting on the piece, open a floating window
+  from the keyboard and right-click without moving; close the menu, close that
+  window from the keyboard and right-click again. (6) Open it with so many
+  windows that it scrolls. (7) Tab to a tile and press Enter; open it again,
+  use Shift+Tab and Escape. (8) Open it on the output that does not have the
+  focus
+- **Pass condition:** one row per workspace with windows, in niri's order,
+  tiles in column order with the floating ones last, the active row marked and
+  the focused window outlined; only the picture lightens on hover; a click
+  focuses that window, switching workspace, and closes the menu; the list and
+  mission control travel into each other on one window and a second right click
+  closes it; the window updates in place and closes when the last window goes;
+  with no window the right click does nothing; a right click with the pointer
+  resting acts on the windows there are at that moment; a tall one scrolls; the
+  keyboard reaches a tile; the menu of the output without the focus outlines no
+  window
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-022](docs/evidence/2026-11-28-cel-d-022-mission-control.md), which
+  lists the defects still open: a moved window's tile stays lit until the next
+  pointer event, and the keyboard focus ring crosses a tile's caption

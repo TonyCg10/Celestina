@@ -556,6 +556,7 @@ mod tests {
                 },
             ],
             outputs: vec!["HDMI-A-1".to_owned()],
+            ..NiriModel::default()
         };
         assert_eq!(window_output(&model, 3), Some("HDMI-A-1"));
         assert_eq!(window_output(&model, 4), None, "no workspace");

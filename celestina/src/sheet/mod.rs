@@ -17,6 +17,7 @@ pub mod body;
 pub mod drop;
 pub mod geometry;
 pub mod liquid;
+pub mod mission;
 pub mod motion;
 pub mod subtitle;
 pub mod tray_menu;
@@ -32,6 +33,7 @@ use celestina_wayland::InputEvent;
 pub use body::{BodyOutcome, PageBody, SheetBody, TrayOverflowBody, WorkspacesBody};
 use drop::{DropFrame, Source};
 use geometry::Edge;
+pub use mission::MissionBody;
 use motion::{SheetMotion, Shown};
 pub use tray_menu::TrayMenuBody;
 
@@ -354,6 +356,14 @@ impl Sheets {
             .as_mut()
             .filter(|o| !o.motion.is_closing())
             .and_then(|o| o.body.workspaces_body_mut())
+    }
+
+    /// The open mission control body (not closing), when the sheet is one.
+    pub fn mission_body_mut(&mut self) -> Option<&mut MissionBody> {
+        self.open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| o.body.mission_body_mut())
     }
 
     /// The open tray overflow body (not closing), when the sheet is one.

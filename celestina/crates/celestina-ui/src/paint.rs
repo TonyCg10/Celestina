@@ -30,7 +30,7 @@ use crate::{
 /// leaves the text readable in both schemes.
 const SELECTION_ALPHA: f32 = 0.35;
 /// A box outline's width, logical px.
-const STROKE_WIDTH: f32 = 1.0;
+pub(crate) const STROKE_WIDTH: f32 = 1.0;
 /// The text caret's width, and the preedit underline's thickness, in
 /// logical px.
 const CARET_WIDTH: f32 = 1.5;
@@ -286,7 +286,12 @@ impl Tree {
             painter.opacity(opacity.max(0.0));
         }
         match &slot.kind {
-            ViewKind::Box { stroke, radius, .. } => {
+            ViewKind::Box {
+                stroke,
+                stroke_width,
+                radius,
+                ..
+            } => {
                 if self.paints_haze(id) {
                     painter.haze(rect, *radius);
                 }
@@ -298,8 +303,8 @@ impl Tree {
                     painter.fill_rounded(rect, *radius, theme.color(role));
                 }
                 if let Some(role) = stroke {
-                    let (edge, radius) = stroke_edge(rect, *radius);
-                    painter.stroke_rounded(edge, radius, STROKE_WIDTH, theme.color(*role));
+                    let (edge, radius) = stroke_edge(rect, *radius, *stroke_width);
+                    painter.stroke_rounded(edge, radius, *stroke_width, theme.color(*role));
                 }
             }
             ViewKind::Text { style, .. } => {
@@ -429,13 +434,13 @@ fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, fo
 /// The rect and radius a box's outline is stroked on: the stroke is centred
 /// on that rect, so the rect is inset by half the width and the outline lies
 /// wholly inside the box.
-fn stroke_edge(rect: Rect, radius: f32) -> (Rect, f32) {
-    let inset = STROKE_WIDTH / 2.0;
+fn stroke_edge(rect: Rect, radius: f32, width: f32) -> (Rect, f32) {
+    let inset = width / 2.0;
     let edge = Rect {
         x: rect.x + inset,
         y: rect.y + inset,
-        w: (rect.w - STROKE_WIDTH).max(0.0),
-        h: (rect.h - STROKE_WIDTH).max(0.0),
+        w: (rect.w - width).max(0.0),
+        h: (rect.h - width).max(0.0),
     };
     (edge, (radius - inset).max(0.0))
 }
@@ -483,6 +488,7 @@ mod tests {
         let boxed = ViewKind::Box {
             fill: None,
             stroke: None,
+            stroke_width: 1.0,
             haze: false,
             radius: 20.0,
         };
@@ -498,11 +504,27 @@ mod tests {
 
     #[test]
     fn the_outline_lies_inside_the_box() {
-        let (edge, radius) = stroke_edge(R, 10.0);
+        let (edge, radius) = stroke_edge(R, 10.0, STROKE_WIDTH);
         assert_eq!((edge.x, edge.y, edge.w, edge.h), (1.5, 2.5, 2.0, 3.0));
         assert_eq!(radius, 9.5);
-        let (_, radius) = stroke_edge(R, 0.0);
+        let (_, radius) = stroke_edge(R, 0.0, STROKE_WIDTH);
         assert_eq!(radius, 0.0);
+    }
+
+    #[test]
+    fn a_wider_stroke_still_lies_inside_its_box() {
+        let square = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 64.0,
+            h: 64.0,
+        };
+        let (edge, radius) = stroke_edge(square, 8.0, 1.5);
+        assert_eq!((edge.x, edge.y, edge.w, edge.h), (0.75, 0.75, 62.5, 62.5));
+        assert_eq!(radius, 7.25);
+        let (edge, radius) = stroke_edge(square, 8.0, 1.0);
+        assert_eq!((edge.x, edge.y, edge.w, edge.h), (0.5, 0.5, 63.0, 63.0));
+        assert_eq!(radius, 7.5);
     }
 
     /// The capsule of `layout.rs`'s tests: three 30 px pieces, 10 px

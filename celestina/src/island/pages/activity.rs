@@ -14,7 +14,7 @@ use crate::{
     island::{
         state::PAGE_SIZE,
         view::{centred, chrome_height, text_style, DOT},
-        workspaces::{rows_for, Row},
+        workspaces::{rows_for, window_title, Row},
         IslandAction,
     },
     providers::niri::{NiriModel, Window},
@@ -221,12 +221,7 @@ fn workspace_row(theme: &Theme, row: &Row) -> View {
 }
 
 fn window_row(theme: &Theme, window: &Window) -> View {
-    let title = window
-        .title
-        .as_deref()
-        .filter(|t| !t.is_empty())
-        .or(window.app_id.as_deref())
-        .map_or_else(|| copy::WINDOW_UNTITLED.to_owned(), truncate_title);
+    let title = truncate_title(window_title(window));
     let (key, tint) = match &window.icon {
         Some(name) => match IconKey::desktop_icon(name) {
             Some(key) => (key, None),
@@ -317,6 +312,7 @@ mod tests {
                 win(103, "Elsewhere", "kitty", 31, Some("kitty")),
             ],
             outputs: vec!["DP-1".to_owned(), "HDMI-A-1".to_owned()],
+            ..NiriModel::default()
         }
     }
 

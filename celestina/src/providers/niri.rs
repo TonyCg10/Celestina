@@ -135,6 +135,10 @@ pub struct NiriModel {
     /// `EventStreamState` carries no output list of its own, and every
     /// connected output holds at least one workspace.
     pub outputs: Vec<String>,
+    /// The active window of the session's focused workspace. It is niri's
+    /// layout state, so it stays while a layer surface holds the keyboard and
+    /// no window [`Window::is_focused`]: the keyboard goes back to it.
+    pub focused_workspace_window: Option<u64>,
 }
 
 /// How many application ids [`AppIcons`] remembers. A session has tens of
@@ -429,6 +433,12 @@ pub fn reduce(state: &EventStreamState) -> NiriModel {
         workspaces,
         windows,
         outputs,
+        focused_workspace_window: state
+            .workspaces
+            .workspaces
+            .values()
+            .find(|workspace| workspace.is_focused)
+            .and_then(|workspace| workspace.active_window_id),
     }
 }
 
@@ -1084,6 +1094,49 @@ mod tests {
         // floating window on 31 holds none.
         let columns: Vec<(u64, u16)> = m.workspaces.iter().map(|w| (w.id, w.columns)).collect();
         assert_eq!(columns, vec![(11, 2), (12, 0), (31, 0), (30, 0)]);
+    }
+
+    /// Applies `event` as a session does: only if the state can take it.
+    fn feed(s: &mut EventStreamState, event: Event) {
+        check_applicable(s, &event).unwrap();
+        assert!(s.apply(event).is_none());
+    }
+
+    #[test]
+    fn the_focused_workspaces_active_window_outlives_the_keyboard_focus() {
+        let mut s = state();
+        feed(
+            &mut s,
+            Event::WindowsChanged {
+                windows: vec![
+                    window(7, "editor", Some(11), true, Some(1)),
+                    window(5, "terminal", Some(11), false, Some(2)),
+                    window(9, "player", Some(31), false, Some(1)),
+                ],
+            },
+        );
+        for (workspace_id, id) in [(11, 7), (31, 9)] {
+            feed(
+                &mut s,
+                Event::WorkspaceActiveWindowChanged {
+                    workspace_id,
+                    active_window_id: Some(id),
+                },
+            );
+        }
+        assert_eq!(reduce(&s).focused_workspace_window, Some(7));
+
+        // A layer surface takes the keyboard.
+        feed(&mut s, Event::WindowFocusChanged { id: None });
+        let m = reduce(&s);
+        assert!(m.windows.iter().all(|w| !w.is_focused));
+        assert_eq!(m.focused_workspace_window, Some(7));
+
+        // The focus moves to the other output, then to an empty workspace.
+        for (id, expected) in [(31, Some(9)), (12, None)] {
+            feed(&mut s, Event::WorkspaceActivated { id, focused: true });
+            assert_eq!(reduce(&s).focused_workspace_window, expected, "{id}");
+        }
     }
 
     #[test]

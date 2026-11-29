@@ -590,6 +590,7 @@ pub(crate) mod fixtures {
                 win(30, 3, Some((1, 1)), (800, 600)),
             ],
             outputs: vec!["DP-1".into()],
+            ..NiriModel::default()
         }
     }
 }

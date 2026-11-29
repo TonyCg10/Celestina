@@ -1,7 +1,8 @@
 //! The Workspaces piece: this output's workspaces as dots, the active one a
 //! wider accent pill, in one hit target. A click opens the workspaces sheet,
-//! the wheel steps to the neighbouring workspace, open or not; the piece
-//! keeps its Activity page. The dots are plain children
+//! a right click the mini mission control (while a workspace of the output
+//! holds a window), the wheel steps to the neighbouring workspace, open or
+//! not; the piece keeps its Activity page. The dots are plain children
 //! (`("dot", workspace id)`).
 
 use celestina_paint::Role;
@@ -16,7 +17,7 @@ use crate::{
     island::{
         pages::activity::Activity,
         view::{centred, DOT, DOT_GAP, PILL_W},
-        workspaces::{rows_for, Row},
+        workspaces::{mission_rows, rows_for, Row},
     },
 };
 
@@ -149,7 +150,8 @@ impl Piece for Workspaces {
         Some(face())
     }
 
-    /// A click opens the workspaces sheet; the wheel steps to the
+    /// A click opens the workspaces sheet; a right click the mini mission
+    /// control, when the output has a window to show; the wheel steps to the
     /// neighbouring workspace, if it moves. Nothing else does anything.
     fn activate(&self, input: &PieceInput<'_>) -> PieceAction {
         if input.key != key() {
@@ -159,6 +161,14 @@ impl Piece for Workspaces {
             Gesture::Primary => PieceAction::Sheet(SheetKind::Workspaces),
             Gesture::Scroll(Axis::Vertical, steps) => step(&rows_of(input.cx), steps)
                 .map_or(PieceAction::None, PieceAction::FocusWorkspace),
+            Gesture::Context
+                if input
+                    .cx
+                    .model
+                    .is_some_and(|model| !mission_rows(model, input.cx.output).is_empty()) =>
+            {
+                PieceAction::Sheet(SheetKind::MissionControl)
+            }
             Gesture::Middle | Gesture::Context | Gesture::Scroll(Axis::Horizontal, _) => {
                 PieceAction::None
             }
@@ -176,7 +186,7 @@ mod tests {
     use crate::{
         island::pages::NameOwner,
         pieces::{tests_support::workspace as ws, Axis},
-        providers::niri::NiriModel,
+        providers::niri::{NiriModel, Window},
     };
 
     fn model() -> NiriModel {
@@ -356,7 +366,6 @@ mod tests {
         let m = model();
         for gesture in [
             Gesture::Middle,
-            Gesture::Context,
             Gesture::Scroll(Axis::Horizontal, 1),
             Gesture::Scroll(Axis::Horizontal, -1),
         ] {
@@ -370,6 +379,32 @@ mod tests {
             act(key(), Gesture::Primary, None),
             PieceAction::Sheet(SheetKind::Workspaces)
         );
+    }
+
+    #[test]
+    fn a_right_click_asks_for_mission_control_only_with_windows() {
+        let on = |workspace| NiriModel {
+            windows: vec![Window {
+                id: 7,
+                workspace_id: Some(workspace),
+                ..Window::default()
+            }],
+            ..model()
+        };
+        let here = on(12);
+        assert_eq!(
+            act(key(), Gesture::Context, Some(&here)),
+            PieceAction::Sheet(SheetKind::MissionControl)
+        );
+        // No window, a window on another output only, no model.
+        for none in [Some(&model()), Some(&on(31)), None] {
+            assert_eq!(act(key(), Gesture::Context, none), PieceAction::None);
+        }
+        assert_eq!(
+            act(dot_key(12), Gesture::Context, Some(&here)),
+            PieceAction::None
+        );
+        assert_eq!(act(key(), Gesture::Middle, Some(&here)), PieceAction::None);
     }
 
     #[test]

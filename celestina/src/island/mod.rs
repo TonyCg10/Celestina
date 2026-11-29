@@ -754,15 +754,60 @@ impl Island {
         }
     }
 
-    /// Whether `model` changes what this Island shows (and is worth a frame).
+    /// Whether `model` changes what this Island shows (and is worth a frame):
+    /// the bar's rows, or anything of it while a page or a window that lists
+    /// the model's windows is open.
     #[must_use]
     pub fn shows_a_change(&self, model: Option<&NiriModel>) -> bool {
         self.rows_from(model) != self.rows
-            || (self.page_shown().is_some() && model != self.model.as_ref())
+            || ((self.page_shown().is_some() || self.windows_listed())
+                && model != self.model.as_ref())
+    }
+
+    /// Whether the open or waiting sheet lists the model's windows: the
+    /// workspaces list or the mission control.
+    fn windows_listed(&self) -> bool {
+        matches!(
+            self.sheets.kind(),
+            Some(SheetKind::Workspaces | SheetKind::MissionControl)
+        )
     }
 
     fn rows_from(&self, model: Option<&NiriModel>) -> Vec<Row> {
         model.map_or_else(Vec::new, |m| rows_for(m, &self.output))
+    }
+
+    /// Takes in a new niri `model` as it arrives, whether or not it is worth
+    /// a frame ([`Island::shows_a_change`], which is asked first): a gesture
+    /// that comes before any frame reads it.
+    pub fn note_model(&mut self, model: Option<&NiriModel>) {
+        if self.take_model(model) {
+            self.see_change();
+        }
+    }
+
+    /// Takes the niri `model`: the capsule's rows and the copy the pieces,
+    /// pages and sheets read. Whether the model is new.
+    fn take_model(&mut self, model: Option<&NiriModel>) -> bool {
+        let rows = self.rows_from(model);
+        if rows != self.rows {
+            self.rows = rows;
+            self.stale = true;
+        }
+        if model == self.model.as_ref() {
+            return false;
+        }
+        self.model = model.cloned();
+        true
+    }
+
+    /// Something the open views or the bar read changed: what shows it is
+    /// built again.
+    fn see_change(&mut self) {
+        self.stale |= self.page_shown().is_some()
+            || self.windows_listed()
+            || self.sheets.kind() == Some(SheetKind::TrayOverflow);
+        self.invalidate_bar();
     }
 
     /// Draws one frame of the Island's surface with `model` (the last niri
@@ -807,18 +852,9 @@ impl Island {
             self.stale = true;
         }
         self.dpr = cx.scale as f32;
-        let rows = self.rows_from(model);
-        if rows != self.rows {
-            self.rows = rows;
-            self.stale = true;
-        }
         // What the pages show is rebuilt only while one is open; the bar
         // shows it at rest too.
-        let mut seen = false;
-        if model != self.model.as_ref() {
-            self.model = model.cloned();
-            seen = true;
-        }
+        let mut seen = self.take_model(model);
         if *owners != self.owners {
             self.owners = owners.clone();
             seen = true;
@@ -883,12 +919,7 @@ impl Island {
             }
         }
         if seen {
-            self.stale |= self.page_shown().is_some()
-                || matches!(
-                    self.sheets.kind(),
-                    Some(SheetKind::Workspaces | SheetKind::TrayOverflow)
-                );
-            self.invalidate_bar();
+            self.see_change();
         }
         if self.menu.is_some() && self.page_shown().is_none() {
             // The sheet went by another way than a press: its menu goes too.
@@ -903,7 +934,7 @@ impl Island {
         if self.stale || self.state.slide(now) != self.applied_slide {
             self.apply_views(now);
         }
-        self.refit_page_sheet(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
+        self.refit_sheets(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
         });
         self.layout(painter, now);
@@ -1329,6 +1360,7 @@ impl Island {
         );
         self.apply_page_sheet();
         self.apply_workspaces_sheet(now);
+        self.apply_mission_sheet(now);
         self.apply_tray_overflow_sheet(now);
         // A page sheet takes the focus once it is built again
         // ([`Island::refit_page_sheet`]).
@@ -1565,7 +1597,7 @@ impl Island {
             self.apply_views(now);
         }
         let dpr = self.dpr;
-        self.refit_page_sheet(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
+        self.refit_sheets(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
         });
         self.layout(painter, now);
@@ -1837,8 +1869,9 @@ impl Island {
     /// never does. An open window follows the same rules: a press on the bar but
     /// on no piece is a press outside, and a piece asking for a sheet leaves
     /// the window's own switch or close to the app's answer
-    /// ([`Island::open_level_sheet`]) except for the open piece itself, which
-    /// closes it.
+    /// ([`Island::open_level_sheet`]) except for the open piece asking again
+    /// for the kind it shows, which closes it. A right click on the workspaces
+    /// piece that asks for nothing closes nothing.
     fn bar_input(
         &mut self,
         ev: &InputEvent,
@@ -1888,6 +1921,14 @@ impl Island {
             {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
+                continue;
+            }
+            // A right click on the workspaces piece with no window to show
+            // does nothing: what is open stays.
+            if gesture == Gesture::Context
+                && key == workspaces_piece::key()
+                && action == PieceAction::None
+            {
                 continue;
             }
             let action = match gesture {
@@ -2470,7 +2511,7 @@ mod tests {
 
     /// Lays every tree out with 7 px per char, 16 px tall.
     fn lay_fake(island: &mut Island, now: Instant) {
-        island.refit_page_sheet(now, &mut fake_measure);
+        island.refit_sheets(now, &mut fake_measure);
         island.layout_with(now, &mut |tree: &mut Tree, room: (f32, f32)| {
             tree.layout_measured(room, fake_measure);
         });
@@ -6695,6 +6736,7 @@ mod tests {
 
     mod drop;
     mod lent;
+    mod mission;
     mod notice_card;
     mod open_piece;
     mod page_sheets;

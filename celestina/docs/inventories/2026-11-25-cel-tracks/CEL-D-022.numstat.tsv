@@ -1,0 +1,105 @@
+# CEL-D-022 exact change inventory
+
+Base revision	8bb89189362a047be324575e8b89671815d641eb
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control.md
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/empty-right-click-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/empty-workspace-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/first-window-right-click-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/focus-follows-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/focused-outline-4x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/hover-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/keyboard-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/keyboard-ring-4x.png
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/last-window-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-list-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-title-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-windows-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/moved-window-hover-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/new-window-frames-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/no-window-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/open-1.0.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/open-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/preview-and-nest.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/scroll-1.0.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/titles-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/travel-1.5.jpg
+Pathspec	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/wrap-1.0.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-022.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bubbles/mod.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/activity.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/island/workspaces.rs
+Pathspec	celestina/src/overview/state.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/workspaces.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	1d0ea6637240a9061e2e2ee0fcbe11cc78c1059e1475c5aa1cf0fc2245bf8456	celestina/Cargo.lock
+1	1	a87959b1aa09afe040880e11e7b8ad2d128cfb23f478bb3f8ef1007a09352fb4	celestina/Cargo.toml
+39	0	48a5ee38f559536a52e43084dd21f7694001b7e852e7837f46e54ee7e0e85a6a	celestina/VALIDATION.md
+32	10	aa5342f4d3252a8ab8a10ebd8e53ae274187e8a530082d819d5089f6da338dbe	celestina/crates/celestina-ui/src/paint.rs
+36	3	2124f1066ea5ccb149edf581149b1848265a4658106d76c563622cc5735a5b3e	celestina/crates/celestina-ui/src/view.rs
+348	0	a460532017ab1bd4aa48f715b692fae29324d482dad4a2fd421ff276be2c4dab	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control.md
+-	-	a0454b5181b9d502842aec67cb73a4395ec6d3963ec7d14c54621fc3652ae7d2	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/empty-right-click-1.5.jpg
+-	-	618e421b509a45dfcceab73092adf0693361a1632aebf0ff1335fb5e47a00db5	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/empty-workspace-1.5.jpg
+-	-	88718e09e648fe7b45b3d52bb409ba47b75731461e76ab281124fc33d8c70c2b	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/first-window-right-click-1.5.jpg
+-	-	93d50a516ea7686965796ab538db7f49e347204f98b66609402c869345dcc8f4	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/focus-follows-1.5.jpg
+-	-	e7da6e90b60f2bc8c662579cdaa8d59df51962ac91d3d87f97b1f9295bf68fac	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/focused-outline-4x.png
+-	-	73e620b02c83c43bb411b61de3b3386443a23e31a9f3c337895c49cf3e07cd63	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/hover-1.5.jpg
+-	-	09966ea154bd0578dd5b5890d2df59aff4e1ac39cfd42e7c88a3efe7030ee797	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/keyboard-1.5.jpg
+-	-	8a32f6f15bba3fd497766e5b9292e2bbee7154a71db1ef9ab6a5101555c4e521	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/keyboard-ring-4x.png
+-	-	94218237985bdaf0f50eeb44f56a3b693f5d6f1d7630c12627eef229784f0dd4	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/last-window-1.5.jpg
+-	-	91251e5a5d0d69d3f1a2c657c8950e3b1ceb0217b9ad7226a47ae90e3b0194b4	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-list-1.5.jpg
+-	-	02ceb87ea772d92ed7e92da6ee47dc203aefc2e8fbb38ac38463dd08246073b7	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-title-1.5.jpg
+-	-	f7126e807bf267232b6ae4dcdd48b436b96dc9b4fa91e20fff6fe7e2c517f38a	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/live-windows-1.5.jpg
+-	-	8517c13293fc3f55ec7e7cd169d4693aa4a4021ea6f6ee1c4102c3ed718883be	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/moved-window-hover-1.5.jpg
+-	-	9c58b8a33ce79057a835da0fccc8d13a44426bf6c1ce78ca3161c343db571a09	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/new-window-frames-1.5.jpg
+-	-	d951408ec7f052eb42d0c9fa69a7b18102c1dfb7c89d05dcc42ac66e1a65bd1f	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/no-window-1.5.jpg
+-	-	e65a0cc58ab4dcf28675e1aeb4d1f1b100ee84e60778b4b89d9c9643762eb676	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/open-1.0.jpg
+-	-	94ff75500901e5be784fbc8eb8e4e2d071098c3e1454dc942573a64f2a1c990f	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/open-1.5.jpg
+-	-	596358bf6af24a374d5a9d0a3df4cd071bfbce8aa5fd63f638c1807230df7d67	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/preview-and-nest.jpg
+-	-	cf90305c066b50a12ef8c8d098c3ddc0da4c2a2c8bea7cd934b246beaf2f9456	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/scroll-1.0.jpg
+-	-	4ef2a03261e8e157121db22302c42d499639ffb6a4d89acf87c613c7c026c78e	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/titles-1.5.jpg
+-	-	d97c083265a4b631dba78967cf50a1ae0cb6dfc58b787a2eea113894f1eff3c5	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/travel-1.5.jpg
+-	-	c0f3ea61a4d78a6608e96df83c105fde2656790473105746acfe03aefcf41924	celestina/docs/evidence/2026-11-28-cel-d-022-mission-control/wrap-1.0.jpg
+105	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-022.numstat.tsv
+1	0	55b025529d5b6fad8cd95b9b9e268144d751040d2a689521d3f295ded046d955	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+8	2	15a8281ceea15dc278c6742f0bc596dd59bf0183f78c01c2236ca1abe4f2a6c2	celestina/src/app.rs
+1	0	0429ae0dc86eb2f59ab4c49efc503827b6da38211206d3c15d568189390c2a94	celestina/src/bubbles/mod.rs
+24	2	2987cf0a48c768441f021226a2e884b70ff44d8df2065023e969f484847565dd	celestina/src/copy.rs
+65	23	c318ca2cf217f4e86d9d06eabba45a35ad230371ce48d1f41c1981120377e35b	celestina/src/island/mod.rs
+3	7	e49093c318916846556d3485bcb36f058a5d1ccbfa13df14e3906265d10a7ee6	celestina/src/island/pages/activity.rs
+1	0	9de264642925bae0c7f0385ea967ea67135be3358f3511e6a9655a6437a972f2	celestina/src/island/pages/mod.rs
+74	8	8abbb6dabc838e4aaade9ace80d4e3438af6e29401f87e2fe2f7f953cafad39e	celestina/src/island/sheets.rs
+602	0	3f0606ffc0aecc956144454ade2037ba6720882a12e87f6be690c10e96a92d13	celestina/src/island/tests/mission.rs
+328	4	3d22037fb026e52332b1c9630d70816d66992d2fe72e90995f26294cd0268a78	celestina/src/island/workspaces.rs
+1	0	c4973e318ebba209c3a0727be0329a21891d67ed319a5486fec9fd17c0523a92	celestina/src/overview/state.rs
+3	0	50b1796e208443976c7f1bd76cc2c3db228e0170103d8ea8efcb7e053708b94f	celestina/src/pieces/mod.rs
+41	6	4a16d373a0325525cdd295b7690a311d30abed3b12da323bbe1013c086096c16	celestina/src/pieces/workspaces.rs
+53	0	3a51f4ec3d5e897ac9269f3c7e1bd99342a9910df3104fabd07f735f38405e4e	celestina/src/providers/niri.rs
+1	0	c69833f5bde0e3f2a0545f7d18fb065f0ef9aa359046d74233c25765a6e031f1	celestina/src/session_menu/mod.rs
+55	6	f5aa1407217e50d99f896dbb80712264785fdc64d0f8fee3a24cdda11add72f2	celestina/src/sheet/body.rs
+1352	0	17ce6b90927ed951fa0a3500c60de388a2c837c7b69c900c5c95e128160c9964	celestina/src/sheet/mission.rs
+10	0	4084d5c33cec0123a0844817911f0ac48ec559e08868ac4f7df6774ba7e3c0b3	celestina/src/sheet/mod.rs
+15	32	0f24dfba3184cd29d939568c20dcb66c4f5be352c582af0c70b08a014d8a71cf	celestina/src/sheet/workspaces.rs
+1	0	bfb20a5e3113490b1e68bdd5b5aa43e6587850c77c8dc7e87b29afc256b41792	docs/version-history.tsv

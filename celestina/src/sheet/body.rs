@@ -8,7 +8,7 @@ use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{fit_middle, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
-use super::{tray_menu::TrayMenuBody, tray_overflow, workspaces, Measure};
+use super::{mission::MissionBody, tray_menu::TrayMenuBody, tray_overflow, workspaces, Measure};
 use crate::{
     island::{
         pages::tray::{display_title, row_key, TrayRow},
@@ -710,6 +710,9 @@ pub enum SheetBody {
     TrayOverflow(Box<TrayOverflowBody>),
     /// A tray app's menu, from its bar icon (CEL-D-016).
     TrayMenu(Box<TrayMenuBody>),
+    /// The mini mission control: one row of window tiles per workspace with
+    /// windows (CEL-D-022).
+    Mission(Box<MissionBody>),
 }
 
 /// What a body asks of its sheet after an event.
@@ -726,6 +729,8 @@ pub enum BodyOutcome {
     Activate { key: Key, keyboard: bool },
     /// A workspace row was chosen: the sheet closes and the Island posts it.
     FocusWorkspace(u64),
+    /// A window's tile was chosen: the sheet closes and the Island posts it.
+    FocusWindow(u64),
     /// The overflow button was chosen: `rect` is the button's, in body
     /// coordinates until [`super::Sheets::input`] moves it to the surface's.
     More { rect: Rect, keyboard: bool },
@@ -754,6 +759,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.size,
             SheetBody::TrayOverflow(body) => body.size,
             SheetBody::TrayMenu(body) => body.size(),
+            SheetBody::Mission(body) => body.size(),
         }
     }
 
@@ -765,7 +771,10 @@ impl SheetBody {
             SheetBody::Level(core) => core.slider_at(x, y, now).is_some(),
             SheetBody::TrayMenu(body) => body.takes_wheel(),
             SheetBody::TrayOverflow(body) => body.takes_wheel(x, y),
-            SheetBody::Session(_) | SheetBody::Page(_) | SheetBody::Workspaces(_) => false,
+            SheetBody::Session(_)
+            | SheetBody::Page(_)
+            | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_) => false,
         }
     }
 
@@ -778,6 +787,7 @@ impl SheetBody {
             SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => false,
         }
@@ -793,6 +803,7 @@ impl SheetBody {
             SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => {}
         }
@@ -819,6 +830,7 @@ impl SheetBody {
             }
             SheetBody::TrayOverflow(body) => body.layout(lay),
             SheetBody::TrayMenu(body) => body.layout(lay),
+            SheetBody::Mission(body) => body.layout(lay),
         }
     }
 
@@ -831,6 +843,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.tree.paint(painter, now),
             SheetBody::TrayOverflow(body) => body.paint(painter, now),
             SheetBody::TrayMenu(body) => body.paint(painter, now),
+            SheetBody::Mission(body) => body.paint(painter, now),
         }
     }
 
@@ -845,6 +858,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => Some(&body.tree),
             SheetBody::TrayOverflow(body) => Some(&body.tree),
             SheetBody::TrayMenu(body) => body.tree(),
+            SheetBody::Mission(body) => Some(body.tree()),
         }
     }
 
@@ -858,6 +872,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.tree.is_animating(now),
             SheetBody::TrayOverflow(body) => body.is_animating(now),
             SheetBody::TrayMenu(body) => body.is_animating(now),
+            SheetBody::Mission(body) => body.is_animating(now),
         }
     }
 
@@ -873,6 +888,7 @@ impl SheetBody {
             SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -893,6 +909,10 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => body
                 .tree()
                 .and_then(|tree| tree.node_by_key(key).map(|id| tree.rect(id))),
+            SheetBody::Mission(body) => {
+                let tree = body.tree();
+                tree.node_by_key(key).map(|id| tree.rect(id))
+            }
         }
     }
 
@@ -905,7 +925,7 @@ impl SheetBody {
             SheetBody::Session(core) => core.asking(),
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
-            SheetBody::Page(_) | SheetBody::Workspaces(_) => false,
+            SheetBody::Page(_) | SheetBody::Workspaces(_) | SheetBody::Mission(_) => false,
         }
     }
 
@@ -920,6 +940,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => false,
         }
     }
@@ -934,7 +955,8 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
-            | SheetBody::Workspaces(_) => None,
+            | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_) => None,
         }
     }
 
@@ -963,7 +985,8 @@ impl SheetBody {
             | SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
-            | SheetBody::Workspaces(_) => false,
+            | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_) => false,
         }
     }
 
@@ -977,7 +1000,8 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
-            | SheetBody::Workspaces(_) => None,
+            | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_) => None,
         }
     }
 
@@ -989,6 +1013,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -1001,6 +1026,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -1013,6 +1039,20 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
+            | SheetBody::Mission(_)
+            | SheetBody::TrayOverflow(_)
+            | SheetBody::TrayMenu(_) => None,
+        }
+    }
+
+    /// The mission control body, when it is one.
+    pub fn mission_body_mut(&mut self) -> Option<&mut MissionBody> {
+        match self {
+            SheetBody::Mission(body) => Some(body),
+            SheetBody::Level(_)
+            | SheetBody::Session(_)
+            | SheetBody::Page(_)
+            | SheetBody::Workspaces(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -1026,6 +1066,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => None,
         }
     }
@@ -1038,6 +1079,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_) => None,
         }
     }
@@ -1051,6 +1093,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_) => None,
         }
     }
@@ -1114,6 +1157,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.input(ev, now),
             SheetBody::TrayOverflow(body) => body.input(ev, now),
             SheetBody::TrayMenu(body) => body.input(ev, now),
+            SheetBody::Mission(body) => body.input(ev, now),
         }
     }
 
@@ -1141,6 +1185,11 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.set_theme(theme),
             SheetBody::TrayOverflow(body) => body.sync(theme, now, measure),
             SheetBody::TrayMenu(body) => body.sync(theme, now, measure),
+            SheetBody::Mission(body) => {
+                let themed = body.set_theme(theme, now);
+                let fitted = body.fit(now, measure);
+                themed || fitted
+            }
         }
     }
 }

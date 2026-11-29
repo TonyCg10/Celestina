@@ -9,7 +9,7 @@ use crate::{
     copy,
     island::{
         view::{centred, text_style},
-        workspaces::Row,
+        workspaces::{window_order, Row},
     },
     pieces::workspaces,
     providers::niri::Window,
@@ -53,25 +53,6 @@ pub fn list_key() -> Key {
 #[must_use]
 pub fn row_key(id: u64) -> Key {
     Key::indexed("ws-row", id)
-}
-
-/// The windows of `workspace` in the order their icons show: tiled ones by
-/// column then row, floating ones last, then by id.
-#[must_use]
-pub fn window_order(windows: &[Window], workspace: u64) -> Vec<&Window> {
-    let mut on: Vec<&Window> = windows
-        .iter()
-        .filter(|w| w.workspace_id == Some(workspace))
-        .collect();
-    on.sort_by_key(|w| {
-        (
-            w.column.is_none(),
-            w.column.unwrap_or(0),
-            w.row.unwrap_or(0),
-            w.id,
-        )
-    });
-    on
 }
 
 /// The list's size for `rows` workspaces, logical px: the subtitle, the
@@ -147,7 +128,11 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
     }
     let mut icons = centred(view::row(Key::indexed("ws-row-icons", row.id))).gap(ICON_GAP);
     for window in on.iter().take(MAX_ICONS) {
-        icons = icons.child(icon_view(window));
+        icons = icons.child(window_icon(
+            Key::indexed("ws-icon", window.id),
+            window.icon.as_deref(),
+            ICON_SIZE,
+        ));
     }
     if on.len() > MAX_ICONS {
         icons = icons.child(view::text(
@@ -168,22 +153,22 @@ fn label_of(row: &Row) -> String {
     }
 }
 
-/// A window's icon: its `.desktop` icon, or the fallback tinted TextLo, as
-/// the Activity rows draw it.
-fn icon_view(window: &Window) -> View {
-    let (key, tint) = match window.icon.as_deref().and_then(IconKey::desktop_icon) {
-        Some(key) => (key, None),
+/// A window's icon, `size` square: the `.desktop` icon named `icon`, or the
+/// fallback tinted TextLo, as the Activity rows draw it.
+pub(super) fn window_icon(key: Key, icon: Option<&str>, size: f32) -> View {
+    let (icon, tint) = match icon.and_then(IconKey::desktop_icon) {
+        Some(icon) => (icon, None),
         None => (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo)),
     };
     View::new(
-        Key::indexed("ws-icon", window.id),
+        key,
         ViewKind::Icon {
-            key,
+            key: icon,
             tint,
-            size: ICON_SIZE,
+            size,
         },
     )
-    .size(ICON_SIZE, ICON_SIZE)
+    .size(size, size)
 }
 
 #[cfg(test)]
@@ -322,8 +307,6 @@ mod tests {
             win(1, 1, None, None),
             win(9, 2, Some((1, 1)), None),
         ];
-        let order: Vec<u64> = window_order(&windows, 1).iter().map(|w| w.id).collect();
-        assert_eq!(order, [2, 3, 4, 1, 5]);
         let theme = Theme::dark();
         let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows);
         assert_eq!(icon_ids(&v, 1), [2, 3, 4, 1, 5]);

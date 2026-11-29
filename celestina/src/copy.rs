@@ -1210,8 +1210,7 @@ pub fn overview_window_name(title: &str, focused: bool) -> String {
 pub fn overview_workspace_name(label: &str, windows: usize) -> String {
     match windows {
         0 => format!("{label}, vacío"),
-        1 => format!("{label}, 1 ventana"),
-        n => format!("{label}, {n} ventanas"),
+        n => format!("{label}, {}", window_count(n)),
     }
 }
 
@@ -1276,6 +1275,16 @@ pub const SESSION_ASK_LOG_OUT: &str = "¿Cerrar la sesión? Se cerrarán todas l
 pub const SESSION_ASK_REBOOT: &str = "¿Reiniciar el equipo ahora?";
 pub const SESSION_ASK_POWER_OFF: &str = "¿Apagar el equipo ahora?";
 
+/// A count of windows ("1 window", "3 windows"); one is singular.
+#[must_use]
+pub fn window_count(n: usize) -> String {
+    if n == 1 {
+        "1 ventana".to_owned()
+    } else {
+        format!("{n} ventanas")
+    }
+}
+
 /// What the workspaces sheet's row says when `n` windows did not fit its
 /// icons ("+3").
 #[must_use]
@@ -1292,6 +1301,19 @@ mod tests {
         assert_eq!(WORKSPACE_EMPTY, "Vacío");
         assert_eq!(more_windows(3), "+3");
         assert_eq!(more_windows(12), "+12");
+    }
+
+    #[test]
+    fn window_count_is_singular_for_one() {
+        assert_eq!(window_count(1), "1 ventana");
+        assert_eq!(window_count(3), "3 ventanas");
+        assert_eq!(window_count(0), "0 ventanas");
+        for n in [1, 3] {
+            assert_eq!(
+                overview_workspace_name("web", n),
+                format!("web, {}", window_count(n))
+            );
+        }
     }
 
     #[test]

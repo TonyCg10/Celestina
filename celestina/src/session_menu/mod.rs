@@ -611,6 +611,7 @@ mod tests {
             ViewKind::Box {
                 fill: Some(Role::DangerFill),
                 stroke: Some(Role::DangerBorder),
+                stroke_width: 1.0,
                 haze: false,
                 radius: theme.radius_button
             }

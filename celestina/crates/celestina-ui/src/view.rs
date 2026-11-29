@@ -17,8 +17,11 @@ pub enum ViewKind {
     /// interactive box lifts it on hover and press).
     Box {
         fill: Option<Role>,
-        /// A one-px outline drawn inside the box after the fill.
+        /// An outline drawn inside the box after the fill.
         stroke: Option<Role>,
+        /// The outline's width in logical px (1.0 unless [`View::stroke_width`]
+        /// sets another).
+        stroke_width: f32,
         haze: bool,
         radius: f32,
     },
@@ -105,11 +108,23 @@ impl View {
         self
     }
 
-    /// A `Box`'s one-px outline, drawn inside its rect after the fill;
-    /// other kinds are left alone.
+    /// A `Box`'s outline, drawn inside its rect after the fill (one px unless
+    /// [`View::stroke_width`] says otherwise); other kinds are left alone.
     pub fn stroke(mut self, role: Role) -> View {
         if let ViewKind::Box { stroke, .. } = &mut self.kind {
             *stroke = Some(role);
+        }
+        self
+    }
+
+    /// A `Box`'s outline width in logical px. A width that is not finite or
+    /// not above zero leaves the box alone; other kinds are left alone too.
+    pub fn stroke_width(mut self, width: f32) -> View {
+        if !(width.is_finite() && width > 0.0) {
+            return self;
+        }
+        if let ViewKind::Box { stroke_width, .. } = &mut self.kind {
+            *stroke_width = width;
         }
         self
     }
@@ -276,6 +291,7 @@ fn flex_box(key: Key, direction: FlexDirection) -> View {
         ViewKind::Box {
             fill: None,
             stroke: None,
+            stroke_width: crate::paint::STROKE_WIDTH,
             haze: false,
             radius: 0.0,
         },
@@ -379,6 +395,7 @@ mod tests {
             ViewKind::Box {
                 fill: None,
                 stroke: None,
+                stroke_width: 1.0,
                 haze: false,
                 radius: 0.0
             }
@@ -404,6 +421,7 @@ mod tests {
             ViewKind::Box {
                 fill: Some(Role::Card),
                 stroke: None,
+                stroke_width: 1.0,
                 haze: true,
                 radius: 20.0
             }
@@ -425,6 +443,7 @@ mod tests {
             ViewKind::Box {
                 fill: Some(Role::Card),
                 stroke: Some(Role::Divider),
+                stroke_width: 1.0,
                 haze: false,
                 radius: 0.0
             }
@@ -433,6 +452,20 @@ mod tests {
         assert_eq!(icon.clone().stroke(Role::Divider), icon);
         let t = text(Key::named("t"), "x", body());
         assert_eq!(t.clone().stroke(Role::Divider), t);
+    }
+
+    #[test]
+    fn a_box_strokes_one_px_unless_told() {
+        let v = row(Key::named("k")).stroke(Role::Accent);
+        assert!(matches!(v.kind, ViewKind::Box { stroke_width, .. } if stroke_width == 1.0));
+        let wide = row(Key::named("k")).stroke(Role::Accent).stroke_width(1.5);
+        assert!(matches!(wide.kind, ViewKind::Box { stroke_width, .. } if stroke_width == 1.5));
+        for bad in [0.0, -1.0, f32::NAN] {
+            let v = row(Key::named("k")).stroke(Role::Accent).stroke_width(bad);
+            assert!(matches!(v.kind, ViewKind::Box { stroke_width, .. } if stroke_width == 1.0));
+        }
+        let t = text(Key::named("t"), "x", body());
+        assert_eq!(t.clone().stroke_width(2.0), t);
     }
 
     #[test]

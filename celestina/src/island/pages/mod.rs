@@ -477,6 +477,7 @@ mod tests {
             ],
             windows: vec![window(100, "main.rs", 11), window(101, "Docs", 11)],
             outputs: vec!["DP-1".to_owned()],
+            ..NiriModel::default()
         };
         let populated_history = vec![
             history_row(7, true, false, &[("reply", "Reply")]),

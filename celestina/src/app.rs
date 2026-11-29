@@ -298,6 +298,10 @@ impl Islands {
         self.slots.iter()
     }
 
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut Slot> {
+        self.slots.iter_mut()
+    }
+
     /// The output the banners go to: niri's focused output when an Island
     /// is on it, else the first Island's.
     #[must_use]
@@ -3912,8 +3916,10 @@ impl Shell for App {
         }
         match msg {
             Message::Niri(model) => {
-                for slot in self.islands.iter() {
-                    if slot.island.shows_a_change(Some(&model)) {
+                for slot in self.islands.iter_mut() {
+                    let shows = slot.island.shows_a_change(Some(&model));
+                    slot.island.note_model(Some(&model));
+                    if shows {
                         if let Some(mut surface) = ctl.surface(slot.surface) {
                             surface.request_redraw();
                         }

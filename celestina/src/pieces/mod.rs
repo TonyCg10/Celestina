@@ -243,6 +243,9 @@ pub enum SheetKind {
     Page(PageId),
     /// The workspaces list (CEL-D-005).
     Workspaces,
+    /// The mini mission control, from the workspaces piece's right click
+    /// (CEL-D-022).
+    MissionControl,
     /// The tray's hidden apps, from its chevron (CEL-I-012).
     TrayOverflow,
     /// A tray app's menu, from its bar icon (CEL-D-016): the window opens
