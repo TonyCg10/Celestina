@@ -1,0 +1,25 @@
+# CEL-TRACKS-DOCS-14 exact change inventory
+
+Base revision	d6ebe670d4306084ca0d89d8332f789b2ce5e519
+Pathspec	docs/evidence/2026-11-29-cel-tracks-docs-14.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-14.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-11-28-celestina-cel-d-020-plan.md
+Pathspec	docs/superpowers/plans/2026-11-28-celestina-cel-d-021-plan.md
+Pathspec	docs/superpowers/plans/2026-11-28-celestina-cel-d-022-plan.md
+Pathspec	docs/superpowers/plans/2026-11-28-celestina-cel-i-019-plan.md
+Pathspec	docs/superpowers/specs/2026-11-26-celestina-launcher-design.md
+Pathspec	docs/superpowers/specs/2026-11-28-celestina-bar-and-workspaces-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+43	0	0fb54d9926e2cf6bb23bae70873a681f33a01354948da7576322735044a6401c	docs/evidence/2026-11-29-cel-tracks-docs-14.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-14.numstat.tsv
+2	1	f8b68ac6856bf1c01eead9ff056961fb6fe409eb0a8f9cfb4e8936574c595166	docs/plans/active/2026-11-25-cel-tracks-docs.md
+223	0	5e4494fc02ff4ecabba8c1f4da88ce2b4713fac47f8443dbeec89effcccc5d5a	docs/superpowers/plans/2026-11-28-celestina-cel-d-020-plan.md
+174	0	db2471c6c8e9f92d0eeb57e60340d4044de2d979fd7747276e7670014dad572f	docs/superpowers/plans/2026-11-28-celestina-cel-d-021-plan.md
+353	0	f2b0bc3f9f820f2dd975be3a3f3aa36efc2a201cad02a0fd6f68cbdd9940e6dc	docs/superpowers/plans/2026-11-28-celestina-cel-d-022-plan.md
+151	0	e943210da34f8dd6f8e51662ee3743f7d22ed8d640c46c560c7bed1e40561d15	docs/superpowers/plans/2026-11-28-celestina-cel-i-019-plan.md
+3	1	97eeb3a205b986a824b76eba2d65e7ed62a026821771789d0256d9e444b7d25e	docs/superpowers/specs/2026-11-26-celestina-launcher-design.md
+180	0	e2ccbfbbf3cf9e1820fc7bfd3a16fea36da66388a1882b33693f437613522203	docs/superpowers/specs/2026-11-28-celestina-bar-and-workspaces-design.md

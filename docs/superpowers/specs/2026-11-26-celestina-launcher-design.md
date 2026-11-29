@@ -96,6 +96,8 @@ The author chose the first option in each case on 2026-11-26.
 
 ### 5.3 Quick clear (CEL-I-014)
 
+**Amended 2026-11-28** ([bar and workspaces design](2026-11-28-celestina-bar-and-workspaces-design.md) §4, `CEL-I-019`): a held Backspace deletes one character per key repeat and the sweep is removed. The clear button and the word deletions stay.
+
 - **Ctrl+Backspace and Ctrl+Delete** in `celestina-ui`'s field delete back to the previous word start and forward to the next word end. They use the Unicode word boundaries the field's Ctrl+arrow motions already use; a selection is deleted instead. This applies to every field of the shell.
 - **Holding Backspace** in the launcher:
   - the first press deletes one grapheme, as today;
@@ -260,7 +262,7 @@ The author did not decide these; they follow the approved preview or today's cod
 
 1. The anti-goal protects only the strong name tiers (equal, prefix, word start); a keyword word start ranks above a name typo or a name subsequence.
 2. The scroll offset reuses `celestina_ui::Scroll`.
-3. Backspace repeats never reach the field; the sweep starts 600 ms into the hold (or at a first repeat); a cancel keeps the text as the sweep found it.
+3. Backspace repeats never reach the field; the sweep starts 600 ms into the hold (or at a first repeat); a cancel keeps the text as the sweep found it. Replaced on 2026-11-28 by the amendment of §5.3.
 4. The calculator row needs a binary operator, percent or function; implicit multiplication only before a parenthesis or function; the row is selected; with no clipboard it stays and Enter is inert.
 5. `offer_text` follows the worker's own-source path, pause and dedupe rules.
 6. The selector keeps today's look and size entirely.
