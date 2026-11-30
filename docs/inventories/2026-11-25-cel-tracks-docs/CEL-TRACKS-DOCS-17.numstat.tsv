@@ -1,0 +1,15 @@
+# CEL-TRACKS-DOCS-17 exact change inventory
+
+Base revision	64d45c3afba3f3443027f55d2e9f977dabe19cde
+Pathspec	docs/evidence/2026-11-29-cel-tracks-docs-17.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-17.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-11-27-celestina-menu-drop-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+40	0	2f8fabefe23f7d5fc1f2157e86d5736ba256e0c2cb16dc2ee16abfc404361133	docs/evidence/2026-11-29-cel-tracks-docs-17.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-17.numstat.tsv
+1	0	2904333a8809c1d0e0a474b7d1599f4aec60c9bae8e300ba43859aa5adf771cf	docs/plans/active/2026-11-25-cel-tracks-docs.md
+26	10	6a70c43a80e0ca913b762903a156b685242aeee0ce527496af4f25aac4da7bb3	docs/superpowers/specs/2026-11-27-celestina-menu-drop-design.md

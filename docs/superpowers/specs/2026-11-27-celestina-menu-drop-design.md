@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-27
 - **Entries:** `CEL-D-013` to `CEL-D-017`, on the shell's standing plan `CEL-TRACKS`
-- **Approved preview:** "Celestina · la gota", version 3, approved by the author on 2026-11-27 (drop G1, the grey card, the open piece at 80 %, the travelling switch); published as a private artifact, its source kept in the sessions' notes as `cel-d/preview-approved/src16.html`. Amended twice on 2026-11-27: the author turned down drop G1 in the nested check of §7 and chose drop D1 from version 4 of the same preview (version 4.2, source `cel-d/preview-approved/src17.html`); then he chose rule B of the menu placement preview (version 1, source `cel-d/preview-pending/d013/src18.html`) for where a menu opens (§5.8)
+- **Approved preview:** "Celestina · la gota", version 3, approved by the author on 2026-11-27 (drop G1, the grey card, the open piece at 80 %, the travelling switch); published as a private artifact, its source kept in the sessions' notes as `cel-d/preview-approved/src16.html`. Amended twice on 2026-11-27: the author turned down drop G1 in the nested check of §7 and chose drop D1 from version 4 of the same preview (version 4.2, source `cel-d/preview-approved/src17.html`); then he chose rule B of the menu placement preview (version 1, source `cel-d/preview-pending/d013/src18.html`) for where a menu opens (§5.8). Amended on 2026-11-29 by `CEL-D-028`: the author corrected how the rows blur around an open card and which of the hidden-apps window and the card scrolls first (§5.6), on version 2 of the preview "Bandeja: desenfoque y rueda" (curve D, wheel 1; source `cel-d/preview-pending/tray-blur/`)
 - **Status:** approved; implementation by the five plans named in §9
 
 ## 1. Intent
@@ -236,22 +236,38 @@ The bulb's radius is `R` = 12 px and it falls `fall` = 16 px; `t` runs 0 to
   - opening it again from the row folds the card (ONE_UI, 350 ms, content blur
     `12·t`, opacity `1 - t / 0.6`); a press on another app's row folds the
     first card at once and unfolds the new one;
-  - while a card is open, the other rows blur by their distance from the open
-    row: 1.5 px for the next row, 3 px for the one after, 6 px beyond, with
-    opacity `1 - 0.6 · level / 6` (down to 40 %), over 250 ms (ONE_UI); they
-    are sharp again when the card folds;
+  - while a card is open, the other rows blur and fade by their distance from
+    the open row, over 250 ms (ONE_UI); they are sharp again when the card
+    folds. For one, two, three, four and five or more rows away the blur is
+    0.3, 1.3, 3.3, 6 and 6 px and the opacity 98, 85.5, 73, 60.5 and 50 %, so
+    the nearest row stays almost sharp (amended by `CEL-D-028`; the levels
+    were 1.5, 3 and 6 px, down to 40 %);
   - **contrast:** the card is ControlFill, radius 12, 2 px above and 4 px
     below; the open app's row is ControlHover with its name in semibold.
-- **Scrolling.** A menu whose window would pass 496 px scrolls: the bar's menu
-  window, or the card inside the hidden-apps window. The wheel scrolls; the
-  thin bar of the launcher (`launcher/scrolling.rs`: the launcher's thumb
-  width, at least 24 px long, lingers 800 ms) shows while it moves. The keyboard keeps the selected
-  row in view (`reveal`).
+- **Scrolling.** The bar's menu window scrolls its menu when it would pass
+  496 px. The thin bar of the launcher (`launcher/scrolling.rs`: the
+  launcher's thumb width, at least 24 px long, lingers 800 ms) shows while it
+  moves. The keyboard keeps the selected row in view (`reveal`).
+- **Scrolling in the hidden-apps window** (amended by `CEL-D-028`; the card
+  scrolled inside so that the window did not grow):
+  - the window keeps its 496 px; a card is at most that less its own row, the
+    6 px around the box and 8 px over and under the two (434 px);
+  - with a card open the wheel scrolls the window first and gives what the
+    window does not take to the card's menu, downwards and upwards alike;
+    with no card, the wheel over a row of a window that fits goes to that app;
+  - the window scrolls the least that shows a card that arrives, drills or
+    grows, and stops following it at a vertical turn of the wheel; once the
+    wheel has moved the window, a menu that only grows leaves it there until
+    the next drill or a new card;
+  - the keyboard focus in the card scrolls the window too;
+  - the window shows the same thin bar, 8 px clear of its rounded ends, while
+    it moves.
 - **Choosing an entry** sends the event and closes the whole window. Escape
   folds an open card first, then closes the window.
 - **The Tray page.** The Island's Tray page opens an app's menu the same way
   as the hidden-apps window: a card unfolding under the app's row, the other
   rows blurred by distance, scrolling inside the page when it does not fit.
+  `CEL-D-028` changed its blur levels and left its scrolling as it was.
 - **The parked bug.** The dismissal by the compositor came from the
   `xdg_popup` grab; with no popup it has no path left. The live check confirms
   it.
