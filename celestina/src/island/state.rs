@@ -27,6 +27,15 @@ pub const PAGE_MARGIN: f32 = 8.0;
 /// The widest surface a page is laid out on, logical px: the 1.0.0 strip.
 /// On the bar's full-width surface the pages keep the sizes they had.
 pub const STRIP_W: f32 = 760.0;
+/// The Island's surface height at rest, logical px: the room every menu
+/// but the workspaces list lays out in (CEL-D-027).
+pub const BASE_SURFACE_H: f32 = 560.0;
+/// The share of the output's logical height the workspaces list may take
+/// when it grows the surface (CEL-D-027).
+pub const LIST_ROOM_SHARE: f32 = 0.7;
+/// What the grown surface asks beyond the list's target, logical px: room
+/// for the unfold spring's overshoot (CEL-D-027).
+pub const SURFACE_SLACK: f32 = 50.0;
 /// The tallest band of the silhouette (design §5.2: at most 2 logical px).
 pub const SILHOUETTE_STEP: f32 = 2.0;
 /// Capsule content fades out over the first 40 % of the progress, page

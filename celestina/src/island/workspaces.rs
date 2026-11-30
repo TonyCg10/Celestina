@@ -117,25 +117,14 @@ pub struct MissionRow {
 /// keyboard while it is open, so niri then counts none.
 #[must_use]
 pub fn mission_rows(model: &NiriModel, output: &str) -> Vec<MissionRow> {
-    let focused = model
-        .windows
-        .iter()
-        .find(|window| window.is_focused)
-        .map(|window| window.id)
-        .or(model.focused_workspace_window);
+    let focused = focused_window(model);
     let mut left = MAX_TILES;
     let mut rows = Vec::new();
     for row in rows_for(model, output) {
         let windows: Vec<MissionWindow> = window_order(&model.windows, row.id)
             .into_iter()
             .take(left)
-            .map(|window| MissionWindow {
-                id: window.id,
-                title: window_title(window).to_owned(),
-                icon: window.icon.clone(),
-                focused: focused == Some(window.id),
-                size: window.tile_size,
-            })
+            .map(|window| mission_window(window, focused))
             .collect();
         if windows.is_empty() {
             continue;
@@ -149,6 +138,39 @@ pub fn mission_rows(model: &NiriModel, output: &str) -> Vec<MissionRow> {
         });
     }
     rows
+}
+
+/// The window marked as focused: the one niri counts as focused, else
+/// [`NiriModel::focused_workspace_window`].
+fn focused_window(model: &NiriModel) -> Option<u64> {
+    model
+        .windows
+        .iter()
+        .find(|window| window.is_focused)
+        .map(|window| window.id)
+        .or(model.focused_workspace_window)
+}
+
+fn mission_window(window: &Window, focused: Option<u64>) -> MissionWindow {
+    MissionWindow {
+        id: window.id,
+        title: window_title(window).to_owned(),
+        icon: window.icon.clone(),
+        focused: focused == Some(window.id),
+        size: window.tile_size,
+    }
+}
+
+/// Every window of `workspace` in [`window_order`], marked as
+/// [`mission_rows`] marks them, with no bound: the workspaces list's unfolded
+/// row counts them all (CEL-D-027).
+#[must_use]
+pub fn workspace_windows(model: &NiriModel, workspace: u64) -> Vec<MissionWindow> {
+    let focused = focused_window(model);
+    window_order(&model.windows, workspace)
+        .into_iter()
+        .map(|window| mission_window(window, focused))
+        .collect()
 }
 
 /// How many windows the workspaces of `output` hold, the ones past
@@ -300,6 +322,27 @@ mod tests {
         assert_eq!(rows.len(), 1, "no tile is left for the second row");
         let ids: Vec<u64> = rows[0].windows.iter().map(|w| w.id).collect();
         assert_eq!(ids, (1..=64).collect::<Vec<u64>>());
+    }
+
+    #[test]
+    fn a_workspaces_windows_follow_the_list_order_unbounded() {
+        let windows: Vec<Window> = (1..=70)
+            .rev()
+            .map(|i| bare(i, 1, Some((i as u16, 1))))
+            .chain([bare(100, 2, Some((1, 1)))])
+            .collect();
+        let model = NiriModel {
+            workspaces: vec![w(1, 1, None, "DP-1", true), w(2, 2, None, "DP-1", false)],
+            windows,
+            focused_workspace_window: Some(33),
+            ..NiriModel::default()
+        };
+        let on = workspace_windows(&model, 1);
+        let ids: Vec<u64> = on.iter().map(|w| w.id).collect();
+        assert_eq!(ids, (1..=70).collect::<Vec<u64>>());
+        let marked: Vec<u64> = on.iter().filter(|w| w.focused).map(|w| w.id).collect();
+        assert_eq!(marked, [33]);
+        assert!(workspace_windows(&model, 9).is_empty());
     }
 
     #[test]

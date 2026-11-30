@@ -1,10 +1,12 @@
 //! The card an app's menu unfolds as under its row (CEL-D-016, design §5.6):
 //! the hidden-apps window's, and later the Tray page's. [`MenuCard`] holds the
 //! item, the [`MenuPane`] once the app has answered and the card's own
-//! motion (unfold on a spring with its content blurring in, fold, retarget
-//! when a drill-in changes the height); [`RowBlurs`] holds how blurred the
-//! other rows are while a card is open, and [`paint_with_row_blur`] paints
-//! them so. The holder (the window, the page) owns the list and the rows'
+//! [`Unfold`] (unfold on a spring with its content blurring in, fold,
+//! retarget when a drill-in changes the height); [`RowBlurs`] holds how
+//! blurred the other rows are while a card is open, and
+//! [`paint_rows_and_card`] paints them so, with the card apart. The
+//! workspaces list's unfolded row (CEL-D-027) shares the unfold and the
+//! painting. The holder (the window, the page) owns the list and the rows'
 //! looks; nothing here knows a window.
 
 use std::time::{Duration, Instant};
@@ -191,17 +193,173 @@ impl Glide {
     }
 }
 
-/// Where a card is in its life.
+/// Where an unfold is in its motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
-    /// The app has not answered: no pane, no height.
-    Waiting,
+enum Fold {
+    /// Nothing to show: never opened, or folded away.
+    Closed,
     /// Unfolding since this instant, then at rest.
     Open(Instant),
     /// Folding since this instant.
     Folding(Instant),
-    /// Nothing left to show.
-    Gone,
+}
+
+/// A card's pane-free motion: its box unfolds on the open spring with its
+/// content blurring in, retargets on `ONE_UI` and folds on `ONE_UI` with the
+/// content blurring out. The tray's [`MenuCard`] and the workspaces list's
+/// unfolded row (CEL-D-027) each hold one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Unfold {
+    fold: Fold,
+    height: Glide,
+    reduced: bool,
+}
+
+impl Unfold {
+    /// An unfold that shows nothing.
+    #[must_use]
+    pub(crate) fn closed() -> Unfold {
+        Unfold {
+            fold: Fold::Closed,
+            height: Glide::at(0.0),
+            reduced: false,
+        }
+    }
+
+    /// Unfolds from 0 to `to` on `Easing::OutBack(UNFOLD_OVERSHOOT)` over
+    /// 350 ms; at once under `reduced` motion.
+    pub(crate) fn open(&mut self, to: f32, reduced: bool, now: Instant) {
+        self.reduced = reduced;
+        self.fold = Fold::Open(now);
+        self.height = if reduced {
+            Glide::at(to)
+        } else {
+            Glide {
+                from: 0.0,
+                to,
+                start: now,
+                dur: Duration::from_millis(CARD_MS),
+                ease: Easing::OutBack(UNFOLD_OVERSHOOT),
+            }
+        };
+    }
+
+    /// Moves an open unfold's height to `to` on `ONE_UI` over `dur` from
+    /// where it is; at once under reduced motion. Nothing when not open.
+    pub(crate) fn retarget(&mut self, to: f32, dur: Duration, now: Instant) {
+        if !self.is_open() {
+            return;
+        }
+        self.height = if self.reduced {
+            Glide::at(to)
+        } else {
+            Glide {
+                from: self.height.value(now),
+                to,
+                start: now,
+                dur,
+                ease: Easing::Bezier(ONE_UI),
+            }
+        };
+    }
+
+    /// Folds: the height goes to 0 on `ONE_UI` over 350 ms with the content
+    /// blurring out. Under reduced motion, or when not open, at once.
+    pub(crate) fn fold(&mut self, now: Instant) {
+        match self.fold {
+            Fold::Open(_) if !self.reduced => {
+                self.height = Glide {
+                    from: self.height.value(now),
+                    to: 0.0,
+                    start: now,
+                    dur: Duration::from_millis(CARD_MS),
+                    ease: Easing::Bezier(ONE_UI),
+                };
+                self.fold = Fold::Folding(now);
+            }
+            Fold::Open(_) => self.fold = Fold::Closed,
+            Fold::Folding(_) | Fold::Closed => {}
+        }
+    }
+
+    /// The box height at `now`.
+    #[must_use]
+    pub(crate) fn height(&self, now: Instant) -> f32 {
+        match self.fold {
+            Fold::Closed => 0.0,
+            Fold::Open(_) | Fold::Folding(_) => self.height.value(now).max(0.0),
+        }
+    }
+
+    /// The content's opacity and blur at `now`.
+    #[must_use]
+    pub(crate) fn content(&self, now: Instant) -> (f32, f32) {
+        let t = |start: Instant| {
+            (now.saturating_duration_since(start).as_secs_f32() / (CARD_MS as f32 / 1000.0))
+                .clamp(0.0, 1.0)
+        };
+        match self.fold {
+            Fold::Closed => (0.0, 0.0),
+            Fold::Open(_) if self.reduced => (1.0, 0.0),
+            Fold::Open(start) => {
+                let t = t(start);
+                let blur = if t >= 1.0 {
+                    0.0
+                } else {
+                    CONTENT_BLUR * (1.0 - ONE_UI.eval(t))
+                };
+                (((t - 0.12) / 0.5).clamp(0.0, 1.0), blur)
+            }
+            Fold::Folding(start) => {
+                let t = t(start);
+                ((1.0 - t / 0.6).clamp(0.0, 1.0), CONTENT_BLUR * t)
+            }
+        }
+    }
+
+    /// Whether it is open (not folding, not closed).
+    #[must_use]
+    pub(crate) fn is_open(&self) -> bool {
+        matches!(self.fold, Fold::Open(_))
+    }
+
+    /// Whether it is folding.
+    fn is_folding(&self) -> bool {
+        matches!(self.fold, Fold::Folding(_))
+    }
+
+    /// Whether nothing is left of it at `now`.
+    #[must_use]
+    pub(crate) fn gone(&self, now: Instant) -> bool {
+        match self.fold {
+            Fold::Closed => true,
+            Fold::Folding(start) => {
+                now.saturating_duration_since(start) >= Duration::from_millis(CARD_MS)
+            }
+            Fold::Open(_) => false,
+        }
+    }
+
+    /// Whether its height is moving at `now` (the instant it arrives counts).
+    #[must_use]
+    pub(crate) fn moving(&self, now: Instant) -> bool {
+        !matches!(self.fold, Fold::Closed) && self.height.moving(now)
+    }
+
+    /// Whether it is open and at rest at `now`.
+    #[must_use]
+    pub(crate) fn landed(&self, now: Instant) -> bool {
+        self.is_open() && !self.moving(now)
+    }
+
+    /// How long it has been unfolding at `now`: `None` when it is not open
+    /// or opened at once.
+    fn since_open(&self, now: Instant) -> Option<Duration> {
+        match self.fold {
+            Fold::Open(start) if !self.reduced => Some(now.saturating_duration_since(start)),
+            Fold::Open(_) | Fold::Folding(_) | Fold::Closed => None,
+        }
+    }
 }
 
 /// One app's menu under its row.
@@ -211,13 +369,13 @@ pub(crate) struct MenuCard {
     item: ItemId,
     keyboard: bool,
     pane: Option<MenuPane>,
-    phase: Phase,
-    height: Glide,
-    /// The height the pane wants (the glide's target while open).
+    /// The app has not answered: no pane, no height.
+    waiting: bool,
+    unfold: Unfold,
+    /// The height the pane wants (the unfold's target while open).
     wanted: f32,
     /// The tallest the card gets: the pane scrolls past it.
     cap: f32,
-    reduced: bool,
     /// How long a drill-in takes to retarget the height.
     retarget: Duration,
 }
@@ -227,7 +385,8 @@ impl std::fmt::Debug for MenuCard {
         f.debug_struct("MenuCard")
             .field("row", &self.row)
             .field("item", &self.item)
-            .field("phase", &self.phase)
+            .field("waiting", &self.waiting)
+            .field("unfold", &self.unfold)
             .finish_non_exhaustive()
     }
 }
@@ -242,11 +401,10 @@ impl MenuCard {
             item,
             keyboard,
             pane: None,
-            phase: Phase::Waiting,
-            height: Glide::at(0.0),
+            waiting: true,
+            unfold: Unfold::closed(),
             wanted: 0.0,
             cap: 0.0,
-            reduced: false,
             retarget: Duration::from_millis(200),
         }
     }
@@ -265,60 +423,43 @@ impl MenuCard {
         reduced: bool,
         now: Instant,
     ) -> bool {
-        match self.phase {
-            Phase::Waiting => {
-                self.reduced = reduced;
-                self.retarget = celestina_ui::Motion::Normal.duration(&theme.motion);
-                let mut pane = MenuPane::new(
-                    theme,
-                    tree,
-                    shell,
-                    PaneFrame::card(width),
-                    cap,
-                    reduced,
-                    now,
-                );
-                if self.keyboard {
-                    pane.focus_first();
-                }
-                self.cap = cap;
-                self.wanted = pane.size().1;
-                self.pane = Some(pane);
-                self.phase = Phase::Open(now);
-                self.height = if reduced {
-                    Glide {
-                        from: self.wanted,
-                        to: self.wanted,
-                        ..Glide::at(0.0)
-                    }
-                } else {
-                    Glide {
-                        from: 0.0,
-                        to: self.wanted,
-                        start: now,
-                        dur: Duration::from_millis(CARD_MS),
-                        ease: Easing::OutBack(UNFOLD_OVERSHOOT),
-                    }
-                };
-                true
+        if self.waiting {
+            self.waiting = false;
+            self.retarget = celestina_ui::Motion::Normal.duration(&theme.motion);
+            let mut pane = MenuPane::new(
+                theme,
+                tree,
+                shell,
+                PaneFrame::card(width),
+                cap,
+                reduced,
+                now,
+            );
+            if self.keyboard {
+                pane.focus_first();
             }
-            Phase::Open(_) => {
-                self.set_cap(cap, now);
-                let changed = self
-                    .pane
-                    .as_mut()
-                    .is_some_and(|pane| pane.replace(tree, shell, now));
-                self.sync_target(now);
-                changed
-            }
-            Phase::Folding(_) | Phase::Gone => false,
+            self.cap = cap;
+            self.wanted = pane.size().1;
+            self.pane = Some(pane);
+            self.unfold.open(self.wanted, reduced, now);
+            return true;
         }
+        if !self.unfold.is_open() {
+            return false;
+        }
+        self.set_cap(cap, now);
+        let changed = self
+            .pane
+            .as_mut()
+            .is_some_and(|pane| pane.replace(tree, shell, now));
+        self.sync_target(now);
+        changed
     }
 
     /// Follows the pane's height (a drill-in or a republish changed it): the
     /// card's height retargets on `ONE_UI` over 200 ms from where it is.
     pub(crate) fn sync_target(&mut self, now: Instant) {
-        if !matches!(self.phase, Phase::Open(_)) {
+        if !self.unfold.is_open() {
             return;
         }
         let Some(want) = self
@@ -331,115 +472,65 @@ impl MenuCard {
         if (want - self.wanted).abs() <= 0.01 {
             return;
         }
-        let here = self.height.value(now);
         self.wanted = want;
-        self.height = if self.reduced {
-            Glide {
-                from: want,
-                to: want,
-                ..Glide::at(0.0)
-            }
-        } else {
-            Glide {
-                from: here,
-                to: want,
-                start: now,
-                dur: self.retarget,
-                ease: Easing::Bezier(ONE_UI),
-            }
-        };
+        self.unfold.retarget(want, self.retarget, now);
     }
 
     /// Folds the card: its height goes to 0 on `ONE_UI` over 350 ms with the
     /// content blurring out. A card that is not open yet, or under reduced
     /// motion, goes at once.
     pub(crate) fn fold(&mut self, now: Instant) {
-        match self.phase {
-            Phase::Open(_) if !self.reduced => {
-                self.height = Glide {
-                    from: self.height.value(now),
-                    to: 0.0,
-                    start: now,
-                    dur: Duration::from_millis(CARD_MS),
-                    ease: Easing::Bezier(ONE_UI),
-                };
-                self.phase = Phase::Folding(now);
-            }
-            Phase::Waiting | Phase::Open(_) => self.phase = Phase::Gone,
-            Phase::Folding(_) | Phase::Gone => {}
+        if self.waiting {
+            self.waiting = false;
+        } else {
+            self.unfold.fold(now);
         }
     }
 
     /// Whether nothing is left of the card at `now`.
     #[must_use]
     pub(crate) fn gone(&self, now: Instant) -> bool {
-        match self.phase {
-            Phase::Gone => true,
-            Phase::Folding(start) => {
-                now.saturating_duration_since(start) >= Duration::from_millis(CARD_MS)
-            }
-            Phase::Waiting | Phase::Open(_) => false,
-        }
+        !self.waiting && self.unfold.gone(now)
     }
 
     /// The card's box height at `now`, the margins not included.
     #[must_use]
     pub(crate) fn box_height(&self, now: Instant) -> f32 {
-        match self.phase {
-            Phase::Waiting | Phase::Gone => 0.0,
-            Phase::Open(_) | Phase::Folding(_) => self.height.value(now).max(0.0),
-        }
+        self.unfold.height(now)
     }
 
     /// The content's opacity and blur at `now`.
     #[must_use]
     pub(crate) fn content(&self, now: Instant) -> (f32, f32) {
-        let t = |start: Instant| {
-            (now.saturating_duration_since(start).as_secs_f32() / (CARD_MS as f32 / 1000.0))
-                .clamp(0.0, 1.0)
-        };
-        match self.phase {
-            Phase::Waiting | Phase::Gone => (0.0, 0.0),
-            Phase::Open(_) if self.reduced => (1.0, 0.0),
-            Phase::Open(start) => {
-                let t = t(start);
-                let blur = if t >= 1.0 {
-                    0.0
-                } else {
-                    CONTENT_BLUR * (1.0 - ONE_UI.eval(t))
-                };
-                (((t - 0.12) / 0.5).clamp(0.0, 1.0), blur)
-            }
-            Phase::Folding(start) => {
-                let t = t(start);
-                ((1.0 - t / 0.6).clamp(0.0, 1.0), CONTENT_BLUR * t)
-            }
-        }
+        self.unfold.content(now)
     }
 
     /// The pane while the card is open and takes input.
     pub(crate) fn pane_mut(&mut self) -> Option<&mut MenuPane> {
-        match self.phase {
-            Phase::Open(_) => self.pane.as_mut(),
-            Phase::Waiting | Phase::Folding(_) | Phase::Gone => None,
+        if self.unfold.is_open() {
+            self.pane.as_mut()
+        } else {
+            None
         }
     }
 
     /// The pane while the card is open.
     #[must_use]
     pub(crate) fn pane_ref(&self) -> Option<&MenuPane> {
-        match self.phase {
-            Phase::Open(_) => self.pane.as_ref(),
-            Phase::Waiting | Phase::Folding(_) | Phase::Gone => None,
+        if self.unfold.is_open() {
+            self.pane.as_ref()
+        } else {
+            None
         }
     }
 
     /// The pane while it is on screen (open or folding): what is laid out
     /// and painted.
     pub(crate) fn pane_shown_mut(&mut self) -> Option<&mut MenuPane> {
-        match self.phase {
-            Phase::Open(_) | Phase::Folding(_) => self.pane.as_mut(),
-            Phase::Waiting | Phase::Gone => None,
+        if self.shown() {
+            self.pane.as_mut()
+        } else {
+            None
         }
     }
 
@@ -492,26 +583,27 @@ impl MenuCard {
     /// counts): its box grows from 0 to the pane's height.
     #[must_use]
     pub(crate) fn unfolding(&self, now: Instant) -> bool {
-        match self.phase {
-            Phase::Open(start) => {
-                !self.reduced
-                    && now.saturating_duration_since(start) <= Duration::from_millis(CARD_MS)
-            }
-            Phase::Waiting | Phase::Folding(_) | Phase::Gone => false,
-        }
+        self.unfold
+            .since_open(now)
+            .is_some_and(|d| d <= Duration::from_millis(CARD_MS))
     }
 
     /// Whether the app has not answered yet.
     #[must_use]
     pub(crate) fn is_waiting(&self) -> bool {
-        self.phase == Phase::Waiting
+        self.waiting
     }
 
     /// Whether the card is open (answered, not folding): what the Island
     /// holds the item for.
     #[must_use]
     pub(crate) fn is_open(&self) -> bool {
-        matches!(self.phase, Phase::Open(_))
+        self.unfold.is_open()
+    }
+
+    /// Whether the pane is on screen: open or folding.
+    fn shown(&self) -> bool {
+        self.unfold.is_open() || self.unfold.is_folding()
     }
 
     /// Whether the card holds its item's menu: waiting or open.
@@ -524,27 +616,25 @@ impl MenuCard {
     /// follows it frame by frame, with no resize morph).
     #[must_use]
     pub(crate) fn moving(&self, now: Instant) -> bool {
-        matches!(self.phase, Phase::Open(_) | Phase::Folding(_)) && self.height.moving(now)
+        self.unfold.moving(now)
     }
 
     /// Whether a frame is due: the height moves, the content blurs or the
     /// pane animates.
     #[must_use]
     pub(crate) fn is_animating(&self, now: Instant) -> bool {
-        let content = match self.phase {
-            Phase::Open(start) => {
-                !self.reduced
-                    && now.saturating_duration_since(start) < Duration::from_millis(CARD_MS)
-            }
-            Phase::Folding(_) => true,
-            Phase::Waiting | Phase::Gone => false,
-        };
+        let content = self.unfold.is_folding()
+            || self
+                .unfold
+                .since_open(now)
+                .is_some_and(|d| d < Duration::from_millis(CARD_MS));
         self.moving(now)
             || content
-            || self.pane.as_ref().is_some_and(|pane| match self.phase {
-                Phase::Open(_) | Phase::Folding(_) => pane.is_animating(now),
-                Phase::Waiting | Phase::Gone => false,
-            })
+            || (self.shown()
+                && self
+                    .pane
+                    .as_ref()
+                    .is_some_and(|pane| pane.is_animating(now)))
     }
 }
 
@@ -587,24 +677,51 @@ pub(crate) fn paint_card_content(
     painter.pop_clip();
 }
 
-/// Paints `tree` with the rows `rows` blurred: each is `(row key, sigma,
-/// opacity)`. The tree is painted without them and each one is painted
-/// alone through [`Painter::blurred`] over its rect grown by 3 sigma, at its
-/// opacity. A row with no blur and full opacity is painted with the rest.
-pub(crate) fn paint_with_row_blur(
+/// An unfolded card painted apart from its holder's tree: its node `key`
+/// alone, clipped to `clip` with corners `radius`, at `opacity`, blurred by
+/// `blur` logical px.
+pub(crate) struct CardPaint {
+    pub key: Key,
+    pub clip: Rect,
+    pub radius: f32,
+    pub opacity: f32,
+    pub blur: f32,
+}
+
+/// Whether a row `(key, sigma, opacity)` has a blur or a fade, so it is
+/// painted apart from the tree.
+fn painted_apart((_, sigma, opacity): (Key, f32, f32)) -> bool {
+    sigma > 0.0 || opacity < 1.0
+}
+
+/// The keys the tree pass leaves out: the rows with a blur or a fade, then
+/// the card's.
+fn hidden_keys(rows: &[(Key, f32, f32)], card: Option<&CardPaint>) -> Vec<Key> {
+    rows.iter()
+        .filter(|&&row| painted_apart(row))
+        .map(|r| r.0)
+        .chain(card.map(|c| c.key))
+        .collect()
+}
+
+/// Paints `tree` with the rows `rows` blurred and the `card` apart: each row
+/// is `(row key, sigma, opacity)`. The tree is painted without the blurred
+/// rows and the card; each such row is painted alone through
+/// [`Painter::blurred`] over its rect grown by 3 sigma, at its opacity (a
+/// row with no blur and full opacity is painted with the rest); then the
+/// card's node alone, clipped to its corners, at its opacity, blurred over
+/// its clip grown by 3 blur when the blur is worth a layer. Nothing of a
+/// card with no opacity or a clip 1 px tall or less.
+pub(crate) fn paint_rows_and_card(
     tree: &mut Tree,
     painter: &mut Painter,
     now: Instant,
     rows: &[(Key, f32, f32)],
+    card: Option<CardPaint>,
 ) {
-    let blurred: Vec<(Key, f32, f32)> = rows
-        .iter()
-        .copied()
-        .filter(|&(_, sigma, opacity)| sigma > 0.0 || opacity < 1.0)
-        .collect();
-    let hidden: Vec<Key> = blurred.iter().map(|r| r.0).collect();
+    let hidden = hidden_keys(rows, card.as_ref());
     tree.paint_hiding(painter, now, &hidden);
-    for (key, sigma, opacity) in blurred {
+    for &(key, sigma, opacity) in rows.iter().filter(|&&row| painted_apart(row)) {
         let Some(id) = tree.node_by_key(key) else {
             continue;
         };
@@ -616,6 +733,35 @@ pub(crate) fn paint_with_row_blur(
         });
         painter.pop_state();
     }
+    let Some(card) = card else {
+        return;
+    };
+    if card.opacity <= 0.0 || card.clip.h <= 1.0 {
+        return;
+    }
+    painter.push_clip(card.clip, card.radius);
+    painter.push_state();
+    painter.opacity(card.opacity.clamp(0.0, 1.0));
+    if card.blur > MIN_CARD_BLUR_PX {
+        painter.blurred(grown(card.clip, 3.0 * card.blur), card.blur, &mut |p| {
+            tree.paint_node(p, now, card.key);
+        });
+    } else {
+        tree.paint_node(painter, now, card.key);
+    }
+    painter.pop_state();
+    painter.pop_clip();
+}
+
+/// Paints `tree` with the rows `rows` blurred: [`paint_rows_and_card`]
+/// with no card.
+pub(crate) fn paint_with_row_blur(
+    tree: &mut Tree,
+    painter: &mut Painter,
+    now: Instant,
+    rows: &[(Key, f32, f32)],
+) {
+    paint_rows_and_card(tree, painter, now, rows, None);
 }
 
 /// `rect` grown by `by` on every side.
@@ -1161,5 +1307,93 @@ mod tests {
         let mut waiting = MenuCard::waiting(0, item(), true);
         waiting.fold(t0);
         assert!(waiting.gone(t0));
+    }
+
+    #[test]
+    fn an_unfold_springs_open_and_folds_on_one_ui() {
+        let t0 = Instant::now();
+        let mut unfold = Unfold::closed();
+        assert!(!unfold.is_open() && unfold.gone(t0));
+        unfold.open(330.0, false, t0);
+        assert!(unfold.is_open() && !unfold.gone(t0));
+        assert_eq!(unfold.height(t0), 0.0);
+        assert!(unfold.moving(t0 + ms(100)) && !unfold.landed(t0 + ms(100)));
+        assert!(
+            (100..350)
+                .step_by(5)
+                .any(|n| unfold.height(t0 + ms(n)) > 330.0),
+            "it overshoots"
+        );
+        assert!(near(unfold.height(t0 + ms(350)), 330.0));
+        assert_eq!(unfold.content(t0), (0.0, 12.0));
+        assert_eq!(unfold.content(t0 + ms(350)), (1.0, 0.0));
+        assert!(unfold.landed(t0 + ms(351)));
+        // A retarget glides on ONE_UI from where it is.
+        let t1 = t0 + ms(1000);
+        unfold.retarget(200.0, ms(200), t1);
+        let want = 330.0 - 130.0 * ONE_UI.eval(0.5);
+        assert!(near(unfold.height(t1 + ms(100)), want));
+        unfold.retarget(330.0, ms(200), t1 + ms(200));
+        let t2 = t1 + ms(1000);
+        unfold.fold(t2);
+        assert!(!unfold.is_open() && !unfold.gone(t2));
+        let mid = unfold.height(t2 + ms(175));
+        assert!(near(mid, 330.0 * (1.0 - ONE_UI.eval(0.5))), "{mid}");
+        assert!(!unfold.gone(t2 + ms(349)));
+        assert!(unfold.gone(t2 + ms(350)));
+        assert_eq!(unfold.height(t2 + ms(350)), 0.0);
+    }
+
+    #[test]
+    fn an_unfold_under_reduced_motion_is_at_once() {
+        let t0 = Instant::now();
+        let mut unfold = Unfold::closed();
+        unfold.open(330.0, true, t0);
+        assert_eq!(unfold.height(t0), 330.0);
+        assert_eq!(unfold.content(t0), (1.0, 0.0));
+        assert!(!unfold.moving(t0));
+        assert!(unfold.landed(t0));
+        unfold.fold(t0 + ms(10));
+        assert!(unfold.gone(t0 + ms(10)));
+        assert_eq!(unfold.height(t0 + ms(10)), 0.0);
+        // A closed unfold has nothing to fold.
+        let mut closed = Unfold::closed();
+        closed.fold(t0);
+        assert!(closed.gone(t0) && !closed.is_open());
+    }
+
+    #[test]
+    fn the_overshoot_stays_within_fifty_px() {
+        let t0 = Instant::now();
+        let mut unfold = Unfold::closed();
+        unfold.open(330.0, false, t0);
+        let top = (0..=350)
+            .step_by(5)
+            .map(|n| unfold.height(t0 + ms(n)))
+            .fold(0.0f32, f32::max);
+        assert!(top > 330.0 && top <= 380.0, "{top}");
+    }
+
+    #[test]
+    fn a_card_painted_alone_is_hidden_from_the_tree_pass() {
+        let (a, b, c) = (Key::named("a"), Key::named("b"), Key::named("c"));
+        let rows = [(a, 0.0, 1.0), (b, 1.3, 0.855)];
+        let card = CardPaint {
+            key: c,
+            clip: Rect {
+                x: 0.0,
+                y: 40.0,
+                w: 764.0,
+                h: 330.0,
+            },
+            radius: 12.0,
+            opacity: 1.0,
+            blur: 0.0,
+        };
+        assert_eq!(hidden_keys(&rows, Some(&card)), [b, c]);
+        assert_eq!(hidden_keys(&rows, None), [b]);
+        // A faded but sharp row is hidden too; a sharp opaque one never.
+        let faded = [(a, 0.0, 0.98), (b, 0.0, 1.0)];
+        assert_eq!(hidden_keys(&faded, None), [a]);
     }
 }

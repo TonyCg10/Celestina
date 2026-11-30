@@ -63,7 +63,7 @@ use crate::{
         sysmon::SysReading, weather::WeatherReading,
     },
     session_menu::SessionAction,
-    sheet::{Measure, Next, Sheets},
+    sheet::{geometry, Measure, Next, Sheets},
     tray::{
         card::{CardSlot, CardToggle, CardView},
         menu::ShellEntry,
@@ -80,7 +80,7 @@ use pages::{
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
     HistoryRow, NameOwner, PageCx,
 };
-use state::{IslandState, SILHOUETTE_STEP, STRIP_W};
+use state::{IslandState, BASE_SURFACE_H, SILHOUETTE_STEP, STRIP_W};
 use workspaces::{rows_for, Row};
 
 /// What the Island asks the app to do: talk to the compositor, open a menu.
@@ -383,6 +383,12 @@ pub struct Island {
     bar: Option<BarTree>,
     /// The capsule sheet that is open, and what waits for it to close.
     sheets: Sheets,
+    /// The output's logical height, 0 until it says: the room the
+    /// workspaces list may grow the surface into (CEL-D-027).
+    output_h: u32,
+    /// The surface height the list on screen asked for so far, kept until
+    /// no list is on screen: a fold does not shrink the surface.
+    kept_h: Option<u32>,
     /// The mini mission control's window pictures (CEL-D-023).
     window_shots: mission_shots::MissionShots,
     /// What the Volume and Brightness pieces read.
@@ -418,9 +424,11 @@ fn output_point((x, y): (f32, f32)) -> (i32, i32) {
 }
 
 /// The room the page is laid out in on a surface of `size`: never wider
-/// than the 1.0.0 strip, so a page keeps its size on the bar's wide surface.
+/// than the 1.0.0 strip, so a page keeps its size on the bar's wide surface,
+/// and never taller than the surface at rest, so the room the workspaces
+/// list grew is not the page's.
 fn page_room(size: (f32, f32)) -> (f32, f32) {
-    (size.0.min(STRIP_W), size.1)
+    (size.0.min(STRIP_W), size.1.min(BASE_SURFACE_H))
 }
 
 impl Island {
@@ -490,6 +498,8 @@ impl Island {
             workspace_wheel: None,
             bar: None,
             sheets: Sheets::default(),
+            output_h: 0,
+            kept_h: None,
             window_shots: mission_shots::MissionShots::default(),
             levels: Levels::default(),
             pointer: (0.0, 0.0),
@@ -725,6 +735,42 @@ impl Island {
     #[must_use]
     pub fn output(&self) -> &str {
         &self.output
+    }
+
+    /// The output's logical height (0: unknown, nothing grows).
+    pub fn set_output_height(&mut self, logical_h: u32) {
+        self.output_h = logical_h;
+    }
+
+    /// The surface's logical width.
+    #[must_use]
+    pub fn width(&self) -> u32 {
+        let w = self.size.0;
+        if w.is_finite() && w > 0.0 {
+            w.round() as u32
+        } else {
+            0
+        }
+    }
+
+    /// The height the Island's surface wants at `now`, logical px: while a
+    /// workspaces list is on screen, the largest the list asked for since it
+    /// came ([`geometry::surface_for`] of its target on the output), kept
+    /// through a fold and its close; [`BASE_SURFACE_H`] once no list is on
+    /// screen, and the kept height forgotten.
+    pub fn surface_height(&mut self, now: Instant) -> u32 {
+        let base = BASE_SURFACE_H as u32;
+        if !self.sheets.workspaces_on_screen(now) {
+            self.kept_h = None;
+            return base;
+        }
+        let wanted = self
+            .sheets
+            .workspaces_target_h()
+            .map(|h| geometry::surface_for(h, self.output_h as f32) as u32);
+        let kept = self.kept_h.max(wanted).unwrap_or(base).max(base);
+        self.kept_h = Some(kept);
+        kept
     }
 
     /// The exclusive zone of the Island's surface (the capsule and its gap).
@@ -6773,4 +6819,5 @@ mod tests {
     mod tray_overflow;
     mod tray_page_card;
     mod window;
+    mod workspaces_unfold;
 }

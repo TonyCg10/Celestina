@@ -19,6 +19,8 @@ pub mod geometry;
 pub mod liquid;
 pub mod mission;
 pub mod motion;
+pub mod shots;
+pub mod spread;
 pub mod subtitle;
 pub mod tray_menu;
 pub mod tray_overflow;
@@ -35,6 +37,7 @@ use drop::{DropFrame, Source};
 use geometry::Edge;
 pub use mission::MissionBody;
 use motion::{SheetMotion, Shown};
+use shots::ShotHolder;
 pub use tray_menu::TrayMenuBody;
 
 use crate::{
@@ -384,31 +387,44 @@ impl Sheets {
             .and_then(|o| o.body.mission_body_mut())
     }
 
-    /// The open mission control body (not closing), when the sheet is one.
+    /// The open body that holds window pictures (not closing), when the
+    /// sheet is one.
     #[must_use]
-    pub fn mission_open(&self) -> Option<&MissionBody> {
+    pub fn shots_open(&self) -> Option<&dyn ShotHolder> {
         self.open
             .as_ref()
             .filter(|o| !o.motion.is_closing())
-            .and_then(|o| o.body.mission_body())
+            .and_then(|o| o.body.shot_holder())
     }
 
-    /// The open mission control body (not closing) once the motion that
-    /// brought it in has ended (its open, or its travel from another menu).
+    /// The open body that holds window pictures (not closing) once the
+    /// motion that brought it in has ended (its open, or its travel from
+    /// another menu) and it wants pictures.
     #[must_use]
-    pub fn mission_landed(&self, now: Instant) -> Option<&MissionBody> {
-        self.open
+    pub fn shots_landed(&self, now: Instant) -> Option<&dyn ShotHolder> {
+        let holder = self
+            .open
             .as_ref()
             .filter(|o| !o.motion.is_closing() && o.motion.landed(now))
-            .and_then(|o| o.body.mission_body())
+            .and_then(|o| o.body.shot_holder());
+        if_ready(holder, now)
     }
 
-    /// The openings of every mission control body still on screen: the open
+    /// The open body that holds window pictures (not closing), when the
+    /// sheet is one.
+    pub fn shots_body_mut(&mut self) -> Option<&mut dyn ShotHolder> {
+        self.open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| o.body.shot_holder_mut())
+    }
+
+    /// The openings of every body holding pictures still on screen: the open
     /// window's (closing included, until it has closed), the content a travel
     /// is leaving (while it shows) and every window closing on another
     /// capsule (until it has closed).
     #[must_use]
-    pub fn mission_openings(&self, now: Instant) -> Vec<u64> {
+    pub fn shot_openings(&self, now: Instant) -> Vec<u64> {
         let open = self.open.as_ref().into_iter().flat_map(|o| {
             let body = (!o.motion.closed(now)).then_some(&o.body);
             let old = o
@@ -424,27 +440,27 @@ impl Sheets {
             .filter(|l| !l.motion.closed(now))
             .map(|l| &l.body);
         open.chain(leaving)
-            .filter_map(SheetBody::mission_body)
-            .map(MissionBody::opening)
+            .filter_map(SheetBody::shot_holder)
+            .map(ShotHolder::opening)
             .collect()
     }
 
-    /// When every mission control body leaving the screen has gone: the
+    /// When every body holding pictures that leaves the screen has gone: the
     /// latest end of the flights carrying one (the open window's close, the
     /// travel that leaves one, a window closing on another capsule). `None`
     /// when none is leaving.
     #[must_use]
-    pub fn mission_leaving_until(&self) -> Option<Instant> {
-        let is_mission = |body: &SheetBody| body.mission_body().is_some();
+    pub fn shots_leaving_until(&self) -> Option<Instant> {
+        let holds = |body: &SheetBody| body.shot_holder().is_some();
         let open = self.open.as_ref().filter(|o| {
-            (o.motion.is_closing() && is_mission(&o.body))
-                || o.old.as_ref().is_some_and(|old| is_mission(&old.body))
+            (o.motion.is_closing() && holds(&o.body))
+                || o.old.as_ref().is_some_and(|old| holds(&old.body))
         });
         let open = open.map(|o| &o.motion);
         let leaving = self
             .leaving
             .iter()
-            .filter(|l| is_mission(&l.body))
+            .filter(|l| holds(&l.body))
             .map(|l| &l.motion);
         open.into_iter()
             .chain(leaving)
@@ -452,15 +468,27 @@ impl Sheets {
             .max()
     }
 
-    /// Every mission control body the sheets hold: the open window's, the
+    /// Every body holding pictures the sheets hold: the open window's, the
     /// content a travel is leaving and every window closing on another
     /// capsule.
+    pub fn shot_holders_mut(&mut self) -> impl Iterator<Item = &mut dyn ShotHolder> {
+        self.bodies_mut().filter_map(SheetBody::shot_holder_mut)
+    }
+
+    /// Every mission control body the sheets hold (tests).
+    #[cfg(test)]
     pub fn mission_bodies_mut(&mut self) -> impl Iterator<Item = &mut MissionBody> {
+        self.bodies_mut().filter_map(SheetBody::mission_body_mut)
+    }
+
+    /// Every body the sheets hold: the open window's, the content a travel
+    /// is leaving and every window closing on another capsule.
+    fn bodies_mut(&mut self) -> impl Iterator<Item = &mut SheetBody> {
         let open = self.open.as_mut().into_iter().flat_map(|o| {
             std::iter::once(&mut o.body).chain(o.old.as_mut().map(|old| &mut old.body))
         });
         let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
-        open.chain(leaving).filter_map(SheetBody::mission_body_mut)
+        open.chain(leaving)
     }
 
     /// The open tray overflow body (not closing), when the sheet is one.
@@ -1302,6 +1330,15 @@ impl Sheets {
         }) else {
             return;
         };
+        self.reveal_body_rect(rect, now);
+    }
+
+    /// [`Sheets::reveal_focus`]'s arithmetic on any `rect` of the body (in
+    /// body coordinates): scrolls the least that shows it with its margin.
+    fn reveal_body_rect(&mut self, rect: Rect, now: Instant) {
+        let Some(o) = self.open.as_ref().filter(|o| !o.motion.is_closing()) else {
+            return;
+        };
         let (offset, viewport) = (self.scroll.offset(), o.target.h);
         let mut want = scrolling::reveal(
             offset,
@@ -1314,6 +1351,32 @@ impl Sheets {
         }
         if self.scroll_by(want - offset, now) {
             self.bump();
+        }
+    }
+
+    /// Whether a workspaces list is on screen at `now`: open, left by a
+    /// travel while that shows, or closing until it has closed.
+    #[must_use]
+    pub fn workspaces_on_screen(&self, now: Instant) -> bool {
+        let is_list = |body: &SheetBody| matches!(body, SheetBody::Workspaces(_));
+        let open = self.open.as_ref().is_some_and(|o| {
+            (!o.motion.closed(now) && is_list(&o.body))
+                || (o.motion.old_content(now).is_some()
+                    && o.old.as_ref().is_some_and(|old| is_list(&old.body)))
+        });
+        open || self
+            .leaving
+            .iter()
+            .any(|l| !l.motion.closed(now) && is_list(&l.body))
+    }
+
+    /// The height the open workspaces list is heading to (not closing).
+    #[must_use]
+    pub fn workspaces_target_h(&self) -> Option<f32> {
+        let o = self.open.as_ref().filter(|o| !o.motion.is_closing())?;
+        match &o.body {
+            SheetBody::Workspaces(body) => Some(body.target_size().1),
+            _ => None,
         }
     }
 
@@ -1356,6 +1419,12 @@ impl Sheets {
         }
         self.retarget(now);
         self.reveal_asked(now);
+        let wanted = self
+            .workspaces_body_mut()
+            .and_then(|body| body.take_reveal(now));
+        if let Some(rect) = wanted {
+            self.reveal_body_rect(rect, now);
+        }
         if changed {
             self.bump();
         }
@@ -1708,6 +1777,11 @@ fn paint_content(
     painter.pop_clip();
 }
 
+/// `holder` when it wants pictures at `now`.
+fn if_ready(holder: Option<&dyn ShotHolder>, now: Instant) -> Option<&dyn ShotHolder> {
+    holder.filter(|h| h.ready(now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1715,6 +1789,76 @@ mod tests {
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    /// A shot holder that never wants pictures.
+    struct Unready;
+
+    impl ShotHolder for Unready {
+        fn opening(&self) -> u64 {
+            7
+        }
+        fn ready(&self, _now: Instant) -> bool {
+            false
+        }
+        fn wishes(&self, _dpr: f32) -> Vec<crate::capture::windows::ShotWish> {
+            Vec::new()
+        }
+        fn set_shot(&mut self, _window: u64, _shot: mission::Shot, _now: Instant) -> bool {
+            false
+        }
+        fn take_gone_shots(&mut self, _now: Instant) -> Vec<u64> {
+            Vec::new()
+        }
+        fn clear_shots(&mut self, _now: Instant) {}
+    }
+
+    #[test]
+    fn the_open_mission_control_is_a_shot_holder() {
+        let t0 = Instant::now();
+        let anchor = Anchor {
+            capsule: r(1000.0, 8.0, 200.0, 40.0),
+            edge: Edge::Start,
+            pill: r(1040.0, 14.0, 60.0, 28.0),
+            surface: (1920.0, 560.0),
+        };
+        let body = MissionBody::new(&Theme::dark(), false, Vec::new(), 0, t0);
+        let opening = body.opening();
+        let mut sheets = Sheets::default();
+        sheets.open(
+            Request {
+                zone: 3,
+                piece: Key::named("workspaces"),
+                kind: SheetKind::MissionControl,
+                body: SheetBody::Mission(Box::new(body)),
+            },
+            &anchor,
+            &Theme::dark(),
+            t0,
+            false,
+        );
+        assert_eq!(sheets.shots_open().map(|h| h.opening()), Some(opening));
+        assert_eq!(sheets.shots_body_mut().map(|h| h.opening()), Some(opening));
+        let (workspaces, _) = bare_open(Key::named("volume"), t0);
+        let list = workspaces
+            .shots_open()
+            .expect("the list holds pictures too");
+        assert_ne!(list.opening(), opening, "each opening has its own number");
+    }
+
+    #[test]
+    fn a_holder_that_is_not_ready_is_not_landed() {
+        let t0 = Instant::now();
+        assert!(if_ready(Some(&Unready), t0).is_none());
+        assert!(if_ready(None, t0).is_none());
+    }
+
+    #[test]
+    fn openings_are_process_unique_from_one() {
+        let a = shots::next_opening();
+        let b = shots::next_opening();
+        assert!(a > 0 && b > 0);
+        assert_ne!(a, b);
     }
 
     fn bare_open(piece: Key, now: Instant) -> (Sheets, Anchor) {

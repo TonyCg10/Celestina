@@ -34,7 +34,7 @@ use crate::{
     blur::{build_region, BlurSurface, RegionCache},
     egl::{Egl, EglError, EglWindow},
     geometry::Rect,
-    runtime::{KeyboardInteractivity, OutputId, SurfaceId},
+    runtime::{resize_request, Anchoring, KeyboardInteractivity, OutputId, SurfaceId},
 };
 
 /// Buffer size for a logical size at a scale: round, never truncate, and
@@ -282,6 +282,11 @@ pub struct Surface {
     keyboard: KeyboardInteractivity,
     /// A bare commit carrying a frame request is due (outside a frame).
     commit_pending: bool,
+    /// How a layer surface is anchored; `None` for a popup.
+    anchoring: Option<Anchoring>,
+    /// The size last sent to `layer.set_size` (logical px, as sent: 0 for
+    /// a side the compositor gives).
+    asked: (u32, u32),
 }
 
 /// User data of the per-surface fractional-scale object.
@@ -344,9 +349,21 @@ impl Surface {
             redraw_timer: RedrawTimer::default(),
             keyboard: KeyboardInteractivity::None,
             commit_pending: false,
+            anchoring: None,
+            asked: logical,
         };
         surface.send_input_region(protocols.compositor, &[])?;
         Ok(surface)
+    }
+
+    /// A layer surface's anchoring, given right after [`Surface::new`]
+    /// (whose `logical` is then the size sent to `layer.set_size`).
+    #[must_use]
+    pub fn anchored(mut self, anchoring: Anchoring) -> Self {
+        if matches!(self.role, Role::Layer(_)) {
+            self.anchoring = Some(anchoring);
+        }
+        self
     }
 
     pub fn wl_surface(&self) -> &WlSurface {
@@ -560,6 +577,26 @@ impl Surface {
             KeyboardInteractivity::OnDemand => wlr_layer::KeyboardInteractivity::OnDemand,
             KeyboardInteractivity::Exclusive => wlr_layer::KeyboardInteractivity::Exclusive,
         });
+    }
+
+    /// Asks the compositor for `size` (logical px) with the next commit:
+    /// `layer.set_size` with what [`resize_request`] answers, remembered as
+    /// the last size asked. Layer surfaces only. Whether a request was sent.
+    pub fn set_layer_size(&mut self, size: (u32, u32)) -> bool {
+        let (Role::Layer(layer), Some(anchoring)) = (&self.role, self.anchoring) else {
+            return false;
+        };
+        let Some(request) = resize_request(anchoring, size, self.asked) else {
+            return false;
+        };
+        layer.set_size(request.0, request.1);
+        self.asked = request;
+        tracing::debug!(
+            surface = self.id.0,
+            size = ?request,
+            "layer size asked"
+        );
+        true
     }
 
     /// Takes effect on the next commit. Layer surfaces only.

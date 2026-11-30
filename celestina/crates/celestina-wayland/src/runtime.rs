@@ -139,6 +139,27 @@ impl Anchoring {
     }
 }
 
+/// What a layer surface anchored so sends to `layer.set_size` to become
+/// `size` (logical px), when it last asked for `last`: nothing for a
+/// filling surface (the compositor sizes it), for a height of 0 unless the
+/// height is the output's ([`Anchoring::LeftTall`]), for a width of 0
+/// unless the width is the output's ([`Anchoring::TopWide`]), or when the
+/// request would be the one already sent.
+pub(crate) fn resize_request(
+    anchoring: Anchoring,
+    size: (u32, u32),
+    last: (u32, u32),
+) -> Option<(u32, u32)> {
+    if anchoring == Anchoring::Fill || (size.1 == 0 && anchoring != Anchoring::LeftTall) {
+        return None;
+    }
+    if size.0 == 0 && anchoring != Anchoring::TopWide {
+        return None;
+    }
+    let (_, request) = anchoring.request(size);
+    (request != last).then_some(request)
+}
+
 /// How a layer surface is created.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerSpec {
@@ -293,6 +314,25 @@ impl SurfaceCtl<'_> {
     /// Layer surfaces only; takes effect on the next commit.
     pub fn set_exclusive_zone(&mut self, zone: i32) {
         self.surface.set_exclusive_zone(zone);
+    }
+
+    /// Layer surfaces only: asks the compositor for `size` (logical px)
+    /// after creation, with the next commit (a frame is requested for it).
+    /// The compositor's `configure` then resizes the surface, and a later
+    /// frame's `size` is the new one; until then the surface keeps the old
+    /// size. A size already asked for sends nothing. The exclusive zone is
+    /// not touched. On a popup nothing is sent.
+    pub fn set_layer_size(&mut self, size: (u32, u32)) {
+        if self.surface.is_popup() {
+            tracing::debug!(
+                surface = self.surface.id.0,
+                "set_layer_size on a popup; nothing sent"
+            );
+            return;
+        }
+        if self.surface.set_layer_size(size) {
+            self.surface.request_redraw();
+        }
     }
 
     /// The cursor to show while the pointer is over this surface; a no-op
@@ -978,7 +1018,8 @@ impl<S: Shell> RuntimeOps for Core<S> {
             blur,
             &self.qh,
         )
-        .map_err(RuntimeError::Region)?;
+        .map_err(RuntimeError::Region)?
+        .anchored(spec.anchor);
         surface.set_keyboard_interactivity(spec.keyboard);
         let period = self.refresh_period(&output);
         if let Some(metrics) = &mut self.metrics {
@@ -1473,6 +1514,56 @@ mod tests {
         let (anchor, size) = Anchoring::TopWide.request((760, 560));
         assert_eq!(anchor, Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
         assert_eq!(size, (0, 560), "the compositor gives it the output's width");
+    }
+
+    #[test]
+    fn a_wide_surface_resizes_by_its_height_only() {
+        assert_eq!(
+            resize_request(Anchoring::TopWide, (2560, 1072), (0, 560)),
+            Some((0, 1072))
+        );
+        assert_eq!(
+            resize_request(Anchoring::TopWide, (0, 1072), (0, 560)),
+            Some((0, 1072))
+        );
+    }
+
+    #[test]
+    fn the_same_size_or_no_height_asks_nothing() {
+        assert_eq!(
+            resize_request(Anchoring::TopWide, (2560, 560), (0, 560)),
+            None
+        );
+        assert_eq!(
+            resize_request(Anchoring::TopWide, (2560, 0), (0, 560)),
+            None
+        );
+        assert_eq!(resize_request(Anchoring::Top, (0, 300), (200, 200)), None);
+    }
+
+    #[test]
+    fn a_tall_surface_resizes_by_its_width_only() {
+        assert_eq!(
+            resize_request(Anchoring::LeftTall, (300, 0), (250, 0)),
+            Some((300, 0))
+        );
+        assert_eq!(
+            resize_request(Anchoring::LeftTall, (0, 900), (250, 0)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_filling_surface_never_resizes() {
+        assert_eq!(resize_request(Anchoring::Fill, (800, 600), (0, 0)), None);
+    }
+
+    #[test]
+    fn a_sized_surface_resizes_both_sides() {
+        assert_eq!(
+            resize_request(Anchoring::Top, (400, 300), (200, 200)),
+            Some((400, 300))
+        );
     }
 
     #[test]

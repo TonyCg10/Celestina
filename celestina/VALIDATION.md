@@ -1642,6 +1642,8 @@ None has been run and none is closed by an agent.
   [plan](../docs/superpowers/plans/2026-11-25-celestina-capsule-sheets-plan.md))
 - **Note:** since CEL-D-022 a right click on the piece opens mission control
   (see `VAL-CEL-D-022`); the list's left click is unchanged
+- **Note:** since CEL-D-027 a right click on a row of the list unfolds it (see
+  `VAL-CEL-D-027`); the left click is unchanged
 - **Requires:** the deployed shell after the landing of CEL-D-005, the
   `workspaces` piece in the bar, and windows on at least two workspaces
 - **Procedure:** press the workspaces piece at the start of the bar. Read the
@@ -2543,3 +2545,33 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-029](docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint.md)
+
+## VAL-CEL-D-027 — A workspace unfolds in the workspaces list
+
+- **Status:** pending
+- **Related implementation:** CEL-D-027 (a right click, or the Menu key or
+  Shift+F10, on a row of the workspaces list widens the list from 240 to 780
+  px and unfolds that row into a 330 px card with its windows' pictures, laid
+  out as macOS does; the other rows blur by distance; the bar's layer surface
+  grows, up to 70 % of the output, while the list needs the room;
+  [design](../docs/superpowers/specs/2026-11-29-celestina-workspace-unfold-design.md))
+- **Requires:** the deployed shell after the landing of CEL-D-027, the
+  `workspaces` piece in the bar, and windows on two or more workspaces of one
+  output
+- **Procedure:** (1) open the list and right click a row with windows. (2)
+  Right click it again, then press Escape, then right click another row. (3)
+  Right click the row of an empty workspace. (4) Tab to a row, press Menu,
+  then Shift+F10; Tab to a picture and press Enter. (5) With a row open, open
+  and close windows on it until none is left. (6) Open the row on the 4K with
+  enough workspaces for the list to scroll. (7) Click outside the list
+- **Pass condition:** the list widens to 780 and the row's card shows its
+  windows' pictures, sized as on screen and arranged the same way each time;
+  the near row is almost sharp and the far ones blurred, never hidden while
+  there is room; the count is the real total; a click on a picture focuses
+  that window and closes the list; an empty row does nothing; the row folds
+  when its last window goes; the list grows up to 70 % of the screen and keeps
+  the open row in view; the bar never jumps and windows never move when the
+  list grows or shrinks
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-027](docs/evidence/2026-11-29-cel-d-027-workspace-unfold.md)

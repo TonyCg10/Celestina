@@ -1068,7 +1068,14 @@ fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
     shot_frame(&mut island, &mut textures, t);
     assert_eq!(textures.released, [PixmapId(1)]);
 
-    // And back: a new opening asks every tile again.
+    // And back: the list's own opening (it asked nothing: no row unfolded)
+    // ends, and a new opening of mission control asks every tile again.
+    let list = island
+        .sheets
+        .shots_open()
+        .map(crate::sheet::shots::ShotHolder::opening)
+        .expect("the list holds pictures");
+    assert_ne!(list, first);
     assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
     shot_frame(&mut island, &mut textures, t);
     let t = t + ms(500);
@@ -1077,7 +1084,7 @@ fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
     assert_ne!(second, first);
     assert_eq!(
         orders(&mut island),
-        (vec![(second, vec![101, 102, 301])], vec![])
+        (vec![(second, vec![101, 102, 301])], vec![list])
     );
 }
 

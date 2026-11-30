@@ -1,0 +1,133 @@
+# CEL-D-027 exact change inventory
+
+Base revision	8788ccdd37f0b9d87058afb204e954ada2c008ee
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-crops-4x-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-folded-and-unfolded-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-folded-and-unfolded-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-02-hover-and-keyboard-ring-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-02-hover-and-keyboard-ring-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-fold-midway-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-fold-midway-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-unfold-midway-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-unfold-midway-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-04-row2-open-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-04-row2-open-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-05-seven-and-thirteen-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-05-seven-and-thirteen-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-06-click-a-picture-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-06-click-a-picture-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-07-last-window-closed-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-07-last-window-closed-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-08-many-workspaces-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-08-many-workspaces-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-09-surface-open-and-after-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-09-surface-open-and-after-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-10-opened-while-open-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-10-opened-while-open-15.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-a-toggle-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-b-switch-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-b-switch-fixed-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-c-early-fold-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-c-late-fold-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-d-switch-back-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-e-long-titles-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-f-menu-escape-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-g-base-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-u-first-unfold-10.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-10-open-b1-grown.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-15-close-b1-150.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-15-open-b1-grown.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-027.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/catcher.rs
+Pathspec	celestina/src/island/mission_shots.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/state.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/island/tests/workspaces_unfold.rs
+Pathspec	celestina/src/island/workspaces.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/geometry.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/shots.rs
+Pathspec	celestina/src/sheet/spread.rs
+Pathspec	celestina/src/sheet/subtitle.rs
+Pathspec	celestina/src/sheet/workspaces.rs
+Pathspec	celestina/src/tray/card.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	9b64b2249cbd028181991b0892d40fe59b290caa553f54fa006856aa9ffe5806	celestina/Cargo.lock
+1	1	c38423ae835634a9788866cd434990d47bfd48b8c57ccf49f0742197dd1b1dff	celestina/Cargo.toml
+32	0	b256f4e903432e511611f40fc3e227f680f2db6d5e8a1331a5e5f23f815a022a	celestina/VALIDATION.md
+92	1	09630165b427826af5f90bc576f42d8af23f19f355cadfc307e0ea80981bb5f4	celestina/crates/celestina-wayland/src/runtime.rs
+38	1	9e3b5a085db1db8dd18d04f015c04b88fe81aa49138516384b2a17ec21b25df2	celestina/crates/celestina-wayland/src/surface.rs
+258	0	246ae3af16ea825a9a280e9e5a95f5796554a11363cf5da2179010b7062040ff	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold.md
+-	-	1c513e31cc7315eec7b9128e72fb8414d86bcf8f719ff775167786503ededb08	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-crops-4x-10.jpg
+-	-	eea83702b90962e479d31ad3af9589e02d703439754c69f72d0302dd06e9ce19	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-folded-and-unfolded-10.jpg
+-	-	e1fb2394da35ffd32b985811bc35f5fcb6fc45cde64f005e4de7e112a2597c26	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-01-folded-and-unfolded-15.jpg
+-	-	98ba6891da98b54aa45d8ab734347b2402c9890591c54f22c794e6cc30dcff5e	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-02-hover-and-keyboard-ring-10.jpg
+-	-	47f1e777e65fa0365514b74bd9ec22399652cd96960c5b2625d2f8d5e4715f35	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-02-hover-and-keyboard-ring-15.jpg
+-	-	3ab026df3efc909321cbf21eec14936316209191c6abbd0a0d791f01efdea61a	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-fold-midway-10.jpg
+-	-	a91d0f25769bb3da71fec8898a283a768584b1c463fdb1667292875ed295867f	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-fold-midway-15.jpg
+-	-	3675f148ecd8c7e67cae2e0c2cd447708974c1fe2bbae79fcb1123d385307b58	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-unfold-midway-10.jpg
+-	-	b38a09559937fd54caf145764aa2fb9db53c1f5a425706947a57b51ec05e803d	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-03-unfold-midway-15.jpg
+-	-	2cf0f12e0d2af15cb69e6761e4c20f13c3106d7125d14729226e3bc71e71b3a4	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-04-row2-open-10.jpg
+-	-	b181e897592c14cbb538d9b98c8e7caaa8035cc959dd07a14855bbeb9a70568b	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-04-row2-open-15.jpg
+-	-	5c1c8ce0ea634180d1ec9c971cc404af9aaca28d7ff7342fb11db130317327bb	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-05-seven-and-thirteen-10.jpg
+-	-	1847991a8413b371941ea26c6b58710adb0a98db5c63236695133151fe6a3d8f	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-05-seven-and-thirteen-15.jpg
+-	-	d547e1d186ae29ae76590eae6f5829e10e293defa3628ca38bd6af48cd3ac5ee	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-06-click-a-picture-10.jpg
+-	-	ec3b8eaa9be78f6d70bdf33ede1cea67b735e2711020d736f955bad6b6283cbe	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-06-click-a-picture-15.jpg
+-	-	efb94da685a40795d62beafdd7514e07249710327e3f0d47fe0ddf6ddfb7f5d6	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-07-last-window-closed-10.jpg
+-	-	341823e077b5a303cea65ea6cb258de522a56c0622563f5627aec6fe620e54d9	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-07-last-window-closed-15.jpg
+-	-	e3bcc2bb587eb130bb84b5db3d03f8ce4e38228b1cef4a786a740969171f9d47	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-08-many-workspaces-10.jpg
+-	-	5dbfabd9aa7cbed1e020325f2a8277334ca7eae4d75151a66d9476bb6c4ad918	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-08-many-workspaces-15.jpg
+-	-	7e1ac3b7c294cf949c6325e40a56dd6c1ec8108b5b209c91a9173778980b3f8d	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-09-surface-open-and-after-10.jpg
+-	-	a433cadc1cafc4bd2dc44bdb3dd4748ee6bdcf25fda41dec7310e660c52a3485	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-09-surface-open-and-after-15.jpg
+-	-	b7759fff801c508f1c3a82f008eb24dc8d827fa1595a6206d62712450023c3cc	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-10-opened-while-open-10.jpg
+-	-	106eeee2335efee118e8a5f0df96cb684b098dce7ceec6b051602bfe1175fb48	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-10-opened-while-open-15.jpg
+-	-	728d6116c04200689310198ab7f3b367dd8bee3ca9e96657a759e1ed4d3ff6ec	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-a-toggle-10.jpg
+-	-	7b1736df8a9048b31f6499007858f0d5fe17f56082111d7f335196dd585ecdb6	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-b-switch-10.jpg
+-	-	d22b4dc4a454a3b95eb628a84acfe7e829c31de99df788600350fcc25628772c	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-b-switch-fixed-10.jpg
+-	-	c0c931b3bffc5e896249e27259eda9be069ba10de353817d150c121ba9efc64d	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-c-early-fold-10.jpg
+-	-	4bc64ec5b7c28bf8e0e1620b50dd6b24853e59593e5fa7588dc308593bb82cce	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-c-late-fold-10.jpg
+-	-	80b0b0586866269187432e9c98dd25d5c479171ee0321b29b780d1a0aa733078	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-d-switch-back-10.jpg
+-	-	f8d65aabd97e510c047f1419c551f16b8a913914054e841e9308a88479449c89	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-e-long-titles-10.jpg
+-	-	a1a47f7612dd184add9e85ba6116d9bee46dfc44c2ea73b8c791f98cf193760c	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-f-menu-escape-10.jpg
+-	-	aebb1953f594fb90f8450e78005435444591492bf2feb8941e6df50b5139c560	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-g-base-10.jpg
+-	-	1d8a0027d0cfc6b31f397518d2ce26901861849a70f129522447835f28be80d5	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-r-u-first-unfold-10.jpg
+-	-	77c4099ee0caf35563a4c15f4f7d85731089edcf1a8f64551a95f1e989e8585f	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-10-open-b1-grown.jpg
+-	-	426060ca7b7c5a78e098f70494e6a00438464f54ddb5b9315818db85f2dcf387	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-15-close-b1-150.jpg
+-	-	5b885544c7b3164419ea2ccc8017ae3deeacd2cd6bd01dabef83b6bfc6f6347c	celestina/docs/evidence/2026-11-29-cel-d-027-workspace-unfold/cel-d-027-spike-15-open-b1-grown.jpg
+133	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-027.numstat.tsv
+1	0	7a7c870dabf8ec1ddeda96915ad8038a3fccd8a8b7a54a798b68b273debd9202	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+108	8	6dd00234630901638166bfbf8e6a464962f582551e58ab0a5cee38e6a2b19ed5	celestina/src/app.rs
+29	5	f302ab2f53595cf8a4fdab8c5172cb463b91c7f1cfd5e69885fbfe5181f66695	celestina/src/catcher.rs
+29	18	547a0809afa087aff6357fa102869be7d0f901225eef6e545a20e90e94661d8a	celestina/src/island/mission_shots.rs
+51	4	f2cbabcc4cbdd34c32be1d3b8a0e2a7dff4d05a7561f419dd9f543f54a5e2573	celestina/src/island/mod.rs
+149	14	62570d2960f6ef97103e05a7c40e9f115d583491f492b4066e91f77f8da4bdfb	celestina/src/island/sheets.rs
+9	0	14837175a0f6f14c1e7fbe8f8ccf84f53153512b34c5042059b4f5e0257c1a0b	celestina/src/island/state.rs
+9	2	06067ebd1f3c58618469b2c72a8726f5601ed2a99229651ccddbfca635bce75f	celestina/src/island/tests/mission.rs
+728	0	17f366f25a4a5fddad084e7b6f7e3f8be7c9ebd78e382c5f096cb70e7f997f2c	celestina/src/island/tests/workspaces_unfold.rs
+56	13	204af0bd479390df012d3f5f84f06f9588a0a2348b298ba4db717843a895f898	celestina/src/island/workspaces.rs
+1100	27	64fdc9fd8fe08e692b99dec959ffac44478f4c6c3c7024fca24474f77da2921c	celestina/src/sheet/body.rs
+29	1	ef9d31c3ea491f59e6004eace2c72fb15262f1ad352d07cea96470da0cab201c	celestina/src/sheet/geometry.rs
+29	5	f4ecbf4f92f75505cc9ad1a3ab2502a84d055d64ff786836d8a60df5aaefa6cd	celestina/src/sheet/mission.rs
+164	20	8608cf489a732d0aaf55989d8203006da00902ae72f22ee9304773d75babf2e7	celestina/src/sheet/mod.rs
+38	0	c6cc69859ba22c6d2d57dc2053f871fc6b18bc8a6a25bb5064ac63b882ee03c8	celestina/src/sheet/shots.rs
+337	0	470559ef3fbfd67c336d04060e942e866d78977605799f63888a60e874130c1e	celestina/src/sheet/spread.rs
+1	1	d08365075611b78c24fe9ca72de27ee1e4cfc0347d11b557617f31a986648a71	celestina/src/sheet/subtitle.rs
+669	12	ccffd867e0c02b7a57293b63628b76da3459c95c9104d442cc6e8eda34fbd3f4	celestina/src/sheet/workspaces.rs
+403	169	3e91f72dbed1d14f6c252b47ed0e0386b371bb5e3be4c16c25af9556cd4ec90f	celestina/src/tray/card.rs
+1	0	f1a24eac15f4516ade5cbc0d4eb7b3a9a00c3a1069b07bef407d596ba052388e	docs/version-history.tsv

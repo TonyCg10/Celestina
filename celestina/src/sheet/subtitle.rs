@@ -151,7 +151,7 @@ mod tests {
         let theme = Theme::dark();
         let session = crate::session_menu::view(&theme, crate::session_menu::Mode::List, 0.0);
         assert_eq!(shown(&session), (copy::PIECE_SESSION.to_owned(), "power"));
-        let ws = crate::sheet::workspaces::workspaces_view(&theme, &[], &[]);
+        let ws = crate::sheet::workspaces::workspaces_view(&theme, &[], &[], None);
         assert_eq!(
             shown(&ws),
             (copy::WORKSPACES_FALLBACK.to_owned(), "view-grid")

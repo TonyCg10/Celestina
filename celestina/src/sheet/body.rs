@@ -2,26 +2,41 @@
 //! coordinates ((0, 0) is the body box's top-left) and painted translated to
 //! where the sheet puts it: the level cards and the session menu.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
-use celestina_ui::{fit_middle, Interaction, Key, Tree, UiEvent, View};
+use celestina_ui::{fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
 use super::{
-    mission::MissionBody, tray_menu::TrayMenuBody, tray_overflow, workspaces, Measure,
-    REVEAL_MARGIN,
+    mission::{MissionBody, Shot, Shots},
+    shots::{self, ShotHolder},
+    spread::{spread, Place, CARD_H, CARD_W},
+    tray_menu::TrayMenuBody,
+    tray_overflow,
+    workspaces::{self, Unfolded},
+    Measure, REVEAL_MARGIN,
 };
 use crate::{
+    capture::windows::ShotWish,
     island::{
-        pages::tray::{display_title, row_key, TrayRow},
+        pages::{
+            activity::truncate_title,
+            tray::{display_title, row_key, TrayRow},
+        },
         view::{sheet_more_key, text_style},
+        workspaces::MissionWindow,
     },
+    launcher::view::fit_end,
     osd::popup::{LevelCore, Outcome},
     pieces::PageId,
     session_menu::{self, SessionAction, SessionCore},
     tray::{
-        card::{card_cap, CardInput, CardSlot, CardToggle, CardView, MenuCard},
+        card::{
+            card_cap, paint_rows_and_card, CardInput, CardPaint, CardSlot, CardToggle, CardView,
+            MenuCard, RowBlurs, Unfold,
+        },
         menu::ShellEntry,
         pane::MenuOutcome,
         ItemId, MenuTree,
@@ -147,15 +162,108 @@ impl PageBody {
     }
 }
 
+/// How a picture's tile is held: the pointer lifts its picture, never the
+/// tile itself.
+const QUIET: Held = Held {
+    quiet: true,
+    inside: 1.0,
+};
+
+/// The row of the workspaces list that is unfolded: its windows, where their
+/// pictures go and the titles the pills show.
+struct OpenRow {
+    workspace: u64,
+    windows: Vec<MissionWindow>,
+    places: Vec<Place>,
+    /// The title of each place's pill, in the places' order.
+    titles: Vec<String>,
+}
+
+impl OpenRow {
+    /// The row of `workspace` holding `windows`; a title whose window is
+    /// still in `prev` with the same title keeps its cut.
+    fn new(workspace: u64, windows: Vec<MissionWindow>, prev: Option<&OpenRow>) -> OpenRow {
+        let sizes: Vec<(u64, (i32, i32))> = windows.iter().map(|w| (w.id, w.size)).collect();
+        let places = spread(&sizes, (CARD_W, CARD_H)).places;
+        let titles = places
+            .iter()
+            .map(|place| {
+                let Some(window) = windows.iter().find(|w| w.id == place.window) else {
+                    return String::new();
+                };
+                prev.and_then(|old| old.cut_of(window))
+                    .map_or_else(|| truncate_title(&window.title), str::to_owned)
+            })
+            .collect();
+        OpenRow {
+            workspace,
+            windows,
+            places,
+            titles,
+        }
+    }
+
+    /// The cut title shown for `window`, when it was shown with the same
+    /// title.
+    fn cut_of(&self, window: &MissionWindow) -> Option<&str> {
+        let at = self.places.iter().position(|p| p.window == window.id)?;
+        self.windows
+            .iter()
+            .find(|old| old.id == window.id && old.title == window.title)?;
+        self.titles.get(at).map(String::as_str)
+    }
+
+    fn shows(&self, window: u64) -> bool {
+        self.places.iter().any(|p| p.window == window)
+    }
+}
+
 /// The workspaces list shown as a capsule sheet (CEL-D-005): the list's tree
 /// and its pointer and keyboard state. A row chosen is a workspace to focus.
+/// A row with windows can unfold (CEL-D-027) into a card holding its
+/// windows' pictures; the list then widens, and the other rows blur by their
+/// distance from it.
 pub struct WorkspacesBody {
     theme: Theme,
     size: (f32, f32),
     /// The workspaces the rows show, by id.
     ids: Vec<u64>,
+    /// The list with no row unfolded, as the Island built it.
+    base: View,
     tree: Tree,
     input: Interaction,
+    reduced: bool,
+    /// The open row's card: its box height, its content's blur and opacity.
+    unfold: Unfold,
+    /// The row unfolded, or folding.
+    open: Option<OpenRow>,
+    /// The other rows' blur.
+    blurs: RowBlurs,
+    /// The card's box height the tree was last built with (0: no card).
+    applied_h: f32,
+    /// The window whose picture is under the pointer.
+    hovered: Option<u64>,
+    /// The pictures of the windows, kept by id across folds.
+    shots: Shots,
+    /// Windows that left the open row: their pictures go once they fade.
+    departed: HashSet<u64>,
+    /// Every window an open row of this opening showed a place for: a
+    /// picture asked for one of them is kept even when it comes back after
+    /// its row folded or another row took over.
+    placed: HashSet<u64>,
+    /// The process-unique number of this opening of the menu.
+    opening: u64,
+    /// The pills' titles are not cut to the pictures shown now.
+    uncut: bool,
+    /// The list's height moved with the card at the last sync: the glass
+    /// follows it frame by frame.
+    following: bool,
+    /// The window still has to scroll to show the open row.
+    reveal: bool,
+    /// Another row took over from one open or folding: the list's size
+    /// when it did, which the list does not shrink under while the new card
+    /// springs inside it, until that card lands or folds.
+    held: Option<(f32, f32)>,
 }
 
 impl std::fmt::Debug for WorkspacesBody {
@@ -163,6 +271,7 @@ impl std::fmt::Debug for WorkspacesBody {
         f.debug_struct("WorkspacesBody")
             .field("size", &self.size)
             .field("ids", &self.ids)
+            .field("open", &self.open.as_ref().map(|o| o.workspace))
             .finish_non_exhaustive()
     }
 }
@@ -172,22 +281,303 @@ impl WorkspacesBody {
     #[must_use]
     pub fn new(theme: &Theme, reduced: bool, view: View, ids: Vec<u64>, now: Instant) -> Self {
         let mut tree = Tree::new(reduced, theme);
-        tree.apply(view, now);
+        tree.apply(workspaces::itemised(theme, view.clone(), &ids), now);
         WorkspacesBody {
             theme: theme.clone(),
             size: workspaces::list_size(ids.len()),
             ids,
+            base: view,
             tree,
             input: Interaction::new(),
+            reduced,
+            unfold: Unfold::closed(),
+            open: None,
+            blurs: RowBlurs::default(),
+            applied_h: 0.0,
+            hovered: None,
+            shots: Shots::new(),
+            departed: HashSet::new(),
+            placed: HashSet::new(),
+            opening: shots::next_opening(),
+            uncut: true,
+            following: false,
+            reveal: false,
+            held: None,
         }
     }
 
     /// Shows `view` again, one row for each of `ids`: what the pointer and
-    /// keyboard held stays, the sheet follows the new height.
+    /// keyboard held stays, the sheet follows the new height. An open row
+    /// whose workspace left the list goes at once.
     pub fn apply(&mut self, view: View, ids: Vec<u64>, now: Instant) {
-        self.size = workspaces::list_size(ids.len());
+        self.base = view;
         self.ids = ids;
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| !self.ids.contains(&open.workspace))
+        {
+            // Its windows may still be on screen, in another row: their
+            // pictures go once faded, and the Island asks for them again
+            // when a row shows them.
+            if let Some(open) = &self.open {
+                self.departed.extend(open.windows.iter().map(|w| w.id));
+            }
+            self.drop_open();
+        }
+        self.settle(now);
+        self.rebuild(now);
+    }
+
+    /// Unfolds the row of `workspace` holding `windows` (its windows in the
+    /// list's order); a row open or folding goes at once, one card at a time.
+    /// `false`, and nothing done, when `windows` is empty or the row is not
+    /// in the list.
+    pub fn unfold(
+        &mut self,
+        workspace: u64,
+        windows: Vec<MissionWindow>,
+        reduced: bool,
+        now: Instant,
+    ) -> bool {
+        if windows.is_empty() || !self.ids.contains(&workspace) {
+            return false;
+        }
+        self.reduced = reduced;
+        if self.unfolded() == Some(workspace) {
+            self.apply_unfolded(windows, now);
+            return true;
+        }
+        let floor = self.open.is_some().then_some(self.size);
+        self.drop_open();
+        self.held = floor;
+        let open = OpenRow::new(workspace, windows, None);
+        self.placed.extend(open.places.iter().map(|p| p.window));
+        self.open = Some(open);
+        self.unfold.open(CARD_H, reduced, now);
+        self.hovered = None;
+        self.uncut = true;
+        self.reveal = true;
+        self.settle(now);
+        self.rebuild(now);
+        true
+    }
+
+    /// Folds the open row; whether one was open. A picture holding the
+    /// keyboard focus hands it to its row, before its tile goes.
+    pub fn fold(&mut self, now: Instant) -> bool {
+        if !self.unfold.is_open() {
+            return false;
+        }
+        let on_tile = self
+            .tree
+            .highlight()
+            .focused
+            .and_then(|node| self.window_of(self.tree.key_of(node)))
+            .is_some();
+        if let (true, Some(open)) = (on_tile, &self.open) {
+            let row = workspaces::row_key(open.workspace);
+            self.input.focus_key(&mut self.tree, row);
+        }
+        self.unfold.fold(now);
+        self.reveal = false;
+        self.held = None;
+        self.settle(now);
+        self.rebuild(now);
+        true
+    }
+
+    /// The workspace of the open row, not counting one that is folding.
+    #[must_use]
+    pub fn unfolded(&self) -> Option<u64> {
+        self.open
+            .as_ref()
+            .filter(|_| self.unfold.is_open())
+            .map(|open| open.workspace)
+    }
+
+    /// Shows `windows` in the open row in place: new places, the titles of
+    /// the windows that stay kept. No windows left folds the row.
+    pub fn apply_unfolded(&mut self, windows: Vec<MissionWindow>, now: Instant) {
+        let Some(prev) = self.open.take() else {
+            return;
+        };
+        if windows.is_empty() {
+            self.departed.extend(prev.windows.iter().map(|w| w.id));
+            self.open = Some(prev);
+            self.fold(now);
+            return;
+        }
+        let next = OpenRow::new(prev.workspace, windows, Some(&prev));
+        for window in &prev.windows {
+            if !next.windows.iter().any(|w| w.id == window.id) {
+                self.departed.insert(window.id);
+            }
+        }
+        for window in &next.windows {
+            self.departed.remove(&window.id);
+        }
+        self.uncut |= next.windows != prev.windows || next.places != prev.places;
+        self.hovered = self.hovered.filter(|&id| next.shows(id));
+        self.placed.extend(next.places.iter().map(|p| p.window));
+        self.open = Some(next);
+        self.settle(now);
+        self.rebuild(now);
+    }
+
+    /// The open row and its card go at once.
+    fn drop_open(&mut self) {
+        self.open = None;
+        self.unfold = Unfold::closed();
+        self.hovered = None;
+        self.held = None;
+    }
+
+    /// The card's box height shown at `now`, when it is tall enough to draw.
+    fn card_h(&self, now: Instant) -> Option<f32> {
+        let h = self.unfold.height(now);
+        (self.open.is_some() && h > 1.0).then_some(h)
+    }
+
+    /// Drops a card that is gone, sets the other rows' blur and the size.
+    fn settle(&mut self, now: Instant) {
+        if self.open.is_some() && self.unfold.gone(now) {
+            self.drop_open();
+        }
+        if self.unfold.landed(now) {
+            self.held = None;
+        }
+        let open = self
+            .unfolded()
+            .and_then(|ws| self.ids.iter().position(|&id| id == ws));
+        self.blurs.set_open(open, self.ids.len(), self.reduced, now);
+        let size = match self.card_h(now) {
+            Some(h) => workspaces::list_size_with(self.ids.len(), Some(h)),
+            None => workspaces::list_size(self.ids.len()),
+        };
+        // Only the new card grows: the list keeps the size it had when the
+        // row changed and widens no further than the unfolded width (the
+        // spring's overshoot shows in the card's height alone); the rows
+        // under the card move with it.
+        self.size = self.held.map_or(size, |(w, h)| {
+            (size.0.min(workspaces::WIDE_W).max(w), size.1.max(h))
+        });
+    }
+
+    /// Builds the tree from the list, the open row and the pictures.
+    fn rebuild(&mut self, now: Instant) {
+        let shown = self.card_h(now);
+        let view = self.view(now);
+        let h = shown.unwrap_or(0.0);
+        if self.open.is_some() && h != self.applied_h {
+            // The rows under the card are where it puts them in the same
+            // frame, from the first one (another row taking over starts at no
+            // height): a slide of their own would draw them over the card.
+            self.tree
+                .slide_with(Duration::ZERO, celestina_ui::ONE_UI.into(), &[]);
+        }
         self.tree.apply(view, now);
+        self.applied_h = h;
+        if let Some(open) = &self.open {
+            for place in &open.places {
+                self.tree
+                    .set_held(workspaces::tile_key(place.window), Some(QUIET));
+            }
+        }
+    }
+
+    /// Follows the unfold's clocks at `now`: drops what is gone, moves the
+    /// size and builds the tree again when the card's box moved.
+    fn refresh(&mut self, now: Instant) {
+        self.settle(now);
+        if self.card_h(now).unwrap_or(0.0) != self.applied_h {
+            self.rebuild(now);
+        }
+    }
+
+    /// Cuts every pill's title to the room it has with `measure`; whether a
+    /// title changed. With the same windows and theme as the last fit
+    /// nothing is measured.
+    pub fn fit(&mut self, now: Instant, measure: &mut Measure<'_>) -> bool {
+        if !std::mem::take(&mut self.uncut) {
+            return false;
+        }
+        let Some(open) = &self.open else {
+            return false;
+        };
+        let style = text_style(
+            self.theme.type_scale.row_secondary,
+            Weight::Regular,
+            false,
+            Role::TextHi,
+        );
+        let titles: Vec<String> = open
+            .places
+            .iter()
+            .map(|place| {
+                let title = open
+                    .windows
+                    .iter()
+                    .find(|w| w.id == place.window)
+                    .map_or("", |w| w.title.as_str());
+                let room = (place.rect.w
+                    - 2.0 * workspaces::PILL_PAD
+                    - workspaces::PILL_ICON
+                    - workspaces::PILL_ICON_GAP)
+                    .max(0.0);
+                fit_end(&truncate_title(title), room, |text| {
+                    measure(text, &style, None).0
+                })
+            })
+            .collect();
+        if titles == open.titles {
+            return false;
+        }
+        if let Some(open) = self.open.as_mut() {
+            open.titles = titles;
+        }
+        self.rebuild(now);
+        true
+    }
+
+    /// The stretch of the body the window has to show at `now`: the open
+    /// item at its target height, while the unfold moves and once more when
+    /// it lands; then `None`.
+    pub fn take_reveal(&mut self, now: Instant) -> Option<Rect> {
+        if !self.reveal {
+            return None;
+        }
+        let ws = self.unfolded()?;
+        let pos = self.ids.iter().position(|&id| id == ws)?;
+        self.reveal = self.unfold.moving(now);
+        let (x, y) = workspaces::item_origin(pos);
+        Some(Rect {
+            x,
+            y,
+            w: (self.size.0 - 2.0 * workspaces::ITEM_INSET).max(0.0),
+            h: workspaces::ROW_H + workspaces::CARD_GAP + CARD_H,
+        })
+    }
+
+    /// The size the list is heading to: with its card at full height while a
+    /// row is open or opening.
+    #[must_use]
+    pub fn target_size(&self) -> (f32, f32) {
+        if self.unfolded().is_some() {
+            workspaces::list_size_with(self.ids.len(), Some(CARD_H))
+        } else {
+            workspaces::list_size(self.ids.len())
+        }
+    }
+
+    /// Whether Escape is the open row's (fold) rather than the window's.
+    fn takes_escape(&self) -> bool {
+        self.unfolded().is_some()
+    }
+
+    /// Whether the window's height follows the card at `now`.
+    fn follows_height(&self, now: Instant) -> bool {
+        self.following || self.unfold.moving(now)
     }
 
     /// The workspace of the row `key`, when it is one.
@@ -198,13 +588,37 @@ impl WorkspacesBody {
             .find(|&id| workspaces::row_key(id) == key)
     }
 
-    fn set_theme(&mut self, theme: &Theme) -> bool {
+    /// The window of the tile keyed `key`, when it is one.
+    fn window_of(&self, key: Key) -> Option<u64> {
+        self.open
+            .as_ref()?
+            .places
+            .iter()
+            .map(|p| p.window)
+            .find(|&id| workspaces::tile_key(id) == key)
+    }
+
+    fn set_theme(&mut self, theme: &Theme, now: Instant) -> bool {
         if *theme == self.theme {
             return false;
         }
         self.theme = theme.clone();
+        self.uncut = true;
         self.tree.set_theme(theme);
+        self.rebuild(now);
         true
+    }
+
+    /// Takes in a new theme, the unfold's clocks and the pills' cuts;
+    /// whether the look changed.
+    fn sync(&mut self, theme: &Theme, now: Instant, measure: &mut Measure<'_>) -> bool {
+        let before = self.size;
+        let mut changed = self.set_theme(theme, now);
+        self.refresh(now);
+        changed |= self.fit(now, measure);
+        changed |= self.open.is_some() && self.size != before;
+        self.following = self.size != before || self.unfold.moving(now);
+        changed
     }
 
     fn input(&mut self, ev: &InputEvent, now: Instant) -> BodyOutcome {
@@ -216,11 +630,19 @@ impl WorkspacesBody {
             InputEvent::PopupClosed { .. } | InputEvent::FocusEnter { .. } => Vec::new(),
             _ => self.input.pointer(&mut self.tree, ev, now),
         };
-        let changed = !events.is_empty() || self.tree.highlight() != before;
+        let mut changed = !events.is_empty() || self.tree.highlight() != before;
         for event in events {
             match event {
-                UiEvent::Escape => return BodyOutcome::Close,
+                UiEvent::Escape => {
+                    if self.fold(now) {
+                        return BodyOutcome::Keep { changed: true };
+                    }
+                    return BodyOutcome::Close;
+                }
                 UiEvent::Click(key) | UiEvent::Activate(key) => {
+                    if let Some(id) = self.window_of(key) {
+                        return BodyOutcome::FocusWindow(id);
+                    }
                     if let Some(id) = self.workspace_of(key) {
                         return BodyOutcome::FocusWorkspace(id);
                     }
@@ -231,7 +653,188 @@ impl WorkspacesBody {
                 | UiEvent::SliderChanged(..) => {}
             }
         }
+        let hovered = self
+            .tree
+            .highlight()
+            .hovered
+            .and_then(|node| self.window_of(self.tree.key_of(node)));
+        if hovered != self.hovered {
+            self.hovered = hovered;
+            self.rebuild(now);
+            changed = true;
+        }
         BodyOutcome::Keep { changed }
+    }
+
+    /// Lays the body out in its own size with `lay`.
+    fn layout(&mut self, lay: &mut dyn FnMut(&mut Tree, (f32, f32))) {
+        let size = self.size;
+        lay(&mut self.tree, size);
+        if let Some(fault) = self.tree.take_fault() {
+            tracing::warn!(%fault, "workspaces sheet: layout fault");
+        }
+    }
+
+    /// Paints the list with the other rows blurred by their distance from
+    /// the open one, and the card's content apart.
+    fn paint(&mut self, painter: &mut Painter, now: Instant) {
+        let rows: Vec<(Key, f32, f32)> = self
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(pos, &id)| {
+                let (sigma, opacity) = self.blurs.look(pos, now);
+                (workspaces::row_key(id), sigma, opacity)
+            })
+            .collect();
+        let card = self.open.as_ref().and_then(|open| {
+            let node = self
+                .tree
+                .node_by_key(workspaces::card_key(open.workspace))?;
+            let (opacity, blur) = self.unfold.content(now);
+            Some(CardPaint {
+                key: workspaces::card_content_key(open.workspace),
+                clip: self.tree.painted_rect(node, now),
+                radius: self.theme.radius_md,
+                opacity,
+                blur,
+            })
+        });
+        paint_rows_and_card(&mut self.tree, painter, now, &rows, card);
+    }
+
+    fn is_animating(&self, now: Instant) -> bool {
+        self.tree.is_animating(now)
+            || self.blurs.is_animating(now)
+            || self.unfold.moving(now)
+            || (self.open.is_some() && self.unfold.gone(now))
+    }
+
+    /// The blur and opacity of the row at place `pos` at `now` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn blur_of(&self, pos: usize, now: Instant) -> (f32, f32) {
+        self.blurs.look(pos, now)
+    }
+
+    /// Whether a picture is kept for `window` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn has_shot(&self, window: u64) -> bool {
+        self.shots.contains_key(&window)
+    }
+
+    /// The open row's places (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn places(&self) -> &[Place] {
+        self.open.as_ref().map_or(&[], |open| &open.places)
+    }
+
+    /// The list, the open row and the pictures as the tree shows them at
+    /// `now`.
+    fn view(&self, now: Instant) -> View {
+        let view = match (&self.open, self.card_h(now)) {
+            (Some(open), Some(box_h)) => workspaces::unfold_view(
+                &self.theme,
+                self.base.clone(),
+                &self.ids,
+                &Unfolded {
+                    workspace: open.workspace,
+                    count: open.windows.len(),
+                    windows: &open.windows,
+                    places: &open.places,
+                    titles: &open.titles,
+                    box_h,
+                    content: self.unfold.content(now),
+                    hovered: self.hovered,
+                    shots: &self.shots,
+                },
+            ),
+            _ => workspaces::itemised(&self.theme, self.base.clone(), &self.ids),
+        };
+        if self.held.is_some() {
+            view.width(self.size.0)
+        } else {
+            view
+        }
+    }
+
+    /// The list as the tree is built from it at `now` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn shown_view(&self, now: Instant) -> View {
+        self.view(now)
+    }
+}
+
+/// The list's unfolded row draws its windows' pictures once it has landed.
+impl ShotHolder for WorkspacesBody {
+    fn opening(&self) -> u64 {
+        self.opening
+    }
+
+    fn ready(&self, now: Instant) -> bool {
+        self.open.is_some() && self.unfold.landed(now)
+    }
+
+    fn wishes(&self, dpr: f32) -> Vec<ShotWish> {
+        let dpr = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
+        let device = |logical: f32| (logical * dpr).ceil() as u32;
+        self.open.as_ref().map_or_else(Vec::new, |open| {
+            open.places
+                .iter()
+                .map(|place| ShotWish {
+                    window: place.window,
+                    tile: (device(place.rect.w), device(place.rect.h)),
+                })
+                .collect()
+        })
+    }
+
+    /// Keeps the picture of any window a row of this opening showed: a
+    /// reply that lands after its row folded, or after another row took
+    /// over, is there when the row unfolds again. Only a shown one rebuilds.
+    fn set_shot(&mut self, window: u64, shot: Shot, now: Instant) -> bool {
+        if !self.placed.contains(&window) {
+            return false;
+        }
+        self.shots.insert(window, shot);
+        if self.open.as_ref().is_some_and(|open| open.shows(window)) {
+            self.rebuild(now);
+        }
+        true
+    }
+
+    fn take_gone_shots(&mut self, now: Instant) -> Vec<u64> {
+        let faded = |window: u64| {
+            self.tree
+                .node_by_key(workspaces::tile_key(window))
+                .is_none_or(|node| self.tree.effective_opacity(node, now) <= 0.0)
+        };
+        let shown = |window: u64| self.open.as_ref().is_some_and(|open| open.shows(window));
+        let gone: Vec<u64> = self
+            .shots
+            .keys()
+            .copied()
+            .filter(|w| self.departed.contains(w) && !shown(*w) && faded(*w))
+            .collect();
+        for window in &gone {
+            self.shots.remove(window);
+            self.departed.remove(window);
+        }
+        gone
+    }
+
+    fn clear_shots(&mut self, now: Instant) {
+        if !self.shots.is_empty() {
+            self.shots.clear();
+            self.rebuild(now);
+        }
     }
 }
 
@@ -907,13 +1510,7 @@ impl SheetBody {
                     tracing::warn!(page = ?body.page, %fault, "page sheet: layout fault");
                 }
             }
-            SheetBody::Workspaces(body) => {
-                let size = body.size;
-                lay(&mut body.tree, size);
-                if let Some(fault) = body.tree.take_fault() {
-                    tracing::warn!(%fault, "workspaces sheet: layout fault");
-                }
-            }
+            SheetBody::Workspaces(body) => body.layout(lay),
             SheetBody::TrayOverflow(body) => body.layout(lay),
             SheetBody::TrayMenu(body) => body.layout(lay),
             SheetBody::Mission(body) => body.layout(lay),
@@ -926,7 +1523,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.paint(painter, now),
             SheetBody::Session(core) => core.paint(painter, now),
             SheetBody::Page(body) => body.tree.paint(painter, now),
-            SheetBody::Workspaces(body) => body.tree.paint(painter, now),
+            SheetBody::Workspaces(body) => body.paint(painter, now),
             SheetBody::TrayOverflow(body) => body.paint(painter, now),
             SheetBody::TrayMenu(body) => body.paint(painter, now),
             SheetBody::Mission(body) => body.paint(painter, now),
@@ -955,7 +1552,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.is_animating(now),
             SheetBody::Session(core) => core.is_animating(now),
             SheetBody::Page(body) => body.tree.is_animating(now),
-            SheetBody::Workspaces(body) => body.tree.is_animating(now),
+            SheetBody::Workspaces(body) => body.is_animating(now),
             SheetBody::TrayOverflow(body) => body.is_animating(now),
             SheetBody::TrayMenu(body) => body.is_animating(now),
             SheetBody::Mission(body) => body.is_animating(now),
@@ -1011,7 +1608,8 @@ impl SheetBody {
             SheetBody::Session(core) => core.asking(),
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
-            SheetBody::Page(_) | SheetBody::Workspaces(_) | SheetBody::Mission(_) => false,
+            SheetBody::Workspaces(body) => body.takes_escape(),
+            SheetBody::Page(_) | SheetBody::Mission(_) => false,
         }
     }
 
@@ -1022,10 +1620,10 @@ impl SheetBody {
     pub fn follows_height(&self, now: Instant) -> bool {
         match self {
             SheetBody::TrayOverflow(body) => body.follows_height(now),
+            SheetBody::Workspaces(body) => body.follows_height(now),
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
-            | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => false,
         }
@@ -1131,15 +1729,29 @@ impl SheetBody {
         }
     }
 
-    /// The mission control body, when it is one.
+    /// The body as a holder of window pictures, when it draws them
+    /// (mission control; the workspaces list from CEL-D-027 Task 5).
     #[must_use]
-    pub fn mission_body(&self) -> Option<&MissionBody> {
+    pub fn shot_holder(&self) -> Option<&dyn ShotHolder> {
         match self {
-            SheetBody::Mission(body) => Some(body),
+            SheetBody::Mission(body) => Some(body.as_ref()),
+            SheetBody::Workspaces(body) => Some(body.as_ref()),
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Page(_)
-            | SheetBody::Workspaces(_)
+            | SheetBody::TrayOverflow(_)
+            | SheetBody::TrayMenu(_) => None,
+        }
+    }
+
+    /// The body as a holder of window pictures, when it draws them.
+    pub fn shot_holder_mut(&mut self) -> Option<&mut dyn ShotHolder> {
+        match self {
+            SheetBody::Mission(body) => Some(body.as_mut()),
+            SheetBody::Workspaces(body) => Some(body.as_mut()),
+            SheetBody::Level(_)
+            | SheetBody::Session(_)
+            | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -1282,7 +1894,7 @@ impl SheetBody {
                 core.set_theme(theme, now, &mut fit)
             }
             SheetBody::Page(body) => body.set_theme(theme),
-            SheetBody::Workspaces(body) => body.set_theme(theme),
+            SheetBody::Workspaces(body) => body.sync(theme, now, measure),
             SheetBody::TrayOverflow(body) => body.sync(theme, now, measure),
             SheetBody::TrayMenu(body) => body.sync(theme, now, measure),
             SheetBody::Mission(body) => {
@@ -1291,5 +1903,466 @@ impl SheetBody {
                 themed || fitted
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod workspaces_tests {
+    use celestina_paint::{PixmapId, TextStyle};
+    use celestina_wayland::Modifiers;
+
+    use super::*;
+    use crate::{
+        island::{pages::activity::MAX_TITLE_GRAPHEMES, workspaces::Row},
+        tray::card::{blur_level, row_opacity},
+    };
+
+    const ESCAPE: u32 = 0xff1b;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn mwin(id: u64, title: &str, size: (i32, i32), focused: bool) -> MissionWindow {
+        MissionWindow {
+            id,
+            title: title.to_owned(),
+            icon: None,
+            focused,
+            size,
+        }
+    }
+
+    fn three() -> Vec<MissionWindow> {
+        vec![
+            mwin(10, "one", (1600, 1000), true),
+            mwin(11, "two", (800, 1000), false),
+            mwin(12, "three", (1200, 700), false),
+        ]
+    }
+
+    fn body_of(reduced: bool, now: Instant) -> WorkspacesBody {
+        let rows: Vec<Row> = (1..=6)
+            .map(|i| Row {
+                id: i,
+                text: i.to_string(),
+                idx: i as u8,
+                named: false,
+                active: i == 1,
+                columns: 0,
+            })
+            .collect();
+        let view = workspaces::workspaces_view(&Theme::dark(), &rows, &[], None);
+        let mut body = WorkspacesBody::new(&Theme::dark(), reduced, view, (1..=6).collect(), now);
+        lay(&mut body);
+        body
+    }
+
+    /// 7 px per char, 16 px tall.
+    fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
+        (7.0 * s.chars().count() as f32, 16.0)
+    }
+
+    fn lay(body: &mut WorkspacesBody) {
+        body.layout(&mut |tree, size| tree.layout_measured(size, measure));
+    }
+
+    fn escape() -> InputEvent {
+        InputEvent::Key {
+            keysym: ESCAPE,
+            utf8: None,
+            modifiers: Modifiers::default(),
+            pressed: true,
+            serial: 1,
+        }
+    }
+
+    fn centre(body: &WorkspacesBody, key: Key) -> (f32, f32) {
+        let r = body.tree.rect(body.tree.node_by_key(key).expect("node"));
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    }
+
+    fn click(body: &mut WorkspacesBody, (x, y): (f32, f32), now: Instant) -> BodyOutcome {
+        let button = celestina_ui::BTN_LEFT;
+        body.input(
+            &InputEvent::PointerPress {
+                x,
+                y,
+                button,
+                serial: 1,
+            },
+            now,
+        );
+        body.input(
+            &InputEvent::PointerRelease {
+                x,
+                y,
+                button,
+                serial: 2,
+            },
+            now,
+        )
+    }
+
+    #[test]
+    fn an_empty_workspace_does_not_unfold() {
+        let now = Instant::now();
+        let mut body = body_of(false, now);
+        assert!(!body.unfold(2, Vec::new(), false, now));
+        assert_eq!(body.unfolded(), None);
+        assert!(!body.unfold(99, three(), false, now), "not in the list");
+        assert_eq!(body.unfolded(), None);
+        assert_eq!(body.size, workspaces::list_size(6));
+    }
+
+    #[test]
+    fn unfolding_another_row_folds_the_first() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        assert!(body.unfold(2, three(), true, now));
+        assert_eq!(body.unfolded(), Some(2));
+        assert!(body.unfold(4, vec![mwin(40, "x", (100, 100), false)], true, now));
+        assert_eq!(body.unfolded(), Some(4));
+        assert_eq!(body.places().len(), 1);
+        assert_eq!(body.places()[0].window, 40);
+        // Without reduced motion: the first card goes at once, the second
+        // springs from nothing inside a list that keeps its size.
+        let mut body = body_of(false, now);
+        body.unfold(2, three(), false, now);
+        let later = now + ms(400);
+        body.refresh(later);
+        assert!(body.unfold(4, three(), false, later));
+        assert_eq!(body.unfolded(), Some(4));
+        assert_eq!(body.unfold.height(later), 0.0, "springs from nothing");
+        assert!(body.unfold.moving(later + ms(10)));
+        assert_eq!(body.size, (780.0, 638.0), "the list does not collapse");
+    }
+
+    #[test]
+    fn switching_to_a_lower_row_never_draws_a_row_over_the_pressed_one() {
+        let t0 = Instant::now();
+        let theme = Theme::dark();
+        let mut body = body_of(false, t0);
+        body.unfold(2, three(), false, t0);
+        let t1 = t0 + ms(400);
+        body.sync(&theme, t1, &mut measure);
+        lay(&mut body);
+        body.sync(&theme, t1 + ms(400), &mut measure);
+        lay(&mut body);
+        let t2 = t1 + ms(800);
+        assert!(body.unfold(4, three(), false, t2));
+        lay(&mut body);
+        for at in [0, 16, 50, 100, 200, 300] {
+            let t = t2 + ms(at);
+            body.sync(&theme, t, &mut measure);
+            lay(&mut body);
+            let ys: Vec<f32> = (1..=6)
+                .map(|id| {
+                    let node = body.tree.node_by_key(workspaces::row_key(id)).expect("row");
+                    body.tree.painted_rect(node, t).y
+                })
+                .collect();
+            // Row 4 is the pressed one: the row under it clears its card.
+            let card = body.card_h(t).map_or(0.0, |h| workspaces::CARD_GAP + h);
+            assert!(
+                ys[4] - ys[3] >= workspaces::ROW_H + card - 0.5,
+                "{at} ms: no row is drawn over the new card ({card}): {ys:?}"
+            );
+            assert!(
+                ys.windows(2)
+                    .all(|w| w[1] - w[0] >= workspaces::ROW_H - 0.5),
+                "{at} ms: the rows keep their order and room: {ys:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn switching_rows_keeps_the_list_wide_while_the_new_card_springs() {
+        let t0 = Instant::now();
+        let theme = Theme::dark();
+        let mut body = body_of(false, t0);
+        body.unfold(2, three(), false, t0);
+        let t1 = t0 + ms(400);
+        body.sync(&theme, t1, &mut measure);
+        assert_eq!(body.size, (780.0, 638.0));
+        assert!(body.unfold(4, three(), false, t1));
+        for at in [0, 16, 50, 100, 200, 349] {
+            let t = t1 + ms(at);
+            body.sync(&theme, t, &mut measure);
+            lay(&mut body);
+            assert_eq!(body.size.0, 780.0, "{at} ms: {:?}", body.size);
+            assert!(body.size.1 >= 638.0, "{at} ms: {:?}", body.size);
+            let list = body
+                .tree
+                .rect(body.tree.node_by_key(workspaces::list_key()).expect("list"));
+            assert_eq!(list.w, 780.0, "{at} ms: the rows keep the width");
+        }
+        let t = t1 + ms(500);
+        body.sync(&theme, t, &mut measure);
+        assert_eq!(body.size, (780.0, 638.0));
+        // A row late in its fold, unfolded again: the list grows from where
+        // it is, with no jump to the full size.
+        let t2 = t + ms(100);
+        assert!(body.fold(t2));
+        let t3 = t2 + ms(300);
+        body.sync(&theme, t3, &mut measure);
+        let before = body.size;
+        assert!(before.0 < 780.0, "the fold narrows: {before:?}");
+        assert!(body.unfold(4, three(), false, t3));
+        body.sync(&theme, t3 + ms(16), &mut measure);
+        assert!(
+            body.size.0 >= before.0 && body.size.0 < 700.0,
+            "no collapse, no jump: {before:?} -> {:?}",
+            body.size
+        );
+        body.sync(&theme, t3 + ms(400), &mut measure);
+        assert_eq!(body.size, (780.0, 638.0));
+        let t2 = t3 + ms(400);
+        assert!(body.unfold(2, three(), false, t2 + ms(100)));
+        body.sync(&theme, t2 + ms(116), &mut measure);
+        assert_eq!(body.size.0, 780.0, "a switch from a landed row stays wide");
+        // A fold during the switch lets the list narrow with it.
+        assert!(body.fold(t2 + ms(150)));
+        body.sync(&theme, t2 + ms(166), &mut measure);
+        assert!(body.size.0 < 780.0, "narrows at once: {:?}", body.size);
+        body.sync(&theme, t2 + ms(600), &mut measure);
+        assert_eq!(body.size, workspaces::list_size(6));
+    }
+
+    #[test]
+    fn the_other_rows_blur_by_distance_and_sharpen_on_fold() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        assert!(body.unfold(3, three(), true, now));
+        for pos in 0usize..6 {
+            let d = pos.abs_diff(2);
+            assert_eq!(
+                body.blur_of(pos, now),
+                (blur_level(d), row_opacity(d)),
+                "row {pos}"
+            );
+        }
+        assert!(body.fold(now));
+        for pos in 0..6 {
+            assert_eq!(body.blur_of(pos, now), (0.0, 1.0), "row {pos}");
+        }
+    }
+
+    #[test]
+    fn the_size_follows_the_unfold_frame_by_frame() {
+        let t0 = Instant::now();
+        let mut body = body_of(false, t0);
+        let theme = Theme::dark();
+        body.unfold(1, three(), false, t0);
+        body.sync(&theme, t0, &mut measure);
+        assert_eq!(body.size, workspaces::list_size(6));
+        assert_eq!(body.size.0, 240.0);
+        body.sync(&theme, t0 + ms(100), &mut measure);
+        assert!(body.size.0 > 240.0 && body.size.1 > workspaces::list_size(6).1);
+        assert!(body.follows_height(t0 + ms(100)));
+        body.sync(&theme, t0 + ms(350), &mut measure);
+        assert_eq!(body.size, body.target_size());
+        assert_eq!(body.size, (780.0, 638.0));
+        body.sync(&theme, t0 + ms(500), &mut measure);
+        assert!(!body.follows_height(t0 + ms(500)));
+        // The fold goes back to the list's own size.
+        let t1 = t0 + ms(600);
+        assert!(body.fold(t1));
+        assert!(body.is_animating(t1 + ms(10)));
+        assert_eq!(body.target_size(), workspaces::list_size(6));
+        body.sync(&theme, t1 + ms(400), &mut measure);
+        assert_eq!(body.size, workspaces::list_size(6));
+        assert!(body.open.is_none());
+        assert!(!body.is_animating(t1 + ms(700)));
+    }
+
+    #[test]
+    fn reduced_motion_unfolds_at_once() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        body.unfold(1, three(), true, now);
+        assert_eq!(body.size, (780.0, 638.0));
+        assert_eq!(body.size, body.target_size());
+        assert!(ShotHolder::ready(&body, now));
+        assert!(body.fold(now));
+        assert_eq!(body.size, workspaces::list_size(6));
+        assert!(body.open.is_none());
+    }
+
+    #[test]
+    fn escape_folds_first_then_closes() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        assert!(!body.takes_escape());
+        body.unfold(1, three(), true, now);
+        assert!(body.takes_escape());
+        assert_eq!(
+            body.input(&escape(), now),
+            BodyOutcome::Keep { changed: true }
+        );
+        assert_eq!(body.unfolded(), None);
+        assert!(!body.takes_escape());
+        assert_eq!(body.input(&escape(), now), BodyOutcome::Close);
+    }
+
+    #[test]
+    fn a_click_on_a_picture_focuses_its_window() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        body.unfold(1, three(), true, now);
+        lay(&mut body);
+        // The tiles fade in, as every node a view adds does.
+        let later = now + ms(300);
+        let at = centre(&body, workspaces::picture_key(11));
+        assert_eq!(click(&mut body, at, later), BodyOutcome::FocusWindow(11));
+        let header = centre(&body, workspaces::row_key(2));
+        assert_eq!(
+            click(&mut body, header, later),
+            BodyOutcome::FocusWorkspace(2)
+        );
+    }
+
+    #[test]
+    fn the_last_window_gone_folds_the_row() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        body.unfold(1, three(), true, now);
+        body.apply_unfolded(Vec::new(), now);
+        assert_eq!(body.unfolded(), None);
+        assert!(body.open.is_none());
+        assert_eq!(body.size, workspaces::list_size(6));
+    }
+
+    #[test]
+    fn windows_update_in_place() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        let mut windows = three();
+        windows[0].title = "abcdefghij".repeat(4);
+        body.unfold(1, windows.clone(), true, now);
+        body.fit(now, &mut measure);
+        let cut = body.open.as_ref().map(|o| o.titles.clone()).expect("open");
+        assert_eq!(body.places().len(), 3);
+        windows.push(mwin(13, "four", (1600, 1000), false));
+        body.apply_unfolded(windows, now);
+        assert_eq!(body.places().len(), 4);
+        let ys: std::collections::BTreeSet<i32> = body
+            .places()
+            .iter()
+            .map(|p| p.rect.y as i32 / 100)
+            .collect();
+        assert!(ys.len() >= 2, "two lines: {ys:?}");
+        let titles = body.open.as_ref().map(|o| o.titles.clone()).expect("open");
+        assert_eq!(&titles[..3], &cut[..], "the others keep their cut");
+        assert_eq!(titles[3], "four");
+        let (_, count) = (0, body.open.as_ref().map(|o| o.windows.len()));
+        assert_eq!(count, Some(4));
+    }
+
+    #[test]
+    fn the_reveal_is_the_open_item_until_it_lands() {
+        let t0 = Instant::now();
+        let mut body = body_of(false, t0);
+        body.unfold(3, three(), false, t0);
+        let want = workspaces::item_origin(2);
+        for at in [0, 100, 349] {
+            let r = body.take_reveal(t0 + ms(at)).expect("moving");
+            assert_eq!((r.x, r.y, r.h), (want.0, want.1, 40.0 + 4.0 + 330.0));
+        }
+        assert!(body.take_reveal(t0 + ms(400)).is_some(), "once at landing");
+        assert_eq!(body.take_reveal(t0 + ms(450)), None);
+        let mut calm = body_of(false, t0);
+        assert_eq!(calm.take_reveal(t0), None);
+    }
+
+    #[test]
+    fn pictures_are_wished_once_landed_in_device_pixels() {
+        let t0 = Instant::now();
+        let mut body = body_of(false, t0);
+        assert!(!ShotHolder::ready(&body, t0));
+        assert!(ShotHolder::wishes(&body, 1.5).is_empty());
+        body.unfold(1, three(), false, t0);
+        assert!(!ShotHolder::ready(&body, t0 + ms(100)));
+        assert!(!ShotHolder::ready(&body, t0 + ms(350)));
+        assert!(ShotHolder::ready(&body, t0 + ms(400)));
+        let wishes = ShotHolder::wishes(&body, 1.5);
+        let want: Vec<(u64, (u32, u32))> = body
+            .places()
+            .iter()
+            .map(|p| {
+                (
+                    p.window,
+                    (
+                        (p.rect.w * 1.5).ceil() as u32,
+                        (p.rect.h * 1.5).ceil() as u32,
+                    ),
+                )
+            })
+            .collect();
+        let got: Vec<(u64, (u32, u32))> = wishes.iter().map(|w| (w.window, w.tile)).collect();
+        assert_eq!(got, want);
+        assert_eq!(got.len(), 3);
+        // A non-positive ratio counts as 1.
+        assert_eq!(
+            ShotHolder::wishes(&body, f32::NAN)[0].tile.0,
+            body.places()[0].rect.w.ceil() as u32
+        );
+    }
+
+    #[test]
+    fn pictures_stay_across_folds_and_go_with_their_window() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        body.unfold(1, three(), true, now);
+        let shot = Shot {
+            id: PixmapId(3),
+            size: (8, 8),
+        };
+        assert!(ShotHolder::set_shot(&mut body, 11, shot, now));
+        assert!(!ShotHolder::set_shot(&mut body, 99, shot, now), "no tile");
+        body.fold(now);
+        assert!(ShotHolder::take_gone_shots(&mut body, now).is_empty());
+        body.unfold(1, three(), true, now);
+        assert!(body.shots.contains_key(&11), "kept across the fold");
+        let rest: Vec<MissionWindow> = three().into_iter().filter(|w| w.id != 11).collect();
+        body.apply_unfolded(rest, now);
+        let later = now + ms(1000);
+        body.refresh(later);
+        assert_eq!(ShotHolder::take_gone_shots(&mut body, later), [11]);
+        assert!(body.shots.is_empty());
+    }
+
+    #[test]
+    fn a_hostile_title_is_cut_and_bounded() {
+        let now = Instant::now();
+        let mut body = body_of(true, now);
+        let huge = "x".repeat(5 * 1024 * 1024);
+        body.unfold(
+            1,
+            vec![
+                mwin(10, &huge, (0, 0), true),
+                mwin(11, "", (i32::MAX, 1), false),
+                mwin(12, "ok", (-5, 10), false),
+            ],
+            true,
+            now,
+        );
+        let titles = body.open.as_ref().map(|o| o.titles.clone()).expect("open");
+        assert!(titles[0].chars().count() <= MAX_TITLE_GRAPHEMES);
+        assert!(body.fit(now, &mut measure));
+        let titles = body.open.as_ref().map(|o| o.titles.clone()).expect("open");
+        let pill = |i: usize| {
+            body.places()[i].rect.w
+                - 2.0 * workspaces::PILL_PAD
+                - workspaces::PILL_ICON
+                - workspaces::PILL_ICON_GAP
+        };
+        assert!(7.0 * titles[0].chars().count() as f32 <= pill(0).max(7.0));
+        assert!(body
+            .places()
+            .iter()
+            .all(|p| p.rect.x.is_finite() && p.rect.w.is_finite() && p.rect.w >= 0.0));
+        let view = body.shown_view(now);
+        assert!(format!("{view:?}").len() < 200_000);
     }
 }

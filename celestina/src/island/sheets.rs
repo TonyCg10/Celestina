@@ -19,7 +19,8 @@ use celestina_wayland::{InputEvent, KeyboardInteractivity, SurfaceCtl};
 use super::{
     output_point,
     pages::tray::{index_of, row_key, TrayRow},
-    workspaces::{mission_rows, rows_for, window_count, MissionRow},
+    state::BASE_SURFACE_H,
+    workspaces::{mission_rows, rows_for, window_count, workspace_windows, MissionRow},
     Island, IslandAction, Measure, XKB_KEY_F10, XKB_KEY_MENU,
 };
 use crate::{
@@ -29,12 +30,18 @@ use crate::{
     sheet::{
         drop::{self, DropFrame, Source},
         geometry::{self, Edge, Hit},
-        workspaces::workspaces_view,
+        workspaces::{self, workspaces_view},
         Anchor, BodyOutcome, MissionBody, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody,
         WindowGlass, WorkspacesBody,
     },
     tray::{card::CardToggle, menu::ShellEntry, pane::MenuOutcome, ItemId, MenuTree, TrayCommand},
 };
+
+/// `size` cut to the surface at rest: the room every menu but the
+/// workspaces list lays out in, however tall the surface grew (CEL-D-027).
+fn rest_surface(size: (f32, f32)) -> (f32, f32) {
+    (size.0, size.1.min(BASE_SURFACE_H))
+}
 
 /// One Haze fill of the glass under the bar (CEL-D-013).
 #[derive(Debug)]
@@ -112,7 +119,7 @@ impl Island {
         let Some(zone) = self.bar.as_ref().and_then(|bar| bar.zone_of(piece)) else {
             return false;
         };
-        let Some(anchor) = self.live_anchor(zone, piece, now) else {
+        let Some(anchor) = self.opening_anchor(zone, piece, kind, now) else {
             return false;
         };
         let request = Request {
@@ -238,7 +245,32 @@ impl Island {
     /// as it is painted (the pieces beside the open one may be sliding), the
     /// end of it its zone opens towards and the pill, which is the piece's
     /// rect. `None` when either is gone.
+    ///
+    /// The surface is the live one while the workspaces list is the sheet
+    /// (or, with no other sheet, is closing): only the list uses the room it
+    /// grew. Every other kind gets it cut to [`BASE_SURFACE_H`].
     pub(super) fn live_anchor(&self, zone: usize, piece: Key, now: Instant) -> Option<Anchor> {
+        let list = match self.sheets.kind() {
+            Some(kind) => kind == SheetKind::Workspaces,
+            None => self.sheets.workspaces_on_screen(now),
+        };
+        self.anchor_for(zone, piece, list, now)
+    }
+
+    /// [`Island::live_anchor`] for a sheet of `kind` about to open.
+    fn opening_anchor(
+        &self,
+        zone: usize,
+        piece: Key,
+        kind: SheetKind,
+        now: Instant,
+    ) -> Option<Anchor> {
+        self.anchor_for(zone, piece, kind == SheetKind::Workspaces, now)
+    }
+
+    /// The anchor at `now` for `piece` in `zone`, on the live surface when
+    /// `list` (the workspaces list's), else on the surface at rest.
+    fn anchor_for(&self, zone: usize, piece: Key, list: bool, now: Instant) -> Option<Anchor> {
         let bar = self.bar.as_ref()?;
         let pill = bar.pill_of(piece, now)?;
         // The tray's window opens centred under its chevron (the author's
@@ -253,7 +285,11 @@ impl Island {
             capsule,
             edge,
             pill: geometry::pill(pill),
-            surface: self.size,
+            surface: if list {
+                self.size
+            } else {
+                rest_surface(self.size)
+            },
         })
     }
 
@@ -423,7 +459,7 @@ impl Island {
             self.close_sheet(now);
             return None;
         }
-        let max_h = geometry::max_height(self.size);
+        let max_h = geometry::max_height(rest_surface(self.size));
         let body = TrayMenuBody::waiting(item.clone(), false, max_h);
         let opened = self.open_sheet_at(
             key,
@@ -540,7 +576,7 @@ impl Island {
         if rows.is_empty() {
             return None;
         }
-        let view = workspaces_view(&self.theme, &rows, &model.windows);
+        let view = workspaces_view(&self.theme, &rows, &model.windows, None);
         Some((view, rows.iter().map(|r| r.id).collect()))
     }
 
@@ -572,9 +608,95 @@ impl Island {
             self.close_sheet(now);
             return;
         };
+        let open = self
+            .sheets
+            .workspaces_body_mut()
+            .and_then(|body| body.unfolded());
+        let windows = open
+            .zip(self.model.as_ref())
+            .map(|(ws, model)| workspace_windows(model, ws));
         if let Some(body) = self.sheets.workspaces_body_mut() {
             body.apply(view, ids, now);
+            // A row whose workspace left folded in `apply`; the others take
+            // the model's windows in place.
+            if let Some(windows) = windows.filter(|_| body.unfolded() == open) {
+                body.apply_unfolded(windows, now);
+            }
         }
+    }
+
+    /// The workspace whose list row header holds (`x`, `y`).
+    fn workspace_row_at(&self, anchor: &Anchor, x: f32, y: f32) -> Option<u64> {
+        let model = self.model.as_ref()?;
+        rows_for(model, &self.output).into_iter().find_map(|row| {
+            self.sheets
+                .body_rect(workspaces::row_key(row.id), anchor)
+                .filter(|r| r.contains(x, y))
+                .map(|_| row.id)
+        })
+    }
+
+    /// Unfolds the row of `workspace` with its windows, or folds it when it
+    /// is the open one. A workspace with no window does nothing.
+    fn toggle_workspace_row(&mut self, workspace: u64, now: Instant) {
+        let windows = self
+            .model
+            .as_ref()
+            .map(|model| workspace_windows(model, workspace))
+            .unwrap_or_default();
+        let reduced = self.reduced;
+        let Some(body) = self.sheets.workspaces_body_mut() else {
+            return;
+        };
+        let toggled = if body.unfolded() == Some(workspace) {
+            body.fold(now)
+        } else {
+            body.unfold(workspace, windows, reduced, now)
+        };
+        // The body changed behind the sheets' revision and asks the app
+        // nothing: the stale mark draws the unfold or the fold.
+        self.stale |= toggled;
+    }
+
+    /// What the workspaces list does with a right click the body does not
+    /// know: on a row's header it unfolds or folds that row. `None` for
+    /// everything else, which is the body's.
+    fn workspaces_pointer(
+        &mut self,
+        ev: &InputEvent,
+        anchor: &Anchor,
+        now: Instant,
+    ) -> Option<Vec<IslandAction>> {
+        if self.sheets.kind() != Some(SheetKind::Workspaces) {
+            return None;
+        }
+        let InputEvent::PointerRelease { x, y, button, .. } = *ev else {
+            return None;
+        };
+        if button != super::BTN_RIGHT {
+            return None;
+        }
+        let workspace = self.workspace_row_at(anchor, x, y)?;
+        self.toggle_workspace_row(workspace, now);
+        Some(Vec::new())
+    }
+
+    /// The Menu key (or Shift+F10) on the focused row of the list: the same
+    /// toggle as the right click. A focused picture does nothing.
+    fn workspaces_menu_key(&mut self, now: Instant) -> Vec<IslandAction> {
+        let Some(key) = self.sheets.body_focused_key() else {
+            return Vec::new();
+        };
+        let workspace = self.model.as_ref().and_then(|model| {
+            rows_for(model, &self.output)
+                .into_iter()
+                .find(|row| workspaces::row_key(row.id) == key)
+                .map(|row| row.id)
+        });
+        if let Some(workspace) = workspace {
+            self.toggle_workspace_row(workspace, now);
+        }
+        Vec::new()
     }
 
     /// The mission control's rows and its count of windows, from the model:
@@ -651,7 +773,7 @@ impl Island {
             &self.theme,
             self.reduced,
             rows,
-            geometry::max_height(self.size),
+            geometry::max_height(rest_surface(self.size)),
             now,
         );
         self.open_sheet_at(
@@ -840,7 +962,8 @@ impl Island {
             tracing::info!("island: a waiting phone sheet; the phone duty is off; not opened");
             return;
         }
-        let Some(anchor) = self.live_anchor(request.zone, request.piece, now) else {
+        let Some(anchor) = self.opening_anchor(request.zone, request.piece, request.kind, now)
+        else {
             tracing::debug!("island: a waiting sheet's piece is gone; not opened");
             return;
         };
@@ -861,11 +984,14 @@ impl Island {
 
     /// The frame's part after the views were built again, with the caller's
     /// `measure`: the open page sheet is built again and the titles the open
-    /// mission control took from the model are cut, so the same frame lays
-    /// both out as they will show.
+    /// mission control or the workspaces list's unfolded row took from the
+    /// model are cut, so the same frame lays them out as they will show.
     pub(super) fn refit_sheets(&mut self, now: Instant, measure: &mut Measure<'_>) {
         self.refit_page_sheet(now, measure);
         if let Some(body) = self.sheets.mission_body_mut() {
+            body.fit(now, measure);
+        }
+        if let Some(body) = self.sheets.workspaces_body_mut() {
             body.fit(now, measure);
         }
     }
@@ -963,10 +1089,16 @@ impl Island {
                 modifiers,
                 pressed: true,
                 ..
-            } if self.sheets.kind() == Some(SheetKind::TrayOverflow)
-                && (keysym == XKB_KEY_MENU || (keysym == XKB_KEY_F10 && modifiers.shift)) =>
+            } if matches!(
+                self.sheets.kind(),
+                Some(SheetKind::TrayOverflow | SheetKind::Workspaces)
+            ) && (keysym == XKB_KEY_MENU || (keysym == XKB_KEY_F10 && modifiers.shift)) =>
             {
-                Some(self.overflow_menu_key(now))
+                Some(if self.sheets.kind() == Some(SheetKind::Workspaces) {
+                    self.workspaces_menu_key(now)
+                } else {
+                    self.overflow_menu_key(now)
+                })
             }
             InputEvent::Key {
                 keysym, pressed, ..
@@ -1020,7 +1152,10 @@ impl Island {
                 match hit {
                     Hit::Body => {
                         self.pointer_is_the_sheets(now);
-                        if let Some(actions) = self.overflow_pointer(ev, &anchor, now) {
+                        if let Some(actions) = self
+                            .overflow_pointer(ev, &anchor, now)
+                            .or_else(|| self.workspaces_pointer(ev, &anchor, now))
+                        {
                             return Some(actions);
                         }
                         let outcome = self.sheets.input(ev, &anchor, now, measure);

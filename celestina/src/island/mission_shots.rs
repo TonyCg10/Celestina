@@ -1,16 +1,20 @@
-//! The life of the mini mission control's window pictures on one Island
-//! (CEL-D-023): what to ask the window-shot worker for, the replies to take,
-//! the textures uploaded for them and when they go.
+//! The life of the window pictures on one Island (CEL-D-023): what to ask
+//! the window-shot worker for, the replies to take, the textures uploaded
+//! for them and when they go. Any sheet body that draws pictures holds them
+//! through [`ShotHolder`]: the mini mission control (CEL-D-022) and the
+//! workspaces list's unfolded row (CEL-D-027).
 //!
-//! - One opening of the menu (a [`MissionBody::opening`]) is tracked at a
+//! - One opening of the menu (a [`ShotHolder::opening`]) is tracked at a
 //!   time: the open menu's, while it is not closing. When it closes or
 //!   travels away the opening ends ([`ShotOrder::End`]) and a reply for it is
 //!   dropped.
-//! - Nothing is asked until the motion that brought the menu in has ended;
-//!   then every tile not yet asked for, in the order shown, as one
+//! - Nothing is asked until the motion that brought the menu in has ended
+//!   and the menu wants pictures ([`ShotHolder::ready`]); then every tile
+//!   not yet asked for, in the order shown, as one
 //!   [`ShotOrder::Shoot`], at most [`MAX_SHOTS`] per opening. A window that
 //!   appears later is asked for once; a change of its title, focus or size
-//!   asks nothing.
+//!   asks nothing. A window whose picture was refused, or went with its
+//!   tile, is asked again if a tile shows it later.
 //! - [`Island::settle_window_shots`] needs no painter and no frame: the app
 //!   runs it after every input and message, so a menu that closes or
 //!   travels away ends its opening at once even when its surface gets no
@@ -35,7 +39,7 @@ use celestina_shell::thumbnail::Thumb;
 use super::Island;
 use crate::{
     capture::windows::{ShotReply, ShotWish, MAX_SHOTS},
-    sheet::{mission::Shot, MissionBody},
+    sheet::{mission::Shot, shots::ShotHolder},
 };
 
 /// Where the pictures' textures live: the painter, or a test's stand-in.
@@ -129,8 +133,8 @@ impl Island {
     /// not closing, unless it was blocked.
     fn shot_opening(&self) -> Option<u64> {
         self.sheets
-            .mission_open()
-            .map(MissionBody::opening)
+            .shots_open()
+            .map(ShotHolder::opening)
             .filter(|&opening| self.window_shots.blocked != Some(opening))
     }
 
@@ -149,7 +153,7 @@ impl Island {
             .iter()
             .any(|t| Some(t.opening) != self.window_shots.tracked);
         let due = leaving
-            .then(|| self.sheets.mission_leaving_until())
+            .then(|| self.sheets.shots_leaving_until())
             .flatten()
             .filter(|&due| due > now);
         ShotSettle { freed, due }
@@ -174,11 +178,16 @@ impl Island {
             return Vec::new();
         }
         let tracked = self.window_shots.tracked;
-        let left: Vec<u64> = match self.sheets.mission_body_mut() {
+        let left: Vec<u64> = match self.sheets.shots_body_mut() {
             Some(body) if Some(body.opening()) == tracked => body.take_gone_shots(now),
             _ => Vec::new(),
         };
-        let shown = self.sheets.mission_openings(now);
+        // A window whose picture went is asked again if a tile shows it
+        // later (it came back, or moved to another row of the list).
+        for window in &left {
+            self.window_shots.asked.remove(window);
+        }
+        let shown = self.sheets.shot_openings(now);
         let mut freed = Vec::new();
         let mut gone = Vec::new();
         self.window_shots.textures.retain(|t| {
@@ -194,7 +203,7 @@ impl Island {
         });
         // A body off screen may still be held (until a frame drops it):
         // it must not keep an id that is freed.
-        for body in self.sheets.mission_bodies_mut() {
+        for body in self.sheets.shot_holders_mut() {
             if gone.contains(&body.opening()) {
                 body.clear_shots(now);
             }
@@ -223,7 +232,7 @@ impl Island {
                 };
                 let shown = self
                     .sheets
-                    .mission_body_mut()
+                    .shots_body_mut()
                     .is_some_and(|body| body.set_shot(reply.window, shot, now));
                 if shown {
                     self.window_shots.textures.push(Texture {
@@ -232,6 +241,8 @@ impl Island {
                         id,
                     });
                 } else {
+                    // Refused: a body that shows it later asks again.
+                    self.window_shots.asked.remove(&reply.window);
                     textures.release(id);
                 }
             }
@@ -239,7 +250,7 @@ impl Island {
         for id in self.take_gone_textures(now) {
             textures.release(id);
         }
-        let Some(body) = self.sheets.mission_landed(now) else {
+        let Some(body) = self.sheets.shots_landed(now) else {
             return;
         };
         let opening = body.opening();
@@ -291,10 +302,10 @@ impl Island {
     /// blocks the opening and returns the textures for the caller to free
     /// (a locked surface may get no frame to free them in).
     pub fn drop_window_shots(&mut self, now: Instant) -> Vec<PixmapId> {
-        for body in self.sheets.mission_bodies_mut() {
+        for body in self.sheets.shot_holders_mut() {
             body.clear_shots(now);
         }
-        let open = self.sheets.mission_open().map(MissionBody::opening);
+        let open = self.sheets.shots_open().map(ShotHolder::opening);
         let shots = &mut self.window_shots;
         shots.end();
         shots.blocked = open.or(shots.blocked);

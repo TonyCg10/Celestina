@@ -10,8 +10,6 @@ use celestina_wayland::{
     Anchoring, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId, Rect, SurfaceId,
 };
 
-use crate::app::SURFACE_SIZE;
-
 /// The catcher's layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-catcher";
 
@@ -45,10 +43,12 @@ pub fn input_region(size: (f32, f32), band: f32) -> Vec<Rect> {
     }]
 }
 
-/// [`input_region`] for the Island's surface height.
+/// [`input_region`] under the Island's surface as it last asked to be,
+/// `band` tall: the grown surface's room is the Island's, not the
+/// catcher's.
 #[must_use]
-pub fn region_for(size: (f32, f32)) -> Vec<Rect> {
-    input_region(size, SURFACE_SIZE.1 as f32)
+pub fn region_for(size: (f32, f32), band: f32) -> Vec<Rect> {
+    input_region(size, band)
 }
 
 /// Whether `ev` on the catcher closes what is shown: a pointer press.
@@ -92,6 +92,15 @@ impl Catchers {
             .iter()
             .find(|c| c.surface == surface)
             .map(|c| c.island)
+    }
+
+    /// The catcher of `island`, if it has one.
+    #[must_use]
+    pub fn of(&self, island: SurfaceId) -> Option<SurfaceId> {
+        self.live
+            .iter()
+            .find(|c| c.island == island)
+            .map(|c| c.surface)
     }
 
     /// Records a catcher mapped for `island`.
@@ -146,6 +155,21 @@ mod tests {
         assert!(!region[0].contains(100.0, 559.0), "the band is the panel's");
         assert!(region[0].contains(100.0, 560.0));
         assert!(region[0].contains(2559.0, 1439.0));
+    }
+
+    #[test]
+    fn the_catcher_starts_under_the_islands_live_height() {
+        assert_eq!(
+            region_for((2560.0, 1440.0), 1072.0),
+            vec![Rect {
+                x: 0.0,
+                y: 1072.0,
+                w: 2560.0,
+                h: 368.0
+            }]
+        );
+        assert!(region_for((2560.0, 1440.0), 1440.0).is_empty());
+        assert!(region_for((2560.0, 1440.0), 1500.0).is_empty());
     }
 
     #[test]

@@ -94,11 +94,15 @@ use crate::{
 
 /// The Island's layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-panel";
-/// The Island's surface, logical px: the largest page plus its margin. The
-/// surface never resizes; only its regions follow the Island (design §9).
-/// It is as wide as the output and as tall as this; the width here stands
-/// in until the output says its own.
-pub const SURFACE_SIZE: (u32, u32) = (island::state::STRIP_W as u32, 560);
+/// The Island's surface as it is created, logical px: the largest page plus
+/// its margin. Its regions follow the Island (design §9); it grows only
+/// while the workspaces list needs the room (CEL-D-027), and its exclusive
+/// zone never changes. It is as wide as the output and as tall as this; the
+/// width here stands in until the output says its own.
+pub const SURFACE_SIZE: (u32, u32) = (
+    island::state::STRIP_W as u32,
+    island::state::BASE_SURFACE_H as u32,
+);
 
 /// The shape of an Island's surface on an output `logical_w` px wide (0
 /// when the output has not said) under `settings`: its anchoring (the whole
@@ -114,6 +118,13 @@ fn island_shape(settings: &Settings, logical_w: u32) -> (Anchoring, (u32, u32), 
         (width, SURFACE_SIZE.1),
         settings.bar_layout(),
     )
+}
+
+/// What an Island's surface asks the compositor for when it last asked for
+/// `asked_h` and wants `wanted_h` (logical px), `width` wide: nothing when
+/// they agree or nothing is wanted.
+fn island_size_request(asked_h: u32, wanted_h: u32, width: u32) -> Option<(u32, u32)> {
+    (wanted_h > 0 && wanted_h != asked_h).then_some((width, wanted_h))
 }
 
 /// The Island's layer surface on `output`, of the shape [`island_shape`]
@@ -177,6 +188,28 @@ struct Slot {
     output: OutputId,
     surface: SurfaceId,
     island: Island,
+    /// The height last asked of the compositor for the surface, logical
+    /// px; its catcher starts under it.
+    asked_h: u32,
+}
+
+impl Slot {
+    /// Asks the compositor for the height the Island wants at `now`, when
+    /// it is not the one last asked. Whether a new height was asked.
+    fn ask_height(&mut self, now: Instant, ctl: &mut SurfaceCtl<'_>) -> bool {
+        let wanted = self.island.surface_height(now);
+        let Some(size) = island_size_request(self.asked_h, wanted, self.island.width()) else {
+            return false;
+        };
+        tracing::debug!(
+            surface = self.surface.0,
+            height = size.1,
+            "island: surface height asked"
+        );
+        ctl.set_layer_size(size);
+        self.asked_h = size.1;
+        true
+    }
 }
 
 /// The Islands by output and surface.
@@ -191,6 +224,7 @@ impl Islands {
             output,
             surface,
             island,
+            asked_h: SURFACE_SIZE.1,
         });
     }
 
@@ -293,6 +327,32 @@ impl Islands {
             .filter(|s| s.output == output)
             .flat_map(|slot| slot.island.drop_window_shots(now))
             .collect()
+    }
+
+    /// Asks for the height the Island on `surface` wants at `now`
+    /// ([`Slot::ask_height`]); whether a new height was asked.
+    fn ask_height(&mut self, surface: SurfaceId, now: Instant, ctl: &mut SurfaceCtl<'_>) -> bool {
+        self.slots
+            .iter_mut()
+            .find(|s| s.surface == surface)
+            .is_some_and(|s| s.ask_height(now, ctl))
+    }
+
+    /// The height last asked for the surface of the Island on `surface`;
+    /// the created height for an unknown one.
+    #[must_use]
+    pub fn asked_h(&self, surface: SurfaceId) -> u32 {
+        self.slots
+            .iter()
+            .find(|s| s.surface == surface)
+            .map_or(SURFACE_SIZE.1, |s| s.asked_h)
+    }
+
+    /// `output`'s logical height changed: its Islands grow into it.
+    fn set_output_height(&mut self, output: OutputId, logical_h: u32) {
+        for slot in self.slots.iter_mut().filter(|s| s.output == output) {
+            slot.island.set_output_height(logical_h);
+        }
     }
 
     pub fn get_mut(&mut self, surface: SurfaceId) -> Option<&mut Island> {
@@ -1982,6 +2042,7 @@ impl App {
         let (anchor, size, bar) = island_shape(self.settings.current(), info.logical_size.0);
         let mut island = Island::new(&info.name, (size.0 as f32, size.1 as f32));
         island.set_bar(&bar);
+        island.set_output_height(info.logical_size.1);
         // The shape asked for, logged at creation.
         tracing::info!(output = %info.name, ?anchor, ?size, "island surface requested");
         let spec = island_layer(info.id, anchor, size, island.exclusive_zone());
@@ -2566,6 +2627,10 @@ impl App {
                     }
                 }
                 _ => {}
+            }
+            // A catcher follows its Island's asked height (CEL-D-027).
+            if let Some(mut catcher) = self.catchers.of(slot.surface).and_then(|c| ctl.surface(c)) {
+                catcher.request_redraw();
             }
         }
     }
@@ -3674,6 +3739,12 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 tracing::debug!(output = %info.name, "output changed; the Island keeps its surface");
+                // The room the workspaces list may grow into follows the
+                // output; the next frame asks for it.
+                self.islands.set_output_height(info.id, info.logical_size.1);
+                if let Some(surface) = self.islands.surface_on(info.id) {
+                    Self::redraw_surfaces(ctl, &[surface]);
+                }
                 if let Some(surface) = self.corners.output_changed(&info) {
                     Self::redraw_surfaces(ctl, &[surface]);
                 }
@@ -3892,7 +3963,12 @@ impl Shell for App {
                     painter.begin(cx.size, cx.scale as f32, false);
                     painter.end();
                     cx.ctl.set_blur_region(&[]);
-                    cx.ctl.set_input_region(&catcher::region_for(cx.size));
+                    let band = self
+                        .catchers
+                        .island_of(cx.surface)
+                        .map_or(SURFACE_SIZE.1, |island| self.islands.asked_h(island));
+                    cx.ctl
+                        .set_input_region(&catcher::region_for(cx.size, band as f32));
                 }
                 _ => {
                     tracing::warn!("the painter is in use; the catcher's frame is skipped");
@@ -3961,6 +4037,10 @@ impl Shell for App {
             self.appearance.reduced_motion,
         );
         drop(painter);
+        if self.islands.ask_height(cx.surface, cx.now, &mut cx.ctl) {
+            // The catcher starts under the new height.
+            self.post(Message::SyncCatchers);
+        }
         self.settle_window_shots();
         self.watch_pages();
         self.settle_level_sheet(cx.surface);
@@ -4058,6 +4138,9 @@ impl Shell for App {
             }
         };
         self.act(actions, surface, &shared, ctl);
+        if self.islands.ask_height(surface, Instant::now(), ctl) {
+            self.post(Message::SyncCatchers);
+        }
         // A window closed by this input (a choice, Escape, a press outside)
         // tells the host after what the input sent.
         self.sync_tray_menus();
@@ -4087,12 +4170,22 @@ impl Shell for App {
         }
         match msg {
             Message::Niri(model) => {
+                let now = Instant::now();
                 for slot in self.islands.iter_mut() {
                     let shows = slot.island.shows_a_change(Some(&model));
                     slot.island.note_model(Some(&model));
+                    let Some(mut surface) = ctl.surface(slot.surface) else {
+                        continue;
+                    };
                     if shows {
-                        if let Some(mut surface) = ctl.surface(slot.surface) {
-                            surface.request_redraw();
+                        surface.request_redraw();
+                    }
+                    let asked = slot.ask_height(now, &mut surface);
+                    if asked {
+                        if let Some(mut catcher) =
+                            self.catchers.of(slot.surface).and_then(|c| ctl.surface(c))
+                        {
+                            catcher.request_redraw();
                         }
                     }
                 }
@@ -4958,6 +5051,13 @@ mod tests {
         settings.bar.end = Some(Vec::new());
         assert_eq!(island_shape(&settings, 1920).2, settings.bar_layout());
         assert_eq!(island_shape(&settings, 1920).0, Anchoring::TopWide);
+    }
+
+    #[test]
+    fn a_new_height_is_asked_once() {
+        assert_eq!(island_size_request(560, 752, 2560), Some((2560, 752)));
+        assert_eq!(island_size_request(752, 752, 2560), None);
+        assert_eq!(island_size_request(752, 0, 2560), None);
     }
 
     #[test]

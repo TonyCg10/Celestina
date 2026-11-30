@@ -4,7 +4,9 @@
 
 use celestina_paint::Rect;
 
-use crate::island::state::{CAPSULE_H, PAGE_MARGIN, TOP_GAP};
+use crate::island::state::{
+    BASE_SURFACE_H, CAPSULE_H, LIST_ROOM_SHARE, PAGE_MARGIN, SURFACE_SLACK, TOP_GAP,
+};
 
 /// The space a window keeps from the surface's sides, logical px.
 pub const SIDE_MARGIN: f32 = 16.0;
@@ -80,6 +82,21 @@ fn sane(r: Rect) -> Rect {
 /// less the bottom margin (496 on a 560 surface).
 pub fn max_height(surface: (f32, f32)) -> f32 {
     (finite(surface.1) - WINDOW_TOP - PAGE_MARGIN).max(0.0)
+}
+
+/// The Island's surface height for a workspaces list heading to `list_h` on
+/// an output `output_h` tall (logical px): [`BASE_SURFACE_H`] unless the
+/// list needs more, then the list's height and [`SURFACE_SLACK`] under
+/// [`WINDOW_TOP`], at most [`LIST_ROOM_SHARE`] of the output, plus the
+/// bottom margin. An output that has not said its height (or a non-finite
+/// height) keeps the base.
+pub fn surface_for(list_h: f32, output_h: f32) -> f32 {
+    if !output_h.is_finite() || output_h <= 0.0 || !list_h.is_finite() {
+        return BASE_SURFACE_H;
+    }
+    let room = (LIST_ROOM_SHARE * output_h).floor();
+    let wanted = (WINDOW_TOP + (list_h + SURFACE_SLACK).min(room) + PAGE_MARGIN).ceil();
+    wanted.max(BASE_SURFACE_H)
 }
 
 /// Where the window lands: `body` is the body's size, `capsule` the
@@ -357,5 +374,16 @@ mod tests {
         let growing = r(1544.0, 14.0, 360.0, 300.0);
         assert_eq!(hit(growing, 1600.0, 30.0), Hit::Outside);
         assert_eq!(hit(growing, 1600.0, 100.0), Hit::Body);
+    }
+
+    #[test]
+    fn the_surface_grows_only_past_its_room() {
+        assert_eq!(surface_for(400.0, 1440.0), 560.0);
+        assert_eq!(surface_for(638.0, 1440.0), 752.0);
+        assert_eq!(surface_for(1200.0, 1440.0), 1072.0);
+        assert_eq!(surface_for(900.0, 1080.0), 820.0);
+        assert_eq!(surface_for(638.0, 0.0), 560.0);
+        assert_eq!(surface_for(f32::NAN, 1440.0), 560.0);
+        assert_eq!(surface_for(638.0, f32::INFINITY), 560.0);
     }
 }

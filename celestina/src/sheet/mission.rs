@@ -9,7 +9,6 @@
 //! the body only draws the pictures, the Island owns them.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use celestina_paint::{Painter, PixmapId, Role, TextStyle, Theme, Weight};
@@ -28,6 +27,7 @@ use crate::{
     launcher::view::fit_end,
     pieces::workspaces,
     sheet::{
+        shots::{self, ShotHolder},
         subtitle::{subtitle, SUBTITLE_H},
         workspaces::window_icon,
         BodyOutcome, Measure,
@@ -75,9 +75,6 @@ const FOCUS_STROKE_W: f32 = 1.5;
 /// How far beyond a tile its keyboard focus ring reaches: half the gap
 /// between tiles, clear of the caption and of the focused window's outline.
 const FOCUS_RING_OUTSET: f32 = 4.0;
-
-/// The next [`MissionBody::opening`]: 0 is none.
-static NEXT_OPENING: AtomicU64 = AtomicU64::new(1);
 
 /// A window's picture as a tile draws it: the texture and its size in
 /// pixels.
@@ -484,7 +481,7 @@ impl MissionBody {
             titles: Vec::new(),
             uncut: true,
             hovered: None,
-            opening: NEXT_OPENING.fetch_add(1, Ordering::Relaxed),
+            opening: shots::next_opening(),
             shots: Shots::new(),
             tree: Tree::new(reduced, theme),
             input: Interaction::new(),
@@ -768,6 +765,33 @@ impl MissionBody {
 
     pub(super) fn is_animating(&self, now: Instant) -> bool {
         self.tree.is_animating(now)
+    }
+}
+
+/// Mission control always wants the pictures of its tiles.
+impl ShotHolder for MissionBody {
+    fn opening(&self) -> u64 {
+        MissionBody::opening(self)
+    }
+
+    fn ready(&self, _now: Instant) -> bool {
+        true
+    }
+
+    fn wishes(&self, dpr: f32) -> Vec<ShotWish> {
+        MissionBody::wishes(self, dpr)
+    }
+
+    fn set_shot(&mut self, window: u64, shot: Shot, now: Instant) -> bool {
+        MissionBody::set_shot(self, window, shot, now)
+    }
+
+    fn take_gone_shots(&mut self, now: Instant) -> Vec<u64> {
+        MissionBody::take_gone_shots(self, now)
+    }
+
+    fn clear_shots(&mut self, now: Instant) {
+        MissionBody::clear_shots(self, now);
     }
 }
 

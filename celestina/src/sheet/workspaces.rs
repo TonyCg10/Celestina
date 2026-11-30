@@ -4,20 +4,42 @@
 
 use celestina_paint::{IconKey, Role, Theme, Weight};
 use celestina_ui::{view, Key, View, ViewKind};
+use taffy::{AlignItems, JustifyContent};
 
 use crate::{
     copy,
     island::{
         view::{centred, text_style},
-        workspaces::{window_order, Row},
+        workspaces::{window_order, MissionWindow, Row},
     },
     pieces::workspaces,
     providers::niri::Window,
-    sheet::subtitle::{subtitle, SUBTITLE_H},
+    sheet::{
+        mission::Shots,
+        spread::{Place, CARD_H, CARD_W},
+        subtitle::{subtitle, SUBTITLE_H},
+    },
 };
 
 /// The list's width, logical px.
 pub const LIST_W: f32 = 240.0;
+/// The list's width with a row unfolded and its card at full height.
+pub const WIDE_W: f32 = 780.0;
+/// The gap between an unfolded row's header and its card.
+pub const CARD_GAP: f32 = 4.0;
+/// A title pill's height, its side padding, its gap under the picture, the
+/// icon in it, and the gap between the icon and the title.
+pub const PILL_H: f32 = 18.0;
+pub const PILL_PAD: f32 = 8.0;
+pub const PILL_GAP: f32 = 4.0;
+pub const PILL_ICON: f32 = 14.0;
+pub const PILL_ICON_GAP: f32 = 6.0;
+/// The application icon in a picture that has no picture yet.
+const PICTURE_ICON: f32 = 24.0;
+/// The focused picture's outline, and the keyboard ring's distance from the
+/// tile.
+const FOCUS_STROKE_W: f32 = 1.5;
+const FOCUS_RING_OUTSET: f32 = 4.0;
 /// A row's height.
 pub const ROW_H: f32 = 40.0;
 /// The padding around the rows (the session menu's `sm`), and above the
@@ -55,6 +77,66 @@ pub fn row_key(id: u64) -> Key {
     Key::indexed("ws-row", id)
 }
 
+/// The column holding the row of workspace `id` and, open, its card.
+#[must_use]
+pub fn item_key(id: u64) -> Key {
+    Key::indexed("ws-item", id)
+}
+
+/// The card of the unfolded row of workspace `id`.
+#[must_use]
+pub fn card_key(id: u64) -> Key {
+    Key::indexed("ws-card", id)
+}
+
+/// What the card of workspace `id` holds: painted apart from the list.
+#[must_use]
+pub fn card_content_key(id: u64) -> Key {
+    Key::indexed("ws-card-in", id)
+}
+
+/// The count of windows at the end of the open row of workspace `id`.
+#[must_use]
+pub fn count_key(id: u64) -> Key {
+    Key::indexed("ws-count", id)
+}
+
+/// The tile of `window`: its picture and its pill.
+#[must_use]
+pub fn tile_key(window: u64) -> Key {
+    Key::indexed("ws-win", window)
+}
+
+/// The picture box of `window`.
+#[must_use]
+pub fn picture_key(window: u64) -> Key {
+    Key::indexed("ws-pic", window)
+}
+
+/// The picture of `window` in its picture box.
+#[must_use]
+pub fn shot_key(window: u64) -> Key {
+    Key::indexed("ws-shot", window)
+}
+
+/// What lies over the picture of `window`: the hover and the outline.
+#[must_use]
+pub fn shot_over_key(window: u64) -> Key {
+    Key::indexed("ws-shot-over", window)
+}
+
+/// The title pill of `window`.
+#[must_use]
+pub fn pill_key(window: u64) -> Key {
+    Key::indexed("ws-pill", window)
+}
+
+/// The title in the pill of `window`.
+#[must_use]
+pub fn pill_title_key(window: u64) -> Key {
+    Key::indexed("ws-pill-title", window)
+}
+
 /// The list's size for `rows` workspaces, logical px: the subtitle, the
 /// rows, the gap after each of them and the padding.
 #[must_use]
@@ -63,9 +145,77 @@ pub fn list_size(rows: usize) -> (f32, f32) {
     (LIST_W, TOP_PAD + PAD + SUBTITLE_H + n * ROW_H + n * ROW_GAP)
 }
 
-/// The list: one row per entry of `rows`, in the order given.
+/// The top of the item of the row at `pos`, and the item's left edge, in the
+/// list's coordinates: the rows above it carry no card.
 #[must_use]
-pub fn workspaces_view(theme: &Theme, rows: &[Row], windows: &[Window]) -> View {
+pub fn item_origin(pos: usize) -> (f32, f32) {
+    (
+        PAD,
+        TOP_PAD + SUBTITLE_H + ROW_GAP + pos as f32 * (ROW_H + ROW_GAP),
+    )
+}
+
+/// How far an item's header and card edges sit inside the list.
+pub const ITEM_INSET: f32 = PAD;
+
+/// [`list_size`] with a card `card` tall (its box height now) under a row:
+/// the list widens with the card on the card's own spring, so `card` may pass
+/// [`CARD_H`] in the overshoot. Without a card it is [`list_size`].
+#[must_use]
+pub fn list_size_with(rows: usize, card: Option<f32>) -> (f32, f32) {
+    let (w, h) = list_size(rows);
+    match card {
+        Some(card) => (w + (WIDE_W - w) * (card / CARD_H), h + CARD_GAP + card),
+        None => (w, h),
+    }
+}
+
+/// The row of workspace `workspace` unfolded: what its card shows now.
+pub struct Unfolded<'a> {
+    /// The open row's workspace.
+    pub workspace: u64,
+    /// How many windows the workspace holds, the ones without a picture
+    /// included.
+    pub count: usize,
+    /// The workspace's windows in the list's order.
+    pub windows: &'a [MissionWindow],
+    /// Where the pictures go, in the card's coordinates.
+    pub places: &'a [Place],
+    /// The title shown in each place's pill, in the places' order.
+    pub titles: &'a [String],
+    /// The card's box height now.
+    pub box_h: f32,
+    /// The card content's opacity and blur now: the painter's, the view does
+    /// not draw them.
+    pub content: (f32, f32),
+    /// The window whose picture is under the pointer.
+    pub hovered: Option<u64>,
+    /// The pictures of the windows that have one.
+    pub shots: &'a Shots,
+}
+
+/// The list: one row per entry of `rows`, in the order given. With a row
+/// `unfolded`, the list is as wide as its card asks, every row sits in its
+/// own column, and the open row gains its window count and its card.
+#[must_use]
+pub fn workspaces_view(
+    theme: &Theme,
+    rows: &[Row],
+    windows: &[Window],
+    unfolded: Option<&Unfolded<'_>>,
+) -> View {
+    let list = plain_view(theme, rows, windows);
+    match unfolded {
+        Some(open) => {
+            let ids: Vec<u64> = rows.iter().map(|row| row.id).collect();
+            unfold_view(theme, list, &ids, open)
+        }
+        None => list,
+    }
+}
+
+/// The list with no row unfolded.
+fn plain_view(theme: &Theme, rows: &[Row], windows: &[Window]) -> View {
     let mut list = view::col(list_key())
         .width(LIST_W)
         .padding_sides(TOP_PAD, PAD, PAD)
@@ -80,6 +230,159 @@ pub fn workspaces_view(theme: &Theme, rows: &[Row], windows: &[Window]) -> View 
         list = list.child(row_view(theme, row, windows));
     }
     list
+}
+
+/// `list` (a [`workspaces_view`] with nothing unfolded, one row for each of
+/// `ids`) with `open`'s row unfolded: the width follows the card, each row is
+/// wrapped in its column, and the open one gets the count at the end of its
+/// header and its card under it.
+#[must_use]
+pub fn unfold_view(theme: &Theme, list: View, ids: &[u64], open: &Unfolded<'_>) -> View {
+    graft(theme, list, ids, Some(open))
+}
+
+/// `list` with each row wrapped in its [`item_key`] column and nothing else
+/// changed: what a body shows while no row is unfolded, so a row keeps its
+/// node (its focus, its hover) when a card unfolds under it.
+#[must_use]
+pub fn itemised(theme: &Theme, list: View, ids: &[u64]) -> View {
+    graft(theme, list, ids, None)
+}
+
+fn graft(theme: &Theme, mut list: View, ids: &[u64], open: Option<&Unfolded<'_>>) -> View {
+    if let Some(open) = open {
+        list = list.width(list_size_with(ids.len(), Some(open.box_h)).0);
+    }
+    let children = std::mem::take(&mut list.children);
+    for child in children {
+        let Some(id) = ids.iter().copied().find(|&id| row_key(id) == child.key) else {
+            list.children.push(child);
+            continue;
+        };
+        let mut item = view::col(item_key(id)).gap(CARD_GAP);
+        match open.filter(|open| open.workspace == id) {
+            Some(open) => {
+                item = item
+                    .child(with_count(theme, child, id, open.count))
+                    .child(card_view(theme, open));
+            }
+            None => item = item.child(child),
+        }
+        list.children.push(item);
+    }
+    list
+}
+
+/// The header of the open row with `count` windows at its end.
+fn with_count(theme: &Theme, header: View, id: u64, count: usize) -> View {
+    header
+        .child(view::row(Key::indexed("ws-spacer", id)).grow())
+        .child(view::text(
+            count_key(id),
+            &copy::window_count(count),
+            text_style(
+                theme.type_scale.caption,
+                Weight::Regular,
+                true,
+                Role::TextLo,
+            ),
+        ))
+}
+
+/// The card: a clipped box holding one tile for each place.
+fn card_view(theme: &Theme, open: &Unfolded<'_>) -> View {
+    let mut content = view::col(card_content_key(open.workspace))
+        .size(CARD_W, CARD_H)
+        .absolute(0.0, 0.0);
+    for (place, title) in open.places.iter().zip(open.titles) {
+        let Some(window) = open.windows.iter().find(|w| w.id == place.window) else {
+            continue;
+        };
+        content = content.child(tile_view(theme, window, place, title, open));
+    }
+    view::col(card_key(open.workspace))
+        .height(open.box_h)
+        .radius(theme.radius_md)
+        .fill(Role::ControlFill)
+        .clip()
+        .at_once()
+        .child(content)
+}
+
+/// A window's tile: its picture box and, under it, the title pill.
+fn tile_view(
+    theme: &Theme,
+    window: &MissionWindow,
+    place: &Place,
+    title: &str,
+    open: &Unfolded<'_>,
+) -> View {
+    let hovered = open.hovered == Some(window.id);
+    let rect = place.rect;
+    let fill = if hovered {
+        Role::ControlHover
+    } else {
+        Role::ControlFill
+    };
+    let mut picture = centred(view::row(picture_key(window.id)))
+        .size(rect.w, rect.h)
+        .radius(theme.radius_sm)
+        .fill(fill)
+        .child(window_icon(
+            Key::indexed("ws-pic-icon", window.id),
+            window.icon.as_deref(),
+            PICTURE_ICON,
+        ));
+    picture.style.justify_content = JustifyContent::CENTER;
+    if window.focused {
+        picture = picture.stroke(Role::Accent).stroke_width(FOCUS_STROKE_W);
+    }
+    if let Some(shot) = open.shots.get(&window.id) {
+        let image = view::picture(shot_key(window.id), shot.id, shot.size, theme.radius_sm);
+        let mut over = view::row(shot_over_key(window.id)).radius(theme.radius_sm);
+        if hovered {
+            over = over.fill(Role::ControlFill);
+        }
+        if window.focused {
+            over = over.stroke(Role::Accent).stroke_width(FOCUS_STROKE_W);
+        }
+        picture = picture
+            .children([image, over].map(|v| v.size(rect.w, rect.h).absolute(0.0, 0.0).at_once()));
+    }
+    let mut pill = centred(view::row(pill_key(window.id)))
+        .height(PILL_H)
+        .padding_xy(PILL_PAD, 0.0)
+        .gap(PILL_ICON_GAP)
+        .radius(theme.radius_sm)
+        .fill(Role::Scrim)
+        .child(window_icon(
+            Key::indexed("ws-pill-icon", window.id),
+            window.icon.as_deref(),
+            PILL_ICON,
+        ))
+        .child(view::text(
+            pill_title_key(window.id),
+            title,
+            text_style(
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                false,
+                Role::TextHi,
+            ),
+        ));
+    pill.style.max_size.width = taffy::LengthPercentageAuto::length(rect.w);
+    let mut tile = view::col(tile_key(window.id))
+        .width(rect.w)
+        .gap(PILL_GAP)
+        .radius(theme.radius_sm)
+        .interactive()
+        .focusable()
+        .ring_outside(FOCUS_RING_OUTSET)
+        .absolute(rect.x, rect.y)
+        .child(picture)
+        .child(pill);
+    tile.style.align_items = AlignItems::CENTER;
+    tile
 }
 
 fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
@@ -239,7 +542,7 @@ mod tests {
             row(7, 7, None, false),
             row(9, 8, Some("Code"), false),
         ];
-        let v = workspaces_view(&Theme::dark(), &rows, &[]);
+        let v = workspaces_view(&Theme::dark(), &rows, &[], None);
         let width = |id: u64| {
             find(&v, &Key::indexed("ws-row-label", id))
                 .map(|l| l.style.size.width)
@@ -259,7 +562,7 @@ mod tests {
             row(3, 2, Some("web"), true),
             row(9, 3, None, false),
         ];
-        let v = workspaces_view(&theme, &rows, &[]);
+        let v = workspaces_view(&theme, &rows, &[], None);
         let keys: Vec<Key> = v.children.iter().map(|c| c.key).collect();
         assert_eq!(
             keys,
@@ -289,7 +592,7 @@ mod tests {
         // A number takes 18 px, the name its own width.
         assert_eq!(rect(Key::indexed("ws-row-label", 7)).w, 18.0);
         assert_eq!(rect(Key::indexed("ws-row-label", 3)).w, 21.0);
-        let row_view = find(&workspaces_view(&theme, &rows, &[]), &row_key(7)).expect("row");
+        let row_view = find(&workspaces_view(&theme, &rows, &[], None), &row_key(7)).expect("row");
         assert!(row_view.interactive && row_view.focusable);
         assert_eq!(
             text_of(&row_view.children[0]).map(|t| t.0),
@@ -308,7 +611,7 @@ mod tests {
             win(9, 2, Some((1, 1)), None),
         ];
         let theme = Theme::dark();
-        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows);
+        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows, None);
         assert_eq!(icon_ids(&v, 1), [2, 3, 4, 1, 5]);
         let icon = |id| find(&v, &Key::indexed("ws-icon", id)).expect("icon").kind;
         assert!(matches!(
@@ -331,13 +634,13 @@ mod tests {
             .map(|i| win(i, 1, Some((i as u16, 1)), None))
             .collect();
         let theme = Theme::dark();
-        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows);
+        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows, None);
         assert_eq!(icon_ids(&v, 1), (1..=6).collect::<Vec<u64>>());
         let more = find(&v, &Key::indexed("ws-row-more", 1)).expect("+N");
         let (text, style) = text_of(&more).expect("text");
         assert_eq!((text.as_str(), style.role), ("+5", Role::TextLo));
         // Exactly six windows: no `+N`.
-        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows[..6]);
+        let v = workspaces_view(&theme, &[row(1, 1, None, false)], &windows[..6], None);
         assert!(find(&v, &Key::indexed("ws-row-more", 1)).is_none());
     }
 
@@ -348,7 +651,7 @@ mod tests {
         long.named = true;
         long.text = "a very long workspace name indeed".to_owned();
         let windows = [win(1, 1, Some((1, 1)), None)];
-        let v = workspaces_view(&theme, &[long], &windows);
+        let v = workspaces_view(&theme, &[long], &windows, None);
         let label = find(&v, &Key::indexed("ws-row-label", 1)).expect("label");
         let (text, _) = text_of(&label).expect("text");
         assert_eq!(text.chars().count(), MAX_NAME_GRAPHEMES);
@@ -368,6 +671,7 @@ mod tests {
             &theme,
             &[row(1, 1, None, false), row(2, 2, None, false)],
             &windows,
+            None,
         );
         let (text, style) =
             text_of(&find(&v, &Key::indexed("ws-row-empty", 1)).expect("empty")).expect("text");
@@ -383,7 +687,7 @@ mod tests {
     fn the_current_row_has_the_accent_soft_fill_border_and_label() {
         let theme = Theme::dark();
         let rows = [row(1, 1, None, false), row(2, 2, None, true)];
-        let v = workspaces_view(&theme, &rows, &[]);
+        let v = workspaces_view(&theme, &rows, &[], None);
         let current = find(&v, &row_key(2)).expect("row");
         assert!(matches!(
             current.kind,
@@ -410,5 +714,358 @@ mod tests {
         ));
         let label = text_of(&other.children[0]).expect("label");
         assert_eq!(label.1.role, Role::TextLo);
+    }
+
+    // ---- the unfolded row (CEL-D-027) ----
+
+    use celestina_paint::PixmapId;
+
+    use crate::sheet::{mission::Shot, spread::spread};
+
+    fn mwin(id: u64, size: (i32, i32), focused: bool) -> MissionWindow {
+        MissionWindow {
+            id,
+            title: format!("window {id}"),
+            icon: None,
+            focused,
+            size,
+        }
+    }
+
+    fn six_rows() -> Vec<Row> {
+        (1..=6).map(|i| row(i, i as u8, None, i == 1)).collect()
+    }
+
+    /// Six rows with row 1 open on `windows`, its box `box_h` tall.
+    fn open_view(
+        windows: &[MissionWindow],
+        box_h: f32,
+        hovered: Option<u64>,
+        shots: &Shots,
+    ) -> View {
+        let sizes: Vec<(u64, (i32, i32))> = windows.iter().map(|w| (w.id, w.size)).collect();
+        let places = spread(&sizes, (CARD_W, CARD_H)).places;
+        let titles: Vec<String> = places
+            .iter()
+            .filter_map(|p| windows.iter().find(|w| w.id == p.window))
+            .map(|w| w.title.clone())
+            .collect();
+        let open = Unfolded {
+            workspace: 1,
+            count: windows.len(),
+            windows,
+            places: &places,
+            titles: &titles,
+            box_h,
+            content: (1.0, 0.0),
+            hovered,
+            shots,
+        };
+        workspaces_view(&Theme::dark(), &six_rows(), &[], Some(&open))
+    }
+
+    fn three() -> Vec<MissionWindow> {
+        vec![
+            mwin(10, (1600, 1000), true),
+            mwin(11, (800, 1000), false),
+            mwin(12, (1200, 700), false),
+        ]
+    }
+
+    fn rect_in(tree: &Tree, key: Key) -> celestina_paint::Rect {
+        tree.rect(tree.node_by_key(key).expect("node"))
+    }
+
+    fn laid_out(v: View) -> Tree {
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(v, Instant::now());
+        tree.layout_measured((780.0, 2000.0), |s: &str, _: &TextStyle, _| {
+            (7.0 * s.chars().count() as f32, 16.0)
+        });
+        tree
+    }
+
+    fn paint_of(v: &View) -> (Option<Role>, Option<Role>, f32, f32) {
+        match v.kind {
+            ViewKind::Box {
+                fill,
+                stroke,
+                stroke_width,
+                radius,
+                ..
+            } => (fill, stroke, stroke_width, radius),
+            ref other => panic!("not a box: {other:?}"),
+        }
+    }
+
+    fn sized(v: &View, w: f32, h: f32) -> bool {
+        v.style.size.width == taffy::Dimension::length(w)
+            && v.style.size.height == taffy::Dimension::length(h)
+    }
+
+    #[test]
+    fn without_an_open_row_the_list_is_todays() {
+        let theme = Theme::dark();
+        let rows = six_rows();
+        let v = workspaces_view(&theme, &rows, &[], None);
+        assert!(sized(&v, LIST_W, 0.0) || v.style.size.width == taffy::Dimension::length(LIST_W));
+        assert!(find(&v, &item_key(1)).is_none() && find(&v, &card_key(1)).is_none());
+        let keys: Vec<Key> = v.children.iter().skip(1).map(|c| c.key).collect();
+        let want: Vec<Key> = rows.iter().map(|r| row_key(r.id)).collect();
+        assert_eq!(keys, want, "the rows are the list's own children");
+    }
+
+    #[test]
+    fn an_open_row_widens_the_list_and_counts_its_windows() {
+        let theme = Theme::dark();
+        let v = open_view(&three(), 330.0, None, &Shots::new());
+        let tree = laid_out(v);
+        let root = rect_in(&tree, list_key());
+        assert_eq!((root.w, root.h), (780.0, 638.0));
+        let header = rect_in(&tree, row_key(1));
+        let card = rect_in(&tree, card_key(1));
+        assert_eq!(
+            (card.y, card.w, card.h),
+            (header.y + ROW_H + CARD_GAP, 764.0, 330.0)
+        );
+        let v = open_view(&three(), 330.0, None, &Shots::new());
+        let count = find(&v, &count_key(1)).expect("count");
+        let (text, style) = text_of(&count).expect("text");
+        assert_eq!(text, copy::window_count(3));
+        assert_eq!(
+            (style.size, style.role, style.weight, style.tabular),
+            (
+                theme.type_scale.caption,
+                Role::TextLo,
+                Weight::Regular,
+                true
+            )
+        );
+        for other in 2..=6 {
+            assert!(find(&v, &count_key(other)).is_none());
+        }
+        assert_eq!(
+            paint_of(&find(&v, &card_key(1)).expect("card")),
+            (Some(Role::ControlFill), None, 1.0, theme.radius_md)
+        );
+        assert!(find(&v, &card_key(1)).expect("card").clip);
+        // The count sits at the header's end, after the icons.
+        let count_rect = rect_in(&tree, count_key(1));
+        assert!((count_rect.x + count_rect.w) > header.x + header.w - 20.0);
+        // The item of an open row is its header and its card.
+        let item = find(&v, &item_key(1)).expect("item");
+        let keys: Vec<Key> = item.children.iter().map(|c| c.key).collect();
+        assert_eq!(keys, [row_key(1), card_key(1)]);
+    }
+
+    #[test]
+    fn the_width_follows_the_card() {
+        assert_eq!(list_size_with(6, Some(165.0)).0, 510.0);
+        assert_eq!(list_size_with(6, Some(0.0)).0, 240.0);
+        assert_eq!(list_size_with(6, Some(330.0)), (780.0, 638.0));
+        assert_eq!(list_size_with(6, None), list_size(6));
+        assert!(list_size_with(6, Some(360.0)).0 > 780.0);
+    }
+
+    #[test]
+    fn a_picture_waits_with_its_icon_then_shows_its_shot() {
+        let theme = Theme::dark();
+        let windows = three();
+        let v = open_view(&windows, 330.0, None, &Shots::new());
+        let sizes: Vec<(u64, (i32, i32))> = windows.iter().map(|w| (w.id, w.size)).collect();
+        let places = spread(&sizes, (CARD_W, CARD_H)).places;
+        let place = places[1];
+        let picture = find(&v, &picture_key(11)).expect("picture");
+        assert!(sized(&picture, place.rect.w, place.rect.h));
+        assert_eq!(
+            paint_of(&picture),
+            (Some(Role::ControlFill), None, 1.0, theme.radius_sm)
+        );
+        assert_eq!(picture.children.len(), 1);
+        assert!(matches!(
+            picture.children[0].kind,
+            ViewKind::Icon { size, .. } if size == 24.0
+        ));
+        assert!(find(&v, &shot_key(11)).is_none());
+
+        let shots = Shots::from([(
+            11,
+            Shot {
+                id: PixmapId(7),
+                size: (640, 512),
+            },
+        )]);
+        let v = open_view(&windows, 330.0, None, &shots);
+        let picture = find(&v, &picture_key(11)).expect("picture");
+        let keys: Vec<Key> = picture.children.iter().map(|c| c.key).collect();
+        assert_eq!(
+            keys,
+            [
+                Key::indexed("ws-pic-icon", 11),
+                shot_key(11),
+                shot_over_key(11)
+            ]
+        );
+        for key in [shot_key(11), shot_over_key(11)] {
+            let n = find(&v, &key).expect("node");
+            assert!(sized(&n, place.rect.w, place.rect.h));
+            assert_eq!(n.style.position, taffy::Position::Absolute);
+            assert!(n.at_once && !n.interactive && !n.focusable);
+        }
+        assert!(matches!(
+            find(&v, &shot_key(11)).expect("shot").kind,
+            ViewKind::Picture { id: PixmapId(7), size: (640, 512), radius } if radius == theme.radius_sm
+        ));
+    }
+
+    #[test]
+    fn a_tile_is_a_focusable_column_at_its_place() {
+        let theme = Theme::dark();
+        let windows = three();
+        let v = open_view(&windows, 330.0, None, &Shots::new());
+        let sizes: Vec<(u64, (i32, i32))> = windows.iter().map(|w| (w.id, w.size)).collect();
+        let place = spread(&sizes, (CARD_W, CARD_H)).places[0];
+        let tile = find(&v, &tile_key(10)).expect("tile");
+        assert!(tile.interactive && tile.focusable);
+        assert_eq!(tile.style.position, taffy::Position::Absolute);
+        assert_eq!(
+            tile.style.inset.left,
+            taffy::LengthPercentageAuto::length(place.rect.x)
+        );
+        assert_eq!(
+            tile.style.inset.top,
+            taffy::LengthPercentageAuto::length(place.rect.y)
+        );
+        assert_eq!(
+            tile.style.size.width,
+            taffy::Dimension::length(place.rect.w)
+        );
+        assert_eq!(paint_of(&tile).3, theme.radius_sm);
+        let content = find(&v, &card_content_key(1)).expect("content");
+        assert!(sized(&content, CARD_W, CARD_H));
+        assert_eq!(content.style.position, taffy::Position::Absolute);
+    }
+
+    #[test]
+    fn the_focused_picture_is_outlined_and_the_hovered_one_lightens() {
+        let theme = Theme::dark();
+        let v = open_view(&three(), 330.0, Some(11), &Shots::new());
+        assert_eq!(
+            paint_of(&find(&v, &picture_key(10)).expect("focused")),
+            (
+                Some(Role::ControlFill),
+                Some(Role::Accent),
+                1.5,
+                theme.radius_sm
+            )
+        );
+        assert_eq!(
+            paint_of(&find(&v, &picture_key(11)).expect("hovered")),
+            (Some(Role::ControlHover), None, 1.0, theme.radius_sm)
+        );
+        assert_eq!(
+            paint_of(&find(&v, &picture_key(12)).expect("plain")).0,
+            Some(Role::ControlFill)
+        );
+        let shots = Shots::from([(
+            11,
+            Shot {
+                id: PixmapId(7),
+                size: (8, 8),
+            },
+        )]);
+        let v = open_view(&three(), 330.0, Some(11), &shots);
+        assert_eq!(
+            paint_of(&find(&v, &shot_over_key(11)).expect("over")),
+            (Some(Role::ControlFill), None, 1.0, theme.radius_sm)
+        );
+    }
+
+    #[test]
+    fn a_pill_holds_the_icon_and_the_title_under_the_picture() {
+        let theme = Theme::dark();
+        let v = open_view(&three(), 330.0, None, &Shots::new());
+        let tree = laid_out(v.clone());
+        let picture = rect_in(&tree, picture_key(11));
+        let pill = rect_in(&tree, pill_key(11));
+        assert_eq!(pill.h, PILL_H);
+        assert_eq!(pill.y, picture.y + picture.h + PILL_GAP);
+        assert!(pill.w <= picture.w + 0.01);
+        assert!(
+            (pill.x + pill.w / 2.0 - (picture.x + picture.w / 2.0)).abs() <= 1.0,
+            "{pill:?} {picture:?}"
+        );
+        let node = find(&v, &pill_key(11)).expect("pill");
+        assert_eq!(
+            paint_of(&node),
+            (Some(Role::Scrim), None, 1.0, theme.radius_sm)
+        );
+        assert_eq!(
+            node.style.max_size.width,
+            taffy::LengthPercentageAuto::length(picture.w)
+        );
+        assert_eq!(
+            node.style.padding.left,
+            taffy::LengthPercentage::length(PILL_PAD)
+        );
+        assert_eq!(
+            node.style.gap.width,
+            taffy::LengthPercentage::length(PILL_ICON_GAP)
+        );
+        let (text, style) = text_of(&find(&v, &pill_title_key(11)).expect("title")).expect("text");
+        assert_eq!(text, "window 11");
+        assert_eq!(
+            (style.size, style.weight, style.role),
+            (
+                theme.type_scale.row_secondary,
+                Weight::Regular,
+                Role::TextHi
+            )
+        );
+        assert!(matches!(
+            node.children[0].kind,
+            ViewKind::Icon { size, .. } if size == PILL_ICON
+        ));
+    }
+
+    #[test]
+    fn the_count_says_the_real_total_past_twelve() {
+        let windows: Vec<MissionWindow> = (1..=13).map(|i| mwin(i, (1600, 1000), i == 1)).collect();
+        let sizes: Vec<(u64, (i32, i32))> = windows.iter().map(|w| (w.id, w.size)).collect();
+        let places = spread(&sizes, (CARD_W, CARD_H)).places;
+        assert_eq!(places.len(), 12);
+        let titles: Vec<String> = places.iter().map(|p| format!("t{}", p.window)).collect();
+        let open = Unfolded {
+            workspace: 1,
+            count: 13,
+            windows: &windows,
+            places: &places,
+            titles: &titles,
+            box_h: 330.0,
+            content: (1.0, 0.0),
+            hovered: None,
+            shots: &Shots::new(),
+        };
+        let v = workspaces_view(&Theme::dark(), &six_rows(), &[], Some(&open));
+        let tiles = find(&v, &card_content_key(1))
+            .expect("content")
+            .children
+            .len();
+        assert_eq!(tiles, 12);
+        let (text, _) = text_of(&find(&v, &count_key(1)).expect("count")).expect("text");
+        assert_eq!(text, copy::window_count(13));
+    }
+
+    #[test]
+    fn the_item_origin_is_where_the_laid_out_item_is() {
+        let tree = laid_out(open_view(&three(), 330.0, None, &Shots::new()));
+        // The rows above the open one carry no card; here it is the first.
+        let item = rect_in(&tree, item_key(1));
+        assert_eq!((item.x, item.y), item_origin(0));
+        let tree = laid_out(workspaces_view(&Theme::dark(), &six_rows(), &[], None));
+        for pos in 0..6 {
+            let row = rect_in(&tree, row_key(pos as u64 + 1));
+            assert_eq!((row.x, row.y), item_origin(pos), "row {pos}");
+        }
     }
 }
