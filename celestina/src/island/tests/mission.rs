@@ -23,6 +23,7 @@ use crate::{
 };
 
 const TAB_KEY: u32 = 0xff09;
+const SHIFT_TAB_KEY: u32 = 0xfe20;
 const ENTER_KEY: u32 = 0xff0d;
 
 fn piece() -> Key {
@@ -363,8 +364,9 @@ fn windows_update_in_place_and_the_last_one_closes_it() {
     assert!(!island.sheets.is_open() && !island.sheets.has_queued());
 }
 
-#[test]
-fn a_tall_mission_control_scrolls() {
+/// Mission control with six workspaces of seven windows, taller than its
+/// window, open and settled.
+fn tall() -> (Island, Instant) {
     let (mut island, t0) = bar_island(1920.0);
     let mut m = model("DP-1", 2);
     m.workspaces = (1..=6).map(celestina_shell_workspace).collect();
@@ -375,6 +377,83 @@ fn a_tall_mission_control_scrolls() {
         .collect();
     set_model(&mut island, m);
     let t = click_piece(&mut island, BTN_RIGHT, t0);
+    (island, t)
+}
+
+/// Whether the tile of `window` and its focus ring lie inside the window.
+fn in_view(island: &Island, window: u64, t: Instant) -> bool {
+    let sheet = shown_rect(island, t);
+    let Some(anchor) = island.sheet_anchor(t) else {
+        panic!("no anchor");
+    };
+    let Some(tile) = island.sheets.body_rect(tile_key(window), &anchor) else {
+        panic!("no tile of window {window}");
+    };
+    tile.y - 4.0 >= sheet.y && tile.y + tile.h + 4.0 <= sheet.y + sheet.h
+}
+
+#[test]
+fn the_menu_follows_the_keyboard_focus() {
+    let (mut island, t) = tall();
+    let ids: Vec<u64> = rows_of(&island)
+        .iter()
+        .flat_map(|row| &row.windows)
+        .map(|window| window.id)
+        .collect();
+    let last = ids[ids.len() - 1];
+    assert!(!in_view(&island, last, t), "the last tile starts below");
+    for &id in &ids {
+        feed(&mut island, key_event(TAB_KEY), t);
+        assert_eq!(island.sheets.body_focused_key(), Some(tile_key(id)));
+        assert!(in_view(&island, id, t), "Tab to {id}");
+    }
+    // Round to the first: the top again, the subtitle with it.
+    feed(&mut island, key_event(TAB_KEY), t);
+    assert!(in_view(&island, ids[0], t));
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    // And backwards, from the end up.
+    for &id in ids.iter().rev() {
+        feed(&mut island, key_event(SHIFT_TAB_KEY), t);
+        assert_eq!(island.sheets.body_focused_key(), Some(tile_key(id)));
+        assert!(in_view(&island, id, t), "Shift+Tab to {id}");
+    }
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+}
+
+#[test]
+fn only_a_change_of_focus_moves_the_menu() {
+    let (mut island, t) = tall();
+    feed(&mut island, key_event(TAB_KEY), t);
+    let Some(anchor) = island.sheet_anchor(t) else {
+        panic!("no anchor");
+    };
+    let over = centre(shown_rect(&island, t));
+    let wheel = InputEvent::Axis {
+        x: over.0,
+        y: over.1,
+        horizontal: 0.0,
+        vertical: 600.0,
+    };
+    feed(&mut island, wheel, t);
+    let scrolled = island.sheets.scroll().offset();
+    assert!(scrolled > 0.0 && island.sheets.body_overflows(&anchor));
+    // The focus stays on the first tile, out of view: neither the pointer
+    // nor a key that moves no focus brings it back.
+    feed(
+        &mut island,
+        InputEvent::PointerMotion {
+            x: over.0,
+            y: over.1,
+        },
+        t,
+    );
+    feed(&mut island, key_event(0x0061), t);
+    assert_eq!(island.sheets.scroll().offset(), scrolled);
+}
+
+#[test]
+fn a_tall_mission_control_scrolls() {
+    let (island, t) = tall();
     let size = island.size;
     assert_eq!(shown_rect(&island, t).h, geometry::max_height(size));
     let Some(anchor) = island.sheet_anchor(t) else {

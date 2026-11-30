@@ -2454,4 +2454,7 @@ None has been run and none is closed by an agent.
   the next pointer event, and the keyboard focus ring crosses a tile's caption
 - **Note:** since `CEL-D-025` the keyboard focus ring goes around the whole
   tile ([evidence](docs/evidence/2026-11-29-cel-d-025-tile-focus-ring.md)). In
-  step 7, check that it cuts neither the picture nor the caption
+  step 7, check that it cuts neither the picture nor the caption. Since
+  `CEL-D-026` a menu that scrolls follows the keyboard focus
+  ([evidence](docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll.md)): with
+  the menu of step 6, Tab to the last tile and once more

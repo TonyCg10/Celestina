@@ -1,0 +1,27 @@
+# CEL-D-026 exact change inventory
+
+Base revision	b1900a2236e872eb5aa804fe607b284e150ef8d3
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll/follow-1.5.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-026.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	c7cccfbec6c859cb89cf8703324f5f525210227486a3cab616b0d83339efd70a	celestina/Cargo.lock
+1	1	005be15ed44732d847fe15b974636be3afbc743924ff9c6de2e66976e9bc05f5	celestina/Cargo.toml
+4	1	52d92471958d8342818e78a26b0fa8b272c692b165bf0de2b1b1db2351ab5a3f	celestina/VALIDATION.md
+47	0	c733e97407c02c9ec05c30049de6bee5a80d29a85270d5410896085de91e61dc	celestina/docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll.md
+-	-	a2a3db0044dedfe8d95db03d2587077d350e9b6050fb75086f8820dd661f806f	celestina/docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll/follow-1.5.jpg
+27	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-026.numstat.tsv
+1	0	9faf9322ff2c2a2803f7a267704d22430b498f5cdbad0a4df6de7106d8a06103	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+81	2	6e99bd5367636bc460cefd60f63821dfc7f532bd2d52fc89821615ce398fc77f	celestina/src/island/tests/mission.rs
+43	1	43dc7b57d84312eebf1d6252ddb43825024ec4dd5198b21be9e360bcb8568ff4	celestina/src/sheet/mod.rs
+1	0	73670978349075c10d1fa024befdac658519ca8aa3db8279c5855a52aae8d131	docs/version-history.tsv

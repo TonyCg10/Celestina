@@ -39,6 +39,7 @@ pub use tray_menu::TrayMenuBody;
 
 use crate::{
     pieces::{PageId, SheetKind},
+    scrolling,
     tray::{menu::ShellEntry, ItemId, MenuTree},
 };
 
@@ -58,6 +59,9 @@ fn slide_follows(until: Option<Instant>, now: Instant) -> bool {
 
 /// A change of a rect under this is no change.
 const EPS: f32 = 0.01;
+/// The room kept around the node the keyboard brings into view: its focus
+/// ring, which may lie outside it, and a little air.
+const REVEAL_MARGIN: f32 = 8.0;
 
 /// What a window hangs from: its capsule as it is painted now and the end of
 /// it the window opens towards, the pill of the open piece (its rect in the
@@ -1029,7 +1033,8 @@ impl Sheets {
 
     /// Handles `ev` for the open sheet's body (a key, or a pointer event
     /// over the body or during its drag): the wheel scrolls unless it is
-    /// over a slider. `measure` is in hand for this call only.
+    /// over a slider, and a key that moves the focus scrolls to it.
+    /// `measure` is in hand for this call only.
     pub fn input(
         &mut self,
         ev: &InputEvent,
@@ -1066,6 +1071,10 @@ impl Sheets {
                 return BodyOutcome::Keep { changed: moved };
             }
         }
+        let focus = (!pointer).then(|| self.body_focused_key()).flatten();
+        let Some(o) = self.open.as_mut() else {
+            return BodyOutcome::Keep { changed: false };
+        };
         let mut outcome = o.body.input(&translated(ev, dx, dy), now, measure);
         // The overflow button's rect leaves in the surface's coordinates.
         if let BodyOutcome::More { rect, keyboard } = outcome {
@@ -1079,6 +1088,9 @@ impl Sheets {
             };
         }
         self.retarget(now);
+        if !pointer && self.body_focused_key() != focus {
+            self.reveal_focus();
+        }
         // A click that activates a node redraws the button released, whether
         // or not the page then changes.
         if matches!(
@@ -1090,6 +1102,36 @@ impl Sheets {
             self.bump();
         }
         outcome
+    }
+
+    /// Scrolls the least that shows the focused node with its margin; going
+    /// up to a node the unscrolled window shows goes to the top, so that what
+    /// lies above the first node comes back with it. A body that fits its
+    /// window does not move.
+    fn reveal_focus(&mut self) {
+        let Some(o) = self.open.as_ref().filter(|o| !o.motion.is_closing()) else {
+            return;
+        };
+        let Some(rect) = o
+            .body
+            .tree()
+            .and_then(|tree| tree.highlight().focused.map(|id| tree.rect(id)))
+        else {
+            return;
+        };
+        let (offset, viewport) = (self.scroll.offset(), o.target.h);
+        let mut want = scrolling::reveal(
+            offset,
+            rect.y - REVEAL_MARGIN,
+            rect.h + 2.0 * REVEAL_MARGIN,
+            viewport,
+        );
+        if want < offset && rect.y + rect.h + REVEAL_MARGIN <= viewport {
+            want = 0.0;
+        }
+        if self.scroll.wheel(want - offset) {
+            self.bump();
+        }
     }
 
     /// The pointer is no longer over the body: its hover ends.
