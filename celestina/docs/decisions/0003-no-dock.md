@@ -1,7 +1,7 @@
 # ADR 0003: No dock
 
 - **Date:** 2026-10-14
-- **Status:** accepted · **Amended:** 2026-11-28
+- **Status:** accepted · **Amended:** 2026-11-28, 2026-11-29
 
 ## Context
 
@@ -20,8 +20,8 @@ page are the complete window-reach surface.
 - No delivery opens a dock slice, parkable or fixed.
 - A request for dock-like behaviour is a new discussion against the shell as
   it exists then.
-- The corner of minimized windows never gains launching, pinning, grouping or
-  reordering without a new discussion (amendment of 2026-11-28).
+- The shelf of minimized windows never gains launching, pinning, grouping or
+  reordering without a new discussion (amendments of 2026-11-28 and 2026-11-29).
 
 ## Revisit when
 
@@ -40,3 +40,15 @@ only, in the bottom-left corner of each output (every output shows the same
 list, because the list names no output), and it replaces the bar's bubbles.
 Minimized windows are reached through it and through the selector, as they
 were through the bubbles and the selector.
+
+## Amendment (2026-11-29): the shelf of minimized windows
+
+CEL-D-031, the author's request of 2026-11-29, with version 2 of the visual
+organizer preview approved that day
+([design](../../../docs/superpowers/specs/2026-11-29-celestina-window-shelf-design.md)).
+The shelf replaces the corner of minimized windows. It is on an edge of the
+screen, the left one, and is still not a dock: it shows native minimized state
+only, every output shows the same list, and a click restores a window and does
+nothing else. It has no launcher, no favourites, no running-application list
+and no groups; a click never puts other windows away. The Decision is kept as
+written.

@@ -1,12 +1,12 @@
-//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, shown in
-//! the corner of each output ([`crate::corner`], CEL-D-019) and offered by the
+//! The bubbles duty (CEL-2-J): the minimised windows Melibea keeps, shown on
+//! the shelf of each output ([`crate::shelf`], CEL-D-031) and offered by the
 //! `Mod+K` selector. Shipped off (parity design §4.1), on since the cutover (CEL-2-M) unless `shell.json`
 //! says off.
 //!
 //! [`BubblesHandle`] holds the Melibea worker the settings ask for and
 //! nothing else, like [`crate::phone::PhoneHandle`]: `duties.bubbles` on has
 //! the worker, off has none, and [`BubblesHandle::apply`] moves between them
-//! live. The state the corners and the selector read is [`Bubbles`], kept by
+//! live. The state the shelves and the selector read is [`Bubbles`], kept by
 //! the app and updated by [`reduce`]; a duty that is off, and a Melibea that
 //! is absent, refused or lost, all read as no windows. Starting the worker is
 //! behind [`Spawner`] so the rules are tested without a socket.
@@ -212,13 +212,17 @@ impl PendingCloses {
     }
 }
 
-/// The action `bubbles minimize` asks for: the focused window, with no
-/// animation when the appearance asks for reduced motion.
+/// The action `bubbles minimize` asks for: the focused window. Reduced motion
+/// asks for no animation; otherwise the window travels to `gap`, the shelf's
+/// gap on its output, when there is one; failing both, no hint.
 #[must_use]
-pub fn minimize_action(reduced_motion: bool) -> BubbleAction {
-    BubbleAction::MinimizeFocused {
-        transition: reduced_motion.then_some(WindowTransition::Disabled),
-    }
+pub fn minimize_action(reduced_motion: bool, gap: Option<BubbleAnchor>) -> BubbleAction {
+    let transition = if reduced_motion {
+        Some(WindowTransition::Disabled)
+    } else {
+        gap.map(|anchor| WindowTransition::Anchored { anchor })
+    };
+    BubbleAction::MinimizeFocused { transition }
 }
 
 /// The action a click on a bubble asks for: restore `window_id`. Reduced
@@ -692,17 +696,22 @@ mod tests {
     }
 
     #[test]
-    fn minimize_asks_for_no_animation_only_under_reduced_motion() {
+    fn the_minimize_bind_carries_the_gap_unless_motion_is_reduced() {
+        let gap = BubbleAnchor::new("DP-1", 20.0, 681.0, 160.0, 108.0).expect("anchor");
+        let asks = |transition| BubbleAction::MinimizeFocused { transition };
+        assert_eq!(minimize_action(false, None), asks(None));
         assert_eq!(
-            minimize_action(true),
-            BubbleAction::MinimizeFocused {
-                transition: Some(WindowTransition::Disabled)
-            }
+            minimize_action(false, Some(gap.clone())),
+            asks(Some(WindowTransition::Anchored {
+                anchor: gap.clone()
+            }))
         );
-        assert_eq!(
-            minimize_action(false),
-            BubbleAction::MinimizeFocused { transition: None }
-        );
+        for gap in [Some(gap), None] {
+            assert_eq!(
+                minimize_action(true, gap),
+                asks(Some(WindowTransition::Disabled))
+            );
+        }
     }
 
     #[derive(Clone, Default)]
@@ -753,13 +762,15 @@ mod tests {
         assert!(handle.running() && handle.accepts(1));
         assert!(!handle.apply(&settings(Duty::On)), "idempotent");
 
-        let id = handle.request(minimize_action(false)).expect("queued");
+        let id = handle
+            .request(minimize_action(false, None))
+            .expect("queued");
         assert_eq!(id, ActionId(1));
 
         assert!(handle.apply(&settings(Duty::Off)));
         assert!(!handle.running());
         assert!(!handle.accepts(1));
-        assert!(handle.request(minimize_action(false)).is_err());
+        assert!(handle.request(minimize_action(false, None)).is_err());
 
         assert!(handle.apply(&settings(Duty::On)));
         assert!(handle.accepts(2) && !handle.accepts(1));

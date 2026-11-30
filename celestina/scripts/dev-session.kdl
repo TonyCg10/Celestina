@@ -139,30 +139,37 @@ layer-rule {
     }
 }
 
-// The corner of minimized windows (`celestina-corner`, CEL-D-019): the open
-// quarter disc is the compositor's blur alone, no tint and no grain, and it
-// fades out between 94 and 156 px from the screen's corner (the M13 fork's
-// falloff). The shell only sends the region. A niri without the falloff
-// refuses these lines; `dev-session.sh` then drops them and says so.
+// The shelf of minimized windows (`celestina-shelf`, CEL-D-031): while its
+// column shows over a window its only background is a band of the
+// compositor's blur, no tint and no grain, 250 px wide, full up to 150 px from
+// the left edge and gone at 250 (`falloff-from "left"`, the fork's U06). The
+// shell only sends the region. `dev-session.sh` drops what a niri without
+// these words refuses, and says so.
 layer-rule {
-    match namespace="^celestina-corner$"
+    match namespace="^celestina-shelf$"
     background-effect {
         xray false
         noise 0.0
         saturation 1.0
-        falloff-inner 94
-        falloff-outer 156
+        falloff-from "left"
+        falloff-inner 150
+        falloff-outer 250
     }
 }
 
-// The M13 fork reports an interactive move to the shell only when this zone
-// exists: the bottom-left corner, and the anchor is the corner's main plate
-// (40 px at 65, 105 px above the bottom edge). `dev-session.sh` drops the
-// block for a niri that does not know it.
+// With this block the fork tells the shell, per output, whether a window
+// covers the 250 px strip along the left edge (U06).
+minimize-shelf {
+    width 250
+}
+
+// The fork reports an interactive move to the shell only when this zone
+// exists. `anchor` is used only when the shell set no rectangle for the
+// output: the shelf's first gap on an output 1440 px tall.
 minimize-drop-zone {
     corner "bottom-left"
     radius 200
-    anchor x=65 y=-105 width=40 height=40
+    anchor x=20 y=-759 width=160 height=108
 }
 
 // The comparison surface: the nest's terminal carries the ordinary background

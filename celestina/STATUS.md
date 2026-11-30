@@ -103,9 +103,10 @@
 - **After CEL-2-M-LOCK-POLKIT:** the lock's residual
   (a pre-exec window of microseconds before the signal mask, accepted by the
   author on 2026-10-23, ADR 0022 A5) is a unit of its own.
-- **CEL-D-019:** the corner of minimized windows replaces the bar's bubbles; it
-  lands after the fork's M13, two blocks in niri's configuration and the
-  `celestina-style/DESIGN.md` exception for the corner (row STYLE-CORNER-1 of
-  STYLE-T1)
-  ([evidence](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)).
+- **CEL-D-031:** the shelf of minimized windows replaces the corner of
+  CEL-D-019: a column of still pictures on the left edge of every output. It
+  needs the fork's `U06` and the three blocks of the
+  [README](README.md#the-shelf-in-niris-configuration) in the live
+  configuration; validation `VAL-CEL-D-031`;
+  [evidence](docs/evidence/2026-11-30-cel-d-031-window-shelf.md).
 - **Blockers:** none.

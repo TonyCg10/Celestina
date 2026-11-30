@@ -15,7 +15,7 @@ Open questions belong to the
 |---|---|---|
 | [0001](0001-pure-rust-shell-on-wayland.md) | accepted | A pure Rust shell on Wayland, for niri only |
 | [0002](0002-halted-qt-shell-is-history.md) | superseded | The halted Qt shell is history at `celestina-qt/`; salvage is by copy (superseded by 0023) |
-| [0003](0003-no-dock.md) | accepted | No dock (amended 2026-11-28: the corner of minimized windows is not one) |
+| [0003](0003-no-dock.md) | accepted | No dock (amended 2026-11-28 and 2026-11-29: the corner and then the shelf of minimized windows are not one) |
 | [0004](0004-femtovg-behind-a-painter.md) | accepted | femtovg behind a Painter contract |
 | [0005](0005-cosmic-text-only-text-stack.md) | accepted | cosmic-text is the only text stack |
 | [0006](0006-tokens-are-data.md) | accepted | Tokens are data |
@@ -32,13 +32,14 @@ Open questions belong to the
 | [0017](0017-connectivity-popups-are-island-pages.md) | proposed | A connectivity piece opens an Island page, not a popup surface |
 | [0018](0018-connectivity-reads-state-and-offers-a-closed-action-list.md) | proposed | Connectivity state is read, and the shell sends only a closed list of actions |
 | [0019](0019-connectivity-secrets-never-pass-through-the-shell.md) | proposed | No secret passes through the shell |
-| [0020](0020-phone-and-bubbles.md) | accepted | Phone and bubbles: Melibea v1 by default with a per-action v2 hint, an absent socket is a state, one selector for the bubbles (amended 2026-11-28: the corner replaces the bar piece) |
+| [0020](0020-phone-and-bubbles.md) | accepted | Phone and bubbles: Melibea v1 by default with a per-action v2 hint, an absent socket is a state, one selector for the bubbles (amended 2026-11-28: the corner replaces the bar piece; 2026-11-29: the shelf replaces the corner) |
 | [0021](0021-polkit-agent.md) | proposed | The shell is the session's polkit agent behind the `polkit` duty, on by default since 0026 (number provisional) |
 | [0022](0022-session-lock.md) | proposed | The session lock is three processes, locked on every failure, with the PAM verdict as its only way out; on by default since 0026 (number provisional) |
 | [0023](0023-qt-shell-retired.md) | accepted | The Qt shell is retired and removed from the tree; supersedes 0002 (number provisional) |
 | [0024](0024-cutover-defaults.md) | accepted | The cutover's defaults: every shipped duty on, the clipboard failing closed, a protected start quiet, no `bar` duty (the lock and polkit defaults amended by 0026) |
 | [0025](0025-caffeine-inhibits-idle-only.md) | accepted | Caffeine inhibits idling only; a suspend asked for by hand goes through |
 | [0026](0026-lock-and-polkit-on-by-default.md) | proposed | The lock and the polkit agent are on by default and fail closed; amends 0024, 0021 and 0022 on the default |
-| [0027](0027-window-capture.md) | accepted | The mini mission control captures each window once per opening; reverses the 2026-10-17 decision against per-window capture for that menu only |
+| [0027](0027-window-capture.md) | accepted | The mini mission control captures each window once per opening; reverses the 2026-10-17 decision against per-window capture for that menu only; amended by 0028 for the shelf only |
+| [0028](0028-shelf-pictures.md) | proposed | The shelf of minimized windows keeps one still picture of each window, asked once while listed; amends 0027 for the shelf only |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).

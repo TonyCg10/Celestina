@@ -16,7 +16,6 @@ pub mod clipboard;
 pub mod command;
 pub mod connectivity;
 pub mod copy;
-pub mod corner;
 pub mod energy;
 pub mod glance;
 pub mod island;
@@ -35,6 +34,7 @@ pub mod providers;
 pub mod scrolling;
 pub mod session_menu;
 pub mod sheet;
+pub mod shelf;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tray;

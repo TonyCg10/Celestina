@@ -2240,6 +2240,7 @@ None has been run and none is closed by an agent.
 ## VAL-CEL-D-019 — Minimized windows live in the corner
 
 - **Status:** pending
+- **Note:** since CEL-D-031 the shelf of minimized windows replaces the corner; this procedure is superseded by `VAL-CEL-D-031`.
 - **Related implementation:** CEL-D-019 (a `celestina-corner` surface in the
   bottom-left corner of every output replaces the bar's bubbles: a concave
   scale at rest, a blur-only radial with every window on one arc, restore by
@@ -2316,6 +2317,62 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-019](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)
+
+## VAL-CEL-D-031 — Minimized windows live on the shelf
+
+- **Status:** pending
+- **Pass condition:** each numbered step below holds as written.
+- **Related implementation:** CEL-D-031 (a `celestina-shelf` surface on the
+  left edge of every output shows the minimized windows as still pictures in
+  a column, centred below the bar, the newest on top; a peek over a covering
+  window, click restores, the wheel, the drop gap and the bind's landing)
+- **Requires:** the fork with `U06` installed and running (a new login after
+  the install); the `celestina-shelf` layer rule, the `minimize-shelf` block
+  and the `minimize-drop-zone` block of the
+  [README](README.md#the-shelf-in-niris-configuration) in the live niri
+  configuration (the author's edits); the deployed shell after the landing;
+  Melibea running and `duties.bubbles` on; three outputs; nine windows, among
+  them a browser and a game; a mouse with a wheel
+- **Procedure:** the numbered steps below
+  1. Three outputs: with windows minimized, each output shows the same column
+     on its left edge, centred below the bar, the newest on top; an output
+     whose strip a window covers shows the scale instead.
+  2. Drop on each output: dragging a window shows the shelf there with a gap on
+     top; released in the corner it travels to the gap and its picture turns
+     into place; released outside nothing new happens.
+  3. Restore on each output: a click on a thumbnail brings its window back,
+     travelling from the thumbnail.
+  4. The bind with a hidden shelf: the shelf comes out, the window lands in the
+     gap, the shelf hides again after about a second.
+  5. Peek: over a tiled window that covers the strip, the pointer in the corner
+     brings the column out over the window on its band; it stays while the
+     pointer is within the strip and hides when it leaves; a click beside a
+     thumbnail does not reach the window.
+  6. The look over light and over dark windows: the band has no edge, no tint;
+     the thumbnails separate from the text behind them (the author accepted on
+     2026-11-29 that the two farthest are hard to see over white).
+  7. A browser and a game minimized: each shows its last picture; a window
+     blocked by `block-out-from` shows a box with its icon.
+  8. Nine windows: five full, two smaller and two faint; the wheel brings the
+     others to the centre; the order never changes.
+  9. Lock and unlock with minimized windows: after the unlock the pictures come
+     back; nothing of a window shows on the lock screen.
+  10. Hover and press: the thumbnail straightens and grows, then shrinks under
+      the press.
+  11. Fullscreen: over a fullscreen window the shelf neither shows nor takes the
+      pointer.
+  12. `duties.bubbles` off and on again; reduced motion on: nothing slides or
+      turns, fades stay.
+  13. Idle cost: with the shelf shown and still, hidden, and peeked and still,
+      `celestina --metrics` reports no frame.
+  14. The bar over a shown or peeked shelf: the band starts under the bar and
+      the left capsule takes clicks. With any menu of the bar open (the
+      workspaces list unfolded included) nothing of that output's shelf shows
+      or takes a click; it returns when the menu closes; other outputs keep
+      theirs.
+- **Result:** not run
+- **Evidence:** none yet; the unit's nest captures are in
+  [the evidence record](docs/evidence/2026-11-30-cel-d-031-window-shelf.md)
 
 ## VAL-CEL-I-019 — A held Backspace deletes like any text box
 

@@ -268,9 +268,16 @@ fn layer_px(rect: Rect, dpr: f32, max_side: u32) -> Option<(u32, u32, (f32, f32)
     ))
 }
 
-/// Whether a blur or a cut row begun while `depth` of them are open draws
-/// plainly: femtovg's offscreen targets do not nest (ending one sets the
-/// target back to the screen), so only the outermost layer is made.
+/// How a layer's content is drawn back: `None` plainly, `Some` blurred as
+/// [`blur_plan`] says. `None` for a sigma under [`MIN_BLUR_PX`] or not
+/// finite.
+fn layer_filter(sigma_px: f32) -> Option<(u32, f32)> {
+    (sigma_px.is_finite() && sigma_px >= MIN_BLUR_PX).then(|| blur_plan(sigma_px))
+}
+
+/// Whether a layer, a blur or a cut row begun while `depth` of them are open
+/// draws plainly: femtovg's offscreen targets do not nest (ending one sets
+/// the target back to the screen), so only the outermost layer is made.
 fn blur_nested(depth: u32) -> bool {
     depth > 0
 }
@@ -299,7 +306,8 @@ pub struct Painter {
     row_warned: bool,
     /// Whether the missing blur images were already warned about.
     blur_warned: bool,
-    /// How many offscreen layers (blurs and cut rows) are being drawn.
+    /// How many offscreen layers (group layers, blurs and cut rows) are
+    /// being drawn.
     blur_depth: u32,
 }
 
@@ -915,16 +923,38 @@ impl Painter {
     /// draws plainly. `rect` should hold what `draw` paints, plus the blur's
     /// reach (about 3 `sigma`).
     pub fn blurred(&mut self, rect: Rect, sigma: f32, draw: &mut dyn FnMut(&mut Painter)) {
-        let sigma_px = sigma * self.dpr;
-        let plan =
-            (!blur_nested(self.blur_depth) && sigma_px.is_finite() && sigma_px >= MIN_BLUR_PX)
-                .then(|| blur_plan(sigma_px))
-                .and_then(|(k, sigma_layer)| {
-                    let scale = self.dpr / k as f32;
-                    self.blur_layer(rect, scale)
-                        .map(|(layer, origin)| (layer, origin, scale, sigma_layer))
-                });
-        let Some((layer, origin, scale, sigma_layer)) = plan else {
+        match layer_filter(sigma * self.dpr) {
+            Some(filter) => self.offscreen(rect, Some(filter), draw),
+            None => draw(self),
+        }
+    }
+
+    /// Draws `draw` in an offscreen layer of `rect` and back at the current
+    /// opacity, so what it paints fades as one thing; through a blur of
+    /// `sigma` logical px when the sigma is worth one. Inside another layer
+    /// or blur, and when the layer cannot be made, it draws plainly. `rect`
+    /// should hold what `draw` paints, plus the blur's reach (about 3
+    /// `sigma`).
+    pub fn layer(&mut self, rect: Rect, sigma: f32, draw: &mut dyn FnMut(&mut Painter)) {
+        self.offscreen(rect, layer_filter(sigma * self.dpr), draw);
+    }
+
+    /// The shared body of [`Painter::layer`] and [`Painter::blurred`]: draws
+    /// `draw` in a layer of `rect` and back through `filter`, as
+    /// [`layer_filter`] gives it; or plainly when no layer is to be had.
+    fn offscreen(
+        &mut self,
+        rect: Rect,
+        filter: Option<(u32, f32)>,
+        draw: &mut dyn FnMut(&mut Painter),
+    ) {
+        let scale = self.dpr / filter.map_or(1, |(k, _)| k) as f32;
+        let made = if blur_nested(self.blur_depth) {
+            None
+        } else {
+            self.blur_layer(rect, scale)
+        };
+        let Some((layer, origin)) = made else {
             draw(self);
             return;
         };
@@ -943,10 +973,13 @@ impl Painter {
             w: w as f32 / scale,
             h: h as f32 / scale,
         };
-        self.backend.draw_blur(&layer, sigma_layer, drawn);
+        match filter {
+            Some((_, sigma_layer)) => self.backend.draw_blur(&layer, sigma_layer, drawn),
+            None => self.backend.draw_layer(&layer, drawn),
+        }
     }
 
-    /// The offscreen pair for a blurred `rect` at `scale` buffer px per
+    /// The offscreen pair for a layer of `rect` at `scale` buffer px per
     /// logical px and the logical origin of its pixels, or `None` for plain
     /// drawing (warned once per painter).
     fn blur_layer(
@@ -1098,6 +1131,17 @@ mod tests {
         assert!(!blur_nested(0));
         assert!(blur_nested(1));
         assert!(blur_nested(2));
+    }
+
+    #[test]
+    fn a_layer_blurs_only_when_the_sigma_is_worth_it() {
+        for sigma in [0.0, 0.49, f32::NAN, -1.0] {
+            assert_eq!(layer_filter(sigma), None, "{sigma}");
+        }
+        assert_eq!(layer_filter(0.5), Some((1, 0.5)));
+        assert_eq!(layer_filter(18.0), Some(blur_plan(18.0)));
+        // A layer begun inside another one draws plainly, as a blur does.
+        assert!(blur_nested(1));
     }
 
     #[test]

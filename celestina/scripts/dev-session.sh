@@ -285,24 +285,27 @@ if [ -n "$once" ]; then
     printf '\nenvironment {\n    vblank_mode %s\n}\n' "$child_vblank" >> "$generated_config"
 fi
 
-# A per-layer blur strength, the corner's falloff and the drop zone that makes
-# the M13 fork report a window's move (CEL-D-019) are the things a profile
-# may carry that a stock niri rejects, and a rejected profile is a nest that
-# does not start. The generated profile is offered to the very binary that
-# will run it and, while it is refused, the strip drops one group and offers
-# it again, in this order: the top-level `minimize-drop-zone` block and the
-# falloff lines inside the corner's layer rule (stage `corner`), the strength
-# lines inside the corner's rule (`corner-strength`), the strength lines
-# inside the shell's rule (`strength`). The rest is kept, and a binary that
-# refuses only the drop zone keeps every strength. Each stage prints its own
-# name when it dropped something, for the notices below.
+# A per-layer blur strength, the shelf's falloff and its direction (CEL-D-031),
+# the `minimize-shelf` block that makes the U06 fork report the left strip and
+# the drop zone that makes the M13 fork report a window's move are the things a
+# profile may carry that an older or a stock niri rejects, and a rejected
+# profile is a nest that does not start. The generated profile is offered to
+# the very binary that will run it and, while it is refused, the strip drops
+# one group and offers it again, in this order: the `falloff-from` line inside
+# the shelf's layer rule and the top-level `minimize-shelf` block (stage
+# `shelf`), the falloff lines inside the shelf's rule and the top-level
+# `minimize-drop-zone` block (`falloff`), the strength lines inside the
+# shelf's rule (`shelf-strength`), the strength lines inside the shell's rule
+# (`strength`). The rest is kept, so a binary that lacks only U06 keeps the
+# falloff, the drop zone and every strength. Each stage prints its own name
+# when it dropped something, for the notices below.
 strip_stage() {
     python3 - "$generated_config" "$1" <<'STRIP'
 import re, sys
 
 path, stage = sys.argv[1], sys.argv[2]
 text = open(path).read()
-corner = 'match namespace="^celestina-corner$"'
+shelf = 'match namespace="^celestina-shelf$"'
 shell = 'match namespace="^celestina-(panel|overlay|toasts)$"'
 
 # Only inside a rule: the global `blur` block names the very same words and
@@ -315,21 +318,30 @@ def strip_rule(text, marker, words):
     end = text.find("\n}", at)
     end = len(text) if end < 0 else end
     head, rule, tail = text[:at], text[at:end], text[end:]
-    pattern = r"^[ \t]*(" + "|".join(words) + r")[ \t]+[0-9.]+[ \t]*\n"
+    value = r'[ \t]+(?:[0-9.]+|"[a-z-]+")'
+    pattern = r"^[ \t]*(" + "|".join(words) + r")" + value + r"[ \t]*\n"
     rule, count = re.subn(pattern, "", rule, flags=re.M)
     return head + rule + tail, count
 
-if stage == "corner":
-    text, count = strip_rule(text, corner, ["falloff-inner", "falloff-outer"])
-    # The drop zone: the whole top-level block, from its line to the `}`
-    # that closes it at the start of a line.
-    zone = re.search(r"^minimize-drop-zone[ \t]*\{.*?^\}[ \t]*\n?", text,
-                     flags=re.M | re.S)
-    if zone:
-        text = text[:zone.start()] + text[zone.end():]
-        count += 1
-elif stage == "corner-strength":
-    text, count = strip_rule(text, corner, ["noise", "saturation"])
+# A whole top-level block, from its line to the `}` that closes it at the
+# start of a line. Returns the text and how many blocks went.
+def strip_block(text, name):
+    block = re.search(r"^" + name + r"[ \t]*\{.*?^\}[ \t]*\n?", text,
+                      flags=re.M | re.S)
+    if not block:
+        return text, 0
+    return text[:block.start()] + text[block.end():], 1
+
+if stage == "shelf":
+    text, lines = strip_rule(text, shelf, ["falloff-from"])
+    text, blocks = strip_block(text, "minimize-shelf")
+    count = lines + blocks
+elif stage == "falloff":
+    text, lines = strip_rule(text, shelf, ["falloff-inner", "falloff-outer"])
+    text, blocks = strip_block(text, "minimize-drop-zone")
+    count = lines + blocks
+elif stage == "shelf-strength":
+    text, count = strip_rule(text, shelf, ["noise", "saturation"])
 elif stage == "strength":
     text, count = strip_rule(text, shell, ["passes", "offset", "noise", "saturation"])
 else:
@@ -343,7 +355,7 @@ STRIP
 if ! "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
     dropped=
     if command -v python3 >/dev/null 2>&1; then
-        for stage in corner corner-strength strength; do
+        for stage in shelf falloff shelf-strength strength; do
             done_stage=$(strip_stage "$stage")
             dropped="$dropped $done_stage"
             if "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
@@ -357,13 +369,18 @@ if ! "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
         exit 1
     fi
     case " $dropped " in
-        *" corner "*)
-            echo ">> this niri has no corner falloff or drop zone; the corner's blur has a hard edge and no drag is reported" >&2
+        *" shelf "*)
+            echo ">> this niri has no minimize shelf (U06): the shelf stays hidden until the corner is touched, its blur is a quarter disc at the corner and a dropped window lands at the configured anchor" >&2
             ;;
     esac
     case " $dropped " in
-        *" corner-strength "*)
-            echo ">> this niri still refused the profile: the corner's strength lines" >&2
+        *" falloff "*)
+            echo ">> this niri has no blur falloff or drop zone; the shelf's blur has a hard edge and no drag is reported" >&2
+            ;;
+    esac
+    case " $dropped " in
+        *" shelf-strength "*)
+            echo ">> this niri still refused the profile: the shelf's strength lines" >&2
             echo "   were dropped, its glass keeps the global one" >&2
             ;;
     esac

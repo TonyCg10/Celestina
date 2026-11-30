@@ -3,10 +3,10 @@ set -eu
 
 # Smoke phase `phone`: three nested runs turn the phone and bubbles duties on
 # against `fake-melibea.py` in a private runtime directory (CEL-2-J): one must
-# draw no frame at rest and show the corner of minimized windows
-# (`celestina-corner`, CEL-D-019) in the Top layer, one opens and closes the
+# draw no frame at rest and show the shelf of minimized windows
+# (`celestina-shelf`, CEL-D-031) in the Top layer, one opens and closes the
 # bubbles selector and answers the phone verbs, and one must log the missing
-# Melibea socket as absent exactly once and its corner as showing nothing,
+# Melibea socket as absent exactly once and its shelf as showing nothing,
 # never as showing something. The fake is started without `nest`: `phase_cleanup`
 # (`smoke/common.sh`) stops it on every way out, TERM included.
 #
@@ -27,7 +27,7 @@ need_python3
 # bubbles selector with `bubbles select`, closes it with a second one, and
 # answers `island open phone` and `phone media PlayPause`; the absent run
 # points MELIBEA_SOCKET at a file that does not exist. The metrics wrapper
-# waits for the journal's `corner: surface created`, rests a second and lists
+# waits for the journal's `shelf: surface created`, rests a second and lists
 # the nest's layers with the nest's own niri into PREFIX.layers.
 phone_home=$work/phone
 phone_runtime=$phone_home/runtime
@@ -63,14 +63,14 @@ phone_metrics=$work/phone-metrics
 '$bin' "\$@" &
 shell=\$!
 tries=0
-until grep -q 'corner: surface created' '$phone_metrics.err'; do
+until grep -q 'shelf: surface created' '$phone_metrics.err'; do
     tries=\$((tries + 1))
-    [ "\$tries" -lt 100 ] || { echo "smoke-corner-not-created" >&2; break; }
+    [ "\$tries" -lt 100 ] || { echo "smoke-shelf-not-created" >&2; break; }
     sleep 0.1
 done
 sleep 1
 '$niri_binary' msg --json layers > '$phone_metrics.layers' 2>/dev/null ||
-    echo "smoke-corner-layers-failed" >&2
+    echo "smoke-shelf-layers-failed" >&2
 wait "\$shell"
 METRICS
 } > "$phone_metrics"
@@ -149,28 +149,28 @@ grep -q 'magnetita: absent: nobody owns' "$run.err" ||
 if grep -q 'panicked' "$run.err"; then
     fail "the shell panicked with the phone and the bubbles on"
 fi
-for marker in smoke-corner-not-created smoke-corner-layers-failed; do
+for marker in smoke-shelf-not-created smoke-shelf-layers-failed; do
     if grep -q "$marker" "$run.err"; then
-        fail "a corner check failed: $marker (phone metrics run)"
+        fail "a shelf check failed: $marker (phone metrics run)"
     fi
 done
-grep -q 'corner: surface created' "$run.err" ||
-    fail "no corner surface was created with the bubbles on (phone metrics run)"
-# The fake's one window reaches the corner: its rest scale shows, which the
-# journal says once per change.
-grep -q 'corner: showing' "$run.err" ||
-    fail "the corner never showed the fake's window (phone metrics run)"
+grep -q 'shelf: surface created' "$run.err" ||
+    fail "no shelf surface was created with the bubbles on (phone metrics run)"
+# The fake's one window reaches the shelf: it shows it, as a box, or its
+# scale, which the journal says once per change.
+grep -q 'shelf: showing' "$run.err" ||
+    fail "the shelf never showed the fake's window (phone metrics run)"
 [ -s "$run.layers" ] || fail "the nest's layers were not listed (phone metrics run)"
-python3 - "$run.layers" <<'LAYERS' || fail "no celestina-corner surface in the Top layer (phone metrics run)"
+python3 - "$run.layers" <<'LAYERS' || fail "no celestina-shelf surface in the Top layer (phone metrics run)"
 import json, sys
 
 layers = json.loads(open(sys.argv[1]).read())
-if not any(l.get("namespace") == "celestina-corner" and l.get("layer") == "Top" for l in layers):
+if not any(l.get("namespace") == "celestina-shelf" and l.get("layer") == "Top" for l in layers):
     print("listed: " + ", ".join(f"{l.get('namespace')}/{l.get('layer')}" for l in layers),
           file=sys.stderr)
     sys.exit(1)
 LAYERS
-echo "smoke: phone and bubbles on: $(printf '%s\n' "$lines" | head -n 1) (rest_frames=$rest); Melibea subscribed with one window, Magnetita absent, the corner in Top and showing"
+echo "smoke: phone and bubbles on: $(printf '%s\n' "$lines" | head -n 1) (rest_frames=$rest); Melibea subscribed with one window, Magnetita absent, the shelf in Top and showing"
 
 run=$work/phone-verbs
 status=0
@@ -226,12 +226,12 @@ absent_count=$(grep -c 'melibea: absent' "$run.err" || true)
 [ "$absent_count" = 1 ] ||
     fail "the missing Melibea socket was logged absent $absent_count times, not once (phone absent run)"
 [ ! -e "$absent_socket" ] || fail "the absent run created $absent_socket"
-# No window reaches the corner while Melibea is absent: its picture is empty,
+# No window reaches the shelf while Melibea is absent: its picture is empty,
 # which the journal says once, and it never turns to something shown (the
 # journal says that once per change too).
-grep -q 'corner: nothing to show' "$run.err" ||
-    fail "the corner did not report an empty picture with Melibea absent (phone absent run)"
-if grep -q 'corner: showing' "$run.err"; then
-    fail "the corner showed something with Melibea absent (phone absent run)"
+grep -q 'shelf: nothing to show' "$run.err" ||
+    fail "the shelf did not report an empty picture with Melibea absent (phone absent run)"
+if grep -q 'shelf: showing' "$run.err"; then
+    fail "the shelf showed something with Melibea absent (phone absent run)"
 fi
-echo "smoke: missing Melibea socket logged absent once; the corner shows nothing"
+echo "smoke: missing Melibea socket logged absent once; the shelf shows nothing"

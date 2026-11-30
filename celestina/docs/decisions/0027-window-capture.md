@@ -6,6 +6,7 @@
   [overview design](../../../docs/superpowers/specs/2026-10-17-cel-2-l-see-the-desktop-design.md),
   section 3, against per-window pictures. The reversal covers the mini mission
   control only.
+- **Amended by:** [0028](0028-shelf-pictures.md), for the shelf only.
 
 ## Context
 

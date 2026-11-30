@@ -170,10 +170,13 @@ pub enum Message {
     /// One baked window picture for the shelf of minimized windows, from the
     /// window-shot worker, tagged with the shelf's generation (CEL-D-030).
     ShelfShot(crate::capture::windows::ShelfReply),
-    /// A mini mission control holding window pictures has left the screen
-    /// by now: the pictures are settled again (CEL-D-023), with or without
-    /// a frame of the Island.
+    /// A mini mission control holding window pictures has left the screen, or
+    /// a shelf's thumbnail has faded, by now: the pictures are settled again
+    /// (CEL-D-023, CEL-D-031), with or without a frame.
     WindowShotsDue,
+    /// Frames the shelves asked for during a frame or an input call, which
+    /// reaches only its own surface; the app posts this to itself.
+    ShelfRedraw(Vec<SurfaceId>),
     /// The niri config's key bindings, read once as the Shortcuts mode opened,
     /// tagged with the overview's opening (CEL-2-L).
     KeybindsLoaded {

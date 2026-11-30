@@ -191,8 +191,9 @@ pub(crate) struct Backend {
     row: Option<RowLayers>,
     /// The pixel size an image could not be made for; not retried.
     row_failed: Option<(u32, u32)>,
-    /// The offscreen image pairs of uniformly blurred layers, one per pixel
-    /// size in use; a pair not used in a frame is freed at its flush.
+    /// The offscreen image pairs of group and uniformly blurred layers, one
+    /// per pixel size in use; a pair not used in a frame is freed at its
+    /// flush.
     blurs: Vec<BlurLayer>,
     /// The pixel size a blur image could not be made for, kept until another
     /// size fails (so a size is tried again later).
@@ -202,8 +203,8 @@ pub(crate) struct Backend {
     retired: Vec<ImageId>,
 }
 
-/// The offscreen images of one uniformly blurred layer: the content and its
-/// blurred copy.
+/// The offscreen images of one layer: the content and its blurred copy, which
+/// a layer drawn back unfiltered leaves unused.
 #[derive(Clone, Copy)]
 pub(crate) struct BlurLayer {
     w: u32,
@@ -399,6 +400,12 @@ impl Backend {
         self.canvas
             .filter_image(l.out, ImageFilter::GaussianBlur { sigma: sigma_px }, l.src);
         self.blit(l.out, rect);
+    }
+
+    /// Draws the layer's content, unfiltered, over `rect` (logical px) under
+    /// the current alpha, clip and transform.
+    pub(crate) fn draw_layer(&mut self, l: &BlurLayer, rect: Rect) {
+        self.blit(l.src, rect);
     }
 
     /// Redirects drawing into `image` (`w`×`h` px), cleared: logical

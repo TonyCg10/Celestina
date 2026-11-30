@@ -115,3 +115,7 @@ kept as written. Where it says that the bubbles piece draws nothing, no corner
 is drawn; where it says the bubble's rectangle (D1's anchor), read the
 rectangle of the corner's plate, in the coordinates of the corner's output.
 D1's protocol rules, D2's socket guard and D3's selector are unchanged.
+
+Since CEL-D-031 the shelf replaces the corner (ADR 0003, amendment of
+2026-11-29). The rectangle a restore carries is the thumbnail's flat rectangle,
+and a minimize asked through the shell carries the gap's.

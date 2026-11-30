@@ -1,0 +1,141 @@
+# CEL-D-031 exact change inventory
+
+Base revision	75f53ff5acf42dc124b3ca1789950b34079be3a7
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/docs/decisions/0003-no-dock.md
+Pathspec	celestina/docs/decisions/0020-phone-and-bubbles.md
+Pathspec	celestina/docs/decisions/0027-window-capture.md
+Pathspec	celestina/docs/decisions/0028-shelf-pictures.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf.md
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/bar-under-band.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/bind-landing.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/contact-sheet.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drag-gap.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drop-landed.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drop-travel.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-a-list.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-b-peek-to-capsule.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-c-corner.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-d-bind.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-e-volume.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-g-shown-wall.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/hidden-scale.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/hover.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-folded-click-below.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-unfolded-restore.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-wheel.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-b-corner.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-b-covered-list.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-c-past-strip.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-c-peek-capsule.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-shown-wall.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/nine-falloff.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/no-u06-hidden.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/no-u06-peek.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-dark-1x.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-dark.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-light.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/restore.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/shown-wall-1x.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/shown-wall.png
+Pathspec	celestina/docs/handover.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-031.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/dev-session.kdl
+Pathspec	celestina/scripts/dev-session.sh
+Pathspec	celestina/scripts/smoke/phone.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bubbles/mod.rs
+Pathspec	celestina/src/corner/carousel.rs
+Pathspec	celestina/src/corner/geometry.rs
+Pathspec	celestina/src/corner/mod.rs
+Pathspec	celestina/src/corner/state.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/shelf/layout.rs
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/shelf/paint.rs
+Pathspec	celestina/src/shelf/pictures.rs
+Pathspec	celestina/src/shelf/scale.rs
+Pathspec	celestina/src/shelf/shadow.rs
+Pathspec	celestina/src/shelf/state.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	f742ba1188ecfc306f059398a171ccfc206eef9228e9678045c46a14985db8e3	celestina/Cargo.lock
+1	1	667c15b2f196af393c905d629841cdaa3cefcf127920e27e29c8360352df62d6	celestina/Cargo.toml
+53	39	c1984ba761a7fc502964104186f5eb9784166f0723396dc309abbcef44ed7f5c	celestina/README.md
+6	5	e94bd7c19531f3d317a8fee4921e406fbd4d4cf3ce924795916ffd1e42f2062e	celestina/STATUS.md
+57	0	f0b9d9ca001d7a4740ed3624b643f45e9357b61d273d13fa1d7f00d9ac71073f	celestina/VALIDATION.md
+11	4	560489c0f0af9ead116d4b0eaad84fe4a5c9be1dfdde24609bfa18d73fdc88cc	celestina/crates/celestina-paint/src/backend.rs
+60	16	ebf64c4fc419c7509755084575c5b45b1f9ff9dcd9e2d0e837ac046897a11d3c	celestina/crates/celestina-paint/src/painter.rs
+23	2	9d0aa17ec737659adbc7701aa8fb34afb177935fafb253156b33421b5b41c929	celestina/crates/celestina-paint/src/theme.rs
+15	3	9e47f704fb61986b6fea3948bacbe4883ffa237457feb0fea6f8bb1609d67a9b	celestina/docs/decisions/0003-no-dock.md
+4	0	6409c58ae14cec57aad83de3e6ce68b5179971b18b60f77e0a8037fc02dec2e4	celestina/docs/decisions/0020-phone-and-bubbles.md
+1	0	ebbfeedcf36ebc67d56759ae0ca1fb609f93c7e2c2597ad0aea6491fd2f238c9	celestina/docs/decisions/0027-window-capture.md
+81	0	6586d0a7daf154234fa2825b56c7a76ebb9e04bb253f8c23ffee563b84e62549	celestina/docs/decisions/0028-shelf-pictures.md
+4	3	cf4cba6488a2a3959cab164a3e1df3fd9567e4b9091484216c74cdbcb3a3a4ee	celestina/docs/decisions/README.md
+340	0	8cf12e3de3185508a990e5803157bf79d625ad96249c050de41a06f32c85b23e	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf.md
+-	-	c985d0940c5d569609b3085d894dc46aa81ae7718514126f462e349d0a5c4cd2	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/bar-under-band.png
+-	-	09ff80733f920b7331439d1f20382ee171827f8d21fbcac670912ae42a53cbaf	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/bind-landing.png
+-	-	b460d231553c386c409b604295181cd647364099ea052ada71569428d129769d	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/contact-sheet.png
+-	-	cdd2646befcda376cfeb8b2bdb8fd31d6265cbd7fa14ea1ba15f0365e3dffd71	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drag-gap.png
+-	-	861122a68d4dc921836c213fafd6f9bcf9c61b1159fdecb161d59e8a48de22b9	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drop-landed.png
+-	-	791c2534627085cc0af9e135189d496b3ffdd6b29d45f69dea622db6078ba3b0	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/drop-travel.png
+-	-	b15ba38c74d6bee6a746afb84bd1f3005c24b652db1360e33a8762833c268b6a	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-a-list.jpg
+-	-	a6ebad2ceeed643f2c71c5c7ed29435e300298ed0115977798e848fe2b3cdf52	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-b-peek-to-capsule.jpg
+-	-	f4634a5ea044985b656aca5afd782fadb3cbc2aeff3cedff71ce8190260f9c4a	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-c-corner.jpg
+-	-	640d4745e2473ad5007b6154ad04bc38649a9c3f0e9956930f87d0d1e23b6371	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-d-bind.jpg
+-	-	7f3c377c7b80d66dea264f3ec938465c09a79b5d30d7fb62accecae4b743176d	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-e-volume.jpg
+-	-	8a5f9c049976ae39804edf329ea6f74ae4f5073c1721fdf33580f85a81c80cb8	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/fixed-g-shown-wall.png
+-	-	f32d940731cc7670fcedf7b60c31a6e8dd95d84561f39fa9c94e0a8dd454672e	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/hidden-scale.png
+-	-	d09f8ee9e2519bd6c5087dab75d066b1b31c764268fe1d3695b7153f1c7ad36a	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/hover.png
+-	-	6fdaf516169c8e5bc4b80d06f849b4657321cca1ae346d986883df5e38db690f	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-folded-click-below.jpg
+-	-	52fe627c4b1e10b82fa8ac116d280594ec52c16d727a2b7546729d9bc504db6d	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-unfolded-restore.jpg
+-	-	ba3133c5d801c06bc3d23d96ad93d29021ee7ee7664636f022992b3d24c873f7	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-a-wheel.jpg
+-	-	187e0f8d1a9660f1e2dbabe221dd56ccaa4af0a9e8daaae781b4c8ddcc86a8af	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-b-corner.jpg
+-	-	ff5f60df260b2fdb8b7d8586ddb9843a059638dae130b5f957724f64ee5d791e	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-b-covered-list.jpg
+-	-	35c1526a6f5e50da2d4484230d15e313daa8cc55c39eb14669f5958317b3040d	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-c-past-strip.jpg
+-	-	41a76d7cf8310490417caeb4a5a15219fa0eb8721f876ec72ce672cbab8a9c60	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-c-peek-capsule.jpg
+-	-	8a5f9c049976ae39804edf329ea6f74ae4f5073c1721fdf33580f85a81c80cb8	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/merged-shown-wall.png
+-	-	fe91e9f1fefb0e9ecd08e9b49a9eedee7d4f7c1e6f61fb5782de65096fab4a10	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/nine-falloff.png
+-	-	56770dc73d8a3dddefc58a96e03f5f83e1e27f40a7e322e9d2e5b60380141b6b	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/no-u06-hidden.png
+-	-	a43342c09b1eaf2d1af15b33f455eab4dce3fa78aefeb6a217384ec936c90474	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/no-u06-peek.png
+-	-	f615039b08cbeb8296505e26d1434d9399638949b7f40310c37d013c3af35984	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-dark-1x.png
+-	-	0bb45b21615560c94642fb48ccfb9739cd87b5468dd3c45ceb8738ed5b62194d	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-dark.png
+-	-	dd9a84ab7e4336e73149e47f4a3ce143f429ca03454a08dc60be4becfcd190d6	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/peek-light.png
+-	-	57196a88cc9895c8bf41a54aa82219c78eab704a2396db255b2ed5c86b2dc45f	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/restore.png
+-	-	af40d5ed7851a0ad3fc9ff806931f764f0eb689829c90a47119d4cf58610dc00	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/shown-wall-1x.png
+-	-	8a5f9c049976ae39804edf329ea6f74ae4f5073c1721fdf33580f85a81c80cb8	celestina/docs/evidence/2026-11-30-cel-d-031-window-shelf/shown-wall.png
+1	1	255f741345db149f8ac25e56b5609bf6e27f3a05596b448e1857c855682443d8	celestina/docs/handover.md
+141	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-031.numstat.tsv
+1	0	0ad0b1e2ea7c27073c1298a35e514ce1ed897f22711e21efd20ddc707a07b36a	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+20	13	80d25fe8255e9b9ac12c2d92284f3e5a46dccfa5702e9303b24bb8ac83fb33a0	celestina/scripts/dev-session.kdl
+46	29	51ab0852b479336a6dc0df11213461195479204d56d30d9cd7a003d77155818d	celestina/scripts/dev-session.sh
+24	24	b3ed9b0696133f584da47bbe9e20055d767346ed5cc61d6ec38d8bf8ac482412	celestina/scripts/smoke/phone.sh
+347	104	510b9202bf6056a963d9038216840f2cc96f9a683fdecb581978dbdcf72c966e	celestina/src/app.rs
+31	20	703e791bb24039af341476d6c5fd2fb2f5f88c264df890b6dde8211a402b6ee0	celestina/src/bubbles/mod.rs
+0	243	deleted	celestina/src/corner/carousel.rs
+0	312	deleted	celestina/src/corner/geometry.rs
+0	1188	deleted	celestina/src/corner/mod.rs
+0	2063	deleted	celestina/src/corner/state.rs
+1	1	cf78745810ea3039a7228699b61879cddebc532135caf3c37c33db2c58a324b7	celestina/src/lib.rs
+6	3	28610a6d935bf4d372d1a3b5df5f4f4c1b10611c6e88c7f6e667206196ccb65c	celestina/src/message.rs
+481	0	5ea81c9a577365c69724259f596b0adc571e96d4770fb42c6dc23927a90ac078	celestina/src/shelf/layout.rs
+2734	0	d04e7602ec76df85232eefa0296089eb27f422857b222162e5f7615033eac17f	celestina/src/shelf/mod.rs
+621	0	1c6651bb18bde3bb09cba3682de203a7d51f3dd4733bda976f494b9dc714b047	celestina/src/shelf/paint.rs
+784	0	bf4a8ed21315b57a2f24ac236085cfe59433aa9f9c36bb396e5e725ce66c240f	celestina/src/shelf/pictures.rs
+127	0	e5e0eda289eae9113a7a91b3f986ef71b6d55f0b2be6cb9144c01cbe1a4e9acf	celestina/src/shelf/scale.rs
+270	0	1f421e8cb8b355ce74bc28d52e3a678924c1db79724baf9c237f5827bb9a39bb	celestina/src/shelf/shadow.rs
+2865	0	be06dc33580557d340ae4d33b297e81801e2ec2f35a2222427fc951e32ba3e1b	celestina/src/shelf/state.rs
+1	0	7fcbccfb929df2ab9116307aabadf7d21ec977df68bd6940d02af2846c74b421	docs/version-history.tsv

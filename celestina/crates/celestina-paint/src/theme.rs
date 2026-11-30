@@ -22,6 +22,9 @@ pub enum Role {
     Accent,
     AccentInk,
     Divider,
+    /// The hairline that has to read over a picture, such as a thumbnail's
+    /// edge (the scheme's `divider_strong`).
+    DividerStrong,
     ControlFill,
     ControlHover,
     ControlPressed,
@@ -52,7 +55,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 23] = [
+    pub const ALL: [Role; 24] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -61,6 +64,7 @@ impl Role {
         Role::Accent,
         Role::AccentInk,
         Role::Divider,
+        Role::DividerStrong,
         Role::ControlFill,
         Role::ControlHover,
         Role::ControlPressed,
@@ -146,6 +150,8 @@ pub struct Theme {
     pub accent: Color,
     pub accent_ink: Color,
     pub divider: Color,
+    /// The strong hairline.
+    pub divider_strong: Color,
     pub control_fill: Color,
     pub control_hover: Color,
     pub control_pressed: Color,
@@ -227,6 +233,7 @@ impl From<&Scheme> for Theme {
             accent: color_of(scheme.accent),
             accent_ink: color_of(scheme.accent_ink),
             divider: color_of(scheme.divider),
+            divider_strong: color_of(scheme.divider_strong),
             control_fill: color_of(scheme.control_fill),
             control_hover: color_of(scheme.control_hover),
             control_pressed: color_of(scheme.control_pressed),
@@ -298,6 +305,7 @@ impl Theme {
             Role::Accent => self.accent,
             Role::AccentInk => self.accent_ink,
             Role::Divider => self.divider,
+            Role::DividerStrong => self.divider_strong,
             Role::ControlFill => self.control_fill,
             Role::ControlHover => self.control_hover,
             Role::ControlPressed => self.control_pressed,
@@ -395,7 +403,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 23);
+        assert_eq!(Role::ALL.len(), 24);
     }
 
     #[test]
@@ -427,6 +435,7 @@ mod tests {
                 Role::Accent => DARK.accent,
                 Role::AccentInk => DARK.accent_ink,
                 Role::Divider => DARK.divider,
+                Role::DividerStrong => DARK.divider_strong,
                 Role::ControlFill => DARK.control_fill,
                 Role::ControlHover => DARK.control_hover,
                 Role::ControlPressed => DARK.control_pressed,
@@ -512,5 +521,17 @@ mod tests {
         assert_eq!(t.color(Role::Success), hex("#8ee0b4"));
         assert_eq!(t.success, t.color(Role::Success));
         assert_eq!(Role::ALL.last(), Some(&Role::Success));
+    }
+
+    #[test]
+    fn the_strong_divider_is_the_tokens_hairline() {
+        let t = Theme::dark();
+        assert_eq!(
+            t.color(Role::DividerStrong),
+            Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
+        );
+        assert_eq!(Role::ALL.len(), 24);
+        let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
+        assert_eq!(held.count(), 1);
     }
 }

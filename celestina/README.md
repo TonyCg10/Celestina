@@ -14,11 +14,11 @@ in [the handover note](docs/handover.md).
 
 ## User contract
 
-- The Island, the launcher, the banners, the tray and the corner of minimized
+- The Island, the launcher, the banners, the tray and the shelf of minimized
   windows are the shell's surfaces, with the wallpaper when its duty is on; a
   notification is the Island itself growing into a notice (older live ones wait
   as sheets under it), and the Island's page shows the newest one as a card;
-  there is no dock, and the corner is not one
+  there is no dock, and the shelf is not one
   ([ADR 0003](docs/decisions/0003-no-dock.md)).
 - The wallpaper duty (`duties.wallpaper` in `~/.config/celestina/shell.json`)
   is on unless the file says `off` (since the cutover, CEL-2-M). When it is
@@ -147,32 +147,38 @@ in [the handover note](docs/handover.md).
   Melibea's
   socket; it never starts either service. Evidence:
   [CEL-2-J](docs/evidence/2026-10-17-phone-and-bubbles.md).
-- Minimized windows live in the corner: a surface (`celestina-corner`) in the
-  bottom-left corner of every output, shown while the bubbles duty is on,
-  Melibea answers and at least one window is minimized or being dragged. Every
+- Minimized windows live on the shelf: a surface (`celestina-shelf`) along the
+  left edge of every output, present while the bubbles duty is on. It draws
+  while Melibea answers and a window is minimized or on its way in. Every
   output shows the same list. A fullscreen window covers it.
-  - At rest it is a small concave sliver, 48 px, that follows the screen's
-    corner.
-  - The pointer entering it opens a radial of 156 px whose only background is
-    the compositor's blur, with the windows on one arc and the most recently
-    minimized one in the middle. Leaving it by more than 20 px closes it. A
-    compositor without blur, or `--no-blur`, gets an opaque fill instead.
-  - A click on a window's plate restores it, from that plate.
-  - The wheel turns the arc one window per step (15 px of scroll, at most four
-    steps per event); the order never changes, and with more than five windows
-    the others wait beyond the ends.
-  - While a window is dragged, the radial opens on the output under the
-    pointer and shows that window's icon dimmed in the middle, brighter inside
-    the drop zone. niri minimizes the window if it is released there; the shell
-    never minimizes anything because of a drop. After the drop the radial stays
-    open while the window travels to the middle and becomes the main one, until
-    the pointer moves (it stays open within 176 px of the corner) or 1.2 s
-    pass.
-  - The corner takes no keyboard: `celestina bubbles select` and the
+  - Each minimized window is a thumbnail: a still picture of the window's last
+    content, turned in perspective, with its icon as a badge. A window without
+    a picture, because its capture was refused or failed or has not come yet,
+    is a plain box with its icon, or its initial.
+  - The column is centred below the bar, the newest window on top, and its
+    order never changes. Five show at full size, the next ones smaller and
+    fainter; the wheel brings the others to the centre.
+  - Over a free strip the column shows with no background. While a window
+    covers the strip it hides, and a small concave scale stays in the
+    bottom-left corner. The pointer entering the scale brings the column out
+    over the window, on a band of the compositor's blur; it stays while the
+    pointer is within 215 px of the edge. The band and that strip start under
+    the bar.
+  - While a menu of the bar is open on an output, that output's shelf is out of
+    the way: no column, no scale, and it takes no click.
+  - A click on a thumbnail restores its window, from that thumbnail.
+  - While a window is dragged, the shelf shows on the output under the pointer
+    with a gap on top. niri minimizes the window if it is released in the drop
+    zone, and it travels to the gap. The shell never minimizes anything
+    because of a drop. A window minimized by the bind lands in the same gap,
+    and the shelf stays 1.2 s.
+  - The shelf takes no keyboard: `celestina bubbles select` and the
     compositor's restore bind are the keyboard path.
 
-  The fading blur and the drag need the fork's niri and
-  [two blocks in its configuration](#the-corner-in-niris-configuration).
+  The pictures, the band and hiding by itself need the niri fork with `U06`
+  and [three blocks in its configuration](#the-shelf-in-niris-configuration).
+  Without them the shelf shows boxes and comes out only from the corner, a drag
+  or a minimize.
 - The lock duty (`duties.lock` in `~/.config/celestina/shell.json`) is on
   unless the file says `off`; it fails closed, so a value that is neither `on`
   nor `off` reads as off
@@ -211,7 +217,7 @@ in [the handover note](docs/handover.md).
 | `crates/celestina-paint` | The `Painter` contract over femtovg, the Haze material, text and icons (§5.3) |
 | `crates/celestina-ui` | The node tree, taffy layout, keyed reconciliation, animation, hit-test, focus, the text field (§5.4) |
 | `src/` | The product: Island, launcher, notifications, tray, the bar and its pieces (including sysmon, weather and clock), and the providers on worker threads |
-| `src/corner/` | The corner of minimized windows (CEL-D-019): one layer surface per output, its pure geometry, carousel and state, and its painting |
+| `src/shelf/` | The shelf of minimized windows (CEL-D-031): one layer surface per output, its layout and scale geometry, the pictures and their shadow, the state, and its painting |
 | `src/sheet/` | The capsule sheets (CEL-D-002): the owner of the open sheet, its pure geometry and clocks, and the bodies a bar capsule grows into (the volume's level card first); the Island wires it in `src/island/sheets.rs` |
 | `src/lock/` | The shell's side of the lock: the supervisor of `celestina-lock`, the logind delay-inhibitor worker, the header-only backdrop bundle and the notices |
 | `crates/celestina-lock` | The lock binary: an `ext-session-lock-v1` client with covers, a CPU painter into `wl_shm`, the password field and the only unlock |
@@ -306,35 +312,43 @@ missing `celestina` start and the `swaylock` recovery bind.
 [The handover note](docs/handover.md) has the order of the switch-over and the
 way back.
 
-### The corner in niri's configuration
+<a id="the-corner-in-niris-configuration"></a>
 
-The [corner of minimized windows](#user-contract) needs these two blocks in
-niri's configuration. Both need the niri fork with Melibea's M13 (the blur
-falloff, the drop zone and the move events); a niri without it refuses them.
+### The shelf in niri's configuration
+
+The [shelf of minimized windows](#user-contract) needs these three blocks in
+niri's configuration. All three need the niri fork with Melibea's `U06`; a niri
+without it refuses them. The layer rule makes the band the compositor's blur
+alone, full to 150 px from the left edge and gone at 250. `minimize-shelf`
+makes niri tell the shell whether a window covers the strip; without it the
+shelf stays hidden until the corner is touched. With `minimize-drop-zone` niri
+reports a move and minimizes a window released inside the zone, and `anchor` is
+used only when the shell sets no rectangle for the output. Remove the old
+`celestina-corner` rule when you add these lines to the live configuration.
 
 ```kdl
 layer-rule {
-    match namespace="^celestina-corner$"
+    match namespace="^celestina-shelf$"
     background-effect {
         xray false
         noise 0.0
         saturation 1.0
-        falloff-inner 94
-        falloff-outer 156
+        falloff-from "left"
+        falloff-inner 150
+        falloff-outer 250
     }
+}
+
+minimize-shelf {
+    width 250
 }
 
 minimize-drop-zone {
     corner "bottom-left"
     radius 200
-    anchor x=65 y=-105 width=40 height=40
+    anchor x=20 y=-759 width=160 height=108
 }
 ```
-
-The layer rule makes the open radial the compositor's blur alone, fading out
-between 94 and 156 px from the screen's corner. With the zone, niri reports a
-window's move to the shell and minimizes a window released inside it; `anchor`
-is the radial's middle plate.
 
 ### The nested session
 
