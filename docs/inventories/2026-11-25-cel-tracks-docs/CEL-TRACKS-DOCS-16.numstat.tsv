@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-16 exact change inventory
+
+Base revision	5cbc12eb068f630e480a1d7f14e0c1e59ef2fb53
+Pathspec	docs/evidence/2026-11-29-cel-tracks-docs-16.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-16.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-11-29-celestina-cel-d-027-plan.md
+Pathspec	docs/superpowers/specs/2026-11-29-celestina-workspace-unfold-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+43	0	fc0e73d439eeafc65259db1bbb767eb9b3d258f7b8fbad6a23f2a4629f64d2c4	docs/evidence/2026-11-29-cel-tracks-docs-16.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-16.numstat.tsv
+2	1	d752fa2ad641f0796956e98e26fa3b9d3ad62d99dfa50421df1b3836dd5fee85	docs/plans/active/2026-11-25-cel-tracks-docs.md
+465	0	25b579f91d48666581307e6d16d2ced34e6a84e9bc66ce8300b3e57b73544866	docs/superpowers/plans/2026-11-29-celestina-cel-d-027-plan.md
+133	0	d184d936e4d601e4cf31fcca8df937b60b8bdc51b93d874e13c1f0c5d2f19ffb	docs/superpowers/specs/2026-11-29-celestina-workspace-unfold-design.md
