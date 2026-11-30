@@ -1,0 +1,93 @@
+# CEL-D-023 exact change inventory
+
+Base revision	68ed657726d2967c6474162c2c8fdc316afd6c99
+Pathspec	celestina-rs/crates/celestina-shell/src/thumbnail.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/tests/painter_contract.rs
+Pathspec	celestina/crates/celestina-ui/src/layout.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-ui/tests/reconcile.rs
+Pathspec	celestina/docs/decisions/0027-window-capture.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/closed-early-reopen-travel-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/focused-outline-4x.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/open-1.0.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/open-and-hover-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/opened-while-open-then-resized-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/stock-niri-icons-1.5.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-023.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/capture/mod.rs
+Pathspec	celestina/src/capture/storage.rs
+Pathspec	celestina/src/capture/windows.rs
+Pathspec	celestina/src/capture/windows/link.rs
+Pathspec	celestina/src/capture/windows/wayland.rs
+Pathspec	celestina/src/capture/worker.rs
+Pathspec	celestina/src/island/mission_shots.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/overview/slot.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/motion.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+30	0	396d9800b4615f90fb628c50462ba1ee2595d9df8ba1e40a681c59076e681b13	celestina-rs/crates/celestina-shell/src/thumbnail.rs
+1	1	d077c52fc000c5125fff531eff0b64366dde3e76e006c13a9b4b92b49730a377	celestina/Cargo.lock
+1	1	3b3958637a67d72a19a358bfa8075e5559e92790bdad8dbd0079eeb8aa4fa5a9	celestina/Cargo.toml
+5	1	de528f20599dd05f8e2502f4649d358fe34965e9fcf2f2b8a3b54cc69a9dc28c	celestina/README.md
+6	0	bbd3f29b9dcc0eabf885f2c588d6ccb2a0a9a53ed8897e0871f2a006a63ede6b	celestina/STATUS.md
+35	0	f468907453967f6e57b6d569e8c766fb4ddaddc7d4821b42f5d56cae1b280f1b	celestina/VALIDATION.md
+56	0	de1b1cc1ab8605d22a9024bf2bf68811f54069eee365a3eb90acab2d6a8ad64d	celestina/crates/celestina-paint/src/painter.rs
+1	0	4f84865c1b4a40ba3b3383254dc6768dfe38d6a0fe8ee2e817b00a4e64a44091	celestina/crates/celestina-paint/tests/painter_contract.rs
+33	1	13a72599792a80ad03a5f9488248849df0a0af68ed50b2abcf374b6c65b9ff26	celestina/crates/celestina-ui/src/layout.rs
+1	0	8975975622133284051fc0c59153bdc29ba48f838ccee1b06fe387bd09703581	celestina/crates/celestina-ui/src/paint.rs
+16	5	36fac3f72ad2d1f3f43c0b3f322ab9cbc1330f8ce890daf4fbd552e457e1f643	celestina/crates/celestina-ui/src/reconcile.rs
+4	1	8bcba7d3295a496667eaaba8a9ff382cc9d7b1d5fa6c51f971baabef0e2c3711	celestina/crates/celestina-ui/src/tree.rs
+27	0	d6ca88c1333a22113d32084fadbca3596e27c5e890828c6ab049a277963d7733	celestina/crates/celestina-ui/src/view.rs
+28	0	4f203208c548f33b4c0ce8442ceb89bf71944c468d34e5513480cb2bb164df5d	celestina/crates/celestina-ui/tests/reconcile.rs
+91	0	b40cc737deb993f79ccd6cbf6b659502ab8afb1846e4f466d809d3e74c2f8e21	celestina/docs/decisions/0027-window-capture.md
+1	0	eee99c2985584065b6dfdeb3bf83d103991ff92df165951d38d598ca76a0f1bb	celestina/docs/decisions/README.md
+258	0	1dab7c4ddeb472328b0bb161330e924677b1f6821765e65b0f1e59ae35cadb0d	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md
+-	-	c37eb48aa7568daa1c43338887402675eca781c8c99c73a271677c040e0a3ac1	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/closed-early-reopen-travel-1.5.png
+-	-	33015ece5d0c0fb36b78f5edf7108c9f94e9923c1e5d9fe4a89e117017c7dc2e	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/focused-outline-4x.png
+-	-	029878a8f9ad78321dd6dca3bcecf378d3290449d5c5f2dd7c1023a7fb74479d	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/open-1.0.png
+-	-	5bd0bf4c1c4c6608709a0fa10cb489a5badcbe5a615f92a744b76bf148064574	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/open-and-hover-1.5.png
+-	-	b5e0b866ef4278a6cf092985503eff5aa6037e57dd3406bf7911448edd91ad81	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/opened-while-open-then-resized-1.5.png
+-	-	b685db0885447517421025d2da15e9fa440746172cb4d265451d834f05f1406d	celestina/docs/evidence/2026-11-29-cel-d-023-window-thumbnails/stock-niri-icons-1.5.png
+93	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-023.numstat.tsv
+1	0	2857ec74a8381bfcb69ee2ed219e9353880962e183cac35dd7e1f88d4cf75c09	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+213	6	50026619b0075374bcfb97d896e5a805faa50840a98ce6cb99d7322ede854eee	celestina/src/app.rs
+7	0	a2b014369771b95bd97d44f789d55f59b326e149b69dcf980728dc5d644727d9	celestina/src/capture/mod.rs
+69	0	1f2d2780d55971dbb4849220c2900d9cde513b77efa6ef620fd3dd5d9d186168	celestina/src/capture/storage.rs
+816	0	dadfcebb24e3c6df5689c20f15ab24b5c75356b226346d7a226ecf7b0ab84078	celestina/src/capture/windows.rs
+193	0	a02fff7736925d78b28a902f7bddb41e0db3d3214e690c436c304c9e098423e4	celestina/src/capture/windows/link.rs
+692	0	f31629d8ac0d868feaa430315857f2b33cef591477a62775da304b2715410124	celestina/src/capture/windows/wayland.rs
+3	43	32d025522d78ac780ec54d3d283aafaa227012797bf36bd7de6b6d8be8a27198	celestina/src/capture/worker.rs
+303	0	5cbb0785250180cdafe6126b834905c13d1fce0d03db212272ff59d3ad81c586	celestina/src/island/mission_shots.rs
+5	0	6b0384eaa8dea7cd52bcd1366e5622ee2dfff994a599db27c7f2710fcd4339e1	celestina/src/island/mod.rs
+1	0	39b7279a3665ca79fe182763aa1c551fd99a83e008d0960d2992ad51141ec1aa	celestina/src/island/pages/mod.rs
+522	2	3e357b3247796853529add3bee2567b39adeb959328071924881a87cffb174e0	celestina/src/island/tests/mission.rs
+7	0	aa27555cce1fc1be544dd45f707930d06754c6e17d611bebed023af8356d86b3	celestina/src/message.rs
+11	7	06e62427b65818c74234654700624fd0121071542e1ee031c0ecd73543555191	celestina/src/overview/slot.rs
+14	0	8e3e2ab36c67cd21ff1e1b183ccd4e273c4589dd18794bdfb3a20de5e3ad6b8c	celestina/src/sheet/body.rs
+297	5	72d2a39c8e725544ac7fb0033f95464ef7f96a0d4a87907f05fc227e2df82e9c	celestina/src/sheet/mission.rs
+79	0	3f6361d09b130b2805d68cd6de09d63ecc423ff6f2690cd838a5116370cd4b3c	celestina/src/sheet/mod.rs
+36	0	7c6b91e1f732fb135841eec6eedf7a0a02bd82599ea194cb0b83870c4c1721d8	celestina/src/sheet/motion.rs
+1	0	b3e2ec6fc022a6a1dad0e9b701dfb6141b0035d4d62af84f1f6c216baf7ac6fc	docs/version-history.tsv

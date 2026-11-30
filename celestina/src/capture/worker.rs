@@ -40,23 +40,21 @@
 //! - Every wait is bounded by [`POLL`] and the request by
 //!   [`super::CAPTURE_TIMEOUT`], so [`Worker::join`] is bounded too.
 
-use std::fs::File;
 use std::io;
-use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::Instant;
 
-use celestina_shell::thumbnail::{PixelFormat, Thumb};
-use rustix::fs::{memfd_create, MemfdFlags};
+use celestina_shell::thumbnail::Thumb;
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_frame_v1 as frame_proto, zwlr_screencopy_manager_v1 as manager_proto,
 };
 
+use super::storage::Storage;
 use super::{
     check_buffer, fits_budget, frame_matches, half_lumas, mean_luma, preview_output, BufferSpec,
     CaptureReply, CaptureRequest, CaptureResult, OutputRequest, CAPTURE_TIMEOUT,
@@ -320,21 +318,6 @@ fn live(shutdown: &AtomicBool) -> impl Fn(&CaptureState) -> Result<(), Failure> 
             return Err(Failure::Stopped);
         }
         intact(state)
-    }
-}
-
-/// The frame's own storage: a memory file, the pool over it, the buffer.
-struct Storage {
-    file: File,
-    pool: wl_shm_pool::WlShmPool,
-    buffer: wl_buffer::WlBuffer,
-}
-
-impl Storage {
-    fn release(self) {
-        self.buffer.destroy();
-        self.pool.destroy();
-        drop(self.file);
     }
 }
 
@@ -710,7 +693,7 @@ fn start_copy(
         frame.settle();
         return;
     }
-    match allocate(&spec, shm, qh) {
+    match Storage::create(&spec, shm, qh) {
         Ok(storage) if shutdown.load(Ordering::Acquire) => {
             storage.release();
             frame.settle();
@@ -725,29 +708,6 @@ fn start_copy(
             frame.settle();
         }
     }
-}
-
-fn allocate(
-    spec: &BufferSpec,
-    shm: &wl_shm::WlShm,
-    qh: &QueueHandle<CaptureWire>,
-) -> io::Result<Storage> {
-    // `check_buffer` bounds every one of these to the protocol's `int`.
-    let too_large = || io::Error::other("the frame does not fit the protocol");
-    let size = i32::try_from(spec.bytes()).map_err(|_| too_large())?;
-    let width = i32::try_from(spec.width).map_err(|_| too_large())?;
-    let height = i32::try_from(spec.height).map_err(|_| too_large())?;
-    let stride = i32::try_from(spec.stride).map_err(|_| too_large())?;
-    let format = match spec.format {
-        PixelFormat::Argb8888 => wl_shm::Format::Argb8888,
-        PixelFormat::Xrgb8888 => wl_shm::Format::Xrgb8888,
-    };
-    let fd = memfd_create("celestina-capture", MemfdFlags::CLOEXEC).map_err(io::Error::from)?;
-    let file = File::from(fd);
-    file.set_len(spec.bytes())?;
-    let pool = shm.create_pool(file.as_fd(), size, qh, ());
-    let buffer = pool.create_buffer(0, width, height, stride, format, qh, ());
-    Ok(Storage { file, pool, buffer })
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for CaptureWire {

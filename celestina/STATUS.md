@@ -86,6 +86,12 @@
   author's live use produced the five defect reports that CEL-2-C-DDC,
   CEL-2-B-GAMMA, CEL-2-C-KEYS, CEL-2-B-CAFFEINE and CEL-2-I-CANCEL fixed.
   Not run: `VAL-CEL2-CLIPBOARD-SECRET` with a password manager.
+- **CEL-D-023:** the tiles of the mini mission control show a still picture of
+  each window, taken once per opening and kept only while the menu is on
+  screen; a tile without one keeps its icon. It needs the compositor's `U05`
+  window capture and lands after `CEL-D-022`
+  ([ADR 0027](docs/decisions/0027-window-capture.md),
+  [evidence](docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md)).
 - **After CEL-2-M-LOCK-POLKIT:** the lock's residual
   (a pre-exec window of microseconds before the signal mask, accepted by the
   author on 2026-10-23, ADR 0022 A5) is a unit of its own.

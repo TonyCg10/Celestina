@@ -162,6 +162,13 @@ pub enum Message {
     /// opening: the preview of the output the panel opens on (the whole
     /// output, shrunk), or why there is none (CEL-2-L).
     Captured(crate::capture::CaptureReply),
+    /// One window's picture for the mini mission control, from the
+    /// window-shot worker, tagged with the menu's opening (CEL-D-023).
+    WindowShot(crate::capture::windows::ShotReply),
+    /// A mini mission control holding window pictures has left the screen
+    /// by now: the pictures are settled again (CEL-D-023), with or without
+    /// a frame of the Island.
+    WindowShotsDue,
     /// The niri config's key bindings, read once as the Shortcuts mode opened,
     /// tagged with the overview's opening (CEL-2-L).
     KeybindsLoaded {

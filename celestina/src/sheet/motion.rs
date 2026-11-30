@@ -341,6 +341,14 @@ impl SheetMotion {
         self.kind == Kind::Travel && !self.flying(now)
     }
 
+    /// The motion that brought the window in has ended: its flight is over
+    /// and it is not held. Under reduced motion nothing flies, so only a
+    /// hold keeps it from having landed.
+    #[must_use]
+    pub fn landed(&self, now: Instant) -> bool {
+        !self.is_held(now) && (self.reduced || !self.flying(now))
+    }
+
     fn flying(&self, now: Instant) -> bool {
         self.elapsed(now) < self.duration
     }
@@ -491,6 +499,13 @@ impl SheetMotion {
 
     pub fn is_closing(&self) -> bool {
         self.kind == Kind::Close
+    }
+
+    /// When the flight ends: its start plus its time. A held open has no
+    /// end yet.
+    #[must_use]
+    pub fn ends_at(&self) -> Option<Instant> {
+        (!self.holding).then(|| self.start + self.duration)
     }
 
     /// The close flight has ended.
@@ -794,6 +809,27 @@ mod tests {
         let taller = r(930.0, 56.0, 240.0, 336.0);
         assert_eq!(m.rect(ms(t0, 460.0), taller, pill(), SURFACE), taller);
         assert!(!m.wants_frame(ms(t0, 460.0)));
+    }
+
+    #[test]
+    fn a_window_lands_when_its_open_or_travel_ends_and_never_while_held() {
+        let t0 = Instant::now();
+        let m = opened(t0);
+        assert!(!m.landed(t0) && !m.landed(ms(t0, 459.0)));
+        assert!(m.landed(ms(t0, 460.0)));
+        let (m, at) = travelling(t0);
+        assert!(!m.landed(ms(at, 299.0)) && m.landed(ms(at, 300.0)));
+        let mut held = opened(t0);
+        held.hold(t0);
+        assert!(!held.landed(ms(t0, 2000.0)));
+        held.release(ms(t0, 2000.0));
+        assert!(held.landed(ms(t0, 4000.0)));
+        // Under reduced motion nothing flies: it lands at once, unless held.
+        let theme = Theme::dark();
+        let mut reduced = SheetMotion::open(pill(), &theme, t0, true);
+        assert!(reduced.landed(t0));
+        reduced.hold(t0);
+        assert!(!reduced.landed(t0));
     }
 
     fn travel_to() -> Rect {

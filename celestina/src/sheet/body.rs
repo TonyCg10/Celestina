@@ -1046,6 +1046,20 @@ impl SheetBody {
     }
 
     /// The mission control body, when it is one.
+    #[must_use]
+    pub fn mission_body(&self) -> Option<&MissionBody> {
+        match self {
+            SheetBody::Mission(body) => Some(body),
+            SheetBody::Level(_)
+            | SheetBody::Session(_)
+            | SheetBody::Page(_)
+            | SheetBody::Workspaces(_)
+            | SheetBody::TrayOverflow(_)
+            | SheetBody::TrayMenu(_) => None,
+        }
+    }
+
+    /// The mission control body, when it is one.
     pub fn mission_body_mut(&mut self) -> Option<&mut MissionBody> {
         match self {
             SheetBody::Mission(body) => Some(body),

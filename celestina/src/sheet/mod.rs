@@ -370,6 +370,85 @@ impl Sheets {
             .and_then(|o| o.body.mission_body_mut())
     }
 
+    /// The open mission control body (not closing), when the sheet is one.
+    #[must_use]
+    pub fn mission_open(&self) -> Option<&MissionBody> {
+        self.open
+            .as_ref()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| o.body.mission_body())
+    }
+
+    /// The open mission control body (not closing) once the motion that
+    /// brought it in has ended (its open, or its travel from another menu).
+    #[must_use]
+    pub fn mission_landed(&self, now: Instant) -> Option<&MissionBody> {
+        self.open
+            .as_ref()
+            .filter(|o| !o.motion.is_closing() && o.motion.landed(now))
+            .and_then(|o| o.body.mission_body())
+    }
+
+    /// The openings of every mission control body still on screen: the open
+    /// window's (closing included, until it has closed), the content a travel
+    /// is leaving (while it shows) and every window closing on another
+    /// capsule (until it has closed).
+    #[must_use]
+    pub fn mission_openings(&self, now: Instant) -> Vec<u64> {
+        let open = self.open.as_ref().into_iter().flat_map(|o| {
+            let body = (!o.motion.closed(now)).then_some(&o.body);
+            let old = o
+                .old
+                .as_ref()
+                .filter(|_| o.motion.old_content(now).is_some())
+                .map(|old| &old.body);
+            body.into_iter().chain(old)
+        });
+        let leaving = self
+            .leaving
+            .iter()
+            .filter(|l| !l.motion.closed(now))
+            .map(|l| &l.body);
+        open.chain(leaving)
+            .filter_map(SheetBody::mission_body)
+            .map(MissionBody::opening)
+            .collect()
+    }
+
+    /// When every mission control body leaving the screen has gone: the
+    /// latest end of the flights carrying one (the open window's close, the
+    /// travel that leaves one, a window closing on another capsule). `None`
+    /// when none is leaving.
+    #[must_use]
+    pub fn mission_leaving_until(&self) -> Option<Instant> {
+        let is_mission = |body: &SheetBody| body.mission_body().is_some();
+        let open = self.open.as_ref().filter(|o| {
+            (o.motion.is_closing() && is_mission(&o.body))
+                || o.old.as_ref().is_some_and(|old| is_mission(&old.body))
+        });
+        let open = open.map(|o| &o.motion);
+        let leaving = self
+            .leaving
+            .iter()
+            .filter(|l| is_mission(&l.body))
+            .map(|l| &l.motion);
+        open.into_iter()
+            .chain(leaving)
+            .filter_map(SheetMotion::ends_at)
+            .max()
+    }
+
+    /// Every mission control body the sheets hold: the open window's, the
+    /// content a travel is leaving and every window closing on another
+    /// capsule.
+    pub fn mission_bodies_mut(&mut self) -> impl Iterator<Item = &mut MissionBody> {
+        let open = self.open.as_mut().into_iter().flat_map(|o| {
+            std::iter::once(&mut o.body).chain(o.old.as_mut().map(|old| &mut old.body))
+        });
+        let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
+        open.chain(leaving).filter_map(SheetBody::mission_body_mut)
+    }
+
     /// The open tray overflow body (not closing), when the sheet is one.
     pub fn tray_overflow_body_mut(&mut self) -> Option<&mut TrayOverflowBody> {
         self.open

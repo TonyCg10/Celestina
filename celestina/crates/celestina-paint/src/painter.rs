@@ -667,6 +667,20 @@ impl Painter {
         }
     }
 
+    /// Draws an uploaded picture of `size` px inside `rect` rounded by
+    /// `radius`: scaled to cover it from its top left corner and cut to its
+    /// shape, so nothing is stretched. A released id draws nothing.
+    pub fn picture(&mut self, id: PixmapId, rect: Rect, radius: f32, size: (u32, u32)) {
+        match self.pixmaps.get(&id) {
+            Some(&image) => {
+                let placement = cover_placement(rect, size);
+                self.backend
+                    .fill_image(rect, radius, image, placement, WHITE);
+            }
+            None => tracing::debug!(?id, "drawing a released pixmap"),
+        }
+    }
+
     /// Whether the icon theme has an icon `name` near `size` device px, so
     /// a caller can choose a fallback before a frame draws nothing. A
     /// filesystem lookup through the theme's index; call it when a list
@@ -964,10 +978,52 @@ impl Painter {
     }
 }
 
+/// Where a picture of `size` px is mapped so that it covers `rect` from its
+/// top left corner and keeps its shape: scaled by the larger of the two side
+/// ratios, so the excess falls past the right or the bottom edge. A picture
+/// with a zero side has no shape to keep and is mapped onto `rect`.
+pub(crate) fn cover_placement(rect: Rect, size: (u32, u32)) -> Rect {
+    let (width, height) = size;
+    if width == 0 || height == 0 {
+        return rect;
+    }
+    let (width, height) = (width as f32, height as f32);
+    let scale = (rect.w / width).max(rect.h / height);
+    Rect {
+        x: rect.x,
+        y: rect.y,
+        w: width * scale,
+        h: height * scale,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::Role;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn a_wide_picture_covers_from_the_top_left() {
+        let placed = cover_placement(rect(10.0, 20.0, 80.0, 64.0), (640, 320));
+        assert_eq!(placed, rect(10.0, 20.0, 128.0, 64.0));
+    }
+
+    #[test]
+    fn a_tall_picture_covers_from_the_top_left() {
+        let placed = cover_placement(rect(0.0, 0.0, 80.0, 64.0), (100, 400));
+        assert_eq!(placed, rect(0.0, 0.0, 80.0, 320.0));
+    }
+
+    #[test]
+    fn a_picture_without_a_size_fills_the_rect() {
+        let slot = rect(10.0, 20.0, 80.0, 64.0);
+        assert_eq!(cover_placement(slot, (0, 5)), slot);
+        assert_eq!(cover_placement(slot, (5, 0)), slot);
+    }
 
     #[test]
     fn haze_path_uses_the_same_plan_as_haze() {

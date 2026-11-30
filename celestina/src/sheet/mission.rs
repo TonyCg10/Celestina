@@ -4,16 +4,21 @@
 //! logical px, and [`mission_view`] draws them from
 //! [`crate::island::workspaces::mission_rows`]. Neither measures text: the
 //! caller cuts the titles. [`MissionBody`] is the sheet body that holds the
-//! view, cuts the titles and answers the pointer and the keyboard.
+//! view, cuts the titles and answers the pointer and the keyboard. A tile
+//! whose window has a picture ([`Shot`], CEL-D-023) draws it over its icon;
+//! the body only draws the pictures, the Island owns them.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use celestina_paint::{Painter, Role, TextStyle, Theme, Weight};
+use celestina_paint::{Painter, PixmapId, Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 use taffy::{AlignItems, FlexWrap, JustifyContent};
 
 use crate::{
+    capture::windows::ShotWish,
     copy,
     island::{
         pages::activity::truncate_title,
@@ -70,6 +75,21 @@ const FOCUS_STROKE_W: f32 = 1.5;
 /// How far beyond a tile its keyboard focus ring reaches: half the gap
 /// between tiles, clear of the caption and of the focused window's outline.
 const FOCUS_RING_OUTSET: f32 = 4.0;
+
+/// The next [`MissionBody::opening`]: 0 is none.
+static NEXT_OPENING: AtomicU64 = AtomicU64::new(1);
+
+/// A window's picture as a tile draws it: the texture and its size in
+/// pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub id: PixmapId,
+    pub size: (u32, u32),
+}
+
+/// The pictures of the tiles, by window id.
+pub type Shots = HashMap<u64, Shot>;
+
 /// How a tile is held: the pointer lifts its picture, never the tile itself.
 const QUIET: Held = Held {
     quiet: true,
@@ -110,6 +130,18 @@ pub fn tile_key(window: u64) -> Key {
 #[must_use]
 pub fn picture_key(window: u64) -> Key {
     Key::indexed("mc-picture", window)
+}
+
+/// The picture of `window` in its tile's picture box.
+#[must_use]
+pub fn shot_key(window: u64) -> Key {
+    Key::indexed("mc-shot", window)
+}
+
+/// What lies over the picture of `window`: the hover and the focus outline.
+#[must_use]
+pub fn shot_over_key(window: u64) -> Key {
+    Key::indexed("mc-shot-over", window)
 }
 
 /// The count of windows beside the subtitle.
@@ -220,7 +252,8 @@ fn line_count(widths: &[f32], room: f32) -> usize {
 /// per entry of `rows`, in the order given, sized by `layout`, which is
 /// [`layout`] of the same rows. `titles` are the cut titles in the order of
 /// [`Layout::tiles`]; a window without one shows its whole title. `hovered` is
-/// the window under the pointer.
+/// the window under the pointer. A tile with an entry in `shots` draws that
+/// picture.
 #[must_use]
 pub fn mission_view(
     theme: &Theme,
@@ -229,6 +262,7 @@ pub fn mission_view(
     layout: &Layout,
     titles: &[String],
     hovered: Option<u64>,
+    shots: &Shots,
 ) -> View {
     let count = view::text(
         count_key(),
@@ -251,7 +285,7 @@ pub fn mission_view(
             Some(count),
         ));
     for row in rows {
-        list = list.child(row_view(theme, row, layout, titles, hovered));
+        list = list.child(row_view(theme, row, layout, titles, hovered, shots));
     }
     list
 }
@@ -263,6 +297,7 @@ fn row_view(
     layout: &Layout,
     titles: &[String],
     hovered: Option<u64>,
+    shots: &Shots,
 ) -> View {
     let mut number = centred(view::row(number_key(row.id)))
         .size(NUMBER_W, PICTURE_H)
@@ -295,6 +330,7 @@ fn row_view(
             width,
             title,
             hovered == Some(window.id),
+            shots.get(&window.id),
         ));
     }
     let mut v = view::row(row_key(row.id))
@@ -309,13 +345,15 @@ fn row_view(
 }
 
 /// A window's tile: its picture, which holds the application's icon, and the
-/// title line under it.
+/// title line under it. With a `shot` the picture box also holds the window's
+/// picture over the icon and, over that, the hover and the focus outline.
 fn tile_view(
     theme: &Theme,
     window: &MissionWindow,
     width: f32,
     title: &str,
     hovered: bool,
+    shot: Option<&Shot>,
 ) -> View {
     let icon = window.icon.as_deref();
     let fill = if hovered {
@@ -335,6 +373,9 @@ fn tile_view(
     picture.style.justify_content = JustifyContent::CENTER;
     if window.focused {
         picture = picture.stroke(Role::Accent).stroke_width(FOCUS_STROKE_W);
+    }
+    if let Some(shot) = shot {
+        picture = picture.children(shot_views(theme, window, width, hovered, shot));
     }
     let caption = centred(view::row(Key::indexed("mc-caption", window.id)))
         .height(TITLE_H)
@@ -358,6 +399,26 @@ fn tile_view(
         .ring_outside(FOCUS_RING_OUTSET)
         .child(picture)
         .child(caption)
+}
+
+/// A tile's picture and what lies over it, both covering the picture box
+/// and appearing and leaving at once.
+fn shot_views(
+    theme: &Theme,
+    window: &MissionWindow,
+    width: f32,
+    hovered: bool,
+    shot: &Shot,
+) -> [View; 2] {
+    let picture = view::picture(shot_key(window.id), shot.id, shot.size, theme.radius_sm);
+    let mut over = view::row(shot_over_key(window.id)).radius(theme.radius_sm);
+    if hovered {
+        over = over.fill(Role::ControlFill);
+    }
+    if window.focused {
+        over = over.stroke(Role::Accent).stroke_width(FOCUS_STROKE_W);
+    }
+    [picture, over].map(|v| v.size(width, PICTURE_H).absolute(0.0, 0.0).at_once())
 }
 
 /// The style of a tile's title.
@@ -386,6 +447,10 @@ pub struct MissionBody {
     uncut: bool,
     /// The window whose tile is under the pointer.
     hovered: Option<u64>,
+    /// The process-unique number of this opening of the menu.
+    opening: u64,
+    /// The pictures the tiles draw.
+    shots: Shots,
     tree: Tree,
     input: Interaction,
 }
@@ -419,6 +484,8 @@ impl MissionBody {
             titles: Vec::new(),
             uncut: true,
             hovered: None,
+            opening: NEXT_OPENING.fetch_add(1, Ordering::Relaxed),
+            shots: Shots::new(),
             tree: Tree::new(reduced, theme),
             input: Interaction::new(),
         };
@@ -471,6 +538,80 @@ impl MissionBody {
         self.layout.size
     }
 
+    /// This opening of the menu: a number no other body of the process has,
+    /// from 1.
+    #[must_use]
+    pub fn opening(&self) -> u64 {
+        self.opening
+    }
+
+    /// Draws `shot` in the tile of `window`; `false`, and nothing kept, when
+    /// the window has no tile.
+    pub fn set_shot(&mut self, window: u64, shot: Shot, now: Instant) -> bool {
+        if !self.shows(window) {
+            return false;
+        }
+        self.shots.insert(window, shot);
+        self.show(now);
+        true
+    }
+
+    /// Whether a picture is kept for `window` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn has_shot(&self, window: u64) -> bool {
+        self.shots.contains_key(&window)
+    }
+
+    /// Forgets the pictures of windows whose tile has gone and has faded
+    /// out by `now` (nothing draws them any more); the windows forgotten.
+    pub fn take_gone_shots(&mut self, now: Instant) -> Vec<u64> {
+        let faded = |window: u64| {
+            self.tree
+                .node_by_key(tile_key(window))
+                .is_none_or(|node| self.tree.effective_opacity(node, now) <= 0.0)
+        };
+        let gone: Vec<u64> = self
+            .shots
+            .keys()
+            .copied()
+            .filter(|&window| !self.shows(window) && faded(window))
+            .collect();
+        for window in &gone {
+            self.shots.remove(window);
+        }
+        gone
+    }
+
+    /// Forgets every picture: the tiles show their icons again.
+    pub fn clear_shots(&mut self, now: Instant) {
+        if !self.shots.is_empty() {
+            self.shots.clear();
+            self.show(now);
+        }
+    }
+
+    /// The tiles in the order shown, each with its picture box in device
+    /// pixels at `dpr` (1 when it is not a positive number):
+    /// `ceil(width * dpr)` by `ceil(64 * dpr)`.
+    #[must_use]
+    pub fn wishes(&self, dpr: f32) -> Vec<ShotWish> {
+        let dpr = if dpr.is_finite() && dpr > 0.0 {
+            dpr
+        } else {
+            1.0
+        };
+        let device = |logical: f32| (logical * dpr).ceil() as u32;
+        self.layout
+            .tiles
+            .iter()
+            .map(|&(window, width)| ShotWish {
+                window,
+                tile: (device(width), device(PICTURE_H)),
+            })
+            .collect()
+    }
+
     /// The titles the tiles show, in row order (tests).
     #[cfg(test)]
     #[must_use]
@@ -489,6 +630,7 @@ impl MissionBody {
             &self.layout,
             &self.titles,
             self.hovered,
+            &self.shots,
         )
     }
 
@@ -526,6 +668,7 @@ impl MissionBody {
             &self.layout,
             &self.titles,
             self.hovered,
+            &self.shots,
         );
         self.tree.apply(view, now);
     }
@@ -793,6 +936,15 @@ mod tests {
     }
 
     fn view_of(rows: &[MissionRow], titles: &[String], hovered: Option<u64>) -> View {
+        shot_view(rows, titles, hovered, &Shots::new())
+    }
+
+    fn shot_view(
+        rows: &[MissionRow],
+        titles: &[String],
+        hovered: Option<u64>,
+        shots: &Shots,
+    ) -> View {
         mission_view(
             &Theme::dark(),
             rows,
@@ -800,6 +952,7 @@ mod tests {
             &layout(rows),
             titles,
             hovered,
+            shots,
         )
     }
 
@@ -1038,6 +1191,145 @@ mod tests {
                 window.id
             );
         }
+    }
+
+    /// A picture of 640 by 512 for window 100 (79 px wide, focused).
+    fn shot_of_100() -> Shots {
+        Shots::from([(
+            100,
+            Shot {
+                id: PixmapId(7),
+                size: (640, 512),
+            },
+        )])
+    }
+
+    fn absolute_at_origin(v: &View) -> bool {
+        v.style.position == taffy::Position::Absolute
+            && v.style.inset.left == taffy::LengthPercentageAuto::length(0.0)
+            && v.style.inset.top == taffy::LengthPercentageAuto::length(0.0)
+    }
+
+    #[test]
+    fn a_tile_with_a_picture_draws_it_under_the_outline() {
+        let theme = Theme::dark();
+        let rows = preview();
+        let v = shot_view(&rows, &[], None, &shot_of_100());
+        let picture = node(&v, picture_key(100));
+        // The box and its icon stay; the picture, then what lies over it.
+        let keys: Vec<Key> = picture.children.iter().map(|c| c.key).collect();
+        assert_eq!(
+            keys,
+            [
+                Key::indexed("mc-icon", 100),
+                shot_key(100),
+                shot_over_key(100)
+            ]
+        );
+        let shot = node(picture, shot_key(100));
+        assert!(sized(shot, 79.0, PICTURE_H) && absolute_at_origin(shot));
+        assert!(shot.at_once && !shot.interactive && !shot.focusable);
+        assert!(matches!(
+            shot.kind,
+            ViewKind::Picture { id: PixmapId(7), size: (640, 512), radius }
+                if radius == theme.radius_sm
+        ));
+        let over = node(picture, shot_over_key(100));
+        assert!(sized(over, 79.0, PICTURE_H) && absolute_at_origin(over));
+        assert!(over.at_once && !over.interactive && !over.focusable);
+        assert_eq!(
+            paint_of(over),
+            (None, Some(Role::Accent), 1.5, theme.radius_sm)
+        );
+        // The caption does not change.
+        let plain = view_of(&rows, &[], None);
+        let caption = Key::indexed("mc-caption", 100);
+        assert_eq!(node(&v, caption), node(&plain, caption));
+    }
+
+    #[test]
+    fn hover_lightens_over_the_picture_and_focus_strokes_it() {
+        let theme = Theme::dark();
+        let mut rows = preview();
+        let v = shot_view(&rows, &[], Some(100), &shot_of_100());
+        assert_eq!(
+            paint_of(node(&v, shot_over_key(100))),
+            (
+                Some(Role::ControlFill),
+                Some(Role::Accent),
+                1.5,
+                theme.radius_sm
+            )
+        );
+        rows[0].windows[0].focused = false;
+        let v = shot_view(&rows, &[], Some(100), &shot_of_100());
+        assert_eq!(
+            paint_of(node(&v, shot_over_key(100))),
+            (Some(Role::ControlFill), None, 1.0, theme.radius_sm)
+        );
+        let v = shot_view(&rows, &[], None, &shot_of_100());
+        assert_eq!(
+            paint_of(node(&v, shot_over_key(100))),
+            (None, None, 1.0, theme.radius_sm)
+        );
+    }
+
+    #[test]
+    fn a_tile_without_a_picture_is_unchanged() {
+        let rows = preview();
+        let plain = view_of(&rows, &[], Some(101));
+        let with = shot_view(&rows, &[], Some(101), &shot_of_100());
+        for window in rows.iter().flat_map(|r| &r.windows).skip(1) {
+            let key = tile_key(window.id);
+            assert_eq!(node(&with, key), node(&plain, key), "{}", window.id);
+        }
+        // A picture of a window with no tile changes nothing.
+        let stray = Shots::from([(
+            999,
+            Shot {
+                id: PixmapId(9),
+                size: (8, 8),
+            },
+        )]);
+        assert_eq!(shot_view(&rows, &[], Some(101), &stray), plain);
+    }
+
+    #[test]
+    fn the_wishes_are_the_tiles_in_order_in_device_pixels() {
+        let body = body_of(&preview(), Instant::now());
+        let wishes = body.wishes(1.5);
+        let expected: Vec<ShotWish> = layout(&preview())
+            .tiles
+            .iter()
+            .map(|&(window, width)| ShotWish {
+                window,
+                tile: ((width * 1.5).ceil() as u32, 96),
+            })
+            .collect();
+        assert_eq!(wishes, expected);
+        assert_eq!(wishes[0].tile, (119, 96));
+        assert_eq!(body.wishes(1.0)[0].tile, (79, 64));
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(body.wishes(bad)[0].tile, (79, 64), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_shot_goes_only_on_a_tile_and_clearing_takes_every_one_away() {
+        let now = Instant::now();
+        let mut body = body_of(&preview(), now);
+        let shot = Shot {
+            id: PixmapId(3),
+            size: (4, 4),
+        };
+        assert!(!body.set_shot(999, shot, now), "no tile");
+        assert!(body.set_shot(101, shot, now));
+        assert!(find(&body.shown_view(), shot_key(101)).is_some());
+        assert!(body.tree().node_by_key(shot_key(101)).is_some());
+        body.clear_shots(now);
+        assert!(find(&body.shown_view(), shot_key(101)).is_none());
+        let other = body_of(&preview(), now);
+        assert!(other.opening() > body.opening() && body.opening() >= 1);
     }
 
     fn laid_out(rows: &[MissionRow]) -> Tree {

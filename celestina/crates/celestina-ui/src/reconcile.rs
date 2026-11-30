@@ -8,7 +8,9 @@
 //! laid-out node records its rect so `layout` can slide the ones that moved.
 //! An unmatched new view is inserted fading in (0 → its opacity, `Normal`,
 //! linear) unless its parent is new too; an unmatched old node is marked
-//! leaving and fades out (`Exit`, linear) out of layout, then is pruned.
+//! leaving and fades out (`Exit`, linear) out of layout, then is pruned. A
+//! node whose view says [`View::at_once`] does neither fade: it appears at
+//! its opacity and, removed, is gone.
 //! The behaviour is tested in `tests/reconcile.rs` through the public API.
 #![forbid(unsafe_code)]
 
@@ -85,6 +87,7 @@ impl Tree {
             rotation,
             still,
             ring_outset,
+            at_once,
             children,
             ..
         } = view;
@@ -121,6 +124,7 @@ impl Tree {
         slot.clip = clip;
         slot.still = still;
         slot.ring_outset = ring_outset;
+        slot.at_once = at_once;
         slot.opacity
             .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
         slot.rotation.animate_to(rotation, slow, turn, now, spatial);
@@ -187,8 +191,9 @@ impl Tree {
     }
 
     /// Adds `view` and its subtree under `parent` (a root when `None`);
-    /// `fade` starts it at opacity 0. `None` when the layout engine
-    /// refuses the node (recorded as the tree's fault).
+    /// `fade` starts it at opacity 0, unless the view is
+    /// [`View::at_once`]. `None` when the layout engine refuses the node
+    /// (recorded as the tree's fault).
     fn insert(
         &mut self,
         view: View,
@@ -207,9 +212,11 @@ impl Tree {
             rotation,
             still,
             ring_outset,
+            at_once,
             children,
         } = view;
         let field = matches!(kind, ViewKind::Field { .. }).then(Field::new);
+        let fade = fade && !at_once;
         let id = self.next_id();
         let r = self.taffy.new_leaf_with_context(style.clone(), id);
         let taffy = self.checked("create a node", r)?;
@@ -230,6 +237,7 @@ impl Tree {
             rotation: Animated::new(rotation),
             still,
             ring_outset,
+            at_once,
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
             leaving: false,
@@ -264,14 +272,15 @@ impl Tree {
         Some(id)
     }
 
-    /// Marks `id` leaving: it fades out and drops out of layout (its
+    /// Marks `id` leaving: it fades out (at once after [`Tree::cut_exits`]
+    /// or for a [`View::at_once`] node) and drops out of layout (its
     /// parent's taffy children are rebuilt by the caller), hit-test and
     /// focus; a focus inside it is dropped now.
     fn leave(&mut self, id: NodeId, now: Instant) {
         let (exit, cut) = (self.duration(Motion::Exit), self.cut_exits);
         if let Some(slot) = self.slot_mut(id) {
             slot.leaving = true;
-            if cut {
+            if cut || slot.at_once {
                 slot.opacity.set(0.0);
             } else {
                 slot.opacity
@@ -293,6 +302,8 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
     match (old, new) {
         (ViewKind::Box { .. }, ViewKind::Box { .. }) => false,
         (ViewKind::Image { .. }, ViewKind::Image { .. }) => false,
+        // A picture is as large as the view makes it, whatever it shows.
+        (ViewKind::Picture { .. }, ViewKind::Picture { .. }) => false,
         // A slider's height is the theme's; its level moves nothing.
         (ViewKind::Slider(_), ViewKind::Slider(_)) => false,
         (ViewKind::Icon { size: a, .. }, ViewKind::Icon { size: b, .. }) => a != b,

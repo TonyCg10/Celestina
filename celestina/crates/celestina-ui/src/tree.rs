@@ -79,7 +79,8 @@ pub(crate) struct Slot {
     pub interactive: bool,
     pub focusable: bool,
     pub clip: bool,
-    /// The view's opacity; inserted nodes fade in, leaving ones fade out.
+    /// The view's opacity; inserted nodes fade in, leaving ones fade out,
+    /// unless [`Slot::at_once`].
     pub opacity: Animated,
     /// 1.0 = none; the press recoil animates it about the node's centre.
     pub scale: Animated,
@@ -90,6 +91,8 @@ pub(crate) struct Slot {
     pub still: bool,
     /// The view's [`crate::View::ring_outset`].
     pub ring_outset: f32,
+    /// The view's [`crate::View::at_once`]: no fade in or out of its own.
+    pub at_once: bool,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.

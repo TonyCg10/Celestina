@@ -5,6 +5,11 @@
 //! (`tile_pos_in_workspace_view` is null), so windows are never cropped out:
 //! their tiles stay geometry only.
 //!
+//! The window-shot worker in [`windows`] is separate: it captures each window
+//! of the mini mission control once per opening of that menu (CEL-D-023), one
+//! window at a time, through niri's per-window capture. The overview does not
+//! use it. See `windows.rs` for its rules.
+//!
 //! The rules this module keeps:
 //!
 //! - **Permission.** A capture is the direct result of a verb. Nothing here
@@ -41,6 +46,8 @@
 //! Starting the worker is behind the [`Spawner`] seam, as the energy duties
 //! do, so the request rules are tested without a compositor.
 
+mod storage;
+pub mod windows;
 pub mod worker;
 
 use std::fmt;

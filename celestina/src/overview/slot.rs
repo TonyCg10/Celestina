@@ -198,7 +198,7 @@ impl Slot {
     /// plus [`TIMEOUT_MARGIN`], unless [`Slot::stop_timer`] comes first.
     pub fn start_timer(&mut self, fire: impl FnOnce() + Send + 'static) {
         self.stop_timer();
-        match spawn_timer(CAPTURE_TIMEOUT + TIMEOUT_MARGIN, fire) {
+        match spawn_timer("overview-timeout", CAPTURE_TIMEOUT + TIMEOUT_MARGIN, fire) {
             Ok(worker) => self.timer = Some(worker),
             Err(err) => {
                 // The worker's own deadline still bounds the wait.
@@ -261,16 +261,20 @@ impl Slot {
     }
 }
 
-/// Calls `fire` once after `wait`, from a thread that ends early when its
-/// worker is dropped.
+/// Calls `fire` once after `wait`, from a thread named `what` that ends
+/// early when its worker is dropped.
 ///
 /// # Errors
 ///
 /// The failure to start the thread.
-pub fn spawn_timer(wait: Duration, fire: impl FnOnce() + Send + 'static) -> io::Result<Worker> {
+pub fn spawn_timer(
+    what: &'static str,
+    wait: Duration,
+    fire: impl FnOnce() + Send + 'static,
+) -> io::Result<Worker> {
     let shutdown = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&shutdown);
-    Worker::spawn("overview-timeout", &shutdown, move || {
+    Worker::spawn(what, &shutdown, move || {
         let due = Instant::now() + wait;
         while Instant::now() < due {
             if flag.load(Ordering::Acquire) {
@@ -671,7 +675,7 @@ mod tests {
     fn the_timer_fires_once_and_a_dropped_timer_never_does() {
         let (tx, rx) = mpsc::channel();
         let sender = tx.clone();
-        let fired = spawn_timer(Duration::from_millis(30), move || {
+        let fired = spawn_timer("test-timer", Duration::from_millis(30), move || {
             let _ = sender.send(1);
         })
         .expect("the thread starts");
@@ -679,7 +683,7 @@ mod tests {
         drop(fired);
 
         let sender = tx.clone();
-        let stopped = spawn_timer(Duration::from_millis(200), move || {
+        let stopped = spawn_timer("test-timer", Duration::from_millis(200), move || {
             let _ = sender.send(2);
         })
         .expect("the thread starts");

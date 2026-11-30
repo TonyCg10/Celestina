@@ -2458,3 +2458,38 @@ None has been run and none is closed by an agent.
   `CEL-D-026` a menu that scrolls follows the keyboard focus
   ([evidence](docs/evidence/2026-11-29-cel-d-026-menu-focus-scroll.md)): with
   the menu of step 6, Tab to the last tile and once more
+
+## VAL-CEL-D-023 — The tiles of the mini mission control show their window
+
+- **Status:** pending
+- **Related implementation:** CEL-D-023 (each tile of the mini mission control
+  shows a still picture of its window, taken once per opening from niri's
+  per-window capture; a tile without a picture keeps its icon)
+- **Requires:** the deployed shell after the landing of CEL-D-023, the
+  Melibea niri with `U05` installed and running (the next login after
+  `scripts/install.sh`), real windows on two or more workspaces of one
+  output; a 4K output and a second output for steps 4 and 5; a window whose
+  process you can freeze (`kill -STOP`) for step 6
+- **Procedure:** (1) right-click the workspaces piece and look at the tiles of
+  the active and of a hidden workspace. (2) Close the menu and open it again
+  after changing what a window shows. (3) Open a window with the menu up, and
+  resize one. (4) On the 4K output, open the menu with several large windows
+  and watch the opening for a hitch in the menu, the bar and a playing video.
+  (5) With two outputs, open the menu on each. (6) Freeze a window's process,
+  or suspend it (M12), and open the menu. (7) Lock the session with the menu
+  open, then unlock. (8) Run a window under a `block-out-from` rule
+- **Pass condition:** each tile shows its window, hidden workspaces included,
+  with the focus outline and the hover above the picture; a new opening shows
+  fresh pictures; a new or resized window gets or keeps a picture; the
+  opening shows no hitch on 4K; each output shows its own pictures; a frozen
+  window gives its last frame or keeps the icon and the menu stays usable; the
+  lock hides the pictures at once and leaves none after the unlock; a blocked
+  window keeps its icon
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-023](docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md). The
+  nest showed stand-in colour windows on one output at scales 1.5 and 1.0 and
+  a stock niri without the protocol. It did not show real windows, 4K, two
+  outputs, a frozen window, a lock with the menu open, Chromium or Electron,
+  translucent or fullscreen windows, the opening's time cost, or the approved
+  preview side by side

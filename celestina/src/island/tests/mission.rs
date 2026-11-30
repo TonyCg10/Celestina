@@ -1,14 +1,20 @@
 //! The mini mission control (CEL-D-022) on the Island: the workspaces
 //! piece's right click, the toggle, the travel from and to the list, the
-//! window's actions and what a change of the model does to it.
+//! window's actions, what a change of the model does to it and the life of
+//! the windows' pictures (CEL-D-023).
 
 use celestina_ui::{ViewKind, ELLIPSIS};
 
 use celestina_paint::{Role, Weight};
 
+use celestina_paint::PixmapId;
+use celestina_shell::thumbnail::Thumb;
+
 use super::*;
 use crate::{
+    capture::windows::{ShotReply, ShotWish},
     island::{
+        mission_shots::{ShotOrder, ShotTextures},
         view::text_style,
         workspaces::{mission_rows, MissionRow, MAX_TILES},
     },
@@ -16,7 +22,8 @@ use crate::{
     sheet::{
         geometry::{self, Edge},
         mission::{
-            count_key, layout, number_key, picture_key, row_key, tile_key, TITLE_GAP, TITLE_ICON,
+            count_key, layout, number_key, picture_key, row_key, shot_key, tile_key, TITLE_GAP,
+            TITLE_ICON,
         },
         subtitle, MissionBody,
     },
@@ -678,4 +685,517 @@ fn the_count_is_every_window_of_the_output_past_the_tile_bound() {
     assert!(deliver(&mut island, m, t));
     assert_eq!(body(&mut island).titles().len(), MAX_TILES);
     assert_eq!(count_shown(&mut island), copy::window_count(72));
+}
+
+// The window pictures (CEL-D-023).
+
+/// Textures handed out by number; each must be released once, and only one
+/// that was handed out.
+#[derive(Debug, Default)]
+struct FakeTextures {
+    next: u32,
+    live: Vec<PixmapId>,
+    released: Vec<PixmapId>,
+    refuse: bool,
+}
+
+impl ShotTextures for FakeTextures {
+    fn upload(&mut self, picture: &Thumb) -> Option<PixmapId> {
+        assert!(!picture.rgba.is_empty());
+        if self.refuse {
+            return None;
+        }
+        self.next += 1;
+        let id = PixmapId(self.next);
+        self.live.push(id);
+        Some(id)
+    }
+
+    fn release(&mut self, id: PixmapId) {
+        assert!(
+            self.live.contains(&id),
+            "{id:?} released twice or never uploaded"
+        );
+        self.live.retain(|&live| live != id);
+        self.released.push(id);
+    }
+}
+
+/// A frame as the surface runs it, the pictures' part included.
+fn shot_frame(island: &mut Island, textures: &mut FakeTextures, now: Instant) {
+    step(island, now);
+    island.sync_window_shots(textures, now);
+}
+
+/// The windows each `Shoot` asks for, and the openings ended, in order.
+fn orders(island: &mut Island) -> (Vec<(u64, Vec<u64>)>, Vec<u64>) {
+    let mut shoots = Vec::new();
+    let mut ends = Vec::new();
+    for order in island.take_shot_orders() {
+        match order {
+            ShotOrder::Shoot { opening, wishes } => {
+                shoots.push((opening, wishes.iter().map(|w| w.window).collect()));
+            }
+            ShotOrder::End { opening } => ends.push(opening),
+        }
+    }
+    (shoots, ends)
+}
+
+fn opening_of(island: &mut Island) -> u64 {
+    body(island).opening()
+}
+
+fn reply(opening: u64, window: u64) -> ShotReply {
+    ShotReply {
+        opening,
+        window,
+        picture: Thumb {
+            width: 2,
+            height: 2,
+            rgba: vec![9; 16],
+        },
+    }
+}
+
+/// Whether some mission control body still on screen draws `window`'s
+/// picture.
+fn drawn(island: &mut Island, window: u64) -> bool {
+    island.sheets.mission_bodies_mut().any(|body| {
+        let view = body.shown_view();
+        let mut stack = vec![&view];
+        while let Some(v) = stack.pop() {
+            if v.key == shot_key(window) {
+                return true;
+            }
+            stack.extend(v.children.iter());
+        }
+        false
+    })
+}
+
+/// The mission control open, settled, its first `Shoot` taken and a picture
+/// of 101 received and uploaded.
+fn pictured() -> (Island, FakeTextures, u64, Instant) {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    assert_eq!(orders(&mut island).0, [(opening, vec![101, 102, 301])]);
+    assert!(island.window_shot(reply(opening, 101)));
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(textures.live, [PixmapId(1)]);
+    assert!(drawn(&mut island, 101));
+    (island, textures, opening, t)
+}
+
+#[test]
+fn nothing_is_asked_while_the_menu_is_still_moving() {
+    let (mut island, t0) = bar_island(1920.0);
+    with_windows(&mut island);
+    let mut textures = FakeTextures::default();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t0).is_empty());
+    for dt in [0, 16, 200, 400] {
+        shot_frame(&mut island, &mut textures, t0 + ms(dt));
+        assert_eq!(orders(&mut island), (vec![], vec![]), "{dt} ms");
+    }
+    shot_frame(&mut island, &mut textures, t0 + ms(500));
+    assert_eq!(orders(&mut island).0.len(), 1);
+}
+
+#[test]
+fn the_landed_menu_asks_every_tile_in_order_once() {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    let order = island.take_shot_orders();
+    let [ShotOrder::Shoot {
+        opening: asked,
+        wishes,
+    }] = order.as_slice()
+    else {
+        panic!("one Shoot: {order:?}");
+    };
+    assert_eq!(*asked, opening);
+    assert_eq!(
+        wishes,
+        &[101, 102, 301].map(|window| ShotWish {
+            window,
+            tile: (102, 64),
+        })
+    );
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+}
+
+#[test]
+fn the_tile_box_is_asked_in_device_pixels() {
+    let (mut island, t) = mission();
+    island.dpr = 1.5;
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    let order = island.take_shot_orders();
+    let [ShotOrder::Shoot { wishes, .. }] = order.as_slice() else {
+        panic!("one Shoot: {order:?}");
+    };
+    assert!(wishes.iter().all(|w| w.tile == (153, 96)), "{wishes:?}");
+}
+
+#[test]
+fn a_window_that_appears_is_asked_once() {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    orders(&mut island);
+    let mut more = windowed();
+    more.windows.push(window(302, 3, 2));
+    set_model(&mut island, more);
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert_eq!(orders(&mut island).0, [(opening, vec![302])]);
+    shot_frame(&mut island, &mut textures, t + ms(32));
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+}
+
+#[test]
+fn a_title_focus_or_size_change_asks_nothing() {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    orders(&mut island);
+    let mut m = windowed();
+    m.windows[0].title = Some("renamed".to_owned());
+    for w in &mut m.windows {
+        w.is_focused = w.id == 102;
+    }
+    m.windows[2].tile_size = (3000, 1000);
+    set_model(&mut island, m);
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert!(outlined(&mut island, 102), "the model was taken in");
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+}
+
+#[test]
+fn a_reply_of_another_opening_is_dropped() {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures::default();
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    let other = opening + 1000;
+    assert!(!island.wants_shot(other) && island.wants_shot(opening));
+    assert!(!island.window_shot(reply(other, 101)));
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert!(textures.live.is_empty() && !drawn(&mut island, 101));
+    assert!(island.window_shot(reply(opening, 101)));
+    shot_frame(&mut island, &mut textures, t + ms(32));
+    assert_eq!(textures.live, [PixmapId(1)]);
+    assert!(drawn(&mut island, 101));
+}
+
+#[test]
+fn a_refused_upload_keeps_the_icon() {
+    let (mut island, t) = mission();
+    let mut textures = FakeTextures {
+        refuse: true,
+        ..FakeTextures::default()
+    };
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    assert!(island.window_shot(reply(opening, 101)));
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert!(!drawn(&mut island, 101));
+    assert!(island
+        .sheets
+        .body_node_rect(Key::indexed("mc-icon", 101))
+        .is_some());
+}
+
+#[test]
+fn closing_ends_the_opening_and_keeps_pictures_while_shown() {
+    let (mut island, mut textures, opening, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    assert!(!island.sheets.is_open(), "closing");
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(orders(&mut island), (vec![], vec![opening]));
+    assert!(!island.wants_shot(opening));
+    assert!(!island.window_shot(reply(opening, 102)));
+    for dt in [16, 100, 200] {
+        shot_frame(&mut island, &mut textures, t + ms(dt));
+        assert!(textures.released.is_empty(), "{dt} ms");
+        assert!(drawn(&mut island, 101), "{dt} ms");
+        assert_eq!(orders(&mut island), (vec![], vec![]), "{dt} ms");
+    }
+}
+
+#[test]
+fn the_textures_are_released_when_the_menu_is_gone() {
+    let (mut island, mut textures, _, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    shot_frame(&mut island, &mut textures, t);
+    shot_frame(&mut island, &mut textures, t + ms(600));
+    assert!(!island.sheets.is_shown(t + ms(600)));
+    assert_eq!(textures.released, [PixmapId(1)]);
+    assert!(textures.live.is_empty());
+    // Released once: later frames find nothing more to free.
+    shot_frame(&mut island, &mut textures, t + ms(700));
+    assert_eq!(textures.released, [PixmapId(1)]);
+}
+
+/// The app's part after an input or a message, with no frame: the textures
+/// the Island hands back are freed as the app frees them.
+fn settle(island: &mut Island, textures: &mut FakeTextures, now: Instant) -> Option<Instant> {
+    let settled = island.settle_window_shots(now);
+    for id in settled.freed {
+        textures.release(id);
+    }
+    settled.due
+}
+
+#[test]
+fn closing_ends_the_opening_with_no_frame() {
+    let (mut island, mut textures, opening, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    let due = settle(&mut island, &mut textures, t);
+    assert_eq!(orders(&mut island), (vec![], vec![opening]));
+    assert!(!island.wants_shot(opening));
+    assert!(textures.released.is_empty() && drawn(&mut island, 101));
+    // The close's end is when the texture may go.
+    assert_eq!(due, Some(t + ms(400)));
+}
+
+#[test]
+fn no_texture_is_returned_while_the_menu_still_closes() {
+    let (mut island, mut textures, _, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    for dt in [0, 16, 200, 399] {
+        let due = settle(&mut island, &mut textures, t + ms(dt));
+        assert!(textures.released.is_empty(), "{dt} ms");
+        assert!(drawn(&mut island, 101), "{dt} ms");
+        assert_eq!(due, Some(t + ms(400)), "{dt} ms");
+    }
+}
+
+#[test]
+fn the_textures_are_returned_once_the_close_has_ended_with_no_frame() {
+    let (mut island, mut textures, _, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    let Some(due) = settle(&mut island, &mut textures, t) else {
+        panic!("no time to look again");
+    };
+    assert!(!island.sheets.is_shown(due));
+    assert_eq!(settle(&mut island, &mut textures, due), None);
+    assert_eq!(textures.released, [PixmapId(1)]);
+    assert!(!drawn(&mut island, 101), "no body keeps a freed picture");
+    // Once: a later look, or the frame that finally comes, frees nothing.
+    assert_eq!(settle(&mut island, &mut textures, due + ms(100)), None);
+    shot_frame(&mut island, &mut textures, due + ms(200));
+    assert_eq!(textures.released, [PixmapId(1)]);
+}
+
+#[test]
+fn travelling_to_the_list_ends_it_and_returns_the_texture_with_no_frame() {
+    let (mut island, mut textures, opening, t) = pictured();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+    assert_eq!(island.sheets.kind(), Some(SheetKind::Workspaces));
+    let Some(due) = settle(&mut island, &mut textures, t) else {
+        panic!("no time to look again");
+    };
+    assert_eq!(orders(&mut island), (vec![], vec![opening]));
+    assert!(textures.released.is_empty() && drawn(&mut island, 101));
+    assert!(due > t);
+    assert_eq!(settle(&mut island, &mut textures, due), None);
+    assert_eq!(textures.released, [PixmapId(1)]);
+}
+
+#[test]
+fn a_window_that_leaves_the_open_menu_gives_its_picture_back() {
+    let (mut island, mut textures, opening, t) = pictured();
+    assert!(island.window_shot(reply(opening, 102)));
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    assert_eq!(textures.live, [PixmapId(1), PixmapId(2)]);
+    let mut fewer = windowed();
+    fewer.windows.retain(|w| w.id != 102);
+    set_model(&mut island, fewer);
+    // Its tile fades out with the picture: the texture stays meanwhile.
+    shot_frame(&mut island, &mut textures, t + ms(32));
+    shot_frame(&mut island, &mut textures, t + ms(48));
+    assert!(textures.released.is_empty());
+    for dt in [600, 616] {
+        shot_frame(&mut island, &mut textures, t + ms(dt));
+    }
+    assert_eq!(textures.released, [PixmapId(2)]);
+    assert!(!body(&mut island).has_shot(102));
+    assert!(body(&mut island).has_shot(101) && drawn(&mut island, 101));
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+}
+
+#[test]
+fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
+    let (mut island, t0) = bar_island(1920.0);
+    with_windows(&mut island);
+    let mut textures = FakeTextures::default();
+    let t = click_piece(&mut island, BTN_LEFT, t0);
+    // The list travels into mission control: nothing is asked on the way.
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    for dt in [0, 16, 200] {
+        shot_frame(&mut island, &mut textures, t + ms(dt));
+        assert_eq!(orders(&mut island), (vec![], vec![]), "{dt} ms");
+    }
+    let t = t + ms(500);
+    shot_frame(&mut island, &mut textures, t);
+    let first = opening_of(&mut island);
+    assert_eq!(orders(&mut island).0, [(first, vec![101, 102, 301])]);
+    assert!(island.window_shot(reply(first, 101)));
+    shot_frame(&mut island, &mut textures, t);
+
+    // To the list: the opening ends, the picture stays while it shows.
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+    assert_eq!(island.sheets.kind(), Some(SheetKind::Workspaces));
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(orders(&mut island), (vec![], vec![first]));
+    assert!(drawn(&mut island, 101) && textures.released.is_empty());
+    assert!(!island.window_shot(reply(first, 102)));
+    let t = t + ms(500);
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(textures.released, [PixmapId(1)]);
+
+    // And back: a new opening asks every tile again.
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    shot_frame(&mut island, &mut textures, t);
+    let t = t + ms(500);
+    shot_frame(&mut island, &mut textures, t);
+    let second = opening_of(&mut island);
+    assert_ne!(second, first);
+    assert_eq!(
+        orders(&mut island),
+        (vec![(second, vec![101, 102, 301])], vec![])
+    );
+}
+
+#[test]
+fn dropping_the_shots_returns_the_textures_and_asks_nothing_more() {
+    let (mut island, mut textures, opening, t) = pictured();
+    assert!(island.window_shot(reply(opening, 102)));
+    shot_frame(&mut island, &mut textures, t + ms(16));
+    let mut freed = island.drop_window_shots(t + ms(16));
+    freed.sort_by_key(|id| id.0);
+    assert_eq!(freed, [PixmapId(1), PixmapId(2)]);
+    assert_eq!(orders(&mut island), (vec![], vec![opening]));
+    assert!(!drawn(&mut island, 101) && !drawn(&mut island, 102));
+    assert!(!island.wants_shot(opening));
+    assert!(!island.window_shot(reply(opening, 301)));
+    // A window that appears in the same opening is not asked for.
+    let mut more = windowed();
+    more.windows.push(window(302, 3, 2));
+    set_model(&mut island, more);
+    shot_frame(&mut island, &mut textures, t + ms(32));
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+    // The caller frees them: the Island never releases them again.
+    island.close_sheet(t + ms(32));
+    shot_frame(&mut island, &mut textures, t + ms(700));
+    assert!(textures.released.is_empty());
+    assert_eq!(orders(&mut island), (vec![], vec![]));
+}
+
+#[test]
+fn reduced_motion_asks_on_the_first_frame() {
+    let (mut island, t0) = bar_island(1920.0);
+    island.set_reduced_motion(true);
+    with_windows(&mut island);
+    let mut textures = FakeTextures::default();
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t0).is_empty());
+    shot_frame(&mut island, &mut textures, t0);
+    let opening = opening_of(&mut island);
+    assert_eq!(orders(&mut island).0, [(opening, vec![101, 102, 301])]);
+}
+
+// The Islands of the app (CEL-D-023.5): what a lock, a removed output and a
+// reply do across several Islands.
+
+/// Two Islands on two outputs, each with the menu open and `101` pictured;
+/// their openings, the textures of each and the time.
+fn two_pictured() -> (crate::app::Islands, [u64; 2], [PixmapId; 2], Instant) {
+    use celestina_wayland::{OutputId, SurfaceId};
+    let mut islands = crate::app::Islands::default();
+    let mut openings = [0; 2];
+    let mut ids = [PixmapId(0); 2];
+    let mut now = Instant::now();
+    for (n, (output, surface)) in [(OutputId(1), SurfaceId(10)), (OutputId(2), SurfaceId(20))]
+        .into_iter()
+        .enumerate()
+    {
+        let (island, textures, opening, t) = pictured();
+        openings[n] = opening;
+        ids[n] = textures.live[0];
+        now = t;
+        islands.add(output, surface, island);
+    }
+    (islands, openings, ids, now)
+}
+
+#[test]
+fn a_lock_status_line_drops_every_islands_pictures() {
+    let (mut islands, openings, _, t) = two_pictured();
+    // Each Island's texture was numbered by its own fake: both are 1.
+    let freed = islands.drop_window_shots(t);
+    assert_eq!(freed, [PixmapId(1), PixmapId(1)]);
+    let mut ended: Vec<u64> = islands
+        .take_shot_orders()
+        .into_iter()
+        .map(|order| match order {
+            ShotOrder::End { opening } => opening,
+            ShotOrder::Shoot { .. } => panic!("a lock asks for nothing"),
+        })
+        .collect();
+    ended.sort_unstable();
+    assert_eq!(ended, openings);
+    // Nothing more is taken for either opening.
+    for opening in openings {
+        assert!(islands.window_shot(reply(opening, 102)).is_none());
+    }
+}
+
+#[test]
+fn removing_an_output_returns_its_textures_and_ends_its_opening() {
+    use celestina_wayland::{OutputId, SurfaceId};
+    let (mut islands, openings, _, t) = two_pictured();
+    let freed = islands.drop_output_window_shots(OutputId(1), t);
+    assert_eq!(freed, [PixmapId(1)]);
+    let orders = islands.take_shot_orders();
+    assert_eq!(
+        orders,
+        [ShotOrder::End {
+            opening: openings[0]
+        }]
+    );
+    assert_eq!(islands.remove_output(OutputId(1)), [SurfaceId(10)]);
+    // The other output keeps its pictures and its opening.
+    assert!(islands.window_shot(reply(openings[1], 102)).is_some());
+    assert!(islands.window_shot(reply(openings[0], 102)).is_none());
+}
+
+#[test]
+fn a_reply_goes_only_to_the_island_that_waits_for_it() {
+    use celestina_wayland::SurfaceId;
+    let (mut islands, openings, _, _) = two_pictured();
+    assert_eq!(
+        islands.window_shot(reply(openings[1], 102)),
+        Some(SurfaceId(20))
+    );
+    assert_eq!(
+        islands.window_shot(reply(openings[0], 102)),
+        Some(SurfaceId(10))
+    );
+    // An opening nobody waits for is dropped.
+    assert_eq!(islands.window_shot(reply(openings[1] + 1000, 301)), None);
 }

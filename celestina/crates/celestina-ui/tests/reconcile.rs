@@ -183,6 +183,34 @@ fn apply_fades_removed_and_inserted_nodes() {
 }
 
 #[test]
+fn a_node_added_at_once_is_opaque_on_its_first_frame() {
+    let t0 = Instant::now();
+    let mut tree = applied(&[0], t0);
+    // Under a parent that is already there, where an insert fades in.
+    tree.apply(card([row(0), row(1).at_once()]), t0);
+    tree.layout_measured(AVAILABLE, measure);
+    let added = id(&tree, Key::indexed("row", 1));
+    assert_eq!(tree.effective_opacity(added, t0), 1.0);
+    assert!(!tree.is_animating(t0));
+}
+
+#[test]
+fn a_node_added_at_once_leaves_without_a_fade() {
+    let t0 = Instant::now();
+    let mut tree = Tree::new(false, &Theme::dark());
+    tree.apply(card([row(0), row(1).at_once()]), t0);
+    tree.layout_measured(AVAILABLE, measure);
+    let gone = id(&tree, Key::indexed("row", 1));
+    tree.apply(rows(&[0]), t0);
+    tree.layout_measured(AVAILABLE, measure);
+    assert_eq!(tree.effective_opacity(gone, t0), 0.0);
+    assert!(!tree.is_animating(t0));
+    // Nothing is left to fade, so the next view drops it.
+    tree.apply(rows(&[0]), t0);
+    assert_eq!(tree.node_by_key(Key::indexed("row", 1)), None);
+}
+
+#[test]
 fn a_key_that_returns_while_leaving_is_revived_in_place() {
     let t0 = Instant::now();
     let mut tree = applied(&[0, 1, 2], t0);

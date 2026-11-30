@@ -39,6 +39,14 @@ pub enum ViewKind {
     },
     /// An uploaded pixmap stretched over the node at `alpha`.
     Image { id: PixmapId, alpha: f32 },
+    /// An uploaded picture of `size` px covering the node from its top left
+    /// corner, cut to the node's rect rounded by `radius`
+    /// (`Painter::picture`). It measures nothing: the view sizes the node.
+    Picture {
+        id: PixmapId,
+        size: (u32, u32),
+        radius: f32,
+    },
     /// A single-line text field. Its text, cursor and selection live in the
     /// node's [`crate::Field`] (read through `Tree::field`), which a view
     /// never describes: it survives every update that keeps the node's key
@@ -82,6 +90,10 @@ pub struct View {
     /// How far beyond the node the outer edge of its focus ring sits, logical
     /// px; 0.0 draws the ring inside the node ([`View::ring_outside`]).
     pub ring_outset: f32,
+    /// Enters at its full opacity and, when removed, leaves with no exit
+    /// fade ([`View::at_once`]). A change of opacity while it stays still
+    /// fades, and under a parent that fades it fades with it.
+    pub at_once: bool,
     pub children: Vec<View>,
 }
 
@@ -100,6 +112,7 @@ impl View {
             rotation: 0.0,
             still: false,
             ring_outset: 0.0,
+            at_once: false,
             children: Vec::new(),
         }
     }
@@ -265,6 +278,14 @@ impl View {
         self
     }
 
+    /// The node appears and disappears with no fade ([`View::at_once`]):
+    /// for what replaces something drawn in the same place, such as a
+    /// picture over its placeholder.
+    pub fn at_once(mut self) -> View {
+        self.at_once = true;
+        self
+    }
+
     /// Clamped to 0..=1; NaN is fully transparent.
     pub fn opacity(mut self, o: f32) -> View {
         self.opacity = if o.is_nan() { 0.0 } else { o.clamp(0.0, 1.0) };
@@ -380,6 +401,12 @@ pub fn icon(key: Key, name: &'static str, size: f32) -> View {
 /// An uploaded pixmap at `alpha`; size it with `.size(w, h)`.
 pub fn image(key: Key, id: PixmapId, alpha: f32) -> View {
     View::new(key, ViewKind::Image { id, alpha })
+}
+
+/// An uploaded picture of `size` px covering the node, its corners rounded
+/// by `radius`; size the node with `.size(w, h)`.
+pub fn picture(key: Key, id: PixmapId, size: (u32, u32), radius: f32) -> View {
+    View::new(key, ViewKind::Picture { id, size, radius })
 }
 
 #[cfg(test)]

@@ -261,7 +261,11 @@ launcher, and `notifications toggle` opens or closes the Notifications page and
 `notifications clear` also empties the history. `overview` opens a
 panel of the focused output's workspaces, with one preview of the output it
 opens on, taken once per opening and discarded on close; `shortcuts` opens the
-keybinds of niri's `config.kdl`, read once per opening. `wallpaper set` and
+keybinds of niri's `config.kdl`, read once per opening. A right click on the
+workspaces piece opens a menu of the output's windows; each tile shows a still
+picture of its window, taken once per opening through niri's per-window capture
+(the Melibea fork) and dropped when the menu goes, and keeps its icon where
+there is no picture ([ADR 0027](docs/decisions/0027-window-capture.md)). `wallpaper set` and
 `wallpaper next`/`prev` choose the picture of one output (or of all, for `set`)
 from the folder's sorted image files; `wallpaper retry` checks the outputs
 again, for example after another client has released one. A choice is written

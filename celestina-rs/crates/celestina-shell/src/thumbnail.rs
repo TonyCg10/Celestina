@@ -136,6 +136,27 @@ impl fmt::Debug for Frame<'_> {
     }
 }
 
+/// The `max_side` that shrinks a `window` just enough to cover `tile`, both in
+/// device pixels: `ceil(longer side * min(1, max(tile.w / w, tile.h / h)))`,
+/// at most [`PREVIEW_MAX_SIDE`] and at least 1. The ratios are compared and
+/// applied in `u64` integers, so an exact result is not rounded up.
+pub fn cover_side(window: (u32, u32), tile: (u32, u32)) -> u32 {
+    let (w, h) = (u64::from(window.0), u64::from(window.1));
+    let (tw, th) = (u64::from(tile.0), u64::from(tile.1));
+    if w == 0 || h == 0 {
+        return 1;
+    }
+    let longer = w.max(h);
+    // The larger of tw / w and th / h, as a fraction.
+    let (num, den) = if tw * h >= th * w { (tw, w) } else { (th, h) };
+    let side = if num >= den {
+        longer
+    } else {
+        (longer * num).div_ceil(den)
+    };
+    u32::try_from(side.clamp(1, u64::from(PREVIEW_MAX_SIDE))).unwrap_or(PREVIEW_MAX_SIDE)
+}
+
 /// A finished thumbnail: tightly packed RGBA8 rows.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Thumb {
@@ -320,6 +341,15 @@ fn validate(frame: &Frame<'_>) -> Result<(), ThumbError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_side_shrinks_to_cover_the_tile() {
+        assert_eq!(cover_side((3840, 2160), (177, 96)), 177);
+        assert_eq!(cover_side((1000, 3000), (96, 96)), 288);
+        assert_eq!(cover_side((50, 40), (96, 96)), 50);
+        assert_eq!(cover_side((8000, 100), (96, 96)), 640);
+        assert_eq!(cover_side((0, 0), (96, 96)), 1);
+    }
 
     /// A frame of one colour per pixel from `f(x, y) -> [b, g, r, a]`.
     fn build(w: u32, h: u32, pad: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> (Vec<u8>, u32) {

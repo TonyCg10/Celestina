@@ -326,6 +326,7 @@ impl Tree {
                 painter.icon(key, rect, tint.map(|r| theme.color(r)));
             }
             ViewKind::Image { id, alpha } => painter.image(*id, rect, *alpha),
+            ViewKind::Picture { id, size, radius } => painter.picture(*id, rect, *radius, *size),
             ViewKind::Slider(s) => {
                 let h = self.highlight;
                 let p = SliderPaint {

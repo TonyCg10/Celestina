@@ -18,7 +18,7 @@ use std::{
 };
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
-use celestina_paint::{Painter, Rect, TextSystem, Theme};
+use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_shell::notifications::Notification;
 use celestina_shell::phone::PhoneState;
@@ -37,6 +37,7 @@ use crate::notifications::{
 use crate::{
     bar,
     bubbles::{self, Bubbles, BubblesHandle, BubblesNews},
+    capture::windows::{link::ShotsLink, ShotReply},
     catcher::{self, Catchers},
     clipboard::{ClipboardDuty, ClipboardMessage, ClipboardState},
     command::{Presence, Verb},
@@ -49,11 +50,12 @@ use crate::{
         self, clock,
         clock::ClockTick,
         menu::{self, ChoiceSlot, Menu, MenuChoice, MenuState, SharedPainter},
+        mission_shots::{ShotOrder, ShotSettle},
         pages::{tray::TrayList, NameOwner},
         Island, IslandAction, Shared,
     },
     launcher::{self, usage::Usage, Launcher, LauncherAction, Switch},
-    lock::LockHandle,
+    lock::{LockHandle, LockMessage},
     media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
     message::Message,
     notifications::NotificationsState,
@@ -237,6 +239,60 @@ impl Islands {
         for slot in self.slots.iter_mut().filter(|s| s.output == output) {
             slot.island.release_icons(painter);
         }
+    }
+
+    /// The window-shot orders every Island has queued, in Island order.
+    pub fn take_shot_orders(&mut self) -> Vec<ShotOrder> {
+        self.slots
+            .iter_mut()
+            .flat_map(|slot| slot.island.take_shot_orders())
+            .collect()
+    }
+
+    /// Hands `reply` to the Island that waits for its opening; the surface
+    /// to redraw, or `None` when no Island does and the reply is dropped.
+    pub fn window_shot(&mut self, reply: ShotReply) -> Option<SurfaceId> {
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|s| s.island.wants_shot(reply.opening))?;
+        slot.island.window_shot(reply).then_some(slot.surface)
+    }
+
+    /// Every Island's part of the pictures that needs no frame
+    /// ([`Island::settle_window_shots`]): the textures to free, and the
+    /// earliest time to settle again.
+    pub fn settle_window_shots(&mut self, now: Instant) -> ShotSettle {
+        let mut all = ShotSettle::default();
+        for slot in &mut self.slots {
+            let settled = slot.island.settle_window_shots(now);
+            all.freed.extend(settled.freed);
+            all.due = match (all.due, settled.due) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        all
+    }
+
+    /// A lock: every Island forgets its window pictures; the textures are
+    /// the caller's to free.
+    pub fn drop_window_shots(&mut self, now: Instant) -> Vec<PixmapId> {
+        self.slots
+            .iter_mut()
+            .flat_map(|slot| slot.island.drop_window_shots(now))
+            .collect()
+    }
+
+    /// `output` is going: its Islands forget their window pictures; the
+    /// textures are the caller's to free. Call it before
+    /// [`Islands::remove_output`].
+    pub fn drop_output_window_shots(&mut self, output: OutputId, now: Instant) -> Vec<PixmapId> {
+        self.slots
+            .iter_mut()
+            .filter(|s| s.output == output)
+            .flat_map(|slot| slot.island.drop_window_shots(now))
+            .collect()
     }
 
     pub fn get_mut(&mut self, surface: SurfaceId) -> Option<&mut Island> {
@@ -731,6 +787,15 @@ pub struct App {
     /// The outputs as the compositor last described them, for the capture
     /// request and the overview's output name.
     outputs: Vec<OutputInfo>,
+    /// The window-shot worker of the mini mission control, started at the
+    /// first order for it (CEL-D-023).
+    shots: ShotsLink,
+    /// Window-picture textures that wait for the painter to be free.
+    dead_textures: Vec<PixmapId>,
+    /// The timer that settles the window pictures again when a menu holding
+    /// some has left the screen, and when it is due: a surface that gets no
+    /// frame would keep them otherwise.
+    shot_timer: Option<(Instant, crate::providers::Worker)>,
 }
 
 impl std::fmt::Debug for App {
@@ -821,6 +886,9 @@ impl App {
             media_dirty: false,
             overview: OverviewSlot::default(),
             outputs: Vec::new(),
+            shots: ShotsLink::default(),
+            dead_textures: Vec::new(),
+            shot_timer: None,
         }
     }
 
@@ -2976,6 +3044,95 @@ impl App {
         Some((output, info))
     }
 
+    /// Carries out the window-shot orders the Islands queued: starts the
+    /// worker at the first one. Whether there were any.
+    fn carry_out_shot_orders(&mut self) -> bool {
+        let orders = self.islands.take_shot_orders();
+        if orders.is_empty() {
+            return false;
+        }
+        if let Some(sender) = self.sender.get() {
+            self.shots
+                .carry_out(orders, &crate::capture::windows::Live::new(sender.clone()));
+        } else {
+            tracing::debug!(
+                orders = orders.len(),
+                "window shots: the loop cannot be reached; the orders are dropped"
+            );
+        }
+        true
+    }
+
+    /// The window pictures' part after an input, a message or a frame, which
+    /// needs no frame of the Islands': an opening a menu left ends now, the
+    /// textures of menus that have gone are freed, and a menu still leaving
+    /// with textures arms the timer for when it has gone.
+    fn settle_window_shots(&mut self) {
+        let settled = self.islands.settle_window_shots(Instant::now());
+        self.dead_textures.extend(settled.freed);
+        self.carry_out_shot_orders();
+        self.free_dead_textures();
+        if let Some(due) = settled.due {
+            self.arm_shot_timer(due);
+        }
+    }
+
+    /// Posts [`Message::WindowShotsDue`] at `due`, unless a timer already
+    /// fires by then (its settle arms the next one if one is still needed).
+    fn arm_shot_timer(&mut self, due: Instant) {
+        if self.shot_timer.as_ref().is_some_and(|(at, _)| *at <= due) {
+            return;
+        }
+        let Some(sender) = self.sender.get().cloned() else {
+            tracing::debug!("window shots: the loop cannot be reached; no timer");
+            return;
+        };
+        let wait = due.saturating_duration_since(Instant::now());
+        let fire = move || {
+            let _ = sender.send(Message::WindowShotsDue);
+        };
+        match crate::overview::slot::spawn_timer("shots-timer", wait, fire) {
+            Ok(worker) => {
+                if let Some((_, old)) = self.shot_timer.replace((due, worker)) {
+                    reap_shot_timer(old);
+                }
+            }
+            Err(err) => tracing::warn!(
+                %err,
+                "window shots: no timer; the pictures of a closed menu wait for a frame"
+            ),
+        }
+    }
+
+    /// Frees the window-picture textures that wait, if the painter is free;
+    /// else they wait for the next frame.
+    fn free_dead_textures(&mut self) {
+        if self.dead_textures.is_empty() {
+            return;
+        }
+        let Some(Ok(mut painter)) = self.painter.as_ref().map(|p| p.try_borrow_mut()) else {
+            return;
+        };
+        for id in self.dead_textures.drain(..) {
+            painter.release_pixmap(id);
+        }
+    }
+
+    /// The session locks: every Island forgets its window pictures, the
+    /// textures are freed now (a locked surface may get no frame), the
+    /// openings end and the Islands redraw.
+    fn drop_window_shots(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let freed = self.islands.drop_window_shots(Instant::now());
+        let changed = !freed.is_empty();
+        self.dead_textures.extend(freed);
+        self.free_dead_textures();
+        let ended = self.carry_out_shot_orders();
+        if changed || ended {
+            let targets = self.islands.redraw_targets(None);
+            Self::redraw_surfaces(ctl, &targets);
+        }
+    }
+
     /// Asks the capture worker for one frame of `output`, the one the panel
     /// opens on, and starts the timer that bounds the wait.
     fn overview_request_capture(&mut self, output: &OutputInfo) -> Result<(), NotAsked> {
@@ -3581,6 +3738,14 @@ impl Shell for App {
                         self.islands.release_icons(output, &mut painter);
                     }
                 }
+                // Its window pictures go with it: the opening ends and the
+                // textures are freed now or at the next frame.
+                let freed = self
+                    .islands
+                    .drop_output_window_shots(output, Instant::now());
+                self.dead_textures.extend(freed);
+                self.carry_out_shot_orders();
+                self.free_dead_textures();
                 // A level sheet closes (and sends what its throttle holds)
                 // while its Island still exists: `Sheets` has no Drop flush.
                 self.islands.close_level_sheets(output);
@@ -3785,6 +3950,9 @@ impl Shell for App {
             phone_duty: self.settings.current().duties.phone == Duty::On,
         };
         island.set_keyboard_claimed(claimed);
+        for id in self.dead_textures.drain(..) {
+            painter.release_pixmap(id);
+        }
         island.frame(
             cx,
             &mut painter,
@@ -3793,6 +3961,7 @@ impl Shell for App {
             self.appearance.reduced_motion,
         );
         drop(painter);
+        self.settle_window_shots();
         self.watch_pages();
         self.settle_level_sheet(cx.surface);
         // A sheet that opened from the queue in this frame is seen too.
@@ -3906,6 +4075,8 @@ impl Shell for App {
                 self.menu_chose(choice, surface, ctl);
             }
         }
+        // The input may have closed the menu or sent it to the list.
+        self.settle_window_shots();
     }
 
     fn message(&mut self, msg: Message, ctl: &mut RuntimeCtl<'_>) {
@@ -4063,10 +4234,23 @@ impl Shell for App {
                 self.polkit_run(ctl, |polkit, cx, host| polkit.settle(cx, host));
                 self.arm_polkit_timer(ctl);
             }
-            Message::Lock(message) => match self.lock.get() {
-                Some(handle) => handle.message(message),
-                None => tracing::warn!("no lock handle: a lock message was dropped"),
-            },
+            Message::Lock(message) => {
+                // Any status line of our lock child: no window picture
+                // stays under a locked session.
+                if matches!(
+                    message,
+                    LockMessage::Worker {
+                        event: celestina_shell::lock::Event::Line(_),
+                        ..
+                    }
+                ) {
+                    self.drop_window_shots(ctl);
+                }
+                match self.lock.get() {
+                    Some(handle) => handle.message(message),
+                    None => tracing::warn!("no lock handle: a lock message was dropped"),
+                }
+            }
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),
             Message::Weather(reading) => self.weather_read(reading, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
@@ -4137,6 +4321,12 @@ impl Shell for App {
             Message::Phone(news) => self.phone_news(*news, ctl),
             Message::Media(event) => self.media_event(event, ctl),
             Message::Captured(reply) => self.overview_captured(reply, ctl),
+            // A reply for an opening no Island waits for is dropped.
+            Message::WindowShot(reply) => {
+                if let Some(surface) = self.islands.window_shot(reply) {
+                    Self::redraw_surfaces(ctl, &[surface]);
+                }
+            }
             Message::KeybindsLoaded {
                 generation,
                 keybinds,
@@ -4161,8 +4351,25 @@ impl Shell for App {
                 }
                 self.overview_steps(steps, ctl);
             }
+            Message::WindowShotsDue => {
+                if let Some((_, timer)) = self.shot_timer.take() {
+                    reap_shot_timer(timer);
+                }
+            }
         }
+        // The message may have closed a menu (a verb, a press outside, a
+        // window gone) or be the timer of one that has left. The arms that
+        // return early above touch no menu.
+        self.settle_window_shots();
     }
+}
+
+/// Lets a window-shot timer go off the loop's thread (its join is bounded,
+/// but the loop never waits on one).
+fn reap_shot_timer(timer: crate::providers::Worker) {
+    drop(crate::providers::Reaper::spawn("window-shots", move || {
+        drop(timer)
+    }));
 }
 
 impl Drop for App {

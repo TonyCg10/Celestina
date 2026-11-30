@@ -19,6 +19,7 @@ pub mod bar_tree;
 pub mod cadence;
 pub mod clock;
 pub mod menu;
+pub mod mission_shots;
 pub(crate) mod open_piece;
 mod page_sheets;
 pub mod pages;
@@ -382,6 +383,8 @@ pub struct Island {
     bar: Option<BarTree>,
     /// The capsule sheet that is open, and what waits for it to close.
     sheets: Sheets,
+    /// The mini mission control's window pictures (CEL-D-023).
+    window_shots: mission_shots::MissionShots,
     /// What the Volume and Brightness pieces read.
     levels: Levels,
     /// The last pointer position seen, in the surface's logical coordinates.
@@ -487,6 +490,7 @@ impl Island {
             workspace_wheel: None,
             bar: None,
             sheets: Sheets::default(),
+            window_shots: mission_shots::MissionShots::default(),
             levels: Levels::default(),
             pointer: (0.0, 0.0),
             bar_sysmon: Cadence::new(SYSMON_BAR_PERIOD),
@@ -937,6 +941,7 @@ impl Island {
         self.refit_sheets(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
         });
+        self.sync_window_shots(painter, now);
         self.layout(painter, now);
         self.sheets_after_layout(now);
         self.paint(painter, now, cx.blur_available);

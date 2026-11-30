@@ -238,7 +238,7 @@ mod tests {
 
     use celestina_paint::TextStyle;
 
-    use celestina_paint::Theme;
+    use celestina_paint::{PixmapId, Theme};
 
     use super::*;
     use crate::{
@@ -329,6 +329,38 @@ mod tests {
         assert_rect(
             tree.rect(id(&tree, Key::named("i"))),
             (0.0, 0.0, 16.0, 16.0),
+        );
+    }
+
+    #[test]
+    fn a_picture_is_a_new_node_kind_that_measures_nothing() {
+        let t0 = Instant::now();
+        let shown = |id: u32| {
+            view::col(Key::named("col"))
+                .width(80.0)
+                .child(view::picture(
+                    Key::named("p"),
+                    PixmapId(id),
+                    (640, 320),
+                    8.0,
+                ))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(shown(1), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let picture = id(&tree, Key::named("p"));
+        // The pixmap's size gives the node none of its own.
+        assert_rect(tree.rect(picture), (0.0, 0.0, 80.0, 0.0));
+        tree.apply(shown(2), t0);
+        assert!(!tree.dirty, "a changed id asks no relayout");
+        assert_eq!(tree.node_by_key(Key::named("p")), Some(picture));
+        assert_eq!(
+            tree.slot(picture).map(|s| &s.kind),
+            Some(&ViewKind::Picture {
+                id: PixmapId(2),
+                size: (640, 320),
+                radius: 8.0
+            })
         );
     }
 

@@ -45,6 +45,7 @@ fn frame(p: &mut Painter, run: &TextRun, pixmap: PixmapId) -> Result<(), PaintEr
     p.icon(&IconKey::Theme("firefox".to_owned()), r, None);
     p.icon(&IconKey::Pixmap(pixmap), r, None);
     p.image(pixmap, r, 0.8);
+    p.picture(pixmap, r, 8.0, (640, 320));
     p.pop_clip();
     p.pop_state();
     let id = p.upload_pixmap(&[0; 16], 2, 2)?;

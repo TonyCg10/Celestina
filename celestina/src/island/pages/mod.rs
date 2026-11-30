@@ -534,6 +534,7 @@ mod tests {
                 celestina_ui::ViewKind::Text { text, .. } => format!("text {text:?}"),
                 celestina_ui::ViewKind::Icon { .. } => "icon".to_owned(),
                 celestina_ui::ViewKind::Image { .. } => "image".to_owned(),
+                celestina_ui::ViewKind::Picture { .. } => "picture".to_owned(),
                 celestina_ui::ViewKind::Field { .. } => "field".to_owned(),
                 celestina_ui::ViewKind::Slider(_) => "slider".to_owned(),
             }

@@ -39,5 +39,6 @@ Open questions belong to the
 | [0024](0024-cutover-defaults.md) | accepted | The cutover's defaults: every shipped duty on, the clipboard failing closed, a protected start quiet, no `bar` duty (the lock and polkit defaults amended by 0026) |
 | [0025](0025-caffeine-inhibits-idle-only.md) | accepted | Caffeine inhibits idling only; a suspend asked for by hand goes through |
 | [0026](0026-lock-and-polkit-on-by-default.md) | proposed | The lock and the polkit agent are on by default and fail closed; amends 0024, 0021 and 0022 on the default |
+| [0027](0027-window-capture.md) | accepted | The mini mission control captures each window once per opening; reverses the 2026-10-17 decision against per-window capture for that menu only |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).
