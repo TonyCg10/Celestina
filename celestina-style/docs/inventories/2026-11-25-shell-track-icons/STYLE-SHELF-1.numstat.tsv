@@ -1,0 +1,15 @@
+# STYLE-SHELF-1 exact change inventory
+
+Base revision	a4d0961a3fc23bee5704bb40c6dd499fb8ab8153
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/docs/evidence/2026-11-29-shelf-glass-exception.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-SHELF-1.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+16	14	6aeb6172e72f80e170b27077cdb7cf6f3b07e18fc83ed924ac3c6c30e544f699	celestina-style/DESIGN.md
+49	0	d20016c78a8a2af016cae5580b4ddb392689251ecb6dedfac0d60b4d4aaaea9c	celestina-style/docs/evidence/2026-11-29-shelf-glass-exception.md
+15	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-SHELF-1.numstat.tsv
+7	1	de73413179029aa3d66ab131301e6a04b1be6c4e7f1e5a3637ad981da8dabc22	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md

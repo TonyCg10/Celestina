@@ -249,21 +249,23 @@ itself translucent, the usual visible tint is approximately two percent. These
 values describe Celestina's adaptation of the supplied One UI 8.5 image, not a
 claim about Samsung's private implementation.
 
-**Named exception: the corner of minimized windows.** The shell's surface of
-minimized windows, in the bottom-left corner of every output (namespace
-`celestina-corner`), is the one place where glass is blur only. Its open
-radial, a quarter disc of radius 156 logical px around the screen corner, has
-no tint, no grain, no outline and no lit edge. Its only background is the
-compositor's blur, full up to radius 94 and fading to nothing at 156; the
-compositor owns that fade. Where the compositor cannot blur, the radial paints
-the opaque fallback like any other glass. The resting scale and the window
-plates use the ordinary control plate (`controlFill`, `controlHover`,
-`controlPressed`) over that blur, and are nearly invisible over light windows;
-the author saw that and accepted it on 2026-11-28. The exception covers this
+**Named exception: the shelf of minimized windows.** The shell's surface of
+minimized windows, along the left edge of every output (namespace
+`celestina-shelf`), is the one place where glass is blur only. While its
+column of window thumbnails shows over a window, its only background is a
+band 250 logical px wide and as tall as the output, with no tint, no grain,
+no outline and no lit edge: the compositor's blur alone, full up to 150 px
+from the edge and fading to nothing at 250; the compositor owns that fade.
+Over a free strip there is no band, and where the compositor cannot blur the
+band paints nothing. The resting scale in the bottom-left corner uses the
+ordinary control plate (`controlFill`) over the blur, as it did for the
+corner of minimized windows, and is nearly invisible over light windows; the
+author saw that and accepted it on 2026-11-28. The exception covers this
 surface alone: every other glass surface keeps the recipe above. The author
-approved it on 2026-11-28 with version 9 of the drag-to-bubble preview; the
-surface's design is
-`docs/superpowers/specs/2026-11-28-celestina-corner-bubbles-design.md`.
+approved it on 2026-11-29 with version 2 of the visual organizer preview; it
+replaces the exception of 2026-11-28 for the corner's radial. The surface's
+design is
+`docs/superpowers/specs/2026-11-29-celestina-window-shelf-design.md`.
 
 An opt-in contextual membrane keeps its vertical travel proportional to the
 stable width of the menu it carries: ratio `0.06` within the inclusive range

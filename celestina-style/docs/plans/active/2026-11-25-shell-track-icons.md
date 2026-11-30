@@ -10,7 +10,9 @@
   session menu, the icon tabs and the per-app mute button, which need four
   new glyphs, and the order that lands them first; on 2026-11-28 the author
   widened the plan by one row, `STYLE-CORNER-1`, for a named exception in the
-  design contract that the shell's corner of minimized windows needs
+  design contract that the shell's corner of minimized windows needs; on
+  2026-11-29 the author widened it by one more row, `STYLE-SHELF-1`, which
+  rewrites that exception for the shelf of minimized windows
 - **Scope:** celestina-style
 - **Implementation checkpoint:** STYLE-T1
 - **Author-validation checkpoint:** none (the shell's entries carry the live rows)
@@ -33,6 +35,9 @@ and `CelestinaIcons.qml`, and named in `tests/tst_iconcatalog.qml`.
 - `STYLE-CORNER-1`: the named exception of `DESIGN.md` for the shell's
   corner of minimized windows (blur-only glass, no tint). It changes no code,
   token or glyph.
+- `STYLE-SHELF-1`: the named exception of `DESIGN.md` rewritten for the band
+  of the shell's shelf of minimized windows. It changes no code, token or
+  glyph.
 - Later rows: one per batch of glyphs a track entry needs.
 
 ## Exclusions
@@ -56,5 +61,6 @@ author ends the tracks.
 | STYLE-ICONS-1 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-1.numstat.tsv) | 15 files, +231/-8 | Add the calendar, lock, log-out and moon glyphs for the shell's session menu and Island tabs | [evidence](../../evidence/2026-11-25-shell-track-icons.md) | None |
 | STYLE-ICONS-2 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-2.numstat.tsv) | 14 files, +183/-4 | Add the rotate-ccw-clock, arrow-down-a-z, globe and calculator glyphs for the shell's launcher tabs and calculator | [evidence](../../evidence/2026-11-26-launcher-icons.md) | None |
 | STYLE-CORNER-1 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-CORNER-1.numstat.tsv) | 4 files, +82/-2 | Add the named exception of the design contract for the shell's corner of minimized windows: blur-only glass with no tint, for that surface alone (approved by the author on 2026-11-28) | [evidence](../../evidence/2026-11-28-corner-glass-exception.md) | None |
+| STYLE-SHELF-1 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-SHELF-1.numstat.tsv) | 4 files, +87/-15 | Update the named exception of the design contract from the corner of minimized windows to the band of the shelf: blur-only glass with no tint, for that surface alone (approved by the author on 2026-11-29) | [evidence](../../evidence/2026-11-29-shelf-glass-exception.md) | None |
 
 This plan records intent; it grants no authority.
