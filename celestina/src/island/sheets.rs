@@ -731,6 +731,9 @@ impl Island {
                     .sheets
                     .tray_overflow_body_mut()
                     .map(|body| body.toggle_card(index, item.clone(), keyboard, reduced, now));
+                // The body changed behind the sheets' revision, and a fold
+                // asks the app nothing: the stale mark draws it.
+                self.stale |= toggled.is_some();
                 match toggled {
                     Some(CardToggle::Asked) => vec![IslandAction::AskTrayMenu {
                         item,

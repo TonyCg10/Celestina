@@ -1661,6 +1661,30 @@ impl Island {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> Vec<IslandAction> {
+        let (actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
+        // The page or sheet is closing: its menus go with it.
+        if self.page_shown().is_none() {
+            self.close_menu(ctl);
+        }
+        if owes_frame {
+            self.sync_ctl(ctl, now);
+            ctl.request_redraw();
+        }
+        if let Some(wait) = self.sheets.wait(now) {
+            ctl.redraw_after(wait);
+        }
+        actions
+    }
+
+    /// [`Island::dispatch`]es `ev` and says whether it owes a frame: it
+    /// changed a highlight or a window, asked for something or left the
+    /// views stale. Without one nothing is drawn until the next event.
+    fn dispatch_for_frame(
+        &mut self,
+        ev: InputEvent,
+        now: Instant,
+        measure: &mut Measure<'_>,
+    ) -> (Vec<IslandAction>, bool) {
         let before = (
             self.capsule.highlight(),
             self.page.highlight(),
@@ -1669,10 +1693,6 @@ impl Island {
             self.sheets.revision(),
         );
         let actions = self.dispatch(ev, now, measure);
-        // The page or sheet is closing: its menus go with it.
-        if self.page_shown().is_none() {
-            self.close_menu(ctl);
-        }
         let after = (
             self.capsule.highlight(),
             self.page.highlight(),
@@ -1680,14 +1700,8 @@ impl Island {
             self.state.is_open(),
             self.sheets.revision(),
         );
-        if before != after || !actions.is_empty() || self.stale {
-            self.sync_ctl(ctl, now);
-            ctl.request_redraw();
-        }
-        if let Some(wait) = self.sheets.wait(now) {
-            ctl.redraw_after(wait);
-        }
-        actions
+        let owes_frame = before != after || !actions.is_empty() || self.stale;
+        (actions, owes_frame)
     }
 
     /// Sends a laid-out event where it belongs: the page, the capsule or the
@@ -5513,6 +5527,16 @@ mod tests {
             t = (t + ms(16)).min(to);
             step(island, t);
         }
+    }
+
+    /// What `ev` asks of the app, which must be nothing, and of the surface,
+    /// which must be a frame: the card it folds is still on screen.
+    fn folds_and_draws(island: &mut Island, ev: InputEvent, t: Instant) {
+        step(island, t);
+        let (out, owes_frame) = island.dispatch_for_frame(ev, t, &mut fake_measure);
+        assert!(out.is_empty(), "{out:?}");
+        assert!(island.tray_menus_held().is_empty(), "the card folds");
+        assert!(owes_frame, "no frame draws the fold");
     }
 
     fn volume() -> Key {

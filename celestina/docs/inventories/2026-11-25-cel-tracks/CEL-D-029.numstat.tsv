@@ -1,0 +1,31 @@
+# CEL-D-029 exact change inventory
+
+Base revision	06d96e8509eb86f7fb0f73ca492bad5f12456381
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint/s01-before-after.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-029.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	6df199b5beaeb89a461f00c01a1cb1899c20886839d404fb3bb380cc7ef2044d	celestina/Cargo.lock
+1	1	8c80da57f7111bbc9c1241bb4c2dbc03164802302e543a23ab02c865320e80cd	celestina/Cargo.toml
+17	0	e1aec645fbfc2d501c9391f3cbf31f21b7e68f1850fef1137f6e84dcfd7584a1	celestina/VALIDATION.md
+47	0	d3f42afc2d3dc6c30411dd475c1b26617d0dc67518ed153fc99f254383c1e1c7	celestina/docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint.md
+-	-	61d0ba3452953dfc99ec93bd74cd0650784d48312cd29ab4c50c59df11bd63c2	celestina/docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint/s01-before-after.jpg
+31	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-029.numstat.tsv
+1	0	522b52ca8b6bb90c7135fcbf4993f4d6da46fb1a90a3ddbbe3d2b9227f68d419	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+36	12	88cb31a6dfc4d0162c9fd29df776a85cc38ac39600cd5b67c0a0dc721356e63d	celestina/src/island/mod.rs
+3	0	68d7eb5ea5c541fea4e8fdd8b97eecb69af922cfacd6eba17d9b5a0a9e90a99e	celestina/src/island/sheets.rs
+23	0	6477d68caae87c13bfa772ebba4a9ba5e5219abb538e5486e842b4fba6429e68	celestina/src/island/tests/tray_overflow.rs
+9	0	178de98cc6547740bb65e6d9ae95309ce8da54dcce8491b8579c7a6c844b60ad	celestina/src/island/tests/tray_page_card.rs
+1	0	54586701919bb43187029414f2d77a44cec98af3fbb4450c8e56f6c19c258b8f	docs/version-history.tsv

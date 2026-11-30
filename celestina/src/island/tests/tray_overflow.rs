@@ -272,6 +272,29 @@ fn the_chevron_glyph_sits_in_the_centre_of_its_box() {
 }
 
 #[test]
+fn folding_a_row_card_by_its_row_asks_for_a_frame() {
+    // A right click on the row of the open card.
+    let (mut island, t) = unfolded(0, menu(3), None);
+    let (x, y) = centre(row_rect(&island, 0, t));
+    feed(&mut island, InputEvent::PointerMotion { x, y }, t);
+    feed(&mut island, press(x, y, BTN_RIGHT), t);
+    folds_and_draws(&mut island, release(x, y, BTN_RIGHT), t);
+    // On the row of a card still waiting for its app.
+    let (mut island, t) = asked(0);
+    let (x, y) = centre(row_rect(&island, 0, t));
+    feed(&mut island, press(x, y, BTN_RIGHT), t);
+    folds_and_draws(&mut island, release(x, y, BTN_RIGHT), t);
+    // The Menu key (0xff67) on the focused row (Tab, 0xff09), its card open.
+    let (mut island, t) = opened();
+    feed(&mut island, key(0xff09), t);
+    feed(&mut island, key(0xff67), t);
+    let item = item_of(&island, 0);
+    assert!(island.tray_menu_arrived(&item, menu(3), None, t));
+    run_frames(&mut island, t, t + ms(600));
+    folds_and_draws(&mut island, key(0xff67), t + ms(600));
+}
+
+#[test]
 fn overflow_row_left_click_activates() {
     let (mut island, t) = opened();
     let at = centre(row_rect(&island, 0, t));

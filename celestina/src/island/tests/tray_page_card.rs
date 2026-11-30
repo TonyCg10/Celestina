@@ -221,6 +221,15 @@ fn middle_click_activates_secondarily_and_right_click_unfolds_the_card() {
 }
 
 #[test]
+fn folding_a_page_card_by_its_row_asks_for_a_frame() {
+    let (mut island, t) = unfolded(0, menu(3));
+    let (x, y) = row_centre(&island, 0);
+    feed(&mut island, InputEvent::PointerMotion { x, y }, t);
+    feed(&mut island, press(x, y, BTN_RIGHT), t);
+    folds_and_draws(&mut island, release(x, y, BTN_RIGHT), t);
+}
+
+#[test]
 fn the_menu_key_unfolds_the_card_of_the_focused_row() {
     let (mut island, t) = page_island();
     assert!(island.menu_key(t).is_empty(), "nothing focused");

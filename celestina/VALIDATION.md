@@ -2526,3 +2526,20 @@ None has been run and none is closed by an agent.
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-028](docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel.md). It
   replaces the three blur levels of step 5 of `VAL-CEL-D-016`
+
+## VAL-CEL-D-029 — The hidden-apps window draws a card's fold at once
+
+- **Status:** pending
+- **Related implementation:** CEL-D-029 (a second right click, or the Menu key,
+  on the row whose card is open folds the card without waiting for the pointer
+  to move)
+- **Requires:** the deployed shell after the landing of CEL-D-029 and two or
+  more tray apps in `bar.tray_hidden` that serve a menu
+- **Procedure:** (1) open the chevron's window, right click an app and, without
+  moving the pointer, right click its row again. (2) Focus a row with Tab,
+  press the Menu key and press it again
+- **Pass condition:** each second press folds the card on screen while the
+  pointer and the keyboard stay still
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-029](docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint.md)
