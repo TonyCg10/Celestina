@@ -163,11 +163,11 @@ fn a_page_rows_menu_unfolds_a_card_under_the_row_and_blurs_the_others() {
     // The page grew to hold it.
     let want = (chrome_height(&island.theme) + 3.0 * 40.0 + card.h + 6.0).max(size.1);
     assert_eq!(island.state.page_size().1, want);
-    // The rows one place away are blurred 1.5 px at 85 %, the open one not.
-    for (i, sigma) in [(0, 1.5), (1, 0.0), (2, 1.5)] {
+    // The rows one place away are blurred 0.3 px at 98 %, the open one not.
+    for (i, sigma, opacity) in [(0, 0.3, 0.98), (1, 0.0, 1.0), (2, 0.3, 0.98)] {
         let (s, o) = island.tray_card.look(i, done);
         assert!((s - sigma).abs() < 0.01, "row {i}: {s}");
-        assert!((o - (1.0 - 0.6 * sigma / 6.0)).abs() < 0.01, "row {i}: {o}");
+        assert!((o - opacity).abs() < 0.01, "row {i}: {o}");
     }
     let id = island.page.node_by_key(row).expect("row");
     assert_eq!(island.page.box_roles(id).0, Some(Role::ControlHover));
@@ -498,7 +498,7 @@ fn reduced_motion_unfolds_and_folds_the_page_card_and_the_rows_at_once() {
     assert!(island.tray_menu_arrived(&item, menu(3), None, t));
     step(&mut island, t);
     assert_eq!(page_rect(&island, card_key()).h, 128.0, "there at once");
-    assert_eq!(island.tray_card.look(0, t).0, 1.5, "rows blurred");
+    assert_eq!(island.tray_card.look(0, t).0, 0.3, "rows blurred");
     assert!(!island.tray_card_animating(t + ms(1)));
     let at = row_centre(&island, 1);
     click_at(&mut island, at, BTN_RIGHT, t + ms(5));

@@ -33,53 +33,92 @@ const CONTENT_BLUR: f32 = 12.0;
 /// The space above and below an open card (2 and 4 px).
 pub(crate) const MARGINS: f32 = 6.0;
 
-/// The blur of a row `distance` rows from the open one, in logical px.
+/// The blur of a row `distance` rows from the open one, in logical px: the
+/// nearest row stays almost sharp and each further one blurs more, up to the
+/// fourth (CEL-D-028).
 #[must_use]
 pub(crate) fn blur_level(distance: usize) -> f32 {
     match distance {
         0 => 0.0,
-        1 => 1.5,
-        2 => 3.0,
+        1 => 0.3,
+        2 => 1.3,
+        3 => 3.3,
         _ => 6.0,
     }
 }
 
-/// The opacity of a row blurred by `sigma`: 60 % off at 6 px.
+/// The opacity of a row `distance` rows from the open one: it falls 12.5
+/// points a row after the first, down to half.
 #[must_use]
-pub(crate) fn blurred_opacity(sigma: f32) -> f32 {
-    1.0 - 0.6 * sigma / 6.0
+pub(crate) fn row_opacity(distance: usize) -> f32 {
+    match distance {
+        0 => 1.0,
+        1 => 0.98,
+        2 => 0.855,
+        3 => 0.73,
+        4 => 0.605,
+        _ => 0.5,
+    }
 }
 
-/// The room a card has under a list `list_h` tall in a window of at most
-/// `max_h`, less the margins around it.
+/// The room a card has in a window of at most `max_h` that also holds
+/// `list_h` of rows, less the margins around the box. The Tray page passes
+/// the rows above the card; the hidden-apps window, which scrolls, only the
+/// card's own row and the room it keeps around the two.
 #[must_use]
 pub(crate) fn card_cap(max_h: f32, list_h: f32) -> f32 {
     (max_h - list_h - MARGINS).max(0.0)
 }
 
-/// How blurred each row of a list is, moving over 250 ms from where it is.
+/// How one row of a list is blurred: its sigma in logical px and its opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowBlur {
+    sigma: f32,
+    opacity: f32,
+}
+
+impl RowBlur {
+    const SHARP: RowBlur = RowBlur {
+        sigma: 0.0,
+        opacity: 1.0,
+    };
+
+    fn at_distance(distance: usize) -> RowBlur {
+        RowBlur {
+            sigma: blur_level(distance),
+            opacity: row_opacity(distance),
+        }
+    }
+}
+
+/// How blurred and faded each row of a list is, moving over 250 ms from
+/// where it is.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RowBlurs {
-    from: Vec<f32>,
-    to: Vec<f32>,
+    from: Vec<RowBlur>,
+    to: Vec<RowBlur>,
     start: Option<Instant>,
 }
 
 impl RowBlurs {
-    /// The sigma of row `index` at `now`.
-    fn sigma(&self, index: usize, now: Instant) -> f32 {
-        let to = self.to.get(index).copied().unwrap_or(0.0);
+    /// The look of row `index` while it moves.
+    fn moving(&self, index: usize, now: Instant) -> RowBlur {
+        let to = self.to.get(index).copied().unwrap_or(RowBlur::SHARP);
         let Some(start) = self.start else {
             return to;
         };
-        let from = self.from.get(index).copied().unwrap_or(0.0);
+        let from = self.from.get(index).copied().unwrap_or(RowBlur::SHARP);
         let t = now.saturating_duration_since(start).as_secs_f32() / (ROW_MS as f32 / 1000.0);
-        from + (to - from) * ONE_UI.eval(t)
+        let k = ONE_UI.eval(t);
+        RowBlur {
+            sigma: from.sigma + (to.sigma - from.sigma) * k,
+            opacity: from.opacity + (to.opacity - from.opacity) * k,
+        }
     }
 
-    /// Blurs the `count` rows by their distance from the row `open` (none
-    /// when `None`: all sharp), from the blur each has at `now`. Under
-    /// `reduced` motion they change at once.
+    /// Blurs and fades the `count` rows by their distance from the row
+    /// `open` (none when `None`: all sharp), from the look each has at `now`.
+    /// Under `reduced` motion they change at once.
     pub(crate) fn set_open(
         &mut self,
         open: Option<usize>,
@@ -87,13 +126,13 @@ impl RowBlurs {
         reduced: bool,
         now: Instant,
     ) {
-        let to: Vec<f32> = (0..count)
-            .map(|i| open.map_or(0.0, |o| blur_level(i.abs_diff(o))))
+        let to: Vec<RowBlur> = (0..count)
+            .map(|i| open.map_or(RowBlur::SHARP, |o| RowBlur::at_distance(i.abs_diff(o))))
             .collect();
         if to == self.to {
             return;
         }
-        self.from = (0..count).map(|i| self.sigma(i, now)).collect();
+        self.from = (0..count).map(|i| self.moving(i, now)).collect();
         self.to = to;
         self.start = (!reduced).then_some(now);
     }
@@ -101,8 +140,8 @@ impl RowBlurs {
     /// The blur and the opacity of row `index` at `now`.
     #[must_use]
     pub(crate) fn look(&self, index: usize, now: Instant) -> (f32, f32) {
-        let sigma = self.sigma(index, now);
-        (sigma, blurred_opacity(sigma))
+        let look = self.moving(index, now);
+        (look.sigma, look.opacity)
     }
 
     /// Whether the rows are still moving.
@@ -434,6 +473,12 @@ impl MenuCard {
             pane.set_max_h(cap);
         }
         self.sync_target(now);
+    }
+
+    /// The height the card's box is heading to: its menu's, at most the cap.
+    #[must_use]
+    pub(crate) fn target_height(&self) -> f32 {
+        self.wanted
     }
 
     /// Whether the room the list leaves can show a box at all: a card
@@ -892,19 +937,20 @@ mod tests {
 
     #[test]
     fn rows_blur_by_distance_with_their_opacity() {
-        let levels: Vec<f32> = (0..5).map(blur_level).collect();
-        assert_eq!(levels, [0.0, 1.5, 3.0, 6.0, 6.0]);
-        let opacities: Vec<f32> = levels.iter().map(|&s| blurred_opacity(s)).collect();
-        for (got, want) in opacities.iter().zip([1.0, 0.85, 0.7, 0.4, 0.4]) {
-            assert!(near(*got, want), "{got} vs {want}");
-        }
-        // Row 1 of 6 open: distances 1, 0, 1, 2, 3, 4.
+        let levels: Vec<f32> = (0..7).map(blur_level).collect();
+        assert_eq!(levels, [0.0, 0.3, 1.3, 3.3, 6.0, 6.0, 6.0]);
+        let opacities: Vec<f32> = (0..7).map(row_opacity).collect();
+        assert_eq!(opacities, [1.0, 0.98, 0.855, 0.73, 0.605, 0.5, 0.5]);
+        // Row 1 of 7 open: distances 1, 0, 1, 2, 3, 4, 5.
         let t0 = Instant::now();
         let mut rows = RowBlurs::default();
-        rows.set_open(Some(1), 6, true, t0);
-        let sigmas: Vec<f32> = (0..6).map(|i| rows.look(i, t0).0).collect();
-        assert_eq!(sigmas, [1.5, 0.0, 1.5, 3.0, 6.0, 6.0]);
-        assert!(near(rows.look(4, t0).1, 0.4));
+        rows.set_open(Some(1), 7, true, t0);
+        let sigmas: Vec<f32> = (0..7).map(|i| rows.look(i, t0).0).collect();
+        assert_eq!(sigmas, [0.3, 0.0, 0.3, 1.3, 3.3, 6.0, 6.0]);
+        // The opacity follows the distance, not the blur: the last two rows
+        // share a blur and differ in opacity.
+        assert!(near(rows.look(5, t0).1, 0.605));
+        assert!(near(rows.look(6, t0).1, 0.5));
         assert!(!rows.is_animating(t0), "reduced motion is at once");
     }
 
@@ -913,26 +959,29 @@ mod tests {
         let t0 = Instant::now();
         let mut rows = RowBlurs::default();
         rows.set_open(Some(0), 3, false, t0);
-        assert_eq!(rows.look(2, t0).0, 0.0, "starts from sharp");
+        assert_eq!(rows.look(2, t0), (0.0, 1.0), "starts from sharp");
         assert!(rows.is_animating(t0 + ms(100)));
-        let mid = rows.look(2, t0 + ms(125)).0;
-        assert!(near(mid, 3.0 * ONE_UI.eval(0.5)), "{mid}");
-        assert!(near(rows.look(2, t0 + ms(250)).0, 3.0));
+        let (sigma, opacity) = rows.look(2, t0 + ms(125));
+        let k = ONE_UI.eval(0.5);
+        assert!(near(sigma, 1.3 * k), "{sigma}");
+        assert!(near(opacity, 1.0 - 0.145 * k), "{opacity}");
+        assert!(near(rows.look(2, t0 + ms(250)).0, 1.3));
         assert!(!rows.is_animating(t0 + ms(250)));
         // The fold sharpens them from where they are, with the same curve.
         let t1 = t0 + ms(400);
         rows.set_open(None, 3, false, t1);
-        assert!(near(rows.look(2, t1).0, 3.0));
+        assert!(near(rows.look(2, t1).0, 1.3));
         let mid = rows.look(2, t1 + ms(125)).0;
-        assert!(near(mid, 3.0 * (1.0 - ONE_UI.eval(0.5))), "{mid}");
+        assert!(near(mid, 1.3 * (1.0 - k)), "{mid}");
         assert!(near(rows.look(2, t1 + ms(250)).0, 0.0));
         assert!(near(rows.look(2, t1 + ms(250)).1, 1.0));
-        // Changing the target mid-way starts from the blur it has.
+        // Changing the target mid-way starts from the look it has.
         let mut rows = RowBlurs::default();
         rows.set_open(Some(0), 3, false, t0);
-        let here = rows.look(2, t0 + ms(125)).0;
+        let here = rows.look(2, t0 + ms(125));
         rows.set_open(None, 3, false, t0 + ms(125));
-        assert!(near(rows.look(2, t0 + ms(125)).0, here));
+        let (sigma, opacity) = rows.look(2, t0 + ms(125));
+        assert!(near(sigma, here.0) && near(opacity, here.1));
     }
 
     #[test]

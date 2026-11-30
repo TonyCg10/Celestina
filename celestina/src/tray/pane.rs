@@ -886,6 +886,13 @@ impl MenuPane {
         moved
     }
 
+    /// How far the shown level is scrolled (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn offset(&self) -> f32 {
+        self.scroll.offset()
+    }
+
     /// Whether the shown level is taller than the pane.
     #[must_use]
     pub(crate) fn can_scroll(&self) -> bool {

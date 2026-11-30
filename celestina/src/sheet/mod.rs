@@ -26,7 +26,7 @@ pub mod workspaces;
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{Painter, Rect, TextStyle, Theme};
+use celestina_paint::{Painter, Rect, Role, TextStyle, Theme};
 use celestina_ui::{Key, Scroll, Tree};
 use celestina_wayland::InputEvent;
 
@@ -39,7 +39,7 @@ pub use tray_menu::TrayMenuBody;
 
 use crate::{
     pieces::{PageId, SheetKind},
-    scrolling,
+    scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W},
     tray::{menu::ShellEntry, ItemId, MenuTree},
 };
 
@@ -57,11 +57,23 @@ fn slide_follows(until: Option<Instant>, now: Instant) -> bool {
     until.is_some_and(|until| now < until)
 }
 
+/// The focused row of a card inside `body`, in body coordinates: the body's
+/// window scrolls to it.
+fn card_focus(body: &SheetBody) -> Option<Rect> {
+    match body {
+        SheetBody::TrayOverflow(list) => list.focused_rect(),
+        _ => None,
+    }
+}
+
 /// A change of a rect under this is no change.
 const EPS: f32 = 0.01;
 /// The room kept around the node the keyboard brings into view: its focus
 /// ring, which may lie outside it, and a little air.
-const REVEAL_MARGIN: f32 = 8.0;
+pub(super) const REVEAL_MARGIN: f32 = 8.0;
+/// How far a window's scroll bar stays from its top and bottom, clear of the
+/// rounded corners.
+const BAR_END: f32 = 8.0;
 
 /// What a window hangs from: its capsule as it is painted now and the end of
 /// it the window opens towards, the pill of the open piece (its rect in the
@@ -126,6 +138,8 @@ struct OpenSheet {
     /// The window the content left sat in: with the live target it sizes the
     /// travel's blur layer, so the layer keeps its size through the travel.
     left: Rect,
+    /// Until when the window shows its scroll bar.
+    bar_until: Option<Instant>,
 }
 
 impl OpenSheet {
@@ -809,6 +823,7 @@ impl Sheets {
                 size,
                 old,
                 left,
+                bar_until: None,
             };
         if self.open.as_ref().is_some_and(|o| o.zone == zone) {
             self.travel_in_place(fresh, body, theme, now, reduced);
@@ -1111,8 +1126,9 @@ impl Sheets {
     }
 
     /// Handles `ev` for the open sheet's body (a key, or a pointer event
-    /// over the body or during its drag): the wheel scrolls unless it is
-    /// over a slider, and a key that moves the focus scrolls to it.
+    /// over the body or during its drag): the wheel scrolls the window unless
+    /// it is over a slider or a menu of its own, what the window does not take
+    /// goes on to the body, and a key that moves the focus scrolls to it.
     /// `measure` is in hand for this call only.
     pub fn input(
         &mut self,
@@ -1143,14 +1159,34 @@ impl Sheets {
         }
         if let InputEvent::Axis { x, y, vertical, .. } = *ev {
             if !o.body.takes_wheel(x - dx, y - dy, now) {
-                let moved = self.scroll.wheel(vertical);
+                let before = self.scroll.offset();
+                let mut moved = self.scroll_by(vertical, now);
+                // A sideways gesture does not take the window.
+                if let Some(list) = self
+                    .open
+                    .as_mut()
+                    .and_then(|o| o.body.tray_overflow_body_mut())
+                    .filter(|_| vertical.abs() > EPS)
+                {
+                    list.user_wheeled(moved);
+                }
+                let rest = vertical - (self.scroll.offset() - before);
+                if rest.abs() > EPS {
+                    // The open card of the hidden-apps window scrolls its
+                    // menu with what the window did not take.
+                    moved |= self
+                        .open
+                        .as_mut()
+                        .and_then(|o| o.body.tray_overflow_body_mut())
+                        .is_some_and(|list| list.wheel_card(rest, now));
+                }
                 if moved {
                     self.bump();
                 }
                 return BodyOutcome::Keep { changed: moved };
             }
         }
-        let focus = (!pointer).then(|| self.body_focused_key()).flatten();
+        let focus = (!pointer).then(|| self.focus_mark());
         let Some(o) = self.open.as_mut() else {
             return BodyOutcome::Keep { changed: false };
         };
@@ -1167,8 +1203,8 @@ impl Sheets {
             };
         }
         self.retarget(now);
-        if !pointer && self.body_focused_key() != focus {
-            self.reveal_focus();
+        if focus.is_some_and(|before| before != self.focus_mark()) {
+            self.reveal_focus(now);
         }
         // A click that activates a node redraws the button released, whether
         // or not the page then changes.
@@ -1183,19 +1219,87 @@ impl Sheets {
         outcome
     }
 
+    /// Where the keyboard is: the body's focused node and the focused row of
+    /// a card inside it, which moves while that node stays.
+    fn focus_mark(&self) -> (Option<Key>, Option<Rect>) {
+        (
+            self.body_focused_key(),
+            self.open.as_ref().and_then(|o| card_focus(&o.body)),
+        )
+    }
+
+    /// Scrolls the open window by `delta`; whether it moved. A window with a
+    /// scroll bar shows it for [`THUMB_LINGER`] after a move.
+    fn scroll_by(&mut self, delta: f32, now: Instant) -> bool {
+        let moved = self.scroll.wheel(delta);
+        if moved {
+            // Only the hidden-apps window shows a scroll bar.
+            if let Some(o) = self
+                .open
+                .as_mut()
+                .filter(|o| matches!(o.body, SheetBody::TrayOverflow(_)))
+            {
+                o.bar_until = Some(now + THUMB_LINGER);
+            }
+        }
+        moved
+    }
+
+    /// Scrolls the window to what its body asks to show (a card that is
+    /// unfolding or was drilled into).
+    fn reveal_asked(&mut self, now: Instant) {
+        let Some(o) = self.open.as_mut().filter(|o| !o.motion.is_closing()) else {
+            return;
+        };
+        let Some((top, height)) = o
+            .body
+            .tray_overflow_body_mut()
+            .and_then(|list| list.reveal_span(now))
+        else {
+            return;
+        };
+        let (offset, viewport) = (self.scroll.offset(), o.target.h);
+        let want = scrolling::reveal(
+            offset,
+            top - REVEAL_MARGIN,
+            height + 2.0 * REVEAL_MARGIN,
+            viewport,
+        );
+        if self.scroll_by(want - offset, now) {
+            self.bump();
+        }
+    }
+
+    /// The window's scroll bar at `now`, in the surface: between the window's
+    /// rounded ends, shown for a while after the window moved.
+    #[must_use]
+    pub fn thumb_rect(&self, anchor: &Anchor, now: Instant) -> Option<Rect> {
+        let o = self.open.as_ref().filter(|o| !o.motion.is_closing())?;
+        o.bar_until.filter(|until| now < *until)?;
+        let window = o.place(anchor, o.body.size());
+        let ends = 2.0 * BAR_END;
+        let (y, h) = scrolling::thumb(self.scroll.offset(), o.size.1 - ends, window.h - ends)?;
+        Some(Rect {
+            x: window.x + window.w - THUMB_INSET - THUMB_W,
+            y: window.y + BAR_END + y,
+            w: THUMB_W,
+            h,
+        })
+    }
+
     /// Scrolls the least that shows the focused node with its margin; going
     /// up to a node the unscrolled window shows goes to the top, so that what
     /// lies above the first node comes back with it. A body that fits its
     /// window does not move.
-    fn reveal_focus(&mut self) {
+    fn reveal_focus(&mut self, now: Instant) {
         let Some(o) = self.open.as_ref().filter(|o| !o.motion.is_closing()) else {
             return;
         };
-        let Some(rect) = o
-            .body
-            .tree()
-            .and_then(|tree| tree.highlight().focused.map(|id| tree.rect(id)))
-        else {
+        let Some(rect) = card_focus(&o.body).or_else(|| {
+            o.body
+                .tree()
+                .and_then(|tree| tree.highlight().focused.map(|id| tree.rect(id)))
+        }) else {
             return;
         };
         let (offset, viewport) = (self.scroll.offset(), o.target.h);
@@ -1208,7 +1312,7 @@ impl Sheets {
         if want < offset && rect.y + rect.h + REVEAL_MARGIN <= viewport {
             want = 0.0;
         }
-        if self.scroll.wheel(want - offset) {
+        if self.scroll_by(want - offset, now) {
             self.bump();
         }
     }
@@ -1251,6 +1355,7 @@ impl Sheets {
             changed = o.body.sync(theme, now, measure);
         }
         self.retarget(now);
+        self.reveal_asked(now);
         if changed {
             self.bump();
         }
@@ -1331,6 +1436,7 @@ impl Sheets {
     /// them.
     pub fn paint(&mut self, painter: &mut Painter, anchor: &Anchor, now: Instant) {
         let (leaving, open) = self.looks(anchor, now);
+        let thumb = self.thumb_rect(anchor, now);
         for (l, look) in self.leaving.iter_mut().zip(leaving) {
             if let Some(look) = look {
                 paint_look(painter, &look, &mut |p| l.body.paint(p, now));
@@ -1358,6 +1464,15 @@ impl Sheets {
             }
         }
         paint_look(painter, &look, &mut |p| o.body.paint(p, now));
+        if let Some(thumb) = thumb {
+            painter.push_clip(frame.rect, frame.radius);
+            painter.push_state();
+            painter.opacity(frame.content);
+            let color = painter.theme().color(Role::ControlHover);
+            painter.fill_rounded(thumb, THUMB_RADIUS, color);
+            painter.pop_state();
+            painter.pop_clip();
+        }
     }
 
     /// Whether the capsule's changes at `now` are the bar's slide (tests).
@@ -1438,6 +1553,7 @@ impl Sheets {
                 || o.motion.closed(now)
                 || o.old.is_some()
                 || o.body.is_animating(now)
+                || o.bar_until.is_some_and(|until| now < until)
         });
         let folding = !self.leaving.is_empty();
         open || folding

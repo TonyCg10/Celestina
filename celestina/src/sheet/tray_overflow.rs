@@ -4,7 +4,9 @@
 //! accent), 280 px wide with 8 px of padding. The Island builds it from the
 //! tray's rows. There is no subtitle: the window grows out of the chevron.
 //! Under an app's row the list can hold that app's menu as a card
-//! ([`CardView`], CEL-D-016): a 264 px box the card's pane is painted in.
+//! ([`CardView`], CEL-D-016): a 264 px box the card's pane is painted in. The
+//! card is at most the window less its row; the window scrolls over the list
+//! and the card, and only then does the card's menu (CEL-D-028).
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{fit_middle, view, Key, View};
@@ -25,7 +27,7 @@ pub const CARD_W: f32 = LIST_W - 2.0 * PAD;
 /// The padding around the rows.
 pub const PAD: f32 = 8.0;
 /// The gap between rows.
-const ROW_GAP: f32 = 2.0;
+pub(super) const ROW_GAP: f32 = 2.0;
 
 /// The list's root.
 #[must_use]

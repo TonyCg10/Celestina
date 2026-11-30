@@ -8,7 +8,10 @@ use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{fit_middle, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
-use super::{mission::MissionBody, tray_menu::TrayMenuBody, tray_overflow, workspaces, Measure};
+use super::{
+    mission::MissionBody, tray_menu::TrayMenuBody, tray_overflow, workspaces, Measure,
+    REVEAL_MARGIN,
+};
 use crate::{
     island::{
         pages::tray::{display_title, row_key, TrayRow},
@@ -255,6 +258,13 @@ pub struct TrayOverflowBody {
     /// The window's height moved with the card at the last sync: the glass
     /// follows it frame by frame.
     following: bool,
+    /// The window still has to scroll to show the card: its menu arrived,
+    /// drilled or grew, and neither the card's height has settled nor the
+    /// wheel taken the window since.
+    reveal: bool,
+    /// The wheel took the window since the card opened or drilled: a menu
+    /// that only grows then leaves it where it is.
+    taken: bool,
 }
 
 impl std::fmt::Debug for TrayOverflowBody {
@@ -290,6 +300,8 @@ impl TrayOverflowBody {
             card: CardSlot::default(),
             applied: None,
             following: false,
+            reveal: false,
+            taken: false,
         };
         body.apply(rows, now);
         body
@@ -322,12 +334,11 @@ impl TrayOverflowBody {
         self.rows.iter().position(|(i, _)| *i == index)
     }
 
-    /// The room a card has under the rows.
+    /// The tallest a card gets: the window less the card's own row and the
+    /// room the window keeps over and under the two when it scrolls to show
+    /// them. The rows take nothing from it: the window scrolls (CEL-D-028).
     fn cap(&self) -> f32 {
-        card_cap(
-            self.room,
-            tray_overflow::list_size(&self.theme, self.rows.len()).1,
-        )
+        card_cap(self.room, self.theme.row_height + 2.0 * REVEAL_MARGIN)
     }
 
     /// The card the list shows now.
@@ -458,6 +469,8 @@ impl TrayOverflowBody {
         now: Instant,
     ) -> bool {
         let cap = self.cap();
+        let level = self.card_level();
+        let tall = self.card_target();
         let Some(card) = self
             .card
             .card_mut()
@@ -467,6 +480,14 @@ impl TrayOverflowBody {
         };
         self.reduced = reduced;
         card.arrive(theme, tree, shell, tray_overflow::CARD_W, cap, reduced, now);
+        // The first answer opens the card (no level before it); a republish
+        // can bring the entries of a submenu the card was waiting to enter,
+        // or fill the level shown.
+        if self.card_level() != level {
+            self.follow_card();
+        } else {
+            self.reveal |= !self.taken && self.card_target() > tall;
+        }
         self.refresh(now);
         true
     }
@@ -497,6 +518,7 @@ impl TrayOverflowBody {
 
     fn input(&mut self, ev: &InputEvent, now: Instant) -> BodyOutcome {
         let rect = self.card_rect();
+        let depth = self.card_level();
         let (tree, input) = (&mut self.tree, &mut self.input);
         // The list's hover ends where the card's begins.
         let mut leave = || {
@@ -512,6 +534,11 @@ impl TrayOverflowBody {
             CardInput::Pane(other) => Some(BodyOutcome::TrayMenu(other)),
         };
         if let Some(outcome) = outcome {
+            // A drill-in or its way back changes the card's height: the
+            // window follows it again.
+            if self.card_level() != depth {
+                self.follow_card();
+            }
             self.refresh(now);
             return outcome;
         }
@@ -548,9 +575,58 @@ impl TrayOverflowBody {
         BodyOutcome::Keep { changed }
     }
 
-    /// Whether the wheel at (`x`, `y`) of the body is the card's.
-    fn takes_wheel(&self, x: f32, y: f32) -> bool {
-        self.card_rect().is_some_and(|r| r.contains(x, y))
+    /// How many submenus the open card has drilled into.
+    fn card_level(&self) -> Option<usize> {
+        self.card
+            .card()
+            .and_then(MenuCard::pane_ref)
+            .map(crate::tray::pane::MenuPane::depth)
+    }
+
+    /// The height the card is heading to (0 with none).
+    fn card_target(&self) -> f32 {
+        self.card.card().map_or(0.0, MenuCard::target_height)
+    }
+
+    /// The window follows the card from now on.
+    fn follow_card(&mut self) {
+        self.reveal = true;
+        self.taken = false;
+    }
+
+    /// Scrolls the card's menu by what the window left of a wheel; whether it
+    /// moved.
+    pub(super) fn wheel_card(&mut self, vertical: f32, now: Instant) -> bool {
+        self.card
+            .card_mut()
+            .and_then(MenuCard::pane_mut)
+            .is_some_and(|pane| pane.wheel(vertical, now))
+    }
+
+    /// The stretch of the body the window has to show at `now`, as its top
+    /// and height: the card's row and its box. `None` once it has been shown
+    /// with the card's height at rest.
+    pub(super) fn reveal_span(&mut self, now: Instant) -> Option<(f32, f32)> {
+        if !self.reveal {
+            return None;
+        }
+        let card = self.card.card().filter(|card| card.is_open())?;
+        let moving = card.moving(now);
+        let view = self.card_view(now)?;
+        let pos = self.position_of(view.index)?;
+        self.reveal = moving;
+        let (row, gap) = (self.theme.row_height, tray_overflow::ROW_GAP);
+        Some((
+            tray_overflow::PAD + pos as f32 * (row + gap),
+            row + gap + view.box_h,
+        ))
+    }
+
+    /// The user turned the wheel: the window stops following the card, and
+    /// once the wheel `moved` the window, a menu that grows leaves it there.
+    pub(super) fn user_wheeled(&mut self, moved: bool) {
+        self.reveal = false;
+        self.taken |= moved;
     }
 
     /// Whether Escape is the card's (back, or fold) rather than the
@@ -565,7 +641,7 @@ impl TrayOverflowBody {
     }
 
     /// The focused row of the card's pane, in body coordinates.
-    fn focused_rect(&self) -> Option<Rect> {
+    pub(super) fn focused_rect(&self) -> Option<Rect> {
         let origin = self.card_rect()?;
         let inner = self.card.card()?.pane_ref()?.focused_rect()?;
         Some(Rect {
@@ -673,6 +749,16 @@ impl TrayOverflowBody {
             .is_some_and(crate::tray::pane::MenuPane::can_scroll)
     }
 
+    /// How far the card's pane is scrolled (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub fn card_scroll(&self) -> f32 {
+        self.card
+            .card()
+            .and_then(MenuCard::pane_ref)
+            .map_or(0.0, crate::tray::pane::MenuPane::offset)
+    }
+
     /// How many submenus the card has open (tests).
     #[cfg(test)]
     #[must_use]
@@ -770,8 +856,8 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.slider_at(x, y, now).is_some(),
             SheetBody::TrayMenu(body) => body.takes_wheel(),
-            SheetBody::TrayOverflow(body) => body.takes_wheel(x, y),
-            SheetBody::Session(_)
+            SheetBody::TrayOverflow(_)
+            | SheetBody::Session(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_) => false,

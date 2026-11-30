@@ -2493,3 +2493,36 @@ None has been run and none is closed by an agent.
   outputs, a frozen window, a lock with the menu open, Chromium or Electron,
   translucent or fullscreen windows, the opening's time cost, or the approved
   preview side by side
+
+## VAL-CEL-D-028 — The hidden-apps window blurs by distance and scrolls first
+
+- **Status:** pending
+- **Related implementation:** CEL-D-028 (with an app's menu open as a card, the
+  nearest row stays almost sharp and each further one blurs and fades more; in
+  the hidden-apps window the card takes up to the window's height less its row,
+  the wheel scrolls the window first and then the app's menu, and the window
+  scrolls by itself to show the card it opens; it shows a thin scroll bar
+  while it moves)
+- **Requires:** the deployed shell after the landing of CEL-D-028 and six or
+  more tray apps in `bar.tray_hidden`, one of them with a menu longer than the
+  window (Steam)
+- **Procedure:** (1) open the chevron's window and right click the first app:
+  look at the rows below it; repeat on a middle row and on the last one.
+  (2) Open the long menu on a row low in the list. (3) Turn the wheel down to
+  the end, then up to the top, over the card and over a row. (4) Open the card
+  from the keyboard (Menu key) and go down with the arrows past the window's
+  end. (5) Open a submenu with many entries and go back. (6) Close the card and
+  turn the wheel over a row. (7) Open a card on the Tray page. (8) Repeat (2)
+  with reduced motion on
+- **Pass condition:** the blur grows with the distance and the nearest row
+  reads without effort; the window never grows past its height and shows the
+  card it opens; going down the window moves until it cannot and only then the
+  menu, and going up follows the same order (part of a tall card may leave the
+  view while its menu scrolls up); the thin bar appears while the window moves
+  and goes away; the keyboard keeps the focused entry in view; with
+  no card the wheel over a row reaches that app; the Tray page card blurs by
+  distance and scrolls as before
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-028](docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel.md). It
+  replaces the three blur levels of step 5 of `VAL-CEL-D-016`

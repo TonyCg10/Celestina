@@ -1,0 +1,51 @@
+# CEL-D-028 exact change inventory
+
+Base revision	198baad4f706c51cdf7a9fcd54b41adfa2352d28
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s01-blur-by-distance.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s02-wheel-down.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s03-wheel-up.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s04-last-row-keyboard.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s05-reduced-and-page.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s06-page-card.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s07-fold-not-repainted.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s08-final-build.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-028.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/tray_overflow.rs
+Pathspec	celestina/src/tray/card.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	737cd299c6623d47c56ca3a11e92aa529129b394ccbe535a4d68be35145b6fd7	celestina/Cargo.lock
+1	1	21d9d947832b30f056dfba1b9bbadd8270d447d0ff8a441a5b55487a1d152438	celestina/Cargo.toml
+33	0	f6d1c2f094af4910c1a92cbaceb96cb5d940f68f3560cd6ed3dabc20180fdd28	celestina/VALIDATION.md
+70	0	554d6fa31501ee11e6b83e981bf181fe1a074b79c136147dc60617698eec25a3	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel.md
+-	-	0620cf38377a236b01e5332634b50779c5dcdbf5bdc19687045ef3d483f65ef1	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s01-blur-by-distance.jpg
+-	-	cbe32ac1dec4ba18a053acf70ba53ceac413012fd8536eb11460b4381e76257c	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s02-wheel-down.jpg
+-	-	db48e457c36dafb657592fc528c3d680dcdb5b46a892e3ed0eaa32fd6591f200	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s03-wheel-up.jpg
+-	-	359384e89ee4e25b84be32dc264845ae0ab6468598b3655bdfabdfc74f85d163	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s04-last-row-keyboard.jpg
+-	-	649bef311e3914f54d0f0c4bd11920876a7fa5f9273cf854e3b4dd05bd6efae4	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s05-reduced-and-page.jpg
+-	-	728111caf4211b658c5875531aecd8140f404adf5e9c29e6a5872e9a2fa5b1d7	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s06-page-card.jpg
+-	-	31dcf3103fb82cf9068532ea2701ff9e28db268809a0cb48d53f2aed317173e1	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s07-fold-not-repainted.jpg
+-	-	b91074d999064994edd7927e091421e322ade6c7b7fcf1a62e4445fde107e645	celestina/docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel/s08-final-build.jpg
+51	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-028.numstat.tsv
+1	0	68cc4c486951f1292770f26e1a7e6810c2da21096dfb11ba4f5ef99431fdf177	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+370	49	7946ea663dcba9e486eee1b729ec6a43c5435ea5058683266cb0cd668776aeea	celestina/src/island/tests/tray_overflow.rs
+4	4	8ff0284bbe411eb41778bfde8d7e8de431d8a15abf0e5bdad17898a676dab766	celestina/src/island/tests/tray_page_card.rs
+98	12	c5b8dc11f9efdba39c0c39c05b4136d54fe045ee01dee8842caaec800cebb9f6	celestina/src/sheet/body.rs
+132	16	6ebdb9fa1605b0421903b34260e1e49ce23474eb9d25fd383b66bcb549458bbd	celestina/src/sheet/mod.rs
+4	2	48349402884dbba8ad64d9543af4d94b8fd337352a331cbbda5da4d7c7ac3c26	celestina/src/sheet/tray_overflow.rs
+93	44	6167e282a7b13bb30919a78929e1dc418c059f7004df638928de0956d22b10df	celestina/src/tray/card.rs
+7	0	4555925127a0f7072bd8e0849c21da10070ff79b3b83be1030784354db4ccccc	celestina/src/tray/pane.rs
+1	0	9259e5d9c9233303bccbe22ccb1a8554c780fd230e47903694fe297c175c13c8	docs/version-history.tsv

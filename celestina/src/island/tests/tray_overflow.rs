@@ -595,9 +595,9 @@ fn the_layout_unfolds_the_card_under_the_row_and_blurs_the_others() {
     // The window is the list, the gap, the card and 4 px below the last row.
     let want = 98.0 + 2.0 + card.h + 4.0;
     assert_eq!(shown_rect(&island, done).h, want);
-    // The other row is one place away: 1.5 px and 85 % opacity.
+    // The other row is one place away: 0.3 px and 98 % opacity.
     let (sigma, opacity) = body(&island).blur_of(0, done);
-    assert!((sigma - 1.5).abs() < 0.01 && (opacity - 0.85).abs() < 0.01);
+    assert!((sigma - 0.3).abs() < 0.01 && (opacity - 0.98).abs() < 0.01);
     assert_eq!(
         body(&island).blur_of(1, done).0,
         0.0,
@@ -681,7 +681,7 @@ fn the_same_row_again_folds_the_card() {
     run_frames(&mut island, t, t + ms(120));
     let mid = body(&island).card_box().map_or(0.0, |r| r.h);
     assert!(mid > 1.0 && mid < 128.0, "folding: {mid}");
-    assert!(body(&island).blur_of(0, t + ms(120)).0 < 1.5);
+    assert!(body(&island).blur_of(0, t + ms(120)).0 < 0.3);
     run_frames(&mut island, t + ms(120), t + ms(800));
     assert!(!body(&island).has_card(), "the card is gone");
     assert_eq!(body(&island).blur_of(0, t + ms(800)).0, 0.0);
@@ -813,43 +813,41 @@ fn a_card_whose_app_leaves_goes_at_once_and_the_window_stays() {
     assert_eq!(shown_rect(&island, t + ms(600)).h, 8.0 + 40.0 + 8.0);
 }
 
+/// A wheel of `vertical` at the surface point `at`.
+fn wheel(island: &mut Island, at: (f32, f32), vertical: f32, t: Instant) -> Vec<IslandAction> {
+    let (x, y) = at;
+    feed(island, InputEvent::PointerMotion { x, y }, t);
+    feed(
+        island,
+        InputEvent::Axis {
+            x,
+            y,
+            horizontal: 0.0,
+            vertical,
+        },
+        t,
+    )
+}
+
+/// A point inside both the window and the open card.
+fn on_card(island: &Island, t: Instant) -> (f32, f32) {
+    let window = shown_rect(island, t);
+    let card = body(island).card_box().unwrap_or_else(|| panic!("no card"));
+    let y = window.y + window.h - 60.0;
+    (window.x + card.x + 100.0, y)
+}
+
+/// The window's scroll and the card's.
+fn offsets(island: &Island) -> (f32, f32) {
+    (island.sheets.scroll().offset(), body(island).card_scroll())
+}
+
 #[test]
-fn the_wheel_over_the_card_scrolls_the_card_and_over_a_row_scrolls_the_app() {
-    // A card of 30 entries scrolls under the wheel.
-    let (mut island, t) = unfolded(2, menu(30), None);
-    assert!(body(&island).card_can_scroll());
-    let window = shown_rect(&island, t);
-    let card = body(&island)
-        .card_box()
-        .unwrap_or_else(|| panic!("no card"));
-    let (x, y) = (window.x + card.x + 100.0, window.y + card.y + 60.0);
-    feed(&mut island, InputEvent::PointerMotion { x, y }, t);
-    let out = feed(
-        &mut island,
-        InputEvent::Axis {
-            x,
-            y,
-            horizontal: 0.0,
-            vertical: 90.0,
-        },
-        t,
-    );
-    assert!(out.is_empty(), "the app is not scrolled: {out:?}");
-    assert!(island.sheets.wants_frame(t), "the card's scroll bar shows");
-    assert_eq!(island.sheets.scroll().offset(), 0.0, "nor the sheet");
-    // Over a row the app scrolls as ever.
-    let (x, y) = centre(row_rect(&island, 0, t));
-    feed(&mut island, InputEvent::PointerMotion { x, y }, t);
-    let out = feed(
-        &mut island,
-        InputEvent::Axis {
-            x,
-            y,
-            horizontal: 0.0,
-            vertical: 15.0,
-        },
-        t,
-    );
+fn a_card_that_fits_leaves_the_rows_wheel_to_their_apps() {
+    let (mut island, t) = unfolded(2, menu(3), None);
+    assert!(!body(&island).card_can_scroll());
+    let at = centre(row_rect(&island, 0, t));
+    let out = wheel(&mut island, at, 15.0, t);
     assert_eq!(
         out,
         [IslandAction::Tray(TrayCommand::Scroll(
@@ -858,6 +856,327 @@ fn the_wheel_over_the_card_scrolls_the_card_and_over_a_row_scrolls_the_app() {
             Orientation::Vertical
         ))]
     );
+    // Over the card nothing moves and the app is not scrolled.
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    let window = shown_rect(&island, t);
+    let at = (window.x + card.x + 100.0, window.y + card.y + 60.0);
+    assert!(wheel(&mut island, at, 40.0, t).is_empty());
+    assert_eq!(offsets(&island), (0.0, 0.0));
+}
+
+#[test]
+fn a_tall_card_fills_the_window_less_its_row() {
+    let (island, t) = unfolded(0, menu(40), None);
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    // 496 less the row (40), the margins (6) and 8 px over and under.
+    assert!((card.h - 434.0).abs() < 0.01, "{}", card.h);
+    assert!((shown_rect(&island, t).h - 496.0).abs() < 0.01);
+    assert!(body(&island).card_can_scroll());
+}
+
+#[test]
+fn the_window_scrolls_to_show_the_card_it_opens() {
+    // Row 2 is the last of two: the card ends below the window.
+    let (island, t) = unfolded(2, menu(40), None);
+    let window = shown_rect(&island, t);
+    let offset = island.sheets.scroll().offset();
+    assert!(offset > 1.0, "{offset}");
+    let row = row_rect(&island, 2, t);
+    // `row_rect` is in the body: the scroll is taken off to compare.
+    assert!(row.y - offset >= window.y - 0.01, "the row is in view");
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    assert!(card.y + card.h - offset <= window.h + 0.01, "and the card");
+}
+
+#[test]
+fn reduced_motion_shows_the_card_it_opens_at_once() {
+    let (mut island, t) = overflow_island();
+    island.set_reduced_motion(true);
+    let t = open_window(&mut island, t);
+    let at = centre(row_rect(&island, 2, t));
+    click_at(&mut island, at, BTN_RIGHT, t);
+    let item = item_of(&island, 2);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    step(&mut island, t + ms(5));
+    assert!(island.sheets.scroll().offset() > 1.0);
+}
+
+#[test]
+fn the_wheel_scrolls_the_window_first_and_then_the_card() {
+    let (mut island, t) = unfolded(0, menu(40), None);
+    // The first row's card is in view from the top of the window.
+    assert_eq!(offsets(&island), (0.0, 0.0));
+    // list 98 + gap 2 + card 434 + 2 under it, less the 496 of the window.
+    let end = 40.0;
+    let at = on_card(&island, t);
+    assert!(wheel(&mut island, at, 30.0, t).is_empty());
+    assert_eq!(offsets(&island), (30.0, 0.0), "the window first");
+    // One event spills what the window does not take into the card.
+    wheel(&mut island, at, 30.0, t);
+    let (w, c) = offsets(&island);
+    assert!((w - end).abs() < 0.01 && (c - 20.0).abs() < 0.01, "{w} {c}");
+    wheel(&mut island, at, 100.0, t);
+    let (w, c) = offsets(&island);
+    assert!(
+        (w - end).abs() < 0.01 && (c - 120.0).abs() < 0.01,
+        "{w} {c}"
+    );
+    // Upwards the order is the same: the window, then the card.
+    wheel(&mut island, at, -30.0, t);
+    let (w, c) = offsets(&island);
+    assert!(
+        (w - 10.0).abs() < 0.01 && (c - 120.0).abs() < 0.01,
+        "{w} {c}"
+    );
+    wheel(&mut island, at, -60.0, t);
+    let (w, c) = offsets(&island);
+    assert!(w.abs() < 0.01 && (c - 70.0).abs() < 0.01, "{w} {c}");
+}
+
+#[test]
+fn a_wheel_over_a_row_of_a_scrolling_window_with_a_card_scrolls_it_too() {
+    let (mut island, t) = unfolded(0, menu(40), None);
+    let at = centre(row_rect(&island, 0, t));
+    let out = wheel(&mut island, at, 60.0, t);
+    assert!(out.is_empty(), "the app is not scrolled: {out:?}");
+    let (w, c) = offsets(&island);
+    assert!(
+        (w - 40.0).abs() < 0.01 && (c - 20.0).abs() < 0.01,
+        "{w} {c}"
+    );
+}
+
+#[test]
+fn the_wheel_during_the_unfold_takes_the_window_from_the_reveal() {
+    let (mut island, t) = asked(2);
+    let item = item_of(&island, 2);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    run_frames(&mut island, t, t + ms(200));
+    let mid = t + ms(200);
+    assert!(island.sheets.scroll().offset() > 0.0, "the reveal is on");
+    let at = centre(row_rect(&island, 0, mid));
+    wheel(&mut island, at, -500.0, mid);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    run_frames(&mut island, mid, t + ms(700));
+    assert_eq!(island.sheets.scroll().offset(), 0.0, "it stays put");
+}
+
+#[test]
+fn the_keyboard_scrolls_the_window_to_the_focused_entry_of_the_card() {
+    // Row 2 is the last: with the window back at its top the card ends below
+    // it.
+    let (mut island, t) = unfolded(2, menu(40), None);
+    let at = on_card(&island, t);
+    wheel(&mut island, at, -500.0, t);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    // Down to the last entry: each step stays in the window's view.
+    let mut now = t;
+    for step_at in 0..40 {
+        now += ms(20);
+        feed(&mut island, key(0xff54), now);
+        run_frames(&mut island, now, now + ms(10));
+        let window = shown_rect(&island, now);
+        let offset = island.sheets.scroll().offset();
+        let focus = body(&island)
+            .card_focus()
+            .unwrap_or_else(|| panic!("no focus at {step_at}"));
+        assert!(
+            focus.y - offset >= -0.01 && focus.y + focus.h - offset <= window.h + 0.01,
+            "step {step_at}: {focus:?} at {offset}"
+        );
+    }
+}
+
+#[test]
+fn a_drill_in_that_grows_the_card_shows_it_again() {
+    // "More" holds 20 entries: the short root fits, the submenu does not.
+    let tree = MenuTree {
+        id: 0,
+        entries: vec![MenuEntry {
+            submenu: Some(MenuTree {
+                id: 1,
+                entries: (11..31).map(|i| entry(i, &format!("Inner {i}"))).collect(),
+            }),
+            ..entry(1, "More")
+        }],
+    };
+    let (mut island, t) = unfolded(2, tree, None);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    let window = shown_rect(&island, t);
+    let rect = body(&island)
+        .card_row_rect(entry_key(0))
+        .unwrap_or_else(|| panic!("no entry"));
+    let at = centre(Rect {
+        x: window.x + rect.x,
+        y: window.y + rect.y,
+        ..rect
+    });
+    click_at(&mut island, at, BTN_LEFT, t);
+    assert_eq!(body(&island).card_depth(), 1);
+    run_frames(&mut island, t, t + ms(500));
+    let window = shown_rect(&island, t + ms(500));
+    let offset = island.sheets.scroll().offset();
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    assert!(offset > 0.0);
+    assert!(
+        card.y + card.h - offset <= window.h + 0.01,
+        "{card:?} {offset}"
+    );
+}
+
+#[test]
+fn a_late_submenu_that_grows_the_card_shows_it_again() {
+    let tree = |inner: Vec<MenuEntry>| MenuTree {
+        id: 0,
+        entries: vec![MenuEntry {
+            submenu: Some(MenuTree {
+                id: 1,
+                entries: inner,
+            }),
+            ..entry(1, "More")
+        }],
+    };
+    let (mut island, t) = unfolded(2, tree(Vec::new()), None);
+    let item = item_of(&island, 2);
+    feed(&mut island, key(0xff54), t);
+    feed(&mut island, key(0xff53), t);
+    run_frames(&mut island, t, t + ms(300));
+    assert_eq!(body(&island).card_depth(), 0, "it waits for the entries");
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    let late = (11..31).map(|i| entry(i, &format!("Inner {i}"))).collect();
+    assert!(island.tray_menu_arrived(&item, tree(late), None, t + ms(300)));
+    run_frames(&mut island, t + ms(300), t + ms(900));
+    assert_eq!(body(&island).card_depth(), 1);
+    let window = shown_rect(&island, t + ms(900));
+    let offset = island.sheets.scroll().offset();
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    assert!(offset > 0.0);
+    assert!(
+        card.y + card.h - offset <= window.h + 0.01,
+        "{card:?} {offset}"
+    );
+}
+
+/// Whether the open card's box ends inside the window's view at `t`.
+fn card_ends_in_view(island: &Island, t: Instant) -> bool {
+    let window = shown_rect(island, t);
+    let card = body(island).card_box().unwrap_or_else(|| panic!("no card"));
+    card.y + card.h - island.sheets.scroll().offset() <= window.h + 0.01
+}
+
+#[test]
+fn a_republish_that_grows_the_card_shows_it_again() {
+    // The app answers with 3 entries and fills the menu later.
+    let (mut island, t) = unfolded(2, menu(3), None);
+    let item = item_of(&island, 2);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    run_frames(&mut island, t, t + ms(600));
+    assert!(island.sheets.scroll().offset() > 0.0);
+    assert!(card_ends_in_view(&island, t + ms(600)));
+}
+
+#[test]
+fn a_republish_leaves_a_window_the_wheel_took() {
+    // Three hidden apps: a card of 9 entries on the last row already scrolls
+    // the window, and has room to grow.
+    let (mut island, t) = crowded();
+    let t = unfolded_in(&mut island, t, 2, menu(9));
+    let item = item_of(&island, 2);
+    assert!(island.sheets.scroll().offset() > 0.0);
+    let at = on_card(&island, t);
+    wheel(&mut island, at, -500.0, t);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    run_frames(&mut island, t, t + ms(600));
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+}
+
+#[test]
+fn a_wheel_that_moves_no_window_leaves_it_following_the_card() {
+    // The window fits: a turn over the card moves nothing.
+    let (mut island, t) = unfolded(2, menu(3), None);
+    let item = item_of(&island, 2);
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    let window = shown_rect(&island, t);
+    let at = (window.x + card.x + 100.0, window.y + card.y + 60.0);
+    wheel(&mut island, at, -30.0, t);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    run_frames(&mut island, t, t + ms(600));
+    assert!(card_ends_in_view(&island, t + ms(600)));
+}
+
+#[test]
+fn a_sideways_wheel_does_not_stop_the_window_following_the_card() {
+    let (mut island, t) = asked(2);
+    let item = item_of(&island, 2);
+    assert!(island.tray_menu_arrived(&item, menu(40), None, t));
+    run_frames(&mut island, t, t + ms(100));
+    let mid = t + ms(100);
+    let window = shown_rect(&island, mid);
+    feed(
+        &mut island,
+        InputEvent::Axis {
+            x: window.x + 100.0,
+            y: window.y + 200.0,
+            horizontal: 20.0,
+            vertical: 0.0,
+        },
+        mid,
+    );
+    run_frames(&mut island, mid, t + ms(700));
+    assert!(island.sheets.scroll().offset() > 0.0);
+    assert!(card_ends_in_view(&island, t + ms(700)));
+}
+
+#[test]
+fn folding_the_card_of_a_scrolled_window_brings_the_list_back() {
+    let (mut island, t) = unfolded(2, menu(40), None);
+    assert!(island.sheets.scroll().offset() > 0.0);
+    feed(&mut island, escape(), t);
+    run_frames(&mut island, t, t + ms(800));
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+    assert_eq!(shown_rect(&island, t + ms(800)).h, 98.0);
+    assert!(!island.sheets.wants_frame(t + ms(1700)));
+}
+
+#[test]
+fn the_scrolling_window_shows_its_bar_for_800_ms_after_a_move() {
+    let (mut island, t) = unfolded(0, menu(40), None);
+    let t = t + ms(1000);
+    step(&mut island, t);
+    let anchor = |island: &Island| {
+        island
+            .sheet_anchor(t)
+            .unwrap_or_else(|| panic!("no anchor"))
+    };
+    let a = anchor(&island);
+    assert_eq!(island.sheets.thumb_rect(&a, t), None, "at rest: none");
+    let at = on_card(&island, t);
+    wheel(&mut island, at, 20.0, t);
+    let window = shown_rect(&island, t);
+    let bar = island
+        .sheets
+        .thumb_rect(&a, t)
+        .unwrap_or_else(|| panic!("no bar"));
+    assert_eq!((bar.w, bar.x), (4.0, window.x + window.w - 6.0));
+    // It keeps 8 px off the window's rounded ends.
+    assert!(bar.y >= window.y + 8.0 && bar.y + bar.h <= window.y + window.h - 8.0);
+    assert!(island.sheets.wants_frame(t + ms(700)));
+    assert!(island.sheets.thumb_rect(&a, t + ms(799)).is_some());
+    assert_eq!(island.sheets.thumb_rect(&a, t + ms(800)), None);
 }
 
 #[test]
@@ -922,7 +1241,7 @@ fn reduced_motion_unfolds_and_folds_the_card_and_the_rows_at_once() {
     step(&mut island, t);
     let h = shown_rect(&island, t).h;
     assert_eq!(h, 98.0 + 2.0 + 128.0 + 4.0, "the card is there at once");
-    assert_eq!(body(&island).blur_of(0, t).0, 1.5, "and the rows blurred");
+    assert_eq!(body(&island).blur_of(0, t).0, 0.3, "and the rows blurred");
     assert!(!island.sheets.wants_frame(t + ms(1)));
     let at = centre(row_rect(&island, 2, t));
     click_at(&mut island, at, BTN_RIGHT, t + ms(5));
@@ -986,7 +1305,7 @@ fn an_app_before_the_open_one_leaving_keeps_the_card_under_its_app() {
     assert_eq!(card.y, row.y + row.h + 2.0, "under its app's row");
     // `b` and `c` are blurred by their distance from the open row.
     assert_eq!(body(&island).blur_of(1, t + ms(500)).0, 0.0);
-    assert!((body(&island).blur_of(0, t + ms(500)).0 - 1.5).abs() < 0.01);
+    assert!((body(&island).blur_of(0, t + ms(500)).0 - 0.3).abs() < 0.01);
 }
 
 #[test]
@@ -1006,24 +1325,26 @@ fn the_open_app_leaving_while_the_next_one_is_hidden_too_takes_the_card_at_once(
 }
 
 #[test]
-fn rows_added_under_an_open_card_shrink_it_to_the_room_left() {
+fn rows_added_under_an_open_card_keep_its_height_and_the_window_scrolls() {
     let (mut island, t) = overflow_island();
     let t = open_window(&mut island, t);
-    // A menu too tall for the room: the card takes all that is left.
     let t = unfolded_in(&mut island, t, 0, menu(40));
-    let before = body(&island)
-        .card_box()
-        .unwrap_or_else(|| panic!("no card"))
-        .h;
-    assert!(body(&island).card_can_scroll());
-    // `b` is hidden too: its row takes 42 px of the room.
+    let card_h = |island: &Island| {
+        body(island)
+            .card_box()
+            .unwrap_or_else(|| panic!("no card"))
+            .h
+    };
+    let before = card_h(&island);
+    // `b` is hidden too: its row takes nothing from the card.
     island.set_bar(&layout(&["a", "b", "c"]));
     run_frames(&mut island, t, t + ms(400));
-    let after = body(&island)
-        .card_box()
-        .unwrap_or_else(|| panic!("no card"))
-        .h;
-    assert!((before - after - 42.0).abs() < 0.01, "{before} -> {after}");
+    assert!((before - card_h(&island)).abs() < 0.01);
     let window = shown_rect(&island, t + ms(400));
     assert!(window.h <= 496.0 + 0.01, "{}", window.h);
+    assert!(island.sheets.body_overflows(
+        &island
+            .sheet_anchor(t + ms(400))
+            .unwrap_or_else(|| panic!("no anchor"))
+    ));
 }
