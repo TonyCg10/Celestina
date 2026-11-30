@@ -14,21 +14,28 @@
 //!   Each line is parsed on its own ([`parse_event`]) rather than through
 //!   `niri_ipc::socket::Socket::read_events`, because the author's patched
 //!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`,
-//!   the interactive move events). A variant unknown to niri-ipc is first
-//!   tried as a move event ([`parse_move_event`]): one that reads is
-//!   published at once as [`StreamNews::Move`], neither coalesced nor logged.
-//!   Any other unknown variant, a malformed move line included, is logged
+//!   the interactive move events, the shelf event). A variant unknown to
+//!   niri-ipc is first tried as a move event ([`parse_move_event`]), then as
+//!   the shelf event ([`parse_shelf_event`]): one that reads is published at
+//!   once as [`StreamNews::Move`] or [`StreamNews::Shelf`], neither coalesced
+//!   nor logged.
+//!   Any other unknown variant, a malformed move or shelf line included, is logged
 //!   once per name and skipped, and the stream continues. A line that is
 //!   complete JSON but does not decode is logged once per name and skipped
 //!   too. Only a closed connection (which is also what a truncated line
 //!   means) or a failure to connect ends the session; the worker then
-//!   publishes [`MoveEvent::Lost`] if a move was in flight and an empty
+//!   publishes [`MoveEvent::Lost`] if a move was in flight,
+//!   [`ShelfEvent::Lost`] if a shelf event was seen and an empty
 //!   model, so the Island shows its fallback, and reconnects after one
 //!   second.
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
-//!   and sends each as a typed `Request::Action` over a short-lived socket of
-//!   its own. A full queue refuses at once ([`NiriProvider::request`]), never
-//!   building a backlog.
+//!   and writes each as one hand-built line over a short-lived socket of its
+//!   own, then reads one bounded reply line ([`exchange`]). A typed request is
+//!   the line `niri_ipc` would write; the two drop-anchor actions of the
+//!   author's niri, which niri-ipc 26.4.0 lacks, are written by hand. A niri
+//!   that cannot read them answers once and is not asked again
+//!   ([`ForkActions`]). A full queue refuses at once
+//!   ([`NiriProvider::request`]), never building a backlog.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -44,15 +51,17 @@ use std::time::{Duration, Instant};
 use celestina_core::desktop_entry;
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
+use celestina_shell::melibea::BubbleAnchor;
 use celestina_shell::workspace_groups::MAX_NAME_CHARS;
 use celestina_shell::workspace_map::MAX_APP_ID_CHARS;
 use celestina_wayland::Sender;
-use niri_ipc::socket::{Socket, SOCKET_PATH_ENV};
+use niri_ipc::socket::SOCKET_PATH_ENV;
 use niri_ipc::state::{EventStreamState, EventStreamStatePart};
 use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 
 use crate::message::Message;
 use crate::providers::niri_move::{parse_move_event, MoveEvent};
+use crate::providers::niri_shelf::{parse_shelf_event, ShelfEvent};
 use crate::providers::Worker;
 
 /// How many focus requests may wait for the request worker. A person cannot
@@ -214,7 +223,7 @@ impl Default for AppIcons {
 }
 
 /// What the shell may ask the compositor to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum NiriRequest {
     FocusWorkspace(u64),
     FocusWindow(u64),
@@ -222,24 +231,107 @@ pub enum NiriRequest {
     PowerOffMonitors,
     /// Leave niri, with niri's own confirmation prompt (`session log-out`).
     Quit,
+    /// The author's niri fork: a window dropped in the minimize zone of the
+    /// anchor's output travels to this rectangle (output-local logical px).
+    SetMinimizeDropAnchor {
+        anchor: BubbleAnchor,
+    },
+    /// The author's niri fork: drops on `output` travel to the configured anchor again.
+    ClearMinimizeDropAnchor {
+        output: String,
+    },
 }
 
 impl NiriRequest {
-    /// The typed niri action this request sends.
+    /// The typed niri action, or `None` for an action of the fork that niri-ipc 26.4.0 lacks.
     #[must_use]
-    pub fn action(self) -> Action {
+    pub fn action(&self) -> Option<Action> {
         match self {
-            Self::FocusWorkspace(id) => Action::FocusWorkspace {
-                reference: WorkspaceReferenceArg::Id(id),
-            },
-            Self::FocusWindow(id) => Action::FocusWindow { id },
-            Self::PowerOffMonitors => Action::PowerOffMonitors {},
-            Self::Quit => Action::Quit {
+            Self::FocusWorkspace(id) => Some(Action::FocusWorkspace {
+                reference: WorkspaceReferenceArg::Id(*id),
+            }),
+            Self::FocusWindow(id) => Some(Action::FocusWindow { id: *id }),
+            Self::PowerOffMonitors => Some(Action::PowerOffMonitors {}),
+            Self::Quit => Some(Action::Quit {
                 skip_confirmation: false,
-            },
+            }),
+            Self::SetMinimizeDropAnchor { .. } | Self::ClearMinimizeDropAnchor { .. } => None,
+        }
+    }
+
+    /// The fork action's name, or `None` for a typed one.
+    #[must_use]
+    pub fn fork_name(&self) -> Option<&'static str> {
+        match self {
+            Self::SetMinimizeDropAnchor { .. } => Some("SetMinimizeDropAnchor"),
+            Self::ClearMinimizeDropAnchor { .. } => Some("ClearMinimizeDropAnchor"),
+            _ => None,
+        }
+    }
+
+    /// The request as the one line niri reads, without the newline.
+    ///
+    /// The fork's lines are set into fixed text because `serde_json::Value`
+    /// sorts keys; the anchor keeps its field order and the output name is
+    /// escaped by the encoder.
+    ///
+    /// # Errors
+    ///
+    /// The encoder's failure.
+    pub fn line(&self) -> serde_json::Result<String> {
+        match self {
+            Self::SetMinimizeDropAnchor { anchor } => {
+                let anchor = serde_json::to_string(anchor)?;
+                Ok(format!(
+                    r#"{{"Action":{{"SetMinimizeDropAnchor":{{"anchor":{anchor}}}}}}}"#
+                ))
+            }
+            Self::ClearMinimizeDropAnchor { output } => {
+                let output = serde_json::to_string(output)?;
+                Ok(format!(
+                    r#"{{"Action":{{"ClearMinimizeDropAnchor":{{"output":{output}}}}}}}"#
+                ))
+            }
+            // The typed ones; `action` is `Some` for each, and a `None` would
+            // encode as JSON `null`, which niri refuses.
+            typed => serde_json::to_string(&typed.action().map(Request::Action)),
         }
     }
 }
+
+/// What the request worker knows about the fork's actions on this compositor.
+#[derive(Debug, Default)]
+pub struct ForkActions {
+    /// niri could not read a fork action: none is sent again.
+    absent: bool,
+    /// Names whose other refusal was already reported.
+    reported: HashSet<&'static str>,
+}
+
+impl ForkActions {
+    /// The compositor answered that it cannot read a fork action: none is sent again.
+    #[must_use]
+    pub fn absent(&self) -> bool {
+        self.absent
+    }
+
+    /// Records niri's refusal `message` of the fork action `name`; whether to
+    /// log it (the first time the fork is found absent, and the first other
+    /// refusal of each name).
+    pub fn refused(&mut self, name: &'static str, message: &str) -> bool {
+        if message.starts_with(UNREADABLE_REQUEST) {
+            !std::mem::replace(&mut self.absent, true)
+        } else {
+            self.reported.insert(name)
+        }
+    }
+}
+
+/// What niri's IPC server puts before every request it cannot decode
+/// (`src/ipc/server.rs`).
+const UNREADABLE_REQUEST: &str = "error parsing request";
+/// How long a reply line may be.
+const MAX_REPLY_BYTES: u64 = 64 * 1024;
 
 /// The loop's handle on the compositor: the bounded request queue.
 #[derive(Debug)]
@@ -621,11 +713,13 @@ pub fn spawn(
 ) -> io::Result<(NiriProvider, Worker, Worker)> {
     let stream_shutdown = Arc::clone(shutdown);
     let path = std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from);
+    let request_path = path.clone();
     let stream = Worker::spawn("niri-stream", shutdown, move || {
         let mut publish = |news: StreamNews| {
             let message = match news {
                 StreamNews::Model(model) => Message::Niri(model),
                 StreamNews::Move(event) => Message::NiriMove(event),
+                StreamNews::Shelf(event) => Message::NiriShelf(event),
             };
             sender.send(message).is_ok()
         };
@@ -634,17 +728,27 @@ pub fn spawn(
     let (requests, queue) = mpsc::sync_channel(REQUEST_QUEUE);
     let request_shutdown = Arc::clone(shutdown);
     let request = Worker::spawn("niri-requests", shutdown, move || {
-        request_worker(&queue, &request_shutdown);
+        request_worker(request_path.as_deref(), &queue, &request_shutdown);
     })?;
     Ok((NiriProvider { requests }, stream, request))
 }
 
 /// What the stream worker hands its sink: the reduced state, coalesced, or
-/// one interactive move event of the author's niri, at once.
+/// one interactive move event or one shelf event of the author's niri, at once.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamNews {
     Model(NiriModel),
     Move(MoveEvent),
+    Shelf(ShelfEvent),
+}
+
+/// What a session had in flight when it ended.
+#[derive(Debug, Default)]
+struct InFlight {
+    /// A move started and has not ended.
+    moving: bool,
+    /// A shelf event was published.
+    shelf: bool,
 }
 
 /// Why a session ended without an error.
@@ -656,7 +760,8 @@ enum Ended {
 
 /// Runs sessions against the socket at `path` until shutdown or until the
 /// loop is gone, withdrawing the model whenever a session that published one
-/// ends (after [`MoveEvent::Lost`] when it ended mid-move), and reconnecting
+/// ends (after [`MoveEvent::Lost`] when it ended mid-move and [`ShelfEvent::Lost`]
+/// when it had published a shelf event), and reconnecting
 /// after [`RECONNECT_DELAY`].
 ///
 /// A panic inside a session (a reducer `expect` not caught by
@@ -671,7 +776,7 @@ fn stream_worker(
     let mut skipped = SkipLog::default();
     while !shutdown.load(Ordering::Acquire) {
         let mut published = false;
-        let mut moving = false;
+        let mut in_flight = InFlight::default();
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             session(
                 path,
@@ -680,7 +785,7 @@ fn stream_worker(
                 &mut log,
                 &mut skipped,
                 &mut published,
-                &mut moving,
+                &mut in_flight,
             )
         }))
         .unwrap_or(Err(SessionError::Panicked));
@@ -698,7 +803,10 @@ fn stream_worker(
         }
         // A move in flight cannot end on a stream that is gone, and the last
         // model is no longer the compositor's state.
-        if moving && !publish(StreamNews::Move(MoveEvent::Lost)) {
+        if in_flight.moving && !publish(StreamNews::Move(MoveEvent::Lost)) {
+            return;
+        }
+        if in_flight.shelf && !publish(StreamNews::Shelf(ShelfEvent::Lost)) {
             return;
         }
         if published && !publish(StreamNews::Model(NiriModel::default())) {
@@ -744,10 +852,10 @@ fn millis_since(start: Instant) -> u64 {
 
 /// One connection to the socket at `path`, from the handshake until it ends.
 ///
-/// Every changed model and every move event goes to `publish`, which answers
+/// Every changed model, move event and shelf event goes to `publish`, which answers
 /// `false` once the loop is gone; `published` records whether a model went
-/// out and `moving` whether a move started and has not ended, so the caller
-/// can withdraw both when the connection is lost.
+/// out and `in_flight` what else is owed (a move not ended, a shelf event
+/// seen), so the caller can withdraw all when the connection is lost.
 fn session(
     path: Option<&Path>,
     publish: &mut dyn FnMut(StreamNews) -> bool,
@@ -755,7 +863,7 @@ fn session(
     log: &mut ConnectionLog,
     skipped: &mut SkipLog,
     published: &mut bool,
-    moving: &mut bool,
+    in_flight: &mut InFlight,
 ) -> Result<Ended, SessionError> {
     let path = path.ok_or(SessionError::NoSocket)?;
     let stream = UnixStream::connect(path).map_err(SessionError::Connect)?;
@@ -833,23 +941,25 @@ fn session(
                     coalescer.mark();
                 }
             }
-            Ok(None) => match parse_move_event(text) {
-                Some(event) => {
-                    *moving = !matches!(event, MoveEvent::Ended { .. });
+            Ok(None) => {
+                if let Some(event) = parse_move_event(text) {
+                    in_flight.moving = !matches!(event, MoveEvent::Ended { .. });
                     if !publish(StreamNews::Move(event)) {
                         return Ok(Ended::RuntimeGone);
                     }
-                }
-                None => {
-                    if let Some(name) = variant_name(text) {
-                        if skipped.first(&name) {
-                            tracing::info!(
-                                "niri: skipping the {name} event, unknown to niri-ipc 26.4.0"
-                            );
-                        }
+                } else if let Some(event) = parse_shelf_event(text) {
+                    in_flight.shelf = true;
+                    if !publish(StreamNews::Shelf(event)) {
+                        return Ok(Ended::RuntimeGone);
+                    }
+                } else if let Some(name) = variant_name(text) {
+                    if skipped.first(&name) {
+                        tracing::info!(
+                            "niri: skipping the {name} event, unknown to niri-ipc 26.4.0"
+                        );
                     }
                 }
-            },
+            }
             Err(error @ ParseError::Truncated(_)) => return Err(SessionError::Protocol(error)),
             Err(error) => {
                 let name = error.variant().unwrap_or("unnamed").to_owned();
@@ -915,31 +1025,77 @@ fn next_line(
     }
 }
 
-fn request_worker(queue: &Receiver<NiriRequest>, shutdown: &AtomicBool) {
+fn request_worker(path: Option<&Path>, queue: &Receiver<NiriRequest>, shutdown: &AtomicBool) {
+    let mut fork = ForkActions::default();
     loop {
         if shutdown.load(Ordering::Acquire) {
             return;
         }
         match queue.recv_timeout(POLL) {
-            Ok(request) => perform(request),
+            Ok(request) => perform(path, &request, &mut fork),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
 }
 
-/// Sends one request over a socket of its own and logs a failure.
-fn perform(request: NiriRequest) {
-    let reply =
-        Socket::connect().and_then(|mut socket| socket.send(Request::Action(request.action())));
-    match reply {
-        Ok(Ok(Response::Handled)) => {}
-        Ok(Ok(other)) => tracing::warn!("niri: {request:?} answered with {other:?}"),
-        Ok(Err(message)) => tracing::warn!(
+/// Writes `line` to the socket at `path` and reads niri's one-line reply, as
+/// `niri_ipc::socket::Socket::send` does. No time-outs, as it has none; the
+/// reply is hostile input, read at most [`MAX_REPLY_BYTES`].
+fn exchange(path: &Path, line: &str) -> io::Result<Reply> {
+    let mut stream = UnixStream::connect(path)?;
+    stream.write_all(line.as_bytes())?;
+    stream.write_all(b"\n")?;
+    stream.flush()?;
+    let mut reply = Vec::new();
+    BufReader::new(stream)
+        .take(MAX_REPLY_BYTES)
+        .read_until(b'\n', &mut reply)?;
+    if reply.last() != Some(&b'\n') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the reply is not one whole line within the bound",
+        ));
+    }
+    serde_json::from_slice(&reply).map_err(io::Error::from)
+}
+
+/// Sends one request once over a socket of its own and logs what came back.
+fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) {
+    let fork_name = request.fork_name();
+    if fork_name.is_some() && fork.absent() {
+        return;
+    }
+    let reply = path
+        .ok_or_else(|| {
+            // The words niri-ipc's own `Socket::connect` has for it.
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "NIRI_SOCKET is not set, are you running this within niri?",
+            )
+        })
+        .and_then(|path| {
+            let line = request.line().map_err(io::Error::from)?;
+            exchange(path, &line)
+        });
+    match (reply, fork_name) {
+        (Ok(Ok(Response::Handled)), _) => {}
+        (Ok(Ok(other)), None) => tracing::warn!("niri: {request:?} answered with {other:?}"),
+        (Ok(Ok(_)), Some(name)) => tracing::debug!("niri: {name} answered with another reply"),
+        (Ok(Err(message)), None) => tracing::warn!(
             "niri: {request:?} refused: {}",
             bounded(&message, MAX_TEXT_UNITS)
         ),
-        Err(error) => tracing::warn!("niri: {request:?} not sent: {error}"),
+        (Ok(Err(message)), Some(name)) => {
+            if fork.refused(name, &message) {
+                tracing::debug!(
+                    "niri: {name} refused: {}",
+                    bounded(&message, MAX_TEXT_UNITS)
+                );
+            }
+        }
+        (Err(error), None) => tracing::warn!("niri: {request:?} not sent: {error}"),
+        (Err(error), Some(name)) => tracing::debug!("niri: {name} not sent: {error}"),
     }
 }
 
@@ -1218,24 +1374,171 @@ mod tests {
     fn requests_are_the_typed_niri_actions() {
         assert!(matches!(
             NiriRequest::FocusWorkspace(4).action(),
-            Action::FocusWorkspace {
+            Some(Action::FocusWorkspace {
                 reference: WorkspaceReferenceArg::Id(4)
-            }
+            })
         ));
         assert!(matches!(
             NiriRequest::FocusWindow(9).action(),
-            Action::FocusWindow { id: 9 }
+            Some(Action::FocusWindow { id: 9 })
         ));
         assert!(matches!(
             NiriRequest::PowerOffMonitors.action(),
-            Action::PowerOffMonitors {}
+            Some(Action::PowerOffMonitors {})
         ));
         assert!(matches!(
             NiriRequest::Quit.action(),
-            Action::Quit {
+            Some(Action::Quit {
                 skip_confirmation: false
-            }
+            })
         ));
+        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
+        assert!(NiriRequest::SetMinimizeDropAnchor { anchor }
+            .action()
+            .is_none());
+        assert!(NiriRequest::ClearMinimizeDropAnchor {
+            output: "DP-1".to_owned()
+        }
+        .action()
+        .is_none());
+    }
+
+    #[test]
+    fn the_drop_anchor_actions_are_written_by_hand() {
+        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
+        assert_eq!(
+            NiriRequest::SetMinimizeDropAnchor { anchor }
+                .line()
+                .ok()
+                .as_deref(),
+            Some(
+                r#"{"Action":{"SetMinimizeDropAnchor":{"anchor":{"output":"DP-1","x":20.0,"y":400.0,"width":160.0,"height":108.0}}}}"#
+            )
+        );
+        assert_eq!(
+            NiriRequest::ClearMinimizeDropAnchor {
+                output: "DP-1".to_owned()
+            }
+            .line()
+            .ok()
+            .as_deref(),
+            Some(r#"{"Action":{"ClearMinimizeDropAnchor":{"output":"DP-1"}}}"#)
+        );
+        assert_eq!(
+            NiriRequest::ClearMinimizeDropAnchor {
+                output: "a\"b".to_owned()
+            }
+            .line()
+            .ok()
+            .as_deref(),
+            Some(r#"{"Action":{"ClearMinimizeDropAnchor":{"output":"a\"b"}}}"#)
+        );
+    }
+
+    #[test]
+    fn a_typed_request_is_written_as_niri_ipc_writes_it() {
+        let expected = serde_json::to_string(&Request::Action(Action::FocusWindow { id: 9 }))
+            .expect("niri-ipc's own line");
+        assert_eq!(
+            NiriRequest::FocusWindow(9).line().ok().as_deref(),
+            Some(expected.as_str())
+        );
+
+        let (path, server) = fake_niri_requests("typed-line", vec![r#"{"Ok":"Handled"}"#]);
+        let mut fork = ForkActions::default();
+        perform(Some(&path), &NiriRequest::FocusWindow(9), &mut fork);
+        assert_eq!(server.join().expect("the fake ends"), vec![expected]);
+    }
+
+    #[test]
+    fn only_an_unreadable_request_marks_the_fork_absent() {
+        let mut fork = ForkActions::default();
+        assert!(!fork.absent());
+        assert!(fork.refused(
+            "SetMinimizeDropAnchor",
+            "error parsing request: unknown variant `SetMinimizeDropAnchor`"
+        ));
+        assert!(fork.absent());
+        assert!(!fork.refused("SetMinimizeDropAnchor", "error parsing request: again"));
+
+        let mut other = ForkActions::default();
+        assert!(other.refused("SetMinimizeDropAnchor", "no such output"));
+        assert!(!other.absent());
+        assert!(!other.refused("SetMinimizeDropAnchor", "no such output"));
+        assert!(other.refused("ClearMinimizeDropAnchor", "no such output"));
+    }
+
+    #[test]
+    fn a_niri_without_the_fork_is_asked_once() {
+        let (path, server) = fake_niri_requests(
+            "fork-absent",
+            vec![r#"{"Err":"error parsing request: unknown variant `SetMinimizeDropAnchor`"}"#],
+        );
+        let mut fork = ForkActions::default();
+        let anchor = BubbleAnchor::new("DP-1", 20., 400., 160., 108.).expect("an anchor");
+        let set = NiriRequest::SetMinimizeDropAnchor { anchor };
+        let clear = NiriRequest::ClearMinimizeDropAnchor {
+            output: "DP-1".to_owned(),
+        };
+        perform(Some(&path), &set, &mut fork);
+        perform(Some(&path), &clear, &mut fork);
+        perform(Some(&path), &set, &mut fork);
+        assert!(fork.absent());
+        assert_eq!(server.join().expect("the fake ends").len(), 1);
+
+        let (path, server) = fake_niri_requests("typed-after", vec![r#"{"Ok":"Handled"}"#]);
+        perform(Some(&path), &NiriRequest::FocusWindow(1), &mut fork);
+        assert_eq!(server.join().expect("the fake ends").len(), 1);
+    }
+
+    #[test]
+    fn another_refusal_does_not_mark_the_fork_absent() {
+        let (path, server) = fake_niri_requests(
+            "fork-other",
+            vec![r#"{"Err":"no such output"}"#, r#"{"Ok":"Handled"}"#],
+        );
+        let mut fork = ForkActions::default();
+        let clear = NiriRequest::ClearMinimizeDropAnchor {
+            output: "DP-1".to_owned(),
+        };
+        perform(Some(&path), &clear, &mut fork);
+        assert!(!fork.absent());
+        perform(Some(&path), &clear, &mut fork);
+        assert_eq!(server.join().expect("the fake ends").len(), 2);
+    }
+
+    #[test]
+    fn a_reply_past_the_bound_or_no_socket_is_an_error_not_a_panic() {
+        use std::os::unix::net::UnixListener;
+
+        let directory =
+            std::env::temp_dir().join(format!("celestina-niri-long-reply-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("a test directory");
+        let path = directory.join("niri.sock");
+        let listener = UnixListener::bind(&path).expect("a test socket");
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("the shell connects");
+            let mut reader = BufReader::new(stream);
+            let mut request = String::new();
+            reader.read_line(&mut request).expect("a request line");
+            // The peer may close once the bound is reached; a failed write is its end.
+            let _ = reader.get_mut().write_all(&vec![b'x'; 100 * 1024]);
+        });
+        assert!(exchange(&path, "\"x\"").is_err());
+        server.join().expect("the fake ends");
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let mut fork = ForkActions::default();
+        perform(None, &NiriRequest::Quit, &mut fork);
+        perform(
+            None,
+            &NiriRequest::ClearMinimizeDropAnchor {
+                output: "DP-1".to_owned(),
+            },
+            &mut fork,
+        );
+        assert!(!fork.absent());
     }
 
     #[test]
@@ -1346,11 +1649,54 @@ mod tests {
         (path, server)
     }
 
+    /// A stand-in for niri's request socket in a fresh directory: it accepts
+    /// one connection per reply, reads one request line, writes the reply and
+    /// returns the lines it read (without the newline).
+    fn fake_niri_requests(
+        name: &str,
+        replies: Vec<&'static str>,
+    ) -> (PathBuf, thread::JoinHandle<Vec<String>>) {
+        use std::os::unix::net::UnixListener;
+
+        let directory = std::env::temp_dir().join(format!(
+            "celestina-niri-requests-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("a test directory");
+        let path = directory.join("niri.sock");
+        let listener = UnixListener::bind(&path).expect("a test socket");
+        let server = thread::spawn(move || {
+            let mut read = Vec::new();
+            for reply in replies {
+                let (stream, _) = listener.accept().expect("the shell connects");
+                let mut reader = BufReader::new(stream);
+                let mut request = String::new();
+                reader.read_line(&mut request).expect("a request line");
+                assert!(request.ends_with('\n'));
+                read.push(request.trim_end_matches('\n').to_owned());
+                reader
+                    .get_mut()
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .expect("the reply is written");
+            }
+            drop(listener);
+            let _ = std::fs::remove_dir_all(&directory);
+            read
+        });
+        (path, server)
+    }
+
     /// One session against `path`: how it ended, everything it published,
-    /// the names it logged, and whether it ended with a move in flight.
-    fn run_session_news(
+    /// the names it logged, and what it had in flight.
+    fn run_session_flight(
         path: &Path,
-    ) -> (Result<Ended, SessionError>, Vec<StreamNews>, SkipLog, bool) {
+    ) -> (
+        Result<Ended, SessionError>,
+        Vec<StreamNews>,
+        SkipLog,
+        InFlight,
+    ) {
         let shutdown = AtomicBool::new(false);
         let mut news = Vec::new();
         let mut publish = |item: StreamNews| {
@@ -1360,7 +1706,7 @@ mod tests {
         let mut log = ConnectionLog::new();
         let mut skipped = SkipLog::default();
         let mut published = false;
-        let mut moving = false;
+        let mut in_flight = InFlight::default();
         let ended = session(
             Some(path),
             &mut publish,
@@ -1368,14 +1714,22 @@ mod tests {
             &mut log,
             &mut skipped,
             &mut published,
-            &mut moving,
+            &mut in_flight,
         );
         let models = news
             .iter()
             .filter(|item| matches!(item, StreamNews::Model(_)))
             .count();
         assert_eq!(published, models > 0);
-        (ended, news, skipped, moving)
+        (ended, news, skipped, in_flight)
+    }
+
+    /// [`run_session_flight`] with the move flag alone.
+    fn run_session_news(
+        path: &Path,
+    ) -> (Result<Ended, SessionError>, Vec<StreamNews>, SkipLog, bool) {
+        let (ended, news, skipped, in_flight) = run_session_flight(path);
+        (ended, news, skipped, in_flight.moving)
     }
 
     /// [`run_session_news`] for the models alone.
@@ -1385,7 +1739,7 @@ mod tests {
             .into_iter()
             .filter_map(|item| match item {
                 StreamNews::Model(model) => Some(model),
-                StreamNews::Move(_) => None,
+                StreamNews::Move(_) | StreamNews::Shelf(_) => None,
             })
             .collect();
         (ended, models, skipped)
@@ -1525,6 +1879,95 @@ mod tests {
     }
 
     #[test]
+    fn a_session_publishes_shelf_events_at_once_and_does_not_log_them() {
+        let (path, server) = fake_niri(
+            "shelf",
+            vec![
+                "{\"MinimizeShelfChanged\":{\"output\":\"DP-1\",\"covered\":true}}\n".to_owned(),
+                "{\"MinimizeShelfChanged\":{\"output\":\"DP-2\",\"covered\":false}}\n".to_owned(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, skipped, in_flight) = run_session_flight(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(
+            news,
+            vec![
+                StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged {
+                    output: "DP-1".to_owned(),
+                    covered: true,
+                }),
+                StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged {
+                    output: "DP-2".to_owned(),
+                    covered: false,
+                }),
+            ]
+        );
+        assert!(skipped.is_empty());
+        assert!(in_flight.shelf);
+        assert!(!in_flight.moving);
+    }
+
+    #[test]
+    fn a_hostile_shelf_line_is_skipped_like_an_unknown_event() {
+        let (path, server) = fake_niri(
+            "hostile-shelf",
+            vec![
+                "{\"MinimizeShelfChanged\":{\"output\":7}}\n".to_owned(),
+                workspaces_line(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, mut skipped, in_flight) = run_session_flight(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(news.len(), 1, "{news:?}");
+        assert!(matches!(news[0], StreamNews::Model(_)));
+        assert!(!skipped.first("MinimizeShelfChanged"));
+        assert!(!in_flight.shelf);
+    }
+
+    #[test]
+    fn a_stream_that_ends_after_a_shelf_event_publishes_lost() {
+        let (path, server) = fake_niri(
+            "shelf-lost",
+            vec![
+                workspaces_line(),
+                "{\"InteractiveMoveStarted\":{\"window\":7,\"output\":\"DP-1\",\"in_zone\":false}}\n"
+                    .to_owned(),
+                "{\"MinimizeShelfChanged\":{\"output\":\"DP-1\",\"covered\":true}}\n".to_owned(),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let shutdown = AtomicBool::new(false);
+        let mut news = Vec::new();
+        let mut publish = |item: StreamNews| {
+            if item == StreamNews::Model(NiriModel::default()) {
+                shutdown.store(true, Ordering::Release);
+            }
+            news.push(item);
+            true
+        };
+        stream_worker(Some(&path), &mut publish, &shutdown);
+        server.join().expect("the fake niri ends");
+
+        assert_eq!(news.len(), 6, "{news:?}");
+        assert!(matches!(
+            news[2],
+            StreamNews::Shelf(ShelfEvent::MinimizeShelfChanged { covered: true, .. })
+        ));
+        assert_eq!(news[3], StreamNews::Move(MoveEvent::Lost));
+        assert_eq!(news[4], StreamNews::Shelf(ShelfEvent::Lost));
+        assert_eq!(news[5], StreamNews::Model(NiriModel::default()));
+    }
+
+    #[test]
     fn a_session_cut_mid_line_ends_with_a_protocol_error() {
         let (path, server) = fake_niri(
             "cut",
@@ -1553,7 +1996,7 @@ mod tests {
             &mut ConnectionLog::new(),
             &mut SkipLog::default(),
             &mut false,
-            &mut false,
+            &mut InFlight::default(),
         );
         assert!(matches!(ended, Err(SessionError::NoSocket)));
     }

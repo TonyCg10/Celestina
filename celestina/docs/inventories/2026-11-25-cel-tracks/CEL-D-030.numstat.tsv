@@ -1,0 +1,53 @@
+# CEL-D-030 exact change inventory
+
+Base revision	a7d4f8c9f2f053a18bb8f8ef54ecfdda04f254f5
+Pathspec	celestina-rs/crates/celestina-shell/src/thumbnail.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/thumbnail/bake.rs
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/tilt.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams/open-1.5.png
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams/reopen-1.5.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-030.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/capture/windows.rs
+Pathspec	celestina/src/capture/windows/link.rs
+Pathspec	celestina/src/capture/windows/wayland.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/providers/niri_shelf.rs
+Pathspec	celestina/src/providers/tile_sizes.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+36	11	766a25ff8edcd7a11ba9046e20ee0bc4b3c146435b674e1dceb39a8780d9a7cf	celestina-rs/crates/celestina-shell/src/thumbnail.rs
+385	0	3d5062b63419fd2a2ac1cbca8520ee38d8408e2486f8165a2e20865073fd83be	celestina-rs/crates/celestina-shell/src/thumbnail/bake.rs
+8	0	753f965976c6293973cdfc61d6f60b208ec7090ed9cd59882178c056b1188cab	celestina/STATUS.md
+16	2	15f2d77d37710561a4afd370de8e8e5ca736a301a6d16f743887dbeb040b2aea	celestina/crates/celestina-paint/src/backend.rs
+2	0	833184e8e9b8a4217247457816eb998fa613a7184c4c07e54c10ca792b7547eb	celestina/crates/celestina-paint/src/lib.rs
+38	0	a1d6b88ad53922b2704d0e370d44fe1eb089285dc66127f0bd218da5ee7057ef	celestina/crates/celestina-paint/src/painter.rs
+257	0	d4226c502e360863b317ed5cbeb37bb13e7807c27f62500d5340a64805023a9d	celestina/crates/celestina-paint/src/tilt.rs
+17	1	48bfa31c18381559aa2c6baadaf5724ee0739f7f4c8a1d9d23d0e42cf09cffab	celestina/crates/celestina-wayland/src/runtime.rs
+207	0	1ade07903437ba15d94a3175d4598aa293db2b45b2db13a51f7cd2effbbcfac1	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams.md
+-	-	b3d5de6240fd75bdfa2a55066db3a7c628af9271332a6235621691a0c4cfbbd2	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams/open-1.5.png
+-	-	2536abe9e240eeca6a92d36133631f111b179a208384d3ce154bd970ae28e99e	celestina/docs/evidence/2026-11-29-cel-d-030-shelf-seams/reopen-1.5.png
+53	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-030.numstat.tsv
+1	0	679c65c942a1c3e128bf9e12dda0e86adc5868c1379e2f71542229404ec0b6cb	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+19	4	5feed969928332f473b86b73e0922b92c49b7a910bca0814f4be44215d321726	celestina/src/app.rs
+759	146	533f6412f71e3ad85baf62dee355a960bb300b1b203ebb872146ed3e03aa4035	celestina/src/capture/windows.rs
+190	40	83bc15f10aa9b0154aa913db76f0d3d5795eb359d5565ee18e98b584925fa6cb	celestina/src/capture/windows/link.rs
+16	22	abf824dbf2892d428088666675d0b16b18adf76ad5932cfd3724aa166a19a3b3	celestina/src/capture/windows/wayland.rs
+45	0	5a0118524c13dfb8b1115c846036a391999e108e94e136b6ad94403c49cdc888	celestina/src/island/tests/mission.rs
+5	0	d5d6ec2e3a41ed09671405c22c2b4455abeba539c1f4be0a90b7d21b5137b4da	celestina/src/message.rs
+2	0	d6275bea17f4b964ecbc1bdb412c926e3e635866122c1ed64711b256b8c8637f	celestina/src/providers/mod.rs
+508	65	2fa2e66866ee5d63bcb0dc1836bd10df61c03e1ebf4ccd9568e75f5bebf7c9bc	celestina/src/providers/niri.rs
+142	0	dfcfe8ea85df222fa5736a9f439a82f4e74d6e5e3f4ffc89c606f44ebc058459	celestina/src/providers/niri_shelf.rs
+148	0	4f662d5ef87af786658efc616b3746853b9388263823ddca9ec1877ba1ecda7b	celestina/src/providers/tile_sizes.rs

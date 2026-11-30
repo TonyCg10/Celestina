@@ -17,10 +17,18 @@
 //! Pixels leave as opaque RGBA8 with the longer side at most
 //! [`PREVIEW_MAX_SIDE`]; each output pixel is the mean of the source pixels it
 //! covers (a box filter), so a frame shrunk to a sixth is smooth rather than
-//! aliased. Nothing here logs, stores or keeps pixels past the call, and the
-//! `Debug` forms of [`Frame`] and [`Thumb`] print sizes, never pixels.
+//! aliased. The window picture of the shelf is the one other product, made by
+//! [`bake`]: it keeps the alpha through the same filter, is composited over a
+//! backing colour, rounded, given a hairline and wrapped in a transparent
+//! border; the preview stays opaque. Nothing here logs, stores or keeps
+//! pixels past the call, and the `Debug` forms of [`Frame`], [`Thumb`] and
+//! [`Baked`] print sizes, never pixels.
+
+mod bake;
 
 use std::fmt;
+
+pub use bake::{bake, fit_size, BakeStyle, Baked, BAKE_BORDER};
 
 /// The longest side a preview may have, in pixels. A preview is at most
 /// 640 × 640 × 4 bytes = 1600 KiB (about 1.6 MiB, a square output), 900 KiB
@@ -270,14 +278,36 @@ pub fn crop_scale(frame: &Frame<'_>, rect: Rect, max_side: u32) -> Result<Thumb,
         )
     };
 
-    let stride = u64::from(frame.stride);
     let mut rgba =
         Vec::with_capacity(usize::try_from(ow * oh * 4).map_err(|_| ThumbError::EmptyCrop)?);
+    // Bytes are B, G, R, A: emit R, G, B and an opaque alpha.
+    box_means(frame, (cx, cy, cw, ch), (ow, oh), &mut |[b, g, r, _]| {
+        rgba.extend_from_slice(&[r, g, b, 255]);
+    })?;
+    Ok(Thumb {
+        width: u32::try_from(ow).map_err(|_| ThumbError::EmptyCrop)?,
+        height: u32::try_from(oh).map_err(|_| ThumbError::EmptyCrop)?,
+        rgba,
+    })
+}
+
+/// The box-filter means of the `crop` (x, y, w, h, inside a validated frame)
+/// shrunk to `out` (w, h, each at least 1 and at most the crop's): one
+/// `[b, g, r, a]` per output pixel, row by row, the four bytes as stored.
+fn box_means(
+    frame: &Frame<'_>,
+    crop: (u64, u64, u64, u64),
+    out: (u64, u64),
+    emit: &mut dyn FnMut([u8; 4]),
+) -> Result<(), ThumbError> {
+    let (cx, cy, cw, ch) = crop;
+    let (ow, oh) = out;
+    let stride = u64::from(frame.stride);
     for dy in 0..oh {
         let (y0, y1) = span(dy, oh, ch);
         for dx in 0..ow {
             let (x0, x1) = span(dx, ow, cw);
-            let mut sum = [0u64; 3];
+            let mut sum = [0u64; 4];
             for sy in y0..y1 {
                 let row = (cy + sy) * stride;
                 for sx in x0..x1 {
@@ -294,15 +324,10 @@ pub fn crop_scale(frame: &Frame<'_>, rect: Rect, max_side: u32) -> Result<Thumb,
             }
             let n = (y1 - y0) * (x1 - x0);
             let mean = |v: u64| u8::try_from((v + n / 2) / n).unwrap_or(u8::MAX);
-            // Bytes are B, G, R, A: emit R, G, B and an opaque alpha.
-            rgba.extend_from_slice(&[mean(sum[2]), mean(sum[1]), mean(sum[0]), 255]);
+            emit([mean(sum[0]), mean(sum[1]), mean(sum[2]), mean(sum[3])]);
         }
     }
-    Ok(Thumb {
-        width: u32::try_from(ow).map_err(|_| ThumbError::EmptyCrop)?,
-        height: u32::try_from(oh).map_err(|_| ThumbError::EmptyCrop)?,
-        rgba,
-    })
+    Ok(())
 }
 
 /// The source pixels `[start, end)` that output pixel `i` of `out` covers on an

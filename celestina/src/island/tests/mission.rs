@@ -1166,6 +1166,51 @@ fn a_lock_status_line_drops_every_islands_pictures() {
 }
 
 #[test]
+fn a_lock_drops_the_shelfs_generation_with_the_menus_pictures() {
+    use crate::capture::windows::link::{testing::Counting, ShotsLink};
+    use crate::capture::windows::{ShelfReply, ShelfWish};
+    use celestina_shell::thumbnail::{BakeStyle, Baked};
+    let (mut islands, openings, _, t) = two_pictured();
+    let spawner = Counting::new(false);
+    let mut shots = ShotsLink::default();
+    let wish = ShelfWish {
+        window: 101,
+        within: (170, 115),
+        style: BakeStyle {
+            backing: [11, 12, 16],
+            hairline: [255, 255, 255, 36],
+            radius: 8,
+        },
+    };
+    let generation = shots.ask_shelf(vec![wish], &spawner);
+    assert_eq!(generation, 1);
+    let reply = ShelfReply {
+        generation,
+        window: 101,
+        picture: Baked {
+            width: 5,
+            height: 5,
+            rgba: vec![0; 100],
+        },
+    };
+    assert!(shots.takes_shelf(&reply));
+    // Each Island's texture was numbered by its own fake: both are 1.
+    let freed = crate::app::drop_all_shots(&mut islands, &mut shots, t);
+    assert_eq!(freed, [PixmapId(1), PixmapId(1)]);
+    assert!(!shots.takes_shelf(&reply));
+    let mut ended: Vec<u64> = islands
+        .take_shot_orders()
+        .into_iter()
+        .map(|order| match order {
+            ShotOrder::End { opening } => opening,
+            ShotOrder::Shoot { .. } => panic!("a lock asks for nothing"),
+        })
+        .collect();
+    ended.sort_unstable();
+    assert_eq!(ended, openings);
+}
+
+#[test]
 fn removing_an_output_returns_its_textures_and_ends_its_opening() {
     use celestina_wayland::{OutputId, SurfaceId};
     let (mut islands, openings, _, t) = two_pictured();

@@ -23,6 +23,7 @@ use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
 use crate::text::{TextRun, TextSystem};
 use crate::theme::Theme;
+use crate::tilt::{tilt_strips, Tilt};
 
 /// The longest side of an uploaded pixmap, in px.
 pub(crate) const MAX_PIXMAP_SIDE: u32 = 2048;
@@ -678,6 +679,43 @@ impl Painter {
                     .fill_image(rect, radius, image, placement, WHITE);
             }
             None => tracing::debug!(?id, "drawing a released pixmap"),
+        }
+    }
+
+    /// Draws picture `id` as the perspective projection of `rect` (the flat,
+    /// unscaled rectangle, logical px) turned as `tilt` says about its left
+    /// edge. The picture's texels cover `rect` grown by `pad` logical px on
+    /// every side (the baked transparent border). A released id draws nothing.
+    pub fn picture_tilted(&mut self, id: PixmapId, rect: Rect, pad: f32, tilt: Tilt) {
+        let Some(&image) = self.pixmaps.get(&id) else {
+            tracing::debug!(?id, "drawing a released pixmap");
+            return;
+        };
+        let (ox, oy) = (rect.x, rect.y + rect.h / 2.0);
+        let k = tilt.scale;
+        let half = rect.h / 2.0 + pad;
+        let placement = Rect {
+            x: -pad * k,
+            y: -half * k,
+            w: (rect.w + 2.0 * pad) * k,
+            h: (rect.h + 2.0 * pad) * k,
+        };
+        for strip in tilt_strips(rect.w, pad, tilt, self.dpr) {
+            let sx = (strip.x1 - strip.x0) / (strip.u1 - strip.u0);
+            self.backend.save();
+            self.backend.translate(ox + strip.x0 - strip.u0 * sx, oy);
+            self.backend.scale(sx, strip.s);
+            self.backend.fill_image_plain(
+                Rect {
+                    x: strip.u0,
+                    y: -half * k,
+                    w: strip.u1 - strip.u0,
+                    h: (rect.h + 2.0 * pad) * k,
+                },
+                image,
+                placement,
+            );
+            self.backend.restore();
         }
     }
 

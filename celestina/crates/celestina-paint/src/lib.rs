@@ -13,6 +13,7 @@ mod shape;
 pub mod soft_edge;
 mod text;
 mod theme;
+mod tilt;
 
 pub use backend::GpuError;
 pub use celestina_wayland::Rect;
@@ -25,6 +26,7 @@ pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
 pub use soft_edge::Cuts;
 pub use text::{default_font_dirs, TextError, TextRun, TextStyle, TextSystem, Weight, LINE_HEIGHT};
 pub use theme::{MotionMs, Role, Spacing, Theme, TypeScale};
+pub use tilt::{strip_px, tilt_strips, Strip, Tilt};
 
 /// The directories a style asset `kind` (`fonts`, `icons`) is looked for in,
 /// in order: the `over` environment override, the checkout's

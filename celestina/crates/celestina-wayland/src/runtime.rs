@@ -105,6 +105,9 @@ pub enum Anchoring {
     /// the output's width and tells it in the configure; the height is the
     /// spec's.
     TopWide,
+    /// Anchored to the left, top and bottom edges: the spec's width; the
+    /// compositor gives it the output's height and tells it in the configure.
+    LeftTall,
     /// Centred on the output, at the spec's size.
     Centred,
     /// Anchored to all four edges: the compositor sizes it to the output
@@ -126,6 +129,7 @@ impl Anchoring {
         match self {
             Anchoring::Top => (Anchor::TOP, size),
             Anchoring::TopWide => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, size.1)),
+            Anchoring::LeftTall => (Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT, (size.0, 0)),
             Anchoring::Centred => (Anchor::empty(), size),
             Anchoring::Fill => (Anchor::all(), (0, 0)),
             Anchoring::Bottom => (Anchor::BOTTOM, size),
@@ -143,7 +147,8 @@ pub struct LayerSpec {
     pub layer: Layer,
     pub anchor: Anchoring,
     /// Logical size; a [`Anchoring::Fill`] surface learns its size from the
-    /// configure instead, and a [`Anchoring::TopWide`] one its width.
+    /// configure instead, a [`Anchoring::TopWide`] one its width, and a
+    /// [`Anchoring::LeftTall`] one its height.
     pub size: (u32, u32),
     pub exclusive_zone: i32,
     pub keyboard: KeyboardInteractivity,
@@ -1468,6 +1473,17 @@ mod tests {
         let (anchor, size) = Anchoring::TopWide.request((760, 560));
         assert_eq!(anchor, Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
         assert_eq!(size, (0, 560), "the compositor gives it the output's width");
+    }
+
+    #[test]
+    fn a_tall_surface_spans_the_left_edge_and_asks_only_for_its_width() {
+        let (anchor, size) = Anchoring::LeftTall.request((250, 900));
+        assert_eq!(anchor, Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT);
+        assert_eq!(
+            size,
+            (250, 0),
+            "the compositor gives it the output's height"
+        );
     }
 
     #[test]

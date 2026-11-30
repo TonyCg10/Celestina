@@ -1,6 +1,7 @@
 //! The window-shot worker's compositor side: one Wayland connection per
-//! opening of the mini mission control, and one `ext-image-copy-capture-v1`
-//! frame per window, found through `ext-foreign-toplevel-list-v1`.
+//! asker (an opening of the mini mission control, or the shelf while it has
+//! wishes), and one `ext-image-copy-capture-v1` frame per window, found
+//! through `ext-foreign-toplevel-list-v1`.
 //!
 //! - **Opening.** [`WaylandShooter::open`] binds `wl_shm`, the toplevel list,
 //!   the toplevel source manager and the copy capture manager, then waits two
@@ -18,6 +19,9 @@
 //!   latest constraints. A frame `ready` with a transform other than normal
 //!   is refused. One frame per session, so the compositor never has to wait
 //!   for the window's next commit.
+//! - **The frame leaves raw.** [`WaylandShooter::shoot`] returns the checked
+//!   geometry and the bytes read back ([`RawShot`]); the worker shrinks or
+//!   bakes them for whoever asked. Nothing is scaled here.
 //! - **Idle.** Between shots the worker pumps the connection without
 //!   waiting ([`Shooter::idle`]), so the toplevels' events are read as they
 //!   come; a pump that fails drops the link.
@@ -34,7 +38,6 @@
 use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
-use celestina_shell::thumbnail::{cover_side, crop_scale, Frame, Rect, Thumb};
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{delegate_noop, event_created_child, Connection, Dispatch, Proxy};
 use wayland_client::{QueueHandle, WEnum};
@@ -51,7 +54,7 @@ use wayland_protocols::ext::image_copy_capture::v1::client::{
     ext_image_copy_capture_session_v1 as session_proto,
 };
 
-use super::{check_window_buffer, OpenError, Shooter, ShotError, ShotWish};
+use super::{check_window_buffer, OpenError, RawShot, Shooter, ShotError};
 use crate::capture::storage::Storage;
 use crate::capture::BufferSpec;
 use crate::energy::wire::{Link, Lost, Wire, POLL, SYNC_TIMEOUT};
@@ -59,7 +62,7 @@ use crate::energy::wire::{Link, Lost, Wire, POLL, SYNC_TIMEOUT};
 /// How many protocol events one dispatch may carry before the compositor is
 /// treated as hostile.
 const MAX_EVENTS: usize = 256;
-/// How many toplevel handles one opening keeps; later ones are destroyed.
+/// How many toplevel handles one connection keeps; later ones are destroyed.
 const MAX_TOPLEVELS: usize = 4096;
 
 /// The niri window id a toplevel's `identifier` names: decimal digits only,
@@ -93,7 +96,7 @@ impl From<ShotError> for OpenError {
     }
 }
 
-/// The session's compositor, over a connection opened for each opening.
+/// The session's compositor, over a connection opened for each asker.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WaylandShooter;
 
@@ -168,7 +171,7 @@ impl Note {
 
 type ShotWire = Wire<ShotState, Note>;
 
-/// One opening's connection. Its drop destroys the handles, the list and
+/// One asker's connection. Its drop destroys the handles, the list and
 /// the managers, and flushes.
 pub struct WindowLink {
     link: Link<ShotState, Note>,
@@ -256,17 +259,17 @@ impl Shooter for WaylandShooter {
     fn shoot(
         &mut self,
         link: &mut WindowLink,
-        wish: &ShotWish,
+        window: u64,
         deadline: Instant,
         stop: &dyn Fn() -> bool,
-    ) -> Result<Thumb, ShotError> {
+    ) -> Result<RawShot, ShotError> {
         live(stop)(&link.link.wire.state)?;
-        let handle = match link.handle_of(wish.window) {
+        let handle = match link.handle_of(window) {
             Some(handle) => handle,
             None => {
                 // Perhaps it was mapped after the list was read.
                 link.link.sync(deadline, live(stop))?;
-                link.handle_of(wish.window).ok_or(ShotError::NotListed)?
+                link.handle_of(window).ok_or(ShotError::NotListed)?
             }
         };
         let state = &link.link.wire.state;
@@ -285,20 +288,11 @@ impl Shooter for WaylandShooter {
         source.destroy();
         let mut shot = Shot::new(serial, session);
         let taken = take(&mut link.link, &mut shot, &shm, deadline, stop);
-        // Frame, session and storage go before the picture is scaled.
+        // Frame, session and storage go before the bytes are handed on.
         drop(shot);
         let _ = link.link.flush();
         let (spec, bytes) = taken?;
-        let frame = Frame {
-            width: spec.width,
-            height: spec.height,
-            stride: spec.stride,
-            format: spec.format,
-            data: &bytes,
-        };
-        let whole = Rect::new(0, 0, spec.width, spec.height);
-        let side = cover_side((spec.width, spec.height), wish.tile);
-        crop_scale(&frame, whole, side).map_err(|_| ShotError::Failed)
+        Ok(RawShot { spec, bytes })
     }
 }
 

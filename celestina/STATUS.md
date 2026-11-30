@@ -92,6 +92,14 @@
   window capture and lands after `CEL-D-022`
   ([ADR 0027](docs/decisions/0027-window-capture.md),
   [evidence](docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md)).
+- **CEL-D-030:** the seams the window shelf is built on are in the code and
+  nothing on screen changed: a tilted picture in the painter, an anchoring to
+  the whole left edge, the bake of a window picture, a capture worker with two
+  askers, and niri's shelf event, drop-anchor actions and tile-size memory. The
+  shelf itself is `CEL-D-031`
+  ([design](../docs/superpowers/specs/2026-11-29-celestina-window-shelf-design.md),
+  [plan](../docs/superpowers/plans/2026-11-29-celestina-cel-d-030-plan.md),
+  [evidence](docs/evidence/2026-11-29-cel-d-030-shelf-seams.md)).
 - **After CEL-2-M-LOCK-POLKIT:** the lock's residual
   (a pre-exec window of microseconds before the signal mask, accepted by the
   author on 2026-10-23, ADR 0022 A5) is a unit of its own.

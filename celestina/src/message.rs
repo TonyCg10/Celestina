@@ -29,6 +29,8 @@ pub enum Message {
     /// pointer), sent at once and never coalesced; `Lost` when the stream
     /// ended with a move in flight.
     NiriMove(MoveEvent),
+    /// The occupancy of the shelf's strip on one output, from the author's niri (CEL-D-030).
+    NiriShelf(crate::providers::niri_shelf::ShelfEvent),
     /// The suite's appearance file changed: reduced motion and text scale.
     Appearance(celestina_settings::Appearance),
     /// A compositor request was refused because the request queue was full or
@@ -165,6 +167,9 @@ pub enum Message {
     /// One window's picture for the mini mission control, from the
     /// window-shot worker, tagged with the menu's opening (CEL-D-023).
     WindowShot(crate::capture::windows::ShotReply),
+    /// One baked window picture for the shelf of minimized windows, from the
+    /// window-shot worker, tagged with the shelf's generation (CEL-D-030).
+    ShelfShot(crate::capture::windows::ShelfReply),
     /// A mini mission control holding window pictures has left the screen
     /// by now: the pictures are settled again (CEL-D-023), with or without
     /// a frame of the Island.

@@ -3118,11 +3118,11 @@ impl App {
         }
     }
 
-    /// The session locks: every Island forgets its window pictures, the
-    /// textures are freed now (a locked surface may get no frame), the
-    /// openings end and the Islands redraw.
+    /// The session locks: the shelf's generation ends, every Island forgets
+    /// its window pictures, the textures are freed now (a locked surface may
+    /// get no frame), the openings end and the Islands redraw.
     fn drop_window_shots(&mut self, ctl: &mut RuntimeCtl<'_>) {
-        let freed = self.islands.drop_window_shots(Instant::now());
+        let freed = drop_all_shots(&mut self.islands, &mut self.shots, Instant::now());
         let changed = !freed.is_empty();
         self.dead_textures.extend(freed);
         self.free_dead_textures();
@@ -4327,6 +4327,8 @@ impl Shell for App {
                     Self::redraw_surfaces(ctl, &[surface]);
                 }
             }
+            // Nothing asks for a shelf picture yet, so none arrives.
+            Message::ShelfShot(_) => {}
             Message::KeybindsLoaded {
                 generation,
                 keybinds,
@@ -4334,6 +4336,8 @@ impl Shell for App {
             Message::OverviewClosed { surface } => ctl.destroy_surface(surface),
             Message::SyncCatchers => self.sync_catchers(ctl),
             Message::CatcherPress(surface) => self.catcher_pressed(surface, ctl),
+            // Nothing reacts to the shelf's strip yet.
+            Message::NiriShelf(_) => {}
             Message::NiriMove(event) => {
                 let draw = self.corners.moved(
                     &event,
@@ -4362,6 +4366,17 @@ impl Shell for App {
         // return early above touch no menu.
         self.settle_window_shots();
     }
+}
+
+/// A lock: the shelf's generation ends and every Island forgets its window
+/// pictures; the textures to free.
+pub(crate) fn drop_all_shots(
+    islands: &mut Islands,
+    shots: &mut ShotsLink,
+    now: Instant,
+) -> Vec<PixmapId> {
+    shots.drop_shelf();
+    islands.drop_window_shots(now)
 }
 
 /// Lets a window-shot timer go off the loop's thread (its join is bounded,

@@ -634,8 +634,22 @@ impl Backend {
     /// antialiased fringe, so its edge texels are not blended with the
     /// clear colour (the wallpaper).
     pub(crate) fn blit_image(&mut self, rect: Rect, image: ImageHandle) {
-        let paint =
-            Paint::image(image.0, rect.x, rect.y, rect.w, rect.h, 0.0, 1.0).with_anti_alias(false);
+        self.fill_image_plain(rect, image, rect);
+    }
+
+    /// Fills `rect` with `image` mapped onto `placement`, with no antialiased
+    /// fringe.
+    pub(crate) fn fill_image_plain(&mut self, rect: Rect, image: ImageHandle, placement: Rect) {
+        let paint = Paint::image(
+            image.0,
+            placement.x,
+            placement.y,
+            placement.w,
+            placement.h,
+            0.0,
+            1.0,
+        )
+        .with_anti_alias(false);
         let mut path = Path::new();
         path.rect(rect.x, rect.y, rect.w, rect.h);
         self.canvas.fill_path(&path, &paint);
