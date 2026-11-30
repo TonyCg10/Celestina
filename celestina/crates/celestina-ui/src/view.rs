@@ -79,6 +79,9 @@ pub struct View {
     /// inside it: under a sliding ancestor, what it holds would be carried
     /// twice.
     pub still: bool,
+    /// How far beyond the node the outer edge of its focus ring sits, logical
+    /// px; 0.0 draws the ring inside the node ([`View::ring_outside`]).
+    pub ring_outset: f32,
     pub children: Vec<View>,
 }
 
@@ -96,6 +99,7 @@ impl View {
             opacity: 1.0,
             rotation: 0.0,
             still: false,
+            ring_outset: 0.0,
             children: Vec::new(),
         }
     }
@@ -247,6 +251,17 @@ impl View {
     /// a meter's fill, then never floats away from its floor.
     pub fn still(mut self) -> View {
         self.still = true;
+        self
+    }
+
+    /// The node's focus ring goes around it, its outer edge `outset` px
+    /// beyond: for a node whose content reaches its edges. The room between it
+    /// and its neighbours is the caller's to leave. An outset that is not
+    /// finite or not above zero is ignored.
+    pub fn ring_outside(mut self, outset: f32) -> View {
+        if outset.is_finite() && outset > 0.0 {
+            self.ring_outset = outset;
+        }
         self
     }
 
@@ -466,6 +481,16 @@ mod tests {
         }
         let t = text(Key::named("t"), "x", body());
         assert_eq!(t.clone().stroke_width(2.0), t);
+    }
+
+    #[test]
+    fn a_focus_ring_stays_inside_unless_sent_outside() {
+        let v = row(Key::named("k"));
+        assert_eq!(v.ring_outset, 0.0);
+        assert_eq!(v.clone().ring_outside(4.0).ring_outset, 4.0);
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(v.clone().ring_outside(bad).ring_outset, 0.0, "{bad}");
+        }
     }
 
     #[test]

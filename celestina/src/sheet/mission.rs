@@ -67,6 +67,9 @@ const ROOM_MAX: f32 = MAX_W - 2.0 * PAD - ROW_CHROME;
 
 /// The outline of the focused window's picture.
 const FOCUS_STROKE_W: f32 = 1.5;
+/// How far beyond a tile its keyboard focus ring reaches: half the gap
+/// between tiles, clear of the caption and of the focused window's outline.
+const FOCUS_RING_OUTSET: f32 = 4.0;
 /// How a tile is held: the pointer lifts its picture, never the tile itself.
 const QUIET: Held = Held {
     quiet: true,
@@ -352,6 +355,7 @@ fn tile_view(
         .radius(theme.radius_sm)
         .interactive()
         .focusable()
+        .ring_outside(FOCUS_RING_OUTSET)
         .child(picture)
         .child(caption)
 }
@@ -998,6 +1002,15 @@ mod tests {
             .0,
             "niri Wiki"
         );
+    }
+
+    #[test]
+    fn the_keyboard_ring_goes_around_the_whole_tile() {
+        let v = view_of(&preview(), &[], None);
+        assert_eq!(node(&v, tile_key(100)).ring_outset, 4.0);
+        // Only the tile takes the focus, and its ring clears the next one.
+        assert_eq!(node(&v, picture_key(100)).ring_outset, 0.0);
+        assert!(2.0 * node(&v, tile_key(100)).ring_outset <= TILE_GAP);
     }
 
     #[test]

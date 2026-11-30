@@ -84,6 +84,7 @@ impl Tree {
             opacity,
             rotation,
             still,
+            ring_outset,
             children,
             ..
         } = view;
@@ -119,6 +120,7 @@ impl Tree {
         slot.focusable = focusable;
         slot.clip = clip;
         slot.still = still;
+        slot.ring_outset = ring_outset;
         slot.opacity
             .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
         slot.rotation.animate_to(rotation, slow, turn, now, spatial);
@@ -204,6 +206,7 @@ impl Tree {
             opacity: target,
             rotation,
             still,
+            ring_outset,
             children,
         } = view;
         let field = matches!(kind, ViewKind::Field { .. }).then(Field::new);
@@ -226,6 +229,7 @@ impl Tree {
             scale: Animated::new(1.0),
             rotation: Animated::new(rotation),
             still,
+            ring_outset,
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
             leaving: false,

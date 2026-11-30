@@ -95,6 +95,20 @@ pub fn focus_ring(rect: Rect, radius: f32) -> (Rect, f32) {
     (ring, (radius - inset).max(0.0))
 }
 
+/// The ring of a node that keeps what it holds clear of it
+/// ([`crate::View::ring_outside`]): the stroke's outer edge sits `outset`
+/// beyond the node, and its corners grow with it.
+pub(crate) fn focus_ring_outside(rect: Rect, radius: f32, outset: f32) -> (Rect, f32) {
+    let grow = outset - FOCUS_WIDTH / 2.0;
+    let ring = Rect {
+        x: rect.x - grow,
+        y: rect.y - grow,
+        w: (rect.w + 2.0 * grow).max(0.0),
+        h: (rect.h + 2.0 * grow).max(0.0),
+    };
+    (ring, (radius + grow).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +172,15 @@ mod tests {
         };
         let (ring, radius) = focus_ring(tiny, 0.0);
         assert_eq!((ring.w, ring.h, radius), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_ring_outside_a_node_lies_beyond_it_by_its_outset() {
+        // The stroke is centred 3 px out, so its outer edge is 4 px out
+        // and its inner edge 2 px out, with the corners following.
+        let (ring, radius) = focus_ring_outside(R, 8.0, 4.0);
+        assert_eq!((ring.x, ring.y, ring.w, ring.h), (7.0, 17.0, 106.0, 46.0));
+        assert_eq!(radius, 11.0);
     }
 
     #[test]

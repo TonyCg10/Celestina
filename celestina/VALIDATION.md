@@ -2450,5 +2450,8 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-022](docs/evidence/2026-11-28-cel-d-022-mission-control.md), which
-  lists the defects still open: a moved window's tile stays lit until the next
-  pointer event, and the keyboard focus ring crosses a tile's caption
+  lists the defects open at its landing: a moved window's tile stays lit until
+  the next pointer event, and the keyboard focus ring crosses a tile's caption
+- **Note:** since `CEL-D-025` the keyboard focus ring goes around the whole
+  tile ([evidence](docs/evidence/2026-11-29-cel-d-025-tile-focus-ring.md)). In
+  step 7, check that it cuts neither the picture nor the caption

@@ -1,0 +1,37 @@
+# CEL-D-025 exact change inventory
+
+Base revision	94c746936c029227b87b83f31c63350c3c985f1e
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-ui/src/highlight.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring.md
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring/ring-1.0.jpg
+Pathspec	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring/ring-1.5.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-025.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	4601ace727f2aeceee6a1d90dce0a8e866dc4ddedbdbdf397ecfc64133823b3f	celestina/Cargo.lock
+1	1	817b60add79899c51ce468c1425a694ddbf905d2e24222ef58c1a3f9604cdca8	celestina/Cargo.toml
+5	2	7f6aceeb08b8a3fc7b4dcbc40b5acdcabfe1caf460c191a05baf0e8bbed06c39	celestina/VALIDATION.md
+23	0	667256f8e2487da62cb46fc0ebadc9dcad638aa8ce7beb9f92062ea7b8ba40f1	celestina/crates/celestina-ui/src/highlight.rs
+6	2	fd9ea5ff6dccef9f45017e9c7902098223b5bd23291a1db5cb2384a6dc074ab7	celestina/crates/celestina-ui/src/paint.rs
+4	0	6f366f6d3ee59ceae18bb82f0af9dbee608746ea4e69787fe60d3cd6082e6257	celestina/crates/celestina-ui/src/reconcile.rs
+2	0	b84d4c25881fa7c7d7b10dc3a4405e8cfbabd59d59b5d14771c310f07f066a5f	celestina/crates/celestina-ui/src/tree.rs
+25	0	13e23a322ab3ae716fd21ab6f4e0592e915adc048ee0c24d2e65bea90f1700b8	celestina/crates/celestina-ui/src/view.rs
+47	0	0645202b2280c4784bc40a2a3aa2f389321c016cf00da081937818d49e64368f	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring.md
+-	-	7af4188a86a8a141834e67401ec2d8f107fdfabfe0935eb2f45e13d3ca8bbaeb	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring/ring-1.0.jpg
+-	-	0bff37f9259a66c0bcdad0618aff77007dcb72bd5c1a989d404c91641aa68eb4	celestina/docs/evidence/2026-11-29-cel-d-025-tile-focus-ring/ring-1.5.jpg
+37	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-025.numstat.tsv
+1	0	aeb16d9eaaf83c628f98e0df6b5f55e1d68bac23827f21a12a8ab720c63958ac	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+13	0	3d25307f720217944c589a53168687045e941cff784eb27fcdb794b9e99c093a	celestina/src/sheet/mission.rs
+1	0	2ef44323bc227d72e46cb4b6a24b4ba4528b8ba4995ffff460b9cb971a08c5fc	docs/version-history.tsv

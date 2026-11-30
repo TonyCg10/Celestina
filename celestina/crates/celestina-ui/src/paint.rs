@@ -19,7 +19,7 @@ use std::time::Instant;
 use celestina_paint::{Painter, Rect, Role, Theme};
 
 use crate::{
-    highlight::{box_fill, box_wash, focus_ring, FOCUS_WIDTH},
+    highlight::{box_fill, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH},
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
     view::ViewKind,
@@ -369,7 +369,11 @@ impl Tree {
                     ViewKind::Slider(_) => rect.h / 2.0,
                     _ => theme.radius_sm,
                 };
-                let (ring, radius) = focus_ring(rect, radius);
+                let (ring, radius) = if slot.ring_outset > 0.0 {
+                    focus_ring_outside(rect, radius, slot.ring_outset)
+                } else {
+                    focus_ring(rect, radius)
+                };
                 painter.stroke_rounded(ring, radius, FOCUS_WIDTH, theme.color(Role::FocusRing));
             }
         }

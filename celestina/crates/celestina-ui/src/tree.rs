@@ -88,6 +88,8 @@ pub(crate) struct Slot {
     pub rotation: Animated,
     /// The view's [`crate::View::still`]: a move starts no slide.
     pub still: bool,
+    /// The view's [`crate::View::ring_outset`].
+    pub ring_outset: f32,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.
