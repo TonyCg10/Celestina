@@ -22,12 +22,16 @@ use crate::{
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
         network as network_page, notifications, page_view, phone as phone_page,
-        power as power_page, sysmon as sysmon_page, HistoryRow,
+        place as place_page, power as power_page, sysmon as sysmon_page, HistoryRow,
     },
     pieces::{Face, PageId, SheetKind},
     providers::notifications::NotificationsCommand,
     sheet::PageBody,
 };
+
+/// The Up and Down arrows, which move the place picker's choice.
+const XKB_KEY_UP: u32 = 0xff52;
+const XKB_KEY_DOWN: u32 = 0xff54;
 
 impl Island {
     /// What the pages read, from what the Island knows. The Island's page
@@ -50,6 +54,7 @@ impl Island {
             weather: self.weather.as_ref(),
             today: self.today,
             month_offset: self.month_offset,
+            places: self.places.as_ref(),
             utc_offset: clock::utc_offset(),
             connectivity: &self.connectivity,
             phone: &self.phone,
@@ -258,6 +263,9 @@ impl Island {
             self.month_offset = 0;
             self.stale = true;
         }
+        if self.places.take().is_some() {
+            self.stale = true;
+        }
         self.forget_confirmation();
         self.delete_held = false;
     }
@@ -315,6 +323,109 @@ impl Island {
             )
     }
 
+    /// What a click or Enter on the Clock page's place nodes does: `None`
+    /// for any other node, else the action it asks of the app (itself
+    /// `None` when the Island handles it alone).
+    fn place_activate(&mut self, key: Key) -> Option<Option<IslandAction>> {
+        if key == place_page::open_key() {
+            self.places = Some(place_page::PlacePicker::new());
+            self.pending_focus = Some(place_page::field_key());
+            self.stale = true;
+            return Some(None);
+        }
+        // Everything else is the picker's own, and only while it shows.
+        self.places.as_ref()?;
+        if key == place_page::back_key() {
+            self.close_picker();
+            Some(None)
+        } else if key == place_page::remove_key() {
+            self.close_picker();
+            Some(Some(IslandAction::ChoosePlace(None)))
+        } else if key == place_page::field_key() {
+            Some(self.place_enter())
+        } else if let Some(index) = place_page::row_index(key) {
+            let place = self
+                .places
+                .as_ref()
+                .and_then(|picker| picker.place(index))?;
+            self.close_picker();
+            Some(Some(IslandAction::ChoosePlace(Some(place))))
+        } else {
+            None
+        }
+    }
+
+    /// Back to the calendar, with the keyboard on the button that opened the
+    /// picker.
+    fn close_picker(&mut self) {
+        self.places = None;
+        self.pending_focus = Some(place_page::open_key());
+        self.stale = true;
+    }
+
+    /// Enter on the field: a search is asked for, or the place the arrows
+    /// chose is kept.
+    fn place_enter(&mut self) -> Option<IslandAction> {
+        let typed = self
+            .shown_page_input()
+            .and_then(|(tree, _)| tree.field(place_page::FIELD).map(|f| f.text().to_owned()))?;
+        let enter = self
+            .places
+            .as_mut()?
+            .enter(&typed, place_page::next_search_id())?;
+        self.stale = true;
+        match enter {
+            place_page::Enter::Search { id, typed } => {
+                Some(IslandAction::SearchPlace { id, typed })
+            }
+            place_page::Enter::Choose(place) => {
+                self.close_picker();
+                Some(IslandAction::ChoosePlace(Some(place)))
+            }
+        }
+    }
+
+    /// A search answered: the picker shows it when it is the one asked for.
+    pub fn places_answer(&mut self, answer: &crate::providers::places::Answer) {
+        if self
+            .places
+            .as_mut()
+            .is_some_and(|picker| picker.answer(answer))
+        {
+            self.stale = true;
+        }
+    }
+
+    /// Whether the picker takes `ev` (Escape goes back to the calendar; the
+    /// arrows move the choice among the places found) while the Clock page
+    /// shows it. `true` when it did.
+    pub(super) fn place_key(&mut self, ev: &celestina_wayland::InputEvent) -> bool {
+        let Some(picker) = self.places.as_mut() else {
+            return false;
+        };
+        let celestina_wayland::InputEvent::Key {
+            keysym,
+            pressed: true,
+            ..
+        } = *ev
+        else {
+            return false;
+        };
+        let taken = match keysym {
+            super::sheets::XKB_KEY_ESCAPE => {
+                self.close_picker();
+                true
+            }
+            XKB_KEY_UP => picker.step(false),
+            XKB_KEY_DOWN => picker.step(true),
+            _ => false,
+        };
+        if taken {
+            self.stale = true;
+        }
+        taken
+    }
+
     /// Whether `keysym` is a Delete key (the keypad's too).
     pub(super) fn is_delete(keysym: u32) -> bool {
         keysym == XKB_KEY_DELETE || keysym == XKB_KEY_KP_DELETE
@@ -359,6 +470,11 @@ impl Island {
     ) -> Option<IslandAction> {
         if page == PageId::CLIPBOARD {
             if let Some(handled) = self.clipboard_activate(key) {
+                return handled;
+            }
+        }
+        if page == PageId::CLOCK {
+            if let Some(handled) = self.place_activate(key) {
                 return handled;
             }
         }

@@ -123,6 +123,11 @@ pub enum Message {
     /// The weather worker's reading, or `None` once when it is withdrawn (no
     /// location, or the last reading stopped being fresh).
     Weather(Option<crate::providers::weather::WeatherReading>),
+    /// The place search worker's answer to a search the Island asked for.
+    Places(crate::providers::places::Answer),
+    /// The place picked on the Island (or none: the place removed): the
+    /// loop writes it to `shell.json` and the weather worker follows.
+    PlaceChosen(Option<celestina_shell::settings::Location>),
     /// News from the clipboard worker: the latest rows (previews only), the
     /// pause state, a refusal. Tagged with the worker's generation.
     Clipboard(crate::clipboard::ClipboardMessage),

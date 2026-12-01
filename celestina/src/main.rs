@@ -161,6 +161,7 @@ fn shell(cfg: Config) -> ExitCode {
     let polkit = Rc::new(OnceCell::new());
     let lock = Rc::new(OnceCell::new());
     let glance = Rc::new(OnceCell::new());
+    let places = Rc::new(OnceCell::new());
     let clipboard = Rc::new(OnceCell::new());
     let connectivity = Rc::new(RefCell::new(None));
     let osd = Rc::new(OnceCell::new());
@@ -185,6 +186,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_energy(Rc::clone(&energy))
     .with_lock(Rc::clone(&lock))
     .with_glance(Rc::clone(&glance))
+    .with_places(Rc::clone(&places))
     .with_clipboard(Rc::clone(&clipboard))
     .with_connectivity(Rc::clone(&connectivity))
     .with_osd(Rc::clone(&osd))
@@ -277,6 +279,16 @@ fn shell(cfg: Config) -> ExitCode {
         handle.apply(&settings_read);
         // The slot is empty: `setup` runs once.
         let _ = glance.set(handle);
+        // The place search asks nothing until the Island's place field gets
+        // an Enter; it has no switch of its own.
+        match providers::places::spawn(sender.clone(), &shutdown) {
+            Ok((provider, worker)) => {
+                // The slot is empty: `setup` runs once.
+                let _ = places.set(provider);
+                workers.push(worker);
+            }
+            Err(err) => tracing::warn!(%err, "no place search; the weather's place is not found"),
+        }
         // On unless the file says off (and off for a value that is neither,
         // the clipboard failing closed): with the duty off the history file
         // is deleted (by a reaper thread), with it on the worker loads the

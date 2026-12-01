@@ -1,0 +1,77 @@
+# CEL-I-023 exact change inventory
+
+Base revision	9076a5e1782e8263239c63e20a54225dc63e3439
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/places.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/decisions/0016-weather-is-the-only-network-and-manual.md
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-023-weather-place-picker.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-023.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/activity.rs
+Pathspec	celestina/src/island/pages/bluetooth.rs
+Pathspec	celestina/src/island/pages/clipboard.rs
+Pathspec	celestina/src/island/pages/clock.rs
+Pathspec	celestina/src/island/pages/media.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/notifications.rs
+Pathspec	celestina/src/island/pages/phone.rs
+Pathspec	celestina/src/island/pages/place.rs
+Pathspec	celestina/src/island/pages/power.rs
+Pathspec	celestina/src/island/pages/sysmon.rs
+Pathspec	celestina/src/island/pages/tray.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/places.rs
+Pathspec	celestina/src/providers/settings.rs
+Pathspec	celestina/src/providers/weather.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	7e864a438489ff69b360958926c1598a73a62851247736eea5437befd2a459fb	celestina-rs/crates/celestina-shell/src/lib.rs
+266	0	bee69cee53b4a4d26d3e49d7fd0dae9e27c5e44e859bf3389bec0a7d9fe8b900	celestina-rs/crates/celestina-shell/src/places.rs
+1	1	1fe977662f14307636babcf0e935affe487835260a3955f322bd68da575d021a	celestina/Cargo.lock
+1	1	a848a7652a5a41b8d1fac666d33f7a231bc8f877ad40c4c016cb1903e28a841c	celestina/Cargo.toml
+6	3	24886053b2075d4198a8651e3221d660456a85c481f3e401a416364c27014819	celestina/README.md
+21	0	2fc8a34edeebf5ae0f47eddc264b89b3b1347bbf9167627dbc48c6a96351923a	celestina/VALIDATION.md
+28	0	5be9a6ca0ad3fd4fc750d0271339c9ef36aa9aae6597a361312b000dc9c8ba5f	celestina/docs/decisions/0016-weather-is-the-only-network-and-manual.md
+62	0	6f466af9b7d64b68f2dd193ca19b4dc194c11d73d4ddec954a15e670f8dd0719	celestina/docs/evidence/2026-12-01-cel-i-023-weather-place-picker.md
+77	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-023.numstat.tsv
+1	0	388b7837be6142a551d6c676467409e18f4b38c91fbe78fbb157f4e510d71633	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+61	1	e0be9b7ae85c3c661a14516f598317b5ee26f33c6c8611f3d3d4b1c6c3b0b78a	celestina/src/app.rs
+36	4	912c811c89b0dbc5cdda8942c835a269ec4138d182cd37e772bb421a8ba173ad	celestina/src/copy.rs
+169	1	3a7ef524810ce8a25cbedf93e4f22082418bcec44ebbb9b09826666887016480	celestina/src/island/mod.rs
+117	1	06b3346fbcea54aa48585d6b3f74065f07453f6df62ea3bdb33c6e6cb2e03393	celestina/src/island/page_sheets.rs
+3	0	f782e444a740d5a1b3bca3a1007cbfcb4cd85f4d91cad46589419ad08aa1357d	celestina/src/island/pages/activity.rs
+1	0	eaf63197f6e45f434092ce3b1d781ce522e000c9124ae070fe4fa75e10ab5efd	celestina/src/island/pages/bluetooth.rs
+1	0	33f33efc6b2893baadf96986c4a46379008a52b5bf3e1d219eba034aa08d108b	celestina/src/island/pages/clipboard.rs
+230	3	b1dfdd14af57e78b481c8e0ee8f39dc5ec75dcd66186232981e742eecb5b02ad	celestina/src/island/pages/clock.rs
+1	0	166a1614ec2aea7de9720b8bf035f6a35a87aaa8d95906e2e78316e7d956204a	celestina/src/island/pages/media.rs
+7	0	fbe7ca9d409245f81020b1669e85c86397665741b9a751637e4f30962ec1f6f4	celestina/src/island/pages/mod.rs
+2	0	342fa4a2c3b69d0bbb9e84f685eb251387484a0ed84674725f43711aa1337ecd	celestina/src/island/pages/network.rs
+3	0	17904f6edb7d1cc86c222a517b1a0050d4f1ef756103a0c5ecd2aba72e2ac89c	celestina/src/island/pages/notifications.rs
+1	0	bbd3ada710fa53f3a97dd1fa0fb44605e09a700e822e5a7f63658ba87db4339a	celestina/src/island/pages/phone.rs
+511	0	656e1a44f4039f12d74de19078b16e43855ff62edfbb2fa7b2f1c43e1e90a54a	celestina/src/island/pages/place.rs
+1	0	c512830a3c6d102db2836acc0b0b9e3cfb2450e2425000c039c88a6a789d33c6	celestina/src/island/pages/power.rs
+1	0	166dba8ae1475c713d68b22408c0b7cd0559464ad692b7aefd77f6334d633dbd	celestina/src/island/pages/sysmon.rs
+2	0	959055801d41109449e8958c7c3ba210fb6ff94d4a31cd206f1e4d27a868edf0	celestina/src/island/pages/tray.rs
+13	0	66888863a4a71634d9f9558e12554487f9d3a9ebe405bc63d907efb824773f01	celestina/src/island/sheets.rs
+12	0	14f8059e5a4ab07ddccdc5f773b537c26d21c87eafda83ced7bc15335bed1b0e	celestina/src/main.rs
+5	0	f310c2566cb8cbdb36a6e6b8da476cfcf7181eaabee91ee0e367779c2d650c33	celestina/src/message.rs
+1	0	954d0b58fdab50984f948afa2fa358198a24779f0c704e6233c7dbfdd13f0302	celestina/src/providers/mod.rs
+355	0	4be138dff341957badb1432e4fe74687d1117b2a54a6cd2c8df1f01ab1e14d14	celestina/src/providers/places.rs
+45	2	2f5b4970c61ceda8bc7ca131f5d2fd683d6bbc4a8be2d415c1410de6a65967b5	celestina/src/providers/settings.rs
+23	4	08979c1e4d143b56c25e457da8251ec5c97b2a953c9f16987061e73f31c3f843	celestina/src/providers/weather.rs
+1	0	ac4617fb30ad004e475a41bbf04fb1ca9353fba4f7154bcbd8983f84bede1f76	docs/version-history.tsv

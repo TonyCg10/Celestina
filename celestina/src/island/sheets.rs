@@ -1122,6 +1122,13 @@ impl Island {
                 self.close_sheet(now);
                 Some(Vec::new())
             }
+            // The Clock page's place picker takes Escape (back to the
+            // calendar) and the arrows before the sheet does.
+            InputEvent::Key { .. }
+                if self.sheets.page() == Some(PageId::CLOCK) && self.place_key(ev) =>
+            {
+                Some(Vec::new())
+            }
             InputEvent::Key {
                 keysym,
                 pressed: true,
@@ -1282,6 +1289,12 @@ impl Island {
             {
                 self.overflow_row_gesture(key, Gesture::Primary, keyboard, now)
             }
+            // A click into the place field puts the caret there; only Enter
+            // searches, so the typed name never leaves for a click.
+            BodyOutcome::Activate {
+                key,
+                keyboard: false,
+            } if key == super::place_page::field_key() => Vec::new(),
             BodyOutcome::Activate { key, keyboard: _ } => {
                 let Some(page) = self.sheets.page() else {
                     return Vec::new();

@@ -15,6 +15,7 @@ pub mod niri_mode;
 pub mod niri_move;
 pub mod niri_shelf;
 pub mod notifications;
+pub mod places;
 pub mod polkit;
 pub mod settings;
 pub mod sysmon;

@@ -66,9 +66,12 @@ in [the handover note](docs/handover.md).
   tools mode (a capture of a region, the window or the screen, a recording
   with Selenita, a colour, a text, the ruler) once the menu has left the
   screen. While Selenita records it is a red stop, and a click stops.
-- The weather is the only thing in the shell that uses the network, and only
-  with a manual location: `"weather": {"latitude": 40.42, "longitude": -3.70,
-  "label": "Madrid"}` in `shell.json`. Without a valid location there is no
+- The weather is the only thing in the shell that uses the network. The place
+  is picked on the Reloj page (the weather block's `Elegir lugar` button: type a
+  name, press Enter, pick from the list; `Quitar lugar` removes it), which
+  writes it to `shell.json`; the search request leaves only on that Enter. It
+  can also be written by hand: `"weather": {"latitude": 40.42, "longitude":
+  -3.70, "label": "Madrid"}`. Without a valid location there is no
   request, no `curl` and no piece content; the shell never works out where the
   person is, and a reading older than 15 minutes is hidden
   ([ADR 0016](docs/decisions/0016-weather-is-the-only-network-and-manual.md)).

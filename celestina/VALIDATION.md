@@ -2824,3 +2824,24 @@ None has been run and none is closed by an agent.
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-032](docs/evidence/2026-12-01-cel-i-032-capture-menu.md)
 
+## VAL-CEL-I-023 — The weather's place, picked on the Island
+
+- **Status:** pending
+- **Related implementation:** CEL-I-023 (the Reloj page's `Elegir lugar` and
+  `Cambiar` buttons, the place picker and ADR 0016's second amendment)
+- **Requires:** the deployed shell after the landing of CEL-I-023 and a
+  restart; network access; the approved preview of 2026-12-01
+- **Procedure:** (1) open the Reloj page from the capsule and press "Elegir
+  lugar" (or `Cambiar` with a place set). (2) Type a city, press Enter, choose
+  with the arrows and Enter, and again with a click. (3) Look at `shell.json`
+  and at the capsule and the page within a minute. (4) Try a name that does
+  not exist, a name with an accent, and the network off. (5) Press Escape and
+  the back button in the picker, and `Quitar lugar` with a place set
+- **Pass condition:** typing and accents reach the field; Enter searches once
+  and lists up to five places with region and country; picking one writes
+  `shell.json` and the weather shows without a restart; no name says so, no
+  network says so; Escape and the back button return to the calendar, and
+  `Quitar lugar` removes the key and the weather
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-023](docs/evidence/2026-12-01-cel-i-023-weather-place-picker.md)

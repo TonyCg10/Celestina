@@ -23,7 +23,7 @@ use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_shell::notifications::Notification;
 use celestina_shell::phone::PhoneState;
-use celestina_shell::settings::{BarLayout, Duties, Duty, Settings};
+use celestina_shell::settings::{BarLayout, Duties, Duty, Location, Settings};
 use celestina_ui::Reduced;
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputEvent, OutputId,
@@ -85,6 +85,7 @@ use crate::{
         melibea::{BubbleAction, MelibeaEvent},
         niri::{NiriModel, NiriProvider, NiriRequest},
         notifications::{NotificationsCommand, NotificationsProvider},
+        places::{Answer as PlacesAnswer, PlacesProvider},
         settings::ShellSettings,
         sysmon::SysReading,
         tile_sizes::TileSizes,
@@ -873,6 +874,8 @@ pub struct App {
     lock: Rc<OnceCell<LockHandle>>,
     /// The glance workers (system monitor, weather), set once the loop runs.
     glance: Rc<OnceCell<GlanceHandle>>,
+    /// The place search worker, set once the loop runs.
+    places: Rc<OnceCell<PlacesProvider>>,
     /// The system monitor's newest reading, while its worker runs.
     sysmon: Option<SysReading>,
     /// The weather's reading, while its worker runs.
@@ -992,6 +995,7 @@ impl App {
             polkit: PolkitDuty::new(Rc::new(OnceCell::new())),
             lock: Rc::new(OnceCell::new()),
             glance: Rc::new(OnceCell::new()),
+            places: Rc::new(OnceCell::new()),
             sysmon: None,
             weather: None,
             clipboard: Rc::new(OnceCell::new()),
@@ -1039,6 +1043,44 @@ impl App {
     pub fn with_glance(mut self, glance: Rc<OnceCell<GlanceHandle>>) -> App {
         self.glance = glance;
         self
+    }
+
+    /// Takes the slot the place search worker is put in once the loop runs.
+    #[must_use]
+    pub fn with_places(mut self, places: Rc<OnceCell<PlacesProvider>>) -> App {
+        self.places = places;
+        self
+    }
+
+    /// The place search found places, or failed: the Islands that asked
+    /// show it.
+    fn places_found(&mut self, answer: &PlacesAnswer, ctl: &mut RuntimeCtl<'_>) {
+        for slot in self.islands.iter_mut() {
+            slot.island.places_answer(answer);
+        }
+        self.redraw_all(ctl);
+    }
+
+    /// A place was picked on the Island, or the place was removed: it is
+    /// written to `shell.json` and the weather worker follows it at once (the
+    /// shell's own writes come back from the file equal and change nothing,
+    /// so the follower would not say it).
+    fn place_chosen(&mut self, place: Option<Location>, ctl: &mut RuntimeCtl<'_>) {
+        let placed = place.is_some();
+        match self.settings.set_weather(place) {
+            Ok(changed) => tracing::info!(placed, changed, "the weather's place set"),
+            Err(err) => {
+                tracing::warn!(
+                    placed,
+                    "the weather's place not changed: {}",
+                    error_chain(&err)
+                );
+                return;
+            }
+        }
+        let now = self.settings.current().clone();
+        self.apply_glance(&now, ctl);
+        self.redraw_all(ctl);
     }
 
     /// The system monitor's reading arrived (or was withdrawn). Each Island
@@ -2647,6 +2689,20 @@ impl App {
         }
     }
 
+    /// A search the Island asked for: the worker asks the service. A worker
+    /// that is not there, busy or gone answers the failure at once, so the
+    /// Island never waits for an answer that cannot come.
+    fn search_place(&mut self, id: u64, typed: String) {
+        let sent = self
+            .places
+            .get()
+            .map_or(Err(()), |places| places.search(id, typed).map_err(|_| ()));
+        if sent.is_err() {
+            tracing::warn!("the place search was not taken; it fails at once");
+            self.post(Message::Places(PlacesAnswer { id, places: None }));
+        }
+    }
+
     /// The Island's actions after its input: compositor requests, and the
     /// overflow menu built here (it needs the shared painter, the settings
     /// and the choice slot) and handed to the Island to open.
@@ -2682,6 +2738,8 @@ impl App {
                         ctl.request_redraw();
                     }
                 }
+                IslandAction::SearchPlace { id, typed } => self.search_place(id, typed),
+                IslandAction::ChoosePlace(place) => self.post(Message::PlaceChosen(place)),
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
                 IslandAction::PhoneMedia(kind) => self.phone_media(kind),
                 IslandAction::Media(command) => match self.media.get() {
@@ -4666,6 +4724,8 @@ impl Shell for App {
             }
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),
             Message::Weather(reading) => self.weather_read(reading, ctl),
+            Message::Places(answer) => self.places_found(&answer, ctl),
+            Message::PlaceChosen(place) => self.place_chosen(place, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
             Message::Connectivity(event) => self.connectivity_event(&event, ctl),
             Message::Audio(event) => {

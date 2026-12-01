@@ -80,3 +80,31 @@ The worker now publishes the place as soon as it has one, with or without a
 reading, so the Reloj page can tell "no place" from "no fresh reading" (a worker that
 could not start still reads as no place); this changes what the shell shows
 and nothing it sends.
+
+## Amendment (2026-12-01, second): the place is picked on the Island
+
+CEL-I-023 (the author asked on 2026-12-01 to set the weather's place from the
+shell instead of from `shell.json`; preview approved the same day). This meets
+the first "Revisit when" condition, a location picker, and changes Decisions 1
+and 2 and the "no picker" consequence as follows.
+
+- **A second request, for a name.** The Clock page's place field sends one
+  request to `geocoding-api.open-meteo.com` (the weather's provider) with the
+  name the person typed, and nothing else: the name percent-encoded, a count
+  of five, the answer's language and the format. It goes out only when the
+  person presses Enter on the field, never while typing and never at start. The
+  reply is bounded to 64 KiB (a place carries its postcodes) and checked; one
+  search is out at a time, and of a burst only the last is asked. Same `curl`
+  options, same hard limit, no `.curlrc`. Tests and the smoke still never reach
+  the network.
+- **The place is still the author's choice.** The picker lists up to five
+  places with their region and country and keeps the one the author picks; the
+  shell still never works out where the person is (no IP lookup, no GeoClue, no
+  time zone guess). Nothing is sent to find a place the author did not type.
+- **The shell writes `shell.json`.** Picking or removing a place writes the
+  `weather` key with the settings writer that the other Island controls use
+  (the rest of the file is kept); hand edits keep working.
+- **Logs.** What was typed and what was found are not logged: the debug forms
+  of the search worker's handle and answers carry only counts.
+- Consequence: a user can set the place without knowing its coordinates.
+  Typing is the only thing that reaches the geocoding host, and only on Enter.

@@ -583,9 +583,40 @@ pub fn weather_updated(time: &str) -> String {
 /// place for the weather").
 pub const WEATHER_NO_PLACE: &str = "Sin lugar para el tiempo";
 
-/// Under it, where the place goes ("Add «weather» to shell.json"). The key
-/// and the file keep their names.
-pub const WEATHER_NO_PLACE_HINT: &str = "Añade «weather» en shell.json";
+/// Under it, what to do ("Pick one with the button").
+pub const WEATHER_NO_PLACE_HINT: &str = "Elige uno con el botón";
+
+/// The weather block's button while no place is set ("Pick a place").
+pub const WEATHER_PICK: &str = "Elegir lugar";
+
+/// The same button with a place set ("Change").
+pub const WEATHER_CHANGE: &str = "Cambiar";
+
+/// The title of the place picker, a view of the Clock page ("Weather's
+/// place").
+pub const PLACE_TITLE: &str = "Lugar del tiempo";
+
+/// The picker's button back to the calendar ("Back").
+pub const PLACE_BACK: &str = "Atrás";
+
+/// The picker's field while empty ("Search for a city").
+pub const PLACE_PLACEHOLDER: &str = "Busca una ciudad";
+
+/// What the picker says before any search: what leaves the machine, and when
+/// ("Enter sends only what you type to Open-Meteo").
+pub const PLACE_NOTICE: &str = "Enter envía solo lo que escribes a Open-Meteo.";
+
+/// While a search is out ("Searching…").
+pub const PLACE_SEARCHING: &str = "Buscando…";
+
+/// A search that found nothing ("No place has that name").
+pub const PLACE_NOTHING: &str = "No hay ningún lugar con ese nombre.";
+
+/// A search that failed ("The search failed. Check the connection.").
+pub const PLACE_FAILED: &str = "No se pudo buscar. Revisa la conexión.";
+
+/// The button that removes the weather's place ("Remove place").
+pub const PLACE_REMOVE: &str = "Quitar lugar";
 
 /// The Clock page's weather line while the place has no fresh reading ("No
 /// weather data").
@@ -1710,7 +1741,8 @@ mod tests {
         assert_eq!(weather_updated("14:05"), "actualizado 14:05");
         assert_eq!(weather_unread("Madrid"), "Madrid · sin lectura reciente");
         assert_eq!(weather_unread(""), "Sin lectura reciente");
-        assert!(WEATHER_NO_PLACE_HINT.contains("«weather»"));
+        assert!(WEATHER_NO_PLACE_HINT.contains("botón"));
+        assert!(PLACE_NOTICE.contains("Open-Meteo") && PLACE_FAILED.contains("conexión"));
         assert!(WEATHER_NO_PLACE.contains("lugar") && WEATHER_NO_DATA.contains("datos"));
     }
 

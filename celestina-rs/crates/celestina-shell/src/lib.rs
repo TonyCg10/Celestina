@@ -78,6 +78,7 @@ pub mod nightlight;
 pub mod notifications;
 pub mod osd;
 pub mod phone;
+pub mod places;
 pub mod polkit;
 pub mod session;
 pub mod settings;

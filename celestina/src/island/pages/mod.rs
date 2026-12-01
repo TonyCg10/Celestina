@@ -12,6 +12,7 @@ pub mod media;
 pub mod network;
 pub mod notifications;
 pub mod phone;
+pub mod place;
 pub mod power;
 pub mod rows;
 pub mod sysmon;
@@ -134,6 +135,9 @@ pub struct PageCx<'a> {
     pub today: Option<Today>,
     /// The month the Clock page shows, in months from the current one.
     pub month_offset: i32,
+    /// The weather's place picker while the Clock page shows it instead of
+    /// the calendar (CEL-I-023).
+    pub places: Option<&'a place::PlacePicker>,
     /// The local UTC offset in seconds, for the times a page prints.
     pub utc_offset: i64,
     /// The clipboard history's previews (CEL-2-G); empty while the duty is
@@ -271,6 +275,7 @@ pub(crate) fn wants_of(
         weather: None,
         today: None,
         month_offset: 0,
+        places: None,
         utc_offset: 0,
         connectivity: &ConnectivityState::default(),
         phone: &celestina_shell::phone::PhoneState::Absent,
@@ -335,6 +340,7 @@ mod tests {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
             utc_offset: 0,
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
@@ -573,6 +579,7 @@ mod tests {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
             utc_offset: 0,
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,

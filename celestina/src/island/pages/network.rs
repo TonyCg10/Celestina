@@ -250,6 +250,7 @@ mod tests {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
             utc_offset: 0,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 
@@ -485,6 +486,7 @@ mod tests {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
             utc_offset: 0,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 

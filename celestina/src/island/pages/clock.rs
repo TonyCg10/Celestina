@@ -13,7 +13,7 @@ use celestina_shell::{calendar::Month, glance::Today, weather::Day};
 use celestina_ui::{view, Key, View};
 use taffy::JustifyContent;
 
-use super::{note_list, PageCx, PageView};
+use super::{note_list, place, PageCx, PageView};
 use crate::{
     copy,
     island::{
@@ -32,6 +32,8 @@ pub const MAX_OFFSET: i32 = 1200;
 const CELL_H: f32 = 24.0;
 /// The weekday header's height.
 const HEADER_H: f32 = 18.0;
+/// The longest place label the weather block's caption shows.
+const PLACE_LABEL_CHARS: usize = 20;
 /// The weather block's height: a line and a caption.
 const WEATHER_H: f32 = 36.0;
 /// A weather icon's size, the capsule's.
@@ -131,6 +133,9 @@ impl PageView for Clock {
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
+        if let Some(picker) = cx.places {
+            return place::view(cx, picker);
+        }
         let Some(month) = cx
             .today
             .and_then(|today| shown_month(today, cx.month_offset))
@@ -159,6 +164,14 @@ impl PageView for Clock {
 
     /// The default size, taller when the grid and the weather need it.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
+        if cx.places.is_some() {
+            return (
+                PAGE_SIZE.0,
+                PAGE_SIZE
+                    .1
+                    .max(chrome_height(cx.theme) + place::content_height(cx)),
+            );
+        }
         if cx.today.is_none() {
             return PAGE_SIZE;
         }
@@ -335,8 +348,9 @@ fn weather(cx: &PageCx<'_>) -> View {
     let icon = icon.map(|name| {
         view::icon(Key::named("clock-weather-icon"), name, WEATHER_ICON).tint(Role::TextHi)
     });
-    view::col(Key::named("clock-weather"))
-        .height(WEATHER_H)
+    let texts = view::col(Key::named("clock-weather-text"))
+        .clip()
+        .grow()
         .child(
             centred(view::row(Key::named("clock-weather-line")))
                 .gap(theme.spacing.xs)
@@ -356,12 +370,46 @@ fn weather(cx: &PageCx<'_>) -> View {
                 false,
                 Role::TextLo,
             ),
+        ));
+    // The button opens the picker; with a place it is the quiet one.
+    let pick = if cx.weather.is_some() {
+        ghost_button(cx, copy::WEATHER_CHANGE)
+    } else {
+        button(
+            theme,
+            place::open_key(),
+            "clock-weather-pick-label",
+            copy::WEATHER_PICK,
+        )
+    };
+    centred(view::row(Key::named("clock-weather")))
+        .height(WEATHER_H)
+        .gap(theme.spacing.sm)
+        .child(texts)
+        .child(pick)
+}
+
+/// The weather block's button once a place is set: a hover and a focus ring,
+/// no fill, in the quiet ink.
+fn ghost_button(cx: &PageCx<'_>, label: &str) -> View {
+    let theme = cx.theme;
+    centred(view::row(place::open_key()))
+        .height(crate::island::view::BUTTON_H)
+        .padding_xy(theme.spacing.md, 0.0)
+        .radius(theme.radius_button)
+        .interactive()
+        .focusable()
+        .child(view::text(
+            Key::named("clock-weather-pick-label"),
+            label,
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
         ))
 }
 
 /// The place and when its reading arrived; an empty label leaves the time.
 fn place_line(cx: &PageCx<'_>, label: &str, now: &Conditions) -> String {
     let updated = copy::weather_updated(&wall_clock::format_local(now.taken_unix, cx.utc_offset));
+    let label = place::cut(label, PLACE_LABEL_CHARS);
     if label.is_empty() {
         updated
     } else {
@@ -497,6 +545,7 @@ mod tests {
             weather,
             today,
             month_offset: offset,
+            places: None,
             utc_offset: 0,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
@@ -861,6 +910,7 @@ mod tests {
             weather: Some(&unnamed),
             today: Some(t),
             month_offset: 0,
+            places: None,
             utc_offset: 7_200,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
@@ -870,6 +920,183 @@ mod tests {
         assert_eq!(
             text_of(&v, Key::named("clock-weather-place")),
             Some("actualizado 16:05".to_owned())
+        );
+    }
+
+    /// [`with`] showing the place picker.
+    fn with_picker<R>(
+        weather: Option<&WeatherReading>,
+        picker: &place::PlacePicker,
+        f: impl FnOnce(&PageCx<'_>) -> R,
+    ) -> R {
+        let theme = Theme::dark();
+        let owners = NameOwner::default();
+        f(&PageCx {
+            content_w: Some(328.0),
+            theme: &theme,
+            max_size: (760.0, 560.0),
+            model: None,
+            output: "DP-1",
+            owners: &owners,
+            do_not_disturb: false,
+            history: &[],
+            items: &[],
+            tray_card: None,
+            sysmon: None,
+            weather,
+            today: Some(today(2026, 10, 17)),
+            month_offset: 0,
+            places: Some(picker),
+            utc_offset: 0,
+            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+            connectivity: &crate::connectivity::state::ConnectivityState::default(),
+            phone: &celestina_shell::phone::PhoneState::Absent,
+            media: &crate::island::pages::media::NO_MEDIA,
+        })
+    }
+
+    /// The tree of `v` in the sheet's content width.
+    fn laid_out_in_sheet(v: View) -> Tree {
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(v, Instant::now());
+        tree.layout_measured((328.0, 600.0), fake_measure);
+        tree
+    }
+
+    #[test]
+    fn the_weather_block_holds_the_button_that_opens_the_picker() {
+        let t = today(2026, 10, 17);
+        let r = reading();
+        let unread = WeatherReading {
+            current: None,
+            ..reading()
+        };
+        for (weather, label) in [
+            (None, "Elegir lugar"),
+            (Some(&unread), "Cambiar"),
+            (Some(&r), "Cambiar"),
+        ] {
+            with(Some(t), weather, 0, |cx| {
+                let v = Clock.view(cx);
+                assert_eq!(
+                    text_of(&v, Key::named("clock-weather-pick-label")),
+                    Some(label.to_owned())
+                );
+                let tree = laid_out_in_sheet(v);
+                let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
+                let block = rect(Key::named("clock-weather"));
+                let button = rect(place::open_key());
+                let words = rect(Key::named("clock-weather-text"));
+                assert_eq!(block.h, WEATHER_H);
+                assert!(button.x + button.w <= block.x + block.w + 0.5, "{button:?}");
+                assert!(words.x + words.w <= button.x + 0.5, "{words:?} {button:?}");
+                assert!(find(&Clock.view(cx), place::open_key())
+                    .is_some_and(|b| b.interactive && b.focusable));
+            });
+        }
+    }
+
+    #[test]
+    fn the_picker_shows_each_state_in_the_same_room_and_nothing_overflows() {
+        use celestina_shell::{places::Place, settings::Location};
+        let place_found = Place {
+            location: Location::new(40.4, -3.7, "Madrid").expect("a place"),
+            detail: "Community of Madrid, Spain".to_owned(),
+        };
+        let found = place::Search::Found {
+            typed: "Madrid".to_owned(),
+            places: vec![place_found; 5],
+        };
+        let r = reading();
+        let states = [
+            (place::Search::Idle, "place-notice", copy::PLACE_NOTICE),
+            (
+                place::Search::Searching {
+                    id: 1,
+                    typed: "Madrid".to_owned(),
+                },
+                "place-searching",
+                copy::PLACE_SEARCHING,
+            ),
+            (place::Search::Nothing, "place-nothing", copy::PLACE_NOTHING),
+            (place::Search::Failed, "place-failed", copy::PLACE_FAILED),
+            (found, "place-row", ""),
+        ];
+        for (weather, has_remove) in [(None, false), (Some(&r), true)] {
+            for (search, tag, words) in &states {
+                let picker = place::PlacePicker {
+                    search: search.clone(),
+                    selected: 1,
+                };
+                with_picker(weather, &picker, |cx| {
+                    let v = Clock.view(cx);
+                    assert!(find(&v, place::field_key()).is_some());
+                    assert!(find(&v, place::back_key()).is_some());
+                    assert_eq!(find(&v, place::remove_key()).is_some(), has_remove);
+                    if words.is_empty() {
+                        assert_eq!(
+                            text_of(&v, Key::indexed("place-row-name", 4)),
+                            Some("Madrid".to_owned())
+                        );
+                        assert!(find(&v, place::row_key(4)).is_some());
+                        assert!(find(&v, place::row_key(5)).is_none());
+                    } else {
+                        assert_eq!(
+                            text_of(&v, Key::named("place-message-text")).as_deref(),
+                            Some(*words),
+                            "{tag}"
+                        );
+                    }
+                    let wants = Clock.wants(cx);
+                    let tree = laid_out_in_sheet(v);
+                    let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
+                    let root = rect(Key::named("place-picker"));
+                    let area = rect(Key::named("place-area"));
+                    assert_eq!(area.h, 5.0 * cx.theme.row_height, "{tag}");
+                    assert!(
+                        root.h <= wants.1 - chrome_height(cx.theme) + 0.5,
+                        "{tag} {root:?} {wants:?}"
+                    );
+                    // Every piece of text sits inside the content width.
+                    for key in [
+                        Key::named("place-title"),
+                        Key::named("place-message-text"),
+                        Key::indexed("place-row-name", 0),
+                        Key::indexed("place-row-detail", 0),
+                    ] {
+                        if let Some(id) = tree.node_by_key(key) {
+                            let text = tree.rect(id);
+                            assert!(
+                                text.x + text.w <= root.x + root.w + 0.5,
+                                "{tag} {key:?} {text:?}"
+                            );
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_picker_asks_for_the_same_height_in_every_state() {
+        let r = reading();
+        let heights: Vec<f32> = [
+            place::Search::Idle,
+            place::Search::Nothing,
+            place::Search::Failed,
+        ]
+        .into_iter()
+        .map(|search| {
+            let picker = place::PlacePicker {
+                search,
+                selected: 0,
+            };
+            with_picker(Some(&r), &picker, |cx| Clock.wants(cx).1)
+        })
+        .collect();
+        assert!(
+            heights.windows(2).all(|pair| pair[0] == pair[1]),
+            "{heights:?}"
         );
     }
 

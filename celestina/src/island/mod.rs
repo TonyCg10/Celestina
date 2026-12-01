@@ -77,7 +77,7 @@ use clock::{ClockTick, SecondTick};
 use pages::{
     clipboard as clipboard_page,
     media::MediaState,
-    page_view,
+    page_view, place as place_page,
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
     HistoryRow, NameOwner, PageCx,
 };
@@ -89,6 +89,16 @@ use workspaces::{rows_for, Row};
 pub enum IslandAction {
     FocusWorkspace(u64),
     FocusWindow(u64),
+    /// Enter on the Clock page's place field: the app asks the place search
+    /// worker for places named `typed`, and the answer comes back to
+    /// [`Island::places_answer`] with this `id`.
+    SearchPlace {
+        id: u64,
+        typed: String,
+    },
+    /// A place was picked on the Clock page (or `None`: the place was
+    /// removed): the app writes it to `shell.json`.
+    ChoosePlace(Option<celestina_shell::settings::Location>),
     /// Something the tray host does: activate, secondary activate, scroll.
     Tray(TrayCommand),
     /// The menu of tray item `item` was asked for (a bar icon, a window row
@@ -456,6 +466,9 @@ pub struct Island {
     /// The month the Clock page shows, in months from the current one;
     /// bounded by [`clock_page::MAX_OFFSET`] and reset when the page closes.
     month_offset: i32,
+    /// The weather's place picker while the Clock page shows it instead of
+    /// the calendar; closed with the page.
+    places: Option<place_page::PlacePicker>,
 }
 
 /// A point of the surface as the integer output coordinates an item hears
@@ -553,6 +566,7 @@ impl Island {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
         }
     }
 
@@ -1986,6 +2000,13 @@ impl Island {
                 self.delete_held = false;
                 self.page_input.key(&mut self.page, &ev)
             }
+            // The Clock page's place picker takes Escape (back to the
+            // calendar) and the arrows before the page does.
+            InputEvent::Key { .. }
+                if open && self.state.shown_page() == PageId::CLOCK && self.place_key(&ev) =>
+            {
+                Vec::new()
+            }
             InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } if open => {
                 self.page_input.key(&mut self.page, &ev)
             }
@@ -2585,6 +2606,9 @@ impl Island {
     /// keyboard chose it, so the menu can start with a focused row.
     fn on_event(&mut self, event: UiEvent, now: Instant) -> Option<IslandAction> {
         let (key, keyboard) = match event {
+            // A click into the place field puts the caret there; only Enter
+            // searches, so the typed name never leaves for a click.
+            UiEvent::Click(key) if key == place_page::field_key() => return None,
             UiEvent::Click(key) => (key, false),
             UiEvent::Activate(key) => (key, true),
             UiEvent::Escape => {
@@ -4545,6 +4569,7 @@ mod tests {
                 weather: None,
                 today: None,
                 month_offset: 0,
+                places: None,
                 utc_offset: 0,
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 
@@ -5055,6 +5080,149 @@ mod tests {
             assert_eq!(island.sheets.piece(), Some(key));
             assert_eq!(island.page(), None, "the Island's page stays shut");
         }
+    }
+
+    #[test]
+    fn the_place_picker_searches_answers_keeps_a_place_and_goes_back() {
+        use crate::providers::places::Answer;
+        use celestina_shell::places::Place;
+        use celestina_shell::settings::Location;
+
+        let place = |name: &str, lat: f64| Place {
+            location: Location::new(lat, 1.0, name).expect("a place"),
+            detail: "Region, Country".to_owned(),
+        };
+        let t0 = Instant::now();
+        let mut island = Island::new("DP-1", (760.0, 560.0));
+        island.set_today(1_792_281_480, 0);
+        island.open(PageId::CLOCK, t0);
+        // Nothing to pick before the button is pressed; Escape is the page's.
+        assert!(!island.place_key(&key_event(sheets::XKB_KEY_ESCAPE)));
+        assert_eq!(island.activate(place_page::back_key(), t0), None);
+        assert!(island.places.is_none());
+
+        island.stale = false;
+        assert_eq!(island.activate(place_page::open_key(), t0), None);
+        assert!(island.places.is_some() && island.stale);
+        island.apply_views(t0);
+        lay_fake(&mut island, t0);
+        let typed = |island: &mut Island, text: &str| {
+            let field = island.page.field_mut(place_page::FIELD).expect("the field");
+            field.set_text(text);
+        };
+
+        // Enter on an empty field asks nothing; on a name it asks one search.
+        assert_eq!(island.activate(place_page::field_key(), t0), None);
+        typed(&mut island, "Madrid");
+        // A click into the field only puts the caret there, whatever it holds.
+        assert_eq!(
+            island.on_event(UiEvent::Click(place_page::field_key()), t0),
+            None
+        );
+        let Some(IslandAction::SearchPlace { id, typed: name }) =
+            island.on_event(UiEvent::Activate(place_page::field_key()), t0)
+        else {
+            panic!("Enter asks one search");
+        };
+        assert_eq!(name, "Madrid");
+        // One at a time, and an older answer is dropped.
+        assert_eq!(island.activate(place_page::field_key(), t0), None);
+        island.stale = false;
+        island.places_answer(&Answer {
+            id: id + 1000,
+            places: None,
+        });
+        assert!(!island.stale);
+        island.places_answer(&Answer {
+            id,
+            places: Some(vec![place("Madrid", 40.0), place("Madrid", 4.0)]),
+        });
+        assert!(island.stale, "the answer redraws the page");
+
+        // The arrows choose; Enter on the same text keeps the chosen place,
+        // and a click into the field does not.
+        assert!(island.place_key(&key_event(0xff54)));
+        let chosen = Location::new(4.0, 1.0, "Madrid").expect("a place");
+        assert_eq!(
+            island.on_event(UiEvent::Click(place_page::field_key()), t0),
+            None
+        );
+        assert!(island.places.is_some(), "the picker stays");
+        assert_eq!(
+            island.on_event(UiEvent::Activate(place_page::field_key()), t0),
+            Some(IslandAction::ChoosePlace(Some(chosen)))
+        );
+        assert!(
+            island.places.is_none(),
+            "choosing goes back to the calendar"
+        );
+
+        // A click on a row keeps that place too; Remove removes; Back and
+        // Escape leave the picker as it was.
+        for (key, action) in [
+            (
+                place_page::row_key(0),
+                Some(IslandAction::ChoosePlace(Location::new(
+                    40.0, 1.0, "Madrid",
+                ))),
+            ),
+            (
+                place_page::remove_key(),
+                Some(IslandAction::ChoosePlace(None)),
+            ),
+            (place_page::back_key(), None),
+        ] {
+            island.activate(place_page::open_key(), t0);
+            island.apply_views(t0);
+            lay_fake(&mut island, t0);
+            typed(&mut island, "Madrid");
+            let Some(IslandAction::SearchPlace { id, .. }) =
+                island.activate(place_page::field_key(), t0)
+            else {
+                panic!("a search");
+            };
+            island.places_answer(&Answer {
+                id,
+                places: Some(vec![place("Madrid", 40.0)]),
+            });
+            assert_eq!(island.activate(key, t0), action, "{key:?}");
+            assert!(island.places.is_none());
+        }
+        island.activate(place_page::open_key(), t0);
+        assert!(island.place_key(&key_event(sheets::XKB_KEY_ESCAPE)));
+        assert!(island.places.is_none(), "Escape goes back, the page stays");
+        assert!(island.page().is_some());
+
+        // Closing the page forgets the picker.
+        island.activate(place_page::open_key(), t0);
+        island.close(t0);
+        assert!(island.places.is_none());
+    }
+
+    #[test]
+    fn two_islands_never_ask_a_search_with_the_same_id() {
+        let t0 = Instant::now();
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let mut island = Island::new("DP-1", (760.0, 560.0));
+            island.set_today(1_792_281_480, 0);
+            island.open(PageId::CLOCK, t0);
+            island.activate(place_page::open_key(), t0);
+            island.apply_views(t0);
+            lay_fake(&mut island, t0);
+            island
+                .page
+                .field_mut(place_page::FIELD)
+                .expect("the field")
+                .set_text("Madrid");
+            let Some(IslandAction::SearchPlace { id, .. }) =
+                island.activate(place_page::field_key(), t0)
+            else {
+                panic!("a search");
+            };
+            ids.push(id);
+        }
+        assert_ne!(ids[0], ids[1]);
     }
 
     #[test]

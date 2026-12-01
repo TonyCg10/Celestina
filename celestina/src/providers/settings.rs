@@ -23,8 +23,8 @@ use std::time::Duration;
 use celestina_core::atomic_file::{self, Published, WriteError};
 use celestina_settings::Follower;
 use celestina_shell::settings::{
-    self, Duties, Energy, LauncherView, Pending, Settings, Store, WallpaperSettings, WriteOutcome,
-    MAX_FILE_BYTES,
+    self, Duties, Energy, LauncherView, Location, Pending, Settings, Store, WallpaperSettings,
+    WriteOutcome, MAX_FILE_BYTES,
 };
 use celestina_wayland::Sender;
 use notify_debouncer_full::notify::{self, EventKind, RecommendedWatcher, RecursiveMode};
@@ -460,6 +460,18 @@ impl ShellSettings {
             Some(Reread::Missing) | None => pending.clone(),
         };
         self.commit_writing(pending, &written)
+    }
+
+    /// Keeps the weather's place (or none) durably, over the file as it is
+    /// now: the Island's place picker writes what `shell.json`'s `weather`
+    /// key used to need a hand for. No place removes the key. Returns whether
+    /// anything changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`ShellSettings::set_do_not_disturb`].
+    pub fn set_weather(&mut self, place: Option<Location>) -> Result<bool, ShellSettingsError> {
+        self.set_merged(move |settings| settings.weather = place.clone())
     }
 
     /// Changes the energy switches, durably, the way do-not-disturb is
@@ -1147,6 +1159,37 @@ mod tests {
         let back = std::fs::read(scratch.file()).expect("the file");
         let text = String::from_utf8(back).expect("utf8");
         assert!(!text.contains("launcher"), "{text}");
+    }
+
+    #[test]
+    fn set_weather_writes_the_place_and_removing_it_removes_the_key() {
+        let scratch = Scratch::new("weather-place");
+        let mut shell = ShellSettings::load_from(Some(scratch.file()));
+        let mut edit = Settings::default();
+        edit.bar.end = Some(ids(&["tray", "clipboard"]));
+        edit.do_not_disturb = true;
+        publish(&scratch, &edit);
+
+        let madrid = Location::new(40.4165, -3.70256, "Madrid").expect("a place");
+        assert!(shell
+            .set_weather(Some(madrid.clone()))
+            .expect("the write succeeds"));
+        let written = std::fs::read(scratch.file()).expect("the file");
+        let on_disk = Settings::from_bytes(&written).expect("the shell's own bytes");
+        assert_eq!(on_disk.weather, Some(madrid.clone()));
+        assert_eq!(on_disk.bar.end, edit.bar.end, "the other keys survive");
+        assert!(on_disk.do_not_disturb);
+        assert_eq!(shell.current().weather, Some(madrid.clone()));
+        assert!(
+            !shell.set_weather(Some(madrid)).expect("nothing to write"),
+            "choosing the same place again changes nothing"
+        );
+
+        assert!(shell.set_weather(None).expect("the place goes"));
+        let back =
+            String::from_utf8(std::fs::read(scratch.file()).expect("the file")).expect("utf8");
+        assert!(!back.contains("weather"), "{back}");
+        assert_eq!(shell.current().weather, None);
     }
 
     #[test]

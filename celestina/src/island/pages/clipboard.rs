@@ -737,6 +737,7 @@ mod tests {
             weather: None,
             today: None,
             month_offset: 0,
+            places: None,
             utc_offset: 0,
             clipboard: panel,
             connectivity: &CONNECTIVITY,

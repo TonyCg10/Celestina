@@ -102,7 +102,14 @@ pub trait Fetch: Send {
 /// - `--` ends the options, so the URL is never read as one; it is last.
 #[must_use]
 pub fn curl_args(url: &str) -> Vec<String> {
-    let max_bytes = MAX_RESPONSE_BYTES.to_string();
+    curl_args_limited(url, MAX_RESPONSE_BYTES)
+}
+
+/// [`curl_args`] with another largest answer, for a request whose reply is
+/// bigger than a reading (the place search's).
+#[must_use]
+pub fn curl_args_limited(url: &str, max_response_bytes: usize) -> Vec<String> {
+    let max_bytes = max_response_bytes.to_string();
     [
         "--disable",
         "--fail",
@@ -132,6 +139,8 @@ pub fn curl_args(url: &str) -> Vec<String> {
 pub struct CurlFetch {
     program: OsString,
     hard_limit: Duration,
+    /// The largest answer read, in bytes.
+    max_bytes: usize,
     shutdown: Arc<AtomicBool>,
 }
 
@@ -150,8 +159,17 @@ impl CurlFetch {
         Self {
             program: program.into(),
             hard_limit: HARD_LIMIT,
+            max_bytes: MAX_RESPONSE_BYTES,
             shutdown: Arc::clone(shutdown),
         }
+    }
+
+    /// The same fetcher reading answers of up to `max_bytes` instead of a
+    /// reading's size.
+    #[must_use]
+    pub fn with_max_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_bytes = max_bytes;
+        self
     }
 
     /// The same fetcher with another hard limit, so a test need not wait
@@ -199,7 +217,7 @@ impl Fetch for CurlFetch {
         }
         let deadline = Instant::now() + self.hard_limit;
         let mut child = match Command::new(&self.program)
-            .args(curl_args(url))
+            .args(curl_args_limited(url, self.max_bytes))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -216,12 +234,13 @@ impl Fetch for CurlFetch {
             return None;
         };
 
+        let max_bytes = self.max_bytes;
         let (done, finished) = mpsc::sync_channel::<io::Result<Vec<u8>>>(1);
         let reader = thread::Builder::new()
             .name("weather-read".to_owned())
             .spawn(move || {
                 let mut body = Vec::new();
-                let limit = u64::try_from(MAX_RESPONSE_BYTES).map_or(u64::MAX, |max| max + 1);
+                let limit = u64::try_from(max_bytes).map_or(u64::MAX, |max| max + 1);
                 let result = stdout.take(limit).read_to_end(&mut body).map(|_| body);
                 let _ = done.send(result);
             });
@@ -252,7 +271,7 @@ impl Fetch for CurlFetch {
         };
         let _ = reader.join();
 
-        let Some(body) = body.filter(|body| body.len() <= MAX_RESPONSE_BYTES) else {
+        let Some(body) = body.filter(|body| body.len() <= self.max_bytes) else {
             // Oversized or unreadable: whatever curl is still writing is not
             // the reply this shell asked for.
             kill_and_reap(&mut child);
