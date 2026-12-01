@@ -256,6 +256,9 @@ impl Face {
                 now,
             );
             regions = view::regions(look, cx.size, built.card, !dot.leaving());
+            if view::blur_waits(look.open, dot.scale(now)) {
+                regions.blur.clear();
+            }
         }
         painter.end();
         if self.take_due(&regions) {
@@ -478,10 +481,10 @@ mod tests {
         let rest = Regions {
             blur: Vec::new(),
             input: vec![Rect {
-                x: 456.0,
-                y: 672.0,
-                w: 48.0,
-                h: 48.0,
+                x: 448.0,
+                y: 664.0,
+                w: 56.0,
+                h: 56.0,
             }],
         };
         assert!(face.take_due(&rest));

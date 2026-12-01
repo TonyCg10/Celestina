@@ -181,11 +181,11 @@ in [the handover note](docs/handover.md).
   Without them the shelf shows boxes and comes out only from the corner, a drag
   or a minimize.
 - The keymap dot: while a niri binding mode is active, every output shows a
-  14 px blue dot at its bottom right (a `celestina-keymap` surface in the
+  small glass capsule with a blue pill at its bottom right (a `celestina-keymap` surface in the
   Overlay layer, so a fullscreen window does not hide it, and so it appears in
   screenshots and recordings). With no mode there is no surface. No setting
   turns it off.
-  - The pointer in the 48 px square of that corner grows the dot into a card of
+  - The pointer in the 56 px square of that corner grows the capsule into a card of
     the mode's shortcuts; 150 ms after the pointer leaves the square and the
     card, it shrinks back. The surface takes no keyboard, a row does nothing
     when clicked, and clicks outside the square and the open card reach what is

@@ -34,12 +34,14 @@ pub const SURFACE_TRIM: f32 = 48.0;
 /// The tallest the surface gets.
 pub const SURFACE_MAX_H: f32 = 720.0;
 
-/// The dot's diameter.
-const DOT: f32 = 14.0;
-/// How far the dot's centre is from the right and bottom edges.
-const DOT_CENTRE: f32 = 24.0;
-/// The side of the corner square that opens the card.
-const CORNER: f32 = 48.0;
+/// The mark at rest: a capsule, the card's margin from both edges.
+const MARK_W: f32 = 44.0;
+const MARK_H: f32 = 24.0;
+/// The pill inside it, shaped as the bar's active workspace.
+const PILL_W: f32 = 18.0;
+const PILL_H: f32 = 6.0;
+/// The side of the corner square that opens the card: it holds the mark.
+const CORNER: f32 = 56.0;
 /// The card's width, at least and at most.
 const CARD_MIN_W: f32 = 280.0;
 const CARD_MAX_W: f32 = 480.0;
@@ -67,13 +69,12 @@ const LABEL_MIN: f32 = 120.0;
 const SHADOW_OFFSET: f32 = 10.0;
 const SHADOW_BLUR: f32 = 28.0;
 const SHADOW_ALPHA: f32 = 0.40;
-/// The dot's ring: its width and the accent's alpha.
-const RING: f32 = 5.0;
-const RING_ALPHA: f32 = 0.22;
-/// The dot's glow: its CSS blur radius, spread and accent alpha.
-const GLOW_BLUR: f32 = 16.0;
-const GLOW_SPREAD: f32 = 2.0;
-const GLOW_ALPHA: f32 = 0.55;
+/// The mark's shadow, which grows into the card's.
+const MARK_SHADOW_OFFSET: f32 = 4.0;
+const MARK_SHADOW_BLUR: f32 = 14.0;
+const MARK_SHADOW_ALPHA: f32 = 0.28;
+/// The mark's edge, which the open card does not have.
+const HAIRLINE: f32 = 1.0;
 
 /// A card below this opacity leaves the compositor's blur region, as a faint
 /// window of the Island does (`island::sheets`): the blur cannot fade, so
@@ -98,14 +99,16 @@ pub fn corner(surface: (f32, f32)) -> Rect {
     }
 }
 
-/// The dot at rest.
-fn dot_rect(surface: (f32, f32)) -> Rect {
-    Rect {
-        x: surface.0 - DOT_CENTRE - DOT / 2.0,
-        y: surface.1 - DOT_CENTRE - DOT / 2.0,
-        w: DOT,
-        h: DOT,
-    }
+/// The mark at rest.
+fn mark_rect(surface: (f32, f32)) -> Rect {
+    card_rect(surface, (MARK_W, MARK_H))
+}
+
+/// Whether the closed mark, still smaller than its place as it appears, waits
+/// for its blur: the compositor's would show around it.
+#[must_use]
+pub fn blur_waits(open: f32, scale: f32) -> bool {
+    open <= 0.0 && scale < 1.0
 }
 
 /// The open card of size `card`.
@@ -119,11 +122,11 @@ fn card_rect(surface: (f32, f32), card: (f32, f32)) -> Rect {
     }
 }
 
-/// The shape and corner radius `open` of the way from the dot to the card.
+/// The shape and corner radius `open` of the way from the mark to the card.
 #[must_use]
 pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32) -> (Rect, f32) {
     let open = open.clamp(0.0, 1.0);
-    let (from, to) = (dot_rect(surface), card_rect(surface, card));
+    let (from, to) = (mark_rect(surface), card_rect(surface, card));
     let between = |a: f32, b: f32| a + (b - a) * open;
     let rect = Rect {
         x: between(from.x, to.x),
@@ -131,30 +134,26 @@ pub fn morph(surface: (f32, f32), card: (f32, f32), open: f32) -> (Rect, f32) {
         w: between(from.w, to.w),
         h: between(from.h, to.h),
     };
-    let radius = between(DOT / 2.0, Theme::dark().radius_lg);
+    let radius = between(MARK_H / 2.0, Theme::dark().radius_lg);
     (rect, radius.min(rect.w.min(rect.h) / 2.0))
 }
 
-/// The regions of a frame showing `look`: the blur under the card's shape
-/// while it is seen well enough (the dot asks for none, and neither does a
-/// card below [`BLUR_MIN_PRESENCE`]) and, on a `live` surface (one
-/// whose mode has not ended), the pointer on the corner square and on that
-/// shape.
+/// The regions of a frame showing `look`: the blur under the shape, mark or
+/// card, while it is seen well enough (none below [`BLUR_MIN_PRESENCE`]) and,
+/// on a `live` surface (one whose mode has not ended), the pointer on the
+/// corner square and, once it is opening, on the shape.
 #[must_use]
 pub fn regions(look: Look, surface: (f32, f32), card: (f32, f32), live: bool) -> Regions {
-    let shape = if look.open > 0.0 {
-        let (rect, radius) = morph(surface, card, look.open);
-        silhouette_slices(rect, radius, SILHOUETTE_STEP)
-    } else {
-        Vec::new()
-    };
+    let (rect, radius) = morph(surface, card, look.open);
+    let shape = silhouette_slices(rect, radius, SILHOUETTE_STEP);
     let blur = if look.presence >= BLUR_MIN_PRESENCE {
         shape.clone()
     } else {
         Vec::new()
     };
     let input = if live {
-        std::iter::once(corner(surface)).chain(shape).collect()
+        let opening = if look.open > 0.0 { shape } else { Vec::new() };
+        std::iter::once(corner(surface)).chain(opening).collect()
     } else {
         Vec::new()
     };
@@ -483,10 +482,9 @@ fn chip_view(theme: &Theme, key: Key, text: &str, width: f32, ink: Role) -> View
     chip.child(view::text(Key::named("keymap-chip-text"), text, style))
 }
 
-/// Draws one frame of a dot at `look`, `scale` times its size about its own
-/// centre while it appears: the card's shadow and the dot's glow, the glass
-/// under the accent that gives way to it, the dot's ring and the card's
-/// content, cut to the shape.
+/// Draws one frame of a dot at `look`, `scale` times its size about the
+/// mark's centre while it appears: the shadow, the glass, the mark's hairline
+/// and pill, which leave as it opens, and the card's content, cut to the shape.
 pub fn paint(
     painter: &mut Painter,
     surface: (f32, f32),
@@ -500,51 +498,51 @@ pub fn paint(
         return;
     }
     let (shape, radius) = morph(surface, card, look.open);
-    let accent = painter.theme().color(Role::Accent);
     let open = look.open.clamp(0.0, 1.0);
-    let dot = dot_rect(surface);
+    let between = |a: f32, b: f32| a + (b - a) * open;
+    let mark = mark_rect(surface);
     painter.push_state();
-    painter.scale_about(dot.x + dot.w / 2.0, dot.y + dot.h / 2.0, scale);
+    painter.scale_about(mark.x + mark.w / 2.0, mark.y + mark.h / 2.0, scale);
 
-    // The shadows fall outside the shape alone, as a box shadow does: what
-    // they paint under it is erased before the glass.
+    // The shadow falls outside the shape alone, as a box shadow does: what it
+    // paints under it is erased before the glass.
     painter.push_state();
     painter.opacity(look.presence);
-    if open > 0.0 {
-        let below = Rect {
-            y: shape.y + SHADOW_OFFSET,
-            ..shape
-        };
-        let black = Color(0, 0, 0, SHADOW_ALPHA * open);
-        soft(painter, surface, below, radius, SHADOW_BLUR, black);
-    }
-    if open < 1.0 {
-        let spread = grown(shape, GLOW_SPREAD);
-        let glow = accent.with_alpha(GLOW_ALPHA * (1.0 - open));
-        soft(
-            painter,
-            surface,
-            spread,
-            radius + GLOW_SPREAD,
-            GLOW_BLUR,
-            glow,
-        );
-    }
+    let below = Rect {
+        y: shape.y + between(MARK_SHADOW_OFFSET, SHADOW_OFFSET),
+        ..shape
+    };
+    let black = Color(0, 0, 0, between(MARK_SHADOW_ALPHA, SHADOW_ALPHA));
+    let blur = between(MARK_SHADOW_BLUR, SHADOW_BLUR);
+    soft(painter, surface, below, radius, blur, black);
     painter.pop_state();
     painter.erase_rounded(shape, radius);
 
     painter.opacity(look.presence);
-    if open > 0.0 {
-        painter.haze(shape, radius);
-    }
+    painter.haze(shape, radius);
     if open < 1.0 {
-        painter.fill_rounded(shape, radius, accent.with_alpha(1.0 - open));
+        let edge = painter.theme().color(Role::DividerStrong);
+        painter.push_state();
+        painter.opacity(1.0 - open);
         painter.stroke_rounded(
-            grown(shape, RING / 2.0),
-            radius + RING / 2.0,
-            RING,
-            accent.with_alpha(RING_ALPHA * (1.0 - open)),
+            grown(shape, -HAIRLINE / 2.0),
+            radius - HAIRLINE / 2.0,
+            HAIRLINE,
+            edge,
         );
+        painter.pop_state();
+    }
+    // Gone by a third of the way, before the content is seen over it.
+    let pill = (1.0 - 3.0 * open).max(0.0);
+    if pill > 0.0 {
+        let accent = painter.theme().color(Role::Accent);
+        let rect = Rect {
+            x: mark.x + (mark.w - PILL_W) / 2.0,
+            y: mark.y + (mark.h - PILL_H) / 2.0,
+            w: PILL_W,
+            h: PILL_H,
+        };
+        painter.fill_rounded(rect, PILL_H / 2.0, accent.with_alpha(pill));
     }
     if look.content > 0.0 {
         painter.push_clip(shape, radius);
@@ -556,8 +554,8 @@ pub fn paint(
 }
 
 /// `rect` rounded by `radius`, filled with `color` and blurred by the CSS
-/// blur radius `blur`. The layer is the surface and the blur's reach around
-/// it, the same for every frame, so the painter keeps its images.
+/// blur radius `blur`. The layer is the surface and the widest blur's reach
+/// around it, the same for every frame, so the painter keeps its images.
 fn soft(
     painter: &mut Painter,
     surface: (f32, f32),
@@ -575,7 +573,7 @@ fn soft(
             w: surface.0,
             h: surface.1,
         },
-        3.0 * sigma,
+        3.0 * SHADOW_BLUR / 2.0,
     );
     painter.blurred(layer, sigma, &mut |p| p.fill_rounded(rect, radius, color));
 }
@@ -732,45 +730,47 @@ mod tests {
     const CARD: (f32, f32) = (320.0, 200.0);
 
     #[test]
-    fn the_shape_goes_from_the_dot_to_the_card() {
+    fn the_shape_goes_from_the_mark_to_the_card() {
         let theme = Theme::dark();
-        let (dot, radius) = morph(SURFACE, CARD, 0.0);
-        assert_eq!((dot.w, dot.h, radius), (14.0, 14.0, 7.0));
-        assert_eq!(
-            (
-                SURFACE.0 - (dot.x + dot.w / 2.0),
-                SURFACE.1 - (dot.y + dot.h / 2.0)
-            ),
-            (24.0, 24.0)
-        );
+        let margins = |r: Rect| (SURFACE.0 - r.x - r.w, SURFACE.1 - r.y - r.h);
+        let (mark, radius) = morph(SURFACE, CARD, 0.0);
+        assert_eq!((mark.w, mark.h, radius), (44.0, 24.0, 12.0));
+        assert_eq!(margins(mark), (12.0, 12.0));
         let (full, radius) = morph(SURFACE, CARD, 1.0);
         assert_eq!((full.w, full.h), CARD);
-        assert_eq!(
-            (SURFACE.0 - full.x - full.w, SURFACE.1 - full.y - full.h),
-            (12.0, 12.0)
-        );
+        assert_eq!(margins(full), (12.0, 12.0));
         assert_eq!(radius, theme.radius_lg);
         let (half, radius) = morph(SURFACE, CARD, 0.5);
-        assert_eq!((half.w, half.h), (167.0, 107.0));
-        assert_eq!(radius, 13.5);
+        assert_eq!((half.w, half.h), (182.0, 112.0));
+        assert_eq!(radius, 16.0);
         // A value past either end is the end.
         assert_eq!(morph(SURFACE, CARD, -1.0), morph(SURFACE, CARD, 0.0));
         assert_eq!(morph(SURFACE, CARD, 2.0), morph(SURFACE, CARD, 1.0));
     }
 
     #[test]
-    fn at_rest_only_the_corner_takes_the_pointer_and_nothing_is_blurred() {
+    fn at_rest_the_corner_takes_the_pointer_and_the_mark_is_blurred() {
         let rest = regions(look(1.0, 0.0), SURFACE, CARD, true);
         assert_eq!(
             rest.input,
             [Rect {
-                x: 456.0,
-                y: 672.0,
-                w: 48.0,
-                h: 48.0
+                x: 448.0,
+                y: 664.0,
+                w: 56.0,
+                h: 56.0
             }]
         );
-        assert!(rest.blur.is_empty());
+        let (mark, radius) = morph(SURFACE, CARD, 0.0);
+        assert_eq!(rest.blur, silhouette_slices(mark, radius, SILHOUETTE_STEP));
+        let square = corner(SURFACE);
+        assert!(square.contains(mark.x, mark.y), "the whole mark opens");
+    }
+
+    #[test]
+    fn a_mark_still_growing_waits_for_its_blur() {
+        assert!(blur_waits(0.0, 0.7), "smaller than its blur would be");
+        assert!(!blur_waits(0.0, 1.0));
+        assert!(!blur_waits(0.5, 0.7), "an opening card keeps its glass");
     }
 
     #[test]

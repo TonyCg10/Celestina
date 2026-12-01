@@ -2705,6 +2705,23 @@ None has been run and none is closed by an agent.
   fullscreen; clicks outside the corner and the card reach the window; the
   keyboard shortcuts of the mode work as before; a monitor that returns has its
   dot again
-- **Result:** not run
+- **Result:** partly seen: on 2026-11-30 the author rejected the look of the
+  dot; CEL-D-037 replaces it. The rest not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-033](docs/evidence/2026-11-30-cel-d-033-keymap-dot.md)
+
+## VAL-CEL-D-037 — The keymap capsule
+
+- **Status:** pending
+- **Related implementation:** CEL-D-037 (the dot of an active binding mode is a
+  small glass capsule holding a blue pill)
+- **Requires:** the deployed shell after the landing of CEL-D-037 and a restart
+- **Procedure:** (1) press Mod+H and look at the corner of each output, over
+  the wallpaper, a dark window and a white page. (2) Rest the pointer on the
+  capsule, then move it away. (3) Leave the mode with Escape
+- **Pass condition:** the capsule reads as a piece of the bar, with no ring and
+  no glow; its glass has no box around it as it appears or leaves; it grows into
+  the card and back without a jump
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-D-037](docs/evidence/2026-11-30-cel-d-037-keymap-capsule.md)
