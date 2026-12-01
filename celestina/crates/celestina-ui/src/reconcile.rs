@@ -85,6 +85,7 @@ impl Tree {
             clip,
             opacity,
             rotation,
+            zoom,
             still,
             ring_outset,
             at_once,
@@ -128,6 +129,7 @@ impl Tree {
         slot.opacity
             .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
         slot.rotation.animate_to(rotation, slow, turn, now, spatial);
+        slot.zoom.animate_to(zoom, slow, turn, now, spatial);
         if restyle {
             let r = self.taffy.set_style(taffy_id, style);
             self.checked("restyle a node", r);
@@ -210,6 +212,7 @@ impl Tree {
             clip,
             opacity: target,
             rotation,
+            zoom,
             still,
             ring_outset,
             at_once,
@@ -235,6 +238,7 @@ impl Tree {
             opacity,
             scale: Animated::new(1.0),
             rotation: Animated::new(rotation),
+            zoom: Animated::new(zoom),
             still,
             ring_outset,
             at_once,

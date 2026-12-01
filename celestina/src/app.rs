@@ -91,7 +91,9 @@ use crate::{
         weather::WeatherReading,
     },
     shelf::{self, Shelves},
-    tray::{menu::ShellEntry, ItemId, MenuTree, TrayCommand, TrayEvent},
+    tray::{
+        arrivals::Arrivals, menu::ShellEntry, ItemId, MenuTree, TrayCommand, TrayEvent, TrayItem,
+    },
 };
 
 /// The Island's layer-shell namespace.
@@ -182,6 +184,19 @@ fn media_island(island: &mut Island, painter: &mut Painter, snapshot: &MediaSnap
         draw |= island.set_media_cover(painter, bus_name, art_url, Some(cover));
     }
     draw
+}
+
+/// The ones among the apps that `arrived` in the tray's `items` that the bar
+/// hides (`hidden`, `bar.tray_hidden`): the ones its chevron peeks.
+fn hidden_arrivals(arrived: Vec<ItemId>, items: &[TrayItem], hidden: &[String]) -> Vec<ItemId> {
+    arrived
+        .into_iter()
+        .filter(|id| {
+            items
+                .iter()
+                .any(|i| i.id == *id && hidden.contains(&i.sni_id))
+        })
+        .collect()
 }
 
 /// One output's Island and its surface.
@@ -811,6 +826,8 @@ pub struct App {
     tray: Rc<OnceCell<TrayProvider>>,
     /// The tray's items, shared by every Island.
     tray_items: TrayList,
+    /// Which apps arrived in the tray's list (CEL-D-034).
+    tray_arrivals: Arrivals,
     /// The menu the last gesture asked for, until the host answers.
     pending_menu: Option<PendingMenu>,
     /// The tray menus held by an Island's window as of the last
@@ -935,6 +952,7 @@ impl App {
             metrics,
             tray: Rc::new(OnceCell::new()),
             tray_items: TrayList::default(),
+            tray_arrivals: Arrivals::default(),
             pending_menu: None,
             tray_menus_held: Vec::new(),
             tray_refusal_logged: false,
@@ -2815,7 +2833,16 @@ impl App {
                 }
             }
             TrayEvent::Items(items) => {
+                let arrived = self.tray_arrivals.take(&items, Instant::now());
                 if self.tray_items.replace(items) {
+                    let layout = self.settings.current().bar_layout();
+                    for item in
+                        hidden_arrivals(arrived, &self.tray_items.items, &layout.tray_hidden)
+                    {
+                        for slot in self.islands.iter_mut() {
+                            slot.island.tray_arrived(&item);
+                        }
+                    }
                     self.redraw_all(ctl);
                 }
             }
@@ -4650,6 +4677,26 @@ impl Drop for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_hidden_apps_among_the_arrivals_peek() {
+        let item = |n: u32, sni: &str| TrayItem {
+            id: ItemId {
+                bus_name: format!(":1.{n}"),
+                path: "/StatusNotifierItem".to_owned(),
+            },
+            sni_id: sni.to_owned(),
+            ..TrayItem::default()
+        };
+        let items = [item(1, "steam"), item(2, "discord"), item(3, "ZapZap")];
+        let arrived: Vec<ItemId> = items.iter().map(|i| i.id.clone()).collect();
+        let hidden = vec!["ZapZap".to_owned(), "steam".to_owned()];
+        assert_eq!(
+            hidden_arrivals(arrived, &items, &hidden),
+            [items[0].id.clone(), items[2].id.clone()]
+        );
+        assert!(hidden_arrivals(Vec::new(), &items, &hidden).is_empty());
+    }
     use crate::providers::niri::Workspace;
 
     fn islands() -> Islands {

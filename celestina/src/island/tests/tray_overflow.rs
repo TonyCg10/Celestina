@@ -8,6 +8,7 @@ use celestina_shell::settings::BarLayout;
 use celestina_paint::Role;
 
 use super::*;
+use crate::island::tray_peek;
 use crate::{
     pieces::tray::chevron_key,
     sheet::tray_overflow::{card_key, list_size},
@@ -1426,4 +1427,59 @@ fn rows_added_under_an_open_card_keep_its_height_and_the_window_scrolls() {
             .sheet_anchor(t + ms(400))
             .unwrap_or_else(|| panic!("no anchor"))
     ));
+}
+
+/// The peek's node opacity and the glyph's, as the bar's tree was told.
+fn peek_shown(island: &Island) -> Option<ItemId> {
+    island.tray_peek.shown().cloned()
+}
+
+#[test]
+fn an_arrived_app_peeks_and_the_chevron_returns() {
+    let (mut island, t) = overflow_island();
+    let steam = item_of(&island, 0);
+    island.tray_arrived(&steam);
+    step(&mut island, t);
+    assert_eq!(peek_shown(&island), Some(steam));
+    assert!(bar_rect(&island, Key::named("tray-hidden-peek")).w > 0.0);
+    step(&mut island, t + tray_peek::PEEK);
+    assert_eq!(peek_shown(&island), None);
+    assert_eq!(
+        island.tray_peek.wake(t + tray_peek::PEEK),
+        None,
+        "nothing more to draw"
+    );
+}
+
+#[test]
+fn an_app_the_bar_shows_does_not_peek() {
+    let (mut island, t) = overflow_island();
+    island.tray_arrived(&item_of(&island, 1));
+    step(&mut island, t);
+    assert_eq!(peek_shown(&island), None);
+}
+
+#[test]
+fn a_departed_app_ends_its_peek() {
+    let (mut island, t) = overflow_island();
+    island.tray_arrived(&item_of(&island, 0));
+    step(&mut island, t);
+    island.tray_rows.remove(0);
+    island.stale = true;
+    island.invalidate_bar();
+    step(&mut island, t + ms(100));
+    assert_eq!(peek_shown(&island), None);
+}
+
+#[test]
+fn no_peek_while_the_window_is_open_and_opening_it_ends_one() {
+    let (mut island, t) = overflow_island();
+    island.tray_arrived(&item_of(&island, 0));
+    step(&mut island, t);
+    let t = open_window(&mut island, t + ms(100));
+    assert_eq!(peek_shown(&island), None);
+    island.tray_arrived(&item_of(&island, 2));
+    step(&mut island, t);
+    assert_eq!(peek_shown(&island), None);
+    assert_eq!(island.tray_peek.wake(t), None);
 }

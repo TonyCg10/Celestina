@@ -273,7 +273,7 @@ impl Tree {
         let rect = self
             .extent_of(slot.key)
             .unwrap_or_else(|| translated(slot.rect, shift));
-        let scale = slot.scale.value(now);
+        let scale = slot.scale.value(now) * slot.zoom.value(now);
         if scale != 1.0 {
             painter.scale_about(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, scale);
         }

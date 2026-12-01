@@ -87,6 +87,9 @@ pub(crate) struct Slot {
     /// Degrees clockwise about the node's centre: the view's rotation, which
     /// turns on the open spring when it changes.
     pub rotation: Animated,
+    /// The view's [`crate::View::zoom`], which runs on the open spring when
+    /// it changes; painted with `scale`.
+    pub zoom: Animated,
     /// The view's [`crate::View::still`]: a move starts no slide.
     pub still: bool,
     /// The view's [`crate::View::ring_outset`].
@@ -124,6 +127,7 @@ impl Slot {
         self.opacity.is_animating(now)
             || self.scale.is_animating(now)
             || self.rotation.is_animating(now)
+            || self.zoom.is_animating(now)
             || self.offset_x.is_animating(now)
             || self.offset_y.is_animating(now)
     }
@@ -390,6 +394,7 @@ impl Tree {
             for slot in self.slots.iter_mut().flatten() {
                 slot.scale.settle();
                 slot.rotation.settle();
+                slot.zoom.settle();
                 slot.offset_x.settle();
                 slot.offset_y.settle();
             }
@@ -572,6 +577,12 @@ impl Tree {
     /// centre; 0 for a stale id.
     pub fn rotation(&self, id: NodeId, now: Instant) -> f32 {
         self.slot(id).map_or(0.0, |s| s.rotation.value(now))
+    }
+
+    /// The node's zoom at `now` ([`crate::View::zoom`]), the press recoil
+    /// not included; 1.0 for a stale id.
+    pub fn zoom(&self, id: NodeId, now: Instant) -> f32 {
+        self.slot(id).map_or(1.0, |s| s.zoom.value(now))
     }
 
     /// The node's own slide at `now`, relative to its parent's; (0, 0) for

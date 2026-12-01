@@ -114,4 +114,8 @@
   that; the bar's surface takes the output's height while one of them is open.
   Validation `VAL-CEL-D-032`;
   [evidence](docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md).
+- **CEL-D-034:** when an app hidden from the bar registers its tray icon, the
+  chevron shows that icon for 2.8 s and goes back. Landed without a nest check
+  or a review round, at the author's request. Validation `VAL-CEL-D-034`;
+  [evidence](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md).
 - **Blockers:** none.

@@ -158,6 +158,7 @@ mod tests {
             items: &[],
             tray_hidden: &[],
             tray_open: false,
+            tray_peek: None,
             sysmon,
             weather: None,
             today: None,

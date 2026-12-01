@@ -35,6 +35,8 @@ const CHEVRON_H: f32 = ICON_SIZE + 2.0 * HIT_PAD;
 const CHEVRON_GLYPH: f32 = 18.0;
 /// Where the attention dot sits in the chevron's box.
 const DOT_AT: (f32, f32) = (17.0, 2.0);
+/// The scale the glyph and the peeked icon rest at while out of sight.
+const PEEK_SMALL: f32 = 0.6;
 /// How much of a passive item's icon shows.
 const PASSIVE_OPACITY: f32 = 0.5;
 
@@ -105,8 +107,10 @@ fn hidden_attention(cx: &BarCx<'_>) -> bool {
 /// The chevron: a tray icon's height and states in a lone glyph's width, the
 /// Lucide `chevron-up` glyph (turned while the window is open; the bar's open
 /// pill lights the box, CEL-D-014), and the accent dot while a hidden app
-/// needs attention.
+/// needs attention. While it peeks an app that arrived (CEL-D-034) the glyph
+/// gives its place to that app's icon on a lit box.
 fn chevron(cx: &BarCx<'_>) -> View {
+    let peeking = cx.tray_peek.is_some_and(|(_, showing)| showing);
     let glyph = view::icon(Key::named("tray-hidden-icon"), "chevron-up", CHEVRON_GLYPH)
         .tint(Role::TextHi)
         .rotate(if cx.tray_open { 180.0 } else { 0.0 });
@@ -116,12 +120,46 @@ fn chevron(cx: &BarCx<'_>) -> View {
     // the box, as a tray icon sits in its plate.
     let mut row = centred(view::row(chevron_key()));
     row.style.justify_content = taffy::JustifyContent::CENTER;
+    let (zoom, opacity) = out_of_sight(peeking);
+    // The glyph leaves while the icon comes.
+    let glyph = glyph.zoom(zoom).opacity(opacity);
+    if peeking {
+        row = row.fill(Role::ControlHover);
+    }
     row.size(LONE_W, CHEVRON_H)
         .radius(cx.theme.radius_md)
         .interactive()
         .focusable()
         .child(glyph)
+        .children(peek(cx, peeking))
         .children(dot)
+}
+
+/// The zoom and opacity of what is out of sight in the chevron's box while
+/// `hidden`, else of what shows.
+fn out_of_sight(hidden: bool) -> (f32, f32) {
+    if hidden {
+        (PEEK_SMALL, 0.0)
+    } else {
+        (1.0, 1.0)
+    }
+}
+
+/// The icon the chevron peeks, over its glyph: the peeked app's, and before
+/// any the first hidden app's, out of sight, so that the first peek moves as
+/// every other does.
+fn peek(cx: &BarCx<'_>, peeking: bool) -> Option<View> {
+    let face = cx
+        .tray_peek
+        .and_then(|(id, _)| hidden_rows(cx.items, cx.tray_hidden).find(|(_, row)| row.id == *id));
+    let (_, row) = face.or_else(|| hidden_rows(cx.items, cx.tray_hidden).next())?;
+    let (zoom, opacity) = out_of_sight(!peeking);
+    Some(
+        icon_view(Key::named("tray-hidden-peek"), &row.icon)
+            .absolute((LONE_W - ICON_SIZE) / 2.0, (CHEVRON_H - ICON_SIZE) / 2.0)
+            .zoom(zoom)
+            .opacity(opacity),
+    )
 }
 
 /// The items the bar shows with their place in `cx.items`, which is what
@@ -298,6 +336,7 @@ mod tests {
             items,
             tray_hidden: &hidden,
             tray_open: open,
+            tray_peek: None,
             sysmon: None,
             weather: None,
             today: None,
@@ -683,6 +722,93 @@ mod tests {
         // The bar's open pill is its fill: no fill of its own either way.
         assert!(matches!(rest.kind, ViewKind::Box { fill: None, .. }));
         assert!(matches!(turned.kind, ViewKind::Box { fill: None, .. }));
+    }
+
+    /// The chevron of a bar that hides `nm-applet` and `steam`, with the
+    /// peek on item `index` while `showing`.
+    fn peeking(rows: &[TrayRow], face: Option<(usize, bool)>) -> View {
+        with(rows, &["nm-applet", "steam"], |cx| {
+            let face = face.map(|(index, showing)| (&rows[index].id, showing));
+            let cx = BarCx {
+                tray_peek: face,
+                ..*cx
+            };
+            Tray.bar(&cx)
+        })
+        .expect("icons")
+        .children[0]
+            .clone()
+    }
+
+    /// The icon of the node `key`'s view.
+    fn icon_of(v: &View, key: &str) -> (IconKey, f32, f32) {
+        let node = find(v, Key::named(key)).expect(key);
+        let ViewKind::Icon { key, .. } = &node.kind else {
+            panic!("{key} is not an icon");
+        };
+        (key.clone(), node.opacity, node.zoom)
+    }
+
+    #[test]
+    fn a_peeking_chevron_shows_the_apps_icon_and_hides_its_glyph() {
+        let mut rows = items();
+        rows[1].icon = RowIcon::Theme("steam".to_owned());
+        let chevron = peeking(&rows, Some((1, true)));
+        assert_eq!(
+            icon_of(&chevron, "tray-hidden-peek"),
+            (IconKey::Theme("steam".to_owned()), 1.0, 1.0)
+        );
+        let (_, opacity, zoom) = icon_of(&chevron, "tray-hidden-icon");
+        assert_eq!((opacity, zoom), (0.0, 0.6));
+        assert!(matches!(
+            chevron.kind,
+            ViewKind::Box {
+                fill: Some(Role::ControlHover),
+                ..
+            }
+        ));
+        assert_eq!(
+            (chevron.style.size.width, chevron.style.size.height),
+            (
+                taffy::Dimension::length(28.0),
+                taffy::Dimension::length(32.0)
+            ),
+            "no neighbour moves"
+        );
+        let peek = find(&chevron, Key::named("tray-hidden-peek")).expect("the peek");
+        assert_eq!(peek.style.position, taffy::Position::Absolute);
+        assert_eq!(
+            (peek.style.inset.left, peek.style.inset.top),
+            (
+                taffy::LengthPercentageAuto::length(2.0),
+                taffy::LengthPercentageAuto::length(4.0)
+            ),
+            "24 px centred in 28 by 32"
+        );
+    }
+
+    #[test]
+    fn a_resting_chevron_keeps_the_peek_out_of_sight() {
+        let mut rows = items();
+        rows[0].icon = RowIcon::Theme("nm".to_owned());
+        rows[1].icon = RowIcon::Theme("steam".to_owned());
+        // Before any peek the node is there already, so the first one moves.
+        let rest = peeking(&rows, None);
+        assert_eq!(
+            icon_of(&rest, "tray-hidden-peek"),
+            (IconKey::Theme("nm".to_owned()), 0.0, 0.6)
+        );
+        // After one it keeps that app's icon while it fades.
+        let after = peeking(&rows, Some((1, false)));
+        assert_eq!(
+            icon_of(&after, "tray-hidden-peek"),
+            (IconKey::Theme("steam".to_owned()), 0.0, 0.6)
+        );
+        for chevron in [rest, after] {
+            let (_, opacity, zoom) = icon_of(&chevron, "tray-hidden-icon");
+            assert_eq!((opacity, zoom), (1.0, 1.0));
+            assert!(matches!(chevron.kind, ViewKind::Box { fill: None, .. }));
+        }
     }
 
     #[test]

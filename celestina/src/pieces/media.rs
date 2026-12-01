@@ -169,6 +169,7 @@ mod tests {
             items: &[],
             tray_hidden: &[],
             tray_open: false,
+            tray_peek: None,
             media,
             sysmon: None,
             weather: None,

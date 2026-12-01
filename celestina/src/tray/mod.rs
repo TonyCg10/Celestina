@@ -4,6 +4,7 @@
 //! `item` and `dbusmenu` speak to peers on the bus (hostile input), and the
 //! model's bounds apply to everything they bring in.
 
+pub mod arrivals;
 pub(crate) mod card;
 pub mod dbusmenu;
 pub mod item;

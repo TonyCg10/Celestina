@@ -2656,3 +2656,21 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-032](docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md)
+
+## VAL-CEL-D-034 — The chevron shows the app that arrived
+
+- **Status:** pending
+- **Related implementation:** CEL-D-034 (when an app listed in
+  `bar.tray_hidden` registers its icon, the tray's chevron shows that icon for
+  2.8 s and goes back; no mark stays)
+- **Requires:** the deployed shell after the landing of CEL-D-034 and apps in
+  `bar.tray_hidden` that are not running (Steam, ZapZap)
+- **Procedure:** (1) a minute after the shell starts, open Steam and look at the
+  bar. (2) Open two hidden apps at once. (3) Open the hidden-apps window, then
+  open another hidden app. (4) Restart the shell with the apps running
+- **Pass condition:** the chevron turns into the app's icon and back, no other
+  piece moves and nothing stays marked; two apps show one after the other; with
+  the window open nothing peeks; a restart of the shell peeks nothing
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-034](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md)

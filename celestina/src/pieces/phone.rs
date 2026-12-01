@@ -150,6 +150,7 @@ mod tests {
             items: &[],
             tray_hidden: &[],
             tray_open: false,
+            tray_peek: None,
             phone,
             sysmon: None,
             weather: None,

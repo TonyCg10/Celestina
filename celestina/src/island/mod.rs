@@ -26,6 +26,7 @@ pub mod pages;
 mod sheets;
 pub mod state;
 mod tray_card;
+pub(crate) mod tray_peek;
 pub mod view;
 pub mod workspaces;
 
@@ -344,6 +345,8 @@ pub struct Island {
     tray_card_shown: Option<CardView>,
     /// The tray's overflow window is open: the chevron is turned.
     overflow_shown: bool,
+    /// The chevron's peek of the hidden apps that arrived (CEL-D-034).
+    tray_peek: tray_peek::TrayPeek,
     /// The generation of the tray list `tray_rows` was made from.
     tray_generation: u64,
     /// The output scale the tray rows' icons were resolved at.
@@ -481,6 +484,7 @@ impl Island {
             tray_card_shown: None,
             tray_generation: 0,
             overflow_shown: false,
+            tray_peek: tray_peek::TrayPeek::default(),
             tray_dpr: 1.0,
             clipboard: ClipboardState::default(),
             clipboard_on: false,
@@ -615,6 +619,7 @@ impl Island {
             items: &self.tray_rows,
             tray_hidden: &[],
             tray_open: self.overflow_shown,
+            tray_peek: self.tray_peek.face(),
             sysmon: self.bar_sysmon.shown(),
             weather: self.weather.as_ref(),
             today: self.today,
@@ -787,6 +792,33 @@ impl Island {
             .clamp(base, ceiling);
         self.kept_h = Some(kept);
         kept
+    }
+
+    /// The app `item` arrived in the tray: if the bar hides it, the chevron
+    /// peeks it in its turn, at the next layout (CEL-D-034).
+    pub fn tray_arrived(&mut self, item: &ItemId) {
+        self.tray_peek.push(item.clone());
+    }
+
+    /// Moves the chevron's peek on to `now`. With the hidden apps' window open
+    /// the person sees them, so nothing peeks; an app that left the tray, or
+    /// that the bar no longer hides, is dropped.
+    fn tick_tray_peek(&mut self, now: Instant) {
+        let changed = if self.overflow_shown {
+            self.tray_peek.clear()
+        } else {
+            let hidden: Vec<ItemId> = self
+                .overflow_rows()
+                .into_iter()
+                .map(|(_, row)| row.id.clone())
+                .collect();
+            // Both run: what leaves may make room for the next one.
+            let dropped = self.tray_peek.retain(|item| hidden.contains(item), now);
+            self.tray_peek.tick(now) || dropped
+        };
+        if changed {
+            self.invalidate_bar();
+        }
     }
 
     /// The exclusive zone of the Island's surface (the capsule and its gap).
@@ -1021,6 +1053,10 @@ impl Island {
             cx.ctl.request_redraw();
         }
         if let Some(wait) = self.sheets.wait(now) {
+            cx.ctl.redraw_after(wait);
+        }
+        // One wake for the peek's next change; none while it has nothing.
+        if let Some(wait) = self.tray_peek.wake(now) {
             cx.ctl.redraw_after(wait);
         }
         if self.moving && !moving {
@@ -1483,6 +1519,7 @@ impl Island {
             self.overflow_shown = overflow;
             self.invalidate_bar();
         }
+        self.tick_tray_peek(now);
         let fault = self.with_bar(|bar, cx| {
             bar.set_open(open, &also, now);
             bar.update(cx, surface_w, island_w, now, lay);

@@ -178,6 +178,9 @@ pub struct BarCx<'a> {
     pub tray_hidden: &'a [String],
     /// The tray's overflow window is open: the chevron is turned.
     pub tray_open: bool,
+    /// The app the chevron peeks (CEL-D-034) and whether it shows it now;
+    /// not showing, it is the last one, fading out. `None` before any.
+    pub tray_peek: Option<(&'a ItemId, bool)>,
     /// The system monitor's reading as the bar shows it (held back to the
     /// bar's cadence, never the page's newest); `None` while there is none.
     pub sysmon: Option<&'a SysReading>,
@@ -628,6 +631,7 @@ mod tests {
             items,
             tray_hidden: &[],
             tray_open: false,
+            tray_peek: None,
             sysmon: None,
             weather: None,
             today: None,
@@ -953,6 +957,7 @@ pub(crate) mod tests_support {
             items: &[],
             tray_hidden: &[],
             tray_open: false,
+            tray_peek: None,
             sysmon: None,
             weather: None,
             today: None,

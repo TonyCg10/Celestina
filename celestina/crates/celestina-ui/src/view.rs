@@ -82,6 +82,10 @@ pub struct View {
     /// subtree; a change turns on the open spring (the theme's slow step
     /// with the overshoot easing), or at once under reduced motion.
     pub rotation: f32,
+    /// The scale the node and its subtree are drawn at about its centre, 1.0
+    /// being none; a change runs on the open spring as a turn does, or at
+    /// once under reduced motion ([`View::zoom`]).
+    pub zoom: f32,
     /// Drawn at its new place at once when a reconciliation moves it;
     /// ancestors' slides still carry it. Meant for a node with nothing
     /// inside it: under a sliding ancestor, what it holds would be carried
@@ -110,6 +114,7 @@ impl View {
             clip: false,
             opacity: 1.0,
             rotation: 0.0,
+            zoom: 1.0,
             still: false,
             ring_outset: 0.0,
             at_once: false,
@@ -256,6 +261,17 @@ impl View {
     /// angle is none).
     pub fn rotate(mut self, degrees: f32) -> View {
         self.rotation = if degrees.is_finite() { degrees } else { 0.0 };
+        self
+    }
+
+    /// Draws the node at `scale` about its centre, on top of the press
+    /// recoil. A scale that is not finite or is below zero is none (1.0).
+    pub fn zoom(mut self, scale: f32) -> View {
+        self.zoom = if scale.is_finite() && scale >= 0.0 {
+            scale
+        } else {
+            1.0
+        };
         self
     }
 
