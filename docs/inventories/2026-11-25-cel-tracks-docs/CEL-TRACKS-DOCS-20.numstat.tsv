@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-20 exact change inventory
+
+Base revision	df7b4d984fe072db3dfee91bb9faf3a1075863be
+Pathspec	docs/evidence/2026-11-30-cel-tracks-docs-20.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-20.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-11-30-celestina-cel-d-033-plan.md
+Pathspec	docs/superpowers/specs/2026-11-30-celestina-keymap-dot-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+43	0	8c3333e8e2e1110716cd4402d867ef0c89ac49f867d164a34be1962c761232c2	docs/evidence/2026-11-30-cel-tracks-docs-20.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-20.numstat.tsv
+1	0	15d6ac90bd77bf8f416e663d1077fc8c7b0d51edc482d6f6ff095c3a420ecab1	docs/plans/active/2026-11-25-cel-tracks-docs.md
+162	0	6bb3491a2d3af88d07f6f555f664991ec1cebac764d688809c6029b76ab20f75	docs/superpowers/plans/2026-11-30-celestina-cel-d-033-plan.md
+190	0	1bc88c3d24aefac0d4ce1b7383b0dc0ece72d764ab50d67306db2e1176332a35	docs/superpowers/specs/2026-11-30-celestina-keymap-dot-design.md
