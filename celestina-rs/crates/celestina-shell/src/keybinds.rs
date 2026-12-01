@@ -13,9 +13,13 @@
 //!
 //! The model keeps words apart by who wrote them: the `hotkey-overlay-title`
 //! is the person's own text, the action is niri's raw token
-//! (`focus-column-left`), and a `spawn` keeps only its program's basename.
-//! Nothing here turns a token into prose; the product's copy decides how each
-//! is shown.
+//! (`focus-column-left`), a `spawn` also keeps its program's basename, and
+//! the action's first [`MAX_ARGS`] positional strings are kept as written, cut
+//! like any label. Nothing here turns a token into prose; the product's copy
+//! decides how each is shown.
+//!
+//! A binding mode names the chord that enters it from the normal binds. One
+//! entered only from another mode names the chain, that mode's entry first.
 //!
 //! The `kdl` parser is recursive, so nesting is bounded *before* it runs:
 //! [`check_nesting`] refuses text whose `{` blocks or `/* */` comments nest
@@ -42,6 +46,8 @@ pub const MAX_GROUPS: usize = 24;
 pub const MAX_CHORD_UNITS: usize = 48;
 /// The longest label kept, in UTF-16 code units (see [`bounded`]).
 pub const MAX_LABEL_UNITS: usize = 96;
+/// The most positional arguments kept of one action; later ones are dropped.
+pub const MAX_ARGS: usize = 4;
 /// How many levels of `include` a reader follows. The root file is depth 0, so
 /// a file read at depth [`MAX_INCLUDE_DEPTH`] has its own includes ignored.
 pub const MAX_INCLUDE_DEPTH: usize = 2;
@@ -68,6 +74,10 @@ pub struct Bind {
     pub action: String,
     /// For `spawn`, the basename of the program it starts, when it names one.
     pub program: Option<String>,
+    /// The action's positional string arguments as written (for `spawn` the
+    /// program is the first), at most [`MAX_ARGS`], each cut to
+    /// [`MAX_LABEL_UNITS`].
+    pub args: Vec<String>,
 }
 
 /// A set of binds that are live together.
@@ -75,8 +85,10 @@ pub struct Bind {
 pub struct BindGroup {
     /// `None` for the normal `binds` block, the mode name for a binding mode.
     pub name: Option<String>,
-    /// For a binding mode, the chord of the first bind that runs
-    /// `enter-binding-mode` for it; `None` when nothing enters it (or for the
+    /// For a binding mode, the chord of the first of the normal binds that
+    /// runs `enter-binding-mode` for it. A mode entered only from another mode
+    /// has `"<that mode's entry>, <chord>"`, cut to [`MAX_CHORD_UNITS`].
+    /// `None` when no chain from the normal binds reaches it (and for the
     /// normal binds).
     pub enter: Option<String>,
     /// The binds, in file order.
@@ -169,14 +181,27 @@ pub fn parse_file(text: &str) -> Result<Parsed, KeybindError> {
     Ok(parsed)
 }
 
-/// Names, for each binding mode, the chord that enters it.
-fn link_entries(groups: &mut [BindGroup], document: &KdlDocument) {
-    let mut entries: Vec<(String, String)> = Vec::new();
-    for node in document
-        .nodes()
-        .iter()
-        .filter(|n| n.name().value() == "binds")
-    {
+/// A bind that runs `enter-binding-mode`.
+struct Entry {
+    /// The mode the bind lives in; `None` for the normal binds.
+    from: Option<String>,
+    /// The mode it enters.
+    to: String,
+    chord: String,
+}
+
+/// Every bind of the file that enters a mode, in file order.
+fn mode_entries(document: &KdlDocument) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for node in document.nodes() {
+        let from = match node.name().value() {
+            "binds" => None,
+            "binding-mode" => match first_string(node) {
+                Some(name) => Some(bounded(name, MAX_LABEL_UNITS)),
+                None => continue,
+            },
+            _ => continue,
+        };
         let Some(children) = node.children() else {
             continue;
         };
@@ -187,19 +212,59 @@ fn link_entries(groups: &mut [BindGroup], document: &KdlDocument) {
                 .filter(|action| action.name().value() == "enter-binding-mode")
                 .and_then(first_string);
             if let Some(target) = target {
-                entries.push((
-                    target.to_owned(),
-                    bounded(bind.name().value(), MAX_CHORD_UNITS),
-                ));
+                entries.push(Entry {
+                    from: from.clone(),
+                    to: bounded(target, MAX_LABEL_UNITS),
+                    chord: bounded(bind.name().value(), MAX_CHORD_UNITS),
+                });
             }
         }
     }
-    for group in groups {
+    entries
+}
+
+/// Names, for each binding mode, the chord or chain of chords that enters it.
+fn link_entries(groups: &mut [BindGroup], document: &KdlDocument) {
+    let entries = mode_entries(document);
+    for group in groups.iter_mut() {
         if let Some(name) = &group.name {
             group.enter = entries
                 .iter()
-                .find(|(target, _)| bounded(target, MAX_LABEL_UNITS) == *name)
-                .map(|(_, chord)| chord.clone());
+                .find(|entry| entry.from.is_none() && entry.to == *name)
+                .map(|entry| entry.chord.clone());
+        }
+    }
+    // Each pass reaches the modes one step further from the normal binds, so a
+    // mode gets its shortest chain. There are no more steps than groups, and a
+    // cycle nothing enters is never reached.
+    for _ in 0..groups.len() {
+        let found: Vec<(usize, String)> = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| group.enter.is_none())
+            .filter_map(|(at, group)| {
+                let name = group.name.as_ref()?;
+                let chain = entries.iter().filter(|e| e.to == *name).find_map(|entry| {
+                    let from = entry.from.as_ref()?;
+                    let parent = groups
+                        .iter()
+                        .filter(|g| g.name.as_ref() == Some(from))
+                        .find_map(|g| g.enter.as_ref())?;
+                    Some(bounded(
+                        &format!("{parent}, {}", entry.chord),
+                        MAX_CHORD_UNITS,
+                    ))
+                })?;
+                Some((at, chain))
+            })
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        for (at, chain) in found {
+            if let Some(group) = groups.get_mut(at) {
+                group.enter = Some(chain);
+            }
         }
     }
 }
@@ -256,6 +321,7 @@ fn read_bind(node: &KdlNode) -> Option<Bind> {
     let action = node
         .children()
         .and_then(|children| children.nodes().first());
+    let args = action.map(positional_strings).unwrap_or_default();
     let (action, program) = match action {
         Some(action) => {
             let token = action.name().value();
@@ -278,7 +344,20 @@ fn read_bind(node: &KdlNode) -> Option<Bind> {
         title,
         action,
         program,
+        args,
     })
+}
+
+/// The first [`MAX_ARGS`] positional strings of `action`, each cut.
+fn positional_strings(action: &KdlNode) -> Vec<String> {
+    action
+        .entries()
+        .iter()
+        .filter(|entry| entry.name().is_none())
+        .filter_map(|entry| entry.value().as_string())
+        .take(MAX_ARGS)
+        .map(|arg| bounded(arg, MAX_LABEL_UNITS))
+        .collect()
 }
 
 /// Refuses `text` whose `{` blocks or `/* */` comments nest deeper than
@@ -483,6 +562,89 @@ mod tests {
         assert_eq!(groups[1].enter.as_deref(), Some("Mod+R"));
         assert_eq!(groups[0].enter, None);
         assert_eq!(groups[2].enter, None);
+    }
+
+    #[test]
+    fn a_bind_keeps_its_positional_arguments_up_to_the_cap() {
+        let groups = parse(
+            r#"binds { A { spawn "flatpak" "run" "com.x.Y" "--z" "extra"; }; B { set-column-width "-10%"; }; }"#,
+        )
+        .expect("kdl");
+        assert_eq!(
+            groups[0].binds[0].args,
+            ["flatpak", "run", "com.x.Y", "--z"]
+        );
+        assert_eq!(groups[0].binds[1].args, ["-10%"]);
+    }
+
+    #[test]
+    fn only_positional_strings_are_arguments_and_each_is_cut() {
+        let long = "x".repeat(400);
+        let text = format!(
+            "binds {{\nA {{ spawn \"{long}\" name=\"no\" 7 \"yes\"; }}\nB {{ quit; }}\nC hotkey-overlay-title=\"Kept\" {{ }}\n}}"
+        );
+        let binds = &groups(&text)[0].binds;
+        assert_eq!(binds[0].args, ["x".repeat(MAX_LABEL_UNITS).as_str(), "yes"]);
+        assert!(binds[1].args.is_empty());
+        assert!(binds[2].args.is_empty());
+    }
+
+    #[test]
+    fn a_mode_entered_from_a_mode_names_the_chain() {
+        let groups = parse(
+            r#"
+        binding-mode "tools" { Z { enter-binding-mode "zoom"; } }
+        binding-mode "zoom" { Minus { magnify-out; } }
+        binds { Mod+H { enter-binding-mode "tools"; } }
+    "#,
+        )
+        .expect("kdl");
+        assert_eq!(groups[1].enter.as_deref(), Some("Mod+H, Z"));
+    }
+
+    #[test]
+    fn a_chain_is_followed_whatever_order_the_modes_come_in() {
+        let text = "binding-mode \"c\" {\n}\n\
+            binding-mode \"b\" {\n    C { enter-binding-mode \"c\"; }\n}\n\
+            binding-mode \"a\" {\n    B { enter-binding-mode \"b\"; }\n    C { enter-binding-mode \"a\"; }\n}\n\
+            binds {\n    Mod+A { enter-binding-mode \"a\"; }\n}\n";
+        let groups = groups(text);
+        let enter: Vec<_> = groups.iter().map(|g| g.enter.as_deref()).collect();
+        assert_eq!(
+            enter,
+            [Some("Mod+A, B, C"), Some("Mod+A, B"), Some("Mod+A"), None]
+        );
+    }
+
+    #[test]
+    fn a_direct_entry_wins_over_a_chain() {
+        let text = "binding-mode \"tools\" {\n    Z { enter-binding-mode \"zoom\"; }\n}\n\
+            binding-mode \"zoom\" {\n}\n\
+            binds {\n    Mod+H { enter-binding-mode \"tools\"; }\n    Mod+Z { enter-binding-mode \"zoom\"; }\n}\n";
+        assert_eq!(groups(text)[1].enter.as_deref(), Some("Mod+Z"));
+    }
+
+    #[test]
+    fn modes_that_only_enter_each_other_have_no_entry() {
+        let text = "binding-mode \"a\" {\n    B { enter-binding-mode \"b\"; }\n}\n\
+            binding-mode \"b\" {\n    A { enter-binding-mode \"a\"; }\n}\n";
+        let groups = groups(text);
+        assert_eq!(groups.len(), 2);
+        assert!(groups.iter().all(|g| g.enter.is_none()));
+    }
+
+    #[test]
+    fn a_long_chain_is_cut_to_the_chord_bound() {
+        let mut text = String::from("binds {\n    Mod+A { enter-binding-mode \"m0\"; }\n}\n");
+        for index in 0..MAX_GROUPS - 1 {
+            text.push_str(&format!(
+                "binding-mode \"m{index}\" {{\n    Shift+N {{ enter-binding-mode \"m{}\"; }}\n}}\n",
+                index + 1
+            ));
+        }
+        let groups = groups(&text);
+        let last = groups.last().and_then(|g| g.enter.as_deref());
+        assert_eq!(last.map(|e| e.chars().count()), Some(MAX_CHORD_UNITS));
     }
 
     #[test]

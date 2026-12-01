@@ -14,8 +14,9 @@ in [the handover note](docs/handover.md).
 
 ## User contract
 
-- The Island, the launcher, the banners, the tray and the shelf of minimized
-  windows are the shell's surfaces, with the wallpaper when its duty is on; a
+- The Island, the launcher, the banners, the tray, the shelf of minimized
+  windows and the keymap dot are the shell's surfaces, with the wallpaper when
+  its duty is on; a
   notification is the Island itself growing into a notice (older live ones wait
   as sheets under it), and the Island's page shows the newest one as a card;
   there is no dock, and the shelf is not one
@@ -179,6 +180,39 @@ in [the handover note](docs/handover.md).
   and [three blocks in its configuration](#the-shelf-in-niris-configuration).
   Without them the shelf shows boxes and comes out only from the corner, a drag
   or a minimize.
+- The keymap dot: while a niri binding mode is active, every output shows a
+  14 px blue dot at its bottom right (a `celestina-keymap` surface in the
+  Overlay layer, so a fullscreen window does not hide it, and so it appears in
+  screenshots and recordings). With no mode there is no surface. No setting
+  turns it off.
+  - The pointer in the 48 px square of that corner grows the dot into a card of
+    the mode's shortcuts; 150 ms after the pointer leaves the square and the
+    card, it shrinks back. The surface takes no keyboard, a row does nothing
+    when clicked, and clicks outside the square and the open card reach what is
+    below. The dot and the card leave when the mode ends.
+  - The header names the mode, in Spanish for `tools`, `apps`, `bubbles`,
+    `monitor`, `size`, `window` and `zoom` (the words are in `src/copy.rs`;
+    any other mode shows its own name), and the chord that enters it, as in
+    `Mod+H, Z` for a mode entered from another.
+  - The rows come from the configuration niri reads, in its order; keys with
+    the same description share a row. A bind's `hotkey-overlay-title` is its
+    description. Without one the shell says in Spanish what the actions it
+    knows do (moving between monitors, sizing and arranging columns and
+    windows, magnifying, minimizing, entering another mode), says
+    `"Abrir <name>"` for a `spawn`, with the desktop entry's name where one
+    matches the program, says only that a command runs for a `spawn-sh`, and
+    shows niri's own word for any other action. A script run through `spawn` needs a
+    title to read well. `hotkey-overlay-title=null` hides a bind. The
+    overview's Shortcuts tab uses the same descriptions.
+  - The footer says that Escape leaves the mode, unless the mode binds Escape
+    itself. Rows that do not fit the output give way to a last line that counts
+    them.
+  - An OSD placed bottom right shares the corner: whichever appeared later is
+    drawn over the other.
+  - It needs the niri fork's binding modes and
+    [two changes in its configuration](#the-keymap-dot-in-niris-configuration).
+    With niri's own indicator off and the shell not running, nothing shows
+    that a mode is active.
 - The lock duty (`duties.lock` in `~/.config/celestina/shell.json`) is on
   unless the file says `off`; it fails closed, so a value that is neither `on`
   nor `off` reads as off
@@ -267,7 +301,8 @@ launcher, and `notifications toggle` opens or closes the Notifications page and
 `notifications clear` also empties the history. `overview` opens a
 panel of the focused output's workspaces, with one preview of the output it
 opens on, taken once per opening and discarded on close; `shortcuts` opens the
-keybinds of niri's `config.kdl`, read once per opening. A right click on the
+keybinds of niri's `config.kdl`, read once per opening and described as the
+keymap dot's card describes them. A right click on the
 workspaces piece opens a menu of the output's windows; each tile shows a still
 picture of its window, taken once per opening through niri's per-window capture
 (the Melibea fork) and dropped when the menu goes, and keeps its icon where
@@ -347,6 +382,38 @@ minimize-drop-zone {
     corner "bottom-left"
     radius 200
     anchor x=20 y=-759 width=160 height=108
+}
+```
+
+<a id="the-keymap-dot-in-niris-configuration"></a>
+
+### The keymap dot in niri's configuration
+
+The [keymap dot](#user-contract) takes the place of the light niri's fork draws
+at both sides of the screens while a binding mode is active, so turn that off.
+Add `keymap` to the namespaces of the shell's glass rules, every rule that
+lists `panel` and `toasts`, so the card blurs what is really behind it:
+
+```kdl
+binding-mode-indicator {
+    off
+}
+
+layer-rule {
+    match namespace="^celestina-(panel|panel-menu|panel-child-menu|overlay|toasts|osd|keymap)$"
+
+    background-effect {
+        xray false
+    }
+}
+```
+
+A title names a bind whose action says nothing by itself, such as a script:
+
+```kdl
+binding-mode "tools" exit-on-action=true {
+    C hotkey-overlay-title="Copiar un color de la pantalla" { spawn "sh" "-c" "niri msg pick-color | wl-copy"; }
+    R hotkey-overlay-title="Grabar: empezar o detener" { spawn "selenita" "--record"; }
 }
 ```
 

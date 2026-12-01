@@ -12,13 +12,13 @@
 
 use std::ops::Range;
 
-use celestina_shell::keybinds::Bind;
 use celestina_shell::workspace_map::{map, Map, Window as MapWindow};
 
 use crate::{
     copy,
+    keymap::describe::{bind_label, unavailable_note, AppNames},
     providers::{
-        keybinds::{Keybinds, KeybindsUnavailable},
+        keybinds::Keybinds,
         niri::{NiriModel, Window},
     },
 };
@@ -138,22 +138,6 @@ pub enum ShortcutLine {
     Note(&'static str),
 }
 
-/// What a binding's row says it does: the owner's own title when there is
-/// one; for a `spawn` the Spanish "open" with the program's name, for a
-/// `spawn-sh` the Spanish "run a command"; otherwise niri's raw action token
-/// verbatim (`focus-column-left`), which is the config's word, not prose.
-#[must_use]
-pub fn bind_label(bind: &Bind) -> String {
-    if let Some(title) = &bind.title {
-        return title.clone();
-    }
-    match (bind.action.as_str(), bind.program.as_deref()) {
-        ("spawn", Some(program)) => copy::shortcuts_open_program(program),
-        ("spawn" | "spawn-sh", _) => copy::SHORTCUTS_RUN_COMMAND.to_owned(),
-        (action, _) => action.to_owned(),
-    }
-}
-
 /// The mode, the workspaces and the selection.
 #[derive(Debug, Default)]
 pub struct OverviewState {
@@ -163,6 +147,8 @@ pub struct OverviewState {
     output: String,
     /// The bindings, once read; `None` until the first answer arrives.
     keybinds: Option<Keybinds>,
+    /// The applications' names, which a binding that starts one is shown with.
+    apps: AppNames,
     /// The first Shortcuts row shown.
     scroll: usize,
     /// How many Shortcuts rows fit the body, set by the view's host.
@@ -218,6 +204,15 @@ impl OverviewState {
         true
     }
 
+    /// Hands the state the applications' names; returns whether they changed.
+    pub fn set_app_names(&mut self, apps: AppNames) -> bool {
+        if self.apps == apps {
+            return false;
+        }
+        self.apps = apps;
+        true
+    }
+
     /// The bindings, when they were read.
     #[must_use]
     pub fn keybinds(&self) -> Option<&Keybinds> {
@@ -231,12 +226,9 @@ impl OverviewState {
     pub fn shortcut_lines(&self) -> Vec<ShortcutLine> {
         match &self.keybinds {
             None => Vec::new(),
-            Some(Keybinds::Unavailable(why)) => vec![ShortcutLine::Note(match why {
-                KeybindsUnavailable::Missing => copy::SHORTCUTS_MISSING,
-                KeybindsUnavailable::Unreadable => copy::SHORTCUTS_UNREADABLE,
-                KeybindsUnavailable::TooLarge => copy::SHORTCUTS_TOO_LARGE,
-                KeybindsUnavailable::Invalid => copy::SHORTCUTS_INVALID,
-            })],
+            Some(Keybinds::Unavailable(why)) => {
+                vec![ShortcutLine::Note(unavailable_note(*why))]
+            }
             Some(Keybinds::Groups(groups)) => {
                 let groups: Vec<_> = groups.iter().filter(|g| !g.binds.is_empty()).collect();
                 if groups.is_empty() {
@@ -250,7 +242,7 @@ impl OverviewState {
                     }));
                     lines.extend(group.binds.iter().map(|b| ShortcutLine::Bind {
                         chord: b.chord.clone(),
-                        label: bind_label(b),
+                        label: bind_label(b, &self.apps),
                     }));
                 }
                 lines
@@ -597,7 +589,11 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod tests {
+    use celestina_core::desktop_entry::DesktopEntry;
+    use celestina_shell::keybinds::Bind;
+
     use super::{fixtures::*, *};
+    use crate::providers::keybinds::KeybindsUnavailable;
 
     fn at(workspace: usize, column: usize, row: usize) -> Selection {
         Selection {
@@ -768,6 +764,7 @@ mod tests {
                         title: None,
                         action: format!("do-{i}"),
                         program: None,
+                        args: Vec::new(),
                     })
                     .collect(),
             },
@@ -779,6 +776,7 @@ mod tests {
                     title: None,
                     action: "switch-preset-column-width".to_owned(),
                     program: None,
+                    args: Vec::new(),
                 }],
             },
         ])
@@ -803,33 +801,46 @@ mod tests {
     }
 
     #[test]
-    fn a_row_shows_the_title_else_spanish_for_spawns_else_the_raw_token() {
-        let bind = |title: Option<&str>, action: &str, program: Option<&str>| Bind {
+    fn a_row_says_what_the_shared_descriptions_say() {
+        use celestina_shell::keybinds::BindGroup;
+        let bind = |action: &str, program: Option<&str>| Bind {
             chord: "Mod+X".to_owned(),
-            title: title.map(str::to_owned),
+            title: None,
             action: action.to_owned(),
             program: program.map(str::to_owned),
+            args: program.map(str::to_owned).into_iter().collect(),
         };
+        let mut s = OverviewState::new(&model(), "DP-1");
+        s.set_keybinds(Keybinds::Groups(vec![BindGroup {
+            name: None,
+            enter: None,
+            binds: vec![bind("spawn", Some("grafita")), bind("magnify-in", None)],
+        }]));
+        let labels = |s: &OverviewState| -> Vec<String> {
+            s.shortcut_lines()
+                .into_iter()
+                .filter_map(|line| match line {
+                    ShortcutLine::Bind { label, .. } => Some(label),
+                    ShortcutLine::Heading(_) | ShortcutLine::Note(_) => None,
+                })
+                .collect()
+        };
+        let phrase = copy::bind_phrase("magnify-in").expect("a known action");
         assert_eq!(
-            bind_label(&bind(Some("My own title"), "spawn", Some("kitty"))),
-            "My own title"
+            labels(&s),
+            [copy::shortcuts_open_program("grafita"), phrase.to_owned()]
         );
+        let apps = AppNames::from_entries(&[DesktopEntry {
+            id: "org.celestina.Grafita.desktop".to_owned(),
+            name: "Grafita".to_owned(),
+            exec: "grafita %u".to_owned(),
+            ..DesktopEntry::default()
+        }]);
+        assert!(s.set_app_names(apps.clone()));
+        assert!(!s.set_app_names(apps), "the same names change nothing");
         assert_eq!(
-            bind_label(&bind(None, "spawn", Some("kitty"))),
-            copy::shortcuts_open_program("kitty")
-        );
-        assert_eq!(
-            bind_label(&bind(None, "spawn", None)),
-            copy::SHORTCUTS_RUN_COMMAND
-        );
-        assert_eq!(
-            bind_label(&bind(None, "spawn-sh", None)),
-            copy::SHORTCUTS_RUN_COMMAND
-        );
-        assert_eq!(
-            bind_label(&bind(None, "focus-column-left", None)),
-            "focus-column-left",
-            "the raw token, never made into English prose"
+            labels(&s),
+            [copy::shortcuts_open_program("Grafita"), phrase.to_owned()]
         );
     }
 

@@ -862,6 +862,7 @@ mod tests {
                     title: None,
                     action: format!("do-{i}"),
                     program: None,
+                    args: Vec::new(),
                 })
                 .collect(),
         }])

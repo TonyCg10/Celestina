@@ -54,6 +54,7 @@ use crate::{
         pages::{tray::TrayList, NameOwner},
         Island, IslandAction, Shared,
     },
+    keymap::{self, describe::AppNames, Keymaps},
     launcher::{self, usage::Usage, Launcher, LauncherAction, Switch},
     lock::{LockHandle, LockMessage},
     media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
@@ -778,6 +779,14 @@ pub struct App {
     /// Where the open menu leaves the row chosen in it.
     menu_choice: ChoiceSlot,
     model: Option<NiriModel>,
+    /// The active binding mode of the author's niri; `None` when there is
+    /// none (CEL-D-033).
+    binding_mode: Option<String>,
+    /// The keymap dot of each output while a binding mode is active
+    /// (CEL-D-033).
+    keymaps: Keymaps,
+    /// The reader of the keymap's binds started last, kept until the next.
+    keymap_reader: Option<crate::providers::Worker>,
     /// Who holds the bus names the Notifications and Tray pages depend on;
     /// nobody until the owner detection of CEL-1-F / CEL-1-G fills it.
     owners: NameOwner,
@@ -789,6 +798,8 @@ pub struct App {
     launcher: Option<Launcher>,
     /// The session's applications, from the desktop index's worker.
     index: Vec<DesktopEntry>,
+    /// Their names as a binding's row calls them, made once per index.
+    app_names: AppNames,
     /// The applications launched last, which the ranking lifts.
     usage: Usage,
     /// The loop's own sender, set once the loop runs: the launcher's close
@@ -932,11 +943,15 @@ impl App {
             settings,
             menu_choice: ChoiceSlot::default(),
             model: None,
+            binding_mode: None,
+            keymaps: Keymaps::default(),
+            keymap_reader: None,
             owners: NameOwner::default(),
             keyboard: None,
             niri,
             launcher: None,
             index: Vec::new(),
+            app_names: AppNames::default(),
             usage: Usage::default(),
             sender: Rc::new(OnceCell::new()),
             notifications: NotificationsState::new(notifications),
@@ -1363,6 +1378,82 @@ impl App {
     fn post_shelf_redraw(&self, surfaces: Vec<SurfaceId>) {
         if !surfaces.is_empty() {
             self.post(Message::ShelfRedraw(surfaces));
+        }
+    }
+
+    /// The keymap dots follow niri's binding mode.
+    fn keymaps_follow(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        // A surface the compositor closed is made again.
+        self.keymaps.prune(|surface| ctl.surface(surface).is_some());
+        let mode = self.binding_mode.clone();
+        let outcome = self.keymaps.set_mode(mode, Instant::now());
+        self.apply_keymap(outcome, ctl);
+    }
+
+    /// Carries out what the keymap asked for.
+    fn apply_keymap(&mut self, outcome: keymap::Outcome, ctl: &mut RuntimeCtl<'_>) {
+        // Every field is named: a new one cannot be left out unnoticed.
+        let keymap::Outcome {
+            create,
+            destroy,
+            load,
+            redraw,
+        } = outcome;
+        for surface in destroy {
+            ctl.destroy_surface(surface);
+        }
+        if create {
+            for info in self.outputs.clone() {
+                if !self.keymaps.has_output(info.id) {
+                    self.create_keymap(&info, ctl);
+                }
+            }
+        }
+        if let Some(generation) = load {
+            self.load_keymap(generation, ctl);
+        }
+        Self::redraw_surfaces(ctl, &redraw);
+    }
+
+    /// The keymap surface of `info`'s output.
+    fn create_keymap(&mut self, info: &celestina_wayland::OutputInfo, ctl: &mut RuntimeCtl<'_>) {
+        let spec = keymap::surface::spec(info.id, info.logical_size.1 as f32);
+        match ctl.create_layer_surface(spec) {
+            Ok(surface) => self.keymaps.add(info.id, surface),
+            Err(err) => tracing::warn!(output = %info.name, %err, "no keymap on this output"),
+        }
+    }
+
+    /// Reads the niri config's bindings off the loop's thread for the keymap's
+    /// `generation`. A reader still at work is cancelled and joined off the
+    /// loop's thread too. When none can start, the card says the configuration
+    /// cannot be read.
+    fn load_keymap(&mut self, generation: u64, ctl: &mut RuntimeCtl<'_>) {
+        let started = match self.sender.get() {
+            Some(sender) => {
+                crate::providers::keybinds::spawn_load_with(None, sender.clone(), move |keybinds| {
+                    Message::KeymapLoaded {
+                        generation,
+                        keybinds,
+                    }
+                })
+            }
+            None => Err(std::io::Error::other("the loop cannot be reached")),
+        };
+        match started {
+            Ok(worker) => {
+                if let Some(old) = self.keymap_reader.replace(worker) {
+                    drop(crate::providers::Reaper::spawn("keymap", move || drop(old)));
+                }
+            }
+            Err(err) => {
+                tracing::warn!(%err, "keymap: the bindings could not be read");
+                let unreadable = crate::providers::keybinds::Keybinds::Unavailable(
+                    crate::providers::keybinds::KeybindsUnavailable::Unreadable,
+                );
+                let outcome = self.keymaps.loaded(generation, unreadable, &self.app_names);
+                Self::redraw_surfaces(ctl, &outcome.redraw);
+            }
         }
     }
 
@@ -3454,6 +3545,7 @@ impl App {
             self.model.as_ref().unwrap_or(&empty),
         );
         open.set_mode(mode);
+        open.set_app_names(self.app_names.clone());
         if let Some(mut s) = ctl.surface(surface) {
             open.opened(&mut s);
         }
@@ -3875,6 +3967,10 @@ impl Shell for App {
                 }
                 self.output_added(&info, ctl);
                 self.sync_shelves(self.settings.current().duties.bubbles == Duty::On, ctl);
+                // A binding mode may be active already.
+                if self.keymaps.output_added(info.id) {
+                    self.create_keymap(&info, ctl);
+                }
                 self.wallpapers.output_added(
                     &info,
                     self.settings.current(),
@@ -3905,6 +4001,14 @@ impl Shell for App {
                 let outcome =
                     self.ask_shelves(|shelves, cx| shelves.output_changed(&info, bar_top, cx));
                 self.apply_shelf(outcome, ctl);
+                // The keymap surface is as tall as its output allows.
+                if let Some(surface) = self.keymaps.surface_on(info.id) {
+                    if let Some(mut surface) = ctl.surface(surface) {
+                        let height = info.logical_size.1 as f32;
+                        surface.set_layer_size(keymap::surface::spec(info.id, height).size);
+                        surface.request_redraw();
+                    }
+                }
                 self.osds.output_changed(&info);
                 self.wallpapers.output_changed(
                     &info,
@@ -3981,6 +4085,8 @@ impl Shell for App {
                 // Its surface went with the output.
                 let outcome = self.shelves.remove_output(output);
                 self.apply_shelf(outcome, ctl);
+                // And its keymap surface.
+                self.keymaps.remove_output(output);
                 let gone = self.islands.remove_output(output);
                 if self.keyboard.is_some_and(|k| gone.contains(&k)) {
                     self.keyboard = None;
@@ -4153,6 +4259,22 @@ impl Shell for App {
             self.settle_window_shots();
             return;
         }
+        if self.keymaps.owns(cx.surface) {
+            match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+                Some(Ok(mut painter)) => {
+                    let reduced = self.appearance.reduced_motion;
+                    // A frame cannot destroy its own surface.
+                    for surface in self.keymaps.frame(cx, &mut painter, reduced).destroy {
+                        self.post(Message::KeymapGone(surface));
+                    }
+                }
+                _ => {
+                    tracing::warn!("the painter is in use; the keymap's frame is skipped");
+                    cx.ctl.request_redraw();
+                }
+            }
+            return;
+        }
         if self
             .banners
             .as_ref()
@@ -4240,6 +4362,14 @@ impl Shell for App {
             // never reaches the window under it.
             if catcher::closes(&ev) {
                 self.post(Message::CatcherPress(surface));
+            }
+            return;
+        }
+        if self.keymaps.owns(surface) {
+            // The keymap's pointer never reaches the Island.
+            let outcome = self.keymaps.input(surface, &ev, Instant::now());
+            if outcome.redraw.contains(&surface) {
+                ctl.request_redraw();
             }
             return;
         }
@@ -4382,6 +4512,7 @@ impl Shell for App {
                 // A new theme or text size draws every shelf that shows
                 // something.
                 self.shelves_follow(ctl);
+                Self::redraw_surfaces(ctl, &self.keymaps.surfaces());
             }
             Message::NiriRequestRefused(request) => self.refused(request),
             Message::Command(verb) => {
@@ -4406,8 +4537,19 @@ impl Shell for App {
             Message::DesktopIndex(entries) => {
                 tracing::info!(entries = entries.len(), "desktop index received");
                 self.index = entries;
+                self.app_names = AppNames::from_entries(&self.index);
+                // A binding mode may be showing its card already.
+                let outcome = self.keymaps.set_app_names(&self.app_names);
+                self.apply_keymap(outcome, ctl);
                 if let Some(open) = self.launcher.as_mut() {
                     if open.set_index(&self.index) {
+                        if let Some(mut surface) = ctl.surface(open.surface()) {
+                            surface.request_redraw();
+                        }
+                    }
+                }
+                if let Some(open) = self.overview.panel.as_mut() {
+                    if open.set_app_names(self.app_names.clone()) {
                         if let Some(mut surface) = ctl.surface(open.surface()) {
                             surface.request_redraw();
                         }
@@ -4584,6 +4726,17 @@ impl Shell for App {
                 generation,
                 keybinds,
             } => self.overview_keybinds_loaded(generation, keybinds, ctl),
+            Message::KeymapLoaded {
+                generation,
+                keybinds,
+            } => {
+                let outcome = self.keymaps.loaded(generation, keybinds, &self.app_names);
+                self.apply_keymap(outcome, ctl);
+            }
+            Message::KeymapGone(surface) => {
+                let outcome = self.keymaps.gone(surface);
+                self.apply_keymap(outcome, ctl);
+            }
             Message::OverviewClosed { surface } => ctl.destroy_surface(surface),
             Message::SyncCatchers => self.sync_catchers(ctl),
             Message::CatcherPress(surface) => self.catcher_pressed(surface, ctl),
@@ -4595,6 +4748,13 @@ impl Shell for App {
             Message::NiriMove(event) => {
                 let outcome = self.ask_shelves(|shelves, cx| shelves.moved(&event, cx));
                 self.apply_shelf(outcome, ctl);
+            }
+            Message::NiriMode(mode) => {
+                if mode != self.binding_mode {
+                    tracing::debug!(?mode, "niri: the binding mode changed");
+                    self.binding_mode = mode;
+                    self.keymaps_follow(ctl);
+                }
             }
             Message::OverviewCaptureTimeout(generation) => {
                 let steps = self.overview.flow.timeout(generation);

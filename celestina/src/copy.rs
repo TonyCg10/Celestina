@@ -1243,8 +1243,8 @@ pub const SHORTCUTS_EMPTY: &str = "La configuración no define ningún atajo";
 /// title ("Run a command").
 pub const SHORTCUTS_RUN_COMMAND: &str = "Ejecutar un comando";
 
-/// What a shortcut that starts `program` does, when its owner gave it no
-/// title ("Open kitty").
+/// What a shortcut that starts a program does, when its owner gave it no
+/// title ("Open kitty"): the application's name, or the program's.
 #[must_use]
 pub fn shortcuts_open_program(program: &str) -> String {
     format!("Abrir {program}")
@@ -1258,6 +1258,131 @@ pub fn shortcuts_mode_heading(name: &str, enter: Option<&str>) -> String {
         Some(chord) => format!("Modo «{name}», se activa con {chord}"),
         None => format!("Modo «{name}»"),
     }
+}
+
+// What a binding does, said by the shell for a bind its owner gave no title,
+// and the names of the keymap's maps and keys (CEL-D-033).
+
+/// What the niri action `action` does, for the actions that take no argument
+/// the words depend on; `None` for an action the shell has no words for.
+#[must_use]
+pub fn bind_phrase(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "focus-monitor-left" => "Ir al monitor izquierdo",
+        "focus-monitor-down" => "Ir al monitor de abajo",
+        "focus-monitor-up" => "Ir al monitor de arriba",
+        "focus-monitor-right" => "Ir al monitor derecho",
+        "move-column-to-monitor-left" => "Llevar la columna a la izquierda",
+        "move-column-to-monitor-down" => "Llevar la columna abajo",
+        "move-column-to-monitor-up" => "Llevar la columna arriba",
+        "move-column-to-monitor-right" => "Llevar la columna a la derecha",
+        "switch-preset-column-width" => "Cambiar ancho prefijado",
+        "switch-preset-window-height" => "Cambiar alto prefijado",
+        "reset-window-height" => "Restablecer el alto",
+        "maximize-column" => "Maximizar la columna",
+        "expand-column-to-available-width" => "Ocupar el ancho libre",
+        "center-column" => "Centrar la columna",
+        "center-visible-columns" => "Centrar las columnas visibles",
+        "consume-or-expel-window-left" => "Meter o sacar por la izquierda",
+        "consume-or-expel-window-right" => "Meter o sacar por la derecha",
+        "consume-window-into-column" => "Meter ventana en la columna",
+        "expel-window-from-column" => "Sacar ventana de la columna",
+        "toggle-window-floating" => "Alternar flotante",
+        "switch-focus-between-floating-and-tiling" => "Foco entre flotante y mosaico",
+        "toggle-column-tabbed-display" => "Columna en pestañas",
+        "magnify-in" => "Ampliar",
+        "magnify-out" => "Reducir",
+        "magnify-reset" => "Tamaño normal",
+        "minimize-window" => "Minimizar la ventana",
+        _ => return None,
+    })
+}
+
+/// `set-column-width` with a signed percentage ("Width +10 %"); the minus is
+/// the typographic one.
+#[must_use]
+pub fn bind_column_width_step(grows: bool, percent: &str) -> String {
+    format!("Ancho {}{percent} %", step_sign(grows))
+}
+
+/// `set-window-height` with a signed percentage ("Height +10 %").
+#[must_use]
+pub fn bind_window_height_step(grows: bool, percent: &str) -> String {
+    format!("Alto {}{percent} %", step_sign(grows))
+}
+
+fn step_sign(grows: bool) -> char {
+    if grows {
+        '+'
+    } else {
+        '\u{2212}'
+    }
+}
+
+/// `set-column-width` with any other argument ("Change the width").
+pub const BIND_SET_COLUMN_WIDTH: &str = "Cambiar el ancho";
+/// `set-window-height` with any other argument ("Change the height").
+pub const BIND_SET_WINDOW_HEIGHT: &str = "Cambiar el alto";
+
+/// A bind that enters the binding mode whose name is `map` ("Go to the map
+/// Zoom").
+#[must_use]
+pub fn bind_enter_mode(map: &str) -> String {
+    format!("Pasar al mapa {map}")
+}
+
+/// The name of a binding mode the shell knows; `None` for any other, which
+/// shows its own name.
+#[must_use]
+pub fn keymap_mode_name(mode: &str) -> Option<&'static str> {
+    Some(match mode {
+        "tools" => "Herramientas",
+        "apps" => "Aplicaciones",
+        "bubbles" => "Minimizadas",
+        "monitor" => "Monitores",
+        "size" => "Tamaño",
+        "window" => "Ventanas",
+        "zoom" => "Lupa",
+        _ => return None,
+    })
+}
+
+/// How a key niri names is written on its chip; `None` for any other, which is
+/// written as the configuration has it.
+#[must_use]
+pub fn key_word(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "Left" => "←",
+        "Right" => "→",
+        "Up" => "↑",
+        "Down" => "↓",
+        "Shift" => "Mayús",
+        "Comma" => ",",
+        "Period" => ".",
+        "Equal" => "=",
+        "Minus" => "-",
+        "KP_Add" => "Num +",
+        "KP_Subtract" => "Num \u{2212}",
+        "WheelScrollUp" => "Rueda ↑",
+        "WheelScrollDown" => "Rueda ↓",
+        "Return" => "Intro",
+        "Space" => "Espacio",
+        "Escape" => "Esc",
+        _ => return None,
+    })
+}
+
+/// The keymap card of a map with no shortcuts ("This map defines no
+/// shortcuts").
+pub const KEYMAP_EMPTY: &str = "Este mapa no define atajos";
+
+/// The keymap card's footer, beside the Escape key ("Leave the map").
+pub const KEYMAP_EXIT: &str = "Salir del mapa";
+
+/// The keymap card's last line when `n` rows did not fit ("+3 more").
+#[must_use]
+pub fn keymap_more(n: usize) -> String {
+    format!("+{n} más")
 }
 
 /// The Session piece's accessible name.
@@ -1313,6 +1438,160 @@ mod tests {
                 overview_workspace_name("web", n),
                 format!("web, {}", window_count(n))
             );
+        }
+    }
+
+    /// One bind, as the configuration's reader would hand it over.
+    fn bound(action: &str, args: &[&str]) -> String {
+        let bind = celestina_shell::keybinds::Bind {
+            chord: "X".to_owned(),
+            title: None,
+            action: action.to_owned(),
+            program: (action == "spawn")
+                .then(|| args.first().map(|program| (*program).to_owned()))
+                .flatten(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        };
+        crate::keymap::describe::bind_label(&bind, &crate::keymap::describe::AppNames::default())
+    }
+
+    #[test]
+    fn every_action_of_the_phrase_table_has_its_words() {
+        let table: [(&str, &[&str], &str); 38] = [
+            ("focus-monitor-left", &[], "Ir al monitor izquierdo"),
+            ("focus-monitor-down", &[], "Ir al monitor de abajo"),
+            ("focus-monitor-up", &[], "Ir al monitor de arriba"),
+            ("focus-monitor-right", &[], "Ir al monitor derecho"),
+            (
+                "move-column-to-monitor-left",
+                &[],
+                "Llevar la columna a la izquierda",
+            ),
+            (
+                "move-column-to-monitor-down",
+                &[],
+                "Llevar la columna abajo",
+            ),
+            ("move-column-to-monitor-up", &[], "Llevar la columna arriba"),
+            (
+                "move-column-to-monitor-right",
+                &[],
+                "Llevar la columna a la derecha",
+            ),
+            ("switch-preset-column-width", &[], "Cambiar ancho prefijado"),
+            ("switch-preset-window-height", &[], "Cambiar alto prefijado"),
+            ("reset-window-height", &[], "Restablecer el alto"),
+            ("set-column-width", &["+10%"], "Ancho +10 %"),
+            ("set-column-width", &["-10%"], "Ancho \u{2212}10 %"),
+            ("set-column-width", &["800"], "Cambiar el ancho"),
+            ("set-window-height", &["+10%"], "Alto +10 %"),
+            ("set-window-height", &["-10%"], "Alto \u{2212}10 %"),
+            ("set-window-height", &["800"], "Cambiar el alto"),
+            ("maximize-column", &[], "Maximizar la columna"),
+            (
+                "expand-column-to-available-width",
+                &[],
+                "Ocupar el ancho libre",
+            ),
+            ("center-column", &[], "Centrar la columna"),
+            (
+                "center-visible-columns",
+                &[],
+                "Centrar las columnas visibles",
+            ),
+            (
+                "consume-or-expel-window-left",
+                &[],
+                "Meter o sacar por la izquierda",
+            ),
+            (
+                "consume-or-expel-window-right",
+                &[],
+                "Meter o sacar por la derecha",
+            ),
+            (
+                "consume-window-into-column",
+                &[],
+                "Meter ventana en la columna",
+            ),
+            (
+                "expel-window-from-column",
+                &[],
+                "Sacar ventana de la columna",
+            ),
+            ("toggle-window-floating", &[], "Alternar flotante"),
+            (
+                "switch-focus-between-floating-and-tiling",
+                &[],
+                "Foco entre flotante y mosaico",
+            ),
+            ("toggle-column-tabbed-display", &[], "Columna en pestañas"),
+            ("magnify-in", &[], "Ampliar"),
+            ("magnify-out", &[], "Reducir"),
+            ("magnify-reset", &[], "Tamaño normal"),
+            ("minimize-window", &[], "Minimizar la ventana"),
+            ("enter-binding-mode", &["zoom"], "Pasar al mapa Lupa"),
+            ("enter-binding-mode", &["games"], "Pasar al mapa games"),
+            ("spawn", &["kitty"], "Abrir kitty"),
+            ("spawn-sh", &["true"], "Ejecutar un comando"),
+            ("focus-column-left", &[], "focus-column-left"),
+            ("quit", &[], "quit"),
+        ];
+        for (action, args, words) in table {
+            assert_eq!(bound(action, args), words, "{action} {args:?}");
+        }
+    }
+
+    #[test]
+    fn every_map_has_its_name() {
+        use crate::keymap::describe::mode_name;
+        let names: Vec<String> = [
+            "tools", "apps", "bubbles", "monitor", "size", "window", "zoom", "games",
+        ]
+        .into_iter()
+        .map(mode_name)
+        .collect();
+        assert_eq!(
+            names,
+            [
+                "Herramientas",
+                "Aplicaciones",
+                "Minimizadas",
+                "Monitores",
+                "Tamaño",
+                "Ventanas",
+                "Lupa",
+                "games",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_chord_is_its_keys_words_joined_by_a_space() {
+        use crate::keymap::describe::chord_label;
+        for (chord, words) in [
+            ("Left", "←"),
+            ("Right", "→"),
+            ("Up", "↑"),
+            ("Down", "↓"),
+            ("Shift", "Mayús"),
+            ("Comma", ","),
+            ("Period", "."),
+            ("Equal", "="),
+            ("Minus", "-"),
+            ("KP_Add", "Num +"),
+            ("KP_Subtract", "Num \u{2212}"),
+            ("WheelScrollUp", "Rueda ↑"),
+            ("WheelScrollDown", "Rueda ↓"),
+            ("Return", "Intro"),
+            ("Space", "Espacio"),
+            ("Escape", "Esc"),
+            ("Q", "Q"),
+            ("Shift+Left", "Mayús ←"),
+            ("Ctrl+KP_Subtract", "Ctrl Num \u{2212}"),
+            ("Mod+Shift+Comma", "Mod Mayús ,"),
+        ] {
+            assert_eq!(chord_label(chord), words, "{chord}");
         }
     }
 

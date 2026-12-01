@@ -757,8 +757,8 @@ fn statements_of(text: &str) -> Vec<String> {
 
 /// `scripts/smoke.sh` plus every `*.sh` of `scripts/smoke/`, sorted, as
 /// (path relative to `scripts/`, text). Fails when the phase directory is
-/// missing or holds fewer than the 15 files of the layout (`common.sh` and
-/// the 14 phases).
+/// missing or holds fewer than the 16 files of the layout (`common.sh` and
+/// the 15 phases).
 fn smoke_sources() -> Vec<(String, String)> {
     let dir = scripts().join("smoke");
     let entries = fs::read_dir(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
@@ -773,8 +773,8 @@ fn smoke_sources() -> Vec<(String, String)> {
         })
         .collect();
     assert!(
-        found.len() >= 15,
-        "scripts/smoke/ holds {} .sh files; the layout needs common.sh and 14 phases",
+        found.len() >= 16,
+        "scripts/smoke/ holds {} .sh files; the layout needs common.sh and 15 phases",
         found.len()
     );
     let driver = scripts().join("smoke.sh");
@@ -943,7 +943,7 @@ fn only_the_outer_drivers_take_the_lock() {
     );
 }
 
-const PHASES: [&str; 14] = [
+const PHASES: [&str; 15] = [
     "notify",
     "launcher",
     "bar",
@@ -953,6 +953,7 @@ const PHASES: [&str; 14] = [
     "clipboard",
     "connectivity",
     "osd",
+    "keymap",
     "phone",
     "media",
     "overview",
@@ -1059,7 +1060,9 @@ fn every_listed_phase_has_its_file() {
             file
         })
         .collect();
+    // What the phases share, and the virtual pointer `keymap.sh` drives.
     expected.push("common.sh".to_owned());
+    expected.push("vptr.py".to_owned());
     expected.sort();
     let dir = scripts().join("smoke");
     let mut present: Vec<String> = fs::read_dir(&dir)

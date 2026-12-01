@@ -320,8 +320,8 @@ fn keys_of(object: &str) -> Vec<String> {
 
 /// `scripts/smoke.sh` plus every `*.sh` of `scripts/smoke/`, sorted, as
 /// (path relative to `scripts/`, text). Fails when the phase directory is
-/// missing or holds fewer than the 15 files of the layout (`common.sh` and
-/// the 14 phases).
+/// missing or holds fewer than the 16 files of the layout (`common.sh` and
+/// the 15 phases).
 fn smoke_sources() -> Vec<(String, String)> {
     let all = scripts();
     let mut found: Vec<(String, String)> = all
@@ -336,8 +336,8 @@ fn smoke_sources() -> Vec<(String, String)> {
         .filter(|(n, _)| n.starts_with("smoke/"))
         .count();
     assert!(
-        phase_files >= 15,
-        "scripts/smoke/ holds {phase_files} .sh files; the layout needs common.sh and 14 phases"
+        phase_files >= 16,
+        "scripts/smoke/ holds {phase_files} .sh files; the layout needs common.sh and 15 phases"
     );
     assert!(found.iter().any(|(n, _)| n == "smoke.sh"), "smoke.sh");
     found

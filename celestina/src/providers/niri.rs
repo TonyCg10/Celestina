@@ -14,20 +14,21 @@
 //!   Each line is parsed on its own ([`parse_event`]) rather than through
 //!   `niri_ipc::socket::Socket::read_events`, because the author's patched
 //!   niri emits events newer than niri-ipc 26.4.0 (`MinimizedWindowsChanged`,
-//!   the interactive move events, the shelf event). A variant unknown to
-//!   niri-ipc is first tried as a move event ([`parse_move_event`]), then as
-//!   the shelf event ([`parse_shelf_event`]): one that reads is published at
-//!   once as [`StreamNews::Move`] or [`StreamNews::Shelf`], neither coalesced
-//!   nor logged.
-//!   Any other unknown variant, a malformed move or shelf line included, is logged
+//!   the interactive move events, the shelf event, the binding mode event). A
+//!   variant unknown to niri-ipc is first tried as a move event
+//!   ([`parse_move_event`]), then as the shelf event ([`parse_shelf_event`]),
+//!   then as the binding mode event ([`parse_mode_event`]): one that reads is
+//!   published at once as [`StreamNews::Move`], [`StreamNews::Shelf`] or
+//!   [`StreamNews::Mode`], none coalesced nor logged.
+//!   Any other unknown variant, a malformed line of those three included, is logged
 //!   once per name and skipped, and the stream continues. A line that is
 //!   complete JSON but does not decode is logged once per name and skipped
 //!   too. Only a closed connection (which is also what a truncated line
 //!   means) or a failure to connect ends the session; the worker then
 //!   publishes [`MoveEvent::Lost`] if a move was in flight,
-//!   [`ShelfEvent::Lost`] if a shelf event was seen and an empty
-//!   model, so the Island shows its fallback, and reconnects after one
-//!   second.
+//!   [`ShelfEvent::Lost`] if a shelf event was seen, "no mode" if a binding
+//!   mode was active and an empty model, so the Island shows its fallback,
+//!   and reconnects after one second.
 //! - **requests** — takes [`NiriRequest`]s from a queue of [`REQUEST_QUEUE`]
 //!   and writes each as one hand-built line over a short-lived socket of its
 //!   own, then reads one bounded reply line ([`exchange`]). A typed request is
@@ -60,6 +61,7 @@ use niri_ipc::state::{EventStreamState, EventStreamStatePart};
 use niri_ipc::{Action, Event, Reply, Request, Response, WorkspaceReferenceArg};
 
 use crate::message::Message;
+use crate::providers::niri_mode::parse_mode_event;
 use crate::providers::niri_move::{parse_move_event, MoveEvent};
 use crate::providers::niri_shelf::{parse_shelf_event, ShelfEvent};
 use crate::providers::Worker;
@@ -697,8 +699,8 @@ pub(super) fn read_line_bounded(
 
 /// Starts the stream worker and the request worker.
 ///
-/// The stream worker publishes [`Message::Niri`] and [`Message::NiriMove`]
-/// through `sender`; the returned [`NiriProvider`] queues requests for the
+/// The stream worker publishes [`Message::Niri`], [`Message::NiriMove`],
+/// [`Message::NiriShelf`] and [`Message::NiriMode`] through `sender`; the returned [`NiriProvider`] queues requests for the
 /// request worker. When `shutdown` is raised the stream worker stops within a
 /// quarter second and the request worker once its current request (if any)
 /// has returned; the stream worker also stops when the loop stops receiving,
@@ -720,6 +722,7 @@ pub fn spawn(
                 StreamNews::Model(model) => Message::Niri(model),
                 StreamNews::Move(event) => Message::NiriMove(event),
                 StreamNews::Shelf(event) => Message::NiriShelf(event),
+                StreamNews::Mode(mode) => Message::NiriMode(mode),
             };
             sender.send(message).is_ok()
         };
@@ -734,12 +737,15 @@ pub fn spawn(
 }
 
 /// What the stream worker hands its sink: the reduced state, coalesced, or
-/// one interactive move event or one shelf event of the author's niri, at once.
+/// one interactive move event, shelf event or binding mode of the author's
+/// niri, at once.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamNews {
     Model(NiriModel),
     Move(MoveEvent),
     Shelf(ShelfEvent),
+    /// The active binding mode; `None` when there is none.
+    Mode(Option<String>),
 }
 
 /// What a session had in flight when it ended.
@@ -749,6 +755,8 @@ struct InFlight {
     moving: bool,
     /// A shelf event was published.
     shelf: bool,
+    /// The last binding mode published was one, not "none".
+    mode: bool,
 }
 
 /// Why a session ended without an error.
@@ -760,9 +768,9 @@ enum Ended {
 
 /// Runs sessions against the socket at `path` until shutdown or until the
 /// loop is gone, withdrawing the model whenever a session that published one
-/// ends (after [`MoveEvent::Lost`] when it ended mid-move and [`ShelfEvent::Lost`]
-/// when it had published a shelf event), and reconnecting
-/// after [`RECONNECT_DELAY`].
+/// ends (after [`MoveEvent::Lost`] when it ended mid-move, [`ShelfEvent::Lost`]
+/// when it had published a shelf event and "no mode" when it ended during a
+/// binding mode), and reconnecting after [`RECONNECT_DELAY`].
 ///
 /// A panic inside a session (a reducer `expect` not caught by
 /// [`check_applicable`]) is caught here and handled as a failed session, so
@@ -809,6 +817,9 @@ fn stream_worker(
         if in_flight.shelf && !publish(StreamNews::Shelf(ShelfEvent::Lost)) {
             return;
         }
+        if in_flight.mode && !publish(StreamNews::Mode(None)) {
+            return;
+        }
         if published && !publish(StreamNews::Model(NiriModel::default())) {
             return;
         }
@@ -852,10 +863,11 @@ fn millis_since(start: Instant) -> u64 {
 
 /// One connection to the socket at `path`, from the handshake until it ends.
 ///
-/// Every changed model, move event and shelf event goes to `publish`, which answers
-/// `false` once the loop is gone; `published` records whether a model went
-/// out and `in_flight` what else is owed (a move not ended, a shelf event
-/// seen), so the caller can withdraw all when the connection is lost.
+/// Every changed model, move event, shelf event and binding mode goes to
+/// `publish`, which answers `false` once the loop is gone; `published` records
+/// whether a model went out and `in_flight` what else is owed (a move not
+/// ended, a shelf event seen, a binding mode not left), so the caller can
+/// withdraw all when the connection is lost.
 fn session(
     path: Option<&Path>,
     publish: &mut dyn FnMut(StreamNews) -> bool,
@@ -950,6 +962,11 @@ fn session(
                 } else if let Some(event) = parse_shelf_event(text) {
                     in_flight.shelf = true;
                     if !publish(StreamNews::Shelf(event)) {
+                        return Ok(Ended::RuntimeGone);
+                    }
+                } else if let Some(mode) = parse_mode_event(text) {
+                    in_flight.mode = mode.is_some();
+                    if !publish(StreamNews::Mode(mode)) {
                         return Ok(Ended::RuntimeGone);
                     }
                 } else if let Some(name) = variant_name(text) {
@@ -1739,7 +1756,7 @@ mod tests {
             .into_iter()
             .filter_map(|item| match item {
                 StreamNews::Model(model) => Some(model),
-                StreamNews::Move(_) | StreamNews::Shelf(_) => None,
+                StreamNews::Move(_) | StreamNews::Shelf(_) | StreamNews::Mode(_) => None,
             })
             .collect();
         (ended, models, skipped)
@@ -1965,6 +1982,100 @@ mod tests {
         assert_eq!(news[3], StreamNews::Move(MoveEvent::Lost));
         assert_eq!(news[4], StreamNews::Shelf(ShelfEvent::Lost));
         assert_eq!(news[5], StreamNews::Model(NiriModel::default()));
+    }
+
+    fn mode_line(mode: &str) -> String {
+        format!("{{\"BindingModeChanged\":{{\"mode\":{mode}}}}}\n")
+    }
+
+    /// Everything the stream worker publishes for one session of `lines`, up
+    /// to and including the withdrawn model, which ends the worker.
+    fn run_lost_session(name: &str, lines: Vec<String>) -> Vec<StreamNews> {
+        let (path, server) = fake_niri(name, lines, Duration::from_millis(100));
+        let shutdown = AtomicBool::new(false);
+        let mut news = Vec::new();
+        let mut publish = |item: StreamNews| {
+            if item == StreamNews::Model(NiriModel::default()) {
+                shutdown.store(true, Ordering::Release);
+            }
+            news.push(item);
+            true
+        };
+        stream_worker(Some(&path), &mut publish, &shutdown);
+        server.join().expect("the fake niri ends");
+        news
+    }
+
+    #[test]
+    fn a_session_publishes_mode_events_at_once_and_does_not_log_them() {
+        let (path, server) = fake_niri(
+            "mode",
+            vec![
+                mode_line("null"),
+                mode_line("\"tools\""),
+                mode_line("\"zoom\""),
+            ],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, skipped, in_flight) = run_session_flight(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(
+            news,
+            vec![
+                StreamNews::Mode(None),
+                StreamNews::Mode(Some("tools".to_owned())),
+                StreamNews::Mode(Some("zoom".to_owned())),
+            ]
+        );
+        assert!(skipped.is_empty());
+        assert!(in_flight.mode);
+        assert!(!in_flight.moving);
+        assert!(!in_flight.shelf);
+    }
+
+    #[test]
+    fn a_hostile_mode_line_is_skipped_like_an_unknown_event() {
+        let (path, server) = fake_niri(
+            "hostile-mode",
+            vec![mode_line("7"), workspaces_line()],
+            Duration::from_millis(100),
+        );
+
+        let (ended, news, mut skipped, in_flight) = run_session_flight(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(news.len(), 1, "{news:?}");
+        assert!(matches!(news[0], StreamNews::Model(_)));
+        assert!(!skipped.first("BindingModeChanged"));
+        assert!(!in_flight.mode);
+    }
+
+    #[test]
+    fn a_stream_that_ends_during_a_mode_publishes_no_mode() {
+        let news = run_lost_session("mode-lost", vec![workspaces_line(), mode_line("\"tools\"")]);
+
+        assert_eq!(news.len(), 4, "{news:?}");
+        assert!(matches!(news[0], StreamNews::Model(_)));
+        assert_eq!(news[1], StreamNews::Mode(Some("tools".to_owned())));
+        assert_eq!(news[2], StreamNews::Mode(None));
+        assert_eq!(news[3], StreamNews::Model(NiriModel::default()));
+    }
+
+    #[test]
+    fn a_stream_that_ends_outside_a_mode_owes_no_mode() {
+        let news = run_lost_session(
+            "mode-over",
+            vec![workspaces_line(), mode_line("\"tools\""), mode_line("null")],
+        );
+
+        assert_eq!(news.len(), 4, "{news:?}");
+        assert_eq!(news[1], StreamNews::Mode(Some("tools".to_owned())));
+        assert_eq!(news[2], StreamNews::Mode(None));
+        assert_eq!(news[3], StreamNews::Model(NiriModel::default()));
     }
 
     #[test]

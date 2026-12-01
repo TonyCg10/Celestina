@@ -19,6 +19,7 @@ pub mod copy;
 pub mod energy;
 pub mod glance;
 pub mod island;
+pub mod keymap;
 pub mod launcher;
 pub mod lock;
 pub mod media;

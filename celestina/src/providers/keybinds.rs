@@ -31,11 +31,12 @@
 //! skipped, since the root file alone already tells the person something. The
 //! groups of every file are merged inside the model's own bounds.
 //!
-//! There is no watcher and no standing thread: [`spawn_load`] starts one named
-//! worker that runs the child once and publishes [`Message::KeybindsLoaded`],
-//! tagged with the overview's opening so a late answer is recognised. The
-//! worker's stop flag is checked every [`POLL`] while the child runs, and a
-//! stopped worker kills and reaps its child.
+//! There is no watcher and no standing thread: [`spawn_load_with`] starts one
+//! named worker that runs the child once and publishes the message its caller
+//! makes of the answer. [`spawn_load`] is the overview's: it publishes
+//! [`Message::KeybindsLoaded`], tagged with the overview's opening so a late
+//! answer is recognised. The worker's stop flag is checked every [`POLL`] while
+//! the child runs, and a stopped worker kills and reaps its child.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -50,8 +51,8 @@ use std::time::{Duration, Instant};
 
 use celestina_shell::bounded::bounded;
 use celestina_shell::keybinds::{
-    parse_file, Bind, BindGroup, KeybindError, MAX_BINDS, MAX_CHORD_UNITS, MAX_FILE_BYTES,
-    MAX_GROUPS, MAX_INCLUDES, MAX_INCLUDE_DEPTH, MAX_LABEL_UNITS,
+    parse_file, Bind, BindGroup, KeybindError, MAX_ARGS, MAX_BINDS, MAX_CHORD_UNITS,
+    MAX_FILE_BYTES, MAX_GROUPS, MAX_INCLUDES, MAX_INCLUDE_DEPTH, MAX_LABEL_UNITS,
 };
 use celestina_wayland::Sender;
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
@@ -76,11 +77,11 @@ const PROBE_MEMORY_LIMIT: u64 = 1 << 30;
 /// The child's CPU-time limit, in seconds (the deadline is 3 s of wall time).
 const PROBE_CPU_SECONDS: u64 = 5;
 /// The most bytes of answer the parent reads. The largest honest answer
-/// ([`MAX_BINDS`] binds whose four fields are at their caps, every character
-/// escaped by JSON) is about 1 MiB.
-pub const MAX_PROBE_OUTPUT: usize = 2 * 1024 * 1024;
+/// ([`MAX_BINDS`] binds whose fields and [`MAX_ARGS`] arguments are at their
+/// caps, every character escaped by JSON) is about 2.2 MiB.
+pub const MAX_PROBE_OUTPUT: usize = 4 * 1024 * 1024;
 /// The answer's format; a probe of another format is not believed.
-const WIRE_VERSION: u64 = 1;
+const WIRE_VERSION: u64 = 2;
 
 /// What the shortcuts page has to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -268,8 +269,8 @@ fn confine() {
 }
 
 /// The probe's answer as one JSON object:
-/// `{"v":1,"groups":[{"name":…,"enter":…,"binds":[{"chord":…,"title":…,"action":…,"program":…}]}]}`
-/// or `{"v":1,"unavailable":"missing|unreadable|too-large|invalid"}`.
+/// `{"v":2,"groups":[{"name":…,"enter":…,"binds":[{"chord":…,"title":…,"action":…,"program":…,"args":[…]}]}]}`
+/// or `{"v":2,"unavailable":"missing|unreadable|too-large|invalid"}`.
 #[must_use]
 pub fn encode(keybinds: &Keybinds) -> String {
     let value = match keybinds {
@@ -286,6 +287,7 @@ pub fn encode(keybinds: &Keybinds) -> String {
                                 "title": bind.title,
                                 "action": bind.action,
                                 "program": bind.program,
+                                "args": bind.args,
                             })
                         })
                         .collect();
@@ -300,8 +302,9 @@ pub fn encode(keybinds: &Keybinds) -> String {
 }
 
 /// Reads a probe's answer, or `None` when it is not one. Every string is cut
-/// to the model's bound for its kind and the groups and binds are kept within
-/// [`MAX_GROUPS`] and [`MAX_BINDS`], as a parse in this process would.
+/// to the model's bound for its kind, and the groups, the binds and each
+/// bind's arguments are kept within [`MAX_GROUPS`], [`MAX_BINDS`] and
+/// [`MAX_ARGS`], as a parse in this process would.
 #[must_use]
 pub fn decode(bytes: &[u8]) -> Option<Keybinds> {
     if bytes.len() > MAX_PROBE_OUTPUT {
@@ -337,6 +340,13 @@ pub fn decode(bytes: &[u8]) -> Option<Keybinds> {
                 title: text(bind.get("title"), MAX_LABEL_UNITS)?,
                 action: text(bind.get("action"), MAX_LABEL_UNITS)??,
                 program: text(bind.get("program"), MAX_LABEL_UNITS)?,
+                args: bind
+                    .get("args")?
+                    .as_array()?
+                    .iter()
+                    .take(MAX_ARGS)
+                    .map(|arg| Some(bounded(arg.as_str()?, MAX_LABEL_UNITS)))
+                    .collect::<Option<_>>()?,
             });
         }
         merged.add(vec![BindGroup {
@@ -690,6 +700,25 @@ pub fn spawn_load_from(
     sender: Sender<Message>,
     generation: u64,
 ) -> io::Result<Worker> {
+    spawn_load_with(path, sender, move |keybinds| Message::KeybindsLoaded {
+        generation,
+        keybinds,
+    })
+}
+
+/// Reads the bindings of `path` (`None`: the environment's) through the probe,
+/// on a named worker thread, and publishes `wrap` of the answer once. Whoever
+/// asks puts its own tag in the message. The returned [`Worker`] is kept and
+/// dropped as [`spawn_load`] says.
+///
+/// # Errors
+///
+/// The failure to start the thread.
+pub fn spawn_load_with(
+    path: Option<PathBuf>,
+    sender: Sender<Message>,
+    wrap: impl FnOnce(Keybinds) -> Message + Send + 'static,
+) -> io::Result<Worker> {
     let shutdown = Arc::new(AtomicBool::new(false));
     let cancel = Arc::clone(&shutdown);
     Worker::spawn("shell-keybinds", &shutdown, move || {
@@ -698,10 +727,7 @@ pub fn spawn_load_from(
             None => load_default(&cancel),
         };
         // The loop being gone is the only failure: nothing to publish to.
-        let _ = sender.send(Message::KeybindsLoaded {
-            generation,
-            keybinds,
-        });
+        let _ = sender.send(wrap(keybinds));
     })
 }
 
@@ -958,6 +984,7 @@ mod tests {
             title: None,
             action: "quit".to_owned(),
             program: None,
+            args: Vec::new(),
         };
         let mut merged = Merged::default();
         for g in 0..(MAX_GROUPS + 5) {
@@ -988,6 +1015,14 @@ mod tests {
             title: title.map(str::to_owned),
             action: action.to_owned(),
             program: program.map(str::to_owned),
+            args: Vec::new(),
+        }
+    }
+
+    fn with_args(bind: Bind, args: &[&str]) -> Bind {
+        Bind {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            ..bind
         }
     }
 
@@ -997,17 +1032,23 @@ mod tests {
             BindGroup {
                 name: Some("resize \"wide\"\n".to_owned()),
                 enter: Some("Mod+R".to_owned()),
-                binds: vec![bind("Left", None, "set-column-width", None)],
+                binds: vec![with_args(
+                    bind("Left", None, "set-column-width", None),
+                    &["-10%"],
+                )],
             },
             BindGroup {
                 name: None,
                 enter: None,
                 binds: vec![
-                    bind(
-                        "Mod+T",
-                        Some("Abrir terminal \u{1F600}"),
-                        "spawn",
-                        Some("kitty"),
+                    with_args(
+                        bind(
+                            "Mod+T",
+                            Some("Abrir terminal \u{1F600}"),
+                            "spawn",
+                            Some("kitty"),
+                        ),
+                        &["kitty", "--title", "a \"quoted\" one\n", "\u{1F600}"],
                     ),
                     bind("Mod+H", Some("x"), "", None),
                 ],
@@ -1037,15 +1078,21 @@ mod tests {
             b"\xff\xfe",
             b"[]",
             b"{\"groups\":[]}",
-            b"{\"v\":2,\"groups\":[]}",
-            b"{\"v\":1}",
-            b"{\"v\":1,\"unavailable\":\"gone\"}",
-            b"{\"v\":1,\"unavailable\":3}",
-            b"{\"v\":1,\"groups\":[{\"binds\":[{\"chord\":1,\"action\":\"x\"}]}]}",
-            b"{\"v\":1,\"groups\":[{\"binds\":[{\"chord\":\"A\"}]}]}",
-            b"{\"v\":1,\"groups\":[{\"name\":[],\"binds\":[]}]}",
-            b"{\"v\":1,\"groups\":[{\"name\":null}]}",
-            b"{\"v\":1,\"groups\":[]",
+            b"{\"v\":1,\"groups\":[]}",
+            b"{\"v\":1,\"unavailable\":\"missing\"}",
+            b"{\"v\":3,\"groups\":[]}",
+            b"{\"v\":2}",
+            b"{\"v\":2,\"unavailable\":\"gone\"}",
+            b"{\"v\":2,\"unavailable\":3}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":1,\"action\":\"x\",\"args\":[]}]}]}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":\"A\",\"args\":[]}]}]}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":\"A\",\"action\":\"x\"}]}]}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":\"A\",\"action\":\"x\",\"args\":\"y\"}]}]}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":\"A\",\"action\":\"x\",\"args\":[1]}]}]}",
+            b"{\"v\":2,\"groups\":[{\"binds\":[{\"chord\":\"A\",\"action\":\"x\",\"args\":[null]}]}]}",
+            b"{\"v\":2,\"groups\":[{\"name\":[],\"binds\":[]}]}",
+            b"{\"v\":2,\"groups\":[{\"name\":null}]}",
+            b"{\"v\":2,\"groups\":[]",
         ] {
             assert_eq!(
                 decode(garbled),
@@ -1066,7 +1113,12 @@ mod tests {
             .map(|g| BindGroup {
                 name: Some(format!("m{g}{long}")),
                 enter: Some(long.clone()),
-                binds: vec![bind(&long, Some(&long), &long, Some(&long))],
+                binds: vec![with_args(
+                    bind(&long, Some(&long), &long, Some(&long)),
+                    // Past the cap, yet short enough for the whole lie to
+                    // fit what the parent reads.
+                    &[&long[..MAX_LABEL_UNITS * 2]; MAX_ARGS + 3],
+                )],
             })
             .collect();
         groups.push(BindGroup {
@@ -1102,6 +1154,11 @@ mod tests {
             .program
             .as_ref()
             .is_some_and(|p| p.chars().count() == MAX_LABEL_UNITS));
+        assert_eq!(b.args.len(), MAX_ARGS);
+        assert!(b
+            .args
+            .iter()
+            .all(|arg| arg.chars().count() == MAX_LABEL_UNITS));
     }
 
     #[test]
@@ -1115,8 +1172,9 @@ mod tests {
                 enter: Some(worst(MAX_CHORD_UNITS)),
                 binds: if g == 0 {
                     (0..MAX_BINDS)
-                        .map(|_| {
-                            bind(
+                        .map(|_| Bind {
+                            args: vec![worst(MAX_LABEL_UNITS); MAX_ARGS],
+                            ..bind(
                                 &worst(MAX_CHORD_UNITS),
                                 Some(&worst(MAX_LABEL_UNITS)),
                                 &worst(MAX_LABEL_UNITS),

@@ -2674,3 +2674,37 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-034](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md)
+
+## VAL-CEL-D-033 — The keymap dot
+
+- **Status:** pending
+- **Related implementation:** CEL-D-033 (while a niri binding mode is active,
+  a blue dot at the bottom right of every output grows under the pointer into
+  a card of that mode's shortcuts; [README](README.md#user-contract))
+- **Requires:** the deployed shell after the landing of CEL-D-033, the three
+  outputs, and the
+  [two changes in niri's configuration](README.md#the-keymap-dot-in-niris-configuration)
+  plus the `hotkey-overlay-title` lines of `tools`, `bubbles` and `apps`
+- **Procedure:** (1) press Mod+H: look at the three outputs and the screen
+  edges, then press Escape. (2) Enter `apps`, `bubbles`, `monitor`, `size`,
+  `window` and `tools`, and from `tools` the zoom with Z; on each, rest the
+  pointer in the bottom right corner and read the card. (3) With a mode active,
+  move the pointer into the corner, over the card, out and back quickly, then
+  away. (4) Start a mode with the pointer already in the corner. (5) With a
+  video or a game fullscreen on one output, enter a mode and open the card
+  there. (6) Open the card over a white page, over a dark window and over the
+  wallpaper. (7) Click and scroll just outside the corner square and beside the
+  open card. (8) Change the volume with the card open. (9) Turn one monitor
+  off and on during `size`. (10) Take a screenshot with a mode active. (11)
+  Repeat (3) with reduced motion on
+- **Pass condition:** no side light; a dot on each output only while a mode is
+  active; every map shows its Spanish name, its chord and a row for each key
+  that reads right; the card opens and closes without flicker or lag and the
+  glass blurs what is behind it, with no sharp or blurred box left while it
+  fades; the text reads on a white page; the dot and the card show over
+  fullscreen; clicks outside the corner and the card reach the window; the
+  keyboard shortcuts of the mode work as before; a monitor that returns has its
+  dot again
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-033](docs/evidence/2026-11-30-cel-d-033-keymap-dot.md)

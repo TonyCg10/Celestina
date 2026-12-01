@@ -44,7 +44,7 @@ const OLD_SCRIPTS: [&str; 11] = [
 /// The scripts the lock guards cover: the fixed list plus every file of
 /// `scripts/smoke/`, read from the directory so a new phase is covered
 /// without editing the list. Fails when the directory is missing or holds
-/// fewer than the 15 files of the layout (`common.sh` and 14 phases).
+/// fewer than the 16 files of the layout (`common.sh` and 15 phases).
 fn scripts() -> Vec<String> {
     let dir = manifest().join("scripts/smoke");
     let mut phases: Vec<String> = fs::read_dir(&dir)
@@ -60,8 +60,8 @@ fn scripts() -> Vec<String> {
         .collect();
     phases.sort();
     assert!(
-        phases.len() >= 15,
-        "scripts/smoke/ holds {} .sh files; the layout needs common.sh and 14 phases",
+        phases.len() >= 16,
+        "scripts/smoke/ holds {} .sh files; the layout needs common.sh and 15 phases",
         phases.len()
     );
     OLD_SCRIPTS

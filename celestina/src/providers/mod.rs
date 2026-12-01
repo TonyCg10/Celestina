@@ -11,6 +11,7 @@ pub mod keybinds;
 pub mod magnetita;
 pub mod melibea;
 pub mod niri;
+pub mod niri_mode;
 pub mod niri_move;
 pub mod niri_shelf;
 pub mod notifications;

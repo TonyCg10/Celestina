@@ -41,6 +41,7 @@ pub use view::PreviewPixmap;
 use crate::{
     capture::MAX_PREVIEWS,
     island::state::SILHOUETTE_STEP,
+    keymap::describe::AppNames,
     providers::{keybinds::Keybinds, niri::NiriModel},
 };
 
@@ -203,6 +204,14 @@ impl Overview {
     /// frame is due.
     pub fn set_keybinds(&mut self, keybinds: Keybinds) -> bool {
         let changed = self.state.set_keybinds(keybinds);
+        self.stale |= changed;
+        changed
+    }
+
+    /// The applications' names the Shortcuts rows are written with. Returns
+    /// whether a frame is due.
+    pub fn set_app_names(&mut self, apps: AppNames) -> bool {
+        let changed = self.state.set_app_names(apps);
         self.stale |= changed;
         changed
     }
@@ -656,6 +665,7 @@ mod tests {
                     title: None,
                     action: String::new(),
                     program: None,
+                    args: Vec::new(),
                 })
                 .collect(),
         }])));

@@ -1,0 +1,107 @@
+# CEL-D-033 exact change inventory
+
+Base revision	a76c297a5ad146b93879410259e1c39437656d9c
+Pathspec	celestina-rs/crates/celestina-shell/src/keybinds.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot.md
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/01-dot-scales.png
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/02-dot-rest-shelf.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/03-morph.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/04-card-size-11-rows.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/05-card-light-and-dark.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/06-card-with-bar-menu.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/07-card-with-shelf.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/08-osd-bottom-right.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/09-mode-change-open.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/10-leave-before-and-after-fix.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/11-too-tall-wide-empty-unreadable.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/12-small-output-more.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/13-other-maps.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/14-reduced-motion-open.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/15-tall-tray-menu-and-hidden-window.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-033.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/keymap.sh
+Pathspec	celestina/scripts/smoke/vptr.py
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/keymap/describe.rs
+Pathspec	celestina/src/keymap/mod.rs
+Pathspec	celestina/src/keymap/model.rs
+Pathspec	celestina/src/keymap/state.rs
+Pathspec	celestina/src/keymap/surface.rs
+Pathspec	celestina/src/keymap/view.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/overview/mod.rs
+Pathspec	celestina/src/overview/state.rs
+Pathspec	celestina/src/overview/view.rs
+Pathspec	celestina/src/providers/keybinds.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/providers/niri_mode.rs
+Pathspec	celestina/tests/duty_files.rs
+Pathspec	celestina/tests/keybinds_probe.rs
+Pathspec	celestina/tests/lock_scripts.rs
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+182	20	52888ea0789457e876e498f75541f86c6023f388fedaee31ec3999a0e93a2796	celestina-rs/crates/celestina-shell/src/keybinds.rs
+1	1	adbf6431f46682b5949c78232ebd106a9c713c222536c270a4834b460c928036	celestina/Cargo.lock
+1	1	258f8c741e72f49779680640c90ba82a0ea6b279945e7a9fdc2a3497e8947231	celestina/Cargo.toml
+70	3	696b0f3a45710941333257b3f1d5b19ed5ace730e54e4882afd1af89b799364e	celestina/README.md
+34	0	b6282fdb0eb91279f940b72b715f09ed67a417aa0bfe8a0e8de441401e75b67b	celestina/VALIDATION.md
+10	0	c1207035e55a29f289987282a2f2a135e9b5e82a5dd57a5ad4a67181d34589bd	celestina/crates/celestina-paint/src/backend.rs
+7	0	2a67bdb2fecf728596b0fb4271f7e2c17316c7ac85e903175847f55a99e4e95a	celestina/crates/celestina-paint/src/painter.rs
+195	0	7f29f1dd0e9fab6f7cd33b8276c7b8c75ee6f056dea8c3f9bee40a835c7ac96b	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot.md
+-	-	91beb53408562aac0618007ca5f354886e4f01dde439f59a0287557b2f5c13be	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/01-dot-scales.png
+-	-	458bbe1c80668289e781e2498f78e3a65a040a08df829ed7a34afce7d2895911	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/02-dot-rest-shelf.jpg
+-	-	c5b00bdf377ef66f9ab90a2a5a7067e74e579720596bb5d1116c9b48f6ac9fbe	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/03-morph.jpg
+-	-	1ddbb7d5efa7d172e66bddd27ea6c919df41e88adf0d73a3cc6b3389744cbd97	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/04-card-size-11-rows.jpg
+-	-	874ddcfe5981cc5bc0398f785f1463fec14ff635ee3058e504d5ab1048ef9e52	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/05-card-light-and-dark.jpg
+-	-	347a59f4ac3e3fef7384c1ec2b91c0a9e07cbd0810b5a9d116219ec231a23d09	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/06-card-with-bar-menu.jpg
+-	-	965f4ba0c96f20e5958e69455453471cbc1f36bacadf8c25215bdb60c8b5b9ee	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/07-card-with-shelf.jpg
+-	-	18046debbf45f27790b1076b7fd6cc203611cdbaad26157a8cdb8339b31bc48b	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/08-osd-bottom-right.jpg
+-	-	cc8e60ea6cedd3d6911b7c4a314330db418cd9427286ecece2e4be9cc8919c4c	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/09-mode-change-open.jpg
+-	-	e4b156dd03557eefe6beaacee6c720a7e1042396b451eb861692fd1c8fd67ffa	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/10-leave-before-and-after-fix.jpg
+-	-	aa36e6206b32172f179f9933ce3b0a52537702661880013b811edb461fb8a567	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/11-too-tall-wide-empty-unreadable.jpg
+-	-	9a0556956a3208060714b27a90690575d63e83f25c02d72a5dc3f85a820a5694	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/12-small-output-more.jpg
+-	-	638591c84522772431e876849c29a5b52523f6dda2dd24f86eef475663571a21	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/13-other-maps.jpg
+-	-	d33b1858e67612ce0009f8adee6395274835a29b39529566356c8cf113d4599d	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/14-reduced-motion-open.jpg
+-	-	89485dc51f8b71f999b802ac125977094340048858ac3f814ea862b0e750de52	celestina/docs/evidence/2026-11-30-cel-d-033-keymap-dot/15-tall-tray-menu-and-hidden-window.jpg
+107	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-033.numstat.tsv
+1	0	861d21f74412c94399b4c4bd9d95cd2c661099b0fa22470cf3e2edb268154348	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+5	2	39332cc5c7c7ba751674f3a18de62ba8b7e1a99434f5234de355e3509cecb55b	celestina/scripts/smoke.sh
+160	0	0b87e0aa2ac7112f13fbf35bb5e4a469b4bbd1208eaf4925dd595b85f7b4d23d	celestina/scripts/smoke/keymap.sh
+178	0	f83d4716dd3afd1ea58cc809fd0dd0b64b67a05b5a1b6832196101bd49342b0d	celestina/scripts/smoke/vptr.py
+160	0	f42c3dd9ac9fee2d77c57495fdfc63b5e955426b217f993a707e3fea1167b6bb	celestina/src/app.rs
+281	2	f57c8d2424579ca303de72d39ed5893ea3e6f9efba6ea10457b4cbe7f65ae928	celestina/src/copy.rs
+457	0	ba293458b0468b0015ab34735b904adec68ae756e7e496ae9f7d08cb39a0368b	celestina/src/keymap/describe.rs
+585	0	9fb742ebf0b83afdcad47a11c7e94b39a19e9d822414eadd621b29be48e3c491	celestina/src/keymap/mod.rs
+276	0	0867e5ae6482fa0ce0e97c95731ae708a1711d826a6a10eb21b193563c114a10	celestina/src/keymap/model.rs
+444	0	247fd214dab5d64f8bc9a5d680d8b6d6b527d105f2074757d7d926084a668d5f	celestina/src/keymap/state.rs
+491	0	b36c6430629a92e6a00d372afe3763f55c85c7f12302e9170112ec781b4fd367	celestina/src/keymap/surface.rs
+983	0	a76e1711228e02e931061091abc1ed70aea0b47c523f0fab9dbf79ac01477ab9	celestina/src/keymap/view.rs
+1	0	2b8cd9e29c8dd41652f4c329c678724af32eec2e803bad4a6b53c6bd2350ea46	celestina/src/lib.rs
+12	0	065dd51ebf3386c16acfda60a2d1e8c4cc64084a4475cc76b89f5bc0fbad6343	celestina/src/message.rs
+10	0	c3507f4e3fbebb2c2e31e55d15b3ae441102ffbf3992a341734e56636f59e417	celestina/src/overview/mod.rs
+56	45	2371a2a71ca94c5bc81f320c450ddd75e101c3397ead6f98ab1e18aba39c6f75	celestina/src/overview/state.rs
+1	0	f2598bb9a2e9fa32ae0516e305198366b6bbfd64925871fdac783c658027f399	celestina/src/overview/view.rs
+95	37	14f679ae8d399bc1f252e866098751192d41421f1b53e9ccb45bac602ab3b285	celestina/src/providers/keybinds.rs
+1	0	0af10d7981236e5f96ace907645dded6912827ad33388b2f351c812df4fcbebe	celestina/src/providers/mod.rs
+131	20	9e1e914ab803de70d4b874f657e297501a7534f8ed605a66503d735be6c68d1c	celestina/src/providers/niri.rs
+119	0	a00b220259b2a963a9edc9e9047cbda2069d5039ed34d6ba0d4a20c164f3ad56	celestina/src/providers/niri_mode.rs
+4	4	bf03a4efa87f2152c8914a853dcb185048c3afea42f9408c8e4e47804a669f16	celestina/tests/duty_files.rs
+2	1	7e79657e7ce8c84bb1cb1fc2e9a5392d962d0a96e4a288265b9d7adcb96ba79a	celestina/tests/keybinds_probe.rs
+3	3	ea6a6d0f083a0c73f5b029abd0d7d051020f8c4b1bee51e4a391ce06b785e619	celestina/tests/lock_scripts.rs
+8	5	3b712a2a232d8b7abfa82bf577aafb9e53bab5aea61bcb8535d8283582aa611e	celestina/tests/nest_run.rs
+1	0	f87c75010785d0d32a54d916fed3df673ca11ec6ac2adc3a8d7973f36942dca2	docs/version-history.tsv

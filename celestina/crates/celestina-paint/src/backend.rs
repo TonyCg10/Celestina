@@ -563,6 +563,16 @@ impl Backend {
             .fill_path(&rounded(rect, radius), &Paint::color(fv_color(color)));
     }
 
+    /// Multiplies what is under the rounded rect by what its fill does not
+    /// cover (destination out).
+    pub(crate) fn erase_rounded(&mut self, rect: Rect, radius: f32) {
+        self.canvas.save();
+        self.canvas
+            .global_composite_operation(CompositeOperation::DestinationOut);
+        self.fill_rounded(rect, radius, Color(0, 0, 0, 1.0));
+        self.canvas.restore();
+    }
+
     /// Fills `path` non-zero. Every sub-path is solid whichever way it runs
     /// (see [`fv_path`]): overlapping ones are their union and none cuts a
     /// hole.

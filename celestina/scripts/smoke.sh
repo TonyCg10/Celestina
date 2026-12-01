@@ -12,7 +12,10 @@ set -eu
 #
 # With niri installed every phase runs the shell in a nested niri on a session
 # bus of its own (`dev-session.sh --once`), so no name of the desktop's bus is
-# touched. `--list` prints the phase ids, one per line, and exits 0.
+# touched. `--list` prints the phase ids, one per line, and exits 0. The
+# `keymap` phase moves a virtual pointer inside its nest (`smoke/vptr.py`,
+# which refuses to run outside one) and is skipped with a notice by a niri
+# without binding modes.
 #
 # The order. Most phases measure frames at rest in a stretch that must not
 # cross a minute (the clock redraws), so before measuring they wait for a
@@ -77,7 +80,7 @@ usage() {
 }
 # The phases; each is scripts/smoke/ID.sh. `--list` prints them in this order,
 # which also settles the last tie in `choose_next`.
-phases="notify launcher bar wallpaper energy glance clipboard connectivity osd phone media overview polkit cutover"
+phases="notify launcher bar wallpaper energy glance clipboard connectivity osd keymap phone media overview polkit cutover"
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ "$#" -eq 1 ] && [ "$1" = "--list" ]; then
     printf '%s\n' $phases

@@ -137,7 +137,8 @@ fn the_probe_mode_prints_one_answer_and_nothing_on_stderr() {
         String::from_utf8_lossy(&out.stderr)
     );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.starts_with('{') && text.contains("\"v\":1"), "{text}");
+    assert!(text.starts_with('{') && text.contains("\"v\":2"), "{text}");
+    assert!(text.contains("\"args\":[\"-10%\"]"), "{text}");
 }
 
 #[test]

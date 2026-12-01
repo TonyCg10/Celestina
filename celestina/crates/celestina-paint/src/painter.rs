@@ -450,6 +450,13 @@ impl Painter {
         self.backend.fill_vertical_gradient(rect, from, to);
     }
 
+    /// Takes away what was drawn under the rounded rect, as far as the
+    /// current opacity says (all of it at full opacity): what lies outside
+    /// stays. A shadow drawn first and erased so falls outside its box alone.
+    pub fn erase_rounded(&mut self, rect: Rect, radius: f32) {
+        self.backend.erase_rounded(rect, radius);
+    }
+
     /// A rounded outline of `width` centred on the rect edge.
     pub fn stroke_rounded(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
         self.backend.stroke_rounded(rect, radius, width, color);

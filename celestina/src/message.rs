@@ -31,6 +31,9 @@ pub enum Message {
     NiriMove(MoveEvent),
     /// The occupancy of the shelf's strip on one output, from the author's niri (CEL-D-030).
     NiriShelf(crate::providers::niri_shelf::ShelfEvent),
+    /// The active binding mode, from the author's niri, sent at once; `None`
+    /// when there is none, also when the stream ended during one (CEL-D-033).
+    NiriMode(Option<String>),
     /// The suite's appearance file changed: reduced motion and text scale.
     Appearance(celestina_settings::Appearance),
     /// A compositor request was refused because the request queue was full or
@@ -183,6 +186,15 @@ pub enum Message {
         generation: u64,
         keybinds: crate::providers::keybinds::Keybinds,
     },
+    /// The niri config's key bindings, read for the keymap dot's `generation`
+    /// as a binding mode started or changed (CEL-D-033).
+    KeymapLoaded {
+        generation: u64,
+        keybinds: crate::providers::keybinds::Keybinds,
+    },
+    /// The keymap surface faded out during a frame, which cannot destroy its
+    /// own surface; the app posts this to itself and destroys it here.
+    KeymapGone(SurfaceId),
     /// The overview on `surface` closed during an input call, which cannot
     /// destroy a surface; the app posts this to itself and destroys it here.
     OverviewClosed { surface: SurfaceId },
