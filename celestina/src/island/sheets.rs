@@ -26,6 +26,7 @@ use super::{
 use crate::{
     osd::popup::{Kind, LevelCore},
     pieces::{tray as tray_piece, Gesture, PageId, PieceAction, SheetKind},
+    screenshot::{CaptureAction, CaptureCore},
     session_menu::SessionCore,
     sheet::{
         drop::{self, DropFrame, Source},
@@ -115,6 +116,9 @@ impl Island {
             tracing::info!("island: a polkit prompt holds the keyboard; no sheet opens");
             return false;
         }
+        // A capture chosen a moment ago would show this window, or run long
+        // after it: it is given up.
+        self.drop_capture();
         self.open_what_waited(now);
         let Some(zone) = self.bar.as_ref().and_then(|bar| bar.zone_of(piece)) else {
             return false;
@@ -381,6 +385,22 @@ impl Island {
         self.sheets.rect(&self.sheet_anchor(now)?, now)
     }
 
+    /// The capture action chosen in the capture menu, once no menu window is
+    /// on the screen any more; `None` until then, and after it was taken.
+    pub fn take_capture(&mut self, now: Instant) -> Option<CaptureAction> {
+        if self.sheets.any_on_screen(now) {
+            return None;
+        }
+        self.capture_due.take()
+    }
+
+    /// Gives up the capture menu's choice that still waits, if any.
+    pub fn drop_capture(&mut self) {
+        if let Some(action) = self.capture_due.take() {
+            tracing::debug!(?action, "island: a waiting capture is given up");
+        }
+    }
+
     /// Starts the sheet's close.
     pub(super) fn close_sheet(&mut self, now: Instant) {
         self.page_sheet_ends();
@@ -438,6 +458,17 @@ impl Island {
                 // A tray menu opens from its icon's own action, which also
                 // asks the app for the menu.
                 tracing::debug!("island: a tray menu sheet was requested as a plain sheet");
+                return None;
+            }
+            SheetKind::Screenshot => {
+                let recording = crate::screenshot::recording(self.model.as_ref());
+                let core = CaptureCore::new(&self.theme, self.reduced, recording, now);
+                self.open_sheet_at(
+                    key,
+                    SheetKind::Screenshot,
+                    SheetBody::Screenshot(Box::new(core)),
+                    now,
+                );
                 return None;
             }
             SheetKind::Session => {
@@ -1227,6 +1258,14 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::Session(action)]
+            }
+            // The command waits until the window is off the screen
+            // (`take_capture`): a capture never shows its own menu.
+            BodyOutcome::Capture(action) => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                self.capture_due = Some(action);
+                Vec::new()
             }
             BodyOutcome::FocusWorkspace(id) => {
                 self.sheets.drop_queue();

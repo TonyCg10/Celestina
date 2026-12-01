@@ -1408,6 +1408,20 @@ pub fn keymap_more(n: usize) -> String {
     format!("+{n} más")
 }
 
+/// The Capture piece's name, and its menu's subtitle (CEL-I-032).
+pub const PIECE_CAPTURE: &str = "Captura";
+/// The capture menu's rows: what the keys of the compositor's tools mode do.
+pub const CAPTURE_REGION: &str = "Capturar una región";
+pub const CAPTURE_WINDOW: &str = "Capturar la ventana";
+pub const CAPTURE_SCREEN: &str = "Capturar la pantalla";
+pub const CAPTURE_RECORD: &str = "Grabar";
+/// The record row while a recording is under way.
+pub const CAPTURE_STOP: &str = "Detener la grabación";
+pub const CAPTURE_RECORD_SCREEN: &str = "Grabar esta pantalla";
+pub const CAPTURE_COLOR: &str = "Copiar un color";
+pub const CAPTURE_TEXT: &str = "Copiar un texto";
+pub const CAPTURE_RULER: &str = "Regla de pantalla";
+
 /// The Session piece's accessible name.
 pub const PIECE_SESSION: &str = "Sesión";
 /// The session menu's rows, in order.

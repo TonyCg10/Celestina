@@ -91,6 +91,7 @@ use crate::{
         tray::TrayProvider,
         weather::WeatherReading,
     },
+    screenshot::{self, CaptureAction, Detached},
     shelf::{self, Shelves},
     tray::{
         arrivals::Arrivals, menu::ShellEntry, ItemId, MenuTree, TrayCommand, TrayEvent, TrayItem,
@@ -290,6 +291,21 @@ impl Islands {
     pub fn release_icons(&mut self, output: OutputId, painter: &mut Painter) {
         for slot in self.slots.iter_mut().filter(|s| s.output == output) {
             slot.island.release_icons(painter);
+        }
+    }
+
+    /// The capture actions whose menu is off the screen now, in Island order.
+    pub fn take_captures(&mut self, now: Instant) -> Vec<CaptureAction> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.island.take_capture(now))
+            .collect()
+    }
+
+    /// Gives up every capture that still waits for its menu to leave.
+    pub fn drop_captures(&mut self) {
+        for slot in &mut self.slots {
+            slot.island.drop_capture();
         }
     }
 
@@ -2723,6 +2739,7 @@ impl App {
                 // No popup grab is held, so the verb goes out at once; the
                 // lock maps over the closing sheet.
                 IslandAction::Session(action) => self.post(Message::Command(action.verb())),
+                IslandAction::Capture(action) => screenshot::run(action, &mut Detached),
                 IslandAction::OpenMenu { more, keyboard } => {
                     let Ok(painter) = shared.try_borrow() else {
                         tracing::warn!("the painter is in use; the menu is not opened");
@@ -3346,6 +3363,13 @@ impl App {
             .and_then(|surface| self.islands.output_of(surface))?;
         let info = self.outputs.iter().find(|o| o.id == output)?.clone();
         Some((output, info))
+    }
+
+    /// Runs the capture actions whose menu has left the screen (CEL-I-032).
+    fn carry_out_captures(&mut self) {
+        for action in self.islands.take_captures(Instant::now()) {
+            screenshot::run(action, &mut Detached);
+        }
     }
 
     /// Carries out the window-shot orders the Islands queued: starts the
@@ -4324,6 +4348,9 @@ impl Shell for App {
             // The catcher starts under the new height.
             self.post(Message::SyncCatchers);
         }
+        // After the Island's frame, which let the keyboard go once the menu
+        // had left: the command finds the window that had the focus.
+        self.carry_out_captures();
         self.settle_window_shots();
         self.watch_pages();
         self.settle_level_sheet(cx.surface);
@@ -4805,6 +4832,8 @@ pub(crate) fn drop_all_shots(
     now: Instant,
 ) -> Vec<PixmapId> {
     shots.drop_shelf();
+    // No capture starts under the lock.
+    islands.drop_captures();
     islands.drop_window_shots(now)
 }
 

@@ -2798,3 +2798,29 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-022](docs/evidence/2026-12-01-cel-i-022-weather-forecast.md)
+
+## VAL-CEL-I-032 — The capture menu
+
+- **Status:** pending
+- **Related implementation:** CEL-I-032 (the capture piece and its menu)
+- **Requires:** the deployed shell after the landing of CEL-I-032 and of
+  STYLE-ICONS-4, `"screenshot"` before `"session"` in `bar.end` of
+  `~/.config/celestina/shell.json`, a restart, and Selenita, `grim`, `slurp`,
+  `tesseract`, `wl-copy` and `melibea-ruler` installed
+- **Procedure:** (1) click the camera and compare the menu with the approved
+  preview. (2) Choose each row, by pointer and by keyboard (arrows, Enter,
+  Escape). (3) For the window and the screen, look at the picture taken.
+  (4) Start a recording from the menu, look at the piece, open the menu with
+  the right button, then stop with a click on the piece. (5) Repeat (4) with
+  «Grabar esta pantalla» on each output
+- **Pass condition:** the menu matches the preview (240 px wide, three groups,
+  the key letters at the right, no label cut); each row does what its key in
+  the tools mode does; no picture shows the menu; the window row takes the
+  window that had the focus before the click; the piece is a red stop from the
+  moment Selenita's recording bar shows until it goes, and the menu then has
+  the stop row alone in its group; nothing happens, and the shell goes on,
+  when a tool is missing
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-032](docs/evidence/2026-12-01-cel-i-032-capture-menu.md)
+

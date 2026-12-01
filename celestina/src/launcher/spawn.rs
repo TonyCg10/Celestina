@@ -91,6 +91,23 @@ pub fn spawn_program(path: &Path, name: &str) -> Result<(), SpawnError> {
     start(&argv, name, name)
 }
 
+/// Starts the command line `argv` the shell itself names (the capture menu's
+/// actions), detached the same way. `argv[0]` is the program.
+///
+/// # Errors
+///
+/// [`SpawnError::NoProgram`] for an empty `argv`, [`SpawnError::Start`] when
+/// `setsid` cannot start.
+pub fn spawn_command(argv: &[&str]) -> Result<(), SpawnError> {
+    let Some(name) = argv.first() else {
+        return Err(SpawnError::NoProgram {
+            name: String::new(),
+        });
+    };
+    let line: Vec<OsString> = SETSID.iter().chain(argv).map(OsString::from).collect();
+    start(&line, name, name)
+}
+
 /// Runs `argv` with its streams on `/dev/null` from the home directory, and
 /// reaps the short-lived `setsid` on a thread of its own.
 fn start(argv: &[OsString], name: &str, id: &str) -> Result<(), SpawnError> {

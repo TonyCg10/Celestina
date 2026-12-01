@@ -61,6 +61,7 @@ pub mod network;
 pub mod notifications;
 pub mod phone;
 pub mod power_profile;
+pub mod screenshot;
 pub mod session;
 pub mod sysmon;
 pub mod tray;
@@ -241,6 +242,8 @@ pub enum SheetKind {
     Brightness,
     /// The session menu (CEL-I-006).
     Session,
+    /// The capture menu (CEL-I-032).
+    Screenshot,
     /// An Island page, with its overflow button: what a bar piece that asked
     /// for a page opens.
     Page(PageId),
@@ -353,6 +356,9 @@ pub enum PieceAction {
     Connectivity(Action),
     /// Something the media worker does to the shown player.
     Media(MediaCommand),
+    /// A capture action that runs at once, with no menu on the screen: the
+    /// Capture piece stopping a recording (CEL-I-032).
+    Capture(crate::screenshot::CaptureAction),
 }
 
 /// What a piece shows of itself when its sheet opens: the icon and the text
@@ -420,6 +426,7 @@ pub static PIECES: &[&dyn Piece] = &[
     &brightness::Brightness,
     &phone::Phone,
     &media::Media,
+    &screenshot::Screenshot,
     &session::Session,
 ];
 
@@ -480,6 +487,7 @@ mod tests {
                 "brightness",
                 "phone",
                 "media",
+                "screenshot",
                 "session"
             ]
         );
@@ -857,6 +865,7 @@ mod key_tests {
                     "brightness",
                     "phone",
                     "media",
+                    "screenshot",
                     "session"
                 ]
             );

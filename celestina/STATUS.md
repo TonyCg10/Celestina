@@ -128,4 +128,9 @@
   read-only progress; the Island's media page shows the same card. Not checked
   in a nest or on screen, at the author's request. Validation `VAL-CEL-D-036`;
   [evidence](docs/evidence/2026-11-30-cel-d-036-now-bar-menu.md).
+- **CEL-I-032:** the capture piece `screenshot`, a camera whose menu runs the
+  commands of the compositor's tools mode and which turns into a red stop
+  while Selenita records. It shows once `bar.end` names it. Not checked in a
+  nest or on screen. Validation `VAL-CEL-I-032`;
+  [evidence](docs/evidence/2026-12-01-cel-i-032-capture-menu.md).
 - **Blockers:** none.

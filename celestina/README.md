@@ -61,6 +61,11 @@ in [the handover note](docs/handover.md).
   | 95 to 99 | Tormenta |
   | any other | Sin determinar |
 
+- The capture piece `screenshot` is in no default zone either: named in
+  `bar.end`, it is a camera whose menu runs the commands of the compositor's
+  tools mode (a capture of a region, the window or the screen, a recording
+  with Selenita, a colour, a text, the ruler) once the menu has left the
+  screen. While Selenita records it is a red stop, and a click stops.
 - The weather is the only thing in the shell that uses the network, and only
   with a manual location: `"weather": {"latitude": 40.42, "longitude": -3.70,
   "label": "Madrid"}` in `shell.json`. Without a valid location there is no

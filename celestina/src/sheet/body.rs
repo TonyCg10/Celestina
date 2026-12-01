@@ -30,6 +30,7 @@ use crate::{
     },
     osd::popup::{LevelCore, Outcome},
     pieces::PageId,
+    screenshot::{self, CaptureAction, CaptureCore},
     session_menu::{self, SessionAction, SessionCore},
     tray::{
         card::{
@@ -1403,6 +1404,8 @@ pub enum SheetBody {
     Level(Box<LevelCore>),
     /// The session menu's rows and its confirmation card.
     Session(Box<SessionCore>),
+    /// The capture menu (CEL-I-032).
+    Screenshot(Box<CaptureCore>),
     /// An Island page: its content under the subtitle, with the overflow button.
     Page(Box<PageBody>),
     /// The workspaces list: one row per workspace of the output.
@@ -1425,6 +1428,8 @@ pub enum BodyOutcome {
     Close,
     /// A session row was chosen: the sheet closes and the Island posts it.
     Session(SessionAction),
+    /// The capture menu closes with this choice (CEL-I-032).
+    Capture(CaptureAction),
     /// A node of a page body was clicked or activated (`keyboard`): the
     /// Island reads it as the page does.
     Activate { key: Key, keyboard: bool },
@@ -1456,6 +1461,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.size(),
             SheetBody::Session(core) => core.size(),
+            SheetBody::Screenshot(core) => core.size(),
             SheetBody::Page(body) => body.size,
             SheetBody::Workspaces(body) => body.size,
             SheetBody::TrayOverflow(body) => body.size,
@@ -1473,6 +1479,7 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => body.takes_wheel(),
             SheetBody::TrayOverflow(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_) => false,
@@ -1486,6 +1493,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.held(),
             SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1502,6 +1510,7 @@ impl SheetBody {
                 core.flush(now, true);
             }
             SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1515,6 +1524,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.layout_in(lay),
             SheetBody::Session(core) => core.layout_in(lay),
+            SheetBody::Screenshot(core) => core.layout_in(lay),
             SheetBody::Page(body) => {
                 let size = body.size;
                 lay(&mut body.tree, size);
@@ -1534,6 +1544,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.paint(painter, now),
             SheetBody::Session(core) => core.paint(painter, now),
+            SheetBody::Screenshot(core) => core.paint(painter, now),
             SheetBody::Page(body) => body.tree.paint(painter, now),
             SheetBody::Workspaces(body) => body.paint(painter, now),
             SheetBody::TrayOverflow(body) => body.paint(painter, now),
@@ -1549,6 +1560,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => Some(core.tree()),
             SheetBody::Session(core) => Some(core.tree()),
+            SheetBody::Screenshot(core) => Some(core.tree()),
             SheetBody::Page(body) => Some(&body.tree),
             SheetBody::Workspaces(body) => Some(&body.tree),
             SheetBody::TrayOverflow(body) => Some(&body.tree),
@@ -1563,6 +1575,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.is_animating(now),
             SheetBody::Session(core) => core.is_animating(now),
+            SheetBody::Screenshot(core) => core.is_animating(now),
             SheetBody::Page(body) => body.tree.is_animating(now),
             SheetBody::Workspaces(body) => body.is_animating(now),
             SheetBody::TrayOverflow(body) => body.is_animating(now),
@@ -1581,6 +1594,7 @@ impl SheetBody {
                 .flatten()
                 .min(),
             SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1596,6 +1610,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.node_rect(key),
             SheetBody::Session(core) => core.node_rect(key),
+            SheetBody::Screenshot(core) => core.node_rect(key),
             SheetBody::Page(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
             SheetBody::Workspaces(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
             SheetBody::TrayOverflow(body) => {
@@ -1618,6 +1633,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(_) => false,
             SheetBody::Session(core) => core.asking(),
+            SheetBody::Screenshot(_) => false,
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
             SheetBody::Workspaces(body) => body.takes_escape(),
@@ -1635,6 +1651,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.follows_height(now),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => false,
@@ -1650,6 +1667,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.held_card(),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_) => None,
@@ -1680,6 +1698,7 @@ impl SheetBody {
             SheetBody::TrayMenu(_)
             | SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_) => false,
@@ -1695,6 +1714,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.focused_rect(),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_) => None,
@@ -1708,6 +1728,7 @@ impl SheetBody {
             SheetBody::Page(body) => Some(body.page),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
@@ -1721,6 +1742,7 @@ impl SheetBody {
             SheetBody::Page(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
@@ -1734,6 +1756,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
@@ -1750,6 +1773,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => Some(body.as_ref()),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1763,6 +1787,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => Some(body.as_mut()),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1775,6 +1800,7 @@ impl SheetBody {
             SheetBody::Mission(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::TrayOverflow(_)
@@ -1788,6 +1814,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1801,6 +1828,7 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1815,6 +1843,7 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1877,6 +1906,11 @@ impl SheetBody {
                     session_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
                 }
             }
+            SheetBody::Screenshot(core) => match core.input(ev, now) {
+                screenshot::Outcome::Close(Some(action)) => BodyOutcome::Capture(action),
+                screenshot::Outcome::Close(None) => BodyOutcome::Close,
+                screenshot::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
+            },
             SheetBody::Page(body) => body.input(ev, now),
             SheetBody::Workspaces(body) => body.input(ev, now),
             SheetBody::TrayOverflow(body) => body.input(ev, now),
@@ -1905,6 +1939,7 @@ impl SheetBody {
                 let mut fit = |text: &str, size, width| question_h(measure, text, size, width);
                 core.set_theme(theme, now, &mut fit)
             }
+            SheetBody::Screenshot(core) => core.set_theme(theme, now),
             SheetBody::Page(body) => body.set_theme(theme),
             SheetBody::Workspaces(body) => body.sync(theme, now, measure),
             SheetBody::TrayOverflow(body) => body.sync(theme, now, measure),
