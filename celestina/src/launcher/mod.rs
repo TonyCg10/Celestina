@@ -36,6 +36,7 @@
 pub mod commands;
 pub mod groups;
 pub mod recent;
+pub mod search;
 pub mod selector;
 pub mod spawn;
 pub mod state;

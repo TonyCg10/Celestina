@@ -1,0 +1,25 @@
+# CEL-I-028 exact change inventory
+
+Base revision	91ad4ecfe8280b848526f9e6f611f0b5c585a407
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-028-search-sources.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-028.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/launcher/search/actions.rs
+Pathspec	celestina/src/launcher/search/clip.rs
+Pathspec	celestina/src/launcher/search/mod.rs
+Pathspec	celestina/src/launcher/search/web.rs
+Pathspec	celestina/src/launcher/search/windows.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+54	0	1288b7ce0851047613ea8708bfd4a5aa4e569b3afc3d1168095b3bd1635f8cc2	celestina/docs/evidence/2026-12-01-cel-i-028-search-sources.md
+25	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-028.numstat.tsv
+1	0	9bd7b6a62a4434f0863734a1196568009167c357cf91b1aaac5fea6c3aad918d	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	0	81e86f2016cddca929887d415318a3f57fde0e7de6bc30ba224753d4fbf27d34	celestina/src/launcher/mod.rs
+82	0	3303d230191e450992ccac643ad18c81ad98d3f81c8d43c49952a8ca664fe2ef	celestina/src/launcher/search/actions.rs
+150	0	54cc17082fc1b1aedcac5016ad9d629037dc9d872788fea24de28bf2ce57633a	celestina/src/launcher/search/clip.rs
+208	0	4ed323ed0e6cbc1ad941177cd03ff7ca27a7d2cfc416faa066274874c475a9a3	celestina/src/launcher/search/mod.rs
+63	0	2bf06a51c4fd4b5db833e37a4f1ac4157065683207ebd54587946959d4f0dc27	celestina/src/launcher/search/web.rs
+275	0	82cfa18a5735fe29607d9fe81ece9d1e784f1c8975df39bacf7e5d4bdd8ce155	celestina/src/launcher/search/windows.rs
