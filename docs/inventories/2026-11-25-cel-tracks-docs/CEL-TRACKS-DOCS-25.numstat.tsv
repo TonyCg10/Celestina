@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-25 exact change inventory
+
+Base revision	b9e08b43500f18ba8f14737c672a3e6173945eda
+Pathspec	docs/evidence/2026-12-01-cel-tracks-docs-25.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-25.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-01-celestina-global-search-plan.md
+Pathspec	docs/superpowers/specs/2026-12-01-celestina-global-search-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+41	0	7304fa54da89947605dab2e0355ab99957208edb806e2674c3e133720336ce57	docs/evidence/2026-12-01-cel-tracks-docs-25.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-25.numstat.tsv
+1	0	ed6831549372f5b1c44357d6ef185c3d7788252fa7cf171984bfc5400b0d0fbe	docs/plans/active/2026-11-25-cel-tracks-docs.md
+216	0	300d73cccbfdfa277b36269d2e31294c383da73178b4074103d2cad069764859	docs/superpowers/plans/2026-12-01-celestina-global-search-plan.md
+127	0	4212f3cd43823432e153f3f4ba65f50896273ecadc4c1940930d4e82fc698645	docs/superpowers/specs/2026-12-01-celestina-global-search-design.md
