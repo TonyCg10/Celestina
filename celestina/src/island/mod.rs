@@ -384,10 +384,11 @@ pub struct Island {
     /// The capsule sheet that is open, and what waits for it to close.
     sheets: Sheets,
     /// The output's logical height, 0 until it says: the room the
-    /// workspaces list may grow the surface into (CEL-D-027).
+    /// workspaces list (CEL-D-027) and the tray's windows (CEL-D-032) may
+    /// grow the surface into.
     output_h: u32,
-    /// The surface height the list on screen asked for so far, kept until
-    /// no list is on screen: a fold does not shrink the surface.
+    /// The surface height the windows on screen asked for so far, kept until
+    /// no window is on screen: a fold or a switch does not shrink it.
     kept_h: Option<u32>,
     /// The mini mission control's window pictures (CEL-D-023).
     window_shots: mission_shots::MissionShots,
@@ -754,21 +755,36 @@ impl Island {
     }
 
     /// The height the Island's surface wants at `now`, logical px: while a
-    /// workspaces list is on screen, the largest the list asked for since it
-    /// came ([`geometry::surface_for`] of its target on the output), kept
-    /// through a fold and its close; [`BASE_SURFACE_H`] once no list is on
-    /// screen, and the kept height forgotten.
+    /// window is on screen, the largest one asked for since the first came (a
+    /// workspaces list its target's, [`geometry::surface_for`]; a tray window
+    /// the output's, [`geometry::tray_surface`]), kept through a fold, a
+    /// close and a switch, so nothing on it is cut, and never past the output;
+    /// [`BASE_SURFACE_H`] once no window is on screen, and the kept height
+    /// forgotten.
     pub fn surface_height(&mut self, now: Instant) -> u32 {
         let base = BASE_SURFACE_H as u32;
-        if !self.sheets.workspaces_on_screen(now) {
+        if !self.sheets.any_on_screen(now) {
             self.kept_h = None;
             return base;
         }
-        let wanted = self
+        let output = self.output_h as f32;
+        let list = self
             .sheets
             .workspaces_target_h()
-            .map(|h| geometry::surface_for(h, self.output_h as f32) as u32);
-        let kept = self.kept_h.max(wanted).unwrap_or(base).max(base);
+            .map(|h| geometry::surface_for(h, output) as u32);
+        // The whole output: what a tray window asks, and the most any asks.
+        let ceiling = geometry::tray_surface(output) as u32;
+        let tray = matches!(
+            self.sheets.kind(),
+            Some(SheetKind::TrayMenu | SheetKind::TrayOverflow)
+        )
+        .then_some(ceiling);
+        let kept = self
+            .kept_h
+            .max(list)
+            .max(tray)
+            .unwrap_or(base)
+            .clamp(base, ceiling);
         self.kept_h = Some(kept);
         kept
     }
@@ -5563,6 +5579,14 @@ mod tests {
         }
         lay_fake(island, now);
         island.sheets_after_layout(now);
+    }
+
+    /// The compositor's answer to the height the Island asks for at `t`, and
+    /// the frames until what is open rests; the new time.
+    fn grow(island: &mut Island, t: Instant) -> Instant {
+        island.size.1 = island.surface_height(t) as f32;
+        run_frames(island, t, t + ms(600));
+        t + ms(600)
     }
 
     /// Frames every 16 ms from `from` to `to`, as the surface runs them while

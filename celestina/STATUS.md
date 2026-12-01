@@ -109,4 +109,9 @@
   [README](README.md#the-shelf-in-niris-configuration) in the live
   configuration; validation `VAL-CEL-D-031`;
   [evidence](docs/evidence/2026-11-30-cel-d-031-window-shelf.md).
+- **CEL-D-032:** a tray app's menu and the hidden-apps window are as tall as
+  their content, up to 8 px from the bottom of the output, and scroll only past
+  that; the bar's surface takes the output's height while one of them is open.
+  Validation `VAL-CEL-D-032`;
+  [evidence](docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md).
 - **Blockers:** none.

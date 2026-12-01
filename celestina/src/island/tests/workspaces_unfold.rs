@@ -376,6 +376,18 @@ fn long_list(rows: u64) -> (Island, Instant) {
 }
 
 #[test]
+fn the_list_keeps_its_share_on_a_surface_a_tray_window_grew() {
+    let (mut island, t) = long_list(24);
+    island.set_output_height(1080);
+    let t = unfold_row(&mut island, 1, t);
+    // A tray window before it left the surface at the whole output.
+    island.size.1 = 1080.0;
+    let t = settle(&mut island, t);
+    // 70 % of 1080.
+    assert_eq!(shown_rect(&island, t).h, 756.0);
+}
+
+#[test]
 fn a_list_taller_than_its_window_scrolls_to_the_unfolded_item() {
     let (mut island, t) = long_list(24);
     tab_to(&mut island, row_key(20), t);
@@ -460,7 +472,7 @@ fn the_surface_asks_for_the_lists_height_and_keeps_it_until_it_closes() {
         "the closing list keeps its room"
     );
     let t = settle(&mut island, t + ms(16));
-    assert!(!island.sheets.workspaces_on_screen(t));
+    assert!(!island.sheets.any_on_screen(t));
     assert_eq!(island.surface_height(t), 560);
 }
 

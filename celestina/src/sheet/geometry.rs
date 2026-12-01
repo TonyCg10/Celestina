@@ -99,6 +99,39 @@ pub fn surface_for(list_h: f32, output_h: f32) -> f32 {
     wanted.max(BASE_SURFACE_H)
 }
 
+/// The tallest the workspaces list's window gets on `surface`: never past
+/// what [`surface_for`] would grow to for the longest list on an output
+/// `output_h` tall, so a surface a tray window left taller gives the list no
+/// more than its share (CEL-D-032).
+pub fn list_room(surface: (f32, f32), output_h: f32) -> f32 {
+    let output_h = finite(output_h).max(0.0);
+    let own = surface_for(output_h, output_h);
+    max_height((surface.0, finite(surface.1).min(own)))
+}
+
+/// The Island's surface height while a tray window is on screen: the whole
+/// output, `output_h` tall (logical px), and never under [`BASE_SURFACE_H`],
+/// which an output that has not said its height keeps (CEL-D-032).
+pub fn tray_surface(output_h: f32) -> f32 {
+    if output_h.is_finite() && output_h > BASE_SURFACE_H {
+        output_h.floor()
+    } else {
+        BASE_SURFACE_H
+    }
+}
+
+/// The tallest a tray window gets: [`max_height`] of the output, `output_h`
+/// tall, or of the surface at rest while the output has not said its height
+/// (CEL-D-032).
+pub fn tray_room(surface: (f32, f32), output_h: f32) -> f32 {
+    let height = if output_h.is_finite() && output_h > 0.0 {
+        output_h
+    } else {
+        finite(surface.1).min(BASE_SURFACE_H)
+    };
+    max_height((surface.0, height))
+}
+
 /// Where the window lands: `body` is the body's size, `capsule` the
 /// capsule's extent as painted now, `edge` the end of it the window opens
 /// towards and `piece` the rect of the piece it opens from. An end window
@@ -374,6 +407,34 @@ mod tests {
         let growing = r(1544.0, 14.0, 360.0, 300.0);
         assert_eq!(hit(growing, 1600.0, 30.0), Hit::Outside);
         assert_eq!(hit(growing, 1600.0, 100.0), Hit::Body);
+    }
+
+    #[test]
+    fn a_tray_windows_room_is_the_outputs_height_less_the_bar_and_the_margin() {
+        assert_eq!(tray_room((1920.0, 560.0), 1080.0), 1016.0);
+        assert_eq!(tray_room((2560.0, 560.0), 1440.0), 1376.0);
+        assert_eq!(tray_room((1920.0, 480.0), 480.0), 416.0);
+        assert_eq!(tray_room((1920.0, 560.0), 0.0), 496.0);
+        assert_eq!(tray_room((1920.0, 1072.0), f32::NAN), 496.0);
+    }
+
+    #[test]
+    fn a_tray_windows_surface_is_the_output_and_never_under_the_base() {
+        assert_eq!(tray_surface(1440.0), 1440.0);
+        assert_eq!(tray_surface(480.0), 560.0);
+        assert_eq!(tray_surface(0.0), 560.0);
+        assert_eq!(tray_surface(f32::INFINITY), 560.0);
+    }
+
+    #[test]
+    fn the_lists_room_is_its_share_of_the_output_or_the_surface_at_rest() {
+        assert_eq!(list_room((1920.0, 1080.0), 1080.0), 756.0);
+        assert_eq!(list_room((2560.0, 1440.0), 1440.0), 1008.0);
+        // 70 % of 672 is less than the surface at rest gives.
+        assert_eq!(list_room((628.0, 672.0), 672.0), 496.0);
+        // The surface has not grown yet.
+        assert_eq!(list_room((1920.0, 560.0), 1440.0), 496.0);
+        assert_eq!(list_room((1920.0, 1080.0), 0.0), 496.0);
     }
 
     #[test]

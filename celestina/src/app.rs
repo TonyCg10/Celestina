@@ -98,8 +98,8 @@ use crate::{
 pub const NAMESPACE: &str = "celestina-panel";
 /// The Island's surface as it is created, logical px: the largest page plus
 /// its margin. Its regions follow the Island (design §9); it grows only
-/// while the workspaces list needs the room (CEL-D-027), and its exclusive
-/// zone never changes. It is as wide as the output and as tall as this; the
+/// while the workspaces list (CEL-D-027) or a tray window (CEL-D-032) needs
+/// the room, and its exclusive zone never changes. It is as wide as the output and as tall as this; the
 /// width here stands in until the output says its own.
 pub const SURFACE_SIZE: (u32, u32) = (
     island::state::STRIP_W as u32,
@@ -3868,8 +3868,8 @@ impl Shell for App {
                     self.levels_changed(ctl);
                 }
                 tracing::debug!(output = %info.name, "output changed; the Island keeps its surface");
-                // The room the workspaces list may grow into follows the
-                // output; the next frame asks for it.
+                // The room the surface may grow into follows the output; the
+                // next frame asks for it.
                 self.islands.set_output_height(info.id, info.logical_size.1);
                 if let Some(surface) = self.islands.surface_on(info.id) {
                     Self::redraw_surfaces(ctl, &[surface]);

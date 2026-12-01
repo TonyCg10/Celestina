@@ -2632,3 +2632,27 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-027](docs/evidence/2026-11-29-cel-d-027-workspace-unfold.md)
+
+## VAL-CEL-D-032 — Tray menus use the screen's height
+
+- **Status:** pending
+- **Related implementation:** CEL-D-032 (a tray app's menu and the hidden-apps
+  window are as tall as their content, up to 8 px from the bottom of the
+  output, and scroll only past that)
+- **Requires:** the deployed shell after the landing of CEL-D-032, an app with
+  a long menu (Steam) in the bar and one in `bar.tray_hidden`
+- **Procedure:** (1) right click the Steam icon in the bar. (2) Open the
+  hidden-apps window and the menu of an app with a long menu. (3) Open a menu
+  longer than the screen, or use a smaller output; turn the wheel and use the
+  arrow keys. (4) Click below an open menu, outside it, then click a window at
+  that point. (5) With a tall menu open, open the menu of another capsule. (6)
+  Open the volume, notifications and network menus
+- **Pass condition:** a menu that fits shows whole with no scroll; the
+  hidden-apps window grows down and nothing scrolls while it fits; a longer one
+  stops just above the bottom edge and scrolls; the click closes the menu and
+  windows under that point take clicks again; nothing is cut half way down the
+  screen while one menu leaves and the other arrives; the other menus look as
+  before
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-032](docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md)

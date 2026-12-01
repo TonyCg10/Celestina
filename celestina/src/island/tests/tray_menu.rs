@@ -68,7 +68,13 @@ fn icon(island: &Island) -> (f32, f32) {
 /// The bar's one tray icon right-clicked at `t0`: the window is a held drop
 /// and the app is asked.
 fn asked() -> (Island, Instant, ItemId) {
+    asked_on(0)
+}
+
+/// [`asked`] on an output `output_h` tall (0: the output never said).
+fn asked_on(output_h: u32) -> (Island, Instant, ItemId) {
     let (mut island, t0) = bar_island(1920.0);
+    island.set_output_height(output_h);
     let item = item_of(&island);
     let at = icon(&island);
     let out = click_at(&mut island, at, BTN_RIGHT, t0);
@@ -602,4 +608,127 @@ fn an_answer_while_the_switch_still_flies_bends_the_travel() {
     let short = 2.0 * 40.0 + 16.0;
     assert!((shown_rect(&island, t + ms(700)).h - short).abs() < 0.01);
     assert!(tall > short);
+}
+
+const ESCAPE: u32 = 0xff1b;
+
+/// A menu of `n` entries shown on an output `output_h` tall, the surface at
+/// the height the Island asked for and the window at rest.
+fn tall(output_h: u32, n: i32) -> (Island, Instant) {
+    let (mut island, t0, item) = asked_on(output_h);
+    let t = t0 + ms(300);
+    assert!(island.tray_menu_arrived(&item, menu(n), None, t));
+    step(&mut island, t);
+    let t = grow(&mut island, t);
+    (island, t)
+}
+
+fn overflows(island: &Island, t: Instant) -> bool {
+    let anchor = island.sheet_anchor(t).expect("an anchor");
+    island.sheets.body_overflows(&anchor)
+}
+
+#[test]
+fn a_menu_asks_for_the_outputs_height_while_it_is_on_screen() {
+    let (mut island, t0, item) = asked_on(1080);
+    assert_eq!(island.surface_height(t0), 1080, "from the click");
+    let t = t0 + ms(300);
+    assert!(island.tray_menu_arrived(&item, menu(3), None, t));
+    step(&mut island, t);
+    let t = grow(&mut island, t);
+    assert!(feed(&mut island, key(ESCAPE), t).is_empty());
+    step(&mut island, t + ms(16));
+    assert_eq!(
+        island.surface_height(t + ms(16)),
+        1080,
+        "the closing window keeps its room"
+    );
+    run_frames(&mut island, t + ms(16), t + ms(700));
+    assert_eq!(island.surface_height(t + ms(700)), 560);
+}
+
+#[test]
+fn a_menu_that_fits_the_output_does_not_scroll() {
+    // 20 entries and the padding: 816.
+    let (island, t) = tall(1080, 20);
+    assert_eq!(shown_rect(&island, t).h, 816.0);
+    assert!(!overflows(&island, t));
+}
+
+#[test]
+fn a_menu_taller_than_the_output_stops_8_px_from_the_bottom() {
+    let (island, t) = tall(1080, 40);
+    let window = shown_rect(&island, t);
+    assert_eq!((window.y, window.h), (56.0, 1016.0));
+    assert_eq!(island.sheets.body_size(), Some((300.0, 1016.0)));
+}
+
+#[test]
+fn a_menu_before_the_configure_is_clipped_then_grows() {
+    let (mut island, t0, item) = asked_on(1080);
+    let t = t0 + ms(300);
+    assert!(island.tray_menu_arrived(&item, menu(20), None, t));
+    step(&mut island, t);
+    run_frames(&mut island, t, t + ms(600));
+    let t = t + ms(600);
+    assert_eq!(shown_rect(&island, t).h, 496.0);
+    let t = grow(&mut island, t);
+    assert_eq!(shown_rect(&island, t).h, 816.0);
+    assert_eq!(island.sheets.scroll().offset(), 0.0);
+}
+
+#[test]
+fn without_an_output_height_a_menu_stays_at_496() {
+    let (mut island, t) = tall(0, 40);
+    assert_eq!(island.surface_height(t), 560);
+    assert_eq!(shown_rect(&island, t).h, 496.0);
+}
+
+#[test]
+fn a_tall_menu_leaving_for_another_capsule_keeps_the_surface() {
+    let (mut island, t) = tall(1080, 40);
+    let at = centre(bar_rect(&island, workspaces_piece::key()));
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+    step(&mut island, t + ms(16));
+    let t = t + ms(16);
+    assert_eq!(island.sheets.kind(), Some(SheetKind::Workspaces));
+    assert!(island.sheets.is_leaving());
+    assert_eq!(island.surface_height(t), 1080);
+    let anchor = island.sheet_anchor(t).expect("an anchor");
+    assert_eq!(anchor.surface.1, 1080.0, "what leaves is painted whole");
+    // The list stays open on the grown surface until it closes too.
+    run_frames(&mut island, t, t + ms(700));
+    let t = t + ms(700);
+    assert_eq!(island.surface_height(t), 1080);
+    assert!(feed(&mut island, key(ESCAPE), t).is_empty());
+    run_frames(&mut island, t, t + ms(700));
+    assert_eq!(island.surface_height(t + ms(700)), 560);
+}
+
+#[test]
+fn a_travel_from_a_tall_menu_to_a_short_one_is_not_cut() {
+    let (mut island, t) = tall(1080, 40);
+    let at = centre(bar_rect(&island, Key::named("session")));
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+    step(&mut island, t);
+    run_frames(&mut island, t, t + ms(16));
+    let t = t + ms(16);
+    assert_eq!(island.sheets.kind(), Some(SheetKind::Session));
+    assert_eq!(island.surface_height(t), 1080, "mid travel");
+    let anchor = island.sheet_anchor(t).expect("an anchor");
+    assert_eq!((anchor.surface.1, anchor.room), (1080.0, 496.0));
+    let h = shown_rect(&island, t).h;
+    assert!(h > 496.0, "still on its way down: {h}");
+    run_frames(&mut island, t, t + ms(700));
+    assert!(shown_rect(&island, t + ms(700)).h <= 496.0);
+}
+
+#[test]
+fn a_smaller_output_shrinks_an_open_menu() {
+    let (mut island, t) = tall(1080, 40);
+    island.set_output_height(720);
+    let t = grow(&mut island, t);
+    assert_eq!(island.surface_height(t), 720);
+    assert_eq!(shown_rect(&island, t).h, 656.0);
+    assert_eq!(island.sheets.body_size(), Some((300.0, 656.0)));
 }

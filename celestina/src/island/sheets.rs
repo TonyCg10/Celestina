@@ -37,8 +37,8 @@ use crate::{
     tray::{card::CardToggle, menu::ShellEntry, pane::MenuOutcome, ItemId, MenuTree, TrayCommand},
 };
 
-/// `size` cut to the surface at rest: the room every menu but the
-/// workspaces list lays out in, however tall the surface grew (CEL-D-027).
+/// `size` cut to the surface at rest: the room every menu but the tall ones
+/// lays out in, however tall the surface grew (CEL-D-027).
 fn rest_surface(size: (f32, f32)) -> (f32, f32) {
     (size.0, size.1.min(BASE_SURFACE_H))
 }
@@ -246,15 +246,11 @@ impl Island {
     /// end of it its zone opens towards and the pill, which is the piece's
     /// rect. `None` when either is gone.
     ///
-    /// The surface is the live one while the workspaces list is the sheet
-    /// (or, with no other sheet, is closing): only the list uses the room it
-    /// grew. Every other kind gets it cut to [`BASE_SURFACE_H`].
+    /// The surface is the live one for every kind, so nothing painted on a
+    /// grown surface is cut; the room is the window's shown now, a closing
+    /// one included.
     pub(super) fn live_anchor(&self, zone: usize, piece: Key, now: Instant) -> Option<Anchor> {
-        let list = match self.sheets.kind() {
-            Some(kind) => kind == SheetKind::Workspaces,
-            None => self.sheets.workspaces_on_screen(now),
-        };
-        self.anchor_for(zone, piece, list, now)
+        self.anchor_for(zone, piece, self.sheets.shown_kind(), now)
     }
 
     /// [`Island::live_anchor`] for a sheet of `kind` about to open.
@@ -265,12 +261,29 @@ impl Island {
         kind: SheetKind,
         now: Instant,
     ) -> Option<Anchor> {
-        self.anchor_for(zone, piece, kind == SheetKind::Workspaces, now)
+        self.anchor_for(zone, piece, Some(kind), now)
     }
 
-    /// The anchor at `now` for `piece` in `zone`, on the live surface when
-    /// `list` (the workspaces list's), else on the surface at rest.
-    fn anchor_for(&self, zone: usize, piece: Key, list: bool, now: Instant) -> Option<Anchor> {
+    /// The tallest a window of `kind` gets on the surface as it is: a tray
+    /// window all of it, the workspaces list its share of the output
+    /// ([`geometry::list_room`]), every other what the surface at rest gives.
+    fn room_of(&self, kind: Option<SheetKind>) -> f32 {
+        match kind {
+            Some(SheetKind::TrayMenu | SheetKind::TrayOverflow) => geometry::max_height(self.size),
+            Some(SheetKind::Workspaces) => geometry::list_room(self.size, self.output_h as f32),
+            _ => geometry::max_height(rest_surface(self.size)),
+        }
+    }
+
+    /// The anchor at `now` for `piece` in `zone` of a window of `kind`, its
+    /// room [`Island::room_of`] that kind.
+    fn anchor_for(
+        &self,
+        zone: usize,
+        piece: Key,
+        kind: Option<SheetKind>,
+        now: Instant,
+    ) -> Option<Anchor> {
         let bar = self.bar.as_ref()?;
         let pill = bar.pill_of(piece, now)?;
         // The tray's window opens centred under its chevron (the author's
@@ -285,11 +298,8 @@ impl Island {
             capsule,
             edge,
             pill: geometry::pill(pill),
-            surface: if list {
-                self.size
-            } else {
-                rest_surface(self.size)
-            },
+            surface: self.size,
+            room: self.room_of(kind),
         })
     }
 
@@ -444,6 +454,11 @@ impl Island {
         Some(IslandAction::OpenLevelSheet { kind, piece: key })
     }
 
+    /// The tallest a tray window gets on this output.
+    fn tray_window_room(&self) -> f32 {
+        geometry::tray_room(self.size, self.output_h as f32)
+    }
+
     /// What the menu action of a bar icon asks for: the window of its menu
     /// opens now as a held drop and the app is asked for the menu
     /// ([`IslandAction::AskTrayMenu`]); the icon of the menu already open
@@ -459,8 +474,7 @@ impl Island {
             self.close_sheet(now);
             return None;
         }
-        let max_h = geometry::max_height(rest_surface(self.size));
-        let body = TrayMenuBody::waiting(item.clone(), false, max_h);
+        let body = TrayMenuBody::waiting(item.clone(), false, self.tray_window_room());
         let opened = self.open_sheet_at(
             key,
             SheetKind::TrayMenu,
@@ -773,7 +787,7 @@ impl Island {
             &self.theme,
             self.reduced,
             rows,
-            geometry::max_height(rest_surface(self.size)),
+            self.tray_window_room(),
             now,
         );
         self.open_sheet_at(
@@ -939,6 +953,8 @@ impl Island {
     /// the frame's own `measure`.
     pub(super) fn sheets_before_layout(&mut self, now: Instant, measure: &mut Measure<'_>) {
         self.open_what_waited(now);
+        // The output may have changed since a tray window was built.
+        self.sheets.set_tray_room(self.tray_window_room(), now);
         self.sheets.sync(&self.theme, now, measure);
         self.tray_card_sync(now, measure);
     }

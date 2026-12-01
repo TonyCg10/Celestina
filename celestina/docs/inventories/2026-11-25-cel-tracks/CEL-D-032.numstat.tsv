@@ -1,0 +1,59 @@
+# CEL-D-032 exact change inventory
+
+Base revision	796cc55913426e44337438f87b2c371b0b473fa8
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s01-before-after-1440.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s02-bar-menus-1080.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s03-hidden-window-1080.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s04-travel-to-session.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s05-leave-to-list.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s06-notice-and-level.jpg
+Pathspec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s07-low-screen.jpg
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-032.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/state.rs
+Pathspec	celestina/src/island/tests/tray_menu.rs
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/workspaces_unfold.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/geometry.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/tray_menu.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	a50ff00915c8464f83c32edfae3e66ec6faa849431584114500044e11b4996e1	celestina/Cargo.lock
+1	1	8e25570bc9716b09bef356c9304dbf11e91f9562073a9da2de084efe2f06e32e	celestina/Cargo.toml
+5	0	af703a06a7a986e351dbb358102783f3c17e7955cc6a71b752123ac19d7c95a8	celestina/STATUS.md
+24	0	2e59ad7daa25216feece5cf039deeaa6245d3dc15816aeaa91fcd3d37cf30795	celestina/VALIDATION.md
+72	0	be349ead7db8a39f67969df530b527df3908d995394f1825ea276b3d3030ccf6	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md
+-	-	7fc1f874951f9df7c145f9238f2a40715dcd8193eb3b387a8e0459898746a9a3	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s01-before-after-1440.jpg
+-	-	e065a8b0c4a0fb7dfd68eea906e4c1547a0a72e787b643ec4f987d7335570b0d	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s02-bar-menus-1080.jpg
+-	-	3871ea3b0143e6ec07714ee56371b404fac0b8da49e327a97f5a229414300a6d	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s03-hidden-window-1080.jpg
+-	-	5ca07e6722868270d8344bd9bd79f1d50ae5b704c9517f6af7d4b0d86148abec	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s04-travel-to-session.jpg
+-	-	e7bbba80aa9fc4853fefa5b2d6ee7b769d717e7702e65a87b6d3ba328897706e	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s05-leave-to-list.jpg
+-	-	175c8ab57826dffdbc9096727653bdaa9ef53f8dc071f843b8cdff8a95aa130d	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s06-notice-and-level.jpg
+-	-	712af3a98f0ae0fd551f9b05b229ed15832e0ad56c4f1fcda631d54b71c30f18	celestina/docs/evidence/2026-11-30-cel-d-032-tall-tray-menus/s07-low-screen.jpg
+59	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-032.numstat.tsv
+1	0	56dc82429265250a5c8f4fc74780c669197c2129b9142b1d370c89507f297c47	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+4	4	79c48b27385ac0535bc103316363f534faa800d4f7f21186e47998464ed64d90	celestina/src/app.rs
+35	11	1db636d336352d81133814e3b3c358d81e210b30899aaf70f5f2885cb9cc5619	celestina/src/island/mod.rs
+38	22	bd1d3933909f4df058c25b5b5166bd9927d34860bcabd2dc0dcb19641b2c91a7	celestina/src/island/sheets.rs
+2	1	69477f7b36ed135506528dde7d6bf220546cb27634ad43f3b4a6e4971a43598e	celestina/src/island/state.rs
+129	0	03b21cd92e8c1c7d4c428e84beb14ab4712c9ab0949046429a0de8ea11793203	celestina/src/island/tests/tray_menu.rs
+56	0	c47e07fe39083151e4df02d9e937d172a0f6d26980f013bb3666468600257a09	celestina/src/island/tests/tray_overflow.rs
+13	1	8c7288cd5bdf64e8f6e44e7bfb7babe817db060f50e2c529e1694c006ebec202	celestina/src/island/tests/workspaces_unfold.rs
+13	0	df82b4efe15e4274fa874b02722f581c6358c717313d41d43a7b11f89b9d89b6	celestina/src/sheet/body.rs
+61	0	d0ad9f0b09c5e27c57059f1eeeff60ef53888d75ea5536b7f4cd493e4b5d34bc	celestina/src/sheet/geometry.rs
+49	17	e10852a629dfcfb943f40a339db432d586fb9b59f2912880a05f475e5db507c7	celestina/src/sheet/mod.rs
+38	0	ec54bcac3cbdddc80b4e0b2e31bdd946600eafe3d7bce2992804226580a39723	celestina/src/sheet/tray_menu.rs
+1	0	c75da4f68ed8c9ec3ccb25794fe78138fe9ac934da10b525d8e66ef88bba86b8	docs/version-history.tsv

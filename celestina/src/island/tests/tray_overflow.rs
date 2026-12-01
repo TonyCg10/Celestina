@@ -889,6 +889,62 @@ fn a_card_that_fits_leaves_the_rows_wheel_to_their_apps() {
     assert_eq!(offsets(&island), (0.0, 0.0));
 }
 
+/// [`unfolded`] on row `index` of an output `output_h` tall, the surface at
+/// the height the Island asked for.
+fn unfolded_on(output_h: u32, index: usize, tree: MenuTree) -> (Island, Instant) {
+    let (mut island, t) = overflow_island();
+    island.set_output_height(output_h);
+    let t = open_window(&mut island, t);
+    let t = grow(&mut island, t);
+    let t = unfolded_in(&mut island, t, index, tree);
+    (island, t)
+}
+
+fn window_overflows(island: &Island, t: Instant) -> bool {
+    let anchor = island
+        .sheet_anchor(t)
+        .unwrap_or_else(|| panic!("no anchor"));
+    island.sheets.body_overflows(&anchor)
+}
+
+#[test]
+fn a_card_that_fits_the_output_scrolls_nothing() {
+    let (island, t) = unfolded_on(1080, 0, menu(12));
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    // 12 rows and 4 px over and under; the window adds the list (98) and 4.
+    assert!((card.h - 488.0).abs() < 0.01, "{}", card.h);
+    let h = shown_rect(&island, t).h;
+    assert!((h - 590.0).abs() < 0.01, "{h}");
+    assert!(!body(&island).card_can_scroll());
+    assert!(!window_overflows(&island, t));
+}
+
+#[test]
+fn a_tall_card_fills_the_tall_window_less_its_row() {
+    let (island, t) = unfolded_on(1080, 0, menu(40));
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    // 1016 less the row (40), the margins (6) and 8 px over and under.
+    assert!((card.h - 954.0).abs() < 0.01, "{}", card.h);
+    assert!((shown_rect(&island, t).h - 1016.0).abs() < 0.01);
+}
+
+#[test]
+fn a_smaller_output_shrinks_the_open_card() {
+    let (mut island, t) = unfolded_on(1080, 0, menu(40));
+    island.set_output_height(720);
+    let t = grow(&mut island, t);
+    let card = body(&island)
+        .card_box()
+        .unwrap_or_else(|| panic!("no card"));
+    // 656 less the row (40), the margins (6) and 8 px over and under.
+    assert!((card.h - 594.0).abs() < 0.01, "{}", card.h);
+    assert!((shown_rect(&island, t).h - 656.0).abs() < 0.01);
+}
+
 #[test]
 fn a_tall_card_fills_the_window_less_its_row() {
     let (island, t) = unfolded(0, menu(40), None);

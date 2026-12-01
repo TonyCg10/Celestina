@@ -80,13 +80,15 @@ const BAR_END: f32 = 8.0;
 
 /// What a window hangs from: its capsule as it is painted now and the end of
 /// it the window opens towards, the pill of the open piece (its rect in the
-/// bar: the piece stays in its slot, CEL-D-014) and the surface.
+/// bar: the piece stays in its slot, CEL-D-014), the surface its frames are
+/// cut to and the tallest the window gets (CEL-D-032).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Anchor {
     pub capsule: Rect,
     pub edge: Edge,
     pub pill: Rect,
     pub surface: (f32, f32),
+    pub room: f32,
 }
 
 /// One window's glass at a frame: the capsule zone it hangs from, its frame
@@ -149,13 +151,14 @@ impl OpenSheet {
     /// The window's rect for a body of `size`: an end or start window is
     /// placed from the anchor it opened with, so a text that changes width in
     /// the bar does not slide it; the centre follows the live anchor. The
-    /// surface is always the live one.
+    /// surface and the room are always the live ones.
     fn place(&self, live: &Anchor, size: (f32, f32)) -> Rect {
         if self.placed.edge == Edge::Centre {
             return Sheets::target_of(live, size);
         }
         let held = Anchor {
             surface: live.surface,
+            room: live.room,
             ..self.placed
         };
         Sheets::target_of(&held, size)
@@ -499,6 +502,31 @@ impl Sheets {
             .and_then(|o| o.body.tray_overflow_body_mut())
     }
 
+    /// Gives the tray windows held (the open one, not closing, and the queued
+    /// one) `room` as their tallest.
+    pub fn set_tray_room(&mut self, room: f32, now: Instant) {
+        let open = self
+            .open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .map(|o| &mut o.body);
+        let queued = match &mut self.queued {
+            Some(Next::Sheet(request)) => Some(&mut request.body),
+            _ => None,
+        };
+        let mut changed = false;
+        for body in open.into_iter().chain(queued) {
+            if let Some(menu) = body.tray_menu_body_mut() {
+                changed |= menu.set_room(room);
+            } else if let Some(list) = body.tray_overflow_body_mut() {
+                changed |= list.set_room(room, now);
+            }
+        }
+        if changed {
+            self.bump();
+        }
+    }
+
     /// The tray menus the sheet holds, each with whether its app has not
     /// answered: the open window's (not closing), a card of it, and the
     /// queued one's, which waits for the Island's page to close.
@@ -674,13 +702,15 @@ impl Sheets {
     }
 
     fn target_of(anchor: &Anchor, size: (f32, f32)) -> Rect {
-        geometry::window(
+        let mut target = geometry::window(
             anchor.capsule,
             anchor.edge,
             anchor.pill,
             size,
             anchor.surface,
-        )
+        );
+        target.h = target.h.min(anchor.room.max(0.0));
+        target
     }
 
     /// The window's rect at `now`, or `None` when none is shown. While it
@@ -1354,20 +1384,19 @@ impl Sheets {
         }
     }
 
-    /// Whether a workspaces list is on screen at `now`: open, left by a
-    /// travel while that shows, or closing until it has closed.
+    /// Whether a window is on screen at `now`: the open one or one closing
+    /// on another capsule, until each has closed.
     #[must_use]
-    pub fn workspaces_on_screen(&self, now: Instant) -> bool {
-        let is_list = |body: &SheetBody| matches!(body, SheetBody::Workspaces(_));
-        let open = self.open.as_ref().is_some_and(|o| {
-            (!o.motion.closed(now) && is_list(&o.body))
-                || (o.motion.old_content(now).is_some()
-                    && o.old.as_ref().is_some_and(|old| is_list(&old.body)))
-        });
-        open || self
-            .leaving
-            .iter()
-            .any(|l| !l.motion.closed(now) && is_list(&l.body))
+    pub fn any_on_screen(&self, now: Instant) -> bool {
+        self.open.as_ref().is_some_and(|o| !o.motion.closed(now))
+            || self.leaving.iter().any(|l| !l.motion.closed(now))
+    }
+
+    /// The kind of the window shown, a closing one included: not the one
+    /// that waits.
+    #[must_use]
+    pub fn shown_kind(&self) -> Option<SheetKind> {
+        self.open.as_ref().map(|o| o.kind)
     }
 
     /// The height the open workspaces list is heading to (not closing).
@@ -1821,6 +1850,7 @@ mod tests {
             edge: Edge::Start,
             pill: r(1040.0, 14.0, 60.0, 28.0),
             surface: (1920.0, 560.0),
+            room: 496.0,
         };
         let body = MissionBody::new(&Theme::dark(), false, Vec::new(), 0, t0);
         let opening = body.opening();
@@ -1868,6 +1898,7 @@ mod tests {
             edge: Edge::Start,
             pill,
             surface: (1920.0, 560.0),
+            room: 496.0,
         };
         let body = WorkspacesBody::new(
             &Theme::dark(),
@@ -2176,6 +2207,7 @@ mod tests {
             edge: Edge::Start,
             pill,
             surface: (1920.0, 560.0),
+            room: 496.0,
         };
         // A window opened under reduced motion fades where it stands, and
         // gives its piece back as its close starts.

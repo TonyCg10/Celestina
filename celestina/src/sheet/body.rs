@@ -932,6 +932,19 @@ impl TrayOverflowBody {
         self.rebuild(now);
     }
 
+    /// Takes a new tallest for the window (the output changed): an open card
+    /// follows the room it leaves. Whether it differs.
+    pub fn set_room(&mut self, room: f32, now: Instant) -> bool {
+        let room = if room.is_finite() { room.max(0.0) } else { 0.0 };
+        if (room - self.room).abs() <= f32::EPSILON {
+            return false;
+        }
+        self.room = room;
+        self.settle(now);
+        self.rebuild(now);
+        true
+    }
+
     /// The place of the app at `index` in the rows.
     fn position_of(&self, index: usize) -> Option<usize> {
         self.rows.iter().position(|(i, _)| *i == index)

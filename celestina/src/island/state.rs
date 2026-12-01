@@ -28,7 +28,8 @@ pub const PAGE_MARGIN: f32 = 8.0;
 /// On the bar's full-width surface the pages keep the sizes they had.
 pub const STRIP_W: f32 = 760.0;
 /// The Island's surface height at rest, logical px: the room every menu
-/// but the workspaces list lays out in (CEL-D-027).
+/// but the workspaces list (CEL-D-027) and the tray's windows (CEL-D-032)
+/// lays out in.
 pub const BASE_SURFACE_H: f32 = 560.0;
 /// The share of the output's logical height the workspaces list may take
 /// when it grows the surface (CEL-D-027).

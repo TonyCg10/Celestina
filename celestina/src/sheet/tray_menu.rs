@@ -75,6 +75,21 @@ impl TrayMenuBody {
         };
     }
 
+    /// Takes a new tallest for the window (the output changed): the kept
+    /// height and the pane stay within it. Whether it differs.
+    pub fn set_room(&mut self, room: f32) -> bool {
+        let room = if room.is_finite() { room.max(0.0) } else { 0.0 };
+        if (room - self.max_h).abs() <= f32::EPSILON {
+            return false;
+        }
+        self.max_h = room;
+        self.hold_h = self.hold_h.min(room);
+        if let Some(pane) = self.pane.as_mut() {
+            pane.set_max_h(room);
+        }
+        true
+    }
+
     /// Whether the body waits and keeps a height for its window.
     #[must_use]
     pub fn holds_height(&self) -> bool {
@@ -336,6 +351,29 @@ mod tests {
         // A short menu leaves the wheel to the sheet.
         let short = arrived(menu(2), t0);
         assert!(!short.takes_wheel());
+    }
+
+    #[test]
+    fn a_smaller_room_shrinks_an_open_menu() {
+        let t0 = Instant::now();
+        let theme = Theme::dark();
+        let mut body = TrayMenuBody::waiting(item(), false, 1016.0);
+        assert!(body.arrive(&theme, menu(40), None, false, t0));
+        lay(&mut body);
+        assert_eq!(body.size(), (300.0, 1016.0));
+        assert!(body.set_room(656.0));
+        assert_eq!(body.size(), (300.0, 656.0));
+        assert!(body.takes_wheel());
+        assert!(!body.set_room(656.0), "the same room changes nothing");
+    }
+
+    #[test]
+    fn a_smaller_room_cuts_the_height_a_waiting_menu_holds() {
+        let mut body = TrayMenuBody::waiting(item(), false, 1016.0);
+        body.hold_height(900.0);
+        assert_eq!(body.size(), (300.0, 900.0));
+        assert!(body.set_room(656.0));
+        assert_eq!(body.size(), (300.0, 656.0));
     }
 
     #[test]
