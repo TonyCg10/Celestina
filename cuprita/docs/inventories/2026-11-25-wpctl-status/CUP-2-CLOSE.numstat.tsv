@@ -1,0 +1,21 @@
+# CUP-2-CLOSE exact change inventory
+
+Base revision	c4b176199faf49570cdc0f064c5072bccb3ee07a
+Pathspec	cuprita/ROADMAP.md
+Pathspec	cuprita/STATUS.md
+Pathspec	cuprita/docs/evidence/2026-12-01-cup-2-close.md
+Pathspec	cuprita/docs/inventories/2026-11-25-wpctl-status/CUP-2-CLOSE.numstat.tsv
+Pathspec	cuprita/docs/plans/active/2026-11-25-wpctl-status.md
+Pathspec	cuprita/docs/plans/active/README.md
+Pathspec	cuprita/docs/plans/archive/2026-11-25-wpctl-status.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	4	2f9816f123f34fcdc9523f890055ce73f2e671573cc48a48166ccfefd8b97aef	cuprita/ROADMAP.md
+3	2	2ca1588bf1408848549ab954797f842d236d4ed1d0cf7883660fd1391f126791	cuprita/STATUS.md
+30	0	3534024ec333cf4ea2efd6135715daaf0f72aa6a1bb1f1cfe6e4adf4bf3d790e	cuprita/docs/evidence/2026-12-01-cup-2-close.md
+21	0	self	cuprita/docs/inventories/2026-11-25-wpctl-status/CUP-2-CLOSE.numstat.tsv
+0	61	deleted	cuprita/docs/plans/active/2026-11-25-wpctl-status.md
+2	2	d093e0b079ea45b3b3b645058b23fcd700e7afeb71d9bf5a49e62203e3b9d476	cuprita/docs/plans/active/README.md
+65	0	92278a04c33d87ed439e438792c7150157fb54c9724ef049da17038e87e736f5	cuprita/docs/plans/archive/2026-11-25-wpctl-status.md

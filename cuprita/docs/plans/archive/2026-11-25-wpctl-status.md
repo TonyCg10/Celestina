@@ -2,7 +2,9 @@
 
 - **Opened:** 2026-11-25
 - **Plan ID:** wpctl-status
-- **Status:** active
+- **Closed:** 2026-12-01
+- **Successor:** CUP-3, the NetworkManager and BlueZ additions the shell's network sheet needs
+- **Status:** done
 - **Authorization:** on 2026-11-25 the author approved the CEL-I-004 audio
   design, which moves Cuprita's pure `wpctl status` parser out of the `wpctl`
   feature of `cuprita-core` so the shell can reuse it
@@ -33,6 +35,7 @@ parser with no behaviour change.
   `strip_api_tag`) and their unit tests from `wpctl.rs` into
   `wpctl_status.rs`; declare the module without a `cfg` in `lib.rs`, and
   expose which streams are playing, from the `[active]` port lines.
+- `CUP-2-CLOSE`: move this plan to the archive and mark the roadmap idle.
 
 ## Exclusions
 
@@ -42,7 +45,7 @@ parser with no behaviour change.
 
 ## Build order
 
-1. `CUP-2-A`.
+1. `CUP-2-A`, then `CUP-2-CLOSE`.
 
 ## Implementation exit
 
@@ -57,5 +60,6 @@ in both; `cargo fmt --all -- --check` and the three repository guards pass;
 | Unit | Commit prefix | Status | Files / areas | Diffstat | Intended change | Automated evidence | Author validation |
 |---|---|---|---|---|---|---|---|
 | CUP-WPCTL-STATUS | `cuprita:` | done | [inventory](../../inventories/2026-11-25-wpctl-status/CUP-WPCTL-STATUS.numstat.tsv) | 9 files, +455/-238 | Move the pure wpctl status parser out of the `wpctl` feature of `cuprita-core`, with its tests, and exposes which streams are playing, from the `[active]` port lines | [evidence](../../evidence/2026-11-25-wpctl-status.md) | None |
+| CUP-2-CLOSE | `cuprita:` | done | [inventory](../../inventories/2026-11-25-wpctl-status/CUP-2-CLOSE.numstat.tsv) | 7 files, +125/-69 | Archive the CUP-2 plan and mark the roadmap idle | [evidence](../../evidence/2026-12-01-cup-2-close.md) | None |
 
 This plan records intent; it grants no authority.

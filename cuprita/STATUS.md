@@ -1,9 +1,10 @@
 # Cuprita status
 
-- **Updated:** 2026-11-25
+- **Updated:** 2026-12-01
 - **Version:** 1.0.1
 - **Implementation:** CUP-2 (ungate the pure `wpctl status` parser, no behaviour
-  change) is active: [plan](docs/plans/active/2026-11-25-wpctl-status.md).
+  change) is done and closed on 2026-12-01 with its
+  [plan](docs/plans/archive/2026-11-25-wpctl-status.md) archived.
 - **Implementation:** CUP-1-A to CUP-1-I are done, and CUP-1 closed on
   2026-11-25 with its [plan](docs/plans/archive/2026-10-08-cup-1-foundation.md)
   archived; CUP-1-I, the

@@ -1,7 +1,7 @@
 # Active Cuprita plans
 
-- [CUP-2 — Ungate the pure wpctl status parser](2026-11-25-wpctl-status.md)
-  (`wpctl-status`): one open row, `CUP-WPCTL-STATUS`.
+No plan is active. CUP-2 closed on 2026-12-01 and moved to
+[`../archive/`](../archive/).
 
 Unit inventories live under
 [`../../inventories/<plan-slug>/<unit>.numstat.tsv`](../../inventories/) and do
