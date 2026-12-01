@@ -2725,3 +2725,26 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-037](docs/evidence/2026-11-30-cel-d-037-keymap-capsule.md)
+
+## VAL-CEL-D-035 — The media capsule
+
+- **Status:** pending
+- **Related implementation:** CEL-D-035 (the media piece is a capsule after the
+  start capsule, with waves and a running title)
+- **Requires:** the deployed shell after the landing of CEL-D-035 and a restart,
+  and a player (a browser tab or a music app) with a long title and a cover
+- **Procedure:** (1) play and look at the capsule on each output. (2) Pause for
+  a minute and play again. (3) Click the title, then the button; middle click
+  both. (4) Open the Island and a notification while the title runs. (5) Cover
+  the output with a fullscreen window and come back. (6) Close the player.
+  (7) Repeat (1) with reduced motion on
+- **Pass condition:** the capsule matches the approved preview and sits after the
+  start capsule with nothing overlapping; the waves are smooth, with no spike or
+  flicker, and rest low in pause; the title runs, keeps its place when other
+  capsules move and returns to its start in pause; the clicks do what they say;
+  with no player there is no capsule; the machine does not run warmer or louder
+  while music plays
+- **Result:** not run
+- **Evidence:** none; the unit's automated and nested evidence is
+  [CEL-D-035](docs/evidence/2026-11-30-cel-d-035-now-bar.md)
+

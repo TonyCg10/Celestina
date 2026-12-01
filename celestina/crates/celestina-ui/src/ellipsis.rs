@@ -1,10 +1,12 @@
-//! Fitting a text to a width by cutting its middle.
+//! Fitting a text to a width by cutting its middle ([`fit_middle`]) or its
+//! end ([`fit_end`]).
 //!
 //! A name that only differs at its end ("... (HDMI)" and "... (HDMI 2)") must
-//! stay distinct when it is cut, so the cut keeps the head and a longer tail
-//! and puts the ellipsis between them. The width of a candidate is asked of
-//! the caller (the text system in the product, a fixed advance in the tests),
-//! so the cut follows what is drawn, never a count of bytes or characters.
+//! stay distinct when it is cut, so the middle cut keeps the head and a longer
+//! tail and puts the ellipsis between them. The width of a candidate is asked
+//! of the caller (the text system in the product, a fixed advance in the
+//! tests), so a cut follows what is drawn, never a count of bytes or
+//! characters.
 #![forbid(unsafe_code)]
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -50,6 +52,36 @@ pub fn fit_middle(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> 
     best
 }
 
+/// `text` whole if `width_of` says it fits `max_width`; else its longest
+/// start that fits with an ellipsis after it (trailing spaces dropped), or
+/// the ellipsis alone. Never splits a grapheme cluster.
+#[must_use]
+pub fn fit_end(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> f32) -> String {
+    if width_of(text) <= max_width {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = text
+        .grapheme_indices(true)
+        .map(|(i, _)| i)
+        .skip(1)
+        .collect();
+    let cut = |end: usize| format!("{}\u{2026}", text[..end].trim_end());
+    // The longest start that fits: widths grow with the start's length.
+    let (mut lo, mut hi) = (0, ends.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if width_of(&cut(ends[mid - 1])) <= max_width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    match lo {
+        0 => "\u{2026}".to_owned(),
+        n => cut(ends[n - 1]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +121,20 @@ mod tests {
         assert_eq!(cut.chars().filter(|c| *c != ELLIPSIS).count() % 2, 0);
         assert_eq!(fit_middle("abcdef", 1.0, width), ELLIPSIS.to_string());
         assert_eq!(fit_middle("", 0.0, width), "");
+    }
+
+    #[test]
+    fn fit_end_keeps_the_longest_start_that_fits() {
+        let ten = |t: &str| t.chars().count() as f32 * 10.0;
+        assert_eq!(fit_end("Krita", 50.0, ten), "Krita");
+        assert_eq!(
+            fit_end("AMDGPU TOP (GUI)", 110.0, ten),
+            "AMDGPU TOP\u{2026}"
+        );
+        // A cut before a space drops the space.
+        assert_eq!(fit_end("AMDGPU TOP (GUI)", 80.0, ten), "AMDGPU\u{2026}");
+        assert_eq!(fit_end("Krita", 5.0, ten), "\u{2026}");
+        assert_eq!(fit_end("", 0.0, ten), "");
     }
 
     #[test]

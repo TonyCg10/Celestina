@@ -893,7 +893,9 @@ mod key_tests {
     }
 
     fn texts(view: &View, out: &mut Vec<String>) {
-        if let celestina_ui::ViewKind::Text { text, .. } = &view.kind {
+        if let celestina_ui::ViewKind::Text { text, .. }
+        | celestina_ui::ViewKind::Marquee { text, .. } = &view.kind
+        {
             out.push(text.clone());
         }
         for child in &view.children {

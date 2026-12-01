@@ -19,7 +19,10 @@ use std::{
     time::Instant,
 };
 
+use celestina_paint::TextStyle;
+
 use crate::{
+    ambient::Ambient,
     anim::{Animated, Reduced},
     curve::{Easing, Motion, LINEAR},
     field::Field,
@@ -96,6 +99,7 @@ impl Tree {
         let slow = self.duration(Motion::Slow);
         let turn = Easing::OutBack(self.overshoot);
         let spatial = self.spatial();
+        let reduced = self.reduced_motion;
         let Some(slot) = self.slot_mut(id) else {
             return;
         };
@@ -113,7 +117,9 @@ impl Tree {
             }
             if text_changed(&slot.kind, &kind) {
                 slot.run = None;
+                slot.cut = None;
             }
+            slot.ambient.follow(&slot.kind, &kind, reduced, slow, now);
             slot.kind = kind;
         }
         let restyle = slot.style != style;
@@ -152,6 +158,12 @@ impl Tree {
         };
         let old = std::mem::take(&mut slot.children);
         let parent_taffy = slot.taffy;
+        // Read before the children update: one that is renewed leaves this
+        // list on its own.
+        let read = self.taffy.children(parent_taffy);
+        let before = self
+            .checked("read a node's children", read)
+            .unwrap_or_default();
         let mut by_key: HashMap<Key, VecDeque<NodeId>> = HashMap::new();
         for &c in &old {
             by_key.entry(self.key_of(c)).or_default().push_back(c);
@@ -181,6 +193,14 @@ impl Tree {
             .iter()
             .filter_map(|&c| self.slot(c).filter(|s| !s.leaving).map(|s| s.taffy))
             .collect();
+        let parent_taffy = if before.iter().any(|c| !live.contains(c)) {
+            let Some(fresh) = self.renew(parent) else {
+                return;
+            };
+            fresh
+        } else {
+            parent_taffy
+        };
         let current = self.taffy.children(parent_taffy);
         if self.checked("read a node's children", current).as_ref() != Some(&live) {
             let r = self.taffy.set_children(parent_taffy, &live);
@@ -228,6 +248,7 @@ impl Tree {
             let normal = self.duration(Motion::Normal);
             opacity.animate_to(target, normal, LINEAR, now, Reduced::Opacity);
         }
+        let ambient = Ambient::new(&kind, self.reduced_motion, now);
         let slot = Slot {
             key,
             kind,
@@ -252,6 +273,8 @@ impl Tree {
             laid_out: false,
             moved_from: None,
             run: None,
+            cut: None,
+            ambient,
             field,
         };
         let id = self.alloc(slot);
@@ -274,6 +297,26 @@ impl Tree {
         }
         self.dirty = true;
         Some(id)
+    }
+
+    /// Gives `id` a new layout node in place of its own, with no children
+    /// yet; the caller sets them, and a parent's reconcile puts the new node
+    /// among its own. Needed whenever a child leaves the layout: taffy 0.15
+    /// records a node's absolutely placed children on it and does not clear
+    /// the record when the node is left with none, or is hidden, so rounding
+    /// the layout reads a node that is gone and panics.
+    fn renew(&mut self, id: NodeId) -> Option<taffy::NodeId> {
+        let slot = self.slot(id)?;
+        let (old, style) = (slot.taffy, slot.style.clone());
+        let r = self.taffy.new_leaf_with_context(style, id);
+        let fresh = self.checked("renew a node", r)?;
+        let r = self.taffy.remove(old);
+        self.checked("remove a renewed node", r);
+        if let Some(slot) = self.slot_mut(id) {
+            slot.taffy = fresh;
+        }
+        self.dirty = true;
+        Some(fresh)
     }
 
     /// Marks `id` leaving: it fades out (at once after [`Tree::cut_exits`]
@@ -310,6 +353,9 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
         (ViewKind::Picture { .. }, ViewKind::Picture { .. }) => false,
         // A slider's height is the theme's; its level moves nothing.
         (ViewKind::Slider(_), ViewKind::Slider(_)) => false,
+        // Waves and a marquee are as large as the view makes them.
+        (ViewKind::Waves { .. }, ViewKind::Waves { .. }) => false,
+        (ViewKind::Marquee { .. }, ViewKind::Marquee { .. }) => false,
         (ViewKind::Icon { size: a, .. }, ViewKind::Icon { size: b, .. }) => a != b,
         (
             ViewKind::Text {
@@ -322,13 +368,7 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
                 style: sb,
                 max_width: mb,
             },
-        ) => {
-            ta != tb
-                || ma != mb
-                || sa.size != sb.size
-                || sa.weight != sb.weight
-                || sa.tabular != sb.tabular
-        }
+        ) => ta != tb || ma != mb || shaped_apart(sa, sb),
         (
             ViewKind::Field {
                 placeholder: pa,
@@ -340,16 +380,33 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
                 style: sb,
                 ..
             },
-        ) => pa != pb || sa.size != sb.size || sa.weight != sb.weight || sa.tabular != sb.tabular,
+        ) => pa != pb || shaped_apart(sa, sb),
         _ => true,
     }
 }
 
-/// Whether the shaped run of a `Text` node (or the placeholder of a
-/// `Field`) is stale (its colour role is
-/// applied at draw time and does not count).
+/// Whether the two styles shape a text differently (the colour role is applied
+/// at draw time and does not count).
+fn shaped_apart(a: &TextStyle, b: &TextStyle) -> bool {
+    a.size != b.size || a.weight != b.weight || a.tabular != b.tabular
+}
+
+/// Whether the shaped run of a `Text` node, of a `Marquee` or of the
+/// placeholder of a `Field` is stale.
 fn text_changed(old: &ViewKind, new: &ViewKind) -> bool {
     match (old, new) {
+        (
+            ViewKind::Marquee {
+                text: ta,
+                style: sa,
+                ..
+            },
+            ViewKind::Marquee {
+                text: tb,
+                style: sb,
+                ..
+            },
+        ) => ta != tb || shaped_apart(sa, sb),
         (ViewKind::Text { .. }, ViewKind::Text { .. })
         | (ViewKind::Field { .. }, ViewKind::Field { .. }) => measure_changed(old, new),
         _ => true,

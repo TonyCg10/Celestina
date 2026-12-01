@@ -30,6 +30,8 @@ impl Tree {
         self.layout_measured(available, |s, style, max_width| {
             text.measure(s, style, max_width, dpr)
         });
+        // After the rects: a marquee's cut line follows its box.
+        self.shape_marquees(text, dpr);
     }
 
     /// [`Tree::layout`] with any text measure: `(text, style, max_width)`
@@ -216,8 +218,12 @@ impl Tree {
     fn remeasure_text(&mut self) {
         let mut stale = Vec::new();
         for slot in self.slots.iter_mut().flatten() {
-            if matches!(slot.kind, ViewKind::Text { .. } | ViewKind::Field { .. }) {
+            if matches!(
+                slot.kind,
+                ViewKind::Text { .. } | ViewKind::Field { .. } | ViewKind::Marquee { .. }
+            ) {
                 slot.run = None;
+                slot.cut = None;
                 stale.push(slot.taffy);
             }
         }

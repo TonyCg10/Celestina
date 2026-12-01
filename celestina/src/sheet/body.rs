@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
-use celestina_ui::{fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
+use celestina_ui::{fit_end, fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
 use super::{
@@ -28,7 +28,6 @@ use crate::{
         view::{sheet_more_key, text_style},
         workspaces::MissionWindow,
     },
-    launcher::view::fit_end,
     osd::popup::{LevelCore, Outcome},
     pieces::PageId,
     session_menu::{self, SessionAction, SessionCore},

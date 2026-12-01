@@ -6,11 +6,16 @@
 //! A zone with nothing to show has no rect. When the zones do not fit, the
 //! inner capsules keep their width and the outer ones give way, down to
 //! nothing, so no capsule ever overlaps its neighbour or leaves the output.
+//! The media capsule follows `start` and never narrows: without room for its
+//! whole width it has no rect.
 
 use celestina_paint::{Rect, Theme};
 use celestina_wayland::Anchoring;
 
-use crate::island::state::{CAPSULE_H, TOP_GAP};
+use crate::{
+    bar::view::ZONE_COUNT,
+    island::state::{CAPSULE_H, TOP_GAP},
+};
 
 /// The measured content width of each capsule, in logical px. A zone with
 /// nothing to show is `0.0`; so is any width that is not a positive finite
@@ -23,6 +28,7 @@ pub struct ZoneWidths {
     pub island: f32,
     pub centre_right: f32,
     pub end: f32,
+    pub media: f32,
 }
 
 /// Where each capsule sits. `None` is a zone that draws no capsule.
@@ -33,14 +39,31 @@ pub struct Placement {
     pub island: Rect,
     pub centre_right: Option<Rect>,
     pub end: Option<Rect>,
+    pub media: Option<Rect>,
 }
 
 impl Placement {
+    /// The rect of zone `zone`'s capsule, zones numbered as
+    /// [`crate::bar::view::zone_key`] takes them. `None` for a zone with no
+    /// capsule.
+    #[must_use]
+    pub fn zone(&self, zone: usize) -> Option<Rect> {
+        let zones: [_; ZONE_COUNT] = [
+            self.start,
+            self.centre_left,
+            self.centre_right,
+            self.end,
+            self.media,
+        ];
+        zones.get(zone).copied().flatten()
+    }
+
     /// Every placed capsule, left to right, the Island included.
     #[must_use]
     pub fn rects(&self) -> Vec<Rect> {
         [
             self.start,
+            self.media,
             self.centre_left,
             Some(self.island),
             self.centre_right,
@@ -123,6 +146,9 @@ fn capsule(x: f32, w: f32) -> Option<Rect> {
 /// The Island keeps its width (up to the output's) and sits exactly in the
 /// middle. The centre capsules come next to it, each a gap away; the outer
 /// capsules take what is left between the margin and their inner neighbour.
+/// The media capsule takes its whole width a gap after `start` (at the margin
+/// without one), if it then still ends a gap before the capsules in the
+/// middle.
 #[must_use]
 pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
     let output_w = sane(output_w);
@@ -148,6 +174,10 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         let w = sane(widths.start).min(left_edge - gap - margin).max(0.0);
         capsule(margin, w)
     };
+    let media = {
+        let x = start.map_or(margin, |r| r.x + r.w + gap);
+        capsule(x, sane(widths.media)).filter(|r| r.x + r.w <= left_edge - gap)
+    };
 
     // The right side, mirrored.
     let centre_right = {
@@ -171,12 +201,14 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         island,
         centre_right,
         end,
+        media,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bar::view::NOW_BAR_W;
 
     fn theme() -> Theme {
         Theme::dark()
@@ -189,6 +221,15 @@ mod tests {
             island: 140.0,
             centre_right: cr,
             end,
+            media: 0.0,
+        }
+    }
+
+    /// [`widths`] with a Now Bar.
+    fn with_now(start: f32, cl: f32, cr: f32, end: f32) -> ZoneWidths {
+        ZoneWidths {
+            media: NOW_BAR_W,
+            ..widths(start, cl, cr, end)
         }
     }
 
@@ -250,12 +291,16 @@ mod tests {
     fn a_zone_with_nothing_has_no_rect() {
         let p = place(&theme(), 1920.0, widths(0.0, 0.0, 0.0, 0.0));
         assert_eq!(
-            (p.start, p.centre_left, p.centre_right, p.end),
-            (None, None, None, None)
+            (p.start, p.media, p.centre_left, p.centre_right, p.end),
+            (None, None, None, None, None)
         );
         assert_eq!(p.rects(), [p.island]);
         for bad in [-5.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let p = place(&theme(), 1920.0, widths(bad, bad, bad, bad));
+            let widths = ZoneWidths {
+                media: bad,
+                ..widths(bad, bad, bad, bad)
+            };
+            let p = place(&theme(), 1920.0, widths);
             assert_eq!(p.rects().len(), 1, "{bad}");
         }
     }
@@ -303,10 +348,83 @@ mod tests {
                     island: 1e9,
                     centre_right: 1e9,
                     end: 1e9,
+                    media: 1e9,
                 },
             );
             assert!(p.island.w <= w.max(0.0));
             assert_clear(&p, w, 0.0);
+        }
+    }
+
+    #[test]
+    fn the_now_bar_sits_after_the_start_capsule_at_the_gap() {
+        let t = theme();
+        let p = place(&t, 2560.0, with_now(150.0, 90.0, 110.0, 300.0));
+        let media = p.media.expect("media");
+        assert_eq!(media.x, 16.0 + 150.0 + 12.0);
+        assert_eq!((media.y, media.w, media.h), (TOP_GAP, 282.0, CAPSULE_H));
+        assert_eq!(p.rects()[1], media, "second from the left");
+        let zones = [p.start, p.centre_left, p.centre_right, p.end, p.media];
+        for (zone, rect) in zones.into_iter().enumerate() {
+            assert_eq!(p.zone(zone), rect, "zone {zone}");
+        }
+        assert_eq!(p.zone(ZONE_COUNT), None);
+        // The other capsules are where they are without it.
+        let bare = place(&t, 2560.0, widths(150.0, 90.0, 110.0, 300.0));
+        assert_eq!(Placement { media: None, ..p }, bare);
+        assert_clear(&p, 2560.0, min_gap(&t));
+    }
+
+    #[test]
+    fn without_a_start_capsule_it_sits_at_the_edge_margin() {
+        let t = theme();
+        let p = place(&t, 2560.0, with_now(0.0, 0.0, 0.0, 300.0));
+        assert!(p.start.is_none());
+        let media = p.media.expect("media");
+        assert_eq!((media.x, media.w), (edge_margin(&t), NOW_BAR_W));
+    }
+
+    #[test]
+    fn it_is_left_out_when_its_whole_width_does_not_fit() {
+        let t = theme();
+        // Before the Island (140 wide): 16 + 150 + 12 + 282 + 12 = 472 from
+        // the left edge to the Island, so 1084 is the narrowest output.
+        let widths_at = with_now(150.0, 0.0, 0.0, 0.0);
+        assert_eq!(
+            place(&t, 1084.0, widths_at).media.map(|r| r.w),
+            Some(NOW_BAR_W)
+        );
+        let out = place(&t, 1083.0, widths_at);
+        assert!(out.media.is_none(), "never narrower: left out");
+        assert_eq!(out.start.map(|r| r.w), Some(150.0), "start is as today");
+        // Before the centre-left capsule: 90 and its gap further.
+        let widths_at = with_now(150.0, 90.0, 0.0, 0.0);
+        assert!(place(&t, 1288.0, widths_at).media.is_some());
+        assert!(place(&t, 1287.0, widths_at).media.is_none());
+        // A start capsule that fills its side leaves no room.
+        assert!(place(&t, 1920.0, with_now(5000.0, 0.0, 0.0, 0.0))
+            .media
+            .is_none());
+    }
+
+    #[test]
+    fn no_capsules_overlap_on_any_output_width_with_a_now_bar() {
+        let t = theme();
+        let gap = min_gap(&t);
+        let sweep = (0..=4000_u16).map(f32::from).chain(outputs());
+        for w in sweep {
+            for widths in [
+                with_now(150.0, 90.0, 110.0, 300.0),
+                with_now(0.0, 0.0, 0.0, 300.0),
+                with_now(900.0, 120.0, 0.0, 0.0),
+            ] {
+                let p = place(&t, w, widths);
+                assert_clear(&p, w, gap);
+                let left_edge = p.centre_left.map_or(p.island.x, |r| r.x);
+                let x = p.start.map_or(edge_margin(&t), |r| r.x + r.w + gap);
+                let fits = x + NOW_BAR_W <= left_edge - gap;
+                assert_eq!(p.media.is_some(), fits, "on {w}: {p:?}");
+            }
         }
     }
 

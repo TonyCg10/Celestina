@@ -11,8 +11,10 @@ set -eu
 #   SMOKE_MEDIA_PLAYER  the fake player binary
 #   SMOKE_MEDIA_ART     the player's `mpris:artUrl`
 #   SMOKE_MEDIA_MODE    `steady` (player first, page opened, then closed, then
-#                       left at rest) or
+#                       left at rest),
 #                       `variant` (names compared, the duty flipped off and on)
+#                       or `playing` (a playing player first, the page never
+#                       opened, the shell left alone)
 #   SMOKE_MEDIA_CONFIG  the `shell.json` the mode rewrites (variant only)
 #   SMOKE_MEDIA_OFF     the whole `shell.json` body with the media duty off
 #   SMOKE_MEDIA_ON      the same with the media duty on (both variant only;
@@ -53,8 +55,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# player SECONDS [playing]: start the fake player and wait for its name.
 player() {
-    "$SMOKE_MEDIA_PLAYER" "$bus" "$SMOKE_MEDIA_ART" "$1" >&2 &
+    "$SMOKE_MEDIA_PLAYER" "$bus" "$SMOKE_MEDIA_ART" "$@" >&2 &
     players="$players $!"
     tries=0
     until names | grep -qx 'org.mpris.MediaPlayer2.fake'; do
@@ -80,6 +83,14 @@ case "${SMOKE_MEDIA_MODE:-}" in
         sleep 0.8
         send island close
         echo "smoke-media: page closed" >&2
+        wait "$shell"
+        ;;
+    playing)
+        # Nothing drives the shell: what it draws after its start is the bar's
+        # media capsule moving on its own for a playing player.
+        player 15 playing
+        RUST_LOG=${SMOKE_RUST_LOG:-info,celestina::island=debug} "$SMOKE_MEDIA_SHELL" "$@" &
+        shell=$!
         wait "$shell"
         ;;
     variant)

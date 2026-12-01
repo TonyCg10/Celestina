@@ -51,7 +51,7 @@ use crate::{
         cells::cells,
         layout::{place, Placement, ZoneWidths},
         silhouette::Shape,
-        view::{zone_key, ZoneViews, Zones},
+        view::{zone_key, ZoneViews, Zones, ZONE_COUNT},
     },
     pieces::{self, Axis, BarCx, Gesture, PieceAction, PieceInput},
     tray::scroll_steps,
@@ -63,9 +63,9 @@ const BAR_H: f32 = TOP_GAP + CAPSULE_H;
 /// content's width, never the room's.
 const MEASURE_ROOM: (f32, f32) = (65_536.0, 65_536.0);
 
-/// The four zone keys, left to right.
-fn zone_keys() -> [Key; 4] {
-    [zone_key(0), zone_key(1), zone_key(2), zone_key(3)]
+/// Every zone's key, by zone number.
+fn zone_keys() -> [Key; ZONE_COUNT] {
+    std::array::from_fn(|zone| zone_key(zone as u64))
 }
 
 /// The key of the painted tree's root.
@@ -137,7 +137,7 @@ pub struct BarTree {
     gap: f32,
     /// Each capsule's glide from the extent it was painted at to its rect,
     /// while its pieces slide.
-    glides: [Option<Glide>; 4],
+    glides: [Option<Glide>; ZONE_COUNT],
 }
 
 /// A capsule on its way from `from` to the rect it was placed at.
@@ -203,7 +203,7 @@ impl BarTree {
             lift_changed: false,
             spring: spring_of(theme),
             gap: theme.spacing.sm,
-            glides: [None; 4],
+            glides: [None; ZONE_COUNT],
         }
     }
 
@@ -349,14 +349,14 @@ impl BarTree {
             // while a glide still runs is carried the same way: the capsules
             // jump and glide again from where they are drawn, so their glass
             // and regions stay on their pieces.
-            let gliding = (0..4).any(|zone| self.is_sliding(zone, now));
+            let gliding = (0..ZONE_COUNT).any(|zone| self.is_sliding(zone, now));
             let carry = lift || (moved && gliding);
             let jump = moved && !carry;
             if jump {
-                self.tree.set_reduced_motion(true);
-                self.glides = [None; 4];
+                self.tree.set_steps(true);
+                self.glides = [None; ZONE_COUNT];
             }
-            let before: [Option<Rect>; 4] =
+            let before: [Option<Rect>; ZONE_COUNT] =
                 std::array::from_fn(|zone| self.capsule_extent(zone, now));
             if carry {
                 let (duration, easing) = self.spring;
@@ -365,7 +365,7 @@ impl BarTree {
             self.tree.apply(self.placed(&placement, surface_w), now);
             lay(&mut self.tree, (surface_w, BAR_H));
             if jump {
-                self.tree.set_reduced_motion(self.reduced);
+                self.tree.set_steps(false);
             }
             if carry && !self.reduced {
                 // The capsules glide on the pieces' spring, from where they
@@ -388,6 +388,7 @@ impl BarTree {
     fn measure_views(&mut self, now: Instant, lay: &mut dyn FnMut(&mut Tree, (f32, f32))) {
         let views = [
             &self.views.start,
+            &self.views.media,
             &self.views.centre_left,
             &self.views.centre_right,
             &self.views.end,
@@ -404,13 +405,14 @@ impl BarTree {
                 .node_by_key(key)
                 .map_or(0.0, |id| self.measure.rect(id).w)
         };
-        let [start, centre_left, centre_right, end] = zone_keys();
+        let [start, centre_left, centre_right, end, media] = zone_keys();
         self.widths = ZoneWidths {
             start: width(&self.views.start, start),
             centre_left: width(&self.views.centre_left, centre_left),
             island: 0.0,
             centre_right: width(&self.views.centre_right, centre_right),
             end: width(&self.views.end, end),
+            media: width(&self.views.media, media),
         };
     }
 
@@ -424,6 +426,7 @@ impl BarTree {
         view::row(root_key()).size(surface_w, BAR_H).children(
             [
                 at(&self.views.start, placement.start),
+                at(&self.views.media, placement.media),
                 at(&self.views.centre_left, placement.centre_left),
                 at(&self.views.centre_right, placement.centre_right),
                 at(&self.views.end, placement.end),
@@ -616,16 +619,16 @@ impl BarTree {
         self.views.owner(key)
     }
 
-    /// The zone whose capsule holds node `key`.
+    /// The zone whose capsule holds node `key`. `None` too when the last
+    /// placement left that capsule out, though it may still be fading out.
     #[must_use]
     pub fn zone_of(&self, key: Key) -> Option<usize> {
         self.views.owner(key)?;
         let zones = zone_keys();
         let mut at = self.tree.node_by_key(key)?;
         loop {
-            let found = zones.iter().position(|&z| z == self.tree.key_of(at));
-            if found.is_some() {
-                return found;
+            if let Some(zone) = zones.iter().position(|&z| z == self.tree.key_of(at)) {
+                return self.placement?.zone(zone).map(|_| zone);
             }
             at = self.tree.parent_of(at)?;
         }
@@ -634,9 +637,10 @@ impl BarTree {
     /// The pill of piece `key` at `now`: its node's painted rect, a pill as
     /// high as `PILL_H` when it has none. What the open pill lies on and what
     /// a window grows from and closes towards. `None` once the bar does not
-    /// hold the piece.
+    /// hold the piece or has no room for its capsule.
     #[must_use]
     pub fn pill_of(&self, key: Key, now: Instant) -> Option<Rect> {
+        self.zone_of(key)?;
         pill_in(&self.tree, &self.views, key, now)
     }
 
@@ -698,6 +702,14 @@ impl BarTree {
             || self.open.is_animating(now)
     }
 
+    /// How long until a node the bar paints that moves on its own wants
+    /// another frame ([`Tree::ambient_wait`]). A capsule the placement leaves
+    /// out has left the tree, or is leaving it, so it asks for none.
+    #[must_use]
+    pub fn ambient_wait(&self, now: Instant) -> Option<Duration> {
+        self.tree.ambient_wait(now)
+    }
+
     /// Whether glide `g` still runs at `now`.
     fn gliding(&self, g: &Glide, now: Instant) -> bool {
         now.saturating_duration_since(g.start) < self.spring.0
@@ -751,7 +763,7 @@ impl BarTree {
     /// out of the tree.
     #[must_use]
     pub fn piece_rect(&self, key: Key) -> Option<Rect> {
-        self.views.owner(key)?;
+        self.zone_of(key)?;
         self.node_rect(key)
     }
 
@@ -852,7 +864,10 @@ mod tests {
     use celestina_ui::Easing;
 
     use super::*;
-    use crate::island::pages::{tray::TrayRow, NameOwner};
+    use crate::{
+        bar::view::{MEDIA_ZONE, NOW_BAR_W},
+        island::pages::{tray::TrayRow, NameOwner},
+    };
 
     /// 7 px per char, 16 px tall.
     fn fake_measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
@@ -937,6 +952,81 @@ mod tests {
             // A zone with no capsule has none to join and shows whole.
             assert_eq!(bar.capsule_opacity(1, t0), 1.0);
             assert!(!bar.tree_paints_glass(1));
+        });
+    }
+
+    #[test]
+    fn the_media_capsule_is_painted_hit_and_joined_like_any_zone() {
+        use crate::pieces::tests_support::{media_player, media_state};
+
+        let media = media_state(vec![media_player(true, "Artist", "Title")]);
+        with_cx(|base| {
+            let cx = BarCx {
+                media: &media,
+                ..*base
+            };
+            let t0 = Instant::now();
+            let layout = only(&["notifications"], &["media"]);
+            let mut bar = BarTree::new(&layout, cx.theme, false);
+            bar.update(&cx, 1920.0, 140.0, t0, &mut lay());
+            let key = Key::named("media");
+            let start = bar.zone_rect(0).expect("start");
+            let now_bar = bar.zone_rect(MEDIA_ZONE).expect("the media capsule");
+            assert_eq!(
+                Some(now_bar),
+                bar.placement.and_then(|p| p.media),
+                "where the layout put it"
+            );
+            assert_eq!(now_bar.x, start.x + start.w + cx.theme.spacing.md);
+            assert_eq!((now_bar.w, now_bar.h), (NOW_BAR_W, CAPSULE_H));
+            assert_eq!(
+                bar.node_rect(Key::named("media-now")),
+                Some(now_bar),
+                "not forced to the pill"
+            );
+            // The piece's open pill is its open area alone.
+            let open = Rect {
+                x: now_bar.x + 2.0,
+                y: now_bar.y + 4.0,
+                w: 234.0,
+                h: 32.0,
+            };
+            assert_eq!(bar.node_rect(key), Some(open));
+            assert_eq!(
+                bar.zone_of(Key::named("media-pause-button")),
+                Some(MEDIA_ZONE)
+            );
+            assert_eq!(bar.zone_of(key), Some(MEDIA_ZONE));
+            // Blur and input regions, and the pointer.
+            let shapes = bar.shapes(t0, cx.theme.radius_lg);
+            assert!(
+                shapes.contains(&(now_bar, cx.theme.radius_lg)),
+                "{shapes:?}"
+            );
+            assert!(bar.contains(now_bar.x + 1.0, now_bar.y + 20.0, t0));
+            assert_no_dead_pixel(&mut bar, &cx, now_bar, t0);
+            // The open pill and the joined glass.
+            bar.set_open(Some(key), &[], t0);
+            let (plate, held) = bar.synced_look(MEDIA_ZONE, key, t0);
+            assert!(plate.is_some() && held.is_some());
+            assert!(bar.tree_paints_glass(MEDIA_ZONE));
+            bar.set_joined(&[MEDIA_ZONE]);
+            assert!(!bar.tree_paints_glass(MEDIA_ZONE) && bar.tree_paints_glass(0));
+            bar.set_joined(&[]);
+            assert!(bar.tree_paints_glass(MEDIA_ZONE));
+            // Too narrow for its whole width: the piece is off the bar at
+            // once, though its capsule is still fading out.
+            bar.update(&cx, 900.0, 140.0, t0, &mut lay());
+            assert_eq!(bar.placement.and_then(|p| p.media), None);
+            assert_eq!(bar.zone_of(key), None);
+            assert_eq!(bar.pill_of(key, t0), None);
+            assert_eq!(bar.piece_rect(key), None);
+            // Faded out: no region.
+            assert_eq!(bar.shapes(after(t0, 1000), 0.0).len(), 1);
+            // Room again: it is back.
+            bar.update(&cx, 1920.0, 140.0, after(t0, 1000), &mut lay());
+            assert_eq!(bar.zone_rect(MEDIA_ZONE), Some(now_bar));
+            assert_eq!(bar.zone_of(key), Some(MEDIA_ZONE));
         });
     }
 

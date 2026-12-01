@@ -150,10 +150,12 @@ struct OpenSheet {
 impl OpenSheet {
     /// The window's rect for a body of `size`: an end or start window is
     /// placed from the anchor it opened with, so a text that changes width in
-    /// the bar does not slide it; the centre follows the live anchor. The
-    /// surface and the room are always the live ones.
+    /// the bar does not slide it; the centre and a lead window follow the live
+    /// anchor (the media capsule keeps its width, and it moves only whole,
+    /// when what is before it grows). The surface and the room are always the
+    /// live ones.
     fn place(&self, live: &Anchor, size: (f32, f32)) -> Rect {
-        if self.placed.edge == Edge::Centre {
+        if matches!(self.placed.edge, Edge::Centre | Edge::Lead) {
             return Sheets::target_of(live, size);
         }
         let held = Anchor {
@@ -1657,6 +1659,20 @@ impl Sheets {
         open || folding
     }
 
+    /// How long until a node of the open body that moves on its own wants
+    /// another frame ([`Tree::ambient_wait`]), while [`Sheets::paint`] draws
+    /// that body under `anchor`; `None` once its window has closed or shows
+    /// no content. The other bodies painted (a travel's old content, a window
+    /// closing on another capsule) are in motion and draw every frame anyway.
+    #[must_use]
+    pub fn ambient_wait(&self, anchor: &Anchor, now: Instant) -> Option<Duration> {
+        let frame = self.frame(anchor, now)?;
+        if frame.rect.w <= 0.0 || frame.rect.h <= 0.0 || frame.content <= 0.0 {
+            return None;
+        }
+        self.open.as_ref()?.body.tree()?.ambient_wait(now)
+    }
+
     /// How long until the body's throttle or an asked-level hold is due;
     /// `None` at rest.
     #[must_use]
@@ -1921,6 +1937,28 @@ mod tests {
             false,
         );
         (sheets, anchor)
+    }
+
+    #[test]
+    fn a_lead_window_follows_its_piece_when_the_capsule_moves() {
+        let t0 = Instant::now();
+        let (mut sheets, anchor) = bare_open(Key::named("media"), t0);
+        let open = sheets.open.as_mut().expect("open");
+        let at = |edge, x: f32| Anchor {
+            edge,
+            capsule: r(x, 8.0, 282.0, 40.0),
+            pill: r(x + 2.0, 12.0, 234.0, 32.0),
+            ..anchor
+        };
+        let size = (420.0, 300.0);
+        open.placed = at(Edge::Lead, 178.0);
+        assert_eq!(open.place(&at(Edge::Lead, 238.0), size).x, 224.0);
+        // An end or start window keeps the x it opened with (CEL-D-017).
+        open.placed = at(Edge::Start, 178.0);
+        assert_eq!(
+            open.place(&at(Edge::Start, 238.0), size).x,
+            open.place(&at(Edge::Start, 178.0), size).x
+        );
     }
 
     #[test]

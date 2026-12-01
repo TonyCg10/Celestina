@@ -14,6 +14,7 @@ use celestina_paint::{MotionMs, Rect, Role, TextRun, Theme};
 use taffy::{Display, TaffyTree};
 
 use crate::{
+    ambient::Ambient,
     anim::{Animated, Reduced},
     curve::{Easing, Motion},
     field::{Field, FieldId},
@@ -115,8 +116,14 @@ pub(crate) struct Slot {
     /// The rect before the last `apply`, for the slide `layout` starts.
     pub moved_from: Option<Rect>,
     /// The shaped text of a `Text` node, or the placeholder of a `Field`,
-    /// built by the paint walk.
+    /// built by the paint walk; the title of a `Marquee`, built by the layout
+    /// or the paint walk.
     pub run: Option<TextRun>,
+    /// A reduced-motion `Marquee`'s line cut with an ellipsis, and the width
+    /// it was cut to.
+    pub cut: Option<(f32, TextRun)>,
+    /// The motion of a `Waves` or `Marquee` node.
+    pub ambient: Ambient,
     /// The editor of a `Field` node; it outlives every update that keeps
     /// the node's key and field id.
     pub field: Option<Field>,
@@ -130,6 +137,7 @@ impl Slot {
             || self.zoom.is_animating(now)
             || self.offset_x.is_animating(now)
             || self.offset_y.is_animating(now)
+            || self.ambient.level.is_animating(now)
     }
 
     pub(crate) fn hidden(&self) -> bool {
@@ -173,6 +181,8 @@ pub struct Tree {
     pub(crate) applied_at: Instant,
     pub(crate) highlight: Highlight,
     pub(crate) reduced_motion: bool,
+    /// Spatial motion falls in one step for now ([`Tree::set_steps`]).
+    steps: bool,
     /// The theme's duration ladder, read once per theme.
     ladder: MotionMs,
     /// The theme's press recoil scale.
@@ -239,6 +249,7 @@ impl Tree {
             applied_at: Instant::now(),
             highlight: Highlight::default(),
             reduced_motion,
+            steps: false,
             ladder: theme.motion,
             press_scale: theme.press_scale,
             overshoot: theme.overshoot,
@@ -387,17 +398,47 @@ impl Tree {
     }
 
     /// Switches reduced motion; turning it on ends every running slide and
-    /// recoil at its target.
+    /// recoil at its target, and stops what moves on its own (waves and
+    /// marquees), which runs again when it is turned off.
     pub fn set_reduced_motion(&mut self, on: bool) {
+        self.set_reduced_motion_at(on, Instant::now());
+    }
+
+    /// [`Tree::set_reduced_motion`] as of `now`.
+    pub(crate) fn set_reduced_motion_at(&mut self, on: bool, now: Instant) {
+        let switched = on != self.reduced_motion;
         self.reduced_motion = on;
-        if on {
+        if switched {
             for slot in self.slots.iter_mut().flatten() {
-                slot.scale.settle();
-                slot.rotation.settle();
-                slot.zoom.settle();
-                slot.offset_x.settle();
-                slot.offset_y.settle();
+                slot.ambient.switch_reduced(&slot.kind, on, now);
             }
+        }
+        if on {
+            self.settle_spatial();
+        }
+    }
+
+    /// Ends every spatial animation in flight at its target.
+    fn settle_spatial(&mut self) {
+        for slot in self.slots.iter_mut().flatten() {
+            slot.scale.settle();
+            slot.rotation.settle();
+            slot.zoom.settle();
+            slot.offset_x.settle();
+            slot.offset_y.settle();
+        }
+    }
+
+    /// While `on`, spatial motion falls in one step: slides, turns, zooms and
+    /// recoils in flight end at their targets, and so do the ones started
+    /// meanwhile (an apply and its layout that must move nothing on screen
+    /// over time). Unlike [`Tree::set_reduced_motion`] it is no setting of the
+    /// person's: [`Tree::reduced_motion`] answers the same, and what moves on
+    /// its own (waves, their level's ramp, marquees) goes on as it was.
+    pub fn set_steps(&mut self, on: bool) {
+        self.steps = on;
+        if on {
+            self.settle_spatial();
         }
     }
 
@@ -405,9 +446,9 @@ impl Tree {
         self.reduced_motion
     }
 
-    /// The policy for a spatial animation under the current switch.
+    /// The policy for a spatial animation under the two switches.
     pub(crate) fn spatial(&self) -> Reduced {
-        Reduced::spatial(self.reduced_motion)
+        Reduced::spatial(self.reduced_motion || self.steps)
     }
 
     /// Pre-order: parent first, children in order, so the last child is
@@ -540,7 +581,8 @@ impl Tree {
         None
     }
 
-    /// Whether any opacity, scale or slide is in flight.
+    /// Whether any opacity, scale, slide or wave level is in flight. The
+    /// motion of waves and marquees is not counted ([`Tree::ambient_wait`]).
     pub fn is_animating(&self, now: Instant) -> bool {
         self.slots.iter().flatten().any(|s| s.is_animating(now))
     }
@@ -733,6 +775,50 @@ mod tests {
         testing::{card, card_with_rows, dur, fake_measure, id, row_key, row_view, AVAILABLE},
         view,
     };
+
+    #[test]
+    fn a_node_whose_children_leave_lays_out_again() {
+        let theme = Theme::dark();
+        let t0 = std::time::Instant::now();
+        let later = t0 + Duration::from_secs(5);
+        let root = || view::row(Key::named("root"));
+        let placed = || {
+            view::row(Key::named("placed"))
+                .size(10.0, 10.0)
+                .absolute(4.0, 4.0)
+        };
+        let kept = || view::row(Key::named("kept")).size(5.0, 5.0);
+        let inner = || view::row(Key::named("inner")).size(40.0, 40.0);
+        // A root left with nothing, a node left with nothing, and a node
+        // hidden as its child leaves.
+        let cases: [(view::View, view::View); 3] = [
+            (root().child(placed()), root()),
+            (root().child(inner().child(placed())), root().child(inner())),
+            (
+                root().child(inner().child(placed()).child(kept())),
+                root().child(inner().child(kept()).hidden(true)),
+            ),
+        ];
+        for (full, empty) in cases {
+            let mut tree = Tree::new(false, &theme);
+            let show = |tree: &mut Tree, view: &view::View, at, width: f32| {
+                tree.apply(view.clone(), at);
+                tree.layout_measured((width, 100.0), fake_measure);
+            };
+            show(&mut tree, &full, t0, 100.0);
+            show(&mut tree, &empty, t0, 100.0);
+            // Once the leaving node has faded it is gone for good.
+            show(&mut tree, &empty, later, 100.0);
+            show(&mut tree, &empty, later, 120.0);
+            // And it comes back as a node like any other.
+            show(&mut tree, &full, later, 100.0);
+            assert!(tree.take_fault().is_none());
+            assert!(tree.node_by_key(Key::named("placed")).is_some_and(|id| {
+                let rect = tree.rect(id);
+                (rect.w, rect.h) == (10.0, 10.0)
+            }));
+        }
+    }
 
     #[test]
     fn paint_order_is_preorder_last_child_on_top() {

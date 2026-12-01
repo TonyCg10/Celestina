@@ -149,8 +149,8 @@ pub enum IslandAction {
     /// A transport button of the Phone page: the app asks Magnetita for
     /// the same request `phone media` makes.
     PhoneMedia(MediaKind),
-    /// A Media page button or player row, or the Media piece's middle
-    /// click: the media worker runs the command on the shown player.
+    /// A Media page button or player row, or the Media piece's button or
+    /// middle click: the media worker runs the command on the shown player.
     Media(MediaCommand),
 }
 
@@ -1055,6 +1055,11 @@ impl Island {
         if let Some(wait) = self.sheets.wait(now) {
             cx.ctl.redraw_after(wait);
         }
+        // What moves on its own is drawn at its own pace: one deadline, never
+        // a frame at the compositor's rate.
+        if let Some(wait) = self.ambient_wait(now) {
+            cx.ctl.redraw_after(wait);
+        }
         // One wake for the peek's next change; none while it has nothing.
         if let Some(wait) = self.tray_peek.wake(now) {
             cx.ctl.redraw_after(wait);
@@ -1114,6 +1119,26 @@ impl Island {
             }
             Offer::Pending(wait) => self.bar.is_some().then_some(wait),
         }
+    }
+
+    /// How long until what moves on its own on this surface wants another
+    /// frame: the least of what the bar's tree, the open sheet's body and the
+    /// Island's page ask, the last two only while they are painted. `None`
+    /// when nothing painted moves, and always under reduced motion. Read
+    /// after the frame's layout and paint.
+    #[must_use]
+    pub fn ambient_wait(&self, now: Instant) -> Option<Duration> {
+        // A sheet's body keeps the motion switch it opened with.
+        if self.reduced {
+            return None;
+        }
+        let bar = self.bar.as_ref().and_then(|bar| bar.ambient_wait(now));
+        let sheet = self
+            .sheet_anchor(now)
+            .and_then(|anchor| self.sheets.ambient_wait(&anchor, now));
+        let page_painted = self.paints_capsule(now) && self.state.page_opacity(now) > 0.0;
+        let page = page_painted.then(|| self.page.ambient_wait(now)).flatten();
+        [bar, sheet, page].into_iter().flatten().min()
     }
 
     /// Reads the wall clock: a new minute may change the text; the minute
@@ -1428,12 +1453,12 @@ impl Island {
             (card_before, self.tray_card_shown),
             (Some(old), Some(new)) if old.index == new.index && old.box_h != new.box_h
         );
-        // What moves now moves at once: the tree's switch stays on until the
-        // layout has started its slides (see [`Island::layout_with`]), or
-        // they would start from the old layout, one frame behind.
+        // What moves now moves at once: the tree steps until the layout has
+        // started its slides (see [`Island::layout_with`]), or they would
+        // start from the old layout, one frame behind.
         if slide != 0.0 || self.applied_slide != 0.0 || card_left || box_moved {
             self.page_steps = true;
-            self.page.set_reduced_motion(true);
+            self.page.set_steps(true);
         }
         // The rows a box leaves no room for go as it reaches them: a fade
         // would paint them over the box.
@@ -1490,7 +1515,7 @@ impl Island {
         lay(&mut self.capsule, self.size);
         lay(&mut self.page, self.size);
         if std::mem::take(&mut self.page_steps) {
-            self.page.set_reduced_motion(self.reduced);
+            self.page.set_steps(false);
         }
         self.layout_tray_card(lay);
         self.sheets.layout(lay);
@@ -3042,11 +3067,9 @@ mod tests {
             let rect = island.state.rect(now, 1920.0);
             // What is painted: each zone capsule where the layout put it,
             // then the Island at its rect of the instant.
-            let mut painted_shapes: Vec<Shape> = [p.start, p.centre_left, p.centre_right, p.end]
-                .into_iter()
-                .flatten()
-                .map(|r| (r, radius))
-                .collect();
+            let zones = [p.start, p.centre_left, p.centre_right, p.end, p.media];
+            let mut painted_shapes: Vec<Shape> =
+                zones.into_iter().flatten().map(|r| (r, radius)).collect();
             painted_shapes.push((rect, radius));
             assert_eq!(island.shapes(now), painted_shapes, "phase {n}");
             // No capsule ever overlaps the Island.
@@ -5288,6 +5311,7 @@ mod tests {
         let mut players = vec![player(1, true, "")];
         let bus = players[0].bus_name.clone();
         assert!(island.set_media(&mut px, true, &players, Some(&bus)));
+        lay_fake(&mut island, t0);
         // At rest, and with another page open: progress changes nothing
         // anyone sees.
         for page in [None, Some(PageId::TRAY)] {
@@ -5301,6 +5325,10 @@ mod tests {
                 "{page:?}"
             );
             assert!(!island.stale, "{page:?}");
+            assert!(
+                !island.bar.as_ref().is_some_and(BarTree::is_stale),
+                "{page:?}: no bar node is built again"
+            );
         }
         // The same state again is nothing too.
         assert!(!island.set_media(&mut px, true, &players, Some(&bus)));
@@ -5340,6 +5368,13 @@ mod tests {
             ),
             [IslandAction::Media(MediaCommand::PlayPause)]
         );
+        // The piece's button plays or pauses and opens nothing.
+        let button = bar_rect(&island, pieces::media::pause_key());
+        assert_eq!(
+            click_at(&mut island, centre(button), BTN_LEFT, t0),
+            [IslandAction::Media(MediaCommand::PlayPause)]
+        );
+        assert_eq!(island.sheets.page(), None);
         // The piece's click opens the page as a sheet.
         click_at(&mut island, centre(centre_of), BTN_LEFT, t0);
         assert_eq!(island.sheets.page(), Some(PageId::MEDIA));
@@ -5428,7 +5463,7 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_cover_is_refused_and_a_cover_change_redraws_only_the_open_page() {
+    fn a_malformed_cover_is_refused_and_a_cover_change_redraws_the_bar() {
         let (mut island, t0) = media_island();
         let mut px = FakePixmaps::default();
         let players = [player(1, true, "file:///a.png")];
@@ -5441,10 +5476,11 @@ mod tests {
         };
         assert!(!island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&short)));
         assert!(px.uploads.is_empty());
-        // The bar does not draw covers: at rest no frame.
+        // The bar draws the cover: at rest it asks for a frame, and only
+        // the bar's views are rebuilt.
         island.stale = false;
-        assert!(!island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&cover([1; 4]))));
-        assert!(!island.stale);
+        assert!(island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&cover([1; 4]))));
+        assert!(!island.stale, "no page is open");
         island.open(PageId::MEDIA, t0);
         let next = [player(1, true, "file:///b.png")];
         island.set_media(&mut px, true, &next, Some(&bus));
@@ -6874,6 +6910,7 @@ mod tests {
     mod lent;
     mod mission;
     mod notice_card;
+    mod now_bar;
     mod open_piece;
     mod page_sheets;
     mod tray_menu;

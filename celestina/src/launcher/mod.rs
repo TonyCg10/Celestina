@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme};
-use celestina_ui::{focus_ring, Interaction, Scroll, Tree, UiEvent, FOCUS_WIDTH, ONE_UI};
+use celestina_ui::{fit_end, focus_ring, Interaction, Scroll, Tree, UiEvent, FOCUS_WIDTH, ONE_UI};
 use celestina_wayland::{FrameCx, InputEvent, Modifiers, OutputId, SurfaceCtl, SurfaceId};
 
 pub use commands::{commands_for, Switch};
@@ -492,9 +492,7 @@ impl Launcher {
         self.apply(now, &mut |name, style, width| {
             names
                 .entry((name.to_owned(), width.to_bits()))
-                .or_insert_with(|| {
-                    view::fit_end(name, width, |t| text.measure(t, style, None, dpr).0)
-                })
+                .or_insert_with(|| fit_end(name, width, |t| text.measure(t, style, None, dpr).0))
                 .clone()
         });
         self.names = names;

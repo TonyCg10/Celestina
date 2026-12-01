@@ -8,8 +8,9 @@ use celestina_shell::settings::BarLayout;
 
 use super::*;
 use crate::{
+    bar::view::{MEDIA_ZONE, ZONE_COUNT},
     island::sheets::GlassPath,
-    pieces::tray::chevron_key,
+    pieces::{tray::chevron_key, SheetKind},
     sheet::{
         drop::DropFrame,
         geometry::{self, Hit},
@@ -18,7 +19,7 @@ use crate::{
 };
 
 /// The bar's zones.
-const ZONES: std::ops::Range<usize> = 0..4;
+const ZONES: std::ops::Range<usize> = 0..ZONE_COUNT;
 
 /// One frame as the surface runs it: the sheets move, the layout settles,
 /// then the glass is handed over.
@@ -252,6 +253,57 @@ fn two_capsules_drop_at_once_each_in_its_own_path() {
     let paths = frame(&mut island, after);
     assert_eq!(paths.len(), 1, "the old window has closed");
     assert_eq!(paths[0].joined, Some(bell_zone));
+}
+
+#[test]
+fn the_media_window_hangs_from_the_media_capsule() {
+    let (mut island, t0) = media_island();
+    let mut px = FakePixmaps::default();
+    let players = [player(1, true, "")];
+    assert!(island.set_media(&mut px, true, &players, Some(&players[0].bus_name)));
+    step(&mut island, t0);
+    // The capsule that just appeared has faded in.
+    let t0 = t0 + ms(500);
+    step(&mut island, t0);
+    let capsule = extent(&island, MEDIA_ZONE, t0).expect("the media capsule");
+    assert!(island.shapes(t0).iter().any(|s| s.0 == capsule));
+    assert_eq!(
+        island.sheet_request(
+            media_key(),
+            SheetKind::Page(PageId::MEDIA),
+            t0,
+            &mut fake_measure
+        ),
+        None
+    );
+    for n in (0..=500).step_by(10) {
+        let now = t0 + ms(n);
+        let paths = frame(&mut island, now);
+        for zone in ZONES.filter(|&z| extent(&island, z, now).is_some()) {
+            assert_eq!(
+                glass_count(&island, &paths, zone),
+                1,
+                "+{n} ms: zone {zone}"
+            );
+        }
+        assert_eq!(paths.len(), 1, "+{n} ms");
+        assert_eq!(paths[0].joined, Some(MEDIA_ZONE), "+{n} ms");
+    }
+    let now = t0 + ms(500);
+    let piece = island
+        .sheet_anchor(now)
+        .map(|a| a.pill)
+        .expect("the anchor");
+    let window = shown_rect(&island, now);
+    assert_eq!(
+        window.x,
+        (piece.x - geometry::PIECE_LEAD).max(geometry::SIDE_MARGIN)
+    );
+    // An output with no room for the capsule closes its menu.
+    assert!(island.sheets.is_open(), "premise");
+    island.size.0 = 800.0;
+    step(&mut island, now + ms(10));
+    assert!(!island.sheets.is_open());
 }
 
 #[test]

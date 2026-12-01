@@ -8,12 +8,14 @@ mod backend;
 mod color;
 mod haze;
 mod icon;
+pub mod marquee;
 mod painter;
 mod shape;
 pub mod soft_edge;
 mod text;
 mod theme;
 mod tilt;
+pub mod wave;
 
 pub use backend::GpuError;
 pub use celestina_wayland::Rect;

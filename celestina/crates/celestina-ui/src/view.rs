@@ -61,6 +61,31 @@ pub enum ViewKind {
     /// A horizontal slider at the level its [`Slider`] carries
     /// (`crate::slider`); `Tree::slider` reads the level it shows.
     Slider(Slider),
+    /// Three layers of waves in the node's rect, in `shape`. While `playing`
+    /// they move (`Tree::ambient_wait`) at their full height; else they rest
+    /// where they were, low. It measures nothing: the view sizes the node.
+    Waves { playing: bool, shape: WaveShape },
+    /// One line of `text` that, wider than the node, runs to the left while
+    /// `playing` and starts over when it stops or changes; under reduced
+    /// motion it is cut with an ellipsis instead. It measures nothing: the
+    /// view sizes the node.
+    Marquee {
+        text: String,
+        style: TextStyle,
+        playing: bool,
+    },
+}
+
+/// What [`ViewKind::Waves`] draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WaveShape {
+    /// Waves up to `amplitude` px high along the bottom edge, between 8 % and
+    /// 92 % of the width, over a 1 px line.
+    Band { amplitude: f32 },
+    /// A read-only progress bar: the waves from the left edge to the position
+    /// at `fraction` (0..=1) of the width, over the track left to play, under
+    /// the line played and the position's mark.
+    Progress { fraction: f32 },
 }
 
 /// One keyed node of a view and its children, in paint order (the last
@@ -399,6 +424,25 @@ pub fn slider(key: Key, slider: Slider) -> View {
     v.interactive = slider.enabled();
     v.focusable = slider.enabled();
     v
+}
+
+/// Waves of `shape`, moving while `playing`; size the node with `.size(w, h)`.
+pub fn waves(key: Key, playing: bool, shape: WaveShape) -> View {
+    View::new(key, ViewKind::Waves { playing, shape })
+}
+
+/// A line of `text` in `style` that runs while `playing` when it is wider than
+/// the node; size the node with `.size(w, h)`. The caller passes one line:
+/// line breaks are not removed.
+pub fn marquee(key: Key, text: &str, style: TextStyle, playing: bool) -> View {
+    View::new(
+        key,
+        ViewKind::Marquee {
+            text: text.to_owned(),
+            style,
+            playing,
+        },
+    )
 }
 
 /// A semantic (Lucide) icon from `celestina-style/icons`, `size` square.

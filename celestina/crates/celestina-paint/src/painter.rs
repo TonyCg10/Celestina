@@ -19,6 +19,7 @@ use crate::icon::{
     default_icon_dirs, device_size, file_path, rasterise_file, semantic_path, theme_path,
     IconCache, IconKey, PixmapId,
 };
+use crate::marquee::by_alpha;
 use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
 use crate::text::{TextRun, TextSystem};
@@ -450,6 +451,23 @@ impl Painter {
         self.backend.fill_vertical_gradient(rect, from, to);
     }
 
+    /// Fills the rounded rect with a linear gradient along the line from
+    /// point `from` to point `to` through `stops` (offsets along that line,
+    /// 0..=1, in order); past either end of the line the end colour holds.
+    /// No stops fill nothing; `opacity` applies. Two stops at 0 and 1 are
+    /// mixed premultiplied; any other list is mixed straight by femtovg,
+    /// which differs only between stops that differ in both colour and alpha.
+    pub fn fill_gradient(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        from: (f32, f32),
+        to: (f32, f32),
+        stops: &[(f32, Color)],
+    ) {
+        self.backend.fill_gradient(rect, radius, from, to, stops);
+    }
+
     /// Takes away what was drawn under the rounded rect, as far as the
     /// current opacity says (all of it at full opacity): what lies outside
     /// stays. A shadow drawn first and erased so falls outside its box alone.
@@ -505,6 +523,40 @@ impl Painter {
 
     /// Draws `run` with its top-left corner at (`x`, `y`) in `color`.
     pub fn glyphs(&mut self, run: &TextRun, x: f32, y: f32, color: Color) {
+        let (coverage, colored) = self.glyph_quads(run, x, y);
+        if !coverage.is_empty() || !colored.is_empty() {
+            self.backend
+                .draw_glyphs(self.atlas_page, coverage, colored, color);
+        }
+    }
+
+    /// [`Painter::glyphs`] through `window`: what lies outside it is cut off,
+    /// and the [`FADE`](crate::marquee::FADE) px beside each edge asked for
+    /// (`left`, `right`) fade to nothing at that edge, in steps of 2 px (the
+    /// title marquee). Each alpha of the fade is one draw.
+    pub fn glyphs_windowed(
+        &mut self,
+        run: &TextRun,
+        x: f32,
+        y: f32,
+        color: Color,
+        window: Rect,
+        left: bool,
+        right: bool,
+    ) {
+        let (coverage, colored) = self.glyph_quads(run, x, y);
+        for group in by_alpha(coverage, colored, window, left, right) {
+            self.push_state();
+            self.opacity(group.alpha);
+            self.backend
+                .draw_glyphs(self.atlas_page, group.coverage, group.colored, color);
+            self.pop_state();
+        }
+    }
+
+    /// The atlas quads of `run` with its top-left corner at (`x`, `y`): the
+    /// coverage glyphs and the colour ones.
+    fn glyph_quads(&mut self, run: &TextRun, x: f32, y: f32) -> (Vec<GlyphQuad>, Vec<GlyphQuad>) {
         let dpr = run.dpr;
         let (ox, oy) = ((x * dpr).round(), (y * dpr).round());
         let mut coverage = Vec::new();
@@ -534,10 +586,7 @@ impl Painter {
                 coverage.push(quad);
             }
         }
-        if !coverage.is_empty() || !colored.is_empty() {
-            self.backend
-                .draw_glyphs(self.atlas_page, coverage, colored, color);
-        }
+        (coverage, colored)
     }
 
     /// The atlas slot of a glyph, rasterising and uploading it on a miss.

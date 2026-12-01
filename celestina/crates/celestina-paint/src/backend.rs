@@ -117,6 +117,22 @@ fn gradient_axis(x: f32, y0: f32, y1: f32) -> (f32, f32, f32, f32) {
     (x, y0, x, y1)
 }
 
+/// `stops` as femtovg takes them. Its texture of three or more stops, or of
+/// two inside the ends, stays transparent past a last stop short of 1, so that
+/// colour is repeated at 1.
+fn gradient_stops(stops: &[(f32, Color)]) -> Vec<(f32, femtovg::Color)> {
+    let mut out: Vec<(f32, femtovg::Color)> = stops
+        .iter()
+        .map(|&(offset, color)| (offset, fv_color(color)))
+        .collect();
+    if let Some(&(offset, color)) = out.last() {
+        if offset < 1.0 {
+            out.push((1.0, color));
+        }
+    }
+    out
+}
+
 /// The tree's rounded rect: [`ShapePath::rounded`] through [`fv_path`].
 ///
 /// femtovg's own `rounded_rect` keeps a side whose length is `2r` (a pill, a
@@ -619,6 +635,25 @@ impl Backend {
         self.canvas.fill_path(&path, &paint);
     }
 
+    /// Fills the rounded rect with a gradient along the line `from`..`to`
+    /// through `stops`; no stops fill nothing.
+    pub(crate) fn fill_gradient(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        from: (f32, f32),
+        to: (f32, f32),
+        stops: &[(f32, Color)],
+    ) {
+        let stops = gradient_stops(stops);
+        // femtovg paints a gradient without stops black.
+        if stops.is_empty() {
+            return;
+        }
+        let paint = Paint::linear_gradient_stops(from.0, from.1, to.0, to.1, stops);
+        self.canvas.fill_path(&rounded(rect, radius), &paint);
+    }
+
     /// A rounded outline of `width` centred on the rect edge.
     pub(crate) fn stroke_rounded(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
         let paint = Paint::color(fv_color(color)).with_line_width(width);
@@ -752,7 +787,6 @@ impl Backend {
             self.canvas
                 .draw_glyph_commands(commands, &Paint::color(fv_color(color)));
         }
-        let white = Color(0xff, 0xff, 0xff, 1.0);
         for quad in colored {
             let Some(page) = page_placement(&quad) else {
                 continue;
@@ -763,7 +797,9 @@ impl Backend {
                 w: quad.x1 - quad.x0,
                 h: quad.y1 - quad.y0,
             };
-            self.fill_image(cell, 0.0, atlas, page, white);
+            // No fringe, as the coverage glyphs have none: the strips of a
+            // faded colour glyph would show a seam where two of them meet.
+            self.fill_image_plain(cell, atlas, page);
         }
     }
 }
@@ -948,6 +984,20 @@ mod tests {
             gradient_axis(rect.x, 52.0, 200.0),
             (10.0, 52.0, 10.0, 200.0)
         );
+    }
+
+    #[test]
+    fn a_gradient_that_stops_short_holds_its_last_colour() {
+        let (a, b) = (Color(255, 0, 0, 1.0), Color(0, 0, 255, 0.5));
+        assert_eq!(
+            gradient_stops(&[(0.0, a), (0.55, b)]),
+            vec![(0.0, fv_color(a)), (0.55, fv_color(b)), (1.0, fv_color(b))]
+        );
+        assert_eq!(
+            gradient_stops(&[(0.2, a), (1.0, b)]),
+            vec![(0.2, fv_color(a)), (1.0, fv_color(b))]
+        );
+        assert!(gradient_stops(&[]).is_empty());
     }
 
     #[test]

@@ -12,9 +12,12 @@
 //! events into [`UiEvent`]s naming keys. The text field (`Field`) comes with
 //! CEL-1-E, the slider ([`Slider`]) with CEL-2-C; [`Secret`] and [`SecretField`]
 //! are the password buffer and the field that fills it, for the polkit prompt and
-//! the lock screen (CEL-2-I).
+//! the lock screen (CEL-2-I). Waves and the title marquee move on their own
+//! clock ([`Clock`]) and ask for a slow frame of their own
+//! ([`Tree::ambient_wait`]).
 #![forbid(unsafe_code)]
 
+mod ambient;
 mod anim;
 mod curve;
 mod ellipsis;
@@ -33,11 +36,12 @@ mod testing;
 mod tree;
 pub mod view;
 
+pub use ambient::{Clock, AMBIENT_FRAME};
 pub use anim::{Animated, Reduced};
 pub use curve::{
     CubicBezier, Easing, Motion, EXIT, LINEAR, ONE_UI, SINE_IN_OUT_80, SINE_IN_OUT_90,
 };
-pub use ellipsis::{fit_middle, ELLIPSIS};
+pub use ellipsis::{fit_end, fit_middle, ELLIPSIS};
 pub use field::{EditOp, Field, FieldId, MAX_CHARS};
 pub use highlight::{focus_ring, Highlight, FOCUS_WIDTH};
 pub use input::{Interaction, UiEvent, BTN_LEFT};
@@ -48,4 +52,4 @@ pub use secret::{
 };
 pub use slider::Slider;
 pub use tree::{Held, NodeId, Plate, Tree, TreeError};
-pub use view::{View, ViewKind};
+pub use view::{View, ViewKind, WaveShape};

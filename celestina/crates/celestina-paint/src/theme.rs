@@ -51,11 +51,33 @@ pub enum Role {
     /// A finished action's mark, such as a copy done (the scheme's
     /// `success`).
     Success,
+    /// The accent as a link, one step lighter (the scheme's `accent_link`).
+    AccentLink,
+    /// The cyan of connected hardware (the scheme's `glyph_device`).
+    GlyphDevice,
+    /// The floor that keeps text readable over artwork (the scheme's
+    /// `media_scrim`).
+    MediaScrim,
+    /// The played part of a media progress bar (the scheme's
+    /// `media_progress`).
+    MediaProgress,
+    /// The track of a media progress bar (the scheme's
+    /// `media_progress_track`).
+    MediaProgressTrack,
+    /// The placeholder artwork gradient's first stop (the scheme's
+    /// `media_artwork_start`).
+    MediaArtworkStart,
+    /// The placeholder artwork gradient's middle stop (the scheme's
+    /// `media_artwork_mid`).
+    MediaArtworkMid,
+    /// The placeholder artwork gradient's last stop (the scheme's
+    /// `media_artwork_end`).
+    MediaArtworkEnd,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 24] = [
+    pub const ALL: [Role; 32] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -80,6 +102,14 @@ impl Role {
         Role::AccentSoft,
         Role::AccentSoftBorder,
         Role::Success,
+        Role::AccentLink,
+        Role::GlyphDevice,
+        Role::MediaScrim,
+        Role::MediaProgress,
+        Role::MediaProgressTrack,
+        Role::MediaArtworkStart,
+        Role::MediaArtworkMid,
+        Role::MediaArtworkEnd,
     ];
 }
 
@@ -173,6 +203,22 @@ pub struct Theme {
     pub accent_soft_border: Color,
     /// A finished action's mark.
     pub success: Color,
+    /// The accent as a link.
+    pub accent_link: Color,
+    /// The cyan of connected hardware.
+    pub glyph_device: Color,
+    /// The floor that keeps text readable over artwork.
+    pub media_scrim: Color,
+    /// The played part of a media progress bar.
+    pub media_progress: Color,
+    /// The track of a media progress bar.
+    pub media_progress_track: Color,
+    /// The placeholder artwork gradient's first stop.
+    pub media_artwork_start: Color,
+    /// The placeholder artwork gradient's middle stop.
+    pub media_artwork_mid: Color,
+    /// The placeholder artwork gradient's last stop.
+    pub media_artwork_end: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     /// Haze's grain alpha, drawn under the tint.
@@ -251,6 +297,14 @@ impl From<&Scheme> for Theme {
             accent_soft: color_of(scheme.accent_soft),
             accent_soft_border: color_of(scheme.accent_soft_border),
             success: color_of(scheme.success),
+            accent_link: color_of(scheme.accent_link),
+            glyph_device: color_of(scheme.glyph_device),
+            media_scrim: color_of(scheme.media_scrim),
+            media_progress: color_of(scheme.media_progress),
+            media_progress_track: color_of(scheme.media_progress_track),
+            media_artwork_start: color_of(scheme.media_artwork_start),
+            media_artwork_mid: color_of(scheme.media_artwork_mid),
+            media_artwork_end: color_of(scheme.media_artwork_end),
             scrim: color_of(scheme.scrim),
             grain_alpha: haze::GRAIN,
             radius_lg: radius::LG,
@@ -321,6 +375,14 @@ impl Theme {
             Role::AccentSoft => self.accent_soft,
             Role::AccentSoftBorder => self.accent_soft_border,
             Role::Success => self.success,
+            Role::AccentLink => self.accent_link,
+            Role::GlyphDevice => self.glyph_device,
+            Role::MediaScrim => self.media_scrim,
+            Role::MediaProgress => self.media_progress,
+            Role::MediaProgressTrack => self.media_progress_track,
+            Role::MediaArtworkStart => self.media_artwork_start,
+            Role::MediaArtworkMid => self.media_artwork_mid,
+            Role::MediaArtworkEnd => self.media_artwork_end,
         }
     }
 
@@ -403,7 +465,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 24);
+        assert_eq!(Role::ALL.len(), 32);
     }
 
     #[test]
@@ -452,6 +514,14 @@ mod tests {
                 Role::AccentSoft => DARK.accent_soft,
                 Role::AccentSoftBorder => DARK.accent_soft_border,
                 Role::Success => DARK.success,
+                Role::AccentLink => DARK.accent_link,
+                Role::GlyphDevice => DARK.glyph_device,
+                Role::MediaScrim => DARK.media_scrim,
+                Role::MediaProgress => DARK.media_progress,
+                Role::MediaProgressTrack => DARK.media_progress_track,
+                Role::MediaArtworkStart => DARK.media_artwork_start,
+                Role::MediaArtworkMid => DARK.media_artwork_mid,
+                Role::MediaArtworkEnd => DARK.media_artwork_end,
             };
             assert_eq!(
                 t.color(role),
@@ -520,7 +590,50 @@ mod tests {
         let t = Theme::dark();
         assert_eq!(t.color(Role::Success), hex("#8ee0b4"));
         assert_eq!(t.success, t.color(Role::Success));
-        assert_eq!(Role::ALL.last(), Some(&Role::Success));
+    }
+
+    #[test]
+    fn the_media_roles_are_appended_after_success_and_are_the_tokens() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let c = |r: celestina_tokens::Rgba| Color(r.r, r.g, r.b, r.a);
+        let media = [
+            (Role::AccentLink, t.accent_link, DARK.accent_link),
+            (Role::GlyphDevice, t.glyph_device, DARK.glyph_device),
+            (Role::MediaScrim, t.media_scrim, DARK.media_scrim),
+            (Role::MediaProgress, t.media_progress, DARK.media_progress),
+            (
+                Role::MediaProgressTrack,
+                t.media_progress_track,
+                DARK.media_progress_track,
+            ),
+            (
+                Role::MediaArtworkStart,
+                t.media_artwork_start,
+                DARK.media_artwork_start,
+            ),
+            (
+                Role::MediaArtworkMid,
+                t.media_artwork_mid,
+                DARK.media_artwork_mid,
+            ),
+            (
+                Role::MediaArtworkEnd,
+                t.media_artwork_end,
+                DARK.media_artwork_end,
+            ),
+        ];
+        for (role, field, token) in media {
+            assert_eq!(t.color(role), c(token), "{role:?}");
+            assert_eq!(field, t.color(role), "{role:?}");
+        }
+        let success = Role::ALL.iter().position(|r| *r == Role::Success);
+        let after: Vec<Role> = Role::ALL
+            .iter()
+            .skip(success.map_or(Role::ALL.len(), |i| i + 1))
+            .copied()
+            .collect();
+        assert_eq!(after, media.map(|(role, ..)| role));
     }
 
     #[test]
@@ -530,7 +643,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 24);
+        assert_eq!(Role::ALL.len(), 32);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

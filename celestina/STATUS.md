@@ -1,6 +1,6 @@
 # Celestina status
 
-- **Updated:** 2026-11-28
+- **Updated:** 2026-11-30
 - **Version:** the one `celestina/Cargo.toml` carries, set by each landing
 - **Implementation:** CEL-1 (1.0.0) and every unit of the parity program
   CEL-2 are landed on `main`; CEL-2-M (the cutover) closed the program after
@@ -118,4 +118,9 @@
   chevron shows that icon for 2.8 s and goes back. Landed without a nest check
   or a review round, at the author's request. Validation `VAL-CEL-D-034`;
   [evidence](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md).
+- **CEL-D-035:** the media piece is a capsule of its own after the start
+  capsule, with the round cover, a running title, play or pause and waves that
+  move at 30 frames a second while the player plays. The menu keeps its old
+  look until CEL-D-036. Validation `VAL-CEL-D-035`;
+  [evidence](docs/evidence/2026-11-30-cel-d-035-now-bar.md).
 - **Blockers:** none.

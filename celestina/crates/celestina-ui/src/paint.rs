@@ -19,6 +19,7 @@ use std::time::Instant;
 use celestina_paint::{Painter, Rect, Role, Theme};
 
 use crate::{
+    ambient::{paint_marquee, paint_waves},
     highlight::{box_fill, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH},
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
@@ -183,6 +184,7 @@ impl Tree {
                 _ => {}
             }
         }
+        self.shape_marquees(painter.text(), dpr);
         let theme = painter.theme().clone();
         let base = match scope {
             Scope::Inside(root) => self.slide_of(root, now),
@@ -337,6 +339,23 @@ impl Tree {
                 };
                 slider::paint(painter, theme, &self.slider_metrics, &p);
             }
+            ViewKind::Waves { playing, shape } => paint_waves(
+                painter,
+                theme,
+                rect,
+                *shape,
+                *playing,
+                slot.ambient.level.value(now),
+                slot.ambient.clock.run_at(now),
+            ),
+            ViewKind::Marquee { style, .. } => paint_marquee(
+                painter,
+                slot,
+                rect,
+                theme.color(style.role),
+                self.reduced_motion,
+                slot.ambient.clock.run_at(now),
+            ),
         }
         if let Some((clip, radius)) = clip_of(&slot.kind, slot.clip, rect) {
             painter.push_clip(clip, radius);

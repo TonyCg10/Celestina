@@ -18,7 +18,6 @@ use super::{
     selector,
     state::{AppRow, LauncherState, ListView, Row, Source, Tab, GRID_COLUMNS},
 };
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
     copy,
@@ -73,37 +72,8 @@ const CELL_PAD_X: f32 = 4.0;
 pub const GRID_BUILD_MARGIN: usize = 2;
 
 /// Cuts a text in a style to a width: a grid cell's name. The launcher
-/// measures with the painter's text system ([`fit_end`]).
+/// measures with the painter's text system ([`celestina_ui::fit_end`]).
 pub type Fit<'a> = &'a mut dyn FnMut(&str, &TextStyle, f32) -> String;
-
-/// `text` whole if `width_of` says it fits `max_width`; else its longest
-/// start that fits with an ellipsis after it (trailing spaces dropped), or
-/// the ellipsis alone.
-pub fn fit_end(text: &str, max_width: f32, mut width_of: impl FnMut(&str) -> f32) -> String {
-    if width_of(text) <= max_width {
-        return text.to_owned();
-    }
-    let ends: Vec<usize> = text
-        .grapheme_indices(true)
-        .map(|(i, _)| i)
-        .skip(1)
-        .collect();
-    let cut = |end: usize| format!("{}\u{2026}", text[..end].trim_end());
-    // The longest start that fits: widths grow with the start's length.
-    let (mut lo, mut hi) = (0, ends.len());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if width_of(&cut(ends[mid - 1])) <= max_width {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    match lo {
-        0 => "\u{2026}".to_owned(),
-        n => cut(ends[n - 1]),
-    }
-}
 
 /// The launcher's text field.
 pub const FIELD: FieldId = FieldId(1);
@@ -805,7 +775,7 @@ mod tests {
     use std::time::Instant;
 
     use celestina_core::desktop_entry::DesktopEntry;
-    use celestina_ui::Tree;
+    use celestina_ui::{fit_end, Tree};
 
     use super::*;
 
@@ -1663,20 +1633,6 @@ mod tests {
         };
         assert_eq!(text, "An appl\u{2026}");
         assert_eq!(asked, 536.0 / 6.0 - 8.0);
-    }
-
-    #[test]
-    fn fit_end_keeps_the_longest_start_that_fits() {
-        let ten = |t: &str| t.chars().count() as f32 * 10.0;
-        assert_eq!(fit_end("Krita", 50.0, ten), "Krita");
-        assert_eq!(
-            fit_end("AMDGPU TOP (GUI)", 110.0, ten),
-            "AMDGPU TOP\u{2026}"
-        );
-        // A cut before a space drops the space.
-        assert_eq!(fit_end("AMDGPU TOP (GUI)", 80.0, ten), "AMDGPU\u{2026}");
-        assert_eq!(fit_end("Krita", 5.0, ten), "\u{2026}");
-        assert_eq!(fit_end("", 0.0, ten), "");
     }
 
     #[test]

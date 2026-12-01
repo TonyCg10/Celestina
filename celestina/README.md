@@ -113,7 +113,15 @@ in [the handover note](docs/handover.md).
   players on the session bus and shows the media piece and the Medios page:
   the shown player's cover,
   title and artist, with previous, play/pause and next. A pin chosen on the page
-  lasts for the session only. Keys stay with `playerctl`.
+  lasts for the session only. Keys stay with `playerctl`. The piece (`media` in
+  the `bar` table, which the default table does not list) is a capsule of its
+  own after the start capsule, whichever zone lists it: the round cover, the
+  title (a long one runs while the player plays), a play or pause button and
+  waves that move while the player plays, at most 30 frames a second; none is
+  drawn for them while it is paused, hidden or absent, or with reduced motion.
+  A click on the cover or the title opens the menu, a click on the button or a
+  middle click plays or pauses. An output too narrow for the whole capsule does
+  not show it.
 - The polkit duty (`duties.polkit` in `~/.config/celestina/shell.json`) is
   on unless the file says `off`; it fails closed, so a value that is neither
   `on` nor `off` reads as off

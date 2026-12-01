@@ -7,7 +7,9 @@
 //! nothing to show is absent, and a zone whose pieces are all absent has no
 //! capsule. The centre zone is split at the literal id [`ISLAND_MARK`]: ids
 //! before it flank the Island on the left, ids after it (or all of them,
-//! with no mark) on the right.
+//! with no mark) on the right. The `media` piece is the exception: whichever
+//! zone lists it, it has a capsule of its own, the Now Bar's, in
+//! [`MEDIA_ZONE`] (CEL-D-035).
 
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
@@ -26,6 +28,18 @@ use crate::{
 /// The id in the centre zone that stands for the Island.
 pub const ISLAND_MARK: &str = "island";
 
+/// The id of the piece that has a capsule of its own.
+const MEDIA_PIECE: &str = "media";
+
+/// The media capsule's zone, as [`zone_key`] numbers them.
+pub const MEDIA_ZONE: usize = 4;
+
+/// How many zones there are, so how many capsules at most.
+pub const ZONE_COUNT: usize = MEDIA_ZONE + 1;
+
+/// The media capsule's width, logical px.
+pub const NOW_BAR_W: f32 = 282.0;
+
 /// The zone capsules, each `None` when it has nothing to show, and which
 /// piece drew each node in them.
 #[derive(Debug, Default)]
@@ -34,11 +48,13 @@ pub struct ZoneViews {
     pub centre_left: Option<View>,
     pub centre_right: Option<View>,
     pub end: Option<View>,
+    /// The Now Bar: the media piece's capsule.
+    pub media: Option<View>,
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
     /// Each zone's hit nodes, left to right ([`ZoneViews::cells`]).
-    cells: [Vec<Key>; 4],
+    cells: [Vec<Key>; ZONE_COUNT],
 }
 
 impl ZoneViews {
@@ -124,7 +140,8 @@ impl Zones {
         let mut owners = HashMap::new();
         let mut clashed = false;
         let (centre_left, centre_right) = split_centre(&layout.centre);
-        let mut cells: [Vec<Key>; 4] = Default::default();
+        let mut cells: [Vec<Key>; ZONE_COUNT] = Default::default();
+        let mut media = None;
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
             for id in ids.iter().take(MAX_ZONE_IDS) {
@@ -134,8 +151,13 @@ impl Zones {
                 match resolve(id) {
                     Some(Some(piece)) => {
                         own(&mut owners, &piece, id, &mut clashed);
-                        hit_nodes(&mut cells[zone_index(name)], &piece);
-                        children.push(piece);
+                        if id == MEDIA_PIECE {
+                            hit_nodes(&mut cells[MEDIA_ZONE], &piece);
+                            media = Some(media_capsule(cx.theme, piece));
+                        } else {
+                            hit_nodes(&mut cells[zone_index(name)], &piece);
+                            children.push(piece);
+                        }
                     }
                     Some(None) => {}
                     None => {
@@ -158,6 +180,7 @@ impl Zones {
             centre_left,
             centre_right,
             end,
+            media,
             owners,
             cells,
         }
@@ -192,8 +215,17 @@ fn capsule(theme: &Theme, name: &str, pieces: Vec<View>) -> Option<View> {
     )
 }
 
+/// The media capsule around the media piece's view: [`NOW_BAR_W`] by
+/// [`CAPSULE_H`] with no padding, the piece filling it.
+fn media_capsule(theme: &Theme, piece: View) -> View {
+    view::row(zone_key(MEDIA_ZONE as u64))
+        .size(NOW_BAR_W, CAPSULE_H)
+        .haze(theme.radius_lg)
+        .child(piece.size(NOW_BAR_W, CAPSULE_H))
+}
+
 /// The key of zone capsule `index` (0 start, 1 centre left, 2 centre right,
-/// 3 end): what the Island finds the capsules by.
+/// 3 end, [`MEDIA_ZONE`] media): what the Island finds the capsules by.
 #[must_use]
 pub fn zone_key(index: u64) -> Key {
     Key::indexed("bar-zone", index)
@@ -462,9 +494,85 @@ mod tests {
                 [Key::named("a"), Key::named("b1"), Key::named("b2")]
             );
             // A zone with no capsule, and one there is not, have none.
-            for zone in [1, 2, 3, 4] {
+            for zone in [1, 2, 3, 4, 5] {
                 assert!(z.cells(zone).is_empty(), "zone {zone}");
             }
+        });
+    }
+
+    /// [`fake`] and a `media` piece: one interactive node of its own.
+    fn with_media(id: &str) -> Option<Option<View>> {
+        match id {
+            "media" => Some(Some(
+                view::row(Key::named("media"))
+                    .size(10.0, 10.0)
+                    .interactive(),
+            )),
+            other => fake(other),
+        }
+    }
+
+    #[test]
+    fn the_media_piece_takes_its_own_slot_from_any_zone() {
+        with_cx(|cx| {
+            let media = Key::named("media");
+            for l in [
+                layout(&["a", "media"], &["b"], &[]),
+                layout(&[], &["media", "island", "a"], &["b"]),
+                layout(&["a"], &["b", "island", "media"], &[]),
+                layout(&["a"], &[], &["media", "b"]),
+                // Listed twice, and in two zones: one slot, one piece.
+                layout(&["media", "a", "media"], &[], &["media", "b"]),
+            ] {
+                let z = Zones::new().build_with(&l, cx, &with_media);
+                let now = z.media.as_ref().expect("the media capsule");
+                assert_eq!(now.key, zone_key(MEDIA_ZONE as u64));
+                assert_eq!(child_keys(now), [media], "{l:?}");
+                assert_eq!(z.owner(media), Some("media"));
+                assert_eq!(z.cells(MEDIA_ZONE), [media]);
+                for zone in 0..MEDIA_ZONE {
+                    assert!(!z.cells(zone).contains(&media), "zone {zone}: {l:?}");
+                }
+                for other in [&z.start, &z.centre_left, &z.centre_right, &z.end]
+                    .into_iter()
+                    .flatten()
+                {
+                    assert!(!child_keys(other).contains(&media), "{l:?}");
+                }
+            }
+            // Alone in its zone: that zone has no capsule of its own.
+            let z = Zones::new().build_with(&layout(&["media"], &[], &[]), cx, &with_media);
+            assert!(z.start.is_none() && z.media.is_some());
+            // Not listed, or nothing to show: no slot.
+            let z = Zones::new().build_with(&layout(&["a"], &[], &[]), cx, &with_media);
+            assert!(z.media.is_none() && z.cells(MEDIA_ZONE).is_empty());
+            let quiet = |id: &str| match id {
+                "media" => Some(None),
+                other => fake(other),
+            };
+            let z = Zones::new().build_with(&layout(&["media"], &[], &[]), cx, &quiet);
+            assert!(z.start.is_none() && z.media.is_none());
+        });
+    }
+
+    #[test]
+    fn the_media_capsule_is_its_piece_at_the_now_bar_size_with_no_padding() {
+        with_cx(|cx| {
+            let z = Zones::new().build_with(&layout(&["media"], &[], &[]), cx, &with_media);
+            let now = z.media.expect("the media capsule");
+            assert_eq!(NOW_BAR_W, 282.0);
+            let length = taffy::Dimension::length;
+            assert_eq!(now.style.size.width, length(NOW_BAR_W));
+            assert_eq!(now.style.size.height, length(CAPSULE_H));
+            let bare = view::row(zone_key(MEDIA_ZONE as u64));
+            assert_eq!(now.style.padding, bare.style.padding);
+            assert!(matches!(
+                now.kind,
+                ViewKind::Box { haze: true, radius, .. } if radius == cx.theme.radius_lg
+            ));
+            assert_eq!(now.children.len(), 1);
+            assert_eq!(now.children[0].style.size.width, length(NOW_BAR_W));
+            assert_eq!(now.children[0].style.size.height, length(CAPSULE_H));
         });
     }
 

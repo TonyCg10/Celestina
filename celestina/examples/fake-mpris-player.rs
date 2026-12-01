@@ -1,17 +1,21 @@
 //! A fake MPRIS player for `scripts/smoke.sh`'s media phase.
 //!
-//! Usage: `fake-mpris-player ADDRESS ART_URL SECONDS`. It connects to the bus
-//! at ADDRESS (the smoke's private bus, never the desktop's), owns
-//! `org.mpris.MediaPlayer2.fake` and serves one paused track whose
-//! `mpris:artUrl` is ART_URL, then exits after SECONDS. It claims no other
-//! name and acts on nothing; the shell's media worker reads it like any other
-//! player.
+//! Usage: `fake-mpris-player ADDRESS ART_URL SECONDS [playing]`. It connects
+//! to the bus at ADDRESS (the smoke's private bus, never the desktop's), owns
+//! `org.mpris.MediaPlayer2.fake` and serves one track whose `mpris:artUrl` is
+//! ART_URL, paused unless the fourth argument is `playing`, then exits after
+//! SECONDS. It claims no other name; `PlayPause` flips its playback status and
+//! says so, every other call does nothing. The shell's media worker reads it
+//! like any other player.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use zbus::blocking::connection::Builder;
+use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedValue, Value};
+
+const USAGE: &str = "usage: fake-mpris-player ADDRESS ART_URL SECONDS [playing]";
 
 struct Root;
 
@@ -29,13 +33,14 @@ impl Root {
 
 struct Player {
     art_url: String,
+    playing: bool,
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
     #[zbus(property)]
     fn playback_status(&self) -> String {
-        "Paused".to_owned()
+        if self.playing { "Playing" } else { "Paused" }.to_owned()
     }
 
     #[zbus(property)]
@@ -91,20 +96,33 @@ impl Player {
 
     fn pause(&self) {}
 
-    fn play_pause(&self) {}
+    async fn play_pause(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.playing = !self.playing;
+        self.playback_status_changed(&emitter)
+            .await
+            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(address), Some(art_url), Some(seconds)) = (args.next(), args.next(), args.next())
     else {
-        return Err("usage: fake-mpris-player ADDRESS ART_URL SECONDS".into());
+        return Err(USAGE.into());
     };
     let seconds: u64 = seconds.parse()?;
+    let playing = match args.next().as_deref() {
+        None => false,
+        Some("playing") => true,
+        Some(_) => return Err(USAGE.into()),
+    };
     let _connection = Builder::address(address.as_str())?
         .name("org.mpris.MediaPlayer2.fake")?
         .serve_at("/org/mpris/MediaPlayer2", Root)?
-        .serve_at("/org/mpris/MediaPlayer2", Player { art_url })?
+        .serve_at("/org/mpris/MediaPlayer2", Player { art_url, playing })?
         .build()?;
     println!("fake-mpris-player: serving");
     std::thread::sleep(Duration::from_secs(seconds));

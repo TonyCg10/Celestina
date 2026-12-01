@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use celestina_paint::{Painter, PixmapId, Role, TextStyle, Theme, Weight};
-use celestina_ui::{view, Held, Interaction, Key, Tree, UiEvent, View};
+use celestina_ui::{fit_end, view, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 use taffy::{AlignItems, FlexWrap, JustifyContent};
 
@@ -24,7 +24,6 @@ use crate::{
         view::{centred, text_style},
         workspaces::{MissionRow, MissionWindow},
     },
-    launcher::view::fit_end,
     pieces::workspaces,
     sheet::{
         shots::{self, ShotHolder},

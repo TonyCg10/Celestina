@@ -6,8 +6,8 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use celestina_paint::{
-    silhouette_slices, Color, ColorError, IconKey, PaintError, Painter, PixmapId, Rect, Role,
-    TextError, TextRun, TextStyle, TextSystem, Theme, Weight,
+    marquee, silhouette_slices, wave, Color, ColorError, IconKey, PaintError, Painter, PixmapId,
+    Rect, Role, TextError, TextRun, TextStyle, TextSystem, Theme, Weight,
 };
 
 /// What `FrameCx::proc_address` is.
@@ -39,8 +39,22 @@ fn frame(p: &mut Painter, run: &TextRun, pixmap: PixmapId) -> Result<(), PaintEr
         (0.0, accent.with_alpha(0.0)),
         (20.0, accent.with_alpha(0.3)),
     );
+    p.fill_gradient(
+        r,
+        20.0,
+        (0.0, 0.0),
+        (280.0, 40.0),
+        &[(0.0, accent), (0.55, accent), (1.0, accent)],
+    );
+    for layer in &wave::LAYERS {
+        let color = p.theme().color(layer.role).with_alpha(layer.alpha);
+        let crest = wave::path(layer, 22.0, 258.0, 40.0, 11.0, 3.0, 1.5);
+        p.fill_path(&crest, color);
+    }
     p.push_clip(r, 20.0);
     p.glyphs(run, 12.0, 10.0, accent);
+    let at = marquee::offset(marquee::HOLD, run.size().0, r.w);
+    p.glyphs_windowed(run, r.x - at, 10.0, accent, r, at > 0.0, true);
     p.icon(&IconKey::Semantic("bell"), r, Some(accent));
     p.icon(&IconKey::Theme("firefox".to_owned()), r, None);
     p.icon(&IconKey::Pixmap(pixmap), r, None);

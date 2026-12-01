@@ -1,10 +1,13 @@
-//! Fixtures the unit tests share: a fixed-advance text measure and a padded
-//! card of three interactive rows.
+//! Fixtures the unit tests share: a fixed-advance text measure, the real text
+//! system and a padded card of three interactive rows.
 #![forbid(unsafe_code)]
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Mutex, MutexGuard, OnceLock},
+    time::{Duration, Instant},
+};
 
-use celestina_paint::{Role, TextStyle, Theme, Weight};
+use celestina_paint::{default_font_dirs, Role, TextStyle, TextSystem, Theme, Weight};
 
 use crate::{
     curve::Motion,
@@ -20,6 +23,15 @@ pub(crate) fn body() -> TextStyle {
         tabular: false,
         role: Role::TextHi,
     }
+}
+
+/// One `TextSystem` for the unit tests: loading the system's fonts is slow.
+pub(crate) fn system() -> MutexGuard<'static, TextSystem> {
+    static SYSTEM: OnceLock<Mutex<TextSystem>> = OnceLock::new();
+    let lock = SYSTEM.get_or_init(|| {
+        Mutex::new(TextSystem::new(&default_font_dirs()).expect("Inter Variable in the checkout"))
+    });
+    lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// 7 px per char, 16 px tall.

@@ -549,11 +549,10 @@ fn snap(s: &str, index: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    use celestina_paint::{default_font_dirs, Role, TextSystem, Weight};
+    use celestina_paint::{Role, Weight};
 
     use super::*;
+    use crate::testing::system;
 
     fn typed(s: &str) -> Field {
         let mut f = Field::new();
@@ -576,17 +575,6 @@ mod tests {
             tabular: false,
             role: Role::TextHi,
         }
-    }
-
-    /// One `TextSystem` for the module: loading the system's fonts is slow.
-    fn system() -> MutexGuard<'static, TextSystem> {
-        static SYSTEM: OnceLock<Mutex<TextSystem>> = OnceLock::new();
-        let lock = SYSTEM.get_or_init(|| {
-            Mutex::new(
-                TextSystem::new(&default_font_dirs()).expect("Inter Variable in the checkout"),
-            )
-        });
-        lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     #[test]

@@ -4,8 +4,11 @@
 
 use celestina_paint::Rect;
 
-use crate::island::state::{
-    BASE_SURFACE_H, CAPSULE_H, LIST_ROOM_SHARE, PAGE_MARGIN, SURFACE_SLACK, TOP_GAP,
+use crate::{
+    bar::view::MEDIA_ZONE,
+    island::state::{
+        BASE_SURFACE_H, CAPSULE_H, LIST_ROOM_SHARE, PAGE_MARGIN, SURFACE_SLACK, TOP_GAP,
+    },
 };
 
 /// The space a window keeps from the surface's sides, logical px.
@@ -31,17 +34,21 @@ pub enum Edge {
     End,
     /// The window centred on the capsule.
     Centre,
+    /// The window starts just before its piece, wherever its capsule ends:
+    /// the media capsule is narrower than its menu.
+    Lead,
 }
 
 impl Edge {
     /// The end of the capsule the window of bar zone `zone` opens towards: the
     /// start zone (0) its left end, the end zone (3) its right end, the centre
-    /// zones (1, 2) none.
+    /// zones (1, 2) none; the media zone's window leads its piece.
     #[must_use]
     pub fn of_zone(zone: usize) -> Edge {
         match zone {
             0 => Edge::Start,
             3 => Edge::End,
+            MEDIA_ZONE => Edge::Lead,
             _ => Edge::Centre,
         }
     }
@@ -137,7 +144,9 @@ pub fn tray_room(surface: (f32, f32), output_h: f32) -> f32 {
 /// towards and `piece` the rect of the piece it opens from. An end window
 /// starts [`PIECE_LEAD`] before its piece, a start window ends [`PIECE_LEAD`]
 /// after it, each moved inward only as far as it must to stay within its
-/// capsule; the centre ignores the piece. The window's top is [`WINDOW_TOP`];
+/// capsule; the centre ignores the piece, and a lead window starts
+/// [`PIECE_LEAD`] before its piece and ignores the capsule. The window's top
+/// is [`WINDOW_TOP`];
 /// a window wider than its capsule grows inward from the capsule's outer
 /// edge, and the side margins hold when the surface has room for them.
 pub fn window(
@@ -160,6 +169,7 @@ pub fn window(
         Edge::Start => (piece.x + piece.w + PIECE_LEAD - w).min(outer).max(inner),
         Edge::End => (piece.x - PIECE_LEAD).max(inner).min(outer),
         Edge::Centre => capsule.x + capsule.w / 2.0 - w / 2.0,
+        Edge::Lead => piece.x - PIECE_LEAD,
     };
     Rect {
         x: clamp(x, margin, surface_w - margin - w),
@@ -189,6 +199,7 @@ pub fn hit(window: Rect, x: f32, y: f32) -> Hit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bar::view::MEDIA_ZONE;
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
@@ -246,6 +257,30 @@ mod tests {
         let piece = r(40.0, 14.0, 28.0, 28.0);
         let w = window(capsule, Edge::Start, piece, (240.0, 200.0), BAR);
         assert_eq!(w.x, 16.0);
+    }
+
+    #[test]
+    fn a_lead_window_starts_16_before_its_piece_and_stays_on_the_surface() {
+        assert_eq!(Edge::of_zone(MEDIA_ZONE), Edge::Lead);
+        let capsule = r(178.0, 8.0, 282.0, 40.0);
+        let at = |x: f32| {
+            let piece = r(x, 12.0, 234.0, 32.0);
+            window(
+                capsule,
+                Edge::of_zone(MEDIA_ZONE),
+                piece,
+                (420.0, 300.0),
+                BAR,
+            )
+        };
+        // The capsule holds it nowhere: it starts left of it.
+        assert_eq!(at(180.0), r(164.0, 56.0, 420.0, 300.0));
+        // The surface's margins are the one clamp.
+        assert_eq!(at(18.0).x, 16.0);
+        assert_eq!(at(1800.0).x, 1920.0 - 16.0 - 420.0);
+        assert_eq!(at(900.0).x, 884.0);
+        let nan = at(f32::NAN);
+        assert_eq!((nan.x, nan.w), (16.0, 420.0));
     }
 
     #[test]
@@ -342,7 +377,7 @@ mod tests {
     #[test]
     fn a_window_wider_than_its_room_gives_up_its_margins_before_it_narrows() {
         let capsule = r(300.0, 8.0, 100.0, 40.0);
-        for edge in [Edge::Start, Edge::Centre, Edge::End] {
+        for edge in [Edge::Start, Edge::Centre, Edge::End, Edge::Lead] {
             let piece = outer(capsule, edge);
             // 420 on 440: the body keeps its width, the margins shrink to 10.
             let w = window(capsule, edge, piece, (420.0, 100.0), (440.0, 560.0));
