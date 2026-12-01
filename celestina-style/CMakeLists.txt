@@ -165,6 +165,7 @@ qt_add_qml_module(celestina-style
         icons/layout-template.svg
         icons/leaf.svg
         icons/list-x.svg
+        icons/loader-circle.svg
         icons/lock.svg
         icons/log-out.svg
         icons/mail.svg
@@ -178,6 +179,7 @@ qt_add_qml_module(celestina-style
         icons/rotate-ccw-clock.svg
         icons/scissors.svg
         icons/share-2.svg
+        icons/smile.svg
         icons/system-tray.svg
         icons/terminal.svg
         icons/toolbox.svg

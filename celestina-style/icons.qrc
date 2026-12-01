@@ -96,6 +96,7 @@
     <file alias="layout-template.svg">icons/layout-template.svg</file>
     <file alias="leaf.svg">icons/leaf.svg</file>
     <file alias="list-x.svg">icons/list-x.svg</file>
+    <file alias="loader-circle.svg">icons/loader-circle.svg</file>
     <file alias="lock.svg">icons/lock.svg</file>
     <file alias="log-out.svg">icons/log-out.svg</file>
     <file alias="mail.svg">icons/mail.svg</file>
@@ -109,6 +110,7 @@
     <file alias="rotate-ccw-clock.svg">icons/rotate-ccw-clock.svg</file>
     <file alias="scissors.svg">icons/scissors.svg</file>
     <file alias="share-2.svg">icons/share-2.svg</file>
+    <file alias="smile.svg">icons/smile.svg</file>
     <file alias="system-tray.svg">icons/system-tray.svg</file>
     <file alias="terminal.svg">icons/terminal.svg</file>
     <file alias="toolbox.svg">icons/toolbox.svg</file>

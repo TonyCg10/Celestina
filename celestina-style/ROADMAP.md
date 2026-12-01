@@ -19,7 +19,8 @@ and `calculator` for the launcher tabs and the calculator. The third,
 `STYLE-ICONS-3`, adds filled `media-play`, `media-pause`, `media-skip-back`
 and `media-skip-forward` for the media controls. The fourth,
 `STYLE-ICONS-4`, adds `camera`, `crop`, `pipette`, `ruler` and `video` for the
-capture menu.
+capture menu. `STYLE-ICONS-6` adds `loader-circle` and `smile` for the
+launcher's file search and emoji mode.
 
 ## STYLE-G7 — Shared reading controls and demonstrated visual primitives (closed 2026-11-25)
 

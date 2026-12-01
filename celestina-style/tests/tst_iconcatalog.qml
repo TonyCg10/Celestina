@@ -59,7 +59,8 @@ TestCase {
                             "rotate-ccw-clock", "arrow-down-a-z", "globe", "calculator",
                             "media-play-fill", "media-pause-fill",
                             "media-skip-back-fill", "media-skip-forward-fill",
-                            "camera", "crop", "pipette", "ruler", "video"]) {
+                            "camera", "crop", "pipette", "ruler", "video",
+                            "loader-circle", "smile"]) {
             compare(CelestinaIcons.resolve(name, ""), name)
             verify(CelestinaIcons.source(name, "").endsWith(name + ".svg"))
         }

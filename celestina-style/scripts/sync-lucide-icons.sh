@@ -28,7 +28,7 @@ icons=(
     folder-plus:folder-plus folder-sync:folder-sync gamepad-2:gamepad-2
     go-home:house go-next:arrow-right go-previous:arrow-left go-up:arrow-up
     hard-drive:hard-drive image:image info:info key:key
-    layout-template:layout-template list-x:list-x mail:mail
+    layout-template:layout-template list-x:list-x loader-circle:loader-circle mail:mail
     media-pause:pause media-play:play media-skip-back:skip-back
     media-skip-forward:skip-forward media-volume:volume-2
     media-pause-fill:pause media-play-fill:play
@@ -37,7 +37,7 @@ icons=(
     media-volume-muted:volume-x monitor:monitor music:music
     paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plus:plus printer:printer
     rotate-ccw:rotate-ccw scissors:scissors search:search settings:sliders-horizontal
-    share-2:share-2 star:star star-outline:star symlink:link-2
+    share-2:share-2 smile:smile star:star star-outline:star symlink:link-2
     system-tray:inbox terminal:terminal
     toolbox:tool-case
     type:type unplug:unplug user-trash:trash-2 view-details:table-properties

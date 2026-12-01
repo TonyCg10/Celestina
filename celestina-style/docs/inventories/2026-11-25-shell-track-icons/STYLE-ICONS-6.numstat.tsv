@@ -1,0 +1,31 @@
+# STYLE-ICONS-6 exact change inventory
+
+Base revision	91cd13d4004b4efe3c6ff14b82868f8d630d78eb
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/docs/evidence/2026-12-01-launcher-search-icons.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-6.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/loader-circle.svg
+Pathspec	celestina-style/icons/smile.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	1056de58b2db9e2354b16054d3a8afae76d4d770bf05384f388656e67b5cb786	celestina-style/CMakeLists.txt
+2	0	030b25cb720be5f51f5e1072938eb4fd2b97099e1b547489a07848c70585f810	celestina-style/CelestinaIcons.qml
+2	1	40acfc7963645c7b645fd7ea11f527ad2da557e78525e0ad6e7923a8054ed9ae	celestina-style/ROADMAP.md
+1	1	8a9ba1dd29b4d0c4785f98569ef12ef8656b87efb27d6bc41820174392d059d0	celestina-style/STATUS.md
+51	0	8981716aa552de2a87bcbe110a8421c9d5270a347432b0dadc41c679658c643a	celestina-style/docs/evidence/2026-12-01-launcher-search-icons.md
+31	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-6.numstat.tsv
+1	0	f6d72194ef722fae0ce1d74f5e7fa5764704404edea04501ffe1ac7f82f9d332	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+2	0	50620611a09d1285717cd2a49d781ef6843023d32387980c8a73e959c1a25da6	celestina-style/icons.qrc
+13	0	badfc461ab5b5b5cb7e7467295a0a5a95be61742f17019e3450f30f8b41ebbea	celestina-style/icons/loader-circle.svg
+16	0	3b2f2ce311428e84991e1e7a8eba5e919f37c5d015a31c158603354b3c45f59e	celestina-style/icons/smile.svg
+2	2	33ddfcf803fbe8cb863110584ee92d5a03d008731c9b740d11891c5eebdb4b41	celestina-style/scripts/sync-lucide-icons.sh
+2	1	8bdc56fcf427ccce91b694823ba96bd7decf154e870377c0bdd1732ddc1587aa	celestina-style/tests/tst_iconcatalog.qml
