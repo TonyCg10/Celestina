@@ -184,7 +184,7 @@ pub struct BarCx<'a> {
     /// The system monitor's reading as the bar shows it (held back to the
     /// bar's cadence, never the page's newest); `None` while there is none.
     pub sysmon: Option<&'a SysReading>,
-    /// The weather's reading; `None` while there is no fresh one.
+    /// The weather's place and its reading; `None` while no place is set.
     pub weather: Option<&'a WeatherReading>,
     /// Today's local date, as of the last minute the Island read.
     pub today: Option<Today>,
@@ -1006,11 +1006,14 @@ pub(crate) mod tests_support {
     /// A weather reading for a fixed place.
     pub(crate) fn weather_reading(celsius: i16, code: u8, daylight: bool) -> WeatherReading {
         WeatherReading {
-            celsius,
-            code,
-            daylight,
             label: "Madrid".to_owned(),
-            taken_unix: 0,
+            current: Some(crate::providers::weather::Conditions {
+                celsius,
+                code,
+                daylight,
+                forecast: None,
+                taken_unix: 0,
+            }),
         }
     }
 

@@ -2776,3 +2776,25 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-036](docs/evidence/2026-11-30-cel-d-036-now-bar-menu.md)
+
+## VAL-CEL-I-022 — The weather's states and the three-day forecast
+
+- **Status:** pending
+- **Related implementation:** CEL-I-022 (the Reloj page says when no place is
+  set or the place has no fresh reading, shows the next three days, and a clear
+  night has the moon)
+- **Requires:** the deployed shell after the landing of CEL-I-022 and a
+  restart; network access; a `weather` place in `shell.json` for steps 2 to 4
+- **Procedure:** (1) with no `weather` key, open the Reloj page. (2) Add the
+  place and look at the capsule and the page within a minute. (3) Compare the
+  three days with another source. (4) Block the network for more than 15
+  minutes and open the page again
+- **Pass condition:** (1) the page says no place is set and where to add it;
+  (2) the capsule shows the icon and the degrees, with the moon on a clear
+  night, and the page shows the reading with its icon and three days with
+  their highest and lowest temperature; (3) the days and figures are right;
+  (4) the page says the place has no recent reading and the capsule shows no
+  weather
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-022](docs/evidence/2026-12-01-cel-i-022-weather-forecast.md)

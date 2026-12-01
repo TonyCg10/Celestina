@@ -1,15 +1,18 @@
 //! The Weather piece: the temperature in whole degrees ("12°") with a
-//! condition icon when the semantic icon set has one. It has no page of its
-//! own: a click opens the Clock page, which shows the full reading. Without a
-//! fresh reading the piece is absent.
+//! condition icon when the reading says what the sky does. It has no page of
+//! its own: a click opens the Clock page, which shows the full reading.
+//! Without a fresh reading the piece is absent.
 
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, View};
+
+use celestina_shell::weather::UNKNOWN_CODE;
 
 use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
     copy, glance,
     island::view::{centred, text_style},
+    providers::weather::Conditions,
 };
 
 /// The condition icon's size, logical px.
@@ -25,22 +28,22 @@ fn widget_key() -> Key {
     Key::named("weather")
 }
 
-/// The semantic icon for Open-Meteo `code` by day or night, or `None` when
-/// the icon set has nothing honest to show: it has a sun and a cloud but no
-/// moon, so a clear night is text only.
+/// The semantic icon for Open-Meteo `code` by day or night, or `None` for a
+/// reading that carried no code: an undetermined sky gets no picture.
 #[must_use]
 pub fn condition_icon(code: u8, daylight: bool) -> Option<&'static str> {
     match code {
+        UNKNOWN_CODE => None,
         0 | 1 if daylight => Some("sun"),
-        0 | 1 => None,
+        0 | 1 => Some("moon"),
         _ => Some("cloud"),
     }
 }
 
 /// The reading's text, as the bar shows it and the sheet's subtitle repeats
 /// it.
-fn text_of(reading: &crate::providers::weather::WeatherReading) -> String {
-    copy::bar_weather(reading.celsius)
+fn text_of(now: Conditions) -> String {
+    copy::bar_weather(now.celsius)
 }
 
 impl Piece for Weather {
@@ -53,8 +56,8 @@ impl Piece for Weather {
     }
 
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
-        let reading = cx.weather?;
-        let icon = condition_icon(reading.code, reading.daylight)
+        let now = cx.weather?.current?;
+        let icon = condition_icon(now.code, now.daylight)
             .map(|name| view::icon(Key::named("weather-icon"), name, ICON).tint(Role::TextHi));
         Some(
             centred(view::row(widget_key()))
@@ -66,7 +69,7 @@ impl Piece for Weather {
                 .children(icon)
                 .child(view::text(
                     Key::named("weather-text"),
-                    &text_of(reading),
+                    &text_of(now),
                     text_style(
                         cx.theme.type_scale.body,
                         Weight::Regular,
@@ -80,10 +83,10 @@ impl Piece for Weather {
     /// The condition icon (the Clock page's own while the set has none) and
     /// the reading; a click opens the Clock page as a sheet.
     fn face(&self, cx: &BarCx<'_>) -> Option<Face> {
-        let reading = cx.weather;
-        let face = Face::of_page(PageId::CLOCK, reading.map(text_of))?;
-        let icon = reading
-            .and_then(|r| condition_icon(r.code, r.daylight))
+        let now = cx.weather.and_then(|place| place.current);
+        let face = Face::of_page(PageId::CLOCK, now.map(text_of))?;
+        let icon = now
+            .and_then(|now| condition_icon(now.code, now.daylight))
             .unwrap_or(face.icon);
         Some(Face { icon, ..face })
     }
@@ -140,6 +143,16 @@ mod tests {
     #[test]
     fn without_a_fresh_reading_the_piece_is_absent() {
         assert!(with(None, |cx| Weather.bar(cx)).is_none());
+        // A place the service has not answered for is no reading either.
+        let unread = WeatherReading {
+            current: None,
+            ..reading(12, 3, true)
+        };
+        assert!(with(Some(&unread), |cx| Weather.bar(cx)).is_none());
+        // Its face is the Clock page's own, with no reading to repeat.
+        let bare = with(None, |cx| Weather.face(cx)).map(|face| face.icon);
+        let face = with(Some(&unread), |cx| Weather.face(cx)).map(|face| face.icon);
+        assert_eq!(face, bare);
     }
 
     #[test]
@@ -155,10 +168,10 @@ mod tests {
         };
         assert_eq!(text, "12°");
 
-        // A clear night has no icon: text only, and a negative reading shows
-        // its sign.
-        let night = reading(-3, 0, false);
-        let v = with(Some(&night), |cx| Weather.bar(cx)).expect("a widget");
+        // An undetermined sky has no icon: text only, and a negative reading
+        // shows its sign.
+        let unknown = reading(-3, UNKNOWN_CODE, false);
+        let v = with(Some(&unknown), |cx| Weather.bar(cx)).expect("a widget");
         assert_eq!(v.children.len(), 1);
         let ViewKind::Text { text, .. } = &v.children[0].kind else {
             panic!("a text");
@@ -170,7 +183,10 @@ mod tests {
     fn the_icon_follows_the_condition_and_the_daylight() {
         assert_eq!(condition_icon(0, true), Some("sun"));
         assert_eq!(condition_icon(1, true), Some("sun"));
-        assert_eq!(condition_icon(0, false), None);
+        assert_eq!(condition_icon(0, false), Some("moon"));
+        assert_eq!(condition_icon(1, false), Some("moon"));
+        assert_eq!(condition_icon(UNKNOWN_CODE, true), None);
+        assert_eq!(condition_icon(UNKNOWN_CODE, false), None);
         assert_eq!(condition_icon(3, false), Some("cloud"));
         assert_eq!(condition_icon(63, true), Some("cloud"));
         assert_eq!(condition_icon(95, false), Some("cloud"));

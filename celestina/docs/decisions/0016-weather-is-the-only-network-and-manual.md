@@ -63,3 +63,20 @@ is unchanged: its worker runs only while the `sysmon` piece is placed. With no
 location there is still no worker, no `curl` and no network, as Decision 1 and
 the first Consequence say. A user who wants no weather request removes the
 location.
+
+## Amendment (2026-12-01): the request asks for three more days
+
+CEL-I-022 (the author chose variant B of the weather preview on 2026-12-01).
+Decision 2 named the fields of the one request; they are now `temperature_2m`,
+`weather_code` and `is_day` for the current reading, plus
+`daily=weather_code,temperature_2m_max,temperature_2m_min`, `forecast_days=4`
+and `timezone=auto` for the three days after today. The request still carries
+the rounded coordinates and nothing about the person or the machine:
+`timezone=auto` asks the service to cut the days at the place's own midnight,
+which it derives from those coordinates. It is still one request per reading,
+to the same host, under the same bounds, pauses and `curl` options. A forecast
+with a missing or impossible day is absent and never costs the current reading.
+The worker now publishes the place as soon as it has one, with or without a
+reading, so the Reloj page can tell "no place" from "no fresh reading" (a worker that
+could not start still reads as no place); this changes what the shell shows
+and nothing it sends.

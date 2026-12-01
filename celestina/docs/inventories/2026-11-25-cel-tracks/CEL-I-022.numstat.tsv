@@ -1,0 +1,45 @@
+# CEL-I-022 exact change inventory
+
+Base revision	200e4a33bf7cf3ad7eb8a6b48352f3f69b4ba2b1
+Pathspec	celestina-rs/crates/celestina-shell/src/weather.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/decisions/0016-weather-is-the-only-network-and-manual.md
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-022-weather-forecast.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-022.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/smoke/glance.sh
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/glance.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/clock.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/providers/weather.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+190	17	fdaa550ceaf059ff6927e50f51896815f624bdada541449588310a7b9d63f1dc	celestina-rs/crates/celestina-shell/src/weather.rs
+1	1	5c31cdba7f47abcd0c9cf30c230c227ebf858a62955e5467bc4460cb22cb437c	celestina/Cargo.lock
+1	1	14dec771bc46059104c37e1fb31eaa89d6b480c3bd927d99d8ab9ed52dc97486	celestina/Cargo.toml
+4	3	926bdbea1726159b52e3b5a134c01a7aa139d36209edaf2aaedb5c2001152fcb	celestina/README.md
+22	0	2fb28a7f7e0706a0d11f14fe10f095e025938878041313044f5b8db6c7b57f08	celestina/VALIDATION.md
+17	0	8cd95220c0d5ca2c3f1a69cf01ec51c9d9d717b5c9e9266a475f4c124cd91446	celestina/docs/decisions/0016-weather-is-the-only-network-and-manual.md
+56	0	f9adae0a156d09fa8ef0b22918f468f08cf0f05d0d797448b40b0c5464b7ba90	celestina/docs/evidence/2026-12-01-cel-i-022-weather-forecast.md
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-022.numstat.tsv
+1	0	3ab0b7ded6cb9d69599f5c455c3cd366604024960ae9ed9f92bfb357de4b6c7f	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	1	e635b3ba135d61f6327eaf71858faa9ab2c1979c318377c986412313f7b763ee	celestina/scripts/smoke/glance.sh
+27	0	154666000aba029b7662d97be02e085552b954a3e950c0748661f7f41906f904	celestina/src/copy.rs
+7	1	53304204d02edc319efe3adf50fca4f5c8427d6cf4b8ba1a0c72e689f40f0a05	celestina/src/glance.rs
+35	11	261b9849e0f475ba27c28473220d7e27fba7e4f9de648e0a50a60b99f52c8b86	celestina/src/island/mod.rs
+287	38	cf0a6c61c653ebf2989e7642b50fa47ef8fe9949ed1dcd0937cbef1dbf640a5f	celestina/src/island/pages/clock.rs
+1	1	698f4961df36dabb2723dc45c3a158481b993b487d746c1d082e067e55dd47c3	celestina/src/island/pages/mod.rs
+8	5	546f1bab5540b3d8995fa5fa03bedaaac264a8041da34034d3644957d262e763	celestina/src/pieces/mod.rs
+37	21	838a49b95f51f22619769981d4f91b9f115969f128145e159bc967560570e51b	celestina/src/pieces/weather.rs
+120	48	900faf2cd9a8c15e2bd79910b9190f7786fa76f718f440d3769ca57a0e5ce1f0	celestina/src/providers/weather.rs
+1	0	1e353ae6b36e26d47c5e9e7e9e136c90cdfb25a7a50f13410e2b4f330da7f7ae	docs/version-history.tsv

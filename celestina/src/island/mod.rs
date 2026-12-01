@@ -1268,12 +1268,18 @@ impl Island {
         let date = self
             .today
             .map(|today| copy::short_date(today.weekday, today.day));
-        let degrees = self.weather.as_ref().map(|r| {
-            (
-                pieces::weather::condition_icon(r.code, r.daylight),
-                copy::bar_weather(r.celsius),
-            )
-        });
+        // A place without a reading shows nothing here; the Clock page says
+        // why.
+        let degrees = self
+            .weather
+            .as_ref()
+            .and_then(|place| place.current)
+            .map(|now| {
+                (
+                    pieces::weather::condition_icon(now.code, now.daylight),
+                    copy::bar_weather(now.celsius),
+                )
+            });
         let glance = view::Glance {
             date: date.as_deref(),
             weather: degrees.as_ref().map(|(icon, text)| (*icon, text.as_str())),
@@ -3940,7 +3946,9 @@ mod tests {
         assert!(!island.mirror_weather(Some(&reading)));
         assert!(!island.stale, "the same reading costs no frame");
         let colder = WeatherReading {
-            celsius: 3,
+            current: reading
+                .current
+                .map(|now| crate::providers::weather::Conditions { celsius: 3, ..now }),
             ..reading
         };
         assert!(island.mirror_weather(Some(&colder)));
@@ -3971,6 +3979,19 @@ mod tests {
         let text =
             |island: &Island, name: &str| island.capsule.node_by_key(Key::named(name)).is_some();
         assert!(text(&island, "capsule-date") && text(&island, "capsule-weather-text"));
+        // A place without a reading shows no weather in the capsule (the
+        // view, since the laid-out tree keeps a leaving node for its motion).
+        fn holds(view: &View, key: Key) -> bool {
+            view.key == key || view.children.iter().any(|child| holds(child, key))
+        }
+        let shows_weather =
+            |island: &Island| holds(&island.capsule_view(), Key::named("capsule-weather"));
+        assert!(shows_weather(&island));
+        island.weather = Some(WeatherReading {
+            current: None,
+            ..some_weather()
+        });
+        assert!(!shows_weather(&island));
     }
 
     #[test]
@@ -4847,11 +4868,14 @@ mod tests {
 
     fn some_weather() -> WeatherReading {
         WeatherReading {
-            celsius: 12,
-            code: 0,
-            daylight: true,
             label: "Madrid".to_owned(),
-            taken_unix: 0,
+            current: Some(crate::providers::weather::Conditions {
+                celsius: 12,
+                code: 0,
+                daylight: true,
+                forecast: None,
+                taken_unix: 0,
+            }),
         }
     }
 

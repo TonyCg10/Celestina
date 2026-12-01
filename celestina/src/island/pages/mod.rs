@@ -128,7 +128,7 @@ pub struct PageCx<'a> {
     pub tray_card: Option<CardView>,
     /// The system monitor's newest reading (not the bar's held-back one).
     pub sysmon: Option<&'a SysReading>,
-    /// The weather's reading; `None` while there is no fresh one.
+    /// The weather's place and its reading; `None` while no place is set.
     pub weather: Option<&'a WeatherReading>,
     /// Today's local date, as of the last minute the Island read.
     pub today: Option<Today>,

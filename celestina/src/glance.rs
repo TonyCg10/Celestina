@@ -749,9 +749,15 @@ mod tests {
 
         // What the app holds: a reading, admitted while its worker runs.
         let running = handle.apply(&with(&["weather"], Some("Madrid")));
+        // The place arrives first, then its reading.
+        let place = published.recv_timeout(wait).expect("a publication");
+        assert_eq!(place.map(|r| r.current), Some(None));
         let arrived = published.recv_timeout(wait).expect("a publication");
         let mut held = admit(running.weather, arrived);
-        assert_eq!(held.as_ref().map(|r| r.celsius), Some(21));
+        assert_eq!(
+            held.as_ref().and_then(|r| r.current).map(|now| now.celsius),
+            Some(21)
+        );
         assert_eq!(asked.load(Ordering::SeqCst), 1);
 
         // The location removed in `shell.json`: the worker no longer runs,

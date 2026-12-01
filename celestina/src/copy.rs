@@ -579,6 +579,29 @@ pub fn weather_updated(time: &str) -> String {
     format!("actualizado {time}")
 }
 
+/// The Clock page's weather line while `shell.json` names no place ("No
+/// place for the weather").
+pub const WEATHER_NO_PLACE: &str = "Sin lugar para el tiempo";
+
+/// Under it, where the place goes ("Add «weather» to shell.json"). The key
+/// and the file keep their names.
+pub const WEATHER_NO_PLACE_HINT: &str = "Añade «weather» en shell.json";
+
+/// The Clock page's weather line while the place has no fresh reading ("No
+/// weather data").
+pub const WEATHER_NO_DATA: &str = "Sin datos del tiempo";
+
+/// Under it, the place and why ("Madrid · no recent reading"); a place
+/// without a label leaves only the reason.
+#[must_use]
+pub fn weather_unread(label: &str) -> String {
+    if label.is_empty() {
+        "Sin lectura reciente".to_owned()
+    } else {
+        format!("{label} · sin lectura reciente")
+    }
+}
+
 // The Clipboard page and piece (CEL-2-G). Nothing of an entry is ever
 // translated or kept here: only the words around it.
 
@@ -1671,6 +1694,10 @@ mod tests {
         assert_eq!(celsius(-5), "-5 °C");
         assert_eq!(bar_weather(12), "12°");
         assert_eq!(weather_updated("14:05"), "actualizado 14:05");
+        assert_eq!(weather_unread("Madrid"), "Madrid · sin lectura reciente");
+        assert_eq!(weather_unread(""), "Sin lectura reciente");
+        assert!(WEATHER_NO_PLACE_HINT.contains("«weather»"));
+        assert!(WEATHER_NO_PLACE.contains("lugar") && WEATHER_NO_DATA.contains("datos"));
     }
 
     #[test]

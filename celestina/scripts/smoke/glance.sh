@@ -94,7 +94,7 @@ echo "smoke: glance: no location, no request"
 glance_run glance-weather '{"schema_version":1,"duties":'"$(duties)"',"bar":{"end":["weather","sysmon","clock","tray"]},"weather":{"latitude":53.35,"longitude":-6.26,"label":"Dublin"}}' '{"current":{"temperature_2m":12.4,"weather_code":3,"is_day":1}}'
 wlog=$work/glance-weather.curl-log
 [ -s "$wlog" ] || fail "the weather worker never ran curl (glance-weather run)"
-wurl='https://api.open-meteo.com/v1/forecast?latitude=53.35&longitude=-6.26&current=temperature_2m,weather_code,is_day'
+wurl='https://api.open-meteo.com/v1/forecast?latitude=53.35&longitude=-6.26&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto'
 awk '/^--call--$/ { if (n) print last; n = 0; next } { n++; last = $0 } END { if (n) print last }' "$wlog" |
     while IFS= read -r l; do [ "$l" = "$wurl" ] || exit 1; done ||
     fail "a curl call did not end in the forecast URL (glance-weather run): $(tr '\n' ' ' < "$wlog")"

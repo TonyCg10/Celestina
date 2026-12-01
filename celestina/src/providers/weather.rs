@@ -26,7 +26,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use celestina_shell::settings::Location;
 use celestina_shell::weather::{
-    next_step, read, request_url, still_worth_showing, Cached, Next, MAX_RESPONSE_BYTES,
+    next_step, read, request_url, still_worth_showing, Cached, Day, Next, FORECAST_DAYS,
+    MAX_RESPONSE_BYTES,
 };
 use celestina_wayland::Sender;
 
@@ -53,17 +54,30 @@ const CURL_MAX_TIME_SECONDS: &str = "15";
 /// curl that ignores its own `--max-time` never becomes a hanging worker.
 const HARD_LIMIT: Duration = Duration::from_secs(20);
 
-/// One reading as the surfaces show it.
+/// What the worker knows about the place in `shell.json`, as the surfaces
+/// show it. It is published as soon as there is a place, with or without a
+/// reading, so a surface can tell "no place" (nothing published) from "a
+/// place the service has not answered for".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeatherReading {
+    /// The location's label from `shell.json`. Never sent anywhere.
+    pub label: String,
+    /// The fresh reading; `None` while the place has none (not asked yet, a
+    /// failure, or a reading that stopped being current).
+    pub current: Option<Conditions>,
+}
+
+/// One fresh reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Conditions {
     /// Whole degrees Celsius.
     pub celsius: i16,
     /// The service's weather code; the surface maps it to words.
     pub code: u8,
     /// Whether the service says it is daytime at the location.
     pub daylight: bool,
-    /// The location's label from `shell.json`. Never sent anywhere.
-    pub label: String,
+    /// The days after today, when the answer carried all of them.
+    pub forecast: Option<[Day; FORECAST_DAYS]>,
     /// When the reading arrived, in seconds since the Unix epoch.
     pub taken_unix: u64,
 }
@@ -398,10 +412,11 @@ fn run(
             continue;
         }
         last_step = Some(now.mono_ms);
-        // A reading of the old place goes before the request for the new
-        // one, which may block for the whole hard limit.
-        if let Some(withdrawn) = engine.withdrawal() {
-            if !publish(withdrawn) {
+        // What is known without asking goes before the request, which may
+        // block for the whole hard limit: a reading of the old place leaves
+        // the screen and the new place shows as one without a reading.
+        if let Some(known) = engine.before_asking() {
+            if !publish(known) {
                 tracing::debug!("weather: the loop is gone; the worker stops");
                 return;
             }
@@ -462,14 +477,25 @@ impl Engine {
         true
     }
 
-    /// The withdrawal owed before anything blocks: a reading is shown that
-    /// is no longer held (the place moved or went), so it must not stay on
-    /// screen while the new place is asked for.
-    fn withdrawal(&mut self) -> Option<Option<WeatherReading>> {
-        if self.held.is_none() && self.shown.is_some() {
-            return self.show(None);
-        }
-        None
+    /// The place and the reading held for it, as the surfaces get them.
+    fn visible(&self) -> Option<WeatherReading> {
+        self.location.as_ref().map(|place| WeatherReading {
+            label: place.label.clone(),
+            current: self.held.map(|held| Conditions {
+                celsius: held.cached.reading.celsius,
+                code: held.cached.reading.code,
+                daylight: held.cached.reading.daylight,
+                forecast: held.cached.reading.forecast,
+                taken_unix: held.unix_s,
+            }),
+        })
+    }
+
+    /// The publication owed before anything blocks: a reading of a place
+    /// that moved or went must not stay on screen while the new place is
+    /// asked for, and a place just set shows without a reading meanwhile.
+    fn before_asking(&mut self) -> Option<Option<WeatherReading>> {
+        self.show(self.visible())
     }
 
     /// One decision at `now`; returns the new publication when it differs
@@ -529,14 +555,7 @@ impl Engine {
         self.held = self
             .held
             .filter(|held| still_worth_showing(held.cached, now_ms));
-        let visible = self.held.map(|held| WeatherReading {
-            celsius: held.cached.reading.celsius,
-            code: held.cached.reading.code,
-            daylight: held.cached.reading.daylight,
-            label: place.label.clone(),
-            taken_unix: held.unix_s,
-        });
-        self.show(visible)
+        self.show(self.visible())
     }
 
     fn show(&mut self, visible: Option<WeatherReading>) -> Option<Option<WeatherReading>> {
@@ -612,12 +631,23 @@ mod tests {
 
     fn reading(celsius: i16, code: u8, daylight: bool, taken_ms: u64) -> WeatherReading {
         WeatherReading {
-            celsius,
-            code,
-            daylight,
             label: "Dublin".to_owned(),
-            taken_unix: taken_ms / 1000,
+            current: Some(Conditions {
+                celsius,
+                code,
+                daylight,
+                forecast: None,
+                taken_unix: taken_ms / 1000,
+            }),
         }
+    }
+
+    /// `label`'s place while it has no reading.
+    fn unread(label: &str) -> Option<Option<WeatherReading>> {
+        Some(Some(WeatherReading {
+            label: label.to_owned(),
+            current: None,
+        }))
     }
 
     #[test]
@@ -680,6 +710,26 @@ mod tests {
     }
 
     #[test]
+    fn the_forecast_of_the_answer_reaches_the_published_reading() {
+        let answer = br#"{"current":{"temperature_2m":3.4,"weather_code":45,"is_day":0},
+            "daily":{"time":["2026-11-30","2026-12-01","2026-12-02","2026-12-03"],
+            "weather_code":[45,3,61,0],"temperature_2m_max":[11,9,10,8],
+            "temperature_2m_min":[3,2,5,1]}}"#;
+        let mut fetch = Scripted::answering([Some(answer.to_vec())]);
+        let mut engine = Engine::default();
+        engine.set_location(Some(dublin()));
+        let shown = engine.step(at(T0), &mut fetch).flatten().expect("a place");
+        let days = shown
+            .current
+            .and_then(|now| now.forecast)
+            .expect("a forecast");
+        assert_eq!(
+            days.map(|day| (day.weekday, day.code, day.high, day.low)),
+            [(1, 3, 9, 2), (2, 61, 10, 5), (3, 0, 8, 1)]
+        );
+    }
+
+    #[test]
     fn a_fresh_reading_is_kept_and_nothing_is_asked() {
         let mut fetch = Scripted::answering([Some(body("-0.4", 0, 0))]);
         let mut engine = Engine::default();
@@ -701,7 +751,11 @@ mod tests {
         let mut fetch = Scripted::answering([None, Some(body("8", 61, 1))]);
         let mut engine = Engine::default();
         engine.set_location(Some(dublin()));
-        assert_eq!(engine.step(at(T0), &mut fetch), None, "nothing to show yet");
+        assert_eq!(
+            engine.step(at(T0), &mut fetch),
+            unread("Dublin"),
+            "the place, and nothing to read yet"
+        );
 
         let mut now = T0;
         while now + TICK_MS < T0 + RETRY_MS {
@@ -725,7 +779,7 @@ mod tests {
         engine.set_location(Some(dublin()));
         assert!(matches!(engine.step(at(T0), &mut fetch), Some(Some(_))));
 
-        assert_eq!(engine.step(at(T0 + FRESH_MS), &mut fetch), Some(None));
+        assert_eq!(engine.step(at(T0 + FRESH_MS), &mut fetch), unread("Dublin"));
         assert_eq!(fetch.asked.len(), 2, "it asked once it went stale");
         // Withdrawn once, not again on every tick.
         assert_eq!(engine.step(at(T0 + FRESH_MS + TICK_MS), &mut fetch), None);
@@ -753,14 +807,18 @@ mod tests {
         let mut fetch = Scripted::answering([Some(body("20", 1, 1)), Some(body("30", 2, 1))]);
         let mut engine = Engine::default();
         engine.set_location(Some(dublin()));
-        assert_eq!(engine.withdrawal(), None, "nothing shown yet");
-        assert!(matches!(engine.step(at(T0), &mut fetch), Some(Some(_))));
+        // The place shows before its first request, which may block.
+        assert_eq!(engine.before_asking(), unread("Dublin"));
+        assert_eq!(
+            engine.step(at(T0), &mut fetch),
+            Some(Some(reading(20, 1, true, T0)))
+        );
 
         let lisbon = Location::new(38.72, -9.14, "Lisboa").expect("a place");
         assert!(engine.set_location(Some(lisbon.clone())));
         // The Dublin reading goes before anything else happens.
-        assert_eq!(engine.withdrawal(), Some(None));
-        assert_eq!(engine.withdrawal(), None, "withdrawn once");
+        assert_eq!(engine.before_asking(), unread("Lisboa"));
+        assert_eq!(engine.before_asking(), None, "withdrawn once");
         // Inside the gap since the last attempt nothing is asked.
         assert_eq!(engine.step(at(T0 + 1_000), &mut fetch), None);
         assert_eq!(engine.paced_until, Some(T0 + MIN_ASK_GAP_MS));
@@ -789,7 +847,7 @@ mod tests {
         for step in 0..120_u32 {
             let place = Location::new(40.0 + f64::from(step % 7), -3.0, "Sitio").expect("a place");
             engine.set_location(Some(place));
-            let _ = engine.withdrawal();
+            let _ = engine.before_asking();
             let _ = engine.step(at(now), &mut fetch);
             now += 1_000;
         }
@@ -804,18 +862,16 @@ mod tests {
         engine.set_location(Some(dublin()));
         assert_eq!(
             engine.step(at(T0), &mut fetch),
-            None,
+            unread("Dublin"),
             "the first ask failed"
         );
         // The move drops the failure pause, not the gap.
         let lisbon = Location::new(38.72, -9.14, "Lisboa").expect("a place");
         engine.set_location(Some(lisbon));
-        assert_eq!(engine.step(at(T0 + 1), &mut fetch), None);
+        assert_eq!(engine.step(at(T0 + 1), &mut fetch), unread("Lisboa"));
         assert_eq!(fetch.asked.len(), 1);
-        assert!(matches!(
-            engine.step(at(T0 + MIN_ASK_GAP_MS), &mut fetch),
-            Some(Some(_))
-        ));
+        let asked = engine.step(at(T0 + MIN_ASK_GAP_MS), &mut fetch).flatten();
+        assert!(asked.is_some_and(|shown| shown.current.is_some()));
     }
 
     #[test]
@@ -827,8 +883,8 @@ mod tests {
             mono_ms: 10,
             unix_s: 1_800_000_000,
         };
-        let shown = engine.step(first, &mut fetch).flatten().expect("a reading");
-        assert_eq!(shown.taken_unix, 1_800_000_000);
+        let shown = engine.step(first, &mut fetch).flatten().expect("a place");
+        assert_eq!(shown.current.map(|now| now.taken_unix), Some(1_800_000_000));
         // The wall clock jumps a day ahead (and then back a year): only the
         // monotonic clock counts, so the reading stays and nothing is asked.
         for unix_s in [1_800_086_400, 1_768_464_000] {
@@ -847,6 +903,7 @@ mod tests {
         let renewed = engine
             .step(stale, &mut fetch)
             .flatten()
+            .and_then(|shown| shown.current)
             .expect("asked again");
         assert_eq!((renewed.celsius, renewed.taken_unix), (6, 0));
     }
@@ -887,7 +944,7 @@ mod tests {
             let mut fetch = Scripted::answering([answer]);
             let mut engine = Engine::default();
             engine.set_location(Some(dublin()));
-            assert_eq!(engine.step(at(T0), &mut fetch), None);
+            assert_eq!(engine.step(at(T0), &mut fetch), unread("Dublin"));
             assert_eq!(engine.last_failure_ms, Some(T0), "treated as a failure");
         }
     }
@@ -899,7 +956,7 @@ mod tests {
         engine.set_location(Some(dublin()));
         assert!(matches!(engine.step(at(T0), &mut fetch), Some(Some(_))));
         let back = T0 - 3_600_000;
-        assert_eq!(engine.step(at(back), &mut fetch), Some(None));
+        assert_eq!(engine.step(at(back), &mut fetch), unread("Dublin"));
         assert_eq!(
             fetch.asked.len(),
             1,
@@ -926,6 +983,10 @@ mod tests {
 
         provider.set_location(Some(dublin())).expect("queued");
         let wait = Duration::from_secs(5);
+        assert_eq!(
+            Some(received.recv_timeout(wait).expect("the place")),
+            unread("Dublin")
+        );
         assert_eq!(
             received.recv_timeout(wait).expect("a reading"),
             Some(reading(12, 3, false, T0))
@@ -978,18 +1039,29 @@ mod tests {
         let wait = Duration::from_secs(5);
 
         provider.set_location(Some(dublin())).expect("queued");
-        assert!(matches!(received.recv_timeout(wait), Ok(Some(_))));
+        assert_eq!(
+            Some(received.recv_timeout(wait).expect("the place")),
+            unread("Dublin")
+        );
+        assert_eq!(
+            received.recv_timeout(wait).expect("a reading"),
+            Some(reading(20, 1, true, T0))
+        );
         now.store(T0 + MIN_ASK_GAP_MS, Ordering::SeqCst);
         let lisbon = Location::new(38.72, -9.14, "Lisboa").expect("a place");
         provider.set_location(Some(lisbon)).expect("queued");
-        // Withdrawn while the request for Lisboa is still waiting.
-        assert_eq!(received.recv_timeout(wait).expect("a withdrawal"), None);
+        // Dublin's reading goes while the request for Lisboa still waits.
+        assert_eq!(
+            Some(received.recv_timeout(wait).expect("a withdrawal")),
+            unread("Lisboa")
+        );
         open.send(()).expect("the request waits");
         let renewed = received
             .recv_timeout(wait)
             .expect("a reading")
             .expect("shown");
         assert_eq!(renewed.label, "Lisboa");
+        assert!(renewed.current.is_some());
         worker.join();
     }
 

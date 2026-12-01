@@ -40,9 +40,10 @@ in [the handover note](docs/handover.md).
   icons, each with a vertical meter, coloured from its own value at 80 % and
   at 90 % (the figures are in its menu's subtitle), and opens the Sistema
   page; `clock` shows the short date and opens the Reloj page (a Monday-first
-  month calendar with Previous, Today and Next, and the weather reading);
-  `weather` shows the temperature and opens the Reloj page, and is absent
-  without a fresh reading.
+  month calendar with Previous, Today and Next, then the weather: the
+  reading and the next three days, or a line saying that no place is set or
+  that the place has no fresh reading); `weather` shows the temperature and
+  opens the Reloj page, and is absent without a fresh reading.
   The Spanish condition words are fixed by Open-Meteo's code:
 
   | Code | Words shown |
