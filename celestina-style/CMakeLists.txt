@@ -98,9 +98,13 @@ qt_add_qml_module(celestina-style
         icons/music.svg
         icons/key.svg
         icons/media-skip-back.svg
+        icons/media-skip-back-fill.svg
         icons/media-play.svg
+        icons/media-play-fill.svg
         icons/media-pause.svg
+        icons/media-pause-fill.svg
         icons/media-skip-forward.svg
+        icons/media-skip-forward-fill.svg
         icons/media-volume.svg
         icons/media-volume-muted.svg
         icons/memory-stick.svg

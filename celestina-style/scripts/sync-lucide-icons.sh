@@ -31,6 +31,8 @@ icons=(
     layout-template:layout-template list-x:list-x mail:mail
     media-pause:pause media-play:play media-skip-back:skip-back
     media-skip-forward:skip-forward media-volume:volume-2
+    media-pause-fill:pause media-play-fill:play
+    media-skip-back-fill:skip-back media-skip-forward-fill:skip-forward
     media-volume-muted:volume-x monitor:monitor music:music
     paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plus:plus printer:printer
     rotate-ccw:rotate-ccw scissors:scissors search:search settings:sliders-horizontal
@@ -53,8 +55,9 @@ for mapping in "${icons[@]}"; do
         "$lucide_base/$upstream.svg" --output "$source_file"
     # Qt's IconImage applies semantic colour reliably to a white source.
     sed -i 's/currentColor/#fff/g' "$source_file"
-    # Favorites use the official star geometry as a filled semantic variant.
-    if [[ $destination == star ]]; then
+    # Favorites and the media player's controls use the official geometry as a
+    # filled semantic variant.
+    if [[ $destination == star || $destination == *-fill ]]; then
         sed -i 's/fill="none"/fill="#fff"/' "$source_file"
     fi
     install -m 0644 "$source_file" "$icon_dir/$destination.svg"

@@ -1,0 +1,35 @@
+# STYLE-ICONS-3 exact change inventory
+
+Base revision	bebb7b8b2f86ef562d45399cfccc724e3ebebb5f
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/docs/evidence/2026-11-30-media-fill-icons.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-3.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/media-pause-fill.svg
+Pathspec	celestina-style/icons/media-play-fill.svg
+Pathspec	celestina-style/icons/media-skip-back-fill.svg
+Pathspec	celestina-style/icons/media-skip-forward-fill.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	7b14d2640a43d9e5d21d43a7b254d23dc795967cee91b2dd1a4ee78b120133c1	celestina-style/CMakeLists.txt
+4	0	48584c751c62b780b9b6b58c540fa2cd6f833f0e5182aebbf22220ace637a920	celestina-style/CelestinaIcons.qml
+3	1	e3e7bd0014eb128913bcde6557a16f2b5c14cd3bff62a2e561d7d1f36a8f4cf3	celestina-style/ROADMAP.md
+3	2	a063d28625943453d459e1135ad018737c91d6f08acf735038dcade2dbf08c29	celestina-style/STATUS.md
+47	0	f5d412d78ef45076ded49291372d887e2b700ed1e0d5cca8639e40d375199ee3	celestina-style/docs/evidence/2026-11-30-media-fill-icons.md
+35	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-3.numstat.tsv
+7	1	0e86ae486ca4d9e0bcfd83a318474fce2bcfd07b0e296f01591532690fdbb575	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+4	0	23ce7e0670d87e29967930e6a98d6d1fc1b1146fe536c5e79faf4a56aae5fb76	celestina-style/icons.qrc
+14	0	22c6b7ad16f3de06fac8e86e56dc93e750a075ce107a0684761e2a391a970006	celestina-style/icons/media-pause-fill.svg
+13	0	d4c15f82ae9fb51e4617d3ec227d3cb399aaf6bc4097fe7f8b1864a32b9e823d	celestina-style/icons/media-play-fill.svg
+14	0	af9df82059719c323cebd2154216bffc87463d135f1d3f198db6b2593e5e2079	celestina-style/icons/media-skip-back-fill.svg
+14	0	385623ba73318f023c9ccce67c4b79346ec8985b4871253f430124042a76615c	celestina-style/icons/media-skip-forward-fill.svg
+5	2	4eaa6e790683e7b3e4b42bdf2dd5e311e9ccc127500d029163f05adb3f220f7b	celestina-style/scripts/sync-lucide-icons.sh
+3	1	7e7df14c7b7667d004c99b49716e71bfa06c7e9fa0c4c50c0dafb44ceb6b699f	celestina-style/tests/tst_iconcatalog.qml

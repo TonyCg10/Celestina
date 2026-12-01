@@ -56,7 +56,9 @@ TestCase {
                             "bell", "bell-off", "power", "sun", "gauge", "leaf", "zap",
                             "toolbox", "system-tray", "pin", "eye", "eye-off",
                             "plus", "minus", "calendar", "lock", "log-out", "moon",
-                            "rotate-ccw-clock", "arrow-down-a-z", "globe", "calculator"]) {
+                            "rotate-ccw-clock", "arrow-down-a-z", "globe", "calculator",
+                            "media-play-fill", "media-pause-fill",
+                            "media-skip-back-fill", "media-skip-forward-fill"]) {
             compare(CelestinaIcons.resolve(name, ""), name)
             verify(CelestinaIcons.source(name, "").endsWith(name + ".svg"))
         }

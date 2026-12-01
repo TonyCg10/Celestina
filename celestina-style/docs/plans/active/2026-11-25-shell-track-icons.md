@@ -12,7 +12,9 @@
   widened the plan by one row, `STYLE-CORNER-1`, for a named exception in the
   design contract that the shell's corner of minimized windows needs; on
   2026-11-29 the author widened it by one more row, `STYLE-SHELF-1`, which
-  rewrites that exception for the shelf of minimized windows
+  rewrites that exception for the shelf of minimized windows; on 2026-11-30
+  the author approved the Now Bar preview and design, whose media controls need
+  four filled glyphs (`STYLE-ICONS-3`)
 - **Scope:** celestina-style
 - **Implementation checkpoint:** STYLE-T1
 - **Author-validation checkpoint:** none (the shell's entries carry the live rows)
@@ -32,6 +34,9 @@ and `CelestinaIcons.qml`, and named in `tests/tst_iconcatalog.qml`.
 
 - `STYLE-ICONS-1`: `calendar`, `lock`, `log-out` and `moon` from Lucide
   1.27.0, with the catalogue's colour and stroke recipe (`#fff`, 2.5).
+- `STYLE-ICONS-3`: filled `media-play`, `media-pause`, `media-skip-back` and
+  `media-skip-forward`, local copies of the four vendored outline glyphs with
+  `fill="#fff"`.
 - `STYLE-CORNER-1`: the named exception of `DESIGN.md` for the shell's
   corner of minimized windows (blur-only glass, no tint). It changes no code,
   token or glyph.
@@ -62,5 +67,6 @@ author ends the tracks.
 | STYLE-ICONS-2 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-2.numstat.tsv) | 14 files, +183/-4 | Add the rotate-ccw-clock, arrow-down-a-z, globe and calculator glyphs for the shell's launcher tabs and calculator | [evidence](../../evidence/2026-11-26-launcher-icons.md) | None |
 | STYLE-CORNER-1 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-CORNER-1.numstat.tsv) | 4 files, +82/-2 | Add the named exception of the design contract for the shell's corner of minimized windows: blur-only glass with no tint, for that surface alone (approved by the author on 2026-11-28) | [evidence](../../evidence/2026-11-28-corner-glass-exception.md) | None |
 | STYLE-SHELF-1 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-SHELF-1.numstat.tsv) | 4 files, +87/-15 | Update the named exception of the design contract from the corner of minimized windows to the band of the shelf: blur-only glass with no tint, for that surface alone (approved by the author on 2026-11-29) | [evidence](../../evidence/2026-11-29-shelf-glass-exception.md) | None |
+| STYLE-ICONS-3 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-3.numstat.tsv) | 14 files, +170/-7 | Add the filled play, pause and skip glyphs for the shell's media controls | [evidence](../../evidence/2026-11-30-media-fill-icons.md) | None |
 
 This plan records intent; it grants no authority.
