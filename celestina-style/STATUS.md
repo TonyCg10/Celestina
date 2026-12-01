@@ -1,6 +1,6 @@
 # CelestinaStyle status
 
-- **Updated:** 2026-11-30
+- **Updated:** 2026-12-01
 - **Implementation:** the shared source contract is at 1.13.4, with the
   reading controls, the shared treemap and usage list, the glass material
   roles and the vendored icon catalogue published; `STYLE-G7` closed on
@@ -10,7 +10,8 @@
   glyphs the shell's track entries need, starting with `calendar`, `lock`,
   `log-out` and `moon` (`STYLE-ICONS-1`), then `rotate-ccw-clock`,
   `arrow-down-a-z`, `globe` and `calculator` (`STYLE-ICONS-2`), then the filled
-  play, pause and skip glyphs of the shell's media controls (`STYLE-ICONS-3`)
+  play, pause and skip glyphs of the shell's media controls (`STYLE-ICONS-3`), then `camera`, `crop`, `pipette`,
+  `ruler` and `video` for the capture menu (`STYLE-ICONS-4`)
 - **Author validation:** previous real-session review exists, with focused
   follow-ups pending in [VALIDATION.md](VALIDATION.md)
 

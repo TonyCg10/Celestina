@@ -1,0 +1,37 @@
+# STYLE-ICONS-4 exact change inventory
+
+Base revision	6165f266592cc314491bd878b4e25c8cb63b87be
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/docs/evidence/2026-12-01-capture-icons.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-4.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/camera.svg
+Pathspec	celestina-style/icons/crop.svg
+Pathspec	celestina-style/icons/pipette.svg
+Pathspec	celestina-style/icons/ruler.svg
+Pathspec	celestina-style/icons/video.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	0	98a72a2162dfd462eae1304571773c90dcb074da00735698bc9b473e028f74f0	celestina-style/CMakeLists.txt
+5	0	c2a8f2afbb7ad0de43a02481df48c9315133dea7afd5f15cdbf5285a0f1b070a	celestina-style/CelestinaIcons.qml
+3	1	d04ea2ba77bd1f49aea07e4faa2f87b7dc459ec2b05376140573912697949b74	celestina-style/ROADMAP.md
+3	2	1001ded784df9888a6634e13abcbdcda056b9622aa1e89edc2015a4ae26a7aa6	celestina-style/STATUS.md
+50	0	1644817ee3168000c8bdf4411f967ee2411061418f999ea7656753fcf3fc17f1	celestina-style/docs/evidence/2026-12-01-capture-icons.md
+37	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-4.numstat.tsv
+6	1	471842e85907cf243ebe1e422c582c63a9e14926a4a887f3078d9d3aef310434	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+5	0	e260f5f28dcd4303a318e690dfc7a24437d9e7897ebc5868345a033d995973f8	celestina-style/icons.qrc
+14	0	7ebb284b665f3fdb97a5e248c24761bb2a5ecc73c050293a3bb1ae76b96ef666	celestina-style/icons/camera.svg
+14	0	21360e1f58aa5e34b999229464a22a20238756268c8da0206e9c3a91123423ba	celestina-style/icons/crop.svg
+15	0	5991896b888c5e81eb518debcff94d575ca930c7f01f90b5a38236bc04c2cde3	celestina-style/icons/pipette.svg
+17	0	272c52f7ec7f304ecfee39977b5cfe5163aaaf97d67bdbb33bd9f326b575a156	celestina-style/icons/ruler.svg
+14	0	474ad0bfeb185c617fd672d5043bcf87d732b24ebef2962bfef197e149efbfc8	celestina-style/icons/video.svg
+1	0	4dc087180a32f3fa47ffcdb1eac066e06af4de2a4a9884c83760d17f6d1570f8	celestina-style/scripts/sync-lucide-icons.sh
+2	1	b356aedcae02d907b156d3e544088bc919c6569f518677e419dc6a303ec6059f	celestina-style/tests/tst_iconcatalog.qml

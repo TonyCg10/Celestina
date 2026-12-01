@@ -33,6 +33,7 @@ icons=(
     media-skip-forward:skip-forward media-volume:volume-2
     media-pause-fill:pause media-play-fill:play
     media-skip-back-fill:skip-back media-skip-forward-fill:skip-forward
+    camera:camera crop:crop pipette:pipette ruler:ruler video:video
     media-volume-muted:volume-x monitor:monitor music:music
     paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plus:plus printer:printer
     rotate-ccw:rotate-ccw scissors:scissors search:search settings:sliders-horizontal

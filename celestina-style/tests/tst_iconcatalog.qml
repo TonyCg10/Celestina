@@ -58,7 +58,8 @@ TestCase {
                             "plus", "minus", "calendar", "lock", "log-out", "moon",
                             "rotate-ccw-clock", "arrow-down-a-z", "globe", "calculator",
                             "media-play-fill", "media-pause-fill",
-                            "media-skip-back-fill", "media-skip-forward-fill"]) {
+                            "media-skip-back-fill", "media-skip-forward-fill",
+                            "camera", "crop", "pipette", "ruler", "video"]) {
             compare(CelestinaIcons.resolve(name, ""), name)
             verify(CelestinaIcons.source(name, "").endsWith(name + ".svg"))
         }

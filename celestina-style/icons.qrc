@@ -52,6 +52,11 @@
     <file alias="bluetooth.svg">icons/bluetooth.svg</file>
     <file alias="bookmark-plus.svg">icons/bookmark-plus.svg</file>
     <file alias="calculator.svg">icons/calculator.svg</file>
+    <file alias="camera.svg">icons/camera.svg</file>
+    <file alias="crop.svg">icons/crop.svg</file>
+    <file alias="pipette.svg">icons/pipette.svg</file>
+    <file alias="ruler.svg">icons/ruler.svg</file>
+    <file alias="video.svg">icons/video.svg</file>
     <file alias="calendar.svg">icons/calendar.svg</file>
     <file alias="check.svg">icons/check.svg</file>
     <file alias="chevron-down.svg">icons/chevron-down.svg</file>

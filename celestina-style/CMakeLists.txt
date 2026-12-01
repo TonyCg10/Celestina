@@ -121,6 +121,11 @@ qt_add_qml_module(celestina-style
         icons/bluetooth.svg
         icons/bookmark-plus.svg
         icons/calculator.svg
+        icons/camera.svg
+        icons/crop.svg
+        icons/pipette.svg
+        icons/ruler.svg
+        icons/video.svg
         icons/calendar.svg
         icons/check.svg
         icons/chevron-down.svg
