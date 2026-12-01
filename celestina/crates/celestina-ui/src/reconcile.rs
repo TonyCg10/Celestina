@@ -353,6 +353,8 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
         (ViewKind::Picture { .. }, ViewKind::Picture { .. }) => false,
         // A slider's height is the theme's; its level moves nothing.
         (ViewKind::Slider(_), ViewKind::Slider(_)) => false,
+        // A shade is as large as the view makes it, whatever its stops.
+        (ViewKind::Shade { .. }, ViewKind::Shade { .. }) => false,
         // Waves and a marquee are as large as the view makes them.
         (ViewKind::Waves { .. }, ViewKind::Waves { .. }) => false,
         (ViewKind::Marquee { .. }, ViewKind::Marquee { .. }) => false,

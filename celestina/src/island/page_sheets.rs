@@ -1,13 +1,15 @@
 //! Page-backed capsule sheets (CEL-D-003): a bar piece that opened an Island
-//! page opens the page's content under the piece's subtitle (its icon and text, with
-//! the overflow button at its right) in a sheet that grows from its capsule. The Island
-//! keeps its pages for `island open`, its tabs and the notification paths; a
-//! page sheet does not share a container with them. Both read one
-//! [`PageCx`], and what a node of either does is [`Island::page_action`]:
-//! the page's, whichever container shows it.
+//! page opens the page's content under the piece's subtitle (its icon and text,
+//! with the overflow button at its right) in a sheet that grows from its
+//! capsule; the media page of a shown player is its own window instead, with no
+//! subtitle (CEL-D-036). The Island keeps its pages for `island open`, its tabs
+//! and the notification paths; a page sheet does not share a container with
+//! them. Both read one [`PageCx`], and what a node of either does is
+//! [`Island::page_action`]: the page's, whichever container shows it.
 
 use std::time::Instant;
 
+use celestina_paint::Role;
 use celestina_shell::connectivity::Action;
 use celestina_ui::{Interaction, Key, Tree, View};
 
@@ -16,6 +18,7 @@ use super::{
     XKB_KEY_KP_DELETE,
 };
 use crate::{
+    copy,
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
         network as network_page, notifications, page_view, phone as phone_page,
@@ -96,16 +99,38 @@ impl Island {
             })
     }
 
+    /// The media page's own window (CEL-D-036), which has no subtitle row:
+    /// the view and size while `page` is the media page and a player is
+    /// shown; `None` for every other page and state.
+    fn own_sheet(&self, page: PageId) -> Option<(View, (f32, f32))> {
+        if page != PageId::MEDIA {
+            return None;
+        }
+        let more = view::button_filled(
+            &self.theme,
+            view::sheet_more_key(),
+            "sheet-more-label",
+            copy::MORE,
+            Role::Scrim,
+            Role::TextHi,
+        );
+        media_page::sheet(&self.theme, &self.sheet_cx(page), more)
+    }
+
     /// The natural size of the content of `page` as a sheet: its view laid
     /// out on its own (every text measured with the frame's `measure`), as
     /// wide as its widest row and as tall as its rows, whatever size the
-    /// Island's page asks for.
+    /// Island's page asks for. A page with its own window gives that
+    /// window's size, with nothing to measure.
     pub(super) fn page_content_size(
         &self,
         page: PageId,
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> (f32, f32) {
+        if let Some((_, size)) = self.own_sheet(page) {
+            return size;
+        }
         let shown = page_view(page);
         let content = shown.view(&self.sheet_cx(page));
         let key = content.key;
@@ -142,15 +167,19 @@ impl Island {
             .map(|w| (w - 2.0 * self.theme.spacing.lg).max(0.0))
     }
 
-    /// The body view and size of `page` as a sheet of `piece`, for a page
-    /// content of natural size `content`: the piece's subtitle over the
-    /// content in a box as big as the content.
+    /// The body view and size of `page` as a sheet of `piece`: the page's
+    /// own window if it has one now, else, for a page content of natural size
+    /// `content`, the piece's subtitle over the content in a box as big as the
+    /// content.
     pub(super) fn page_sheet_view(
         &self,
         piece: Key,
         page: PageId,
         content: (f32, f32),
     ) -> (View, (f32, f32)) {
+        if let Some(own) = self.own_sheet(page) {
+            return own;
+        }
         let shown = page_view(page);
         let face = self.sheet_face(piece, page);
         let body = view::page_sheet(

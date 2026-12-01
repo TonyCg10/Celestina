@@ -110,10 +110,19 @@ in [the handover note](docs/handover.md).
   [the evidence](docs/evidence/2026-10-17-osd.md).
 - The media duty (`duties.media` in `~/.config/celestina/shell.json`) is on
   unless the file says `off`. When it is on, the shell follows the MPRIS
-  players on the session bus and shows the media piece and the Medios page:
-  the shown player's cover,
-  title and artist, with previous, play/pause and next. A pin chosen on the page
-  lasts for the session only. Keys stay with `playerctl`. The piece (`media` in
+  players on the session bus and shows the media piece and the Medios page: a
+  card that the shown player's cover fills under a dark veil (a gradient with a
+  note without one), with the player's name, the title (a long one runs while
+  the player plays), the artist, previous, play/pause and next, and waves that
+  are also a read-only progress bar between the elapsed time and the length.
+  The menu opened from the piece is that card, under the piece, with no
+  subtitle row and the overflow button over it; the Island's page shows the
+  same card with rounded corners. With two or more players a row per player
+  follows, as many as fit, and pins it; the pin lasts for the session only.
+  With the duty off, the bus unavailable or nothing playing, the page shows one
+  line that says so instead. The waves move, at most 30 frames a second, only while the
+  player plays and the card is on screen, and never with reduced motion. Keys
+  stay with `playerctl`. The piece (`media` in
   the `bar` table, which the default table does not list) is a capsule of its
   own after the start capsule, whichever zone lists it: the round cover, the
   title (a long one runs while the player plays), a play or pause button and

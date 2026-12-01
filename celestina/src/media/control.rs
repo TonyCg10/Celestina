@@ -466,6 +466,11 @@ mod tests {
             width: 1,
             height: 1,
             rgba: vec![0, 0, 0, 255],
+            backdrop: crate::media::cover::Pixels {
+                width: 1,
+                height: 1,
+                rgba: vec![0, 0, 0, 255],
+            },
         })
     }
 

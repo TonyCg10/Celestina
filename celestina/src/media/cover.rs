@@ -1,5 +1,7 @@
-//! A player's cover art, from its `mpris:artUrl` to a square RGBA buffer
-//! (CEL-2-D plan, decision 4).
+//! A player's cover art, from its `mpris:artUrl` to two RGBA buffers: the
+//! [`COVER_SIZE`] square the bar draws (CEL-2-D plan, decision 4) and the
+//! [`BACKDROP_SIZE`] one that fills the media card (the Now Bar design,
+//! "Menu").
 //!
 //! The URL and the file it names are hostile input: any process on the
 //! session bus can claim an MPRIS name and point it anywhere. Every bound is
@@ -17,23 +19,25 @@
 //!    [`celestina_core::image::is_supported_image_header`];
 //! 5. the header's dimensions, read on that same descriptor without
 //!    decoding: at most [`MAX_COVER_SIDE`] a side and [`MAX_COVER_PIXELS`]
-//!    in all, far below the wallpaper's limits, since a cover is drawn at
-//!    [`COVER_SIZE`];
-//! 6. the decode: the one bounded decoder,
-//!    [`crate::wallpaper::decode::decode`], in [`Mode::Fill`] at
-//!    [`COVER_SIZE`] square, so a non-square cover is cropped to its centre
-//!    and every extension, memory and lossless-WebP rule is that decoder's.
+//!    in all, far below the wallpaper's limits, since a cover is drawn no
+//!    larger than [`BACKDROP_SIZE`];
+//! 6. the decodes: the one bounded decoder,
+//!    [`crate::wallpaper::decode::decode`], in [`Mode::Fill`], once at
+//!    [`COVER_SIZE`] square (128 by 128) and once at [`BACKDROP_SIZE`] (630
+//!    by 408), one after the other, so a cover of another shape is cropped to
+//!    its centre and every extension, memory and lossless-WebP rule is that
+//!    decoder's.
 //!
 //! Steps 2 to 5 run on one descriptor, which is closed before the decoder
-//! opens the path a second time and repeats its own checks. The cover
-//! bounds above therefore hold only for the file seen the first time: a
-//! player that swaps the file between the two opens gets the second one
-//! decoded under the wallpaper decoder's limits instead (its file-size,
-//! side, area and memory caps), not the cover's. That is the residual: one
-//! decode bounded like a wallpaper, per allowed decode (the cover source
-//! allows one per player per two seconds, and only for the shown player).
-//! Only the decoded buffer leaves this module: the source bytes are never
-//! retained.
+//! opens the path again, for each of its two decodes, and repeats its own
+//! checks. The cover bounds above therefore hold only for the file seen the
+//! first time: a player that swaps the file between the opens gets the later
+//! one decoded under the wallpaper decoder's limits instead (its file-size,
+//! side, area and memory caps), not the cover's. That is the residual: two
+//! decodes bounded like a wallpaper's, in turn, per allowed load (the cover
+//! source allows one per player per two seconds, and only for the shown
+//! player). Only the decoded buffers leave this module: the source bytes are
+//! never retained.
 //!
 //! [`CoverCache`] remembers the outcome of the last few `(bus name, URL)`
 //! pairs so a repeated `PropertiesChanged` does not decode the same file
@@ -51,8 +55,10 @@ use celestina_shell::wallpaper::Mode;
 
 use crate::wallpaper::decode::{decode, open_regular, DecodeError};
 
-/// The side of every decoded cover, in pixels.
+/// The side of every decoded square cover, in pixels.
 pub const COVER_SIZE: u32 = 128;
+/// The width and height of every decoded backdrop, in pixels.
+pub const BACKDROP_SIZE: (u32, u32) = (630, 408);
 /// The widest or tallest cover header accepted before decoding.
 pub const MAX_COVER_SIDE: u32 = 4_096;
 /// The most pixels a cover header may announce before decoding (16 MP).
@@ -60,13 +66,24 @@ pub const MAX_COVER_PIXELS: u64 = 16_000_000;
 /// The most `(bus name, URL)` outcomes a [`CoverCache`] remembers.
 pub const MAX_CACHED_COVERS: usize = 8;
 
-/// A decoded cover: opaque RGBA8, row-major, [`COVER_SIZE`] square.
+/// A decoded picture: opaque RGBA8, row-major.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height * 4` bytes; every alpha byte is 255.
+    pub rgba: Vec<u8>,
+}
+
+/// A decoded cover: opaque RGBA8, row-major, [`COVER_SIZE`] square, and the
+/// same art as a [`BACKDROP_SIZE`] backdrop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cover {
     pub width: u32,
     pub height: u32,
     /// `width * height * 4` bytes; every alpha byte is 255.
     pub rgba: Vec<u8>,
+    pub backdrop: Pixels,
 }
 
 /// Why a cover could not be loaded. Every case means "no cover".
@@ -146,8 +163,9 @@ fn escape_controls(text: &str) -> String {
     out
 }
 
-/// Loads the cover `art_url` names into a [`COVER_SIZE`] square buffer.
-/// Blocking IO: call it on the media worker, never on the event loop.
+/// Loads the cover `art_url` names into its two buffers, [`COVER_SIZE`]
+/// square and [`BACKDROP_SIZE`]. Blocking IO: call it on the media worker,
+/// never on the event loop.
 ///
 /// # Errors
 ///
@@ -158,12 +176,19 @@ pub fn load(art_url: &str) -> Result<Cover, CoverError> {
         url: clamp_text(art_url),
     })?;
     precheck(&path)?;
-    let decoded = decode(&path, (COVER_SIZE, COVER_SIZE), Mode::Fill)
-        .map_err(|source| CoverError::Decode { source })?;
+    let fill =
+        |size| decode(&path, size, Mode::Fill).map_err(|source| CoverError::Decode { source });
+    let square = fill((COVER_SIZE, COVER_SIZE))?;
+    let backdrop = fill(BACKDROP_SIZE)?;
     Ok(Cover {
-        width: decoded.width,
-        height: decoded.height,
-        rgba: decoded.rgba,
+        width: square.width,
+        height: square.height,
+        rgba: square.rgba,
+        backdrop: Pixels {
+            width: backdrop.width,
+            height: backdrop.height,
+            rgba: backdrop.rgba,
+        },
     })
 }
 
@@ -328,6 +353,11 @@ mod tests {
             width: 1,
             height: 1,
             rgba: vec![shade, shade, shade, 255],
+            backdrop: Pixels {
+                width: 1,
+                height: 1,
+                rgba: vec![shade, shade, shade, 255],
+            },
         }
     }
 
@@ -477,6 +507,56 @@ mod tests {
         let text = err.describe();
         assert!(!text.chars().any(char::is_control), "{text:?}");
         assert!(text.contains("\\n") && text.contains("\\u{1b}"), "{text:?}");
+    }
+
+    #[test]
+    fn a_cover_is_decoded_square_for_the_bar_and_wide_for_the_menu() {
+        assert_eq!(BACKDROP_SIZE, (630, 408));
+        let dir = std::env::temp_dir().join(format!(
+            "celestina-cover-sizes-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        for (n, (w, h)) in [(32, 32), (2_000, 100), (100, 2_000)]
+            .into_iter()
+            .enumerate()
+        {
+            let path = dir.join(format!("{n}.png"));
+            // Red in the middle, blue around it: a centre crop keeps red.
+            image::RgbaImage::from_fn(w, h, |x, y| {
+                let middle = x >= w / 4 && x < w - w / 4 && y >= h / 4 && y < h - h / 4;
+                image::Rgba(if middle {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                })
+            })
+            .save_with_format(&path, image::ImageFormat::Png)
+            .expect("write png");
+            let cover = load(&format!("file://{}", path.display())).expect("load");
+            for (pixels, size) in [
+                (
+                    (cover.width, cover.height, &cover.rgba),
+                    (COVER_SIZE, COVER_SIZE),
+                ),
+                (
+                    (
+                        cover.backdrop.width,
+                        cover.backdrop.height,
+                        &cover.backdrop.rgba,
+                    ),
+                    BACKDROP_SIZE,
+                ),
+            ] {
+                let (width, height, rgba) = pixels;
+                assert_eq!((width, height), size, "{w}x{h}");
+                assert_eq!(rgba.len(), (width * height * 4) as usize, "{w}x{h}");
+                let at = ((height / 2 * width + width / 2) * 4) as usize;
+                assert_eq!(rgba[at..at + 4], [255, 0, 0, 255], "{w}x{h}: centred");
+            }
+        }
+        std::fs::remove_dir_all(&dir).expect("clean up");
     }
 
     #[test]

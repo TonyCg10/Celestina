@@ -120,7 +120,12 @@
   [evidence](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md).
 - **CEL-D-035:** the media piece is a capsule of its own after the start
   capsule, with the round cover, a running title, play or pause and waves that
-  move at 30 frames a second while the player plays. The menu keeps its old
-  look until CEL-D-036. Validation `VAL-CEL-D-035`;
+  move at 30 frames a second while the player plays. Validation
+  `VAL-CEL-D-035`;
   [evidence](docs/evidence/2026-11-30-cel-d-035-now-bar.md).
+- **CEL-D-036:** the media menu is a card that the shown player's cover fills,
+  with the player's name, a running title, the transport and waves as the
+  read-only progress; the Island's media page shows the same card. Not checked
+  in a nest or on screen, at the author's request. Validation `VAL-CEL-D-036`;
+  [evidence](docs/evidence/2026-11-30-cel-d-036-now-bar-menu.md).
 - **Blockers:** none.

@@ -244,7 +244,7 @@ mod tests {
 
     use celestina_paint::TextStyle;
 
-    use celestina_paint::{PixmapId, Theme};
+    use celestina_paint::{PixmapId, Role, Theme};
 
     use super::*;
     use crate::{
@@ -252,7 +252,7 @@ mod tests {
         key::Key,
         testing::{body, card, card_with_rows, fake_measure, id, row_key, row_view, AVAILABLE},
         view,
-        view::View,
+        view::{ShadeAxis, View},
     };
 
     fn assert_rect(got: Rect, want: (f32, f32, f32, f32)) {
@@ -368,6 +368,45 @@ mod tests {
                 radius: 8.0
             })
         );
+    }
+
+    #[test]
+    fn a_shade_measures_nothing_and_takes_its_views_size() {
+        let t0 = Instant::now();
+        let shaded = |role| {
+            view::shade(
+                Key::named("s"),
+                ShadeAxis::Down,
+                vec![(0.0, role, 1.0), (1.0, role, 0.0)],
+                8.0,
+            )
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(
+            view::col(Key::named("col"))
+                .width(80.0)
+                .child(shaded(Role::MediaScrim)),
+            t0,
+        );
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let shade = id(&tree, Key::named("s"));
+        assert_rect(tree.rect(shade), (0.0, 0.0, 80.0, 0.0));
+        tree.apply(
+            view::col(Key::named("col"))
+                .width(80.0)
+                .child(shaded(Role::Accent)),
+            t0,
+        );
+        assert!(!tree.dirty, "other stops ask no relayout");
+        tree.apply(
+            view::col(Key::named("col"))
+                .width(80.0)
+                .child(shaded(Role::Accent).size(40.0, 24.0)),
+            t0,
+        );
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(tree.node_by_key(Key::named("s")), Some(shade));
+        assert_rect(tree.rect(shade), (0.0, 0.0, 40.0, 24.0));
     }
 
     #[test]

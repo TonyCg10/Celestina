@@ -16,20 +16,22 @@
 
 use std::time::Instant;
 
-use celestina_paint::{Painter, Rect, Role, Theme};
+use celestina_paint::{Color, Painter, Rect, Role, Theme};
 
 use crate::{
     ambient::{paint_marquee, paint_waves},
     highlight::{box_fill, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH},
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
-    view::ViewKind,
+    view::{ShadeAxis, ViewKind},
     Key,
 };
 
 /// The alpha the accent is painted at behind selected text: a wash that
 /// leaves the text readable in both schemes.
 const SELECTION_ALPHA: f32 = 0.35;
+/// The most stops a shade draws.
+const SHADE_STOPS: usize = 8;
 /// A box outline's width, logical px.
 pub(crate) const STROKE_WIDTH: f32 = 1.0;
 /// The text caret's width, and the preedit underline's thickness, in
@@ -329,6 +331,14 @@ impl Tree {
             }
             ViewKind::Image { id, alpha } => painter.image(*id, rect, *alpha),
             ViewKind::Picture { id, size, radius } => painter.picture(*id, rect, *radius, *size),
+            ViewKind::Shade {
+                axis,
+                stops,
+                radius,
+            } => {
+                let (from, to) = shade_line(rect, *axis);
+                painter.fill_gradient(rect, *radius, from, to, &shade_stops(theme, stops));
+            }
             ViewKind::Slider(s) => {
                 let h = self.highlight;
                 let p = SliderPaint {
@@ -398,6 +408,35 @@ impl Tree {
             }
         }
         painter.pop_state();
+    }
+}
+
+/// The colours of a shade's `stops` in `theme`: each role's, its alpha
+/// scaled by the stop's share. The first [`SHADE_STOPS`] count; fewer than
+/// two give none, which fills nothing.
+fn shade_stops(theme: &Theme, stops: &[(f32, Role, f32)]) -> Vec<(f32, Color)> {
+    if stops.len() < 2 {
+        return Vec::new();
+    }
+    stops
+        .iter()
+        .take(SHADE_STOPS)
+        .map(|&(offset, role, share)| {
+            let color = theme.color(role);
+            (offset, color.with_alpha(color.3 * share))
+        })
+        .collect()
+}
+
+/// The two ends of the line a shade of `rect` runs along.
+fn shade_line(rect: Rect, axis: ShadeAxis) -> ((f32, f32), (f32, f32)) {
+    match axis {
+        ShadeAxis::Down => ((rect.x, rect.y), (rect.x, rect.y + rect.h)),
+        ShadeAxis::Diagonal => {
+            let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            let reach = (rect.w + rect.h) / 4.0;
+            ((x - reach, y - reach), (x + reach, y + reach))
+        }
     }
 }
 
@@ -498,7 +537,7 @@ mod tests {
     use celestina_paint::{IconKey, Role};
 
     use super::*;
-    use crate::view::ViewKind;
+    use crate::view::{ShadeAxis, ViewKind};
 
     const R: Rect = Rect {
         x: 1.0,
@@ -506,6 +545,62 @@ mod tests {
         w: 3.0,
         h: 4.0,
     };
+
+    #[test]
+    fn a_shade_stop_takes_its_roles_colour_at_its_own_share_of_the_alpha() {
+        let theme = Theme::dark();
+        let scrim = theme.color(Role::MediaScrim);
+        assert!((scrim.3 - 0.80).abs() < 1e-6, "premise: {}", scrim.3);
+        // The media card's veil.
+        let veil = [
+            (0.0, Role::MediaScrim, 0.5625),
+            (0.24, Role::MediaScrim, 0.125),
+            (0.36, Role::MediaScrim, 0.1875),
+            (0.54, Role::MediaScrim, 0.9),
+            (1.0, Role::MediaScrim, 1.0),
+        ];
+        let stops = shade_stops(&theme, &veil);
+        let offsets: Vec<f32> = stops.iter().map(|s| s.0).collect();
+        assert_eq!(offsets, [0.0, 0.24, 0.36, 0.54, 1.0]);
+        for ((_, color), want) in stops.iter().zip([0.45, 0.10, 0.15, 0.72, 0.80]) {
+            assert_eq!((color.0, color.1, color.2), (scrim.0, scrim.1, scrim.2));
+            assert!((color.3 - want).abs() < 1e-6, "{} {want}", color.3);
+        }
+    }
+
+    #[test]
+    fn a_shade_takes_at_most_eight_stops_and_needs_two() {
+        let theme = Theme::dark();
+        let stops: Vec<(f32, Role, f32)> = (0..12u8)
+            .map(|i| (f32::from(i) / 11.0, Role::Accent, 1.0))
+            .collect();
+        assert!(shade_stops(&theme, &[]).is_empty());
+        assert!(shade_stops(&theme, &stops[..1]).is_empty());
+        assert_eq!(shade_stops(&theme, &stops[..2]).len(), 2);
+        let many = shade_stops(&theme, &stops);
+        assert_eq!(many.len(), 8);
+        assert_eq!(many[7].0, stops[7].0, "the first eight");
+    }
+
+    #[test]
+    fn a_shade_runs_down_its_rect_or_across_it_at_135_degrees() {
+        let rect = Rect {
+            x: 10.0,
+            y: 20.0,
+            w: 420.0,
+            h: 272.0,
+        };
+        assert_eq!(
+            shade_line(rect, ShadeAxis::Down),
+            ((10.0, 20.0), (10.0, 292.0))
+        );
+        // As a 135 degree CSS gradient: a quarter of width plus height from
+        // the centre, both ways.
+        assert_eq!(
+            shade_line(rect, ShadeAxis::Diagonal),
+            ((47.0, -17.0), (393.0, 329.0))
+        );
+    }
 
     #[test]
     fn clip_applies_to_clipping_boxes_only() {

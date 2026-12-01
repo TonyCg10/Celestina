@@ -52,4 +52,4 @@ pub use secret::{
 };
 pub use slider::Slider;
 pub use tree::{Held, NodeId, Plate, Tree, TreeError};
-pub use view::{View, ViewKind, WaveShape};
+pub use view::{ShadeAxis, View, ViewKind, WaveShape};

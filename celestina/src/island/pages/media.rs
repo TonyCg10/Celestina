@@ -1,14 +1,17 @@
-//! The Media page (CEL-2-D): the shown player's cover, title, artist and
-//! album, a read-only progress bar, the previous / play-pause / next
-//! buttons and, with more than one player, one row per player that pins it.
-//! While the media duty is off the page says so and nothing else; with no
-//! player it says nothing plays. The page only describes: the Island turns
-//! a press on a keyed node into an [`IslandAction::Media`] with
+//! The Media page (CEL-2-D) as the Now Bar card (the Now Bar design,
+//! "Menu"): the shown player's cover filling a card under a veil, with the
+//! player's name, the title, the artist, the previous / play-pause / next
+//! buttons and the waves as a read-only progress bar; with more than one
+//! player, one row per player that pins it under the card. The Island's page
+//! shows the card at its content width; the bar's window is the card itself
+//! ([`sheet`]). While the media duty is off the page says so and nothing
+//! else; with no player it says nothing plays. The page only describes: the
+//! Island turns a press on a keyed node into an [`IslandAction::Media`] with
 //! [`action_for`].
 
 use celestina_paint::{PixmapId, Role, Theme, Weight};
-use celestina_ui::{view, Key, View};
-use taffy::{Dimension, JustifyContent};
+use celestina_ui::{view, Key, ShadeAxis, View, WaveShape};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{note_list, PageCx, PageView};
@@ -16,28 +19,67 @@ use crate::{
     copy,
     island::{
         state::PAGE_SIZE,
-        view::{centred, chrome_height, text_style},
+        view::{centred, chrome_height, text_style, PAGE_SHEET_W},
         IslandAction,
     },
-    media::{MediaCommand, PlayerView},
+    media::{cover::BACKDROP_SIZE, MediaCommand, PlayerView},
     notifications::banners::line,
 };
 
-/// The cover's side, logical px.
-pub const COVER_SIZE: f32 = 96.0;
 /// The most player rows the page draws.
 pub const MAX_PLAYER_ROWS: usize = 6;
 /// The longest line of text the page shows, in grapheme clusters, the
 /// ellipsis included.
 pub const MAX_LINE_GRAPHEMES: usize = 48;
-/// A transport button's side, logical px.
-const TRANSPORT_SIZE: f32 = 36.0;
-/// A transport button's glyph, logical px.
-const TRANSPORT_GLYPH: f32 = 18.0;
-/// The progress track's height, logical px.
-const TRACK_H: f32 = 4.0;
+/// The longest title a marquee is given, in grapheme clusters, the ellipsis
+/// included.
+pub const MARQUEE_GRAPHEMES: usize = 96;
 /// The glyph of a player row, logical px.
 const ROW_GLYPH: f32 = 14.0;
+
+/// The card's height, logical px.
+pub const CARD_H: f32 = 272.0;
+/// The width of the card's window, logical px: the widest page sheet's.
+pub const SHEET_W: f32 = PAGE_SHEET_W;
+
+// The card's parts, logical px from its top left corner.
+
+/// The veil over the cover: offsets down the card and the share of the media
+/// scrim's alpha there (black at 0.45, 0.10, 0.15, 0.72 and 0.80).
+const VEIL: [(f32, f32); 5] = [
+    (0.0, 0.5625),
+    (0.24, 0.125),
+    (0.36, 0.1875),
+    (0.54, 0.9),
+    (1.0, 1.0),
+];
+/// Where the middle colour of the placeholder lies.
+const ARTWORK_MID: f32 = 0.55;
+/// The note of a card without a cover: its side, top and alpha.
+const NOTE: f32 = 48.0;
+const NOTE_Y: f32 = 90.0 - NOTE / 2.0;
+const NOTE_ALPHA: f32 = 0.8;
+/// How far the player's chip and the overflow button sit from the card's
+/// corners, and their height.
+const CORNER: f32 = 12.0;
+const CHIP_H: f32 = 28.0;
+const CHIP_PADDING: f32 = 10.0;
+const CHIP_ICON: f32 = 16.0;
+/// The overflow button's width: fixed, so the chip knows its room.
+const MORE_W: f32 = 52.0;
+/// The side inset of the title, the artist and the progress.
+const SIDE: f32 = 20.0;
+const TITLE_Y: f32 = 152.0;
+const ARTIST_Y: f32 = 173.0;
+const TRANSPORT_Y: f32 = 192.0;
+const TRANSPORT_GAP: f32 = 20.0;
+/// The side buttons, the play-pause button and their glyphs.
+const SKIP: f32 = 36.0;
+const PLAY: f32 = 44.0;
+const GLYPH: f32 = 22.0;
+/// The progress row: its height and its distance from the card's bottom.
+const PROGRESS_H: f32 = 24.0;
+const PROGRESS_BOTTOM: f32 = 8.0;
 
 /// What the shell knows of the players, as the bar and the page read it:
 /// the one typed, read-only slice of the shell's state they share.
@@ -47,8 +89,10 @@ pub struct MediaState {
     pub players: Vec<PlayerView>,
     /// The bus name of the shown player.
     pub active: Option<String>,
-    /// The uploaded cover of the shown player, if it has one.
+    /// The uploaded square cover of the shown player, if it has one.
     pub cover: Option<PixmapId>,
+    /// The same art as the picture that fills the media card.
+    pub backdrop: Option<PixmapId>,
     /// Whether the media duty is on.
     pub duty_on: bool,
     /// Whether the session bus cannot be followed right now: the players
@@ -62,6 +106,7 @@ pub static NO_MEDIA: MediaState = MediaState {
     players: Vec::new(),
     active: None,
     cover: None,
+    backdrop: None,
     duty_on: false,
     unavailable: false,
 };
@@ -90,6 +135,17 @@ pub fn ellipsise(text: &str, max: usize) -> String {
     let mut cut = kept[..max.saturating_sub(1)].concat();
     cut.push('\u{2026}');
     cut
+}
+
+/// A player's text as one line: every line break and control character a
+/// space, at most `max` grapheme clusters ([`ellipsise`]).
+#[must_use]
+pub fn flat_line(text: &str, max: usize) -> String {
+    let flat = text.replace(
+        |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'),
+        " ",
+    );
+    ellipsise(&flat, max)
 }
 
 /// A position or length as `m:ss` (`h:mm:ss` from an hour), or nothing
@@ -173,19 +229,9 @@ pub fn button_name(state: &MediaState, key: Key) -> Option<&'static str> {
     }
 }
 
-/// The width the texts beside the cover may take.
-fn text_width(theme: &Theme) -> f32 {
-    PAGE_SIZE.0 - 2.0 * theme.spacing.lg - COVER_SIZE - theme.spacing.md
-}
-
-/// The height of the progress row.
-fn progress_height(theme: &Theme) -> f32 {
-    line(theme.type_scale.caption)
-}
-
-/// What the page spends above its player rows.
-fn fixed_height(theme: &Theme) -> f32 {
-    COVER_SIZE + theme.spacing.sm + progress_height(theme) + theme.spacing.sm + TRANSPORT_SIZE
+/// The height of `rows` player rows and the gaps between them.
+fn list_height(theme: &Theme, rows: usize) -> f32 {
+    rows as f32 * theme.row_height + rows.saturating_sub(1) as f32 * theme.spacing.xs
 }
 
 /// How many player rows the page draws on a surface of `max_size`: none
@@ -195,7 +241,7 @@ fn rows_fit(state: &MediaState, theme: &Theme, max_size: (f32, f32)) -> usize {
     if state.players.len() < 2 {
         return 0;
     }
-    let room = max_size.1 - chrome_height(theme) - fixed_height(theme) - theme.spacing.sm;
+    let room = max_size.1 - chrome_height(theme) - CARD_H - theme.spacing.sm;
     let each = theme.row_height + theme.spacing.xs;
     let fit = ((room + theme.spacing.xs) / each).floor().max(0.0) as usize;
     fit.min(MAX_PLAYER_ROWS).min(state.players.len())
@@ -237,9 +283,8 @@ impl PageView for Media {
             ));
         };
         let rows = rows_fit(state, theme, cx.max_size);
-        root.child(header(theme, shown, state.cover))
-            .child(progress(theme, shown))
-            .child(transport(theme, shown.playing))
+        let width = cx.content_width();
+        root.child(card(theme, shown, state, width, theme.radius_md))
             .children((rows > 0).then(|| chooser(theme, state, rows)))
     }
 
@@ -253,9 +298,9 @@ impl PageView for Media {
         let list = if rows == 0 {
             0.0
         } else {
-            theme.spacing.sm + rows as f32 * theme.row_height + (rows - 1) as f32 * theme.spacing.xs
+            theme.spacing.sm + list_height(theme, rows)
         };
-        let needed = chrome_height(theme) + fixed_height(theme) + list;
+        let needed = chrome_height(theme) + CARD_H + list;
         (PAGE_SIZE.0, PAGE_SIZE.1.max(needed).min(cx.max_size.1))
     }
 }
@@ -290,82 +335,187 @@ pub fn action_for(
     Some(IslandAction::Media(MediaCommand::Pin(pin)))
 }
 
-/// The cover and, beside it, title, artist and album.
-fn header(theme: &Theme, p: &PlayerView, cover: Option<PixmapId>) -> View {
-    let tile = centred(view::row(Key::named("media-cover")))
-        .size(COVER_SIZE, COVER_SIZE)
-        .radius(theme.radius_md)
-        .fill(Role::ControlFill)
-        .clip();
-    let tile = match cover {
-        Some(id) => tile.child(
-            view::image(Key::named("media-cover-image"), id, 1.0).size(COVER_SIZE, COVER_SIZE),
-        ),
-        None => {
-            let mut tile = tile;
-            tile.style.justify_content = JustifyContent::CENTER;
-            tile.child(
-                view::icon(Key::named("media-cover-icon"), "music", COVER_SIZE / 2.0)
-                    .tint(Role::TextLo),
-            )
-        }
+/// The window of a page opened from the bar while a player is shown: the
+/// card from its top edge, no subtitle row, the overflow button `more` over
+/// its top right corner and, with two or more players, their rows under it.
+/// The size is the window's. `None` without a shown player.
+#[must_use]
+pub fn sheet(theme: &Theme, cx: &PageCx<'_>, mut more: View) -> Option<(View, (f32, f32))> {
+    let state = cx.media;
+    let shown = state.shown()?;
+    let rows = rows_fit(state, theme, cx.max_size);
+    let side = theme.spacing.lg;
+    let list = (rows > 0).then(|| {
+        chooser(theme, state, rows)
+            .absolute(side, CARD_H + theme.spacing.sm)
+            .width(SHEET_W - 2.0 * side)
+    });
+    let height = if rows == 0 {
+        CARD_H
+    } else {
+        CARD_H + theme.spacing.sm + list_height(theme, rows) + side
     };
-    let width = text_width(theme);
-    let title = if p.title.is_empty() {
+    more = more.size(MORE_W, CHIP_H);
+    more.style.position = Position::Absolute;
+    more.style.inset.right = LengthPercentageAuto::length(CORNER);
+    more.style.inset.top = LengthPercentageAuto::length(CORNER);
+    more.style.justify_content = JustifyContent::CENTER;
+    // The card clips nothing: the window's own rounded corners cut it.
+    let root = positioned(view::col(Key::named("page-sheet")))
+        .size(SHEET_W, height)
+        .child(card(theme, shown, state, SHEET_W, 0.0).absolute(0.0, 0.0))
+        .children(list)
+        .child(more);
+    Some((root, (SHEET_W, height)))
+}
+
+/// The card of `shown`, `width` by [`CARD_H`], its cover's corners rounded
+/// by `radius`.
+fn card(theme: &Theme, shown: &PlayerView, state: &MediaState, width: f32, radius: f32) -> View {
+    let inner = (width - 2.0 * SIDE).max(0.0);
+    let artist = (!shown.artist.is_empty()).then(|| artist(theme, &shown.artist, inner));
+    positioned(view::col(Key::named("media-card")))
+        .size(width, CARD_H)
+        .children(cover(state.backdrop, width, radius))
+        .child(veil(width, radius))
+        .child(chip(theme, &shown.identity, width))
+        .child(title(theme, shown, inner))
+        .children(artist)
+        .child(transport(shown.playing, width))
+        .child(progress(theme, shown, inner))
+}
+
+/// `v` as what its absolutely placed children are placed from.
+fn positioned(mut v: View) -> View {
+    v.style.position = Position::Relative;
+    v
+}
+
+/// The cover filling the card or, without one, the gradient with a note. The
+/// two take each other's place at once.
+fn cover(backdrop: Option<PixmapId>, width: f32, radius: f32) -> Vec<View> {
+    if let Some(id) = backdrop {
+        let picture = view::picture(Key::named("media-backdrop"), id, BACKDROP_SIZE, radius)
+            .size(width, CARD_H)
+            .absolute(0.0, 0.0)
+            .at_once();
+        return vec![picture];
+    }
+    let stops = vec![
+        (0.0, Role::MediaArtworkStart, 1.0),
+        (ARTWORK_MID, Role::MediaArtworkMid, 1.0),
+        (1.0, Role::MediaArtworkEnd, 1.0),
+    ];
+    let placeholder = view::shade(
+        Key::named("media-placeholder"),
+        ShadeAxis::Diagonal,
+        stops,
+        radius,
+    )
+    .size(width, CARD_H)
+    .absolute(0.0, 0.0)
+    .at_once();
+    let note = view::icon(Key::named("media-cover-icon"), "music", NOTE)
+        .tint(Role::TextHi)
+        .opacity(NOTE_ALPHA)
+        .absolute((width - NOTE) / 2.0, NOTE_Y)
+        .at_once();
+    vec![placeholder, note]
+}
+
+/// The dark veil that keeps the card's texts readable over any cover.
+fn veil(width: f32, radius: f32) -> View {
+    let stops = VEIL
+        .iter()
+        .map(|&(offset, share)| (offset, Role::MediaScrim, share))
+        .collect();
+    view::shade(Key::named("media-veil"), ShadeAxis::Down, stops, radius)
+        .size(width, CARD_H)
+        .absolute(0.0, 0.0)
+}
+
+/// The note and the player's name on their dark fill, never reaching the
+/// overflow button's place.
+fn chip(theme: &Theme, identity: &str, width: f32) -> View {
+    let most = (width - 2.0 * CORNER - MORE_W - theme.spacing.sm).max(0.0);
+    let room = (most - 2.0 * CHIP_PADDING - CHIP_ICON - theme.spacing.sm).max(0.0);
+    let name = one_line(
+        "media-chip-name",
+        identity,
+        room,
+        theme.type_scale.body,
+        Weight::Semibold,
+        Role::TextHi,
+    );
+    let mut icon = view::icon(Key::named("media-chip-icon"), "music", CHIP_ICON).tint(Role::TextHi);
+    icon.style.flex_shrink = 0.0;
+    let mut chip = centred(view::row(Key::named("media-chip")))
+        .absolute(CORNER, CORNER)
+        .height(CHIP_H)
+        .padding_xy(CHIP_PADDING, 0.0)
+        .gap(theme.spacing.sm)
+        .radius(theme.radius_button)
+        .fill(Role::Scrim)
+        .clip()
+        .child(icon)
+        .child(name);
+    chip.style.max_size.width = LengthPercentageAuto::length(most);
+    chip
+}
+
+/// The title, running while the player plays when it does not fit.
+fn title(theme: &Theme, p: &PlayerView, width: f32) -> View {
+    let text = if p.title.is_empty() {
         copy::MEDIA_UNTITLED
     } else {
         &p.title
     };
-    let mut texts = view::col(Key::named("media-texts"))
-        .gap(theme.spacing.xs)
-        .grow()
-        .child(one_line(
-            "media-title",
-            title,
-            width,
-            theme.type_scale.row_title,
-            Weight::Semibold,
-            Role::TextHi,
-        ));
-    for (name, text, size, role) in [
-        (
-            "media-artist",
-            &p.artist,
-            theme.type_scale.body,
-            Role::TextLo,
-        ),
-        (
-            "media-album",
-            &p.album,
-            theme.type_scale.caption,
-            Role::TextFaint,
-        ),
-    ] {
-        if !text.is_empty() {
-            texts = texts.child(one_line(name, text, width, size, Weight::Regular, role));
-        }
-    }
-    view::row(Key::named("media-header"))
-        .gap(theme.spacing.md)
-        .child(tile)
-        .child(texts)
+    let size = theme.type_scale.row_title;
+    view::marquee(
+        Key::named("media-title"),
+        &flat_line(text, MARQUEE_GRAPHEMES),
+        text_style(size, Weight::Semibold, false, Role::TextHi),
+        p.playing,
+    )
+    .size(width, line(size))
+    .absolute(SIDE, TITLE_Y)
 }
 
-/// `text` on one clipped line of at most `width`.
+/// The artist's line under the title.
+fn artist(theme: &Theme, name: &str, width: f32) -> View {
+    one_line(
+        "media-artist",
+        name,
+        width,
+        theme.type_scale.body,
+        Weight::Regular,
+        Role::MediaProgress,
+    )
+    .width(width)
+    .absolute(SIDE, ARTIST_Y)
+}
+
+/// A player's `text` on one clipped line of at most `width`.
 fn one_line(name: &str, text: &str, width: f32, size: f32, weight: Weight, role: Role) -> View {
-    view::col(Key::named(name)).height(line(size)).clip().child(
+    let mut line = view::col(Key::named(name)).height(line(size)).clip().child(
         view::text(
             Key::indexed(name, 1),
-            &ellipsise(text, MAX_LINE_GRAPHEMES),
+            &flat_line(text, MAX_LINE_GRAPHEMES),
             text_style(size, weight, false, role),
         )
         .max_width(width),
-    )
+    );
+    // It gives way to its parent rather than push past it.
+    line.style.min_size.width = LengthPercentageAuto::length(0.0);
+    line.style.max_size.width = LengthPercentageAuto::length(width);
+    line
 }
 
-/// The read-only progress: elapsed, the track and the length.
-fn progress(theme: &Theme, p: &PlayerView) -> View {
-    let caption = |name: &str, text: String| {
+/// The read-only progress, `width` wide: elapsed, the waves up to the
+/// position and the length. An unknown time is empty and an unknown share
+/// zero. Nothing here clips: the waves' mark may overflow their end.
+fn progress(theme: &Theme, p: &PlayerView, width: f32) -> View {
+    let clock_text = |name: &str, text: String| {
         view::text(
             Key::named(name),
             &text,
@@ -373,57 +523,57 @@ fn progress(theme: &Theme, p: &PlayerView) -> View {
                 theme.type_scale.caption,
                 Weight::Regular,
                 true,
-                Role::TextLo,
+                Role::MediaProgress,
             ),
         )
     };
-    let mut done = view::row(Key::named("media-progress-done"))
-        .fill(Role::Accent)
-        .height(TRACK_H);
-    done.style.size.width = Dimension::percent(fraction(p));
-    let track = view::row(Key::named("media-progress-track"))
-        .height(TRACK_H)
-        .radius(TRACK_H / 2.0)
-        .fill(Role::ControlFill)
-        .clip()
-        .grow()
-        .child(done);
-    centred(view::row(Key::named("media-progress")))
-        .height(progress_height(theme))
+    let waves = view::waves(
+        Key::named("media-progress-waves"),
+        p.playing,
+        WaveShape::Progress {
+            fraction: fraction(p),
+        },
+    )
+    .height(PROGRESS_H)
+    .grow();
+    let mut row = view::row(Key::named("media-progress"))
+        .absolute(SIDE, CARD_H - PROGRESS_BOTTOM - PROGRESS_H)
+        .size(width, PROGRESS_H)
         .gap(theme.spacing.sm)
-        .child(caption("media-elapsed", clock(p.position_ms)))
-        .child(track)
-        .child(caption("media-length", clock(p.length_ms)))
+        .child(clock_text("media-elapsed", clock(p.position_ms)))
+        .child(waves)
+        .child(clock_text("media-length", clock(p.length_ms)));
+    row.style.align_items = AlignItems::FLEX_END;
+    row
 }
 
 /// The three transport buttons, centred.
-fn transport(theme: &Theme, playing: bool) -> View {
-    let play_icon = if playing { "media-pause" } else { "media-play" };
-    let mut row = centred(view::row(Key::named("media-transport"))).gap(theme.spacing.md);
+fn transport(playing: bool, width: f32) -> View {
+    let play_glyph = if playing {
+        "media-pause-fill"
+    } else {
+        "media-play-fill"
+    };
+    let mut row = centred(view::row(Key::named("media-transport")))
+        .absolute(0.0, TRANSPORT_Y)
+        .size(width, PLAY)
+        .gap(TRANSPORT_GAP);
     row.style.justify_content = JustifyContent::CENTER;
-    row.child(button(theme, prev_key(), "media-skip-back"))
-        .child(button(theme, play_key(), play_icon))
-        .child(button(theme, next_key(), "media-skip-forward"))
+    row.child(button(prev_key(), "media-skip-back-fill", SKIP))
+        .child(button(play_key(), play_glyph, PLAY).fill(Role::ControlHover))
+        .child(button(next_key(), "media-skip-forward-fill", SKIP))
 }
 
-/// One icon button: a control, focusable, Enter and Space act. Its name is
-/// the accessible name ([`button_name`]), never a label (no tooltips).
-fn button(theme: &Theme, key: Key, icon: &'static str) -> View {
+/// One round icon button: a control, focusable, Enter and Space act. Its name
+/// is the accessible name ([`button_name`]), never a label (no tooltips).
+fn button(key: Key, icon: &'static str, side: f32) -> View {
     let mut b = centred(view::row(key))
-        .size(TRANSPORT_SIZE, TRANSPORT_SIZE)
-        .radius(theme.radius_button)
-        .fill(Role::ControlFill)
+        .size(side, side)
+        .radius(side / 2.0)
         .interactive()
         .focusable();
     b.style.justify_content = JustifyContent::CENTER;
-    b.child(
-        view::icon(
-            Key::indexed("media-glyph", key_tag(key)),
-            icon,
-            TRANSPORT_GLYPH,
-        )
-        .tint(Role::TextHi),
-    )
+    b.child(view::icon(Key::indexed("media-glyph", key_tag(key)), icon, GLYPH).tint(Role::TextHi))
 }
 
 /// A small number telling the three buttons' glyph keys apart.
@@ -452,8 +602,8 @@ fn chooser(theme: &Theme, state: &MediaState, rows: usize) -> View {
             }
             // A row only pins its player (it never plays or pauses), so its
             // glyph says what the player is doing; the transport button
-            // beside the cover shows the action a press would take, which
-            // is the opposite glyph. Two vocabularies, one per meaning.
+            // of the card shows the action a press would take, which is the
+            // opposite glyph. Two vocabularies, one per meaning.
             let glyph = if p.playing {
                 "media-play"
             } else {
@@ -462,7 +612,7 @@ fn chooser(theme: &Theme, state: &MediaState, rows: usize) -> View {
             row.child(
                 view::text(
                     Key::indexed("media-player-name", player_tag(&p.bus_name)),
-                    &ellipsise(&p.identity, 24),
+                    &flat_line(&p.identity, 24),
                     text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
                 )
                 .grow(),
@@ -480,11 +630,19 @@ fn chooser(theme: &Theme, state: &MediaState, rows: usize) -> View {
 
 #[cfg(test)]
 mod tests {
-    use celestina_paint::IconKey;
-    use celestina_ui::ViewKind;
+    use std::time::Instant;
+
+    use celestina_paint::{IconKey, Rect, TextStyle};
+    use celestina_ui::{ShadeAxis, Tree, ViewKind, WaveShape};
 
     use super::*;
-    use crate::island::pages::NameOwner;
+    use crate::{
+        island::{
+            pages::NameOwner,
+            view::{button_filled, sheet_more_key},
+        },
+        media::cover::BACKDROP_SIZE,
+    };
 
     fn player(n: usize, playing: bool) -> PlayerView {
         PlayerView {
@@ -511,14 +669,15 @@ mod tests {
             active: players.first().map(|p| p.bus_name.clone()),
             players,
             cover: None,
+            backdrop: None,
             duty_on: true,
             unavailable: false,
         }
     }
 
-    fn view_of(media: &MediaState, max: (f32, f32)) -> View {
+    fn with_cx<R>(media: &MediaState, max: (f32, f32), f: impl FnOnce(&PageCx<'_>) -> R) -> R {
         let owners = NameOwner::default();
-        Media.view(&PageCx {
+        f(&PageCx {
             content_w: None,
             theme: &Theme::dark(),
             max_size: max,
@@ -541,29 +700,60 @@ mod tests {
         })
     }
 
+    fn view_of(media: &MediaState, max: (f32, f32)) -> View {
+        with_cx(media, max, |cx| Media.view(cx))
+    }
+
     fn wants_of(media: &MediaState, max: (f32, f32)) -> (f32, f32) {
-        let owners = NameOwner::default();
-        Media.wants(&PageCx {
-            content_w: None,
-            theme: &Theme::dark(),
-            max_size: max,
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            media,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
+        with_cx(media, max, |cx| Media.wants(cx))
+    }
+
+    /// The media sheet of `media`, with the overflow button its host hands.
+    fn sheet_of(media: &MediaState, max: (f32, f32)) -> Option<(View, (f32, f32))> {
+        with_cx(media, max, |cx| {
+            let more = button_filled(
+                cx.theme,
+                sheet_more_key(),
+                "sheet-more-label",
+                copy::MORE,
+                Role::Scrim,
+                Role::TextHi,
+            );
+            sheet(cx.theme, cx, more)
         })
+    }
+
+    /// `view` laid out with 7 px per char, 16 px tall.
+    fn laid(view: View) -> Tree {
+        let mut tree = Tree::new(true, &Theme::dark());
+        tree.apply(view, Instant::now());
+        tree.layout_measured((760.0, 1_000.0), |s: &str, _: &TextStyle, _| {
+            (7.0 * s.chars().count() as f32, 16.0)
+        });
+        tree
+    }
+
+    fn rect(tree: &Tree, key: Key) -> Rect {
+        match tree.node_by_key(key) {
+            Some(id) => tree.rect(id),
+            None => panic!("no node {key:?}"),
+        }
+    }
+
+    fn xywh(tree: &Tree, key: Key) -> (f32, f32, f32, f32) {
+        let r = rect(tree, key);
+        (r.x, r.y, r.w, r.h)
+    }
+
+    fn named(name: &str) -> Key {
+        Key::named(name)
+    }
+
+    fn node<'a>(v: &'a View, name: &str) -> &'a View {
+        match find(v, named(name)) {
+            Some(n) => n,
+            None => panic!("no node {name}"),
+        }
     }
 
     fn find(v: &View, key: Key) -> Option<&View> {
@@ -574,7 +764,7 @@ mod tests {
     }
 
     fn texts(v: &View, out: &mut Vec<String>) {
-        if let ViewKind::Text { text, .. } = &v.kind {
+        if let ViewKind::Text { text, .. } | ViewKind::Marquee { text, .. } = &v.kind {
             out.push(text.clone());
         }
         for c in &v.children {
@@ -660,58 +850,406 @@ mod tests {
     }
 
     #[test]
-    fn a_player_shows_its_cover_square_texts_progress_and_three_buttons() {
-        let s = state(1);
-        let v = view_of(&s, MAX);
-        let cover = find(&v, Key::named("media-cover")).expect("cover");
-        assert_eq!(cover.style.size.width, taffy::Dimension::length(COVER_SIZE));
+    fn the_sheet_puts_every_part_of_the_card_where_the_design_says() {
+        assert_eq!((CARD_H, SHEET_W), (272.0, 420.0));
+        let theme = Theme::dark();
+        let mut s = state(1);
+        s.backdrop = Some(PixmapId(4));
+        let (view, size) = sheet_of(&s, MAX).expect("sheet");
+        assert_eq!(view.key, named("page-sheet"));
+        assert_eq!(size, (420.0, 272.0));
+        let tree = laid(view.clone());
+        let card = (0.0, 0.0, 420.0, 272.0);
+        for name in ["page-sheet", "media-card", "media-backdrop", "media-veil"] {
+            assert_eq!(xywh(&tree, named(name)), card, "{name}");
+        }
+        // The chip: 12 in, 28 high, 10 of padding, the note and the name.
+        assert_eq!(xywh(&tree, named("media-chip")), (12.0, 12.0, 100.0, 28.0));
         assert_eq!(
-            cover.style.size.height,
-            taffy::Dimension::length(COVER_SIZE)
+            xywh(&tree, named("media-chip-icon")),
+            (22.0, 18.0, 16.0, 16.0)
         );
-        // No cover: a themed icon.
-        assert!(matches!(
-            find(&v, Key::named("media-cover-icon")).map(|n| &n.kind),
-            Some(ViewKind::Icon {
-                key: IconKey::Semantic("music"),
-                ..
-            })
-        ));
-        let shown = all_texts(&v);
-        for want in ["Title 0", "Artist", "Album", "0:50", "3:20"] {
-            assert!(shown.iter().any(|t| t == want), "{want}: {shown:?}");
-        }
-        for key in [prev_key(), play_key(), next_key()] {
-            let b = find(&v, key).expect("button");
-            assert!(b.interactive && b.focusable);
-        }
-        assert!(
-            find(&v, player_key(&bus(0))).is_none(),
-            "one player, no chooser"
+        assert_eq!(rect(&tree, named("media-chip-name")).x, 46.0);
+        // The overflow button: 12 from the right and the top, 28 high.
+        let more = rect(&tree, sheet_more_key());
+        assert_eq!((more.x + more.w, more.y, more.h), (408.0, 12.0, 28.0));
+        let title = line(theme.type_scale.row_title);
+        assert_eq!(
+            xywh(&tree, named("media-title")),
+            (20.0, 152.0, 380.0, title)
         );
+        let artist = line(theme.type_scale.body);
+        assert_eq!(
+            xywh(&tree, named("media-artist")),
+            (20.0, 173.0, 380.0, artist)
+        );
+        // 36, 44 and 36 wide, 20 apart, centred.
+        assert_eq!(
+            xywh(&tree, named("media-transport")),
+            (0.0, 192.0, 420.0, 44.0)
+        );
+        assert_eq!(xywh(&tree, prev_key()), (132.0, 196.0, 36.0, 36.0));
+        assert_eq!(xywh(&tree, play_key()), (188.0, 192.0, 44.0, 44.0));
+        assert_eq!(xywh(&tree, next_key()), (252.0, 196.0, 36.0, 36.0));
+        // 8 above the bottom, 24 high, from 20 to 400.
+        assert_eq!(
+            xywh(&tree, named("media-progress")),
+            (20.0, 240.0, 380.0, 24.0)
+        );
+        let elapsed = rect(&tree, named("media-elapsed"));
+        let waves = rect(&tree, named("media-progress-waves"));
+        let length = rect(&tree, named("media-length"));
+        assert_eq!((elapsed.x, elapsed.y + elapsed.h), (20.0, 264.0));
+        assert_eq!((waves.y, waves.h), (240.0, 24.0));
+        assert_eq!((length.x + length.w, length.y + length.h), (400.0, 264.0));
+        // The position's mark overflows the waves by 1.5 at the end: the gap
+        // takes it and nothing around it clips.
+        assert_eq!(waves.x, elapsed.x + elapsed.w + 8.0);
+        assert_eq!(length.x, waves.x + waves.w + 8.0);
+        for name in ["page-sheet", "media-card", "media-progress"] {
+            assert!(!node(&view, name).clip, "{name}");
+        }
     }
 
     #[test]
-    fn a_cover_replaces_the_icon() {
+    fn the_cards_parts_take_the_designs_kinds_colours_and_sizes() {
+        let theme = Theme::dark();
         let mut s = state(1);
-        s.cover = Some(PixmapId(9));
-        let v = view_of(&s, MAX);
-        assert!(find(&v, Key::named("media-cover-icon")).is_none());
+        s.backdrop = Some(PixmapId(4));
+        let (view, _) = sheet_of(&s, MAX).expect("sheet");
+        assert_eq!(
+            node(&view, "media-backdrop").kind,
+            ViewKind::Picture {
+                id: PixmapId(4),
+                size: BACKDROP_SIZE,
+                radius: 0.0
+            }
+        );
+        assert_eq!(
+            node(&view, "media-veil").kind,
+            ViewKind::Shade {
+                axis: ShadeAxis::Down,
+                stops: vec![
+                    (0.0, Role::MediaScrim, 0.5625),
+                    (0.24, Role::MediaScrim, 0.125),
+                    (0.36, Role::MediaScrim, 0.1875),
+                    (0.54, Role::MediaScrim, 0.9),
+                    (1.0, Role::MediaScrim, 1.0),
+                ],
+                radius: 0.0
+            }
+        );
+        let fill = |v: &View| match v.kind {
+            ViewKind::Box { fill, radius, .. } => (fill, radius),
+            _ => panic!("not a box"),
+        };
+        assert_eq!(
+            fill(node(&view, "media-chip")),
+            (Some(Role::Scrim), theme.radius_button)
+        );
+        let more = find(&view, sheet_more_key()).expect("more");
+        assert_eq!(fill(more), (Some(Role::Scrim), theme.radius_button));
+        let style = |v: &View| match &v.kind {
+            ViewKind::Text { style, .. } | ViewKind::Marquee { style, .. } => *style,
+            _ => panic!("not text"),
+        };
+        let name = &node(&view, "media-chip-name").children[0];
+        assert_eq!(
+            style(name),
+            text_style(theme.type_scale.body, Weight::Semibold, false, Role::TextHi)
+        );
+        assert_eq!(
+            node(&view, "media-title").kind,
+            ViewKind::Marquee {
+                text: "Title 0".to_owned(),
+                style: text_style(
+                    theme.type_scale.row_title,
+                    Weight::Semibold,
+                    false,
+                    Role::TextHi
+                ),
+                playing: true
+            }
+        );
+        let artist = &node(&view, "media-artist").children[0];
+        assert_eq!(style(artist).role, Role::MediaProgress);
+        assert_eq!(style(artist).size, theme.type_scale.body);
+        for name in ["media-elapsed", "media-length"] {
+            assert_eq!(
+                style(node(&view, name)),
+                text_style(
+                    theme.type_scale.caption,
+                    Weight::Regular,
+                    true,
+                    Role::MediaProgress
+                ),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            node(&view, "media-progress-waves").kind,
+            ViewKind::Waves {
+                playing: true,
+                shape: WaveShape::Progress { fraction: 0.25 }
+            }
+        );
+        for (key, side, plate) in [
+            (prev_key(), 36.0, None),
+            (play_key(), 44.0, Some(Role::ControlHover)),
+            (next_key(), 36.0, None),
+        ] {
+            let b = find(&view, key).expect("button");
+            assert!(b.interactive && b.focusable);
+            assert_eq!(fill(b), (plate, side / 2.0));
+            assert!(matches!(
+                b.children[0].kind,
+                ViewKind::Icon {
+                    tint: Some(Role::TextHi),
+                    size: 22.0,
+                    ..
+                }
+            ));
+        }
+        let all = all_texts(&view);
+        for want in ["player 0", "Title 0", "Artist", "0:50", "3:20", copy::MORE] {
+            assert!(all.iter().any(|t| t == want), "{want}: {all:?}");
+        }
+        assert!(!all.iter().any(|t| t == "Album"), "the card has no album");
+    }
+
+    #[test]
+    fn a_shown_player_has_no_subtitle_row_and_the_other_states_no_sheet() {
+        let s = state(1);
+        let (view, _) = sheet_of(&s, MAX).expect("sheet");
+        assert!(find(&view, crate::sheet::subtitle::row_key()).is_none());
+        let mut off = state(1);
+        off.duty_on = false;
+        let mut gone = state(1);
+        gone.unavailable = true;
+        let none = MediaState {
+            duty_on: true,
+            ..MediaState::default()
+        };
+        for s in [off, gone, none] {
+            assert!(sheet_of(&s, MAX).is_none(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn the_chooser_follows_the_card_16_from_the_sheets_sides_and_bottom() {
+        let theme = Theme::dark();
+        let s = state(2);
+        let (view, size) = sheet_of(&s, MAX).expect("sheet");
+        let list = 2.0 * theme.row_height + theme.spacing.xs;
+        assert_eq!(size, (420.0, 272.0 + 8.0 + list + 16.0));
+        let tree = laid(view);
+        assert_eq!(
+            xywh(&tree, named("media-players")),
+            (16.0, 280.0, 388.0, list)
+        );
+        assert_eq!(rect(&tree, named("page-sheet")).h, size.1);
+    }
+
+    #[test]
+    fn the_islands_page_is_the_same_card_at_its_width_with_rounded_corners() {
+        let theme = Theme::dark();
+        let mut s = state(2);
+        s.backdrop = Some(PixmapId(4));
+        let view = view_of(&s, MAX);
+        let names: Vec<Key> = view.children.iter().map(|c| c.key).collect();
+        assert_eq!(names, [named("media-card"), named("media-players")]);
+        let md = theme.radius_md;
         assert!(matches!(
-            find(&v, Key::named("media-cover-image")).map(|n| &n.kind),
-            Some(ViewKind::Image {
-                id: PixmapId(9),
-                ..
-            })
+            node(&view, "media-backdrop").kind,
+            ViewKind::Picture { radius, .. } if radius == md
         ));
+        assert!(matches!(
+            node(&view, "media-veil").kind,
+            ViewKind::Shade { radius, .. } if radius == md
+        ));
+        let tree = laid(view.width(388.0));
+        assert_eq!(xywh(&tree, named("media-card")), (0.0, 0.0, 388.0, 272.0));
+        assert_eq!(rect(&tree, named("media-title")).w, 348.0);
+        assert_eq!(rect(&tree, named("media-players")).y, 280.0);
+        assert!(find(&view_of(&s, MAX), sheet_more_key()).is_none());
+    }
+
+    #[test]
+    fn without_a_cover_the_card_draws_the_placeholder_and_a_note() {
+        let s = state(1);
+        let (view, _) = sheet_of(&s, MAX).expect("sheet");
+        assert!(find(&view, named("media-backdrop")).is_none());
+        assert_eq!(
+            node(&view, "media-placeholder").kind,
+            ViewKind::Shade {
+                axis: ShadeAxis::Diagonal,
+                stops: vec![
+                    (0.0, Role::MediaArtworkStart, 1.0),
+                    (0.55, Role::MediaArtworkMid, 1.0),
+                    (1.0, Role::MediaArtworkEnd, 1.0),
+                ],
+                radius: 0.0
+            }
+        );
+        assert!(matches!(
+            node(&view, "media-cover-icon").kind,
+            ViewKind::Icon {
+                key: IconKey::Semantic("music"),
+                size: 48.0,
+                ..
+            }
+        ));
+        // The veil lies over it all the same.
+        let card = node(&view, "media-card");
+        let order: Vec<Key> = card.children.iter().take(3).map(|c| c.key).collect();
+        assert_eq!(
+            order,
+            [
+                named("media-placeholder"),
+                named("media-cover-icon"),
+                named("media-veil")
+            ]
+        );
+        let tree = laid(view);
+        assert_eq!(
+            xywh(&tree, named("media-placeholder")),
+            (0.0, 0.0, 420.0, 272.0)
+        );
+        // 48 square, centred across and at 90.
+        assert_eq!(
+            xywh(&tree, named("media-cover-icon")),
+            (186.0, 66.0, 48.0, 48.0)
+        );
+        let mut covered = state(1);
+        covered.backdrop = Some(PixmapId(9));
+        let (view, _) = sheet_of(&covered, MAX).expect("sheet");
+        assert!(find(&view, named("media-placeholder")).is_none());
+        assert!(find(&view, named("media-cover-icon")).is_none());
+        assert!(find(&view, named("media-backdrop")).is_some());
+    }
+
+    #[test]
+    fn an_unknown_length_or_position_draws_an_empty_clock_and_no_progress() {
+        for (length, position, elapsed, total) in [
+            (-1, -1, "", ""),
+            (-1, 50_000, "0:50", ""),
+            (200_000, -1, "", "3:20"),
+            (0, 0, "0:00", "0:00"),
+        ] {
+            let mut s = state(1);
+            s.players[0].length_ms = length;
+            s.players[0].position_ms = position;
+            let (view, _) = sheet_of(&s, MAX).expect("sheet");
+            let text = |name| match &node(&view, name).kind {
+                ViewKind::Text { text, .. } => text.clone(),
+                _ => panic!("not a text"),
+            };
+            assert_eq!(
+                (text("media-elapsed"), text("media-length")),
+                (elapsed.to_owned(), total.to_owned())
+            );
+            assert!(matches!(
+                node(&view, "media-progress-waves").kind,
+                ViewKind::Waves {
+                    shape: WaveShape::Progress { fraction },
+                    ..
+                } if fraction == 0.0
+            ));
+            let _ = laid(view);
+        }
+    }
+
+    #[test]
+    fn a_position_tick_changes_the_elapsed_time_and_the_progress_alone() {
+        fn changed(a: &View, b: &View, out: &mut Vec<Key>) {
+            assert_eq!(a.key, b.key);
+            assert_eq!(a.style, b.style, "{:?}", a.key);
+            assert_eq!(a.children.len(), b.children.len(), "{:?}", a.key);
+            if a.kind != b.kind {
+                out.push(a.key);
+            }
+            for (a, b) in a.children.iter().zip(&b.children) {
+                changed(a, b, out);
+            }
+        }
+        let mut s = state(2);
+        let (before, _) = sheet_of(&s, MAX).expect("sheet");
+        s.players[0].position_ms += 1_000;
+        let (after, _) = sheet_of(&s, MAX).expect("sheet");
+        let mut out = Vec::new();
+        changed(&before, &after, &mut out);
+        assert_eq!(out, [named("media-elapsed"), named("media-progress-waves")]);
+    }
+
+    #[test]
+    fn a_paused_player_stands_still_and_an_untitled_one_says_so() {
+        let mut s = state(1);
+        s.players[0].playing = false;
+        s.players[0].title = String::new();
+        s.players[0].artist = String::new();
+        let (view, _) = sheet_of(&s, MAX).expect("sheet");
+        assert!(matches!(
+            &node(&view, "media-title").kind,
+            ViewKind::Marquee { text, playing: false, .. } if text == copy::MEDIA_UNTITLED
+        ));
+        assert!(matches!(
+            node(&view, "media-progress-waves").kind,
+            ViewKind::Waves { playing: false, .. }
+        ));
+        assert!(find(&view, named("media-artist")).is_none());
+    }
+
+    #[test]
+    fn long_strings_stay_on_one_line_and_clear_of_the_overflow_button() {
+        let mut s = state(1);
+        let long = "line one\nline two\u{2028}".repeat(500);
+        s.players[0].identity = long.clone();
+        s.players[0].title = long.clone();
+        s.players[0].artist = long;
+        let (view, _) = sheet_of(&s, MAX).expect("sheet");
+        for t in all_texts(&view) {
+            assert!(
+                !t.chars().any(|c| c.is_control() || c == '\u{2028}'),
+                "{t:?}"
+            );
+            assert!(
+                t.graphemes(true).count() <= MARQUEE_GRAPHEMES,
+                "{}",
+                t.len()
+            );
+        }
+        assert!(matches!(
+            &node(&view, "media-title").kind,
+            ViewKind::Marquee { text, .. } if text.graphemes(true).count() == MARQUEE_GRAPHEMES
+        ));
+        assert!(node(&view, "media-chip").clip && node(&view, "media-artist").clip);
+        let tree = laid(view.clone());
+        let chip = rect(&tree, named("media-chip"));
+        let more = rect(&tree, sheet_more_key());
+        // The card less its two margins, the overflow button and the 8 between.
+        assert_eq!(chip.w, 420.0 - 12.0 - 12.0 - more.w - 8.0);
+        assert!(chip.x + chip.w + 8.0 <= more.x, "{chip:?} {more:?}");
+        let name = rect(&tree, named("media-chip-name"));
+        assert!(name.x + name.w <= chip.x + chip.w - 10.0, "{name:?}");
+        assert_eq!(name.h, line(Theme::dark().type_scale.body));
+        assert_eq!(rect(&tree, named("media-artist")).w, 380.0);
+        assert_eq!(rect(&tree, named("media-title")).w, 380.0);
+    }
+
+    #[test]
+    fn a_players_name_in_a_row_is_one_line_too() {
+        let mut s = state(2);
+        s.players[1].identity = "two\nlines".to_owned();
+        let shown = all_texts(&view_of(&s, MAX));
+        assert!(shown.iter().any(|t| t == "two lines"), "{shown:?}");
     }
 
     #[test]
     fn the_play_button_names_and_draws_what_it_does_now() {
         let mut s = state(1);
-        let glyph = |s: &MediaState| {
+        let glyph = |s: &MediaState, key| {
             let v = view_of(s, MAX);
-            let b = find(&v, play_key()).expect("play");
+            let b = find(&v, key).expect("button");
             match &b.children[0].kind {
                 ViewKind::Icon {
                     key: IconKey::Semantic(name),
@@ -720,10 +1258,12 @@ mod tests {
                 _ => "",
             }
         };
-        assert_eq!(glyph(&s), "media-pause");
+        assert_eq!(glyph(&s, play_key()), "media-pause-fill");
+        assert_eq!(glyph(&s, prev_key()), "media-skip-back-fill");
+        assert_eq!(glyph(&s, next_key()), "media-skip-forward-fill");
         assert_eq!(button_name(&s, play_key()), Some(copy::MEDIA_PAUSE));
         s.players[0].playing = false;
-        assert_eq!(glyph(&s), "media-play");
+        assert_eq!(glyph(&s, play_key()), "media-play-fill");
         assert_eq!(button_name(&s, play_key()), Some(copy::MEDIA_PLAY));
         assert_eq!(button_name(&s, prev_key()), Some(copy::MEDIA_PREVIOUS));
         assert_eq!(button_name(&s, next_key()), Some(copy::MEDIA_NEXT));
@@ -749,7 +1289,7 @@ mod tests {
     fn rows_that_do_not_fit_are_not_built_and_the_page_never_outgrows_the_surface() {
         let theme = Theme::dark();
         let s = state(6);
-        let tight = (760.0, chrome_height(&theme) + fixed_height(&theme) + 60.0);
+        let tight = (760.0, chrome_height(&theme) + CARD_H + 60.0);
         let v = view_of(&s, tight);
         assert!(find(&v, player_key(&bus(0))).is_some());
         assert!(
@@ -757,6 +1297,15 @@ mod tests {
             "no room for a second"
         );
         assert!(wants_of(&s, tight).1 <= tight.1);
+        let (sheet, size) = sheet_of(&s, tight).expect("sheet");
+        assert!(find(&sheet, player_key(&bus(0))).is_some());
+        assert!(find(&sheet, player_key(&bus(1))).is_none());
+        assert_eq!(size.1, CARD_H + 8.0 + theme.row_height + 16.0);
+        // No room for one: the sheet is the card alone.
+        let none = (760.0, chrome_height(&theme) + CARD_H);
+        let (sheet, size) = sheet_of(&s, none).expect("sheet");
+        assert!(find(&sheet, named("media-players")).is_none());
+        assert_eq!(size, (SHEET_W, CARD_H));
         assert_eq!(
             action_for(&s, &theme, tight, player_key(&bus(1))),
             None,
@@ -766,7 +1315,10 @@ mod tests {
         let (w, h) = wants_of(&s, MAX);
         assert_eq!(w, PAGE_SIZE.0);
         assert!(h >= PAGE_SIZE.1 && h <= MAX.1);
-        assert_eq!(wants_of(&state(1), MAX), PAGE_SIZE);
+        assert_eq!(
+            wants_of(&state(1), MAX),
+            (PAGE_SIZE.0, chrome_height(&theme) + CARD_H)
+        );
     }
 
     #[test]
@@ -833,16 +1385,5 @@ mod tests {
         p.length_ms = 10;
         p.position_ms = -1;
         assert_eq!(fraction(&p), 0.0);
-    }
-
-    #[test]
-    fn hostile_text_stays_on_one_clipped_line_each() {
-        let mut s = state(1);
-        s.players[0].title = "t".repeat(10_000);
-        s.players[0].artist = "a".repeat(10_000);
-        let v = view_of(&s, MAX);
-        for t in all_texts(&v) {
-            assert!(t.chars().count() <= MAX_LINE_GRAPHEMES, "{}", t.len());
-        }
     }
 }

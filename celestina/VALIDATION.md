@@ -2748,3 +2748,31 @@ None has been run and none is closed by an agent.
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-035](docs/evidence/2026-11-30-cel-d-035-now-bar.md)
 
+## VAL-CEL-D-036 — The media menu card
+
+- **Status:** pending
+- **Related implementation:** CEL-D-036 (the media menu is a card that the
+  cover fills, with waves as its progress)
+- **Requires:** the deployed shell after the landing of CEL-D-036 and a restart,
+  and two players (a browser tab and a music app), one with a long title and a
+  cover and one without a cover
+- **Procedure:** (1) play and open the menu from the capsule on each output.
+  (2) Compare a cover, a very light cover and no cover. (3) Use previous,
+  play/pause, next, the overflow button and a player row, by pointer and by
+  keyboard. (4) Pause for a minute with the menu open and play again. (5) Let
+  a track reach its end. (6) Open the Island's media page
+  (`island open media`). (7) Close the shown player with the menu open.
+  (8) Repeat (1) with reduced motion on, switching it also while the menu is
+  open
+- **Pass condition:** the menu matches the approved preview: the cover fills a
+  window under the capsule with rounded top corners and no subtitle row, every
+  text reads over any cover, nothing reaches under the overflow button, the
+  waves are smooth up to the position, with the mark whole at both ends, and
+  rest low in pause, the title runs only while playing and a position update
+  does not restart it; the controls do what they say; the Island's page shows
+  the same card with rounded corners and its cover well framed; nothing moves
+  with reduced motion; the machine does not run warmer or louder while music
+  plays
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-D-036](docs/evidence/2026-11-30-cel-d-036-now-bar-menu.md)

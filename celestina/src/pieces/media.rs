@@ -14,7 +14,7 @@ use crate::{
     bar::view::NOW_BAR_W,
     copy,
     island::{
-        pages::media::{ellipsise, Media as Page, MediaState},
+        pages::media::{ellipsise, flat_line, Media as Page, MediaState, MARQUEE_GRAPHEMES},
         state::CAPSULE_H,
         view::{centred, text_style},
     },
@@ -46,9 +46,6 @@ const BUTTON: f32 = 32.0;
 /// The button's glyph.
 const BUTTON_GLYPH: f32 = 16.0;
 
-/// The longest line the capsule is given, in grapheme clusters, the ellipsis
-/// included.
-const LINE_GRAPHEMES: usize = 96;
 /// The longest line of the sheet's subtitle, which does not cut its text.
 const FACE_GRAPHEMES: usize = 32;
 
@@ -92,19 +89,9 @@ pub fn bar_signature(state: &MediaState) -> Option<BarSignature> {
     };
     Some(BarSignature {
         playing: shown.playing,
-        line: one_line(line),
+        line: flat_line(line, MARQUEE_GRAPHEMES),
         cover: state.cover,
     })
-}
-
-/// A player's text as the capsule takes it: every line break and control
-/// character a space, at most [`LINE_GRAPHEMES`].
-fn one_line(text: &str) -> String {
-    let flat = text.replace(
-        |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'),
-        " ",
-    );
-    ellipsise(&flat, LINE_GRAPHEMES)
 }
 
 /// The round cover, or the disc with a note that stands for it. The two take

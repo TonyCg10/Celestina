@@ -234,20 +234,54 @@ impl Pixmaps for Painter {
 
 /// A decoded cover as the painter takes pixmaps: ARGB32 in network byte
 /// order. `None` when the buffer is not `width * height` RGBA texels.
-fn argb_of(cover: &Cover) -> Option<Vec<u8>> {
-    let texels = (cover.width as usize).checked_mul(cover.height as usize)?;
-    if texels.checked_mul(4)? != cover.rgba.len() {
+fn argb_of(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let texels = (width as usize).checked_mul(height as usize)?;
+    if texels.checked_mul(4)? != rgba.len() {
         return None;
     }
     Some(
-        cover
-            .rgba
-            .as_chunks::<4>()
+        rgba.as_chunks::<4>()
             .0
             .iter()
             .flat_map(|t| [t[3], t[0], t[1], t[2]])
             .collect(),
     )
+}
+
+/// The textures uploaded for one player's art: both or neither.
+#[derive(Debug)]
+struct CoverTextures {
+    /// The art url they were decoded from.
+    art_url: String,
+    /// The square one the bar draws.
+    square: PixmapId,
+    /// The one that fills the media card.
+    backdrop: PixmapId,
+}
+
+impl CoverTextures {
+    /// Uploads both pictures of `cover`; `None`, holding nothing, when one
+    /// is malformed or refused.
+    fn upload(pixmaps: &mut impl Pixmaps, art_url: &str, cover: &Cover) -> Option<CoverTextures> {
+        let mut send =
+            |width, height, rgba| pixmaps.upload(&argb_of(width, height, rgba)?, width, height);
+        let square = send(cover.width, cover.height, &cover.rgba)?;
+        let wide = &cover.backdrop;
+        let Some(backdrop) = send(wide.width, wide.height, &wide.rgba) else {
+            pixmaps.release(square);
+            return None;
+        };
+        Some(CoverTextures {
+            art_url: art_url.to_owned(),
+            square,
+            backdrop,
+        })
+    }
+
+    fn release(self, pixmaps: &mut impl Pixmaps) {
+        pixmaps.release(self.square);
+        pixmaps.release(self.backdrop);
+    }
 }
 
 /// How long after a wheel notch over the workspaces piece the next one steps
@@ -377,9 +411,8 @@ pub struct Island {
     icons: IconCache,
     /// The players the Media piece and page show (CEL-2-D).
     media: MediaState,
-    /// The covers uploaded for the players: bus name, the art url they
-    /// were decoded from and their texture.
-    covers: HashMap<String, (String, PixmapId)>,
+    /// The textures uploaded for the players' covers, by bus name.
+    covers: HashMap<String, CoverTextures>,
     scroll: ScrollRemainder,
     /// The bar's zone capsules, from the first layout handed over
     /// ([`Island::set_bar`]) on; `None` only between [`Island::new`] and it.
@@ -846,6 +879,7 @@ impl Island {
             self.reduced = on;
             self.capsule.set_reduced_motion(on);
             self.page.set_reduced_motion(on);
+            self.sheets.set_reduced_motion(on);
             if let Some(bar) = self.bar.as_mut() {
                 bar.set_reduced_motion(on);
             }
@@ -1128,10 +1162,6 @@ impl Island {
     /// after the frame's layout and paint.
     #[must_use]
     pub fn ambient_wait(&self, now: Instant) -> Option<Duration> {
-        // A sheet's body keeps the motion switch it opened with.
-        if self.reduced {
-            return None;
-        }
         let bar = self.bar.as_ref().and_then(|bar| bar.ambient_wait(now));
         let sheet = self
             .sheet_anchor(now)
@@ -2356,24 +2386,24 @@ impl Island {
         players: &[PlayerView],
         active: Option<&str>,
     ) -> bool {
-        self.covers.retain(|bus, (url, id)| {
-            let current = duty_on
-                && players
-                    .iter()
-                    .any(|p| p.bus_name == *bus && !p.art_url.is_empty() && p.art_url == *url);
-            if !current {
-                pixmaps.release(*id);
-            }
-            current
+        let stale = self.covers.extract_if(|bus, held| {
+            !(duty_on
+                && players.iter().any(|p| {
+                    p.bus_name == *bus && !p.art_url.is_empty() && p.art_url == held.art_url
+                }))
         });
-        let mut next = MediaState {
+        for (_, held) in stale {
+            held.release(pixmaps);
+        }
+        let next = MediaState {
             players: players.to_vec(),
             active: active.map(str::to_owned),
             cover: None,
+            backdrop: None,
             duty_on,
             unavailable: duty_on && self.media.unavailable,
         };
-        next.cover = self.cover_of(&next);
+        let next = self.with_cover(next);
         self.replace_media(next)
     }
 
@@ -2393,8 +2423,9 @@ impl Island {
     /// Takes the decoded `cover` of the player `bus_name` whose art was
     /// `art_url` (`None`: the art could not be decoded). A cover for a
     /// player that is gone, or for art it no longer names, is dropped.
-    /// Uploads to `pixmaps`, releasing the previous texture. Returns
-    /// whether a frame is worth drawing, as [`Island::set_media`] does.
+    /// Uploads both its pictures to `pixmaps`, releasing the previous
+    /// textures. Returns whether a frame is worth drawing, as
+    /// [`Island::set_media`] does.
     pub fn set_media_cover(
         &mut self,
         pixmaps: &mut impl Pixmaps,
@@ -2412,36 +2443,35 @@ impl Island {
             return false;
         }
         // The loop repeats every cover of the snapshot at each players event
-        // (about once a second while anything plays): a texture already held
-        // for this art is kept, not uploaded again.
+        // (about once a second while anything plays): textures already held
+        // for this art are kept, not uploaded again.
         if cover.is_some()
             && self
                 .covers
                 .get(bus_name)
-                .is_some_and(|(url, _)| url == art_url)
+                .is_some_and(|held| held.art_url == art_url)
         {
             return false;
         }
-        if let Some((_, old)) = self.covers.remove(bus_name) {
-            pixmaps.release(old);
+        if let Some(old) = self.covers.remove(bus_name) {
+            old.release(pixmaps);
         }
-        let uploaded = cover.and_then(|c| {
-            let argb = argb_of(c)?;
-            pixmaps.upload(&argb, c.width, c.height)
-        });
-        if let Some(id) = uploaded {
-            self.covers
-                .insert(bus_name.to_owned(), (art_url.to_owned(), id));
+        if let Some(held) = cover.and_then(|c| CoverTextures::upload(pixmaps, art_url, c)) {
+            self.covers.insert(bus_name.to_owned(), held);
         }
-        let mut next = self.media.clone();
-        next.cover = self.cover_of(&next);
+        let next = self.with_cover(self.media.clone());
         self.replace_media(next)
     }
 
-    /// The texture of `state`'s shown player's cover.
-    fn cover_of(&self, state: &MediaState) -> Option<PixmapId> {
-        let bus = &state.shown()?.bus_name;
-        self.covers.get(bus).map(|(_, id)| *id)
+    /// `state` with the textures of its shown player's cover, if held.
+    fn with_cover(&self, mut state: MediaState) -> MediaState {
+        let held = state
+            .shown()
+            .and_then(|shown| self.covers.get(&shown.bus_name));
+        let (cover, backdrop) = held.map(|h| (h.square, h.backdrop)).unzip();
+        state.cover = cover;
+        state.backdrop = backdrop;
+        state
     }
 
     /// Becomes `next`; whether a frame is worth drawing.
@@ -2464,9 +2494,10 @@ impl Island {
 
     /// Gives every cover texture back to `pixmaps`.
     fn release_covers(&mut self, pixmaps: &mut impl Pixmaps) {
-        for (_, (_, id)) in self.covers.drain() {
-            pixmaps.release(id);
+        for (_, held) in self.covers.drain() {
+            held.release(pixmaps);
         }
+        self.media.backdrop = None;
         if self.media.cover.take().is_some() {
             self.invalidate_bar();
             self.stale = true;
@@ -5219,6 +5250,8 @@ mod tests {
 
     // Media (CEL-2-D).
 
+    use crate::media::cover::Pixels;
+
     /// Hands out ids from 1 and remembers what it was asked.
     #[derive(Default)]
     struct FakePixmaps {
@@ -5258,11 +5291,17 @@ mod tests {
         }
     }
 
+    /// A 2 by 2 cover of `rgba` whose backdrop is 3 by 2.
     fn cover(rgba: [u8; 4]) -> Cover {
         Cover {
             width: 2,
             height: 2,
             rgba: rgba.repeat(4),
+            backdrop: Pixels {
+                width: 3,
+                height: 2,
+                rgba: rgba.repeat(6),
+            },
         }
     }
 
@@ -5411,16 +5450,20 @@ mod tests {
         ];
         let bus = players[0].bus_name.clone();
         island.set_media(&mut px, true, &players, Some(&bus));
-        assert!(island.media.cover.is_none());
-        // RGBA in, ARGB out.
+        assert!(island.media.cover.is_none() && island.media.backdrop.is_none());
+        // RGBA in, ARGB out: the square one, then the backdrop.
         island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&cover([1, 2, 3, 255])));
-        assert_eq!(px.uploads.len(), 1);
+        assert_eq!(px.uploads.len(), 2);
         assert_eq!(px.uploads[0].0[..4], [255, 1, 2, 3]);
         assert_eq!((px.uploads[0].1, px.uploads[0].2), (2, 2));
-        assert_eq!(island.media.cover, Some(PixmapId(1)));
-        // The same position update keeps the texture.
+        assert_eq!(px.uploads[1].0, [255, 1, 2, 3].repeat(6));
+        assert_eq!((px.uploads[1].1, px.uploads[1].2), (3, 2));
+        let drawn = |island: &Island| (island.media.cover, island.media.backdrop);
+        let first = (Some(PixmapId(1)), Some(PixmapId(2)));
+        assert_eq!(drawn(&island), first);
+        // The same position update keeps the textures.
         island.set_media(&mut px, true, &players, Some(&bus));
-        assert_eq!(island.media.cover, Some(PixmapId(1)));
+        assert_eq!(drawn(&island), first);
         assert!(px.released.is_empty());
         // A cover for art the player no longer names, or for a stranger, is
         // dropped before it costs a texture.
@@ -5431,17 +5474,17 @@ mod tests {
             "file:///a.png",
             Some(&cover([0; 4]))
         ));
-        assert_eq!(px.uploads.len(), 1);
+        assert_eq!(px.uploads.len(), 2);
         // Another player's cover is kept for later but not drawn.
         let other = players[1].bus_name.clone();
         island.set_media_cover(&mut px, &other, "file:///b.png", Some(&cover([9; 4])));
-        assert_eq!(island.media.cover, Some(PixmapId(1)));
-        // The art changes: the old texture goes at once.
+        assert_eq!(drawn(&island), first);
+        // The art changes: the old textures go at once.
         let mut next = players.clone();
         next[0].art_url = "file:///c.png".to_owned();
         island.set_media(&mut px, true, &next, Some(&bus));
-        assert_eq!(px.released, [PixmapId(1)]);
-        assert!(island.media.cover.is_none());
+        assert_eq!(px.released, [PixmapId(1), PixmapId(2)]);
+        assert_eq!(drawn(&island), (None, None));
         // A refused decode (None) leaves no cover; a cover is held until its
         // art changes.
         island.set_media_cover(&mut px, &bus, "file:///c.png", None);
@@ -5452,14 +5495,17 @@ mod tests {
         let uploads = px.uploads.len();
         assert!(!island.set_media_cover(&mut px, &bus, "file:///c.png", Some(&cover([6; 4]))));
         assert_eq!((island.media.cover, px.uploads.len()), (id, uploads));
-        // A player that leaves releases its texture; the duty off, the rest.
+        // A player that leaves releases its textures; the duty off, the rest.
         island.set_media(&mut px, true, &next[..1], Some(&bus));
-        assert!(px.released.contains(&PixmapId(2)));
+        assert!(px.released.contains(&PixmapId(3)) && px.released.contains(&PixmapId(4)));
         let live = island.media.cover.expect("cover");
         assert_eq!(Some(live), id);
+        let wide = island.media.backdrop.expect("backdrop");
         island.set_media(&mut px, false, &[], None);
-        assert!(px.released.contains(&live));
-        assert!(island.covers.is_empty() && island.media.cover.is_none());
+        assert!(px.released.contains(&live) && px.released.contains(&wide));
+        assert!(island.covers.is_empty());
+        assert_eq!(drawn(&island), (None, None));
+        assert_eq!(px.released.len(), px.uploads.len(), "each released once");
     }
 
     #[test]
@@ -5473,9 +5519,23 @@ mod tests {
             width: 4,
             height: 4,
             rgba: vec![0; 10],
+            ..cover([0; 4])
         };
         assert!(!island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&short)));
         assert!(px.uploads.is_empty());
+        // A backdrop that does not fit its size takes the square one back.
+        let torn = Cover {
+            backdrop: Pixels {
+                width: 4,
+                height: 4,
+                rgba: vec![0; 10],
+            },
+            ..cover([0; 4])
+        };
+        assert!(!island.set_media_cover(&mut px, &bus, "file:///a.png", Some(&torn)));
+        assert_eq!(px.released.len(), px.uploads.len(), "none is leaked");
+        assert!(island.covers.is_empty());
+        px = FakePixmaps::default();
         // The bar draws the cover: at rest it asks for a frame, and only
         // the bar's views are rebuilt.
         island.stale = false;
@@ -5510,7 +5570,7 @@ mod tests {
                 island.set_media_cover(&mut px, name, url, Some(c));
             }
         }
-        assert_eq!(px.uploads.len(), 2, "one upload per cover");
+        assert_eq!(px.uploads.len(), 4, "two uploads per cover");
         assert!(px.released.is_empty());
     }
 
@@ -6908,6 +6968,7 @@ mod tests {
 
     mod drop;
     mod lent;
+    mod media_card;
     mod mission;
     mod notice_card;
     mod now_bar;

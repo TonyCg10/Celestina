@@ -47,6 +47,16 @@ pub enum ViewKind {
         size: (u32, u32),
         radius: f32,
     },
+    /// A linear gradient over the node's rect, its corners rounded by
+    /// `radius`: each stop is an offset along `axis` (0..=1, in order), a
+    /// role and the share of that role's alpha it keeps. At most eight stops
+    /// are drawn; fewer than two paint nothing. It measures nothing: the view
+    /// sizes the node.
+    Shade {
+        axis: ShadeAxis,
+        stops: Vec<(f32, Role, f32)>,
+        radius: f32,
+    },
     /// A single-line text field. Its text, cursor and selection live in the
     /// node's [`crate::Field`] (read through `Tree::field`), which a view
     /// never describes: it survives every update that keeps the node's key
@@ -74,6 +84,16 @@ pub enum ViewKind {
         style: TextStyle,
         playing: bool,
     },
+}
+
+/// The line a [`ViewKind::Shade`] runs along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadeAxis {
+    /// From the top edge to the bottom one.
+    Down,
+    /// Towards the bottom right at 135 degrees, as a CSS gradient of that
+    /// angle: the corners are its two ends.
+    Diagonal,
 }
 
 /// What [`ViewKind::Waves`] draws.
@@ -461,6 +481,19 @@ pub fn icon(key: Key, name: &'static str, size: f32) -> View {
 /// An uploaded pixmap at `alpha`; size it with `.size(w, h)`.
 pub fn image(key: Key, id: PixmapId, alpha: f32) -> View {
     View::new(key, ViewKind::Image { id, alpha })
+}
+
+/// A gradient of `stops` along `axis`, its corners rounded by `radius`
+/// ([`ViewKind::Shade`]); size the node with `.size(w, h)`.
+pub fn shade(key: Key, axis: ShadeAxis, stops: Vec<(f32, Role, f32)>, radius: f32) -> View {
+    View::new(
+        key,
+        ViewKind::Shade {
+            axis,
+            stops,
+            radius,
+        },
+    )
 }
 
 /// An uploaded picture of `size` px covering the node, its corners rounded

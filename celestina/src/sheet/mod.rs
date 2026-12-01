@@ -496,6 +496,24 @@ impl Sheets {
         open.chain(leaving)
     }
 
+    /// Switches reduced motion in every page body held, the queued one's
+    /// too: their waves and marquees stop, or run again.
+    pub fn set_reduced_motion(&mut self, on: bool) {
+        let queued = match &mut self.queued {
+            Some(Next::Sheet(request)) => Some(&mut request.body),
+            _ => None,
+        };
+        let open = self.open.as_mut().into_iter().flat_map(|o| {
+            std::iter::once(&mut o.body).chain(o.old.as_mut().map(|old| &mut old.body))
+        });
+        let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
+        for body in open.chain(leaving).chain(queued) {
+            if let Some(page) = body.page_body_mut() {
+                page.parts().0.set_reduced_motion(on);
+            }
+        }
+    }
+
     /// The open tray overflow body (not closing), when the sheet is one.
     pub fn tray_overflow_body_mut(&mut self) -> Option<&mut TrayOverflowBody> {
         self.open

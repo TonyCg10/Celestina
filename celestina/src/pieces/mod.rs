@@ -1048,6 +1048,7 @@ pub(crate) mod tests_support {
             players,
             active,
             cover: None,
+            backdrop: None,
             duty_on: true,
             unavailable: false,
         }
