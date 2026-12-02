@@ -11,7 +11,8 @@
   `log-out` and `moon` (`STYLE-ICONS-1`), then `rotate-ccw-clock`,
   `arrow-down-a-z`, `globe` and `calculator` (`STYLE-ICONS-2`), then the filled
   play, pause and skip glyphs of the shell's media controls (`STYLE-ICONS-3`), then `camera`, `crop`, `pipette`,
-  `ruler` and `video` for the capture menu (`STYLE-ICONS-4`), then `loader-circle` and `smile` (`STYLE-ICONS-6`)
+  `ruler` and `video` for the capture menu (`STYLE-ICONS-4`), then `loader-circle` and `smile` (`STYLE-ICONS-6`),
+  then `plane` for the network sheet's airplane mode (`STYLE-ICONS-5`)
 - **Author validation:** previous real-session review exists, with focused
   follow-ups pending in [VALIDATION.md](VALIDATION.md)
 

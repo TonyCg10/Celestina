@@ -105,6 +105,7 @@
     <file alias="paintbrush.svg">icons/paintbrush.svg</file>
     <file alias="pencil.svg">icons/pencil.svg</file>
     <file alias="pin.svg">icons/pin.svg</file>
+    <file alias="plane.svg">icons/plane.svg</file>
     <file alias="printer.svg">icons/printer.svg</file>
     <file alias="rotate-ccw.svg">icons/rotate-ccw.svg</file>
     <file alias="rotate-ccw-clock.svg">icons/rotate-ccw-clock.svg</file>

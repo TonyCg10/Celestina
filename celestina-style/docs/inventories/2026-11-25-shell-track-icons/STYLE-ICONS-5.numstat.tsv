@@ -1,0 +1,29 @@
+# STYLE-ICONS-5 exact change inventory
+
+Base revision	9b90e2cd31e6ac203dc9c35ab623b19a8227d0fc
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/docs/evidence/2026-12-01-plane-icon.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-5.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/plane.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	8f272b52095579a9fb28bf9a4257eca0810799583972de47a009db251c073edc	celestina-style/CMakeLists.txt
+1	0	781664c04be99790c18c079f0c7b28fe719eb032d33c8598c165d8beb688f783	celestina-style/CelestinaIcons.qml
+2	1	aec69fdc18d4cbb5479f25c2acec64f4acfe262ab723813ca8458ad0860c6af3	celestina-style/ROADMAP.md
+2	1	128fd3ed5b325da4f1c65e398b8a744d9878e293f29de7c258de15e7c66b43ae	celestina-style/STATUS.md
+46	0	d57d4e4f2be9a23489f4a8b6a8d1abd5ad787e63f2bc9dc630564546985c6ddb	celestina-style/docs/evidence/2026-12-01-plane-icon.md
+29	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-5.numstat.tsv
+6	1	306758677bac616ddc86aaa774bfb65ddf3cad54591bb51757ee0d0214c70f9e	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+1	0	d76d27f82a63b0086b19cf8255be33e59b3738487d5ac2f86b1cb3bcc426cfe2	celestina-style/icons.qrc
+13	0	e54ba5fac3aa04e87771a07980a1645daf7ab7bce1e9ca63d4efd81d0f0a68a9	celestina-style/icons/plane.svg
+2	1	1c20cc76d4e17dd3dc852619898989ea0645d00456b91fa20e925de3d1dabecd	celestina-style/scripts/sync-lucide-icons.sh
+1	1	323bb6899b0d3515708dce118f57e13ea7f4ea7c611999ffdb32f7c12ce254a0	celestina-style/tests/tst_iconcatalog.qml

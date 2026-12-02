@@ -35,7 +35,8 @@ icons=(
     media-skip-back-fill:skip-back media-skip-forward-fill:skip-forward
     camera:camera crop:crop pipette:pipette ruler:ruler video:video
     media-volume-muted:volume-x monitor:monitor music:music
-    paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plus:plus printer:printer
+    paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plane:plane plus:plus
+    printer:printer
     rotate-ccw:rotate-ccw scissors:scissors search:search settings:sliders-horizontal
     share-2:share-2 smile:smile star:star star-outline:star symlink:link-2
     system-tray:inbox terminal:terminal

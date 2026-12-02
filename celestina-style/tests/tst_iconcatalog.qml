@@ -54,7 +54,7 @@ TestCase {
         // every consumer of it unable to lower anything.
         for (const name of ["wifi", "bluetooth", "cpu", "memory-stick", "mic", "mic-off",
                             "bell", "bell-off", "power", "sun", "gauge", "leaf", "zap",
-                            "toolbox", "system-tray", "pin", "eye", "eye-off",
+                            "toolbox", "system-tray", "pin", "plane", "eye", "eye-off",
                             "plus", "minus", "calendar", "lock", "log-out", "moon",
                             "rotate-ccw-clock", "arrow-down-a-z", "globe", "calculator",
                             "media-play-fill", "media-pause-fill",

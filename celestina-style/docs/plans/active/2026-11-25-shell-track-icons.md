@@ -16,7 +16,9 @@
   the author approved the Now Bar preview and design, whose media controls need
   four filled glyphs (`STYLE-ICONS-3`); on 2026-12-01 the author chose variant A
   of the capture menu preview, whose piece and rows need five glyphs
-  (`STYLE-ICONS-4`)
+  (`STYLE-ICONS-4`); on 2026-12-01 too, the author chose
+  variant B of the network and Bluetooth preview, whose airplane mode needs one
+  glyph (`STYLE-ICONS-5`)
 - **Scope:** celestina-style
 - **Implementation checkpoint:** STYLE-T1
 - **Author-validation checkpoint:** none (the shell's entries carry the live rows)
@@ -41,6 +43,8 @@ and `CelestinaIcons.qml`, and named in `tests/tst_iconcatalog.qml`.
   `fill="#fff"`.
 - `STYLE-ICONS-4`: `camera`, `crop`, `pipette`, `ruler` and `video` from Lucide,
   with the catalogue's colour and stroke recipe (`#fff`, 2.5).
+- `STYLE-ICONS-5`: `plane` from Lucide, with the catalogue's colour and stroke
+  recipe (`#fff`, 2.5).
 - `STYLE-CORNER-1`: the named exception of `DESIGN.md` for the shell's
   corner of minimized windows (blur-only glass, no tint). It changes no code,
   token or glyph.
@@ -74,5 +78,6 @@ author ends the tracks.
 | STYLE-ICONS-3 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-3.numstat.tsv) | 14 files, +170/-7 | Add the filled play, pause and skip glyphs for the shell's media controls | [evidence](../../evidence/2026-11-30-media-fill-icons.md) | None |
 | STYLE-ICONS-4 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-4.numstat.tsv) | 15 files, +191/-5 | Add the camera, crop, pipette, ruler and video glyphs for the shell's capture menu | [evidence](../../evidence/2026-12-01-capture-icons.md) | None |
 | STYLE-ICONS-6 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-6.numstat.tsv) | 12 files, +125/-5 | Add the loader-circle and smile glyphs for the launcher's file search and emoji mode | [evidence](../../evidence/2026-12-01-launcher-search-icons.md) | None |
+| STYLE-ICONS-5 | `celestina-style:` | done | [inventory](../../inventories/2026-11-25-shell-track-icons/STYLE-ICONS-5.numstat.tsv) | 11 files, +104/-5 | Add the plane glyph for the airplane mode of the shell's network sheet | [evidence](../../evidence/2026-12-01-plane-icon.md) | None |
 
 This plan records intent; it grants no authority.

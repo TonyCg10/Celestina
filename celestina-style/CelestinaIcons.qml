@@ -112,6 +112,7 @@ QtObject {
         "pencil": true,
         "phone": true,
         "pin": true,
+        "plane": true,
         "plus": true,
         "power": true,
         "printer": true,

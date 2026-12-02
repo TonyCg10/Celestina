@@ -174,6 +174,7 @@ qt_add_qml_module(celestina-style
         icons/paintbrush.svg
         icons/pencil.svg
         icons/pin.svg
+        icons/plane.svg
         icons/printer.svg
         icons/rotate-ccw.svg
         icons/rotate-ccw-clock.svg
