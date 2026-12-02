@@ -364,9 +364,69 @@ pub const NM_HOME_SSID: &str = "HomeNet";
 pub const NM_OPEN_SSID: &str = "CafeOpen";
 pub const NM_HOME_ADDRESS: &str = "192.168.1.20";
 
+/// One saved profile the fake NetworkManager holds. It keeps the SSID the
+/// client matches rows by, never a secret.
+struct NmSaved {
+    path: String,
+    id: String,
+    uuid: String,
+    ssid: Vec<u8>,
+}
+
+/// What the NetworkManager objects share: the saved profiles and which of
+/// them the radio is on.
+struct NmState {
+    profiles: Vec<NmSaved>,
+    /// The path of the profile the active connection carries.
+    active: Option<String>,
+    next_profile: u32,
+}
+
+type NmShared = Arc<Mutex<NmState>>;
+
+fn nm_lock(state: &NmShared) -> std::sync::MutexGuard<'_, NmState> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl NmState {
+    fn home() -> Self {
+        Self {
+            profiles: vec![NmSaved {
+                path: NM_PROFILE_PATH.to_owned(),
+                id: NM_HOME_SSID.to_owned(),
+                uuid: "0b1e57a5-0000-4000-8000-000000000001".to_owned(),
+                ssid: NM_HOME_SSID.as_bytes().to_vec(),
+            }],
+            active: Some(NM_PROFILE_PATH.to_owned()),
+            next_profile: 2,
+        }
+    }
+
+    fn active_path(&self) -> OwnedObjectPath {
+        path(if self.active.is_some() {
+            NM_ACTIVE_PATH
+        } else {
+            "/"
+        })
+    }
+}
+
 struct NmManager {
     calls: Calls,
+    state: NmShared,
     wireless_enabled: bool,
+    connectivity: u32,
+    check_uri: String,
+}
+
+/// A text value of a settings section, borrowed (a secret is never copied).
+fn setting_str<'a>(
+    settings: &'a HashMap<String, HashMap<String, OwnedValue>>,
+    section: &str,
+    key: &str,
+) -> Option<&'a str> {
+    let value: &Value<'_> = settings.get(section)?.get(key)?;
+    <&str>::try_from(value).ok()
 }
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager")]
@@ -392,26 +452,76 @@ impl NmManager {
             .record(format!("nm:DeactivateConnection({active_connection})"));
     }
 
-    /// Recorded without its settings (they may hold a passphrase) and
-    /// refused: the fake never creates a profile.
+    /// Creates a profile from the settings, makes it the active one and
+    /// records two flags, `hidden` and whether a secret came along. The
+    /// record never carries the settings (a passphrase, the SSID), and the
+    /// passphrase is read in place and not kept.
     #[zbus(name = "AddAndActivateConnection2")]
-    fn add_and_activate_connection2(
+    async fn add_and_activate_connection2(
         &self,
-        _connection: HashMap<String, HashMap<String, OwnedValue>>,
-        device: ObjectPath<'_>,
-        specific_object: ObjectPath<'_>,
+        connection: HashMap<String, HashMap<String, OwnedValue>>,
+        _device: ObjectPath<'_>,
+        _specific_object: ObjectPath<'_>,
         _options: HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
     ) -> fdo::Result<(
         OwnedObjectPath,
         OwnedObjectPath,
         HashMap<String, OwnedValue>,
     )> {
+        let hidden = connection
+            .get("802-11-wireless")
+            .and_then(|s| s.get("hidden"))
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false);
+        let secret = ["psk", "wep-key0"].iter().any(|key| {
+            setting_str(&connection, "802-11-wireless-security", key).is_some_and(|s| !s.is_empty())
+        });
         self.calls.record(format!(
-            "nm:AddAndActivateConnection2({device},{specific_object})"
+            "nm:AddAndActivate(hidden={hidden},secret={})",
+            if secret { "yes" } else { "no" }
         ));
-        Err(fdo::Error::NotSupported(
-            "the fake NetworkManager creates no profile".to_owned(),
-        ))
+        let ssid = connection
+            .get("802-11-wireless")
+            .and_then(|s| s.get("ssid"))
+            .and_then(|v| <Vec<u8>>::try_from(v.clone()).ok())
+            .unwrap_or_default();
+        let id = setting_str(&connection, "connection", "id").map_or_else(
+            || String::from_utf8_lossy(&ssid).into_owned(),
+            str::to_owned,
+        );
+        let saved = {
+            let mut state = nm_lock(&self.state);
+            let number = state.next_profile;
+            state.next_profile += 1;
+            let saved = NmSaved {
+                path: format!("{NM_SETTINGS_PATH}/{number}"),
+                id,
+                uuid: format!("0b1e57a5-0000-4000-8000-{number:012}"),
+                ssid,
+            };
+            let at = saved.path.clone();
+            state.profiles.push(saved);
+            state.active = Some(at.clone());
+            at
+        };
+        drop(connection);
+        server
+            .at(
+                saved.as_str(),
+                NmProfile {
+                    calls: self.calls.clone(),
+                    state: Arc::clone(&self.state),
+                    path: saved.clone(),
+                },
+            )
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        self.active_connections_changed(&emitter)
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        Ok((path(&saved), path(NM_ACTIVE_PATH), HashMap::new()))
     }
 
     #[zbus(property)]
@@ -427,49 +537,120 @@ impl NmManager {
 
     #[zbus(property)]
     fn active_connections(&self) -> Vec<OwnedObjectPath> {
-        vec![path(NM_ACTIVE_PATH)]
+        let state = nm_lock(&self.state);
+        if state.active.is_some() {
+            vec![path(NM_ACTIVE_PATH)]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// NM_CONNECTIVITY_*: 0 unknown, 1 none, 2 portal, 3 limited, 4 full.
+    #[zbus(property)]
+    fn connectivity(&self) -> u32 {
+        self.connectivity
+    }
+
+    #[zbus(property)]
+    fn connectivity_check_uri(&self) -> String {
+        self.check_uri.clone()
     }
 }
 
-struct NmSettings;
+struct NmSettings {
+    state: NmShared,
+}
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl NmSettings {
     fn list_connections(&self) -> Vec<OwnedObjectPath> {
-        vec![path(NM_PROFILE_PATH)]
+        nm_lock(&self.state)
+            .profiles
+            .iter()
+            .map(|p| path(&p.path))
+            .collect()
     }
 }
 
 struct NmProfile {
     calls: Calls,
+    state: NmShared,
+    path: String,
 }
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl NmProfile {
     /// The profile's settings, without a secret section.
-    fn get_settings(&self) -> HashMap<String, HashMap<String, OwnedValue>> {
-        HashMap::from([
+    fn get_settings(&self) -> fdo::Result<HashMap<String, HashMap<String, OwnedValue>>> {
+        let state = nm_lock(&self.state);
+        let saved = state
+            .profiles
+            .iter()
+            .find(|p| p.path == self.path)
+            .ok_or_else(|| fdo::Error::UnknownObject("the profile is gone".to_owned()))?;
+        Ok(HashMap::from([
             (
                 "connection".to_owned(),
                 props(vec![
-                    ("id", Value::from(NM_HOME_SSID)),
+                    ("id", Value::from(saved.id.as_str())),
                     ("type", Value::from("802-11-wireless")),
-                    ("uuid", Value::from("0b1e57a5-0000-4000-8000-000000000001")),
+                    ("uuid", Value::from(saved.uuid.as_str())),
                 ]),
             ),
             (
                 "802-11-wireless".to_owned(),
-                props(vec![("ssid", Value::from(NM_HOME_SSID.as_bytes()))]),
+                props(vec![("ssid", Value::from(saved.ssid.as_slice()))]),
             ),
-        ])
+        ]))
     }
 
-    fn delete(&self) {
-        self.calls.record(format!("nm:Delete({NM_PROFILE_PATH})"));
+    /// Persists a volatile profile (the join follower calls it once the
+    /// network is reached); the fake only records it.
+    fn save(&self) {
+        self.calls.record(format!("nm:Save({})", self.path));
+    }
+
+    async fn delete(&self, #[zbus(object_server)] server: &zbus::ObjectServer) -> fdo::Result<()> {
+        let was_active = {
+            let mut state = nm_lock(&self.state);
+            let before = state.profiles.len();
+            state.profiles.retain(|p| p.path != self.path);
+            if state.profiles.len() == before {
+                return Err(fdo::Error::UnknownObject("the profile is gone".to_owned()));
+            }
+            let was_active = state.active.as_deref() == Some(self.path.as_str());
+            if was_active {
+                state.active = None;
+            }
+            was_active
+        };
+        self.calls.record(format!("nm:Delete({})", self.path));
+        if was_active {
+            // The link went with its profile: say so, as every other path
+            // that changes the active connection does.
+            let failed = |e: zbus::Error| fdo::Error::Failed(e.to_string());
+            let manager = server
+                .interface::<_, NmManager>(NM_PATH)
+                .await
+                .map_err(failed)?;
+            manager
+                .get()
+                .await
+                .active_connections_changed(manager.signal_emitter())
+                .await
+                .map_err(failed)?;
+        }
+        server
+            .remove::<Self, _>(self.path.as_str())
+            .await
+            .map(drop)
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
     }
 }
 
-struct NmDevice;
+struct NmDevice {
+    state: NmShared,
+}
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
 impl NmDevice {
@@ -490,7 +671,7 @@ impl NmDevice {
 
     #[zbus(property)]
     fn active_connection(&self) -> OwnedObjectPath {
-        path(NM_ACTIVE_PATH)
+        nm_lock(&self.state).active_path()
     }
 
     #[zbus(property, name = "Ip4Config")]
@@ -499,12 +680,35 @@ impl NmDevice {
     }
 }
 
-struct NmWireless;
+struct NmWireless {
+    calls: Calls,
+    /// `LastScan`: milliseconds on NetworkManager's boot clock; each scan
+    /// request moves it forward.
+    last_scan: i64,
+}
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Device.Wireless")]
 impl NmWireless {
     fn get_all_access_points(&self) -> Vec<OwnedObjectPath> {
         vec![path(NM_AP_HOME_PATH), path(NM_AP_OPEN_PATH)]
+    }
+
+    async fn request_scan(
+        &mut self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        self.calls
+            .record(format!("nm:RequestScan({NM_DEVICE_PATH})"));
+        self.last_scan += 1000;
+        self.last_scan_changed(&emitter)
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
+    #[zbus(property)]
+    fn last_scan(&self) -> i64 {
+        self.last_scan
     }
 }
 
@@ -543,13 +747,16 @@ impl NmAccessPoint {
     }
 }
 
-struct NmActive;
+struct NmActive {
+    state: NmShared,
+}
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
 impl NmActive {
     #[zbus(property)]
     fn connection(&self) -> OwnedObjectPath {
-        path(NM_PROFILE_PATH)
+        let state = nm_lock(&self.state);
+        path(state.active.as_deref().unwrap_or("/"))
     }
 
     #[zbus(property)]
@@ -559,7 +766,13 @@ impl NmActive {
 
     #[zbus(property)]
     fn id(&self) -> String {
-        NM_HOME_SSID.to_owned()
+        let state = nm_lock(&self.state);
+        state
+            .profiles
+            .iter()
+            .find(|p| state.active.as_deref() == Some(p.path.as_str()))
+            .map(|p| p.id.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -857,24 +1070,49 @@ impl FakeSystem {
 
         let nm = if services.network_manager {
             let connection = connect(&[NM_NAME])?;
+            let state: NmShared = Arc::new(Mutex::new(NmState::home()));
             serve(
                 &connection,
                 NM_PATH,
                 NmManager {
                     calls: calls.clone(),
+                    state: Arc::clone(&state),
                     wireless_enabled: true,
+                    connectivity: 4, // NM_CONNECTIVITY_FULL
+                    check_uri: String::new(),
                 },
             )?;
-            serve(&connection, NM_SETTINGS_PATH, NmSettings)?;
+            serve(
+                &connection,
+                NM_SETTINGS_PATH,
+                NmSettings {
+                    state: Arc::clone(&state),
+                },
+            )?;
             serve(
                 &connection,
                 NM_PROFILE_PATH,
                 NmProfile {
                     calls: calls.clone(),
+                    state: Arc::clone(&state),
+                    path: NM_PROFILE_PATH.to_owned(),
                 },
             )?;
-            serve(&connection, NM_DEVICE_PATH, NmDevice)?;
-            serve(&connection, NM_DEVICE_PATH, NmWireless)?;
+            serve(
+                &connection,
+                NM_DEVICE_PATH,
+                NmDevice {
+                    state: Arc::clone(&state),
+                },
+            )?;
+            serve(
+                &connection,
+                NM_DEVICE_PATH,
+                NmWireless {
+                    calls: calls.clone(),
+                    last_scan: 1000,
+                },
+            )?;
             serve(
                 &connection,
                 NM_AP_HOME_PATH,
@@ -895,7 +1133,7 @@ impl FakeSystem {
                     rsn_flags: 0,
                 },
             )?;
-            serve(&connection, NM_ACTIVE_PATH, NmActive)?;
+            serve(&connection, NM_ACTIVE_PATH, NmActive { state })?;
             serve(&connection, NM_IP4_PATH, NmIp4Config)?;
             Some(connection)
         } else {
@@ -1050,6 +1288,48 @@ impl FakeSystem {
         Ok(())
     }
 
+    /// Sets NetworkManager's `Connectivity` (any value: 0 unknown, 1 none,
+    /// 2 portal, 3 limited, 4 full are the real ones) and publishes
+    /// `PropertiesChanged`.
+    pub fn set_connectivity(&self, value: u32) -> Result<(), FakeError> {
+        let reference = self.nm_manager()?;
+        let mut manager = reference.get_mut();
+        manager.connectivity = value;
+        zbus::block_on(manager.connectivity_changed(reference.signal_emitter())).map_err(failed)
+    }
+
+    /// Sets NetworkManager's `ConnectivityCheckUri` and publishes
+    /// `PropertiesChanged`.
+    pub fn set_connectivity_check_uri(&self, uri: &str) -> Result<(), FakeError> {
+        let reference = self.nm_manager()?;
+        let mut manager = reference.get_mut();
+        manager.check_uri = uri.to_owned();
+        zbus::block_on(manager.connectivity_check_uri_changed(reference.signal_emitter()))
+            .map_err(failed)
+    }
+
+    /// Drops NetworkManager's active connection, as a link that went down:
+    /// the saved profile stays, nothing is active, and `ActiveConnections`
+    /// is published.
+    pub fn drop_active_connection(&self) -> Result<(), FakeError> {
+        let reference = self.nm_manager()?;
+        let manager = reference.get_mut();
+        nm_lock(&manager.state).active = None;
+        zbus::block_on(manager.active_connections_changed(reference.signal_emitter()))
+            .map_err(failed)
+    }
+
+    fn nm_manager(
+        &self,
+    ) -> Result<zbus::blocking::object_server::InterfaceRef<NmManager>, FakeError> {
+        self.nm
+            .as_ref()
+            .ok_or_else(|| failed("no NetworkManager"))?
+            .object_server()
+            .interface::<_, NmManager>(NM_PATH)
+            .map_err(failed)
+    }
+
     /// Whether NetworkManager's `WirelessEnabled` is on now.
     pub fn wireless_enabled(&self) -> Result<bool, FakeError> {
         let connection = self
@@ -1062,5 +1342,249 @@ impl FakeSystem {
             .map_err(failed)?;
         let enabled = reference.get().wireless_enabled;
         Ok(enabled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zbus::blocking::Proxy;
+
+    const PASSPHRASE: &str = "correct-horse-battery-staple";
+    const SECRET_SSID: &str = "SecretSsidNet";
+
+    fn system(name: &str) -> Option<FakeSystem> {
+        match FakeSystem::start(name, Services::all()) {
+            Ok(system) => Some(system),
+            Err(FakeError::DaemonMissing) => {
+                eprintln!("dbus-daemon is not installed: the fake bus test is skipped");
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    fn client(system: &FakeSystem) -> Connection {
+        match Builder::address(system.address()).and_then(Builder::build) {
+            Ok(connection) => connection,
+            Err(error) => panic!("cannot connect to the fake bus: {error}"),
+        }
+    }
+
+    fn nm_proxy<'a>(connection: &Connection, at: &'a str, interface: &'a str) -> Proxy<'a> {
+        // No property cache: a test reads a value again after it changed.
+        let built = zbus::blocking::proxy::Builder::new(connection)
+            .destination(NM_NAME)
+            .and_then(|b| b.path(at))
+            .and_then(|b| b.interface(interface))
+            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            .and_then(|b| b.build());
+        match built {
+            Ok(proxy) => proxy,
+            Err(error) => panic!("cannot build a proxy: {error}"),
+        }
+    }
+
+    /// The reply of `AddAndActivateConnection2`: profile, active connection.
+    type Added = (OwnedObjectPath, OwnedObjectPath);
+
+    fn join(
+        connection: &Connection,
+        ssid: &str,
+        hidden: bool,
+        passphrase: Option<&str>,
+    ) -> zbus::Result<Added> {
+        let mut settings: HashMap<&str, HashMap<&str, Value<'_>>> = HashMap::new();
+        settings.insert(
+            "connection",
+            HashMap::from([
+                ("id", Value::from(ssid)),
+                ("type", Value::from("802-11-wireless")),
+            ]),
+        );
+        let mut wireless = HashMap::from([
+            ("ssid", Value::from(ssid.as_bytes())),
+            ("mode", Value::from("infrastructure")),
+        ]);
+        if hidden {
+            wireless.insert("hidden", Value::from(true));
+        }
+        settings.insert("802-11-wireless", wireless);
+        if let Some(passphrase) = passphrase {
+            settings.insert(
+                "802-11-wireless-security",
+                HashMap::from([
+                    ("key-mgmt", Value::from("wpa-psk")),
+                    ("psk", Value::from(passphrase)),
+                ]),
+            );
+        }
+        let options: HashMap<&str, Value<'_>> =
+            HashMap::from([("persist", Value::from("volatile"))]);
+        let ap = if hidden { "/" } else { NM_AP_OPEN_PATH };
+        let (profile, active, _): (
+            OwnedObjectPath,
+            OwnedObjectPath,
+            HashMap<String, OwnedValue>,
+        ) = nm_proxy(connection, NM_PATH, NM_NAME).call(
+            "AddAndActivateConnection2",
+            &(
+                settings,
+                ObjectPath::try_from(NM_DEVICE_PATH)?,
+                ObjectPath::try_from(ap)?,
+                options,
+            ),
+        )?;
+        Ok((profile, active))
+    }
+
+    fn profiles(connection: &Connection) -> Vec<OwnedObjectPath> {
+        match nm_proxy(
+            connection,
+            NM_SETTINGS_PATH,
+            "org.freedesktop.NetworkManager.Settings",
+        )
+        .call("ListConnections", &())
+        {
+            Ok(list) => list,
+            Err(error) => panic!("ListConnections failed: {error}"),
+        }
+    }
+
+    #[test]
+    fn a_join_with_a_passphrase_is_recorded_as_a_flag_and_activates_the_network() {
+        let Some(system) = system("fake-join") else {
+            return;
+        };
+        let connection = client(&system);
+        let (profile, active) = match join(&connection, "CafeOpen", true, Some(PASSPHRASE)) {
+            Ok(added) => added,
+            Err(error) => panic!("the join failed: {error}"),
+        };
+        assert_eq!(
+            system.calls().all(),
+            vec!["nm:AddAndActivate(hidden=true,secret=yes)"]
+        );
+        assert_eq!(active.as_str(), NM_ACTIVE_PATH);
+        assert!(profiles(&connection).contains(&profile));
+        let link = nm_proxy(
+            &connection,
+            NM_ACTIVE_PATH,
+            "org.freedesktop.NetworkManager.Connection.Active",
+        );
+        let current: OwnedObjectPath = link.get_property("Connection").expect("Connection");
+        assert_eq!(current, profile);
+        assert_eq!(link.get_property::<u32>("State").expect("State"), 2);
+
+        // An open, visible join records the other two flags.
+        system.calls().clear();
+        if let Err(error) = join(&connection, "CafeOpen", false, None) {
+            panic!("the open join failed: {error}");
+        }
+        assert_eq!(
+            system.calls().all(),
+            vec!["nm:AddAndActivate(hidden=false,secret=no)"]
+        );
+    }
+
+    #[test]
+    fn the_record_of_a_join_holds_neither_the_passphrase_nor_the_ssid() {
+        let Some(system) = system("fake-join-secret") else {
+            return;
+        };
+        let connection = client(&system);
+        if let Err(error) = join(&connection, SECRET_SSID, false, Some(PASSPHRASE)) {
+            panic!("the join failed: {error}");
+        }
+        let text = system.calls().all().join("\n");
+        assert!(text.contains("secret=yes"));
+        assert!(!text.contains(PASSPHRASE));
+        assert!(!text.contains(SECRET_SSID));
+    }
+
+    #[test]
+    fn deleting_a_saved_profile_is_recorded_and_removes_it() {
+        let Some(system) = system("fake-delete") else {
+            return;
+        };
+        let connection = client(&system);
+        assert!(profiles(&connection)
+            .iter()
+            .any(|p| p.as_str() == NM_PROFILE_PATH));
+        let profile = nm_proxy(
+            &connection,
+            NM_PROFILE_PATH,
+            "org.freedesktop.NetworkManager.Settings.Connection",
+        );
+        if let Err(error) = profile.call::<_, _, ()>("Delete", &()) {
+            panic!("Delete failed: {error}");
+        }
+        assert_eq!(
+            system.calls().all(),
+            vec![format!("nm:Delete({NM_PROFILE_PATH})")]
+        );
+        assert!(!profiles(&connection)
+            .iter()
+            .any(|p| p.as_str() == NM_PROFILE_PATH));
+        // The object is gone: a second call is refused.
+        assert!(profile.call::<_, _, ()>("Delete", &()).is_err());
+    }
+
+    #[test]
+    fn a_scan_request_is_recorded_and_moves_last_scan() {
+        let Some(system) = system("fake-scan") else {
+            return;
+        };
+        let connection = client(&system);
+        let wireless = nm_proxy(
+            &connection,
+            NM_DEVICE_PATH,
+            "org.freedesktop.NetworkManager.Device.Wireless",
+        );
+        let before: i64 = wireless.get_property("LastScan").expect("LastScan");
+        let options: HashMap<&str, Value<'_>> = HashMap::new();
+        if let Err(error) = wireless.call::<_, _, ()>("RequestScan", &(options,)) {
+            panic!("RequestScan failed: {error}");
+        }
+        assert_eq!(
+            system.calls().all(),
+            vec![format!("nm:RequestScan({NM_DEVICE_PATH})")]
+        );
+        let after: i64 = wireless.get_property("LastScan").expect("LastScan");
+        assert!(after > before);
+    }
+
+    #[test]
+    fn connectivity_and_its_check_uri_are_served_and_settable() {
+        let Some(system) = system("fake-connectivity") else {
+            return;
+        };
+        let connection = client(&system);
+        let manager = nm_proxy(&connection, NM_PATH, NM_NAME);
+        assert_eq!(
+            manager.get_property::<u32>("Connectivity").expect("read"),
+            4
+        );
+        assert_eq!(
+            manager
+                .get_property::<String>("ConnectivityCheckUri")
+                .expect("read"),
+            ""
+        );
+        system.set_connectivity(3).expect("set connectivity");
+        system
+            .set_connectivity_check_uri("http://check.invalid/")
+            .expect("set the uri");
+        assert_eq!(
+            manager.get_property::<u32>("Connectivity").expect("read"),
+            3
+        );
+        assert_eq!(
+            manager
+                .get_property::<String>("ConnectivityCheckUri")
+                .expect("read"),
+            "http://check.invalid/"
+        );
+        assert_eq!(system.calls().all(), Vec::<String>::new());
     }
 }

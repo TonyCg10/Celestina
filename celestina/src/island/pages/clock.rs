@@ -551,6 +551,7 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            step: None,
         })
     }
 
@@ -916,6 +917,7 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            step: None,
         });
         assert_eq!(
             text_of(&v, Key::named("clock-weather-place")),
@@ -950,6 +952,7 @@ mod tests {
             utc_offset: 0,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
+            step: None,
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
         })

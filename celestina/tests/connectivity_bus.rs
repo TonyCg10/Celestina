@@ -8,8 +8,14 @@
 //! tests hold one lock while they run. Without `dbus-daemon` they say so and
 //! pass.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use celestina::connectivity::{
+    ConnectivityEvent, ConnectivityHandle, HiddenName, JoinTarget, NetworkProvider, Providers,
+    SecretJoin, Timing,
+};
+use celestina_shell::connectivity::{Expected, Resolution, Service};
 
 use cuprita_core::bluetooth::Bluetooth;
 use cuprita_core::bluez::BluezBluetooth;
@@ -177,6 +183,128 @@ fn network_manager_calls_are_recorded_and_what_was_not_called_is_provable() {
     assert!(after.networks.is_empty());
 }
 
+/// A passphrase for the fake bus only; the fake records whether one came,
+/// never which.
+const JOIN_PASSPHRASE: &str = "fixture passphrase 7";
+const HIDDEN_SSID: &str = "AtticNet";
+
+fn typed(text: &str) -> celestina_ui::Secret {
+    let mut secret = celestina_ui::Secret::new();
+    for c in text.chars() {
+        assert!(secret.push(c).is_ok());
+    }
+    secret
+}
+
+/// The whole secret path of ADR 0029 below the Island: a `SecretJoin` on the
+/// network lane's queue, checked by the lane, lent to the real `NmNetwork`
+/// and sent to the fake NetworkManager on the private bus.
+#[test]
+fn a_secret_join_through_the_lane_reaches_network_manager_with_its_secret() {
+    const WAIT: Duration = Duration::from_secs(10);
+    let Some(fx) = fixture("conn-nm-secret", fakes::Services::all()) else {
+        return;
+    };
+    // The saved network is not connected: its password stopped working.
+    fx.system.drop_active_connection().expect("no active link");
+    let provider = NetworkProvider::new(
+        Box::new(|| NmNetwork::connect_system().map(|client| Box::new(client) as Box<dyn Network>)),
+        // No watcher: the lane re-reads after every request by itself.
+        Box::new(|_dirty| None),
+    );
+    let (sender, events) = mpsc::channel();
+    let handle = ConnectivityHandle::start_with(
+        Providers {
+            network: Some(provider),
+            bluetooth: None,
+            power: None,
+        },
+        Arc::new(move |event| sender.send(event).is_ok()),
+        Timing {
+            poll: Duration::from_millis(10),
+            pending_reread: Duration::from_millis(50),
+            ..Timing::default()
+        },
+    );
+    let wait_for = |what: &str, wanted: &dyn Fn(&ConnectivityEvent) -> bool| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match events.recv_timeout(left) {
+                Ok(event) if wanted(&event) => return event,
+                Ok(_) => {}
+                Err(_) => panic!("no {what} within {WAIT:?}"),
+            }
+        }
+    };
+    let ConnectivityEvent::Network(Service::Ready(section)) = wait_for("the first state", &|e| {
+        matches!(e, ConnectivityEvent::Network(Service::Ready(_)))
+    }) else {
+        panic!("the first state is a network section");
+    };
+    let home = section
+        .rows()
+        .iter()
+        .find(|row| row.name() == fakes::NM_HOME_SSID)
+        .expect("the saved passphrase row")
+        .id()
+        .clone();
+    assert!(section.row(&home).is_some_and(|row| row.known()));
+    fx.system.calls().clear();
+
+    // A saved row: the network is joined as new with the secret in that one
+    // call, and the old profile is deleted once that join works.
+    handle
+        .send_secret(SecretJoin::new(
+            JoinTarget::Row(home.clone()),
+            Some(typed(JOIN_PASSPHRASE)),
+        ))
+        .expect("queued");
+    let joined = Expected::NetActive {
+        id: home,
+        active: true,
+    };
+    // The lane calls the client before the read that resolves the request.
+    wait_for("the join's end", &|e| {
+        matches!(e, ConnectivityEvent::Resolved(Resolution::Confirmed(expected)
+            | Resolution::Failed(expected, _)) if *expected == joined)
+    });
+    let calls = fx.system.calls();
+    assert_eq!(calls.count("nm:AddAndActivate("), 1);
+    assert_eq!(calls.count("nm:AddAndActivate(hidden=false,secret=yes)"), 1);
+    // The client's follower removes the replaced profile on its own thread.
+    let deadline = Instant::now() + WAIT;
+    while calls.count("nm:Delete") == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the old profile was never deleted"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(calls.count("nm:Delete"), 1);
+
+    // A hidden network: its name and its secret travel the same way. It has
+    // no row, so nothing is published for it; the record is what shows it.
+    handle
+        .send_secret(SecretJoin::new(
+            JoinTarget::Hidden(HiddenName::new(HIDDEN_SSID).expect("a name")),
+            Some(typed(JOIN_PASSPHRASE)),
+        ))
+        .expect("queued");
+    let deadline = Instant::now() + WAIT;
+    while calls.count("nm:AddAndActivate(hidden=true,secret=yes)") == 0 {
+        assert!(Instant::now() < deadline, "the hidden join never arrived");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(calls.count("nm:AddAndActivate("), 2);
+
+    // The fake's record holds neither the passphrase nor the hidden name.
+    for line in calls.all() {
+        assert!(!line.contains(JOIN_PASSPHRASE) && !line.contains(HIDDEN_SSID));
+    }
+    assert!(handle.stop());
+}
+
 #[test]
 fn bluez_is_read_through_the_real_client() {
     let Some(fx) = fixture("conn-bluez-read", fakes::Services::all()) else {
@@ -301,6 +429,40 @@ fn upower_display_device_is_read_and_its_changes_are_published() {
         .is_ok_and(|names| names.contains(&"Percentage".to_owned())));
     assert!((read::<f64>(&device, "Percentage") - 55.0).abs() < f64::EPSILON);
     assert_eq!(read::<u32>(&device, "State"), 1);
+}
+
+#[test]
+fn deleting_the_active_profile_publishes_the_active_connections() {
+    let Some(fx) = fixture("conn-nm-delete-active", fakes::Services::all()) else {
+        return;
+    };
+    let client = connection(&fx);
+    let manager = proxy(
+        &client,
+        "org.freedesktop.NetworkManager",
+        fakes::NM_PATH,
+        "org.freedesktop.NetworkManager",
+    );
+    let active = |manager: &Proxy<'_>| {
+        read::<Vec<zbus::zvariant::OwnedObjectPath>>(manager, "ActiveConnections").len()
+    };
+    assert_eq!(active(&manager), 1);
+    let changes = changed_signals(&client, fakes::NM_PATH);
+
+    let profile = proxy(
+        &client,
+        "org.freedesktop.NetworkManager",
+        fakes::NM_PROFILE_PATH,
+        "org.freedesktop.NetworkManager.Settings.Connection",
+    );
+    profile
+        .call::<_, _, ()>("Delete", &())
+        .expect("delete the active profile");
+
+    assert!(changes
+        .recv_timeout(Duration::from_secs(5))
+        .is_ok_and(|names| names.contains(&"ActiveConnections".to_owned())));
+    assert_eq!(active(&manager), 0);
 }
 
 /// Forwards the property names of each `PropertiesChanged` on `path`.

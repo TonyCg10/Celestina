@@ -4467,7 +4467,7 @@ mod tests {
     fn a_click_enter_or_space_on_a_row_asks_for_its_typed_action() {
         let (mut island, t0) = connectivity_island(PageId::NETWORK);
         let cafe = network_page::row_key("cafe");
-        let join = IslandAction::Connectivity(Action::JoinSaved(sample::id("cafe")));
+        let join = IslandAction::Connectivity(Action::Join(sample::id("cafe")));
         // The pointer.
         let at = centre(page_rect(&island, cafe));
         assert_eq!(click_at(&mut island, at, BTN_LEFT, t0), vec![join.clone()]);
@@ -4576,6 +4576,7 @@ mod tests {
                 connectivity: &island.connectivity,
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
             };
             let texts = texts_of(&page_view(page).view(&cx));
             assert!(texts.iter().any(|t| t == why), "{page:?}: {texts:?}");
@@ -4644,9 +4645,7 @@ mod tests {
         let mut pending = ready.clone();
         assert_eq!(pending.begin(&Action::Refresh(Section::Network)), Ok(()));
         assert!(!island.set_connectivity(&pending), "a refresh marks no row");
-        assert!(pending
-            .begin(&Action::JoinSaved(sample::id("cafe")))
-            .is_ok());
+        assert!(pending.begin(&Action::Join(sample::id("cafe"))).is_ok());
         assert!(island.set_connectivity(&pending));
         assert!(island.stale);
         island.stale = false;

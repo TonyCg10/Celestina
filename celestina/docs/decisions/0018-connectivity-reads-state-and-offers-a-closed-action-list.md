@@ -2,6 +2,8 @@
 
 - **Date:** 2026-10-17
 - **Status:** proposed
+- **Amended by:** [ADR 0029](0029-connectivity-secrets-travel-beside-the-action.md),
+  for the closed action list and the list of actions with no variant.
 
 ## Context
 

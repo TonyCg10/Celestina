@@ -814,6 +814,106 @@ pub fn net_detail(kind: &str, address: Option<&str>) -> String {
     }
 }
 
+/// The airplane-mode switch's label ("Airplane mode").
+pub const NET_AIRPLANE: &str = "Modo avión";
+
+/// Under the Wi-Fi switch while airplane mode holds the radio off
+/// ("Off because of airplane mode").
+pub const NET_AIRPLANE_WIFI: &str = "Apagado por el modo avión";
+
+/// The Network page's only row while airplane mode is on
+/// ("Airplane mode: Wi-Fi and Bluetooth are off").
+pub const NET_AIRPLANE_ON: &str = "Modo avión: Wi-Fi y Bluetooth apagados";
+
+/// The captive-portal notice's title ("This network asks you to sign in").
+pub const NET_PORTAL_TITLE: &str = "Esta red pide iniciar sesión";
+
+/// The captive-portal notice's second line ("No internet until you sign in").
+pub const NET_PORTAL_DETAIL: &str = "Sin internet hasta que entres";
+
+/// The captive-portal notice's control, which opens the login page
+/// ("Open page").
+pub const NET_PORTAL_OPEN: &str = "Abrir página";
+
+/// A Wi-Fi row's state while the network is up but behind a captive portal
+/// ("No internet").
+pub const NET_NO_INTERNET: &str = "Sin internet";
+
+/// The label of the section of active links and VPNs ("Connected").
+pub const NET_SECTION_CONNECTED: &str = "Conectadas";
+
+/// The label of the section of networks one can join ("Available").
+pub const NET_SECTION_AVAILABLE: &str = "Disponibles";
+
+/// At the end of the "Available" label while a Wi-Fi scan runs
+/// ("Searching...").
+pub const NET_SEARCHING: &str = "Buscando…";
+
+/// The row that starts joining a network by its name ("Hidden network...").
+pub const NET_HIDDEN: &str = "Red oculta…";
+
+/// The row that opens the full network editor ("Advanced settings...").
+pub const NET_ADVANCED: &str = "Ajustes avanzados…";
+
+/// What the advanced-settings row opens, beside it ("Fixed IP, enterprise
+/// networks, new VPNs").
+pub const NET_ADVANCED_DETAIL: &str = "IP fija, redes de empresa, VPN nuevas";
+
+/// A row's state when the shell cannot join it and only the editor can
+/// ("In advanced settings").
+pub const NET_ADVANCED_ONLY: &str = "En ajustes avanzados";
+
+/// The password step's prompt ("The network's password").
+pub const STEP_SECRET_PROMPT: &str = "Contraseña de la red";
+
+/// The password step's line after the network refused the password
+/// ("Wrong password. Type it again.").
+pub const STEP_WRONG_SECRET: &str = "Contraseña incorrecta. Escríbela de nuevo.";
+
+/// The hidden-network step's title ("Hidden network").
+pub const STEP_HIDDEN_TITLE: &str = "Red oculta";
+
+/// The hidden-network step's prompt for the name ("The network's name").
+pub const STEP_HIDDEN_NAME: &str = "Nombre de la red";
+
+/// The hidden-network step's prompt for the password ("Password (empty if
+/// the network is open)").
+pub const STEP_HIDDEN_SECRET: &str = "Contraseña (vacía si es abierta)";
+
+/// The step's control that sends the join ("Connect").
+pub const STEP_CONNECT: &str = "Conectar";
+
+/// The detail step's control that leaves the network ("Disconnect").
+pub const STEP_DISCONNECT: &str = "Desconectar";
+
+/// The detail step's control that deletes the saved profile ("Forget
+/// network").
+pub const STEP_FORGET: &str = "Olvidar red";
+
+/// The detail step's line for the link's state ("State").
+pub const STEP_DETAIL_STATE: &str = "Estado";
+
+/// The detail step's line for the security class ("Security").
+pub const STEP_DETAIL_SECURITY: &str = "Seguridad";
+
+/// The detail step's line for the signal ("Signal").
+pub const STEP_DETAIL_SIGNAL: &str = "Señal";
+
+/// The detail step's line for the address ("Address").
+pub const STEP_DETAIL_ADDRESS: &str = "Dirección";
+
+/// A signal of 75 % or more ("Very good").
+pub const STEP_SIGNAL_VERY_GOOD: &str = "Muy buena";
+
+/// A signal of 50 % up to 75 % ("Good").
+pub const STEP_SIGNAL_GOOD: &str = "Buena";
+
+/// A signal of 25 % up to 50 % ("Fair").
+pub const STEP_SIGNAL_FAIR: &str = "Regular";
+
+/// A signal under 25 % ("Weak").
+pub const STEP_SIGNAL_WEAK: &str = "Débil";
+
 /// The Bluetooth switch's label ("Bluetooth").
 pub const BT_SWITCH: &str = "Bluetooth";
 
@@ -935,6 +1035,10 @@ pub const FAIL_TIMEOUT: &str = "No hubo respuesta a tiempo";
 /// ("Credentials are missing: configured in nm-applet").
 pub const FAIL_NEEDS_SECRET: &str = "Faltan las credenciales: se configuran en nm-applet";
 
+/// The network refused the password that was sent ("The password is not
+/// right").
+pub const FAIL_WRONG_SECRET: &str = "La contraseña no es correcta";
+
 /// The system denied the change ("The system did not allow it").
 pub const FAIL_DENIED: &str = "El sistema no lo permitió";
 
@@ -976,6 +1080,16 @@ pub const REFUSED_NOT_ACTIVE: &str = "No está conectada";
 
 /// A device that is not paired ("It is not paired: paired in blueman").
 pub const REFUSED_NOT_PAIRED: &str = "No está emparejado: se empareja en blueman";
+
+/// Pairing a device that is already paired ("It is already paired").
+pub const REFUSED_ALREADY_PAIRED: &str = "Ya está emparejado";
+
+/// Scanning for devices with the adapter off ("Bluetooth is off").
+pub const REFUSED_NOT_POWERED: &str = "El Bluetooth está apagado";
+
+/// Scanning a service that has nothing to scan ("There is nothing to look
+/// for").
+pub const REFUSED_NOTHING_TO_SCAN: &str = "No hay nada que buscar";
 
 /// Joining a Wi-Fi network with the radio off ("Wi-Fi is off").
 pub const REFUSED_WIFI_OFF: &str = "El Wi-Fi está apagado";

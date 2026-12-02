@@ -1,0 +1,601 @@
+//! The steps of the connectivity sheets: what a sheet shows in place of its
+//! list when a row needs a typed value or a detail (the approved preview's
+//! variant B). One pure model shared by both sheets: [`SheetStep`] says which
+//! step, [`StepModel`] adds what the Island holds while it is open, [`view`]
+//! draws it, [`ask_for`] turns a node the person used into what the step
+//! asks of the Island, and [`opens`] says which step a node of the list
+//! opens.
+//!
+//! The back control is not drawn here: it lives in the sheet's subtitle,
+//! which names it by [`back_key`] and the step by [`title`]. Keyboard: the
+//! Island sends a typed character to the secret field first and nowhere
+//! else; Enter on a button is `ask_for(model, focus_key(model))`, Escape is
+//! `ask_for(model, back_key())`, and Tab walks [`StepModel::tab`]. A detail
+//! step draws, walks and answers for the same buttons ([`DetailParts`]): the
+//! Island builds its model with `DetailParts::of(state, step)`.
+//!
+//! A view never holds or returns the secret: the field draws
+//! [`SecretFieldState`]'s fixed dots and nothing else.
+//!
+//! The Bluetooth steps (`Confirm`, `Passkey`, `Pin`, `DeviceDetail`) exist so
+//! the enum is complete; unit `CEL-I-026` draws them and answers for them.
+//! Until then [`view`] and [`ask_for`] answer `None` for each.
+
+use celestina_paint::{Role, Theme, Weight};
+use celestina_shell::connectivity::{BtAddress, NetKind, NetRow, NetSection, NetState, RowId};
+use celestina_ui::{view, Key, SecretFieldState, View};
+use taffy::{AlignItems, JustifyContent};
+
+use super::{
+    network::{self, hidden_key, more_key, row_key},
+    rows::{self, Line, Trailing},
+};
+use crate::{
+    connectivity::{state::ConnectivityState, HiddenName},
+    copy,
+    island::view::{button_filled, centred, text_style},
+    polkit::view::FIELD_DOTS,
+};
+
+/// One dot of a secret field, logical px (the polkit card's).
+const DOT: f32 = 8.0;
+/// A line of the detail step: label left, value right.
+const KV_H: f32 = 28.0;
+/// The width of the ring around the field that has the keyboard.
+const RING: f32 = 2.0;
+
+/// A step of a connectivity sheet (not the domain's checked
+/// `celestina_shell::connectivity::Step`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SheetStep {
+    /// The password of network `row`; `wrong` when the last try was refused.
+    Password { row: RowId, wrong: bool },
+    /// A hidden network's name and password.
+    Hidden,
+    /// The detail of network `row`, where it is left or forgotten.
+    NetDetail(RowId),
+    /// Confirm that a code matches the one the device shows.
+    Confirm { device: BtAddress, passkey: u32 },
+    /// A code to type on the device.
+    Passkey { device: BtAddress, passkey: u32 },
+    /// A PIN the device asks for.
+    Pin(BtAddress),
+    /// The detail of a paired device.
+    DeviceDetail(BtAddress),
+}
+
+/// Which part of the step the keyboard acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepFocus {
+    /// The `n`-th field: 0 is the first (the name, in the hidden step).
+    Field(u8),
+    /// The button that acts.
+    Primary,
+    /// The other button: cancel, or forget in a detail.
+    Secondary,
+    /// The back control of the sheet's subtitle.
+    Back,
+}
+
+/// A step and what the Island holds while it is open.
+#[derive(Clone, Copy, Debug)]
+pub struct StepModel<'a> {
+    pub step: &'a SheetStep,
+    pub focus: StepFocus,
+    /// What the secret field shows: never its content.
+    pub secret: SecretFieldState,
+    /// The typed network name of the hidden step; not a secret.
+    pub name: &'a str,
+    /// Which buttons a detail step has: [`DetailParts::of`] for this step
+    /// and the state it is drawn from.
+    pub detail: DetailParts,
+}
+
+/// The buttons of a network's detail step. One rule decides what is drawn,
+/// what Tab walks and what [`ask_for`] answers for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DetailParts {
+    /// The primary button: leave the network.
+    pub leave: bool,
+    /// The secondary button: forget the network.
+    pub forget: bool,
+}
+
+impl DetailParts {
+    /// The buttons of `step` in `state`; none for a step that is not a
+    /// network's detail and for a row that is gone.
+    #[must_use]
+    pub fn of(state: &ConnectivityState, step: &SheetStep) -> Self {
+        let SheetStep::NetDetail(row) = step else {
+            return Self::default();
+        };
+        state
+            .network()
+            .ready()
+            .and_then(|section| section.row(row))
+            .map_or_else(Self::default, Self::of_row)
+    }
+
+    /// A link in use can be left; a saved profile can be forgotten, except
+    /// a wired one. A VPN has no detail: it is only switched.
+    fn of_row(row: &NetRow) -> Self {
+        let detailed = row.kind() != NetKind::Vpn;
+        Self {
+            leave: detailed && row.state().is_active(),
+            forget: detailed && row.known() && row.kind() != NetKind::Ethernet,
+        }
+    }
+
+    /// The buttons as the parts Tab walks, in order.
+    fn order(self) -> Vec<StepFocus> {
+        [
+            self.leave.then_some(StepFocus::Primary),
+            self.forget.then_some(StepFocus::Secondary),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// What a step asks of the Island.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepAsk {
+    /// Go back one level.
+    Back,
+    /// Send what is typed.
+    Submit,
+    /// Leave network `0`.
+    Leave(RowId),
+    /// Forget network `0`.
+    Forget(RowId),
+    /// Disconnect a device.
+    Disconnect(BtAddress),
+    /// Forget a device.
+    ForgetDevice(BtAddress),
+    /// The code matches.
+    Yes,
+    /// The code does not match.
+    No,
+}
+
+/// The back control of the sheet's subtitle.
+#[must_use]
+pub fn back_key() -> Key {
+    Key::named("step-back")
+}
+
+/// The button that acts.
+#[must_use]
+pub fn primary_key() -> Key {
+    Key::named("step-primary")
+}
+
+/// The other button.
+#[must_use]
+pub fn secondary_key() -> Key {
+    Key::named("step-secondary")
+}
+
+/// The `n`-th field.
+#[must_use]
+pub fn field_key(n: u8) -> Key {
+    Key::indexed("step-field", u64::from(n))
+}
+
+/// The node that carries `focus`.
+#[must_use]
+pub fn focus_key(focus: StepFocus) -> Key {
+    match focus {
+        StepFocus::Field(n) => field_key(n),
+        StepFocus::Primary => primary_key(),
+        StepFocus::Secondary => secondary_key(),
+        StepFocus::Back => back_key(),
+    }
+}
+
+impl StepModel<'_> {
+    /// The parts Tab walks, in order: only what the step draws. The back
+    /// control is reached by Escape.
+    fn order(&self) -> Vec<StepFocus> {
+        match self.step {
+            SheetStep::Password { .. } => vec![
+                StepFocus::Field(0),
+                StepFocus::Primary,
+                StepFocus::Secondary,
+            ],
+            SheetStep::Hidden => vec![
+                StepFocus::Field(0),
+                StepFocus::Field(1),
+                StepFocus::Primary,
+                StepFocus::Secondary,
+            ],
+            SheetStep::NetDetail(_) => self.detail.order(),
+            SheetStep::Confirm { .. }
+            | SheetStep::Passkey { .. }
+            | SheetStep::Pin(_)
+            | SheetStep::DeviceDetail(_) => Vec::new(),
+        }
+    }
+
+    /// The part after (or, `backwards`, before) the focused one in Tab
+    /// order, wrapping; the focus itself when the step has no parts.
+    #[must_use]
+    pub fn tab(&self, backwards: bool) -> StepFocus {
+        let order = self.order();
+        let last = order.len().saturating_sub(1);
+        let at = order.iter().position(|part| *part == self.focus);
+        let next = match (at, backwards) {
+            (None, false) => 0,
+            (None, true) => last,
+            (Some(i), false) => (i + 1) % order.len().max(1),
+            (Some(0), true) => last,
+            (Some(i), true) => i - 1,
+        };
+        order.get(next).copied().unwrap_or(self.focus)
+    }
+
+    /// Whether the primary button of the step may send.
+    fn ready(&self) -> bool {
+        match self.step {
+            SheetStep::Password { .. } => self.secret == SecretFieldState::HasContent,
+            // A name the lane would take: the same rule builds the join.
+            SheetStep::Hidden => HiddenName::new(self.name).is_some(),
+            _ => false,
+        }
+    }
+}
+
+/// The title the sheet's subtitle shows for `step`: the network's name, or
+/// the hidden-network word; `None` for a step whose row vanished and for the
+/// Bluetooth steps.
+#[must_use]
+pub fn title(state: &ConnectivityState, step: &SheetStep) -> Option<String> {
+    let section = state.network().ready().copied()?;
+    match step {
+        SheetStep::Password { row, .. } | SheetStep::NetDetail(row) => {
+            let row = section.row(row)?;
+            Some(if row.name().is_empty() {
+                copy::NET_UNNAMED.to_owned()
+            } else {
+                row.name().to_owned()
+            })
+        }
+        SheetStep::Hidden => Some(copy::STEP_HIDDEN_TITLE.to_owned()),
+        _ => None,
+    }
+}
+
+/// What the step asks when the node `key` is used (a click, or Enter on the
+/// node that has the focus); `None` for a node that asks nothing, such as a
+/// field, a button that is not ready or a detail's button that is not drawn
+/// ([`DetailParts`]).
+#[must_use]
+pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
+    match model.step {
+        SheetStep::Password { .. } | SheetStep::Hidden => {
+            if key == back_key() || key == secondary_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() && model.ready() {
+                Some(StepAsk::Submit)
+            } else {
+                None
+            }
+        }
+        SheetStep::NetDetail(row) => {
+            if key == back_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() && model.detail.leave {
+                Some(StepAsk::Leave(row.clone()))
+            } else if key == secondary_key() && model.detail.forget {
+                Some(StepAsk::Forget(row.clone()))
+            } else {
+                None
+            }
+        }
+        SheetStep::Confirm { .. }
+        | SheetStep::Passkey { .. }
+        | SheetStep::Pin(_)
+        | SheetStep::DeviceDetail(_) => None,
+    }
+}
+
+/// The step the list node `key` opens, if it opens one: a row's chevron
+/// (its detail), the hidden-network row, and a passphrase row that needs its
+/// password typed (reopening with the reason when the saved one failed).
+#[must_use]
+pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
+    let section = state.network().ready().copied()?;
+    if key == hidden_key() {
+        return section.wifi_enabled().then_some(SheetStep::Hidden);
+    }
+    section.rows().iter().find_map(|row| {
+        let id = row.id();
+        if key == more_key(id.as_str()) && network::has_detail(row) {
+            Some(SheetStep::NetDetail(id.clone()))
+        } else if key == row_key(id.as_str()) && section.wifi_enabled() {
+            network::password_step(state, row).map(|wrong| SheetStep::Password {
+                row: id.clone(),
+                wrong,
+            })
+        } else {
+            None
+        }
+    })
+}
+
+/// The step's content; `None` when the step is not drawn here: the row it
+/// is about vanished (the sheet goes back to its list) or it is one of the
+/// Bluetooth steps.
+#[must_use]
+pub fn view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
+    let section = state.network().ready().copied()?;
+    match model.step {
+        SheetStep::Password { row, wrong } => {
+            let row = section.row(row).filter(|row| row.kind() == NetKind::Wifi)?;
+            Some(password(theme, state, section, row, *wrong, model))
+        }
+        SheetStep::Hidden => Some(hidden(theme, model)),
+        SheetStep::NetDetail(row) => {
+            let row = section.row(row).filter(|row| row.kind() != NetKind::Vpn)?;
+            Some(detail(theme, row))
+        }
+        SheetStep::Confirm { .. }
+        | SheetStep::Passkey { .. }
+        | SheetStep::Pin(_)
+        | SheetStep::DeviceDetail(_) => None,
+    }
+}
+
+fn prompt(theme: &Theme, key: &str, text: &str) -> View {
+    view::text(
+        Key::named(key),
+        text,
+        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+    )
+}
+
+/// A pill of the polkit field's metrics: the top-bar height, half of it as
+/// radius, the control fill. The field that has the keyboard has a ring.
+fn pill(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
+    let mut pill = centred(view::row(field_key(n)))
+        .height(theme.top_bar)
+        .radius(theme.top_bar / 2.0)
+        .fill(Role::ControlFill)
+        .padding_xy(theme.spacing.lg, 0.0)
+        .interactive();
+    if model.focus == StepFocus::Field(n) {
+        pill = pill.stroke(Role::FocusRing).stroke_width(RING);
+    }
+    pill
+}
+
+/// The secret field: nothing, or twelve dots whatever was typed.
+fn secret_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
+    let field = pill(theme, model, n);
+    if model.secret == SecretFieldState::Empty {
+        return field;
+    }
+    field.child(
+        centred(view::row(Key::named("step-dots")))
+            .gap(theme.spacing.xs)
+            .children((0..FIELD_DOTS).map(|i| {
+                view::row(Key::indexed("step-dot", i as u64))
+                    .size(DOT, DOT)
+                    .radius(DOT / 2.0)
+                    .fill(Role::TextHi)
+            })),
+    )
+}
+
+/// The field of a plain value, shown as typed.
+fn name_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
+    pill(theme, model, n).child(view::text(
+        Key::named("step-name"),
+        model.name,
+        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
+    ))
+}
+
+fn failure(theme: &Theme, text: &str) -> View {
+    view::text(
+        Key::named("step-failure"),
+        text,
+        text_style(
+            theme.type_scale.caption,
+            Weight::Regular,
+            false,
+            Role::Danger,
+        ),
+    )
+}
+
+/// The buttons, right-aligned; `first` sits at the left edge.
+fn buttons(theme: &Theme, first: Option<View>, rest: Vec<View>) -> View {
+    let mut row = centred(view::row(Key::named("step-buttons"))).gap(theme.spacing.sm);
+    row.style.justify_content = JustifyContent::FLEX_END;
+    if let Some(first) = first {
+        row = row
+            .child(first)
+            .child(view::row(Key::named("step-spacer")).grow());
+    }
+    row.children(rest)
+}
+
+fn cancel(theme: &Theme) -> View {
+    button_filled(
+        theme,
+        secondary_key(),
+        "step-cancel-label",
+        copy::POLKIT_CANCEL,
+        Role::ControlFill,
+        Role::TextHi,
+    )
+}
+
+fn connect(theme: &Theme, model: &StepModel<'_>) -> View {
+    let (fill, ink) = if model.ready() {
+        (Role::Accent, Role::AccentInk)
+    } else {
+        (Role::ControlFill, Role::TextFaint)
+    };
+    button_filled(
+        theme,
+        primary_key(),
+        "step-connect-label",
+        copy::STEP_CONNECT,
+        fill,
+        ink,
+    )
+}
+
+/// The part under the head: its padding and the gap between its parts.
+fn ask(theme: &Theme) -> View {
+    let mut ask = view::col(Key::named("step-ask")).padding_sides(
+        theme.spacing.sm,
+        theme.spacing.md,
+        theme.spacing.xs,
+    );
+    ask = ask.gap(theme.spacing.md);
+    ask.style.align_items = AlignItems::STRETCH;
+    ask
+}
+
+/// The network's row, as the list draws it but with nothing to click.
+fn head(theme: &Theme, state: &ConnectivityState, section: &NetSection, row: &NetRow) -> View {
+    let mut line: Line = network::net_line(state, section, row);
+    line.action = None;
+    line.trailing = Trailing::Nothing;
+    line.note = None;
+    rows::list(theme, Key::named("step-head"), &[line])
+}
+
+fn password(
+    theme: &Theme,
+    state: &ConnectivityState,
+    section: &NetSection,
+    row: &NetRow,
+    wrong: bool,
+    model: &StepModel<'_>,
+) -> View {
+    let ask = ask(theme)
+        .child(prompt(theme, "step-prompt", copy::STEP_SECRET_PROMPT))
+        .child(secret_field(theme, model, 0))
+        .children(wrong.then(|| failure(theme, copy::STEP_WRONG_SECRET)))
+        .child(buttons(
+            theme,
+            None,
+            vec![cancel(theme), connect(theme, model)],
+        ));
+    view::col(Key::named("step"))
+        .child(head(theme, state, section, row))
+        .child(ask)
+}
+
+fn hidden(theme: &Theme, model: &StepModel<'_>) -> View {
+    let ask = ask(theme)
+        .child(prompt(theme, "step-prompt-name", copy::STEP_HIDDEN_NAME))
+        .child(name_field(theme, model, 0))
+        .child(prompt(theme, "step-prompt", copy::STEP_HIDDEN_SECRET))
+        .child(secret_field(theme, model, 1))
+        .child(buttons(
+            theme,
+            None,
+            vec![cancel(theme), connect(theme, model)],
+        ));
+    view::col(Key::named("step")).child(ask)
+}
+
+/// One line of the detail: its label at the left, its value at the right.
+fn kv(theme: &Theme, tag: &str, label: &str, value: &str, role: Role) -> View {
+    let mut row = centred(view::row(Key::named(&format!("step-kv:{tag}"))))
+        .height(KV_H)
+        .padding_xy(theme.spacing.md, 0.0);
+    row.style.justify_content = JustifyContent::SPACE_BETWEEN;
+    row.child(view::text(
+        Key::named(&format!("step-kv-label:{tag}")),
+        label,
+        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
+    ))
+    .child(view::text(
+        Key::named(&format!("step-kv-value:{tag}")),
+        value,
+        text_style(theme.type_scale.body, Weight::Regular, false, role),
+    ))
+}
+
+fn signal_word(signal: u8) -> &'static str {
+    match signal {
+        75.. => copy::STEP_SIGNAL_VERY_GOOD,
+        50..=74 => copy::STEP_SIGNAL_GOOD,
+        25..=49 => copy::STEP_SIGNAL_FAIR,
+        _ => copy::STEP_SIGNAL_WEAK,
+    }
+}
+
+fn detail(theme: &Theme, row: &NetRow) -> View {
+    let wifi = row.kind() == NetKind::Wifi;
+    let (word, role) = match row.state() {
+        NetState::Connected => (copy::NET_CONNECTED, Role::Accent),
+        NetState::Connecting => (copy::NET_CONNECTING, Role::TextHi),
+        NetState::Disconnected => (copy::NET_SAVED, Role::TextHi),
+    };
+    let address = row.address().map(|a| a.to_string());
+    let mut lines = view::col(Key::named("step-head")).child(kv(
+        theme,
+        "state",
+        copy::STEP_DETAIL_STATE,
+        word,
+        role,
+    ));
+    if wifi {
+        lines = lines
+            .child(kv(
+                theme,
+                "security",
+                copy::STEP_DETAIL_SECURITY,
+                network::kind_word(row),
+                Role::TextHi,
+            ))
+            .child(kv(
+                theme,
+                "signal",
+                copy::STEP_DETAIL_SIGNAL,
+                signal_word(row.signal()),
+                Role::TextHi,
+            ));
+    }
+    lines = lines.children(address.map(|address| {
+        kv(
+            theme,
+            "address",
+            copy::STEP_DETAIL_ADDRESS,
+            &address,
+            Role::TextHi,
+        )
+    }));
+    let parts = DetailParts::of_row(row);
+    let forget = parts.forget.then(|| {
+        button_filled(
+            theme,
+            secondary_key(),
+            "step-forget-label",
+            copy::STEP_FORGET,
+            Role::ControlFill,
+            Role::Danger,
+        )
+    });
+    let leave = parts.leave.then(|| {
+        button_filled(
+            theme,
+            primary_key(),
+            "step-leave-label",
+            copy::STEP_DISCONNECT,
+            Role::ControlFill,
+            Role::TextHi,
+        )
+    });
+    view::col(Key::named("step"))
+        .child(lines)
+        .child(ask(theme).child(buttons(theme, forget, leave.into_iter().collect())))
+}

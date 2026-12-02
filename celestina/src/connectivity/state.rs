@@ -12,6 +12,13 @@
 //! shown *pending* from the moment it is sent ([`ConnectivityState::begin`])
 //! until the worker reports it [`Resolution::Confirmed`] or failed; nothing
 //! about a row's own state is ever guessed.
+//!
+//! Airplane mode (ADR 0029, decision 9) is on only while the shell set it
+//! and both radios are off. The network lane publishes its half in its
+//! section (it turned Wi-Fi off, and Wi-Fi is still off); this state lends
+//! the network section with the flag of both: a section whose lane says
+//! airplane while the adapter is powered reads as not in airplane mode. What
+//! each radio was is its own lane's to remember; nothing of it is here.
 
 use celestina_shell::connectivity::{
     validate, Action, BatterySection, BtAddress, BtSection, Editor, Expected, Failure, Inventory,
@@ -49,7 +56,10 @@ impl Outcome {
 /// The latest state of the four services and of the requests in flight.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectivityState {
+    /// The lane's section, with the airplane flag of both radios.
     network: Option<Service<NetSection>>,
+    /// The network lane's own airplane flag, as it last published it.
+    lane_airplane: bool,
     bluetooth: Option<Service<BtSection>>,
     battery: Option<Service<BatterySection>>,
     profiles: Option<Service<ProfileSection>>,
@@ -65,11 +75,20 @@ fn same_subject(a: &Expected, b: &Expected) -> bool {
     match (a, b) {
         (Expected::WifiEnabled(_), Expected::WifiEnabled(_))
         | (Expected::BtPowered(_), Expected::BtPowered(_))
-        | (Expected::Profile(_), Expected::Profile(_)) => true,
-        (Expected::NetActive { id: a, .. }, Expected::NetActive { id: b, .. }) => a == b,
-        (Expected::BtConnected { address: a, .. }, Expected::BtConnected { address: b, .. }) => {
-            a == b
-        }
+        | (Expected::Profile(_), Expected::Profile(_))
+        | (Expected::Airplane(_), Expected::Airplane(_)) => true,
+        (
+            Expected::NetActive { id: a, .. } | Expected::NetForgotten(a),
+            Expected::NetActive { id: b, .. } | Expected::NetForgotten(b),
+        ) => a == b,
+        (
+            Expected::BtConnected { address: a, .. }
+            | Expected::BtPaired(a)
+            | Expected::BtForgotten(a),
+            Expected::BtConnected { address: b, .. }
+            | Expected::BtPaired(b)
+            | Expected::BtForgotten(b),
+        ) => a == b,
         _ => false,
     }
 }
@@ -78,10 +97,18 @@ fn same_subject(a: &Expected, b: &Expected) -> bool {
 fn expected_of(action: &Action) -> Option<Expected> {
     match action {
         Action::SetWifiEnabled(on) => Some(Expected::WifiEnabled(*on)),
-        Action::JoinSaved(id) => Some(Expected::NetActive {
+        Action::Join(id) | Action::JoinSecret(id) => Some(Expected::NetActive {
             id: id.clone(),
             active: true,
         }),
+        Action::Forget(id) => Some(Expected::NetForgotten(id.clone())),
+        Action::SetVpn(id, on) => Some(Expected::NetActive {
+            id: id.clone(),
+            active: *on,
+        }),
+        Action::SetAirplane(on) => Some(Expected::Airplane(*on)),
+        Action::Pair(address) => Some(Expected::BtPaired(address.clone())),
+        Action::ForgetDevice(address) => Some(Expected::BtForgotten(address.clone())),
         Action::Leave(id) => Some(Expected::NetActive {
             id: id.clone(),
             active: false,
@@ -96,7 +123,12 @@ fn expected_of(action: &Action) -> Option<Expected> {
             connected: false,
         }),
         Action::SetProfile(name) => Some(Expected::Profile(name.clone())),
-        Action::Refresh(_) | Action::CycleProfile | Action::OpenEditor(_) => None,
+        Action::Refresh(_)
+        | Action::JoinHidden
+        | Action::Scan(_)
+        | Action::CancelPair(_)
+        | Action::CycleProfile
+        | Action::OpenEditor(_) => None,
     }
 }
 
@@ -138,12 +170,37 @@ impl ConnectivityState {
     /// Takes one worker event; whether anything a view reads changed.
     pub fn apply(&mut self, event: &ConnectivityEvent) -> bool {
         match event {
-            ConnectivityEvent::Network(section) => replace(&mut self.network, section.clone()),
-            ConnectivityEvent::Bluetooth(section) => replace(&mut self.bluetooth, section.clone()),
-            ConnectivityEvent::Pending(expected) => self.set(expected.clone(), Outcome::Pending),
-            ConnectivityEvent::Resolved(resolution) => self.resolve(resolution),
+            ConnectivityEvent::Network(section) => {
+                self.lane_airplane = section.ready().is_some_and(NetSection::airplane);
+                let airplane = self.airplane_holds();
+                let section = match section {
+                    Service::Ready(section) => {
+                        Service::Ready(section.clone().with_airplane(airplane))
+                    }
+                    Service::Unavailable => Service::Unavailable,
+                };
+                replace(&mut self.network, section)
+            }
+            ConnectivityEvent::Bluetooth(section) => {
+                let changed = replace(&mut self.bluetooth, section.clone());
+                // The adapter decides half of the flag the network section
+                // is lent with.
+                let restamped = self.restamp();
+                changed || restamped
+            }
+            // A request for the adapter that starts or ends moves the flag
+            // too (see `airplane_holds`).
+            ConnectivityEvent::Pending(expected) => {
+                let changed = self.set(expected.clone(), Outcome::Pending);
+                self.restamp() || changed
+            }
+            ConnectivityEvent::Resolved(resolution) => {
+                let changed = self.resolve(resolution);
+                self.restamp() || changed
+            }
             ConnectivityEvent::Refused(action, refusal) => {
-                self.set_failure(action, Failure::Refused(*refusal))
+                let changed = self.set_failure(action, Failure::Refused(*refusal));
+                self.restamp() || changed
             }
             ConnectivityEvent::Power(event) => self.apply_power(event),
         }
@@ -208,16 +265,61 @@ impl ConnectivityState {
         }
     }
 
+    /// Whether both halves of airplane mode hold: the lane says it turned
+    /// Wi-Fi off and Wi-Fi is still off, and the adapter is not powered (no
+    /// adapter counts as off).
+    ///
+    /// An adapter that is on its way off (a pending power-off) counts as
+    /// off, so the switch does not read off between the lane's half and the
+    /// adapter's; a power-off that fails turns the flag back.
+    fn airplane_holds(&self) -> bool {
+        let going_off = self.powered_status_of(false) == RowStatus::Pending;
+        self.lane_airplane && (going_off || !self.bluetooth_powered())
+    }
+
+    /// The status of a request for the adapter's `Powered` to be `on`.
+    fn powered_status_of(&self, on: bool) -> RowStatus {
+        self.status(|e| matches!(e, Expected::BtPowered(held) if *held == on))
+    }
+
+    /// Lends the network section with the flag as it holds now; whether it
+    /// changed.
+    fn restamp(&mut self) -> bool {
+        let airplane = self.airplane_holds();
+        match self.network.take() {
+            Some(Service::Ready(held)) if held.airplane() != airplane => {
+                self.network = Some(Service::Ready(held.with_airplane(airplane)));
+                true
+            }
+            held => {
+                self.network = held;
+                false
+            }
+        }
+    }
+
+    fn bluetooth_powered(&self) -> bool {
+        self.bluetooth().ready().is_some_and(|bt| bt.powered())
+    }
+
+    /// The airplane switch's request status.
+    #[must_use]
+    pub fn airplane_status(&self) -> RowStatus {
+        self.status(|e| matches!(e, Expected::Airplane(_)))
+    }
+
     /// The Wi-Fi switch's request status.
     #[must_use]
     pub fn wifi_status(&self) -> RowStatus {
         self.status(|e| matches!(e, Expected::WifiEnabled(_)))
     }
 
-    /// The network row `id`'s request status.
+    /// The network row `id`'s request status: a join, a leave or a forget.
     #[must_use]
     pub fn net_status(&self, id: &RowId) -> RowStatus {
-        self.status(|e| matches!(e, Expected::NetActive { id: held, .. } if held == id))
+        self.status(|e| {
+            matches!(e, Expected::NetActive { id: held, .. } | Expected::NetForgotten(held) if held == id)
+        })
     }
 
     /// The Bluetooth adapter switch's request status.
@@ -501,7 +603,7 @@ mod tests {
     #[test]
     fn a_request_is_pending_from_the_moment_it_is_sent_until_it_resolves() {
         let mut state = ready();
-        let join = Action::JoinSaved(id("cafe"));
+        let join = Action::Join(id("cafe"));
         assert_eq!(state.net_status(&id("cafe")), RowStatus::Idle);
         assert_eq!(state.begin(&join), Ok(()));
         assert_eq!(state.net_status(&id("cafe")), RowStatus::Pending);
@@ -537,21 +639,21 @@ mod tests {
             RowStatus::Failed(Failure::NeedsSecret)
         );
         assert_eq!(state.net_status(&id("home")), RowStatus::Idle);
-        assert_eq!(state.begin(&Action::JoinSaved(id("cafe"))), Ok(()));
+        assert_eq!(state.begin(&Action::Join(id("cafe"))), Ok(()));
         assert_eq!(state.net_status(&id("cafe")), RowStatus::Pending);
     }
 
     #[test]
     fn a_refused_request_shows_the_refusal_on_its_row_and_nothing_is_pending() {
         let mut state = ready();
-        let work = Action::JoinSaved(id("work"));
-        assert_eq!(state.begin(&work), Err(Refusal::NotKnown));
+        let work = Action::Join(id("work"));
+        assert_eq!(state.begin(&work), Err(Refusal::NeedsSecretClass));
         assert_eq!(
             state.net_status(&id("work")),
-            RowStatus::Failed(Failure::Refused(Refusal::NotKnown))
+            RowStatus::Failed(Failure::Refused(Refusal::NeedsSecretClass))
         );
         // A worker's refusal does the same.
-        let vpn = Action::JoinSaved(id("vpn"));
+        let vpn = Action::Join(id("vpn"));
         assert!(state.apply(&ConnectivityEvent::Refused(vpn, Refusal::KindNotAllowed)));
         assert_eq!(
             state.net_status(&id("vpn")),
@@ -725,6 +827,94 @@ mod tests {
             state.profile_status(&profile("performance")),
             RowStatus::Failed(Failure::Busy)
         );
+    }
+
+    fn lane_airplane(on: bool) -> ConnectivityEvent {
+        ConnectivityEvent::Network(Service::Ready(
+            NetSection::new(!on, false, []).with_airplane(on),
+        ))
+    }
+
+    fn adapter(powered: bool) -> ConnectivityEvent {
+        ConnectivityEvent::Bluetooth(Service::Ready(BtSection::new(powered, false, [])))
+    }
+
+    fn in_airplane(state: &ConnectivityState) -> bool {
+        state.network().ready().is_some_and(|net| net.airplane())
+    }
+
+    #[test]
+    fn airplane_reads_on_only_while_both_radios_are_off() {
+        let mut state = ready();
+        assert!(!in_airplane(&state));
+        // The lane turned Wi-Fi off, the adapter is still powered: not yet.
+        assert!(state.apply(&lane_airplane(true)));
+        assert!(!in_airplane(&state));
+        // The adapter goes off: the section held is lent with the flag.
+        assert!(state.apply(&adapter(false)));
+        assert!(in_airplane(&state));
+        assert!(
+            !state.apply(&adapter(false)),
+            "the same news changes nothing"
+        );
+        // Somebody powers the adapter by hand: the flag does not lie.
+        assert!(state.apply(&adapter(true)));
+        assert!(!in_airplane(&state));
+        assert!(state.apply(&adapter(false)));
+        assert!(in_airplane(&state));
+        // No adapter at all counts as off.
+        assert!(state.apply(&ConnectivityEvent::Bluetooth(Service::Unavailable)));
+        assert!(in_airplane(&state));
+        // The lane's half ends the mode whatever the adapter is.
+        assert!(state.apply(&lane_airplane(false)));
+        assert!(!in_airplane(&state));
+        // A section that left takes its flag with it.
+        state.apply(&lane_airplane(true));
+        assert!(in_airplane(&state));
+        state.apply(&ConnectivityEvent::Network(Service::Unavailable));
+        assert!(!in_airplane(&state));
+        state.apply(&adapter(false));
+        assert_eq!(state.network(), Service::Unavailable);
+    }
+
+    #[test]
+    fn airplane_reads_on_while_the_adapter_is_on_its_way_off() {
+        let mut state = ready();
+        state.apply(&lane_airplane(true));
+        assert!(!in_airplane(&state), "the adapter is on and nothing asks");
+        // The adapter's half is under way: the switch does not read off in
+        // between.
+        assert!(state.apply(&ConnectivityEvent::Pending(Expected::BtPowered(false))));
+        assert!(in_airplane(&state));
+        // It did not go off: the flag does not lie.
+        assert!(state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
+            Expected::BtPowered(false),
+            Failure::Denied,
+        ))));
+        assert!(!in_airplane(&state));
+        // A pending power-on is not a power-off.
+        state.apply(&ConnectivityEvent::Pending(Expected::BtPowered(true)));
+        assert!(!in_airplane(&state));
+    }
+
+    #[test]
+    fn the_airplane_switch_and_a_forget_show_their_requests() {
+        let mut state = ready();
+        assert_eq!(state.airplane_status(), RowStatus::Idle);
+        assert_eq!(state.begin(&Action::SetAirplane(true)), Ok(()));
+        assert_eq!(state.airplane_status(), RowStatus::Pending);
+        state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
+            Expected::Airplane(true),
+            Failure::Denied,
+        )));
+        assert_eq!(state.airplane_status(), RowStatus::Failed(Failure::Denied));
+
+        assert_eq!(state.begin(&Action::Forget(id("cafe"))), Ok(()));
+        assert_eq!(state.net_status(&id("cafe")), RowStatus::Pending);
+        state.apply(&ConnectivityEvent::Resolved(Resolution::Confirmed(
+            Expected::NetForgotten(id("cafe")),
+        )));
+        assert_eq!(state.net_status(&id("cafe")), RowStatus::Idle);
     }
 
     #[test]

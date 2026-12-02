@@ -59,6 +59,7 @@ impl Island {
             connectivity: &self.connectivity,
             phone: &self.phone,
             media: &self.media,
+            step: None,
         }
     }
 

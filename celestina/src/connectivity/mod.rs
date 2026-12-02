@@ -34,6 +34,23 @@
 //!   request is published [`ConnectivityEvent::Pending`] and is confirmed or
 //!   failed by a later observation, by the client's error, or by the pending
 //!   window's end ([`ConnectivityEvent::Resolved`]). No optimistic state.
+//! - **A secret travels beside its step (ADR 0029).** No action carries a
+//!   password or a hidden network's name. [`ConnectivityHandle::send_secret`]
+//!   queues a [`SecretJoin`] on the network lane, whose queue item is
+//!   [`network::Request`]; the lane checks the action that permits it
+//!   (`SecretJoin::permission`) exactly as it checks any other, and only then
+//!   hands the payload to the provider for the one client call. A refused
+//!   step, a full queue and a stopped lane all drop the value unread, and the
+//!   secret wipes itself as it is dropped. The queue is the only channel a
+//!   secret crosses: no event, error or journal line holds one.
+//! - **Airplane mode (ADR 0029, decision 9)** is the shell's own state in two
+//!   halves, each remembered by its own lane. The network lane takes
+//!   `Action::SetAirplane`: it turns Wi-Fi off, remembers what it was and
+//!   says `airplane` in its section while that holds ([`network`]). The
+//!   Bluetooth lane follows that flag (`airplane_relay`): it turns off an
+//!   adapter that is on only once the mode took hold, and turns it on again
+//!   only when the mode is turned off ([`bluetooth`]). The loop's state adds
+//!   nothing but the flag of both ([`state`]). Nothing is persisted.
 //! - **Waking.** A lane sleeps on its queue until its next clock (a read, a
 //!   retry, a pending window's end), at most [`Timing::poll`] (1 s), so at
 //!   rest it wakes once a second, not ten times. A request wakes it at once,
@@ -59,6 +76,7 @@ pub mod power;
 pub mod bluetooth;
 pub mod editor;
 pub mod network;
+pub mod secret_join;
 pub mod state;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -82,10 +100,19 @@ pub(super) const fn step_kind(step: &Step) -> &'static str {
         Step::Refresh(_) => "refresh",
         Step::SetWifiEnabled(_) => "set-wifi-enabled",
         Step::Join(_) => "join",
+        Step::JoinSecret(_) => "join-secret",
+        Step::JoinHidden => "join-hidden",
         Step::Leave(_) => "leave",
+        Step::Forget(_) => "forget",
+        Step::SetVpn(..) => "set-vpn",
+        Step::SetAirplane(_) => "set-airplane",
+        Step::Scan(_) => "scan",
         Step::SetBluetoothPowered(_) => "set-bluetooth-powered",
         Step::ConnectDevice(_) => "connect-device",
         Step::DisconnectDevice(_) => "disconnect-device",
+        Step::Pair(_) => "pair",
+        Step::CancelPair(_) => "cancel-pair",
+        Step::ForgetDevice(_) => "forget-device",
         Step::SetProfile(_) => "set-profile",
         Step::OpenEditor(_) => "open-editor",
     }
@@ -93,6 +120,7 @@ pub(super) const fn step_kind(step: &Step) -> &'static str {
 
 pub use bluetooth::BluetoothProvider;
 pub use network::NetworkProvider;
+pub use secret_join::{HiddenName, JoinTarget, SecretJoin};
 
 /// The requests that may wait for one lane. Every page action is a single,
 /// deliberate gesture; past this a binding is repeating itself, and refusing
@@ -151,14 +179,25 @@ pub enum Destination {
 pub fn destination(action: &Action) -> Destination {
     match action {
         Action::Refresh(Section::Network)
+        | Action::Scan(Section::Network)
         | Action::SetWifiEnabled(_)
-        | Action::JoinSaved(_)
+        | Action::Join(_)
+        | Action::JoinSecret(_)
+        | Action::JoinHidden
+        | Action::Forget(_)
+        | Action::SetVpn(..)
+        | Action::SetAirplane(_)
         | Action::Leave(_) => Destination::Network,
         Action::Refresh(Section::Bluetooth)
+        | Action::Scan(Section::Bluetooth)
         | Action::SetBluetoothPowered(_)
         | Action::ConnectDevice(_)
-        | Action::DisconnectDevice(_) => Destination::Bluetooth,
+        | Action::DisconnectDevice(_)
+        | Action::Pair(_)
+        | Action::CancelPair(_)
+        | Action::ForgetDevice(_) => Destination::Bluetooth,
         Action::Refresh(Section::Battery | Section::Profiles)
+        | Action::Scan(Section::Battery | Section::Profiles)
         | Action::SetProfile(_)
         | Action::CycleProfile => Destination::Power,
         Action::OpenEditor(_) => Destination::Editor,
@@ -184,6 +223,11 @@ pub enum RequestError {
     /// The action is not a worker's: opening an editor is the app's.
     #[error("opening an editor is not a worker request")]
     NotForWorkers,
+    /// The action is only the permission to send a payload
+    /// (`Action::JoinSecret`, `Action::JoinHidden`): alone it joins nothing.
+    /// Such a join goes through [`ConnectivityHandle::send_secret`].
+    #[error("the action needs the payload that travels beside it")]
+    NeedsPayload,
 }
 
 /// How often a lane looks, re-reads and retries. [`Timing::default`] is
@@ -224,6 +268,17 @@ pub trait Provider: Send + 'static {
     const WHAT: &'static str;
     /// The section the lane serves.
     const SECTION: Section;
+    /// What the lane's queue carries: an action, or an action and what
+    /// travels beside it.
+    type Request: Send + 'static;
+    /// What of a request no step has room for (a secret join's payload);
+    /// `()` for a lane whose requests are plain actions.
+    type Payload;
+
+    /// Splits a queued request into the action [`validate`] checks and the
+    /// payload [`Provider::perform`] is given once the action passed. The
+    /// payload of a refused action is dropped unread.
+    fn split(&mut self, request: Self::Request) -> (Action, Self::Payload);
 
     /// Opens the client.
     ///
@@ -245,13 +300,19 @@ pub trait Provider: Send + 'static {
     fn read(&mut self) -> Result<Self::State, Failure>;
     /// `state` as the inventory [`validate`] checks against.
     fn inventory(state: Option<&Self::State>) -> Inventory<'_>;
-    /// Performs one checked step; `state` is the inventory it was checked
-    /// against.
+    /// Performs one checked step with the payload that travelled beside it;
+    /// `state` is the inventory it was checked against. The payload is taken
+    /// by value and ends with this call.
     ///
     /// # Errors
     ///
     /// The client's failure by kind; the request's pending entry fails.
-    fn perform(&mut self, step: &Step, state: Option<&Self::State>) -> Result<(), Failure>;
+    fn perform(
+        &mut self,
+        step: &Step,
+        payload: Self::Payload,
+        state: Option<&Self::State>,
+    ) -> Result<(), Failure>;
     /// Failures the last reads observed for pending requests (a join that
     /// NetworkManager gave up on).
     fn take_observed(&mut self) -> Vec<(Expected, Failure)>;
@@ -306,9 +367,23 @@ impl Providers {
 
 /// One started lane: its queue and its thread. The queue is dropped before
 /// the thread is joined, so a lane waiting on it ends by itself as well.
-struct LaneHandle {
-    requests: SyncSender<Action>,
+struct LaneHandle<T> {
+    requests: SyncSender<T>,
     worker: Worker,
+}
+
+impl<T> LaneHandle<T> {
+    /// Queues `item` without waiting. An item the queue does not take is
+    /// dropped here: the error names only where it was going.
+    fn queue(lane: Option<&Self>, item: T, to: Destination) -> Result<(), RequestError> {
+        let Some(lane) = lane else {
+            return Err(RequestError::NotStarted(to));
+        };
+        lane.requests.try_send(item).map_err(|err| match err {
+            TrySendError::Full(_) => RequestError::Full(to),
+            TrySendError::Disconnected(_) => RequestError::Stopped(to),
+        })
+    }
 }
 
 /// The started power worker: its queue and its thread.
@@ -322,8 +397,8 @@ struct PowerHandle {
 /// shares the handle's own shutdown flag (not the shell's: stopping
 /// connectivity tells nothing to the rest of the process).
 pub struct ConnectivityHandle {
-    network: Option<LaneHandle>,
-    bluetooth: Option<LaneHandle>,
+    network: Option<LaneHandle<network::Request>>,
+    bluetooth: Option<LaneHandle<bluetooth::Request>>,
     power: Option<PowerHandle>,
     shutdown: Arc<AtomicBool>,
 }
@@ -352,13 +427,21 @@ impl ConnectivityHandle {
     #[must_use]
     pub fn start_with(providers: Providers, publish: Publish, timing: Timing) -> Self {
         let shutdown = Arc::new(AtomicBool::new(false));
+        let bluetooth = providers
+            .bluetooth
+            .and_then(|provider| spawn_lane(provider, &publish, timing, &shutdown));
+        // The network lane publishes through the relay that carries airplane
+        // mode to the Bluetooth lane; with no Bluetooth lane there is no
+        // other half.
+        let network_publish = match &bluetooth {
+            Some(lane) => airplane_relay(Arc::clone(&publish), lane.requests.clone()),
+            None => Arc::clone(&publish),
+        };
         Self {
             network: providers
                 .network
-                .and_then(|provider| spawn_lane(provider, &publish, timing, &shutdown)),
-            bluetooth: providers
-                .bluetooth
-                .and_then(|provider| spawn_lane(provider, &publish, timing, &shutdown)),
+                .and_then(|provider| spawn_lane(provider, &network_publish, timing, &shutdown)),
+            bluetooth,
             power: providers
                 .power
                 .and_then(|setup| spawn_power(setup, &publish, &shutdown)),
@@ -369,35 +452,61 @@ impl ConnectivityHandle {
     /// Queues `action` on its worker. Never waits: a full queue, a stopped or
     /// missing worker, or an action no worker serves is refused, logged and
     /// returned, so the caller can show it (a full queue reads
-    /// `Failure::Busy`).
+    /// `Failure::Busy`). An action that is only the permission to send a
+    /// payload is refused too: [`ConnectivityHandle::send_secret`] is its way.
     ///
     /// # Errors
     ///
     /// [`RequestError`] naming why the action was not queued.
     pub fn send(&self, action: Action) -> Result<(), RequestError> {
         let to = destination(&action);
-        let lane = match to {
-            Destination::Network => self.network.as_ref(),
-            Destination::Bluetooth => self.bluetooth.as_ref(),
-            Destination::Power => {
-                let result = self.send_power(&action);
-                if let Err(err) = &result {
-                    tracing::warn!(%err, "connectivity: request not queued");
-                }
-                return result;
+        let result = match to {
+            Destination::Network
+                if matches!(action, Action::JoinSecret(_) | Action::JoinHidden) =>
+            {
+                Err(RequestError::NeedsPayload)
             }
+            Destination::Network => {
+                LaneHandle::queue(self.network.as_ref(), network::Request::Action(action), to)
+            }
+            Destination::Bluetooth => LaneHandle::queue(
+                self.bluetooth.as_ref(),
+                bluetooth::Request::Action(action),
+                to,
+            ),
+            Destination::Power => self.send_power(&action),
             Destination::Editor => {
                 tracing::warn!("connectivity: an editor request reached the workers");
                 return Err(RequestError::NotForWorkers);
             }
         };
-        let result = match lane {
-            None => Err(RequestError::NotStarted(to)),
-            Some(lane) => lane.requests.try_send(action).map_err(|err| match err {
-                TrySendError::Full(_) => RequestError::Full(to),
-                TrySendError::Disconnected(_) => RequestError::Stopped(to),
-            }),
-        };
+        if let Err(err) = &result {
+            tracing::warn!(%err, "connectivity: request not queued");
+        }
+        result
+    }
+
+    /// Queues a join and what travels with it (a password, a hidden
+    /// network's name) on the network lane. Never waits.
+    ///
+    /// The lane checks the action that permits the join
+    /// (`SecretJoin::permission`: `JoinSecret` for a row with a secret, `Join`
+    /// for a row with none, `JoinHidden` for a hidden network) against its
+    /// last confirmed inventory, as it checks every action. Only a permitted
+    /// join reaches the client, once. A refused one is published as
+    /// [`ConnectivityEvent::Refused`] with that action and dropped unread, and
+    /// so is a join this call could not queue: the error names the lane and
+    /// holds nothing of the value.
+    ///
+    /// # Errors
+    ///
+    /// [`RequestError`] naming why the join was not queued.
+    pub fn send_secret(&self, join: SecretJoin) -> Result<(), RequestError> {
+        let result = LaneHandle::queue(
+            self.network.as_ref(),
+            network::Request::Secret(join),
+            Destination::Network,
+        );
         if let Err(err) = &result {
             tracing::warn!(%err, "connectivity: request not queued");
         }
@@ -431,8 +540,13 @@ impl ConnectivityHandle {
         } = self;
         shutdown.store(true, Ordering::Release);
         let mut workers = Vec::with_capacity(3);
-        for lane in [network, bluetooth].into_iter().flatten() {
-            let LaneHandle { requests, worker } = lane;
+        // Dropping a queue drops what still waits in it; a secret join that
+        // was never read wipes its secret there.
+        if let Some(LaneHandle { requests, worker }) = network {
+            drop(requests);
+            workers.push(worker);
+        }
+        if let Some(LaneHandle { requests, worker }) = bluetooth {
             drop(requests);
             workers.push(worker);
         }
@@ -531,7 +645,7 @@ pub fn undelivered(err: RequestError) -> Failure {
     match err {
         RequestError::Full(_) | RequestError::Refused(_) => Failure::Busy,
         RequestError::Stopped(_) | RequestError::NotStarted(_) => Failure::Unreachable,
-        RequestError::NotForWorkers => Failure::Other,
+        RequestError::NotForWorkers | RequestError::NeedsPayload => Failure::Other,
     }
 }
 
@@ -540,6 +654,10 @@ pub fn undelivered(err: RequestError) -> Failure {
 /// confirmed state and marks its row; only an accepted action is queued on
 /// `handle`, and one the worker does not take fails its row. An editor is
 /// handed back to the caller unchecked (it targets no row).
+///
+/// Airplane mode is one request here, `Action::SetAirplane` to the network
+/// lane; the Bluetooth half follows by itself once that lane says the mode
+/// took hold ([`airplane_relay`]).
 pub fn forward(
     state: &mut ConnectivityState,
     handle: Option<&ConnectivityHandle>,
@@ -552,9 +670,35 @@ pub fn forward(
         tracing::info!(refusal = refusal.key(), "connectivity: request refused");
         return Forwarded::Refused(refusal);
     }
+    let Some(handle) = handle else {
+        let err = RequestError::NotStarted(destination(&action));
+        state.fail(&action, undelivered(err));
+        return Forwarded::Undelivered(err);
+    };
+    if let Err(err) = handle.send(action.clone()) {
+        state.fail(&action, undelivered(err));
+        return Forwarded::Undelivered(err);
+    }
+    Forwarded::Sent
+}
+
+/// [`forward`] for a join with a payload: the state checks the action that
+/// permits it and marks its row; only a permitted join is queued, and one the
+/// lane does not take fails its row. A join that is not queued is dropped
+/// here, unread.
+pub fn forward_secret(
+    state: &mut ConnectivityState,
+    handle: Option<&ConnectivityHandle>,
+    join: SecretJoin,
+) -> Forwarded {
+    let action = join.permission();
+    if let Err(refusal) = state.begin(&action) {
+        tracing::info!(refusal = refusal.key(), "connectivity: request refused");
+        return Forwarded::Refused(refusal);
+    }
     let sent = match handle {
-        Some(handle) => handle.send(action.clone()),
-        None => Err(RequestError::NotStarted(destination(&action))),
+        Some(handle) => handle.send_secret(join),
+        None => Err(RequestError::NotStarted(Destination::Network)),
     };
     match sent {
         Ok(()) => Forwarded::Sent,
@@ -565,12 +709,90 @@ pub fn forward(
     }
 }
 
+/// The network lane's publisher: `publish`, and the Bluetooth half of
+/// airplane mode (ADR 0029, decision 9).
+///
+/// The network lane's section says `airplane` only while the shell turned
+/// Wi-Fi off and Wi-Fi is still off. The relay watches that flag in what the
+/// lane publishes and queues the adapter's half on the Bluetooth lane:
+///
+/// - the flag turns on (the mode took hold): [`bluetooth::AirplaneHalf::Hold`].
+///   A mode whose Wi-Fi half failed, was denied or timed out never turns the
+///   flag on, so the adapter is never touched for it;
+/// - the mode is asked for while the flag is already on:
+///   [`bluetooth::AirplaneHalf::HoldAgain`];
+/// - the flag turns off while a request to turn the mode off is under way
+///   (the lane published it pending): [`bluetooth::AirplaneHalf::Release`];
+/// - the flag turns off with no such request (Wi-Fi was turned on by its
+///   switch or from outside): [`bluetooth::AirplaneHalf::Forget`].
+///
+/// It runs on the network lane's thread, before the event goes on, and needs
+/// nothing of the loop: a caller that only starts the handle and applies the
+/// events gets both halves. A half the Bluetooth queue does not take is
+/// journalled and lost; the adapter then stays as it is.
+///
+/// The relay holds a sender of the Bluetooth queue, so that queue closes
+/// when the network lane ends, not when the handle drops its own sender; a
+/// Bluetooth lane whose network lane is stuck ends by the shutdown flag.
+fn airplane_relay(publish: Publish, bluetooth: SyncSender<bluetooth::Request>) -> Publish {
+    use bluetooth::AirplaneHalf;
+    // The flag of the last network section, and whether turning the mode off
+    // was asked for and has not ended.
+    let flag = AtomicBool::new(false);
+    let off_asked = AtomicBool::new(false);
+    Arc::new(move |event| {
+        let half = match &event {
+            ConnectivityEvent::Pending(Expected::Airplane(on)) => {
+                off_asked.store(!on, Ordering::Release);
+                // Asked for while the lane's half already holds: the flag
+                // will not change, so the adapter's half is asked for here
+                // (an adapter turned on by hand meanwhile, or a first half
+                // the queue did not take).
+                (*on && flag.load(Ordering::Acquire)).then_some(AirplaneHalf::HoldAgain)
+            }
+            ConnectivityEvent::Resolved(
+                Resolution::Confirmed(Expected::Airplane(_))
+                | Resolution::Failed(Expected::Airplane(_), _),
+            ) => {
+                off_asked.store(false, Ordering::Release);
+                None
+            }
+            // An absent service says nothing about the mode: the lane keeps
+            // it across an outage.
+            ConnectivityEvent::Network(Service::Ready(section)) => {
+                let now = section.airplane();
+                match (flag.swap(now, Ordering::AcqRel), now) {
+                    (false, true) => Some(AirplaneHalf::Hold),
+                    (true, false) if off_asked.load(Ordering::Acquire) => {
+                        Some(AirplaneHalf::Release)
+                    }
+                    (true, false) => Some(AirplaneHalf::Forget),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(half) = half {
+            if bluetooth
+                .try_send(bluetooth::Request::Airplane(half))
+                .is_err()
+            {
+                tracing::warn!(
+                    ?half,
+                    "connectivity: the adapter's half of airplane mode was not queued"
+                );
+            }
+        }
+        publish(event)
+    })
+}
+
 fn spawn_lane<P: Provider>(
     provider: P,
     publish: &Publish,
     timing: Timing,
     shutdown: &Arc<AtomicBool>,
-) -> Option<LaneHandle> {
+) -> Option<LaneHandle<P::Request>> {
     let (requests, queue) = mpsc::sync_channel(QUEUE);
     let lane = Lane::new(provider, Arc::clone(publish), timing);
     let flag = Arc::clone(shutdown);
@@ -629,7 +851,7 @@ impl<P: Provider> Lane<P> {
         }
     }
 
-    fn run(mut self, queue: &Receiver<Action>, shutdown: &AtomicBool) {
+    fn run(mut self, queue: &Receiver<P::Request>, shutdown: &AtomicBool) {
         while self.alive && !shutdown.load(Ordering::Acquire) {
             let now = Instant::now();
             if !self.open {
@@ -649,7 +871,7 @@ impl<P: Provider> Lane<P> {
                 break;
             }
             match queue.recv_timeout(self.wait(Instant::now())) {
-                Ok(action) => self.handle(action, Instant::now()),
+                Ok(request) => self.handle(request, Instant::now()),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -793,7 +1015,8 @@ impl<P: Provider> Lane<P> {
         }
     }
 
-    fn handle(&mut self, action: Action, now: Instant) {
+    fn handle(&mut self, request: P::Request, now: Instant) {
+        let (action, payload) = self.provider.split(request);
         let checked = {
             let inventory = P::inventory(self.state.as_ref());
             validate(&action, &inventory)
@@ -801,6 +1024,9 @@ impl<P: Provider> Lane<P> {
         let checked = match checked {
             Ok(checked) => checked,
             Err(refusal) => {
+                // What travelled beside a refused action ends here, unread
+                // and before anything is published.
+                drop(payload);
                 tracing::info!(refusal = refusal.key(), "{}: request refused", P::WHAT);
                 self.say(ConnectivityEvent::Refused(action, refusal));
                 return;
@@ -821,7 +1047,10 @@ impl<P: Provider> Lane<P> {
             self.pending.start(expected.clone(), now);
             self.say(ConnectivityEvent::Pending(expected.clone()));
         }
-        if let Err(failure) = self.provider.perform(checked.step(), self.state.as_ref()) {
+        let performed = self
+            .provider
+            .perform(checked.step(), payload, self.state.as_ref());
+        if let Err(failure) = performed {
             if let Some(expected) = &expected {
                 if let Some(resolution) = self.pending.fail(expected, failure) {
                     self.provider.settled(&resolution);
@@ -839,6 +1068,7 @@ mod tests {
     use super::*;
     use bluetooth::tests::{BtCall, BtScript};
     use celestina_shell::connectivity::{BtAddress, Editor, RowId};
+    use cuprita_core::bluetooth::Bluetooth as _;
     use cuprita_core::error::{BluetoothError, NetworkError};
     use network::tests::{NetCall, NetScript};
     use std::sync::Mutex;
@@ -869,6 +1099,8 @@ mod tests {
         events: Receiver<ConnectivityEvent>,
         net: network::tests::Script,
         bt: bluetooth::tests::Script,
+        /// The Bluetooth service itself, for what happens outside the shell.
+        bt_fake: Arc<Mutex<cuprita_core::fake::FakeBluetooth>>,
     }
 
     impl Rig {
@@ -878,10 +1110,11 @@ mod tests {
                 ..NetScript::default()
             }));
             let bt = Arc::new(Mutex::new(BtScript::default()));
+            let bt_fake = Arc::new(Mutex::new(cuprita_core::fake::FakeBluetooth::scripted()));
             let (network, _) = network::tests::recording(&net);
             let providers = Providers {
                 network: Some(network),
-                bluetooth: Some(bluetooth::tests::recording(&bt)),
+                bluetooth: Some(bluetooth::tests::recording_over(&bt, Arc::clone(&bt_fake))),
                 power: None,
             };
             let (sender, events) = mpsc::channel();
@@ -895,6 +1128,7 @@ mod tests {
                 events,
                 net,
                 bt,
+                bt_fake,
             }
         }
 
@@ -941,7 +1175,7 @@ mod tests {
         rig.ready();
 
         rig.handle
-            .send(Action::JoinSaved(id("home-wifi")))
+            .send(Action::Join(id("home-wifi")))
             .expect("queued");
 
         let expected = Expected::NetActive {
@@ -966,10 +1200,10 @@ mod tests {
         let rig = Rig::start(false);
         rig.ready();
         let refusals = [
-            (Action::JoinSaved(id("nowhere")), Refusal::UnknownId),
-            (Action::JoinSaved(id("office-vpn")), Refusal::KindNotAllowed),
+            (Action::Join(id("nowhere")), Refusal::UnknownId),
+            (Action::Join(id("office-vpn")), Refusal::KindNotAllowed),
             (Action::Leave(id("office-vpn")), Refusal::KindNotAllowed),
-            (Action::JoinSaved(id("open-cafe")), Refusal::NotKnown),
+            (Action::Forget(id("open-cafe")), Refusal::NotKnown),
             (Action::Leave(id("home-wifi")), Refusal::NotActive),
             (
                 Action::ConnectDevice(address("AA:BB:CC:00:00:02")),
@@ -1000,6 +1234,29 @@ mod tests {
     }
 
     #[test]
+    fn the_new_actions_have_a_lane() {
+        let device = address("AA:BB:CC:00:00:01");
+        for action in [
+            Action::JoinSecret(id("a")),
+            Action::JoinHidden,
+            Action::Forget(id("a")),
+            Action::SetVpn(id("a"), true),
+            Action::SetAirplane(true),
+            Action::Scan(Section::Network),
+        ] {
+            assert_eq!(destination(&action), Destination::Network, "{action:?}");
+        }
+        for action in [
+            Action::Pair(device.clone()),
+            Action::CancelPair(device.clone()),
+            Action::ForgetDevice(device),
+            Action::Scan(Section::Bluetooth),
+        ] {
+            assert_eq!(destination(&action), Destination::Bluetooth, "{action:?}");
+        }
+    }
+
+    #[test]
     fn every_action_reaches_only_the_calls_the_contract_allows() {
         let rig = Rig::start(false);
         rig.ready();
@@ -1007,12 +1264,12 @@ mod tests {
         let actions = [
             Action::SetWifiEnabled(false),
             Action::SetWifiEnabled(true),
-            Action::JoinSaved(id("home-wifi")),
+            Action::Join(id("home-wifi")),
             Action::Leave(id("home-wifi")),
-            Action::JoinSaved(id("wired")),
+            Action::Join(id("wired")),
             Action::Leave(id("wired")),
-            Action::JoinSaved(id("office-vpn")),
-            Action::JoinSaved(id("open-cafe")),
+            Action::Join(id("office-vpn")),
+            Action::Join(id("open-cafe")),
             Action::ConnectDevice(headphones.clone()),
             Action::DisconnectDevice(headphones),
             Action::ConnectDevice(address("AA:BB:CC:00:00:02")),
@@ -1080,7 +1337,7 @@ mod tests {
         for (error, failure) in cases {
             rig.net.lock().expect("script").fail_next.push_back(error);
             rig.handle
-                .send(Action::JoinSaved(id("home-wifi")))
+                .send(Action::Join(id("home-wifi")))
                 .expect("queued");
             rig.expect("the failure", |e| {
                 *e == ConnectivityEvent::Resolved(Resolution::Failed(expected.clone(), failure))
@@ -1251,11 +1508,7 @@ mod tests {
             active: true,
         };
         assert_eq!(
-            forward(
-                &mut state,
-                Some(&rig.handle),
-                Action::JoinSaved(id("home-wifi"))
-            ),
+            forward(&mut state, Some(&rig.handle), Action::Join(id("home-wifi"))),
             Forwarded::Sent
         );
         let take = |state: &mut ConnectivityState,
@@ -1465,6 +1718,501 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_join_is_pending_then_confirmed_like_any_join() {
+        let rig = Rig::start(false);
+        rig.ready();
+        rig.net.lock().expect("script").expect_password = Some(network::tests::PASSWORD.to_owned());
+
+        rig.handle
+            .send_secret(network::tests::secret_row("home-wifi"))
+            .expect("queued");
+
+        let expected = Expected::NetActive {
+            id: id("home-wifi"),
+            active: true,
+        };
+        rig.expect("pending", |e| {
+            *e == ConnectivityEvent::Pending(expected.clone())
+        });
+        rig.expect("confirmation", |e| {
+            *e == ConnectivityEvent::Resolved(Resolution::Confirmed(expected.clone()))
+        });
+        let commands: Vec<NetCall> = rig
+            .net_calls()
+            .into_iter()
+            .filter(|call| *call != NetCall::Snapshot)
+            .collect();
+        assert_eq!(commands, [NetCall::Rejoin("home-wifi".to_owned())]);
+        assert_eq!(
+            rig.net.lock().expect("script").password_matches,
+            [true],
+            "the exact password, once"
+        );
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_permission_alone_joins_nothing() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let before = rig.net_calls().len();
+        assert_eq!(
+            rig.handle.send(Action::JoinSecret(id("home-wifi"))),
+            Err(RequestError::NeedsPayload)
+        );
+        assert_eq!(
+            rig.handle.send(Action::JoinHidden),
+            Err(RequestError::NeedsPayload)
+        );
+        assert_eq!(undelivered(RequestError::NeedsPayload), Failure::Other);
+        // Through `forward` the row shows the failure instead of waiting.
+        let mut state = state::sample::ready();
+        assert_eq!(
+            forward(
+                &mut state,
+                Some(&rig.handle),
+                Action::JoinSecret(id("home"))
+            ),
+            Forwarded::Undelivered(RequestError::NeedsPayload)
+        );
+        assert_eq!(
+            state.net_status(&id("home")),
+            state::RowStatus::Failed(Failure::Other)
+        );
+        assert!(rig.net_calls()[before..]
+            .iter()
+            .all(|call| *call == NetCall::Snapshot));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_secret_join_that_is_not_queued_is_dropped_and_says_only_where() {
+        // No lane at all.
+        let nothing =
+            ConnectivityHandle::start_with(Providers::default(), Arc::new(|_| true), fast());
+        assert_eq!(
+            nothing.send_secret(network::tests::secret_row("home-wifi")),
+            Err(RequestError::NotStarted(Destination::Network))
+        );
+        assert!(nothing.stop());
+
+        // A full queue: the lane is held in its first publish.
+        let net = Arc::new(Mutex::new(NetScript::default()));
+        let (network, _) = network::tests::recording(&net);
+        let (entered, inside) = mpsc::channel();
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(Some(gate));
+        let publish: Publish = Arc::new(move |_event| {
+            let held = gate.lock().expect("gate").take();
+            if let Some(gate) = held {
+                let _ = entered.send(());
+                let _ = gate.recv_timeout(WAIT);
+            }
+            true
+        });
+        let handle = ConnectivityHandle::start_with(
+            Providers {
+                network: Some(network),
+                bluetooth: None,
+                power: None,
+            },
+            publish,
+            fast(),
+        );
+        inside.recv_timeout(WAIT).expect("the lane publishes");
+        for _ in 0..QUEUE {
+            handle
+                .send(Action::Refresh(Section::Network))
+                .expect("room in the queue");
+        }
+        assert_eq!(
+            handle.send_secret(network::tests::secret_row("home-wifi")),
+            Err(RequestError::Full(Destination::Network))
+        );
+        release.send(()).expect("release");
+        assert!(handle.stop());
+        let script = net.lock().expect("script");
+        assert!(script.password_matches.is_empty());
+        assert!(script.calls.iter().all(|call| *call == NetCall::Snapshot));
+    }
+
+    #[test]
+    fn a_secret_join_the_state_refuses_never_reaches_the_lane() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        let before = rig.net_calls().len();
+
+        // An open row takes no password.
+        assert_eq!(
+            forward_secret(
+                &mut state,
+                Some(&rig.handle),
+                network::tests::secret_row("open-cafe")
+            ),
+            Forwarded::Refused(Refusal::KindNotAllowed)
+        );
+        assert_eq!(
+            state.net_status(&id("open-cafe")),
+            state::RowStatus::Failed(Failure::Refused(Refusal::KindNotAllowed))
+        );
+        // No handle: the row fails instead of waiting.
+        assert_eq!(
+            forward_secret(&mut state, None, network::tests::secret_row("home-wifi")),
+            Forwarded::Undelivered(RequestError::NotStarted(Destination::Network))
+        );
+        assert_eq!(
+            state.net_status(&id("home-wifi")),
+            state::RowStatus::Failed(Failure::Unreachable)
+        );
+
+        // A permitted one is pending at once and reaches the client.
+        rig.net.lock().expect("script").expect_password = Some(network::tests::PASSWORD.to_owned());
+        assert_eq!(
+            forward_secret(
+                &mut state,
+                Some(&rig.handle),
+                network::tests::secret_row("home-wifi")
+            ),
+            Forwarded::Sent
+        );
+        assert_eq!(
+            state.net_status(&id("home-wifi")),
+            state::RowStatus::Pending
+        );
+        rig.expect("the confirmed join", |e| {
+            assert!(!matches!(e, ConnectivityEvent::Refused(..)), "{e:?}");
+            matches!(
+                e,
+                ConnectivityEvent::Resolved(Resolution::Confirmed(Expected::NetActive { .. }))
+            )
+        });
+        let commands: Vec<NetCall> = rig.net_calls()[before..]
+            .iter()
+            .filter(|call| **call != NetCall::Snapshot)
+            .cloned()
+            .collect();
+        assert_eq!(commands, [NetCall::Rejoin("home-wifi".to_owned())]);
+        assert_eq!(rig.net.lock().expect("script").password_matches, [true]);
+        assert!(rig.handle.stop());
+    }
+
+    /// Feeds the rig's events to `state` until `done` holds.
+    fn pump(
+        rig: &Rig,
+        state: &mut ConnectivityState,
+        what: &str,
+        done: impl Fn(&ConnectivityState) -> bool,
+    ) {
+        let deadline = Instant::now() + WAIT;
+        while !done(state) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rig.events.recv_timeout(left) {
+                Ok(event) => {
+                    state.apply(&event);
+                }
+                Err(_) => panic!("no {what} within {WAIT:?}"),
+            }
+        }
+    }
+
+    /// Airplane mode with both halves done: the flag is on and the adapter
+    /// reads off (the flag alone is on from the moment the adapter is on its
+    /// way off).
+    fn airplane(state: &ConnectivityState) -> bool {
+        state.network().ready().is_some_and(|net| net.airplane())
+            && !state.bluetooth().ready().is_some_and(|bt| bt.powered())
+    }
+
+    #[test]
+    fn airplane_mode_turns_both_radios_off_and_puts_them_back() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        assert!(!airplane(&state));
+
+        assert_eq!(
+            forward(&mut state, Some(&rig.handle), Action::SetAirplane(true)),
+            Forwarded::Sent
+        );
+        assert_eq!(state.airplane_status(), state::RowStatus::Pending);
+        pump(&rig, &mut state, "airplane on", |state| {
+            airplane(state) && state.airplane_status() == state::RowStatus::Idle
+        });
+        assert!(rig.net_calls().contains(&NetCall::SetWifiEnabled(false)));
+        assert!(rig.bt_calls().contains(&BtCall::SetPowered(false)));
+        assert!(!rig.net_calls().contains(&NetCall::SetAirplane(true)));
+
+        assert_eq!(
+            forward(&mut state, Some(&rig.handle), Action::SetAirplane(false)),
+            Forwarded::Sent
+        );
+        pump(&rig, &mut state, "airplane off", |state| {
+            !airplane(state)
+                && state
+                    .network()
+                    .ready()
+                    .is_some_and(|net| net.wifi_enabled())
+                && state.bluetooth().ready().is_some_and(|bt| bt.powered())
+        });
+        assert!(rig.net_calls().contains(&NetCall::SetWifiEnabled(true)));
+        assert!(rig.bt_calls().contains(&BtCall::SetPowered(true)));
+        assert!(rig.handle.stop());
+    }
+
+    /// Every `Powered` the Bluetooth client was asked for, in order.
+    fn powered_asked(rig: &Rig) -> Vec<bool> {
+        rig.bt_calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                BtCall::SetPowered(on) => Some(on),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Runs one more request through the Bluetooth lane to its end (the lane
+    /// refuses a device it does not know), so that whatever was queued on
+    /// that lane before it has been performed.
+    fn settle_bluetooth(rig: &Rig, state: &mut ConnectivityState) {
+        let nobody = Action::ConnectDevice(address("AA:BB:CC:00:00:99"));
+        rig.handle.send(nobody.clone()).expect("queued");
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let event = rig
+                .events
+                .recv_timeout(left)
+                .expect("the Bluetooth lane's turn");
+            state.apply(&event);
+            if matches!(&event, ConnectivityEvent::Refused(action, _) if *action == nobody) {
+                return;
+            }
+        }
+    }
+
+    fn ask(rig: &Rig, state: &mut ConnectivityState, action: Action) {
+        assert_eq!(forward(state, Some(&rig.handle), action), Forwarded::Sent);
+    }
+
+    fn wifi(state: &ConnectivityState) -> bool {
+        state
+            .network()
+            .ready()
+            .is_some_and(|net| net.wifi_enabled())
+    }
+
+    fn adapter(state: &ConnectivityState) -> bool {
+        state.bluetooth().ready().is_some_and(|bt| bt.powered())
+    }
+
+    #[test]
+    fn a_wifi_half_that_is_denied_leaves_bluetooth_alone() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        rig.net
+            .lock()
+            .expect("script")
+            .fail_next
+            .push_back(NetworkError::Denied);
+
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "the failure", |state| {
+            state.airplane_status() == state::RowStatus::Failed(Failure::Denied)
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [] as [bool; 0]);
+        assert!(adapter(&state) && wifi(&state) && !airplane(&state));
+        assert_eq!(state.powered_status(), state::RowStatus::Idle);
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn airplane_mode_with_no_network_service_leaves_bluetooth_alone() {
+        let rig = Rig::start(true);
+        let mut state = ConnectivityState::default();
+        pump(&rig, &mut state, "the adapter", adapter);
+        assert_eq!(state.network(), Service::Unavailable);
+
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "the failure", |state| {
+            matches!(state.airplane_status(), state::RowStatus::Failed(_))
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [] as [bool; 0]);
+        assert!(adapter(&state));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_mode_that_wifi_ended_forgets_what_bluetooth_was() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        // The mode over an adapter that is on: it is turned off.
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+        assert_eq!(powered_asked(&rig), [false]);
+
+        // Wi-Fi is turned on by its own switch: the mode is over, and the
+        // adapter stays as the mode left it.
+        ask(&rig, &mut state, Action::SetWifiEnabled(true));
+        pump(&rig, &mut state, "wifi on", |state| {
+            wifi(state) && !airplane(state)
+        });
+        settle_bluetooth(&rig, &mut state);
+        assert!(!adapter(&state));
+
+        // The mode again, over an adapter that is off, and off again: the
+        // adapter was off, so it stays off.
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+        ask(&rig, &mut state, Action::SetAirplane(false));
+        pump(&rig, &mut state, "airplane off", |state| {
+            wifi(state) && !airplane(state)
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [false], "nothing turned it on");
+        assert!(!adapter(&state));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn an_adapter_switched_by_hand_during_the_mode_is_the_persons() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+
+        // On by hand: the flag does not lie, and the mode's memory of the
+        // adapter is over.
+        ask(&rig, &mut state, Action::SetBluetoothPowered(true));
+        pump(&rig, &mut state, "the adapter", adapter);
+        assert!(!airplane(&state));
+        // Off by hand, then the mode is turned off: Wi-Fi comes back, the
+        // adapter is not this mode's to turn on.
+        ask(&rig, &mut state, Action::SetBluetoothPowered(false));
+        pump(&rig, &mut state, "the adapter off", |state| {
+            !adapter(state) && state.powered_status() == state::RowStatus::Idle
+        });
+        assert!(airplane(&state), "both radios are off and the shell set it");
+        ask(&rig, &mut state, Action::SetAirplane(false));
+        pump(&rig, &mut state, "airplane off", |state| {
+            wifi(state) && !airplane(state)
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [false, true, false]);
+        assert!(!adapter(&state));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn airplane_asked_again_takes_off_an_adapter_turned_on_by_hand() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+        ask(&rig, &mut state, Action::SetBluetoothPowered(true));
+        pump(&rig, &mut state, "the adapter", adapter);
+        assert!(!airplane(&state), "the switch reads off");
+
+        // The switch is pressed: the lane's half already holds, and the
+        // adapter's half is asked for again.
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on again", airplane);
+        assert_eq!(powered_asked(&rig), [false, true, false]);
+
+        // And the mode puts back what it turned off.
+        ask(&rig, &mut state, Action::SetAirplane(false));
+        pump(&rig, &mut state, "airplane off", |state| {
+            wifi(state) && !airplane(state) && adapter(state)
+        });
+        assert_eq!(powered_asked(&rig), [false, true, false, true]);
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn an_adapter_that_was_off_stays_off_after_the_mode() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        ask(&rig, &mut state, Action::SetBluetoothPowered(false));
+        pump(&rig, &mut state, "the adapter off", |state| {
+            !adapter(state) && state.powered_status() == state::RowStatus::Idle
+        });
+
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+        ask(&rig, &mut state, Action::SetAirplane(false));
+        pump(&rig, &mut state, "airplane off", |state| {
+            wifi(state) && !airplane(state)
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [false]);
+        assert!(!adapter(&state));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn airplane_remembers_the_adapter_as_it_is_now_not_as_last_read() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        // The adapter is turned off outside the shell, and no read has seen
+        // it yet (the fake raises no change signal).
+        rig.bt_fake
+            .lock()
+            .expect("fake")
+            .set_powered(false)
+            .expect("off");
+
+        ask(&rig, &mut state, Action::SetAirplane(true));
+        pump(&rig, &mut state, "airplane on", airplane);
+        ask(&rig, &mut state, Action::SetAirplane(false));
+        pump(&rig, &mut state, "airplane off", |state| {
+            wifi(state) && !airplane(state)
+        });
+        settle_bluetooth(&rig, &mut state);
+
+        assert_eq!(powered_asked(&rig), [] as [bool; 0]);
+        assert!(!adapter(&state));
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn airplane_mode_with_no_adapter_is_the_wifi_half_alone() {
+        let rig = Rig::start(false);
+        let mut state = state_of(&rig);
+        // The adapter is gone before the mode is asked for.
+        rig.bt.lock().expect("script").gone = true;
+        rig.handle
+            .send(Action::Refresh(Section::Bluetooth))
+            .expect("queued");
+        pump(&rig, &mut state, "no adapter", |state| {
+            state.bluetooth() == Service::Unavailable
+        });
+        let bt_before = rig.bt_calls();
+
+        assert_eq!(
+            forward(&mut state, Some(&rig.handle), Action::SetAirplane(true)),
+            Forwarded::Sent
+        );
+        pump(&rig, &mut state, "airplane on", airplane);
+        assert_eq!(state.powered_status(), state::RowStatus::Idle);
+        assert_eq!(
+            forward(&mut state, Some(&rig.handle), Action::SetAirplane(false)),
+            Forwarded::Sent
+        );
+        pump(&rig, &mut state, "airplane off", |state| !airplane(state));
+
+        assert!(rig.bt_calls()[bt_before.len()..]
+            .iter()
+            .all(|call| *call == BtCall::Snapshot));
+        assert_eq!(state.powered_status(), state::RowStatus::Idle);
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
     fn actions_without_a_running_worker_are_refused() {
         let handle =
             ConnectivityHandle::start_with(Providers::default(), Arc::new(|_| true), fast());
@@ -1538,9 +2286,9 @@ mod tests {
         let mut state = state_of(&rig);
         let (net_before, bt_before) = (rig.net_calls().len(), rig.bt_calls().len());
         let refused = [
-            (Action::JoinSaved(id("nowhere")), Refusal::UnknownId),
-            (Action::JoinSaved(id("office-vpn")), Refusal::KindNotAllowed),
-            (Action::JoinSaved(id("open-cafe")), Refusal::NotKnown),
+            (Action::Join(id("nowhere")), Refusal::UnknownId),
+            (Action::Join(id("office-vpn")), Refusal::KindNotAllowed),
+            (Action::Forget(id("open-cafe")), Refusal::NotKnown),
             (Action::Leave(id("home-wifi")), Refusal::NotActive),
             (
                 Action::ConnectDevice(address("AA:BB:CC:00:00:02")),
@@ -1574,11 +2322,7 @@ mod tests {
         );
         // A request that is accepted goes through, after all of them.
         assert_eq!(
-            forward(
-                &mut state,
-                Some(&rig.handle),
-                Action::JoinSaved(id("home-wifi"))
-            ),
+            forward(&mut state, Some(&rig.handle), Action::Join(id("home-wifi"))),
             Forwarded::Sent
         );
         assert_eq!(

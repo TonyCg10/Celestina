@@ -10,6 +10,25 @@
 //! `forget` have no step that reaches them, and no pairing agent is
 //! registered.
 //!
+//! **Airplane mode** (ADR 0029, decision 9) reaches this lane as an
+//! [`AirplaneHalf`] the handle queues when the network lane's airplane flag
+//! changes (`super::airplane_relay`), never as a request of the page. When
+//! the mode takes hold the adapter is read afresh and, only if it is on,
+//! turned off and remembered; when the mode is turned off an adapter that is
+//! remembered and still off is turned on again. Either becomes an ordinary
+//! `SetBluetoothPowered` step, checked and pending like the switch's own, or
+//! nothing at all. The mode's power-off is remembered when it is performed,
+//! so a step the check refused remembers nothing. What is remembered ends
+//! with the mode however it ends, and when the adapter is seen on after it
+//! was seen off: somebody turned it on, and from then on it is theirs.
+//!
+//! The halves and the person's own requests share one queue, and its order
+//! is the only order the lane knows. A power-on the person asked for in the
+//! instant between the mode taking hold and its half arriving is therefore
+//! followed by the mode's power-off: the lane cannot tell that request from
+//! one made before the mode. The person turns the adapter on again, and from
+//! then on it is theirs.
+//!
 //! The client reports no adapter as `Unavailable`, so a section exists only
 //! when an adapter does. It classifies a device by kind, not by its icon
 //! name, so every input device reads [`BtIcon::Pointer`].
@@ -20,7 +39,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use celestina_shell::connectivity::{
-    BtIcon, BtRow, BtSection, Expected, Failure, Inventory, Resolution, Section, Service, Step,
+    Action, BtIcon, BtRow, BtSection, Expected, Failure, Inventory, Resolution, Section, Service,
+    Step,
 };
 use cuprita_core::bluetooth::Bluetooth;
 use cuprita_core::error::BluetoothError;
@@ -34,11 +54,51 @@ pub type BluetoothOpener = Box<dyn FnMut() -> Result<Box<dyn Bluetooth>, Bluetoo
 /// coalesced burst; `None` when it could not start.
 pub type BluetoothWatcher = Box<dyn FnMut(Arc<AtomicBool>) -> Option<WatchGuard> + Send>;
 
+/// What the Bluetooth lane's queue carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// A request of the page or a piece.
+    Action(Action),
+    /// The adapter's half of airplane mode.
+    Airplane(AirplaneHalf),
+}
+
+/// What airplane mode asks of the adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AirplaneHalf {
+    /// The mode took hold: turn the adapter off if it is on, and remember
+    /// that the mode did. An adapter that is off is not the mode's, whatever
+    /// was remembered before: a new mode starts from what it finds.
+    Hold,
+    /// The mode was asked for again while it holds (the adapter was turned
+    /// on meanwhile, or the first half was lost): as `Hold`, but an adapter
+    /// that is off keeps what this mode remembers of it.
+    HoldAgain,
+    /// The mode was turned off: turn the adapter on again if the mode turned
+    /// it off and it is still off.
+    Release,
+    /// The mode ended some other way (Wi-Fi was turned on): the adapter
+    /// stays as it is, and nothing is remembered.
+    Forget,
+}
+
+/// Airplane mode turned the adapter off.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    /// A read has shown the adapter off since. Until one has, a read that
+    /// still shows it on is the adapter being slow, not somebody turning it
+    /// back on.
+    seen_off: bool,
+}
+
 /// The Bluetooth lane's provider.
 pub struct BluetoothProvider {
     opener: BluetoothOpener,
     watcher: BluetoothWatcher,
     backend: Option<Box<dyn Bluetooth>>,
+    /// Set while airplane mode holds off an adapter that was on. It outlives
+    /// a reconnect: the mode is the shell's, not the client's.
+    airplane: Option<Held>,
 }
 
 impl std::fmt::Debug for BluetoothProvider {
@@ -57,6 +117,7 @@ impl BluetoothProvider {
             opener,
             watcher,
             backend: None,
+            airplane: None,
         }
     }
 
@@ -86,6 +147,57 @@ impl BluetoothProvider {
 
     fn backend(&mut self) -> Result<&mut Box<dyn Bluetooth>, Failure> {
         self.backend.as_mut().ok_or(Failure::Unreachable)
+    }
+
+    /// The adapter's `Powered` as it is now, not as the lane last read it;
+    /// `None` when there is no adapter to read.
+    fn powered_now(&mut self) -> Option<bool> {
+        let snapshot = self.backend.as_mut()?.snapshot().ok()?;
+        Some(snapshot.powered)
+    }
+
+    /// The step one half of airplane mode asks for, if any.
+    fn airplane_step(&mut self, half: AirplaneHalf) -> Option<Action> {
+        match half {
+            AirplaneHalf::Hold | AirplaneHalf::HoldAgain => match self.powered_now() {
+                // The mode's power-off. It is remembered when it is
+                // performed, not here: a step that is refused remembers
+                // nothing.
+                Some(true) => Some(Action::SetBluetoothPowered(false)),
+                // A new mode that finds the adapter off has nothing to put
+                // back, whatever an older mode left remembered (its `Forget`
+                // can be lost to a full queue).
+                Some(false) if half == AirplaneHalf::Hold => {
+                    self.airplane = None;
+                    None
+                }
+                // Off under the same mode, or no adapter: as it is.
+                Some(false) | None => None,
+            },
+            AirplaneHalf::Release => {
+                // Only an adapter the mode turned off, and only while it is
+                // still off: one that left has nothing to turn on.
+                self.airplane.take()?;
+                (self.powered_now() == Some(false)).then_some(Action::SetBluetoothPowered(true))
+            }
+            AirplaneHalf::Forget => {
+                self.airplane = None;
+                None
+            }
+        }
+    }
+
+    /// Ends what airplane mode remembers once the adapter is seen on after
+    /// it was seen off: somebody turned it on.
+    fn note_powered(&mut self, powered: bool) {
+        let Some(held) = &mut self.airplane else {
+            return;
+        };
+        if !powered {
+            held.seen_off = true;
+        } else if held.seen_off {
+            self.airplane = None;
+        }
     }
 }
 
@@ -148,6 +260,24 @@ impl Provider for BluetoothProvider {
     type State = BtSection;
     const WHAT: &'static str = "bluetooth";
     const SECTION: Section = Section::Bluetooth;
+    type Request = Request;
+    type Payload = bool;
+
+    fn split(&mut self, request: Request) -> (Action, bool) {
+        match request {
+            Request::Action(action) => (action, false),
+            // A half that asks for nothing is a re-read: it has no row, no
+            // pending entry and no call. The payload marks the mode's own
+            // power-off, so that only that one is remembered.
+            Request::Airplane(half) => match self.airplane_step(half) {
+                Some(action) => {
+                    let holds = action == Action::SetBluetoothPowered(false);
+                    (action, holds)
+                }
+                None => (Action::Refresh(Section::Bluetooth), false),
+            },
+        }
+    }
 
     fn open(&mut self) -> Result<(), Failure> {
         let backend = (self.opener)().map_err(|err| {
@@ -171,6 +301,7 @@ impl Provider for BluetoothProvider {
             tracing::debug!(kind = error_kind(&err), "bluetooth: snapshot failed");
             failure_of(&err)
         })?;
+        self.note_powered(snapshot.powered);
         Ok(convert(&snapshot))
     }
 
@@ -181,9 +312,19 @@ impl Provider for BluetoothProvider {
         }
     }
 
-    fn perform(&mut self, step: &Step, _state: Option<&BtSection>) -> Result<(), Failure> {
+    fn perform(
+        &mut self,
+        step: &Step,
+        holds: bool,
+        _state: Option<&BtSection>,
+    ) -> Result<(), Failure> {
         let result = match step {
-            Step::SetBluetoothPowered(on) => self.backend()?.set_powered(*on),
+            Step::SetBluetoothPowered(on) => {
+                if holds && !*on {
+                    self.airplane = Some(Held { seen_off: false });
+                }
+                self.backend()?.set_powered(*on)
+            }
             Step::ConnectDevice(address) => self.backend()?.connect(address.as_str()),
             Step::DisconnectDevice(address) => self.backend()?.disconnect(address.as_str()),
             other => {
@@ -204,7 +345,17 @@ impl Provider for BluetoothProvider {
         Vec::new()
     }
 
-    fn settled(&mut self, _resolution: &Resolution) {}
+    fn settled(&mut self, resolution: &Resolution) {
+        // An adapter the mode could not turn off was not turned off by the
+        // mode: there is nothing to put back. Once it was seen off the mode
+        // did turn it off, and a later power-off that fails (the person's
+        // own, or one that only timed out) changes nothing of that.
+        if let Resolution::Failed(Expected::BtPowered(false), _) = resolution {
+            if self.airplane.is_some_and(|held| !held.seen_off) {
+                self.airplane = None;
+            }
+        }
+    }
 
     fn event(state: Service<BtSection>) -> ConnectivityEvent {
         ConnectivityEvent::Bluetooth(state)
@@ -302,7 +453,14 @@ pub(crate) mod tests {
 
     /// A provider over a recording `FakeBluetooth::scripted()`.
     pub(crate) fn recording(script: &Script) -> BluetoothProvider {
-        let fake = Arc::new(Mutex::new(FakeBluetooth::scripted()));
+        recording_over(script, Arc::new(Mutex::new(FakeBluetooth::scripted())))
+    }
+
+    /// [`recording`] over a fake the test keeps a hand on.
+    pub(crate) fn recording_over(
+        script: &Script,
+        fake: Arc<Mutex<FakeBluetooth>>,
+    ) -> BluetoothProvider {
         let opener_script = Arc::clone(script);
         let opener: BluetoothOpener = Box::new(move || {
             if opener_script.lock().expect("script").gone {
@@ -365,6 +523,170 @@ pub(crate) mod tests {
         assert!(!row.alias().contains('\u{0}'));
     }
 
+    /// What a half asks for; the step is not performed.
+    fn half(provider: &mut BluetoothProvider, half: AirplaneHalf) -> Action {
+        provider.split(Request::Airplane(half)).0
+    }
+
+    /// A half taken to its end as the lane does: split, then performed.
+    fn run(provider: &mut BluetoothProvider, half: AirplaneHalf) -> Action {
+        let (action, payload) = provider.split(Request::Airplane(half));
+        if let Action::SetBluetoothPowered(on) = action {
+            provider
+                .perform(&Step::SetBluetoothPowered(on), payload, None)
+                .expect("performed");
+            provider.read().expect("reads");
+        }
+        action
+    }
+
+    /// The person's own switch.
+    fn switch(provider: &mut BluetoothProvider, on: bool) {
+        provider
+            .perform(&Step::SetBluetoothPowered(on), false, None)
+            .expect("switched");
+        provider.read().expect("reads");
+    }
+
+    #[test]
+    fn a_new_mode_over_an_adapter_that_is_off_forgets_an_older_one() {
+        // A mode turned the adapter off and ended with its `Forget` lost.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        // The next mode finds the adapter off: nothing to put back.
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), NOTHING);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+
+        // The same mode asked for again keeps what it remembers.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        assert_eq!(run(&mut provider, AirplaneHalf::HoldAgain), NOTHING);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), ON);
+
+        // Asked for again over an adapter somebody turned on: off again, and
+        // put back when the mode ends.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        switch(&mut provider, true);
+        assert_eq!(run(&mut provider, AirplaneHalf::HoldAgain), OFF);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), ON);
+    }
+
+    #[test]
+    fn a_half_that_was_not_performed_remembers_nothing() {
+        let script = Script::default();
+        let mut provider = opened(&script);
+        // The step the half asked for was refused: it never ran.
+        assert_eq!(half(&mut provider, AirplaneHalf::Hold), OFF);
+        // The person turns the adapter off; the mode ends.
+        switch(&mut provider, false);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+    }
+
+    #[test]
+    fn a_power_off_that_failed_ends_only_a_memory_that_never_saw_it_off() {
+        // The mode's own power-off was refused: nothing was turned off.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        let (_, payload) = provider.split(Request::Airplane(AirplaneHalf::Hold));
+        script
+            .lock()
+            .expect("script")
+            .fail_next
+            .push_back(BluetoothError::Denied);
+        assert_eq!(
+            provider.perform(&Step::SetBluetoothPowered(false), payload, None),
+            Err(Failure::Denied)
+        );
+        provider.settled(&Resolution::Failed(
+            Expected::BtPowered(false),
+            Failure::Denied,
+        ));
+        switch(&mut provider, false);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+
+        // The mode turned it off and it was seen off; a later power-off that
+        // fails (the person's own, or a timeout) changes nothing of that.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        provider.settled(&Resolution::Failed(
+            Expected::BtPowered(false),
+            Failure::Timeout,
+        ));
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), ON);
+    }
+
+    const NOTHING: Action = Action::Refresh(Section::Bluetooth);
+    const OFF: Action = Action::SetBluetoothPowered(false);
+    const ON: Action = Action::SetBluetoothPowered(true);
+
+    #[test]
+    fn airplane_turns_off_an_adapter_that_is_on_and_puts_it_back() {
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), ON);
+        // Put back once: nothing is remembered after.
+        switch(&mut provider, false);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+    }
+
+    #[test]
+    fn airplane_leaves_alone_an_adapter_that_was_off_or_is_not_there() {
+        let script = Script::default();
+        let mut provider = opened(&script);
+        provider
+            .perform(&Step::SetBluetoothPowered(false), false, None)
+            .expect("off");
+        // Off before the mode: not the mode's, also when the lane has not
+        // read since (the step reads the adapter itself).
+        assert_eq!(half(&mut provider, AirplaneHalf::Hold), NOTHING);
+        assert_eq!(half(&mut provider, AirplaneHalf::Release), NOTHING);
+        // No adapter, or no client at all.
+        script.lock().expect("script").gone = true;
+        assert_eq!(half(&mut provider, AirplaneHalf::Hold), NOTHING);
+        provider.close();
+        assert_eq!(half(&mut provider, AirplaneHalf::Hold), NOTHING);
+        assert_eq!(half(&mut provider, AirplaneHalf::Release), NOTHING);
+    }
+
+    #[test]
+    fn what_airplane_remembers_of_the_adapter_ends_with_the_mode_or_a_hand() {
+        // The mode ended some other way.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        assert_eq!(run(&mut provider, AirplaneHalf::Forget), NOTHING);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+
+        // Somebody turned the adapter on, then off again: it is theirs.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        assert_eq!(run(&mut provider, AirplaneHalf::Hold), OFF);
+        switch(&mut provider, true);
+        switch(&mut provider, false);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), NOTHING);
+
+        // A read that still shows it on before it is seen off is the adapter
+        // being slow, not a hand.
+        let script = Script::default();
+        let mut provider = opened(&script);
+        let (_, holds) = provider.split(Request::Airplane(AirplaneHalf::Hold));
+        script
+            .lock()
+            .expect("script")
+            .fail_next
+            .push_back(BluetoothError::Busy);
+        let _ = provider.perform(&Step::SetBluetoothPowered(false), holds, None);
+        provider.read().expect("reads");
+        switch(&mut provider, false);
+        assert_eq!(run(&mut provider, AirplaneHalf::Release), ON);
+    }
+
     #[test]
     fn only_power_connect_and_disconnect_reach_the_client() {
         let script = Script::default();
@@ -373,16 +695,20 @@ pub(crate) mod tests {
         let headphones = address("AA:BB:CC:00:00:01");
 
         provider
-            .perform(&Step::ConnectDevice(headphones.clone()), Some(&section))
+            .perform(
+                &Step::ConnectDevice(headphones.clone()),
+                false,
+                Some(&section),
+            )
             .expect("connects");
         provider
-            .perform(&Step::DisconnectDevice(headphones), Some(&section))
+            .perform(&Step::DisconnectDevice(headphones), false, Some(&section))
             .expect("disconnects");
         provider
-            .perform(&Step::SetBluetoothPowered(false), Some(&section))
+            .perform(&Step::SetBluetoothPowered(false), false, Some(&section))
             .expect("powers off");
         assert_eq!(
-            provider.perform(&Step::SetWifiEnabled(true), Some(&section)),
+            provider.perform(&Step::SetWifiEnabled(true), false, Some(&section)),
             Err(Failure::Other)
         );
 

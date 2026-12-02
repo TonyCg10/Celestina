@@ -173,7 +173,7 @@ fn a_row_of_a_page_sheet_asks_for_its_typed_action() {
     let (mut island, t0) = new_island();
     let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
     let cafe = network_page::row_key("cafe");
-    let join = IslandAction::Connectivity(Action::JoinSaved(connectivity_sample::id("cafe")));
+    let join = IslandAction::Connectivity(Action::Join(connectivity_sample::id("cafe")));
     // The pointer.
     let at = node_at(&island, cafe, t);
     assert_eq!(
@@ -1205,7 +1205,7 @@ fn only_the_new_body_takes_input_during_a_travel() {
     assert!(rect.contains(old_row.0, old_row.1), "inside the window");
     let actions = click_at(&mut island, old_row, BTN_LEFT, soon);
     assert!(
-        !actions.contains(&IslandAction::Connectivity(Action::JoinSaved(
+        !actions.contains(&IslandAction::Connectivity(Action::Join(
             connectivity_sample::id("cafe")
         ))),
         "the old body takes no input: {actions:?}"

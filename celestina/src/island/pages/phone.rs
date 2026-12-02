@@ -317,6 +317,7 @@ mod tests {
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             media: &crate::island::pages::media::NO_MEDIA,
+            step: None,
         })
     }
 

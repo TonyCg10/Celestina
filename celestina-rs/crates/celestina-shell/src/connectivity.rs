@@ -33,7 +33,8 @@
 //! * **Actions are a closed enum** ([`Action`]). No variant can carry free
 //!   text: ids and addresses are validated types and a request is checked
 //!   against the last confirmed [`Inventory`] by [`validate`] before any
-//!   worker touches a backend. A passphrase has no place to travel.
+//!   worker touches a backend. A passphrase has no place to travel: it goes
+//!   beside a checked step, never inside an action or a step.
 //! * **No optimistic state.** After a [`Checked`] request the row is pending
 //!   ([`PendingSet`]) until an observation shows the [`Expected`] state or
 //!   [`PENDING_WINDOW`] ends, in which case the page shows
@@ -62,6 +63,8 @@ pub const MAX_PROFILE_BYTES: usize = 32;
 pub const PENDING_WINDOW: Duration = Duration::from_secs(20);
 /// Most requests the pending set tracks at once.
 pub const MAX_PENDING: usize = 8;
+/// Longest captive-portal URI the section keeps, in bytes.
+pub const MAX_PORTAL_URI_BYTES: usize = 512;
 /// Longest remaining or full-charge time the battery section believes.
 pub const MAX_BATTERY_TIME: Duration = Duration::from_secs(30 * 24 * 3600);
 
@@ -124,6 +127,16 @@ fn is_invisible(c: char) -> bool {
     matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}' | '\u{00ad}')
 }
 
+/// Whether `c` is a character no text the shell keeps may hold: a control
+/// character, a bidirectional control or an invisible character.
+/// [`clean_text`] drops these from a name a service supplied; a value the
+/// shell must keep exactly as it was typed (a hidden network's name) is
+/// refused when it holds one.
+#[must_use]
+pub fn is_unshowable(c: char) -> bool {
+    c.is_control() || is_bidi_control(c) || is_invisible(c)
+}
+
 /// Whether `c` extends the cluster before it instead of starting a new one.
 /// An approximation of the Unicode rules (marks, variation selectors, joiners,
 /// emoji modifiers, tags); this crate carries no segmentation tables, and a
@@ -176,7 +189,7 @@ pub fn clean_text(raw: &str) -> String {
             regionals = 0;
             continue;
         }
-        if c.is_control() || is_bidi_control(c) || is_invisible(c) {
+        if is_unshowable(c) {
             continue;
         }
         let joins = extends_cluster(c)
@@ -445,11 +458,46 @@ impl NetRow {
     }
 }
 
+/// How far NetworkManager's connectivity check got, on its own scale
+/// (`NMConnectivityState` 0 to 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connectivity {
+    /// Not checked, or a value this shell does not know.
+    Unknown,
+    /// No link to anything.
+    None,
+    /// Behind a captive portal: a login page stands in the way.
+    Portal,
+    /// A link, but the check host is not reachable.
+    Limited,
+    /// The check host answered.
+    Full,
+}
+
+impl Connectivity {
+    /// Maps NetworkManager's numeric state; anything outside 1..=4 is
+    /// `Unknown`.
+    #[must_use]
+    pub fn from_nm(state: u32) -> Self {
+        match state {
+            1 => Self::None,
+            2 => Self::Portal,
+            3 => Self::Limited,
+            4 => Self::Full,
+            _ => Self::Unknown,
+        }
+    }
+}
+
 /// NetworkManager's published state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetSection {
     wifi_enabled: bool,
     wifi_hardware_blocked: bool,
+    airplane: bool,
+    connectivity: Connectivity,
+    scanning: bool,
+    portal_uri: Option<String>,
     rows: Vec<NetRow>,
 }
 
@@ -483,8 +531,76 @@ impl NetSection {
         Self {
             wifi_enabled,
             wifi_hardware_blocked,
+            airplane: false,
+            connectivity: Connectivity::Unknown,
+            scanning: false,
+            portal_uri: None,
             rows: kept,
         }
+    }
+
+    /// The same section with the shell's airplane flag set. [`Self::new`]
+    /// starts it `false`: NetworkManager has no such switch, so the worker
+    /// that owns the shell's own state sets it.
+    #[must_use]
+    pub fn with_airplane(mut self, airplane: bool) -> Self {
+        self.airplane = airplane;
+        self
+    }
+
+    /// The same section with the connectivity check's result.
+    #[must_use]
+    pub fn with_connectivity(mut self, connectivity: Connectivity) -> Self {
+        self.connectivity = connectivity;
+        self
+    }
+
+    /// The same section with whether a Wi-Fi scan is under way.
+    #[must_use]
+    pub fn with_scanning(mut self, scanning: bool) -> Self {
+        self.scanning = scanning;
+        self
+    }
+
+    /// The same section with the captive portal's check URI, as the service
+    /// said it. Kept only when it is an `http` or `https` address of at most
+    /// [`MAX_PORTAL_URI_BYTES`] bytes with no whitespace, control, bidirectional
+    /// or invisible character; anything else (and an empty value) leaves
+    /// [`Self::portal_uri`] `None`. The shell opens this text with a fixed
+    /// program, so it is refused rather than repaired.
+    #[must_use]
+    pub fn with_portal_uri(mut self, raw: &str) -> Self {
+        let uri = raw.trim();
+        let web = |scheme: &str| {
+            uri.get(..scheme.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        };
+        let sound = uri.len() <= MAX_PORTAL_URI_BYTES
+            && (web("http://") || web("https://"))
+            && !uri.chars().any(|c| c.is_whitespace() || is_unshowable(c));
+        self.portal_uri = sound.then(|| uri.to_owned());
+        self
+    }
+
+    /// Whether the shell's airplane mode is on.
+    #[must_use]
+    pub fn airplane(&self) -> bool {
+        self.airplane
+    }
+    /// The connectivity check's result.
+    #[must_use]
+    pub fn connectivity(&self) -> Connectivity {
+        self.connectivity
+    }
+    /// Whether a Wi-Fi scan is under way.
+    #[must_use]
+    pub fn scanning(&self) -> bool {
+        self.scanning
+    }
+    /// The captive portal's check URI, when there is a clean one.
+    #[must_use]
+    pub fn portal_uri(&self) -> Option<&str> {
+        self.portal_uri.as_deref()
     }
 
     /// The Wi-Fi software switch.
@@ -910,25 +1026,47 @@ impl Editor {
 }
 
 /// Everything a page may ask for (design D3). A closed list: no variant
-/// carries free text, so no secret has a place to travel, and nothing can
-/// pair, forget, scan, edit a profile or touch a VPN. Every request is
-/// checked by [`validate`] before a worker acts on it.
+/// carries free text, so no secret and no network name has a place to
+/// travel; [`Action::JoinSecret`] and [`Action::JoinHidden`] are only the
+/// permission to send one, which travels beside the checked step. Every
+/// request is checked by [`validate`] before a worker acts on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Re-read one section.
     Refresh(Section),
     /// Turn the Wi-Fi radio on or off.
     SetWifiEnabled(bool),
-    /// Activate the saved profile of a Wi-Fi or Ethernet row.
-    JoinSaved(RowId),
+    /// Activate a Wi-Fi or Ethernet row with no secret: its saved profile, or
+    /// a new one for an open Wi-Fi network.
+    Join(RowId),
+    /// Join a passphrase Wi-Fi row, saved or not; the passphrase travels
+    /// beside the checked step, never inside it.
+    JoinSecret(RowId),
+    /// Join a hidden Wi-Fi network; its name and passphrase travel beside the
+    /// checked step.
+    JoinHidden,
     /// Deactivate the active Wi-Fi or Ethernet row.
     Leave(RowId),
+    /// Delete the saved profile of a Wi-Fi or VPN row.
+    Forget(RowId),
+    /// Activate or deactivate a VPN row.
+    SetVpn(RowId, bool),
+    /// Turn airplane mode on or off (Wi-Fi and Bluetooth together).
+    SetAirplane(bool),
+    /// Start looking for networks or devices.
+    Scan(Section),
     /// Power the Bluetooth adapter on or off.
     SetBluetoothPowered(bool),
     /// Connect a paired device.
     ConnectDevice(BtAddress),
     /// Disconnect a paired device.
     DisconnectDevice(BtAddress),
+    /// Pair a device that is not paired.
+    Pair(BtAddress),
+    /// Withdraw a pairing that is under way.
+    CancelPair(BtAddress),
+    /// Remove a paired device.
+    ForgetDevice(BtAddress),
     /// Ask the daemon for a listed profile.
     SetProfile(ProfileName),
     /// Ask the daemon for the next listed profile.
@@ -945,20 +1083,31 @@ pub enum Refusal {
     NoInventory(Section),
     /// The id or address is not in the last confirmed inventory.
     UnknownId,
-    /// The row has no saved profile to join.
+    /// The row has no saved profile to join, forget or create one from.
     NotKnown,
-    /// The row's kind is not allowed for this action (a VPN).
+    /// The row's kind or security class is not one this action takes: a VPN
+    /// joined like a network, a wired row forgotten, a switch on a row that
+    /// is not a VPN, or a secret join of a row that has no passphrase (open,
+    /// enterprise, WEP or wired).
     KindNotAllowed,
-    /// Enterprise and WEP networks need credentials the shell never handles.
+    /// The row needs a secret this action cannot carry: an unsaved
+    /// passphrase row asked for with `Join` (use `JoinSecret`), or an
+    /// enterprise or WEP row, whose credentials the shell never handles.
     NeedsSecretClass,
     /// Leave was asked for a row that is not active.
     NotActive,
     /// A device request for a device that is not paired.
     NotPaired,
+    /// Pairing, or cancelling a pairing, for a device that is paired.
+    AlreadyPaired,
     /// Joining a Wi-Fi row while the radio is off.
     WifiDisabled,
     /// Turning Wi-Fi on while the hardware kill switch is set.
     HardwareBlocked,
+    /// Scanning with the Bluetooth adapter off.
+    NotPowered,
+    /// A scan of a service that has nothing to scan.
+    NothingToScan,
     /// The profile is not in the daemon's `Profiles`.
     NoSuchProfile,
     /// `CycleProfile` with fewer than two profiles or an unlisted active one.
@@ -977,8 +1126,11 @@ impl Refusal {
             Self::NeedsSecretClass => "needs-secret-class",
             Self::NotActive => "not-active",
             Self::NotPaired => "not-paired",
+            Self::AlreadyPaired => "already-paired",
             Self::WifiDisabled => "wifi-disabled",
             Self::HardwareBlocked => "hardware-blocked",
+            Self::NotPowered => "not-powered",
+            Self::NothingToScan => "nothing-to-scan",
             Self::NoSuchProfile => "no-such-profile",
             Self::NothingToCycle => "nothing-to-cycle",
         }
@@ -1020,17 +1172,37 @@ pub enum Step {
     Refresh(Section),
     /// Set the Wi-Fi radio.
     SetWifiEnabled(bool),
-    /// Activate the saved profile of this row. Call the backend with no
-    /// secret (`None`).
+    /// Activate this row with no secret: its saved profile, or a new profile
+    /// for an open Wi-Fi network.
     Join(RowId),
+    /// Join this passphrase row with the secret that travels beside the
+    /// step (it is not in the step).
+    JoinSecret(RowId),
+    /// Join a hidden network with the name and secret that travel beside the
+    /// step.
+    JoinHidden,
     /// Deactivate this row.
     Leave(RowId),
+    /// Delete the saved profile of this row.
+    Forget(RowId),
+    /// Activate (`true`) or deactivate this VPN row.
+    SetVpn(RowId, bool),
+    /// Turn airplane mode on or off.
+    SetAirplane(bool),
+    /// Look for networks or devices in this service.
+    Scan(Section),
     /// Set the adapter's `Powered`.
     SetBluetoothPowered(bool),
     /// Connect this paired device.
     ConnectDevice(BtAddress),
     /// Disconnect this paired device.
     DisconnectDevice(BtAddress),
+    /// Pair this device.
+    Pair(BtAddress),
+    /// Withdraw the pairing under way with this device.
+    CancelPair(BtAddress),
+    /// Remove this paired device.
+    ForgetDevice(BtAddress),
     /// Set the daemon's `ActiveProfile` to this listed profile.
     SetProfile(ProfileName),
     /// Launch this editor.
@@ -1057,7 +1229,7 @@ impl Checked {
     pub fn expected(&self) -> Option<Expected> {
         match &self.step {
             Step::SetWifiEnabled(on) => Some(Expected::WifiEnabled(*on)),
-            Step::Join(id) => Some(Expected::NetActive {
+            Step::Join(id) | Step::JoinSecret(id) => Some(Expected::NetActive {
                 id: id.clone(),
                 active: true,
             }),
@@ -1065,6 +1237,14 @@ impl Checked {
                 id: id.clone(),
                 active: false,
             }),
+            Step::Forget(id) => Some(Expected::NetForgotten(id.clone())),
+            Step::SetVpn(id, on) => Some(Expected::NetActive {
+                id: id.clone(),
+                active: *on,
+            }),
+            Step::SetAirplane(on) => Some(Expected::Airplane(*on)),
+            Step::Pair(address) => Some(Expected::BtPaired(address.clone())),
+            Step::ForgetDevice(address) => Some(Expected::BtForgotten(address.clone())),
             Step::SetBluetoothPowered(on) => Some(Expected::BtPowered(*on)),
             Step::ConnectDevice(address) => Some(Expected::BtConnected {
                 address: address.clone(),
@@ -1075,7 +1255,11 @@ impl Checked {
                 connected: false,
             }),
             Step::SetProfile(name) => Some(Expected::Profile(name.clone())),
-            Step::Refresh(_) | Step::OpenEditor(_) => None,
+            Step::Refresh(_)
+            | Step::JoinHidden
+            | Step::Scan(_)
+            | Step::CancelPair(_)
+            | Step::OpenEditor(_) => None,
         }
     }
 }
@@ -1098,13 +1282,32 @@ fn profiles<'a>(inventory: &Inventory<'a>) -> Result<&'a ProfileSection, Refusal
         .ok_or(Refusal::NoInventory(Section::Profiles))
 }
 
+/// A row of the section, whatever its kind.
+fn any_net_row<'a>(section: &'a NetSection, id: &RowId) -> Result<&'a NetRow, Refusal> {
+    section.row(id).ok_or(Refusal::UnknownId)
+}
+
 /// A row the shell may activate or deactivate: Wi-Fi or Ethernet.
 fn net_row<'a>(section: &'a NetSection, id: &RowId) -> Result<&'a NetRow, Refusal> {
-    let row = section.row(id).ok_or(Refusal::UnknownId)?;
+    let row = any_net_row(section, id)?;
     if row.kind() == NetKind::Vpn {
         return Err(Refusal::KindNotAllowed);
     }
     Ok(row)
+}
+
+/// A device of the section, whatever its state.
+fn bt_row<'a>(section: &'a BtSection, address: &BtAddress) -> Result<&'a BtRow, Refusal> {
+    section.row(address).ok_or(Refusal::UnknownId)
+}
+
+/// Wi-Fi must be on to join, create a profile or scan.
+fn wifi_on(section: &NetSection) -> Result<(), Refusal> {
+    if section.wifi_enabled() {
+        Ok(())
+    } else {
+        Err(Refusal::WifiDisabled)
+    }
 }
 
 /// Checks `action` against the last confirmed `inventory` and returns the
@@ -1126,19 +1329,84 @@ pub fn validate(action: &Action, inventory: &Inventory<'_>) -> Result<Checked, R
             }
             Step::SetWifiEnabled(*on)
         }
-        Action::JoinSaved(id) => {
+        Action::Join(id) => {
             let section = net(inventory)?;
             let row = net_row(section, id)?;
-            if !row.known() {
-                return Err(Refusal::NotKnown);
-            }
             if matches!(row.security(), NetSecurity::Enterprise | NetSecurity::Wep) {
                 return Err(Refusal::NeedsSecretClass);
             }
-            if row.kind() == NetKind::Wifi && !section.wifi_enabled() {
-                return Err(Refusal::WifiDisabled);
+            if !row.known() {
+                // Only an open Wi-Fi network can be joined with nothing saved
+                // and no secret.
+                if row.kind() != NetKind::Wifi {
+                    return Err(Refusal::NotKnown);
+                }
+                if row.security() != NetSecurity::Open {
+                    return Err(Refusal::NeedsSecretClass);
+                }
+            }
+            if row.kind() == NetKind::Wifi {
+                wifi_on(section)?;
             }
             Step::Join(id.clone())
+        }
+        Action::JoinSecret(id) => {
+            let section = net(inventory)?;
+            let row = any_net_row(section, id)?;
+            if row.kind() != NetKind::Wifi || row.security() != NetSecurity::Passphrase {
+                return Err(Refusal::KindNotAllowed);
+            }
+            wifi_on(section)?;
+            Step::JoinSecret(id.clone())
+        }
+        Action::JoinHidden => {
+            wifi_on(net(inventory)?)?;
+            Step::JoinHidden
+        }
+        Action::Forget(id) => {
+            let row = any_net_row(net(inventory)?, id)?;
+            if row.kind() == NetKind::Ethernet {
+                return Err(Refusal::KindNotAllowed);
+            }
+            if !row.known() {
+                return Err(Refusal::NotKnown);
+            }
+            Step::Forget(id.clone())
+        }
+        Action::SetVpn(id, on) => {
+            let row = any_net_row(net(inventory)?, id)?;
+            if row.kind() != NetKind::Vpn {
+                return Err(Refusal::KindNotAllowed);
+            }
+            Step::SetVpn(id.clone(), *on)
+        }
+        Action::SetAirplane(on) => Step::SetAirplane(*on),
+        Action::Scan(Section::Network) => {
+            wifi_on(net(inventory)?)?;
+            Step::Scan(Section::Network)
+        }
+        Action::Scan(Section::Bluetooth) => {
+            if !bluetooth(inventory)?.powered() {
+                return Err(Refusal::NotPowered);
+            }
+            Step::Scan(Section::Bluetooth)
+        }
+        Action::Scan(Section::Battery | Section::Profiles) => return Err(Refusal::NothingToScan),
+        Action::Pair(address) | Action::CancelPair(address) => {
+            if bt_row(bluetooth(inventory)?, address)?.paired() {
+                return Err(Refusal::AlreadyPaired);
+            }
+            if matches!(action, Action::Pair(_)) {
+                Step::Pair(address.clone())
+            } else {
+                Step::CancelPair(address.clone())
+            }
+        }
+        Action::ForgetDevice(address) => {
+            if !bt_row(bluetooth(inventory)?, address)?.paired() {
+                return Err(Refusal::NotPaired);
+            }
+            Step::ForgetDevice(address.clone())
         }
         Action::Leave(id) => {
             let row = net_row(net(inventory)?, id)?;
@@ -1152,9 +1420,7 @@ pub fn validate(action: &Action, inventory: &Inventory<'_>) -> Result<Checked, R
             Step::SetBluetoothPowered(*on)
         }
         Action::ConnectDevice(address) | Action::DisconnectDevice(address) => {
-            let row = bluetooth(inventory)?
-                .row(address)
-                .ok_or(Refusal::UnknownId)?;
+            let row = bt_row(bluetooth(inventory)?, address)?;
             if !row.paired() {
                 return Err(Refusal::NotPaired);
             }
@@ -1195,6 +1461,8 @@ pub enum Failure {
     /// The saved profile needs a secret the system does not hold; offer the
     /// editor.
     NeedsSecret,
+    /// The network refused the secret that was sent; ask for it again.
+    WrongSecret,
     /// The system denied the change (polkit or the service).
     Denied,
     /// The device or network is gone or out of range.
@@ -1232,6 +1500,14 @@ pub enum Expected {
     },
     /// The daemon's active profile is this.
     Profile(ProfileName),
+    /// The row no longer has a saved profile (or is gone).
+    NetForgotten(RowId),
+    /// The shell's airplane flag equals this.
+    Airplane(bool),
+    /// The device is paired.
+    BtPaired(BtAddress),
+    /// The device is no longer paired (or is gone).
+    BtForgotten(BtAddress),
 }
 
 /// The thing an [`Expected`] is about; a new request for a subject replaces
@@ -1243,16 +1519,20 @@ enum Subject {
     Powered,
     Device(BtAddress),
     Profile,
+    Airplane,
 }
 
 impl Expected {
     fn subject(&self) -> Subject {
         match self {
             Self::WifiEnabled(_) => Subject::Wifi,
-            Self::NetActive { id, .. } => Subject::Net(id.clone()),
+            Self::NetActive { id, .. } | Self::NetForgotten(id) => Subject::Net(id.clone()),
             Self::BtPowered(_) => Subject::Powered,
-            Self::BtConnected { address, .. } => Subject::Device(address.clone()),
+            Self::BtConnected { address, .. }
+            | Self::BtPaired(address)
+            | Self::BtForgotten(address) => Subject::Device(address.clone()),
             Self::Profile(_) => Subject::Profile,
+            Self::Airplane(_) => Subject::Airplane,
         }
     }
 
@@ -1276,6 +1556,17 @@ impl Expected {
             Self::Profile(name) => inventory
                 .profiles
                 .is_some_and(|section| section.active() == Some(name)),
+            Self::NetForgotten(id) => inventory
+                .network
+                .is_some_and(|net| net.row(id).is_none_or(|row| !row.known())),
+            Self::Airplane(on) => inventory.network.is_some_and(|net| net.airplane() == *on),
+            Self::BtPaired(address) => inventory
+                .bluetooth
+                .and_then(|bt| bt.row(address))
+                .is_some_and(BtRow::paired),
+            Self::BtForgotten(address) => inventory
+                .bluetooth
+                .is_some_and(|bt| bt.row(address).is_none_or(|row| !row.paired())),
         }
     }
 }
@@ -1528,24 +1819,19 @@ mod tests {
 
     #[test]
     fn every_refusal_has_its_cause() {
-        assert_eq!(refused(&Action::JoinSaved(id("ghost"))), Refusal::UnknownId);
+        assert_eq!(refused(&Action::Join(id("ghost"))), Refusal::UnknownId);
+        // An unsaved passphrase row needs a secret, which `Join` never carries.
         assert_eq!(
-            refused(&Action::JoinSaved(id("stranger"))),
-            Refusal::NotKnown
+            refused(&Action::Join(id("stranger"))),
+            Refusal::NeedsSecretClass
         );
-        assert_eq!(
-            refused(&Action::JoinSaved(id("vpn"))),
-            Refusal::KindNotAllowed
-        );
+        assert_eq!(refused(&Action::Join(id("vpn"))), Refusal::KindNotAllowed);
         assert_eq!(refused(&Action::Leave(id("vpn"))), Refusal::KindNotAllowed);
         assert_eq!(
-            refused(&Action::JoinSaved(id("office"))),
+            refused(&Action::Join(id("office"))),
             Refusal::NeedsSecretClass
         );
-        assert_eq!(
-            refused(&Action::JoinSaved(id("old"))),
-            Refusal::NeedsSecretClass
-        );
+        assert_eq!(refused(&Action::Join(id("old"))), Refusal::NeedsSecretClass);
         assert_eq!(refused(&Action::Leave(id("cafe"))), Refusal::NotActive);
         assert_eq!(refused(&Action::Leave(id("ghost"))), Refusal::UnknownId);
         assert_eq!(
@@ -1579,10 +1865,10 @@ mod tests {
         assert!(validate(&Action::SetWifiEnabled(false), &inventory).is_ok());
         // Joining Wi-Fi with the radio off is refused; Ethernet is not.
         assert_eq!(
-            validate(&Action::JoinSaved(id("cafe")), &inventory),
+            validate(&Action::Join(id("cafe")), &inventory),
             Err(Refusal::WifiDisabled)
         );
-        assert!(validate(&Action::JoinSaved(id("wire")), &inventory).is_ok());
+        assert!(validate(&Action::Join(id("wire")), &inventory).is_ok());
     }
 
     #[test]
@@ -1593,7 +1879,7 @@ mod tests {
             Err(Refusal::NoInventory(Section::Network))
         );
         assert_eq!(
-            validate(&Action::JoinSaved(id("home")), &empty),
+            validate(&Action::Join(id("home")), &empty),
             Err(Refusal::NoInventory(Section::Network))
         );
         assert_eq!(
@@ -1618,7 +1904,7 @@ mod tests {
         let world = World::new();
         let inventory = world.inventory();
         let step = |action: Action| validate(&action, &inventory).expect("allowed").into_step();
-        assert_eq!(step(Action::JoinSaved(id("cafe"))), Step::Join(id("cafe")));
+        assert_eq!(step(Action::Join(id("cafe"))), Step::Join(id("cafe")));
         assert_eq!(step(Action::Leave(id("home"))), Step::Leave(id("home")));
         assert_eq!(
             step(Action::ConnectDevice(addr("aa:bb:cc:dd:ee:02"))),
@@ -1644,7 +1930,7 @@ mod tests {
         let inventory = world.inventory();
         let expected = |action: Action| validate(&action, &inventory).expect("ok").expected();
         assert_eq!(
-            expected(Action::JoinSaved(id("cafe"))),
+            expected(Action::Join(id("cafe"))),
             Some(Expected::NetActive {
                 id: id("cafe"),
                 active: true
@@ -1677,14 +1963,25 @@ mod tests {
         ValidatedAddress,
         ValidatedProfile,
         FixedEditor,
+        IdAndFlag,
     }
 
     fn payload(action: &Action) -> Payload {
         match action {
             Action::Refresh(_) => Payload::Section,
             Action::SetWifiEnabled(_) | Action::SetBluetoothPowered(_) => Payload::Flag,
-            Action::JoinSaved(_) | Action::Leave(_) => Payload::ValidatedId,
-            Action::ConnectDevice(_) | Action::DisconnectDevice(_) => Payload::ValidatedAddress,
+            Action::Join(_) | Action::JoinSecret(_) | Action::Leave(_) | Action::Forget(_) => {
+                Payload::ValidatedId
+            }
+            Action::JoinHidden => Payload::Nothing,
+            Action::SetVpn(..) => Payload::IdAndFlag,
+            Action::SetAirplane(_) => Payload::Flag,
+            Action::Scan(_) => Payload::Section,
+            Action::ConnectDevice(_)
+            | Action::DisconnectDevice(_)
+            | Action::Pair(_)
+            | Action::CancelPair(_)
+            | Action::ForgetDevice(_) => Payload::ValidatedAddress,
             Action::SetProfile(_) => Payload::ValidatedProfile,
             Action::CycleProfile => Payload::Nothing,
             Action::OpenEditor(_) => Payload::FixedEditor,
@@ -1696,7 +1993,7 @@ mod tests {
         let all = [
             Action::Refresh(Section::Network),
             Action::SetWifiEnabled(true),
-            Action::JoinSaved(id("a")),
+            Action::Join(id("a")),
             Action::Leave(id("a")),
             Action::SetBluetoothPowered(true),
             Action::ConnectDevice(addr("AA:BB:CC:DD:EE:01")),
@@ -1704,9 +2001,18 @@ mod tests {
             Action::SetProfile(profile("balanced")),
             Action::CycleProfile,
             Action::OpenEditor(Editor::Network),
+            Action::JoinSecret(id("a")),
+            Action::JoinHidden,
+            Action::Forget(id("a")),
+            Action::SetVpn(id("a"), true),
+            Action::SetAirplane(true),
+            Action::Scan(Section::Network),
+            Action::Pair(addr("AA:BB:CC:DD:EE:01")),
+            Action::CancelPair(addr("AA:BB:CC:DD:EE:01")),
+            Action::ForgetDevice(addr("AA:BB:CC:DD:EE:01")),
         ];
-        // Ten variants; a new one fails the exhaustive `payload` match first.
-        assert_eq!(all.len(), 10);
+        // Nineteen variants; a new one fails the exhaustive `payload` match first.
+        assert_eq!(all.len(), 19);
         for action in &all {
             // The only classes are fixed or validated grammars; there is no
             // `Text` class to construct.
@@ -1719,6 +2025,7 @@ mod tests {
                     | Payload::ValidatedAddress
                     | Payload::ValidatedProfile
                     | Payload::FixedEditor
+                    | Payload::IdAndFlag
             ));
         }
         // The validated types reject what a passphrase looks like.
@@ -1823,6 +2130,14 @@ mod tests {
     fn the_arabic_letter_mark_is_a_bidi_control() {
         assert_eq!(clean_text("a\u{061c}b"), "ab");
         assert!(is_bidi_control('\u{061c}'));
+        for c in [
+            '\u{7}', '\n', '\t', '\u{061c}', '\u{202e}', '\u{200b}', '\u{feff}',
+        ] {
+            assert!(is_unshowable(c), "{c:?}");
+        }
+        for c in [' ', 'a', 'µ', '\u{0301}', '\u{200d}'] {
+            assert!(!is_unshowable(c), "{c:?}");
+        }
     }
 
     #[test]
@@ -2126,8 +2441,11 @@ mod tests {
             Refusal::NeedsSecretClass,
             Refusal::NotActive,
             Refusal::NotPaired,
+            Refusal::AlreadyPaired,
             Refusal::WifiDisabled,
             Refusal::HardwareBlocked,
+            Refusal::NotPowered,
+            Refusal::NothingToScan,
             Refusal::NoSuchProfile,
             Refusal::NothingToCycle,
         ];
@@ -2253,5 +2571,520 @@ mod tests {
         assert_eq!(pending.fail(&want, Failure::Denied), None);
         assert!(pending.is_empty());
         assert_eq!(PENDING_WINDOW, Duration::from_secs(20));
+    }
+
+    // --- CEL-I-024.2: the action table, one test per row, both ways -------
+
+    fn ok_step(action: &Action) -> Step {
+        validate(action, &World::new().inventory())
+            .expect("allowed")
+            .into_step()
+    }
+
+    fn world_with(net: NetSection) -> World {
+        World {
+            net,
+            ..World::new()
+        }
+    }
+
+    #[test]
+    fn join_takes_a_saved_row_or_an_open_unsaved_wifi_row() {
+        assert_eq!(ok_step(&Action::Join(id("cafe"))), Step::Join(id("cafe")));
+        let mut rows = network().rows().to_vec();
+        rows.push(net_row_of(
+            "open-cafe",
+            NetKind::Wifi,
+            NetState::Disconnected,
+            NetSecurity::Open,
+            false,
+        ));
+        rows.push(net_row_of(
+            "loose-wire",
+            NetKind::Ethernet,
+            NetState::Disconnected,
+            NetSecurity::Open,
+            false,
+        ));
+        rows.push(net_row_of(
+            "unsaved-office",
+            NetKind::Wifi,
+            NetState::Disconnected,
+            NetSecurity::Enterprise,
+            false,
+        ));
+        let world = world_with(NetSection::new(true, false, rows));
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::Join(id("open-cafe")), &inventory).map(Checked::into_step),
+            Ok(Step::Join(id("open-cafe")))
+        );
+        // An unsaved passphrase row needs a secret `Join` cannot carry.
+        assert_eq!(
+            validate(&Action::Join(id("stranger")), &inventory),
+            Err(Refusal::NeedsSecretClass)
+        );
+        assert_eq!(
+            validate(&Action::Join(id("unsaved-office")), &inventory),
+            Err(Refusal::NeedsSecretClass)
+        );
+        // Nothing saved and nothing to create: a wired row.
+        assert_eq!(
+            validate(&Action::Join(id("loose-wire")), &inventory),
+            Err(Refusal::NotKnown)
+        );
+        assert_eq!(
+            validate(&Action::Join(id("vpn")), &inventory),
+            Err(Refusal::KindNotAllowed)
+        );
+    }
+
+    #[test]
+    fn an_open_unsaved_row_with_the_radio_off_is_refused() {
+        let rows = [net_row_of(
+            "open-cafe",
+            NetKind::Wifi,
+            NetState::Disconnected,
+            NetSecurity::Open,
+            false,
+        )];
+        let world = world_with(NetSection::new(false, false, rows));
+        assert_eq!(
+            validate(&Action::Join(id("open-cafe")), &world.inventory()),
+            Err(Refusal::WifiDisabled)
+        );
+    }
+
+    #[test]
+    fn join_secret_takes_a_passphrase_row_saved_or_not() {
+        assert_eq!(
+            ok_step(&Action::JoinSecret(id("stranger"))),
+            Step::JoinSecret(id("stranger"))
+        );
+        assert_eq!(
+            ok_step(&Action::JoinSecret(id("cafe"))),
+            Step::JoinSecret(id("cafe"))
+        );
+        let mut rows = network().rows().to_vec();
+        rows.push(net_row_of(
+            "open-cafe",
+            NetKind::Wifi,
+            NetState::Disconnected,
+            NetSecurity::Open,
+            false,
+        ));
+        let world = world_with(NetSection::new(true, false, rows));
+        let inventory = world.inventory();
+        for not_passphrase in ["open-cafe", "office", "old", "wire", "vpn"] {
+            assert_eq!(
+                validate(&Action::JoinSecret(id(not_passphrase)), &inventory),
+                Err(Refusal::KindNotAllowed),
+                "{not_passphrase}"
+            );
+        }
+        assert_eq!(
+            validate(&Action::JoinSecret(id("ghost")), &inventory),
+            Err(Refusal::UnknownId)
+        );
+        let off = World {
+            net: NetSection::new(false, false, network().rows().to_vec()),
+            ..World::new()
+        };
+        assert_eq!(
+            validate(&Action::JoinSecret(id("stranger")), &off.inventory()),
+            Err(Refusal::WifiDisabled)
+        );
+    }
+
+    #[test]
+    fn join_hidden_needs_wifi_on() {
+        assert_eq!(ok_step(&Action::JoinHidden), Step::JoinHidden);
+        let off = World {
+            net: NetSection::new(false, false, Vec::new()),
+            ..World::new()
+        };
+        assert_eq!(
+            validate(&Action::JoinHidden, &off.inventory()),
+            Err(Refusal::WifiDisabled)
+        );
+        assert_eq!(
+            validate(&Action::JoinHidden, &Inventory::default()),
+            Err(Refusal::NoInventory(Section::Network))
+        );
+    }
+
+    #[test]
+    fn forget_takes_a_saved_wifi_or_vpn_row() {
+        assert_eq!(
+            ok_step(&Action::Forget(id("cafe"))),
+            Step::Forget(id("cafe"))
+        );
+        assert_eq!(ok_step(&Action::Forget(id("vpn"))), Step::Forget(id("vpn")));
+        let world = World::new();
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::Forget(id("stranger")), &inventory),
+            Err(Refusal::NotKnown)
+        );
+        assert_eq!(
+            validate(&Action::Forget(id("wire")), &inventory),
+            Err(Refusal::KindNotAllowed)
+        );
+        assert_eq!(
+            validate(&Action::Forget(id("ghost")), &inventory),
+            Err(Refusal::UnknownId)
+        );
+        assert_eq!(
+            validate(&Action::Forget(id("cafe")), &Inventory::default()),
+            Err(Refusal::NoInventory(Section::Network))
+        );
+    }
+
+    #[test]
+    fn set_vpn_takes_a_vpn_row_only() {
+        assert_eq!(
+            ok_step(&Action::SetVpn(id("vpn"), true)),
+            Step::SetVpn(id("vpn"), true)
+        );
+        assert_eq!(
+            ok_step(&Action::SetVpn(id("vpn"), false)),
+            Step::SetVpn(id("vpn"), false)
+        );
+        let world = World::new();
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::SetVpn(id("cafe"), true), &inventory),
+            Err(Refusal::KindNotAllowed)
+        );
+        assert_eq!(
+            validate(&Action::SetVpn(id("wire"), true), &inventory),
+            Err(Refusal::KindNotAllowed)
+        );
+        assert_eq!(
+            validate(&Action::SetVpn(id("ghost"), true), &inventory),
+            Err(Refusal::UnknownId)
+        );
+    }
+
+    #[test]
+    fn airplane_is_always_allowed() {
+        for on in [true, false] {
+            assert_eq!(
+                validate(&Action::SetAirplane(on), &Inventory::default()).map(Checked::into_step),
+                Ok(Step::SetAirplane(on))
+            );
+        }
+    }
+
+    #[test]
+    fn scan_needs_its_radio() {
+        assert_eq!(
+            ok_step(&Action::Scan(Section::Network)),
+            Step::Scan(Section::Network)
+        );
+        assert_eq!(
+            ok_step(&Action::Scan(Section::Bluetooth)),
+            Step::Scan(Section::Bluetooth)
+        );
+        let off = World {
+            net: NetSection::new(false, false, Vec::new()),
+            bt: BtSection::new(false, false, Vec::new()),
+            ..World::new()
+        };
+        let inventory = off.inventory();
+        // Wi-Fi off, adapter off.
+        assert_eq!(
+            validate(&Action::Scan(Section::Network), &inventory),
+            Err(Refusal::WifiDisabled)
+        );
+        assert_eq!(
+            validate(&Action::Scan(Section::Bluetooth), &inventory),
+            Err(Refusal::NotPowered)
+        );
+        // Services that have nothing to scan, or did not answer.
+        assert_eq!(
+            validate(&Action::Scan(Section::Battery), &inventory),
+            Err(Refusal::NothingToScan)
+        );
+        assert_eq!(
+            validate(&Action::Scan(Section::Profiles), &inventory),
+            Err(Refusal::NothingToScan)
+        );
+        assert_eq!(
+            validate(&Action::Scan(Section::Network), &Inventory::default()),
+            Err(Refusal::NoInventory(Section::Network))
+        );
+        assert_eq!(
+            validate(&Action::Scan(Section::Bluetooth), &Inventory::default()),
+            Err(Refusal::NoInventory(Section::Bluetooth))
+        );
+    }
+
+    #[test]
+    fn pair_takes_a_row_that_is_not_paired() {
+        let target = addr("AA:BB:CC:DD:EE:03");
+        assert_eq!(ok_step(&Action::Pair(target.clone())), Step::Pair(target));
+        let world = World::new();
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::Pair(addr("AA:BB:CC:DD:EE:02")), &inventory),
+            Err(Refusal::AlreadyPaired)
+        );
+        assert_eq!(
+            validate(&Action::Pair(addr("AA:BB:CC:DD:EE:99")), &inventory),
+            Err(Refusal::UnknownId)
+        );
+        assert_eq!(
+            validate(
+                &Action::Pair(addr("AA:BB:CC:DD:EE:03")),
+                &Inventory::default()
+            ),
+            Err(Refusal::NoInventory(Section::Bluetooth))
+        );
+    }
+
+    #[test]
+    fn cancel_pair_takes_a_row_that_exists_and_is_not_paired() {
+        let target = addr("AA:BB:CC:DD:EE:03");
+        assert_eq!(
+            ok_step(&Action::CancelPair(target.clone())),
+            Step::CancelPair(target)
+        );
+        let world = World::new();
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::CancelPair(addr("AA:BB:CC:DD:EE:02")), &inventory),
+            Err(Refusal::AlreadyPaired)
+        );
+        assert_eq!(
+            validate(&Action::CancelPair(addr("AA:BB:CC:DD:EE:99")), &inventory),
+            Err(Refusal::UnknownId)
+        );
+    }
+
+    #[test]
+    fn forget_device_takes_a_paired_row() {
+        let target = addr("AA:BB:CC:DD:EE:02");
+        assert_eq!(
+            ok_step(&Action::ForgetDevice(target.clone())),
+            Step::ForgetDevice(target)
+        );
+        let world = World::new();
+        let inventory = world.inventory();
+        assert_eq!(
+            validate(&Action::ForgetDevice(addr("AA:BB:CC:DD:EE:03")), &inventory),
+            Err(Refusal::NotPaired)
+        );
+        assert_eq!(
+            validate(&Action::ForgetDevice(addr("AA:BB:CC:DD:EE:99")), &inventory),
+            Err(Refusal::UnknownId)
+        );
+    }
+
+    #[test]
+    fn the_new_steps_wait_for_their_observation() {
+        let world = World::new();
+        let inventory = world.inventory();
+        let expected = |action: Action| validate(&action, &inventory).expect("ok").expected();
+        assert_eq!(
+            expected(Action::JoinSecret(id("stranger"))),
+            Some(Expected::NetActive {
+                id: id("stranger"),
+                active: true
+            })
+        );
+        assert_eq!(expected(Action::JoinHidden), None);
+        assert_eq!(
+            expected(Action::Forget(id("cafe"))),
+            Some(Expected::NetForgotten(id("cafe")))
+        );
+        assert_eq!(
+            expected(Action::SetVpn(id("vpn"), true)),
+            Some(Expected::NetActive {
+                id: id("vpn"),
+                active: true
+            })
+        );
+        assert_eq!(
+            expected(Action::SetAirplane(true)),
+            Some(Expected::Airplane(true))
+        );
+        assert_eq!(expected(Action::Scan(Section::Network)), None);
+        assert_eq!(
+            expected(Action::Pair(addr("AA:BB:CC:DD:EE:03"))),
+            Some(Expected::BtPaired(addr("AA:BB:CC:DD:EE:03")))
+        );
+        assert_eq!(
+            expected(Action::CancelPair(addr("AA:BB:CC:DD:EE:03"))),
+            None
+        );
+        assert_eq!(
+            expected(Action::ForgetDevice(addr("AA:BB:CC:DD:EE:02"))),
+            Some(Expected::BtForgotten(addr("AA:BB:CC:DD:EE:02")))
+        );
+    }
+
+    #[test]
+    fn net_forgotten_is_met_when_the_profile_is_gone() {
+        let want = Expected::NetForgotten(id("cafe"));
+        let world = World::new();
+        assert!(!want.is_met(&world.inventory()));
+        // The access point stays in range but no profile is saved.
+        let rows: Vec<NetRow> = world
+            .net
+            .rows()
+            .iter()
+            .map(|row| {
+                if row.id().as_str() == "cafe" {
+                    net_row_of(
+                        "cafe",
+                        NetKind::Wifi,
+                        NetState::Disconnected,
+                        NetSecurity::Passphrase,
+                        false,
+                    )
+                } else {
+                    row.clone()
+                }
+            })
+            .collect();
+        let unsaved = NetSection::new(true, false, rows.clone());
+        let inventory = Inventory {
+            network: Some(&unsaved),
+            ..Inventory::default()
+        };
+        assert!(want.is_met(&inventory));
+        // Out of range as well.
+        let absent = NetSection::new(
+            true,
+            false,
+            rows.into_iter().filter(|row| row.id().as_str() != "cafe"),
+        );
+        let inventory = Inventory {
+            network: Some(&absent),
+            ..Inventory::default()
+        };
+        assert!(want.is_met(&inventory));
+        // No answer from the service is never a confirmation.
+        assert!(!want.is_met(&Inventory::default()));
+    }
+
+    #[test]
+    fn airplane_is_met_by_the_sections_flag() {
+        let world = World::new();
+        assert!(Expected::Airplane(false).is_met(&world.inventory()));
+        assert!(!Expected::Airplane(true).is_met(&world.inventory()));
+        let on = NetSection::new(false, false, Vec::new()).with_airplane(true);
+        let inventory = Inventory {
+            network: Some(&on),
+            ..Inventory::default()
+        };
+        assert!(Expected::Airplane(true).is_met(&inventory));
+        assert!(!Expected::Airplane(false).is_met(&inventory));
+        assert!(!Expected::Airplane(true).is_met(&Inventory::default()));
+    }
+
+    #[test]
+    fn bt_paired_and_forgotten_follow_the_device() {
+        let world = World::new();
+        let inventory = world.inventory();
+        assert!(Expected::BtPaired(addr("AA:BB:CC:DD:EE:02")).is_met(&inventory));
+        assert!(!Expected::BtPaired(addr("AA:BB:CC:DD:EE:03")).is_met(&inventory));
+        // A vanished device was not paired.
+        assert!(!Expected::BtPaired(addr("AA:BB:CC:DD:EE:99")).is_met(&inventory));
+        assert!(!Expected::BtForgotten(addr("AA:BB:CC:DD:EE:02")).is_met(&inventory));
+        // Unpaired but still listed, or gone: forgotten.
+        assert!(Expected::BtForgotten(addr("AA:BB:CC:DD:EE:03")).is_met(&inventory));
+        assert!(Expected::BtForgotten(addr("AA:BB:CC:DD:EE:99")).is_met(&inventory));
+        assert!(!Expected::BtForgotten(addr("AA:BB:CC:DD:EE:99")).is_met(&Inventory::default()));
+        assert!(!Expected::BtPaired(addr("AA:BB:CC:DD:EE:02")).is_met(&Inventory::default()));
+    }
+
+    #[test]
+    fn the_new_expectations_enter_the_pending_set() {
+        let t0 = Instant::now();
+        let mut pending = PendingSet::new();
+        let wants = [
+            Expected::NetForgotten(id("cafe")),
+            Expected::Airplane(true),
+            Expected::BtPaired(addr("AA:BB:CC:DD:EE:03")),
+            Expected::BtForgotten(addr("AA:BB:CC:DD:EE:02")),
+        ];
+        for want in &wants {
+            pending.start(want.clone(), t0);
+        }
+        for want in &wants {
+            assert!(pending.is_pending(want), "{want:?}");
+        }
+        // A failure reported for a subject resolves it.
+        assert_eq!(
+            pending.fail(&wants[0], Failure::WrongSecret),
+            Some(Resolution::Failed(wants[0].clone(), Failure::WrongSecret))
+        );
+        // A device forgotten replaces its pending pairing: one subject.
+        pending.start(Expected::BtForgotten(addr("AA:BB:CC:DD:EE:03")), t0);
+        assert!(!pending.is_pending(&wants[2]));
+        // Timeout applies to all of them.
+        let later = pending.observe(&World::new().inventory(), t0 + PENDING_WINDOW);
+        assert!(later.contains(&Resolution::Failed(
+            Expected::Airplane(true),
+            Failure::Timeout
+        )));
+    }
+
+    #[test]
+    fn the_section_carries_airplane_connectivity_and_scanning() {
+        let plain = NetSection::new(true, false, Vec::new());
+        assert!(!plain.airplane());
+        assert!(!plain.scanning());
+        assert_eq!(plain.connectivity(), Connectivity::Unknown);
+        assert_eq!(plain.portal_uri(), None);
+        let set = plain
+            .with_airplane(true)
+            .with_scanning(true)
+            .with_connectivity(Connectivity::Portal);
+        assert!(set.airplane());
+        assert!(set.scanning());
+        assert_eq!(set.connectivity(), Connectivity::Portal);
+    }
+
+    #[test]
+    fn the_portal_uri_is_bounded_and_clean() {
+        let with = |raw: &str| NetSection::new(true, false, Vec::new()).with_portal_uri(raw);
+        assert_eq!(
+            with("http://captive.example/login").portal_uri(),
+            Some("http://captive.example/login")
+        );
+        assert_eq!(
+            with("  https://captive.example/a?b=c  ").portal_uri(),
+            Some("https://captive.example/a?b=c")
+        );
+        assert_eq!(with("").portal_uri(), None);
+        assert_eq!(with("   ").portal_uri(), None);
+        // Only a web page is opened; nothing that is a flag, a file or a
+        // program.
+        assert_eq!(with("file:///etc/passwd").portal_uri(), None);
+        assert_eq!(with("--help").portal_uri(), None);
+        assert_eq!(with("javascript:alert(1)").portal_uri(), None);
+        // Whitespace, controls and bidi overrides inside make it unsafe.
+        assert_eq!(with("http://a.example/ b").portal_uri(), None);
+        assert_eq!(with("http://a.example/\nb").portal_uri(), None);
+        assert_eq!(with("http://a.example/\u{202e}b").portal_uri(), None);
+        let long = format!("http://a.example/{}", "x".repeat(MAX_PORTAL_URI_BYTES));
+        assert_eq!(with(&long).portal_uri(), None);
+    }
+
+    #[test]
+    fn the_connectivity_enum_is_the_networkmanager_scale() {
+        for (raw, want) in [
+            (0, Connectivity::Unknown),
+            (1, Connectivity::None),
+            (2, Connectivity::Portal),
+            (3, Connectivity::Limited),
+            (4, Connectivity::Full),
+            (99, Connectivity::Unknown),
+        ] {
+            assert_eq!(Connectivity::from_nm(raw), want);
+        }
     }
 }

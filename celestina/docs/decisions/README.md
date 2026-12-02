@@ -7,7 +7,9 @@ CEL-2-K design's §9; ADR 0017 to 0019 close the connectivity unit's
 decisions D1 to D4 (CEL-2-F); ADR 0020 records the decisions of CEL-2-J's
 plan; ADR 0021 is the polkit agent's (CEL-2-I) and ADR 0022 records the session
 lock's decisions H-1 to H-18 (CEL-2-H); both numbers are provisional until
-landing; a session writes them `proposed`, and the author sets them `accepted`.
+landing; ADR 0029 records the secret path of the network and Bluetooth design
+(`CEL-I-024`), its number provisional too; a session writes them `proposed`,
+and the author sets them `accepted`.
 Open questions belong to the
 [discussion queue](../discussions/README.md).
 
@@ -30,8 +32,8 @@ Open questions belong to the
 | [0015](0015-clock-rests-at-minutes.md) | accepted | The clock rests at minutes; seconds run only while the Island is open |
 | [0016](0016-weather-is-the-only-network-and-manual.md) | proposed | The weather is the only network use and its location is manual (Decision 3 amended 2026-11-25: a location alone starts the weather worker) |
 | [0017](0017-connectivity-popups-are-island-pages.md) | proposed | A connectivity piece opens an Island page, not a popup surface |
-| [0018](0018-connectivity-reads-state-and-offers-a-closed-action-list.md) | proposed | Connectivity state is read, and the shell sends only a closed list of actions |
-| [0019](0019-connectivity-secrets-never-pass-through-the-shell.md) | proposed | No secret passes through the shell |
+| [0018](0018-connectivity-reads-state-and-offers-a-closed-action-list.md) | proposed | Connectivity state is read, and the shell sends only a closed list of actions (the action list amended by 0029) |
+| [0019](0019-connectivity-secrets-never-pass-through-the-shell.md) | superseded | No secret passes through the shell (superseded by 0029; its journal rule stays there) |
 | [0020](0020-phone-and-bubbles.md) | accepted | Phone and bubbles: Melibea v1 by default with a per-action v2 hint, an absent socket is a state, one selector for the bubbles (amended 2026-11-28: the corner replaces the bar piece; 2026-11-29: the shelf replaces the corner) |
 | [0021](0021-polkit-agent.md) | proposed | The shell is the session's polkit agent behind the `polkit` duty, on by default since 0026 (number provisional) |
 | [0022](0022-session-lock.md) | proposed | The session lock is three processes, locked on every failure, with the PAM verdict as its only way out; on by default since 0026 (number provisional) |
@@ -41,5 +43,6 @@ Open questions belong to the
 | [0026](0026-lock-and-polkit-on-by-default.md) | proposed | The lock and the polkit agent are on by default and fail closed; amends 0024, 0021 and 0022 on the default |
 | [0027](0027-window-capture.md) | accepted | The mini mission control captures each window once per opening; reverses the 2026-10-17 decision against per-window capture for that menu only; amended by 0028 for the shelf only |
 | [0028](0028-shelf-pictures.md) | proposed | The shelf of minimized windows keeps one still picture of each window, asked once while listed; amends 0027 for the shelf only |
+| [0029](0029-connectivity-secrets-travel-beside-the-action.md) | proposed | A Wi-Fi password travels inline beside a checked action, with no secret agent; the action list grows; supersedes 0019 and amends 0018 (number provisional) |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).

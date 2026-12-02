@@ -1,0 +1,83 @@
+# CEL-I-024 exact change inventory
+
+Base revision	e8d1176a3be045c7749ae24d7f53fc84fe036cb0
+Pathspec	celestina-rs/crates/celestina-shell/src/connectivity.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-fake-system/src/lib.rs
+Pathspec	celestina/docs/decisions/0018-connectivity-reads-state-and-offers-a-closed-action-list.md
+Pathspec	celestina/docs/decisions/0019-connectivity-secrets-never-pass-through-the-shell.md
+Pathspec	celestina/docs/decisions/0029-connectivity-secrets-travel-beside-the-action.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-024-network-piece.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-024.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/connectivity/bluetooth.rs
+Pathspec	celestina/src/connectivity/mod.rs
+Pathspec	celestina/src/connectivity/network.rs
+Pathspec	celestina/src/connectivity/power.rs
+Pathspec	celestina/src/connectivity/secret_join.rs
+Pathspec	celestina/src/connectivity/state.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/activity.rs
+Pathspec	celestina/src/island/pages/bluetooth.rs
+Pathspec	celestina/src/island/pages/clipboard.rs
+Pathspec	celestina/src/island/pages/clock.rs
+Pathspec	celestina/src/island/pages/media.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/notifications.rs
+Pathspec	celestina/src/island/pages/phone.rs
+Pathspec	celestina/src/island/pages/power.rs
+Pathspec	celestina/src/island/pages/rows.rs
+Pathspec	celestina/src/island/pages/steps.rs
+Pathspec	celestina/src/island/pages/sysmon.rs
+Pathspec	celestina/src/island/pages/tray.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/tests/connectivity_bus.rs
+Pathspec	celestina/tests/connectivity_secret_guard.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+881	48	a8b4ed4aaa26b742fd4d3468ae11893d9ac6ed7ed88156987621b08b00c1686b	celestina-rs/crates/celestina-shell/src/connectivity.rs
+2	1	4ce5dc567c8541ab840a13d13e339db71e49751ae63c5b0f645e486759f9ff55	celestina/Cargo.lock
+6	1	dd4d21a6ab7346292f43009ea6fd8bd56e615fcdc55eba018f4068beafe0861a	celestina/Cargo.toml
+555	31	41ab80541cbb251073b15b037dcbb55b9055a216113f0f749205b5b683e93d30	celestina/crates/celestina-fake-system/src/lib.rs
+2	0	9517285df39a8cc2d9406c6cdedb5d203baf1236dad40769168493e5f648d3e5	celestina/docs/decisions/0018-connectivity-reads-state-and-offers-a-closed-action-list.md
+4	1	a0ce303f61f59e58e749c95085ec71f6beaf89dd1c4d5be34f2a343ea5c53042	celestina/docs/decisions/0019-connectivity-secrets-never-pass-through-the-shell.md
+178	0	1d71d3acaabf1230f05d815e15e05a93dc8ea5038a0bcd762143b873bf78f490	celestina/docs/decisions/0029-connectivity-secrets-travel-beside-the-action.md
+6	3	82893bab000a3cb07277f64946de6c5c537e662fd0c5339737eb931d65d6c04c	celestina/docs/decisions/README.md
+121	0	d1a2fde18b5e5dbd59cc467cca301be226815ae4be38ce573183fecf7b02c0fd	celestina/docs/evidence/2026-12-01-cel-i-024-network-piece.md
+83	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-024.numstat.tsv
+1	0	259d554212fa1698594f5b914dc382f26bbf88f54c50b4979fa7ec464b70ce61	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+335	9	04ab4184ce58d7dd000529c59c11324252acbba112c32cb07575075f65a19aa8	celestina/src/connectivity/bluetooth.rs
+807	63	30c50835bfd8df8fc9b159e0d7ac722d2e476eef71161b1e4ff556d4645b95c9	celestina/src/connectivity/mod.rs
+1160	56	5611c9b8bf0e030455d7b690532db90c1d6ba8c66fba976a82b1d3a10c6910d3	celestina/src/connectivity/network.rs
+9	0	59dfe23929bfdc0034faebaf4d0136675961e45838cf0f77fbfd7d933a315727	celestina/src/connectivity/power.rs
+234	0	ac15050be0e55d899a60653614db919baab5f186cee8305d7ca8b101aba987b2	celestina/src/connectivity/secret_join.rs
+210	20	a744dc7a2128e2a9c2ee2c0ef238f7bd4fbe5443f6d63a8e7bfd9f926656b62a	celestina/src/connectivity/state.rs
+114	0	7ea434d1aad9fc0e6013b5e5042b513cae8edbddb469c705ea3fbf3257f44416	celestina/src/copy.rs
+3	4	677c1e372c800c111e73bab7449b9cbd2aa5530d5d164feb7fc8ed62e9731a1a	celestina/src/island/mod.rs
+1	0	719e35768ed7ce0f07f360eabe298ff6597e3bc1e6c2b919b3d49c5f9db15f4f	celestina/src/island/page_sheets.rs
+3	0	5e09f54901d88aaed60d348266e2b0533c9f61ca760b98a4f400210bb956bf79	celestina/src/island/pages/activity.rs
+1	0	1aa630f50f71dc3a4514189e195d4088062aea7da9de3c385648e114adbbd943	celestina/src/island/pages/bluetooth.rs
+1	0	322cac461cac2205fafddb0d88a5580d78a8938238c45b14fd8dbcb6d1fb8f18	celestina/src/island/pages/clipboard.rs
+3	0	c8a57692f18f4e3d8c0b9e3eeb0e7eda5f872627cad17e7798bf8658fa9a871f	celestina/src/island/pages/clock.rs
+1	0	8deae226277a6f6d12c311f86834543413eb28f2c62e2a85b74adf6a3642e5c6	celestina/src/island/pages/media.rs
+7	0	fc9cc8f64c0bf51280da6b5b295d6114aef5e59693cbec62f3d9a847d3fd127e	celestina/src/island/pages/mod.rs
+1100	194	2226deecabeaa1c85689c324c07947b0bbe5ad3ba89c2aef58501790d029765a	celestina/src/island/pages/network.rs
+3	0	3e834b68ad1accf270c5b65dc88d3b0c8efa9df15fb349e099f5ade94eb0a0c8	celestina/src/island/pages/notifications.rs
+1	0	e298060c9b4796f09321f4197365702da2fd0a66d255ec0d70a51707ec1a8248	celestina/src/island/pages/phone.rs
+1	0	140dda5576a09ee6849aa76d49a0828c1ad50cbe4dfcff59dfb8a0a0f4f02cf8	celestina/src/island/pages/power.rs
+283	36	e2dfe5b3a9bc570299d0713ca1cff32091b296929da2018c2bbfdf2c9173ec2d	celestina/src/island/pages/rows.rs
+601	0	8f961e2113823ad4aeb670e1c4277b183f23f32bb558eff9aa7352aef7e49398	celestina/src/island/pages/steps.rs
+1	0	657a5d588de35e48124ce9c8a1aa9593767354cbd7e95c5cadf46045f780be3e	celestina/src/island/pages/sysmon.rs
+2	0	db74c0a2453ae1ca2450413d8de2e58a61302fa3837c78476982cf205511fcd7	celestina/src/island/pages/tray.rs
+2	2	6cbf2c933311de537acd4c86d8357a1baae8c9c22378e80fc6c1a33f98b580f5	celestina/src/island/tests/page_sheets.rs
+164	2	8d7920aac4f5f1e25a1288ccb2ab9208631ddd29f60e02d895bb1e34bf6162be	celestina/tests/connectivity_bus.rs
+215	0	0a1587e6eea624446f16d45f4d51092ff64d6e7b039feb626994e976a976ee44	celestina/tests/connectivity_secret_guard.rs
+1	0	75194f5f84f02dbf4719b7c940cbf7d13cb8ccc0d03b8937aa1d563856122367	docs/version-history.tsv

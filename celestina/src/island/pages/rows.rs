@@ -15,11 +15,13 @@ use super::NOTE_MAX_W;
 use crate::{
     connectivity::state::RowStatus,
     copy,
-    island::view::{centred, chrome_height, switch, text_style},
+    island::view::{button_filled, centred, chrome_height, switch, text_style, BUTTON_H},
 };
 
 /// A row's icon box, logical px.
 pub const GLYPH: f32 = 24.0;
+/// A row's detail control (its chevron), square, logical px.
+const MORE_SIZE: f32 = 32.0;
 /// The signal bars' width and the gap between two.
 const BAR_W: f32 = 3.0;
 const BAR_GAP: f32 = 2.0;
@@ -43,6 +45,9 @@ pub enum Trailing {
     Nothing,
     /// A state word.
     Text(String, Role),
+    /// A state word and, after it, a control of its own (a chevron) that
+    /// opens the row's detail.
+    TextMore(String, Role, Key),
     /// A switch showing `on`, drawn live only when `enabled`.
     Switch {
         on: bool,
@@ -94,16 +99,115 @@ impl Line {
     }
 }
 
+/// What a page draws that has a height of its own: [`fit`] and [`needed`]
+/// bound any list of these to the surface.
+pub trait Tall {
+    /// The height this takes, logical px.
+    fn height(&self, theme: &Theme) -> f32;
+}
+
+impl Tall for Line {
+    fn height(&self, theme: &Theme) -> f32 {
+        self.units() as f32 * theme.row_height
+    }
+}
+
+/// A section label's height: the preview's anatomy (28 px, its text on the
+/// bottom edge).
+pub const LABEL_H: f32 = 28.0;
+
+/// What a section label shows at its trailing edge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Aside {
+    Nothing,
+    /// A word, such as "Searching...".
+    Text(String),
+    /// A small icon control; drawn live only when it has an `action`.
+    Control {
+        key: Key,
+        icon: &'static str,
+        action: Option<Action>,
+    },
+}
+
+/// A section label: its text in the mini size, upper case and faint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    /// What the node keys derive from; unique per page.
+    pub tag: String,
+    pub text: String,
+    pub aside: Aside,
+}
+
+/// A notice with one control: an accent-soft panel with an icon, two lines
+/// and a filled button. The control asks the Island, not the domain, so it
+/// carries no [`Action`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    /// What the node keys derive from; unique per page.
+    pub tag: String,
+    /// The control's node.
+    pub key: Key,
+    pub icon: &'static str,
+    pub title: String,
+    pub detail: String,
+    pub button: String,
+}
+
+/// One thing a list page draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Row(Line),
+    Label(Label),
+    Notice(Notice),
+}
+
+impl Item {
+    /// The action a click or Enter on `key` asks for, if this item draws it
+    /// with one.
+    #[must_use]
+    pub fn action_of(&self, key: Key) -> Option<Action> {
+        match self {
+            Item::Row(line) => (line.key == key).then(|| line.action.clone()).flatten(),
+            Item::Label(Label {
+                aside: Aside::Control {
+                    key: held, action, ..
+                },
+                ..
+            }) => (*held == key).then(|| action.clone()).flatten(),
+            Item::Label(_) | Item::Notice(_) => None,
+        }
+    }
+}
+
+impl Tall for Item {
+    fn height(&self, theme: &Theme) -> f32 {
+        match self {
+            Item::Row(line) => line.height(theme),
+            Item::Label(_) => LABEL_H,
+            Item::Notice(_) => notice_height(theme),
+        }
+    }
+}
+
+/// The notice's height: its control, its padding and the margin around it.
+fn notice_height(theme: &Theme) -> f32 {
+    BUTTON_H + 2.0 * theme.spacing.sm + 2.0 * theme.spacing.xs
+}
+
 /// How the request state of a row shows: a word at the trailing edge while
 /// it waits, and a note once it failed.
 pub fn apply_status(line: &mut Line, status: RowStatus) {
     match status {
         RowStatus::Idle => {}
         RowStatus::Pending => {
-            if matches!(line.trailing, Trailing::Switch { .. }) {
-                line.detail = Some(copy::APPLYING.to_owned());
-            } else {
-                line.trailing = Trailing::Text(copy::APPLYING.to_owned(), Role::TextLo);
+            match line.trailing {
+                Trailing::Switch { .. } => line.detail = Some(copy::APPLYING.to_owned()),
+                Trailing::TextMore(_, _, more) => {
+                    line.trailing =
+                        Trailing::TextMore(copy::APPLYING.to_owned(), Role::TextLo, more);
+                }
+                _ => line.trailing = Trailing::Text(copy::APPLYING.to_owned(), Role::TextLo),
             }
             line.action = None;
         }
@@ -119,6 +223,7 @@ pub fn failure_sentence(failure: Failure) -> &'static str {
     match failure {
         Failure::Timeout => copy::FAIL_TIMEOUT,
         Failure::NeedsSecret => copy::FAIL_NEEDS_SECRET,
+        Failure::WrongSecret => copy::FAIL_WRONG_SECRET,
         Failure::Denied => copy::FAIL_DENIED,
         Failure::NotFound => copy::FAIL_NOT_FOUND,
         Failure::Unreachable => copy::FAIL_UNREACHABLE,
@@ -137,8 +242,11 @@ fn refusal_sentence(refusal: Refusal) -> &'static str {
         Refusal::NeedsSecretClass => copy::REFUSED_SECRET_CLASS,
         Refusal::NotActive => copy::REFUSED_NOT_ACTIVE,
         Refusal::NotPaired => copy::REFUSED_NOT_PAIRED,
+        Refusal::AlreadyPaired => copy::REFUSED_ALREADY_PAIRED,
         Refusal::WifiDisabled => copy::REFUSED_WIFI_OFF,
         Refusal::HardwareBlocked => copy::REFUSED_HARDWARE,
+        Refusal::NotPowered => copy::REFUSED_NOT_POWERED,
+        Refusal::NothingToScan => copy::REFUSED_NOTHING_TO_SCAN,
         Refusal::NoSuchProfile => copy::REFUSED_NO_PROFILE,
         Refusal::NothingToCycle => copy::REFUSED_NOTHING_TO_CYCLE,
     }
@@ -147,53 +255,62 @@ fn refusal_sentence(refusal: Refusal) -> &'static str {
 /// How many rows of the page's content fit on a surface of `max_size`.
 #[must_use]
 pub fn room(theme: &Theme, max_size: (f32, f32)) -> usize {
-    let free = (max_size.1 - chrome_height(theme)).max(0.0);
-    (free / theme.row_height).floor() as usize
+    (free(theme, max_size) / theme.row_height).floor() as usize
 }
 
-/// The lines a page draws on a surface of `max_size`: the `top` and
-/// `bottom` lines whenever they fit, and as many `body` lines (with their
+/// The height the page's content may take on a surface of `max_size`.
+fn free(theme: &Theme, max_size: (f32, f32)) -> f32 {
+    (max_size.1 - chrome_height(theme)).max(0.0)
+}
+
+/// The items a page draws on a surface of `max_size`: the `top` and
+/// `bottom` items whenever they fit, and as many `body` items (with their
 /// notes) as the room leaves. Nothing the surface cannot show is built, so
 /// nothing invisible can be focused or clicked.
 #[must_use]
-pub fn fit(
+pub fn fit<T: Tall>(
     theme: &Theme,
     max_size: (f32, f32),
-    top: Vec<Line>,
-    body: Vec<Line>,
-    bottom: Vec<Line>,
-) -> Vec<Line> {
-    let room = room(theme, max_size);
-    let fixed: usize = top.iter().chain(&bottom).map(Line::units).sum();
+    top: Vec<T>,
+    body: Vec<T>,
+    bottom: Vec<T>,
+) -> Vec<T> {
+    let free = free(theme, max_size);
+    let fixed: f32 = top
+        .iter()
+        .chain(&bottom)
+        .map(|item| item.height(theme))
+        .sum();
     let mut out = Vec::new();
-    if fixed > room {
-        let mut used = 0;
-        for line in top.into_iter().chain(bottom) {
-            used += line.units();
-            if used > room {
+    if fixed > free {
+        let mut used = 0.0;
+        for item in top.into_iter().chain(bottom) {
+            used += item.height(theme);
+            if used > free {
                 break;
             }
-            out.push(line);
+            out.push(item);
         }
         return out;
     }
-    let mut spare = room - fixed;
+    let mut spare = free - fixed;
     out.extend(top);
-    for line in body {
-        if line.units() > spare {
+    for item in body {
+        let height = item.height(theme);
+        if height > spare {
             break;
         }
-        spare -= line.units();
-        out.push(line);
+        spare -= height;
+        out.push(item);
     }
     out.extend(bottom);
     out
 }
 
-/// The height the lines need, with the page's chrome.
+/// The height the items need, with the page's chrome.
 #[must_use]
-pub fn needed(theme: &Theme, lines: &[Line]) -> f32 {
-    chrome_height(theme) + lines.iter().map(Line::units).sum::<usize>() as f32 * theme.row_height
+pub fn needed<T: Tall>(theme: &Theme, items: &[T]) -> f32 {
+    chrome_height(theme) + items.iter().map(|item| item.height(theme)).sum::<f32>()
 }
 
 /// The line drawn for `key` that has an action, if any.
@@ -247,6 +364,18 @@ fn glyph_view(line: &Line) -> View {
     }
 }
 
+/// A chevron that is its own node: it opens the row's detail.
+fn more_view(theme: &Theme, tag: &str, key: Key) -> View {
+    let mut more = centred(view::row(key))
+        .size(MORE_SIZE, MORE_SIZE)
+        .radius(theme.radius_sm)
+        .interactive()
+        .focusable()
+        .child(view::icon(sub(tag, "more-icon"), "chevron-right", GLYPH * 0.75).tint(Role::TextLo));
+    more.style.justify_content = JustifyContent::CENTER;
+    more
+}
+
 fn row_view(theme: &Theme, line: &Line) -> View {
     let live = line.action.is_some();
     let texts = view::col(sub(&line.tag, "texts"))
@@ -280,6 +409,16 @@ fn row_view(theme: &Theme, line: &Line) -> View {
             text,
             text_style(theme.type_scale.caption, Weight::Regular, false, *role),
         )),
+        Trailing::TextMore(text, role, more) => Some(
+            centred(view::row(sub(&line.tag, "trailing")))
+                .gap(theme.spacing.xs)
+                .child(view::text(
+                    sub(&line.tag, "state"),
+                    text,
+                    text_style(theme.type_scale.caption, Weight::Regular, false, *role),
+                ))
+                .child(more_view(theme, &line.tag, *more)),
+        ),
         Trailing::Switch { on, enabled } => Some(switch(sub(&line.tag, "switch"), *on, *enabled)),
     };
     let mut row = centred(view::row(line.key))
@@ -311,16 +450,120 @@ fn note_view(theme: &Theme, line: &Line, text: &str, role: Role) -> View {
         )
 }
 
+/// A row and, when it has one, the note beneath it.
+fn line_views(theme: &Theme, line: &Line) -> impl Iterator<Item = View> {
+    let note = line
+        .note
+        .as_ref()
+        .map(|(text, role)| note_view(theme, line, text, *role));
+    std::iter::once(row_view(theme, line)).chain(note)
+}
+
 /// The column of `lines`, each followed by its note.
 #[must_use]
 pub fn list(theme: &Theme, key: Key, lines: &[Line]) -> View {
-    view::col(key).children(lines.iter().flat_map(|line| {
-        let note = line
-            .note
-            .as_ref()
-            .map(|(text, role)| note_view(theme, line, text, *role));
-        std::iter::once(row_view(theme, line)).chain(note)
+    view::col(key).children(lines.iter().flat_map(|line| line_views(theme, line)))
+}
+
+/// The column of `items`: rows with their notes, labels and notices.
+#[must_use]
+pub fn items_list(theme: &Theme, key: Key, items: &[Item]) -> View {
+    view::col(key).children(items.iter().flat_map(|item| -> Vec<View> {
+        match item {
+            Item::Row(line) => line_views(theme, line).collect(),
+            Item::Label(label) => vec![label_view(theme, label)],
+            Item::Notice(notice) => vec![notice_view(theme, notice)],
+        }
     }))
+}
+
+fn label_view(theme: &Theme, label: &Label) -> View {
+    let mut row = view::row(sub(&label.tag, "label"))
+        .height(LABEL_H)
+        .padding_sides(0.0, theme.spacing.md, theme.spacing.xs);
+    row.style.align_items = AlignItems::FLEX_END;
+    let aside = match &label.aside {
+        Aside::Nothing => None,
+        Aside::Text(text) => Some(view::text(
+            sub(&label.tag, "aside"),
+            text,
+            text_style(
+                theme.type_scale.caption,
+                Weight::Regular,
+                false,
+                Role::TextLo,
+            ),
+        )),
+        Aside::Control { key, icon, action } => {
+            let mut control = centred(view::row(*key))
+                .size(GLYPH, GLYPH)
+                .radius(theme.radius_sm)
+                .child(
+                    view::icon(sub(&label.tag, "aside-icon"), icon, GLYPH * 0.75)
+                        .tint(Role::TextLo),
+                );
+            control.style.justify_content = JustifyContent::CENTER;
+            if action.is_some() {
+                control = control.interactive().focusable();
+            }
+            Some(control)
+        }
+    };
+    row.child(
+        view::text(
+            sub(&label.tag, "text"),
+            &label.text.to_uppercase(),
+            text_style(
+                theme.type_scale.mini,
+                Weight::Regular,
+                false,
+                Role::TextFaint,
+            ),
+        )
+        .grow(),
+    )
+    .children(aside)
+}
+
+fn notice_view(theme: &Theme, notice: &Notice) -> View {
+    let tag = notice.tag.as_str();
+    let texts = view::col(sub(tag, "texts"))
+        .grow()
+        .child(view::text(
+            sub(tag, "title"),
+            &notice.title,
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
+        ))
+        .child(view::text(
+            sub(tag, "detail"),
+            &notice.detail,
+            text_style(
+                theme.type_scale.caption,
+                Weight::Regular,
+                false,
+                Role::TextLo,
+            ),
+        ));
+    let panel = centred(view::row(sub(tag, "panel")))
+        .height(BUTTON_H + 2.0 * theme.spacing.sm)
+        .padding_sides(0.0, theme.spacing.md, 0.0)
+        .gap(theme.spacing.md)
+        .radius(theme.radius_md)
+        .fill(Role::AccentSoft)
+        .stroke(Role::AccentSoftBorder)
+        .child(view::icon(sub(tag, "icon"), notice.icon, GLYPH * 0.75).tint(Role::Accent))
+        .child(texts)
+        .child(button_filled(
+            theme,
+            notice.key,
+            &format!("{tag}:button"),
+            &notice.button,
+            Role::Accent,
+            Role::AccentInk,
+        ));
+    view::col(sub(tag, "margin"))
+        .padding_sides(theme.spacing.xs, 0.0, theme.spacing.xs)
+        .child(panel)
 }
 
 #[cfg(test)]
@@ -432,6 +675,7 @@ mod tests {
         let kinds = [
             Failure::Timeout,
             Failure::NeedsSecret,
+            Failure::WrongSecret,
             Failure::Denied,
             Failure::NotFound,
             Failure::Unreachable,
@@ -447,8 +691,11 @@ mod tests {
             Refusal::NeedsSecretClass,
             Refusal::NotActive,
             Refusal::NotPaired,
+            Refusal::AlreadyPaired,
             Refusal::WifiDisabled,
             Refusal::HardwareBlocked,
+            Refusal::NotPowered,
+            Refusal::NothingToScan,
             Refusal::NoSuchProfile,
             Refusal::NothingToCycle,
         ];

@@ -786,10 +786,19 @@ fn apply(state: &mut State, checked: &Checked, now: Instant, events: &mut Vec<Po
         // given; any other step is not its to perform.
         Step::SetWifiEnabled(_)
         | Step::Join(_)
+        | Step::JoinSecret(_)
+        | Step::JoinHidden
         | Step::Leave(_)
+        | Step::Forget(_)
+        | Step::SetVpn(..)
+        | Step::SetAirplane(_)
+        | Step::Scan(_)
         | Step::SetBluetoothPowered(_)
         | Step::ConnectDevice(_)
         | Step::DisconnectDevice(_)
+        | Step::Pair(_)
+        | Step::CancelPair(_)
+        | Step::ForgetDevice(_)
         | Step::OpenEditor(_)
         | Step::Refresh(Section::Network | Section::Bluetooth) => {}
     }

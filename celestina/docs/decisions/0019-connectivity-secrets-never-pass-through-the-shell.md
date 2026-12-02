@@ -1,7 +1,10 @@
 # ADR 0019: No secret passes through the shell
 
 - **Date:** 2026-10-17
-- **Status:** proposed
+- **Status:** superseded
+- **Superseded by:** [ADR 0029](0029-connectivity-secrets-travel-beside-the-action.md),
+  written by the unit `CEL-I-024`: a Wi-Fi password travels beside a checked
+  action. The journal rule of the last Decision bullet stays in force there.
 
 ## Context
 

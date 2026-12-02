@@ -15,6 +15,7 @@ pub mod phone;
 pub mod place;
 pub mod power;
 pub mod rows;
+pub mod steps;
 pub mod sysmon;
 pub mod tabs;
 pub mod tray;
@@ -150,6 +151,9 @@ pub struct PageCx<'a> {
     pub phone: &'a celestina_shell::phone::PhoneState,
     /// The players and the one shown (CEL-2-D).
     pub media: &'a media::MediaState,
+    /// The step a connectivity sheet shows instead of its list; `None`
+    /// shows the list.
+    pub step: Option<&'a steps::SheetStep>,
 }
 
 /// One of the Island's pages.
@@ -280,6 +284,7 @@ pub(crate) fn wants_of(
         connectivity: &ConnectivityState::default(),
         phone: &celestina_shell::phone::PhoneState::Absent,
         media: &crate::island::pages::media::NO_MEDIA,
+        step: None,
     })
 }
 
@@ -345,6 +350,7 @@ mod tests {
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            step: None,
         };
         let page = Counts;
         assert_eq!(page.title(), "counts");
@@ -584,6 +590,7 @@ mod tests {
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &fixture.media,
+            step: None,
         };
         (
             pv.title().to_owned(),
