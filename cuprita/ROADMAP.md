@@ -1,7 +1,7 @@
 # Cuprita implementation roadmap
 
-- **Status:** idle
-- **Active implementation checkpoint:** none
+- **Status:** active
+- **Active implementation checkpoint:** CUP-3
 - **Related author validation:** `VAL-C`, `VAL-D` and `VAL-E` in
   [VALIDATION.md](VALIDATION.md) (do not block)
 
@@ -50,6 +50,13 @@ CUP-1-A to CUP-1-I are done and 1.0.0 is published; CUP-1 closed on
 CUP-2 moves the pure `wpctl status` parser into `cuprita_core::wpctl_status`,
 outside the `wpctl` feature, so the shell can reuse it. No behaviour change.
 Its plan is archived: [wpctl-status](docs/plans/archive/2026-11-25-wpctl-status.md).
+
+## CUP-3 (active)
+
+CUP-3 adds to `cuprita-core` the NetworkManager functions the shell's network
+sheet needs: joining a hidden network, entering a saved network's secret
+again, the connectivity state and a scan request. Cuprita's window does not
+change. Plan: [nm-shell](docs/plans/active/2026-12-01-nm-shell.md).
 
 ## Implementation exit
 

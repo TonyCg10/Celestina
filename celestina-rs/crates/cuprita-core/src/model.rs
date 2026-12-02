@@ -24,6 +24,31 @@ pub enum Security {
     Wep,
 }
 
+/// Why the last join of a Wi-Fi row failed, as far as the service said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinFailure {
+    /// The secret was missing or wrong (active-connection reason `NO_SECRETS`
+    /// 9 or `LOGIN_FAILED` 10): the row should offer the password again.
+    Secret,
+    /// Any other reason: a timeout, a network out of reach.
+    Other,
+}
+
+/// What the network manager knows of the internet beyond the link
+/// (`NMConnectivityState` 0 to 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Connectivity {
+    #[default]
+    Unknown,
+    /// No link at all.
+    None,
+    /// A captive portal intercepts the traffic.
+    Portal,
+    /// A link with no internet behind it.
+    Limited,
+    Full,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Network {
     /// Stable across snapshots: the connection or access-point identity.
@@ -46,6 +71,27 @@ pub struct NetworkSnapshot {
     pub wifi_enabled: bool,
     pub airplane: bool,
     pub networks: Vec<Network>,
+    pub connectivity: Connectivity,
+    /// A Wi-Fi scan was requested a moment ago and has not finished.
+    pub scanning: bool,
+    /// The address the manager checks connectivity against, for opening a
+    /// captive portal's page: only an `http://` or `https://` address of at
+    /// most 2048 bytes, `None` otherwise.
+    pub portal_uri: Option<String>,
+    /// Row id to why its last join failed, for the Wi-Fi rows in `Failed`.
+    /// At most one entry per id, and only ids of rows in this snapshot.
+    pub join_failures: Vec<(String, JoinFailure)>,
+}
+
+impl NetworkSnapshot {
+    /// Why the last join of the row `id` failed, when it did.
+    #[must_use]
+    pub fn join_failure(&self, id: &str) -> Option<JoinFailure> {
+        self.join_failures
+            .iter()
+            .find(|(row, _)| row == id)
+            .map(|(_, failure)| *failure)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

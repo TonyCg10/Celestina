@@ -75,6 +75,36 @@ impl NetworkError {
 }
 
 impl NetworkError {
+    /// The backend does not implement the call (a trait default).
+    #[must_use]
+    pub fn unsupported() -> Self {
+        Self::Failed("esta red no admite esa operación".to_owned())
+    }
+
+    /// A hidden network's name is empty or longer than 32 bytes.
+    #[must_use]
+    pub fn invalid_ssid() -> Self {
+        Self::Failed("el nombre de la red debe tener entre 1 y 32 bytes".to_owned())
+    }
+
+    /// A passphrase WPA cannot use: not 8 to 63 bytes and not 64
+    /// hexadecimal digits. Never carries the passphrase.
+    #[must_use]
+    pub fn invalid_passphrase() -> Self {
+        Self::Failed(
+            "la contraseña debe medir de 8 a 63 bytes, o ser una clave de 64 dígitos hexadecimales"
+                .to_owned(),
+        )
+    }
+
+    /// A saved network that has no passphrase to enter again.
+    #[must_use]
+    pub fn not_passphrase() -> Self {
+        Self::Failed("esta red no usa contraseña".to_owned())
+    }
+}
+
+impl NetworkError {
     /// A WEP-only network: its keys are not a WPA passphrase and Cuprita does
     /// not offer them.
     #[must_use]

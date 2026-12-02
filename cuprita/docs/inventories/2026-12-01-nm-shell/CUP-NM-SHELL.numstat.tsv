@@ -1,0 +1,33 @@
+# CUP-NM-SHELL exact change inventory
+
+Base revision	9fb4d890ddfc7cf608230015f66cc4db714bde81
+Pathspec	celestina-rs/crates/cuprita-core/src/error.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/fake.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/model.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/network.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/nm/join.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/nm/mod.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/nm/scan.rs
+Pathspec	cuprita/ROADMAP.md
+Pathspec	cuprita/STATUS.md
+Pathspec	cuprita/docs/evidence/2026-12-01-nm-shell.md
+Pathspec	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-NM-SHELL.numstat.tsv
+Pathspec	cuprita/docs/plans/active/2026-12-01-nm-shell.md
+Pathspec	cuprita/docs/plans/active/README.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+30	0	7d64adff42389ac2a106a7ee1fa46e7f23b1217a836cba5d1d726b9f752c3c40	celestina-rs/crates/cuprita-core/src/error.rs
+307	2	8bbee9ee35771a240d6cc64d5d501698e79c1152790ef47a05e368555f32f69b	celestina-rs/crates/cuprita-core/src/fake.rs
+46	0	b07daea5a644e4c6919a81f2e8f06712a93c7fb54fbef5d1f90ef63b34136a3b	celestina-rs/crates/cuprita-core/src/model.rs
+22	0	7ffccdbca33d7aa3388cef47806446d15af8d2b6853bfd8a22f8a41e7bb2fd0e	celestina-rs/crates/cuprita-core/src/network.rs
+644	59	dde092ad152ceeea919c3a8e05d406bb08757dd713186f79b911dc8cac0e48c0	celestina-rs/crates/cuprita-core/src/nm/join.rs
+509	36	2bb365c7a51ed61b67be6a36dcd8f6ad07b13c30e5ef676b304e541b2a6bdb1d	celestina-rs/crates/cuprita-core/src/nm/mod.rs
+155	0	f23157a03fd653b57e5e40bd60134e5992248eac8325cdec70e2806a0625c578	celestina-rs/crates/cuprita-core/src/nm/scan.rs
+9	2	613e1ef5ff011e77a74ac297d0a9c0e44d2c6eee0ea106ca3701d4b07feab941	cuprita/ROADMAP.md
+3	0	296ccf427e38fc562d40e6f1ae12e7292687ca035b3c41a9753613f9b1f11bfa	cuprita/STATUS.md
+84	0	3a44d6d2c202c843a4ee4f7ec93bb2b7c0cdb6031cc4ccaf58afc140196f158c	cuprita/docs/evidence/2026-12-01-nm-shell.md
+33	0	self	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-NM-SHELL.numstat.tsv
+65	0	da4ce088bd20a81d6d7a662bf593975db20f6ba34875ed9602e493a9dc3b5e2b	cuprita/docs/plans/active/2026-12-01-nm-shell.md
+4	2	9e0f49bbe66a82cf12b0273f6706fd98ed6e78af5ee289df86bbfabbca70bafd	cuprita/docs/plans/active/README.md

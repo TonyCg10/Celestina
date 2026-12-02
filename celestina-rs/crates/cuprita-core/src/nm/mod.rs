@@ -7,22 +7,27 @@
 //! `NetworkError::Denied`.
 
 mod join;
+mod scan;
 mod watch;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 use crate::bus;
 use crate::error::NetworkError;
-use crate::model::{Network as NetworkEntry, NetworkKind, NetworkSnapshot, NetworkState, Security};
+use crate::model::{
+    Connectivity, JoinFailure, Network as NetworkEntry, NetworkKind, NetworkSnapshot, NetworkState,
+    Security,
+};
 use crate::network::Network;
 use crate::order::order_networks;
+use scan::{aggregate_scans, is_scan_refusal, ScanAttempt, ScanWindow};
 
-pub use join::{join_outcome, JoinOutcome};
+pub use join::{join_failure, join_outcome, JoinOutcome};
 pub use watch::{watch, WatchHandle};
 
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -63,9 +68,17 @@ const NO_PATH: &str = "/";
 /// window's notice pill. Called from the client's own threads.
 pub type Notify = Arc<dyn Fn(String) + Send + Sync>;
 
-/// The SSIDs whose last join failed; their rows read `Failed` until a join
-/// succeeds. Shared with the threads that follow a join.
-type FailedJoins = Arc<Mutex<HashSet<Vec<u8>>>>;
+/// The SSIDs whose last join failed, and why; their rows read `Failed` until a
+/// join succeeds. Shared with the threads that follow a join.
+type FailedJoins = Arc<Mutex<HashMap<Vec<u8>, JoinFailure>>>;
+
+/// The settings of a new connection, as `AddAndActivateConnection2` takes them.
+type NewSettings<'a> = HashMap<&'a str, HashMap<&'a str, Value<'a>>>;
+
+/// The longest `ConnectivityCheckUri` kept, in bytes.
+const MAX_PORTAL_URI: usize = 2048;
+/// A Wi-Fi network's name is at most 32 bytes.
+const MAX_SSID: usize = 32;
 
 /// One access point as a network row. `known` says a saved connection carries
 /// its SSID and `active` that the device is on it.
@@ -157,6 +170,134 @@ fn wifi_id(ssid: &[u8]) -> String {
     format!("wifi:{hex}")
 }
 
+/// NetworkManager's `NMConnectivityState` as the snapshot's value; a number
+/// this client does not know reads `Unknown`.
+#[must_use]
+pub fn connectivity_of(state: u32) -> Connectivity {
+    match state {
+        1 => Connectivity::None,
+        2 => Connectivity::Portal,
+        3 => Connectivity::Limited,
+        4 => Connectivity::Full,
+        _ => Connectivity::Unknown,
+    }
+}
+
+/// `ConnectivityCheckUri` as the address the shell may open for a captive
+/// portal. The text comes from the bus, so only a short `http://` or
+/// `https://` address with something after the scheme and no whitespace or
+/// control character is kept; empty and anything else is `None`.
+#[must_use]
+pub fn portal_uri_of(raw: &str) -> Option<String> {
+    if raw.len() > MAX_PORTAL_URI {
+        return None;
+    }
+    let after_scheme = |scheme: &str| {
+        raw.get(..scheme.len())
+            .filter(|head| head.eq_ignore_ascii_case(scheme))
+            .map(|_| &raw[scheme.len()..])
+    };
+    let rest = after_scheme("http://").or_else(|| after_scheme("https://"))?;
+    if rest.is_empty() || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    Some(raw.to_owned())
+}
+
+/// A WPA passphrase NetworkManager accepts (`nm_utils_wpa_psk_valid`): 8 to
+/// 63 bytes of any content, or exactly 64 hexadecimal digits (a raw key).
+/// Checked before a call changes anything, so a refused one never reaches the
+/// bus; the error does not carry the passphrase.
+fn check_psk(passphrase: &str) -> Result<(), NetworkError> {
+    let valid = match passphrase.len() {
+        8..=63 => true,
+        64 => passphrase.bytes().all(|b| b.is_ascii_hexdigit()),
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(NetworkError::invalid_passphrase())
+    }
+}
+
+/// Everything `rejoin` checks before it changes anything. `saved`: the row
+/// has a saved profile. `active`: its connection is up or coming up, whose
+/// own follower could otherwise record a result over the new join's.
+fn rejoin_check(
+    security: Security,
+    saved: bool,
+    active: bool,
+    password: &str,
+) -> Result<(), NetworkError> {
+    if !saved {
+        return Err(NetworkError::NotFound(String::new()));
+    }
+    match security {
+        Security::Psk => {}
+        Security::Enterprise => return Err(NetworkError::enterprise_unsupported()),
+        Security::Wep => return Err(NetworkError::wep_unsupported()),
+        Security::Open => return Err(NetworkError::not_passphrase()),
+    }
+    if password.is_empty() {
+        return Err(NetworkError::password_required());
+    }
+    check_psk(password)?;
+    if active {
+        return Err(NetworkError::Busy);
+    }
+    Ok(())
+}
+
+/// The name of a hidden network: 1 to 32 bytes.
+fn check_hidden_ssid(ssid: &str) -> Result<(), NetworkError> {
+    if (1..=MAX_SSID).contains(&ssid.len()) {
+        Ok(())
+    } else {
+        Err(NetworkError::invalid_ssid())
+    }
+}
+
+/// The settings of a new Wi-Fi profile. A passphrase makes it `wpa-psk`;
+/// without one it is open. `hidden` marks a network that does not broadcast
+/// its name. The passphrase is only borrowed: the map lives for one call.
+fn wifi_settings<'a>(ssid: &'a [u8], password: Option<&'a str>, hidden: bool) -> NewSettings<'a> {
+    let mut settings: NewSettings<'a> = HashMap::new();
+    settings.insert(
+        "connection",
+        HashMap::from([
+            (
+                "id",
+                Value::from(String::from_utf8_lossy(ssid).into_owned()),
+            ),
+            ("type", Value::from("802-11-wireless")),
+        ]),
+    );
+    let mut wireless = HashMap::from([
+        ("ssid", Value::from(ssid)),
+        ("mode", Value::from("infrastructure")),
+    ]);
+    if hidden {
+        wireless.insert("hidden", Value::from(true));
+    }
+    settings.insert("802-11-wireless", wireless);
+    if let Some(password) = password {
+        settings.insert(
+            "802-11-wireless-security",
+            HashMap::from([
+                ("key-mgmt", Value::from("wpa-psk")),
+                ("psk", Value::from(password)),
+            ]),
+        );
+    }
+    settings
+}
+
+/// The settings of a new profile for a hidden network.
+fn hidden_settings<'a>(ssid: &'a [u8], password: Option<&'a str>) -> NewSettings<'a> {
+    wifi_settings(ssid, password, true)
+}
+
 /// A D-Bus failure as the section's error; the classification is shared with
 /// the BlueZ client (`bus.rs`).
 fn map_error(error: zbus::Error) -> NetworkError {
@@ -212,6 +353,8 @@ pub struct NmNetwork {
     routes: HashMap<String, Route>,
     failed: FailedJoins,
     notify: Option<Notify>,
+    /// The scan `scan` asked for, while it still reads as running.
+    scanning: Option<ScanWindow>,
     /// The Wi-Fi radio could not be read on the last snapshot: said once.
     radio_failed: bool,
 }
@@ -227,6 +370,7 @@ impl NmNetwork {
             routes: HashMap::new(),
             failed: Arc::default(),
             notify: None,
+            scanning: None,
             radio_failed: false,
         })
     }
@@ -397,7 +541,7 @@ impl NmNetwork {
                 .map(|s| s.path.clone());
             let link = carried.as_ref().filter(|(s, _, _)| *s == ssid);
             let mut row = ap_to_network(&ssid, strength, flags, wpa, rsn, profile.is_some(), false);
-            row.state = wifi_row_state(link.map(|(_, _, s)| *s), failed.contains(&ssid));
+            row.state = wifi_row_state(link.map(|(_, _, s)| *s), failed.contains_key(&ssid));
             if row.state == NetworkState::Connected {
                 row.address = address.clone();
             }
@@ -469,31 +613,21 @@ impl NmNetwork {
         ssid: &[u8],
         password: Option<&str>,
     ) -> Result<(), NetworkError> {
-        let name = String::from_utf8_lossy(ssid).into_owned();
-        let mut settings: HashMap<&str, HashMap<&str, Value<'_>>> = HashMap::new();
-        settings.insert(
-            "connection",
-            HashMap::from([
-                ("id", Value::from(name.as_str())),
-                ("type", Value::from("802-11-wireless")),
-            ]),
-        );
-        settings.insert(
-            "802-11-wireless",
-            HashMap::from([
-                ("ssid", Value::from(ssid)),
-                ("mode", Value::from("infrastructure")),
-            ]),
-        );
-        if let Some(password) = password {
-            settings.insert(
-                "802-11-wireless-security",
-                HashMap::from([
-                    ("key-mgmt", Value::from("wpa-psk")),
-                    ("psk", Value::from(password)),
-                ]),
-            );
-        }
+        self.add_and_activate_with(wifi_settings(ssid, password, false), device, ap, ssid, None)
+    }
+
+    /// `AddAndActivateConnection2` with ready settings, followed like any
+    /// join. `ap` is `"/"` for a hidden network, which has none in view.
+    /// `replaces` is a saved profile the follower deletes once this join
+    /// works.
+    fn add_and_activate_with(
+        &self,
+        settings: NewSettings<'_>,
+        device: &OwnedObjectPath,
+        ap: &OwnedObjectPath,
+        ssid: &[u8],
+        replaces: Option<OwnedObjectPath>,
+    ) -> Result<(), NetworkError> {
         let options: HashMap<&str, Value<'_>> =
             HashMap::from([("persist", Value::from("volatile"))]);
         let (profile, active, _) = self
@@ -507,21 +641,82 @@ impl NmNetwork {
                 &(settings, device, ap, options),
             )
             .map_err(map_error)?;
-        self.follow(active, Some(profile), ssid);
+        self.follow(active, device, Some(profile), replaces, ssid);
         Ok(())
     }
 
+    /// The Wi-Fi radios, in the manager's order.
+    fn wifi_devices(&self) -> Result<Vec<OwnedObjectPath>, NetworkError> {
+        let devices: Vec<OwnedObjectPath> =
+            self.manager()?.call("GetDevices", &()).map_err(map_error)?;
+        Ok(devices
+            .into_iter()
+            .filter(|device| {
+                self.proxy(device.as_str(), IFACE_DEVICE)
+                    .and_then(|p| p.get_property::<u32>("DeviceType").map_err(map_error))
+                    .is_ok_and(|kind| kind == DEVICE_WIFI)
+            })
+            .collect())
+    }
+
+    /// The newest `LastScan` among the radios (the time their last scan
+    /// finished), or `None` when none can be read.
+    fn last_scan(&self, devices: &[OwnedObjectPath]) -> Option<i64> {
+        devices
+            .iter()
+            .filter_map(|device| {
+                self.proxy(device.as_str(), IFACE_WIRELESS)
+                    .ok()?
+                    .get_property::<i64>("LastScan")
+                    .ok()
+            })
+            .max()
+    }
+
+    /// Whether the scan `scan` asked for still reads as running at `now`.
+    fn scanning_at(&mut self, now: Instant) -> bool {
+        if self.scanning.is_none() {
+            return false;
+        }
+        let last = self
+            .wifi_devices()
+            .ok()
+            .and_then(|devices| self.last_scan(&devices));
+        let running = self
+            .scanning
+            .as_ref()
+            .is_some_and(|window| window.is_running(now, last));
+        if !running {
+            self.scanning = None;
+        }
+        running
+    }
+
     /// Follows a Wi-Fi join to its outcome on a thread of its own.
-    fn follow(&self, active: OwnedObjectPath, volatile: Option<OwnedObjectPath>, ssid: &[u8]) {
+    fn follow(
+        &self,
+        active: OwnedObjectPath,
+        device: &OwnedObjectPath,
+        volatile: Option<OwnedObjectPath>,
+        replaces: Option<OwnedObjectPath>,
+        ssid: &[u8],
+    ) {
         join::follow(join::Join {
             connection: self.connection.clone(),
             active,
+            device: device.clone(),
             volatile,
+            replaces,
             ssid: ssid.to_vec(),
             failed: Arc::clone(&self.failed),
             notify: self.notify.clone(),
         });
     }
+}
+
+/// A `RequestScan` failure that only says the scan came too soon.
+fn refused_scan(error: &zbus::Error) -> bool {
+    bus::error_name(error).is_some_and(|(name, _)| is_scan_refusal(&name))
 }
 
 fn kept_carried(route: &Route) -> bool {
@@ -552,6 +747,15 @@ impl Network for NmNetwork {
     fn snapshot(&mut self) -> Result<NetworkSnapshot, NetworkError> {
         let manager = self.manager()?;
         let wifi_enabled: bool = manager.get_property("WirelessEnabled").map_err(map_error)?;
+        // Best effort: an older NetworkManager lacks the check address, and a
+        // reading that fails must not hide the networks.
+        let connectivity = manager
+            .get_property::<u32>("Connectivity")
+            .map_or(Connectivity::Unknown, connectivity_of);
+        let portal_uri = manager
+            .get_property::<String>("ConnectivityCheckUri")
+            .ok()
+            .and_then(|uri| portal_uri_of(&uri));
         let saved = self.saved_connections()?;
         let active = self.active_connections(&manager)?;
         let devices: Vec<OwnedObjectPath> = manager.call("GetDevices", &()).map_err(map_error)?;
@@ -662,12 +866,29 @@ impl Network for NmNetwork {
             });
         }
 
+        // Why each failed Wi-Fi row failed, by the SSID its route carries.
+        let join_failures = {
+            let failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+            rows.iter()
+                .filter(|row| row.kind == NetworkKind::Wifi && row.state == NetworkState::Failed)
+                .filter_map(|row| match routes.get(&row.id) {
+                    Some(Route::Wifi { ssid, .. }) => {
+                        failed.get(ssid).map(|failure| (row.id.clone(), *failure))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         order_networks(&mut rows);
         self.routes = routes;
         Ok(NetworkSnapshot {
             wifi_enabled,
             airplane: self.airplane,
             networks: rows,
+            connectivity,
+            scanning: self.scanning_at(Instant::now()),
+            portal_uri,
+            join_failures,
         })
     }
 
@@ -703,7 +924,7 @@ impl Network for NmNetwork {
                 ..
             } => {
                 let active = self.activate(profile.as_str(), device.as_str(), ap.as_str())?;
-                self.follow(active, None, &ssid);
+                self.follow(active, &device, None, None, &ssid);
                 Ok(())
             }
             Route::Wifi {
@@ -717,7 +938,10 @@ impl Network for NmNetwork {
                 security: Security::Psk,
                 ..
             } => match password {
-                Some(password) => self.add_and_activate(&device, &ap, &ssid, Some(password)),
+                Some(password) => {
+                    check_psk(password)?;
+                    self.add_and_activate(&device, &ap, &ssid, Some(password))
+                }
                 None => Err(NetworkError::password_required()),
             },
             Route::Wifi {
@@ -727,6 +951,113 @@ impl Network for NmNetwork {
                 .activate(connection.as_str(), NO_PATH, NO_PATH)
                 .map(drop),
         }
+    }
+
+    /// Joins a network that does not broadcast its name, as a new profile
+    /// that is saved once the join works. Nothing here keeps the password.
+    fn connect_hidden(&mut self, ssid: &str, password: Option<&str>) -> Result<(), NetworkError> {
+        check_hidden_ssid(ssid)?;
+        if let Some(password) = password {
+            if password.is_empty() {
+                return Err(NetworkError::password_required());
+            }
+            check_psk(password)?;
+        }
+        let device = self
+            .wifi_devices()?
+            .into_iter()
+            .next()
+            .ok_or(NetworkError::Unavailable)?;
+        let none = object_path(NO_PATH)?;
+        self.add_and_activate_with(
+            hidden_settings(ssid.as_bytes(), password),
+            &device,
+            &none,
+            ssid.as_bytes(),
+            None,
+        )
+    }
+
+    /// Joins a saved passphrase network again with a new password, so a
+    /// changed password needs no agent.
+    ///
+    /// Everything is checked first (see `rejoin_check`, the passphrase, and
+    /// that the access point and the radio can still be read), then the new
+    /// profile is added and activated beside the old one. The old profile is
+    /// deleted by the join's follower only once the new one works and is
+    /// saved; when the join fails the old profile stays, the row stays saved
+    /// and carries the failure, so the person can try again. The old
+    /// profile's own settings (static addresses, autoconnect priority) are
+    /// lost only then. A row whose connection is up or coming up is refused
+    /// with `Busy`: disconnect it first.
+    fn rejoin(&mut self, id: &str, password: &str) -> Result<(), NetworkError> {
+        let Route::Wifi {
+            device,
+            ap,
+            ssid,
+            security,
+            saved,
+            active,
+        } = self.route(id)?
+        else {
+            return Err(NetworkError::NotFound(id.to_owned()));
+        };
+        rejoin_check(security, saved.is_some(), active.is_some(), password).map_err(|error| {
+            match error {
+                NetworkError::NotFound(_) => NetworkError::NotFound(id.to_owned()),
+                other => other,
+            }
+        })?;
+        let Some(profile) = saved else {
+            return Err(NetworkError::NotFound(id.to_owned()));
+        };
+        // The access point and the radio are still there.
+        let seen = self
+            .proxy(ap.as_str(), IFACE_AP)?
+            .get_property::<Vec<u8>>("Ssid")
+            .map_err(map_error)?;
+        if seen != ssid {
+            return Err(NetworkError::NotFound(id.to_owned()));
+        }
+        self.proxy(device.as_str(), IFACE_DEVICE)?
+            .get_property::<u32>("DeviceType")
+            .map_err(map_error)?;
+        self.add_and_activate_with(
+            wifi_settings(&ssid, Some(password), false),
+            &device,
+            &ap,
+            &ssid,
+            Some(profile),
+        )
+    }
+
+    /// Asks every Wi-Fi radio for a scan. NetworkManager's refusal for
+    /// scanning too soon after the last one is not an error.
+    fn scan(&mut self) -> Result<(), NetworkError> {
+        let devices = self.wifi_devices()?;
+        if devices.is_empty() {
+            return Err(NetworkError::Unavailable);
+        }
+        let baseline = self.last_scan(&devices);
+        let attempts = devices
+            .iter()
+            .map(|device| {
+                let options: HashMap<&str, Value<'_>> = HashMap::new();
+                let asked = self
+                    .proxy(device.as_str(), IFACE_WIRELESS)
+                    .map(|p| p.call::<_, _, ()>("RequestScan", &(options,)));
+                match asked {
+                    Err(error) => ScanAttempt::Failed(error),
+                    Ok(Ok(())) => ScanAttempt::Accepted,
+                    Ok(Err(error)) if refused_scan(&error) => ScanAttempt::Refused,
+                    Ok(Err(error)) => ScanAttempt::Failed(map_error(error)),
+                }
+            })
+            .collect();
+        if aggregate_scans(attempts)? {
+            self.scanning = Some(ScanWindow::start(Instant::now(), baseline));
+        }
+        Ok(())
     }
 
     fn disconnect(&mut self, id: &str) -> Result<(), NetworkError> {
@@ -873,6 +1204,148 @@ mod tests {
         assert_eq!(
             wifi_row_state(Some(ACTIVE_ACTIVATING), true),
             NetworkState::Connecting
+        );
+    }
+
+    #[test]
+    fn connectivity_states_map() {
+        assert_eq!(connectivity_of(0), Connectivity::Unknown);
+        assert_eq!(connectivity_of(1), Connectivity::None);
+        assert_eq!(connectivity_of(2), Connectivity::Portal);
+        assert_eq!(connectivity_of(3), Connectivity::Limited);
+        assert_eq!(connectivity_of(4), Connectivity::Full);
+        assert_eq!(connectivity_of(5), Connectivity::Unknown);
+        assert_eq!(connectivity_of(u32::MAX), Connectivity::Unknown);
+    }
+
+    #[test]
+    fn a_hidden_profile_is_hidden_and_has_a_key_only_with_a_password() {
+        let with = hidden_settings(b"Trastero", Some("hunter22"));
+        assert_eq!(with["802-11-wireless"]["hidden"], Value::from(true));
+        assert_eq!(
+            with["802-11-wireless"]["ssid"],
+            Value::from(&b"Trastero"[..])
+        );
+        assert_eq!(
+            with["802-11-wireless-security"]["key-mgmt"],
+            Value::from("wpa-psk")
+        );
+        assert_eq!(
+            with["802-11-wireless-security"]["psk"],
+            Value::from("hunter22")
+        );
+        assert_eq!(with["connection"]["type"], Value::from("802-11-wireless"));
+        let without = hidden_settings(b"Trastero", None);
+        assert_eq!(without["802-11-wireless"]["hidden"], Value::from(true));
+        assert!(!without.contains_key("802-11-wireless-security"));
+    }
+
+    #[test]
+    fn a_visible_profile_is_not_marked_hidden() {
+        let settings = wifi_settings(b"Home", Some("hunter22"), false);
+        assert!(!settings["802-11-wireless"].contains_key("hidden"));
+    }
+
+    #[test]
+    fn the_portal_address_is_a_short_web_address_or_nothing() {
+        assert_eq!(
+            portal_uri_of("http://nmcheck.gnome.org/check_network_status.txt").as_deref(),
+            Some("http://nmcheck.gnome.org/check_network_status.txt")
+        );
+        assert_eq!(
+            portal_uri_of("https://example.org/x?y=1").as_deref(),
+            Some("https://example.org/x?y=1")
+        );
+        assert_eq!(
+            portal_uri_of("HTTP://example.org").as_deref(),
+            Some("HTTP://example.org")
+        );
+        assert_eq!(portal_uri_of(""), None);
+        assert_eq!(portal_uri_of("http://"), None);
+        assert_eq!(portal_uri_of("file:///etc/passwd"), None);
+        assert_eq!(portal_uri_of("javascript:alert(1)"), None);
+        assert_eq!(portal_uri_of("ftp://example.org"), None);
+        assert_eq!(portal_uri_of("http://a b"), None);
+        assert_eq!(portal_uri_of("http://a\nb"), None);
+        let long = format!("http://example.org/{}", "a".repeat(2048));
+        assert_eq!(portal_uri_of(&long), None);
+        let exact = format!("http://example.org/{}", "a".repeat(2048 - 19));
+        assert_eq!(exact.len(), 2048);
+        assert_eq!(portal_uri_of(&exact).as_deref(), Some(exact.as_str()));
+    }
+
+    #[test]
+    fn a_hidden_name_is_one_to_thirty_two_bytes() {
+        assert!(check_hidden_ssid("").is_err());
+        assert!(check_hidden_ssid("a").is_ok());
+        assert!(check_hidden_ssid(&"a".repeat(32)).is_ok());
+        assert!(check_hidden_ssid(&"a".repeat(33)).is_err());
+        // Bytes, not characters: 17 two-byte characters are 34 bytes.
+        assert!(check_hidden_ssid(&"\u{f1}".repeat(17)).is_err());
+        assert!(check_hidden_ssid(&"\u{f1}".repeat(16)).is_ok());
+    }
+
+    #[test]
+    fn a_passphrase_is_eight_to_sixty_three_bytes_or_sixty_four_hex_digits() {
+        assert!(check_psk("12345678").is_ok());
+        assert!(check_psk(&"a".repeat(63)).is_ok());
+        assert!(check_psk("pass phrase with spaces!~").is_ok());
+        // NetworkManager counts bytes and looks at no content below 64.
+        assert!(check_psk("clave\u{f1}ucha").is_ok());
+        assert!(check_psk("tab\there123").is_ok());
+        assert!(check_psk("12345678\u{7f}").is_ok());
+        assert!(check_psk(&"\u{f1}".repeat(31)).is_ok());
+        assert!(check_psk(&"a".repeat(64)).is_ok());
+        assert!(check_psk(&"Ab09".repeat(16)).is_ok());
+        assert!(check_psk("1234567").is_err());
+        assert!(check_psk("\u{f1}\u{f1}\u{f1}").is_err());
+        assert!(check_psk("").is_err());
+        assert!(check_psk(&"a".repeat(65)).is_err());
+        assert!(check_psk(&"g".repeat(64)).is_err());
+        // 32 two-byte characters are 64 bytes and not hex.
+        assert!(check_psk(&"\u{f1}".repeat(32)).is_err());
+    }
+
+    #[test]
+    fn a_refused_passphrase_never_shows_it() {
+        let secret = "short!";
+        let error = check_psk(secret).unwrap_err();
+        assert!(!format!("{error:?}").contains(secret));
+        assert!(!error.message_es().contains(secret));
+    }
+
+    #[test]
+    fn rejoin_is_checked_before_anything_changes() {
+        let ok = rejoin_check(Security::Psk, true, false, "12345678");
+        assert_eq!(ok, Ok(()));
+        assert!(matches!(
+            rejoin_check(Security::Psk, false, false, "12345678"),
+            Err(NetworkError::NotFound(_))
+        ));
+        assert_eq!(
+            rejoin_check(Security::Open, true, false, "12345678"),
+            Err(NetworkError::not_passphrase())
+        );
+        assert_eq!(
+            rejoin_check(Security::Enterprise, true, false, "12345678"),
+            Err(NetworkError::enterprise_unsupported())
+        );
+        assert_eq!(
+            rejoin_check(Security::Wep, true, false, "12345678"),
+            Err(NetworkError::wep_unsupported())
+        );
+        assert_eq!(
+            rejoin_check(Security::Psk, true, false, ""),
+            Err(NetworkError::password_required())
+        );
+        assert_eq!(
+            rejoin_check(Security::Psk, true, false, "short"),
+            Err(NetworkError::invalid_passphrase())
+        );
+        // A connection under way or up would race its own follower.
+        assert_eq!(
+            rejoin_check(Security::Psk, true, true, "12345678"),
+            Err(NetworkError::Busy)
         );
     }
 

@@ -2,6 +2,9 @@
 
 - **Updated:** 2026-12-01
 - **Version:** 1.0.1
+- **Implementation:** CUP-3 (NetworkManager functions for the shell's network
+  sheet, no change to Cuprita's window) is active:
+  [plan](docs/plans/active/2026-12-01-nm-shell.md).
 - **Implementation:** CUP-2 (ungate the pure `wpctl status` parser, no behaviour
   change) is done and closed on 2026-12-01 with its
   [plan](docs/plans/archive/2026-11-25-wpctl-status.md) archived.
