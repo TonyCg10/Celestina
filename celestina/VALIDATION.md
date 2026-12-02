@@ -2881,3 +2881,38 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-029](docs/evidence/2026-12-01-cel-i-029-launcher-modes.md)
+
+## VAL-CEL-I-031 — The launcher's files and emoji modes
+
+- **Status:** pending
+- **Related implementation:** CEL-I-031 (the files mode asks the file search
+  worker and opens the chosen file; the emoji mode lists the table and copies
+  the chosen emoji; a turning loader shows while a file search is pending)
+- **Requires:** the deployed shell after the landing of CEL-I-031 and a
+  restart, a home directory with files of several kinds (a folder, an image, a
+  video, a text file), the clipboard duty on, and, for the loader, a cold disk
+  cache (just after a boot, or after dropping the page cache)
+- **Procedure:** (1) open the launcher, type `/b` and a space, and read the
+  line; type part of a file's name and read the rows; press Enter on one.
+  (2) Create a new file in the home directory, close the launcher, open it
+  again, enter `/b` and type part of the new name. (3) Move the selection
+  down with the arrow keys while the rows still arrive. (4) Type `/e`, a
+  space, look at the list, type `corazon`, and press Enter on the red heart;
+  paste it somewhere. (5) On a cold disk, open the launcher and enter `/b`
+  with a word, and watch the search glyph and the list for the first second.
+  (6) Press Ctrl+Tab and Alt+1 to Alt+4 between the files, web, clipboard and
+  emoji modes with a query typed
+- **Pass condition:** the files mode matches the approved preview (variant B):
+  with nothing typed it says to type to search the personal folder; a file row
+  shows the glyph of its kind, its name and its parent directory with the home
+  written `~`, and Enter opens the file with its default application; a file
+  created since the launcher last opened is found; the selection stays on its
+  row while rows arrive; on a cold disk the magnifier turns into a loader that
+  turns about once in 900 ms and the list says it is searching, after a short
+  moment and not at once, and both go when the rows arrive; the emoji mode
+  lists the table at once, an emoji row shows the glyph, its name and the word
+  to copy, Enter copies it, the row says copied and the launcher closes, and
+  the emoji pastes; a query survives a change of mode
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-031](docs/evidence/2026-12-01-cel-i-031-files-and-emoji-modes.md)

@@ -1,7 +1,8 @@
-//! The launcher's search sources that need no disk (CEL-I-028): the mode
-//! commands, open windows, switches by name, the web search URL and the
-//! clipboard previews. Each is a pure module that turns a query and borrowed
-//! state into typed hits; nothing here is wired to the launcher yet.
+//! The launcher's search sources: the mode commands, open windows, switches
+//! by name, the web search URL, the clipboard previews (CEL-I-028), the
+//! files worker and the emoji table (CEL-I-030). Each is a pure module that
+//! turns a query and borrowed state into typed hits; only the files source
+//! owns a thread, which [`super::lookup`] drives.
 
 pub mod actions;
 pub mod clip;

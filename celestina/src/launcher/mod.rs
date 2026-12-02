@@ -29,9 +29,13 @@
 //! the tab row the four modes. Backspace in the empty field leaves the mode
 //! and puts the command back; the clear button leaves it too. There
 //! Ctrl+Tab, Alt+1..Alt+4 and a click on a pill change the mode and keep the
-//! query, and Ctrl+G does nothing. The textures of the clipboard images'
-//! thumbnails are this file's: uploaded while their rows show, released when
-//! they leave, and handed to a [`TextureBin`] when the launcher is dropped.
+//! query, and Ctrl+G does nothing. The files mode (`/b`) asks a worker that
+//! walks the home directory, started on first entering the mode ([`lookup`]):
+//! only the answer to the last query is kept, the pill's glyph turns into a
+//! loader after 150 ms pending, and an answer that has not come in 5 s is no
+//! longer waited for. The emoji mode (`/e`) lists its table at once. The
+//! textures of the clipboard images' thumbnails are this file's: uploaded
+//! while their rows show, released when they leave, and handed to a [`TextureBin`] when the launcher is dropped.
 //!
 //! The same overlay is the `Mod+K` selector of the minimised windows
 //! (CEL-2-J, plan decision D3; [`selector`]): [`Launcher::selector`] opens
@@ -44,6 +48,7 @@
 
 pub mod commands;
 pub mod groups;
+pub mod lookup;
 pub mod recent;
 pub mod search;
 pub mod selector;
@@ -54,12 +59,15 @@ pub mod view;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_paint::{silhouette_slices, Painter, PixmapId, Rect, Role, Theme};
-use celestina_ui::{fit_end, focus_ring, Interaction, Scroll, Tree, UiEvent, FOCUS_WIDTH, ONE_UI};
+use celestina_ui::{
+    fit_end, focus_ring, Interaction, Scroll, Tree, UiEvent, AMBIENT_FRAME, FOCUS_WIDTH, ONE_UI,
+};
 use celestina_wayland::{FrameCx, InputEvent, Modifiers, OutputId, SurfaceCtl, SurfaceId};
 
 pub use commands::{commands_for, Switch};
@@ -70,7 +78,13 @@ use crate::scrolling::{self, THUMB_LINGER};
 use crate::bubbles::Bubbles;
 use crate::clipboard::thumb::Thumb;
 use crate::island::state::SILHOUETTE_STEP;
-use search::{clip::ClipHit, windows::Place, Mode};
+use lookup::Lookup;
+use search::{
+    clip::ClipHit,
+    files::{FilesNews, Limits},
+    windows::Place,
+    Mode,
+};
 
 /// The launcher's layer-shell namespace.
 pub const NAMESPACE: &str = "celestina-overlay";
@@ -121,6 +135,8 @@ pub enum LauncherAction {
     Focus(u64),
     /// Open this URL with the default browser.
     OpenUrl(String),
+    /// Open this file or folder with its default application.
+    OpenPath(PathBuf),
     /// Make the clipboard entry at `index` of the rows of `snapshot` the
     /// selection again; the launcher stays open for [`COPY_CLOSE`] as it
     /// does for [`LauncherAction::Copy`].
@@ -201,6 +217,11 @@ pub struct Launcher {
     /// The copy that waits is a clipboard selection, which the worker may
     /// still refuse; read through [`Launcher::awaits_selection`].
     clip_pending: bool,
+    /// The files mode's search: started on first entering the mode, ended
+    /// with the launcher.
+    lookup: Lookup,
+    /// Motion is reduced: the loader is drawn without turning.
+    reduced: bool,
 }
 
 impl Drop for Launcher {
@@ -313,6 +334,113 @@ impl Launcher {
             thumb_pins: HashMap::new(),
             bin: TextureBin::default(),
             clip_pending: false,
+            lookup: Lookup::none(),
+            reduced,
+        }
+    }
+
+    /// Gives the launcher the files mode's source: the `root` its search
+    /// walks (none: the mode says it is unavailable) and where its answers
+    /// go. Nothing is walked until the mode is first entered, and the
+    /// selector never has one.
+    pub fn set_files_source(&mut self, root: Option<PathBuf>, post: lookup::Post) {
+        self.lookup = Lookup::over(root, Limits::DEFAULT, post);
+    }
+
+    /// The files worker answered. Only the answer to the query asked last
+    /// is kept ([`Lookup::accepts`]); the rows are answered again and the
+    /// selection stays on its row when that row is still there. Returns
+    /// whether a frame is due.
+    pub fn files_news(&mut self, search: u64, news: FilesNews) -> bool {
+        let FilesNews::Results {
+            generation, hits, ..
+        } = news;
+        if self.state.mode != Some(Mode::Files) || !self.lookup.accepts(search, generation) {
+            return false;
+        }
+        self.lookup.answered();
+        self.state.set_files_phase(state::FilesPhase::Idle);
+        self.state.loader = None;
+        let selected = self.state.selected;
+        let outcome = self.state.set_file_hits(hits);
+        self.stale = true;
+        if outcome == state::Refresh::Lost || self.state.rows.is_empty() {
+            self.keyboard_moved = false;
+        }
+        self.sync_extent();
+        if self.state.selected != selected || outcome == state::Refresh::Lost {
+            self.reveal_selected(Instant::now(), true);
+        }
+        true
+    }
+
+    /// Gives the files search what the files mode shows now: the worker is
+    /// asked when the query changed, forgotten when the mode was left.
+    /// Returns whether the rows or the note changed.
+    fn sync_files(&mut self, now: Instant) -> bool {
+        if self.state.mode != Some(Mode::Files) {
+            if !self.lookup.leave() {
+                return false;
+            }
+            self.state.clear_files();
+            self.stale = true;
+            return true;
+        }
+        let text = self.state.query.text().to_owned();
+        if !self.lookup.ask(&text, now) {
+            return false;
+        }
+        if search::terms(&text).is_empty() {
+            // Nothing to look for: the last answer is no longer one.
+            self.state.clear_files();
+        } else {
+            // What the last answer held and the new query still names stays;
+            // the rest is gone at once, not left to be chosen.
+            let kept = self.state.narrowed_file_hits();
+            if self.state.set_file_hits(kept) == state::Refresh::Lost {
+                self.keyboard_moved = false;
+            }
+        }
+        self.state.loader = None;
+        self.state.set_files_phase(self.lookup.phase(now));
+        self.stale = true;
+        true
+    }
+
+    /// Moves the files search's clock to `now`: the phase of its answer and
+    /// the loader's angle. Returns whether the view must be built again.
+    fn advance_files(&mut self, now: Instant) -> bool {
+        if self.state.mode != Some(Mode::Files) {
+            return false;
+        }
+        let phase = self.lookup.phase(now);
+        let mut changed = self.state.set_files_phase(phase);
+        let loader = (phase == state::FilesPhase::Searching).then(|| {
+            if self.reduced {
+                0.0
+            } else {
+                self.lookup.angle(now)
+            }
+        });
+        if self.state.loader != loader {
+            self.state.loader = loader;
+            changed = true;
+        }
+        if changed {
+            self.stale = true;
+        }
+        changed
+    }
+
+    /// The next time the files search wants a frame: the loader's next step
+    /// while it turns, else the moment its phase changes.
+    fn files_wait(&self, now: Instant) -> Option<Duration> {
+        let change = self.lookup.next_change(now);
+        let turning = self.state.loader.is_some() && !self.reduced;
+        match (change, turning) {
+            (Some(change), true) => Some(change.min(AMBIENT_FRAME)),
+            (None, true) => Some(AMBIENT_FRAME),
+            (change, false) => change,
         }
     }
 
@@ -492,6 +620,7 @@ impl Launcher {
     /// moved it, the blur and input regions, the caret for the input method.
     pub fn frame(&mut self, cx: &mut FrameCx<'_>, painter: &mut Painter, reduced: bool) {
         let now = cx.now;
+        self.reduced = reduced;
         let due = self.advance(now);
         self.tree.set_reduced_motion(reduced);
         if painter.theme() != &self.theme {
@@ -525,6 +654,9 @@ impl Launcher {
         if due || self.tree.is_animating(now) {
             cx.ctl.request_redraw();
         }
+        if let Some(wait) = self.files_wait(now) {
+            cx.ctl.redraw_after(wait);
+        }
     }
 
     /// The clipboard took nothing for the last [`LauncherAction::Copy`]: the
@@ -548,6 +680,7 @@ impl Launcher {
     fn advance(&mut self, now: Instant) -> bool {
         let copying = self.advance_copy(now);
         let lingering = self.advance_thumb(now);
+        self.advance_files(now);
         copying || lingering
     }
 
@@ -788,7 +921,8 @@ impl Launcher {
         cx: &Context<'_>,
         now: Instant,
     ) -> Outcome {
-        let outcome = self.handle_event(ev, index, cx, now);
+        let mut outcome = self.handle_event(ev, index, cx, now);
+        outcome.changed |= self.sync_files(now);
         if outcome.action.as_ref().is_some_and(LauncherAction::closes) {
             self.copied_at = None;
         }
@@ -1260,6 +1394,18 @@ impl Launcher {
                 None
             }
             Row::Web { query } => search::web::url(query).map(LauncherAction::OpenUrl),
+            Row::File(hit) => Some(LauncherAction::OpenPath(hit.path.clone())),
+            Row::Emoji(hit) => {
+                if !self.can_copy || self.state.copied {
+                    return None;
+                }
+                let glyph = hit.glyph.to_owned();
+                self.clip_pending = false;
+                self.copied_at = Some(now);
+                self.state.copied = true;
+                self.stale = true;
+                Some(LauncherAction::Copy(glyph))
+            }
             Row::Clip(hit) => {
                 if self.state.copied {
                     return None;
@@ -3503,5 +3649,380 @@ mod tests {
             }
         ));
         assert_eq!((l.state.selected, l.keyboard_moved), (0, false));
+    }
+
+    // The files and emoji modes (CEL-I-031).
+
+    use search::files::{FileHit, Kind};
+
+    /// A few files under the temporary directory, named after the test and
+    /// the process, removed when dropped: the launcher's search never
+    /// walks the real home.
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new(test: &str, files: &[&str]) -> Home {
+            let root = std::env::temp_dir()
+                .join(format!("celestina-launcher-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).expect("the test tree is created");
+            for name in files {
+                std::fs::write(root.join(name), b"x").expect("the test file is written");
+            }
+            Home(root)
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn found(name: &str) -> FileHit {
+        FileHit {
+            path: PathBuf::from("/home/test").join(name),
+            name: name.to_owned(),
+            parent: "~".to_owned(),
+            kind: Kind::Other,
+        }
+    }
+
+    fn results(generation: u64, names: &[&str]) -> FilesNews {
+        FilesNews::Results {
+            generation,
+            hits: names.iter().map(|name| found(name)).collect(),
+            cut: false,
+        }
+    }
+
+    /// A launcher whose files search walks `home`; the worker's answers
+    /// wait in the returned channel, for the test to hand over or not.
+    fn over(home: &Home) -> (Launcher, std::sync::mpsc::Receiver<FilesNews>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut l = opened(&[], ListView::List);
+        l.set_files_source(
+            Some(home.0.clone()),
+            Box::new(move |_, news| {
+                let _ = tx.send(news);
+            }),
+        );
+        (l, rx)
+    }
+
+    fn pasted(l: &mut Launcher, text: &str, cx: &Context<'_>, now: Instant) {
+        l.handle(&InputEvent::Paste(text.to_owned()), &[], cx, now);
+    }
+
+    #[test]
+    fn entering_the_files_mode_asks_once_and_the_current_answer_becomes_rows() {
+        let home = Home::new("asks-once", &["report.txt", "notes.md"]);
+        let (mut l, _unused) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        assert!(!l.lookup.started(), "nothing walks before the mode");
+        typed_over(&mut l, "/b", &cx);
+        assert!(!l.lookup.started(), "nor for a command still typed");
+        let (mut l, answers) = over(&home);
+        pasted(&mut l, "/b rep", &cx, t0);
+        assert_eq!(l.state.mode, Some(Mode::Files));
+        assert!(l.lookup.started());
+        assert!(
+            l.lookup.accepts(l.lookup.token(), 1) && !l.lookup.accepts(l.lookup.token(), 2),
+            "asked once"
+        );
+        assert!(l.state.rows.is_empty());
+        assert_eq!(l.state.note(), Some(""), "no flash of no results");
+        let news = answers
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the worker answers");
+        assert!(l.files_news(l.lookup.token(), news));
+        assert_eq!(l.state.rows.len(), 1);
+        let opened_path = home.0.join("report.txt");
+        assert_eq!(
+            enter(&mut l, &cx, t0).action,
+            Some(LauncherAction::OpenPath(opened_path))
+        );
+    }
+
+    #[test]
+    fn the_files_mode_with_an_empty_query_shows_its_help_and_asks_no_one() {
+        let home = Home::new("help", &["report.txt"]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        typed_over(&mut l, "/b ", &cx);
+        assert_eq!(l.state.note(), Some(crate::copy::LAUNCHER_NOTE_FILES));
+        assert!(l.lookup.started(), "the walk starts with the mode");
+        assert!(
+            !l.lookup.accepts(l.lookup.token(), 1),
+            "but no query was asked"
+        );
+        assert_eq!(l.lookup.phase(Instant::now()), state::FilesPhase::Idle);
+    }
+
+    #[test]
+    fn news_of_an_older_generation_is_ignored() {
+        let home = Home::new("older", &[]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        pasted(&mut l, "/b a", &cx, t0);
+        typed_over(&mut l, "b", &cx);
+        assert!(
+            l.lookup.accepts(l.lookup.token(), 2),
+            "the second query is the one wanted"
+        );
+        assert!(
+            !l.files_news(l.lookup.token(), results(1, &["old"])),
+            "the first is stale"
+        );
+        assert!(l.state.rows.is_empty());
+        assert!(!l.files_news(l.lookup.token(), results(3, &["future"])));
+        assert!(l.files_news(l.lookup.token(), results(2, &["ab.txt"])));
+        assert_eq!(l.state.rows.len(), 1);
+        // The mode is left: whatever arrives is dropped.
+        l.state.mode = None;
+        assert!(!l.files_news(l.lookup.token(), results(2, &["late"])));
+    }
+
+    #[test]
+    fn arriving_results_keep_the_selected_row() {
+        let home = Home::new("keeps", &[]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        pasted(&mut l, "/b a", &cx, t0);
+        assert!(l.files_news(l.lookup.token(), results(1, &["one", "two"])));
+        l.handle(&key(XKB_KEY_DOWN, None, false), &[], &cx, t0);
+        assert_eq!(l.state.selected, 1);
+        assert!(l.files_news(l.lookup.token(), results(1, &["zero", "one", "two"])));
+        assert_eq!(l.state.selected, 2, "still on the same file");
+        assert_eq!(
+            l.state.chosen(),
+            Some(&Row::File(found("two"))),
+            "the row the keyboard chose"
+        );
+        assert!(l.keyboard_moved);
+        // Its file is no longer an answer: the first row, no ring.
+        assert!(l.files_news(l.lookup.token(), results(1, &["nine"])));
+        assert_eq!((l.state.selected, l.keyboard_moved), (0, false));
+    }
+
+    /// A launcher whose worker dies at its first answer; the test waits
+    /// until its thread has ended.
+    fn with_a_dead_worker(home: &Home) -> Launcher {
+        let mut l = opened(&[], ListView::List);
+        l.set_files_source(
+            Some(home.0.clone()),
+            Box::new(|_, _| panic!("the worker dies here, as a test asked")),
+        );
+        l
+    }
+
+    fn wait_for_the_end(l: &Launcher) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while l.lookup.alive() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!l.lookup.alive(), "the worker's thread ended");
+    }
+
+    #[test]
+    fn a_pending_query_shows_the_loader_after_150_ms_and_a_dead_worker_is_given_up_at_5_s() {
+        let home = Home::new("giveup", &[]);
+        let mut l = with_a_dead_worker(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        pasted(&mut l, "/b zz", &cx, t0);
+        wait_for_the_end(&l);
+        l.advance(at(149));
+        assert_eq!((l.state.loader, l.state.note()), (None, Some("")));
+        l.advance(at(150));
+        assert_eq!(l.state.note(), Some(crate::copy::LAUNCHER_NOTE_SEARCHING));
+        assert!(l.state.loader.is_some_and(|angle| angle >= 0.0));
+        l.advance(at(450));
+        assert!(
+            l.state
+                .loader
+                .is_some_and(|angle| (angle - 180.0).abs() < 0.01),
+            "half a turn in 450 ms: {:?}",
+            l.state.loader
+        );
+        assert_eq!(l.files_wait(at(450)), Some(AMBIENT_FRAME));
+        l.advance(at(5_000));
+        assert_eq!(l.state.loader, None, "no loader once given up");
+        assert_eq!(l.state.note(), None, "the plain no-results line");
+        assert!(l.state.rows.is_empty());
+        assert_eq!(l.files_wait(at(5_000)), None);
+        // A new query waits again.
+        typed_over(&mut l, "y", &cx);
+        assert_eq!(l.lookup.phase(Instant::now()), state::FilesPhase::Waiting);
+    }
+
+    #[test]
+    fn a_live_worker_keeps_the_searching_state_past_5_s_and_keys_keep_the_loader() {
+        let home = Home::new("alive", &[]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        pasted(&mut l, "/b zz", &cx, t0);
+        l.advance(at(200));
+        assert!(l.state.loader.is_some());
+        // A key typed meanwhile asks again and keeps the loader and its turn.
+        l.handle(&key(u32::from('y'), Some("y"), false), &[], &cx, at(250));
+        l.advance(at(250));
+        assert!(l.state.loader.is_some(), "no flicker on a key");
+        l.advance(at(60_000));
+        assert!(l.state.loader.is_some());
+        assert_eq!(l.state.note(), Some(crate::copy::LAUNCHER_NOTE_SEARCHING));
+        // The answer comes, long after: it shows.
+        assert!(l.files_news(l.lookup.token(), results(2, &["zzy.txt"])));
+        assert_eq!((l.state.loader, l.state.rows.len()), (None, 1));
+    }
+
+    #[test]
+    fn an_answer_of_another_search_with_the_same_generation_is_ignored() {
+        let home = Home::new("token", &[]);
+        let (mut l, _answers) = over(&home);
+        pasted(&mut l, "/b a", &Context::empty(), Instant::now());
+        let token = l.lookup.token();
+        assert!(!l.files_news(token + 1, results(1, &["old.txt"])));
+        assert!(l.state.rows.is_empty());
+        assert!(l.files_news(token, results(1, &["new.txt"])));
+        assert_eq!(l.state.rows.len(), 1);
+    }
+
+    #[test]
+    fn typing_on_drops_the_rows_the_new_query_no_longer_names_at_once() {
+        let home = Home::new("narrow", &[]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        pasted(&mut l, "/b rep", &cx, t0);
+        assert!(l.files_news(l.lookup.token(), results(1, &["report.txt", "Repo.md"])));
+        assert_eq!(l.state.rows.len(), 2);
+        // Still named: kept, whatever the case.
+        typed_over(&mut l, "o", &cx);
+        assert_eq!(l.state.rows.len(), 2);
+        assert_eq!(
+            l.state.chosen(),
+            Some(&Row::File(found("report.txt"))),
+            "the selection stays"
+        );
+        // Not named any more: gone before the answer, and Enter does nothing.
+        typed_over(&mut l, "x", &cx);
+        assert!(l.state.rows.is_empty());
+        assert_eq!(enter(&mut l, &cx, t0).action, None);
+    }
+
+    #[test]
+    fn reduced_motion_draws_the_loader_without_turning() {
+        let home = Home::new("reduced", &[]);
+        let (mut l, _answers) = over(&home);
+        l.reduced = true;
+        let t0 = Instant::now();
+        pasted(&mut l, "/b zz", &Context::empty(), t0);
+        l.advance(t0 + Duration::from_millis(400));
+        assert_eq!(l.state.loader, Some(0.0));
+        l.advance(t0 + Duration::from_millis(800));
+        assert_eq!(l.state.loader, Some(0.0));
+        assert_eq!(
+            l.files_wait(t0 + Duration::from_millis(800)),
+            Some(Duration::from_millis(4_200)),
+            "only the give-up deadline, no frames in between"
+        );
+    }
+
+    #[test]
+    fn a_mode_with_no_home_says_it_is_unavailable() {
+        let mut l = opened(&[], ListView::List);
+        l.set_files_source(None, Box::new(|_, _| {}));
+        pasted(&mut l, "/b x", &Context::empty(), Instant::now());
+        assert_eq!(
+            l.state.note(),
+            Some(crate::copy::LAUNCHER_NOTE_FILES_UNAVAILABLE)
+        );
+        assert!(!l.lookup.started());
+    }
+
+    #[test]
+    fn leaving_the_files_mode_drops_its_answer_and_its_pending_query() {
+        let home = Home::new("leaves", &[]);
+        let (mut l, _answers) = over(&home);
+        let cx = Context::empty();
+        let t0 = Instant::now();
+        pasted(&mut l, "/b a", &cx, t0);
+        l.files_news(l.lookup.token(), results(1, &["one"]));
+        l.handle(&key(XKB_KEY_BACKSPACE, None, false), &[], &cx, t0);
+        l.handle(&key(XKB_KEY_BACKSPACE, None, false), &[], &cx, t0);
+        assert_eq!(l.state.mode, None);
+        assert!(!l.lookup.accepts(l.lookup.token(), 1));
+        // Back in: no row of the earlier visit.
+        typed_over(&mut l, " ", &cx);
+        assert_eq!(l.state.mode, Some(Mode::Files));
+        assert!(l.state.rows.is_empty());
+    }
+
+    #[test]
+    fn the_selector_never_starts_a_file_search() {
+        let home = Home::new("selector", &["report.txt"]);
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut l = selector(&bubbles(&[1, 2]));
+        l.set_files_source(
+            Some(home.0.clone()),
+            Box::new(move |_, news| {
+                let _ = tx.send(news);
+            }),
+        );
+        let cx = Context::empty();
+        typed_over(&mut l, "/b rep", &cx);
+        assert_eq!(l.state.mode, None);
+        assert!(!l.lookup.started());
+        // The launcher's default search does not start it either.
+        let (mut l, _answers) = over(&home);
+        typed_over(&mut l, "report", &cx);
+        assert!(!l.lookup.started());
+    }
+
+    #[test]
+    fn enter_on_an_emoji_copies_it_and_the_launcher_closes_350_ms_later() {
+        let cx = Context::empty();
+        let mut l = opened(&[], ListView::List);
+        typed_over(&mut l, "/e corazon", &cx);
+        let heart = "\u{2764}\u{fe0f}";
+        let at = l
+            .state
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Emoji(hit) if hit.glyph == heart))
+            .expect("the red heart answers");
+        l.state.selected = at;
+        let t0 = Instant::now();
+        assert_eq!(
+            enter(&mut l, &cx, t0).action,
+            Some(LauncherAction::Copy(heart.to_owned()))
+        );
+        assert!(l.state.copied, "the row says it copied");
+        assert!(l.advance(t0 + Duration::from_millis(100)));
+        assert!(!l.take_finished());
+        l.advance(t0 + COPY_CLOSE);
+        assert!(l.take_finished());
+        // A second Enter does not copy again; without the duty, none.
+        assert_eq!(enter(&mut l, &cx, t0).action, None);
+        let mut l = opened(&[], ListView::List);
+        l.set_can_copy(false);
+        typed_over(&mut l, "/e corazon", &cx);
+        assert_eq!(enter(&mut l, &cx, t0).action, None);
+    }
+
+    #[test]
+    fn the_emoji_mode_lists_the_whole_table_for_an_empty_query() {
+        let cx = Context::empty();
+        let mut l = opened(&[], ListView::List);
+        typed_over(&mut l, "/e ", &cx);
+        assert_eq!(l.state.rows.len(), search::emoji::hits("").len());
+        assert_eq!(l.state.note(), None);
     }
 }

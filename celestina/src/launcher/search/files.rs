@@ -379,6 +379,14 @@ impl FileSearch {
         FileSearch { shared }
     }
 
+    /// Whether the worker's thread still runs: it holds a clone of the shared
+    /// state, which goes when the thread ends, however it ends (a panic
+    /// included) or when it never started.
+    #[must_use]
+    pub fn alive(&self) -> bool {
+        Arc::strong_count(&self.shared) > 1
+    }
+
     /// Makes `text` the query to answer and returns its generation. It only
     /// stores the text: the worker filters, and answers the latest generation.
     pub fn query(&self, text: &str) -> u64 {

@@ -1542,11 +1542,15 @@ pub const LAUNCHER_NOTE_CLIPBOARD_OFF: &str = "El portapapeles está apagado";
 pub const LAUNCHER_NOTE_CLIPBOARD_PAUSED: &str = "El portapapeles está en pausa";
 /// The clipboard mode with no entry ("The clipboard is empty").
 pub const LAUNCHER_NOTE_CLIPBOARD_EMPTY: &str = "El portapapeles está vacío";
-/// The files mode before its search exists ("Type to search in your
+/// The files mode with nothing to look for ("Type to search in your
 /// personal folder").
 pub const LAUNCHER_NOTE_FILES: &str = "Escribe para buscar en tu carpeta personal";
-/// The emoji mode before its search exists ("Type to search an emoji").
-pub const LAUNCHER_NOTE_EMOJI: &str = "Escribe para buscar un emoji";
+/// The files mode while its answer takes longer than a moment ("Searching
+/// files…").
+pub const LAUNCHER_NOTE_SEARCHING: &str = "Buscando archivos…";
+/// The files mode when the session names no home directory ("Your personal
+/// folder cannot be found").
+pub const LAUNCHER_NOTE_FILES_UNAVAILABLE: &str = "No se encuentra tu carpeta personal";
 
 /// A window row's detail on workspace `index` ("Window · Workspace 2").
 #[must_use]

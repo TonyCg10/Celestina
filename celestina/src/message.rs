@@ -14,7 +14,7 @@ use celestina_core::desktop_entry::DesktopEntry;
 use celestina_wayland::{OutputId, SurfaceId};
 
 use crate::command::Verb;
-use crate::launcher::Switch;
+use crate::launcher::{search::files::FilesNews, Switch};
 use crate::providers::niri::{NiriModel, NiriRequest};
 use crate::providers::niri_move::MoveEvent;
 use crate::providers::notifications::NotificationsEvent;
@@ -54,6 +54,9 @@ pub enum Message {
         output: OutputId,
         switch: Option<Switch>,
     },
+    /// The files search's answer to a query of the open launcher, from its
+    /// worker; the launcher keeps it only if it is the latest query's.
+    LauncherFiles { search: u64, news: FilesNews },
     /// Who serves notifications, and the notification server's state.
     Notifications(NotificationsEvent),
     /// A banner on this output was clicked without a default action: its

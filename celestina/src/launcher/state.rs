@@ -34,6 +34,8 @@ use super::search::{
     self,
     actions::{self, ActionHit},
     clip::{self, ClipHit},
+    emoji::{self, EmojiHit},
+    files::FileHit,
     web,
     windows::{self, WindowHit},
     Mode,
@@ -108,6 +110,27 @@ pub enum Row {
     },
     /// A clipboard entry of the clipboard mode.
     Clip(ClipHit),
+    /// A file or folder of the files mode.
+    File(FileHit),
+    /// An emoji of the emoji mode.
+    Emoji(EmojiHit),
+}
+
+/// Where the files mode's answer is (CEL-I-031).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FilesPhase {
+    /// Nothing is pending.
+    #[default]
+    Idle,
+    /// A query was asked less than [`super::lookup::SEARCHING_AFTER`] ago.
+    Waiting,
+    /// The answer takes longer: the pill turns a loader and a list with no
+    /// row says that it is searching.
+    Searching,
+    /// No answer came within [`super::lookup::GIVE_UP_AFTER`].
+    GaveUp,
+    /// The mode has no home directory to search.
+    Unavailable,
 }
 
 /// What answering again did ([`LauncherState::refresh`]).
@@ -188,6 +211,14 @@ pub struct LauncherState {
     /// by [`Thumb::identity`](crate::clipboard::thumb::Thumb::identity): the
     /// view draws a thumbnail only once it is here.
     pub thumbs: HashMap<usize, celestina_paint::PixmapId>,
+    /// The hits of the files mode's last answer; the rows while the query
+    /// waits for the next one.
+    file_hits: Vec<FileHit>,
+    /// Where the files mode's answer is.
+    files: FilesPhase,
+    /// How far the search glyph's loader has turned, in degrees, while it
+    /// replaces the glyph.
+    pub loader: Option<f32>,
 }
 
 impl LauncherState {
@@ -357,6 +388,12 @@ impl LauncherState {
         }
         let note = self.note();
         let rows = self.answer(index, cx);
+        self.adopt(note, rows)
+    }
+
+    /// Takes `rows` as the answer, the selection staying on its row
+    /// ([`same_row`]); `note` is what the area said before.
+    fn adopt(&mut self, note: Option<&'static str>, rows: Vec<Row>) -> Refresh {
         if rows == self.rows && note == self.note() {
             return Refresh::Same;
         }
@@ -459,17 +496,10 @@ impl LauncherState {
     }
 
     /// The rows of `mode` for `query`, and the note it shows without rows.
-    /// The files and emoji modes have no source yet: only their note.
     fn mode_rows(&mut self, mode: Mode, query: &str, cx: &Context<'_>) -> Vec<Row> {
         match mode {
-            Mode::Files => {
-                self.mode_note = Some(copy::LAUNCHER_NOTE_FILES);
-                Vec::new()
-            }
-            Mode::Emoji => {
-                self.mode_note = Some(copy::LAUNCHER_NOTE_EMOJI);
-                Vec::new()
-            }
+            Mode::Files => self.files_rows(),
+            Mode::Emoji => emoji::hits(query).into_iter().map(Row::Emoji).collect(),
             Mode::Web => {
                 if web::url(query).is_none() {
                     self.mode_note = Some(copy::LAUNCHER_NOTE_WEB);
@@ -502,6 +532,78 @@ impl LauncherState {
                     .collect()
             }
         }
+    }
+
+    /// The files mode's rows: the last answer's hits, once the query has a
+    /// term to look for. Without rows the note says what is going on.
+    fn files_rows(&mut self) -> Vec<Row> {
+        self.mode_note = Some(copy::LAUNCHER_NOTE_FILES);
+        if self.files == FilesPhase::Unavailable {
+            self.mode_note = Some(copy::LAUNCHER_NOTE_FILES_UNAVAILABLE);
+            return Vec::new();
+        }
+        if search::terms(self.query.text()).is_empty() {
+            return Vec::new();
+        }
+        let rows: Vec<Row> = self.file_hits.iter().cloned().map(Row::File).collect();
+        if rows.is_empty() {
+            self.mode_note = match self.files {
+                // No flash of "no results" before the first answer.
+                FilesPhase::Waiting => Some(""),
+                FilesPhase::Searching => Some(copy::LAUNCHER_NOTE_SEARCHING),
+                _ => None,
+            };
+        } else {
+            self.mode_note = None;
+        }
+        rows
+    }
+
+    /// The files mode's phase changed. Returns whether the note did.
+    pub fn set_files_phase(&mut self, phase: FilesPhase) -> bool {
+        if self.files == phase {
+            return false;
+        }
+        self.files = phase;
+        if self.mode != Some(Mode::Files) || self.is_selector() {
+            return false;
+        }
+        let note = self.note();
+        self.files_rows();
+        note != self.note()
+    }
+
+    /// The files mode's last answer is `hits`: the rows are answered again
+    /// and the selection stays on its row ([`same_row`]) when that row is
+    /// still there.
+    pub fn set_file_hits(&mut self, hits: Vec<FileHit>) -> Refresh {
+        self.file_hits = hits;
+        if self.mode != Some(Mode::Files) || self.is_selector() {
+            return Refresh::Same;
+        }
+        let note = self.note();
+        let rows = self.files_rows();
+        self.adopt(note, rows)
+    }
+
+    /// The hits of the last answer that the current query still names: every
+    /// term in the folded name, at most [`search::files::MAX_HITS`].
+    #[must_use]
+    pub fn narrowed_file_hits(&self) -> Vec<FileHit> {
+        let terms = search::terms(self.query.text());
+        self.file_hits
+            .iter()
+            .filter(|hit| search::has_terms(&fold(&hit.name), &terms))
+            .take(search::files::MAX_HITS)
+            .cloned()
+            .collect()
+    }
+
+    /// The files mode is left: its answer goes.
+    pub fn clear_files(&mut self) {
+        self.file_hits.clear();
+        self.files = FilesPhase::Idle;
+        self.loader = None;
     }
 
     /// The applications `apps` with the windows `found` and the switches
@@ -716,7 +818,8 @@ fn app_tier(row: &Row, query: &str) -> Option<Match> {
 /// Whether `now` is the row `was` after the rows were answered again: the
 /// same window, application or switch, the same clipboard entry (a text by
 /// its preview, an image by its size and thumbnail; its index moves with
-/// the history), or the one row of its kind.
+/// the history), the same file by its path, the same emoji by its glyph, or
+/// the one row of its kind.
 fn same_row(was: &Row, now: &Row) -> bool {
     match (was, now) {
         (Row::App(a), Row::App(b)) => a.entry.id == b.entry.id,
@@ -725,6 +828,8 @@ fn same_row(was: &Row, now: &Row) -> bool {
         (Row::Action(a), Row::Action(b)) | (Row::Switch(a), Row::Switch(b)) => a == b,
         (Row::Mode(a), Row::Mode(b)) => a == b,
         (Row::Web { .. }, Row::Web { .. }) | (Row::Calc { .. }, Row::Calc { .. }) => true,
+        (Row::File(a), Row::File(b)) => a.path == b.path,
+        (Row::Emoji(a), Row::Emoji(b)) => a.glyph == b.glyph,
         (
             Row::Clip(ClipHit::Text { preview: a, .. }),
             Row::Clip(ClipHit::Text { preview: b, .. }),
@@ -809,6 +914,8 @@ mod tests {
                 Row::Clip(ClipHit::Text { index, .. } | ClipHit::Image { index, .. }) => {
                     format!("c{index}")
                 }
+                Row::File(hit) => format!("f{}", hit.name),
+                Row::Emoji(hit) => format!("e{}", hit.glyph),
             })
             .collect()
     }
@@ -1557,14 +1664,110 @@ mod tests {
         assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_CLIPBOARD_EMPTY));
     }
 
+    fn file(name: &str) -> FileHit {
+        FileHit {
+            path: std::path::PathBuf::from("/home/test").join(name),
+            name: name.to_owned(),
+            parent: "~".to_owned(),
+            kind: search::files::Kind::Other,
+        }
+    }
+
+    fn files_state(query: &str) -> LauncherState {
+        let mut state = LauncherState::new(HashMap::new(), None);
+        state.enter_mode(Mode::Files, query, &[], &Context::empty());
+        state
+    }
+
+    fn paths(state: &LauncherState) -> Vec<&str> {
+        state
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::File(hit) => Some(hit.name.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_files_and_emoji_modes_show_their_note_and_no_rows() {
-        let files = typed("/b informe", &[entry("informe", "Informe")], &[]);
-        assert!(files.rows.is_empty());
-        assert_eq!(files.note(), Some(copy::LAUNCHER_NOTE_FILES));
-        let emoji = typed("/e sol", &[], &[]);
-        assert!(emoji.rows.is_empty());
-        assert_eq!(emoji.note(), Some(copy::LAUNCHER_NOTE_EMOJI));
+    fn the_files_mode_without_a_term_shows_its_help_and_no_rows() {
+        let mut state = files_state("");
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_FILES));
+        // An earlier answer never shows for a query with nothing to find.
+        state.set_file_hits(vec![file("a")]);
+        assert!(state.rows.is_empty());
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_FILES));
+    }
+
+    #[test]
+    fn the_files_mode_says_what_a_query_with_no_row_waits_for() {
+        let mut state = files_state("informe");
+        assert_eq!(state.note(), None, "no phase: the plain no-results line");
+        assert!(state.set_files_phase(FilesPhase::Waiting));
+        assert_eq!(state.note(), Some(""), "nothing flashes before 150 ms");
+        assert!(state.set_files_phase(FilesPhase::Searching));
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_SEARCHING));
+        assert!(!state.set_files_phase(FilesPhase::Searching));
+        assert!(state.set_files_phase(FilesPhase::GaveUp));
+        assert_eq!(state.note(), None, "given up: the plain line");
+        assert!(state.set_files_phase(FilesPhase::Unavailable));
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_FILES_UNAVAILABLE));
+        // Rows, when there are, say nothing.
+        state.set_files_phase(FilesPhase::Searching);
+        state.set_file_hits(vec![file("informe.txt")]);
+        assert_eq!(paths(&state), ["informe.txt"]);
+        assert_eq!(state.note(), None);
+    }
+
+    #[test]
+    fn arriving_file_rows_keep_the_selected_row_wherever_it_is() {
+        let mut state = files_state("a");
+        state.set_file_hits(vec![file("one"), file("two"), file("three")]);
+        state.selected = 1;
+        assert_eq!(
+            state.set_file_hits(vec![file("zero"), file("one"), file("two")]),
+            Refresh::Changed
+        );
+        assert_eq!((state.selected, paths(&state)[state.selected]), (2, "two"));
+        // The same rows change nothing.
+        assert_eq!(
+            state.set_file_hits(vec![file("zero"), file("one"), file("two")]),
+            Refresh::Same
+        );
+        // The row left: the first is selected.
+        assert_eq!(state.set_file_hits(vec![file("nine")]), Refresh::Lost);
+        assert_eq!(state.selected, 0);
+    }
+
+    #[test]
+    fn a_file_is_the_same_row_by_its_path_and_an_emoji_by_its_glyph() {
+        let mut moved = file("one");
+        moved.parent = "~/elsewhere".to_owned();
+        assert!(same_row(&Row::File(file("one")), &Row::File(moved)));
+        assert!(!same_row(&Row::File(file("one")), &Row::File(file("two"))));
+        let hits = emoji::hits("corazon");
+        assert!(hits.len() > 2);
+        assert!(same_row(&Row::Emoji(hits[0]), &Row::Emoji(hits[0])));
+        assert!(!same_row(&Row::Emoji(hits[0]), &Row::Emoji(hits[1])));
+        assert!(!same_row(&Row::File(file("one")), &Row::Emoji(hits[0])));
+    }
+
+    #[test]
+    fn the_emoji_mode_lists_the_table_and_a_query_keeps_what_it_names() {
+        let all = typed("/e ", &[], &[]);
+        assert_eq!(all.rows.len(), emoji::hits("").len());
+        assert!(all.rows.len() > 1000);
+        assert_eq!(all.note(), None);
+        let found = typed("/e corazon", &[], &[]);
+        assert!(found.rows.iter().all(|row| matches!(row, Row::Emoji(_))));
+        assert!(found
+            .rows
+            .iter()
+            .any(|row| matches!(row, Row::Emoji(hit) if hit.glyph == "\u{2764}\u{fe0f}")));
+        let none = typed("/e zzqqzz", &[], &[]);
+        assert!(none.rows.is_empty());
+        assert_eq!(none.note(), None, "the plain no-results line");
         // Outside a mode there is no note.
         assert_eq!(typed("zzz", &[], &[]).note(), None);
     }

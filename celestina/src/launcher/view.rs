@@ -14,7 +14,7 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use super::{
     groups::Group,
-    search::{clip::ClipHit, windows::Place, Mode},
+    search::{clip::ClipHit, files::Kind, windows::Place, Mode},
     state::{AppRow, LauncherState, ListView, Row, Source, Tab, GRID_COLUMNS},
 };
 
@@ -35,6 +35,8 @@ pub const BUILD_MARGIN: usize = 4;
 pub const ICON_SIZE: f32 = 24.0;
 /// The search glyph in the field.
 const SEARCH_ICON: f32 = 18.0;
+/// An emoji row's glyph, drawn as text in the icon's square.
+const EMOJI_SIZE: f32 = 20.0;
 /// The clear button's side, its glyph and how far it reaches into the
 /// pill's right padding.
 const CLEAR_SIZE: f32 = 28.0;
@@ -444,12 +446,7 @@ pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScr
         .fill(Role::ControlFill)
         .padding_xy(theme.spacing.lg, 0.0)
         .gap(theme.spacing.sm)
-        .child(icon(
-            Key::named("launcher-search"),
-            IconKey::Semantic("search"),
-            Some(Role::TextLo),
-            SEARCH_ICON,
-        ));
+        .child(search_glyph(state.loader));
     if let Some(mode) = state.mode {
         pill = pill.child(
             centred(view::row(chip_key()))
@@ -496,6 +493,32 @@ pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScr
         });
     }
     card.child(area)
+}
+
+/// The pill's glyph: the magnifier, or the loader turned by `loader` degrees
+/// while a files search is pending.
+fn search_glyph(loader: Option<f32>) -> View {
+    // Two nodes, never one that changes its glyph: the tree turns a node on a
+    // spring, so the magnifier taking over the loader's node would spin back
+    // from where the loader stopped. Each is born at its own angle, with no
+    // fade.
+    match loader {
+        Some(angle) => icon(
+            Key::named("launcher-loader"),
+            IconKey::Semantic("loader-circle"),
+            Some(Role::TextLo),
+            SEARCH_ICON,
+        )
+        .rotate(angle)
+        .at_once(),
+        None => icon(
+            Key::named("launcher-search"),
+            IconKey::Semantic("search"),
+            Some(Role::TextLo),
+            SEARCH_ICON,
+        )
+        .at_once(),
+    }
 }
 
 /// The glyph's name and the label of `tab`.
@@ -880,6 +903,23 @@ fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: 
             truncate_title(query),
             Detail::Enter(copy::LAUNCHER_DETAIL_BROWSER),
         ),
+        Row::File(hit) => (
+            semantic(file_icon(hit.kind)),
+            truncate_title(&hit.name),
+            Detail::Text(truncate_title(&hit.parent)),
+        ),
+        Row::Emoji(hit) => {
+            let copied = selected && state.copied;
+            if copied {
+                (semantic("check"), hit.name.to_owned(), Detail::Copied)
+            } else {
+                (
+                    emoji_glyph(i, hit.glyph),
+                    hit.name.to_owned(),
+                    Detail::Text(copy::LAUNCHER_CALC_COPY.to_owned()),
+                )
+            }
+        }
         Row::Clip(hit) => {
             let copied = selected && state.copied;
             let detail = if copied { Detail::Copied } else { Detail::None };
@@ -932,6 +972,30 @@ fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: 
                 )),
         ),
     }
+}
+
+/// The semantic icon of a file hit's kind.
+fn file_icon(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Folder => "folder",
+        Kind::Image => "file-image",
+        Kind::Video => "file-video-camera",
+        Kind::Text => "file-text",
+        Kind::Other => "file",
+    }
+}
+
+/// An emoji as text, 20 px in the icon's square.
+fn emoji_glyph(i: u64, glyph: &str) -> View {
+    let mut v = centred(view::row(Key::indexed("launcher-emoji-box", i)))
+        .size(ICON_SIZE, ICON_SIZE)
+        .child(view::text(
+            Key::indexed("launcher-emoji", i),
+            glyph,
+            style(EMOJI_SIZE, Role::TextHi),
+        ));
+    v.style.justify_content = JustifyContent::CENTER;
+    v
 }
 
 /// What a clipboard entry's row says: the text's preview, or the image's
@@ -2226,6 +2290,88 @@ mod tests {
                 copy::LAUNCHER_CALC_KEY
             ]
         );
+    }
+
+    #[test]
+    fn a_file_row_shows_its_kinds_glyph_its_name_and_its_parent() {
+        use crate::launcher::search::files::{FileHit, Kind};
+        let theme = Theme::dark();
+        let mut state = in_mode("/b x", &Context::empty());
+        let hit = |name: &str, kind| FileHit {
+            path: std::path::PathBuf::from("/home/u/docs").join(name),
+            name: name.to_owned(),
+            parent: "~/docs".to_owned(),
+            kind,
+        };
+        let kinds = [
+            ("folder", Kind::Folder),
+            ("file-image", Kind::Image),
+            ("file-video-camera", Kind::Video),
+            ("file-text", Kind::Text),
+            ("file", Kind::Other),
+        ];
+        state.set_file_hits(kinds.iter().map(|(_, kind)| hit("x", *kind)).collect());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let rows = rows_of(&v);
+        assert_eq!(rows.len(), kinds.len());
+        for (row, (glyph, _)) in rows.iter().zip(kinds) {
+            assert_eq!(icon_name(&row.children[0]), glyph);
+            assert_eq!(texts_of(row), ["x", "~/docs"]);
+        }
+    }
+
+    #[test]
+    fn an_emoji_row_shows_the_glyph_at_20_px_in_a_24_px_box_the_name_and_the_copy_word() {
+        let theme = Theme::dark();
+        let mut state = in_mode("/e corazon rojo", &Context::empty());
+        assert!(!state.rows.is_empty());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let row = &rows_of(&v)[0];
+        let texts = texts_of(row);
+        assert_eq!(texts.len(), 3);
+        assert_eq!(texts[0], "\u{2764}\u{fe0f}");
+        assert_eq!(texts[2], copy::LAUNCHER_CALC_COPY);
+        let lead = &row.children[0];
+        assert_eq!(lead.style.size.width, taffy::Dimension::length(ICON_SIZE));
+        let ViewKind::Text { style, .. } = &lead.children[0].kind else {
+            panic!("the glyph is text: {:?}", lead.children[0].kind);
+        };
+        assert!((style.size - 20.0).abs() < f32::EPSILON);
+        // Copied: a check and the copied word in the success colour.
+        state.copied = true;
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let row = &rows_of(&v)[0];
+        assert_eq!(icon_name(&row.children[0]), "check");
+        assert_eq!(
+            texts_of(row).last().map(String::as_str),
+            Some(copy::LAUNCHER_CALC_COPIED)
+        );
+    }
+
+    #[test]
+    fn the_pill_shows_the_search_glyph_or_the_loader_turned() {
+        let theme = Theme::dark();
+        let mut state = in_mode("/b x", &Context::empty());
+        let glyph = |state: &LauncherState| {
+            let v = card(&mut whole, &theme, state, &ListScroll::default());
+            let g = find(&v, Key::named("launcher-search"))
+                .or_else(|| find(&v, Key::named("launcher-loader")))
+                .expect("the glyph")
+                .clone();
+            (icon_name(&g).to_owned(), g.rotation)
+        };
+        assert_eq!(glyph(&state), ("search".to_owned(), 0.0));
+        state.loader = Some(0.0);
+        assert_eq!(glyph(&state), ("loader-circle".to_owned(), 0.0));
+        state.loader = Some(450.0);
+        assert_eq!(glyph(&state), ("loader-circle".to_owned(), 450.0));
+        // Different nodes: the magnifier is never the loader's node turned
+        // back by the spring.
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        assert!(find(&v, Key::named("launcher-search")).is_none());
+        state.loader = None;
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        assert!(find(&v, Key::named("launcher-loader")).is_none());
     }
 
     #[test]

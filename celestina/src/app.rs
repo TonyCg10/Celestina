@@ -2521,6 +2521,10 @@ impl App {
         // Textures a launcher closed elsewhere left behind go first.
         self.free_launcher_textures();
         open.set_can_copy(self.clipboard.get().is_some_and(ClipboardDuty::running));
+        open.set_files_source(
+            launcher::lookup::home(),
+            launcher::lookup::post_to(self.sender.get().cloned()),
+        );
         open.set_texture_bin(Rc::clone(&self.launcher_textures));
         if let Some(mut s) = ctl.surface(surface) {
             open.opened(&mut s);
@@ -2663,6 +2667,19 @@ impl App {
                 None
             }
             // No bubble to travel from: no anchor (D3).
+            LauncherAction::OpenPath(path) => {
+                // The path stays out of the log. A found path is absolute,
+                // so it can never read as an option of the opener.
+                if path.is_absolute() {
+                    match launcher::spawn::open(path.as_os_str()) {
+                        Ok(()) => tracing::info!("launcher: file opened"),
+                        Err(err) => tracing::warn!("launcher: {}", error_chain(&err)),
+                    }
+                } else {
+                    tracing::warn!("launcher: a relative path was not opened");
+                }
+                None
+            }
             LauncherAction::Restore(window_id) => {
                 self.restore_window(window_id, "", None);
                 None
@@ -4792,6 +4809,15 @@ impl Shell for App {
                 }
                 if let Some(open) = self.overview.panel.as_mut() {
                     if open.set_app_names(self.app_names.clone()) {
+                        if let Some(mut surface) = ctl.surface(open.surface()) {
+                            surface.request_redraw();
+                        }
+                    }
+                }
+            }
+            Message::LauncherFiles { search, news } => {
+                if let Some(open) = self.launcher.as_mut() {
+                    if open.files_news(search, news) {
                         if let Some(mut surface) = ctl.surface(open.surface()) {
                             surface.request_redraw();
                         }
