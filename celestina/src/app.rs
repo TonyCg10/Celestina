@@ -40,7 +40,10 @@ use crate::{
     bubbles::{self, Bubbles, BubblesHandle, BubblesNews},
     capture::windows::{link::ShotsLink, ShotReply},
     catcher::{self, Catchers},
-    clipboard::{ClipboardDuty, ClipboardMessage, ClipboardState},
+    clipboard::{
+        verbs::ClipboardVerb, worker::ClipboardEvent, ClipboardDuty, ClipboardMessage,
+        ClipboardState,
+    },
     command::{Presence, Verb},
     connectivity::{self, state::ConnectivityState, ConnectivityHandle, Forwarded},
     energy::{self, EnergyHandle},
@@ -813,6 +816,9 @@ pub struct App {
     niri: Rc<OnceCell<NiriProvider>>,
     /// The open launcher, if any.
     launcher: Option<Launcher>,
+    /// Where a dropped launcher leaves its thumbnail textures; they are
+    /// freed with the other dead textures.
+    launcher_textures: launcher::TextureBin,
     /// The session's applications, from the desktop index's worker.
     index: Vec<DesktopEntry>,
     /// Their names as a binding's row calls them, made once per index.
@@ -969,6 +975,7 @@ impl App {
             keyboard: None,
             niri,
             launcher: None,
+            launcher_textures: launcher::TextureBin::default(),
             index: Vec::new(),
             app_names: AppNames::default(),
             usage: Usage::default(),
@@ -1284,6 +1291,7 @@ impl App {
             // The bar's clipboard piece appears or goes with the duty, even
             // over an empty history: every Island redraws.
             self.redraw_all(ctl);
+            self.refresh_launcher(ctl);
         }
         let theme = self.theme();
         // The level sheet closes (and sends what its throttle holds) before
@@ -1539,8 +1547,28 @@ impl App {
             return;
         }
         message.event.log();
+        if matches!(message.event, ClipboardEvent::Refused(_)) {
+            // The worker refused a verb. Only while the launcher waits on
+            // a selection of its own is the refusal its own (the history
+            // moved under the row chosen): it takes the copied mark back and
+            // shows the rows as they are now.
+            if let Some(open) = self.launcher.as_mut().filter(|l| l.awaits_selection()) {
+                let cx = launcher_context(
+                    self.model.as_ref(),
+                    &self.bubbles_state,
+                    &self.clipboard_state,
+                    self.settings.current(),
+                );
+                if open.selection_refused(&self.index, &cx) {
+                    if let Some(mut surface) = ctl.surface(open.surface()) {
+                        surface.request_redraw();
+                    }
+                }
+            }
+        }
         let paused = self.clipboard_state.paused();
         if self.clipboard_state.apply(message.event) {
+            self.refresh_launcher(ctl);
             // The bar reads only whether the duty is on and paused; the rows
             // are the page's. Nothing else on screen changed with them.
             if self.clipboard_state.paused() != paused {
@@ -1748,6 +1776,7 @@ impl App {
                 self.model.as_ref(),
             );
             self.refresh_selector(ctl);
+            self.refresh_launcher(ctl);
             self.shelves_follow(ctl);
         }
     }
@@ -2462,6 +2491,8 @@ impl App {
         if let Some(open) = self.launcher.take() {
             tracing::info!("launcher: closed by the command");
             close_surface(open.surface(), ctl);
+            drop(open);
+            self.free_launcher_textures();
             return;
         }
         if self.polkit_claims_keyboard() {
@@ -2471,17 +2502,26 @@ impl App {
         let Some((surface, output)) = self.overlay_surface(ctl) else {
             return;
         };
-        let open = Launcher::new(
+        let mut open = Launcher::new(
             surface,
             output,
             &self.theme(),
             self.appearance.reduced_motion,
             self.usage.scores(launcher::usage::unix_now()),
             Locale::from_env(),
-            self.clipboard.get().is_some_and(ClipboardDuty::running),
             self.settings.current().launcher.view,
             &self.index,
+            &launcher_context(
+                self.model.as_ref(),
+                &self.bubbles_state,
+                &self.clipboard_state,
+                self.settings.current(),
+            ),
         );
+        // Textures a launcher closed elsewhere left behind go first.
+        self.free_launcher_textures();
+        open.set_can_copy(self.clipboard.get().is_some_and(ClipboardDuty::running));
+        open.set_texture_bin(Rc::clone(&self.launcher_textures));
         if let Some(mut s) = ctl.surface(surface) {
             open.opened(&mut s);
         }
@@ -2531,6 +2571,8 @@ impl App {
         if let Some(open) = self.launcher.take() {
             tracing::info!("launcher: replaced by the bubbles selector");
             close_surface(open.surface(), ctl);
+            drop(open);
+            self.free_launcher_textures();
         }
         let Some((surface, output)) = self.overlay_surface(ctl) else {
             return;
@@ -2608,6 +2650,18 @@ impl App {
                 None
             }
             LauncherAction::Switch(switch) => Some(switch),
+            LauncherAction::Focus(window_id) => {
+                self.request(NiriRequest::FocusWindow(window_id));
+                None
+            }
+            LauncherAction::OpenUrl(url) => {
+                // The URL holds what was typed: it stays out of the log.
+                match launcher::spawn::open(std::ffi::OsStr::new(&url)) {
+                    Ok(()) => tracing::info!("launcher: web search opened"),
+                    Err(err) => tracing::warn!("launcher: {}", error_chain(&err)),
+                }
+                None
+            }
             // No bubble to travel from: no anchor (D3).
             LauncherAction::Restore(window_id) => {
                 self.restore_window(window_id, "", None);
@@ -2619,7 +2673,10 @@ impl App {
                 None
             }
             // Not a closing action; `launcher_input` keeps it out.
-            LauncherAction::Copy(_) | LauncherAction::SetView(_) | LauncherAction::Close => None,
+            LauncherAction::Copy(_)
+            | LauncherAction::ClipSelect { .. }
+            | LauncherAction::SetView(_)
+            | LauncherAction::Close => None,
         };
         let closed = Message::LauncherClosed {
             surface: open.surface(),
@@ -3239,7 +3296,15 @@ impl App {
             return;
         };
         let action = match shared.try_borrow_mut() {
-            Ok(mut painter) => open.input(ev, ctl, &mut painter, &self.index),
+            Ok(mut painter) => {
+                let cx = launcher_context(
+                    self.model.as_ref(),
+                    &self.bubbles_state,
+                    &self.clipboard_state,
+                    self.settings.current(),
+                );
+                open.input(ev, ctl, &mut painter, &self.index, &cx)
+            }
             Err(_) => {
                 tracing::warn!("the painter is in use; the launcher's input is dropped");
                 return;
@@ -3252,6 +3317,21 @@ impl App {
                 // (a protected file) only means it is not kept.
                 if let Err(err) = self.settings.set_launcher_view(view) {
                     tracing::warn!("launcher view not kept: {}", error_chain(&err));
+                }
+            }
+            Some(LauncherAction::ClipSelect { index, snapshot }) => {
+                if !self.select_clip(index, snapshot) {
+                    // The rows a waiting copy held back are answered again.
+                    if let Some(open) = self.launcher.as_mut() {
+                        let cx = launcher_context(
+                            self.model.as_ref(),
+                            &self.bubbles_state,
+                            &self.clipboard_state,
+                            self.settings.current(),
+                        );
+                        open.selection_refused(&self.index, &cx);
+                    }
+                    ctl.request_redraw();
                 }
             }
             Some(LauncherAction::Copy(text)) => {
@@ -3491,6 +3571,54 @@ impl App {
                 %err,
                 "window shots: no timer; the pictures that are leaving wait for a frame"
             ),
+        }
+    }
+
+    /// Moves the thumbnail textures a dropped launcher left to the dead
+    /// ones and frees them if the painter is free.
+    fn free_launcher_textures(&mut self) {
+        match self.launcher_textures.try_borrow_mut() {
+            Ok(mut bin) => self.dead_textures.append(&mut bin),
+            Err(_) => return,
+        }
+        self.free_dead_textures();
+    }
+
+    /// The open launcher answers its query again from the windows, the
+    /// minimised windows and the clipboard's rows as they are now.
+    fn refresh_launcher(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let Some(open) = self.launcher.as_mut() else {
+            return;
+        };
+        let cx = launcher_context(
+            self.model.as_ref(),
+            &self.bubbles_state,
+            &self.clipboard_state,
+            self.settings.current(),
+        );
+        if open.set_context(&self.index, &cx) {
+            if let Some(mut surface) = ctl.surface(open.surface()) {
+                surface.request_redraw();
+            }
+        }
+    }
+
+    /// Makes the clipboard entry the launcher showed at `index` of the rows
+    /// of `snapshot` the selection again, as the Island's Clipboard page
+    /// does; whether the worker took the request. A snapshot it no longer
+    /// holds is refused later, as a [`ClipboardEvent::Refused`].
+    fn select_clip(&self, index: usize, snapshot: u64) -> bool {
+        let Some(duty) = self.clipboard.get() else {
+            tracing::warn!("launcher: no clipboard duty; the entry was not selected");
+            return false;
+        };
+        let verb = Verb::Clipboard(ClipboardVerb::SelectShown { index, snapshot });
+        match crate::clipboard::verbs::run(&verb, duty) {
+            Some(outcome) => {
+                outcome.log();
+                matches!(outcome, crate::clipboard::verbs::Outcome::Requested(_))
+            }
+            None => false,
         }
     }
 
@@ -3804,6 +3932,24 @@ impl App {
         self.overview.keybinds = Some(keybinds);
         self.overview_steps(steps, ctl);
         self.overview.keybinds = None;
+    }
+}
+
+/// What the launcher's search reads besides the desktop index: the niri
+/// model, the minimised windows, the clipboard's rows and whether its duty
+/// is on. A free function over the fields, so an open launcher can be
+/// borrowed beside them.
+fn launcher_context<'a>(
+    model: Option<&'a NiriModel>,
+    bubbles: &'a Bubbles,
+    clipboard: &'a ClipboardState,
+    settings: &Settings,
+) -> launcher::Context<'a> {
+    launcher::Context {
+        model,
+        bubbles,
+        clipboard,
+        clipboard_on: settings.duties.clipboard == Duty::On,
     }
 }
 
@@ -4135,6 +4281,7 @@ impl Shell for App {
                 if self.launcher.as_ref().is_some_and(|l| l.output() == output) {
                     // Its surface went with the output.
                     self.launcher = None;
+                    self.free_launcher_textures();
                     tracing::info!("launcher: closed with its output");
                 }
                 // A card held the server's clock under the pointer: its
@@ -4249,6 +4396,9 @@ impl Shell for App {
         }
         // A closed overview whose textures had to wait is freed now.
         self.release_dying_overviews();
+        // So are the thumbnails of a launcher dropped where no painter was
+        // at hand (the overview, a polkit prompt, a lost output).
+        self.free_launcher_textures();
         if self.wallpapers.owns(cx.surface) {
             if let Some(shared) = self.painter.as_ref() {
                 if let Some(failed) = self.wallpapers.frame(cx, shared, self.settings.current()) {
@@ -4569,6 +4719,7 @@ impl Shell for App {
                 }
                 self.tile_sizes.record(&model);
                 self.model = Some(model);
+                self.refresh_launcher(ctl);
                 // A move published before the model knew its window.
                 let outcome = self.ask_shelves(|shelves, cx| shelves.model_changed(cx));
                 self.apply_shelf(outcome, ctl);
@@ -4627,7 +4778,13 @@ impl Shell for App {
                 let outcome = self.keymaps.set_app_names(&self.app_names);
                 self.apply_keymap(outcome, ctl);
                 if let Some(open) = self.launcher.as_mut() {
-                    if open.set_index(&self.index) {
+                    let cx = launcher_context(
+                        self.model.as_ref(),
+                        &self.bubbles_state,
+                        &self.clipboard_state,
+                        self.settings.current(),
+                    );
+                    if open.set_index(&self.index, &cx) {
                         if let Some(mut surface) = ctl.surface(open.surface()) {
                             surface.request_redraw();
                         }
@@ -4647,6 +4804,8 @@ impl Shell for App {
                 switch,
             } => {
                 close_surface(surface, ctl);
+                // The launcher that closed left its thumbnail textures.
+                self.free_launcher_textures();
                 if let Some(switch) = switch {
                     self.run_switch(switch, output, ctl);
                     // `/notificaciones` may have opened the page.

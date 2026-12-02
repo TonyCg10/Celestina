@@ -1485,6 +1485,94 @@ pub fn more_windows(n: usize) -> String {
     format!("+{n}")
 }
 
+// The launcher's search modes and its window and switch rows (CEL-I-029).
+
+/// The files mode's name, on its chip and its pill.
+pub const LAUNCHER_MODE_FILES: &str = "Archivos";
+/// The web mode's name.
+pub const LAUNCHER_MODE_WEB: &str = "Web";
+/// The clipboard mode's name.
+pub const LAUNCHER_MODE_CLIPBOARD: &str = "Portapapeles";
+/// The emoji mode's name.
+pub const LAUNCHER_MODE_EMOJI: &str = "Emoji";
+
+/// What the files mode does, on its row ("Search in your personal folder").
+pub const LAUNCHER_MODE_FILES_ABOUT: &str = "Buscar en tu carpeta personal";
+/// What the web mode does ("Search the internet with your browser").
+pub const LAUNCHER_MODE_WEB_ABOUT: &str = "Buscar en internet con tu navegador";
+/// What the clipboard mode does ("Search in what you have copied").
+pub const LAUNCHER_MODE_CLIPBOARD_ABOUT: &str = "Buscar en lo que has copiado";
+/// What the emoji mode does ("Search an emoji by its name").
+pub const LAUNCHER_MODE_EMOJI_ABOUT: &str = "Buscar un emoji por su nombre";
+
+/// The search field's placeholder in the files mode.
+pub const LAUNCHER_MODE_FILES_PLACEHOLDER: &str = "Buscar archivos";
+/// The placeholder in the web mode.
+pub const LAUNCHER_MODE_WEB_PLACEHOLDER: &str = "Buscar en la web";
+/// The placeholder in the clipboard mode.
+pub const LAUNCHER_MODE_CLIPBOARD_PLACEHOLDER: &str = "Buscar en el portapapeles";
+/// The placeholder in the emoji mode.
+pub const LAUNCHER_MODE_EMOJI_PLACEHOLDER: &str = "Buscar emoji";
+
+/// The switches' names, which the default search answers without a slash.
+pub const SWITCH_NOTIFICATIONS_NAME: &str = "Notificaciones";
+pub const SWITCH_DO_NOT_DISTURB_NAME: &str = "No molestar";
+pub const SWITCH_ACTIVITY_NAME: &str = "Actividad";
+pub const SWITCH_TRAY_NAME: &str = "Bandeja";
+pub const SWITCH_SYSMON_NAME: &str = "Sistema";
+pub const SWITCH_CLOCK_NAME: &str = "Reloj";
+
+/// The kind of a window's row, first on its right ("Window").
+pub const LAUNCHER_DETAIL_WINDOW: &str = "Ventana";
+/// Where a minimised window is ("Minimised").
+pub const LAUNCHER_DETAIL_MINIMISED: &str = "Minimizada";
+/// Before a workspace's number ("Workspace").
+pub const LAUNCHER_DETAIL_WORKSPACE: &str = "Espacio";
+/// The kind of a switch's row answered by name ("Action").
+pub const LAUNCHER_DETAIL_ACTION: &str = "Acción";
+/// What opens the web row ("Default browser").
+pub const LAUNCHER_DETAIL_BROWSER: &str = "Navegador por defecto";
+
+/// The web mode with nothing typed ("Type what you want to search on the
+/// internet").
+pub const LAUNCHER_NOTE_WEB: &str = "Escribe lo que quieres buscar en internet";
+/// The clipboard mode with the duty off ("The clipboard is off").
+pub const LAUNCHER_NOTE_CLIPBOARD_OFF: &str = "El portapapeles está apagado";
+/// The clipboard mode while reading is paused ("The clipboard is paused").
+pub const LAUNCHER_NOTE_CLIPBOARD_PAUSED: &str = "El portapapeles está en pausa";
+/// The clipboard mode with no entry ("The clipboard is empty").
+pub const LAUNCHER_NOTE_CLIPBOARD_EMPTY: &str = "El portapapeles está vacío";
+/// The files mode before its search exists ("Type to search in your
+/// personal folder").
+pub const LAUNCHER_NOTE_FILES: &str = "Escribe para buscar en tu carpeta personal";
+/// The emoji mode before its search exists ("Type to search an emoji").
+pub const LAUNCHER_NOTE_EMOJI: &str = "Escribe para buscar un emoji";
+
+/// A window row's detail on workspace `index` ("Window · Workspace 2").
+#[must_use]
+pub fn launcher_window_on_workspace(index: u8) -> String {
+    format!("{LAUNCHER_DETAIL_WINDOW} · {LAUNCHER_DETAIL_WORKSPACE} {index}")
+}
+
+/// A minimised window row's detail ("Window · Minimised").
+#[must_use]
+pub fn launcher_window_minimised() -> String {
+    format!("{LAUNCHER_DETAIL_WINDOW} · {LAUNCHER_DETAIL_MINIMISED}")
+}
+
+/// A switch row's detail when its name answered: the kind and the command
+/// ("Action · /bandeja").
+#[must_use]
+pub fn launcher_action_detail(command: &str) -> String {
+    format!("{LAUNCHER_DETAIL_ACTION} · {command}")
+}
+
+/// A mode row's detail: its name and what it does.
+#[must_use]
+pub fn launcher_mode_detail(name: &str, about: &str) -> String {
+    format!("{name} · {about}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

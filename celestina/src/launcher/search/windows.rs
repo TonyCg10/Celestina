@@ -9,7 +9,7 @@ use crate::{
     providers::niri::NiriModel,
 };
 
-/// The most windows the default search lists.
+/// The most windows the default search lists; its caller cuts to it.
 pub const MAX_WINDOWS: usize = 4;
 
 /// Where a window is.
@@ -60,7 +60,8 @@ fn hit(
     })
 }
 
-/// The windows `query` matches, best first and at most [`MAX_WINDOWS`]; the
+/// Every window `query` matches, best first (the caller filters them and
+/// keeps [`MAX_WINDOWS`]); the
 /// model's windows in its order, then Melibea's, within a tier. None for a
 /// blank query. A minimised window (in `bubbles` while the link is live) is
 /// listed once, as [`Place::Minimised`], even when the model still holds it.
@@ -111,7 +112,6 @@ pub fn hits(model: Option<&NiriModel>, bubbles: &Bubbles, query: &str) -> Vec<Wi
     }
     // Stable: equal tiers keep the order they were found in.
     found.sort_by_key(|hit| std::cmp::Reverse(hit.quality));
-    found.truncate(MAX_WINDOWS);
     found
 }
 
@@ -192,13 +192,14 @@ mod tests {
     }
 
     #[test]
-    fn a_tier_keeps_the_models_order_and_four_answer_at_most() {
+    fn a_tier_keeps_the_models_order_and_every_window_answers() {
         let many: Vec<_> = (0..9)
             .map(|i| window(50 - i, 10, &format!("Doc {i}"), "app"))
             .collect();
         let got = hits(Some(&model(many)), &Bubbles::default(), "doc");
-        assert_eq!(ids(&got), [50, 49, 48, 47]);
-        assert_eq!(got.len(), MAX_WINDOWS);
+        // The caller cuts to `MAX_WINDOWS` after its own filter.
+        assert_eq!(ids(&got), [50, 49, 48, 47, 46, 45, 44, 43, 42]);
+        assert!(got.len() > MAX_WINDOWS);
     }
 
     #[test]

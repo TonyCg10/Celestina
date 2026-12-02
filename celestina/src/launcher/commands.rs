@@ -61,6 +61,19 @@ impl Switch {
         }
     }
 
+    /// The switch's name, which the default search answers without a slash.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Switch::Notificaciones => copy::SWITCH_NOTIFICATIONS_NAME,
+            Switch::NoMolestar => copy::SWITCH_DO_NOT_DISTURB_NAME,
+            Switch::Actividad => copy::SWITCH_ACTIVITY_NAME,
+            Switch::Bandeja => copy::SWITCH_TRAY_NAME,
+            Switch::Sistema => copy::SWITCH_SYSMON_NAME,
+            Switch::Reloj => copy::SWITCH_CLOCK_NAME,
+        }
+    }
+
     /// The semantic icon of the switch's row.
     #[must_use]
     pub fn icon(self) -> &'static str {

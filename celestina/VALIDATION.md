@@ -2845,3 +2845,39 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-023](docs/evidence/2026-12-01-cel-i-023-weather-place-picker.md)
+
+## VAL-CEL-I-029 — The launcher's search modes
+
+- **Status:** pending
+- **Related implementation:** CEL-I-029 (the default search answers open
+  windows and the switches by name; a command enters a search mode; the web
+  and clipboard modes)
+- **Requires:** the deployed shell after the landing of CEL-I-029 and a restart,
+  two open windows on different workspaces, one minimised window, the clipboard
+  duty on with a few text entries and one copied image, and a default browser
+- **Procedure:** (1) open the launcher, type part of an open window's title
+  and press Enter; repeat with the minimised window. (2) Type `no molestar`
+  and press Enter. (3) Type `/` and read the list; type `/b` and read it
+  again. (4) Type `/n`, a space and a few words, and press Enter. (5) Type
+  `/p` and a space, look at the rows and the image, filter with a word, and
+  press Enter on an entry; paste it somewhere. (6) In a mode, press Ctrl+Tab,
+  Alt+1 to Alt+4 and click a pill; press Backspace in the empty field, and
+  the clear button. (7) Enter `/b` and `/e` with a space. (8) Open the
+  selector (`Mod+K`) and type `/b` and a space. (9) Repeat (1) in the grid
+  view
+- **Pass condition:** the launcher matches the approved preview (variant B):
+  window rows show their icon, title and workspace or minimised state, and
+  Enter jumps to the window or restores it; the switch runs; `/` lists four
+  modes and then six switches, and `/b` the files mode and one switch; the
+  browser opens the search with the words typed; the clipboard rows follow
+  the history, the image shows its thumbnail with rounded corners, the chosen
+  entry says copied, the launcher closes and the entry pastes; the mode chip,
+  the mode row and the placeholder name the mode, the query survives a change
+  of mode, Backspace puts the command back and the clear button leaves the
+  mode; the files and emoji modes show one line and no rows; the selector
+  never enters a mode; in the grid the window and switch rows sit above the
+  cells; typing an application's name does not feel noisier or slower than
+  before
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-029](docs/evidence/2026-12-01-cel-i-029-launcher-modes.md)

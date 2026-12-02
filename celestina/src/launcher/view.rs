@@ -13,9 +13,8 @@ use std::ops::Range;
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use super::{
-    commands::Switch,
     groups::Group,
-    selector,
+    search::{clip::ClipHit, windows::Place, Mode},
     state::{AppRow, LauncherState, ListView, Row, Source, Tab, GRID_COLUMNS},
 };
 
@@ -47,6 +46,12 @@ const KEY_CAP_PAD_X: f32 = 5.0;
 const KEY_CAP_PAD_Y: f32 = 3.0;
 /// The icon of an application whose entry names none.
 const FALLBACK_ICON: &str = "app-window";
+/// The mode chip in the pill: its height, corner radius and side padding.
+const MODE_CHIP_H: f32 = 28.0;
+const MODE_CHIP_RADIUS: f32 = 14.0;
+const MODE_CHIP_PAD_X: f32 = 10.0;
+/// The corner radius of a clipboard image's thumbnail.
+const THUMB_RADIUS_PX: f32 = 5.0;
 /// The tab row's height.
 pub const TAB_ROW_H: f32 = 36.0;
 /// A tab's height and corner radius, its glyph, its side padding and the
@@ -158,6 +163,31 @@ pub fn tab_of(key: Key, count: usize) -> Option<usize> {
     (0..count).find(|&i| tab_key(i) == key)
 }
 
+/// The mode chip in the pill, before the field.
+#[must_use]
+pub fn chip_key() -> Key {
+    Key::named("launcher-chip")
+}
+
+/// The pill of the mode at position `i` of [`Mode::ALL`], in the mode row.
+#[must_use]
+pub fn mode_key(i: usize) -> Key {
+    Key::indexed("launcher-mode", i as u64)
+}
+
+/// The position in [`Mode::ALL`] `key` names, if it is a mode's pill.
+#[must_use]
+pub fn mode_of(key: Key) -> Option<usize> {
+    (0..Mode::ALL.len()).find(|&i| mode_key(i) == key)
+}
+
+/// The picture of the clipboard image row at `index`: its thumbnail, or the
+/// glyph that stands for it.
+#[must_use]
+pub fn clip_thumb_key(index: usize) -> Key {
+    Key::indexed("launcher-clip-thumb", index as u64)
+}
+
 /// The button that switches between the list and the grid.
 #[must_use]
 pub fn view_button_key() -> Key {
@@ -175,6 +205,45 @@ pub fn content_key(tab: Tab, grid: bool) -> Key {
         Tab::Group(group) => 2 + Group::ALL.iter().position(|g| *g == group).unwrap_or(0),
     };
     Key::indexed("launcher-content", tab as u64 * 2 + u64::from(grid))
+}
+
+/// The content node of a mode: one per mode, so stepping the modes
+/// crossfades as switching tabs does.
+#[must_use]
+pub fn mode_content_key(mode: Mode) -> Key {
+    let at = Mode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
+    Key::indexed("launcher-mode-content", at as u64)
+}
+
+/// The name of `mode`, on its chip, its pill and its row.
+#[must_use]
+pub fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Files => copy::LAUNCHER_MODE_FILES,
+        Mode::Web => copy::LAUNCHER_MODE_WEB,
+        Mode::Clipboard => copy::LAUNCHER_MODE_CLIPBOARD,
+        Mode::Emoji => copy::LAUNCHER_MODE_EMOJI,
+    }
+}
+
+/// What `mode` does, on its row.
+fn mode_about(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Files => copy::LAUNCHER_MODE_FILES_ABOUT,
+        Mode::Web => copy::LAUNCHER_MODE_WEB_ABOUT,
+        Mode::Clipboard => copy::LAUNCHER_MODE_CLIPBOARD_ABOUT,
+        Mode::Emoji => copy::LAUNCHER_MODE_EMOJI_ABOUT,
+    }
+}
+
+/// The field's placeholder in `mode`.
+fn mode_placeholder(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Files => copy::LAUNCHER_MODE_FILES_PLACEHOLDER,
+        Mode::Web => copy::LAUNCHER_MODE_WEB_PLACEHOLDER,
+        Mode::Clipboard => copy::LAUNCHER_MODE_CLIPBOARD_PLACEHOLDER,
+        Mode::Emoji => copy::LAUNCHER_MODE_EMOJI_PLACEHOLDER,
+    }
 }
 
 /// The row `key` names, if it is one of `count` rows.
@@ -236,8 +305,10 @@ pub fn card_size(theme: &Theme, source: &Source) -> (f32, f32) {
 pub fn use_grid(state: &LauncherState) -> bool {
     state.view == ListView::Grid
         && matches!(state.source, Source::Apps)
-        // A `/` query answers switches only.
-        && !matches!(state.rows.first(), Some(Row::Switch(_)))
+        // A mode is always a list.
+        && state.mode.is_none()
+        // A `/` query answers modes and switches only.
+        && !matches!(state.rows.first(), Some(Row::Switch(_) | Row::Mode(_)))
 }
 
 /// The height of the whole list or grid for `state`, logical px.
@@ -260,7 +331,7 @@ pub fn item_span(theme: &Theme, state: &LauncherState, i: usize) -> (f32, f32) {
     }
     let lead = state.grid_lead();
     if i < lead {
-        return (0.0, theme.row_height);
+        return (i as f32 * theme.row_height, theme.row_height);
     }
     let line = state.grid_line(i).0 - lead;
     (
@@ -290,7 +361,7 @@ pub fn built_items(theme: &Theme, state: &LauncherState, offset: f32) -> Range<u
         (count - lead).div_ceil(GRID_COLUMNS),
         GRID_BUILD_MARGIN,
     );
-    let start = if lead == 1 && top < lead_h && bottom > 0.0 {
+    let start = if lead > 0 && top < lead_h && bottom > 0.0 {
         0
     } else {
         lead + cells.start * GRID_COLUMNS
@@ -361,10 +432,12 @@ pub fn launcher(
 #[must_use]
 pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScroll) -> View {
     let (w, h) = card_size(theme, &state.source);
-    let (placeholder, note) = match &state.source {
-        Source::Apps => (copy::LAUNCHER_PLACEHOLDER, None),
-        Source::Bubbles(bubbles) => (copy::SELECTOR_PLACEHOLDER, selector::note(bubbles)),
+    let placeholder = match (&state.source, state.mode) {
+        (Source::Apps, Some(mode)) => mode_placeholder(mode),
+        (Source::Apps, None) => copy::LAUNCHER_PLACEHOLDER,
+        (Source::Bubbles(_), _) => copy::SELECTOR_PLACEHOLDER,
     };
+    let note = state.note();
     let mut pill = centred(view::row(Key::named("launcher-pill")))
         .height(theme.top_bar)
         .radius(theme.top_bar / 2.0)
@@ -376,19 +449,37 @@ pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScr
             IconKey::Semantic("search"),
             Some(Role::TextLo),
             SEARCH_ICON,
-        ))
-        .child(
-            view::field(
-                field_key(),
-                FIELD,
-                placeholder,
-                style(theme.type_scale.row_title, Role::TextHi),
-            )
-            .grow(),
+        ));
+    if let Some(mode) = state.mode {
+        pill = pill.child(
+            centred(view::row(chip_key()))
+                .height(MODE_CHIP_H)
+                .radius(MODE_CHIP_RADIUS)
+                .fill(Role::ControlFill)
+                .padding_xy(MODE_CHIP_PAD_X, 0.0)
+                .child(view::text(
+                    Key::named("launcher-chip-name"),
+                    mode_name(mode),
+                    style(theme.type_scale.body, Role::TextHi),
+                )),
         );
+    }
+    pill = pill.child(
+        view::field(
+            field_key(),
+            FIELD,
+            placeholder,
+            style(theme.type_scale.row_title, Role::TextHi),
+        )
+        .grow(),
+    );
     let apps = matches!(state.source, Source::Apps);
     if apps {
-        pill = pill.child(clear_button(!state.query.text().is_empty()));
+        // In a mode the button also leaves it, so it shows with an empty
+        // field too.
+        pill = pill.child(clear_button(
+            !state.query.text().is_empty() || state.mode.is_some(),
+        ));
     }
     let area_w = w - 2.0 * theme.spacing.md;
     let area = rows_area(fit, theme, state, scroll, area_w, note);
@@ -399,7 +490,10 @@ pub fn card(fit: Fit<'_>, theme: &Theme, state: &LauncherState, scroll: &ListScr
         .gap(theme.spacing.sm)
         .child(pill);
     if apps {
-        card = card.child(tab_row(theme, state));
+        card = card.child(match state.mode {
+            Some(mode) => mode_row(theme, mode),
+            None => tab_row(theme, state),
+        });
     }
     card.child(area)
 }
@@ -474,6 +568,43 @@ fn tab_row(theme: &Theme, state: &LauncherState) -> View {
         .child(button)
 }
 
+/// The mode row, in the tab row's place while a mode is open: one pill per
+/// mode with its glyph and its name, the open one filled. There is no view
+/// button: a mode is always a list.
+fn mode_row(theme: &Theme, open: Mode) -> View {
+    let mut set = centred(view::row(tabset_key())).gap(TAB_GAP).grow();
+    for (i, mode) in Mode::ALL.into_iter().enumerate() {
+        let is_open = mode == open;
+        let role = if is_open { Role::TextHi } else { Role::TextLo };
+        let mut pill = centred(view::row(mode_key(i)))
+            .height(TAB_H)
+            .radius(TAB_RADIUS)
+            .padding_xy(TAB_PAD_X, 0.0)
+            .gap(TAB_LABEL_GAP)
+            .child(icon(
+                Key::indexed("launcher-mode-icon", i as u64),
+                IconKey::Semantic(mode.icon()),
+                Some(role),
+                TAB_ICON,
+            ))
+            .child(view::text(
+                Key::indexed("launcher-mode-label", i as u64),
+                mode_name(mode),
+                style(theme.type_scale.body, role),
+            ));
+        pill = if is_open {
+            pill.fill(Role::ControlFill)
+        } else {
+            pill.interactive()
+        };
+        set = set.child(pill);
+    }
+    centred(view::row(tabs_key()))
+        .height(TAB_ROW_H)
+        .gap(TAB_GAP)
+        .child(set)
+}
+
 /// The area: a clipped box of eight rows' height holding a content node
 /// (keyed by the tab and the layout, so a switch crossfades) with the inner
 /// column, which is offset up by the scroll and holds the rows or cells near
@@ -537,13 +668,17 @@ fn rows_area(
                         cell(fit, theme, i, app, selected, cell_w)
                             .absolute(column as f32 * cell_w, top)
                     }
-                    other => row(theme, i, other, selected, state.copied)
+                    other => row(theme, state, i, other, selected)
                         .width(width)
                         .absolute(0.0, top),
                 }
             }))
     };
-    let content = view::col(content_key(state.tab, grid))
+    let content_key = match state.mode {
+        Some(mode) => mode_content_key(mode),
+        None => content_key(state.tab, grid),
+    };
+    let content = view::col(content_key)
         .size(width, viewport)
         .absolute(0.0, 0.0)
         .child(inner);
@@ -628,40 +763,134 @@ fn cell(
     ))
 }
 
-/// One row: the icon, the name growing, the secondary text on the right.
-fn row(theme: &Theme, index: usize, row: &Row, selected: bool, copied: bool) -> View {
-    let i = index as u64;
-    if let Row::Calc { result } = row {
-        return calc_row(theme, result, selected, copied);
+/// A window's icon by its theme name, or the fallback glyph.
+fn window_glyph(icon: Option<&String>) -> (IconKey, Option<Role>) {
+    match icon {
+        Some(name) => (IconKey::Theme(name.clone()), None),
+        None => (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo)),
     }
-    let (glyph, tint, name, detail) = match row {
+}
+
+/// A window's title as shown: the untitled word for an empty one.
+fn window_title(title: &str) -> String {
+    truncate_title(if title.is_empty() {
+        copy::WINDOW_UNTITLED
+    } else {
+        title
+    })
+}
+
+/// A thumbnail of `px` pixels fitted into the row's icon square, aspect
+/// kept; the whole square when a side is unknown.
+fn thumb_fit((w, h): (u32, u32)) -> (f32, f32) {
+    if w == 0 || h == 0 {
+        return (ICON_SIZE, ICON_SIZE);
+    }
+    let scale = ICON_SIZE / w.max(h) as f32;
+    ((w as f32 * scale).max(1.0), (h as f32 * scale).max(1.0))
+}
+
+/// The Enter key cap: an outlined plate with the key's name.
+fn enter_cap(cap: Key, text: Key, theme: &Theme) -> View {
+    centred(view::row(cap))
+        .radius(KEY_CAP_RADIUS)
+        .stroke(Role::Divider)
+        .padding_xy(KEY_CAP_PAD_X, KEY_CAP_PAD_Y)
+        .child(view::text(
+            text,
+            copy::LAUNCHER_CALC_KEY,
+            style(theme.type_scale.row_secondary, Role::TextLo),
+        ))
+}
+
+/// What a row shows on its right.
+enum Detail {
+    /// Nothing.
+    None,
+    /// One secondary text.
+    Text(String),
+    /// A secondary text and the Enter key cap.
+    Enter(&'static str),
+    /// The copied word, in the success colour.
+    Copied,
+}
+
+/// One row: the icon, the name growing, the secondary text on the right.
+fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: bool) -> View {
+    let i = index as u64;
+    let glyph = |key: IconKey, tint: Option<Role>| {
+        icon(Key::indexed("launcher-icon", i), key, tint, ICON_SIZE)
+    };
+    let semantic = |name: &'static str| glyph(IconKey::Semantic(name), Some(Role::TextLo));
+    let (lead, name, detail) = match row {
+        Row::Calc { result } => return calc_row(theme, result, selected, state.copied),
         Row::App(app) => {
-            let (glyph, tint) = app_glyph(app);
+            let (key, tint) = app_glyph(app);
             (
-                glyph,
-                tint,
+                glyph(key, tint),
                 truncate_title(&app.name),
-                truncate_title(&app.detail),
+                Detail::Text(truncate_title(&app.detail)),
             )
         }
-        Row::Switch(switch) => switch_parts(*switch),
-        Row::Calc { .. } => unreachable!("the calculator's row returned above"),
+        Row::Switch(switch) => (
+            semantic(switch.icon()),
+            switch.command().to_owned(),
+            Detail::Text(switch.label().to_owned()),
+        ),
         Row::Bubble {
             title,
             app_id,
             icon,
             ..
         } => {
-            let (glyph, tint) = match icon {
-                Some(name) => (IconKey::Theme(name.clone()), None),
-                None => (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo)),
+            let (key, tint) = window_glyph(icon.as_ref());
+            (
+                glyph(key, tint),
+                window_title(title),
+                Detail::Text(truncate_title(app_id)),
+            )
+        }
+        Row::Window(hit) => {
+            let (key, tint) = window_glyph(hit.icon.as_ref());
+            let place = match hit.place {
+                Place::Workspace(n) => copy::launcher_window_on_workspace(n),
+                Place::Minimised => copy::launcher_window_minimised(),
             };
-            let name = if title.is_empty() {
-                copy::WINDOW_UNTITLED
-            } else {
-                title.as_str()
+            (
+                glyph(key, tint),
+                window_title(&hit.title),
+                Detail::Text(place),
+            )
+        }
+        Row::Action(switch) => (
+            semantic(switch.icon()),
+            switch.name().to_owned(),
+            Detail::Text(copy::launcher_action_detail(switch.command())),
+        ),
+        Row::Mode(mode) => (
+            semantic(mode.icon()),
+            format!("/{}", mode.letter()),
+            Detail::Text(copy::launcher_mode_detail(
+                mode_name(*mode),
+                mode_about(*mode),
+            )),
+        ),
+        Row::Web { query } => (
+            semantic("globe"),
+            truncate_title(query),
+            Detail::Enter(copy::LAUNCHER_DETAIL_BROWSER),
+        ),
+        Row::Clip(hit) => {
+            let copied = selected && state.copied;
+            let detail = if copied { Detail::Copied } else { Detail::None };
+            let (lead, name) = match hit {
+                _ if copied => (semantic("check"), clip_name(hit)),
+                ClipHit::Text { .. } => (semantic("clipboard-paste"), clip_name(hit)),
+                ClipHit::Image { thumb, .. } => {
+                    (clip_picture(state, index, thumb.as_ref()), clip_name(hit))
+                }
             };
-            (glyph, tint, truncate_title(name), truncate_title(app_id))
+            (lead, name, detail)
         }
     };
     let mut v = centred(view::row(row_key(index)))
@@ -673,25 +902,75 @@ fn row(theme: &Theme, index: usize, row: &Row, selected: bool, copied: bool) -> 
     if selected {
         v = v.fill(Role::ControlFill);
     }
-    v.child(icon(
-        Key::indexed("launcher-icon", i),
-        glyph,
-        tint,
-        ICON_SIZE,
-    ))
-    .child(
+    v = v.child(lead).child(
         view::text(
             Key::indexed("launcher-name", i),
             &name,
             style(theme.type_scale.body, Role::TextHi),
         )
         .grow(),
-    )
-    .child(view::text(
-        Key::indexed("launcher-detail", i),
-        &detail,
-        style(theme.type_scale.row_secondary, Role::TextLo),
-    ))
+    );
+    let secondary = |text: &str, role: Role| {
+        view::text(
+            Key::indexed("launcher-detail", i),
+            text,
+            style(theme.type_scale.row_secondary, role),
+        )
+    };
+    match detail {
+        Detail::None => v,
+        Detail::Text(text) => v.child(secondary(&text, Role::TextLo)),
+        Detail::Copied => v.child(secondary(copy::LAUNCHER_CALC_COPIED, Role::Success)),
+        Detail::Enter(text) => v.child(
+            centred(view::row(Key::indexed("launcher-detail-box", i)))
+                .gap(theme.spacing.sm)
+                .child(secondary(text, Role::TextLo))
+                .child(enter_cap(
+                    Key::indexed("launcher-cap", i),
+                    Key::indexed("launcher-cap-key", i),
+                    theme,
+                )),
+        ),
+    }
+}
+
+/// What a clipboard entry's row says: the text's preview, or the image's
+/// fixed name with its size.
+fn clip_name(hit: &ClipHit) -> String {
+    match hit {
+        ClipHit::Text { preview, .. } => truncate_title(preview),
+        ClipHit::Image { bytes, .. } => copy::clipboard_image_name(*bytes),
+    }
+}
+
+/// A clipboard image's picture in the icon square: its thumbnail once the
+/// launcher uploaded it (`state.thumbs`), fitted and with rounded corners,
+/// else the image glyph.
+fn clip_picture(
+    state: &LauncherState,
+    index: usize,
+    thumb: Option<&crate::clipboard::thumb::Thumb>,
+) -> View {
+    let key = clip_thumb_key(index);
+    let picture = match thumb.and_then(|t| Some((t, *state.thumbs.get(&t.identity())?))) {
+        Some((thumb, id)) => {
+            let (w, h) = thumb_fit((thumb.width(), thumb.height()));
+            view::image(key, id, 1.0).size(w, h)
+        }
+        None => icon(
+            key,
+            IconKey::Semantic("image"),
+            Some(Role::TextLo),
+            ICON_SIZE,
+        ),
+    };
+    let mut frame = centred(view::row(Key::indexed("launcher-clip-box", index as u64)))
+        .size(ICON_SIZE, ICON_SIZE)
+        .radius(THUMB_RADIUS_PX)
+        .clip()
+        .child(picture);
+    frame.style.justify_content = JustifyContent::CENTER;
+    frame
 }
 
 /// The calculator's row: its glyph (a check once copied), an `=` and the
@@ -713,17 +992,11 @@ fn calc_row(theme: &Theme, result: &str, selected: bool, copied: bool) -> View {
             detail_style,
         ));
     if !copied {
-        detail = detail.child(
-            centred(view::row(Key::named("launcher-calc-cap")))
-                .radius(KEY_CAP_RADIUS)
-                .stroke(Role::Divider)
-                .padding_xy(KEY_CAP_PAD_X, KEY_CAP_PAD_Y)
-                .child(view::text(
-                    Key::named("launcher-calc-key"),
-                    copy::LAUNCHER_CALC_KEY,
-                    style(theme.type_scale.row_secondary, Role::TextLo),
-                )),
-        );
+        detail = detail.child(enter_cap(
+            Key::named("launcher-calc-cap"),
+            Key::named("launcher-calc-key"),
+            theme,
+        ));
     }
     let mut v = centred(view::row(calc_key()))
         .height(theme.row_height)
@@ -761,15 +1034,6 @@ fn calc_row(theme: &Theme, result: &str, selected: bool, copied: bool) -> View {
     .child(detail)
 }
 
-fn switch_parts(switch: Switch) -> (IconKey, Option<Role>, String, String) {
-    (
-        IconKey::Semantic(switch.icon()),
-        Some(Role::TextLo),
-        switch.command().to_owned(),
-        switch.label().to_owned(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -778,6 +1042,7 @@ mod tests {
     use celestina_ui::{fit_end, Tree};
 
     use super::*;
+    use crate::launcher::{commands::Switch, state::Context};
 
     /// Names stay whole in the tests: there is no text system.
     fn whole(s: &str, _: &TextStyle, _: f32) -> String {
@@ -843,8 +1108,8 @@ mod tests {
             .map(|i| entry(&format!("t{i:02}"), &format!("Tool {i:02}")))
             .collect();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.update(&index);
-        state.set_tab(Tab::All, &index);
+        state.update(&index, &Context::empty());
+        state.set_tab(Tab::All, &index, &Context::empty());
         (index, state)
     }
 
@@ -915,7 +1180,7 @@ mod tests {
             .map(|i| entry(&format!("t{i:02}"), &format!("2+2 Tool {i:02}")))
             .collect();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.set_query("2+2", &index);
+        state.set_query("2+2", &index, &Context::empty());
         assert!(matches!(state.rows[0], Row::Calc { .. }));
         let v = card(
             &mut whole,
@@ -1046,9 +1311,9 @@ mod tests {
     #[test]
     fn the_card_holds_the_field_and_one_row_per_answer_and_keeps_the_typed_text() {
         let theme = Theme::dark();
-        let index = [entry("aa", "Aa"), entry("ab", "Ab"), entry("ac", "Ac")];
+        let index = [entry("aa", "Ga"), entry("ab", "Gb"), entry("ac", "Gc")];
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.set_query("a", &index);
+        state.set_query("g", &index, &Context::empty());
         let mut tree = Tree::new(false, &theme);
         let t0 = Instant::now();
         let size = card_size(&theme, &state.source);
@@ -1090,9 +1355,9 @@ mod tests {
 
         // The person's text lives in the tree's field; a new answer keeps it.
         if let Some(field) = tree.field_mut(FIELD) {
-            field.set_text("ab");
+            field.set_text("gb");
         }
-        state.set_query("ab", &index);
+        state.set_query("gb", &index, &Context::empty());
         tree.apply(
             launcher(&mut whole, &theme, &state, surface, &ListScroll::default()),
             t0,
@@ -1100,7 +1365,7 @@ mod tests {
         tree.layout_measured(surface, fake_measure);
         assert_eq!(
             tree.field(FIELD).map(|f| f.text().to_owned()),
-            Some("ab".to_owned())
+            Some("gb".to_owned())
         );
         // One answer now; the rows that left fade out in the tree.
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
@@ -1110,9 +1375,9 @@ mod tests {
     #[test]
     fn the_selected_row_has_the_control_fill_and_the_others_none() {
         let theme = Theme::dark();
-        let index = [entry("aa", "Aa"), entry("ab", "Ab")];
+        let index = [entry("aa", "Ga"), entry("ab", "Gb")];
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.set_query("a", &index);
+        state.set_query("g", &index, &Context::empty());
         state.move_selection(1);
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let rows = rows_of(&v);
@@ -1156,7 +1421,7 @@ mod tests {
     fn an_unanswered_query_shows_one_line_and_no_row() {
         let theme = Theme::dark();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.set_query("/zzz", &[]);
+        state.set_query("/zzz", &[], &Context::empty());
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
         let rows = rows_of(&v);
         assert_eq!(rows.len(), 1);
@@ -1208,7 +1473,7 @@ mod tests {
             }],
             link: Link::Live,
         });
-        some.set_query("zzz", &[]);
+        some.set_query("zzz", &[], &Context::empty());
         assert_eq!(
             note_text(&card(&mut whole, &theme, &some, &ListScroll::default())),
             copy::LAUNCHER_EMPTY
@@ -1283,7 +1548,7 @@ mod tests {
         assert_eq!(button.opacity, 0.0);
         assert!(!button.interactive, "a hidden button takes no click");
 
-        state.set_query("ab", &index);
+        state.set_query("ab", &index, &Context::empty());
         let shown = pill(&state);
         let button = shown.children.last().expect("the pill has children");
         assert_eq!(button.key, clear_key());
@@ -1319,7 +1584,7 @@ mod tests {
 
     fn calc_state(copied: bool) -> LauncherState {
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.set_query("2*(3+4)^2", &[]);
+        state.set_query("2*(3+4)^2", &[], &Context::empty());
         state.copied = copied;
         state
     }
@@ -1540,7 +1805,7 @@ mod tests {
         let (index, mut state) = many(3);
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(find(&v, tabset_key()).expect("set").opacity, 1.0);
-        state.set_query("to", &index);
+        state.set_query("to", &index, &Context::empty());
         assert!(state.searching());
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(find(&v, tabset_key()).expect("set").opacity, 0.45);
@@ -1555,11 +1820,11 @@ mod tests {
             |s: &LauncherState| content(&card(&mut whole, &theme, s, &ListScroll::default())).key;
         let all = key(&state);
         assert_eq!(all, content_key(Tab::All, false));
-        state.set_query("to", &index);
+        state.set_query("to", &index, &Context::empty());
         assert_eq!(key(&state), all, "a query in the tab keeps the node");
-        state.set_tab(Tab::Recent, &index);
+        state.set_tab(Tab::Recent, &index, &Context::empty());
         assert_ne!(key(&state), all);
-        state.set_tab(Tab::All, &index);
+        state.set_tab(Tab::All, &index, &Context::empty());
         state.view = ListView::Grid;
         assert_eq!(key(&state), content_key(Tab::All, true));
         assert!(find(
@@ -1618,8 +1883,8 @@ mod tests {
         let theme = Theme::dark();
         let index = vec![entry("long", "An application with a very long name")];
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.update(&index);
-        state.set_tab(Tab::All, &index);
+        state.update(&index, &Context::empty());
+        state.set_tab(Tab::All, &index, &Context::empty());
         state.view = ListView::Grid;
         // Ten px a character: the cell's 81 px of room keep eight.
         let mut asked = 0.0;
@@ -1642,9 +1907,9 @@ mod tests {
             .map(|i| entry(&format!("t{i:02}"), &format!("2+2 Tool {i:02}")))
             .collect();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.update(&index);
+        state.update(&index, &Context::empty());
         state.view = ListView::Grid;
-        state.set_query("2+2", &index);
+        state.set_query("2+2", &index, &Context::empty());
         assert!(matches!(state.rows[0], Row::Calc { .. }));
         assert!(use_grid(&state));
         let v = card(
@@ -1687,8 +1952,11 @@ mod tests {
     fn a_slash_query_lists_switches_as_rows_whatever_the_view() {
         let theme = Theme::dark();
         let mut state = gridded(3);
-        state.set_query("/", &[]);
-        assert!(state.rows.iter().all(|r| matches!(r, Row::Switch(_))));
+        state.set_query("/", &[], &Context::empty());
+        assert!(state
+            .rows
+            .iter()
+            .all(|r| matches!(r, Row::Mode(_) | Row::Switch(_))));
         assert!(!use_grid(&state));
         let v = card(&mut whole, &theme, &state, &ListScroll::default());
         assert_eq!(
@@ -1739,13 +2007,294 @@ mod tests {
     fn the_recent_tab_with_nothing_says_so_and_a_failed_search_says_none() {
         let theme = Theme::dark();
         let mut state = LauncherState::new(std::collections::HashMap::new(), None);
-        state.update(&[entry("aa", "Aa")]);
+        state.update(&[entry("aa", "Aa")], &Context::empty());
         assert_eq!(state.tab, Tab::Recent);
         assert!(state.rows.is_empty());
         let text =
             |s: &LauncherState| note_text(&card(&mut whole, &theme, s, &ListScroll::default()));
         assert_eq!(text(&state), copy::LAUNCHER_RECENT_EMPTY);
-        state.set_query("zzz", &[entry("aa", "Aa")]);
+        state.set_query("zzz", &[entry("aa", "Aa")], &Context::empty());
         assert_eq!(text(&state), copy::LAUNCHER_EMPTY);
+    }
+
+    /// Every text of `v`, in tree order.
+    fn all_texts(v: &View, out: &mut Vec<String>) {
+        if let ViewKind::Text { text, .. } = &v.kind {
+            out.push(text.clone());
+        }
+        for child in &v.children {
+            all_texts(child, out);
+        }
+    }
+
+    fn texts_of(v: &View) -> Vec<String> {
+        let mut out = Vec::new();
+        all_texts(v, &mut out);
+        out
+    }
+
+    fn fill_of(v: &View) -> Option<Role> {
+        match v.kind {
+            ViewKind::Box { fill, .. } => fill,
+            _ => None,
+        }
+    }
+
+    /// A state in the mode `command` enters, over `cx`.
+    fn in_mode(command: &str, cx: &Context<'_>) -> LauncherState {
+        let mut state = LauncherState::new(std::collections::HashMap::new(), None);
+        state.set_query(command, &[], cx);
+        state
+    }
+
+    fn clipboard_with_an_image() -> crate::clipboard::ClipboardState {
+        use crate::clipboard::{
+            thumb::Thumb,
+            worker::{ClipboardEvent, Preview, Row as ClipRow},
+        };
+        let mut state = crate::clipboard::ClipboardState::default();
+        state.apply(ClipboardEvent::Changed {
+            rows: vec![
+                ClipRow {
+                    index: 0,
+                    preview: Preview::Png {
+                        bytes: 2048,
+                        thumb: Thumb::new(1, 1, vec![0, 0, 0, 255]),
+                    },
+                },
+                ClipRow {
+                    index: 1,
+                    preview: Preview::Text("cargo build".to_owned()),
+                },
+            ],
+            total: 2,
+            snapshot: 3,
+        });
+        state
+    }
+
+    #[test]
+    fn the_chip_exists_only_in_a_mode_with_the_modes_placeholder_and_the_clear_button() {
+        let theme = Theme::dark();
+        let (_, plain) = many(3);
+        let v = card(&mut whole, &theme, &plain, &ListScroll::default());
+        assert!(find(&v, chip_key()).is_none());
+        let state = in_mode("/n ", &Context::empty());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let chip = find(&v, chip_key()).expect("a mode shows its chip");
+        assert_eq!(chip.style.size.height, taffy::Dimension::length(28.0));
+        assert_eq!(fill_of(chip), Some(Role::ControlFill));
+        assert_eq!(texts_of(chip), [copy::LAUNCHER_MODE_WEB]);
+        let pill = find(&v, Key::named("launcher-pill")).expect("pill");
+        let keys: Vec<_> = pill.children.iter().map(|c| c.key).collect();
+        assert_eq!(
+            keys,
+            [
+                Key::named("launcher-search"),
+                chip_key(),
+                field_key(),
+                clear_key()
+            ]
+        );
+        let field = find(&v, field_key()).expect("field");
+        assert!(
+            matches!(&field.kind, ViewKind::Field { placeholder, .. }
+                if placeholder == copy::LAUNCHER_MODE_WEB_PLACEHOLDER),
+            "{:?}",
+            field.kind
+        );
+        let clear = find(&v, clear_key()).expect("clear button");
+        assert!(clear.interactive, "the clear button leaves the mode");
+        // The note of a mode with nothing typed.
+        assert_eq!(
+            texts_of(area(&v)),
+            [copy::LAUNCHER_NOTE_WEB],
+            "an empty web mode says what to type"
+        );
+    }
+
+    #[test]
+    fn the_mode_row_has_four_pills_and_the_open_one_is_filled() {
+        let theme = Theme::dark();
+        let state = in_mode("/p ", &Context::empty());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        assert!(find(&v, view_button_key()).is_none(), "modes are lists");
+        let row = find(&v, tabs_key()).expect("the mode row");
+        assert_eq!(row.style.size.height, taffy::Dimension::length(36.0));
+        let set = find(row, tabset_key()).expect("the pills");
+        assert_eq!(set.children.len(), 4);
+        for (i, pill) in set.children.iter().enumerate() {
+            assert_eq!(pill.key, mode_key(i));
+            assert_eq!(mode_of(pill.key), Some(i));
+            assert_eq!(pill.style.size.height, taffy::Dimension::length(32.0));
+            let open = i == 2;
+            assert_eq!(fill_of(pill), open.then_some(Role::ControlFill));
+            assert_eq!(pill.interactive, !open);
+            assert_eq!(texts_of(pill).len(), 1, "glyph and name on each");
+        }
+        assert_eq!(
+            texts_of(set),
+            [
+                copy::LAUNCHER_MODE_FILES,
+                copy::LAUNCHER_MODE_WEB,
+                copy::LAUNCHER_MODE_CLIPBOARD,
+                copy::LAUNCHER_MODE_EMOJI
+            ]
+        );
+        assert_eq!(icon_name(&set.children[2].children[0]), "clipboard-paste");
+        assert_eq!(mode_of(tab_key(0)), None);
+    }
+
+    #[test]
+    fn window_action_and_mode_rows_show_their_details() {
+        use crate::launcher::search::windows::{Place, WindowHit};
+        use celestina_shell::launcher::Match;
+        let theme = Theme::dark();
+        let hit = |id, title: &str, place| {
+            Row::Window(WindowHit {
+                id,
+                title: title.to_owned(),
+                app_id: "kitty".to_owned(),
+                icon: Some("kitty".to_owned()),
+                place,
+                quality: Match::Prefix,
+            })
+        };
+        let mut state = LauncherState::new(std::collections::HashMap::new(), None);
+        state.rows = vec![
+            hit(1, "Terminal", Place::Workspace(2)),
+            hit(2, "", Place::Minimised),
+            Row::Action(Switch::NoMolestar),
+            Row::Mode(crate::launcher::search::Mode::Files),
+        ];
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let rows = rows_of(&v);
+        assert_eq!(
+            texts_of(&rows[0]),
+            ["Terminal".to_owned(), copy::launcher_window_on_workspace(2)]
+        );
+        assert!(
+            texts_of(&rows[0])[1].ends_with(" 2"),
+            "the workspace's index"
+        );
+        assert!(matches!(
+            &rows[0].children[0].kind,
+            ViewKind::Icon { key: IconKey::Theme(name), .. } if name == "kitty"
+        ));
+        assert_eq!(
+            texts_of(&rows[1]),
+            [
+                copy::WINDOW_UNTITLED.to_owned(),
+                copy::launcher_window_minimised()
+            ]
+        );
+        assert_eq!(
+            texts_of(&rows[2]),
+            [
+                copy::SWITCH_DO_NOT_DISTURB_NAME.to_owned(),
+                copy::launcher_action_detail(copy::SWITCH_DO_NOT_DISTURB)
+            ]
+        );
+        assert_eq!(icon_name(&rows[2].children[0]), "bell-off");
+        assert_eq!(
+            texts_of(&rows[3]),
+            [
+                "/b".to_owned(),
+                copy::launcher_mode_detail(
+                    copy::LAUNCHER_MODE_FILES,
+                    copy::LAUNCHER_MODE_FILES_ABOUT
+                )
+            ]
+        );
+        assert_eq!(icon_name(&rows[3].children[0]), "folder");
+    }
+
+    #[test]
+    fn the_web_row_shows_the_query_the_browser_and_the_enter_cap() {
+        let theme = Theme::dark();
+        let mut state = in_mode("/n ", &Context::empty());
+        state.set_query("rust lifetimes", &[], &Context::empty());
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let rows = rows_of(&v);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(icon_name(&rows[0].children[0]), "globe");
+        assert_eq!(
+            texts_of(&rows[0]),
+            [
+                "rust lifetimes",
+                copy::LAUNCHER_DETAIL_BROWSER,
+                copy::LAUNCHER_CALC_KEY
+            ]
+        );
+    }
+
+    #[test]
+    fn a_clipboard_image_row_builds_an_icon_node_and_a_text_row_its_preview() {
+        let theme = Theme::dark();
+        let clipboard = clipboard_with_an_image();
+        let cx = Context {
+            clipboard: &clipboard,
+            clipboard_on: true,
+            ..Context::empty()
+        };
+        let mut state = in_mode("/p ", &cx);
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let rows = rows_of(&v);
+        assert_eq!(rows.len(), 2);
+        // No texture yet: the placeholder glyph, never the pixels as text.
+        let lead = find(&rows[0], clip_thumb_key(0)).expect("the image's lead");
+        assert_eq!(icon_name(lead), "image");
+        assert_eq!(texts_of(&rows[0]), [copy::clipboard_image_name(2048)]);
+        assert_eq!(icon_name(&rows[1].children[0]), "clipboard-paste");
+        assert_eq!(texts_of(&rows[1]), ["cargo build"], "nothing on the right");
+
+        // With its texture the row shows the thumbnail, 24 px in a box
+        // whose corners clip it.
+        let Row::Clip(crate::launcher::search::clip::ClipHit::Image {
+            thumb: Some(thumb), ..
+        }) = &state.rows[0]
+        else {
+            panic!("the first row is the image: {:?}", state.rows);
+        };
+        let identity = thumb.identity();
+        state.thumbs.insert(identity, celestina_paint::PixmapId(9));
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let lead = find(&v, clip_thumb_key(0)).expect("the thumbnail");
+        assert!(matches!(
+            lead.kind,
+            ViewKind::Image {
+                id: celestina_paint::PixmapId(9),
+                ..
+            }
+        ));
+        assert_eq!(
+            (lead.style.size.width, lead.style.size.height),
+            (
+                taffy::Dimension::length(ICON_SIZE),
+                taffy::Dimension::length(ICON_SIZE)
+            ),
+            "a square thumbnail fills the 24 px box"
+        );
+        let frame = &rows_of(&v)[0].children[0];
+        assert!(frame.clip, "the box rounds the thumbnail's corners");
+        assert_eq!(thumb_fit((64, 32)), (24.0, 12.0));
+        assert_eq!(thumb_fit((32, 64)), (12.0, 24.0));
+        assert_eq!(thumb_fit((0, 0)), (24.0, 24.0), "never empty");
+
+        // Chosen and copied: the check and the copied word, in success.
+        state.selected = 1;
+        state.copied = true;
+        let v = card(&mut whole, &theme, &state, &ListScroll::default());
+        let rows = rows_of(&v);
+        assert_eq!(icon_name(&rows[1].children[0]), "check");
+        assert_eq!(
+            texts_of(&rows[1]),
+            ["cargo build", copy::LAUNCHER_CALC_COPIED]
+        );
+        assert!(matches!(
+            &rows[1].children[2].kind,
+            ViewKind::Text { style, .. } if style.role == Role::Success
+        ));
+        assert_eq!(texts_of(&rows[0]).len(), 1, "only the chosen row says so");
     }
 }

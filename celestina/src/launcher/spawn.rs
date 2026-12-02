@@ -10,10 +10,11 @@
 //! detached thread, so no zombie is left behind and the loop never waits.
 //!
 //! [`spawn_program`] starts a fixed program the shell itself names (the
-//! connectivity pages' editing UIs) the same way, with no arguments.
+//! connectivity pages' editing UIs) the same way, with no arguments, and
+//! [`open`] hands a URL or a path to `xdg-open` as one argument.
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io,
     path::Path,
     process::{Command, Stdio},
@@ -30,6 +31,9 @@ const SETSID: [&str; 2] = ["setsid", "-f"];
 /// at c7fb0b5d8a48ace14d3f7e1184aa4f780d90f413), followed by its option to
 /// run a command.
 const TERMINAL: [&str; 2] = ["kitty", "-e"];
+
+/// The program that opens a URL or a file with its default application.
+const OPENER: &str = "xdg-open";
 
 /// Why an application was not started.
 #[derive(Debug, thiserror::Error)]
@@ -106,6 +110,27 @@ pub fn spawn_command(argv: &[&str]) -> Result<(), SpawnError> {
     };
     let line: Vec<OsString> = SETSID.iter().chain(argv).map(OsString::from).collect();
     start(&line, name, name)
+}
+
+/// The command line that opens `target`: `setsid -f xdg-open` and the target
+/// as one argument, whatever it holds.
+#[must_use]
+pub fn open_argv(target: &OsStr) -> Vec<OsString> {
+    SETSID
+        .iter()
+        .map(OsString::from)
+        .chain([OsString::from(OPENER), target.to_owned()])
+        .collect()
+}
+
+/// Opens `target` (a URL or a path) with its default application, detached
+/// as [`spawn`] starts an entry. No shell reads the target.
+///
+/// # Errors
+///
+/// [`SpawnError::Start`] when `setsid` cannot start.
+pub fn open(target: &OsStr) -> Result<(), SpawnError> {
+    start(&open_argv(target), OPENER, OPENER)
 }
 
 /// Runs `argv` with its streams on `/dev/null` from the home directory, and
@@ -202,5 +227,14 @@ mod tests {
             spawn(&entry("")),
             Err(SpawnError::NoProgram { .. })
         ));
+    }
+
+    #[test]
+    fn a_target_is_one_argument_of_the_opener_whatever_it_holds() {
+        let url = OsStr::new("https://example.org/?q=a b;$(reboot)&c=`d`");
+        assert_eq!(
+            open_argv(url),
+            ["setsid", "-f", "xdg-open", &url.to_string_lossy()]
+        );
     }
 }

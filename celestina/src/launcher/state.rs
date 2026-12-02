@@ -10,6 +10,12 @@
 //! name, or one group. Every answer is a row: the view scrolls the list
 //! ([`crate::scrolling`]) or lays it out as a grid.
 //!
+//! The default search also answers open windows and the switches by name
+//! ([`super::search::windows`], [`super::search::actions`]), merged among
+//! the applications by match tier. A command's letter and a space (`/p `)
+//! enter a [`Mode`]: the rows are then that mode's alone, and the query is
+//! what was typed after the command.
+//!
 //! The `Mod+K` selector is the same state over the bubbles [`Source`]: its
 //! rows are Melibea's minimised windows ([`super::selector`]), and no query
 //! is a command there.
@@ -18,14 +24,49 @@ use std::collections::HashMap;
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_shell::calc;
-use celestina_shell::launcher::fold;
+use celestina_shell::launcher::{fold, score, Match};
 use celestina_shell::launcher_search::{search, Prepared};
 use celestina_ui::Field;
 
 use super::commands::{commands_for, Switch};
 use super::groups::{self, Group};
+use super::search::{
+    self,
+    actions::{self, ActionHit},
+    clip::{self, ClipHit},
+    web,
+    windows::{self, WindowHit},
+    Mode,
+};
 use super::selector;
-use crate::bubbles::Bubbles;
+use crate::{bubbles::Bubbles, clipboard::ClipboardState, copy, providers::niri::NiriModel};
+
+/// What the launcher's sources read besides the desktop index, borrowed from
+/// the app for one answer.
+#[derive(Clone, Copy, Debug)]
+pub struct Context<'a> {
+    /// The compositor's windows and workspaces, when known.
+    pub model: Option<&'a NiriModel>,
+    /// The minimised windows.
+    pub bubbles: &'a Bubbles,
+    /// The clipboard's published rows.
+    pub clipboard: &'a ClipboardState,
+    /// Whether the clipboard duty is on in the settings.
+    pub clipboard_on: bool,
+}
+
+#[cfg(test)]
+impl Context<'static> {
+    /// No model, no minimised windows and the clipboard off.
+    pub fn empty() -> Context<'static> {
+        Context {
+            model: None,
+            bubbles: Box::leak(Box::default()),
+            clipboard: Box::leak(Box::default()),
+            clipboard_on: false,
+        }
+    }
+}
 
 /// An application row: the entry and the texts the row shows (the localized
 /// name and generic name when the locale has them).
@@ -55,6 +96,30 @@ pub enum Row {
         app_id: String,
         icon: Option<String>,
     },
+    /// An open window the default search found.
+    Window(WindowHit),
+    /// A switch the default search found by its name.
+    Action(Switch),
+    /// A search mode a `/` query names; choosing it enters the mode.
+    Mode(Mode),
+    /// The web mode's one row: the query the browser will search.
+    Web {
+        query: String,
+    },
+    /// A clipboard entry of the clipboard mode.
+    Clip(ClipHit),
+}
+
+/// What answering again did ([`LauncherState::refresh`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    /// The same rows and the same note.
+    Same,
+    /// The rows or the note changed; the selection is on the row it was on,
+    /// wherever that row is now.
+    Changed,
+    /// The rows changed and the selected row is gone: the first is selected.
+    Lost,
 }
 
 /// What the overlay's rows answer from.
@@ -112,6 +177,17 @@ pub struct LauncherState {
     pub view: ListView,
     /// The group of each prepared entry, built with `prepared`.
     entry_groups: Vec<Group>,
+    /// The search mode a command entered; `None` for the default search.
+    pub mode: Option<Mode>,
+    /// The line the mode shows instead of rows, set with each answer.
+    mode_note: Option<&'static str>,
+    /// The snapshot of the clipboard rows the last answer read: what a
+    /// [`Row::Clip`] is chosen with.
+    pub clip_snapshot: u64,
+    /// The textures the launcher uploaded for the clipboard images' thumbnails,
+    /// by [`Thumb::identity`](crate::clipboard::thumb::Thumb::identity): the
+    /// view draws a thumbnail only once it is here.
+    pub thumbs: HashMap<usize, celestina_paint::PixmapId>,
 }
 
 impl LauncherState {
@@ -133,7 +209,7 @@ impl LauncherState {
             source: Source::Bubbles(bubbles),
             ..LauncherState::default()
         };
-        state.update(&[]);
+        state.refresh_selector();
         state
     }
 
@@ -156,50 +232,146 @@ impl LauncherState {
             return false;
         }
         current.clone_from(bubbles);
-        self.update(&[]);
+        self.refresh_selector();
         true
     }
 
-    /// Replaces the query with `text` and answers it from `index`, the
-    /// selection back on the first row. Returns whether the text changed.
-    pub fn set_query(&mut self, text: &str, index: &[DesktopEntry]) -> bool {
+    /// Answers the selector's query from its own windows, the selection on
+    /// the window it was on ([`selector::relocate`]).
+    fn refresh_selector(&mut self) {
+        let Source::Bubbles(bubbles) = &self.source else {
+            return;
+        };
+        let rows = selector::rows(bubbles, self.query.text());
+        self.selected = selector::relocate(&self.rows, self.selected, &rows);
+        self.rows = rows;
+    }
+
+    /// Replaces the query with `text` and answers it from `index` and `cx`,
+    /// the selection back on the first row. In the launcher's default
+    /// search a command's letter and a space at the start of `text` enter
+    /// that mode instead, and the query becomes what follows them
+    /// ([`search::enter`]). Returns whether the text or the mode changed.
+    pub fn set_query(&mut self, text: &str, index: &[DesktopEntry], cx: &Context<'_>) -> bool {
+        if matches!(self.source, Source::Apps) && self.mode.is_none() {
+            if let Some((mode, rest)) = search::enter(text) {
+                self.enter_mode(mode, rest, index, cx);
+                return true;
+            }
+        }
         if self.query.text() == text {
             return false;
         }
         self.query.set_text(text);
-        self.rows = self.answer(index);
-        self.selected = 0;
-        self.copied = false;
+        self.answer_from_top(index, cx);
         true
     }
 
-    /// Answers the current query from `index` again (a new index arrived,
-    /// or the query changed); the selection stays where it was when it
-    /// still names a row. The selector answers from its own windows and
-    /// keeps the selected window ([`selector::relocate`]).
-    pub fn update(&mut self, index: &[DesktopEntry]) {
+    /// Answers the query again with the selection on the first row.
+    fn answer_from_top(&mut self, index: &[DesktopEntry], cx: &Context<'_>) {
+        self.rows = self.answer(index, cx);
+        self.selected = 0;
+        self.copied = false;
+    }
+
+    /// Enters `mode` with `rest` as its query. The selector has no modes.
+    pub fn enter_mode(&mut self, mode: Mode, rest: &str, index: &[DesktopEntry], cx: &Context<'_>) {
+        if !matches!(self.source, Source::Apps) {
+            return;
+        }
+        self.mode = Some(mode);
+        self.query.set_text(rest);
+        self.answer_from_top(index, cx);
+    }
+
+    /// Leaves the mode: the query becomes its command (`/p`), which lists
+    /// the mode's row again. Returns the command's letter, `None` when no
+    /// mode was open.
+    pub fn leave_mode(&mut self, index: &[DesktopEntry], cx: &Context<'_>) -> Option<char> {
+        let letter = self.mode.take()?.letter();
+        self.query.set_text(&format!("/{letter}"));
+        self.answer_from_top(index, cx);
+        Some(letter)
+    }
+
+    /// Opens the mode `delta` places from the open one, wrapping; the query
+    /// is kept. Nothing outside a mode.
+    pub fn step_mode(&mut self, delta: i32, index: &[DesktopEntry], cx: &Context<'_>) {
+        let Some(at) = self
+            .mode
+            .and_then(|open| Mode::ALL.iter().position(|mode| *mode == open))
+        else {
+            return;
+        };
+        self.mode = Mode::ALL.get(wrapped(at, delta, Mode::ALL.len())).copied();
+        self.answer_from_top(index, cx);
+    }
+
+    /// The one line the area shows instead of rows, when there is one: the
+    /// selector's ([`selector::note`]) or the open mode's.
+    #[must_use]
+    pub fn note(&self) -> Option<&'static str> {
+        match &self.source {
+            Source::Bubbles(bubbles) => selector::note(bubbles),
+            Source::Apps => self.mode.and(self.mode_note),
+        }
+    }
+
+    /// Answers the current query from `index` and `cx` again (a new index
+    /// arrived, or what `cx` lends changed); the selection stays where it
+    /// was when it still names a row. The selector answers from its own
+    /// windows and keeps the selected window ([`selector::relocate`]).
+    pub fn update(&mut self, index: &[DesktopEntry], cx: &Context<'_>) {
+        if self.is_selector() {
+            self.refresh_selector();
+            return;
+        }
         // A new index may keep every id and change what an entry says (a
         // rename, a translation added), so it is prepared again whole.
         self.prepared.clear();
         self.entry_groups.clear();
         let mut fell_back = false;
-        if matches!(self.source, Source::Apps) {
-            self.sync(index);
-            if let Tab::Group(group) = self.tab {
-                if !self.visible_tabs().contains(&Tab::Group(group)) {
-                    self.tab = Tab::All;
-                    fell_back = true;
-                }
+        self.sync(index);
+        if let Tab::Group(group) = self.tab {
+            if !self.visible_tabs().contains(&Tab::Group(group)) {
+                self.tab = Tab::All;
+                fell_back = true;
             }
         }
-        let rows = self.answer(index);
-        self.selected = match self.source {
-            Source::Apps if fell_back => 0,
-            Source::Apps if self.selected < rows.len() => self.selected,
-            Source::Apps => 0,
-            Source::Bubbles(_) => selector::relocate(&self.rows, self.selected, &rows),
+        let rows = self.answer(index, cx);
+        if fell_back || self.selected >= rows.len() {
+            self.selected = 0;
+        }
+        self.rows = rows;
+    }
+
+    /// Answers the current query again because what `cx` lends changed (the
+    /// windows, the minimised windows, the clipboard's rows). The prepared
+    /// index is kept: `index` must be the one last given to
+    /// [`LauncherState::update`]. The selection follows its row
+    /// ([`same_row`]), or goes to the first row when that row is gone. The
+    /// selector has its own windows and answers [`Refresh::Same`].
+    pub fn refresh(&mut self, index: &[DesktopEntry], cx: &Context<'_>) -> Refresh {
+        if self.is_selector() {
+            return Refresh::Same;
+        }
+        let note = self.note();
+        let rows = self.answer(index, cx);
+        if rows == self.rows && note == self.note() {
+            return Refresh::Same;
+        }
+        let kept = match self.rows.get(self.selected) {
+            Some(was) => rows.iter().position(|row| same_row(was, row)),
+            // There was no row to keep.
+            None => Some(0),
         };
         self.rows = rows;
+        self.selected = kept.unwrap_or(0);
+        if kept.is_some() {
+            Refresh::Changed
+        } else {
+            Refresh::Lost
+        }
     }
 
     /// Whether the search or the `/` commands answer the query, not the
@@ -235,28 +407,48 @@ impl LauncherState {
             .unwrap_or(0)
     }
 
-    /// Shows `tab`: the query is emptied and the selection goes to the
-    /// first row.
-    pub fn set_tab(&mut self, tab: Tab, index: &[DesktopEntry]) {
+    /// Shows `tab`: any mode is left, the query is emptied and the
+    /// selection goes to the first row.
+    pub fn set_tab(&mut self, tab: Tab, index: &[DesktopEntry], cx: &Context<'_>) {
         self.tab = tab;
+        self.mode = None;
         self.query.set_text("");
-        self.copied = false;
-        self.rows = self.answer(index);
-        self.selected = 0;
+        self.answer_from_top(index, cx);
     }
 
     /// The rows the current query names.
-    fn answer(&mut self, index: &[DesktopEntry]) -> Vec<Row> {
+    fn answer(&mut self, index: &[DesktopEntry], cx: &Context<'_>) -> Vec<Row> {
         let query = self.query.text().to_owned();
         let query = query.as_str();
         if let Source::Bubbles(bubbles) = &self.source {
             return selector::rows(bubbles, query);
         }
+        self.mode_note = None;
+        if let Some(mode) = self.mode {
+            return self.mode_rows(mode, query, cx);
+        }
         match commands_for(query) {
-            Some(switches) => switches.into_iter().map(Row::Switch).collect(),
+            Some(switches) => search::modes_for(query)
+                .into_iter()
+                .map(Row::Mode)
+                .chain(switches.into_iter().map(Row::Switch))
+                .collect(),
             None => {
                 self.sync(index);
                 let mut rows = self.ranked(index, query);
+                if has_match_chars(query) {
+                    let mut found = windows::hits(cx.model, cx.bubbles, query);
+                    found.retain(|hit| {
+                        plainly_answers(hit.quality, query, &[&hit.title, &hit.app_id])
+                    });
+                    // Cut after the filter: a window that answers plainly
+                    // is not pushed out by four that do not.
+                    found.truncate(windows::MAX_WINDOWS);
+                    let mut named = actions::hits(query, &Switch::name);
+                    named.retain(|hit| plainly_answers(hit.quality, query, &[hit.switch.name()]));
+                    named.truncate(actions::MAX_ACTIONS);
+                    rows = self.merged(rows, found, &named, query);
+                }
                 if let Some(result) = calc::evaluate(query) {
                     // First: the row at the top is the one Enter copies.
                     rows.insert(0, Row::Calc { result });
@@ -264,6 +456,97 @@ impl LauncherState {
                 rows
             }
         }
+    }
+
+    /// The rows of `mode` for `query`, and the note it shows without rows.
+    /// The files and emoji modes have no source yet: only their note.
+    fn mode_rows(&mut self, mode: Mode, query: &str, cx: &Context<'_>) -> Vec<Row> {
+        match mode {
+            Mode::Files => {
+                self.mode_note = Some(copy::LAUNCHER_NOTE_FILES);
+                Vec::new()
+            }
+            Mode::Emoji => {
+                self.mode_note = Some(copy::LAUNCHER_NOTE_EMOJI);
+                Vec::new()
+            }
+            Mode::Web => {
+                if web::url(query).is_none() {
+                    self.mode_note = Some(copy::LAUNCHER_NOTE_WEB);
+                    return Vec::new();
+                }
+                vec![Row::Web {
+                    query: search::bounded(query.trim()),
+                }]
+            }
+            Mode::Clipboard => {
+                let state = cx.clipboard;
+                self.mode_note = if !cx.clipboard_on {
+                    Some(copy::LAUNCHER_NOTE_CLIPBOARD_OFF)
+                } else if state.unavailable().is_some() {
+                    Some(copy::CLIPBOARD_UNAVAILABLE)
+                } else if state.paused() {
+                    Some(copy::LAUNCHER_NOTE_CLIPBOARD_PAUSED)
+                } else if state.rows().is_empty() {
+                    Some(copy::LAUNCHER_NOTE_CLIPBOARD_EMPTY)
+                } else {
+                    None
+                };
+                if self.mode_note.is_some() {
+                    return Vec::new();
+                }
+                self.clip_snapshot = state.snapshot();
+                clip::hits(state.rows(), query)
+                    .into_iter()
+                    .map(Row::Clip)
+                    .collect()
+            }
+        }
+    }
+
+    /// The applications `apps` with the windows `found` and the switches
+    /// `named` among them (design §5.1 of the global search): each is placed
+    /// before the first application whose match tier is strictly lower than
+    /// its own, windows before switches. In the grid they all lead, since
+    /// only leading rows are full-width there.
+    fn merged(
+        &self,
+        apps: Vec<Row>,
+        found: Vec<WindowHit>,
+        named: &[ActionHit],
+        query: &str,
+    ) -> Vec<Row> {
+        let mut extras: Vec<(Match, Row)> = found
+            .into_iter()
+            .map(|hit| (hit.quality, Row::Window(hit)))
+            .chain(
+                named
+                    .iter()
+                    .map(|hit| (hit.quality, Row::Action(hit.switch))),
+            )
+            .collect();
+        if extras.is_empty() {
+            return apps;
+        }
+        let mut rows = Vec::with_capacity(apps.len() + extras.len());
+        if self.view == ListView::Grid {
+            rows.extend(extras.into_iter().map(|(_, row)| row));
+            rows.extend(apps);
+            return rows;
+        }
+        for app in apps {
+            if !extras.is_empty() {
+                let tier = app_tier(&app, query);
+                let (before, after): (Vec<_>, Vec<_>) = extras
+                    .into_iter()
+                    .partition(|(quality, _)| Some(*quality) > tier);
+                rows.extend(before.into_iter().map(|(_, row)| row));
+                extras = after;
+            }
+            rows.push(app);
+        }
+        rows.extend(extras.into_iter().map(|(_, row)| row));
+        rows
     }
 
     /// Prepares `index` again when its length or ids differ from the last
@@ -333,23 +616,26 @@ impl LauncherState {
         listed.into_iter().map(|(_, _, _, i)| i).collect()
     }
 
-    /// The grid line and the column of row `i`: a calculator row is a line
-    /// of one, then the rows run in lines of [`GRID_COLUMNS`].
+    /// The grid line and the column of row `i`: each leading row is a line
+    /// of one, then the applications run in lines of [`GRID_COLUMNS`].
     #[must_use]
     pub fn grid_line(&self, i: usize) -> (usize, usize) {
         let lead = self.grid_lead();
         if i < lead {
-            return (0, 0);
+            return (i, 0);
         }
         let cell = i - lead;
         (lead + cell / GRID_COLUMNS, cell % GRID_COLUMNS)
     }
 
-    /// 1 when the first row is the calculator's, which is a grid line of
-    /// its own, else 0.
+    /// How many rows lead the applications: the calculator's, the windows
+    /// and the switches answered by name. Each is a grid line of its own.
     #[must_use]
     pub fn grid_lead(&self) -> usize {
-        usize::from(matches!(self.rows.first(), Some(Row::Calc { .. })))
+        self.rows
+            .iter()
+            .take_while(|row| !matches!(row, Row::App(_)))
+            .count()
     }
 
     /// Moves the selection through the grid: `dx` cells along the rows,
@@ -368,7 +654,7 @@ impl LauncherState {
             let lines = lead + (count - lead).div_ceil(GRID_COLUMNS);
             let line = wrapped(line, dy, lines);
             at = if line < lead {
-                0
+                line
             } else {
                 let start = lead + (line - lead) * GRID_COLUMNS;
                 let len = (count - start).min(GRID_COLUMNS);
@@ -408,6 +694,74 @@ pub fn wrapped(at: usize, delta: i32, count: usize) -> usize {
     usize::try_from((at + i64::from(delta)).rem_euclid(count)).unwrap_or(0)
 }
 
+/// How well the application of `row` answers `query` by the tiers a window
+/// or a switch is ranked with: the better of its entry and its shown name.
+/// `None` for an application the search found another way (a typo, an
+/// alias), which every window and switch precedes.
+fn app_tier(row: &Row, query: &str) -> Option<Match> {
+    let Row::App(app) = row else {
+        return None;
+    };
+    let by_entry = score(&app.entry, query);
+    if app.name == app.entry.name {
+        return by_entry;
+    }
+    let shown = DesktopEntry {
+        name: app.name.clone(),
+        ..DesktopEntry::default()
+    };
+    by_entry.max(score(&shown, query))
+}
+
+/// Whether `now` is the row `was` after the rows were answered again: the
+/// same window, application or switch, the same clipboard entry (a text by
+/// its preview, an image by its size and thumbnail; its index moves with
+/// the history), or the one row of its kind.
+fn same_row(was: &Row, now: &Row) -> bool {
+    match (was, now) {
+        (Row::App(a), Row::App(b)) => a.entry.id == b.entry.id,
+        (Row::Window(a), Row::Window(b)) => a.id == b.id,
+        (Row::Bubble { window_id: a, .. }, Row::Bubble { window_id: b, .. }) => a == b,
+        (Row::Action(a), Row::Action(b)) | (Row::Switch(a), Row::Switch(b)) => a == b,
+        (Row::Mode(a), Row::Mode(b)) => a == b,
+        (Row::Web { .. }, Row::Web { .. }) | (Row::Calc { .. }, Row::Calc { .. }) => true,
+        (
+            Row::Clip(ClipHit::Text { preview: a, .. }),
+            Row::Clip(ClipHit::Text { preview: b, .. }),
+        ) => a == b,
+        (
+            Row::Clip(ClipHit::Image {
+                bytes: a,
+                thumb: thumb_a,
+                ..
+            }),
+            Row::Clip(ClipHit::Image {
+                bytes: b,
+                thumb: thumb_b,
+                ..
+            }),
+        ) => a == b && thumb_a == thumb_b,
+        _ => false,
+    }
+}
+
+/// The fewest characters a query needs to answer a window or a switch
+/// loosely.
+const LOOSE_MIN_CHARS: usize = 3;
+
+/// Whether a window or a switch found with `quality` belongs in the default
+/// search: a word of it starts with the query, or the query has at least
+/// [`LOOSE_MIN_CHARS`] characters and one of `texts` holds it whole. A
+/// scattered subsequence, which the matcher's loose tier also accepts, would
+/// list a window for almost any letter typed at an application.
+fn plainly_answers(quality: Match, query: &str, texts: &[&str]) -> bool {
+    if quality > Match::Loose {
+        return true;
+    }
+    let query = fold(query.trim());
+    query.chars().count() >= LOOSE_MIN_CHARS && texts.iter().any(|text| fold(text).contains(&query))
+}
+
 /// Whether `query` has anything the search can match.
 fn has_match_chars(query: &str) -> bool {
     query.chars().any(|c| c.is_alphanumeric() || c == '+')
@@ -416,6 +770,18 @@ fn has_match_chars(query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loose_window_or_switch_needs_three_letters_held_whole() {
+        // A word starts with the query: always.
+        assert!(plainly_answers(Match::WordStart, "k", &["kitty"]));
+        // Two letters scattered or even together: not enough.
+        assert!(!plainly_answers(Match::Loose, "tt", &["kitty"]));
+        // Three letters held whole, case and accents folded.
+        assert!(plainly_answers(Match::Loose, "ITT", &["htop", "kitty"]));
+        // Three letters only as a scattered subsequence.
+        assert!(!plainly_answers(Match::Loose, "kty", &["kitty"]));
+    }
 
     fn entry(id: &str, name: &str) -> DesktopEntry {
         DesktopEntry {
@@ -436,6 +802,13 @@ mod tests {
                 Row::Switch(s) => s.command().to_owned(),
                 Row::Calc { result } => format!("={result}"),
                 Row::Bubble { window_id, .. } => window_id.to_string(),
+                Row::Window(hit) => format!("w{}", hit.id),
+                Row::Action(switch) => format!("!{}", switch.command()),
+                Row::Mode(mode) => format!("/{}", mode.letter()),
+                Row::Web { query } => format!("?{query}"),
+                Row::Clip(ClipHit::Text { index, .. } | ClipHit::Image { index, .. }) => {
+                    format!("c{index}")
+                }
             })
             .collect()
     }
@@ -448,8 +821,8 @@ mod tests {
                 .collect(),
             None,
         );
-        state.update(index);
-        state.set_query(text, index);
+        state.update(index, &Context::empty());
+        state.set_query(text, index, &Context::empty());
         state
     }
 
@@ -481,27 +854,30 @@ mod tests {
         let many: Vec<_> = (0..20)
             .map(|i| entry(&format!("t{i:02}"), &format!("Tool {i:02}")))
             .collect();
-        assert_eq!(typed("t", &many, &[]).rows.len(), 20);
+        // (A switch whose name holds the letter answers too: not counted.)
+        let tools = typed("t", &many, &[]);
+        let apps = tools.rows.iter().filter(|r| matches!(r, Row::App(_)));
+        assert_eq!(apps.count(), 20);
         let mut all = typed("", &many, &[]);
-        all.set_tab(Tab::All, &many);
+        all.set_tab(Tab::All, &many, &Context::empty());
         assert_eq!(all.rows.len(), 20);
     }
 
     #[test]
     fn use_score_lifts_an_entry_within_equal_scores_only() {
-        let index = [entry("aa", "Aa"), entry("ab", "Ab"), entry("b", "Bab")];
+        let index = [entry("aa", "Gg"), entry("ab", "Gh"), entry("b", "Hgh")];
         assert_eq!(
-            ids(&typed("a", &index, &[])),
+            ids(&typed("g", &index, &[])),
             ["aa.desktop", "ab.desktop", "b.desktop"]
         );
         // Between two prefix hits, the one used more comes first...
         assert_eq!(
-            ids(&typed("a", &index, &[("ab.desktop", 100)])),
+            ids(&typed("g", &index, &[("ab.desktop", 100)])),
             ["ab.desktop", "aa.desktop", "b.desktop"]
         );
         // ...but use never lifts a weaker match over a stronger one.
         assert_eq!(
-            ids(&typed("a", &index, &[("b.desktop", 900)])),
+            ids(&typed("g", &index, &[("b.desktop", 900)])),
             ["aa.desktop", "ab.desktop", "b.desktop"]
         );
         // With nothing typed, Recent lists the used ones, the most used first.
@@ -532,7 +908,7 @@ mod tests {
         let index = [named];
         let locale = Locale::parse("es_ES.UTF-8");
         let mut state = LauncherState::new(HashMap::new(), locale);
-        state.set_query("archi", &index);
+        state.set_query("archi", &index, &Context::empty());
         let Some(Row::App(row)) = state.rows.first() else {
             panic!("the localized name answers: {:?}", state.rows);
         };
@@ -547,9 +923,9 @@ mod tests {
         let first = [entry("aa", "Aa")];
         let second = [entry("bb", "Bb")];
         let mut state = typed("", &first, &[]);
-        state.set_tab(Tab::All, &first);
+        state.set_tab(Tab::All, &first, &Context::empty());
         assert_eq!(ids(&state), ["aa.desktop"]);
-        state.update(&second);
+        state.update(&second, &Context::empty());
         assert_eq!(ids(&state), ["bb.desktop"]);
     }
 
@@ -559,10 +935,10 @@ mod tests {
         let mut renamed = entry("aa", "Aa");
         renamed.name_l10n = vec![("es".to_owned(), "Zz".to_owned())];
         let mut state = LauncherState::new(HashMap::new(), Locale::parse("es"));
-        state.update(&first);
-        state.set_query("zz", &first);
+        state.update(&first, &Context::empty());
+        state.set_query("zz", &first, &Context::empty());
         assert!(state.rows.is_empty());
-        state.update(std::slice::from_ref(&renamed));
+        state.update(std::slice::from_ref(&renamed), &Context::empty());
         assert_eq!(ids(&state), ["aa.desktop"], "the new name answers");
     }
 
@@ -573,18 +949,22 @@ mod tests {
         assert!(state.rows.is_empty(), "no switch and no application");
         assert_eq!(state.chosen(), None);
         let all = typed("/", &index, &[]);
+        let listed: Vec<Row> = Mode::ALL
+            .map(Row::Mode)
+            .into_iter()
+            .chain(Switch::ALL.map(Row::Switch))
+            .collect();
         assert_eq!(
-            all.rows,
-            Switch::ALL.map(Row::Switch).to_vec(),
-            "a slash lists the switches, never applications"
+            all.rows, listed,
+            "a slash lists the modes and the switches, never applications"
         );
-        assert_eq!(all.chosen(), Some(&Row::Switch(Switch::Notificaciones)));
+        assert_eq!(all.chosen(), Some(&Row::Mode(Mode::Files)));
     }
 
     #[test]
     fn arrows_wrap_within_the_rows() {
-        let index = [entry("a", "Aa"), entry("b", "Ab"), entry("c", "Ac")];
-        let mut state = typed("a", &index, &[]);
+        let index = [entry("a", "Ga"), entry("b", "Gb"), entry("c", "Gc")];
+        let mut state = typed("g", &index, &[]);
         assert_eq!(state.selected, 0);
         state.move_selection(-1);
         assert_eq!(state.selected, 2, "up from the first is the last");
@@ -596,21 +976,21 @@ mod tests {
         state.move_selection(7);
         assert_eq!(state.selected, 0);
         // Typing starts again from the first row; no rows, no selection.
-        state.set_query("ab", &index);
+        state.set_query("gb", &index, &Context::empty());
         assert_eq!(state.selected, 0);
-        state.set_query("zz", &index);
+        state.set_query("zz", &index, &Context::empty());
         state.move_selection(1);
         assert_eq!((state.selected, state.chosen()), (0, None));
     }
 
     #[test]
     fn a_new_index_keeps_a_selection_that_still_names_a_row() {
-        let index = [entry("a", "Aa"), entry("b", "Ab")];
-        let mut state = typed("a", &index, &[]);
+        let index = [entry("a", "Ga"), entry("b", "Gb")];
+        let mut state = typed("g", &index, &[]);
         state.move_selection(1);
-        state.update(&index);
+        state.update(&index, &Context::empty());
         assert_eq!(state.selected, 1);
-        state.update(&index[..1]);
+        state.update(&index[..1], &Context::empty());
         assert_eq!(state.selected, 0);
     }
 
@@ -648,11 +1028,11 @@ mod tests {
             windows: vec![window(1, "/tmp"), window(2, "other")],
             link: crate::bubbles::Link::Live,
         });
-        slashed.set_query("/", &[]);
+        slashed.set_query("/", &[], &Context::empty());
         assert_eq!(ids(&slashed), ["1"]);
         // The desktop index answers nothing in the selector.
         let index = [entry("a", "w4")];
-        slashed.set_query("", &index);
+        slashed.set_query("", &index, &Context::empty());
         assert_eq!(ids(&slashed), ["1", "2"]);
     }
 
@@ -660,9 +1040,9 @@ mod tests {
     fn typing_filters_the_windows_and_selects_the_first_answer() {
         let mut state = LauncherState::selector(live(&[1, 2, 3]));
         state.move_selection(2);
-        assert!(state.set_query("w2", &[]));
+        assert!(state.set_query("w2", &[], &Context::empty()));
         assert_eq!((ids(&state), state.selected), (vec!["2".to_owned()], 0));
-        assert!(state.set_query("zz", &[]));
+        assert!(state.set_query("zz", &[], &Context::empty()));
         assert!(state.rows.is_empty());
         state.move_selection(1);
         assert_eq!((state.selected, state.chosen()), (0, None));
@@ -727,7 +1107,7 @@ mod tests {
     #[test]
     fn the_selector_never_shows_the_calculator_row() {
         let mut state = LauncherState::selector(Bubbles::default());
-        state.set_query("2+2", &[]);
+        state.set_query("2+2", &[], &Context::empty());
         assert!(state.rows.is_empty());
     }
 
@@ -776,7 +1156,7 @@ mod tests {
     fn all_lists_by_folded_name_and_a_group_filters_by_group_of() {
         let index = mixed();
         let mut state = scored(&index, &[]);
-        state.set_tab(Tab::All, &index);
+        state.set_tab(Tab::All, &index, &Context::empty());
         assert_eq!(
             ids(&state),
             [
@@ -786,18 +1166,18 @@ mod tests {
                 "zed.desktop"
             ]
         );
-        state.set_tab(Tab::Group(Group::Development), &index);
+        state.set_tab(Tab::Group(Group::Development), &index, &Context::empty());
         assert_eq!(ids(&state), ["code.desktop", "zed.desktop"]);
-        state.set_tab(Tab::Group(Group::Games), &index);
+        state.set_tab(Tab::Group(Group::Games), &index, &Context::empty());
         assert_eq!(ids(&state), ["chess.desktop"]);
         // Whitespace answers from the tab too; the search ignores it.
-        state.set_query("  ", &index);
+        state.set_query("  ", &index, &Context::empty());
         assert_eq!(ids(&state), ["chess.desktop"]);
         assert!(!state.searching());
-        state.set_query("zed", &index);
+        state.set_query("zed", &index, &Context::empty());
         assert_eq!(ids(&state), ["zed.desktop"]);
         assert!(state.searching());
-        state.set_query("/", &index);
+        state.set_query("/", &index, &Context::empty());
         assert!(state.searching());
     }
 
@@ -821,7 +1201,7 @@ mod tests {
     fn an_empty_index_hides_every_group() {
         let index = mixed();
         let mut state = scored(&index, &[]);
-        state.update(&[]);
+        state.update(&[], &Context::empty());
         assert_eq!(state.visible_tabs(), [Tab::Recent, Tab::All]);
     }
 
@@ -831,7 +1211,7 @@ mod tests {
         let mut state = typed("zed", &index, &[]);
         state.move_selection(0);
         state.copied = true;
-        state.set_tab(Tab::All, &index);
+        state.set_tab(Tab::All, &index, &Context::empty());
         assert_eq!(state.query.text(), "");
         assert_eq!(
             (state.selected, state.copied, state.tab),
@@ -844,11 +1224,11 @@ mod tests {
     fn a_group_that_leaves_the_index_falls_back_to_all() {
         let index = mixed();
         let mut state = scored(&index, &[]);
-        state.set_tab(Tab::Group(Group::Games), &index);
-        state.update(&index);
+        state.set_tab(Tab::Group(Group::Games), &index, &Context::empty());
+        state.update(&index, &Context::empty());
         assert_eq!(state.tab, Tab::Group(Group::Games));
         let without = &index[..1];
-        state.update(without);
+        state.update(without, &Context::empty());
         assert_eq!((state.tab, state.selected), (Tab::All, 0));
         assert_eq!(ids(&state), ["zed.desktop"]);
     }
@@ -858,8 +1238,8 @@ mod tests {
             .map(|i| entry(&format!("t{i:02}"), &format!("T {i:02}")))
             .collect();
         let mut state = LauncherState::new(HashMap::new(), None);
-        state.update(&index);
-        state.set_tab(Tab::All, &index);
+        state.update(&index, &Context::empty());
+        state.set_tab(Tab::All, &index, &Context::empty());
         if calc {
             state.rows.insert(
                 0,
@@ -929,5 +1309,354 @@ mod tests {
         let mut empty = grid(0, false);
         empty.move_grid(1, 1);
         assert_eq!(empty.selected, 0);
+    }
+
+    fn niri_window(
+        id: u64,
+        workspace_id: u64,
+        title: &str,
+        app_id: &str,
+    ) -> crate::providers::niri::Window {
+        crate::providers::niri::Window {
+            id,
+            title: Some(title.to_owned()),
+            app_id: Some(app_id.to_owned()),
+            workspace_id: Some(workspace_id),
+            ..Default::default()
+        }
+    }
+
+    fn model(windows: Vec<crate::providers::niri::Window>) -> NiriModel {
+        NiriModel {
+            workspaces: vec![crate::providers::niri::Workspace {
+                id: 10,
+                idx: 1,
+                name: None,
+                output: None,
+                is_active: false,
+                is_focused: false,
+                columns: 0,
+            }],
+            windows,
+            ..NiriModel::default()
+        }
+    }
+
+    /// The default search of `text` over `index` and the windows of `model`.
+    fn searched(text: &str, index: &[DesktopEntry], model: &NiriModel) -> LauncherState {
+        let cx = Context {
+            model: Some(model),
+            ..Context::empty()
+        };
+        let mut state = LauncherState::new(HashMap::new(), None);
+        state.update(index, &cx);
+        state.set_query(text, index, &cx);
+        state
+    }
+
+    fn clipboard(texts: &[&str]) -> ClipboardState {
+        use crate::clipboard::worker::{ClipboardEvent, Preview, Row as ClipRow};
+        let mut state = ClipboardState::default();
+        state.apply(ClipboardEvent::Changed {
+            rows: texts
+                .iter()
+                .enumerate()
+                .map(|(index, text)| ClipRow {
+                    index,
+                    preview: Preview::Text((*text).to_owned()),
+                })
+                .collect(),
+            total: texts.len(),
+            snapshot: 7,
+        });
+        state
+    }
+
+    #[test]
+    fn windows_follow_an_application_of_the_same_tier() {
+        let index = [entry("kitty", "kitty")];
+        let m = model(vec![
+            niri_window(1, 10, "kitty", "kitty"),
+            niri_window(2, 10, "kitty", "kitty"),
+        ]);
+        let state = searched("kitty", &index, &m);
+        assert_eq!(ids(&state), ["kitty.desktop", "w1", "w2"]);
+    }
+
+    #[test]
+    fn a_window_that_starts_with_the_query_precedes_a_loose_application() {
+        // "pug" is a prefix of the window's title and only a subsequence of
+        // the second application's name.
+        let index = [entry("loose", "Popup Gx"), entry("exact", "Pug")];
+        let m = model(vec![niri_window(5, 10, "Pug walk", "editor")]);
+        let state = searched("pug", &index, &m);
+        assert_eq!(ids(&state), ["exact.desktop", "w5", "loose.desktop"]);
+    }
+
+    #[test]
+    fn five_matching_windows_give_four_rows() {
+        let m = model(
+            (0..5)
+                .map(|i| niri_window(i, 10, &format!("Doc {i}"), "app"))
+                .collect(),
+        );
+        let state = searched("doc", &[], &m);
+        assert_eq!(ids(&state), ["w0", "w1", "w2", "w3"]);
+    }
+
+    #[test]
+    fn a_switch_answers_by_its_name_after_the_windows() {
+        let state = typed("no molestar", &[], &[]);
+        assert_eq!(state.rows, [Row::Action(Switch::NoMolestar)]);
+        let m = model(vec![niri_window(3, 10, "Bandeja de entrada", "mail")]);
+        let both = searched("bandeja", &[], &m);
+        assert_eq!(ids(&both), ["w3", "!/bandeja"]);
+    }
+
+    #[test]
+    fn in_the_grid_windows_and_switches_lead_the_applications() {
+        let index = [entry("exact", "Pug"), entry("loose", "Popup Gx")];
+        let m = model(vec![niri_window(5, 10, "Pug walk", "editor")]);
+        let cx = Context {
+            model: Some(&m),
+            ..Context::empty()
+        };
+        let mut state = LauncherState::new(HashMap::new(), None);
+        state.view = ListView::Grid;
+        state.set_query("pug", &index, &cx);
+        assert_eq!(ids(&state), ["w5", "exact.desktop", "loose.desktop"]);
+        assert_eq!(state.grid_lead(), 1);
+        assert_eq!((state.grid_line(0), state.grid_line(1)), ((0, 0), (1, 0)));
+    }
+
+    #[test]
+    fn a_slash_and_a_letter_list_the_mode_then_the_switches_that_start_so() {
+        assert_eq!(
+            typed("/b", &[], &[]).rows,
+            [Row::Mode(Mode::Files), Row::Switch(Switch::Bandeja)]
+        );
+        assert_eq!(typed("/B", &[], &[]).rows.len(), 2, "the letter folds");
+    }
+
+    #[test]
+    fn a_command_and_a_space_enter_the_mode_and_leaving_gives_the_command_back() {
+        let cx = Context::empty();
+        let mut state = typed("/p cargo", &[], &[]);
+        assert_eq!(state.mode, Some(Mode::Clipboard));
+        assert_eq!(state.query.text(), "cargo");
+        // Inside a mode a command is text like any other.
+        state.set_query("/n x", &[], &cx);
+        assert_eq!(
+            (state.mode, state.query.text()),
+            (Some(Mode::Clipboard), "/n x")
+        );
+        assert_eq!(state.leave_mode(&[], &cx), Some('p'));
+        assert_eq!((state.mode, state.query.text()), (None, "/p"));
+        assert_eq!(state.rows, [Row::Mode(Mode::Clipboard)]);
+        assert_eq!(state.leave_mode(&[], &cx), None);
+        // An upper-case letter and a pasted rest enter too.
+        let pasted = typed("/B informe final", &[], &[]);
+        assert_eq!(
+            (pasted.mode, pasted.query.text()),
+            (Some(Mode::Files), "informe final")
+        );
+        // A tab leaves the mode.
+        let mut tabbed = typed("/n rust", &[], &[]);
+        tabbed.set_tab(Tab::All, &[], &cx);
+        assert_eq!((tabbed.mode, tabbed.query.text()), (None, ""));
+    }
+
+    #[test]
+    fn stepping_the_mode_keeps_the_query_and_wraps() {
+        let cx = Context::empty();
+        let mut state = typed("/p cargo", &[], &[]);
+        state.step_mode(1, &[], &cx);
+        assert_eq!(
+            (state.mode, state.query.text()),
+            (Some(Mode::Emoji), "cargo")
+        );
+        state.step_mode(1, &[], &cx);
+        assert_eq!(state.mode, Some(Mode::Files), "the last wraps to the first");
+        state.step_mode(-1, &[], &cx);
+        assert_eq!(state.mode, Some(Mode::Emoji));
+        let mut none = typed("cargo", &[], &[]);
+        none.step_mode(1, &[], &cx);
+        assert_eq!(none.mode, None);
+    }
+
+    #[test]
+    fn the_selector_never_enters_a_mode() {
+        let cx = Context::empty();
+        let mut state = LauncherState::selector(live(&[1]));
+        assert!(state.set_query("/b ", &[], &cx));
+        assert_eq!((state.mode, state.query.text()), (None, "/b "));
+        state.enter_mode(Mode::Files, "", &[], &cx);
+        assert_eq!(state.mode, None);
+    }
+
+    #[test]
+    fn the_web_mode_has_one_row_once_something_is_typed() {
+        let cx = Context::empty();
+        let mut state = typed("/n ", &[], &[]);
+        assert!(state.rows.is_empty());
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_WEB));
+        state.set_query(" rust lifetimes ", &[], &cx);
+        assert_eq!(
+            state.rows,
+            [Row::Web {
+                query: "rust lifetimes".to_owned()
+            }]
+        );
+        assert_eq!(state.note(), None);
+    }
+
+    #[test]
+    fn the_clipboard_mode_says_why_it_has_no_rows() {
+        let filled = clipboard(&["cargo build", "other"]);
+        let off = Context {
+            clipboard: &filled,
+            ..Context::empty()
+        };
+        let mut state = LauncherState::new(HashMap::new(), None);
+        state.set_query("/p ", &[], &off);
+        assert!(state.rows.is_empty(), "the duty is off: nothing is shown");
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_CLIPBOARD_OFF));
+
+        let on = Context {
+            clipboard_on: true,
+            ..off
+        };
+        state.update(&[], &on);
+        assert_eq!(ids(&state), ["c0", "c1"]);
+        assert_eq!((state.note(), state.clip_snapshot), (None, 7));
+        state.set_query("CARGO", &[], &on);
+        assert_eq!(ids(&state), ["c0"]);
+        state.set_query("absent", &[], &on);
+        assert_eq!((state.rows.len(), state.note()), (0, None));
+
+        let mut paused = filled.clone();
+        paused.apply(crate::clipboard::worker::ClipboardEvent::Paused(true));
+        state.update(
+            &[],
+            &Context {
+                clipboard: &paused,
+                ..on
+            },
+        );
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_CLIPBOARD_PAUSED));
+        assert!(state.rows.is_empty());
+
+        let empty = ClipboardState::default();
+        state.update(
+            &[],
+            &Context {
+                clipboard: &empty,
+                ..on
+            },
+        );
+        assert_eq!(state.note(), Some(copy::LAUNCHER_NOTE_CLIPBOARD_EMPTY));
+    }
+
+    #[test]
+    fn the_files_and_emoji_modes_show_their_note_and_no_rows() {
+        let files = typed("/b informe", &[entry("informe", "Informe")], &[]);
+        assert!(files.rows.is_empty());
+        assert_eq!(files.note(), Some(copy::LAUNCHER_NOTE_FILES));
+        let emoji = typed("/e sol", &[], &[]);
+        assert!(emoji.rows.is_empty());
+        assert_eq!(emoji.note(), Some(copy::LAUNCHER_NOTE_EMOJI));
+        // Outside a mode there is no note.
+        assert_eq!(typed("zzz", &[], &[]).note(), None);
+    }
+
+    #[test]
+    fn the_windows_are_cut_to_four_after_the_scattered_ones_are_dropped() {
+        // Four titles hold "pug" only as scattered letters, then one holds
+        // it whole inside a word: only that one belongs in the search.
+        let mut windows: Vec<_> = (0..4)
+            .map(|i| niri_window(i, 10, &format!("apxuxg {i}"), "app"))
+            .collect();
+        windows.push(niri_window(9, 10, "xpugx", "app"));
+        let state = searched("pug", &[], &model(windows));
+        assert_eq!(ids(&state), ["w9"]);
+        // Six that answer plainly are still cut to four.
+        let many = model(
+            (0..6)
+                .map(|i| niri_window(i, 10, &format!("xpugx {i}"), "app"))
+                .collect(),
+        );
+        assert_eq!(searched("pug", &[], &many).rows.len(), windows::MAX_WINDOWS);
+        // Three switch names start with "n" or have a word that does; two
+        // are listed.
+        let named = typed("o", &[], &[]);
+        assert!(named.rows.is_empty(), "no switch has a word starting so");
+        let named = typed("n", &[], &[]);
+        assert_eq!(named.rows.len(), actions::MAX_ACTIONS);
+    }
+
+    #[test]
+    fn a_refresh_keeps_the_selection_on_its_row() {
+        // A window row appears above the selected application.
+        let index = [entry("walker", "Pug walker")];
+        let none = model(Vec::new());
+        let mut state = searched("pug", &index, &none);
+        assert_eq!(ids(&state), ["walker.desktop"]);
+        let with = model(vec![niri_window(3, 10, "Pug", "app")]);
+        let cx = Context {
+            model: Some(&with),
+            ..Context::empty()
+        };
+        let outcome = state.refresh(&index, &cx);
+        assert_eq!(ids(&state), ["w3", "walker.desktop"]);
+        assert_eq!((state.selected, outcome), (1, Refresh::Changed));
+        // The same again changes nothing.
+        assert_eq!(state.refresh(&index, &cx), Refresh::Same);
+        // The selected window goes: the first row, and the caller is told.
+        state.selected = 0;
+        assert_eq!(state.refresh(&index, &Context::empty()), Refresh::Lost);
+        assert_eq!(
+            (ids(&state), state.selected),
+            (vec!["walker.desktop".to_owned()], 0)
+        );
+
+        // The clipboard mode: a new entry on top moves the selected one down.
+        let before = clipboard(&["first", "second"]);
+        let on = Context {
+            clipboard: &before,
+            clipboard_on: true,
+            ..Context::empty()
+        };
+        let mut clips = LauncherState::new(HashMap::new(), None);
+        clips.set_query("/p ", &[], &on);
+        clips.move_selection(1);
+        let after = clipboard(&["zero", "first", "second"]);
+        let outcome = clips.refresh(
+            &[],
+            &Context {
+                clipboard: &after,
+                ..on
+            },
+        );
+        assert_eq!((clips.selected, outcome), (2, Refresh::Changed));
+        assert!(matches!(
+            clips.chosen(),
+            Some(Row::Clip(ClipHit::Text { index: 2, preview })) if preview == "second"
+        ));
+    }
+
+    #[test]
+    fn a_refresh_answers_again_without_preparing_the_index_again() {
+        let first = [entry("aa", "Gg")];
+        let mut renamed = entry("aa", "Gg");
+        renamed.name = "Hh".to_owned();
+        let cx = Context::empty();
+        let mut state = typed("g", &first, &[]);
+        assert_eq!(ids(&state), ["aa.desktop"]);
+        // The same ids: the prepared names stay, so the old name answers.
+        state.refresh(std::slice::from_ref(&renamed), &cx);
+        assert_eq!(ids(&state), ["aa.desktop"]);
+        // A new index is prepared whole.
+        state.update(std::slice::from_ref(&renamed), &cx);
+        assert!(state.rows.is_empty());
     }
 }

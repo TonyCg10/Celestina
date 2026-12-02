@@ -1,0 +1,39 @@
+# CEL-I-029 exact change inventory
+
+Base revision	6d5a7ee39b1b1f3b3d37588f688ccf143f11a758
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-029-launcher-modes.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-029.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/launcher/commands.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/launcher/search/actions.rs
+Pathspec	celestina/src/launcher/search/windows.rs
+Pathspec	celestina/src/launcher/spawn.rs
+Pathspec	celestina/src/launcher/state.rs
+Pathspec	celestina/src/launcher/view.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	135e5c0eb3ade1a9ea0354c311200aa909d3134729172808350cc1ef433fe0ba	celestina/Cargo.lock
+1	1	887806bfa2bc043640bfa9a1a26be0b589076efd31318fe210b62f33e4bda313	celestina/Cargo.toml
+36	0	9a5b4bf725c09c48b2803e5a1b5a82cd9041189788e5e2c4a1eba1fefd247efa	celestina/VALIDATION.md
+90	0	a21420faf5a31ba4b9bd0f1eae15198798600734e28cf62618d41e75faabba3b	celestina/docs/evidence/2026-12-01-cel-i-029-launcher-modes.md
+39	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-029.numstat.tsv
+1	0	74b2ab13963d7509a527b94a324538574a8f874a0e75e6e81bc3ca20ca698430	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+165	6	bd90ef8e3c1289912566eb0b2164a65c6ac71be33de29797e918ab576d30de57	celestina/src/app.rs
+88	0	96a07192debdaca99e0ce8500eb2f1691f6e30de22cf12f7115664a3b2c679b7	celestina/src/copy.rs
+13	0	f886d224358638280495e1a571daafed46699033f4872de9fcf455a23e86ad8e	celestina/src/launcher/commands.rs
+1242	160	13bb3ac33ae6a71227ab17d92450e2bde30b58f2b5c31ba52d7fc8a0119f5b26	celestina/src/launcher/mod.rs
+7	6	270f67e3594020dde2615543ba91ea8254ecbf8281c4a26daeb6b6b91e19207d	celestina/src/launcher/search/actions.rs
+7	6	5dfad1921ddc0db242fc0f98e2154f6c3d5c0e8d1c11502c3b96994a5f8cd045	celestina/src/launcher/search/windows.rs
+36	2	090858923c0199d4da147e87e9f4bde2e5797319f2aab62fd629a72ec2023f8b	celestina/src/launcher/spawn.rs
+815	86	44b70583276dc5c57e1399097e56094ec2d4e864bbe433f0e3d8cb466cf08d07	celestina/src/launcher/state.rs
+649	100	47660cd65ee3ff70333ba61b5e57e33d71f3a87dd385ae14dec07ad806ad1dba	celestina/src/launcher/view.rs
+1	0	76c0a4ec6e6f7722fd514d8626822d8dbc84dc4cf1eee88d3f4b0bdec3aa7c7d	docs/version-history.tsv

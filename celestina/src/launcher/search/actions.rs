@@ -6,7 +6,7 @@ use celestina_shell::launcher::{score, Match};
 use super::bounded;
 use crate::launcher::commands::Switch;
 
-/// The most switches the default search lists.
+/// The most switches the default search lists; its caller cuts to it.
 pub const MAX_ACTIONS: usize = 2;
 
 /// A switch that answers a query by its name.
@@ -16,8 +16,9 @@ pub struct ActionHit {
     pub quality: Match,
 }
 
-/// The switches whose name `query` matches, best first and at most
-/// [`MAX_ACTIONS`]; none for a blank query. The caller passes the names
+/// Every switch whose name `query` matches, best first (the caller filters
+/// them and keeps [`MAX_ACTIONS`]); none for a blank query. The caller
+/// passes the names
 /// (the product copy), so this module holds no text.
 #[must_use]
 pub fn hits(query: &str, name: &dyn Fn(Switch) -> &'static str) -> Vec<ActionHit> {
@@ -38,7 +39,6 @@ pub fn hits(query: &str, name: &dyn Fn(Switch) -> &'static str) -> Vec<ActionHit
         .collect();
     // Stable: equal tiers keep the switches' own order.
     found.sort_by_key(|hit| std::cmp::Reverse(hit.quality));
-    found.truncate(MAX_ACTIONS);
     found
 }
 
@@ -73,8 +73,9 @@ mod tests {
     }
 
     #[test]
-    fn at_most_two_answer_and_a_blank_query_none() {
-        assert_eq!(hits("t", &name).len(), MAX_ACTIONS);
+    fn every_switch_that_matches_answers_and_a_blank_query_none() {
+        // The caller cuts to `MAX_ACTIONS` after its own filter.
+        assert!(hits("t", &name).len() > MAX_ACTIONS);
         assert!(hits("", &name).is_empty());
         assert!(hits("   ", &name).is_empty());
         assert!(hits(&"t".repeat(10_000), &name).is_empty());
