@@ -150,6 +150,12 @@ cuprita-core = { path = "../celestina-rs/crates/cuprita-core", default-features 
 # the shell's own loop (the handle `celestina_wayland::run` gives its setup);
 # the version is the one `celestina-wayland` already resolves.
 calloop = "0.14"
+# CEL-I-030: the launcher's files mode walks the home directory once, on its
+# own worker, and the walk is hostile input: `walkdir` gives the bounded depth,
+# the refusal to follow symbolic links and the per-directory pruning without a
+# hand-written recursion. Already in the lockfile through
+# `notify-debouncer-full`, at this version; no new crate is compiled.
+walkdir = "2.5.0"
 
 # The smoke's media phase (`scripts/smoke.sh`) owns a player on its private
 # bus with this; it adds no dependency (zbus is the shell's own) and is not

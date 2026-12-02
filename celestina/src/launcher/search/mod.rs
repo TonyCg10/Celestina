@@ -5,6 +5,9 @@
 
 pub mod actions;
 pub mod clip;
+pub mod emoji;
+pub mod emoji_es;
+pub mod files;
 pub mod web;
 pub mod windows;
 

@@ -1,0 +1,25 @@
+# CEL-I-030 exact change inventory
+
+Base revision	a2adf6b4072eae120acc5437fff473ce1665505f
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-030-files-and-emoji.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-030.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/launcher/search/emoji.rs
+Pathspec	celestina/src/launcher/search/emoji_es.rs
+Pathspec	celestina/src/launcher/search/files.rs
+Pathspec	celestina/src/launcher/search/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	8d563d8a2402e2344cdcee50d88027010b96c80bab39cfb08fd20f7c883c0db8	celestina/Cargo.lock
+6	0	2ec35b238d0e559ec682d7d0123024990f03b0a624d527b0d8cb39269a63c296	celestina/Cargo.toml
+53	0	990fd61c296f99faf96ed52e1e91743b9a50e43a2f57cb77d5201f02eba6f9a4	celestina/docs/evidence/2026-12-01-cel-i-030-files-and-emoji.md
+25	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-030.numstat.tsv
+1	0	1894c499a5871e120439cbfe8a6ccf7324b9f167021e31082ccc191b97b58257	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+97	0	d09380eded4a2c4cfcda420e1236bd9a8442976939a0a16fb87df84aaa5d1484	celestina/src/launcher/search/emoji.rs
+1587	0	3b7202e6e1a2034b2707fd06cba64888d0057c1a7f4d2437ff873e101a329394	celestina/src/launcher/search/emoji_es.rs
+964	0	0fd5894ddac49d7fa75327ccaae0500dcba2293a4fb32d5a0a233440f819ea2f	celestina/src/launcher/search/files.rs
+3	0	3ab2c793d340e27f0db28f385dfceb7ca48f38ed76d6d2d0c2328f7bedf9f506	celestina/src/launcher/search/mod.rs
