@@ -79,5 +79,6 @@ tracks.
 | CEL-TRACKS-DOCS-21 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-21.numstat.tsv) | 6 files, +501/-0 | Add the Now Bar design the author approved by preview on 2026-11-30 and the CEL-D-035 and CEL-D-036 plans | [evidence](../../evidence/2026-11-30-cel-tracks-docs-21.md) | None |
 | CEL-TRACKS-DOCS-25 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-25.numstat.tsv) | 5 files, +402/-0 | Add the global search design the author approved by preview on 2026-12-01 and the plan of CEL-I-028 to CEL-I-031 | [evidence](../../evidence/2026-12-01-cel-tracks-docs-25.md) | None |
 | CEL-TRACKS-DOCS-22 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-22.numstat.tsv) | 4 files, +167/-0 | Add the CEL-I-032 plan for the capture menu whose preview the author chose on 2026-12-01 | [evidence](../../evidence/2026-12-01-cel-tracks-docs-22.md) | None |
+| CEL-TRACKS-DOCS-24 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-24.numstat.tsv) | 5 files, +573/-0 | Add the network and Bluetooth sheets design the author approved by preview on 2026-12-01 and its plan | [evidence](../../evidence/2026-12-01-cel-tracks-docs-24.md) | None |
 
 This plan records intent; it grants no authority.
