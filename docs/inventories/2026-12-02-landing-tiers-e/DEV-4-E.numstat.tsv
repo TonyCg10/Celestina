@@ -1,0 +1,33 @@
+# DEV-4-E exact change inventory
+
+Base revision	ffe6ca3d3f7d5fd21096f111b259101d3775e5b2
+Pathspec	.github/workflows/contracts.yml
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-02-landing-tiers-e.md
+Pathspec	docs/inventories/2026-12-02-landing-tiers-e/DEV-4-E.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-landing-tiers-e.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/followup-verify.sh
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-followup-verify.sh
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	f852d4ba81d9ea62ac8219a4865827224a8f7c8817f3eb9f7de969d3671d7cda	.github/workflows/contracts.yml
+4	3	c93ae58146158c781f62110ff0c7cf35d3c0fb78534650df51bdc545e65f6be6	ROADMAP.md
+7	5	7b2d972af34a9b74e796502d53d7433b3140fd9c5d1372ffbb26897bc0215e40	STATUS.md
+104	3	bee60b414756a5bb0d306477b718889719c2922189dc9e85e27144c6b6c3f2d2	docs/contracts/landing.md
+96	0	d3b3706214671f2521f715ac585eb444750c31f0dab573c20bd85ad4416b1552	docs/evidence/2026-12-02-landing-tiers-e.md
+33	0	self	docs/inventories/2026-12-02-landing-tiers-e/DEV-4-E.numstat.tsv
+72	0	b1cbe1cefa1cce850fa84bf5832f518e14895b8231c3788a0261836c924ef5b7	docs/plans/archive/2026-12-02-landing-tiers-e.md
+37	7	0fe54d7cd62f6ce19880081431c45f22b9a85f64cbe7fb71a1e7cee7ed94fc1b	docs/standards/verification.md
+297	0	54af9f3edc4bdea4179faf1f0e30de8ad5e59a9b5a1859d9d77b5b2981321a87	scripts/followup-verify.sh
+236	1	2c8eb11d22ea3bb3f9741f5fbba8b1c4ffc95bd2e0dd4e778b8d025e8c3b2aec	scripts/land-unit.py
+96	0	88bb64c17705c8ce42f8977161d6a50dccc258410cb1fa3882ea79d2a906bb26	scripts/landing.py
+420	0	64c75fa6a5cbd84c34e63f68094a5870700767ebf9ac9eff0bc777c3578b6e77	scripts/test-followup-verify.sh
+243	0	88162f271ce87b8b692c9bdee105cfaf26b89733d359f118a9ebe28d5d626be5	scripts/test-land-unit.py

@@ -223,6 +223,8 @@ python3 scripts/land-unit.py unit/celestina/CEL-I-004 --kind milestone --smoke o
 python3 scripts/land-unit.py unit/celestina/CEL-I-031 --kind bug --tier medium
 python3 scripts/land-unit.py --continue
 python3 scripts/land-unit.py --abort
+python3 scripts/land-unit.py --followup
+python3 scripts/land-unit.py --followup-ack 1a2b3c4d5e6f
 ```
 
 `--kind` is `bug`, `milestone`, `release` or `maintenance`. The subject is
@@ -231,7 +233,9 @@ python3 scripts/land-unit.py --abort
 summary, so the subject and the history row agree as the version contract
 requires. `--continue` and `--abort` take no branch, `--kind`, `--summary`,
 `--accept-red-ci`, `--smoke` or `--tier`; a resumed landing keeps the phases
-and the tier it started with.
+and the tier it started with. `--followup` and `--followup-ack SHA` (see
+[The follow-up verification](#the-follow-up-verification)) take none of them
+either, nor `--continue` or `--abort`.
 
 The landing's tier (documents, small, medium, large or critical) is computed
 from the unit's own diff, as
@@ -271,7 +275,9 @@ same phase does not claim whole.
 The tool prints `land-unit: <step>` as each step starts, and exits 0 when the
 unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
 
-1. **`preflight`.** Stops when the landing worktree already exists, when the
+1. **`preflight`.** First prints the follow-up results the author has not
+   dealt with (see [The follow-up verification](#the-follow-up-verification)),
+   which never stop the landing. Stops when the landing worktree already exists, when the
    canonical checkout is not a clean `main` (the message lists the
    `git status --porcelain` lines), when local `main` has commits that are not
    on `origin/main` after `git fetch origin main`, when the latest GitHub
@@ -489,7 +495,9 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
     deploying verified bytes again changes nothing. A
     project leaves the pending list in the state file once both passed. A
     non-zero exit stops the landing at `deploy`: the unit is on `main`, and
-    `--continue` deploys the projects still pending.
+    `--continue` deploys the projects still pending. Once every project is
+    deployed, a landing that left the shell verified below the critical tier
+    requests the follow-up verification of the sealed commit.
 12. **`prune`.** With every affected project deployed and checked, the tool
     runs `scripts/build_trees.py`'s prune over the canonical checkout with the
     sealed commit's registry: the Cargo debug profiles of every build tree of
@@ -515,6 +523,99 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
 The sealed commit is derived, never rebased: every retry recomputes the
 version, the build decision and the inventory against the parent the commit
 will have.
+
+### The follow-up verification
+
+A landing below the critical tier verifies the shell only as far as its tier
+needs, so after it `land-unit.py` asks for a full verification of the new
+`main` in the background. It asks only when the shell (a project of
+`SMOKE_PHASES` in `scripts/landing.py`) was among the projects `build_if_stale`
+checked and its verify scope then records a tier below `critical`, and only
+after the `deploy` step passed: never before the push, never under the
+documents tier, never on `--abort`.
+
+- **The request.** The tool writes the sealed commit to `requested` in the
+  state directory, `$XDG_STATE_HOME/celestina/followup/`
+  (`~/.local/state/celestina/followup/` by default; `CELESTINA_FOLLOWUP_DIR`
+  overrides it), and starts the script from the canonical checkout:
+  `systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle
+  --unit=celestina-followup-<first 12 characters of the sha>
+  --setenv=CELESTINA_FOLLOWUP_DIR=<dir> --setenv=CELESTINA_FOLLOWUP_TREE=<tree>
+  <canonical>/scripts/followup-verify.sh`. The two `--setenv` always carry the
+  resolved paths, because the user manager does not inherit the landing's
+  environment. It prints `land-unit: requested a full verification of main
+  <sha> in the background; land-unit.py --followup shows its state`. When the
+  request cannot be written, or `systemd-run` is missing or fails, it prints
+  a warning with the exact command to run, and the landing still exits 0.
+  `CELESTINA_FOLLOWUP_LAUNCH` replaces the `systemd-run` prefix, and only
+  while `CELESTINA_FOLLOWUP_DIR` names a directory other than the default:
+  fixtures use it.
+- **The run.** `scripts/followup-verify.sh` takes the state directory's
+  `lock` with `flock -n`, or exits 0 and leaves the request to the run that
+  holds it, which reads `requested` again before it ends; a burst of
+  landings therefore verifies only the newest `main`, and an older request
+  gets no result. Only the script's own shell holds the lock: every command
+  it starts runs with the descriptor closed, as `celestina/scripts/nest-run.sh`
+  does for the nest lock, so no survivor of a smoke can keep it. A refusal
+  comes first when the script runs from a session worktree. It works in a
+  persistent detached worktree, `<parent>/CELESTINA.followup/`
+  (`CELESTINA_FOLLOWUP_TREE` overrides it), added with
+  `git worktree add --force --detach` and moved with
+  `git checkout --detach --force` afterwards. That registers the tree in the
+  canonical checkout's repository; it is never a session worktree, whose
+  marker the artifact runner refuses. When the tree has no `celestina/target`,
+  the script copies the canonical one with `cp -a --reflink=always` to
+  `target.partial` and renames it, and builds cold when that fails, saying so
+  in the log. It runs `production_artifact.py run-build celestina`, waits
+  while a `land-unit.py` runs (`pgrep -f scripts/land-unit.py`, every 20
+  seconds, at most 6 hours, then `inconclusive`), and skips the commit
+  without a result when a newer request replaced it meanwhile. It then
+  checks the smoke's environment (`niri` on `PATH`, the socket of
+  `WAYLAND_DISPLAY` under `XDG_RUNTIME_DIR`) and runs `run-verification
+  celestina` with `CELESTINA_VERIFY_TIER=critical` and an empty
+  `CELESTINA_SMOKE_ONLY`. The nest opens as a window in the live session. A
+  landing that starts after the follow-up's smoke began waits for the nest
+  lock like any other smoke (up to 1800 seconds, then status 69 stops it).
+  It never deploys, never runs `complete-production.sh`, never activates and
+  never writes the author's prefix or the canonical checkout's files.
+- **Telling it apart from a landing.** The script runs the artifact runner
+  by the tree's absolute path, so its command lines read
+  `python3 <parent>/CELESTINA.followup/scripts/production_artifact.py ...`.
+  A tool that checks whether a landing runs matches `scripts/land-unit.py`,
+  or the canonical checkout's `scripts/production_artifact.py`; the follow-up
+  shows `CELESTINA.followup` in its command lines and matches neither.
+- **The result.** A step that fails runs once more, and a second failure is
+  `failed`. A missing environment, a missing tool (exit 127), the nest
+  lock's timeout (exit 69) or its lost holder (exit 70), or a signal, the
+  runner's or its entry's, is `inconclusive` and does not run again. The
+  script writes `<sha>.result` with `status = "ok" | "failed" |
+  "inconclusive"`, `reason` (why, such as `run-verification failed twice
+  (last exit 1)` or `WAYLAND_DISPLAY is empty`; empty when `ok`), `log` (the
+  path of `<sha>.log`, which holds the output), `step` (`run-build`,
+  `run-verification`, `environment`, `wait`, `worktree` or `interrupted`;
+  empty when `ok`) and `finished` (UTC). A result that cannot be written
+  stops the run with status 1, so the same commit is never verified in a
+  loop. Results, logs and `acknowledged` are never removed.
+- **The cache.** After each run, a `celestina/target` in the tree over
+  80 GiB (`du -sk`) is removed whole, and the next run copies the canonical
+  one again. `scripts/build_trees.py trim-session-target` is not used: it
+  empties the profiles and keeps the target, so the next run would build
+  cold instead of copying.
+- **The report.** `preflight` prints, for each `failed` result not listed in
+  `acknowledged`, `land-unit: main <sha> failed its full verification at
+  <step>: open a corrective unit (log <path>); land-unit.py --followup-ack
+  <sha> once it exists`, and for an `inconclusive` result of the commit
+  still requested a line with its reason and how to try again; an older
+  inconclusive result is not printed. When `requested` names a commit with
+  no result and no run holds the lock (the run was killed outright, or its
+  launch never started), it prints `land-unit: main <sha> was requested for
+  a full verification that never finished; starting it again` and launches
+  it as after `deploy`. None of this stops the landing.
+  `land-unit.py --followup` prints the requested commit, whether a run holds
+  the lock (it probes the lock), every result, and restarts a request that
+  never finished in the same way; `--followup-ack SHA` (the full sha or a
+  unique prefix of at least seven characters of a commit with a result)
+  appends it to `acknowledged`.
 
 ## Hot files
 

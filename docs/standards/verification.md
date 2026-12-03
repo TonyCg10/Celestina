@@ -200,13 +200,13 @@ not seen. The checks drop the environment variables that change the
 compiler, its flags, the profile, the target, the test runner or the clippy
 configuration, but the worktree's own `.cargo/config.toml`, which
 `scripts/worktree.sh` writes, is read and is not in the digest. The stamp is a local file, trusted as the artifact manifest is:
-anything that can write the state directory can forge one. No background
-verification covers these limits yet: unit DEV-4-E of the landing tiers adds
-a full verification of the new `main` after every landing below critical.
-Until it lands, a stamped small landing's artifact records
-`lint=stamp:<digest>`, so the next landing whose tier needs more (medium and
-above) verifies again with clippy and the tests in release, and the
-`celestina` CI workflow runs the three checks on `main`.
+anything that can write the state directory can forge one. The follow-up
+verification covers these limits after the fact: every landing that leaves
+the shell verified below critical asks for a full verification of the new
+`main` in the background (below). A stamped small landing's artifact also
+records `lint=stamp:<digest>`, so the next landing whose tier needs more
+(medium and above) verifies again with clippy and the tests in release, and
+the `celestina` CI workflow runs the three checks on `main`.
 
 Only the shell's verification reads the tier; every other affected project
 runs its own verification as before, except under the documents tier, which
@@ -215,6 +215,36 @@ artifact, and a later landing whose tier needs more verifies again. The
 manifest still says `verified` after a partial verification, so a
 `complete-production.sh` run by hand accepts it; only `land-unit.py` reads
 the difference.
+
+### The follow-up verification
+
+Once a landing whose shell verification ran below the critical tier is pushed
+and deployed, `land-unit.py` writes the landed commit to `requested` in
+`$XDG_STATE_HOME/celestina/followup/` and starts
+`scripts/followup-verify.sh` with
+`systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle`. The script
+builds and verifies that commit at the critical tier (the full smoke, clippy
+and the tests in release, the artifact tool's tests) in its own persistent
+worktree, `<parent>/CELESTINA.followup/`, and never deploys. It waits while
+a landing runs before its smoke; a landing that starts after that smoke began
+waits for the nest lock as for any other smoke. The nest opens as a window in
+the live session. A burst of landings verifies only the newest `main`. A step
+that fails runs once more; a second failure is `failed`. A missing
+environment (`niri` not on `PATH`, no Wayland socket), a missing tool, the
+nest lock's timeout or lost holder, or a signal is `inconclusive`, which
+proves nothing either way. Each result names its reason.
+
+The next landing's `preflight` prints every `failed` result not yet
+acknowledged, and the landing goes on. A failure means `main` is broken in a
+way the partial verification did not see: open a corrective unit, then run
+`land-unit.py --followup-ack <sha>`. A request whose run died without a
+result is started again by the next `preflight` or `land-unit.py
+--followup`, which also prints the state. The tree's `celestina/target`
+costs up to a second shell cache: a target over 80 GiB is removed after the
+run and copied again (by reflink) on the next. The contract is in
+[the landing contract](../contracts/landing.md#the-follow-up-verification).
+Between a landing and its follow-up result, `main` and the installed shell
+carry bytes that only the partial verification checked.
 
 ## Review rounds
 

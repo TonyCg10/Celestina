@@ -410,7 +410,7 @@ builds them.
 The plan, opened and closed in the same commit, is
 [the archived plan](docs/plans/archive/2026-12-02-greeter-registration.md).
 
-## DEV-4 — Land at the cost of the change (open 2026-12-02)
+## DEV-4 — Land at the cost of the change (closed 2026-12-03)
 
 The landing picks a tier from the unit's diff (documents, small, medium,
 large, critical) and verifies the shell only as far as that tier needs; a
@@ -422,13 +422,14 @@ reads.
 - [x] The tier, the verify scope, `--tier` and the norms (`DEV-4-B`).
 - [x] The smoke phases a medium or large unit's paths reach (`DEV-4-C`).
 - [x] The session stamp that lets a small unit skip clippy and the tests (`DEV-4-D`).
-- [ ] The background full verification and the after measurements (`DEV-4-E`).
+- [x] The background full verification and the after measurements (`DEV-4-E`).
 
 Each unit's plan is opened and closed in its commit:
 [DEV-4-A](docs/plans/archive/2026-12-02-landing-tiers.md),
 [DEV-4-B](docs/plans/archive/2026-12-02-landing-tiers-b.md),
 [DEV-4-C](docs/plans/archive/2026-12-02-landing-tiers-c.md),
-[DEV-4-D](docs/plans/archive/2026-12-02-landing-tiers-d.md).
+[DEV-4-D](docs/plans/archive/2026-12-02-landing-tiers-d.md),
+[DEV-4-E](docs/plans/archive/2026-12-02-landing-tiers-e.md).
 
 ## Project implementation fronts
 

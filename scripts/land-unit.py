@@ -6,6 +6,8 @@
                  [--tier small|medium|large|critical]
     land-unit.py --continue
     land-unit.py --abort
+    land-unit.py --followup
+    land-unit.py --followup-ack SHA
 
 The steps follow docs/contracts/landing.md: preflight, unbump, rebase,
 bump_version, checkout_canonical, pre_guards, build_if_stale, seal,
@@ -31,11 +33,21 @@ landing state and passed to the verify entries; a project whose smoke runs in
 phases (landing.SMOKE_PHASES) records what it ran in its verify scope, and a
 current artifact whose scope does not cover the tier is verified again.
 `--smoke` adds phases below the critical tier; for small they are its smoke.
+
+Once deployed, a landing that left the shell verified below the critical tier
+requests the follow-up verification of main: it writes the sealed commit to
+`requested` in $CELESTINA_FOLLOWUP_DIR ($XDG_STATE_HOME/celestina/followup) and
+starts scripts/followup-verify.sh through systemd-run at low priority, or
+prints the command when that fails. CELESTINA_FOLLOWUP_LAUNCH replaces the
+systemd-run prefix, only with CELESTINA_FOLLOWUP_DIR naming another directory
+(fixtures). `preflight` prints every failed result not acknowledged;
+`--followup` prints the state and `--followup-ack SHA` acknowledges a failure.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import http.client
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -43,6 +55,7 @@ import json
 import os
 from pathlib import Path
 import posixpath
+import shlex
 import subprocess
 import sys
 import time
@@ -51,6 +64,7 @@ import urllib.parse
 import urllib.request
 
 from landing import (
+    FOLLOWUP_DIR_ENV,
     NO_SMOKE,
     PLACEHOLDER_DIFFSTAT,
     SMOKE_ENV,
@@ -66,6 +80,12 @@ from landing import (
     affected_projects,
     close_ledger_row,
     discover_unit,
+    followup_acknowledged,
+    followup_default_directory,
+    followup_directory,
+    followup_report,
+    followup_requested,
+    followup_results,
     inputs_touched,
     inventory_path,
     kind_refusal,
@@ -703,6 +723,7 @@ def smoke_phase_ids(ctx: LandContext) -> list[str]:
 
 def preflight(ctx: LandContext) -> None:
     state = ctx.state
+    report_followup(ctx.root)
     if ctx.landing_dir.exists():
         raise LandingStop(
             "preflight",
@@ -1308,6 +1329,7 @@ def build_if_stale(ctx: LandContext) -> None:
     checks: list[str] = []
     builds: list[str] = []
     deploys: list[str] = []
+    state.followup = ""
     for project in projects:
         check, build, deploy = check_and_build(ctx, project)
         checks.append(check)
@@ -1315,6 +1337,10 @@ def build_if_stale(ctx: LandContext) -> None:
             builds.append(build)
         if deploy:
             deploys.append(str(project.get("id")))
+        # What the shell's artifact records now, verified here or before.
+        scope = verify_scope(ctx.root, str(project.get("id")))
+        if scope is not None and not scope_covers(scope, "critical", None):
+            state.followup = "yes"
     state.check = "; ".join(checks)
     state.build = "; ".join(builds)
     state.deploy = " ".join(deploys)
@@ -1504,6 +1530,185 @@ def deploy(ctx: LandContext) -> None:
                 )
         state.deploy = " ".join(item for item in state.deploy.split() if item != project_id)
         save_state(ctx)
+    if state.followup:
+        request_followup(state.sealed, ctx.root)
+
+
+# The follow-up verification (docs/contracts/landing.md).
+
+
+def followup_command(root: Path, sealed: str) -> list[str]:
+    """The command that starts scripts/followup-verify.sh for `sealed`.
+
+    systemd-run at low priority, as a transient user unit, unless
+    CELESTINA_FOLLOWUP_LAUNCH names another prefix and CELESTINA_FOLLOWUP_DIR
+    a directory other than the default, as only fixtures do. The user
+    manager does not pass this shell's environment on, so the resolved state
+    directory and tree always travel with --setenv.
+    """
+    script = str(root / "scripts" / "followup-verify.sh")
+    launch = os.environ.get("CELESTINA_FOLLOWUP_LAUNCH")
+    directory = os.environ.get(FOLLOWUP_DIR_ENV)
+    if launch and directory and Path(directory).resolve() != followup_default_directory().resolve():
+        return [*shlex.split(launch), script]
+    command = [
+        "systemd-run",
+        "--user",
+        "--collect",
+        "--nice=19",
+        "-p",
+        "IOSchedulingClass=idle",
+        f"--unit=celestina-followup-{sealed[:12]}",
+    ]
+    tree = os.environ.get("CELESTINA_FOLLOWUP_TREE") or str(
+        root.parent / f"{root.name}.followup"
+    )
+    command.append(f"--setenv={FOLLOWUP_DIR_ENV}={followup_directory()}")
+    command.append(f"--setenv=CELESTINA_FOLLOWUP_TREE={tree}")
+    return [*command, script]
+
+
+def request_followup(sealed: str, root: Path, *, write_request: bool = True) -> None:
+    """Request the full verification of main at `sealed` and start it.
+
+    Nothing here stops the landing: the unit is on main and deployed, so a
+    request that cannot be written or started only warns. A restart passes
+    `write_request=False`: it only launches, so it never overwrites a newer
+    request a landing wrote in the meantime.
+    """
+    directory = followup_directory()
+    temporary = directory / ".requested.tmp"
+    if write_request:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(f"{sealed}\n", encoding="utf-8")
+            os.replace(temporary, directory / "requested")
+        except OSError as error:
+            say(f"warning: the full verification of main was not requested: {error}")
+            return
+    command = followup_command(root, sealed)
+    try:
+        started = subprocess.run(
+            command,
+            cwd=root,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=60,
+        )
+        problem = (
+            None
+            if started.returncode == 0
+            else f"exit {started.returncode}: {started.stdout.strip()}"
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        problem = str(error)
+    if problem is not None:
+        say(
+            f"warning: the full verification of main could not start ({problem}); "
+            f"run: {shlex.join(command)}"
+        )
+        return
+    print(
+        f"land-unit: requested a full verification of main {sealed} in the background; "
+        f"land-unit.py --followup shows its state"
+    )
+
+
+def report_followup(root: Path) -> None:
+    """Print the follow-up results the author has not dealt with, and start
+    again a requested run that never finished; never stops."""
+    directory = followup_directory()
+    try:
+        lines = followup_report(directory)
+    except LandingError as error:
+        say(f"warning: {error}")
+        lines = []
+    for line in lines:
+        print(f"land-unit: {line}")
+    restart_followup(directory, root)
+
+
+def restart_followup(directory: Path, root: Path) -> None:
+    """Launch again a request with no result while no run holds the lock.
+
+    A run killed outright (SIGKILL, power loss, a launch that never
+    started) leaves `requested` without a result, and a landing that needs
+    no follow-up would request nothing again.
+    """
+    sha = followup_requested(directory)
+    if sha is None or (directory / f"{sha}.result").exists() or followup_running(directory):
+        return
+    print(
+        f"land-unit: main {sha} was requested for a full verification that never "
+        "finished; starting it again"
+    )
+    request_followup(sha, root, write_request=False)
+
+
+def followup_running(directory: Path) -> bool:
+    """Whether a run holds the state directory's lock.
+
+    The probe takes the lock for an instant when it is free; a launch that
+    meets it then exits and leaves the request, which the caller starts
+    again whenever the request has no result.
+    """
+    try:
+        descriptor = os.open(directory / "lock", os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)
+    return False
+
+
+def show_followup(root: Path) -> None:
+    directory = followup_directory()
+    acknowledged = followup_acknowledged(directory)
+    print(f"land-unit: follow-up verification state in {directory}")
+    print(f"requested: {followup_requested(directory) or 'none'}")
+    print(f"running: {'yes' if followup_running(directory) else 'no'}")
+    results = followup_results(directory)
+    if not results:
+        print("results: none")
+    for sha, data in results:
+        step = f" at {data['step']}" if data.get("step") else ""
+        step += f" ({data['reason']})" if data.get("reason") else ""
+        mark = ", acknowledged" if sha in acknowledged else ""
+        print(
+            f"{sha} {data['status']}{step}, finished {data.get('finished', '?')}, "
+            f"log {data.get('log', '?')}{mark}"
+        )
+    restart_followup(directory, root)
+
+
+def acknowledge_followup(value: str) -> None:
+    directory = followup_directory()
+    matches = [sha for sha, _data in followup_results(directory) if sha.startswith(value)]
+    if len(value) < 7 or len(matches) != 1:
+        found = "several" if len(matches) > 1 else "no"
+        raise LandingError(
+            f"{found} follow-up result for `{value}` in {directory}; give the commit "
+            "as `land-unit.py --followup` prints it"
+        )
+    sha = matches[0]
+    if sha in followup_acknowledged(directory):
+        print(f"land-unit: main {sha} is already acknowledged")
+        return
+    try:
+        with (directory / "acknowledged").open("a", encoding="utf-8") as acknowledged:
+            acknowledged.write(f"{sha}\n")
+    except OSError as error:
+        raise LandingError(f"cannot write {directory / 'acknowledged'}: {error}") from error
+    print(f"land-unit: acknowledged main {sha}; preflight no longer reports it")
 
 
 def prune(ctx: LandContext) -> None:
@@ -1768,8 +1973,31 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--continue", dest="resume", action="store_true")
     modes.add_argument("--abort", action="store_true")
+    modes.add_argument(
+        "--followup",
+        action="store_true",
+        help="print the state of the background full verification of main",
+    )
+    modes.add_argument(
+        "--followup-ack",
+        metavar="SHA",
+        help="acknowledge a failed full verification once its corrective unit exists",
+    )
     args = parser.parse_args(argv)
-    if args.resume or args.abort:
+    if args.followup or args.followup_ack:
+        if (
+            args.branch
+            or args.kind
+            or args.summary
+            or args.accept_red_ci
+            or args.smoke
+            or args.tier
+        ):
+            parser.error(
+                "--followup and --followup-ack take no branch, --kind, --summary, "
+                "--accept-red-ci, --smoke or --tier"
+            )
+    elif args.resume or args.abort:
         if (
             args.branch
             or args.kind
@@ -1800,6 +2028,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     ctx = LandContext(root, landing_dir, {}, placeholder, None, args.accept_red_ci)
     try:
+        # Only the state directory: from any checkout.
+        if args.followup:
+            show_followup(root)
+            return 0
+        if args.followup_ack:
+            acknowledge_followup(args.followup_ack)
+            return 0
         if session_worktree_marker(root) is not None:
             raise LandingError("this is a session worktree; land from the canonical checkout")
         if args.abort:

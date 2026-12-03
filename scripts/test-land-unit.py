@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import http.client
 import importlib.util
@@ -2627,6 +2628,14 @@ exec git "$@"
 """
 
 
+FOLLOWUP_LAUNCH = """#!/bin/sh
+# Fixture launcher of the follow-up verification (CELESTINA_FOLLOWUP_LAUNCH):
+# record the command and the order after the deploy entries, run nothing.
+printf '%s\\n' followup >> "$LAND_FIXTURE_RECORDS/.app-entries-ran"
+printf '%s\\n' "$*" >> "$LAND_FIXTURE_RECORDS/.followup-launches"
+"""
+
+
 def repository_hook(name: str) -> str:
     return f"""#!/bin/sh
 set -eu
@@ -2731,6 +2740,10 @@ class LandUnitFixture(unittest.TestCase):
             (hooks / name).chmod(0o755)
         tiers = self.top / "landing-tiers.toml"
         tiers.write_text(FIXTURE_TIERS, encoding="utf-8")
+        self.followup = self.top / "followup"
+        launcher = self.bin / "followup-launch"
+        launcher.write_text(FOLLOWUP_LAUNCH, encoding="utf-8")
+        launcher.chmod(0o755)
         self.environment = dict(os.environ)
         self.environment.update(
             {
@@ -2746,6 +2759,10 @@ class LandUnitFixture(unittest.TestCase):
                 # A fixture never asks GitHub for the state of main.
                 "LAND_UNIT_CI_STATUS": "off",
                 "GIT_EDITOR": "true",
+                # The follow-up verification's state stays in the fixture, and
+                # its launch only records itself: never systemd-run.
+                "CELESTINA_FOLLOWUP_DIR": str(self.followup),
+                "CELESTINA_FOLLOWUP_LAUNCH": str(launcher),
             }
         )
 
@@ -3914,6 +3931,229 @@ class LandUnitFixture(unittest.TestCase):
         for mode in ("--continue", "--abort"):
             with self.assertRaises(SystemExit):
                 LAND_UNIT.parse_arguments([mode, "--tier", "critical"])
+
+    # The follow-up verification (docs/contracts/landing.md).
+
+    def followup_result(self, sha: str, status: str, step: str = "run-verification") -> str:
+        self.followup.mkdir(exist_ok=True)
+        log = self.followup / f"{sha}.log"
+        (self.followup / f"{sha}.result").write_text(
+            f'status = "{status}"\nlog = "{log}"\nstep = "{step}"\n'
+            'finished = "2026-12-03T10:00:00Z"\n',
+            encoding="utf-8",
+        )
+        return str(log)
+
+    def assert_no_followup(self, result: subprocess.CompletedProcess[str]) -> None:
+        self.assertFalse((self.followup / "requested").exists(), msg=described(result))
+        self.assertEqual(self.records_of(".followup-launches"), [])
+        self.assertNotIn("full verification", result.stdout + result.stderr)
+
+    def test_followup_requested_only_after_a_partial_shell_landing(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        head = self.assert_landed(result, before)
+        self.assertEqual((self.followup / "requested").read_text(encoding="utf-8"), f"{head}\n")
+        self.assertEqual(
+            self.records_of(".followup-launches"), [str(self.repo / "scripts/followup-verify.sh")]
+        )
+        # After the deploy step, never before the push.
+        self.assertEqual(self.records_of(".app-entries-ran")[-3:], ["deploy", "status", "followup"])
+        self.assertIn(
+            f"land-unit: requested a full verification of main {head} in the background",
+            result.stdout,
+        )
+
+    def test_followup_not_requested_after_a_critical_shell_landing(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", "--tier", "critical", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+        self.assert_no_followup(result)
+
+    def test_followup_not_requested_after_a_documents_landing(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "maintenance", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assert_no_followup(result)
+
+    def test_followup_not_requested_when_no_phased_shell_was_verified(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        # Without the fixture's phase table, app is not the shell.
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+
+        self.assert_landed(result, before)
+        self.assert_no_followup(result)
+
+    def test_followup_launch_failure_prints_the_command_and_lands(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+        missing = str(self.bin / "no-such-launcher")
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "bug", CELESTINA_FOLLOWUP_LAUNCH=missing, **self.SMOKE_PHASES
+        )
+
+        head = self.assert_landed(result, before)
+        self.assertEqual((self.followup / "requested").read_text(encoding="utf-8"), f"{head}\n")
+        self.assertIn(
+            "the full verification of main could not start", result.stderr
+        )
+        self.assertIn(f"run: {missing} {self.repo / 'scripts/followup-verify.sh'}", result.stderr)
+
+    def test_followup_launch_is_honoured_only_with_a_fixture_directory(self) -> None:
+        default = Path.home() / ".local/state/celestina/followup"
+        with mock.patch.dict(
+            os.environ,
+            {"CELESTINA_FOLLOWUP_LAUNCH": "sh", "XDG_STATE_HOME": str(Path.home() / ".local/state")},
+        ):
+            for directory in (None, str(default)):
+                with self.subTest(directory=directory):
+                    if directory is None:
+                        os.environ.pop("CELESTINA_FOLLOWUP_DIR", None)
+                    else:
+                        os.environ["CELESTINA_FOLLOWUP_DIR"] = directory
+                    os.environ.pop("CELESTINA_FOLLOWUP_TREE", None)
+                    command = LAND_UNIT.followup_command(self.repo, "a" * 40)
+                    # The user manager does not inherit this shell's
+                    # environment: the resolved paths always travel.
+                    self.assertEqual(
+                        command,
+                        [
+                            "systemd-run", "--user", "--collect", "--nice=19", "-p",
+                            "IOSchedulingClass=idle", f"--unit=celestina-followup-{'a' * 12}",
+                            f"--setenv=CELESTINA_FOLLOWUP_DIR={default}",
+                            f"--setenv=CELESTINA_FOLLOWUP_TREE={self.repo.parent / 'repo.followup'}",
+                            str(self.repo / "scripts/followup-verify.sh"),
+                        ],
+                    )
+            os.environ["CELESTINA_FOLLOWUP_DIR"] = str(self.followup)
+            self.assertEqual(
+                LAND_UNIT.followup_command(self.repo, "a" * 40),
+                ["sh", str(self.repo / "scripts/followup-verify.sh")],
+            )
+
+    def test_followup_restarted_when_its_run_never_finished(self) -> None:
+        stale = "e" * 40
+        self.followup.mkdir()
+        (self.followup / "requested").write_text(f"{stale}\n", encoding="utf-8")
+        line = (
+            f"land-unit: main {stale} was requested for a full verification that never "
+            "finished; starting it again"
+        )
+        script = str(self.repo / "scripts/followup-verify.sh")
+
+        # A run that holds the lock is still going: nothing to start.
+        lock = os.open(self.followup / "lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            held = self.land("--followup")
+            self.assertIn("running: yes", held.stdout)
+            self.assertNotIn(line, held.stdout)
+        finally:
+            os.close(lock)
+        self.assertEqual(self.records_of(".followup-launches"), [])
+
+        shown = self.land("--followup")
+        self.assertEqual(shown.returncode, 0, msg=described(shown))
+        self.assertIn(line, shown.stdout)
+        self.assertEqual(self.records_of(".followup-launches"), [script])
+
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+        self.assert_landed(result, before)
+        self.assertIn(line, result.stdout)
+        self.assertEqual(self.records_of(".followup-launches"), [script, script])
+        self.assertEqual((self.followup / "requested").read_text(encoding="utf-8"), f"{stale}\n")
+
+    def test_preflight_prints_unacknowledged_failures_and_lands_anyway(self) -> None:
+        failed = "a" * 40
+        log = self.followup_result(failed, "failed")
+        self.followup_result("b" * 40, "ok", step="")
+        self.followup_result("c" * 40, "inconclusive", step="run-verification")
+        (self.followup / "requested").write_text("c" * 40 + "\n", encoding="utf-8")
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+
+        self.assert_landed(result, before)
+        self.assertIn(
+            f"land-unit: main {failed} failed its full verification at run-verification: "
+            f"open a corrective unit (log {log}); land-unit.py --followup-ack {failed} "
+            "once it exists\n",
+            result.stdout,
+        )
+        self.assertIn(
+            f"land-unit: main {'c' * 40} full verification inconclusive at run-verification",
+            result.stdout,
+        )
+        self.assertNotIn("b" * 40, result.stdout)
+        self.assertLess(result.stdout.index(failed), result.stdout.index("land-unit: unbump"))
+
+    def test_followup_ack_silences_a_failure(self) -> None:
+        failed = "a" * 40
+        self.followup_result(failed, "failed")
+        (self.followup / "requested").write_text("d" * 40 + "\n", encoding="utf-8")
+
+        state = self.land("--followup")
+        self.assertEqual(state.returncode, 0, msg=described(state))
+        self.assertIn(f"requested: {'d' * 40}", state.stdout)
+        self.assertIn("running: no", state.stdout)
+        self.assertIn(f"{failed} failed at run-verification", state.stdout)
+
+        unknown = self.land("--followup-ack", "f" * 40)
+        self.assertEqual(unknown.returncode, 1, msg=described(unknown))
+        self.assertIn("no follow-up result", unknown.stderr)
+
+        acked = self.land("--followup-ack", failed[:12])
+        self.assertEqual(acked.returncode, 0, msg=described(acked))
+        self.assertEqual(
+            (self.followup / "acknowledged").read_text(encoding="utf-8"), f"{failed}\n"
+        )
+        state = self.land("--followup")
+        self.assertIn(f"{failed} failed at run-verification", state.stdout)
+        self.assertIn("acknowledged", state.stdout)
+
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+        self.assert_landed(result, before)
+        self.assertNotIn(failed, result.stdout)
+
+    def test_followup_modes_are_exclusive_with_a_landing(self) -> None:
+        for arguments in (
+            ["--followup", "unit/app/FX-A"],
+            ["--followup", "--abort"],
+            ["--followup-ack", "abc1234", "--continue"],
+            ["--followup-ack", "abc1234", "--kind", "bug"],
+            ["--followup", "--followup-ack", "abc1234"],
+        ):
+            with self.subTest(arguments=arguments), mock.patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    LAND_UNIT.parse_arguments(arguments)
+        self.assertTrue(LAND_UNIT.parse_arguments(["--followup"]).followup)
+        self.assertEqual(LAND_UNIT.parse_arguments(["--followup-ack", "abc"]).followup_ack, "abc")
 
     def test_small_tier_builds_and_verifies_without_smoke(self) -> None:
         worktree = self.open_branch("FX-A")
@@ -5666,6 +5906,9 @@ class RealGuardLanding(unittest.TestCase):
             "PYTHONDONTWRITEBYTECODE": "1",
             "GIT_EDITOR": "true",
             "LAND_UNIT_CI_STATUS": "off",
+            # Never the author's follow-up state, never systemd-run.
+            "CELESTINA_FOLLOWUP_DIR": str(self.top / "followup"),
+            "CELESTINA_FOLLOWUP_LAUNCH": "true",
         }
 
     def tearDown(self) -> None:

@@ -145,6 +145,10 @@ class LandState:
     # tiers, which build_if_stale computes again.
     tier: str = ""
     tier_reason: str = ""
+    # "yes" when build_if_stale left the shell (a project of SMOKE_PHASES)
+    # verified below the critical tier: once deployed, the landing requests
+    # the follow-up verification of main.
+    followup: str = ""
 
     def dump(self) -> str:
         lines = []
@@ -1408,6 +1412,98 @@ def verification_only(check_output: str) -> bool:
             found = True
             rest = rest.replace(error, "")
     return found and not any(part.strip() for part in rest.split(";"))
+
+
+# The follow-up verification (scripts/followup-verify.sh, design §6): the
+# full verification of main after a landing whose shell verification ran
+# below the critical tier, in the background. Its state directory holds
+# `requested` (one sha), `lock`, `<sha>.result`, `<sha>.log` and
+# `acknowledged` (one sha per line).
+
+FOLLOWUP_DIR_ENV = "CELESTINA_FOLLOWUP_DIR"
+FOLLOWUP_STATUSES = ("ok", "failed", "inconclusive")
+
+
+def followup_default_directory() -> Path:
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(state) / "celestina" / "followup"
+
+
+def followup_directory() -> Path:
+    """CELESTINA_FOLLOWUP_DIR, or $XDG_STATE_HOME/celestina/followup."""
+    override = os.environ.get(FOLLOWUP_DIR_ENV)
+    return Path(override) if override else followup_default_directory()
+
+
+def is_commit(value: str) -> bool:
+    return len(value) == 40 and all(character in "0123456789abcdef" for character in value)
+
+
+def followup_requested(directory: Path) -> str | None:
+    """The commit `requested` names, or None when there is none or it is unreadable."""
+    try:
+        lines = (directory / "requested").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return lines[0] if lines and is_commit(lines[0]) else None
+
+
+def followup_results(directory: Path) -> list[tuple[str, dict]]:
+    """Every readable `<sha>.result`, oldest first; an unreadable one is left out."""
+    results: list[tuple[str, dict]] = []
+    try:
+        paths = sorted(directory.glob("*.result"))
+    except OSError:
+        return results
+    for path in paths:
+        if not is_commit(path.stem):
+            continue
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        if data.get("status") not in FOLLOWUP_STATUSES or not all(
+            isinstance(data.get(key, ""), str) for key in ("reason", "log", "step", "finished")
+        ):
+            continue
+        results.append((path.stem, data))
+    results.sort(key=lambda item: (str(item[1].get("finished", "")), item[0]))
+    return results
+
+
+def followup_acknowledged(directory: Path) -> set[str]:
+    try:
+        text = (directory / "acknowledged").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    except (OSError, UnicodeDecodeError) as error:
+        raise LandingError(f"cannot read {directory / 'acknowledged'}: {error}") from error
+    return {line.strip() for line in text.splitlines() if line.strip()}
+
+
+def followup_report(directory: Path) -> list[str]:
+    """What preflight prints: every failure not acknowledged, and the requested
+    commit's inconclusive result, which asks for no corrective unit."""
+    acknowledged = followup_acknowledged(directory)
+    requested = followup_requested(directory)
+    lines = []
+    for sha, data in followup_results(directory):
+        if sha in acknowledged:
+            continue
+        step = data.get("step") or "an unknown step"
+        log = data.get("log", "")
+        if data["status"] == "failed":
+            lines.append(
+                f"main {sha} failed its full verification at {step}: open a corrective unit "
+                f"(log {log}); land-unit.py --followup-ack {sha} once it exists"
+            )
+        elif data["status"] == "inconclusive" and sha == requested:
+            lines.append(
+                f"main {sha} full verification inconclusive at {step}: "
+                f"{data.get('reason') or 'no reason recorded'} (log {log}); to try again, "
+                f"remove {directory / (sha + '.result')} and the next landing starts it"
+            )
+    return lines
 
 
 def masked_lines(table: LedgerTable, units: set[str]) -> list[tuple[int, str]]:
