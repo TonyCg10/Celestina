@@ -67,6 +67,8 @@ pub struct ConnectivityState {
     entries: Vec<(Expected, Outcome)>,
     /// Editors a launch found missing from `PATH`.
     editors_missing: Vec<Editor>,
+    /// The pairing agent could not be started.
+    pairing_unavailable: bool,
 }
 
 /// Whether two expectations are about the same thing (a new request for a
@@ -203,6 +205,11 @@ impl ConnectivityState {
                 self.restamp() || changed
             }
             ConnectivityEvent::Power(event) => self.apply_power(event),
+            // What a pairing asks is a step of the sheet, and the Island's.
+            ConnectivityEvent::Pairing(_) => false,
+            ConnectivityEvent::PairingUnavailable => {
+                !std::mem::replace(&mut self.pairing_unavailable, true)
+            }
         }
     }
 
@@ -328,10 +335,18 @@ impl ConnectivityState {
         self.status(|e| matches!(e, Expected::BtPowered(_)))
     }
 
-    /// The device `address`'s request status.
+    /// The device `address`'s request status: a connection, a
+    /// disconnection, a pairing or a forgetting.
     #[must_use]
     pub fn device_status(&self, address: &BtAddress) -> RowStatus {
-        self.status(|e| matches!(e, Expected::BtConnected { address: held, .. } if held == address))
+        self.status(|e| {
+            matches!(
+                e,
+                Expected::BtConnected { address: held, .. }
+                    | Expected::BtPaired(held)
+                    | Expected::BtForgotten(held) if held == address
+            )
+        })
     }
 
     /// The status of the request for profile `name` (only the profile last
@@ -339,6 +354,13 @@ impl ConnectivityState {
     #[must_use]
     pub fn profile_status(&self, name: &ProfileName) -> RowStatus {
         self.status(|e| matches!(e, Expected::Profile(held) if held == name))
+    }
+
+    /// Whether the pairing agent could not be started: a device cannot be
+    /// paired from the shell.
+    #[must_use]
+    pub fn pairing_unavailable(&self) -> bool {
+        self.pairing_unavailable
     }
 
     /// Whether a launch of `editor` found its program missing.
@@ -565,6 +587,60 @@ mod tests {
     use celestina_shell::connectivity::{ChargeState, Section};
 
     use super::{sample::*, *};
+
+    #[test]
+    fn a_device_row_shows_its_pairing_and_its_forgetting() {
+        let mut state = ready();
+        let device = BtAddress::parse("AA:BB:CC:00:00:09").expect("address");
+        let other = BtAddress::parse("AA:BB:CC:00:00:0A").expect("address");
+        assert_eq!(state.device_status(&device), RowStatus::Idle);
+
+        // A pairing: pending, then failed by kind, on its own row only.
+        let paired = Expected::BtPaired(device.clone());
+        assert!(state.apply(&ConnectivityEvent::Pending(paired.clone())));
+        assert_eq!(state.device_status(&device), RowStatus::Pending);
+        assert_eq!(state.device_status(&other), RowStatus::Idle);
+        state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
+            paired.clone(),
+            Failure::Denied,
+        )));
+        assert_eq!(
+            state.device_status(&device),
+            RowStatus::Failed(Failure::Denied)
+        );
+        // Asked again and confirmed: nothing left to show.
+        state.apply(&ConnectivityEvent::Pending(paired.clone()));
+        state.apply(&ConnectivityEvent::Resolved(Resolution::Confirmed(paired)));
+        assert_eq!(state.device_status(&device), RowStatus::Idle);
+
+        // Forgetting it.
+        let forgotten = Expected::BtForgotten(device.clone());
+        state.apply(&ConnectivityEvent::Pending(forgotten.clone()));
+        assert_eq!(state.device_status(&device), RowStatus::Pending);
+        state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
+            forgotten,
+            Failure::Timeout,
+        )));
+        assert_eq!(
+            state.device_status(&device),
+            RowStatus::Failed(Failure::Timeout)
+        );
+    }
+
+    #[test]
+    fn pairing_reads_unavailable_once_the_agent_said_so() {
+        let mut state = ready();
+        assert!(!state.pairing_unavailable());
+        // A question is the sheet's step, not a state of the rows.
+        assert!(!state.apply(&ConnectivityEvent::Pairing(
+            crate::connectivity::PairingAsk::Withdrawn
+        )));
+        assert!(!state.pairing_unavailable());
+
+        assert!(state.apply(&ConnectivityEvent::PairingUnavailable));
+        assert!(state.pairing_unavailable());
+        assert!(!state.apply(&ConnectivityEvent::PairingUnavailable));
+    }
 
     #[test]
     fn a_new_state_knows_nothing_and_every_section_is_unavailable() {

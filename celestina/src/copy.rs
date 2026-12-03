@@ -945,6 +945,97 @@ pub const BT_PAIRED: &str = "Emparejado";
 /// A device row's state while not paired ("Paired in blueman").
 pub const BT_PAIR_ELSEWHERE: &str = "Se empareja en blueman";
 
+/// The label of the section of paired devices ("My devices").
+pub const BT_SECTION_PAIRED: &str = "Mis dispositivos";
+
+/// The label of the section of devices in range that are not paired
+/// ("Nearby").
+pub const BT_SECTION_NEARBY: &str = "Cerca";
+
+/// At the end of the "Nearby" label while the adapter looks for devices
+/// ("Searching..."): the same word as the network list's scan.
+pub const BT_NEARBY_SEARCHING: &str = NET_SEARCHING;
+
+/// A device's state in its card while it is in range and not paired
+/// ("Nearby, not paired").
+pub const BT_NEARBY_STATE: &str = "Cerca, sin emparejar";
+
+/// Under the "Nearby" label when the shell has no pairing agent, whatever
+/// the reason ("Cannot pair from here"); the edit row below it opens the
+/// program that pairs.
+pub const BT_PAIRING_UNAVAILABLE: &str = "No se puede emparejar desde aquí";
+
+/// Under a device row whose pairing failed for no reason the shell can name
+/// ("Could not pair").
+pub const BT_PAIR_FAILED: &str = "No se pudo emparejar";
+
+/// Under a device row whose pairing got no answer in time ("Could not pair:
+/// the device did not answer").
+pub const BT_PAIR_NO_ANSWER: &str = "No se pudo emparejar: el dispositivo no respondió";
+
+/// The kind of an audio device in its card ("Audio").
+pub const BT_KIND_AUDIO: &str = "Audio";
+
+/// The kind of a phone in its card ("Phone").
+pub const BT_KIND_PHONE: &str = "Teléfono";
+
+/// The kind of a computer in its card ("Computer").
+pub const BT_KIND_COMPUTER: &str = "Ordenador";
+
+/// The kind of a keyboard in its card ("Keyboard").
+pub const BT_KIND_KEYBOARD: &str = "Teclado";
+
+/// The kind of a mouse or other pointing device in its card ("Mouse").
+pub const BT_KIND_POINTER: &str = "Ratón";
+
+/// The device card's line for the battery ("Battery").
+pub const STEP_DETAIL_BATTERY: &str = "Batería";
+
+/// The device card's line for the kind of device ("Type").
+pub const STEP_DETAIL_KIND: &str = "Tipo";
+
+/// A battery level as the device card's value ("80 %").
+#[must_use]
+pub fn bt_battery_value(percent: u8) -> String {
+    format!("{percent} %")
+}
+
+/// The device card's control that pairs a device in range ("Pair"); also the
+/// PIN step's control that sends the PIN.
+pub const STEP_PAIR: &str = "Emparejar";
+
+/// The device card's control that removes a paired device ("Forget
+/// device").
+pub const STEP_FORGET_DEVICE: &str = "Olvidar dispositivo";
+
+/// The title of a pairing step ("Pair Pixel 8").
+#[must_use]
+pub fn bt_pair_title(alias: &str) -> String {
+    format!("Emparejar {alias}")
+}
+
+/// The code-confirmation step's question ("Do you see this code on the
+/// Pixel 8?").
+#[must_use]
+pub fn bt_confirm_prompt(alias: &str) -> String {
+    format!("¿Ves este código en el {alias}?")
+}
+
+/// The code-confirmation step's control for a code that differs ("It does
+/// not match").
+pub const STEP_CODE_NO: &str = "No coincide";
+
+/// The code-confirmation step's control for a code that is the same ("Yes,
+/// it matches").
+pub const STEP_CODE_YES: &str = "Sí, coincide";
+
+/// The prompt of the step that shows a code to type on the device ("Type
+/// this code on the keyboard and press Enter").
+pub const STEP_PASSKEY_PROMPT: &str = "Escribe este código en el teclado y pulsa Intro";
+
+/// The PIN step's prompt ("The device's PIN").
+pub const STEP_PIN_PROMPT: &str = "PIN del dispositivo";
+
 /// The Power page's only row while neither UPower nor the profile daemon
 /// has anything to show ("No power data").
 pub const POWER_UNAVAILABLE: &str = "No hay datos de energía";

@@ -12,10 +12,10 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use celestina::connectivity::{
-    ConnectivityEvent, ConnectivityHandle, HiddenName, JoinTarget, NetworkProvider, Providers,
-    SecretJoin, Timing,
+    pairing, BluetoothProvider, ConnectivityEvent, ConnectivityHandle, HiddenName, JoinTarget,
+    NetworkProvider, PairingAnswer, PairingAsk, Providers, SecretJoin, Timing,
 };
-use celestina_shell::connectivity::{Expected, Resolution, Service};
+use celestina_shell::connectivity::{Action, BtAddress, Expected, Resolution, Service};
 
 use cuprita_core::bluetooth::Bluetooth;
 use cuprita_core::bluez::BluezBluetooth;
@@ -378,6 +378,115 @@ fn bluez_calls_are_recorded_and_pairing_is_never_called() {
     let off = client.snapshot().expect("snapshot");
     assert!(!off.powered);
     assert!(off.devices.is_empty());
+}
+
+/// The whole pairing path below the Island: `Action::Pair` on the Bluetooth
+/// lane, performed by the real `BluezBluetooth` on its own thread; the fake
+/// BlueZ asks the agent Cuprita's `serve_agent` registered to confirm a
+/// passkey; the question reaches the loop as a pairing step, and the answer
+/// completes the pairing.
+#[test]
+fn a_pairing_through_the_lane_asks_for_its_passkey_and_completes_on_yes() {
+    const WAIT: Duration = Duration::from_secs(10);
+    const PASSKEY: u32 = 123_456;
+    let Some(fx) = fixture("conn-bluez-pair", fakes::Services::all()) else {
+        return;
+    };
+    fx.system.script_pairing(PASSKEY).expect("a device to pair");
+    // The agent registers on whatever the system bus is: it must be the
+    // private one, or the test stops here.
+    assert_eq!(
+        std::env::var("DBUS_SYSTEM_BUS_ADDRESS").as_deref(),
+        Ok(fx.system.address())
+    );
+    let provider = BluetoothProvider::new(
+        Box::new(|| {
+            BluezBluetooth::connect_system().map(|client| Box::new(client) as Box<dyn Bluetooth>)
+        }),
+        // No watcher: the lane re-reads by itself while a request is pending.
+        Box::new(|_dirty| None),
+        Box::new(cuprita_core::bluez::cancel_pairing),
+    );
+    let (sender, events) = mpsc::channel();
+    let handle = ConnectivityHandle::start_with(
+        Providers {
+            network: None,
+            bluetooth: Some(provider),
+            power: None,
+        },
+        Arc::new(move |event| sender.send(event).is_ok()),
+        Timing {
+            poll: Duration::from_millis(10),
+            pending_reread: Duration::from_millis(50),
+            ..Timing::default()
+        },
+    );
+    let wait_for = |what: &str, wanted: &dyn Fn(&ConnectivityEvent) -> bool| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match events.recv_timeout(left) {
+                Ok(event) if wanted(&event) => return event,
+                Ok(_) => {}
+                Err(_) => panic!("no {what} within {WAIT:?}"),
+            }
+        }
+    };
+    let phone = BtAddress::parse(fakes::BLUEZ_PHONE_ADDRESS).expect("an address");
+    wait_for("the first state", &|e| {
+        matches!(e, ConnectivityEvent::Bluetooth(Service::Ready(section))
+            if section.row(&phone).is_some_and(|row| !row.paired()))
+    });
+
+    // Starting the handle registered nothing; asking for the agent does.
+    let calls = fx.system.calls();
+    assert_eq!(calls.count("bluez:RegisterAgent("), 0);
+    handle.start_pairing(pairing::system_starter());
+    let deadline = Instant::now() + WAIT;
+    while calls.count("bluez:RequestDefaultAgent(") == 0 {
+        assert!(Instant::now() < deadline, "the agent never registered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(calls.count("bluez:RegisterAgent("), 1);
+
+    handle.send(Action::Pair(phone.clone())).expect("queued");
+    let paired = Expected::BtPaired(phone.clone());
+    // The question arrives while `Pair` is still under way.
+    let asked = wait_for("the question", &|e| {
+        assert!(
+            !matches!(e, ConnectivityEvent::Resolved(_)),
+            "resolved before the person answered: {e:?}"
+        );
+        matches!(e, ConnectivityEvent::Pairing(_))
+    });
+    assert_eq!(
+        asked,
+        ConnectivityEvent::Pairing(PairingAsk::Confirm {
+            device: phone.clone(),
+            passkey: PASSKEY,
+        })
+    );
+    assert!(!fx
+        .system
+        .paired(fakes::BLUEZ_PHONE_PATH)
+        .expect("the device"));
+
+    handle.answer_pairing(&phone, PairingAnswer::Yes);
+
+    wait_for("the confirmation", &|e| {
+        *e == ConnectivityEvent::Resolved(Resolution::Confirmed(paired.clone()))
+    });
+    assert!(fx
+        .system
+        .paired(fakes::BLUEZ_PHONE_PATH)
+        .expect("the device"));
+    assert_eq!(
+        calls.count(&format!("bluez:Pair({})", fakes::BLUEZ_PHONE_PATH)),
+        1
+    );
+    // Stopping unregisters the agent.
+    assert!(handle.stop());
+    assert_eq!(calls.count("bluez:UnregisterAgent("), 1);
 }
 
 #[test]

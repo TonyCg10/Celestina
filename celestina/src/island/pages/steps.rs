@@ -4,34 +4,44 @@
 //! step, [`StepModel`] adds what the Island holds while it is open, [`view`]
 //! draws it, [`ask_for`] turns a node the person used into what the step
 //! asks of the Island, and [`opens`] says which step a node of the list
-//! opens.
+//! opens. A click on a row never runs its action: it opens the row's card
+//! (amendment 1 of the design), and the card's buttons ask.
 //!
 //! The back control is not drawn here: it lives in the sheet's subtitle,
 //! which names it by [`back_key`] and the step by [`title`]. Keyboard: the
 //! Island sends a typed character to the secret field first and nowhere
 //! else; Enter on a button is `ask_for(model, focus_key(model))`, Escape is
 //! `ask_for(model, back_key())`, and Tab walks [`StepModel::tab`]. A detail
-//! step draws, walks and answers for the same buttons ([`DetailParts`]): the
-//! Island builds its model with `DetailParts::of(state, step)`.
+//! step draws, walks and answers for the same buttons ([`DetailParts`] for a
+//! network, [`DeviceParts`] for a device): the Island builds its model with
+//! `DetailParts::of(state, step)` and `DeviceParts::of(state, step)`.
 //!
 //! A view never holds or returns the secret: the field draws
-//! [`SecretFieldState`]'s fixed dots and nothing else.
+//! [`SecretFieldState`]'s fixed dots and nothing else. The PIN of a device
+//! is not a secret: the Island passes it in [`StepModel::name`], and nothing
+//! here logs it.
 //!
-//! The Bluetooth steps (`Confirm`, `Passkey`, `Pin`, `DeviceDetail`) exist so
-//! the enum is complete; unit `CEL-I-026` draws them and answers for them.
-//! Until then [`view`] and [`ask_for`] answer `None` for each.
+//! The Bluetooth steps are the card of every device row (`DeviceDetail`, the
+//! device paired or in range) and the three questions of a pairing
+//! (`Confirm`, `Passkey`, `Pin`). Leaving a pairing step by its cancel
+//! control, Escape or the back control is one answer, [`StepAsk::Back`]: the
+//! Island withdraws the request when it leaves such a step. A step whose
+//! device is gone from the list is not drawn.
 
 use celestina_paint::{Role, Theme, Weight};
-use celestina_shell::connectivity::{BtAddress, NetKind, NetRow, NetSection, NetState, RowId};
+use celestina_shell::connectivity::{
+    validate, Action, BtAddress, BtIcon, BtRow, NetKind, NetRow, NetSection, NetState, RowId,
+};
 use celestina_ui::{view, Key, SecretFieldState, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
+    bluetooth::{self, alias_of},
     network::{self, hidden_key, more_key, row_key},
     rows::{self, Line, Trailing},
 };
 use crate::{
-    connectivity::{state::ConnectivityState, HiddenName},
+    connectivity::{pairing::pin_is_sound, state::ConnectivityState, HiddenName},
     copy,
     island::view::{button_filled, centred, text_style},
     polkit::view::FIELD_DOTS,
@@ -60,8 +70,19 @@ pub enum SheetStep {
     Passkey { device: BtAddress, passkey: u32 },
     /// A PIN the device asks for.
     Pin(BtAddress),
-    /// The detail of a paired device.
+    /// The card of a device: paired or in range.
     DeviceDetail(BtAddress),
+}
+
+impl SheetStep {
+    /// Whether the step belongs to the Bluetooth sheet.
+    #[must_use]
+    pub fn is_bluetooth(&self) -> bool {
+        matches!(
+            self,
+            Self::Confirm { .. } | Self::Passkey { .. } | Self::Pin(_) | Self::DeviceDetail(_)
+        )
+    }
 }
 
 /// Which part of the step the keyboard acts on.
@@ -84,11 +105,15 @@ pub struct StepModel<'a> {
     pub focus: StepFocus,
     /// What the secret field shows: never its content.
     pub secret: SecretFieldState,
-    /// The typed network name of the hidden step; not a secret.
+    /// The typed network name of the hidden step, or the PIN of the PIN
+    /// step; neither is a secret.
     pub name: &'a str,
-    /// Which buttons a detail step has: [`DetailParts::of`] for this step
-    /// and the state it is drawn from.
+    /// Which buttons a network's detail step has: [`DetailParts::of`] for
+    /// this step and the state it is drawn from.
     pub detail: DetailParts,
+    /// Which buttons a device's card has: [`DeviceParts::of`] for this step
+    /// and the state it is drawn from.
+    pub device: DeviceParts,
 }
 
 /// The buttons of a network's detail step. One rule decides what is drawn,
@@ -138,6 +163,104 @@ impl DetailParts {
     }
 }
 
+/// What the primary button of a device's card does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceVerb {
+    /// Disconnect a connected device.
+    Disconnect,
+    /// Connect a paired device that is not connected.
+    Connect,
+    /// Pair a device in range.
+    Pair,
+}
+
+impl DeviceVerb {
+    /// The action the verb names for `address`.
+    fn action(self, address: &BtAddress) -> Action {
+        let address = address.clone();
+        match self {
+            Self::Disconnect => Action::DisconnectDevice(address),
+            Self::Connect => Action::ConnectDevice(address),
+            Self::Pair => Action::Pair(address),
+        }
+    }
+
+    /// What the Island is asked when the button is pressed.
+    fn ask(self, address: &BtAddress) -> StepAsk {
+        let address = address.clone();
+        match self {
+            Self::Disconnect => StepAsk::Disconnect(address),
+            Self::Connect => StepAsk::Connect(address),
+            Self::Pair => StepAsk::Pair(address),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Disconnect => copy::STEP_DISCONNECT,
+            Self::Connect => copy::STEP_CONNECT,
+            Self::Pair => copy::STEP_PAIR,
+        }
+    }
+}
+
+/// The buttons of a device's card. One rule decides what is drawn, what Tab
+/// walks and what [`ask_for`] answers for; each button is there only when
+/// the domain's `validate` would accept the action it asks for. Pairing is
+/// left out as well while the shell has no pairing agent
+/// ([`ConnectivityState::pairing_unavailable`]): nothing could answer what
+/// the pairing asks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceParts {
+    /// The primary button: disconnect a connected device, connect a paired
+    /// one, pair one in range.
+    pub primary: Option<DeviceVerb>,
+    /// The secondary button: forget a paired device.
+    pub forget: bool,
+}
+
+impl DeviceParts {
+    /// The buttons of `step` in `state`; none for a step that is not a
+    /// device's card and for a device that is gone.
+    #[must_use]
+    pub fn of(state: &ConnectivityState, step: &SheetStep) -> Self {
+        let SheetStep::DeviceDetail(address) = step else {
+            return Self::default();
+        };
+        let Some(row) = state
+            .bluetooth()
+            .ready()
+            .and_then(|section| section.row(address))
+        else {
+            return Self::default();
+        };
+        let allowed = |action: Action| validate(&action, &state.inventory()).is_ok();
+        let verb = if row.connected() {
+            DeviceVerb::Disconnect
+        } else if row.paired() {
+            DeviceVerb::Connect
+        } else {
+            DeviceVerb::Pair
+        };
+        let offered = verb != DeviceVerb::Pair || !state.pairing_unavailable();
+        Self {
+            primary: (offered && allowed(verb.action(address))).then_some(verb),
+            forget: allowed(Action::ForgetDevice(address.clone())),
+        }
+    }
+
+    /// The buttons as the parts Tab walks, in order.
+    fn order(self) -> Vec<StepFocus> {
+        [
+            self.primary.map(|_| StepFocus::Primary),
+            self.forget.then_some(StepFocus::Secondary),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
 /// What a step asks of the Island.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepAsk {
@@ -151,6 +274,10 @@ pub enum StepAsk {
     Forget(RowId),
     /// Disconnect a device.
     Disconnect(BtAddress),
+    /// Connect a paired device.
+    Connect(BtAddress),
+    /// Pair a device in range.
+    Pair(BtAddress),
     /// Forget a device.
     ForgetDevice(BtAddress),
     /// The code matches.
@@ -211,10 +338,14 @@ impl StepModel<'_> {
                 StepFocus::Secondary,
             ],
             SheetStep::NetDetail(_) => self.detail.order(),
-            SheetStep::Confirm { .. }
-            | SheetStep::Passkey { .. }
-            | SheetStep::Pin(_)
-            | SheetStep::DeviceDetail(_) => Vec::new(),
+            SheetStep::DeviceDetail(_) => self.device.order(),
+            SheetStep::Confirm { .. } => vec![StepFocus::Primary, StepFocus::Secondary],
+            SheetStep::Passkey { .. } => vec![StepFocus::Secondary],
+            SheetStep::Pin(_) => vec![
+                StepFocus::Field(0),
+                StepFocus::Primary,
+                StepFocus::Secondary,
+            ],
         }
     }
 
@@ -241,19 +372,21 @@ impl StepModel<'_> {
             SheetStep::Password { .. } => self.secret == SecretFieldState::HasContent,
             // A name the lane would take: the same rule builds the join.
             SheetStep::Hidden => HiddenName::new(self.name).is_some(),
+            // A PIN the agent would take: the same rule answers BlueZ.
+            SheetStep::Pin(_) => pin_is_sound(self.name),
             _ => false,
         }
     }
 }
 
-/// The title the sheet's subtitle shows for `step`: the network's name, or
-/// the hidden-network word; `None` for a step whose row vanished and for the
-/// Bluetooth steps.
+/// The title the sheet's subtitle shows for `step`: the network's name, the
+/// hidden-network word, a device's alias for its card, or `Pair <alias>` for
+/// a pairing step; `None` for a step whose row or device vanished.
 #[must_use]
 pub fn title(state: &ConnectivityState, step: &SheetStep) -> Option<String> {
-    let section = state.network().ready().copied()?;
     match step {
         SheetStep::Password { row, .. } | SheetStep::NetDetail(row) => {
+            let section = state.network().ready().copied()?;
             let row = section.row(row)?;
             Some(if row.name().is_empty() {
                 copy::NET_UNNAMED.to_owned()
@@ -261,15 +394,28 @@ pub fn title(state: &ConnectivityState, step: &SheetStep) -> Option<String> {
                 row.name().to_owned()
             })
         }
-        SheetStep::Hidden => Some(copy::STEP_HIDDEN_TITLE.to_owned()),
-        _ => None,
+        SheetStep::Hidden => state
+            .network()
+            .ready()
+            .map(|_| copy::STEP_HIDDEN_TITLE.to_owned()),
+        SheetStep::DeviceDetail(device) => Some(alias_of(device_row(state, device)?)),
+        SheetStep::Confirm { device, .. }
+        | SheetStep::Passkey { device, .. }
+        | SheetStep::Pin(device) => {
+            Some(copy::bt_pair_title(&alias_of(device_row(state, device)?)))
+        }
     }
+}
+
+/// The device `address` of the Bluetooth list, when it is still there.
+fn device_row<'a>(state: &'a ConnectivityState, address: &BtAddress) -> Option<&'a BtRow> {
+    state.bluetooth().ready()?.row(address)
 }
 
 /// What the step asks when the node `key` is used (a click, or Enter on the
 /// node that has the focus); `None` for a node that asks nothing, such as a
 /// field, a button that is not ready or a detail's button that is not drawn
-/// ([`DetailParts`]).
+/// ([`DetailParts`], [`DeviceParts`]).
 #[must_use]
 pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
     match model.step {
@@ -293,18 +439,62 @@ pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
                 None
             }
         }
-        SheetStep::Confirm { .. }
-        | SheetStep::Passkey { .. }
-        | SheetStep::Pin(_)
-        | SheetStep::DeviceDetail(_) => None,
+        SheetStep::DeviceDetail(address) => {
+            if key == back_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() {
+                model.device.primary.map(|verb| verb.ask(address))
+            } else if key == secondary_key() && model.device.forget {
+                Some(StepAsk::ForgetDevice(address.clone()))
+            } else {
+                None
+            }
+        }
+        SheetStep::Confirm { .. } => {
+            if key == back_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() {
+                Some(StepAsk::Yes)
+            } else if key == secondary_key() {
+                Some(StepAsk::No)
+            } else {
+                None
+            }
+        }
+        SheetStep::Passkey { .. } | SheetStep::Pin(_) => {
+            if key == back_key() || key == secondary_key() {
+                Some(StepAsk::Back)
+            } else if key == primary_key() && model.ready() {
+                Some(StepAsk::Submit)
+            } else {
+                None
+            }
+        }
     }
 }
 
-/// The step the list node `key` opens, if it opens one: a row's chevron
-/// (its detail), the hidden-network row, and a passphrase row that needs its
-/// password typed (reopening with the reason when the saved one failed).
+/// The step the list node `key` opens, if it opens one: a network row's
+/// chevron (its detail), the hidden-network row, a passphrase row that needs
+/// its password typed (reopening with the reason when the saved one failed),
+/// and a device row (its card: a click on a device never asks for its
+/// action).
 #[must_use]
 pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
+    net_opens(state, key).or_else(|| device_opens(state, key))
+}
+
+/// The card the Bluetooth row `key` opens.
+fn device_opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
+    state
+        .bluetooth()
+        .ready()?
+        .rows()
+        .iter()
+        .find(|row| bluetooth::row_key(row.address().as_str()) == key)
+        .map(|row| SheetStep::DeviceDetail(row.address().clone()))
+}
+
+fn net_opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
     let section = state.network().ready().copied()?;
     if key == hidden_key() {
         return section.wifi_enabled().then_some(SheetStep::Hidden);
@@ -324,11 +514,34 @@ pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
     })
 }
 
-/// The step's content; `None` when the step is not drawn here: the row it
-/// is about vanished (the sheet goes back to its list) or it is one of the
-/// Bluetooth steps.
+/// The step's content; `None` when the row or device it is about vanished
+/// (the sheet goes back to its list).
 #[must_use]
 pub fn view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
+    match model.step {
+        SheetStep::Confirm { device, passkey } => {
+            let row = device_row(state, device)?;
+            Some(confirm(theme, row, *passkey))
+        }
+        SheetStep::Passkey { device, passkey } => {
+            device_row(state, device)?;
+            Some(passkey_step(theme, *passkey))
+        }
+        SheetStep::Pin(device) => {
+            device_row(state, device)?;
+            Some(pin(theme, model))
+        }
+        SheetStep::DeviceDetail(device) => {
+            let row = device_row(state, device)?;
+            Some(device_card(theme, row, DeviceParts::of(state, model.step)))
+        }
+        SheetStep::Password { .. } | SheetStep::Hidden | SheetStep::NetDetail(_) => {
+            network_view(theme, state, model)
+        }
+    }
+}
+
+fn network_view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
     let section = state.network().ready().copied()?;
     match model.step {
         SheetStep::Password { row, wrong } => {
@@ -340,10 +553,7 @@ pub fn view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> 
             let row = section.row(row).filter(|row| row.kind() != NetKind::Vpn)?;
             Some(detail(theme, row))
         }
-        SheetStep::Confirm { .. }
-        | SheetStep::Passkey { .. }
-        | SheetStep::Pin(_)
-        | SheetStep::DeviceDetail(_) => None,
+        _ => None,
     }
 }
 
@@ -598,4 +808,151 @@ fn detail(theme: &Theme, row: &NetRow) -> View {
     view::col(Key::named("step"))
         .child(lines)
         .child(ask(theme).child(buttons(theme, forget, leave.into_iter().collect())))
+}
+
+/// A number the device shows, as two groups of three digits ("482 913"),
+/// zero padded; a value past six digits is held at 999 999.
+fn code_text(passkey: u32) -> String {
+    let passkey = passkey.min(999_999);
+    format!("{:03} {:03}", passkey / 1000, passkey % 1000)
+}
+
+/// The code of a pairing, centred, in the large semibold tabular figures.
+fn code(theme: &Theme, passkey: u32) -> View {
+    let mut line = centred(view::row(Key::named("step-code-row")))
+        .padding_xy(0.0, theme.spacing.xs)
+        .child(view::text(
+            Key::named("step-code"),
+            &code_text(passkey),
+            text_style(
+                theme.type_scale.header_expanded,
+                Weight::Semibold,
+                true,
+                Role::TextHi,
+            ),
+        ));
+    line.style.justify_content = JustifyContent::CENTER;
+    line
+}
+
+fn confirm(theme: &Theme, row: &BtRow, passkey: u32) -> View {
+    let no = button_filled(
+        theme,
+        secondary_key(),
+        "step-no-label",
+        copy::STEP_CODE_NO,
+        Role::ControlFill,
+        Role::TextHi,
+    );
+    let yes = button_filled(
+        theme,
+        primary_key(),
+        "step-yes-label",
+        copy::STEP_CODE_YES,
+        Role::Accent,
+        Role::AccentInk,
+    );
+    let ask = ask(theme)
+        .child(prompt(
+            theme,
+            "step-prompt",
+            &copy::bt_confirm_prompt(&alias_of(row)),
+        ))
+        .child(code(theme, passkey))
+        .child(buttons(theme, None, vec![no, yes]));
+    view::col(Key::named("step")).child(ask)
+}
+
+fn passkey_step(theme: &Theme, passkey: u32) -> View {
+    let ask = ask(theme)
+        .child(prompt(theme, "step-prompt", copy::STEP_PASSKEY_PROMPT))
+        .child(code(theme, passkey))
+        .child(buttons(theme, None, vec![cancel(theme)]));
+    view::col(Key::named("step")).child(ask)
+}
+
+fn pin(theme: &Theme, model: &StepModel<'_>) -> View {
+    let (fill, ink) = if model.ready() {
+        (Role::Accent, Role::AccentInk)
+    } else {
+        (Role::ControlFill, Role::TextFaint)
+    };
+    let send = button_filled(
+        theme,
+        primary_key(),
+        "step-pair-label",
+        copy::STEP_PAIR,
+        fill,
+        ink,
+    );
+    let ask = ask(theme)
+        .child(prompt(theme, "step-prompt", copy::STEP_PIN_PROMPT))
+        .child(name_field(theme, model, 0))
+        .child(buttons(theme, None, vec![cancel(theme), send]));
+    view::col(Key::named("step")).child(ask)
+}
+
+fn kind_word(icon: BtIcon) -> Option<&'static str> {
+    match icon {
+        BtIcon::Audio => Some(copy::BT_KIND_AUDIO),
+        BtIcon::Phone => Some(copy::BT_KIND_PHONE),
+        BtIcon::Computer => Some(copy::BT_KIND_COMPUTER),
+        BtIcon::Keyboard => Some(copy::BT_KIND_KEYBOARD),
+        BtIcon::Pointer => Some(copy::BT_KIND_POINTER),
+        // A kind the shell cannot name says nothing: the line is left out.
+        BtIcon::Other => None,
+    }
+}
+
+/// The card of a device: its facts and the buttons `parts` allows.
+fn device_card(theme: &Theme, row: &BtRow, parts: DeviceParts) -> View {
+    let (word, role) = match (row.connected(), row.paired()) {
+        (true, _) => (copy::BT_CONNECTED, Role::Accent),
+        (false, true) => (copy::BT_PAIRED, Role::TextHi),
+        (false, false) => (copy::BT_NEARBY_STATE, Role::TextHi),
+    };
+    let mut lines = view::col(Key::named("step-head")).child(kv(
+        theme,
+        "state",
+        copy::STEP_DETAIL_STATE,
+        word,
+        role,
+    ));
+    lines = lines
+        .children(row.battery().map(|level| {
+            kv(
+                theme,
+                "battery",
+                copy::STEP_DETAIL_BATTERY,
+                &copy::bt_battery_value(level),
+                Role::TextHi,
+            )
+        }))
+        .children(
+            kind_word(row.icon())
+                .map(|kind| kv(theme, "kind", copy::STEP_DETAIL_KIND, kind, Role::TextHi)),
+        );
+    let forget = parts.forget.then(|| {
+        button_filled(
+            theme,
+            secondary_key(),
+            "step-forget-label",
+            copy::STEP_FORGET_DEVICE,
+            Role::ControlFill,
+            Role::Danger,
+        )
+    });
+    let primary = parts.primary.map(|verb| {
+        button_filled(
+            theme,
+            primary_key(),
+            "step-primary-label",
+            verb.label(),
+            Role::Accent,
+            Role::AccentInk,
+        )
+    });
+    view::col(Key::named("step"))
+        .child(lines)
+        .child(ask(theme).child(buttons(theme, forget, primary.into_iter().collect())))
 }

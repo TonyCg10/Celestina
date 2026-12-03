@@ -51,8 +51,19 @@
 //!   adapter that is on only once the mode took hold, and turns it on again
 //!   only when the mode is turned off ([`bluetooth`]). The loop's state adds
 //!   nothing but the flag of both ([`state`]). Nothing is persisted.
+//! - **Pairing (ADR 0029, decision 10).** BlueZ's `Pair` lasts as long as
+//!   the person takes, so the Bluetooth lane runs it on a thread of its own
+//!   and keeps reading ([`bluetooth`]); the row stays pending for as long as
+//!   that thread works ([`Provider::working`]), past the usual window. What a
+//!   pairing asks the person (a passkey to confirm, a PIN) arrives through
+//!   the pairing agent ([`pairing`]) as [`ConnectivityEvent::Pairing`] and is
+//!   answered with [`ConnectivityHandle::answer_pairing`], which names the
+//!   device whose question it answers. The agent is
+//!   started only by [`ConnectivityHandle::start_pairing`], never by the
+//!   handle's own start.
 //! - **Waking.** A lane sleeps on its queue until its next clock (a read, a
-//!   retry, a pending window's end), at most [`Timing::poll`] (1 s), so at
+//!   retry, a pending window's end, the provider's own deadline such as a
+//!   device search reaching its limit), at most [`Timing::poll`] (1 s), so at
 //!   rest it wakes once a second, not ten times. A request wakes it at once,
 //!   and so does [`ConnectivityHandle::stop`], which drops the queue.
 //! - **Shutdown.** Every wait carries a timeout ([`Timing::poll`]), so a lane
@@ -76,17 +87,18 @@ pub mod power;
 pub mod bluetooth;
 pub mod editor;
 pub mod network;
+pub mod pairing;
 pub mod secret_join;
 pub mod state;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use celestina_shell::connectivity::{
-    validate, Action, BtSection, Editor, Expected, Failure, Inventory, NetSection, PendingSet,
-    Refusal, Resolution, Section, Service, Step,
+    validate, Action, BtAddress, BtSection, Editor, Expected, Failure, Inventory, NetSection,
+    PendingSet, Refusal, Resolution, Section, Service, Step,
 };
 
 use crate::providers::worker::Worker;
@@ -120,6 +132,7 @@ pub(super) const fn step_kind(step: &Step) -> &'static str {
 
 pub use bluetooth::BluetoothProvider;
 pub use network::NetworkProvider;
+pub use pairing::{AgentStarter, PairingAnswer, PairingAsk};
 pub use secret_join::{HiddenName, JoinTarget, SecretJoin};
 
 /// The requests that may wait for one lane. Every page action is a single,
@@ -159,6 +172,12 @@ pub enum ConnectivityEvent {
     /// A request was refused by [`validate`] against the last confirmed
     /// state, before any call; it was dropped.
     Refused(Action, Refusal),
+    /// A pairing asks the person something, or withdrew what it asked; it is
+    /// answered with [`ConnectivityHandle::answer_pairing`].
+    Pairing(PairingAsk),
+    /// The pairing agent could not be started (another agent holds BlueZ's
+    /// default): no pairing can be answered from the shell. Published once.
+    PairingUnavailable,
 }
 
 /// Which worker serves an action.
@@ -325,6 +344,22 @@ pub trait Provider: Send + 'static {
     fn following(&self) -> bool {
         false
     }
+    /// A request the provider is still performing off the lane's thread (a
+    /// pairing, which lasts as long as the person takes to answer it). Its
+    /// pending window does not end while so: the provider reports the end
+    /// itself, through [`Provider::take_observed`] or by what is read next.
+    fn working(&self) -> Option<Expected> {
+        None
+    }
+    /// The next moment the provider has something of its own to end (a
+    /// search for devices that reached its limit); the lane wakes for it and
+    /// calls [`Provider::expire`].
+    fn deadline(&self) -> Option<Instant> {
+        None
+    }
+    /// Ends what is due at `now`. After it, [`Provider::deadline`] is later
+    /// than `now` or `None`.
+    fn expire(&mut self, _now: Instant) {}
     /// The event that carries this lane's state.
     fn event(state: Service<Self::State>) -> ConnectivityEvent;
 }
@@ -400,6 +435,12 @@ pub struct ConnectivityHandle {
     network: Option<LaneHandle<network::Request>>,
     bluetooth: Option<LaneHandle<bluetooth::Request>>,
     power: Option<PowerHandle>,
+    /// The pairing agent, once [`ConnectivityHandle::start_pairing`] started
+    /// it.
+    pairing: OnceLock<pairing::Pairing>,
+    /// The devices the Bluetooth lane last published, for the agent.
+    devices: pairing::Devices,
+    publish: Publish,
     shutdown: Arc<AtomicBool>,
 }
 
@@ -409,6 +450,7 @@ impl std::fmt::Debug for ConnectivityHandle {
             .field("network", &self.network.is_some())
             .field("bluetooth", &self.bluetooth.is_some())
             .field("power", &self.power.is_some())
+            .field("pairing", &self.pairing.get().is_some())
             .finish_non_exhaustive()
     }
 }
@@ -416,7 +458,8 @@ impl std::fmt::Debug for ConnectivityHandle {
 impl ConnectivityHandle {
     /// Starts every worker over the system bus, publishing through
     /// `publish`. A worker whose thread cannot start is logged and its
-    /// sections published `Unavailable`; the others run.
+    /// sections published `Unavailable`; the others run. The pairing agent is
+    /// not started here: [`ConnectivityHandle::start_pairing`] does that.
     #[must_use]
     pub fn start(publish: impl Fn(ConnectivityEvent) -> bool + Send + Sync + 'static) -> Self {
         Self::start_with(Providers::system(), Arc::new(publish), Timing::default())
@@ -427,9 +470,13 @@ impl ConnectivityHandle {
     #[must_use]
     pub fn start_with(providers: Providers, publish: Publish, timing: Timing) -> Self {
         let shutdown = Arc::new(AtomicBool::new(false));
+        // The Bluetooth lane publishes through the relay that keeps its
+        // devices for the pairing agent.
+        let devices = pairing::Devices::default();
+        let bluetooth_publish = devices.relay(Arc::clone(&publish));
         let bluetooth = providers
             .bluetooth
-            .and_then(|provider| spawn_lane(provider, &publish, timing, &shutdown));
+            .and_then(|provider| spawn_lane(provider, &bluetooth_publish, timing, &shutdown));
         // The network lane publishes through the relay that carries airplane
         // mode to the Bluetooth lane; with no Bluetooth lane there is no
         // other half.
@@ -445,7 +492,51 @@ impl ConnectivityHandle {
             power: providers
                 .power
                 .and_then(|setup| spawn_power(setup, &publish, &shutdown)),
+            pairing: OnceLock::new(),
+            devices,
+            publish,
             shutdown,
+        }
+    }
+
+    /// Starts the pairing agent through `starter`
+    /// ([`pairing::system_starter`] in production), once: BlueZ's requests
+    /// arrive as [`ConnectivityEvent::Pairing`] from then on. A starter that
+    /// fails publishes [`ConnectivityEvent::PairingUnavailable`] and leaves
+    /// the workers as they are. With no Bluetooth lane there is no device to
+    /// ask about, so nothing is registered and pairing is unavailable. A
+    /// second call is dropped.
+    ///
+    /// Registering takes BlueZ's default agent from whatever held it, which
+    /// is why no start of the handle does it by itself.
+    pub fn start_pairing(&self, starter: AgentStarter) {
+        if self.pairing.get().is_some() {
+            tracing::warn!("connectivity: the pairing agent was already started");
+            return;
+        }
+        if self.bluetooth.is_none() {
+            tracing::warn!("connectivity: no Bluetooth lane; pairing is unavailable");
+            (self.publish)(ConnectivityEvent::PairingUnavailable);
+            return;
+        }
+        let started = pairing::Pairing::start(
+            starter,
+            self.devices.clone(),
+            Arc::clone(&self.publish),
+            &self.shutdown,
+        );
+        // Only this thread starts it, and the check above saw none.
+        let _ = self.pairing.set(started);
+    }
+
+    /// Answers the pairing request of `device` that waits: the device of the
+    /// step the person answered. Never waits itself. An answer with no agent
+    /// running, no request waiting or another device's request waiting is
+    /// dropped.
+    pub fn answer_pairing(&self, device: &BtAddress, answer: PairingAnswer) {
+        match self.pairing.get() {
+            Some(pairing) => pairing.answer(device, answer),
+            None => tracing::debug!("connectivity: a pairing answer with no agent was dropped"),
         }
     }
 
@@ -536,10 +627,13 @@ impl ConnectivityHandle {
             network,
             bluetooth,
             power,
+            pairing,
+            devices: _,
+            publish: _,
             shutdown,
         } = self;
         shutdown.store(true, Ordering::Release);
-        let mut workers = Vec::with_capacity(3);
+        let mut workers = Vec::with_capacity(4);
         // Dropping a queue drops what still waits in it; a secret join that
         // was never read wipes its secret there.
         if let Some(LaneHandle { requests, worker }) = network {
@@ -554,6 +648,8 @@ impl ConnectivityHandle {
             drop(requests);
             workers.push(worker);
         }
+        // The agent's thread unregisters the agent as it ends.
+        workers.extend(pairing.into_inner().and_then(pairing::Pairing::into_worker));
         let deadline = Instant::now() + JOIN_WAIT;
         let mut stopped = true;
         for worker in workers {
@@ -864,6 +960,7 @@ impl<P: Provider> Lane<P> {
             // The clock after the work above: a slow open or read must not
             // leave a deadline that is already past.
             let now = Instant::now();
+            self.expire(now);
             if self.pending.next_deadline().is_some_and(|due| due <= now) {
                 self.resolve(now);
             }
@@ -881,8 +978,9 @@ impl<P: Provider> Lane<P> {
     }
 
     /// How long the lane may sleep at `now`: until its next clock (a read
-    /// while open, a retry while not, a pending window's end), at most
-    /// [`Timing::poll`]; not at all while open with a re-read asked for.
+    /// while open, a retry while not, a pending window's end, the provider's
+    /// own deadline), at most [`Timing::poll`]; not at all while open with a
+    /// re-read asked for.
     fn wait(&self, now: Instant) -> Duration {
         if self.open && self.dirty.load(Ordering::Acquire) {
             return Duration::ZERO;
@@ -892,11 +990,20 @@ impl<P: Provider> Lane<P> {
         } else {
             self.retry_at
         };
-        let due = self
-            .pending
-            .next_deadline()
-            .map_or(due, |deadline| deadline.min(due));
+        let due = [self.pending.next_deadline(), self.provider.deadline()]
+            .into_iter()
+            .flatten()
+            .fold(due, Instant::min);
         due.saturating_duration_since(now).min(self.timing.poll)
+    }
+
+    /// Ends what the provider has due at `now`, and asks for the read that
+    /// shows it.
+    fn expire(&mut self, now: Instant) {
+        if self.provider.deadline().is_some_and(|due| due <= now) {
+            self.provider.expire(now);
+            self.dirty.store(true, Ordering::Release);
+        }
     }
 
     /// Starts the lane's one watcher after a good read, unless one runs or
@@ -993,8 +1100,16 @@ impl<P: Provider> Lane<P> {
     }
 
     /// Confirms or times out pending requests against the last state, then
-    /// fails those the provider saw fail.
+    /// fails those the provider saw fail. A request the provider is still
+    /// performing ([`Provider::working`]) does not time out.
     fn resolve(&mut self, now: Instant) {
+        // A request the provider still works on has not run out of time: its
+        // window starts again, and the provider reports its end.
+        if let Some(working) = self.provider.working() {
+            if self.pending.is_pending(&working) {
+                self.pending.start(working, now);
+            }
+        }
         let mut resolved = {
             let inventory = P::inventory(self.state.as_ref());
             self.pending.observe(&inventory, now)
@@ -1067,7 +1182,7 @@ impl<P: Provider> Lane<P> {
 mod tests {
     use super::*;
     use bluetooth::tests::{BtCall, BtScript};
-    use celestina_shell::connectivity::{BtAddress, Editor, RowId};
+    use celestina_shell::connectivity::RowId;
     use cuprita_core::bluetooth::Bluetooth as _;
     use cuprita_core::error::{BluetoothError, NetworkError};
     use network::tests::{NetCall, NetScript};
@@ -1550,6 +1665,343 @@ mod tests {
             state::RowStatus::Failed(Failure::NeedsSecret)
         );
         assert!(rig.handle.stop());
+    }
+
+    const PHONE: &str = "AA:BB:CC:00:00:02";
+
+    /// Waits until `met` holds; the lanes work on their own threads.
+    fn wait_until(what: &str, met: impl Fn() -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !met() {
+            assert!(Instant::now() < deadline, "no {what} within {WAIT:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn pair_runs_off_the_lane_and_confirms_by_observation() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let phone = address(PHONE);
+        let paired = Expected::BtPaired(phone.clone());
+        let release = bluetooth::tests::gate_pairing(&rig.bt);
+
+        rig.handle
+            .send(Action::Pair(phone.clone()))
+            .expect("queued");
+        rig.expect("pending", |e| {
+            *e == ConnectivityEvent::Pending(paired.clone())
+        });
+        wait_until("the pairing call", || {
+            rig.bt_calls().contains(&BtCall::Pair(PHONE.to_owned()))
+        });
+
+        // `pair` blocks, and the lane still answers: a change made outside
+        // the shell shows after a refresh, with the device still unpaired.
+        rig.bt_fake.lock().expect("fake").state.discovering = true;
+        rig.handle
+            .send(Action::Refresh(Section::Bluetooth))
+            .expect("queued");
+        rig.expect("the re-read", |e| {
+            assert!(
+                !matches!(e, ConnectivityEvent::Resolved(_)),
+                "resolved while the pairing blocks: {e:?}"
+            );
+            matches!(e, ConnectivityEvent::Bluetooth(Service::Ready(section))
+                if section.discovering()
+                    && section.row(&phone).is_some_and(|row| !row.paired()))
+        });
+
+        drop(release);
+        rig.expect("confirmation", |e| {
+            *e == ConnectivityEvent::Resolved(Resolution::Confirmed(paired.clone()))
+        });
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_pairing_that_fails_fails_its_row_by_kind() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let paired = Expected::BtPaired(address(PHONE));
+        rig.bt
+            .lock()
+            .expect("script")
+            .fail_next
+            .push_back(BluetoothError::Denied);
+
+        rig.handle
+            .send(Action::Pair(address(PHONE)))
+            .expect("queued");
+
+        rig.expect("the failure", |e| {
+            *e == ConnectivityEvent::Resolved(Resolution::Failed(paired.clone(), Failure::Denied))
+        });
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_pairing_outlasts_the_pending_window() {
+        use celestina_shell::connectivity::PENDING_WINDOW;
+        let bt = Arc::new(Mutex::new(BtScript::default()));
+        let fake = Arc::new(Mutex::new(cuprita_core::fake::FakeBluetooth::scripted()));
+        let (sender, events) = mpsc::channel();
+        let mut lane = Lane::new(
+            bluetooth::tests::recording_over(&bt, Arc::clone(&fake)),
+            Arc::new(move |event| sender.send(event).is_ok()),
+            Timing::default(),
+        );
+        lane.try_open();
+        assert!(lane.open);
+        let paired = Expected::BtPaired(address(PHONE));
+        let release = bluetooth::tests::gate_pairing(&bt);
+        let asked = Instant::now();
+        lane.handle(
+            bluetooth::Request::Action(Action::Pair(address(PHONE))),
+            asked,
+        );
+
+        // The person takes three windows to answer; the row waits for them.
+        for windows in 1..=3 {
+            lane.resolve(asked + PENDING_WINDOW * windows);
+        }
+        assert!(lane.pending.is_pending(&paired));
+        let resolved = |events: &Receiver<ConnectivityEvent>| -> Vec<Resolution> {
+            events
+                .try_iter()
+                .filter_map(|event| match event {
+                    ConnectivityEvent::Resolved(resolution) => Some(resolution),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(resolved(&events), Vec::new());
+
+        // The pairing ends; the next read confirms it.
+        drop(release);
+        wait_until("the pairing's end", || {
+            let fake = fake.lock().expect("fake");
+            fake.state
+                .devices
+                .iter()
+                .any(|d| d.address == PHONE && d.paired)
+        });
+        lane.read();
+        assert_eq!(resolved(&events), vec![Resolution::Confirmed(paired)]);
+
+        // With no pairing running the window ends as for any request.
+        let connected = Expected::BtConnected {
+            address: address(PHONE),
+            connected: true,
+        };
+        lane.pending.start(connected.clone(), asked);
+        lane.resolve(asked + PENDING_WINDOW);
+        assert_eq!(
+            resolved(&events),
+            vec![Resolution::Failed(connected, Failure::Timeout)]
+        );
+    }
+
+    #[test]
+    fn stopping_does_not_wait_for_a_pairing() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let release = bluetooth::tests::gate_pairing(&rig.bt);
+        rig.handle
+            .send(Action::Pair(address(PHONE)))
+            .expect("queued");
+        wait_until("the pairing call", || {
+            rig.bt_calls().contains(&BtCall::Pair(PHONE.to_owned()))
+        });
+
+        let started = Instant::now();
+        assert!(rig.handle.stop());
+        assert!(started.elapsed() < JOIN_WAIT);
+        drop(release);
+    }
+
+    #[test]
+    fn forget_confirms_when_the_row_is_gone() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let headphones = address("AA:BB:CC:00:00:01");
+        let forgotten = Expected::BtForgotten(headphones.clone());
+
+        rig.handle
+            .send(Action::ForgetDevice(headphones.clone()))
+            .expect("queued");
+
+        rig.expect("pending", |e| {
+            *e == ConnectivityEvent::Pending(forgotten.clone())
+        });
+        rig.expect("confirmation", |e| {
+            *e == ConnectivityEvent::Resolved(Resolution::Confirmed(forgotten.clone()))
+        });
+        assert!(rig
+            .bt_calls()
+            .contains(&BtCall::Forget("AA:BB:CC:00:00:01".to_owned())));
+        // A device that is not paired has nothing to forget.
+        rig.handle
+            .send(Action::ForgetDevice(address(PHONE)))
+            .expect("queued");
+        rig.expect("refusal", |e| {
+            *e == ConnectivityEvent::Refused(
+                Action::ForgetDevice(address(PHONE)),
+                Refusal::NotPaired,
+            )
+        });
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn starting_the_handle_starts_no_pairing_agent() {
+        let rig = Rig::start(false);
+        rig.ready();
+        // No agent runs until it is asked for: an answer has nowhere to go.
+        rig.handle
+            .answer_pairing(&address(PHONE), PairingAnswer::Yes);
+        assert!(rig.handle.pairing.get().is_none());
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn a_pairing_question_reaches_the_loop_and_its_answer_the_agent() {
+        let rig = Rig::start(false);
+        rig.ready();
+        let (starter, ends) = pairing::tests::fake_starter();
+        rig.handle.start_pairing(starter);
+        let agent = ends.recv_timeout(WAIT).expect("the agent starts");
+        let phone = address(PHONE);
+
+        // The device is named as the Bluetooth lane's own section names it.
+        agent
+            .requests
+            .send(cuprita_core::agent::AgentRequest::Confirm {
+                device: "Phone".to_owned(),
+                passkey: 123_456,
+            })
+            .expect("the agent listens");
+        rig.expect("the question", |e| {
+            *e == ConnectivityEvent::Pairing(PairingAsk::Confirm {
+                device: phone.clone(),
+                passkey: 123_456,
+            })
+        });
+        rig.handle.answer_pairing(&phone, PairingAnswer::Yes);
+        assert_eq!(
+            agent.answers.recv_timeout(WAIT).ok(),
+            Some(cuprita_core::agent::AgentAnswer::Confirmed)
+        );
+
+        // A second start is dropped: the one agent stays.
+        let (again, never) = pairing::tests::fake_starter();
+        rig.handle.start_pairing(again);
+        assert!(never.recv_timeout(Duration::from_millis(100)).is_err());
+
+        // Stopping joins the agent's thread, which unregisters the agent.
+        let started = Instant::now();
+        assert!(rig.handle.stop());
+        assert!(started.elapsed() < JOIN_WAIT);
+        assert!(agent.dropped.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_refused_registration_degrades_pairing_only() {
+        let rig = Rig::start(false);
+        rig.ready();
+
+        rig.handle.start_pairing(pairing::tests::refused_starter());
+
+        rig.expect("the notice", |e| {
+            *e == ConnectivityEvent::PairingUnavailable
+        });
+        // Both lanes go on as before.
+        let headphones = address("AA:BB:CC:00:00:01");
+        rig.handle
+            .send(Action::ConnectDevice(headphones.clone()))
+            .expect("queued");
+        rig.handle
+            .send(Action::SetWifiEnabled(false))
+            .expect("queued");
+        let (mut connected, mut wifi_off, mut notices) = (false, false, 0);
+        let deadline = Instant::now() + WAIT;
+        while !(connected && wifi_off) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rig.events.recv_timeout(left).expect("the lanes answer") {
+                ConnectivityEvent::Resolved(Resolution::Confirmed(Expected::BtConnected {
+                    connected: true,
+                    ..
+                })) => connected = true,
+                ConnectivityEvent::Resolved(Resolution::Confirmed(Expected::WifiEnabled(
+                    false,
+                ))) => wifi_off = true,
+                ConnectivityEvent::PairingUnavailable => notices += 1,
+                _ => {}
+            }
+        }
+        // Said once; an answer is dropped.
+        assert_eq!(notices, 0);
+        rig.handle
+            .answer_pairing(&headphones, PairingAnswer::Cancel);
+        assert!(rig.handle.stop());
+    }
+
+    #[test]
+    fn pairing_without_a_bluetooth_lane_is_unavailable_and_registers_nothing() {
+        let (sender, events) = mpsc::channel();
+        let handle = ConnectivityHandle::start_with(
+            Providers::default(),
+            Arc::new(move |event| sender.send(event).is_ok()),
+            fast(),
+        );
+        let (starter, ends) = pairing::tests::fake_starter();
+
+        handle.start_pairing(starter);
+
+        assert_eq!(
+            events.recv_timeout(WAIT).ok(),
+            Some(ConnectivityEvent::PairingUnavailable)
+        );
+        assert!(ends.try_recv().is_err());
+        assert!(handle.stop());
+    }
+
+    #[test]
+    fn a_lane_wakes_for_its_providers_deadline_and_ends_what_is_due() {
+        let bt = Arc::new(Mutex::new(BtScript::default()));
+        let mut lane = Lane::new(
+            bluetooth::tests::recording(&bt),
+            Arc::new(|_| true),
+            Timing::default(),
+        );
+        lane.try_open();
+        let stops = |bt: &bluetooth::tests::Script| {
+            let script = bt.lock().expect("script");
+            script
+                .calls
+                .iter()
+                .filter(|call| **call == BtCall::SetDiscovering(false))
+                .count()
+        };
+        lane.handle(
+            bluetooth::Request::Action(Action::Scan(Section::Bluetooth)),
+            Instant::now(),
+        );
+        let due = lane.provider.deadline().expect("the search has a limit");
+        lane.dirty.store(false, Ordering::Release);
+        lane.next_read = due + Timing::default().reread;
+
+        // It sleeps until the limit, not past it.
+        let ms = Duration::from_millis;
+        assert_eq!(lane.wait(due - ms(200)), ms(200));
+        lane.expire(due - ms(1));
+        assert_eq!(stops(&bt), 0);
+
+        // At the limit the search is stopped and the lane reads the result.
+        lane.expire(due);
+        assert_eq!(stops(&bt), 1);
+        assert!(lane.dirty.load(Ordering::Acquire));
+        assert_eq!(lane.provider.deadline(), None);
     }
 
     #[test]
@@ -2495,7 +2947,7 @@ mod tests {
         }
         assert_eq!(
             format!("{handle:?}"),
-            "ConnectivityHandle { network: true, bluetooth: true, power: true, .. }"
+            "ConnectivityHandle { network: true, bluetooth: true, power: true, pairing: false, .. }"
         );
         let started = Instant::now();
         assert!(handle.stop(), "every worker stopped in time");

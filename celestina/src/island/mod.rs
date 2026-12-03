@@ -4501,10 +4501,14 @@ mod tests {
         let (mut island, t0) = connectivity_island(PageId::BLUETOOTH);
         let headset = bluetooth_page::row_key("AA:BB:CC:DD:EE:01");
         tab_to(&mut island, headset, t0);
+        // A device row opens its card (amendment 1): Enter asks for no action.
+        assert!(feed(&mut island, key_event(ENTER), t0).is_empty());
+        let power = bluetooth_page::power_key();
+        tab_to(&mut island, power, t0);
         assert_eq!(
             feed(&mut island, key_event(ENTER), t0),
-            [IslandAction::Connectivity(Action::DisconnectDevice(
-                sample::address("AA:BB:CC:DD:EE:01")
+            [IslandAction::Connectivity(Action::SetBluetoothPowered(
+                false
             ))]
         );
 

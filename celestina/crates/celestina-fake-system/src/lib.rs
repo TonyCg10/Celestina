@@ -22,9 +22,16 @@
 //! `Calls`, so a test asserts what was and was not called. The record names
 //! the call and its object arguments, never a setting's contents (a passphrase
 //! sent to `AddAndActivateConnection2` is not recorded). State is simulated
-//! only where a test needs to observe it: BlueZ's `Powered` and `Connected`,
-//! NetworkManager's `WirelessEnabled`, power-profiles-daemon's `ActiveProfile`
-//! and UPower's display device through the `set_*` mutators.
+//! only where a test needs to observe it: BlueZ's `Powered`, `Connected`,
+//! `Paired` and `Trusted`, NetworkManager's `WirelessEnabled`,
+//! power-profiles-daemon's `ActiveProfile` and UPower's display device
+//! through the `set_*` mutators.
+//!
+//! BlueZ's `AgentManager1` records the agent a client registers.
+//! [`FakeSystem::script_pairing`] adds a device that is not paired and makes
+//! its `Pair` ask that agent to confirm a passkey (`Agent1.RequestConfirmation`),
+//! as BlueZ does for a device with a display: the device is paired only when
+//! the agent says yes.
 
 use std::{
     collections::HashMap,
@@ -32,7 +39,10 @@ use std::{
     io::{BufRead, BufReader},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, PoisonError,
+    },
 };
 
 use zbus::{
@@ -800,6 +810,68 @@ pub const BLUEZ_HEADSET_PATH: &str = "/org/bluez/hci0/dev_AA_BB_CC_00_00_01";
 pub const BLUEZ_KEYBOARD_ADDRESS: &str = "AA:BB:CC:00:00:02";
 pub const BLUEZ_KEYBOARD_PATH: &str = "/org/bluez/hci0/dev_AA_BB_CC_00_00_02";
 
+/// A device nearby that is not paired; served only once
+/// [`FakeSystem::script_pairing`] was called.
+pub const BLUEZ_PHONE_ADDRESS: &str = "AA:BB:CC:00:00:03";
+pub const BLUEZ_PHONE_PATH: &str = "/org/bluez/hci0/dev_AA_BB_CC_00_00_03";
+pub const BLUEZ_PHONE_ALIAS: &str = "Phone";
+pub const BLUEZ_AGENT_MANAGER_PATH: &str = "/org/bluez";
+
+/// The agent a client registered and what a scripted pairing shows.
+#[derive(Default)]
+struct BluezPairing {
+    /// The registered agent: its owner's unique bus name and its path.
+    agent: Option<(String, OwnedObjectPath)>,
+    /// The passkey `Pair` asks the agent to confirm; `None` pairs nothing.
+    passkey: Option<u32>,
+}
+
+type BluezShared = Arc<Mutex<BluezPairing>>;
+
+fn bluez_lock(state: &BluezShared) -> std::sync::MutexGuard<'_, BluezPairing> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The errors BlueZ answers a pairing the agent did not confirm with.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.bluez.Error")]
+enum BluezError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    AuthenticationRejected(String),
+    AuthenticationCanceled(String),
+}
+
+struct BluezAgentManager {
+    calls: Calls,
+    state: BluezShared,
+}
+
+#[zbus::interface(name = "org.bluez.AgentManager1")]
+impl BluezAgentManager {
+    fn register_agent(
+        &self,
+        agent: ObjectPath<'_>,
+        capability: String,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) {
+        self.calls
+            .record(format!("bluez:RegisterAgent({agent},{capability})"));
+        let owner = header.sender().map(ToString::to_string);
+        bluez_lock(&self.state).agent = owner.map(|owner| (owner, agent.into()));
+    }
+
+    fn request_default_agent(&self, agent: ObjectPath<'_>) {
+        self.calls
+            .record(format!("bluez:RequestDefaultAgent({agent})"));
+    }
+
+    fn unregister_agent(&self, agent: ObjectPath<'_>) {
+        self.calls.record(format!("bluez:UnregisterAgent({agent})"));
+        bluez_lock(&self.state).agent = None;
+    }
+}
+
 struct BluezAdapter {
     calls: Calls,
     powered: bool,
@@ -848,6 +920,10 @@ struct BluezDevice {
     alias: &'static str,
     icon: &'static str,
     connected: bool,
+    /// Set by a scripted `Pair`, which holds the object only for reading.
+    paired: AtomicBool,
+    trusted: bool,
+    pairing: BluezShared,
 }
 
 #[zbus::interface(name = "org.bluez.Device1")]
@@ -875,8 +951,42 @@ impl BluezDevice {
             .map_err(|e| fdo::Error::Failed(e.to_string()))
     }
 
-    fn pair(&self) {
+    /// Records the call. With a pairing scripted and an agent registered it
+    /// then asks that agent to confirm the passkey, and the device is paired
+    /// only when the agent says yes; otherwise nothing more happens.
+    async fn pair(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> Result<(), BluezError> {
         self.calls.record(format!("bluez:Pair({})", self.path));
+        let (agent, passkey) = {
+            let pairing = bluez_lock(&self.pairing);
+            (pairing.agent.clone(), pairing.passkey)
+        };
+        let (Some((owner, agent)), Some(passkey)) = (agent, passkey) else {
+            return Ok(());
+        };
+        let confirmed = connection
+            .call_method(
+                Some(owner.as_str()),
+                agent.as_str(),
+                Some("org.bluez.Agent1"),
+                "RequestConfirmation",
+                &(path(self.path), passkey),
+            )
+            .await;
+        match confirmed {
+            Ok(_) => {
+                self.paired.store(true, Ordering::Release);
+                self.paired_changed(&emitter).await?;
+                Ok(())
+            }
+            Err(zbus::Error::MethodError(name, ..)) if name.as_str().ends_with(".Rejected") => {
+                Err(BluezError::AuthenticationRejected(String::new()))
+            }
+            Err(_) => Err(BluezError::AuthenticationCanceled(String::new())),
+        }
     }
 
     fn cancel_pairing(&self) {
@@ -906,7 +1016,7 @@ impl BluezDevice {
 
     #[zbus(property)]
     fn paired(&self) -> bool {
-        true
+        self.paired.load(Ordering::Acquire)
     }
 
     #[zbus(property)]
@@ -916,7 +1026,14 @@ impl BluezDevice {
 
     #[zbus(property)]
     fn trusted(&self) -> bool {
-        true
+        self.trusted
+    }
+
+    #[zbus(property)]
+    fn set_trusted(&mut self, on: bool) {
+        self.calls
+            .record(format!("bluez:Set Trusted={on}({})", self.path));
+        self.trusted = on;
     }
 }
 
@@ -988,6 +1105,7 @@ pub struct FakeSystem {
     ppd_hadess: Option<Connection>,
     nm: Option<Connection>,
     bluez: Option<Connection>,
+    bluez_pairing: BluezShared,
     calls: Calls,
     bus: PrivateBus,
 }
@@ -1140,9 +1258,18 @@ impl FakeSystem {
             None
         };
 
+        let bluez_pairing = BluezShared::default();
         let bluez = if services.bluez {
             let connection = connect(&[BLUEZ_NAME])?;
             serve(&connection, "/", zbus::fdo::ObjectManager)?;
+            serve(
+                &connection,
+                BLUEZ_AGENT_MANAGER_PATH,
+                BluezAgentManager {
+                    calls: calls.clone(),
+                    state: Arc::clone(&bluez_pairing),
+                },
+            )?;
             serve(
                 &connection,
                 BLUEZ_ADAPTER_PATH,
@@ -1161,6 +1288,9 @@ impl FakeSystem {
                     alias: "Auriculares",
                     icon: "audio-headset",
                     connected: true,
+                    paired: AtomicBool::new(true),
+                    trusted: true,
+                    pairing: Arc::clone(&bluez_pairing),
                 },
             )?;
             serve(
@@ -1178,6 +1308,9 @@ impl FakeSystem {
                     alias: "Teclado",
                     icon: "input-keyboard",
                     connected: false,
+                    paired: AtomicBool::new(true),
+                    trusted: true,
+                    pairing: Arc::clone(&bluez_pairing),
                 },
             )?;
             Some(connection)
@@ -1191,6 +1324,7 @@ impl FakeSystem {
             ppd_hadess,
             nm,
             bluez,
+            bluez_pairing,
             calls,
             bus,
         })
@@ -1286,6 +1420,42 @@ impl FakeSystem {
                 .map_err(failed)?;
         }
         Ok(())
+    }
+
+    /// Scripts a pairing: serves a device that is not paired at
+    /// [`BLUEZ_PHONE_PATH`], and from now on a `Pair` asks the registered
+    /// agent to confirm `passkey` (`Agent1.RequestConfirmation`) and pairs
+    /// the device only when the agent says yes. With no agent registered
+    /// `Pair` is recorded and pairs nothing.
+    pub fn script_pairing(&self, passkey: u32) -> Result<(), FakeError> {
+        let connection = self.bluez.as_ref().ok_or_else(|| failed("no BlueZ"))?;
+        bluez_lock(&self.bluez_pairing).passkey = Some(passkey);
+        serve(
+            connection,
+            BLUEZ_PHONE_PATH,
+            BluezDevice {
+                calls: self.calls.clone(),
+                path: BLUEZ_PHONE_PATH,
+                address: BLUEZ_PHONE_ADDRESS,
+                alias: BLUEZ_PHONE_ALIAS,
+                icon: "phone",
+                connected: false,
+                paired: AtomicBool::new(false),
+                trusted: false,
+                pairing: Arc::clone(&self.bluez_pairing),
+            },
+        )
+    }
+
+    /// Whether the device at `path` reads paired now.
+    pub fn paired(&self, path: &str) -> Result<bool, FakeError> {
+        let connection = self.bluez.as_ref().ok_or_else(|| failed("no BlueZ"))?;
+        let reference = connection
+            .object_server()
+            .interface::<_, BluezDevice>(path)
+            .map_err(failed)?;
+        let paired = reference.get().paired.load(Ordering::Acquire);
+        Ok(paired)
     }
 
     /// Sets NetworkManager's `Connectivity` (any value: 0 unknown, 1 none,
@@ -1586,5 +1756,155 @@ mod tests {
             "http://check.invalid/"
         );
         assert_eq!(system.calls().all(), Vec::<String>::new());
+    }
+
+    /// A pairing agent of the test's own: it answers every confirmation
+    /// the way it was built, and keeps the passkeys it was shown.
+    struct TestAgent {
+        confirm: bool,
+        shown: Shown,
+    }
+
+    /// The device path and passkey of every confirmation an agent was asked.
+    type Shown = Arc<Mutex<Vec<(String, u32)>>>;
+
+    #[zbus::interface(name = "org.bluez.Agent1")]
+    impl TestAgent {
+        fn request_confirmation(&self, device: ObjectPath<'_>, passkey: u32) -> fdo::Result<()> {
+            self.shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((device.to_string(), passkey));
+            if self.confirm {
+                Ok(())
+            } else {
+                Err(fdo::Error::Failed("refused".to_owned()))
+            }
+        }
+    }
+
+    const AGENT_PATH: &str = "/test/agent";
+
+    fn bluez_proxy<'a>(connection: &Connection, at: &'a str, interface: &'a str) -> Proxy<'a> {
+        let built = zbus::blocking::proxy::Builder::new(connection)
+            .destination(BLUEZ_NAME)
+            .and_then(|b| b.path(at))
+            .and_then(|b| b.interface(interface))
+            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            .and_then(|b| b.build());
+        match built {
+            Ok(proxy) => proxy,
+            Err(error) => panic!("cannot build a proxy: {error}"),
+        }
+    }
+
+    /// A client that serves a `TestAgent` and registered it.
+    fn agent_client(system: &FakeSystem, confirm: bool) -> (Connection, Shown) {
+        let connection = client(system);
+        let shown = Arc::new(Mutex::new(Vec::new()));
+        let agent = TestAgent {
+            confirm,
+            shown: Arc::clone(&shown),
+        };
+        assert!(connection.object_server().at(AGENT_PATH, agent).is_ok());
+        let manager = bluez_proxy(
+            &connection,
+            BLUEZ_AGENT_MANAGER_PATH,
+            "org.bluez.AgentManager1",
+        );
+        assert!(manager
+            .call::<_, _, ()>("RegisterAgent", &(path(AGENT_PATH), "KeyboardDisplay"))
+            .is_ok());
+        assert!(manager
+            .call::<_, _, ()>("RequestDefaultAgent", &(path(AGENT_PATH),))
+            .is_ok());
+        (connection, shown)
+    }
+
+    #[test]
+    fn a_scripted_pairing_asks_the_registered_agent_and_pairs_on_yes() {
+        let Some(system) = system("fake-bluez-pair") else {
+            return;
+        };
+        assert!(system.script_pairing(123_456).is_ok());
+        assert_eq!(system.paired(BLUEZ_PHONE_PATH).ok(), Some(false));
+        let (connection, shown) = agent_client(&system, true);
+        let phone = bluez_proxy(&connection, BLUEZ_PHONE_PATH, "org.bluez.Device1");
+
+        assert!(phone.call::<_, _, ()>("Pair", &()).is_ok());
+
+        assert_eq!(
+            *shown.lock().unwrap_or_else(PoisonError::into_inner),
+            vec![(BLUEZ_PHONE_PATH.to_owned(), 123_456)]
+        );
+        assert_eq!(system.paired(BLUEZ_PHONE_PATH).ok(), Some(true));
+        assert!(phone
+            .get_property::<bool>("Paired")
+            .is_ok_and(|paired| paired));
+        assert!(phone.set_property("Trusted", true).is_ok());
+        assert_eq!(
+            system.calls().all(),
+            vec![
+                format!("bluez:RegisterAgent({AGENT_PATH},KeyboardDisplay)"),
+                format!("bluez:RequestDefaultAgent({AGENT_PATH})"),
+                format!("bluez:Pair({BLUEZ_PHONE_PATH})"),
+                format!("bluez:Set Trusted=true({BLUEZ_PHONE_PATH})"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pairing_the_agent_refuses_fails_and_pairs_nothing() {
+        let Some(system) = system("fake-bluez-refuse") else {
+            return;
+        };
+        assert!(system.script_pairing(42).is_ok());
+        let (connection, shown) = agent_client(&system, false);
+        let phone = bluez_proxy(&connection, BLUEZ_PHONE_PATH, "org.bluez.Device1");
+
+        let refused = phone.call::<_, _, ()>("Pair", &());
+
+        assert!(matches!(
+            refused,
+            Err(zbus::Error::MethodError(name, ..))
+                if name.as_str() == "org.bluez.Error.AuthenticationCanceled"
+        ));
+        assert_eq!(
+            shown.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            1
+        );
+        assert_eq!(system.paired(BLUEZ_PHONE_PATH).ok(), Some(false));
+    }
+
+    #[test]
+    fn a_pairing_with_no_agent_or_no_script_is_recorded_and_pairs_nothing() {
+        let Some(system) = system("fake-bluez-unscripted") else {
+            return;
+        };
+        let connection = client(&system);
+        // No script: the two paired devices only, and `Pair` asks nobody.
+        let keyboard = bluez_proxy(&connection, BLUEZ_KEYBOARD_PATH, "org.bluez.Device1");
+        assert!(keyboard.call::<_, _, ()>("Pair", &()).is_ok());
+        let unserved = bluez_proxy(&connection, BLUEZ_PHONE_PATH, "org.bluez.Device1");
+        assert!(unserved.get_property::<bool>("Paired").is_err());
+
+        // A script and no agent: recorded, not paired.
+        assert!(system.script_pairing(1).is_ok());
+        assert!(unserved.call::<_, _, ()>("Pair", &()).is_ok());
+        assert_eq!(system.paired(BLUEZ_PHONE_PATH).ok(), Some(false));
+
+        // An agent that unregistered is asked nothing either.
+        let (agent, shown) = agent_client(&system, true);
+        let manager = bluez_proxy(&agent, BLUEZ_AGENT_MANAGER_PATH, "org.bluez.AgentManager1");
+        assert!(manager
+            .call::<_, _, ()>("UnregisterAgent", &(path(AGENT_PATH),))
+            .is_ok());
+        assert!(unserved.call::<_, _, ()>("Pair", &()).is_ok());
+        assert!(shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty());
+        assert_eq!(system.calls().count("bluez:Pair("), 3);
+        assert_eq!(system.calls().count("bluez:UnregisterAgent("), 1);
     }
 }

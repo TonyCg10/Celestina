@@ -187,17 +187,17 @@ fn a_row_of_a_page_sheet_asks_for_its_typed_action() {
 
     let (mut island, t0) = new_island();
     let t = open_page_sheet(&mut island, PageId::BLUETOOTH, t0);
+    // A device row opens its card (amendment 1): it asks for no action.
     let headset = bluetooth_page::row_key("AA:BB:CC:DD:EE:01");
-    let leave = IslandAction::Connectivity(Action::DisconnectDevice(connectivity_sample::address(
-        "AA:BB:CC:DD:EE:01",
-    )));
     let at = node_at(&island, headset, t);
-    assert_eq!(
-        click_at(&mut island, at, BTN_LEFT, t),
-        std::slice::from_ref(&leave)
-    );
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
     tab_to(&mut island, headset, t);
-    assert_eq!(feed(&mut island, press_key(ENTER_KEY), t), [leave]);
+    assert!(feed(&mut island, press_key(ENTER_KEY), t).is_empty());
+    // The adapter switch still acts on one click.
+    let power = bluetooth_page::power_key();
+    let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));
+    let at = node_at(&island, power, t);
+    assert_eq!(click_at(&mut island, at, BTN_LEFT, t), [off]);
 }
 
 #[test]
@@ -1187,7 +1187,7 @@ fn the_system_load_and_clock_windows_are_360_wide_and_their_parts_fit() {
 fn only_the_new_body_takes_input_during_a_travel() {
     let (mut island, t, network, bluetooth) = network_open();
     let cafe = network_page::row_key("cafe");
-    let headset = bluetooth_page::row_key("AA:BB:CC:DD:EE:01");
+    let power = bluetooth_page::power_key();
     // Where the network body has its row, in the surface.
     let old_row = node_at(&island, cafe, t);
     assert!(island.sheets.body_node_rect(cafe).is_some());
@@ -1216,16 +1216,14 @@ fn only_the_new_body_takes_input_during_a_travel() {
     let anchor = island.sheet_anchor(soon);
     let row = anchor
         .as_ref()
-        .and_then(|a| island.sheets.body_rect(headset, a));
+        .and_then(|a| island.sheets.body_rect(power, a));
     let Some(row) = row else {
         panic!("no bluetooth row");
     };
     let (x, y) = (row.x + row.w / 2.0, row.y + row.h / 2.0);
     assert!(shown_rect(&island, soon).contains(x, y), "inside the rect");
-    let leave = IslandAction::Connectivity(Action::DisconnectDevice(connectivity_sample::address(
-        "AA:BB:CC:DD:EE:01",
-    )));
-    assert_eq!(click_at(&mut island, (x, y), BTN_LEFT, soon), [leave]);
+    let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));
+    assert_eq!(click_at(&mut island, (x, y), BTN_LEFT, soon), [off]);
     // A press outside the window closes it.
     assert!(click_at(&mut island, (30.0, 400.0), BTN_LEFT, soon).is_empty());
     assert!(!island.sheets.is_open());

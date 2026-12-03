@@ -376,8 +376,7 @@ fn more_view(theme: &Theme, tag: &str, key: Key) -> View {
     more
 }
 
-fn row_view(theme: &Theme, line: &Line) -> View {
-    let live = line.action.is_some();
+fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
     let texts = view::col(sub(&line.tag, "texts"))
         .grow()
         .child(view::text(
@@ -450,27 +449,60 @@ fn note_view(theme: &Theme, line: &Line, text: &str, role: Role) -> View {
         )
 }
 
-/// A row and, when it has one, the note beneath it.
-fn line_views(theme: &Theme, line: &Line) -> impl Iterator<Item = View> {
+/// A row and, when it has one, the note beneath it. The row is live when it
+/// has an action or `opens` a step.
+fn line_views(
+    theme: &Theme,
+    line: &Line,
+    opens: &dyn Fn(&Line) -> bool,
+) -> impl Iterator<Item = View> {
     let note = line
         .note
         .as_ref()
         .map(|(text, role)| note_view(theme, line, text, *role));
-    std::iter::once(row_view(theme, line)).chain(note)
+    let live = line.action.is_some() || opens(line);
+    std::iter::once(row_view(theme, line, live)).chain(note)
+}
+
+/// A section label of a list: `text`, with `aside` on its right.
+#[must_use]
+pub fn label(tag: &str, text: &str, aside: Aside) -> Item {
+    Item::Label(Label {
+        tag: tag.to_owned(),
+        text: text.to_owned(),
+        aside,
+    })
 }
 
 /// The column of `lines`, each followed by its note.
 #[must_use]
 pub fn list(theme: &Theme, key: Key, lines: &[Line]) -> View {
-    view::col(key).children(lines.iter().flat_map(|line| line_views(theme, line)))
+    view::col(key).children(
+        lines
+            .iter()
+            .flat_map(|line| line_views(theme, line, &|_| false)),
+    )
 }
 
 /// The column of `items`: rows with their notes, labels and notices.
 #[must_use]
 pub fn items_list(theme: &Theme, key: Key, items: &[Item]) -> View {
+    items_list_opening(theme, key, items, &|_| false)
+}
+
+/// [`items_list`] where a row without an action is still live when `opens`
+/// says its click opens a step (a card): it asks nothing here, and the
+/// Island answers the click by [`super::steps::opens`].
+#[must_use]
+pub fn items_list_opening(
+    theme: &Theme,
+    key: Key,
+    items: &[Item],
+    opens: &dyn Fn(&Line) -> bool,
+) -> View {
     view::col(key).children(items.iter().flat_map(|item| -> Vec<View> {
         match item {
-            Item::Row(line) => line_views(theme, line).collect(),
+            Item::Row(line) => line_views(theme, line, opens).collect(),
             Item::Label(label) => vec![label_view(theme, label)],
             Item::Notice(notice) => vec![notice_view(theme, notice)],
         }

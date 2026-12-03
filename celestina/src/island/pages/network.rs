@@ -23,7 +23,7 @@ use celestina_ui::{view, Key, SecretFieldState, View};
 
 use super::{
     note_list,
-    rows::{self, apply_status, Aside, Glyph, Item, Label, Line, Notice, Trailing},
+    rows::{self, apply_status, Aside, Glyph, Item, Line, Notice, Trailing},
     steps::{self, StepFocus, StepModel},
     PageCx, PageView,
 };
@@ -309,14 +309,6 @@ fn edit_line(state: &ConnectivityState) -> Line {
     line
 }
 
-fn label(tag: &str, text: &str, aside: Aside) -> Item {
-    Item::Label(Label {
-        tag: tag.to_owned(),
-        text: text.to_owned(),
-        aside,
-    })
-}
-
 /// The scan control, or the word that says a scan runs.
 fn scan_aside(state: &ConnectivityState, section: &NetSection) -> Aside {
     if section.scanning() {
@@ -354,7 +346,7 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
         .collect();
     let mut body = Vec::new();
     if !used.is_empty() {
-        body.push(label(
+        body.push(rows::label(
             "net-label-used",
             copy::NET_SECTION_CONNECTED,
             Aside::Nothing,
@@ -370,7 +362,7 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
         };
         body.push(Item::Row(Line::text("net-empty", text, Role::TextLo)));
     } else {
-        body.push(label(
+        body.push(rows::label(
             "net-label-free",
             copy::NET_SECTION_AVAILABLE,
             scan_aside(state, section),
@@ -430,6 +422,7 @@ impl PageView for Network {
                 secret: SecretFieldState::Empty,
                 name: "",
                 detail: steps::DetailParts::of(cx.connectivity, step),
+                device: steps::DeviceParts::default(),
             };
             if let Some(content) = steps::view(cx.theme, cx.connectivity, &model) {
                 return view::col(Key::named("network")).child(content);
@@ -1048,6 +1041,7 @@ mod tests {
             secret: celestina_ui::SecretFieldState::HasContent,
             name: "",
             detail: steps::DetailParts::default(),
+            device: steps::DeviceParts::default(),
         };
         let ours = steps::view(&theme, &state, &typed).expect("view");
         let field = find(&ours, steps::field_key(0)).expect("field");
@@ -1111,6 +1105,7 @@ mod tests {
                 secret: celestina_ui::SecretFieldState::Empty,
                 name: "",
                 detail: steps::DetailParts::default(),
+                device: steps::DeviceParts::default(),
             };
             assert!(steps::view(&theme, &state, &model).is_none());
             let v = page_with(&state, BIG, Some(&step));
@@ -1130,6 +1125,7 @@ mod tests {
             secret,
             name: "",
             detail: steps::DetailParts::default(),
+            device: steps::DeviceParts::default(),
         };
         let empty = model(celestina_ui::SecretFieldState::Empty);
         let typed = model(celestina_ui::SecretFieldState::HasContent);
@@ -1156,6 +1152,7 @@ mod tests {
             secret: celestina_ui::SecretFieldState::Empty,
             name: "",
             detail: steps::DetailParts::of(&preview(), &detail),
+            device: steps::DeviceParts::default(),
         };
         assert_eq!(
             steps::ask_for(&model, steps::primary_key()),
@@ -1192,6 +1189,7 @@ mod tests {
                 secret: celestina_ui::SecretFieldState::Empty,
                 name,
                 detail: steps::DetailParts::default(),
+                device: steps::DeviceParts::default(),
             };
             steps::ask_for(&model, steps::primary_key()) == Some(StepAsk::Submit)
         };
@@ -1220,6 +1218,7 @@ mod tests {
                 secret: celestina_ui::SecretFieldState::Empty,
                 name: "",
                 detail: steps::DetailParts::of(&state, &step),
+                device: steps::DeviceParts::default(),
             };
             assert_eq!(model.detail, steps::DetailParts { leave, forget }, "{row}");
             let drawn = live(&steps::view(&theme, &state, &model).expect("view"));
@@ -1258,6 +1257,7 @@ mod tests {
             secret: celestina_ui::SecretFieldState::Empty,
             name: "",
             detail: steps::DetailParts::of(&state, &gone),
+            device: steps::DeviceParts::default(),
         };
         assert_eq!(model.tab(false), steps::StepFocus::Back);
         assert_eq!(steps::ask_for(&model, steps::primary_key()), None);
@@ -1276,6 +1276,7 @@ mod tests {
             secret: celestina_ui::SecretFieldState::Empty,
             name: "",
             detail: steps::DetailParts::default(),
+            device: steps::DeviceParts::default(),
         };
         assert!(steps::view(&Theme::dark(), &state, &model).is_none());
         assert_eq!(steps::ask_for(&model, steps::primary_key()), None);
@@ -1289,7 +1290,7 @@ mod tests {
         for item in &items {
             match item {
                 Item::Row(line) => offered.extend(line.action.clone()),
-                Item::Label(Label {
+                Item::Label(rows::Label {
                     aside: Aside::Control { action, .. },
                     ..
                 }) => {
