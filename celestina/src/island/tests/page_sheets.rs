@@ -16,6 +16,7 @@ use crate::{
 
 const TAB_KEY: u32 = 0xff09;
 const ENTER_KEY: u32 = 0xff0d;
+const ESCAPE_KEY: u32 = 0xff1b;
 
 /// The bell's key: a piece every default bar shows, the anchor of the sheets
 /// these tests open.
@@ -192,8 +193,14 @@ fn a_row_of_a_page_sheet_asks_for_its_typed_action() {
     let headset = bluetooth_page::row_key("AA:BB:CC:DD:EE:01");
     let at = node_at(&island, headset, t);
     assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+    assert!(island.step.is_some());
+    // Escape goes back to the list; the keyboard on the row opens it again.
+    assert!(feed(&mut island, press_key(ESCAPE_KEY), t).is_empty());
+    assert!(island.step.is_none());
     tab_to(&mut island, headset, t);
     assert!(feed(&mut island, press_key(ENTER_KEY), t).is_empty());
+    assert!(island.step.is_some());
+    assert!(feed(&mut island, press_key(ESCAPE_KEY), t).is_empty());
     // The adapter switch still acts on one click.
     let power = bluetooth_page::power_key();
     let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));

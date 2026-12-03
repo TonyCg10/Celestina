@@ -1,25 +1,26 @@
-//! The Bluetooth page (CEL-2-F, CEL-I-026): the adapter switch, the section
-//! "my devices" (what is paired, connected first, with its battery when it
-//! reports one), the section "nearby" (what is in range and not paired,
-//! with the word "searching" at its edge while the adapter looks, and one
-//! line under its label while the shell has no pairing agent), and an
-//! `Editar…` row that opens the editing program until the cards are wired.
+//! The Bluetooth page (CEL-2-F, CEL-I-026, CEL-I-027): the adapter switch,
+//! the section "my devices" (what is paired, connected first, with its
+//! battery when it reports one) and the section "nearby" (what is in range
+//! and not paired, with the word "searching" at its edge while the adapter
+//! looks, and one line under its label while the shell has no pairing
+//! agent).
 //!
 //! A device row never runs its action, whatever it is: its click or Enter
 //! opens its card ([`super::steps::opens`]), whose buttons connect,
-//! disconnect, pair or forget. Only the switch (and the `Editar…` row) ask
-//! the shell for something on one click. The shell never starts a discovery
-//! here: it only says when one is running. Until the Island holds a step
-//! (CEL-I-027) the rows are drawn live and the click goes nowhere.
+//! disconnect, pair or forget, and a pairing question of BlueZ shows its
+//! own step on the page. Only the switch asks the shell for something on
+//! one click. The page itself starts no discovery: it only says when one is
+//! running. Opening it asks the app for one scan (not when a pairing
+//! question opened it), which the shell stops after its limit.
 
 use celestina_paint::{Role, Theme};
-use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, Editor, Failure};
-use celestina_ui::{view, Key, SecretFieldState, View};
+use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, Failure};
+use celestina_ui::{view, Key, View};
 
 use super::{
     note_list,
     rows::{self, apply_status, Aside, Glyph, Item, Line, Trailing},
-    steps::{self, SheetStep, StepFocus, StepModel},
+    steps::{self, StepModel},
     PageCx, PageView,
 };
 use crate::{
@@ -36,12 +37,6 @@ pub struct Bluetooth;
 #[must_use]
 pub fn power_key() -> Key {
     Key::named("bt-power")
-}
-
-/// The `Editar…` row.
-#[must_use]
-pub fn edit_key() -> Key {
-    Key::named("bt-edit")
 }
 
 /// The row of the device at `address`.
@@ -142,25 +137,6 @@ fn power_line(state: &ConnectivityState, section: &BtSection) -> Line {
     line
 }
 
-fn edit_line(state: &ConnectivityState) -> Line {
-    let mut line = Line {
-        key: edit_key(),
-        tag: "bt-edit".to_owned(),
-        glyph: Glyph::Icon("pencil"),
-        tint: Role::TextHi,
-        title: copy::EDIT.to_owned(),
-        title_role: Role::TextHi,
-        detail: Some(copy::EDIT_BLUETOOTH_DETAIL.to_owned()),
-        trailing: Trailing::Nothing,
-        action: Some(Action::OpenEditor(Editor::Bluetooth)),
-        note: None,
-    };
-    if state.editor_missing(Editor::Bluetooth) {
-        line.note = Some((copy::EDITOR_BLUETOOTH_MISSING.to_owned(), Role::Danger));
-    }
-    line
-}
-
 /// The items the page draws for `state` on a surface of `max_size`; `None`
 /// while BlueZ or its adapter is absent.
 fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Option<Vec<Item>> {
@@ -221,13 +197,13 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
         max_size,
         vec![Item::Row(power_line(state, section))],
         body,
-        vec![Item::Row(edit_line(state))],
+        Vec::new(),
     ))
 }
 
 /// What a click or Enter on the node `key` asks of the shell: the adapter
-/// switch and the `Editar…` row. A device row asks nothing: it opens its
-/// card, see [`steps::opens`].
+/// switch. A device row asks nothing: it opens its card, see
+/// [`steps::opens`].
 #[must_use]
 pub fn action_for(
     state: &ConnectivityState,
@@ -241,10 +217,8 @@ pub fn action_for(
 }
 
 /// The step this page draws, when `cx` holds one of its own.
-fn step_of<'a>(cx: &PageCx<'a>) -> Option<&'a SheetStep> {
-    cx.step
-        .map(|model| model.step)
-        .filter(|step| step.is_bluetooth())
+fn step_of<'a>(cx: &PageCx<'a>) -> Option<StepModel<'a>> {
+    cx.step.filter(|model| model.step.is_bluetooth())
 }
 
 impl PageView for Bluetooth {
@@ -257,20 +231,7 @@ impl PageView for Bluetooth {
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
-        if let Some(step) = step_of(cx) {
-            // The Island's typed values arrive with CEL-I-027; until then a
-            // step is drawn with nothing typed.
-            let model = StepModel {
-                step,
-                focus: match step {
-                    SheetStep::Pin(_) => StepFocus::Field(0),
-                    _ => StepFocus::Primary,
-                },
-                secret: SecretFieldState::Empty,
-                name: "",
-                detail: steps::DetailParts::default(),
-                device: steps::DeviceParts::of(cx.connectivity, step),
-            };
+        if let Some(model) = step_of(cx) {
             if let Some(content) = steps::view(cx.theme, cx.connectivity, &model) {
                 return view::col(Key::named("bluetooth")).child(content);
             }
@@ -304,8 +265,9 @@ mod tests {
 
     use celestina_paint::Weight;
     use celestina_shell::connectivity::{Expected, Failure, Resolution, Service};
-    use celestina_ui::ViewKind;
+    use celestina_ui::{SecretFieldState, ViewKind};
 
+    use super::steps::{SheetStep, StepFocus};
     use super::*;
     use crate::{
         connectivity::{state::sample, ConnectivityEvent},
@@ -532,7 +494,6 @@ mod tests {
             "Pixel 8",
             "Keychron K3",
             "JBL Flip 6",
-            copy::EDIT,
         ] {
             assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
         }
@@ -544,10 +505,9 @@ mod tests {
         assert_eq!(count(&copy::battery_percent(80)), 1);
         assert_eq!(count(&copy::battery_percent(55)), 1);
         assert!(!shows(&v, copy::BT_NEARBY_SEARCHING));
-        assert!(!shows(&v, copy::BT_SEARCHING));
-        // The power switch, every device row and the editor row are live.
+        // The power switch and every device row are live.
         let mut want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
-        want.extend([power_key(), edit_key()]);
+        want.insert(power_key());
         assert_eq!(live(&v), want);
         let focusable: HashSet<Key> = nodes(&v)
             .into_iter()
@@ -593,10 +553,6 @@ mod tests {
         assert_eq!(label.children.len(), 2);
         assert!(shows(&v, "Pixel 8"));
         assert!(!shows(&v, "Keychron K3"), "not found yet");
-        assert!(
-            !shows(&v, copy::BT_SEARCHING),
-            "the switch row says nothing"
-        );
         // Searching with nothing found yet still shows the label.
         let empty = with(true, true, Vec::new());
         let v = page(&empty, BIG);
@@ -606,7 +562,7 @@ mod tests {
     }
 
     #[test]
-    fn no_device_row_has_an_action_and_only_the_switch_and_the_editor_ask() {
+    fn no_device_row_has_an_action_and_only_the_switch_asks() {
         let state = preview();
         let lines = shown(&state, &Theme::dark(), BIG).expect("items");
         for item in &lines {
@@ -622,10 +578,6 @@ mod tests {
         assert_eq!(
             act(&state, power_key()),
             Some(Action::SetBluetoothPowered(false))
-        );
-        assert_eq!(
-            act(&state, edit_key()),
-            Some(Action::OpenEditor(Editor::Bluetooth))
         );
         for item in &lines {
             if let Item::Row(Line {
@@ -645,7 +597,6 @@ mod tests {
             assert_eq!(steps::opens(&state, row_key(raw)), Some(card(raw)), "{raw}");
         }
         assert_eq!(steps::opens(&state, power_key()), None);
-        assert_eq!(steps::opens(&state, edit_key()), None);
         assert_eq!(steps::opens(&state, row_key(STRANGER)), None, "not listed");
         assert_eq!(
             steps::opens(&ConnectivityState::default(), row_key(HEADSET)),
@@ -704,13 +655,13 @@ mod tests {
     fn an_off_adapter_shows_only_its_switch_and_the_reason() {
         let state = with(false, false, devices());
         let v = page(&state, BIG);
-        for expected in [copy::BT_SWITCH, copy::BT_OFF, copy::EDIT] {
+        for expected in [copy::BT_SWITCH, copy::BT_OFF] {
             assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
         }
         for gone in ["WH-1000XM5", "Pixel 8"] {
             assert!(!shows(&v, gone), "{gone}");
         }
-        assert_eq!(live(&v), [power_key(), edit_key()].into());
+        assert_eq!(live(&v), [power_key()].into());
         assert_eq!(
             act(&state, power_key()),
             Some(Action::SetBluetoothPowered(true))
@@ -879,7 +830,7 @@ mod tests {
         // It is only read: the rows around it are live as before and still
         // open their cards.
         let mut want = rows_of(&[HEADSET, MOUSE, K380, PIXEL, KEYCHRON, JBL]);
-        want.extend([power_key(), edit_key()]);
+        want.insert(power_key());
         assert_eq!(live(&v), want);
         assert!(nodes(&v).iter().all(|n| n.key != note || !n.focusable));
         assert_eq!(act(&state, note), None);

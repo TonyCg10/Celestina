@@ -69,7 +69,14 @@ pub struct ConnectivityState {
     editors_missing: Vec<Editor>,
     /// The pairing agent could not be started.
     pairing_unavailable: bool,
+    /// Devices whose pairing the person cancelled and whose failure has not
+    /// come yet: the failure that follows is the cancel's own, and its row
+    /// shows no note. At most [`MAX_CANCELLED`], oldest first.
+    cancelled: Vec<BtAddress>,
 }
+
+/// How many cancelled pairings are remembered.
+const MAX_CANCELLED: usize = 8;
 
 /// Whether two expectations are about the same thing (a new request for a
 /// subject replaces the older one; there is one profile subject).
@@ -247,6 +254,13 @@ impl ConnectivityState {
     pub fn begin(&mut self, action: &Action) -> Result<(), Refusal> {
         match validate(action, &self.inventory()) {
             Ok(checked) => {
+                match action {
+                    Action::CancelPair(address) => {
+                        self.mark_pairing_cancelled(address);
+                    }
+                    Action::Pair(address) => self.cancelled.retain(|held| held != address),
+                    _ => {}
+                }
                 if let Some(expected) = checked.expected() {
                     self.set(expected, Outcome::Pending);
                 }
@@ -257,6 +271,19 @@ impl ConnectivityState {
                 Err(refusal)
             }
         }
+    }
+
+    /// The person left the pairing of `device` unanswered: its failure,
+    /// when it comes, is not shown. Whether the mark is new.
+    pub fn mark_pairing_cancelled(&mut self, device: &BtAddress) -> bool {
+        if self.cancelled.contains(device) {
+            return false;
+        }
+        if self.cancelled.len() == MAX_CANCELLED {
+            self.cancelled.remove(0);
+        }
+        self.cancelled.push(device.clone());
+        true
     }
 
     /// A request could not be delivered (a full or stopped queue): its row
@@ -403,9 +430,31 @@ impl ConnectivityState {
         expected_of(action).is_some_and(|expected| self.set(expected, Outcome::Failed(failure)))
     }
 
+    /// Whether `expected` is the pairing of a device the person cancelled;
+    /// the mark is spent.
+    fn take_cancelled(&mut self, expected: &Expected) -> bool {
+        let Expected::BtPaired(address) = expected else {
+            return false;
+        };
+        let before = self.cancelled.len();
+        self.cancelled.retain(|held| held != address);
+        self.cancelled.len() != before
+    }
+
     fn resolve(&mut self, resolution: &Resolution) -> bool {
         match resolution {
             Resolution::Confirmed(expected) => {
+                if let Expected::BtPaired(address) = expected {
+                    self.cancelled.retain(|held| held != address);
+                }
+                let before = self.entries.len();
+                self.entries
+                    .retain(|(held, _)| !same_subject(held, expected));
+                self.entries.len() != before
+            }
+            Resolution::Failed(expected, _) if self.take_cancelled(expected) => {
+                // The failure of a pairing the person cancelled: nothing to
+                // say about it.
                 let before = self.entries.len();
                 self.entries
                     .retain(|(held, _)| !same_subject(held, expected));
@@ -624,6 +673,42 @@ mod tests {
         assert_eq!(
             state.device_status(&device),
             RowStatus::Failed(Failure::Timeout)
+        );
+    }
+
+    #[test]
+    fn a_pairing_the_person_cancelled_leaves_no_failure_note() {
+        let mut state = ready();
+        let device = address("AA:BB:CC:DD:EE:03");
+        let paired = Expected::BtPaired(device.clone());
+        let failed =
+            ConnectivityEvent::Resolved(Resolution::Failed(paired.clone(), Failure::Other));
+        // Pair, cancel (by the pairing's own cancel, then by an answer),
+        // and the failure BlueZ reports for it.
+        for cancel in [0, 1] {
+            assert!(state.begin(&Action::Pair(device.clone())).is_ok());
+            if cancel == 0 {
+                assert!(state.begin(&Action::CancelPair(device.clone())).is_ok());
+            } else {
+                assert!(state.mark_pairing_cancelled(&device));
+            }
+            state.apply(&failed);
+            assert_eq!(state.device_status(&device), RowStatus::Idle, "{cancel}");
+        }
+        // A failure nobody asked for still shows, and so does one after a
+        // new pairing that followed a cancel with no failure.
+        assert!(state.begin(&Action::Pair(device.clone())).is_ok());
+        state.apply(&failed);
+        assert_eq!(
+            state.device_status(&device),
+            RowStatus::Failed(Failure::Other)
+        );
+        assert!(state.mark_pairing_cancelled(&device));
+        assert!(state.begin(&Action::Pair(device.clone())).is_ok());
+        state.apply(&failed);
+        assert_eq!(
+            state.device_status(&device),
+            RowStatus::Failed(Failure::Other)
         );
     }
 
@@ -1000,7 +1085,6 @@ mod tests {
         assert!(state.set_editor_missing(Editor::Network, true));
         assert!(!state.set_editor_missing(Editor::Network, true));
         assert!(state.editor_missing(Editor::Network));
-        assert!(!state.editor_missing(Editor::Bluetooth));
         assert!(state.set_editor_missing(Editor::Network, false));
         assert!(!state.editor_missing(Editor::Network));
     }

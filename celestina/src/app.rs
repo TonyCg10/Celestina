@@ -271,6 +271,15 @@ impl Islands {
         gone
     }
 
+    /// `output`'s Islands are going: each leaves the step it shows, and a
+    /// pairing question it held is left for [`Islands::take_openings`] to
+    /// cancel. Call it before [`Islands::remove_output`].
+    pub fn leave_for_removal(&mut self, output: OutputId) {
+        for slot in self.slots.iter_mut().filter(|s| s.output == output) {
+            slot.island.leave_for_removal();
+        }
+    }
+
     /// `output`'s Islands are going: whether one of them held the server's
     /// clock for its card, which must then let go. Call it before
     /// [`Islands::remove_output`]; told once.
@@ -553,15 +562,13 @@ impl Islands {
         self.island_of(output).is_some_and(|i| i.page_out(now))
     }
 
-    /// The connectivity requests the pages opened since the last call ask
-    /// for at their opening ([`Island::take_opening`]), in Island order.
-    fn take_openings(&mut self) -> Vec<celestina_shell::connectivity::Action> {
+    /// What the Islands ask of the app with no input to return it with
+    /// ([`Island::take_pending`]): the scan a page opened for, and the
+    /// answers that cancel the pairing steps left. In Island order.
+    fn take_openings(&mut self) -> Vec<IslandAction> {
         self.slots
             .iter_mut()
-            .filter_map(|slot| match slot.island.take_opening() {
-                Some(IslandAction::Connectivity(action)) => Some(action),
-                _ => None,
-            })
+            .flat_map(|slot| slot.island.take_pending())
             .collect()
     }
 
@@ -2851,6 +2858,12 @@ impl App {
                         ctl.request_redraw();
                     }
                 }
+                IslandAction::Pairing { device, answer } => {
+                    if self.answer_pairing(&device, answer).is_some() {
+                        ctl.request_redraw();
+                    }
+                }
+                IslandAction::PairingDropped { device } => self.drop_pairing(&device),
                 IslandAction::SecretJoin(join) => {
                     if self.secret_join_request(join.into_join()) {
                         // As for an action: the row shows pending now.
@@ -2964,6 +2977,46 @@ impl App {
         self.share_connectivity().is_some()
     }
 
+    /// The person's answer to a pairing question (or the cancel of one):
+    /// the agent gets it, and a cancel is remembered so the failure it ends
+    /// in shows no note. The surfaces that show the change, or `None`.
+    fn answer_pairing(
+        &mut self,
+        device: &celestina_shell::connectivity::BtAddress,
+        answer: connectivity::PairingAnswer,
+    ) -> Option<Vec<SurfaceId>> {
+        let cancelled = answer == connectivity::PairingAnswer::Cancel
+            && self.connectivity.mark_pairing_cancelled(device);
+        self.send_pairing_answer(device, answer);
+        if cancelled {
+            self.share_connectivity()
+        } else {
+            None
+        }
+    }
+
+    /// The Island gave a pairing question up (it could not be shown, or its
+    /// output went): the agent gets a cancel, and the failure it ends in
+    /// still shows its note, since no person cancelled.
+    fn drop_pairing(&self, device: &celestina_shell::connectivity::BtAddress) {
+        self.send_pairing_answer(device, connectivity::PairingAnswer::Cancel);
+    }
+
+    /// Hands `answer` to the pairing agent.
+    fn send_pairing_answer(
+        &self,
+        device: &celestina_shell::connectivity::BtAddress,
+        answer: connectivity::PairingAnswer,
+    ) {
+        match self.connectivity_handle.try_borrow() {
+            Ok(handle) => match handle.as_ref() {
+                Some(handle) => handle.answer_pairing(device, answer),
+                None => tracing::debug!("connectivity: no workers; the pairing answer is dropped"),
+            },
+            Err(_) => tracing::warn!("the connectivity slot is in use; the pairing answer is lost"),
+        }
+    }
+
     /// The captive-portal notice's control: opens the login page with the
     /// session's default application. The page is the one the app's own
     /// state holds, never one a view named, and the journal says only that
@@ -2984,7 +3037,16 @@ impl App {
     fn carry_out_openings(&mut self) {
         for action in self.islands.take_openings() {
             // No input is at hand to draw the change (the scan's word).
-            if let Some(surfaces) = self.forward_connectivity(action) {
+            let surfaces = match action {
+                IslandAction::Connectivity(action) => self.forward_connectivity(action),
+                IslandAction::Pairing { device, answer } => self.answer_pairing(&device, answer),
+                IslandAction::PairingDropped { device } => {
+                    self.drop_pairing(&device);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(surfaces) = surfaces {
                 self.post_shelf_redraw(surfaces);
             }
         }
@@ -3013,6 +3075,10 @@ impl App {
         event: &connectivity::ConnectivityEvent,
         ctl: &mut RuntimeCtl<'_>,
     ) {
+        if let connectivity::ConnectivityEvent::Pairing(ask) = event {
+            self.pairing_event(ask, ctl);
+            return;
+        }
         if !self.connectivity.apply(event) {
             return;
         }
@@ -3021,6 +3087,56 @@ impl App {
                 surface.request_redraw();
             }
         }
+    }
+
+    /// BlueZ's pairing question (or the withdrawal of one). The state keeps
+    /// no question, so an Island must take it:
+    ///
+    /// - A withdrawal goes to every Island, which closes the step it shows
+    ///   with no answer.
+    /// - A question goes to the Island that already shows the Bluetooth
+    ///   page, else to the one a verb would reach (the keyboard's, then the
+    ///   focused output's, then the first); that Island opens the Bluetooth
+    ///   page by itself when it is not shown ([`Island::pairing_ask`]), as
+    ///   the shell has no notification of its own with an action to ask
+    ///   with. With no Island, the question is cancelled.
+    fn pairing_event(&mut self, ask: &connectivity::PairingAsk, ctl: &mut RuntimeCtl<'_>) {
+        let claimed = self.polkit_claims_keyboard();
+        let surfaces: Vec<SurfaceId> = match ask {
+            connectivity::PairingAsk::Withdrawn => {
+                self.islands.iter().map(|slot| slot.surface).collect()
+            }
+            _ => {
+                let shown = self
+                    .islands
+                    .iter()
+                    .find(|slot| slot.island.shows_bluetooth())
+                    .map(|slot| slot.surface);
+                let target = shown.or_else(|| {
+                    self.islands
+                        .target(self.keyboard, focused_output(self.model.as_ref()))
+                });
+                target.into_iter().collect()
+            }
+        };
+        let mut asked = false;
+        for surface in &surfaces {
+            if let (Some(island), Some(mut surface)) =
+                (self.islands.get_mut(*surface), ctl.surface(*surface))
+            {
+                // The Island hears the claim before it opens a page.
+                island.set_keyboard_claimed(claimed);
+                island.pairing_ask(ask, &mut surface);
+                asked = true;
+            }
+        }
+        if !asked {
+            tracing::info!("connectivity: a pairing question nothing can show; it is cancelled");
+            if let Some(device) = ask.device() {
+                self.drop_pairing(device);
+            }
+        }
+        self.carry_out_openings();
     }
 
     /// Makes the overflow menu's choice, once its popup is gone.
@@ -4407,6 +4523,10 @@ impl Shell for App {
                 // while its Island still exists: `Sheets` has no Drop flush.
                 self.islands.close_level_sheets(output);
                 self.catchers.remove_output(output);
+                // A pairing question its Island holds is cancelled while the
+                // Island still exists to say so.
+                self.islands.leave_for_removal(output);
+                self.carry_out_openings();
                 // Its surface went with the output.
                 let outcome = self.shelves.remove_output(output);
                 self.apply_shelf(outcome, ctl);
@@ -5248,8 +5368,90 @@ mod tests {
         if let Some(slot) = islands.slots.first_mut() {
             slot.island.open_for_test(PageId::NETWORK, Instant::now());
         }
-        assert_eq!(islands.take_openings(), [Action::Scan(Section::Network)]);
+        assert_eq!(
+            islands.take_openings(),
+            [IslandAction::Connectivity(Action::Scan(Section::Network))]
+        );
         assert!(islands.take_openings().is_empty());
+    }
+
+    #[test]
+    fn a_pairing_question_left_by_a_command_is_cancelled_through_the_openings() {
+        use celestina_shell::connectivity::BtAddress;
+        let mut islands = islands();
+        for slot in &mut islands.slots {
+            slot.island
+                .set_connectivity(&connectivity::state::sample::ready());
+        }
+        let device = BtAddress::parse("AA:BB:CC:DD:EE:03").expect("address");
+        let now = Instant::now();
+        let Some(slot) = islands.slots.first_mut() else {
+            panic!("no island");
+        };
+        slot.island.open_for_test(PageId::BLUETOOTH, now);
+        // The question opens its step; closing the page by a command leaves
+        // it unanswered, and the app is told to cancel it.
+        let ask = connectivity::PairingAsk::Confirm {
+            device: device.clone(),
+            passkey: 123_456,
+        };
+        slot.island.pairing_ask_at(&ask, now);
+        slot.island.open_for_test(PageId::NETWORK, now);
+        let pending = islands.take_openings();
+        assert!(
+            pending.contains(&IslandAction::Pairing {
+                device,
+                answer: connectivity::PairingAnswer::Cancel
+            }),
+            "{pending:?}"
+        );
+    }
+
+    #[test]
+    fn a_pairing_question_of_a_removed_output_is_cancelled_as_the_shells_doing() {
+        use celestina_shell::connectivity::BtAddress;
+        let mut islands = islands();
+        for slot in &mut islands.slots {
+            slot.island
+                .set_connectivity(&connectivity::state::sample::ready());
+        }
+        let device = BtAddress::parse("AA:BB:CC:DD:EE:03").expect("address");
+        let now = Instant::now();
+        let Some(slot) = islands.slots.first_mut() else {
+            panic!("no island");
+        };
+        slot.island.open_for_test(PageId::BLUETOOTH, now);
+        slot.island.pairing_ask_at(
+            &connectivity::PairingAsk::Confirm {
+                device: device.clone(),
+                passkey: 123_456,
+            },
+            now,
+        );
+        let output = slot_output(&islands);
+        islands.leave_for_removal(output);
+        let pending = islands.take_openings();
+        assert!(
+            pending.contains(&IslandAction::PairingDropped {
+                device: device.clone()
+            }),
+            "{pending:?}"
+        );
+        assert!(
+            !pending
+                .iter()
+                .any(|action| matches!(action, IslandAction::Pairing { .. })),
+            "a removed output is not the person's cancel: {pending:?}"
+        );
+        islands.remove_output(output);
+        assert!(islands.take_openings().is_empty(), "told once");
+    }
+
+    fn slot_output(islands: &Islands) -> OutputId {
+        islands
+            .slots
+            .first()
+            .map_or(OutputId(0), |slot| slot.output)
     }
 
     fn islands() -> Islands {

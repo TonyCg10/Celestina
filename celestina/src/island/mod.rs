@@ -153,6 +153,19 @@ pub enum IslandAction {
     /// to the network lane as it hands an action. It prints as
     /// `SecretJoin(..)` and is equal to nothing.
     SecretJoin(CarriedJoin),
+    /// The answer of a Bluetooth pairing step (or its cancellation) for
+    /// `device`: the app hands it to the pairing agent. A PIN is never
+    /// printed.
+    Pairing {
+        device: celestina_shell::connectivity::BtAddress,
+        answer: crate::connectivity::PairingAnswer,
+    },
+    /// The Island gave a pairing question up (it could not be shown, or its
+    /// output went): the app answers the agent with a cancel, and the
+    /// failure that follows still shows its note, as no person cancelled.
+    PairingDropped {
+        device: celestina_shell::connectivity::BtAddress,
+    },
     /// The captive-portal notice's control: the app opens the page its own
     /// state names. The action carries nothing, so no view chooses what is
     /// opened.
@@ -497,9 +510,14 @@ pub struct Island {
     /// while its page stays shown: a refused password on it reopens the
     /// password step with the reason ([`Island::follow_connectivity`]).
     join_sent: Option<celestina_shell::connectivity::RowId>,
-    /// The Network page was shown when the opening's scan was last asked
-    /// about ([`Island::take_opening`]).
-    network_seen: bool,
+    /// The page whose opening's scan was last asked about, while it was
+    /// shown ([`Island::take_opening`]): the Network or Bluetooth page.
+    opening_seen: Option<PageId>,
+    /// What the Island owes the app and no input hands over: the answer
+    /// that cancels a pairing step left by a path with no return value (a
+    /// sheet closed, a page switched). Handed out by
+    /// [`Island::take_outbox`].
+    outbox: Vec<IslandAction>,
 }
 
 /// A point of the surface as the integer output coordinates an item hears
@@ -600,7 +618,8 @@ impl Island {
             places: None,
             step: None,
             join_sent: None,
-            network_seen: false,
+            opening_seen: None,
+            outbox: Vec::new(),
         }
     }
 
@@ -1393,6 +1412,13 @@ impl Island {
         self.lent = lent;
     }
 
+    /// Whether the Bluetooth page is on show here, on the Island or as a
+    /// sheet.
+    #[must_use]
+    pub fn shows_bluetooth(&self) -> bool {
+        self.page_shown() == Some(PageId::BLUETOOTH)
+    }
+
     /// Whether the page is open (asked and not yet closed).
     #[must_use]
     pub fn page_open(&self) -> bool {
@@ -1907,7 +1933,7 @@ impl Island {
     ) -> Vec<IslandAction> {
         let (mut actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
         // A page this input opened asks for what its opening asks.
-        actions.extend(self.take_opening());
+        actions.extend(self.take_pending());
         // The page or sheet is closing: its menus go with it.
         if self.page_shown().is_none() {
             self.close_menu(ctl);
@@ -4573,6 +4599,15 @@ mod tests {
         tab_to(&mut island, headset, t0);
         // A device row opens its card (amendment 1): Enter asks for no action.
         assert!(feed(&mut island, key_event(ENTER), t0).is_empty());
+        assert_eq!(
+            island.step.as_ref().map(|open| open.step().clone()),
+            Some(steps::SheetStep::DeviceDetail(sample::address(
+                "AA:BB:CC:DD:EE:01"
+            )))
+        );
+        // Escape goes back to the list, and the adapter switch acts again.
+        assert!(feed(&mut island, key_event(ESCAPE), t0).is_empty());
+        assert!(island.step.is_none() && island.state.is_open());
         let power = bluetooth_page::power_key();
         tab_to(&mut island, power, t0);
         assert_eq!(
@@ -7368,6 +7403,7 @@ mod tests {
         assert!(!island.anything_open());
     }
 
+    mod bluetooth_steps;
     mod drop;
     mod lent;
     mod media_card;

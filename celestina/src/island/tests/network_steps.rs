@@ -89,7 +89,7 @@ static CLICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 /// A click on the node `key` of whatever shows the page, late enough after
 /// `t` for a node that has just appeared to have faded in (a node at
 /// opacity 0 takes no pointer).
-fn click(island: &mut Island, key: Key, t: Instant) -> Vec<IslandAction> {
+pub(super) fn click(island: &mut Island, key: Key, t: Instant) -> Vec<IslandAction> {
     let n = CLICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // What changed is built first, then given time to fade in.
     step(island, t + ms(400 * n));
@@ -119,7 +119,7 @@ fn typed(c: char) -> InputEvent {
     }
 }
 
-fn type_text(island: &mut Island, text: &str, t: Instant) {
+pub(super) fn type_text(island: &mut Island, text: &str, t: Instant) {
     for c in text.chars() {
         assert!(feed(island, typed(c), t).is_empty(), "typing sends nothing");
     }
@@ -797,11 +797,15 @@ fn opening_the_network_page_asks_for_one_scan() {
         island.take_opening(),
         Some(IslandAction::Connectivity(Action::Scan(Section::Network)))
     );
-    // On the Island, and not for another page.
+    // On the Island.
     let (mut island, t) = page_island();
     assert!(island.take_opening().is_some());
+    // Another scanned page asks for its own scan.
     island.open(PageId::BLUETOOTH, t);
-    assert_eq!(island.take_opening(), None);
+    assert_eq!(
+        island.take_opening(),
+        Some(IslandAction::Connectivity(Action::Scan(Section::Bluetooth)))
+    );
     island.open(PageId::NETWORK, t);
     assert!(island.take_opening().is_some());
 }

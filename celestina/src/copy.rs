@@ -734,17 +734,9 @@ pub const EDIT: &str = "Editar…";
 /// ("Network profiles and passwords").
 pub const EDIT_NETWORK_DETAIL: &str = "Perfiles de red y contraseñas";
 
-/// What the Bluetooth page's edit row opens, beside it
-/// ("Pair and forget devices").
-pub const EDIT_BLUETOOTH_DETAIL: &str = "Emparejar y olvidar dispositivos";
-
 /// Shown under the network edit row when its program is not installed
 /// ("nm-connection-editor is not installed").
 pub const EDITOR_NETWORK_MISSING: &str = "nm-connection-editor no está instalado";
-
-/// Shown under the Bluetooth edit row when its program is not installed
-/// ("blueman-manager is not installed").
-pub const EDITOR_BLUETOOTH_MISSING: &str = "blueman-manager no está instalado";
 
 /// A row's state while its request waits for the system to confirm it
 /// ("Applying...").
@@ -930,10 +922,6 @@ pub const STEP_SIGNAL_WEAK: &str = "Débil";
 /// The Bluetooth switch's label ("Bluetooth").
 pub const BT_SWITCH: &str = "Bluetooth";
 
-/// Under the Bluetooth switch while the adapter looks for devices
-/// ("Looking for devices...").
-pub const BT_SEARCHING: &str = "Buscando dispositivos…";
-
 /// The Bluetooth page's only row while BlueZ or its adapter is absent
 /// ("Bluetooth is not available").
 pub const BT_UNAVAILABLE: &str = "Bluetooth no está disponible";
@@ -954,9 +942,6 @@ pub const BT_CONNECTED: &str = "Conectado";
 
 /// A device row's state while paired and not connected ("Paired").
 pub const BT_PAIRED: &str = "Emparejado";
-
-/// A device row's state while not paired ("Paired in blueman").
-pub const BT_PAIR_ELSEWHERE: &str = "Se empareja en blueman";
 
 /// The label of the section of paired devices ("My devices").
 pub const BT_SECTION_PAIRED: &str = "Mis dispositivos";
@@ -1183,8 +1168,8 @@ pub const REFUSED_SECRET_CLASS: &str = "Necesita credenciales: se configura en a
 /// Leaving a network that is not active ("It is not connected").
 pub const REFUSED_NOT_ACTIVE: &str = "No está conectada";
 
-/// A device that is not paired ("It is not paired: paired in blueman").
-pub const REFUSED_NOT_PAIRED: &str = "No está emparejado: se empareja en blueman";
+/// A device that is not paired ("It is not paired: pair it from its card").
+pub const REFUSED_NOT_PAIRED: &str = "No está emparejado: se empareja desde su tarjeta";
 
 /// Pairing a device that is already paired ("It is already paired").
 pub const REFUSED_ALREADY_PAIRED: &str = "Ya está emparejado";

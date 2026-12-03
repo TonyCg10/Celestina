@@ -2969,7 +2969,7 @@ mod tests {
             Destination::Power
         );
         assert_eq!(
-            destination(&Action::OpenEditor(Editor::Bluetooth)),
+            destination(&Action::OpenEditor(Editor::Network)),
             Destination::Editor
         );
         assert_eq!(

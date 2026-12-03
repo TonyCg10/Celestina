@@ -3037,3 +3037,32 @@ None has been run and none is closed by an agent.
   plane, and turning it off restores both; no network task needs `nm-applet`
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-027 — The Bluetooth assembly on the real session
+
+- **Status:** pending
+- **Related implementation:** CEL-I-027 (the Bluetooth assembly: device cards,
+  pairing steps, the shell's pairing agent and the removal of the `Editar…`
+  row from the Bluetooth page)
+- **Requires:** the deployed shell at the version that lands CEL-I-027 and a
+  restart, on the real session; a phone, a keyboard that asks for a passkey or
+  a PIN, a paired device that reports a battery level, and a paired device to
+  connect, disconnect and forget
+- **Procedure:** (1) open the Bluetooth sheet. (2) Click a device row. (3)
+  Pair the phone and confirm the passkey. (4) Pair the keyboard and type the
+  passkey or the PIN. (5) Connect, disconnect and forget a paired device from
+  its card. (6) Look for the battery of a paired device that reports one. (7)
+  Close the sheet and start a pairing from the phone. (8) Start another
+  pairing and leave its step with Escape. (9) After all this, remove `blueman`
+  from the tray autostart
+- **Pass condition:** the sheet searches and nearby devices appear under
+  "Cerca"; a click on a device row opens its card and does not connect or
+  disconnect; the phone pairs after the passkey is confirmed; the keyboard
+  pairs after the passkey or PIN is typed; connect, disconnect and forget work
+  from the card; the battery shows for a paired device that reports one; with
+  the sheet closed, the pairing from the phone opens the Bluetooth page by
+  itself on its step; leaving a step with Escape makes the device show the
+  pairing as refused and leaves no failure note on its row; no Bluetooth task
+  needs `blueman`
+- **Result:** not run
+- **Evidence:** none

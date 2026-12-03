@@ -98,6 +98,28 @@ impl SheetStep {
             Self::Confirm { .. } | Self::Passkey { .. } | Self::Pin(_) | Self::DeviceDetail(_)
         )
     }
+
+    /// The device of a Bluetooth step.
+    #[must_use]
+    pub fn device(&self) -> Option<&BtAddress> {
+        match self {
+            Self::Confirm { device, .. }
+            | Self::Passkey { device, .. }
+            | Self::Pin(device)
+            | Self::DeviceDetail(device) => Some(device),
+            _ => None,
+        }
+    }
+
+    /// The device of a pairing question: a step the agent or the device
+    /// waits on, not a card.
+    #[must_use]
+    pub fn pairing_device(&self) -> Option<&BtAddress> {
+        match self {
+            Self::DeviceDetail(_) => None,
+            other => other.device(),
+        }
+    }
 }
 
 /// Which part of the step the keyboard acts on.

@@ -12,7 +12,7 @@ use std::time::Instant;
 use celestina_paint::Role;
 use celestina_shell::connectivity::{validate, Action, Failure, Section};
 use celestina_ui::{Interaction, Key, Tree, View};
-use celestina_wayland::InputEvent;
+use celestina_wayland::{InputEvent, SurfaceCtl};
 
 use super::{
     clock,
@@ -24,7 +24,7 @@ use super::{
     view, Island, IslandAction, Measure, PageCx, XKB_KEY_DELETE, XKB_KEY_KP_DELETE,
 };
 use crate::{
-    connectivity::state::RowStatus,
+    connectivity::{state::RowStatus, PairingAnswer, PairingAsk},
     copy,
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
@@ -605,6 +605,13 @@ impl Island {
     /// Shows `step` on `page` instead of its list, with nothing typed and
     /// the keyboard on its first part.
     fn open_step(&mut self, page: PageId, step: SheetStep) {
+        // A question of the same device that replaces an open one: the agent
+        // already holds the new request, so a cancel of the old would end it.
+        if let Some(old) = self.step.as_mut() {
+            if old.pairing_device().is_some() && old.device() == step.device() {
+                old.settle();
+            }
+        }
         self.forget_step();
         self.step = Some(StepState::opened(page, step, &self.connectivity));
         self.stale = true;
@@ -613,9 +620,20 @@ impl Island {
     /// Leaves the open step, by whatever path: the secret is wiped and the
     /// typed value emptied before the step is dropped. Whether one was open.
     pub(super) fn leave_step(&mut self) -> bool {
+        self.leave_step_by(true)
+    }
+
+    /// [`Island::leave_step`], `by_person` or by the shell (its output is
+    /// going): the cancel of a pairing question says which.
+    fn leave_step_by(&mut self, by_person: bool) -> bool {
         let Some(mut open) = self.step.take() else {
             return false;
         };
+        // A pairing question left with no answer is cancelled, once: the
+        // answer waits in the outbox for the app.
+        if !open.is_settled() {
+            self.outbox.extend(cancel_of(open.step(), by_person));
+        }
         open.wipe();
         self.stale = true;
         true
@@ -631,10 +649,14 @@ impl Island {
 
     /// Back to the list, with the keyboard on the row that opened the step.
     fn step_back(&mut self) {
-        let opener = self.step.as_ref().map(|open| match open.row() {
-            Some(row) => network_page::row_key(row.as_str()),
-            None => network_page::hidden_key(),
-        });
+        let opener = self
+            .step
+            .as_ref()
+            .map(|open| match (open.row(), open.device()) {
+                (Some(row), _) => network_page::row_key(row.as_str()),
+                (None, Some(device)) => bluetooth_page::row_key(device.as_str()),
+                (None, None) => network_page::hidden_key(),
+            });
         if self.leave_step() {
             self.pending_focus = opener;
         }
@@ -710,12 +732,18 @@ impl Island {
             };
             return Some(ask.and_then(|ask| self.run_ask(ask)));
         }
-        if page != PageId::NETWORK {
+        if page != PageId::NETWORK && page != PageId::BLUETOOTH {
             return None;
         }
-        if let Some(step) = steps::opens(&self.connectivity, key) {
+        // Each page opens the steps of its own rows.
+        let step = steps::opens(&self.connectivity, key)
+            .filter(|step| step.is_bluetooth() == (page == PageId::BLUETOOTH));
+        if let Some(step) = step {
             self.open_step(page, step);
             return Some(None);
+        }
+        if page != PageId::NETWORK {
+            return None;
         }
         let portal = network_page::opens_portal(
             &self.connectivity,
@@ -736,6 +764,9 @@ impl Island {
                 return None;
             }
             StepAsk::Submit => {
+                if let Some(pin) = self.step.as_mut().and_then(StepState::take_pin) {
+                    return self.answer_pairing(PairingAnswer::Pin(pin));
+                }
                 let (target, secret) = self.step.as_mut()?.take_join()?;
                 let row = self.step.as_ref().and_then(StepState::row).cloned();
                 self.step_back();
@@ -750,16 +781,133 @@ impl Island {
             StepAsk::Leave(row) => Action::Leave(row),
             StepAsk::Forget(row) => Action::Forget(row),
             StepAsk::SetVpn(row, on) => Action::SetVpn(row, on),
-            // The Bluetooth steps' asks: wired by the Bluetooth assembly.
-            StepAsk::Connect(_)
-            | StepAsk::Pair(_)
-            | StepAsk::Disconnect(_)
-            | StepAsk::ForgetDevice(_)
-            | StepAsk::Yes
-            | StepAsk::No => return None,
+            StepAsk::Connect(device) => Action::ConnectDevice(device),
+            StepAsk::Disconnect(device) => Action::DisconnectDevice(device),
+            StepAsk::Pair(device) => Action::Pair(device),
+            StepAsk::ForgetDevice(device) => Action::ForgetDevice(device),
+            StepAsk::Yes => return self.answer_pairing(PairingAnswer::Yes),
+            StepAsk::No => return self.answer_pairing(PairingAnswer::No),
         };
         self.step_back();
         Some(IslandAction::Connectivity(action))
+    }
+
+    /// Answers the pairing question that is open: the step is settled (a
+    /// later exit cancels nothing) and the list is shown again.
+    fn answer_pairing(&mut self, answer: PairingAnswer) -> Option<IslandAction> {
+        let open = self.step.as_mut()?;
+        let device = open.pairing_device()?.clone();
+        open.settle();
+        self.step_back();
+        Some(IslandAction::Pairing { device, answer })
+    }
+
+    /// BlueZ asked a pairing question (`ask`): its step is shown on the
+    /// Bluetooth page, which opens first when it is not shown. A
+    /// withdrawal closes the question on show. See
+    /// [`Island::pairing_ask_at`].
+    pub fn pairing_ask(&mut self, ask: &PairingAsk, ctl: &mut SurfaceCtl<'_>) {
+        let now = Instant::now();
+        self.pairing_ask_at(ask, now);
+        self.sync_ctl(ctl, now);
+        ctl.request_redraw();
+    }
+
+    /// [`Island::pairing_ask`] at `now`, without the surface.
+    ///
+    /// A question opens the Bluetooth page as the Island's own page when
+    /// that page is not shown (the shell posts no notification of its own
+    /// with an action, so this is the way it asks). One that cannot be
+    /// shown (a polkit prompt holds the keyboard, another sheet is in the
+    /// way, a step of another page is open, the device is not listed) is
+    /// cancelled at once, through the outbox, before anything on screen
+    /// changes. A question of another device replaces the open one, which is
+    /// cancelled first.
+    pub(crate) fn pairing_ask_at(&mut self, ask: &PairingAsk, now: Instant) {
+        let step = match ask {
+            PairingAsk::Confirm { device, passkey } => SheetStep::Confirm {
+                device: device.clone(),
+                passkey: *passkey,
+            },
+            PairingAsk::Passkey { device, passkey } => SheetStep::Passkey {
+                device: device.clone(),
+                passkey: *passkey,
+            },
+            PairingAsk::Pin(device) => SheetStep::Pin(device.clone()),
+            PairingAsk::Withdrawn => {
+                self.pairing_withdrawn();
+                return;
+            }
+        };
+        if !self.pairing_can_show(&step, now) {
+            self.outbox.extend(cancel_of(&step, false));
+            return;
+        }
+        if self.page_shown() != Some(PageId::BLUETOOTH) {
+            self.open(PageId::BLUETOOTH, now);
+            // A page opened for a pairing starts no discovery: some
+            // controllers pair worse while they scan.
+            self.opening_seen = Some(PageId::BLUETOOTH);
+        }
+        if self.page_shown() == Some(PageId::BLUETOOTH) {
+            self.open_step(PageId::BLUETOOTH, step);
+        } else {
+            self.outbox.extend(cancel_of(&step, false));
+        }
+    }
+
+    /// Whether the question's `step` can be shown at `now` without taking
+    /// anything from the person: no polkit prompt holds the keyboard, no
+    /// other sheet is in the way, no step of another page is open (a
+    /// half-typed password stays), and the device is listed.
+    fn pairing_can_show(&self, step: &SheetStep, now: Instant) -> bool {
+        let sheet_in_the_way = !self.state.is_open()
+            && self.sheets.is_shown(now)
+            && self.sheets.page() != Some(PageId::BLUETOOTH);
+        let other_step = self
+            .step
+            .as_ref()
+            .is_some_and(|open| open.page() != PageId::BLUETOOTH);
+        !self.keyboard_claimed
+            && !sheet_in_the_way
+            && !other_step
+            && steps::title(&self.connectivity, step).is_some()
+    }
+
+    /// BlueZ withdrew what it asked: the pairing step on show closes with no
+    /// answer sent. Whether one was open.
+    pub(super) fn pairing_withdrawn(&mut self) -> bool {
+        let Some(open) = self.step.as_mut() else {
+            return false;
+        };
+        if open.pairing_device().is_none() {
+            return false;
+        }
+        open.settle();
+        self.step_back();
+        true
+    }
+
+    /// The Island is going (its output was removed): the step it shows is
+    /// left, and a pairing question it holds is cancelled as the shell's own
+    /// doing, not the person's. The cancel waits in the outbox.
+    pub fn leave_for_removal(&mut self) {
+        self.leave_step_by(false);
+    }
+
+    /// What the Island owes the app and no input handed over: the answers
+    /// that cancel the pairing steps left. Each is handed out once.
+    pub(super) fn take_outbox(&mut self) -> Vec<IslandAction> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// The opening's scan ([`Island::take_opening`]) and what the Island
+    /// owes ([`Island::take_outbox`]), for the paths that have no input to
+    /// return them with.
+    pub fn take_pending(&mut self) -> Vec<IslandAction> {
+        let mut out: Vec<IslandAction> = self.take_opening().into_iter().collect();
+        out.extend(self.take_outbox());
+        out
     }
 
     /// The connectivity state changed under the step: a step whose row
@@ -767,6 +915,20 @@ impl Island {
     /// and whose password was refused opens its password step again, with
     /// the reason, while its page is still shown.
     pub(super) fn follow_connectivity(&mut self) {
+        // A passkey step waits for nothing: the pairing it shows is done
+        // once its device turns up paired, not while it is listed as paired
+        // (a device that pairs again was paired all along).
+        let connectivity = &self.connectivity;
+        let paired = self
+            .step
+            .as_mut()
+            .is_some_and(|open| open.paired_now(connectivity));
+        if paired {
+            if let Some(open) = self.step.as_mut() {
+                open.settle();
+            }
+            self.leave_step();
+        }
         let gone = self.step.as_ref().is_some_and(|open| {
             let model = open.model(&self.connectivity);
             steps::title(&self.connectivity, open.step()).is_none()
@@ -795,20 +957,61 @@ impl Island {
         }
     }
 
-    /// What opening the Network page asks of the app, once per opening: a
-    /// scan, when the domain would take one now (Wi-Fi on). The Island's
-    /// input hands it out with its other actions; the app asks after a
-    /// command or a frame opened the page, which have no other way to say
-    /// it.
+    /// What opening the Network or the Bluetooth page asks of the app, once
+    /// per opening: a scan of that page's section, when the domain would
+    /// take one now. The Island's input hands it out with its other
+    /// actions; the app asks after a command or a frame opened the page,
+    /// which have no other way to say it.
     pub fn take_opening(&mut self) -> Option<IslandAction> {
-        let shown = self.page_shown() == Some(PageId::NETWORK);
-        let seen = std::mem::replace(&mut self.network_seen, shown);
-        if !shown || seen {
+        let shown = self
+            .page_shown()
+            .filter(|page| *page == PageId::NETWORK || *page == PageId::BLUETOOTH);
+        let Some(page) = shown else {
+            self.opening_seen = None;
+            return None;
+        };
+        if self.opening_seen == shown {
             return None;
         }
-        let scan = Action::Scan(Section::Network);
-        validate(&scan, &self.connectivity.inventory())
-            .is_ok()
-            .then_some(IslandAction::Connectivity(scan))
+        let section = if page == PageId::NETWORK {
+            Section::Network
+        } else {
+            Section::Bluetooth
+        };
+        let scan = Action::Scan(section);
+        // The opening is seen once its scan was asked: a page opened while
+        // the domain refuses it (the adapter is off) asks at the first
+        // update that accepts it. A refusal forgets the page seen before, so
+        // going back to it is a new opening.
+        if validate(&scan, &self.connectivity.inventory()).is_err() {
+            self.opening_seen = None;
+            return None;
+        }
+        self.opening_seen = shown;
+        Some(IslandAction::Connectivity(scan))
+    }
+}
+
+/// What cancels the pairing question `step` shows: an answer for a question
+/// the agent waits on, the pairing's own cancel for a passkey the person
+/// types on the device. Nothing for any other step. `by_person`: the person
+/// left the step; otherwise the shell gave the question up, and its failure
+/// is not hidden.
+fn cancel_of(step: &SheetStep, by_person: bool) -> Option<IslandAction> {
+    match step {
+        SheetStep::Confirm { device, .. } | SheetStep::Pin(device) => Some(if by_person {
+            IslandAction::Pairing {
+                device: device.clone(),
+                answer: PairingAnswer::Cancel,
+            }
+        } else {
+            IslandAction::PairingDropped {
+                device: device.clone(),
+            }
+        }),
+        SheetStep::Passkey { device, .. } => Some(IslandAction::Connectivity(Action::CancelPair(
+            device.clone(),
+        ))),
+        _ => None,
     }
 }

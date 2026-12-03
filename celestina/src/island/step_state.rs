@@ -33,7 +33,7 @@
 //! file.
 #![forbid(unsafe_code)]
 
-use celestina_shell::connectivity::RowId;
+use celestina_shell::connectivity::{BtAddress, BtRow, RowId};
 #[cfg(test)]
 use celestina_ui::SecretFieldState;
 use celestina_ui::{Secret, SecretField, SecretKey};
@@ -44,8 +44,8 @@ use super::pages::steps::{
 };
 use crate::{
     connectivity::{
-        secret_join::MAX_HIDDEN_NAME_BYTES, state::ConnectivityState, HiddenName, JoinTarget,
-        SecretJoin,
+        pairing::pin_is_sound, secret_join::MAX_HIDDEN_NAME_BYTES, state::ConnectivityState,
+        HiddenName, JoinTarget, SecretJoin,
     },
     pieces::PageId,
 };
@@ -75,7 +75,8 @@ enum FieldKind {
 fn field_kind(step: &SheetStep, n: u8) -> Option<FieldKind> {
     match (step, n) {
         (SheetStep::Password { .. }, 0) | (SheetStep::Hidden, 1) => Some(FieldKind::Secret),
-        (SheetStep::Hidden, 0) => Some(FieldKind::Plain),
+        // A PIN is a code the person reads off the device: shown as typed.
+        (SheetStep::Hidden | SheetStep::Pin(_), 0) => Some(FieldKind::Plain),
         _ => None,
     }
 }
@@ -105,7 +106,11 @@ pub(super) enum StepKey {
 /// - `step` and `focus` are what the pure model reads ([`StepModel`]).
 /// - `secret` and `field` are the secret field: a password, or any value
 ///   that must not be shown.
-/// - `typed` is the plain value: the hidden network's name.
+/// - `typed` is the plain value: the hidden network's name, or a device's
+///   PIN.
+/// - `settled` is set once the step needs nothing more from the Island: a
+///   pairing step that was answered or that BlueZ withdrew. A pairing step
+///   left unsettled is cancelled by whoever drops it.
 pub(super) struct StepState {
     page: PageId,
     step: SheetStep,
@@ -113,6 +118,10 @@ pub(super) struct StepState {
     secret: Secret,
     field: SecretField,
     typed: String,
+    settled: bool,
+    /// Whether the device of a passkey step was listed as paired at the last
+    /// look: the step ends on the change to paired, not on the state.
+    paired: bool,
 }
 
 impl std::fmt::Debug for StepState {
@@ -138,6 +147,8 @@ impl StepState {
             field: SecretField::new(),
             // Its final size from the start: the value never moves.
             typed: String::with_capacity(MAX_TYPED_BYTES),
+            settled: false,
+            paired: false,
         }
     }
 
@@ -148,7 +159,31 @@ impl StepState {
         // after it is the first.
         let mut open = Self::new(page, step, StepFocus::Back);
         open.focus = open.model(state).tab(false);
+        open.paired = open.listed_paired(state);
         open
+    }
+
+    /// Whether the device of a passkey step is listed as paired in `state`.
+    fn listed_paired(&self, state: &ConnectivityState) -> bool {
+        match &self.step {
+            SheetStep::Passkey { device, .. } => state
+                .bluetooth()
+                .ready()
+                .and_then(|section| section.row(device))
+                .is_some_and(BtRow::paired),
+            _ => false,
+        }
+    }
+
+    /// Looks at `state` for the end of a passkey step: whether its device
+    /// went from unpaired to paired since the last look (or since the step
+    /// opened). A device already paired when the step opened, as in a new
+    /// pairing of it, ends the step only after it was seen unpaired.
+    pub(super) fn paired_now(&mut self, state: &ConnectivityState) -> bool {
+        let paired = self.listed_paired(state);
+        let done = paired && !self.paired;
+        self.paired = paired;
+        done
     }
 
     pub(super) fn page(&self) -> PageId {
@@ -338,6 +373,35 @@ impl StepState {
         let secret = std::mem::replace(&mut self.secret, Secret::new());
         self.field = SecretField::new();
         Some((target, (!secret.is_empty()).then_some(secret)))
+    }
+
+    /// The PIN typed, moved out, when the step is a PIN step and the agent
+    /// would take it (`pin_is_sound`). `None` otherwise, and then nothing
+    /// moved.
+    pub(super) fn take_pin(&mut self) -> Option<String> {
+        (matches!(self.step, SheetStep::Pin(_)) && pin_is_sound(&self.typed))
+            .then(|| std::mem::take(&mut self.typed))
+    }
+
+    /// The device of a Bluetooth step.
+    pub(super) fn device(&self) -> Option<&BtAddress> {
+        self.step.device()
+    }
+
+    /// The device a pairing question is about; `None` for any other step.
+    pub(super) fn pairing_device(&self) -> Option<&BtAddress> {
+        self.step.pairing_device()
+    }
+
+    /// The pairing step needs no more from the Island: it was answered, or
+    /// BlueZ withdrew it.
+    pub(super) fn settle(&mut self) {
+        self.settled = true;
+    }
+
+    /// Whether [`StepState::settle`] was called.
+    pub(super) fn is_settled(&self) -> bool {
+        self.settled
     }
 
     /// The network row the step is about, if it is about one.

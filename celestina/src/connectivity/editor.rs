@@ -1,8 +1,8 @@
-//! The editing UIs the connectivity pages hand over to (D11): the `Editar…`
-//! rows start `nm-connection-editor` or `blueman-manager`, fixed programs
-//! the shell names itself ([`Editor::program`]), looked up only in the
-//! absolute directories of `PATH` and started with no arguments and no
-//! environment from data, detached through the launcher's spawn path
+//! The editing UI the Network page hands over to (D11): its `Editar…` row
+//! starts `nm-connection-editor`, a fixed program the shell names itself
+//! ([`Editor::program`]), looked up only in the absolute directories of
+//! `PATH` and started with no arguments and no environment from data,
+//! detached through the launcher's spawn path
 //! ([`crate::launcher::spawn::spawn_program`]). A program that is not found
 //! is remembered in the state, and the row says so; nothing else happens.
 //!
@@ -143,12 +143,15 @@ mod tests {
         let bin = Scratch::new("bin");
         plain.program("nm-connection-editor", 0o644);
         let want = bin.program("nm-connection-editor", 0o755);
-        fs::create_dir_all(empty.0.join("blueman-manager")).expect("a directory");
+        fs::create_dir_all(empty.0.join("nm-connection-editor")).expect("a directory");
 
         let path = joined(&[&empty.0, &plain.0, &bin.0]);
         assert_eq!(find("nm-connection-editor", Some(&path)), Some(want));
         // A directory named like the program is not the program.
-        assert_eq!(find("blueman-manager", Some(&path)), None);
+        assert_eq!(
+            find("nm-connection-editor", Some(&joined(&[&empty.0]))),
+            None
+        );
         // No PATH, and relative or empty entries (the working directory).
         assert_eq!(find("nm-connection-editor", None), None);
         let relative = OsString::from(":.:bin");
@@ -158,10 +161,10 @@ mod tests {
     #[test]
     fn the_fixed_program_starts_with_no_arguments_or_is_noted_missing() {
         let bin = Scratch::new("start");
-        let program = bin.program("blueman-manager", 0o755);
+        let program = bin.program("nm-connection-editor", 0o755);
         let path = joined(&[&bin.0]);
         let started = RefCell::new(Vec::new());
-        let opened = open_with(Editor::Bluetooth, Some(&path), |found, name| {
+        let opened = open_with(Editor::Network, Some(&path), |found, name| {
             started
                 .borrow_mut()
                 .push((found.to_owned(), name.to_owned()));
@@ -170,11 +173,13 @@ mod tests {
         assert!(opened.is_ok());
         assert_eq!(
             started.into_inner(),
-            [(program, "blueman-manager".to_owned())]
+            [(program, "nm-connection-editor".to_owned())]
         );
 
         let mut state = ConnectivityState::default();
-        let missing = open_with(Editor::Network, Some(&path), |_, _| {
+        let empty = Scratch::new("none");
+        let none = joined(&[&empty.0]);
+        let missing = open_with(Editor::Network, Some(&none), |_, _| {
             panic!("a missing program is never started")
         });
         assert!(matches!(
@@ -190,7 +195,7 @@ mod tests {
         let failed = Err(EditorError::Start(SpawnError::NoProgram {
             name: "x".to_owned(),
         }));
-        assert!(!record(&mut state, Editor::Bluetooth, failed));
-        assert!(!state.editor_missing(Editor::Bluetooth));
+        assert!(!record(&mut state, Editor::Network, failed));
+        assert!(!state.editor_missing(Editor::Network));
     }
 }

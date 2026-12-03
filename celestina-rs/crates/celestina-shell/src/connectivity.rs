@@ -1009,8 +1009,6 @@ impl ProfileSection {
 pub enum Editor {
     /// `nm-connection-editor`.
     Network,
-    /// `blueman-manager`.
-    Bluetooth,
 }
 
 impl Editor {
@@ -1020,7 +1018,6 @@ impl Editor {
     pub fn program(self) -> &'static str {
         match self {
             Self::Network => "nm-connection-editor",
-            Self::Bluetooth => "blueman-manager",
         }
     }
 }
@@ -1948,7 +1945,7 @@ mod tests {
             Some(Expected::Profile(profile("power-saver")))
         );
         assert_eq!(expected(Action::Refresh(Section::Network)), None);
-        assert_eq!(expected(Action::OpenEditor(Editor::Bluetooth)), None);
+        assert_eq!(expected(Action::OpenEditor(Editor::Network)), None);
     }
 
     /// What an `Action` variant may carry. A new variant must be classified
@@ -2037,7 +2034,6 @@ mod tests {
     #[test]
     fn editors_are_fixed_programs() {
         assert_eq!(Editor::Network.program(), "nm-connection-editor");
-        assert_eq!(Editor::Bluetooth.program(), "blueman-manager");
     }
 
     #[test]

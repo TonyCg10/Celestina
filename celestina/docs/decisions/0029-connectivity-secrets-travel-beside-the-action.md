@@ -176,3 +176,18 @@ lands, its part of this record is a ruling and the shell does not yet do it.
   copy.
 - Deleting and re-adding a profile on a changed password loses settings the
   author needs.
+
+## Amendment (2026-12-03): where a pairing question shows (CEL-I-027)
+
+The shell has no notification of its own that carries an action, so a pairing
+question from BlueZ cannot wait in one for a click. An incoming question opens
+the Bluetooth page by itself, on the Island the keyboard or the focused output
+would reach, or on the one that already shows the page. When the page cannot
+be shown, the question is cancelled and the device sees the pairing refused.
+That happens when polkit holds the keyboard, when another sheet is open, or
+when the device is not in the list.
+
+This changes decision 10. The shell's agent registers as BlueZ's default at
+start. If `blueman` is running, the shell takes that role from it, and the
+Consequences line about one of the two failing to register no longer holds.
+Pairing rows still say so when the registration fails.

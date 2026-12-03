@@ -91,7 +91,8 @@ pub enum PairingAsk {
 
 impl PairingAsk {
     /// The device that asks; `None` for a withdrawal.
-    fn device(&self) -> Option<&BtAddress> {
+    #[must_use]
+    pub fn device(&self) -> Option<&BtAddress> {
         match self {
             Self::Confirm { device, .. } | Self::Passkey { device, .. } | Self::Pin(device) => {
                 Some(device)
@@ -192,14 +193,19 @@ impl Devices {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The Bluetooth lane's publisher: `publish`, after noting what the
+    /// The Bluetooth lane's publisher: `publish`, then noting what the
     /// event says of the devices.
     #[must_use]
     pub fn relay(&self, publish: Publish) -> Publish {
         let devices = self.clone();
         Arc::new(move |event| {
-            devices.note(&event);
-            publish(event)
+            // The app first: the agent names a device only once it is noted,
+            // so its question never reaches the app before the section that
+            // lists the device.
+            let noted = event.clone();
+            let published = publish(event);
+            devices.note(&noted);
+            published
         })
     }
 
@@ -1064,6 +1070,28 @@ pub(crate) mod tests {
         assert_eq!(devices.resolve("Phone"), Some(address(PHONE)));
         drop(events);
         assert!(!relay(ConnectivityEvent::PairingUnavailable));
+    }
+
+    #[test]
+    fn the_relay_publishes_a_section_before_the_agent_can_name_its_devices() {
+        let devices = Devices::default();
+        let seen = Arc::new(Mutex::new(None));
+        let relay = devices.relay({
+            let devices = devices.clone();
+            let seen = Arc::clone(&seen);
+            Arc::new(move |_| {
+                // The app gets the section while the agent still knows none
+                // of its devices, so a question about one reaches the app
+                // after the section that lists it.
+                *seen.lock().expect("lock") = Some(devices.resolve("Phone"));
+                true
+            })
+        });
+
+        assert!(relay(section([row(PHONE, "Phone", false)])));
+
+        assert_eq!(*seen.lock().expect("lock"), Some(None));
+        assert_eq!(devices.resolve("Phone"), Some(address(PHONE)));
     }
 
     #[test]

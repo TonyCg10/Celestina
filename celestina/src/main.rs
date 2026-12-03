@@ -306,6 +306,9 @@ fn shell(cfg: Config) -> ExitCode {
         let handle = ConnectivityHandle::start(move |event| {
             publisher.send(Message::Connectivity(event)).is_ok()
         });
+        // The pairing agent registers with BlueZ here and nowhere else: tests
+        // never start one. A refusal reaches the app as an event.
+        handle.start_pairing(celestina::connectivity::pairing::system_starter());
         // Nothing else holds the slot while `setup` runs.
         match connectivity.try_borrow_mut() {
             Ok(mut slot) => *slot = Some(handle),
