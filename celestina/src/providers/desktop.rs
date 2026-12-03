@@ -4,8 +4,9 @@
 //! A named worker reads the XDG application directories through
 //! `celestina_core::desktop_entry::scan` (bounded to [`MAX_INDEXED_ENTRIES`]
 //! files of at most 64 KiB each, a user override shadowing a system entry of
-//! the same id) at start and every [`RESCAN`], keeps the entries a person
-//! should be offered on this desktop, and publishes them as
+//! the same id) at start, whenever an application directory changes
+//! ([`watch`]) and, as a net for what a watch cannot see, every [`RESCAN`],
+//! keeps the entries a person should be offered on this desktop, and publishes them as
 //! [`Message::DesktopIndex`] whenever they differ from the last ones sent.
 //! The wait between scans looks at the shutdown flag every
 //! [`WAIT_SLICE`], and the scan itself stops within one file read once the
@@ -16,6 +17,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError},
         Arc,
     },
     thread,
@@ -27,11 +29,18 @@ use celestina_core::{
     CancellationToken,
 };
 use celestina_wayland::Sender;
+use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
+use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 
 use super::Worker;
 use crate::message::Message;
 
-/// How often the index is read again.
+/// How long a burst of changes in an application directory is coalesced
+/// before the index is read again: an installer writes many files, and a
+/// package manager writes the entry before the program it starts.
+pub const COALESCE: Duration = Duration::from_secs(2);
+/// How often the index is read again whatever the watch saw: the net for a
+/// directory that did not exist at start, a mount, or a lost event.
 pub const RESCAN: Duration = Duration::from_secs(5 * 60);
 /// More ids than this is not a session's applications but a directory tree
 /// gone wrong; a desktop offers a few hundred to a couple of thousand.
@@ -106,9 +115,59 @@ pub fn spawn(sender: Sender<Message>, shutdown: &Arc<AtomicBool>) -> io::Result<
     Ok(DesktopIndexer { worker, cancel })
 }
 
+/// A watch on the application directories: a change in one of them, once
+/// coalesced, puts one `()` on [`Watch::changes`]. Dropping it stops the
+/// watcher.
+struct Watch {
+    changes: Receiver<()>,
+    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+}
+
+/// Watches each of `dirs` that exists (inotify cannot watch one that does
+/// not; the periodic rescan covers it), coalescing events for `coalesce`.
+/// Reads of the files (`Access`) are no change. `None` when no directory
+/// could be watched: the index then follows the periodic rescan alone.
+fn watch(dirs: &[PathBuf], coalesce: Duration) -> Option<Watch> {
+    let (sender, changes) = mpsc::channel();
+    let mut debouncer = match new_debouncer(coalesce, None, move |result: DebounceEventResult| {
+        let concerned = match &result {
+            Ok(events) => events
+                .iter()
+                .any(|event| !matches!(event.event.kind, EventKind::Access(_))),
+            // Lost events: anything may have changed.
+            Err(_) => true,
+        };
+        if concerned {
+            // The worker may be gone: nothing to tell then.
+            let _ = sender.send(());
+        }
+    }) {
+        Ok(debouncer) => debouncer,
+        Err(err) => {
+            tracing::warn!(%err, "desktop index: the directories are not watched");
+            return None;
+        }
+    };
+    let watched = dirs
+        .iter()
+        .filter(|dir| debouncer.watch(dir, RecursiveMode::NonRecursive).is_ok())
+        .count();
+    if watched == 0 {
+        tracing::warn!("desktop index: no application directory could be watched");
+        return None;
+    }
+    tracing::debug!(directories = watched, "desktop index: watching");
+    Some(Watch {
+        changes,
+        _debouncer: debouncer,
+    })
+}
+
 fn run(sender: &Sender<Message>, shutdown: &AtomicBool, cancel: &CancellationToken) {
     let desktop = current_desktop();
     let mut last: Option<Vec<DesktopEntry>> = None;
+    // Before the first scan, so a change in between is not missed.
+    let watch = watch(&desktop_entry::application_search_dirs(), COALESCE);
     loop {
         if shutdown.load(Ordering::Acquire) {
             return;
@@ -129,25 +188,54 @@ fn run(sender: &Sender<Message>, shutdown: &AtomicBool, cancel: &CancellationTok
             }
             last = Some(entries);
         }
-        if !wait(RESCAN, shutdown, cancel) {
+        let changes = watch.as_ref().map(|watch| &watch.changes);
+        if wait(RESCAN, shutdown, cancel, changes) == Wake::Stop {
             return;
         }
     }
 }
 
-/// Sleeps `total` in slices of [`WAIT_SLICE`]; false as soon as the
-/// shutdown flag or the token says to stop.
-fn wait(total: Duration, shutdown: &AtomicBool, cancel: &CancellationToken) -> bool {
+/// Why the wait between scans ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Wake {
+    /// The shutdown flag or the token says to stop.
+    Stop,
+    /// A directory changed or `total` passed: scan again.
+    Rescan,
+}
+
+/// Waits up to `total` in slices of [`WAIT_SLICE`], ending at once on the
+/// shutdown flag, the token, or a change on `changes` (the burst it carries
+/// is drained, so one scan answers it).
+fn wait(
+    total: Duration,
+    shutdown: &AtomicBool,
+    cancel: &CancellationToken,
+    changes: Option<&Receiver<()>>,
+) -> Wake {
     let deadline = Instant::now() + total;
     loop {
         if shutdown.load(Ordering::Acquire) || cancel.is_cancel_requested() {
-            return false;
+            return Wake::Stop;
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return true;
+            return Wake::Rescan;
         }
-        thread::sleep(left.min(WAIT_SLICE));
+        let slice = left.min(WAIT_SLICE);
+        let Some(changes) = changes else {
+            thread::sleep(slice);
+            continue;
+        };
+        match changes.recv_timeout(slice) {
+            Ok(()) => {
+                while changes.try_recv().is_ok() {}
+                return Wake::Rescan;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            // The watcher is gone: the periodic rescan remains.
+            Err(RecvTimeoutError::Disconnected) => thread::sleep(slice),
+        }
     }
 }
 
@@ -233,15 +321,83 @@ mod tests {
     fn the_wait_ends_at_once_on_shutdown_or_cancel() {
         let started = Instant::now();
         let stop = AtomicBool::new(true);
-        assert!(!wait(RESCAN, &stop, &CancellationToken::new()));
+        assert_eq!(
+            wait(RESCAN, &stop, &CancellationToken::new(), None),
+            Wake::Stop
+        );
         let token = CancellationToken::new();
         token.cancel();
-        assert!(!wait(RESCAN, &AtomicBool::new(false), &token));
+        assert_eq!(
+            wait(RESCAN, &AtomicBool::new(false), &token, None),
+            Wake::Stop
+        );
         assert!(started.elapsed() < Duration::from_secs(1));
-        assert!(wait(
-            Duration::from_millis(10),
-            &AtomicBool::new(false),
-            &CancellationToken::new()
-        ));
+        assert_eq!(
+            wait(
+                Duration::from_millis(10),
+                &AtomicBool::new(false),
+                &CancellationToken::new(),
+                None
+            ),
+            Wake::Rescan
+        );
+    }
+
+    #[test]
+    fn a_change_ends_the_wait_and_a_burst_counts_once() {
+        let (sender, changes) = mpsc::channel();
+        sender.send(()).expect("open");
+        sender.send(()).expect("open");
+        let started = Instant::now();
+        let none = AtomicBool::new(false);
+        let token = CancellationToken::new();
+        assert_eq!(wait(RESCAN, &none, &token, Some(&changes)), Wake::Rescan);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The second signal was drained with the first: this one waits out.
+        let again = Instant::now();
+        assert_eq!(
+            wait(Duration::from_millis(250), &none, &token, Some(&changes)),
+            Wake::Rescan
+        );
+        assert!(again.elapsed() >= Duration::from_millis(250));
+    }
+
+    #[test]
+    fn a_new_desktop_file_is_seen_within_the_coalescing_time() {
+        let scratch = Scratch::new("watch");
+        let dir = scratch.dir("apps");
+        let watch = watch(std::slice::from_ref(&dir), Duration::from_millis(100)).expect("a watch");
+        write(
+            &dir,
+            "new.desktop",
+            "[Desktop Entry]\nType=Application\nName=New\nExec=new\n",
+        );
+        assert!(watch.changes.recv_timeout(Duration::from_secs(10)).is_ok());
+    }
+
+    #[test]
+    fn reading_a_desktop_file_is_no_change() {
+        let scratch = Scratch::new("read");
+        let dir = scratch.dir("apps");
+        write(
+            &dir,
+            "a.desktop",
+            "[Desktop Entry]\nType=Application\nName=A\nExec=a\n",
+        );
+        let watch = watch(std::slice::from_ref(&dir), Duration::from_millis(100)).expect("a watch");
+        let _ = std::fs::read(dir.join("a.desktop")).expect("a read");
+        assert!(watch
+            .changes
+            .recv_timeout(Duration::from_millis(600))
+            .is_err());
+    }
+
+    #[test]
+    fn a_missing_directory_is_skipped_and_none_at_all_is_no_watch() {
+        let scratch = Scratch::new("missing");
+        let there = scratch.dir("there");
+        let gone = scratch.0.join("gone");
+        assert!(watch(&[gone.clone(), there], Duration::from_millis(100)).is_some());
+        assert!(watch(&[gone], Duration::from_millis(100)).is_none());
     }
 }

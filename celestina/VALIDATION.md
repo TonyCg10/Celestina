@@ -2916,3 +2916,20 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-031](docs/evidence/2026-12-01-cel-i-031-files-and-emoji-modes.md)
+
+## VAL-CEL-I-034 — A new application reaches the launcher at once
+
+- **Status:** pending
+- **Related implementation:** CEL-I-034 (the desktop index watches the
+  application directories)
+- **Requires:** the deployed shell after the landing of CEL-I-034 and a restart
+- **Procedure:** (1) with the shell running, install an application with the
+  package manager; some seconds later open the launcher and type its name.
+  (2) Remove it, wait the same, and type its name again.
+- **Expected:** the installed application is listed without waiting minutes,
+  and the removed one is gone.
+- **Pass condition:** both steps show the change within about ten seconds,
+  without restarting the shell.
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-034](docs/evidence/2026-12-02-cel-i-034-desktop-index-watch.md)
