@@ -1,0 +1,19 @@
+# CEL-TRACKS-DOCS-27 exact change inventory
+
+Base revision	f7b1c7c9f36946b158688b447675ed45d8e44afe
+Pathspec	docs/evidence/2026-12-03-cel-tracks-docs-27.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-27.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-01-celestina-network-bluetooth-plan.md
+Pathspec	docs/superpowers/specs/2026-12-01-celestina-network-bluetooth-design.md
+Pathspec	docs/superpowers/specs/2026-12-03-celestina-network-bluetooth-amendment-1.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+42	0	b4039db94e9979a2f1867df5a85b52c335bf542235891618a2084e2023c03519	docs/evidence/2026-12-03-cel-tracks-docs-27.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-27.numstat.tsv
+1	0	d72da7631364e5a58971ad7236af68775fc882e6683f480eb1dc2231076833d2	docs/plans/active/2026-11-25-cel-tracks-docs.md
+19	8	8ed8a54b143511cbc023b97e35cd7493b39d6a206207a71ed68af0df7a338f43	docs/superpowers/plans/2026-12-01-celestina-network-bluetooth-plan.md
+19	6	0ab9984967a18ed0c4efb96e89e5c1a6ce477e81cd319c25b5ac6dd11078a307	docs/superpowers/specs/2026-12-01-celestina-network-bluetooth-design.md
+54	0	2126f4b4a5fd77b57871a876db99be923e1c95f7112eabf0a8bf87fd48284ef9	docs/superpowers/specs/2026-12-03-celestina-network-bluetooth-amendment-1.md

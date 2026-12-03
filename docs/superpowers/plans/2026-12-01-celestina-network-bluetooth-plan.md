@@ -10,6 +10,8 @@
 
 **Spec:** [the design](../specs/2026-12-01-celestina-network-bluetooth-design.md), approved by the author on 2026-12-01 together with this plan and its model table. **Preview (variant B approved 2026-12-01):** <https://claude.ai/artifact/1oJ6pMZmT7WV5ZiG3vNdHv> (private), source outside the repository at `previews/2026-11-30-red-bluetooth/template.html` beside the checkout. Sizes, texts and states of every view come from that file.
 
+**Amendment 1 (approved 2026-12-03, preview version 2):** [a row click opens its card](../specs/2026-12-03-celestina-network-bluetooth-amendment-1.md). It overrides this plan where they disagree. Task 5.1 carries its network half; Task 6.3 and unit 7 carry its Bluetooth half.
+
 ## Global constraints
 
 - Never touch the author's real NetworkManager or BlueZ: no `nmcli` that changes anything, no pairing, no disconnecting. Writes go to fakes only. Nests only through `celestina/scripts/dev-session.sh --own-bus` under `env -i`, with `CELESTINA_DDC=0 CELESTINA_BACKLIGHT=0`.
@@ -159,8 +161,10 @@ pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk>;
 pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep>;     // a list node that opens a step
 ```
 
-- [ ] View tests in `network.rs` and `steps.rs`, one per network state of the preview (`NS` in `template.html`): texts shown, which nodes are interactive, `wants` height. Pinned: the password field reuses the polkit field's metrics (height `theme.top_bar`, radius half of it, `Role::ControlFill`, twelve dots of 8); section labels are `type_scale.mini` uppercase `Role::TextFaint`, 28 high; the portal notice is drawn only for `Connectivity::Portal` with a non-empty URI; a VPN row's trailing is a switch; `a_step_for_a_row_that_vanished_goes_back` (`view` is `None`).
-- [ ] Implement the list (sections "Conectadas" and "Disponibles", airplane row with icon `plane`, scan control `view-refresh`, hidden row `plus`, `Ajustes avanzados…` with icon `settings`) and the three network steps. A row's chevron is its own node `net-more:<id>`. With `cx.step == None` the page draws the list; until unit 5 nothing sets a step, so step-opening nodes are drawn and inert.
+Amendment 1 adds `StepAsk::{Join, SetVpn}` and `DetailParts` fields (Task 5.1), and `StepAsk::{Connect, Pair}` with `DeviceParts` (Task 6.3).
+
+- [ ] View tests in `network.rs` and `steps.rs`, one per network state of the preview (`NS` in `template.html`): texts shown, which nodes are interactive, `wants` height. Pinned: the password field reuses the polkit field's metrics (height `theme.top_bar`, radius half of it, `Role::ControlFill`, twelve dots of 8); section labels are `type_scale.mini` uppercase `Role::TextFaint`, 28 high; the portal notice is drawn only for `Connectivity::Portal` with a non-empty URI; a VPN row's trailing is a switch (superseded by amendment 1: its state word); `a_step_for_a_row_that_vanished_goes_back` (`view` is `None`).
+- [ ] Implement the list (sections "Conectadas" and "Disponibles", airplane row with icon `plane`, scan control `view-refresh`, hidden row `plus`, `Ajustes avanzados…` with icon `settings`) and the three network steps. A row's chevron is its own node `net-more:<id>` (superseded by amendment 1: the whole row opens its card). With `cx.step == None` the page draws the list; until unit 5 nothing sets a step, so step-opening nodes are drawn and inert.
 - [ ] Copy: every Spanish string of the preview's network half, named `NET_*` and `STEP_*`; remove nothing.
 - [ ] `cargo test -p celestina --locked island::pages`: PASS. `/simplify`. Commit.
 
@@ -175,6 +179,7 @@ pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep>;     // a
 **Files:** `celestina/src/island/{mod.rs,page_sheets.rs}`, `celestina/src/app.rs`, `celestina/src/pieces/network.rs`.
 
 - [ ] Tests in `island`: `a_click_on_an_unsaved_protected_row_opens_its_step`; `typing_goes_to_the_secret_field_only` (no other node sees the key); `enter_submits_and_empties_the_field` (the Island emits `IslandAction::SecretJoin`, its field state is `Empty`); `escape_goes_back_one_level_then_closes`; `leaving_the_step_clears_the_secret` (back, sheet closed, output gone, another sheet opened); `a_wrong_secret_reopens_the_step_with_its_reason`.
+- [ ] Amendment 1, network half: a click or Enter on any network row opens its card (`NetDetail`) or, for an unsaved passphrase Wi-Fi row, the password step; it never sends an action. `more_key` and `Trailing::TextMore` go if nothing else uses them; a VPN row loses its switch for its state word. `DetailParts` gains `join: bool` and `vpn: Option<bool>`; `StepAsk` gains `Join(RowId)` and `SetVpn(RowId, bool)`; the open unsaved row's card shows the warning line. Tests that pinned a row click to `Join`/`Leave`/`SetVpn` are rewritten to pin the card and its primary button.
 - [ ] Implement: `net_step: Option<SheetStep>`, a `Secret`, a `SecretField` and a plain `Field` (hidden name) owned by the Island beside `month_offset`; `PageCx.step` filled from it; keys routed as the polkit state routes them (`polkit/state.rs`); the sheet's subtitle shows the back control and the step's title while a step is open.
 - [ ] `app.rs`: `IslandAction::SecretJoin(SecretJoin)` → `ConnectivityHandle::send_secret`; the portal control spawns `xdg-open <uri>` through `launcher::spawn::spawn_program`, the URI taken from the section, never from a view.
 - [ ] `pieces/network.rs`: glyph `globe` for `Connectivity::Portal`, `plane` for airplane; tests beside the existing glance tests.
@@ -200,26 +205,32 @@ pub enum PairingAsk { Confirm { device: BtAddress, passkey: u32 }, Passkey { dev
 pub enum PairingAnswer { Yes, No, Pin(String), Cancel }                 // Pin: 1..=16 bytes, ASCII digits and letters
 pub type AgentStarter = Box<dyn FnMut(Sender<AgentRequest>, Receiver<AgentAnswer>) -> Result<Box<dyn Send>, BluetoothError> + Send>;
 pub struct Pairing { /* … */ }
-impl Pairing { pub fn start(starter: AgentStarter, publish: Publish) -> Self; pub fn answer(&self, answer: PairingAnswer); }
+impl Pairing { pub fn start(starter: AgentStarter, devices: Devices, publish: Publish, shutdown: &Arc<AtomicBool>) -> Self;
+    pub fn answer(&self, device: &BtAddress, answer: PairingAnswer); }   // an answer for another device is dropped
 // mod.rs
 ConnectivityEvent::Pairing(PairingAsk), ConnectivityEvent::PairingUnavailable
-impl ConnectivityHandle { pub fn answer_pairing(&self, answer: PairingAnswer); }
+impl ConnectivityHandle { pub fn start_pairing(&self, starter: AgentStarter);   // unit 6 never calls it; unit 7 does, from app.rs
+    pub fn answer_pairing(&self, device: &BtAddress, answer: PairingAnswer); }
 ```
 
-- [ ] Tests with a fake starter: each `AgentRequest` becomes its `PairingAsk` (the device path turned into a validated `BtAddress`; a path that does not parse is answered `Cancelled` and published nowhere); `a_withdrawn_request_closes_its_step`; `a_refused_registration_degrades_pairing_only`; an answer with no request waiting is dropped.
+`cuprita_core`'s `AgentRequest` names a device by its BlueZ alias, not its path, so `Devices` keeps the Bluetooth lane's rows and resolves the alias to a listed `BtAddress`; a request no row names is answered `Cancelled` after a short wait.
+
+- [ ] Tests with a fake starter: each `AgentRequest` becomes its `PairingAsk` (the device resolved to a listed `BtAddress`; one no row names is answered `Cancelled` and published nowhere); `a_withdrawn_request_closes_its_step`; `a_refused_registration_degrades_pairing_only`; an answer with no request waiting is dropped.
 - [ ] Implement; production starter is `cuprita_core::bluez::serve_agent`. Fake bus: serve `org.bluez.AgentManager1` (`RegisterAgent`, `RequestDefaultAgent` recorded) and a `script_pairing(passkey)` that calls the registered agent's `RequestConfirmation` when `Pair` arrives; one end-to-end test.
 
 ### Task 6.3: views (`island/pages/bluetooth.rs`, `steps.rs`, `copy.rs`)
 
-- [ ] View tests, one per Bluetooth state of the preview (`BS`). Pinned: the passkey is drawn as two groups of three digits, zero padded, 30 px semibold tabular; battery shows for any paired row that reports one; "Cerca" lists unpaired rows with the word `Emparejar`; no `Editar…` row.
-- [ ] Implement the list and the four Bluetooth steps on `steps.rs`. Copy additions `BT_*`.
+- [ ] View tests, one per Bluetooth state of the preview (`BS`, version 2). Pinned: the passkey is drawn as two groups of three digits, zero padded, 30 px semibold tabular; battery shows for any paired row that reports one; "Cerca" lists unpaired rows with no state word; no device row carries an action; a device row opens its card.
+- [ ] Implement the list and the four Bluetooth steps on `steps.rs`. `DeviceDetail` is the card of every device row: `Desconectar` (`StepAsk::Disconnect`) or `Conectar` (`StepAsk::Connect`) and `Olvidar dispositivo` (`StepAsk::ForgetDevice`) for a paired device, `Emparejar` (`StepAsk::Pair`) for a nearby one; a button is drawn only when `validate` accepts its action. Copy additions `BT_*`, `STEP_*`.
+- [ ] The `Editar…` row stays until unit 7 removes it: until the cards are wired, it is the way to pair.
 - [ ] Close as Task 4.6. Up to 2 rounds.
 
 ## Unit 7 — `CEL-I-027`: Bluetooth assembly
 
 - [ ] First step: find how the shell posts a notification of its own with an action (`rg "fn .*notify" celestina/src/notifications celestina/src/app.rs`). If there is no such path, the incoming-pairing fallback is: the Bluetooth sheet opens by itself on the focused output. Record which was built in the evidence.
 - [ ] Tests in `island`: a `Pairing` event with the sheet open shows its step; `Yes`/`No`/PIN submit reach `answer_pairing`; `Withdrawn` returns to the list; closing the sheet during a request answers `Cancel`.
-- [ ] Implement `bt_step` in the Island as unit 5 did; `app.rs` routes `IslandAction::Pairing(PairingAnswer)`; opening the sheet sends `Action::Scan(Section::Bluetooth)`.
+- [ ] Tests in `island` for Amendment 1: a click on a device row opens its card; the card's buttons reach `ConnectDevice`, `DisconnectDevice`, `Pair` and `ForgetDevice`; no row click sends any of them.
+- [ ] Implement `bt_step` in the Island as unit 5 did; `app.rs` routes `IslandAction::Pairing(PairingAnswer)` and calls `ConnectivityHandle::start_pairing` with the production agent (unit 6 never starts it); opening the sheet sends `Action::Scan(Section::Bluetooth)`.
 - [ ] Remove `Editor::Bluetooth`, its row, `EDITOR_BLUETOOTH_MISSING`, `EDIT_BLUETOOTH_DETAIL`, `BT_PAIR_ELSEWHERE` and the `blueman-manager` branch of `connectivity/editor.rs`. Amend ADR 0029 if the fallback was built.
 - [ ] `VALIDATION.md`: row `VAL-CEL-I-027` (search, pair a phone, pair a keyboard, forget, battery, a pairing started from the device). fmt, clippy, tests. Evidence. Up to 2 rounds. Landing runs the smoke.
 

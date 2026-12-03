@@ -26,7 +26,7 @@ Network:
 3. Join a hidden network by name.
 4. Forget a saved network.
 5. Wired links shown and switched like Wi-Fi ones.
-6. Configured VPNs raised and lowered by a switch.
+6. Configured VPNs raised and lowered from their card (amendment 1).
 7. A captive-portal notice with a control that opens the login page.
 8. Airplane mode.
 9. A state word and a failure sentence for every request.
@@ -218,21 +218,34 @@ shell set it. It is not persisted across a shell restart (the session's call).
 
 ### Sheets (`celestina/src/island/pages/`)
 
-Each sheet is a list or one step, as the preview draws them:
+Each sheet is a list or one step, as the preview draws them.
+[Amendment 1](2026-12-03-celestina-network-bluetooth-amendment-1.md), approved
+on 2026-12-03 with version 2 of the preview, replaces the row-click rule
+below: a click on a network or device row opens its card and never acts, and
+the actions are the card's buttons. Only the general switches (Wi-Fi,
+airplane mode, Bluetooth) and the scan control act on one click.
 
 - `network.rs` list: Wi-Fi switch, airplane switch, the portal notice, the
   section "Conectadas", the section "Disponibles" with its scan control, the
   hidden-network row, `Ajustes avanzados…`.
-- `bluetooth.rs` list: the switch, "Mis dispositivos", "Cerca".
+- `bluetooth.rs` list: the switch, "Mis dispositivos", "Cerca". A device
+  row, paired or nearby, opens its card (`DeviceDetail`): `Conectar` or
+  `Desconectar` and `Olvidar dispositivo` for a paired device, `Emparejar` for
+  a nearby one, whose pairing step follows. A nearby row shows no state word.
 - New `steps.rs`: the pure step model shared by both sheets (`SheetStep`, not
   the domain's checked `Step`) — `Password`,
   `Hidden`, `NetDetail`, `Confirm`, `Passkey`, `Pin`, `DeviceDetail` — with
   its view (back control in the subtitle, prompt, field or code, the two
   buttons) and its key handling (Enter submits, Escape goes back one level,
   Tab moves between field and buttons).
-- A row's click joins or leaves; its chevron opens the detail step, where
-  `Olvidar` is. A click on a passphrase row that is not saved opens the
-  password step; a `WrongSecret` failure reopens it with the reason.
+- A network row has no chevron: the whole row opens its card
+  (`NetDetail`), with `Conectar` or `Desconectar` as its primary button and
+  `"Olvidar red"` as its secondary one for a saved Wi-Fi profile. A VPN row
+  shows its state word instead of a switch and its card switches it. An open
+  unsaved row's card warns `"Abierta: lo que envíes se puede leer"`. A click
+  on a passphrase row that is not saved opens the password step directly; a
+  `WrongSecret` failure reopens it with the reason. Enterprise and WEP rows
+  open nothing.
 - A pairing request for a device opens that step in the Bluetooth sheet when
   the sheet is open. When it is closed the shell posts one of its own
   notifications; its click opens the sheet on that step (the session's call).
