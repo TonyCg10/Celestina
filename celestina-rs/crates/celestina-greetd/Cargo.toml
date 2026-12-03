@@ -1,0 +1,12 @@
+[package]
+name = "celestina-greetd"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The greeter's pure domain: greetd's IPC codec, the login state machine, and account and session parsing (CEL-I-020)"
+
+# No dependencies yet. CEL-I-020 adds each one and justifies it here.
+
+[lints]
+workspace = true

@@ -49,6 +49,10 @@ requires.
 
 ## Completed cross-project work
 
+GRT-1 registered on 2026-12-02 the shell's greeter binary and the
+`celestina-greetd` crate, and listed their paths as sensitive; the ledger is
+[the archived plan](docs/plans/archive/2026-12-02-greeter-registration.md).
+
 DEV-2 added `land-unit.py --smoke` on 2026-11-25: a unit of a series lands
 with only its smoke phases and the series' last unit with the full smoke; the
 ledger is [the archived plan](docs/plans/archive/2026-11-25-landing-smoke-phases.md).

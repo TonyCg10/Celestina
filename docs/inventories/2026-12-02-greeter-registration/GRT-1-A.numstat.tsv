@@ -1,0 +1,29 @@
+# GRT-1-A exact change inventory
+
+Base revision	b5219ec14136e0ab33561e7dae07039362711a8c
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-greetd/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-greetd/src/lib.rs
+Pathspec	docs/evidence/2026-12-02-greeter-registration.md
+Pathspec	docs/inventories/2026-12-02-greeter-registration/GRT-1-A.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-greeter-registration.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	b4be26c0e9696305d54fb1073cab1aad77eb24619e91b63a597ec18ec4e1c786	ROADMAP.md
+4	0	807c1399a9757b696e526971e28196afc2541b246290597046a0b2233f366003	STATUS.md
+4	0	6720edf2a250de4f902f98d07c26154c786f28bc4db25c2852ec19ea727b8858	celestina-rs/Cargo.lock
+1	0	e2ca2c5e37d25f68840f6da0f770de87fd5318ebe6fa5a42560eeba996f4f49d	celestina-rs/Cargo.toml
+12	0	cb2827d9351302c97fe71ebe13f2963d4cdf5228e77b3a160db28b161b30f6d4	celestina-rs/crates/celestina-greetd/Cargo.toml
+3	0	93573b0c93c01995178f5cd0593213ee7323e777c31731781a2d782a0e3bc7a1	celestina-rs/crates/celestina-greetd/src/lib.rs
+43	0	8f77571419f0a81ba77b76462dd291924d148a6c51ca693f812f52273057ddb8	docs/evidence/2026-12-02-greeter-registration.md
+29	0	self	docs/inventories/2026-12-02-greeter-registration/GRT-1-A.numstat.tsv
+61	0	8c090da6fe0bbb085a29646e6423fe77894168f9c0154988c934484b888d30d0	docs/plans/archive/2026-12-02-greeter-registration.md
+4	4	fb57a4bf77b6fb228e7e2145fcb61d4aa3b5a3b5aa008ac1ebc6d9a818f05c8a	docs/projects.toml
+3	1	2db48de26cc72702763e85198f6f9e3291cbe39bc638af538d853772a5d5cdbb	docs/standards/verification.md

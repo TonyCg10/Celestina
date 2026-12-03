@@ -399,6 +399,17 @@ artifact whose last smoke was partial.
 The plan, opened and closed in the same commit, is
 [the archived plan](docs/plans/archive/2026-11-25-landing-smoke-phases.md).
 
+## GRT-1 — Register the greeter binary and the celestina-greetd crate (closed 2026-12-02)
+
+The registry names the shell's greeter binary and its pure crate, and the
+verification standard lists their paths as sensitive, before `CEL-I-020`
+builds them.
+
+- [x] The registry lines, the workspace member and the sensitive paths (`GRT-1-A`).
+
+The plan, opened and closed in the same commit, is
+[the archived plan](docs/plans/archive/2026-12-02-greeter-registration.md).
+
 ## Project implementation fronts
 
 | Project | Canonical implementation queue |
