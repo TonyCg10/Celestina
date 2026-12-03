@@ -2986,3 +2986,26 @@ None has been run and none is closed by an agent.
   with it; switching back to the Celestina line works the same way
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-021 — The greeter shows the wallpaper behind its card
+
+- **Status:** pending
+- **Related implementation:** CEL-I-021 (the shell's export,
+  `src/wallpaper/greeter_backdrop.rs`; README, "The greeter")
+- **Requires:** the greeter installed as in VAL-CEL-I-020-LIVE, with the
+  install's step 5 run (`/var/lib/celestina-greeter/backdrop`, mode 2750,
+  yours, group `greeter`), the wallpaper duty on, and the shell restarted
+- **Procedure:** (1) after the restart, wait two seconds and check
+  `ls -l /var/lib/celestina-greeter/backdrop` shows `backdrop.clkb` with mode
+  `-rw-r-----` and group `greeter`. (2) Change the wallpaper
+  (`celestina wallpaper next`), wait two seconds, restart greetd from a TTY and
+  look at VT 1 on each monitor. (3) Remove the directory with
+  `sudo rmdir`, after removing the file, restart the shell and read its log
+  for the backdrop line; restart greetd again
+- **Pass condition:** the greeter shows each monitor's wallpaper, blurred,
+  behind the card; with the directory gone the shell logs one info line about
+  the missing directory, writes nothing, and the greeter shows the dark
+  gradient
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-021](docs/evidence/2026-12-02-cel-i-021-greeter-backdrop.md)

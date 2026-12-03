@@ -525,7 +525,8 @@ fn install_sh_only_prints() {
             repo.display()
         ),
         "sudo install -d -m 0755 -o greeter -g greeter /var/lib/celestina-greeter".to_owned(),
-        "sudo install -d -m 0750 -o tester -g greeter /var/lib/celestina-greeter/backdrop".to_owned(),
+        "sudo install -d -m 2750 -o tester -g greeter /var/lib/celestina-greeter/backdrop".to_owned(),
+        "sudo chmod 2750 /var/lib/celestina-greeter/backdrop".to_owned(),
         "niri validate -c /etc/greetd/celestina-greeter.kdl".to_owned(),
         "sudo systemctl restart greetd".to_owned(),
         "command = \"/usr/local/bin/celestina-greeter-session\"".to_owned(),

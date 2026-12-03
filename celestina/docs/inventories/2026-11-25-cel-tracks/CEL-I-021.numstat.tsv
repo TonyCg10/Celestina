@@ -1,0 +1,43 @@
+# CEL-I-021 exact change inventory
+
+Base revision	6b2cafe345cbe817a68ac29fee46a726ad385407
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/greetd/install.sh
+Pathspec	celestina/docs/evidence/2026-12-02-cel-i-021-greeter-backdrop.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-021.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/dev-session.sh
+Pathspec	celestina/src/providers/brightness.rs
+Pathspec	celestina/src/wallpaper/greeter_backdrop.rs
+Pathspec	celestina/src/wallpaper/mod.rs
+Pathspec	celestina/src/wallpaper/surface.rs
+Pathspec	celestina/src/wallpaper/thumbnail.rs
+Pathspec	celestina/tests/greeter_scripts.rs
+Pathspec	celestina/tests/lock_scripts.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	c9fcef4094e6e809d5fc45f25e9ac4e426f2e6588a498adf91e9bf8885ab1a3c	celestina/Cargo.lock
+1	1	e0e3114b3ae6823b7217490558ee8820bfad2005ce3c5397d55d4e53691dc5c2	celestina/Cargo.toml
+13	8	5370f297ec36cd5afef632131e31780843c2001bb951e44138278f92891ee47b	celestina/README.md
+4	2	d51c8a885ce1ccb1b7861d5154cb21a8560eb30c0de788aff6c1c3c50673b4c9	celestina/STATUS.md
+23	0	231aa98d74c03729b74912f28cb4709db59fd1b68a46c8c738b22f88998a8eb5	celestina/VALIDATION.md
+3	1	f8d4ae11c9d05d41a0e3a3b85e833f304ac9f3f530b2e6819f3f309738620aae	celestina/contrib/greetd/install.sh
+97	0	477595967bebf8ba143e386e84e51c6be7a88881ed0299e8b4903aa86d259bdf	celestina/docs/evidence/2026-12-02-cel-i-021-greeter-backdrop.md
+43	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-021.numstat.tsv
+1	0	b0aa226b5c12aed0307d380c45d5928f3cfae2eee0c8addfcf16223b98d820de	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+14	4	bb03b2099586520d15142aa571adddd72a87110f82e46a5b762b8098e34b68fe	celestina/scripts/dev-session.sh
+1	1	6c18efdb9578c6ec1ddf7359ea9a2d4597f6c5522b03c05c011eb8191147e669	celestina/src/providers/brightness.rs
+839	0	cb6ee897b3559758a55f00816d2d8ad6993fc17a09632f97a828339cfd15b08b	celestina/src/wallpaper/greeter_backdrop.rs
+1	0	4b3f995c8944fa321e9cc9b558237eece61d99c6dbae71663279ab232431fcb2	celestina/src/wallpaper/mod.rs
+23	0	e6535ea0a10537500a9bd69839566383b0476ae638d8b1aca9b7b3f7610e7908	celestina/src/wallpaper/surface.rs
+15	0	3ab0013c0878fc9381153dca6855c25dc4d58925dac8a53764ea1056f184b5bf	celestina/src/wallpaper/thumbnail.rs
+2	1	232bd5e214ce670df6be02f740026fe3f3e24bbba084af5fff3e7eaf3acfc564	celestina/tests/greeter_scripts.rs
+38	0	f4cb4fdc83e760465d89cd16ab197920a392963fa1124355037cf5a4bfa50048	celestina/tests/lock_scripts.rs
+1	0	6bc8584ceb27520c7af9ea554fd186e1cf4ce0f8971366b8ac67672ce328f13b	docs/version-history.tsv

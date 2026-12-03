@@ -11,6 +11,7 @@
 //! shows behind its prompt (CEL-2-H-b), derived on the same worker.
 
 pub mod decode;
+pub mod greeter_backdrop;
 pub mod surface;
 pub mod thumbnail;
 

@@ -321,7 +321,7 @@ pub trait BacklightEnvironment: Send + 'static {
 /// [`BACKLIGHT_ENABLED_VAR`]) allows what it guards: absent, empty or
 /// unreadable allows it (a typo must not remove a working control); only `0`
 /// or `false`, in any case and with surrounding blanks, forbids it.
-fn switch_allows(value: Option<&str>) -> bool {
+pub(crate) fn switch_allows(value: Option<&str>) -> bool {
     match value.map(|value| value.trim().to_ascii_lowercase()) {
         None => true,
         Some(value) => !matches!(value.as_str(), "0" | "false"),

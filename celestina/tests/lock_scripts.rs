@@ -510,3 +510,41 @@ fn every_nest_starts_with_ddc_and_backlight_forbidden_unless_the_caller_chose() 
     assert_eq!(launches.len(), 2, "the two ways niri is started");
     assert!(launches.iter().all(|launch| exported < *launch));
 }
+
+/// CEL-I-021: a nest never writes the real greeter backdrop. `dev-session.sh`
+/// pins `CELESTINA_GREETER_BACKDROP=0` unless the caller chose a value, under
+/// the name the shell reads, exported with the other two before either launch.
+/// (Every script that starts a shell for a smoke or a rehearsal does it
+/// through `dev-session.sh`.)
+#[test]
+fn dev_session_pins_the_greeter_backdrop_export_off() {
+    assert_eq!(
+        celestina::wallpaper::greeter_backdrop::BACKDROP_ENABLED_VAR,
+        "CELESTINA_GREETER_BACKDROP"
+    );
+    let lines = code("scripts/dev-session.sh");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("\"${CELESTINA_GREETER_BACKDROP:=0}\"")),
+        "the default is 0"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("[ -n \"${CELESTINA_GREETER_BACKDROP:-}\" ] || backdrop_pinned=yes")));
+    let exported = lines
+        .iter()
+        .position(|l| l.starts_with("export ") && l.contains("CELESTINA_GREETER_BACKDROP"))
+        .expect("dev-session.sh exports the switch");
+    assert!(lines[exported].contains("CELESTINA_DDC"), "with the others");
+    assert!(lines
+        .iter()
+        .any(|l| { l.contains("say_nest_switch CELESTINA_GREETER_BACKDROP") }));
+    let launches: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("-c \"$generated_config\" --"))
+        .map(|(index, _)| index)
+        .collect();
+    assert!(launches.iter().all(|launch| exported < *launch));
+}

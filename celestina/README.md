@@ -452,11 +452,12 @@ claims its names there), `--binary PATH` names the binary (default the
 release build), `--scale` and `--monitor` set the nested output's factor and
 where the window goes, and `dev-session.sh --shell` opens a shell attached
 to the running nest. A nest never drives the monitors of the session it is
-watched from: the script starts every nest with `CELESTINA_DDC=0` and
-`CELESTINA_BACKLIGHT=0` unless the caller set that variable, because the
-nested shell reaches the same I2C buses and the same backlight and, with the
-defaults above, would run `ddcutil` at start and read, and on a wheel step
-write, the host's panel. The interactive
+watched from: the script starts every nest with `CELESTINA_DDC=0`,
+`CELESTINA_BACKLIGHT=0` and `CELESTINA_GREETER_BACKDROP=0` unless the caller
+set that variable, because the nested shell reaches the same I2C buses and the
+same backlight and, with the defaults above, would run `ddcutil` at start and
+read, and on a wheel step write, the host's panel; the third keeps a nest from
+replacing the greeter's backdrop with its own window's. The interactive
 nest otherwise reads the real `shell.json` and state home, and no nest
 started by hand gets a system bus of its own: with the lock and the polkit
 duties on (the defaults, when the configuration home has no `shell.json`)
@@ -619,8 +620,10 @@ profile, the wrapper, `config.toml.example` and `install.sh`,
 The production entries put `celestina-greeter` under `~/.local/bin` beside the
 other binaries; you install the system copy yourself.
 
-Without a backdrop file the screen shows a dark gradient (the backdrop comes
-with `CEL-I-021`). Nothing in the repository holds your monitor layout:
+The shell writes the backdrop, the blurred thumbnails of your wallpaper, to
+`/var/lib/celestina-greeter/backdrop/backdrop.clkb` when that directory exists
+(install step 5), at start and when the wallpaper changes; without the
+directory it logs once and the screen shows a dark gradient. Nothing in the repository holds your monitor layout:
 `install.sh` copies the `output` blocks of your niri config into the profile.
 
 ### Installing it
@@ -660,7 +663,9 @@ niri validate -c /etc/greetd/celestina-greeter.kdl
 
 # 5. The greeter's state directory and the backdrop directory the shell writes.
 sudo install -d -m 0755 -o greeter -g greeter /var/lib/celestina-greeter
-sudo install -d -m 0750 -o toni -g greeter /var/lib/celestina-greeter/backdrop
+sudo install -d -m 2750 -o toni -g greeter /var/lib/celestina-greeter/backdrop
+# An install made before CEL-I-021 has the directory at 0750: make it setgid so the shell can write the backdrop.
+sudo chmod 2750 /var/lib/celestina-greeter/backdrop
 
 # 6. The switch. WARNING: restarting greetd ends the graphical session.
 #    Close your work first. Have step 7 ready: a TTY is Ctrl+Alt+F2.

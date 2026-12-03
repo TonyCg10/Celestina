@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use celestina_lock_proto::{OutputBlock, MAX_OUTPUTS, SIDE_MAX};
@@ -184,6 +185,10 @@ fn blur_lines(
 #[derive(Clone, Debug, Default)]
 pub struct ThumbnailStore {
     inner: Arc<Mutex<BTreeMap<String, Arc<Thumbnail>>>>,
+    /// Bumped by every change, so the greeter's export (CEL-I-021) can tell
+    /// from the loop's thread, with one atomic read, that the thumbnails
+    /// changed.
+    version: Arc<AtomicU64>,
 }
 
 impl ThumbnailStore {
@@ -196,6 +201,7 @@ impl ThumbnailStore {
     /// Keeps `thumbnail` for `output`, replacing the older one; refused (and
     /// the older one dropped) when it is over [`MAX_BYTES`].
     pub fn set(&self, output: &str, thumbnail: Thumbnail) {
+        self.version.fetch_add(1, Ordering::Release);
         let mut map = self.map();
         if thumbnail.rgba.len() > MAX_BYTES {
             map.remove(output);
@@ -206,12 +212,21 @@ impl ThumbnailStore {
 
     /// Drops `output`'s thumbnail.
     pub fn remove(&self, output: &str) {
+        self.version.fetch_add(1, Ordering::Release);
         self.map().remove(output);
     }
 
     /// Drops every thumbnail.
     pub fn clear(&self) {
+        self.version.fetch_add(1, Ordering::Release);
         self.map().clear();
+    }
+
+    /// A number that differs after every change (set, remove, clear), shared
+    /// by every handle on the store.
+    #[must_use]
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
     }
 
     /// How many thumbnails are kept.

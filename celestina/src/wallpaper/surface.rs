@@ -60,6 +60,7 @@ use crate::island::state::{CAPSULE_H, TOP_GAP};
 use crate::providers::settings::{ShellSettings, ShellSettingsError};
 use crate::providers::wallpaper::{WallpaperCommand, WallpaperEvent, WallpaperProvider};
 use crate::wallpaper::decode::Decoded;
+use crate::wallpaper::greeter_backdrop::{export_allowed, Exporter};
 use crate::wallpaper::thumbnail::{Thumbnail, ThumbnailStore};
 use crate::wallpaper::NAMESPACE;
 
@@ -177,6 +178,10 @@ pub struct Wallpapers {
     /// is on and the output's last decode succeeded: it is dropped with the
     /// picture (fallback, failure, holder, duty off) and with the output.
     thumbnails: ThumbnailStore,
+    /// The export of those thumbnails for the greeter's backdrop (CEL-I-021),
+    /// asked after every hook that may have changed them. `None` in tests
+    /// and in a default state: only `new` starts it.
+    backdrop: Option<Exporter>,
 }
 
 /// A `wallpaper next`/`prev` waiting for the folder's listing.
@@ -208,10 +213,22 @@ impl Wallpapers {
     /// store the session lock reads its thumbnails from.
     #[must_use]
     pub fn new(provider: Rc<OnceCell<WallpaperProvider>>, thumbnails: ThumbnailStore) -> Self {
+        // Tests build `Wallpapers` through `new` too; none may write to the
+        // machine's real directory.
+        let backdrop = (!cfg!(test) && export_allowed()).then(|| Exporter::spawn(&thumbnails));
         Self {
             provider,
             thumbnails,
+            backdrop,
             ..Self::default()
+        }
+    }
+
+    /// Asks the greeter's export to look at the thumbnails again; the
+    /// exporter does the work on its own thread.
+    fn export_backdrop(&self) {
+        if let Some(backdrop) = &self.backdrop {
+            backdrop.kick();
         }
     }
 
@@ -234,6 +251,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.added(info, settings, &mut host);
+        self.export_backdrop();
     }
 
     /// An output's mode or scale changed.
@@ -247,6 +265,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.changed(info, settings, &mut host);
+        self.export_backdrop();
     }
 
     /// An output is gone, and its surface with it.
@@ -259,6 +278,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.removed(output, &mut host);
+        self.export_backdrop();
     }
 
     /// The worker's news (or a frame's failed upload, posted back). A
@@ -274,6 +294,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.news(event, settings, &mut host);
+        self.export_backdrop();
     }
 
     /// A frame of another surface on `output` says the output's real
@@ -304,6 +325,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.apply(before, after, &mut host);
+        self.export_backdrop();
     }
 
     /// A `wallpaper …` verb.
@@ -317,6 +339,7 @@ impl Wallpapers {
         let provider = Rc::clone(&self.provider);
         let mut host = AppHost::new(ctl, provider.get(), painter);
         self.verb(verb, settings, &mut host);
+        self.export_backdrop();
     }
 
     /// A frame of a wallpaper surface: asks for the picture again when the

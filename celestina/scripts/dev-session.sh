@@ -411,10 +411,17 @@ fi
 # either launch below.
 ddc_pinned=no
 backlight_pinned=no
+backdrop_pinned=no
 [ -n "${CELESTINA_DDC:-}" ] || ddc_pinned=yes
 [ -n "${CELESTINA_BACKLIGHT:-}" ] || backlight_pinned=yes
-: "${CELESTINA_DDC:=0}" "${CELESTINA_BACKLIGHT:=0}"
-export CELESTINA_DDC CELESTINA_BACKLIGHT
+# The shell exports the wallpaper's blurred thumbnails for the greeter to
+# `/var/lib/celestina-greeter/backdrop` (CEL-I-021), an absolute path: a nest
+# run as the author would replace the real file with one block for its own
+# output. `CELESTINA_GREETER_BACKDROP=0` forbids the export, pinned like the
+# two above.
+[ -n "${CELESTINA_GREETER_BACKDROP:-}" ] || backdrop_pinned=yes
+: "${CELESTINA_DDC:=0}" "${CELESTINA_BACKLIGHT:=0}" "${CELESTINA_GREETER_BACKDROP:=0}"
+export CELESTINA_DDC CELESTINA_BACKLIGHT CELESTINA_GREETER_BACKDROP
 
 # One notice for a switch of the nest: `$1` its name, `$2` its value, `$3`
 # whether the script pinned it, `$4` what the nest never does when it is
@@ -439,8 +446,8 @@ if [ -z "$once" ]; then
     # real state home) and, since CEL-2-M-LOCK-POLKIT, the lock and the
     # polkit agent included (the nest reaches the host's system bus unless
     # the caller points DBUS_SYSTEM_BUS_ADDRESS elsewhere), so say so once;
-    # nothing is written. DDC and the backlight are the exceptions, pinned
-    # off above, and the notices say which they are.
+    # nothing is written. DDC, the backlight and the greeter's backdrop are
+    # the exceptions, pinned off above, and the notices say which they are.
     if [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/celestina/shell.json" ]; then
         echo ">> no celestina/shell.json in ${XDG_CONFIG_HOME:-$HOME/.config}: every shipped duty will be on in the nest, the lock and the polkit agent included (write a shell.json naming what you want off)" >&2
     fi
@@ -450,6 +457,9 @@ if [ -z "$once" ]; then
     say_nest_switch CELESTINA_BACKLIGHT "$CELESTINA_BACKLIGHT" "$backlight_pinned" \
         "reads or writes this session's backlight" \
         "read and write this session's backlight"
+    say_nest_switch CELESTINA_GREETER_BACKDROP "$CELESTINA_GREETER_BACKDROP" "$backdrop_pinned" \
+        "writes the greeter's backdrop file" \
+        "write the greeter's backdrop file"
 fi
 
 # The `--once` nest presents without waiting for the host (the `environment`
