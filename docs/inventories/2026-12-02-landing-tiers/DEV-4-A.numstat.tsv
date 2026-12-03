@@ -1,0 +1,27 @@
+# DEV-4-A exact change inventory
+
+Base revision	d7aac402d4b5adbd5380255b4752e5ae40590065
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	docs/evidence/2026-12-02-landing-tiers-a.md
+Pathspec	docs/inventories/2026-12-02-landing-tiers/DEV-4-A.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-landing-tiers.md
+Pathspec	docs/superpowers/plans/2026-12-02-landing-tiers-plan.md
+Pathspec	docs/superpowers/specs/2026-12-02-landing-tiers-design.md
+Pathspec	scripts/production_artifact.py
+Pathspec	scripts/test-land-unit.py
+Pathspec	scripts/test-production-artifacts.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+17	0	2fad01a77ac48b385c435a8a2c27575d3f95854594e02fb757bc6aab0590ddf5	ROADMAP.md
+5	0	e7b0c6c103526c639a63eb634e3ec3d414a19a9169b9c3c892d5071f27a60a5d	STATUS.md
+80	0	2b511007cf094b885158f646ec13e27834335b3a6335568f89183bdaa4ef8a88	docs/evidence/2026-12-02-landing-tiers-a.md
+27	0	self	docs/inventories/2026-12-02-landing-tiers/DEV-4-A.numstat.tsv
+71	0	abf03f2e1b34dd3a98472e05046367bcc27cd0b0adfc0fd7963cc3f95cb092b7	docs/plans/archive/2026-12-02-landing-tiers.md
+253	0	eeba52aa12bbfe1812111d64a91dfea1643f87870f5b81bf0d36360c2d40ccf2	docs/superpowers/plans/2026-12-02-landing-tiers-plan.md
+364	0	025daf7d7f72d22e54b263c15c83841de230911f8ba49d2f83b6b072882b12d1	docs/superpowers/specs/2026-12-02-landing-tiers-design.md
+138	10	c241448a58a47f2a394d66471bd15d25130e6c6fe2683bb16099b53dd0eeb74d	scripts/production_artifact.py
+59	0	7a52e071dbbf25560e30da70b33a574cd728863584e3a6e51311f7d3ea04893a	scripts/test-land-unit.py
+183	0	8432ccf9361dc1488e8569063c0cdc6dc9677f0ae030d442df2b33cd055ede0d	scripts/test-production-artifacts.py

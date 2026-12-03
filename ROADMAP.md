@@ -410,6 +410,23 @@ builds them.
 The plan, opened and closed in the same commit, is
 [the archived plan](docs/plans/archive/2026-12-02-greeter-registration.md).
 
+## DEV-4 — Land at the cost of the change (open 2026-12-02)
+
+The landing picks a tier from the unit's diff (documents, small, medium,
+large, critical) and verifies the shell only as far as that tier needs; a
+full verification of `main` follows every landing that verified less. The
+shared Cargo workspace manifests count for an app only in the part its build
+reads.
+
+- [x] The shared workspace manifests count by slice (`DEV-4-A`).
+- [ ] The tier, the verify scope, `--tier` and the norms (`DEV-4-B`).
+- [ ] The smoke phases a medium or large unit's paths reach (`DEV-4-C`).
+- [ ] The session stamp that lets a small unit skip clippy and the tests (`DEV-4-D`).
+- [ ] The background full verification and the after measurements (`DEV-4-E`).
+
+The plan of `DEV-4-A`, opened and closed in its commit, is
+[the archived plan](docs/plans/archive/2026-12-02-landing-tiers.md).
+
 ## Project implementation fronts
 
 | Project | Canonical implementation queue |

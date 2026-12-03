@@ -1230,6 +1230,65 @@ class LandingFunctions(unittest.TestCase):
                 ["app", "lib"],
             )
 
+    def test_affected_projects_skip_apps_for_a_shared_lock_change(self) -> None:
+        # One shared Cargo.lock edit used to re-verify every app that inherits
+        # the workspace manifests (DEV-4-A).
+        workspace = (
+            '[workspace]\nmembers = ["a"]\n\n[workspace.dependencies]\nserde = "1.0.1"\n'
+        )
+        registry_toml = (
+            REGISTRY_TOML.replace(
+                'workspace_manifests = ["ws/Cargo.lock"]',
+                'workspace_manifests = ["ws/Cargo.toml", "ws/Cargo.lock"]',
+            )
+            .replace(
+                'production_inputs = ["app/Cargo.toml", "app/src", "lib/src"]',
+                'cargo_manifests = ["app/Cargo.toml"]\n'
+                'production_inputs = ["app/Cargo.toml", "app/Cargo.lock", "app/src", "lib/src"]',
+            )
+            .replace(
+                'production_inputs = ["lib/src"]',
+                'production_inputs = ["lib/src", "ws/Cargo.toml", "ws/Cargo.lock"]',
+            )
+            .replace(
+                "include_workspace_manifests = false", "include_workspace_manifests = true"
+            )
+        )
+        registry = tomllib.loads(registry_toml)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = {
+                "ws/Cargo.toml": workspace.encode(),
+                "ws/Cargo.lock": b"version = 4\n",
+            }
+            for path in (
+                "app/Cargo.toml",
+                "app/Cargo.lock",
+                "app/src/main.rs",
+                "app/scripts/build-production.sh",
+                "lib/src/lib.rs",
+                "lib/scripts/build-production.sh",
+            ):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("fixture\n", encoding="utf-8")
+
+            def affected(tip: dict[str, bytes]) -> list[str]:
+                for path, raw in {**base, **tip}.items():
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_bytes(raw)
+                projects = landing.affected_projects(
+                    root, registry, set(tip), "suite", lambda path: base.get(path)
+                )
+                return [str(project["id"]) for project in projects]
+
+            # `lib` lists both manifests itself, so it reads them whole.
+            self.assertEqual(affected({"ws/Cargo.lock": b"version = 4\n# more\n"}), ["lib"])
+            members = workspace.replace('["a"]', '["a", "b"]').encode()
+            self.assertEqual(affected({"ws/Cargo.toml": members}), ["lib"])
+            versions = workspace.replace("1.0.1", "1.0.2").encode()
+            self.assertEqual(affected({"ws/Cargo.toml": versions}), ["app", "lib"])
+            self.assertEqual(affected({"ws/Cargo.toml": b"[workspace\nbroken"}), ["app", "lib"])
+
     def test_merge_ratchet_takes_lower_and_drops_removed(self) -> None:
         layouts = {
             "class, key, value": lambda key, value: f"lines\t{key}\t{value}\n",

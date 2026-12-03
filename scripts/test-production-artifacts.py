@@ -683,6 +683,189 @@ helper = { path = "../rs/crates/helper" }
             result.stderr,
         )
 
+    WORKSPACE_TOML = """[workspace]
+members = ["crates/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = "1.0.100"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+"""
+
+    def write_workspace_fixture(self) -> None:
+        """`demo` inherits the shared `lib` workspace manifests and owns its lock.
+
+        `library` lists both manifests itself, so it reads them whole.
+        """
+        self.write_file("lib/Cargo.toml", self.WORKSPACE_TOML)
+        self.write_file("lib/Cargo.lock", "version = 4\n")
+        self.write_file("demo/Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\n')
+        self.write_file("demo/Cargo.lock", "version = 4\n")
+        self.write_file("library/Cargo.toml", '[package]\nname = "library"\nversion = "0.1.0"\n')
+        self.write_file("library/Cargo.lock", "version = 4\n")
+        self.replace_in_registry(
+            "workspace_manifests = []",
+            'workspace_manifests = ["lib/Cargo.toml", "lib/Cargo.lock"]',
+        )
+        self.replace_in_registry(
+            'production_inputs = ["demo/src"]',
+            'include_workspace_manifests = true\n'
+            'cargo_manifests = ["demo/Cargo.toml"]\n'
+            'production_inputs = ["demo/Cargo.toml", "demo/Cargo.lock", "demo/src"]',
+        )
+        self.replace_in_registry(
+            'production_inputs = ["library/src"]',
+            'include_workspace_manifests = true\n'
+            'cargo_manifests = ["library/Cargo.toml"]\n'
+            'production_inputs = ["library/Cargo.toml", "library/Cargo.lock", '
+            '"lib/Cargo.toml", "lib/Cargo.lock", "library/src"]',
+        )
+        for project in ("demo", "library"):
+            self.run_build(project)
+            self.run_verification(project)
+            self.run_tool("check", project, "--require-verified")
+
+    def edit_workspace_toml(self, old: str, new: str) -> None:
+        self.assertIn(old, self.WORKSPACE_TOML)
+        self.write_file("lib/Cargo.toml", self.WORKSPACE_TOML.replace(old, new, 1))
+
+    def test_shared_lockfile_change_keeps_an_app_with_its_own_lock_current(self) -> None:
+        self.write_workspace_fixture()
+        lock = self.root / "lib/Cargo.lock"
+        lock.write_text(lock.read_text(encoding="utf-8") + '[[package]]\nname = "x"\n')
+        self.run_tool("check", "demo", "--require-verified")
+
+    def test_workspace_members_change_keeps_the_app_current(self) -> None:
+        self.write_workspace_fixture()
+        self.edit_workspace_toml('members = ["crates/core"]', 'members = ["crates/core", "crates/b"]')
+        self.run_tool("check", "demo", "--require-verified")
+
+    def test_workspace_dependencies_change_makes_the_app_stale(self) -> None:
+        self.write_workspace_fixture()
+        self.edit_workspace_toml('serde = "1.0.100"', 'serde = "1.0.200"')
+        stale = self.run_tool("check", "demo", expect=1)
+        self.assertIn("lib/Cargo.toml", stale.stderr)
+
+    def test_workspace_lints_and_package_changes_make_the_app_stale(self) -> None:
+        self.write_workspace_fixture()
+        for old, new in (
+            ('dbg_macro = "warn"', 'dbg_macro = "deny"'),
+            ('edition = "2021"', 'edition = "2024"'),
+        ):
+            with self.subTest(old=old):
+                self.edit_workspace_toml(old, new)
+                stale = self.run_tool("check", "demo", expect=1)
+                self.assertIn("lib/Cargo.toml", stale.stderr)
+                self.write_file("lib/Cargo.toml", self.WORKSPACE_TOML)
+                self.run_tool("check", "demo", "--require-verified")
+
+    def test_unparseable_workspace_manifest_counts_whole(self) -> None:
+        self.write_workspace_fixture()
+        self.write_file("lib/Cargo.toml", "[workspace\nbroken")
+        stale = self.run_tool("check", "demo", expect=1)
+        self.assertIn("lib/Cargo.toml", stale.stderr)
+
+    def test_project_listing_the_manifests_itself_reads_them_whole(self) -> None:
+        self.write_workspace_fixture()
+        lock = self.root / "lib/Cargo.lock"
+        lock.write_text(lock.read_text(encoding="utf-8") + '[[package]]\nname = "x"\n')
+        stale = self.run_tool("check", "library", expect=1)
+        self.assertIn("lib/Cargo.lock", stale.stderr)
+
+    def test_inherited_manifests_count_whole_without_an_own_lock(self) -> None:
+        self.write_workspace_fixture()
+        self.replace_in_registry(
+            'production_inputs = ["demo/Cargo.toml", "demo/Cargo.lock", "demo/src"]',
+            'production_inputs = ["demo/Cargo.toml", "demo/src"]',
+        )
+        self.run_build("demo")
+        self.run_verification("demo")
+        lock = self.root / "lib/Cargo.lock"
+        lock.write_text(lock.read_text(encoding="utf-8") + '[[package]]\nname = "x"\n')
+        stale = self.run_tool("check", "demo", expect=1)
+        self.assertIn("lib/Cargo.lock", stale.stderr)
+
+    def assert_shared_lock_counts_whole(self) -> None:
+        self.run_build("demo")
+        self.run_verification("demo")
+        self.run_tool("check", "demo", "--require-verified")
+        lock = self.root / "lib/Cargo.lock"
+        lock.write_text(lock.read_text(encoding="utf-8") + '[[package]]\nname = "x"\n')
+        stale = self.run_tool("check", "demo", expect=1)
+        self.assertIn("lib/Cargo.lock", stale.stderr)
+
+    def test_lock_listed_only_through_a_parent_directory_counts_whole(self) -> None:
+        self.write_workspace_fixture()
+        self.replace_in_registry(
+            'production_inputs = ["demo/Cargo.toml", "demo/Cargo.lock", "demo/src"]',
+            'production_inputs = ["demo/Cargo.toml", "demo", "demo/src"]',
+        )
+        self.assert_shared_lock_counts_whole()
+
+    def test_lock_listed_but_missing_on_disk_counts_whole(self) -> None:
+        self.write_workspace_fixture()
+        (self.root / "demo/Cargo.lock").unlink()
+        # A listed lock that does not exist makes the input list unreadable, so
+        # the predicate is checked directly.
+        sys.path.insert(0, str(TOOL.parent))
+        import production_artifact
+
+        registry = production_artifact.read_registry_file(self.registry)
+        project = next(p for p in registry["projects"] if p["id"] == "demo")
+        self.assertFalse(production_artifact.owns_lockfile(self.root, registry, project))
+        (self.root / "demo/Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+        self.assertTrue(production_artifact.owns_lockfile(self.root, registry, project))
+
+    def test_cargo_manifest_under_the_shared_workspace_counts_whole(self) -> None:
+        self.write_workspace_fixture()
+        self.write_file("lib/crates/m/Cargo.toml", '[package]\nname = "m"\nversion = "0.1.0"\n')
+        self.write_file("lib/crates/m/Cargo.lock", "version = 4\n")
+        self.replace_in_registry(
+            'cargo_manifests = ["demo/Cargo.toml"]',
+            'cargo_manifests = ["lib/crates/m/Cargo.toml"]',
+        )
+        self.replace_in_registry(
+            '"demo/Cargo.lock", "demo/src"]',
+            '"demo/Cargo.lock", "lib/crates/m/Cargo.lock", "demo/src"]',
+        )
+        self.assert_shared_lock_counts_whole()
+
+    def test_two_manifests_one_without_a_lock_count_whole(self) -> None:
+        self.write_workspace_fixture()
+        self.write_file("demo/extra/Cargo.toml", '[package]\nname = "e"\nversion = "0.1.0"\n')
+        self.replace_in_registry(
+            'cargo_manifests = ["demo/Cargo.toml"]',
+            'cargo_manifests = ["demo/Cargo.toml", "demo/extra/Cargo.toml"]',
+        )
+        self.replace_in_registry(
+            '"demo/Cargo.lock", "demo/src"]', '"demo/Cargo.lock", "demo/extra/Cargo.toml", "demo/src"]'
+        )
+        self.assert_shared_lock_counts_whole()
+
+    def test_workspace_manifest_with_a_toml_date_is_sliced(self) -> None:
+        self.write_workspace_fixture()
+        self.write_file(
+            "lib/Cargo.toml",
+            self.WORKSPACE_TOML.replace(
+                'edition = "2021"', 'edition = "2021"\nreleased = 2026-12-03'
+            ),
+        )
+        self.run_tool("check", "demo", expect=1)
+        self.run_build("demo")
+        self.run_verification("demo")
+        self.write_file(
+            "lib/Cargo.toml",
+            self.WORKSPACE_TOML.replace(
+                'edition = "2021"', 'edition = "2021"\nreleased = 2026-12-03'
+            ).replace('members = ["crates/core"]', 'members = ["crates/core", "crates/b"]'),
+        )
+        self.run_tool("check", "demo", "--require-verified")
+
     def test_input_guard_requires_the_own_targets_and_lockfile(self) -> None:
         self.write_cargo_fixture()
         self.write_file("demo/Cargo.lock", "version = 4\n")

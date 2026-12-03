@@ -18,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import posixpath
 from pathlib import Path
 import shutil
 import stat
@@ -34,7 +35,7 @@ import repo_git
 
 
 SCHEMA_VERSION = 1
-FINGERPRINT_SCHEMA = 1
+FINGERPRINT_SCHEMA = 2
 INTERVAL_STATE_SCHEMA = 1
 INTERNAL_ENTRY_ARGUMENT = "--production-runner-internal"
 INTERNAL_PHASE_ENV = "CELESTINA_PRODUCTION_RUNNER_PHASE"
@@ -337,6 +338,7 @@ def digest_paths(
     *,
     contract_data: dict[str, Any],
     project: dict[str, Any] | None = None,
+    workspace: tuple[Path, dict[str, Any], dict[str, Any]] | None = None,
 ) -> str:
     hasher = hashlib.sha256()
     hash_bytes(hasher, "fingerprint-schema", str(FINGERPRINT_SCHEMA).encode("ascii"))
@@ -346,7 +348,7 @@ def digest_paths(
         json.dumps(contract_data, sort_keys=True, separators=(",", ":")).encode("utf-8"),
     )
     for disk_path, logical in expand_patterns(root, paths):
-        feed_input(hasher, disk_path, logical, project)
+        feed_input(hasher, disk_path, logical, project, workspace)
     return f"sha256:{hasher.hexdigest()}"
 
 
@@ -364,6 +366,89 @@ SCOPED_VERIFICATION_INPUTS = (REGISTRY_INPUT, ARCHITECTURE_BASELINE, QMLLINT_BAS
 # roots from (architecture_scanners.registry_qml_projects).
 QML_ROOT_READER_KINDS = frozenset({"qml-module"})
 QML_ROOT_FIELDS = ("id", "kind", "path", "source_roots")
+
+
+# The shared workspace manifests (`commit_policy.workspace_manifests`) count for
+# a project that inherits them, and has its own lockfile, only in the part its
+# build reads. `Cargo.lock` counts for nothing: the project's own lock decides.
+# `Cargo.toml` counts for the tables member crates inherit; `members`,
+# `[patch]` and `[profile]` only the root workspace reads. `exclude` is left
+# out too, although Cargo reads it to find a member's workspace (a limit the
+# DEV-4-A evidence records).
+WORKSPACE_MANIFEST_TABLES = ("package", "dependencies", "lints")
+
+
+def covered_by_inputs(path: str, inputs: Iterable[object]) -> bool:
+    return any(isinstance(item, str) and pattern_covers(path, item) for item in inputs)
+
+
+def owns_lockfile(root: Path, registry: dict[str, Any], project: dict[str, Any]) -> bool:
+    """Whether `project` builds against a lock of its own, not the shared workspace's.
+
+    Every registered Cargo manifest must sit in a directory whose `Cargo.lock`
+    exists and is named exactly in the project's `production_inputs`, and none
+    may live under the directory of a shared workspace manifest (that build
+    resolves against the workspace lock).
+    """
+    manifests = project.get("cargo_manifests")
+    inputs = project.get("production_inputs")
+    if not isinstance(manifests, list) or not manifests or not isinstance(inputs, list):
+        return False
+    shared = registry.get("commit_policy", {}).get("workspace_manifests", [])
+    shared_dirs = [
+        posixpath.dirname(item) for item in shared if isinstance(item, str)
+    ] if isinstance(shared, list) else []
+    for manifest in manifests:
+        if not isinstance(manifest, str) or not manifest:
+            return False
+        if any(
+            not directory or manifest.startswith(f"{directory}/") for directory in shared_dirs
+        ):
+            return False
+        lock = posixpath.join(posixpath.dirname(manifest), "Cargo.lock")
+        if lock not in inputs or not (root / lock).is_file():
+            return False
+    return True
+
+
+def inherits_workspace_slice(
+    root: Path, logical: str, registry: dict[str, Any], project: dict[str, Any]
+) -> bool:
+    """Whether `logical` reaches `project` only through `include_workspace_manifests`.
+
+    A project that lists the manifest among its own `production_inputs`, or
+    has no lock of its own, reads it whole.
+    """
+    if not project.get("include_workspace_manifests"):
+        return False
+    manifests = registry.get("commit_policy", {}).get("workspace_manifests", [])
+    if not isinstance(manifests, list) or logical not in manifests:
+        return False
+    if posixpath.basename(logical) not in ("Cargo.toml", "Cargo.lock"):
+        return False
+    own_inputs = project.get("production_inputs", [])
+    if not isinstance(own_inputs, list) or covered_by_inputs(logical, own_inputs):
+        return False
+    return owns_lockfile(root, registry, project)
+
+
+def workspace_slice(logical: str, raw: bytes) -> bytes:
+    """The part of a workspace manifest that member crates inherit."""
+    if posixpath.basename(logical) == "Cargo.lock":
+        return b""
+    try:
+        manifest = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return raw
+    workspace = manifest.get("workspace")
+    if not isinstance(workspace, dict):
+        workspace = {}
+    scoped = {
+        "workspace": {
+            table: workspace[table] for table in WORKSPACE_MANIFEST_TABLES if table in workspace
+        }
+    }
+    return json.dumps(scoped, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
 
 
 def owned_by(path: str, project: dict[str, Any]) -> bool:
@@ -437,9 +522,24 @@ def input_slice(logical: str, raw: bytes, project: dict[str, Any]) -> bytes:
 
 
 def feed_input(
-    hasher: Any, disk_path: Path, logical: str, project: dict[str, Any] | None
+    hasher: Any,
+    disk_path: Path,
+    logical: str,
+    project: dict[str, Any] | None,
+    workspace: tuple[Path, dict[str, Any], dict[str, Any]] | None = None,
 ) -> None:
-    """Hash one expanded input: a scoped shared file by its slice, others whole."""
+    """Hash one expanded input: a scoped shared file by its slice, others whole.
+
+    `workspace` is the registry and project whose inherited workspace manifests
+    are sliced too (the production fingerprint passes it).
+    """
+    if workspace is not None and inherits_workspace_slice(workspace[0], logical, *workspace[1:]) and disk_path.is_file():
+        try:
+            raw = disk_path.read_bytes()
+        except OSError as error:
+            raise ContractError(f"cannot read {logical}: {error}") from error
+        hash_bytes(hasher, f"slice:{logical}", workspace_slice(logical, raw))
+        return
     if project is not None and logical in SCOPED_VERIFICATION_INPUTS and disk_path.is_file():
         try:
             raw = disk_path.read_bytes()
@@ -492,7 +592,9 @@ def production_fingerprint(root: Path, registry: dict[str, Any], project: dict[s
         "artifacts": project.get("artifact_paths", []),
         "inputs": inputs,
     }
-    return digest_paths(root, inputs, contract_data=contract)
+    return digest_paths(
+        root, inputs, contract_data=contract, workspace=(root, registry, project)
+    )
 
 
 def registered_script(project: dict[str, Any], key: str, *, required: bool) -> str | None:
@@ -571,7 +673,10 @@ def verification_fingerprint(root: Path, project: dict[str, Any]) -> str:
 
 
 def input_digests(
-    root: Path, patterns: Iterable[str], project: dict[str, Any] | None = None
+    root: Path,
+    patterns: Iterable[str],
+    project: dict[str, Any] | None = None,
+    workspace: tuple[Path, dict[str, Any], dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """One digest per expanded input path, so a failed check can name what changed.
 
@@ -582,7 +687,7 @@ def input_digests(
     digests = {}
     for disk_path, logical in expand_patterns(root, patterns):
         hasher = hashlib.sha256()
-        feed_input(hasher, disk_path, logical, project)
+        feed_input(hasher, disk_path, logical, project, workspace)
         digests[logical] = f"sha256:{hasher.hexdigest()}"
     return digests
 
@@ -758,7 +863,11 @@ def validate_manifest(
         details.extend(
             changed_inputs(
                 manifest.get("production_input_digests"),
-                input_digests(root, production_input_patterns(registry, project)),
+                input_digests(
+                    root,
+                    production_input_patterns(registry, project),
+                    workspace=(root, registry, project),
+                ),
                 "production",
             )
         )
@@ -863,9 +972,26 @@ def inputs_changed(
             raise ContractError(
                 f"the production input `{pattern}` cannot be expanded: {error}"
             ) from error
+    verification = verification_input_patterns(root, project)
+    whole = []
+    for path in sorted(changed):
+        if (
+            inherits_workspace_slice(root, path, registry, project)
+            and (root / path).is_file()
+            and not any(pattern_covers(path, pattern) for pattern in verification)
+        ):
+            before = read_base(path)
+            try:
+                after = (root / path).read_bytes()
+            except OSError:
+                return True
+            if before is None or workspace_slice(path, before) != workspace_slice(path, after):
+                return True
+            continue
+        whole.append(path)
+    changed = set(whole)
     if any(path_reaches(path, inputs) for path in changed):
         return True
-    verification = verification_input_patterns(root, project)
     for path in changed:
         if path in SCOPED_VERIFICATION_INPUTS and path in verification:
             before = read_base(path)
@@ -1023,7 +1149,9 @@ def run_build(
     revision, dirty = git_state(root)
     artifacts = collect_artifacts(root, project)
     current_verification = verification_fingerprint(root, project)
-    production_digests = input_digests(root, production_input_patterns(registry, project))
+    production_digests = input_digests(
+        root, production_input_patterns(registry, project), workspace=(root, registry, project)
+    )
     verification_digests = input_digests(
         root, verification_input_patterns(root, project), project
     )
