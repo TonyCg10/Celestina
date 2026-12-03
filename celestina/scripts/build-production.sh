@@ -21,5 +21,9 @@ fi
 # that can end the lock. `cargo test --workspace` unifies the same way, which
 # is why verify-production.sh rebuilds this pair after it.
 (cd "$project_root" && cargo build --release --locked -p celestina-lock -p celestina-lock-verify)
+# The greeter (CEL-I-020) is built on its own too: it is a different process
+# from the shell, and the lock pair's invocation above stays exactly the lock
+# pair. Its rehearsal examples (a fake greetd, a fake logind) are not built here.
+(cd "$project_root" && cargo build --release --locked -p celestina-greeter)
 
 echo ">> Celestina release build steps completed (not installed)"

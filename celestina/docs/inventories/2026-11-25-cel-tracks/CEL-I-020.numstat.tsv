@@ -1,0 +1,121 @@
+# CEL-I-020 exact change inventory
+
+Base revision	ed9c7983cd67bc784f7e6dfde058fcebad1af442
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/celestina-greetd/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-greetd/src/ipc.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/machine.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/machine/tests.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/sessions.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/text.rs
+Pathspec	celestina-rs/crates/celestina-greetd/src/users.rs
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/greetd/celestina-greeter-session
+Pathspec	celestina/contrib/greetd/celestina-greeter.kdl
+Pathspec	celestina/contrib/greetd/config.toml.example
+Pathspec	celestina/contrib/greetd/install.sh
+Pathspec	celestina/crates/celestina-greeter/Cargo.toml
+Pathspec	celestina/crates/celestina-greeter/examples/fake_greetd.rs
+Pathspec	celestina/crates/celestina-greeter/examples/fake_logind.rs
+Pathspec	celestina/crates/celestina-greeter/src/app.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/login.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/login/tests.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/outputs.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/wake.rs
+Pathspec	celestina/crates/celestina-greeter/src/backdrop.rs
+Pathspec	celestina/crates/celestina-greeter/src/clock.rs
+Pathspec	celestina/crates/celestina-greeter/src/copy.rs
+Pathspec	celestina/crates/celestina-greeter/src/greetd.rs
+Pathspec	celestina/crates/celestina-greeter/src/harden.rs
+Pathspec	celestina/crates/celestina-greeter/src/lib.rs
+Pathspec	celestina/crates/celestina-greeter/src/main.rs
+Pathspec	celestina/crates/celestina-greeter/src/power.rs
+Pathspec	celestina/crates/celestina-greeter/src/system.rs
+Pathspec	celestina/crates/celestina-greeter/src/view.rs
+Pathspec	celestina/crates/celestina-greeter/src/view/tests.rs
+Pathspec	celestina/crates/celestina-greeter/tests/closure.allow
+Pathspec	celestina/crates/celestina-greeter/tests/closure.rs
+Pathspec	celestina/crates/celestina-greeter/tests/flow.rs
+Pathspec	celestina/crates/celestina-greeter/tests/guards.rs
+Pathspec	celestina/crates/celestina-greeter/tests/power.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-020-greeter.md
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-020-greeter/g-1-empty.png
+Pathspec	celestina/docs/evidence/2026-12-01-cel-i-020-greeter/g-3-refused.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-020.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/build-production.sh
+Pathspec	celestina/scripts/deploy-production.sh
+Pathspec	celestina/scripts/greeter-rehearsal.sh
+Pathspec	celestina/scripts/status-production.sh
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	celestina/tests/greeter_scripts.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	2b9d419e41162999fd6131c68a6975a25f6d5e56e1b94cc9657abb60aab51c5d	celestina-rs/Cargo.lock
+10	1	9bc5f224a34d999abf5675cf998bc7051088b600c648486c61f7dcb6839b4333	celestina-rs/crates/celestina-greetd/Cargo.toml
+378	0	984f6b688e4e8dbf592bd03224d1f3711665e82e2f4e67e229af868809d0f056	celestina-rs/crates/celestina-greetd/src/ipc.rs
+6	0	82a28f6b68034c8ecae866601bbe076411551f01a6fce38c4101da89cb5595f1	celestina-rs/crates/celestina-greetd/src/lib.rs
+702	0	c9eea568b0a154fe47219e152eab2d962b0620f606ee5c986796e09120d033ce	celestina-rs/crates/celestina-greetd/src/machine.rs
+1185	0	14942941b22d6a23960e34c6f60f190a60d5b592c516efea0345488a1cb71b1f	celestina-rs/crates/celestina-greetd/src/machine/tests.rs
+228	0	d6b0bc3e105563200efabc8e33d7d8f48d46c0bc0462d38522f3bd5f88c15a12	celestina-rs/crates/celestina-greetd/src/sessions.rs
+28	0	82ba76e27621a799b0ca3c272ec0e1d8b3eea655d8a4d7965ee05aa5b613d9ba	celestina-rs/crates/celestina-greetd/src/text.rs
+185	0	9523799fc32af45cc4f94d224d896c7cf09462762766f739159132f21ac2ed22	celestina-rs/crates/celestina-greetd/src/users.rs
+8	2	0b1a1c695db22e6491dd4fe7359893bb5776c8becd907acb2c5eb005edfe2063	celestina/AGENTS.md
+29	1	88443038bee5b501c1d29e9356e04707a446c27c75bd54bef081ffc6cea3baff	celestina/Cargo.lock
+1	1	2b0c226720afc8891272599bd9edd195df687eb81f7c580c1aa17ec5ac325a36	celestina/Cargo.toml
+125	0	7fc4733ef516f6c26020c890fbbf7d6c7f05f0a26b89ff5f76e9b891ebeff3eb	celestina/README.md
+7	1	f0e2f979b22d57f1ae4693d3eb00609db3636fe8702d7f20f68918a4138f8957	celestina/STATUS.md
+53	0	0fcf71f094175736a06643f73ce66be3a52af2946168f67974c7bcd3b33a9164	celestina/VALIDATION.md
+28	0	314a08f9e7d1c35f578c6ac6aa1dd70a41b9c70b0e0568e87a9ab919eb27c196	celestina/contrib/greetd/celestina-greeter-session
+47	0	fe4d9f08d7eb7fdafd88f5c712787f8902abebbffb3170a3d77baaf8513aa9a0	celestina/contrib/greetd/celestina-greeter.kdl
+9	0	fadf00d3fa1392afbd6dea80f434ce4d55ea401157d036eba812a79af4abf6a4	celestina/contrib/greetd/config.toml.example
+98	0	ac076e9661c0468165c7611471c601842ab4b472ef73a4b1beaf6ee7089961ce	celestina/contrib/greetd/install.sh
+100	0	2851f5bf25f01eb1ed1482e594c6332ed46da93c6baffd510fbc0e48c1a1f488	celestina/crates/celestina-greeter/Cargo.toml
+453	0	6228864f3708693131c52d047a6a2b7ff246e08334493d8b607ec26635204645	celestina/crates/celestina-greeter/examples/fake_greetd.rs
+248	0	7ceb15e8de329213e70925febf6ed3d042d698728415887f62330815073d97f5	celestina/crates/celestina-greeter/examples/fake_logind.rs
+880	0	ea08d4069891ad54a114904772cbd67c733ba341987383d90356936fdd4d9481	celestina/crates/celestina-greeter/src/app.rs
+473	0	109be429cf5dee2b02a684027adbd78c6832fabdc93cbe6d4bd110ed0b440cd7	celestina/crates/celestina-greeter/src/app/login.rs
+748	0	74eca37438fca697807f056add9aeb2675aeadfeaed21bf84c599f68bfdf9022	celestina/crates/celestina-greeter/src/app/login/tests.rs
+191	0	7c4701535af8ff484af2425fd7fb4a62d3338c3fa74f5b2603f70d2ffb5c1e49	celestina/crates/celestina-greeter/src/app/outputs.rs
+225	0	8cc255f41fea57e5cc77d43f8df35a861449ce0babc5aca6318fbcbdce3ce84d	celestina/crates/celestina-greeter/src/app/wake.rs
+195	0	9a734f74739101610841cb9aed3890fa8cfa509bc77c4473d817b0e078294a6e	celestina/crates/celestina-greeter/src/backdrop.rs
+355	0	a81d9a8e9eb6001bda6b5cc3e50dab1c80d007aceb3a86e83bcb082a8717025e	celestina/crates/celestina-greeter/src/clock.rs
+127	0	dfd25517104a7e12497c3ddeda0d4f287eab29a152cac8f3333627ba47c438a6	celestina/crates/celestina-greeter/src/copy.rs
+489	0	a671427c92e5093eec55c7e264d68d4ffe8a07605f8ab85bd03c45c3f2fffdb3	celestina/crates/celestina-greeter/src/greetd.rs
+103	0	7a01da22bc0f0f9e1cfae8268024f96792ab7789149eeeecdbbc24283d39d081	celestina/crates/celestina-greeter/src/harden.rs
+37	0	347b4cc34ca6f88a4b9a5f0505943975e58a99e95f332af6e4a4a3aed1ce5f01	celestina/crates/celestina-greeter/src/lib.rs
+125	0	275399951711d4ac4730c492969e2f95342aa93708b64f3d161125b44e35477e	celestina/crates/celestina-greeter/src/main.rs
+217	0	ca43de42a7d531c678611a1443b7399bdb0e6418ec0296bdd5074665de616526	celestina/crates/celestina-greeter/src/power.rs
+219	0	b0535db165ef730f16efb4a64ae2a87ebccd2542408ca3a140434572bde1414e	celestina/crates/celestina-greeter/src/system.rs
+829	0	d0a786ed027f8d0aac69909c1d618b12b1a6593097132f31b0ece2f46458c823	celestina/crates/celestina-greeter/src/view.rs
+1056	0	e8fe55417502881208e1b0856f383b5e851dee2d71479d38eb5047a68abc197c	celestina/crates/celestina-greeter/src/view/tests.rs
+185	0	013aabd86a18f93fd1a2ee864e673cc18522aedbe370269cf75de2fd2904e9f5	celestina/crates/celestina-greeter/tests/closure.allow
+116	0	54eab63d89af9f48fce64fc6defbbdc42ded193b328eaddf8052abb88b3f2413	celestina/crates/celestina-greeter/tests/closure.rs
+1026	0	f18e1a2eaab23b64b7211225d63e64a1b85aca41c6b39c8b6e9284df086efe0e	celestina/crates/celestina-greeter/tests/flow.rs
+1119	0	a73bbab1eab6905ac831daa5df0669e8560d31208ae4be279061ae2f6b200768	celestina/crates/celestina-greeter/tests/guards.rs
+215	0	d0d66ef8e0beafe60c71fa03620480e08a88e2d29b7585391400f23e4011e3fd	celestina/crates/celestina-greeter/tests/power.rs
+1	1	7c0a5477557e846226ed27496e96b5ba139883039d29e47b504f021cae9ca8ec	celestina/crates/celestina-paint/src/lib.rs
+95	4	6808cf64405da681d1ab87d7713302e389e196830bbe78a9ed90d71bb0325013	celestina/crates/celestina-paint/src/painter.rs
+156	0	12a2eed639ab7cad93d8080147170e7ab2c47b78c5eb0f012fd78cc6f31e8959	celestina/docs/evidence/2026-12-01-cel-i-020-greeter.md
+-	-	3fb9c9b23ced20e1483c6a1cc447faa39e9d4a2208a7da7430e52222002e8e4b	celestina/docs/evidence/2026-12-01-cel-i-020-greeter/g-1-empty.png
+-	-	d9332e9de6f185e38bc9cc8fc446cfcd4293873a7fdc6601733c99954aacb662	celestina/docs/evidence/2026-12-01-cel-i-020-greeter/g-3-refused.png
+121	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-020.numstat.tsv
+1	0	b634f566cdc4b371f74a81977b730919526d25f7782fc769755ed59833822471	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+4	0	a717226d07181568b56ac11a119ae4d8a91b4b6db73fa00d032bf6991f50ec08	celestina/scripts/build-production.sh
+5	1	3ae64061f6b9f872041adbab6a1197509660bf70585d658febf5d9cb09bcac7f	celestina/scripts/deploy-production.sh
+935	0	1194312ee118dc45d8753d548a5efc019c7613dd9365e6f7e7118c9b691bdb3e	celestina/scripts/greeter-rehearsal.sh
+2	1	3204f0f2c6e83e0f0c1a6e17be562534bdfa036ae3845f8423caa2a77cb23b71	celestina/scripts/status-production.sh
+31	0	b0454be2f953898e97cf77b6e6acfd1054c6424ba58fb29cc02a165f5183ff3a	celestina/scripts/verify-production.sh
+1411	0	506f8540ada6f1862d49b856229a090ff58acd042ba5688719717577eff5c869	celestina/tests/greeter_scripts.rs
+1	0	aa65a7e733ceae879fb4d82d7fa1f23428b82fb26a7bab2e1bcf49e8ae1771a6	docs/version-history.tsv

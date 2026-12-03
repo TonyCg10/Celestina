@@ -10,5 +10,6 @@ if [ "${1:-}" = "--prefix" ]; then shift; prefix=${1:?--prefix requires a direct
 production_status "$suite_root" celestina \
     --installed "celestina/target/release/celestina=$prefix/bin/celestina" \
     --installed "celestina/target/release/celestina-lock=$prefix/bin/celestina-lock" \
-    --installed "celestina/target/release/celestina-lock-verify=$prefix/bin/celestina-lock-verify"
+    --installed "celestina/target/release/celestina-lock-verify=$prefix/bin/celestina-lock-verify" \
+    --installed "celestina/target/release/celestina-greeter=$prefix/bin/celestina-greeter"
 

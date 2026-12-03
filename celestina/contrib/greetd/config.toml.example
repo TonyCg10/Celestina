@@ -1,0 +1,9 @@
+# /etc/greetd/config.toml with the Celestina greeter (greeter design §5.5, §8).
+# `install.sh` prints how to get here and how to go back.
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/local/bin/celestina-greeter-session"
+# command = "noctalia-greeter-session"
+user = "greeter"

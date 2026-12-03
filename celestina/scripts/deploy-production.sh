@@ -2,7 +2,7 @@
 set -eu
 
 # Installs the verified shell (docs/contracts/production-artifacts.md): the
-# binary at $prefix/bin/celestina, the session lock's two binaries beside it,
+# binary at $prefix/bin/celestina, the session lock's two binaries and the greeter beside it,
 # its desktop entry, and the style's font and icons under
 # $prefix/share/celestina/, where the painter looks for them beside an
 # installed binary. The argument handling and the verified-artifact
@@ -26,6 +26,10 @@ production_install_file "$project_root/target/release/celestina" "$prefix/bin/ce
 # "Installing the lock's PAM service").
 production_install_file "$project_root/target/release/celestina-lock" "$prefix/bin/celestina-lock" 0755
 production_install_file "$project_root/target/release/celestina-lock-verify" "$prefix/bin/celestina-lock-verify" 0755
+# The greeter goes under the author's prefix like the others. The system copy
+# (/usr/local/bin, /etc/greetd, /var/lib) is the author's own step, printed by
+# contrib/greetd/install.sh (README, "The greeter"); this script writes none of it.
+production_install_file "$project_root/target/release/celestina-greeter" "$prefix/bin/celestina-greeter" 0755
 applications=$prefix/share/applications
 production_install_file "$project_root/celestina.desktop" "$applications/celestina.desktop" 0644
 style=$suite_root/celestina-style

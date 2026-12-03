@@ -283,6 +283,41 @@ fn blur_nested(depth: u32) -> bool {
     depth > 0
 }
 
+/// Which icon themes a painter may look names up in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconThemes {
+    /// The user's icon theme and hicolor, in the XDG icon directories: what
+    /// the shell draws applications and tray items with. Finding the theme's
+    /// name reads the GTK settings files and runs `gsettings`, once.
+    #[default]
+    System,
+    /// The suite's own semantic icons only. Nothing is asked of the system:
+    /// no settings file is read, no program is run, no XDG icon directory is
+    /// looked at, and an [`IconKey::Theme`] draws nothing. For a process that
+    /// must not depend on the user's desktop, such as the login screen.
+    SuiteOnly,
+}
+
+impl IconThemes {
+    /// The theme name to look names up in. `lookup` is the system's answer
+    /// and is called only for [`IconThemes::System`].
+    fn resolve(self, lookup: impl FnOnce() -> Option<String>) -> Option<String> {
+        match self {
+            IconThemes::System => lookup(),
+            IconThemes::SuiteOnly => None,
+        }
+    }
+
+    /// The file of the theme icon `name`, through `find` (the XDG lookup),
+    /// which is called only for [`IconThemes::System`].
+    fn path(self, find: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+        match self {
+            IconThemes::System => find(),
+            IconThemes::SuiteOnly => None,
+        }
+    }
+}
+
 /// The one painter of the process.
 pub struct Painter {
     backend: Backend,
@@ -295,6 +330,7 @@ pub struct Painter {
     icons: IconCache<ImageHandle>,
     icon_dirs: Vec<PathBuf>,
     icon_theme: Option<String>,
+    icon_themes: IconThemes,
     pixmaps: HashMap<PixmapId, ImageHandle>,
     next_pixmap: u32,
     /// The longest texture side the GL context accepts (wallpapers).
@@ -325,11 +361,23 @@ impl std::fmt::Debug for Painter {
 
 impl Painter {
     /// Builds the painter on the current GL context; `proc_address` is
-    /// `FrameCx::proc_address`.
+    /// `FrameCx::proc_address`. It draws theme icons from the user's icon
+    /// theme ([`IconThemes::System`]).
     pub fn new(
         proc_address: &dyn Fn(&str) -> *const c_void,
         theme: Theme,
         fonts: TextSystem,
+    ) -> Result<Painter, PaintError> {
+        Painter::with_icon_themes(proc_address, theme, fonts, IconThemes::System)
+    }
+
+    /// [`Painter::new`] with the icon themes it may use. With
+    /// [`IconThemes::SuiteOnly`] the system is never asked for a theme.
+    pub fn with_icon_themes(
+        proc_address: &dyn Fn(&str) -> *const c_void,
+        theme: Theme,
+        fonts: TextSystem,
+        icon_themes: IconThemes,
     ) -> Result<Painter, PaintError> {
         let mut backend = Backend::new(proc_address).map_err(|e| match e {
             BackendInit::Renderer(e) => PaintError::Renderer(e),
@@ -362,7 +410,8 @@ impl Painter {
             atlas_full_warned: false,
             icons: IconCache::new(),
             icon_dirs: default_icon_dirs(),
-            icon_theme: crate::icon::default_theme(),
+            icon_theme: icon_themes.resolve(crate::icon::default_theme),
+            icon_themes,
             pixmaps: HashMap::new(),
             next_pixmap: 0,
             max_texture_side,
@@ -691,7 +740,9 @@ impl Painter {
     fn load_icon(&mut self, key: &IconKey, size: u32) -> Option<(ImageHandle, u32, u32)> {
         let path = match key {
             IconKey::Semantic(name) => semantic_path(&self.icon_dirs, name),
-            IconKey::Theme(name) => theme_path(self.icon_theme.as_deref(), name, size),
+            IconKey::Theme(name) => self
+                .icon_themes
+                .path(|| theme_path(self.icon_theme.as_deref(), name, size)),
             IconKey::File(path) => file_path(path),
             IconKey::Pixmap(_) => None,
         };
@@ -789,7 +840,9 @@ impl Painter {
     /// changes, not per frame.
     #[must_use]
     pub fn has_theme_icon(&self, name: &str, size: u32) -> bool {
-        theme_path(self.icon_theme.as_deref(), name, size).is_some()
+        self.icon_themes
+            .path(|| theme_path(self.icon_theme.as_deref(), name, size))
+            .is_some()
     }
 
     /// Uploads an ARGB32 pixmap (network byte order, as StatusNotifierItem
@@ -1128,6 +1181,44 @@ pub(crate) fn cover_placement(rect: Rect, size: (u32, u32)) -> Rect {
 mod tests {
     use super::*;
     use crate::theme::Role;
+
+    /// The login screen's painter must not ask the system for an icon theme:
+    /// the lookup (GTK settings files, `gsettings`) is a closure here, so the
+    /// test sees whether it ran without anything being spawned.
+    #[test]
+    fn suite_only_icon_themes_never_consult_the_system_lookup() {
+        let asked = std::cell::Cell::new(0);
+        let lookup = || {
+            asked.set(asked.get() + 1);
+            Some("Adwaita".to_owned())
+        };
+        assert_eq!(IconThemes::SuiteOnly.resolve(lookup), None);
+        assert_eq!(asked.get(), 0, "the default-theme lookup was not run");
+        // Nor is a theme icon looked for in the XDG directories.
+        let find = || {
+            asked.set(asked.get() + 1);
+            Some(PathBuf::from("/usr/share/icons/hicolor/48x48/apps/a.png"))
+        };
+        assert_eq!(IconThemes::SuiteOnly.path(find), None);
+        assert_eq!(asked.get(), 0, "no XDG icon directory was looked at");
+    }
+
+    /// The shell's path is what it was: the lookup runs once and its answer
+    /// is the theme, and a theme icon is looked for.
+    #[test]
+    fn system_icon_themes_use_the_lookup_as_before() {
+        let asked = std::cell::Cell::new(0);
+        let theme = IconThemes::System.resolve(|| {
+            asked.set(asked.get() + 1);
+            Some("Adwaita".to_owned())
+        });
+        assert_eq!(theme.as_deref(), Some("Adwaita"));
+        assert_eq!(asked.get(), 1);
+        assert_eq!(IconThemes::System.resolve(|| None), None);
+        let file = PathBuf::from("/usr/share/icons/hicolor/48x48/apps/a.png");
+        assert_eq!(IconThemes::System.path(|| Some(file.clone())), Some(file));
+        assert_eq!(IconThemes::default(), IconThemes::System);
+    }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }

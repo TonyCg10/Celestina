@@ -596,6 +596,131 @@ to a nest (`dev-session.sh --shell`) and `env -i` with the nest's own
 2026-10-22 a rehearsal run that way locked the real session and the author had
 to restart).
 
+## The greeter
+
+`celestina-greeter` is the login screen: a program greetd starts on VT 1 inside
+a small niri of its own (`contrib/greetd/celestina-greeter.kdl`, started by the
+wrapper `contrib/greetd/celestina-greeter-session`). It draws the clock, one
+card with the user and a password field, and the suspend, reboot and power-off
+capsules. greetd checks the password: it runs PAM, and the greeter only speaks
+greetd's protocol on the socket in `GREETD_SOCK`. The greeter links no PAM. It
+sends the password once, in one frame, when you press Enter, and wipes the
+field after every failed attempt. Power actions
+go through logind. The wrapper starts niri only after `niri validate` accepts
+the profile, and `agreety` (the text login) otherwise.
+
+Where the parts live: the program, `celestina/crates/celestina-greeter`; the
+protocol and the login machine, `celestina-rs/crates/celestina-greetd`; the
+profile, the wrapper, `config.toml.example` and `install.sh`,
+`celestina/contrib/greetd/`. The unit is `CEL-I-020`
+([evidence](docs/evidence/2026-12-01-cel-i-020-greeter.md)); the design is
+`docs/superpowers/specs/2026-12-01-celestina-greeter-design.md` (unit
+`CEL-TRACKS-DOCS-26`).
+The production entries put `celestina-greeter` under `~/.local/bin` beside the
+other binaries; you install the system copy yourself.
+
+Without a backdrop file the screen shows a dark gradient (the backdrop comes
+with `CEL-I-021`). Nothing in the repository holds your monitor layout:
+`install.sh` copies the `output` blocks of your niri config into the profile.
+
+### Installing it
+
+`sh celestina/contrib/greetd/install.sh [RELEASE_DIR [NIRI_CONFIG]]` only
+prints the commands: it runs nothing and needs no root. Build first
+(`cargo build --release --locked -p celestina-greeter` in `celestina/`, or the
+production entries), read the output, and run the lines yourself. From the
+canonical checkout it prints this (as of 2026-12-02; the lines are the real
+output, the checkout path is the canonical one):
+
+```sh
+# Celestina greeter: install, switch, way back. Read it, then run it yourself.
+# Nothing below has been run. Built files come from: /home/toni/CODIGO/CELESTINA/celestina/target/release
+
+# 1. The files the install needs must exist (each line prints MISSING or stays quiet).
+for f in '/home/toni/CODIGO/CELESTINA/celestina/target/release/celestina-greeter' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter-session' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter.kdl' '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/InterVariable.ttf' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/arrow-right.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/circle-alert.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/moon.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/power.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/rotate-ccw.svg' '/home/toni/.config/niri/config.kdl'; do [ -f "$f" ] || echo "MISSING: $f"; done
+
+# 2. The program and the wrapper.
+sudo install -m 0755 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/target/release/celestina-greeter' /usr/local/bin/celestina-greeter
+sudo install -m 0755 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter-session' /usr/local/bin/celestina-greeter-session
+
+# 3. The font and the five icons the screen draws.
+sudo install -d -m 0755 -o root -g root /usr/local/share/celestina /usr/local/share/celestina/fonts /usr/local/share/celestina/icons
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/InterVariable.ttf' /usr/local/share/celestina/fonts/InterVariable.ttf
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/arrow-right.svg' /usr/local/share/celestina/icons/arrow-right.svg
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/circle-alert.svg' /usr/local/share/celestina/icons/circle-alert.svg
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/moon.svg' /usr/local/share/celestina/icons/moon.svg
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/power.svg' /usr/local/share/celestina/icons/power.svg
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/rotate-ccw.svg' /usr/local/share/celestina/icons/rotate-ccw.svg
+
+# 4. The compositor profile, then your output blocks appended to it, then a parse check.
+sudo install -d -m 0755 -o root -g root /etc/greetd
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter.kdl' /etc/greetd/celestina-greeter.kdl
+awk '/^[ \t]*output[ \t]+"/ && !inb { inb = 1; depth = 0; seen = 0 } inb { l = $0; sub(/\/\/.*/, "", l); o = gsub(/[{]/, "{", l); c = gsub(/[}]/, "}", l); print; depth += o - c; if (o > 0) { seen = 1 } if (seen && depth <= 0) { inb = 0 } }' '/home/toni/.config/niri/config.kdl' | sudo tee -a /etc/greetd/celestina-greeter.kdl >/dev/null
+niri validate -c /etc/greetd/celestina-greeter.kdl
+
+# 5. The greeter's state directory and the backdrop directory the shell writes.
+sudo install -d -m 0755 -o greeter -g greeter /var/lib/celestina-greeter
+sudo install -d -m 0750 -o toni -g greeter /var/lib/celestina-greeter/backdrop
+
+# 6. The switch. WARNING: restarting greetd ends the graphical session.
+#    Close your work first. Have step 7 ready: a TTY is Ctrl+Alt+F2.
+#    In /etc/greetd/config.toml change the one command line of [default_session] to:
+#      command = "/usr/local/bin/celestina-greeter-session"
+#    and keep the old one commented beside it:
+#      # command = "noctalia-greeter-session"
+#    A copy of the whole file is at /home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/config.toml.example.
+sudoedit /etc/greetd/config.toml
+sudo systemctl restart greetd
+
+# 7. The way back, from any TTY (Ctrl+Alt+F2 works: greetd owns VT 1 only).
+#    Restore the Noctalia line in /etc/greetd/config.toml (comment the Celestina one):
+#      command = "noctalia-greeter-session"
+sudoedit /etc/greetd/config.toml
+sudo systemctl restart greetd
+# noctalia-greeter-git stays installed until you remove it.
+```
+
+Step 6 is the switch: it restarts greetd, which ends the graphical session, so
+close your work first. Step 7 is the way back to Noctalia.
+
+### If the greeter does not let you in
+
+1. **Switch to a TTY first: `Ctrl+Alt+F2`.** greetd owns VT 1 only, so VT 2
+   works even when the greeter loops or draws nothing. Log in there.
+2. **Stop after one refused password if the dots do not appear as you type.**
+   The greeter's niri reads the system keymap, which may not be the one you
+   type with in your session, and a wrong layout looks like a wrong password.
+   greetd runs PAM, and PAM's `pam_faillock` counts refusals: three within
+   fifteen minutes lock the account for a while, at a TTY and at `sudo` too.
+   Do not try a fourth time.
+3. From the TTY, restore the Noctalia line (step 7 above): in
+   `/etc/greetd/config.toml` comment the Celestina `command` line, uncomment
+   `command = "noctalia-greeter-session"`, then `sudo systemctl restart greetd`.
+   `noctalia-greeter-git` stays installed until you remove it.
+4. If the profile does not parse, the wrapper starts `agreety` (a text login)
+   and you can still log in; if the greeter crashes, niri quits and greetd
+   starts it again, which is the loop step 1 gets you out of.
+5. As root, `faillock --user <name> --reset` clears a lockout at once.
+
+### Rehearsal
+
+`celestina/scripts/greeter-rehearsal.sh` runs the real greeter in a nested niri
+against a fake greetd and a fake logind (steps G-1 to G-7, with a capture of
+each). It uses no PAM and no real greetd, so it cannot count in faillock. It is
+a measuring run: it takes the nest lock and never runs beside a smoke. Build
+the binary and its examples first, then run it from the repository root:
+
+```sh
+(cd celestina && cargo build -p celestina-greeter --locked)
+(cd celestina && cargo build -p celestina-greeter --examples --locked)
+timeout -k 60 2700 env -i HOME="$HOME" PATH="$PATH" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" CELESTINA_DDC=0 CELESTINA_BACKLIGHT=0 sh celestina/scripts/greeter-rehearsal.sh
+```
+
+The run ends with `seven steps ok`. The real thing (niri under the `greeter`
+user, logind's answer for that user, PAM, your keymap and your three monitors)
+is for the author: `VAL-CEL-I-020-LIVE`, `-KEYMAP` and `-ROLLBACK` in
+[VALIDATION.md](VALIDATION.md).
+
 ## Project documents
 
 - Current status: [STATUS.md](STATUS.md)

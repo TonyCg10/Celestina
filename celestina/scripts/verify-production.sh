@@ -57,6 +57,33 @@ check_lock_artifacts() {
 }
 # --- lock artifact checks (end) -----------------------------------------------
 
+# --- greeter artifact check (begin) -------------------------------------------
+# The greeter's one shipped binary (CEL-I-020, design §7). Read-only: it
+# inspects the file and runs nothing of it. The rehearsal's fake greetd and
+# fake logind are examples, built for the rehearsal only, so they are not in
+# the release directory beside it; none of their marks may be in the binary,
+# and it links no PAM (greetd runs PAM, the greeter never does).
+check_greeter_artifact() {
+    greeter=$1/celestina-greeter
+    [ -f "$greeter" ] && [ -x "$greeter" ] || {
+        echo "verify-production: $greeter is missing or not executable" >&2
+        return 1
+    }
+    for mark in fake_greetd fake_logind greeter-rehearsal; do
+        if grep -aqF -- "$mark" "$greeter"; then
+            echo "verify-production: the shipped celestina-greeter holds the rehearsal mark '$mark'" >&2
+            return 1
+        fi
+    done
+    greeter_libs=$(ldd "$greeter") || return 1
+    if printf '%s\n' "$greeter_libs" | grep -q 'libpam'; then
+        echo "verify-production: celestina-greeter links libpam" >&2
+        return 1
+    fi
+    echo ">> greeter artifact: no rehearsal marks, no PAM"
+}
+# --- greeter artifact check (end) ---------------------------------------------
+
 if [ "$#" -eq 0 ]; then
     exec python3 "$artifact_tool" run-verification celestina
 fi
@@ -94,6 +121,10 @@ bash "$suite_root/scripts/check-architecture-contract.sh"
 # by name, so a verification that skipped it would say so.
 (cd "$project_root" && cargo test --release --locked -p celestina-lock -p celestina-lock-verify --test closure)
 check_lock_artifacts "$project_root/target/release"
+# The greeter is put back with its production command for the same reason as
+# the lock pair, then checked.
+(cd "$project_root" && cargo build --release --locked -p celestina-greeter)
+check_greeter_artifact "$project_root/target/release"
 # The media phase of the smoke drives the shell with a fake MPRIS player, an
 # example next to the release binary; it is test support, not part of the
 # artifact.

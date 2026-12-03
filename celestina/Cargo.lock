@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "celestina"
-version = "1.60.1"
+version = "1.61.0"
 dependencies = [
  "calloop",
  "celestina-core",
@@ -306,6 +306,34 @@ name = "celestina-fake-system"
 version = "0.1.0"
 dependencies = [
  "zbus",
+]
+
+[[package]]
+name = "celestina-greetd"
+version = "0.1.0"
+dependencies = [
+ "celestina-lock-proto",
+ "serde_json",
+]
+
+[[package]]
+name = "celestina-greeter"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "celestina-greetd",
+ "celestina-lock-proto",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-wayland",
+ "rustix",
+ "serde_json",
+ "taffy",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+ "zeroize",
 ]
 
 [[package]]

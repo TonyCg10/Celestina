@@ -1,0 +1,100 @@
+[package]
+name = "celestina-greeter"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The login screen greetd starts: it asks for the password and hands the session to greetd (CEL-I-020)"
+
+[lints]
+workspace = true
+
+# The greeter is a library (the core, exercised by its tests) plus one thin
+# binary over it, as the lock is.
+[lib]
+name = "celestina_greeter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "celestina-greeter"
+path = "src/main.rs"
+
+# The two fakes of the rehearsal (`scripts/greeter-rehearsal.sh`, design
+# section 7): examples, so no shipped build links them. They are named here
+# for two reasons. The names: `celestina` already has an example called
+# `fake_logind` (the lock's), and two examples of one name in a workspace
+# overwrite each other in `target/<profile>/examples/`. `test = true`: their
+# own unit tests (the greeter's codec and logind client against each fake,
+# over private sockets) run with `cargo test -p celestina-greeter`.
+[[example]]
+name = "greeter_fake_greetd"
+path = "examples/fake_greetd.rs"
+test = true
+
+[[example]]
+name = "greeter_fake_logind"
+path = "examples/fake_logind.rs"
+test = true
+
+[dependencies]
+# The pure domain: greetd's wire codec (the password frame written by hand),
+# the login machine whose actions `greetd::command_for` carries out, and the
+# account and session parsers `system::load` feeds.
+celestina-greetd = { path = "../../../celestina-rs/crates/celestina-greetd" }
+# `atomic_file::read_bounded` for every file read at start and
+# `atomic_file::replace` for the remembered user. No feature: the
+# `activation` one (zbus) stays off.
+celestina-core = { path = "../../../celestina-rs/crates/celestina-core" }
+# `MAX_FILE_BYTES`, the bound the lock reads its backdrop bundle with,
+# reused for the greeter's copy of that file so the two cannot drift. No
+# dependency of its own; already in the closure through `celestina-greetd`.
+celestina-lock-proto = { path = "../../../celestina-rs/crates/celestina-lock-proto" }
+# `Secret`, the fixed buffer the password field types into, and its
+# `write_line_to`: the only way the bytes leave it. The crate has no feature
+# to choose; it brings the toolkit (`celestina-wayland` with `gl`,
+# `celestina-paint`) the screen is built with.
+celestina-ui = { path = "../celestina-ui" }
+# The runtime the screen runs on: `run`, the `Shell` contract, layer surfaces
+# with their keyboard policy, outputs and input events. Named directly
+# because the app implements its traits; already in the closure through
+# `celestina-ui`, with the same default feature (`gl`).
+celestina-wayland = { path = "../celestina-wayland" }
+# logind on the system bus (`power`): `CanSuspend`/`CanReboot`/`CanPowerOff`,
+# then `Suspend`/`Reboot`/`PowerOff`. The feature set of the shell's own
+# blocking client (blocking API on zbus's async-io thread, no async executor
+# here), so no package joins the lockfile.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# `Zeroizing` around the two buffers the password crosses on its way to the
+# socket (the line and the frame), without an `unsafe` of our own. Already in
+# the lockfile through `celestina-ui`.
+zeroize = "1"
+# Hardening at start: the effective uid, `PR_SET_DUMPABLE 0`, `RLIMIT_CORE 0`
+# and the umask (`process`; `fs` for the `Mode` type the umask takes). The
+# safe API: the greeter has no `unsafe`. Already in the lockfile.
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+# The painter's `Theme`, `Role` and `Weight` the screen's colours and text
+# styles are named with.
+# Already in the closure through `celestina-ui`.
+celestina-paint = { path = "../celestina-paint" }
+# The scrim and the gradient fallback of the backdrop are tokens
+# (`DARK.gradient_*`) and a few metrics (`size::CONTROL_HEIGHT`, `border`) that
+# `Theme` does not carry. The lock reads them from the same crate.
+celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
+# The flex vocabulary a `celestina_ui::View`'s style is written in
+# (`AlignItems`, `JustifyContent`, the insets of the clock and the power row).
+# The toolkit's own version and features, so the lockfile gains nothing.
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout"] }
+# Diagnostics to stderr, which greetd sends to the journal; the subscriber's
+# filter is fixed at `info` (no environment filter, so no regex), as the
+# lock's is.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+[dev-dependencies]
+# `p2p`: a private peer-to-peer connection over a socketpair, the stand-in
+# for logind in `tests/power.rs` (no bus daemon, no child process). The
+# feature the shell's own tests already use; tests only, not in the artifact.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+# The fake greetd of `tests/flow.rs` decodes the requests the worker sends and
+# writes its scripted answers. Tests only; already in the lockfile.
+serde_json = "1"

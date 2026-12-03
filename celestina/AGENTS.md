@@ -34,8 +34,12 @@ the shell's constraints; it cannot relax the root or grant authority.
   records; nothing more is recovered from its Git history.
 - Product copy is Spanish and lives in `src/copy.rs`, whose head says
   `language-contract: product-copy`; the session lock's own screen keeps its
-  copy in `crates/celestina-lock/src/copy.rs` under the same head; everything
-  else is English.
+  copy in `crates/celestina-lock/src/copy.rs` under the same head, and the
+  greeter's in `crates/celestina-greeter/src/copy.rs`; everything else is
+  English.
+- The greeter (`crates/celestina-greeter`, `celestina-rs/crates/celestina-greetd`)
+  has no `unsafe` and no PAM; its one `Command::new` is `/usr/bin/date +%z` in
+  `clock.rs`. It paints with `IconThemes::SuiteOnly`, so no `gsettings` runs.
 
 ## Local verification
 
@@ -54,6 +58,8 @@ the shell's constraints; it cannot relax the root or grant authority.
 - `celestina/scripts/lock-rehearsal.sh` (the session lock's steps R-1 to R-9;
   nested niri, a fake logind and no PAM service only, never the live session;
   it stops processes by recorded pid, never by name)
+- `celestina/scripts/greeter-rehearsal.sh` (the greeter's steps G-1 to G-7;
+  a measuring run, so it holds the nest lock; fake greetd and logind, no PAM)
 
 A session runs the smoke phases of the area it touched; the landing runs the
 full smoke, or for a unit of a series only the phases its `--smoke` names, the

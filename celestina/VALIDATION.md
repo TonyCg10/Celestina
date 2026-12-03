@@ -2933,3 +2933,56 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-034](docs/evidence/2026-12-02-cel-i-034-desktop-index-watch.md)
+
+## VAL-CEL-I-020-LIVE — The greeter at a real login
+
+- **Status:** pending
+- **Related implementation:** CEL-I-020 (the greeter, `celestina-greeter` under
+  greetd on VT 1; README, "The greeter")
+- **Requires:** the greeter installed and greetd switched to it with the
+  commands `contrib/greetd/install.sh` prints; the approved preview of
+  2026-12-01 (variant B); a TTY at hand (`Ctrl+Alt+F2`) and the README's way
+  back ready
+- **Procedure:** (1) restart greetd from a TTY and look at VT 1 on all three
+  monitors. (2) Type a wrong password once and press Enter; then stop. (3)
+  Type the right one and log in. (4) From a later greeter screen, use suspend,
+  reboot and power off, pressing the power-off capsule twice as it asks.
+  (5) Look at where the card sits: on DP-1
+- **Pass condition:** every monitor shows the greeter; the card is on DP-1;
+  the wrong password shows the refused line and clears the field; the right
+  one starts the niri session; suspend, reboot and power off act (the last two
+  after the second press); no crash loop
+- **Result:** not run
+- **Evidence:** none; the unit's automated evidence is
+  [CEL-I-020](docs/evidence/2026-12-01-cel-i-020-greeter.md)
+
+## VAL-CEL-I-020-KEYMAP — The layout at the greeter is the session's
+
+- **Status:** pending
+- **Related implementation:** CEL-I-020 (the greeter's niri reads the system
+  keymap)
+- **Requires:** as VAL-CEL-I-020-LIVE
+- **Procedure:** (1) at a TTY, type your password in a visible field (a shell
+  `read` without `-s`, then clear it from the screen and the history), using
+  a symbol that differs between your layouts. (2) At the greeter, type the
+  same password and look at the dots, then press Enter. Stop after one
+  refusal
+- **Pass condition:** the same keys give the same characters at the TTY and at
+  the greeter, and the password is accepted; otherwise the system keymap is
+  not the session's and the row fails
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-CEL-I-020-ROLLBACK — The Noctalia line restores the old greeter
+
+- **Status:** pending
+- **Related implementation:** CEL-I-020 (README, "If the greeter does not let
+  you in"; `install.sh` step 7)
+- **Requires:** as VAL-CEL-I-020-LIVE
+- **Procedure:** from a TTY (`Ctrl+Alt+F2`), restore
+  `command = "noctalia-greeter-session"` in `/etc/greetd/config.toml`,
+  comment the Celestina line, and `sudo systemctl restart greetd`
+- **Pass condition:** the Noctalia greeter shows on VT 1 and you can log in
+  with it; switching back to the Celestina line works the same way
+- **Result:** not run
+- **Evidence:** none

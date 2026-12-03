@@ -6,7 +6,16 @@ rust-version.workspace = true
 license.workspace = true
 description = "The greeter's pure domain: greetd's IPC codec, the login state machine, and account and session parsing (CEL-I-020)"
 
-# No dependencies yet. CEL-I-020 adds each one and justifies it here.
+[dependencies]
+# greetd answers in JSON. serde_json parses a bounded response frame into a Value
+# and encodes every request except the password frame (ipc.rs writes that one by
+# hand). Decoding is by hand from the Value, so serde's derive stays off and no
+# package joins the lockfile.
+serde_json = { workspace = true }
+# The login machine paces refused attempts with the lock's backoff (2, 4, 8, 16,
+# 30 s) and its verdicts, unchanged, so the two screens cannot drift apart. The
+# crate has no dependency of its own.
+celestina-lock-proto = { path = "../celestina-lock-proto" }
 
 [lints]
 workspace = true

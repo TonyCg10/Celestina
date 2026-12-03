@@ -1,0 +1,28 @@
+#!/bin/sh
+# What greetd starts for the greeter's session (greeter design §5.5, §6 item 11).
+#
+# It fails closed. A niri whose config does not load starts with its default
+# config, and that config binds keys that spawn a terminal: a shell as the
+# greeter user at the login screen. So niri is started only after
+# `niri validate -c` has accepted the profile. For any other outcome (niri
+# missing, the profile missing or unreadable, a profile that does not parse)
+# this script starts greetd's own text login instead, `agreety`, which asks
+# for a name and a password and starts nothing else. If that is missing too,
+# the `exec` fails and the script ends non-zero: greetd shows its own failure
+# and nothing runs with a default config.
+#
+# `NIRI` and `AGREETY` default to the absolute paths because greetd's PATH is
+# not promised; the script test overrides them with stubs.
+#
+# Usage: celestina-greeter-session [PROFILE]
+set -eu
+
+profile=${1:-/etc/greetd/celestina-greeter.kdl}
+NIRI=${NIRI:-/usr/bin/niri}
+AGREETY=${AGREETY:-/usr/bin/agreety}
+
+if "$NIRI" validate -c "$profile" >/dev/null 2>&1; then
+    exec "$NIRI" -c "$profile"
+fi
+
+exec "$AGREETY" --cmd niri-session

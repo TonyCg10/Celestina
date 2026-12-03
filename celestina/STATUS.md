@@ -1,6 +1,6 @@
 # Celestina status
 
-- **Updated:** 2026-11-30
+- **Updated:** 2026-12-02
 - **Version:** the one `celestina/Cargo.toml` carries, set by each landing
 - **Implementation:** CEL-1 (1.0.0) and every unit of the parity program
   CEL-2 are landed on `main`; CEL-2-M (the cutover) closed the program after
@@ -133,4 +133,10 @@
   while Selenita records. It shows once `bar.end` names it. Not checked in a
   nest or on screen. Validation `VAL-CEL-I-032`;
   [evidence](docs/evidence/2026-12-01-cel-i-032-capture-menu.md).
+- **CEL-I-020:** the greeter, `celestina-greeter`, a login screen for greetd
+  that draws the clock, one card with a password field and the power capsules
+  and sends the password only to greetd. Rehearsed in a nest against a fake
+  greetd; not installed or seen on a real login. Validation
+  `VAL-CEL-I-020-LIVE`, `-KEYMAP` and `-ROLLBACK`;
+  [evidence](docs/evidence/2026-12-01-cel-i-020-greeter.md).
 - **Blockers:** none.
