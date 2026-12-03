@@ -10,6 +10,7 @@ set -eu
 # real system bus.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only connectivity`.
+# smoke-paths: celestina/src/connectivity/ celestina/crates/celestina-fake-system/ celestina/examples/fake_system_bus.rs celestina/src/launcher/ celestina/src/bubbles/ celestina/src/clipboard/ celestina/src/energy/ celestina/src/phone/ celestina/src/shelf/ celestina/src/wallpaper/ celestina/src/capture/ celestina/src/lock/ celestina/src/tray/
 SMOKE_PHASE=connectivity
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

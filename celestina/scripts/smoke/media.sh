@@ -7,6 +7,7 @@ set -eu
 # skipped with a notice and exits 0.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only media`.
+# smoke-paths: celestina/src/media/ celestina/examples/fake-mpris-player.rs celestina/src/tray/ celestina/src/wallpaper/ celestina/src/lock/ celestina/src/energy/ celestina/src/capture/
 SMOKE_PHASE=media
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

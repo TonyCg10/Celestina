@@ -51,6 +51,7 @@ import urllib.parse
 import urllib.request
 
 from landing import (
+    NO_SMOKE,
     PLACEHOLDER_DIFFSTAT,
     SMOKE_ENV,
     TIER_ENV,
@@ -84,6 +85,7 @@ from landing import (
     owner_docs_root,
     owner_tables,
     parse_smoke,
+    phase_paths,
     rank,
     render_inventory,
     renamed_owner_roots,
@@ -93,6 +95,7 @@ from landing import (
     scope_violations,
     sealed_diffstat,
     smoke_phases,
+    smoke_phases_for,
     subject,
     tier_rules,
     unbumped_files,
@@ -100,7 +103,11 @@ from landing import (
     verify_scope,
 )
 from build_trees import PruneError, prune as prune_build_trees
-from production_artifact import session_worktree_marker
+from production_artifact import (
+    pattern_covers,
+    production_input_patterns,
+    session_worktree_marker,
+)
 
 
 KINDS = ("bug", "milestone", "release", "maintenance")
@@ -577,18 +584,18 @@ def red_workflow_runs(ctx: LandContext) -> list[tuple[str, str]]:
 # Tiers.
 
 
-def unit_tier(ctx: LandContext, rev: str) -> Tier:
-    """The tier of the unit's own change at `rev`: its diff against its fork from origin/main.
+def unit_change(
+    ctx: LandContext, rev: str
+) -> tuple[set[str], dict[str, tuple[int, int]], str]:
+    """The unit's own paths at `rev`, their line counts and the fork they are measured from.
 
-    Paths main brought are not the unit's, and the landing's own writes are
-    left out: the history row, and each version source or mirror whose only
+    The paths are the unit's diff against its fork from origin/main. Paths
+    main brought are not the unit's, and the landing's own writes are left
+    out: the history row, and each version source or mirror whose only
     change is the version (unbumped_files gives them back the base's bytes).
     A path whose bytes at `rev` equal origin/main's is not the unit's either:
     a stacked branch carries a dependency that landed squashed (as
-    carried_paths reads it). A landing that bumps a version changes the
-    owner's production input, so it is never in the documents tier. The
-    registry and rules are those of the tree checked out at the root (main at
-    preflight, the rebased tip later), which inputs_changed reads.
+    carried_paths reads it). The tier and the smoke phases read this one set.
     """
     fork = run(ctx, "merge-base", rev, "origin/main").stdout.strip()
     differs = paths_of(
@@ -620,6 +627,22 @@ def unit_tier(ctx: LandContext, rev: str) -> Tier:
         for path in numstat
         if path in differs and (path not in rewrites or rewrites[path] != read_fork(path))
     }
+    return own, numstat, fork
+
+
+def unit_tier(ctx: LandContext, rev: str) -> Tier:
+    """The tier of the unit's own change at `rev` (unit_change).
+
+    A landing that bumps a version changes the owner's production input, so
+    it is never in the documents tier. The registry and rules are those of
+    the tree checked out at the root (main at preflight, the rebased tip
+    later), which inputs_touched reads.
+    """
+    own, numstat, fork = unit_change(ctx, rev)
+
+    def read_fork(path: str) -> bytes | None:
+        return blob(ctx, f"{fork}:{path}")
+
     try:
         touched = inputs_touched(
             ctx.root, registry_at(ctx, "HEAD"), own, unit_of(ctx).project_id, read_fork
@@ -634,6 +657,25 @@ def unit_tier(ctx: LandContext, rev: str) -> Tier:
         lambda path: succeeds(ctx, "cat-file", "-e", f"{fork}:{path}"),
         tier_rules(ctx.root),
         touched or ctx.state.kind in VERSIONED_KINDS,
+    )
+
+
+def smoke_selection(ctx: LandContext, project: dict, driver: str, tier: str) -> frozenset[str] | None:
+    """The smoke phases `tier` runs for the unit's own paths, None for the full smoke.
+
+    The shell inputs are the project's production inputs on the rebased tip,
+    matched on the raw patterns so a deleted path still counts; the phases are
+    those the checked-out phase files declare (landing.smoke_phases_for).
+    """
+    patterns = production_input_patterns(registry_at(ctx, ctx.state.tip), project)
+    own, _numstat, _fork = unit_change(ctx, ctx.state.tip)
+    return smoke_phases_for(
+        own,
+        tier,
+        phase_paths(ctx.root, driver),
+        tier_rules(ctx.root),
+        lambda path: any(pattern_covers(path, pattern) for pattern in patterns),
+        frozenset(ctx.state.smoke.split(",")) if ctx.state.smoke else frozenset(),
     )
 
 
@@ -1145,10 +1187,17 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     if deployable:
         registered_entries(project, ("deploy_script", "status_script"))
     tier = ctx.state.tier or "critical"
-    # Only small smokes less than the full smoke until the path map exists:
-    # its phases are --smoke's, none without it.
+    # Critical smokes fully (an empty CELESTINA_SMOKE_ONLY). Small smokes only
+    # --smoke's phases. Medium and large smoke the phases their paths reach
+    # (the path map): `none` when no phase is reached, which the verify entry
+    # takes as no smoke, and an empty value, the full smoke, when a shared or
+    # unclaimed shell input changed.
     smoke = ctx.state.smoke if tier == "small" else ""
     needed = frozenset(smoke.split(",")) if smoke else (frozenset() if tier == "small" else None)
+    phased = smoke_phases().get(project_id)
+    if tier in ("medium", "large") and phased is not None:
+        needed = smoke_selection(ctx, project, phased[0], tier)
+        smoke = "" if needed is None else ",".join(sorted(needed)) or NO_SMOKE
     scope = verify_scope(ctx.root, project_id)
     if checked.returncode == 0:
         if scope is None or scope_covers(scope, tier, needed):
@@ -1199,7 +1248,11 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     ran = ", ".join(f"{posixpath.basename(entry)} exit 0" for entry in entries)
     if scope is not None:
         ran += f", tier {tier}, " + (
-            f"smoke phases {smoke} only" if smoke else "no smoke" if tier == "small" else "full smoke"
+            "no smoke"
+            if smoke == NO_SMOKE or (tier == "small" and not smoke)
+            else f"smoke phases {smoke} only"
+            if smoke
+            else "full smoke"
         )
     # The manifest's git_revision names the temporary detached tip; the
     # fingerprints name the inputs and tests the artifact was made from.

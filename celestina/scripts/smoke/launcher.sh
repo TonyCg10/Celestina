@@ -7,6 +7,7 @@ set -eu
 # with both toggles logged and a frame drawn on the launcher's surface.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only launcher`.
+# smoke-paths: celestina/src/launcher/ celestina/src/clipboard/ celestina/src/bubbles/ celestina/src/energy/ celestina/src/phone/ celestina/src/shelf/ celestina/src/wallpaper/ celestina/src/capture/ celestina/src/lock/ celestina/src/tray/
 SMOKE_PHASE=launcher
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

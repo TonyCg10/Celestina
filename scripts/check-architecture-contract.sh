@@ -652,6 +652,19 @@ check_production_inputs() {
     fi
 }
 
+check_smoke_paths() {
+    # The smoke's path to phase map (landing tiers design §4): every zone of
+    # the shell is claimed by a phase or listed as shared, so a medium or
+    # large landing never skips a phase a path reaches. A tree without the
+    # shell's smoke driver has no map to check.
+    local output
+    [[ -f $repo_root/celestina/scripts/smoke.sh ]] || return 0
+    if ! output=$(python3 "$script_dir/check-smoke-paths.py" --root "$repo_root" 2>&1); then
+        printf '%s\n' "$output" >&2
+        fail "the smoke's path to phase map leaves a zone unclaimed (scripts/check-smoke-paths.py)"
+    fi
+}
+
 load_registry_projects
 check_baseline_history
 check_modularity_debt
@@ -663,6 +676,7 @@ check_shared_style_links
 check_local_control_ratchet
 check_dependency_direction
 check_production_inputs
+check_smoke_paths
 
 if ((failures)); then
     exit 1

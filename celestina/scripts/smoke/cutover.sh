@@ -25,6 +25,7 @@ set -eu
 # other run writes the duties it wants off (`duties` in `smoke/common.sh`).
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only cutover`.
+# smoke-paths: celestina/src/lock/ celestina/src/wallpaper/ celestina/src/energy/ celestina/src/clipboard/ celestina/src/osd/ celestina/src/media/ celestina/src/phone/ celestina/src/bubbles/ celestina/src/shelf/ celestina/src/polkit/ celestina/src/connectivity/ celestina/src/glance.rs celestina/src/tray/ celestina/src/notifications/ celestina/tests/fixtures/cutover/ celestina/src/capture/ celestina/src/launcher/
 SMOKE_PHASE=cutover
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

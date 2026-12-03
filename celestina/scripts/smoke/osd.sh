@@ -9,6 +9,7 @@ set -eu
 # the verbs are rejected and no fake is called.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only osd`.
+# smoke-paths: celestina/src/osd/ celestina/src/notifications/ celestina/src/tray/
 SMOKE_PHASE=osd
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

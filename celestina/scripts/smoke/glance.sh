@@ -9,6 +9,7 @@ set -eu
 # request.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only glance`.
+# smoke-paths: celestina/src/glance.rs celestina/src/tray/
 SMOKE_PHASE=glance
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

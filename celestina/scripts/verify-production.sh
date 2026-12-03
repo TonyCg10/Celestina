@@ -96,8 +96,10 @@ fi
 # The landing's tier (land-unit.py, CELESTINA_VERIFY_TIER) decides what runs;
 # a missing or unknown tier is critical, so a run by hand verifies fully. The
 # documents tier never runs this entry. CELESTINA_SMOKE_ONLY names the smoke
-# phases below critical, which always runs the full smoke; small without
-# phases runs no smoke.
+# phases below critical, which always runs the full smoke: the landing sets it
+# to the phases its paths reach (the `smoke-paths` map), or to `none` when they
+# reach no phase, which runs no smoke (scope `smoke=none`). Empty means the full
+# smoke, except at small, which then runs no smoke.
 tier=${CELESTINA_VERIFY_TIER:-critical}
 case $tier in
     small|medium|large|critical) ;;

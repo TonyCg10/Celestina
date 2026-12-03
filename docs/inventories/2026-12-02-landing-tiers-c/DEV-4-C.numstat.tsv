@@ -1,0 +1,69 @@
+# DEV-4-C exact change inventory
+
+Base revision	88a7111b27ee1e1af9d9d596ddd7d6b55a93f6cb
+Pathspec	.github/workflows/contracts.yml
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	celestina/scripts/smoke/bar.sh
+Pathspec	celestina/scripts/smoke/clipboard.sh
+Pathspec	celestina/scripts/smoke/connectivity.sh
+Pathspec	celestina/scripts/smoke/cutover.sh
+Pathspec	celestina/scripts/smoke/energy.sh
+Pathspec	celestina/scripts/smoke/glance.sh
+Pathspec	celestina/scripts/smoke/keymap.sh
+Pathspec	celestina/scripts/smoke/launcher.sh
+Pathspec	celestina/scripts/smoke/media.sh
+Pathspec	celestina/scripts/smoke/notify.sh
+Pathspec	celestina/scripts/smoke/osd.sh
+Pathspec	celestina/scripts/smoke/overview.sh
+Pathspec	celestina/scripts/smoke/phone.sh
+Pathspec	celestina/scripts/smoke/polkit.sh
+Pathspec	celestina/scripts/smoke/wallpaper.sh
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-02-landing-tiers-c.md
+Pathspec	docs/inventories/2026-12-02-landing-tiers-c/DEV-4-C.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-landing-tiers-c.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-smoke-paths.py
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-check-smoke-paths.py
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	c9cc443a30906d8557803deb5163cd4792e48b92c00f01b1c78d473418bbc34c	.github/workflows/contracts.yml
+3	2	39655facac286ada80dd5f0df9b807da42bb662c292258d95418c1a7695e8980	ROADMAP.md
+5	3	c4e222366633a7c79c53987961e022856bac48369df98c11654fdc60318ba80f	STATUS.md
+1	0	f0c8fdac60b7d208be74fbb9d801b75ffa572a37f415adf06aa5a00e4b9cf220	celestina/scripts/smoke/bar.sh
+1	0	62845f90d176cb14d07e94dc8c7ba2fdd3f0bdbe9bea0bb05189ed9811dd10cb	celestina/scripts/smoke/clipboard.sh
+1	0	2ecfcea5e014be8b7a13f68eb24b13080e527a2da5430c5b5c451d157963675b	celestina/scripts/smoke/connectivity.sh
+1	0	992352c578ff6c8b9095d60bdf29499c10fddb2b34b28417690cfa4426411e54	celestina/scripts/smoke/cutover.sh
+1	0	eaddb6bcf65f0e06d6807e2f411dfbaba2722349eb3b25b960b3b869b5d94cab	celestina/scripts/smoke/energy.sh
+1	0	bbc6e8015dfa53acf04b7706d968db45ef771a860fd91d106def79ccd1819714	celestina/scripts/smoke/glance.sh
+1	0	c1af5d5d2834a1b8857b12ec6c2e63894f159fa7c2c822e3b2a1b9762556166f	celestina/scripts/smoke/keymap.sh
+1	0	49fc47cf18ee78fa7fe62beec51a115e3473ac9fd97467de0fdde3a22d8ecd22	celestina/scripts/smoke/launcher.sh
+1	0	94cb4c4c8bc24fe9d541944bfb3311c4411339343f61404f4a789a048a9f5083	celestina/scripts/smoke/media.sh
+1	0	289133fc5e5a796ddafc76f4faff1be93959a40b1477b353cc5a1278d8c3a655	celestina/scripts/smoke/notify.sh
+1	0	310cf0b620797a68b9e3f6d05577b0bb5e0fe11dc61c73576947b471889be2d4	celestina/scripts/smoke/osd.sh
+1	0	b5171994a8cf947eaa038a2dc64eee67bff82a7287cc7842805af9d34d6f4b33	celestina/scripts/smoke/overview.sh
+1	0	cb5ed8ce11fd36b3eeabd39552f3f3a584326de4293842aa8d30d53ef3f81b39	celestina/scripts/smoke/phone.sh
+1	0	a06238605645411abe8c822af0af226781368cd7ea8501741e9c08e763819b8d	celestina/scripts/smoke/polkit.sh
+1	0	284b3e9a1b52b6a6c494b87a80ba86ab472b8d0ee0cbe0f525398b0171f88ca6	celestina/scripts/smoke/wallpaper.sh
+4	2	893185e33ee69dbc4e5d7e0483d2ffcdf0f3b7e63da60b880677fdaee0500b5f	celestina/scripts/verify-production.sh
+24	4	fde8f56543006a398b009e1fd2035d6c5093c855d04c38eb5bffa5177a8c0bd5	docs/contracts/landing.md
+73	0	95cbe2ecb2c50e6870782c06da2320db909810847f3d8066b07307221d312c20	docs/evidence/2026-12-02-landing-tiers-c.md
+69	0	self	docs/inventories/2026-12-02-landing-tiers-c/DEV-4-C.numstat.tsv
+73	0	12a58f254bae2e2e1212f129eef53c453c79dd724f67ef3cdd02d5445b5aa675	docs/plans/archive/2026-12-02-landing-tiers-c.md
+18	2	71bb853c5e1b6e455b5e5a9df732f0123e30362a1cfd7cb1c4744879552218ef	docs/standards/verification.md
+14	0	b8ab2340baba12b77639c3be1d46ec57e7e4ba8313be5e78f0bfb724d26dc8b1	scripts/check-architecture-contract.sh
+200	0	b7f03b3c280a0aa978743676eb489dcfa0e781ec5495ef07d360afafbc9c0e7d	scripts/check-smoke-paths.py
+65	12	a3e28738c331c24252da05c2fe50e2bc895a14cbd02f6c9844b94d9a82c09f8d	scripts/land-unit.py
+36	0	6af243252410e43f7c9ed81548eb91d553dcb094df40b94c616dfc48445cb519	scripts/landing-tiers.toml
+74	0	016f82a4f77cb8c247c91d0c0d3916345baf358d8446ef1602e2621b0d29e905	scripts/landing.py
+207	0	42fea92b9c5563900d8b73180720fe6f4d1b7722373e5b3917b2bb8a1b738394	scripts/test-check-smoke-paths.py
+268	7	dd98a8ece43b70ea93728818f6ac7f2acbb87a25b8e7f79b54ae12284812ecae	scripts/test-land-unit.py

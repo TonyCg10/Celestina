@@ -11,6 +11,7 @@ set -eu
 # (`smoke/common.sh`) stops it on every way out, TERM included.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only phone`.
+# smoke-paths: celestina/src/phone/ celestina/src/bubbles/ celestina/src/shelf/ celestina/src/capture/ celestina/src/tray/ celestina/src/wallpaper/ celestina/src/energy/ celestina/src/lock/
 SMOKE_PHASE=phone
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

@@ -139,8 +139,8 @@ never lowers it. The first rule that holds decides:
 | critical | any changed path is sensitive | everything, with the full smoke |
 | documents | only documents, and no registered project's production or verification input | no build, no verification, no deploy |
 | small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; no smoke |
-| large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests, with the full smoke |
-| medium | everything else | everything but the artifact tool's tests, with the full smoke |
+| large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests; the smoke phases the paths reach, plus `bar` and `overview`, or the full smoke when a shared or unclaimed shell input changed |
+| medium | everything else | everything but the artifact tool's tests; the smoke phases the paths reach (none when they reach no phase), or the full smoke when a shared or unclaimed shell input changed |
 
 Lines are counted as for a light unit, every document left out. A zone is a module under
 `celestina/src`, a crate under `celestina/crates` or `celestina-rs/crates`,
@@ -149,6 +149,22 @@ examples and ratchet baselines add none. A change to a `Cargo.lock` is a
 dependency change, so the unit is at least medium. `scripts/landing-tiers.toml`
 holds the lists. `--smoke ID[,ID...]` adds phases below critical, also to a small
 unit.
+
+The phases a medium or large unit smokes come from a map of paths to phases.
+Each `celestina/scripts/smoke/ID.sh` declares its paths in a `# smoke-paths:`
+line of its head, and `shared` in `scripts/landing-tiers.toml` lists the paths
+that every phase may exercise (the toolkit crates, `app.rs`, `main.rs`,
+`lib.rs`, the style). The unit's own paths that are production inputs of the
+shell decide: a path a phase claims adds that phase, and a shared path or a path
+no phase claims makes the smoke full. A path a phase claims selects it even when it is no
+production input (a phase's own test double); any other path that is no
+production input, such as a document or a test, reaches no phase. Large adds `bar` and `overview`.
+`scripts/check-smoke-paths.py`, part of `check-architecture-contract.sh`,
+requires every zone under `celestina/src` and `celestina/crates` to be claimed
+by a phase or listed in `shared`, and every phase that runs a module to claim
+whole each module it uses (`crate::other`, grouped imports included, test code
+left out), so a change to a helper runs the phases of its users. The landing hands the phases to the shell's
+verification in `CELESTINA_SMOKE_ONLY`, with `none` for no phase.
 
 Only the shell's verification reads the tier; every other affected project
 runs its own verification as before, except under the documents tier, which

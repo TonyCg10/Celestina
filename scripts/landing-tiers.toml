@@ -87,3 +87,39 @@ zoneless = ["celestina/tests/**", "celestina/examples/**", "scripts/*-baseline.t
 # A unit that changes one of these is at least medium: a lockfile change is a
 # dependency change.
 not_small = ["**/Cargo.lock"]
+
+# What every smoke phase may exercise (design §4, the path to phase map in the
+# `# smoke-paths:` head line of each celestina/scripts/smoke/ID.sh): a unit that
+# changes one of these runs the full smoke at any tier below critical. Each
+# zone under celestina/src and celestina/crates is claimed by a phase or listed
+# here (scripts/check-smoke-paths.py).
+shared = [
+    "celestina/src/app.rs",
+    "celestina/src/main.rs",
+    "celestina/src/lib.rs",
+    "celestina/src/bus.rs",
+    "celestina/src/bus_signal.rs",
+    "celestina/src/command.rs",
+    "celestina/src/message.rs",
+    "celestina/src/metrics.rs",
+    "celestina/src/providers/",
+    "celestina/src/sheet/",
+    # Modules every surface or several phases use; no phase owns them alone.
+    "celestina/src/island/",
+    "celestina/src/pieces/",
+    "celestina/src/copy.rs",
+    "celestina/src/scrolling.rs",
+    "celestina/src/catcher.rs",
+    # Compiled for tests only.
+    "celestina/src/test_support.rs",
+    "celestina/crates/celestina-wayland/",
+    "celestina/crates/celestina-paint/",
+    "celestina/crates/celestina-ui/",
+    # The driver checks the lock pair once, outside every phase; the greeter has none.
+    "celestina/crates/celestina-lock/",
+    "celestina/crates/celestina-lock-verify/",
+    "celestina/crates/celestina-greeter/",
+    "celestina-rs/crates/celestina-shell/",
+    "celestina/Cargo.toml",
+    "celestina-style/",
+]

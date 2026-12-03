@@ -247,6 +247,24 @@ rebased tip, for each project whose smoke runs in phases (`SMOKE_PHASES` in
 `scripts/landing.py`; today the shell), so a unit may name a phase it adds.
 An unknown, repeated or empty id stops the landing at `build_if_stale` before
 any entry runs; `--smoke ""` is a usage error.
+
+The medium and large tiers smoke only the phases their paths reach. Each phase
+file `celestina/scripts/smoke/ID.sh` declares the paths it exercises in a
+`# smoke-paths:` line of its head, and `shared` in `scripts/landing-tiers.toml`
+lists the paths every phase may exercise. The paths read are the unit's own
+(those the tier reads): a path a phase claims selects that phase, and a production
+input of the shell that is shared or claimed by no phase makes the smoke full. The phases are
+the union of the phases that claim one of those paths and the `--smoke` ids; a
+large unit adds `bar` and `overview`. A changed shell input that is shared, or
+that no phase claims, makes the smoke full. A medium unit that changes no shell
+input and names no `--smoke` phase runs no smoke. The critical tier always
+runs the full smoke. `scripts/check-smoke-paths.py`, run by
+`check-architecture-contract.sh`, refuses a zone under `celestina/src` or
+`celestina/crates` that no phase claims and `shared` does not list, a phase
+file without a `smoke-paths` line, a phase the driver does not list, a
+claim that names no path, and a module some phase runs that uses another
+module (`crate::other`, grouped imports included, test code left out) the
+same phase does not claim whole.
 The tool prints `land-unit: <step>` as each step starts, and exits 0 when the
 unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
 
@@ -370,12 +388,14 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    Under the documents tier no entry runs and nothing is deployed: the
    evidence's `Check` line says the documents tier changed no production
    input. Otherwise every entry runs with `CELESTINA_VERIFY_TIER` set to the
-   tier and `CELESTINA_SMOKE_ONLY` set to the small tier's `--smoke` ids, or
-   empty (the full smoke at the medium, large and critical tiers, none at the
-   small tier without `--smoke`), so the shell's
+   tier and `CELESTINA_SMOKE_ONLY` set to the phases the tier smokes: the small
+   tier's `--smoke` ids (empty without them, no smoke), the phases the paths of a
+   medium or large unit reach, `none` when a medium unit reaches no phase (no
+   smoke), or empty for the full smoke (the critical tier, and a medium or
+   large unit with a shared or unclaimed shell input), so the shell's
    `verify-production.sh` runs that tier's steps and, once they passed,
    writes what it ran to `celestina/target/release/verify-scope`: three lines,
-   `tier=`, `lint=` (`ran`) and `smoke=` (`full`, `none` or the phase ids). A
+   `tier=`, `lint=` (`ran`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases). A
    current, verified shell artifact whose scope does not cover the landing's
    tier is treated as unverified and runs the `verify_script` alone; the
    evidence's `Check` line says so. Critical needs `tier=critical`,

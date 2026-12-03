@@ -7,6 +7,7 @@ set -eu
 # the real bus here).
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only polkit`.
+# smoke-paths: celestina/src/polkit/ celestina/src/energy/logind.rs
 SMOKE_PHASE=polkit
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

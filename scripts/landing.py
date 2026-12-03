@@ -1043,6 +1043,9 @@ class TierRules:
     zoneless: tuple[str, ...]
     # Paths that make a unit at least medium, such as a lockfile (a dependency change).
     not_small: tuple[str, ...]
+    # Paths every smoke phase may exercise: a unit that changes one of them
+    # runs the full smoke (design §4).
+    shared: tuple[str, ...]
 
 
 def tier_rules(root: Path) -> TierRules:
@@ -1181,6 +1184,77 @@ def landing_tier(
         if len(named) >= LARGE_ZONES:
             return Tier("large", f"{kind}, {where}")
     return Tier("medium", f"{kind}, {_lines(lines)}, {where}")
+
+
+# The path to phase map (design §4): each smoke phase file declares the paths
+# it exercises in its head, `# smoke-paths: GLOB GLOB`.
+SMOKE_PATHS_MARK = "# smoke-paths:"
+# A large unit also runs these two phases, whatever its paths reach.
+LARGE_PHASES = frozenset({"bar", "overview"})
+
+
+def phase_claims(root: Path, driver: str) -> dict[str, tuple[str, ...] | None]:
+    """Each phase file beside `driver` (`smoke/ID.sh`, `common.sh` aside) and its claim.
+
+    The claim is the globs of the `smoke-paths` line in the file's head: the
+    comment lines before the first line of code (`set` lines and blanks do
+    not end it). None when the head has no such line.
+    """
+    claims: dict[str, tuple[str, ...] | None] = {}
+    directory = (root / driver).parent / "smoke"
+    for path in sorted(directory.glob("*.sh")):
+        if path.name == "common.sh":
+            continue
+        claim: tuple[str, ...] | None = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped.startswith(SMOKE_PATHS_MARK):
+                claim = tuple(stripped[len(SMOKE_PATHS_MARK) :].split())
+                break
+            if stripped and not stripped.startswith("#") and not stripped.startswith("set "):
+                break
+        claims[path.stem] = claim
+    return claims
+
+
+def phase_paths(root: Path, driver: str) -> dict[str, tuple[str, ...]]:
+    """The globs each phase of `driver` declares; a phase without a claim is left out."""
+    return {
+        phase: claim for phase, claim in phase_claims(root, driver).items() if claim is not None
+    }
+
+
+def smoke_phases_for(
+    changed: Collection[str],
+    tier: str,
+    phase_map: Mapping[str, tuple[str, ...]],
+    rules: TierRules,
+    shell_inputs: Callable[[str], bool],
+    extra: frozenset[str] = frozenset(),
+) -> frozenset[str] | None:
+    """The smoke phases a landing of `tier` runs for `changed`; None is the full smoke.
+
+    Critical, and any tier this does not know, runs the full smoke. Small runs
+    only `extra`, the phases `--smoke` added. Medium and large run the phases
+    whose globs a changed path matches (a claimed path selects its phases even
+    when it is no shell input, as a phase's own test double is), and `extra`;
+    large adds LARGE_PHASES. A changed shell input (`shell_inputs`) that is
+    shared or that no phase claims makes the smoke full: a path nobody maps may
+    reach anything. A path that is no shell input and no phase claims reaches
+    no phase.
+    """
+    if tier not in ("documents", "small", "medium", "large"):
+        return None
+    phases = set(extra)
+    if tier in ("medium", "large"):
+        for path in sorted(changed):
+            claimed = {phase for phase, globs in phase_map.items() if matches_any(path, globs)}
+            if shell_inputs(path) and (matches_any(path, rules.shared) or not claimed):
+                return None
+            phases |= claimed
+    if tier == "large":
+        phases |= LARGE_PHASES
+    return frozenset(phases)
 
 
 def inputs_touched(

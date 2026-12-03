@@ -8,6 +8,7 @@ set -eu
 # window once that surface exists.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only wallpaper`.
+# smoke-paths: celestina/src/wallpaper/ celestina/src/lock/ celestina/src/energy/ celestina/src/capture/
 SMOKE_PHASE=wallpaper
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

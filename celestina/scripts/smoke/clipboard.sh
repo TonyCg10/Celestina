@@ -13,6 +13,7 @@ set -eu
 # in `shell.json`, and the journal must hold none of the test strings.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only clipboard`.
+# smoke-paths: celestina/src/clipboard/ celestina/src/capture/ celestina/src/energy/ celestina/src/wallpaper/ celestina/src/lock/
 SMOKE_PHASE=clipboard
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

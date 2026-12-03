@@ -13,6 +13,7 @@ set -eu
 # not the fork) the phase is skipped with a notice and exits 0.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only keymap`.
+# smoke-paths: celestina/src/keymap/
 SMOKE_PHASE=keymap
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 
