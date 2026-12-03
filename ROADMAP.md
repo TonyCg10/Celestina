@@ -421,13 +421,14 @@ reads.
 - [x] The shared workspace manifests count by slice (`DEV-4-A`).
 - [x] The tier, the verify scope, `--tier` and the norms (`DEV-4-B`).
 - [x] The smoke phases a medium or large unit's paths reach (`DEV-4-C`).
-- [ ] The session stamp that lets a small unit skip clippy and the tests (`DEV-4-D`).
+- [x] The session stamp that lets a small unit skip clippy and the tests (`DEV-4-D`).
 - [ ] The background full verification and the after measurements (`DEV-4-E`).
 
 Each unit's plan is opened and closed in its commit:
 [DEV-4-A](docs/plans/archive/2026-12-02-landing-tiers.md),
 [DEV-4-B](docs/plans/archive/2026-12-02-landing-tiers-b.md),
-[DEV-4-C](docs/plans/archive/2026-12-02-landing-tiers-c.md).
+[DEV-4-C](docs/plans/archive/2026-12-02-landing-tiers-c.md),
+[DEV-4-D](docs/plans/archive/2026-12-02-landing-tiers-d.md).
 
 ## Project implementation fronts
 

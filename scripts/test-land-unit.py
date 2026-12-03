@@ -2493,8 +2493,9 @@ def production_entry(project: str, phase: str) -> str:
     """A build or verify entry in the real entries' shape over the artifact runner."""
     command = "run-build" if phase == "build" else "run-verification"
     # The verify double writes the verify scope as the shell's entry does:
-    # an unknown tier is critical, critical always smokes fully, and small
-    # without phases runs no smoke.
+    # an unknown tier is critical, critical always smokes fully, small
+    # without phases runs no smoke, and small with the session's check stamp
+    # for these inputs skips clippy and the tests (recorded when they run).
     work = (
         f"mkdir -p {project}/target/release\n"
         f"printf '%s\\n' '{project} release' > {project}/target/release/{project}"
@@ -2506,8 +2507,14 @@ smoke=${{CELESTINA_SMOKE_ONLY:-}}
 if [ -z "$smoke" ]; then
     if [ "$tier" = small ]; then smoke=none; else smoke=full; fi
 fi
+lint=ran
+if [ "$tier" = small ] && stamp=$(python3 scripts/production_artifact.py stamp {project} 2>/dev/null); then
+    lint=$stamp
+else
+    printf '%s\\n' clippy test >> "$LAND_FIXTURE_RECORDS/.{project}-lint-ran"
+fi
 rm -f {project}/target/release/smoke-scope
-printf 'tier=%s\\nlint=ran\\nsmoke=%s\\n' "$tier" "$smoke" > {project}/target/release/verify-scope"""
+printf 'tier=%s\\nlint=%s\\nsmoke=%s\\n' "$tier" "$lint" "$smoke" > {project}/target/release/verify-scope"""
     )
     return f"""#!/bin/sh
 set -eu
@@ -2731,6 +2738,9 @@ class LandUnitFixture(unittest.TestCase):
                 "LAND_FIXTURE_RECORDS": str(self.records),
                 "LAND_FIXTURE_ORIGIN": str(self.origin),
                 "LAND_UNIT_CARGO": str(cargo),
+                # The verify double asks for the session's check stamp here,
+                # never in the author's store.
+                "CELESTINA_CHECK_STAMPS": str(self.top / "check-stamps"),
                 "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}",
                 "PYTHONDONTWRITEBYTECODE": "1",
                 # A fixture never asks GitHub for the state of main.
@@ -3916,6 +3926,59 @@ class LandUnitFixture(unittest.TestCase):
         self.assertEqual(len(self.records_of(".builds-ran")), 1)
         self.assertIn("verify", self.records_of(".app-entries-ran"))
         self.assertEqual(self.verify_scope(), self.scope_of("small", "none"))
+
+    def stamp_for(self, worktree: Path) -> str:
+        """Stamp the session's inputs as session-checks.py does after passing checks."""
+        sys.path.insert(0, str(SCRIPTS))
+        import production_artifact
+
+        root, registry, projects = production_artifact.load_registry(worktree / "docs/projects.toml")
+        with mock.patch.dict(os.environ, self.environment):
+            digest = production_artifact.stamp_digest(root, registry, projects["app"])
+            directory = production_artifact.stamp_directory("app")
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / digest).write_bytes(b"")
+        return digest
+
+    def test_small_tier_with_a_stamp_skips_lint(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        # The session's stamp is taken before the landing bumps the version.
+        digest = self.stamp_for(worktree)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertNotEqual(self.show_main("app/Cargo.toml"), cargo_toml("0.1.0"))
+        self.assertEqual(self.verify_scope(), f"tier=small\nlint=stamp:{digest}\nsmoke=none\n")
+        self.assertEqual(self.records_of(".app-lint-ran"), [])
+
+    def test_small_tier_without_a_stamp_runs_lint(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        self.stamp_for(self.repo)  # main's inputs, not the unit's
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "none"))
+        self.assertEqual(self.records_of(".app-lint-ran"), ["clippy", "test"])
+
+    def test_medium_tier_ignores_the_stamp(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        self.stamp_for(worktree)
+        before = self.origin_main()
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "maintenance", "--tier", "medium", **self.SMOKE_PHASES
+        )
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.verify_scope(), self.scope_of("medium", "full"))
+        self.assertEqual(self.records_of(".app-lint-ran"), ["clippy", "test"])
 
     def test_critical_tier_verifies_again_a_small_scope(self) -> None:
         self.environment.update({"CELESTINA_VERIFY_TIER": "small", **self.SMOKE_PHASES})

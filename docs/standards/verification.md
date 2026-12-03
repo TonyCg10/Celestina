@@ -138,7 +138,7 @@ never lowers it. The first rule that holds decides:
 |---|---|---|
 | critical | any changed path is sensitive | everything, with the full smoke |
 | documents | only documents, and no registered project's production or verification input | no build, no verification, no deploy |
-| small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; no smoke |
+| small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; clippy and the tests skipped when the session's check stamp matches the tip; no smoke |
 | large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests; the smoke phases the paths reach, plus `bar` and `overview`, or the full smoke when a shared or unclaimed shell input changed |
 | medium | everything else | everything but the artifact tool's tests; the smoke phases the paths reach (none when they reach no phase), or the full smoke when a shared or unclaimed shell input changed |
 
@@ -165,6 +165,48 @@ by a phase or listed in `shared`, and every phase that runs a module to claim
 whole each module it uses (`crate::other`, grouped imports included, test code
 left out), so a change to a helper runs the phases of its users. The landing hands the phases to the shell's
 verification in `CELESTINA_SMOKE_ONLY`, with `none` for no phase.
+
+A session runs the shell's fast checks with
+`python3 scripts/session-checks.py celestina` (`celestina/AGENTS.md`, "Local
+verification"). It builds in `target/session-checks` under the worktree's
+root, never in the shared session target: Cargo judges a crate fresh by file
+times, not content, so a worktree whose files are older than another
+worktree's build would check that worktree's crates. The first run in a
+worktree therefore builds cold (minutes), and the variables that change what
+Cargo compiles (`RUSTFLAGS`, the wrappers and their kin) are dropped for the
+checks. When fmt, clippy and the tests all pass and the inputs did not
+move while they ran, it writes an empty check stamp named by their digest in
+`$XDG_STATE_HOME/celestina/check-stamps/celestina/` (`~/.local/state` by
+default). The digest covers the shell's production fingerprint, its
+verification fingerprint (which holds `celestina/clippy.toml`), the
+toolchain and the scripts that define the checks and the version slice
+(`session-checks.py`, `version_tool.py`, `version_contract.py`), with
+`celestina/Cargo.toml` and `celestina/Cargo.lock` read without the
+`celestina` package's version, so the bump of a `bug` keeps the stamp; every
+other byte counts. At a small landing,
+`verify-production.sh` asks `production_artifact.py stamp celestina` for the
+tip's stamp; with it, clippy, the tests and the two rebuilds after them are
+skipped and the scope records `lint=stamp:<digest>`. A rebase over another
+shell landing changes the digest, so the stamp misses and they run. The
+script refuses outside a session worktree and in the canonical checkout, and
+deletes stamps older than 14 days.
+
+The stamp has limits. The session's checks run in the dev profile and the
+landing's in release, so code under `cfg(debug_assertions)` and the overflow
+checks are checked in one profile only. Tests that skip themselves when a host
+tool is missing (`dbus-daemon`, `/usr/bin/niri`) pass empty in a session
+without it and still stamp. An edit made and undone while the checks run is
+not seen. The checks drop the environment variables that change the
+compiler, its flags, the profile, the target, the test runner or the clippy
+configuration, but the worktree's own `.cargo/config.toml`, which
+`scripts/worktree.sh` writes, is read and is not in the digest. The stamp is a local file, trusted as the artifact manifest is:
+anything that can write the state directory can forge one. No background
+verification covers these limits yet: unit DEV-4-E of the landing tiers adds
+a full verification of the new `main` after every landing below critical.
+Until it lands, a stamped small landing's artifact records
+`lint=stamp:<digest>`, so the next landing whose tier needs more (medium and
+above) verifies again with clippy and the tests in release, and the
+`celestina` CI workflow runs the three checks on `main`.
 
 Only the shell's verification reads the tier; every other affected project
 runs its own verification as before, except under the documents tier, which

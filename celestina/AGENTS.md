@@ -85,6 +85,14 @@ The fast checks a session runs from `celestina/`, on the toolchain
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
 
+Run them with `python3 scripts/session-checks.py celestina` from the session
+worktree's root: it runs the three in that order from `celestina/` and, when
+all pass and the inputs did not move while they ran, writes the check stamp
+that lets a small landing skip clippy and the tests
+(`docs/standards/verification.md`, "Landing tiers"). It builds in the
+worktree's own `target/session-checks`, not the shared session target, so its
+first run in a worktree builds cold. It refuses outside a session worktree.
+
 Keep `--workspace`: a plain `cargo clippy --all-targets` in `celestina/` skips
 the member crates entirely (only the root `celestina` package is checked).
 The `celestina` workflow runs the same three checks on the same pinned

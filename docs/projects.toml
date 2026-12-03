@@ -113,11 +113,13 @@ production_inputs = ["celestina/Cargo.toml", "celestina/Cargo.lock", "celestina/
 # All of `celestina/scripts`: the smoke runs `smoke.sh`, its phases under
 # `smoke/` and their helpers, and the tests read every script there as text
 # (`tests/duty_files.rs`, `tests/lock_scripts.rs`). `celestina/examples` holds
-# the fake buses the smoke builds and drives.
+# the fake buses the smoke builds and drives. `celestina/clippy.toml` decides
+# clippy's verdict, so a change to it verifies again (and moves the check stamp).
 verification_inputs = [
   "celestina/tests",
   "celestina/examples",
   "celestina/scripts",
+  "celestina/clippy.toml",
   "celestina-rs/rust-toolchain.toml",
 ]
 component_commit_scopes = [

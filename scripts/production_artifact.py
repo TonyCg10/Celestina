@@ -11,7 +11,7 @@ another binary.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import datetime as dt
 import fnmatch
 import glob
@@ -33,6 +33,10 @@ from project_registry import load_registry as read_registry_file
 from repo_git import GitError
 import repo_git
 
+
+# What a file's bytes count as in a digest, by logical path (the stamp's
+# version slice).
+Rewrites = Mapping[str, Callable[[bytes], bytes]]
 
 SCHEMA_VERSION = 1
 FINGERPRINT_SCHEMA = 2
@@ -280,6 +284,7 @@ def feed_path(
     *,
     ignore_build_outputs: bool,
     active_directories: set[Path] | None = None,
+    rewrite: Rewrites | None = None,
 ) -> None:
     active = set() if active_directories is None else active_directories
     try:
@@ -300,6 +305,7 @@ def feed_path(
             logical,
             ignore_build_outputs=ignore_build_outputs,
             active_directories=active,
+            rewrite=rewrite,
         )
         return
 
@@ -320,6 +326,7 @@ def feed_path(
                     f"{logical}/{child.name}",
                     ignore_build_outputs=ignore_build_outputs,
                     active_directories=active,
+                    rewrite=rewrite,
                 )
         finally:
             active.remove(real_directory)
@@ -329,7 +336,10 @@ def feed_path(
         hash_bytes(hasher, f"special:{logical}", str(info.st_mode).encode("ascii"))
         return
 
-    hash_bytes(hasher, f"file:{logical}", disk_path.read_bytes())
+    payload = disk_path.read_bytes()
+    if rewrite is not None and logical in rewrite:
+        payload = rewrite[logical](payload)
+    hash_bytes(hasher, f"file:{logical}", payload)
 
 
 def digest_paths(
@@ -339,6 +349,7 @@ def digest_paths(
     contract_data: dict[str, Any],
     project: dict[str, Any] | None = None,
     workspace: tuple[Path, dict[str, Any], dict[str, Any]] | None = None,
+    rewrite: Rewrites | None = None,
 ) -> str:
     hasher = hashlib.sha256()
     hash_bytes(hasher, "fingerprint-schema", str(FINGERPRINT_SCHEMA).encode("ascii"))
@@ -348,7 +359,7 @@ def digest_paths(
         json.dumps(contract_data, sort_keys=True, separators=(",", ":")).encode("utf-8"),
     )
     for disk_path, logical in expand_patterns(root, paths):
-        feed_input(hasher, disk_path, logical, project, workspace)
+        feed_input(hasher, disk_path, logical, project, workspace, rewrite)
     return f"sha256:{hasher.hexdigest()}"
 
 
@@ -527,11 +538,13 @@ def feed_input(
     logical: str,
     project: dict[str, Any] | None,
     workspace: tuple[Path, dict[str, Any], dict[str, Any]] | None = None,
+    rewrite: Rewrites | None = None,
 ) -> None:
     """Hash one expanded input: a scoped shared file by its slice, others whole.
 
     `workspace` is the registry and project whose inherited workspace manifests
-    are sliced too (the production fingerprint passes it).
+    are sliced too (the production fingerprint passes it). `rewrite` maps a
+    file's logical path to what its bytes count as (the stamp digest passes it).
     """
     if workspace is not None and inherits_workspace_slice(workspace[0], logical, *workspace[1:]) and disk_path.is_file():
         try:
@@ -547,7 +560,7 @@ def feed_input(
             raise ContractError(f"cannot read {logical}: {error}") from error
         hash_bytes(hasher, f"slice:{logical}", input_slice(logical, raw, project))
         return
-    feed_path(hasher, disk_path, logical, ignore_build_outputs=True)
+    feed_path(hasher, disk_path, logical, ignore_build_outputs=True, rewrite=rewrite)
 
 
 def declared_production_inputs(project: dict[str, Any]) -> list[str]:
@@ -583,7 +596,13 @@ def production_input_patterns(registry: dict[str, Any], project: dict[str, Any])
     return sorted(set(inputs))
 
 
-def production_fingerprint(root: Path, registry: dict[str, Any], project: dict[str, Any]) -> str:
+def production_fingerprint(
+    root: Path,
+    registry: dict[str, Any],
+    project: dict[str, Any],
+    *,
+    rewrite: Rewrites | None = None,
+) -> str:
     declared_production_inputs(project)
     inputs = production_input_patterns(registry, project)
     contract = {
@@ -593,7 +612,7 @@ def production_fingerprint(root: Path, registry: dict[str, Any], project: dict[s
         "inputs": inputs,
     }
     return digest_paths(
-        root, inputs, contract_data=contract, workspace=(root, registry, project)
+        root, inputs, contract_data=contract, workspace=(root, registry, project), rewrite=rewrite
     )
 
 
@@ -652,7 +671,9 @@ def verification_input_patterns(root: Path, project: dict[str, Any]) -> list[str
     return sorted(set(inputs))
 
 
-def verification_fingerprint(root: Path, project: dict[str, Any]) -> str:
+def verification_fingerprint(
+    root: Path, project: dict[str, Any], *, rewrite: Rewrites | None = None
+) -> str:
     inputs = verification_input_patterns(root, project)
     deployable = project.get("deployable", False)
     contract = {
@@ -669,7 +690,121 @@ def verification_fingerprint(root: Path, project: dict[str, Any]) -> str:
         "inputs": inputs,
         "scoped": list(SCOPED_VERIFICATION_INPUTS),
     }
-    return digest_paths(root, inputs, contract_data=contract, project=project)
+    return digest_paths(root, inputs, contract_data=contract, project=project, rewrite=rewrite)
+
+
+# The check stamp (scripts/session-checks.py). A session that passed its fast
+# checks leaves an empty file named by this digest; a small landing whose tip
+# has the same digest skips clippy and the tests (verify-production.sh).
+STAMP_SCHEMA = 1
+STAMP_DIRECTORY_ENV = "CELESTINA_CHECK_STAMPS"
+# The version every owner version reads as in the stamp digest, so the bump of
+# a bug keeps a session's stamp valid.
+STAMP_VERSION_PLACEHOLDER = "0.0.0"
+# The scripts that decide what a stamp vouches for: the commands that ran and
+# the version slice. Their bytes count, so a changed command list or slice
+# never accepts an older stamp.
+STAMP_SCRIPTS = (
+    "scripts/session-checks.py",
+    "scripts/version_tool.py",
+    "scripts/version_contract.py",
+)
+
+
+def version_rewrites(project: dict[str, Any]) -> dict[str, Callable[[bytes], bytes]]:
+    """The owner's version source and mirrors, each read without the owner's version.
+
+    The bytes read as if the version were STAMP_VERSION_PLACEHOLDER, replaced
+    by the version tool's own edit, so every other byte still counts. A file
+    the version contract cannot read counts whole.
+    """
+    from version_contract import (
+        SemVer,
+        VersionContractError,
+        parse_source_spec,
+        read_source_version,
+    )
+    from version_tool import replace_source_version
+
+    raw_specs = []
+    if isinstance(project.get("version_source"), dict):
+        raw_specs.append(project["version_source"])
+    mirrors = project.get("version_mirrors", [])
+    if isinstance(mirrors, list):
+        raw_specs.extend(mirrors)
+    placeholder = SemVer.parse(STAMP_VERSION_PLACEHOLDER, "placeholder")
+    rewrites: dict[str, Callable[[bytes], bytes]] = {}
+    for raw_spec in raw_specs:
+        try:
+            spec = parse_source_spec(raw_spec, f"{project['id']} version source")
+        except VersionContractError as error:
+            raise ContractError(str(error)) from error
+
+        def without_version(raw: bytes, spec: Any = spec) -> bytes:
+            try:
+                current = read_source_version(spec, raw, spec.path)
+                return replace_source_version(spec, raw, current, placeholder, spec.path)
+            except VersionContractError:
+                return raw
+
+        rewrites[spec.path] = without_version
+    return rewrites
+
+
+def stamp_digest(root: Path, registry: dict[str, Any], project: dict[str, Any]) -> str:
+    """The digest a check stamp is named by: the inputs the landing would verify.
+
+    It covers the production fingerprint, the verification fingerprint and
+    the toolchain, with the version source and its mirrors read without the
+    owner's version, and the bytes of STAMP_SCRIPTS (an absent one counts as
+    absent). It holds nothing of the checkout: inputs are named by
+    their path in the repository, so a session worktree and the canonical
+    checkout agree on the same bytes.
+    """
+    rewrite = version_rewrites(project)
+    hasher = hashlib.sha256()
+    hash_bytes(hasher, "stamp-schema", str(STAMP_SCHEMA).encode("ascii"))
+    hash_bytes(
+        hasher,
+        "production",
+        production_fingerprint(root, registry, project, rewrite=rewrite).encode("ascii"),
+    )
+    hash_bytes(
+        hasher,
+        "verification",
+        verification_fingerprint(root, project, rewrite=rewrite).encode("ascii"),
+    )
+    hash_bytes(
+        hasher,
+        "toolchain",
+        json.dumps(toolchain(root, project), sort_keys=True, separators=(",", ":")).encode("utf-8"),
+    )
+    for script in STAMP_SCRIPTS:
+        path = root / script
+        if path.is_file():
+            hash_bytes(hasher, f"script:{script}", path.read_bytes())
+        else:
+            hash_bytes(hasher, f"absent:{script}", b"")
+    return hasher.hexdigest()
+
+
+def default_stamp_store() -> Path:
+    """`$XDG_STATE_HOME/celestina/check-stamps`, the state home defaulting to `~/.local/state`."""
+    state = os.environ.get("XDG_STATE_HOME")
+    base = Path(state) if state and os.path.isabs(state) else Path.home() / ".local/state"
+    return base / "celestina" / "check-stamps"
+
+
+def stamp_directory(project_id: str) -> Path:
+    """Where `project_id`'s check stamps live: `<store>/<project>/`.
+
+    The store is default_stamp_store(); CELESTINA_CHECK_STAMPS replaces it
+    (fixtures).
+    """
+    override = os.environ.get(STAMP_DIRECTORY_ENV)
+    if override:
+        return Path(override) / project_id
+    return default_stamp_store() / project_id
 
 
 def input_digests(
@@ -1304,6 +1439,12 @@ def parser() -> argparse.ArgumentParser:
         help="repository the registry describes (default: two levels above it)",
     )
 
+    stamp = subparsers.add_parser(
+        "stamp",
+        help="print stamp:<digest> when a session's passed checks match these inputs",
+    )
+    stamp.add_argument("project")
+
     status_parser = subparsers.add_parser("status")
     status_parser.add_argument("project")
     status_parser.add_argument("--installed", action="append", default=[])
@@ -1355,6 +1496,13 @@ def main() -> int:
         elif args.command == "run-verification":
             path = run_verification(root, registry, project)
             print(f"manifest: {path.relative_to(root)} (verified)")
+        elif args.command == "stamp":
+            digest = stamp_digest(root, registry, project)
+            stamp_path = stamp_directory(project["id"]) / digest
+            if not stamp_path.is_file():
+                print(f"{ERROR_PREFIX}stamp: none at {stamp_path}", file=sys.stderr)
+                return 1
+            print(f"stamp:{digest}")
         elif args.command == "status":
             manifest = validate_manifest(root, registry, project, require_verified=True)
             print(f"artifact: {project['id']} current and verified")

@@ -1184,6 +1184,160 @@ dbg_macro = "warn"
         self.assertFalse((self.root / ".fixture-demo-build-ran").exists())
         self.assertFalse((self.root / ".fixture-demo-verify-ran").exists())
 
+    # The check stamp (DEV-4-D): a session's passed fast checks, keyed by a
+    # digest of the inputs that ignores only the owner's version.
+
+    def write_stamp_fixture(self) -> dict[str, str]:
+        """`demo` declares its version source and lock mirror, and only Rust."""
+        self.write_file(
+            "demo/Cargo.toml",
+            '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n',
+        )
+        self.write_file(
+            "demo/Cargo.lock",
+            'version = 4\n\n[[package]]\nname = "demo"\nversion = "0.1.0"\n\n'
+            '[[package]]\nname = "other"\nversion = "0.1.0"\n',
+        )
+        self.replace_in_registry(
+            'production_inputs = ["demo/src"]',
+            'version_source = { kind = "cargo-package", path = "demo/Cargo.toml", package = "demo" }\n'
+            'version_mirrors = [{ kind = "cargo-lock", path = "demo/Cargo.lock", package = "demo" }]\n'
+            'toolchains = ["rust"]\n'
+            'production_inputs = ["demo/Cargo.toml", "demo/Cargo.lock", "demo/src"]',
+        )
+        return self.fake_rustc("1.0.0")
+
+    def stamp_digest(self, root: Path | None = None, environment: dict[str, str] | None = None) -> str:
+        sys.path.insert(0, str(TOOL.parent))
+        import production_artifact
+        from unittest import mock
+
+        root = self.root if root is None else root
+        registry_root, registry, projects = production_artifact.load_registry(
+            root / "docs/projects.toml"
+        )
+        with mock.patch.dict(os.environ, environment or {}):
+            return production_artifact.stamp_digest(registry_root, registry, projects["demo"])
+
+    def test_stamp_digest_ignores_only_the_owner_version(self) -> None:
+        environment = self.write_stamp_fixture()
+        before = self.stamp_digest(environment=environment)
+        self.assertRegex(before, r"^[0-9a-f]{64}$")
+        self.assertEqual(self.stamp_digest(environment=environment), before)
+
+        # The bump of a bug: the source and its lock mirror, and nothing else.
+        for relative in ("demo/Cargo.toml", "demo/Cargo.lock"):
+            path = self.root / relative
+            path.write_text(
+                path.read_text(encoding="utf-8").replace(
+                    'name = "demo"\nversion = "0.1.0"', 'name = "demo"\nversion = "0.1.1"'
+                ),
+                encoding="utf-8",
+            )
+        self.assertIn('version = "0.1.1"', (self.root / "demo/Cargo.lock").read_text())
+        self.assertEqual(self.stamp_digest(environment=environment), before)
+        bumped = before
+
+        def restore(relative: str, text: str) -> None:
+            (self.root / relative).write_text(text, encoding="utf-8")
+
+        # Any other byte counts: the source's other fields, another lock
+        # package's version, a source file, a verification input, the toolchain.
+        for relative, old, new in (
+            ("demo/Cargo.toml", 'edition = "2021"', 'edition = "2024"'),
+            ("demo/Cargo.toml", "\n", "\n\n"),
+            ("demo/Cargo.lock", 'name = "other"\nversion = "0.1.0"', 'name = "other"\nversion = "0.2.0"'),
+            ("demo/src/main.rs", "fn main() {}", "fn main() { }"),
+            ("demo/tests/case.txt", "case v1", "case v2"),
+            ("scripts/production_artifact.py", "contract v1", "contract v2"),
+        ):
+            with self.subTest(relative=relative, old=old):
+                original = (self.root / relative).read_text(encoding="utf-8")
+                self.assertIn(old, original)
+                restore(relative, original.replace(old, new, 1))
+                self.assertNotEqual(self.stamp_digest(environment=environment), bumped)
+                restore(relative, original)
+                self.assertEqual(self.stamp_digest(environment=environment), bumped)
+        self.assertNotEqual(self.stamp_digest(environment=self.fake_rustc("2.0.0")), bumped)
+
+    def test_stamp_digest_is_the_same_in_another_checkout(self) -> None:
+        # The session computes it in its worktree, the landing in the canonical
+        # checkout: nothing path- or checkout-specific may count.
+        environment = self.write_stamp_fixture()
+        before = self.stamp_digest(environment=environment)
+        other = Path(self.temporary.name).parent / f"{Path(self.temporary.name).name}-other"
+        shutil.copytree(self.root, other, symlinks=True)
+        self.addCleanup(shutil.rmtree, other, True)
+        (other / ".celestina-worktree").write_text('project = "demo"\n', encoding="utf-8")
+        self.assertEqual(self.stamp_digest(other, environment), before)
+
+    def test_stamp_digest_reads_the_scripts_that_define_the_checks_and_the_slice(self) -> None:
+        # The commands a stamp vouches for live in session-checks.py, and the
+        # version slice in the version tool and contract.
+        environment = self.write_stamp_fixture()
+        for name in ("session-checks.py", "version_tool.py", "version_contract.py"):
+            self.write_file(f"scripts/{name}", f"{name} v1\n")
+        before = self.stamp_digest(environment=environment)
+        for name in ("session-checks.py", "version_tool.py", "version_contract.py"):
+            with self.subTest(name=name):
+                self.write_file(f"scripts/{name}", f"{name} v2\n")
+                self.assertNotEqual(self.stamp_digest(environment=environment), before)
+                self.write_file(f"scripts/{name}", f"{name} v1\n")
+                self.assertEqual(self.stamp_digest(environment=environment), before)
+
+    def test_the_shells_lint_and_format_configs_are_verification_inputs(self) -> None:
+        # A stricter clippy.toml must move the verification fingerprint, and
+        # with it the check stamp.
+        registry = tomllib.loads((SUITE_ROOT / "docs/projects.toml").read_text(encoding="utf-8"))
+        shell = next(project for project in registry["projects"] if project["id"] == "celestina")
+        present = [
+            f"celestina/{name}"
+            for name in ("clippy.toml", ".clippy.toml", "rustfmt.toml", ".rustfmt.toml", ".cargo/config.toml")
+            if (SUITE_ROOT / "celestina" / name).exists()
+        ]
+        self.assertIn("celestina/clippy.toml", present)
+        for path in present:
+            self.assertIn(path, shell["verification_inputs"])
+
+    def test_stamp_subcommand_finds_and_misses(self) -> None:
+        environment = self.write_stamp_fixture()
+        stamps = self.root.parent / f"{self.root.name}-stamps"
+        self.addCleanup(shutil.rmtree, stamps, True)
+        environment = {**environment, "CELESTINA_CHECK_STAMPS": str(stamps)}
+        missed = self.run_tool("stamp", "demo", expect=1, environment=environment)
+        self.assertEqual(missed.stdout, "")
+        digest = self.stamp_digest(environment=environment)
+        (stamps / "demo").mkdir(parents=True)
+        (stamps / "demo" / digest).write_bytes(b"")
+        found = self.run_tool("stamp", "demo", environment=environment)
+        self.assertEqual(found.stdout, f"stamp:{digest}\n")
+        # Another project's stamp, or the right one under another project, misses.
+        self.run_tool("stamp", "library", expect=1, environment=environment)
+        (self.root / "demo/src/main.rs").write_text("fn main() { }\n", encoding="utf-8")
+        self.run_tool("stamp", "demo", expect=1, environment=environment)
+
+    def test_stamp_directory_defaults_under_the_state_home(self) -> None:
+        sys.path.insert(0, str(TOOL.parent))
+        import production_artifact
+        from unittest import mock
+
+        state = self.root / "state"
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(state)}):
+            os.environ.pop("CELESTINA_CHECK_STAMPS", None)
+            self.assertEqual(
+                production_artifact.stamp_directory("demo"),
+                state / "celestina/check-stamps/demo",
+            )
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            os.environ.pop("CELESTINA_CHECK_STAMPS", None)
+            os.environ.pop("XDG_STATE_HOME", None)
+            self.assertEqual(
+                production_artifact.stamp_directory("demo"),
+                self.root / ".local/state/celestina/check-stamps/demo",
+            )
+        with mock.patch.dict(os.environ, {"CELESTINA_CHECK_STAMPS": str(self.root / "fx")}):
+            self.assertEqual(production_artifact.stamp_directory("demo"), self.root / "fx/demo")
+
     def test_session_worktree_still_answers_check(self) -> None:
         self.run_build()
         (self.root / ".celestina-worktree").write_text(

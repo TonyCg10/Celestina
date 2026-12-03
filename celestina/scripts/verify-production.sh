@@ -115,11 +115,21 @@ else
     smoke=full
 fi
 # What this verification ran, written only once everything passed:
-# `tier=`, `lint=ran` and `smoke=` (full, none or the phase ids). A landing
-# verifies again a current artifact whose scope does not cover its tier. The
-# one-line `smoke-scope` of earlier verifications goes with it.
+# `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (full, none or
+# the phase ids). A landing verifies again a current artifact whose scope does
+# not cover its tier. The one-line `smoke-scope` of earlier verifications goes
+# with it.
 scope_file=$project_root/target/release/verify-scope
 rm -f "$scope_file" "$project_root/target/release/smoke-scope"
+# At small, a session that passed clippy and the tests on these same inputs
+# (scripts/session-checks.py, in the dev profile) left a stamp named by their
+# digest; with it, clippy, the tests and the two rebuilds after them are
+# skipped. Every other tier runs them.
+lint=ran
+if [ "$tier" = small ] && stamp=$(python3 "$artifact_tool" stamp celestina); then
+    lint=$stamp
+    echo ">> lint: the session's check stamp matches these inputs ($lint); clippy and the tests skipped"
+fi
 
 # The artifact tool's own tests: any change they cover is critical.
 if [ "$tier" = critical ]; then
@@ -127,20 +137,23 @@ if [ "$tier" = critical ]; then
 fi
 bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo fmt --all --check)
-# Release profile here so clippy and tests share the release artifact cache
-# built above.
-(cd "$project_root" && cargo clippy --workspace --release --all-targets --locked -- -D warnings)
-(cd "$project_root" && cargo test --workspace --release --locked)
-# `cargo test --workspace` unifies features across the whole workspace, so it
-# rebuilds the shell's binary and the lock's with the feature set of the whole
-# workspace (the toolkit's `gl` feature on for the lock, every crate feature
-# any member asks for on the shell) and puts those builds at their artifact
-# paths. The artifacts are the ones the build step made: put each back with
-# its production invocation (cached, so this is a relink at most) before
-# anything below inspects the bytes. The shell is restored with the exact
-# command of build-production.sh, then the lock pair.
-(cd "$project_root" && cargo build --release --locked --bin celestina)
-(cd "$project_root" && cargo build --release --locked -p celestina-lock -p celestina-lock-verify)
+if [ "$lint" = ran ]; then
+    # Release profile here so clippy and tests share the release artifact
+    # cache built above.
+    (cd "$project_root" && cargo clippy --workspace --release --all-targets --locked -- -D warnings)
+    (cd "$project_root" && cargo test --workspace --release --locked)
+    # `cargo test --workspace` unifies features across the whole workspace, so
+    # it rebuilds the shell's binary and the lock's with the feature set of
+    # the whole workspace (the toolkit's `gl` feature on for the lock, every
+    # crate feature any member asks for on the shell) and puts those builds at
+    # their artifact paths. The artifacts are the ones the build step made:
+    # put each back with its production invocation (cached, so this is a
+    # relink at most) before anything below inspects the bytes. The shell is
+    # restored with the exact command of build-production.sh, then the lock
+    # pair.
+    (cd "$project_root" && cargo build --release --locked --bin celestina)
+    (cd "$project_root" && cargo build --release --locked -p celestina-lock -p celestina-lock-verify)
+fi
 # The closure of exactly that command against the checked-in allowlist (T-D1),
 # by name, so a verification that skipped it would say so.
 (cd "$project_root" && cargo test --release --locked -p celestina-lock -p celestina-lock-verify --test closure)
@@ -162,6 +175,6 @@ case $smoke in
     full) "$project_root/scripts/smoke.sh" --binary "$binary" ;;
     *) "$project_root/scripts/smoke.sh" --binary "$binary" --only "$smoke" ;;
 esac
-printf 'tier=%s\nlint=ran\nsmoke=%s\n' "$tier" "$smoke" > "$scope_file"
+printf 'tier=%s\nlint=%s\nsmoke=%s\n' "$tier" "$lint" "$smoke" > "$scope_file"
 
 echo ">> Celestina verification steps completed; awaiting the runner seal"

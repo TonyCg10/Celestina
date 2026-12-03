@@ -52,10 +52,12 @@ requires.
 DEV-4 opened on 2026-12-02 to make a landing cost what its change costs: its
 first unit counts the shared Cargo workspace manifests for an app only in the
 part its build reads, its second picks the landing's tier from the unit's
-diff, and its third runs only the smoke phases a unit's paths reach; the
+diff, its third runs only the smoke phases a unit's paths reach, and its
+fourth lets a small unit skip clippy and the tests its session passed; the
 ledgers are [DEV-4-A](docs/plans/archive/2026-12-02-landing-tiers.md),
-[DEV-4-B](docs/plans/archive/2026-12-02-landing-tiers-b.md) and
-[DEV-4-C](docs/plans/archive/2026-12-02-landing-tiers-c.md).
+[DEV-4-B](docs/plans/archive/2026-12-02-landing-tiers-b.md),
+[DEV-4-C](docs/plans/archive/2026-12-02-landing-tiers-c.md) and
+[DEV-4-D](docs/plans/archive/2026-12-02-landing-tiers-d.md).
 
 GRT-1 registered on 2026-12-02 the shell's greeter binary and the
 `celestina-greetd` crate, and listed their paths as sensitive; the ledger is

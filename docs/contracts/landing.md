@@ -57,7 +57,10 @@ writes two untracked files at the worktree's root:
 - `.cargo/config.toml`, whose `[build]` table sets `target-dir` to
   `<parent>/<name>.worktrees/.cargo-target`, so `cargo test` and
   `cargo clippy` from every session reuse one set of compiled crates. Cargo
-  locks that directory and fingerprints crates by content. The file also sets
+  locks that directory, but judges a crate fresh by file times, not content,
+  so a worktree whose files are older than another worktree's build of the
+  same crate reuses that build; `scripts/session-checks.py`, whose run stamps,
+  builds in a target of its own for that reason. The file also sets
   the session dev profile: `[profile.dev] debug = "line-tables-only"` for the
   workspace members and `[profile.dev.package."*"] debug = false` for every
   dependency, which shrinks the debug build and its test binaries. A session
@@ -395,12 +398,17 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    large unit with a shared or unclaimed shell input), so the shell's
    `verify-production.sh` runs that tier's steps and, once they passed,
    writes what it ran to `celestina/target/release/verify-scope`: three lines,
-   `tier=`, `lint=` (`ran`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases). A
+   `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases).
+   At small, when `production_artifact.py stamp celestina` finds the check
+   stamp a session's `scripts/session-checks.py celestina` left for the tip's
+   digest, the entry skips clippy, the tests and the two rebuilds after them
+   and records `lint=stamp:<digest>` (`docs/standards/verification.md`,
+   "Landing tiers", with the stamp's limits). A
    current, verified shell artifact whose scope does not cover the landing's
    tier is treated as unverified and runs the `verify_script` alone; the
    evidence's `Check` line says so. Critical needs `tier=critical`,
    `lint=ran` and `smoke=full`; medium and large need `lint=ran` and the phases they run;
-   small needs its `--smoke` phases. A missing scope file reads as a critical
+   small needs `lint=ran` or a stamp, and its `--smoke` phases. A missing scope file reads as a critical
    verification; the one-line `smoke-scope` of earlier verifications reads as
    critical with that smoke; an unreadable or incomplete file covers nothing.
    A missing or unknown `CELESTINA_VERIFY_TIER` is critical, so a run by hand

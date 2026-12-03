@@ -1,0 +1,39 @@
+# DEV-4-D exact change inventory
+
+Base revision	92447912702ca853407eb13cd00827b7840062de
+Pathspec	.github/workflows/contracts.yml
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-02-landing-tiers-d.md
+Pathspec	docs/inventories/2026-12-02-landing-tiers-d/DEV-4-D.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-landing-tiers-d.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/production_artifact.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-land-unit.py
+Pathspec	scripts/test-production-artifacts.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	2defff2a8541cef9b4c8bf048fd7f79d51d1c27077232b558cb90249d0c951c5	.github/workflows/contracts.yml
+3	2	2438abd84479d6082a3845c09b3418afe049552aa6e5dfc6a51124e12fae6fc0	ROADMAP.md
+5	3	6ce3ef44ae23e7bd7a8377c9ce12e627c4b43ba597d2ea31a26a918e38ff3415	STATUS.md
+8	0	54b73ef887ab54b5643bac98f151f94d66ec5b787670c4b9193bc63fb025676c	celestina/AGENTS.md
+31	18	fc488e71ff19056df81a1a8c939349aa71c7396757c1ceff790a59d56db8ab49	celestina/scripts/verify-production.sh
+11	3	a13ccb6731d21d4133bb111c067df0881c15d2b9600da321027c4367bbf25709	docs/contracts/landing.md
+74	0	d9e1a1aa6d2a304ee067d0e65ca552820d24d7df91d4e249537e3b4ec90f2c2a	docs/evidence/2026-12-02-landing-tiers-d.md
+39	0	self	docs/inventories/2026-12-02-landing-tiers-d/DEV-4-D.numstat.tsv
+73	0	20651bd1b964d028a0a684c6550316cb4188537f83e4c96502f0e92e1c869687	docs/plans/archive/2026-12-02-landing-tiers-d.md
+3	1	d367cb7c9524ed0f4e96d8deabca4adac0f02902719a4c85d2b856dff802c00b	docs/projects.toml
+43	1	0e54f9892997bd0243a962c07e8b276af68654d7cd7cabd614a55d92f460f3e7	docs/standards/verification.md
+157	9	cba4bba468fbd0b4be06af4673d866f97e847b53c9e1b911ecf2d92322948a49	scripts/production_artifact.py
+181	0	ef9005a9ca20508643e2d8f281917d67e204c304531a12b33b384c84b7e8b219	scripts/session-checks.py
+66	3	9e6f1c2fdda581bf1bee3a8a58909606225009a158856f6fc7b87bde31545ade	scripts/test-land-unit.py
+154	0	37a1d423709dfd2a1e31677e34d67748f83e729667f7c5eef2028dfe9bf467ae	scripts/test-production-artifacts.py
+264	0	f10fd181e4247bd4e9dfd974ce2638f62a4cf2756102a0a8fc9dd09ee3cf41ef	scripts/test-session-checks.py
