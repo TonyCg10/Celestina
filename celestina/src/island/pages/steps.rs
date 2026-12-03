@@ -1,5 +1,5 @@
 //! The steps of the connectivity sheets: what a sheet shows in place of its
-//! list when a row needs a typed value or a detail (the approved preview's
+//! list when a row needs a typed value or has a card (the approved preview's
 //! variant B). One pure model shared by both sheets: [`SheetStep`] says which
 //! step, [`StepModel`] adds what the Island holds while it is open, [`view`]
 //! draws it, [`ask_for`] turns a node the person used into what the step
@@ -7,14 +7,23 @@
 //! opens. A click on a row never runs its action: it opens the row's card
 //! (amendment 1 of the design), and the card's buttons ask.
 //!
+//! A click on a network row never connects, disconnects or switches
+//! anything: it opens the row's card ([`SheetStep::NetDetail`]), whose
+//! buttons ask for the action. The one exception is an unsaved passphrase
+//! network (or a saved one whose password failed), which opens the password
+//! step, its card. The card is the same for Wi-Fi, wired and VPN rows; it
+//! shows the facts that row has and the buttons the domain accepts now.
+//!
 //! The back control is not drawn here: it lives in the sheet's subtitle,
 //! which names it by [`back_key`] and the step by [`title`]. Keyboard: the
 //! Island sends a typed character to the secret field first and nowhere
 //! else; Enter on a button is `ask_for(model, focus_key(model))`, Escape is
 //! `ask_for(model, back_key())`, and Tab walks [`StepModel::tab`]. A detail
-//! step draws, walks and answers for the same buttons ([`DetailParts`] for a
+//! card draws, walks and answers for the same buttons ([`DetailParts`] for a
 //! network, [`DeviceParts`] for a device): the Island builds its model with
-//! `DetailParts::of(state, step)` and `DeviceParts::of(state, step)`.
+//! `DetailParts::of(state, step)` and `DeviceParts::of(state, step)`. The
+//! primary button is the filled accent one on the right (Enter presses it),
+//! the secondary one is the danger text button on the left.
 //!
 //! A view never holds or returns the secret: the field draws
 //! [`SecretFieldState`]'s fixed dots and nothing else. The PIN of a device
@@ -30,20 +39,25 @@
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{
-    validate, Action, BtAddress, BtIcon, BtRow, NetKind, NetRow, NetSection, NetState, RowId,
+    validate, Action, BtAddress, BtIcon, BtRow, NetKind, NetRow, NetSection, NetSecurity, NetState,
+    RowId,
 };
 use celestina_ui::{view, Key, SecretFieldState, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
     bluetooth::{self, alias_of},
-    network::{self, hidden_key, more_key, row_key},
+    network::{self, hidden_key, row_key},
     rows::{self, Line, Trailing},
 };
 use crate::{
-    connectivity::{pairing::pin_is_sound, state::ConnectivityState, HiddenName},
+    connectivity::{
+        pairing::pin_is_sound,
+        state::{ConnectivityState, RowStatus},
+        HiddenName,
+    },
     copy,
-    island::view::{button_filled, centred, text_style},
+    island::view::{button_filled, centred, text_style, BUTTON_H},
     polkit::view::FIELD_DOTS,
 };
 
@@ -62,7 +76,8 @@ pub enum SheetStep {
     Password { row: RowId, wrong: bool },
     /// A hidden network's name and password.
     Hidden,
-    /// The detail of network `row`, where it is left or forgotten.
+    /// The card of network `row` (Wi-Fi, wired or VPN): its facts and the
+    /// buttons that join, leave, switch or forget it.
     NetDetail(RowId),
     /// Confirm that a code matches the one the device shows.
     Confirm { device: BtAddress, passkey: u32 },
@@ -92,7 +107,7 @@ pub enum StepFocus {
     Field(u8),
     /// The button that acts.
     Primary,
-    /// The other button: cancel, or forget in a detail.
+    /// The other button: cancel, or forget in a card.
     Secondary,
     /// The back control of the sheet's subtitle.
     Back,
@@ -116,45 +131,85 @@ pub struct StepModel<'a> {
     pub device: DeviceParts,
 }
 
-/// The buttons of a network's detail step. One rule decides what is drawn,
-/// what Tab walks and what [`ask_for`] answers for.
+/// The buttons of a network's card. One rule decides what is drawn, what
+/// Tab walks and what [`ask_for`] answers for: each is on only when the
+/// domain's `validate` accepts its action now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DetailParts {
-    /// The primary button: leave the network.
+    /// The primary button leaves the network (a link in use).
     pub leave: bool,
-    /// The secondary button: forget the network.
+    /// The primary button joins the network (a saved or open one not in use).
+    pub join: bool,
+    /// The secondary button forgets the network.
     pub forget: bool,
+    /// For a VPN row, the primary button switches it: `Some(active)` holds
+    /// whether the VPN is on now (the button asks for the opposite).
+    pub vpn: Option<bool>,
+    /// The password step's row waits for the system: the step sends nothing
+    /// until the answer comes. A card of such a row has every button off
+    /// instead.
+    pub busy: bool,
 }
 
 impl DetailParts {
-    /// The buttons of `step` in `state`; none for a step that is not a
-    /// network's detail and for a row that is gone.
+    /// The buttons of `step` in `state`: a card's, or for a password step
+    /// only whether its row is busy; none for any other step and for a row
+    /// that is gone.
     #[must_use]
     pub fn of(state: &ConnectivityState, step: &SheetStep) -> Self {
-        let SheetStep::NetDetail(row) = step else {
+        let (SheetStep::NetDetail(row) | SheetStep::Password { row, .. }) = step else {
             return Self::default();
         };
-        state
-            .network()
-            .ready()
-            .and_then(|section| section.row(row))
-            .map_or_else(Self::default, Self::of_row)
+        let found = state.network().ready().and_then(|section| section.row(row));
+        match (step, found) {
+            (_, None) => Self::default(),
+            (SheetStep::NetDetail(_), Some(row)) => Self::of_row(state, row),
+            (_, Some(row)) => Self {
+                busy: state.net_status(row.id()) == RowStatus::Pending,
+                ..Self::default()
+            },
+        }
     }
 
-    /// A link in use can be left; a saved profile can be forgotten, except
-    /// a wired one. A VPN has no detail: it is only switched.
-    fn of_row(row: &NetRow) -> Self {
-        let detailed = row.kind() != NetKind::Vpn;
-        Self {
-            leave: detailed && row.state().is_active(),
-            forget: detailed && row.known() && row.kind() != NetKind::Ethernet,
+    /// The buttons of `row`'s card. A link in use can be left, one that is
+    /// not can be joined when the domain takes the join; a saved profile can
+    /// be forgotten (not a wired one). A VPN is switched by its primary
+    /// button.
+    pub(super) fn of_row(state: &ConnectivityState, row: &NetRow) -> Self {
+        // A row that waits for the system offers nothing.
+        if state.net_status(row.id()) == RowStatus::Pending {
+            return Self::default();
         }
+        let inventory = state.inventory();
+        let accepted = |action: Action| validate(&action, &inventory).is_ok();
+        let id = row.id();
+        let active = row.state().is_active();
+        let forget = accepted(Action::Forget(id.clone()));
+        if row.kind() == NetKind::Vpn {
+            return Self {
+                vpn: accepted(Action::SetVpn(id.clone(), !active)).then_some(active),
+                forget,
+                ..Self::default()
+            };
+        }
+        Self {
+            leave: active && accepted(Action::Leave(id.clone())),
+            join: !active && accepted(Action::Join(id.clone())),
+            forget,
+            vpn: None,
+            busy: false,
+        }
+    }
+
+    /// Whether the primary button is drawn.
+    fn primary(self) -> bool {
+        self.leave || self.join || self.vpn.is_some()
     }
 
     /// The buttons as the parts Tab walks, in order.
     fn order(self) -> Vec<StepFocus> {
         [
-            self.leave.then_some(StepFocus::Primary),
+            self.primary().then_some(StepFocus::Primary),
             self.forget.then_some(StepFocus::Secondary),
         ]
         .into_iter()
@@ -272,6 +327,10 @@ pub enum StepAsk {
     Leave(RowId),
     /// Forget network `0`.
     Forget(RowId),
+    /// Join network `0` (a saved or an open one).
+    Join(RowId),
+    /// Switch VPN `0` on (`true`) or off (`false`).
+    SetVpn(RowId, bool),
     /// Disconnect a device.
     Disconnect(BtAddress),
     /// Connect a paired device.
@@ -369,7 +428,9 @@ impl StepModel<'_> {
     /// Whether the primary button of the step may send.
     fn ready(&self) -> bool {
         match self.step {
-            SheetStep::Password { .. } => self.secret == SecretFieldState::HasContent,
+            SheetStep::Password { .. } => {
+                !self.detail.busy && self.secret == SecretFieldState::HasContent
+            }
             // A name the lane would take: the same rule builds the join.
             SheetStep::Hidden => HiddenName::new(self.name).is_some(),
             // A PIN the agent would take: the same rule answers BlueZ.
@@ -414,7 +475,7 @@ fn device_row<'a>(state: &'a ConnectivityState, address: &BtAddress) -> Option<&
 
 /// What the step asks when the node `key` is used (a click, or Enter on the
 /// node that has the focus); `None` for a node that asks nothing, such as a
-/// field, a button that is not ready or a detail's button that is not drawn
+/// field, a button that is not ready or a card's button that is not drawn
 /// ([`DetailParts`], [`DeviceParts`]).
 #[must_use]
 pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
@@ -429,11 +490,20 @@ pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
             }
         }
         SheetStep::NetDetail(row) => {
+            let parts = model.detail;
             if key == back_key() {
                 Some(StepAsk::Back)
-            } else if key == primary_key() && model.detail.leave {
-                Some(StepAsk::Leave(row.clone()))
-            } else if key == secondary_key() && model.detail.forget {
+            } else if key == primary_key() {
+                if parts.leave {
+                    Some(StepAsk::Leave(row.clone()))
+                } else if parts.join {
+                    Some(StepAsk::Join(row.clone()))
+                } else {
+                    parts
+                        .vpn
+                        .map(|active| StepAsk::SetVpn(row.clone(), !active))
+                }
+            } else if key == secondary_key() && parts.forget {
                 Some(StepAsk::Forget(row.clone()))
             } else {
                 None
@@ -473,11 +543,11 @@ pub fn ask_for(model: &StepModel<'_>, key: Key) -> Option<StepAsk> {
     }
 }
 
-/// The step the list node `key` opens, if it opens one: a network row's
-/// chevron (its detail), the hidden-network row, a passphrase row that needs
-/// its password typed (reopening with the reason when the saved one failed),
-/// and a device row (its card: a click on a device never asks for its
-/// action).
+/// The step the list node `key` opens, if it opens one: the hidden-network
+/// row; a network row: its password step when it needs a typed password
+/// (reopening with the reason when the saved one failed), else its card (a
+/// row with no button to offer opens nothing); and a device row (its card: a
+/// click on a device never asks for its action).
 #[must_use]
 pub fn opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
     net_opens(state, key).or_else(|| device_opens(state, key))
@@ -499,19 +569,25 @@ fn net_opens(state: &ConnectivityState, key: Key) -> Option<SheetStep> {
     if key == hidden_key() {
         return section.wifi_enabled().then_some(SheetStep::Hidden);
     }
-    section.rows().iter().find_map(|row| {
-        let id = row.id();
-        if key == more_key(id.as_str()) && network::has_detail(row) {
-            Some(SheetStep::NetDetail(id.clone()))
-        } else if key == row_key(id.as_str()) && section.wifi_enabled() {
-            network::password_step(state, row).map(|wrong| SheetStep::Password {
-                row: id.clone(),
-                wrong,
-            })
-        } else {
-            None
-        }
-    })
+    let row = section
+        .rows()
+        .iter()
+        .find(|row| row_key(row.id().as_str()) == key)?;
+    // A radio that is off hides its networks.
+    let listed = row.kind() != NetKind::Wifi || (section.wifi_enabled() && !section.airplane());
+    listed.then(|| step_of_row(state, row)).flatten()
+}
+
+/// The step `row` opens: see [`opens`].
+pub(super) fn step_of_row(state: &ConnectivityState, row: &NetRow) -> Option<SheetStep> {
+    if let Some(wrong) = network::password_step(state, row) {
+        return Some(SheetStep::Password {
+            row: row.id().clone(),
+            wrong,
+        });
+    }
+    (DetailParts::of_row(state, row) != DetailParts::default())
+        .then(|| SheetStep::NetDetail(row.id().clone()))
 }
 
 /// The step's content; `None` when the row or device it is about vanished
@@ -550,8 +626,8 @@ fn network_view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>)
         }
         SheetStep::Hidden => Some(hidden(theme, model)),
         SheetStep::NetDetail(row) => {
-            let row = section.row(row).filter(|row| row.kind() != NetKind::Vpn)?;
-            Some(detail(theme, row))
+            let row = section.row(row)?;
+            Some(detail(theme, row, model.detail))
         }
         _ => None,
     }
@@ -743,13 +819,35 @@ fn signal_word(signal: u8) -> &'static str {
     }
 }
 
-fn detail(theme: &Theme, row: &NetRow) -> View {
-    let wifi = row.kind() == NetKind::Wifi;
-    let (word, role) = match row.state() {
-        NetState::Connected => (copy::NET_CONNECTED, Role::Accent),
-        NetState::Connecting => (copy::NET_CONNECTING, Role::TextHi),
-        NetState::Disconnected => (copy::NET_SAVED, Role::TextHi),
-    };
+/// The state word of the card, and its ink.
+fn state_word(row: &NetRow) -> (&'static str, Role) {
+    match (row.state(), row.kind()) {
+        (NetState::Connected, _) => (copy::NET_CONNECTED, Role::Accent),
+        (NetState::Connecting, _) => (copy::NET_CONNECTING, Role::TextHi),
+        (NetState::Disconnected, NetKind::Vpn) => (copy::NET_DISCONNECTED_VPN, Role::TextHi),
+        (NetState::Disconnected, _) if row.known() => (copy::NET_SAVED, Role::TextHi),
+        (NetState::Disconnected, _) => (copy::STEP_STATE_IN_RANGE, Role::TextHi),
+    }
+}
+
+/// A text button of the page's height with no fill: the secondary button.
+fn button_text(theme: &Theme, key: Key, label_key: &str, label: &str, ink: Role) -> View {
+    centred(view::row(key))
+        .height(BUTTON_H)
+        .padding_xy(theme.spacing.md, 0.0)
+        .radius(theme.radius_button)
+        .interactive()
+        .focusable()
+        .child(view::text(
+            Key::named(label_key),
+            label,
+            text_style(theme.type_scale.body, Weight::Regular, false, ink),
+        ))
+}
+
+/// The card of `row`: its facts, then the buttons `parts` has.
+fn detail(theme: &Theme, row: &NetRow, parts: DetailParts) -> View {
+    let (word, role) = state_word(row);
     let address = row.address().map(|a| a.to_string());
     let mut lines = view::col(Key::named("step-head")).child(kv(
         theme,
@@ -758,22 +856,39 @@ fn detail(theme: &Theme, row: &NetRow) -> View {
         word,
         role,
     ));
-    if wifi {
-        lines = lines
-            .child(kv(
+    match row.kind() {
+        NetKind::Wifi => {
+            let security = if row.security() == NetSecurity::Open {
+                copy::STEP_OPEN_WARNING
+            } else {
+                network::kind_word(row)
+            };
+            lines = lines
+                .child(kv(
+                    theme,
+                    "security",
+                    copy::STEP_DETAIL_SECURITY,
+                    security,
+                    Role::TextHi,
+                ))
+                .child(kv(
+                    theme,
+                    "signal",
+                    copy::STEP_DETAIL_SIGNAL,
+                    signal_word(row.signal()),
+                    Role::TextHi,
+                ));
+        }
+        NetKind::Vpn => {
+            lines = lines.child(kv(
                 theme,
-                "security",
-                copy::STEP_DETAIL_SECURITY,
-                network::kind_word(row),
-                Role::TextHi,
-            ))
-            .child(kv(
-                theme,
-                "signal",
-                copy::STEP_DETAIL_SIGNAL,
-                signal_word(row.signal()),
+                "type",
+                copy::STEP_DETAIL_TYPE,
+                copy::NET_VPN,
                 Role::TextHi,
             ));
+        }
+        NetKind::Ethernet => {}
     }
     lines = lines.children(address.map(|address| {
         kv(
@@ -784,30 +899,38 @@ fn detail(theme: &Theme, row: &NetRow) -> View {
             Role::TextHi,
         )
     }));
-    let parts = DetailParts::of_row(row);
     let forget = parts.forget.then(|| {
-        button_filled(
+        let label = if row.kind() == NetKind::Vpn {
+            copy::STEP_FORGET_VPN
+        } else {
+            copy::STEP_FORGET
+        };
+        button_text(
             theme,
             secondary_key(),
             "step-forget-label",
-            copy::STEP_FORGET,
-            Role::ControlFill,
+            label,
             Role::Danger,
         )
     });
-    let leave = parts.leave.then(|| {
+    let label = match (parts.leave, parts.join, parts.vpn) {
+        (true, _, _) | (_, _, Some(true)) => Some(copy::STEP_DISCONNECT),
+        (_, true, _) | (_, _, Some(false)) => Some(copy::STEP_CONNECT),
+        _ => None,
+    };
+    let primary = label.map(|label| {
         button_filled(
             theme,
             primary_key(),
-            "step-leave-label",
-            copy::STEP_DISCONNECT,
-            Role::ControlFill,
-            Role::TextHi,
+            "step-primary-label",
+            label,
+            Role::Accent,
+            Role::AccentInk,
         )
     });
     view::col(Key::named("step"))
         .child(lines)
-        .child(ask(theme).child(buttons(theme, forget, leave.into_iter().collect())))
+        .child(ask(theme).child(buttons(theme, forget, primary.into_iter().collect())))
 }
 
 /// A number the device shows, as two groups of three digits ("482 913"),

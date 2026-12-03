@@ -242,7 +242,9 @@ pub fn action_for(
 
 /// The step this page draws, when `cx` holds one of its own.
 fn step_of<'a>(cx: &PageCx<'a>) -> Option<&'a SheetStep> {
-    cx.step.filter(|step| step.is_bluetooth())
+    cx.step
+        .map(|model| model.step)
+        .filter(|step| step.is_bluetooth())
 }
 
 impl PageView for Bluetooth {
@@ -390,7 +392,14 @@ mod tests {
             connectivity: state,
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
-            step,
+            step: step.map(|step| crate::island::pages::steps::StepModel {
+                step,
+                focus: crate::island::pages::steps::StepFocus::Primary,
+                secret: celestina_ui::SecretFieldState::Empty,
+                name: "",
+                detail: crate::island::pages::steps::DetailParts::default(),
+                device: crate::island::pages::steps::DeviceParts::of(state, step),
+            }),
         }
     }
 

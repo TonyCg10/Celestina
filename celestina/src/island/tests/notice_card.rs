@@ -226,7 +226,10 @@ fn one_scroll_closes_one_notice_on_the_card() {
     assert_eq!(closes, 1);
     // 300 ms without an event ends the gesture.
     let next = t + ms(59 * 16 + 300);
-    assert_eq!(feed(&mut island, wheel(-3.0), next), vec![close.clone()]);
+    assert_eq!(
+        feed(&mut island, wheel(-3.0), next),
+        std::slice::from_ref(&close)
+    );
     assert!(feed(&mut island, wheel(-3.0), next + ms(16)).is_empty());
     // The pointer leaving the card ends it at once.
     feed(

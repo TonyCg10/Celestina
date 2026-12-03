@@ -1,30 +1,34 @@
-//! The Network page (CEL-I-024): the Wi-Fi and airplane switches, the
-//! captive-portal notice while a login page stands in the way, the section
-//! "connected" (active links and VPNs), the section "available" (what can
-//! be joined, with its scan control), the hidden-network row and the row that
-//! opens the full editor. A row's click asks for the one thing it can do:
-//! join, leave, or (a VPN) switch. What needs a typed value opens a step of
-//! the sheet instead ([`super::steps`]): an unsaved passphrase network or one
-//! whose saved password failed, a hidden network, and a row's detail behind
-//! its chevron. Until the Island holds a step (CEL-I-025) those nodes are
-//! drawn and ask nothing: [`action_for`] answers `None` for them and
-//! [`super::steps::opens`] answers what they would open. The one exception
-//! is a saved network whose password failed: `opens` answers its password
-//! step, and its click still asks for a plain join (a retry with the saved
-//! password), so the row does not go dead before the step exists. While NetworkManager
-//! is absent the page shows only that, and nothing else is drawn or clickable.
+//! The Network page (CEL-I-024, assembled by CEL-I-025): the Wi-Fi and
+//! airplane switches, the captive-portal notice while a login page stands in
+//! the way, the section "connected" (active links and VPNs), the section
+//! "available" (what can be joined, with its scan control), the hidden-network
+//! row and the row that opens the full editor.
+//!
+//! A click or Enter on a network row (Wi-Fi, wired or VPN) never sends a
+//! connectivity action: it opens the row's step ([`super::steps::opens`]).
+//! That is the password step for an unsaved passphrase network or one whose
+//! saved password failed, and the row's card for every other row; the card's
+//! buttons send the action. A row's trailing is its state word (a VPN's too:
+//! it has no switch). An unsaved enterprise or WEP network, or an unsaved
+//! wired one, has no button to offer: it opens nothing and says `En ajustes
+//! avanzados`. The row lines still carry an action, but only so the row is
+//! live: it is the first button of the step, and [`action_for`] never
+//! returns it. [`action_for`] answers only for the switches, the scan
+//! control and the advanced-settings row; the hidden-network row opens its
+//! step too. While NetworkManager is absent the page shows only that, and
+//! nothing else is drawn or clickable.
 
 use celestina_paint::{Role, Theme};
 use celestina_shell::connectivity::{
     validate, Action, Connectivity, Editor, Failure, NetKind, NetRow, NetSection, NetSecurity,
     NetState, Section,
 };
-use celestina_ui::{view, Key, SecretFieldState, View};
+use celestina_ui::{view, Key, View};
 
 use super::{
     note_list,
     rows::{self, apply_status, Aside, Glyph, Item, Line, Notice, Trailing},
-    steps::{self, StepFocus, StepModel},
+    steps::{self, DetailParts, SheetStep},
     PageCx, PageView,
 };
 use crate::{
@@ -79,12 +83,6 @@ pub fn row_key(id: &str) -> Key {
     Key::named(&format!("net:{id}"))
 }
 
-/// The chevron of network `id`: it opens the row's detail.
-#[must_use]
-pub fn more_key(id: &str) -> Key {
-    Key::named(&format!("net-more:{id}"))
-}
-
 fn glyph(row: &NetRow) -> Glyph {
     match row.kind() {
         NetKind::Wifi => Glyph::Bars(row.signal()),
@@ -116,6 +114,10 @@ pub(super) fn password_step(state: &ConnectivityState, row: &NetRow) -> Option<b
         return None;
     }
     let status = state.net_status(row.id());
+    // A row waiting for the system opens nothing.
+    if status == RowStatus::Pending {
+        return None;
+    }
     let failed = matches!(
         status,
         RowStatus::Failed(Failure::WrongSecret | Failure::NeedsSecret)
@@ -123,61 +125,53 @@ pub(super) fn password_step(state: &ConnectivityState, row: &NetRow) -> Option<b
     (!row.known() || failed).then_some(status == RowStatus::Failed(Failure::WrongSecret))
 }
 
-/// Whether `row` has a detail step behind a chevron: a saved or active
-/// link that is not a VPN (a VPN is only switched).
-pub(super) fn has_detail(row: &NetRow) -> bool {
-    row.kind() != NetKind::Vpn && (row.known() || row.state() != NetState::Disconnected)
-}
-
-/// The one thing a click on `row` asks for. An unsaved passphrase row names
-/// the join its step will send; the page does not send it. A saved row
-/// always asks for a plain `Join`, a retry with the saved password, also
-/// when that password failed: [`steps::opens`] answers the password step for
-/// it, and the Island asks that first once it holds steps (CEL-I-025). Until
-/// then the row stays as live as it was.
-fn request(state: &ConnectivityState, row: &NetRow) -> Action {
+/// The action that keeps the row of `row` live: the first button of the step
+/// the row opens (what that button would send), `None` when the row opens
+/// nothing. The page does not send it; see [`action_for`].
+fn live_action(state: &ConnectivityState, row: &NetRow) -> Option<Action> {
     let id = row.id().clone();
-    if row.kind() == NetKind::Vpn {
-        Action::SetVpn(id, !row.state().is_active())
-    } else if row.state().is_active() {
-        Action::Leave(id)
-    } else if !row.known() && password_step(state, row).is_some() {
-        Action::JoinSecret(id)
-    } else {
-        Action::Join(id)
+    match steps::step_of_row(state, row)? {
+        SheetStep::Password { .. } => Some(Action::JoinSecret(id)),
+        _ => {
+            let parts = DetailParts::of_row(state, row);
+            Some(if parts.leave {
+                Action::Leave(id)
+            } else if parts.join {
+                Action::Join(id)
+            } else if let Some(active) = parts.vpn {
+                Action::SetVpn(id, !active)
+            } else {
+                Action::Forget(id)
+            })
+        }
     }
 }
 
 /// Whether the page draws `action` without asking the shell for it: the
 /// step it opens sends it.
 fn opens_a_step(action: &Action) -> bool {
-    matches!(action, Action::JoinSecret(_) | Action::JoinHidden)
+    matches!(action, Action::JoinHidden)
 }
 
 /// The line of `row`, as the list and a step's head draw it.
 pub(super) fn net_line(state: &ConnectivityState, section: &NetSection, row: &NetRow) -> Line {
     let key = row_key(row.id().as_str());
     let address = row.address().map(|a| a.to_string());
-    let asked = request(state, row);
-    let allowed = validate(&asked, &state.inventory()).is_ok();
+    let opens = live_action(state, row);
     let behind_portal =
         row.kind() == NetKind::Wifi && section.connectivity() == Connectivity::Portal;
-    let (word, role) = match (row.state(), row.known(), allowed) {
+    let (word, role) = match (row.state(), row.known(), opens.is_some()) {
         (NetState::Connected, _, _) if behind_portal => (copy::NET_NO_INTERNET, Role::TextLo),
         (NetState::Connected, _, _) => (copy::NET_CONNECTED, Role::Accent),
         (NetState::Connecting, _, _) => (copy::NET_CONNECTING, Role::TextLo),
+        (NetState::Disconnected, _, _) if row.kind() == NetKind::Vpn => {
+            (copy::NET_DISCONNECTED_VPN, Role::TextLo)
+        }
         (NetState::Disconnected, true, _) => (copy::NET_SAVED, Role::TextLo),
         (NetState::Disconnected, false, true) => ("", Role::TextLo),
         (NetState::Disconnected, false, false) => (copy::NET_ADVANCED_ONLY, Role::TextFaint),
     };
-    let trailing = if row.kind() == NetKind::Vpn {
-        Trailing::Switch {
-            on: row.state().is_active(),
-            enabled: allowed,
-        }
-    } else if has_detail(row) {
-        Trailing::TextMore(word.to_owned(), role, more_key(row.id().as_str()))
-    } else if word.is_empty() {
+    let trailing = if word.is_empty() {
         Trailing::Nothing
     } else {
         Trailing::Text(word.to_owned(), role)
@@ -196,17 +190,19 @@ pub(super) fn net_line(state: &ConnectivityState, section: &NetSection, row: &Ne
         } else {
             row.name().to_owned()
         },
-        title_role: if allowed || row.state().is_active() {
+        title_role: if opens.is_some() || row.state().is_active() {
             Role::TextHi
         } else {
             Role::TextLo
         },
         detail: Some(copy::net_detail(kind_word(row), address.as_deref())),
         trailing,
-        action: allowed.then_some(asked),
+        action: None,
         note: None,
     };
     apply_status(&mut line, state.net_status(row.id()));
+    // `opens` is None while the row waits for the system.
+    line.action = opens;
     line
 }
 
@@ -387,9 +383,28 @@ fn shown(state: &ConnectivityState, theme: &Theme, max_size: (f32, f32)) -> Opti
     Some(rows::fit(theme, max_size, top, body, bottom))
 }
 
-/// What a click or Enter on the node `key` asks of the shell: only a row
-/// the page draws with an action (and so a request the shell would accept).
-/// A node that opens a step asks nothing here; see [`steps::opens`].
+/// Whether `key` is the captive-portal notice's control and the page draws
+/// the notice for `state` now. The Island asks the app to open the page
+/// only then; the page to open is never read from a view.
+#[must_use]
+pub fn opens_portal(
+    state: &ConnectivityState,
+    theme: &Theme,
+    max_size: (f32, f32),
+    key: Key,
+) -> bool {
+    key == portal_key()
+        && shown(state, theme, max_size).is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| matches!(item, Item::Notice(notice) if notice.key == key))
+        })
+}
+
+/// What a click or Enter on the node `key` asks of the shell: the switches,
+/// the scan control and the advanced-settings row, each only when the shell
+/// would accept the request. A network row and the hidden-network row ask
+/// nothing here: they open a step ([`steps::opens`]).
 #[must_use]
 pub fn action_for(
     state: &ConnectivityState,
@@ -397,6 +412,14 @@ pub fn action_for(
     max_size: (f32, f32),
     key: Key,
 ) -> Option<Action> {
+    let section = state.network().ready().copied()?;
+    if section
+        .rows()
+        .iter()
+        .any(|row| row_key(row.id().as_str()) == key)
+    {
+        return None;
+    }
     shown(state, theme, max_size)?
         .iter()
         .find_map(|item| item.action_of(key))
@@ -413,18 +436,10 @@ impl PageView for Network {
     }
 
     fn view(&self, cx: &PageCx<'_>) -> View {
-        if let Some(step) = cx.step {
-            // The Island's field state arrives with CEL-I-025; until then a
-            // step is drawn with nothing typed.
-            let model = StepModel {
-                step,
-                focus: StepFocus::Field(0),
-                secret: SecretFieldState::Empty,
-                name: "",
-                detail: steps::DetailParts::of(cx.connectivity, step),
-                device: steps::DeviceParts::default(),
-            };
-            if let Some(content) = steps::view(cx.theme, cx.connectivity, &model) {
+        if let Some(model) = &cx.step {
+            // A step whose row vanished draws the list: the Island leaves
+            // it at the same change of state.
+            if let Some(content) = steps::view(cx.theme, cx.connectivity, model) {
                 return view::col(Key::named("network")).child(content);
             }
         }
@@ -462,7 +477,7 @@ mod tests {
             ConnectivityEvent,
         },
         island::pages::{
-            steps::{self, SheetStep, StepAsk},
+            steps::{self, SheetStep, StepAsk, StepFocus, StepModel},
             wants_of, NameOwner,
         },
         polkit::view::{self as polkit, CardModel, Focus, Phase},
@@ -498,7 +513,16 @@ mod tests {
             connectivity: state,
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
-            step,
+            // A step as the Island opens it: nothing typed, the keyboard in
+            // its first field.
+            step: step.map(|step| StepModel {
+                step,
+                focus: StepFocus::Field(0),
+                secret: celestina_ui::SecretFieldState::Empty,
+                name: "",
+                detail: DetailParts::of(state, step),
+                device: steps::DeviceParts::default(),
+            }),
         }
     }
 
@@ -650,6 +674,7 @@ mod tests {
             copy::NET_CONNECTED,
             "Wired 1",
             "Office VPN",
+            copy::NET_DISCONNECTED_VPN,
             "Cafe",
             copy::NET_SAVED,
             "Neighbours",
@@ -677,15 +702,12 @@ mod tests {
             row_key("cafe"),
             row_key("neigh"),
             row_key("lib"),
-            more_key("home"),
-            more_key("wired"),
-            more_key("cafe"),
         ]
         .into();
-        assert_eq!(
-            live(&v),
-            want,
-            "the enterprise row and unsaved chevrons are inert"
+        assert_eq!(live(&v), want, "only the enterprise row is inert");
+        assert!(
+            find(&v, Key::named("net:vpn:switch")).is_none(),
+            "no switch"
         );
         let (w, h) = wants(&state, BIG);
         assert_eq!(w, PAGE_SIZE.0);
@@ -694,19 +716,12 @@ mod tests {
     }
 
     #[test]
-    fn a_click_asks_the_one_thing_the_row_can_do() {
+    fn no_network_row_asks_for_an_action_and_the_controls_still_do() {
         let state = preview();
-        assert_eq!(
-            act(&state, row_key("home")),
-            Some(Action::Leave(id("home")))
-        );
-        assert_eq!(act(&state, row_key("cafe")), Some(Action::Join(id("cafe"))));
-        assert_eq!(act(&state, row_key("lib")), Some(Action::Join(id("lib"))));
-        assert_eq!(
-            act(&state, row_key("vpn")),
-            Some(Action::SetVpn(id("vpn"), true))
-        );
-        assert_eq!(act(&state, row_key("campus")), None);
+        for row in ["home", "wired", "vpn", "cafe", "neigh", "lib", "campus"] {
+            assert_eq!(act(&state, row_key(row)), None, "{row}");
+        }
+        assert_eq!(act(&state, hidden_key()), None);
         assert_eq!(act(&state, wifi_key()), Some(Action::SetWifiEnabled(false)));
         assert_eq!(act(&state, airplane_key()), Some(Action::SetAirplane(true)));
         assert_eq!(
@@ -721,16 +736,8 @@ mod tests {
     }
 
     #[test]
-    fn nodes_that_open_a_step_are_drawn_and_inert_and_opens_answers_for_them() {
+    fn a_row_opens_its_card_or_its_password_step_and_the_enterprise_row_nothing() {
         let state = preview();
-        for key in [
-            row_key("neigh"),
-            hidden_key(),
-            more_key("home"),
-            more_key("cafe"),
-        ] {
-            assert_eq!(act(&state, key), None);
-        }
         assert_eq!(
             steps::opens(&state, row_key("neigh")),
             Some(SheetStep::Password {
@@ -739,18 +746,54 @@ mod tests {
             })
         );
         assert_eq!(steps::opens(&state, hidden_key()), Some(SheetStep::Hidden));
-        assert_eq!(
-            steps::opens(&state, more_key("home")),
-            Some(SheetStep::NetDetail(id("home")))
-        );
-        for key in [
-            more_key("neigh"),
-            more_key("vpn"),
-            row_key("lib"),
-            row_key("cafe"),
-        ] {
-            assert_eq!(steps::opens(&state, key), None);
+        for row in ["home", "wired", "vpn", "cafe", "lib"] {
+            assert_eq!(
+                steps::opens(&state, row_key(row)),
+                Some(SheetStep::NetDetail(id(row))),
+                "{row}"
+            );
         }
+        assert_eq!(steps::opens(&state, row_key("campus")), None);
+        assert_eq!(steps::opens(&state, row_key("nowhere")), None);
+        assert_eq!(steps::opens(&state, wifi_key()), None);
+    }
+
+    #[test]
+    fn a_saved_enterprise_row_opens_a_card_that_only_forgets_and_an_unsaved_wired_one_nothing() {
+        use NetSecurity::{Enterprise, Open};
+        use NetState::Disconnected;
+        let list = vec![
+            net(
+                "work",
+                NetKind::Wifi,
+                "Work",
+                Disconnected,
+                Enterprise,
+                true,
+                50,
+            ),
+            net(
+                "cable",
+                NetKind::Ethernet,
+                "Cable",
+                Disconnected,
+                Open,
+                false,
+                100,
+            ),
+        ];
+        let state = with(NetSection::new(true, false, list));
+        let step = SheetStep::NetDetail(id("work"));
+        assert_eq!(steps::opens(&state, row_key("work")), Some(step.clone()));
+        assert_eq!(
+            steps::DetailParts::of(&state, &step),
+            steps::DetailParts {
+                forget: true,
+                ..steps::DetailParts::default()
+            }
+        );
+        assert_eq!(steps::opens(&state, row_key("cable")), None);
+        assert!(!live(&page(&state, BIG)).contains(&row_key("cable")));
     }
 
     #[test]
@@ -831,9 +874,7 @@ mod tests {
                 wrong: true
             })
         );
-        // Until the Island opens the step (CEL-I-025) the row stays live:
-        // its click retries with the saved password.
-        assert_eq!(act(&state, row_key("cafe")), Some(Action::Join(id("cafe"))));
+        assert_eq!(act(&state, row_key("cafe")), None);
         assert!(shows(&page(&state, BIG), copy::FAIL_WRONG_SECRET));
         // The same for a saved password NetworkManager no longer holds.
         state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
@@ -850,9 +891,7 @@ mod tests {
                 wrong: false
             })
         );
-        assert_eq!(act(&state, row_key("cafe")), Some(Action::Join(id("cafe"))));
-        // An unsaved passphrase row has nothing to retry with: it is inert.
-        assert_eq!(act(&state, row_key("neigh")), None);
+        assert_eq!(act(&state, row_key("cafe")), None);
     }
 
     #[test]
@@ -877,8 +916,47 @@ mod tests {
         assert_eq!(live(&v), want);
     }
 
+    /// The card of `row` in the preview state, with the model the Island
+    /// builds for it.
+    fn card_of<'a>(
+        state: &ConnectivityState,
+        step: &'a SheetStep,
+        focus: steps::StepFocus,
+    ) -> steps::StepModel<'a> {
+        steps::StepModel {
+            step,
+            focus,
+            secret: celestina_ui::SecretFieldState::Empty,
+            name: "",
+            detail: steps::DetailParts::of(state, step),
+            device: steps::DeviceParts::default(),
+        }
+    }
+
+    fn card(state: &ConnectivityState, row: &str) -> View {
+        let step = SheetStep::NetDetail(id(row));
+        let model = card_of(state, &step, steps::StepFocus::Back);
+        steps::view(&Theme::dark(), state, &model).expect("a card")
+    }
+
+    fn primary_asks(state: &ConnectivityState, row: &str) -> Option<StepAsk> {
+        let step = SheetStep::NetDetail(id(row));
+        steps::ask_for(
+            &card_of(state, &step, steps::StepFocus::Back),
+            steps::primary_key(),
+        )
+    }
+
+    fn secondary_asks(state: &ConnectivityState, row: &str) -> Option<StepAsk> {
+        let step = SheetStep::NetDetail(id(row));
+        steps::ask_for(
+            &card_of(state, &step, steps::StepFocus::Back),
+            steps::secondary_key(),
+        )
+    }
+
     #[test]
-    fn the_detail_step_shows_the_link_and_offers_leaving_and_forgetting() {
+    fn a_connected_wifi_card_shows_its_facts_and_leaves_or_forgets() {
         let state = preview();
         let step = SheetStep::NetDetail(id("home"));
         let v = page_with(&state, BIG, Some(&step));
@@ -896,18 +974,153 @@ mod tests {
         ] {
             assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
         }
+        assert!(!shows(&v, copy::STEP_CONNECT));
         let want: HashSet<Key> = [steps::primary_key(), steps::secondary_key()].into();
         assert_eq!(live(&v), want);
+        assert_eq!(
+            primary_asks(&state, "home"),
+            Some(StepAsk::Leave(id("home")))
+        );
+        assert_eq!(
+            secondary_asks(&state, "home"),
+            Some(StepAsk::Forget(id("home")))
+        );
     }
 
     #[test]
-    fn a_wired_detail_has_no_signal_and_no_forget() {
+    fn a_saved_wifi_card_joins_or_forgets_and_has_no_address() {
         let state = preview();
-        let step = SheetStep::NetDetail(id("wired"));
-        let v = page_with(&state, BIG, Some(&step));
+        let v = card(&state, "cafe");
+        for expected in [
+            copy::NET_SAVED,
+            copy::NET_PASSPHRASE,
+            copy::STEP_SIGNAL_GOOD,
+            copy::STEP_CONNECT,
+            copy::STEP_FORGET,
+        ] {
+            assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
+        }
+        assert!(!shows(&v, copy::STEP_DETAIL_ADDRESS));
+        assert!(!shows(&v, copy::STEP_DISCONNECT));
+        assert_eq!(
+            primary_asks(&state, "cafe"),
+            Some(StepAsk::Join(id("cafe")))
+        );
+        assert_eq!(
+            secondary_asks(&state, "cafe"),
+            Some(StepAsk::Forget(id("cafe")))
+        );
+    }
+
+    #[test]
+    fn an_open_unsaved_wifi_card_warns_and_only_joins() {
+        let state = preview();
+        let v = card(&state, "lib");
+        for expected in [
+            copy::STEP_STATE_IN_RANGE,
+            copy::STEP_OPEN_WARNING,
+            copy::STEP_SIGNAL_FAIR,
+            copy::STEP_CONNECT,
+        ] {
+            assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
+        }
+        assert!(!shows(&v, copy::STEP_FORGET));
+        assert_eq!(live(&v), [steps::primary_key()].into());
+        assert_eq!(primary_asks(&state, "lib"), Some(StepAsk::Join(id("lib"))));
+        assert_eq!(secondary_asks(&state, "lib"), None);
+    }
+
+    #[test]
+    fn a_wired_card_has_no_signal_and_no_forget() {
+        let state = preview();
+        let v = card(&state, "wired");
         assert!(!shows(&v, copy::STEP_DETAIL_SIGNAL));
+        assert!(!shows(&v, copy::STEP_DETAIL_SECURITY));
         assert!(!shows(&v, copy::STEP_FORGET));
         assert!(shows(&v, copy::STEP_DISCONNECT));
+        assert!(shows(&v, copy::STEP_DETAIL_ADDRESS));
+        assert_eq!(
+            primary_asks(&state, "wired"),
+            Some(StepAsk::Leave(id("wired")))
+        );
+        assert_eq!(secondary_asks(&state, "wired"), None);
+        // A saved wired link that is down offers to connect.
+        let list = vec![net(
+            "cable",
+            NetKind::Ethernet,
+            "Cable",
+            NetState::Disconnected,
+            NetSecurity::Open,
+            true,
+            100,
+        )];
+        let down = with(NetSection::new(true, false, list));
+        assert_eq!(
+            primary_asks(&down, "cable"),
+            Some(StepAsk::Join(id("cable")))
+        );
+        assert_eq!(secondary_asks(&down, "cable"), None);
+    }
+
+    #[test]
+    fn a_vpn_card_switches_it_and_forgets_it_only_when_the_domain_allows() {
+        let state = preview();
+        let v = card(&state, "vpn");
+        for expected in [
+            copy::NET_DISCONNECTED_VPN,
+            copy::STEP_DETAIL_TYPE,
+            copy::NET_VPN,
+            copy::STEP_CONNECT,
+            copy::STEP_FORGET_VPN,
+        ] {
+            assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
+        }
+        assert!(!shows(&v, copy::STEP_DETAIL_SIGNAL));
+        assert_eq!(
+            primary_asks(&state, "vpn"),
+            Some(StepAsk::SetVpn(id("vpn"), true))
+        );
+        assert_eq!(
+            secondary_asks(&state, "vpn"),
+            Some(StepAsk::Forget(id("vpn")))
+        );
+        let mut list = rows();
+        list[2] = net(
+            "vpn",
+            NetKind::Vpn,
+            "Office VPN",
+            NetState::Connected,
+            NetSecurity::Open,
+            false,
+            100,
+        );
+        let on = with(NetSection::new(true, false, list));
+        let v = card(&on, "vpn");
+        assert!(shows(&v, copy::NET_CONNECTED));
+        assert!(shows(&v, copy::STEP_DISCONNECT));
+        assert!(
+            !shows(&v, copy::STEP_FORGET_VPN),
+            "an unsaved VPN: no forget"
+        );
+        assert_eq!(
+            primary_asks(&on, "vpn"),
+            Some(StepAsk::SetVpn(id("vpn"), false))
+        );
+        assert_eq!(secondary_asks(&on, "vpn"), None);
+    }
+
+    #[test]
+    fn a_vpn_row_has_no_switch_and_says_its_state() {
+        let state = preview();
+        let v = page(&state, BIG);
+        assert!(find(&v, Key::named("net:vpn:switch")).is_none());
+        let word = find(&v, Key::named("net:vpn:state")).expect("the state word");
+        assert!(matches!(
+            &word.kind,
+            ViewKind::Text { text, .. } if text == copy::NET_DISCONNECTED_VPN
+        ));
+        assert!(live(&v).contains(&row_key("vpn")));
+        assert_eq!(act(&state, row_key("vpn")), None);
     }
 
     #[test]
@@ -975,33 +1188,6 @@ mod tests {
         assert!(!shows(&v, copy::NET_HIDDEN));
         assert_eq!(act(&state, wifi_key()), Some(Action::SetWifiEnabled(true)));
         assert_eq!(steps::opens(&state, hidden_key()), None);
-    }
-
-    #[test]
-    fn a_vpn_rows_trailing_is_a_switch_that_asks_to_switch_it() {
-        let state = preview();
-        let v = page(&state, BIG);
-        let switch = find(&v, Key::named("net:vpn:switch")).expect("a switch");
-        assert!(switch.children.len() == 1, "the knob");
-        assert_eq!(
-            act(&state, row_key("vpn")),
-            Some(Action::SetVpn(id("vpn"), true))
-        );
-        let mut list = rows();
-        list[2] = net(
-            "vpn",
-            NetKind::Vpn,
-            "Office VPN",
-            NetState::Connected,
-            NetSecurity::Open,
-            true,
-            100,
-        );
-        let state = with(NetSection::new(true, false, list));
-        assert_eq!(
-            act(&state, row_key("vpn")),
-            Some(Action::SetVpn(id("vpn"), false))
-        );
     }
 
     #[test]
@@ -1205,12 +1391,50 @@ mod tests {
     fn a_detail_walks_and_answers_only_for_the_buttons_it_draws() {
         let state = preview();
         let theme = Theme::dark();
-        // An active saved Wi-Fi, a saved one that is not active, a wired link.
-        for (row, leave, forget) in [
-            ("home", true, true),
-            ("cafe", false, true),
-            ("wired", true, false),
+        // An active saved Wi-Fi, a saved one that is not active, an open
+        // unsaved one, a wired link, a VPN that is off.
+        for (row, parts) in [
+            (
+                "home",
+                steps::DetailParts {
+                    leave: true,
+                    forget: true,
+                    ..steps::DetailParts::default()
+                },
+            ),
+            (
+                "cafe",
+                steps::DetailParts {
+                    join: true,
+                    forget: true,
+                    ..steps::DetailParts::default()
+                },
+            ),
+            (
+                "lib",
+                steps::DetailParts {
+                    join: true,
+                    ..steps::DetailParts::default()
+                },
+            ),
+            (
+                "wired",
+                steps::DetailParts {
+                    leave: true,
+                    ..steps::DetailParts::default()
+                },
+            ),
+            (
+                "vpn",
+                steps::DetailParts {
+                    vpn: Some(false),
+                    forget: true,
+                    ..steps::DetailParts::default()
+                },
+            ),
         ] {
+            let primary = parts.leave || parts.join || parts.vpn.is_some();
+            let forget = parts.forget;
             let step = SheetStep::NetDetail(id(row));
             let model = steps::StepModel {
                 step: &step,
@@ -1220,13 +1444,13 @@ mod tests {
                 detail: steps::DetailParts::of(&state, &step),
                 device: steps::DeviceParts::default(),
             };
-            assert_eq!(model.detail, steps::DetailParts { leave, forget }, "{row}");
+            assert_eq!(model.detail, parts, "{row}");
             let drawn = live(&steps::view(&theme, &state, &model).expect("view"));
-            assert_eq!(drawn.contains(&steps::primary_key()), leave, "{row}");
+            assert_eq!(drawn.contains(&steps::primary_key()), primary, "{row}");
             assert_eq!(drawn.contains(&steps::secondary_key()), forget, "{row}");
             assert_eq!(
-                steps::ask_for(&model, steps::primary_key()),
-                leave.then(|| StepAsk::Leave(id(row))),
+                steps::ask_for(&model, steps::primary_key()).is_some(),
+                primary,
                 "{row}"
             );
             assert_eq!(
@@ -1305,6 +1529,48 @@ mod tests {
         }
     }
 
+    /// The domain action a card's answer would send; `None` for an answer
+    /// that sends none (back, submit).
+    fn sent_by(ask: StepAsk) -> Option<Action> {
+        match ask {
+            StepAsk::Leave(row) => Some(Action::Leave(row)),
+            StepAsk::Forget(row) => Some(Action::Forget(row)),
+            StepAsk::Join(row) => Some(Action::Join(row)),
+            StepAsk::SetVpn(row, on) => Some(Action::SetVpn(row, on)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn every_button_a_card_draws_passes_the_domains_validation() {
+        let state = preview();
+        let mut checked = 0;
+        for row in ["home", "wired", "vpn", "cafe", "lib"] {
+            for ask in [primary_asks(&state, row), secondary_asks(&state, row)]
+                .into_iter()
+                .flatten()
+            {
+                let action = sent_by(ask).expect("a card button sends an action");
+                assert!(validate(&action, &state.inventory()).is_ok(), "{action:?}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 8);
+    }
+
+    #[test]
+    fn a_card_the_domain_no_longer_takes_draws_no_button() {
+        // The same rows with Wi-Fi off: a join is refused, a leave is not.
+        let state = with(NetSection::new(false, false, rows()));
+        assert_eq!(primary_asks(&state, "cafe"), None);
+        assert_eq!(primary_asks(&state, "lib"), None);
+        assert_eq!(
+            primary_asks(&state, "home"),
+            Some(StepAsk::Leave(id("home")))
+        );
+        assert!(!live(&card(&state, "lib")).contains(&steps::primary_key()));
+    }
+
     #[test]
     fn keys_are_unique() {
         // Every switch's knob shares one key under its own track.
@@ -1320,29 +1586,61 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_row_shows_it_and_stops_offering_its_action() {
+    fn a_pending_row_shows_it() {
         let mut state = preview();
         assert_eq!(state.begin(&Action::Join(id("lib"))), Ok(()));
         assert!(shows(&page(&state, BIG), copy::APPLYING));
         assert_eq!(act(&state, row_key("lib")), None);
-        assert_eq!(
-            act(&state, row_key("home")),
-            Some(Action::Leave(id("home")))
-        );
         assert_eq!(state.net_status(&id("lib")), RowStatus::Pending);
     }
 
     #[test]
-    fn a_pending_saved_row_keeps_its_chevron() {
+    fn a_pending_row_opens_nothing_and_its_line_is_inert() {
         let mut state = preview();
-        assert_eq!(state.begin(&Action::Join(id("cafe"))), Ok(()));
-        let v = page(&state, BIG);
-        assert!(shows(&v, copy::APPLYING));
-        assert!(find(&v, more_key("cafe")).is_some());
+        // A saved row and an unsaved protected one.
+        for row in ["cafe", "lib"] {
+            assert_eq!(state.begin(&Action::Join(id(row))), Ok(()));
+            let v = page(&state, BIG);
+            assert!(shows(&v, copy::APPLYING));
+            assert!(!live(&v).contains(&row_key(row)), "{row} is inert");
+            assert_eq!(steps::opens(&state, row_key(row)), None, "{row}");
+        }
     }
 
     #[test]
-    fn a_failure_is_a_sentence_by_kind_under_its_row_and_the_row_stays_usable() {
+    fn an_open_step_of_a_row_that_turns_pending_asks_nothing() {
+        let mut state = preview();
+        let card = SheetStep::NetDetail(id("cafe"));
+        let password = SheetStep::Password {
+            row: id("lib"),
+            wrong: false,
+        };
+        let asks = |state: &ConnectivityState, step: &SheetStep, secret| {
+            let model = steps::StepModel {
+                step,
+                focus: steps::StepFocus::Primary,
+                secret,
+                name: "",
+                detail: steps::DetailParts::of(state, step),
+                device: steps::DeviceParts::default(),
+            };
+            [steps::primary_key(), steps::secondary_key()].map(|key| steps::ask_for(&model, key))
+        };
+        let typed = celestina_ui::SecretFieldState::HasContent;
+        assert_ne!(asks(&state, &card, typed), [None, None]);
+        assert_ne!(asks(&state, &password, typed)[0], None);
+        assert_eq!(state.begin(&Action::Join(id("cafe"))), Ok(()));
+        assert_eq!(state.begin(&Action::Join(id("lib"))), Ok(()));
+        assert_eq!(
+            steps::DetailParts::of(&state, &card),
+            steps::DetailParts::default()
+        );
+        assert_eq!(asks(&state, &card, typed), [None, None]);
+        assert_eq!(asks(&state, &password, typed)[0], None);
+    }
+
+    #[test]
+    fn a_failure_is_a_sentence_by_kind_under_its_row_and_the_row_still_opens_its_card() {
         let mut state = preview();
         state.apply(&ConnectivityEvent::Resolved(Resolution::Failed(
             Expected::NetActive {
@@ -1354,7 +1652,11 @@ mod tests {
         let v = page(&state, BIG);
         assert!(shows(&v, copy::FAIL_TIMEOUT));
         assert!(texts(&v).iter().all(|t| !t.contains("Resolution")));
-        assert_eq!(act(&state, row_key("lib")), Some(Action::Join(id("lib"))));
+        assert!(live(&v).contains(&row_key("lib")));
+        assert_eq!(
+            steps::opens(&state, row_key("lib")),
+            Some(SheetStep::NetDetail(id("lib")))
+        );
     }
 
     #[test]

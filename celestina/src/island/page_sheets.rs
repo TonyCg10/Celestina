@@ -10,14 +10,21 @@
 use std::time::Instant;
 
 use celestina_paint::Role;
-use celestina_shell::connectivity::Action;
+use celestina_shell::connectivity::{validate, Action, Failure, Section};
 use celestina_ui::{Interaction, Key, Tree, View};
+use celestina_wayland::InputEvent;
 
 use super::{
-    clock, pages::tabs, view, Island, IslandAction, Measure, PageCx, XKB_KEY_DELETE,
-    XKB_KEY_KP_DELETE,
+    clock,
+    pages::{
+        steps::{self, SheetStep, StepAsk},
+        tabs,
+    },
+    step_state::{CarriedJoin, StepKey, StepState},
+    view, Island, IslandAction, Measure, PageCx, XKB_KEY_DELETE, XKB_KEY_KP_DELETE,
 };
 use crate::{
+    connectivity::state::RowStatus,
     copy,
     island::pages::{
         activity, bluetooth as bluetooth_page, clock as clock_page, media as media_page,
@@ -59,8 +66,21 @@ impl Island {
             connectivity: &self.connectivity,
             phone: &self.phone,
             media: &self.media,
-            step: None,
+            step: self.shown_step().map(|open| open.model(&self.connectivity)),
         }
+    }
+
+    /// The open step, while the page it belongs to is the one shown.
+    fn shown_step(&self) -> Option<&StepState> {
+        let shown = self.page_shown();
+        self.step.as_ref().filter(|open| shown == Some(open.page()))
+    }
+
+    /// The title of the step `page` shows instead of its list, if it shows
+    /// one: what the sheet's subtitle and the Island's title row say then.
+    pub(super) fn step_title(&self, page: PageId) -> Option<String> {
+        let open = self.shown_step().filter(|open| open.page() == page)?;
+        steps::title(&self.connectivity, open.step())
     }
 
     /// The page on screen (or growing): the Island's, else the open page
@@ -187,14 +207,16 @@ impl Island {
             return own;
         }
         let shown = page_view(page);
-        let face = self.sheet_face(piece, page);
-        let body = view::page_sheet(
-            &self.theme,
-            &face,
-            shown.title(),
-            shown.view(&self.sheet_cx(page)),
-            content,
-        );
+        let content_view = shown.view(&self.sheet_cx(page));
+        let body = match self.step_title(page) {
+            // A step: the back control and the step's title, as the
+            // approved preview draws it (no face, no overflow button).
+            Some(title) => view::page_sheet_step(&self.theme, &title, content_view, content),
+            None => {
+                let face = self.sheet_face(piece, page);
+                view::page_sheet(&self.theme, &face, shown.title(), content_view, content)
+            }
+        };
         (body, view::page_sheet_size(&self.theme, content))
     }
 
@@ -258,8 +280,9 @@ impl Island {
 
     /// What a page keeps while it is shown, given up when it is not: the
     /// month the Clock page moved to, a clear awaiting its confirmation, the
-    /// Delete key held.
+    /// Delete key held, an open step and what was typed into it.
     pub(super) fn forget_page_state(&mut self) {
+        self.forget_step();
         if self.month_offset != 0 {
             self.month_offset = 0;
             self.stale = true;
@@ -479,6 +502,11 @@ impl Island {
                 return handled;
             }
         }
+        // Before any connectivity action: a node that opens a step, or a
+        // node of the open one, never sends the row's own action.
+        if let Some(handled) = self.step_activate(page, key) {
+            return handled;
+        }
         if let Some(step) = clock_page::month_step(key) {
             let offset = step.apply(self.month_offset);
             if offset != self.month_offset {
@@ -570,5 +598,217 @@ impl Island {
             self.state.max_page_size(),
             key,
         )
+    }
+
+    // ---- steps (CEL-I-025) ----------------------------------------------------
+
+    /// Shows `step` on `page` instead of its list, with nothing typed and
+    /// the keyboard on its first part.
+    fn open_step(&mut self, page: PageId, step: SheetStep) {
+        self.forget_step();
+        self.step = Some(StepState::opened(page, step, &self.connectivity));
+        self.stale = true;
+    }
+
+    /// Leaves the open step, by whatever path: the secret is wiped and the
+    /// typed value emptied before the step is dropped. Whether one was open.
+    pub(super) fn leave_step(&mut self) -> bool {
+        let Some(mut open) = self.step.take() else {
+            return false;
+        };
+        open.wipe();
+        self.stale = true;
+        true
+    }
+
+    /// The page the step belongs to is going, or another step takes its
+    /// place: the step is left and the join it may have sent is no longer
+    /// followed.
+    pub(super) fn forget_step(&mut self) {
+        self.leave_step();
+        self.join_sent = None;
+    }
+
+    /// Back to the list, with the keyboard on the row that opened the step.
+    fn step_back(&mut self) {
+        let opener = self.step.as_ref().map(|open| match open.row() {
+            Some(row) => network_page::row_key(row.as_str()),
+            None => network_page::hidden_key(),
+        });
+        if self.leave_step() {
+            self.pending_focus = opener;
+        }
+    }
+
+    /// One input event while a step may be open. `Ok` when the step took it
+    /// (with what it asked of the app); `Err` hands the event back, for the
+    /// page or the sheet to route as ever.
+    ///
+    /// The step takes every event that can carry typed text (keys, their
+    /// repeats, the input method's text and a paste) and nothing else: the
+    /// pointer goes on to the trees, whose clicks come back through
+    /// [`Island::step_activate`]. The keyboard leaving wipes the step here
+    /// and then closes what shows it, as it always did. Both key paths (the
+    /// Island's page and a page sheet) pass here first.
+    pub(super) fn step_input(&mut self, ev: InputEvent) -> Result<Vec<IslandAction>, InputEvent> {
+        let Some(open) = self.step.as_ref() else {
+            return Err(ev);
+        };
+        // A step never outlives its page, whatever path forgot it.
+        if self.page_shown() != Some(open.page()) {
+            self.forget_step();
+            return Err(ev);
+        }
+        match ev {
+            InputEvent::FocusLost => {
+                self.forget_step();
+                Err(InputEvent::FocusLost)
+            }
+            ev @ (InputEvent::Key { .. }
+            | InputEvent::KeyRepeat { .. }
+            | InputEvent::Preedit { .. }
+            | InputEvent::CommitText(_)
+            | InputEvent::Paste(_)) => {
+                let outcome = match self.step.as_mut() {
+                    Some(open) => open.key(ev, &self.connectivity),
+                    None => StepKey::Nothing,
+                };
+                Ok(match outcome {
+                    StepKey::Nothing => Vec::new(),
+                    StepKey::Redraw => {
+                        self.stale = true;
+                        Vec::new()
+                    }
+                    StepKey::Ask(ask) => self.run_ask(ask).into_iter().collect(),
+                })
+            }
+            other => Err(other),
+        }
+    }
+
+    /// What a click or Enter on the node `key` of `page` does about steps:
+    /// `None` for a node that is no step's business, else the action it asks
+    /// of the app (itself `None` when the Island handles it alone).
+    ///
+    /// While a step is open every node of the page is the step's: a field
+    /// takes the keyboard, a button asks what [`steps::ask_for`] answers.
+    /// On the list, a node [`steps::opens`] answers for opens that step, and
+    /// the captive-portal notice's control asks for its page.
+    fn step_activate(&mut self, page: PageId, key: Key) -> Option<Option<IslandAction>> {
+        if self.page_shown() != Some(page) {
+            return None;
+        }
+        if self.step.as_ref().is_some_and(|open| open.page() == page) {
+            let field = [0, 1].into_iter().find(|&n| steps::field_key(n) == key);
+            let ask = match (self.step.as_mut(), field) {
+                (Some(open), Some(n)) => {
+                    self.stale |= open.focus_field(n);
+                    None
+                }
+                (Some(open), None) => steps::ask_for(&open.model(&self.connectivity), key),
+                (None, _) => None,
+            };
+            return Some(ask.and_then(|ask| self.run_ask(ask)));
+        }
+        if page != PageId::NETWORK {
+            return None;
+        }
+        if let Some(step) = steps::opens(&self.connectivity, key) {
+            self.open_step(page, step);
+            return Some(None);
+        }
+        let portal = network_page::opens_portal(
+            &self.connectivity,
+            &self.theme,
+            self.state.max_page_size(),
+            key,
+        );
+        portal.then_some(Some(IslandAction::OpenPortal))
+    }
+
+    /// Does what the open step asked: goes back, sends the join with the
+    /// secret moved into it, or sends a card's action. Every one of them
+    /// returns to the list.
+    fn run_ask(&mut self, ask: StepAsk) -> Option<IslandAction> {
+        let action = match ask {
+            StepAsk::Back => {
+                self.step_back();
+                return None;
+            }
+            StepAsk::Submit => {
+                let (target, secret) = self.step.as_mut()?.take_join()?;
+                let row = self.step.as_ref().and_then(StepState::row).cloned();
+                self.step_back();
+                self.join_sent = row;
+                return Some(IslandAction::SecretJoin(CarriedJoin::new(target, secret)));
+            }
+            StepAsk::Join(row) => {
+                self.step_back();
+                self.join_sent = Some(row.clone());
+                return Some(IslandAction::Connectivity(Action::Join(row)));
+            }
+            StepAsk::Leave(row) => Action::Leave(row),
+            StepAsk::Forget(row) => Action::Forget(row),
+            StepAsk::SetVpn(row, on) => Action::SetVpn(row, on),
+            // The Bluetooth steps' asks: wired by the Bluetooth assembly.
+            StepAsk::Connect(_)
+            | StepAsk::Pair(_)
+            | StepAsk::Disconnect(_)
+            | StepAsk::ForgetDevice(_)
+            | StepAsk::Yes
+            | StepAsk::No => return None,
+        };
+        self.step_back();
+        Some(IslandAction::Connectivity(action))
+    }
+
+    /// The connectivity state changed under the step: a step whose row
+    /// vanished goes back to the list, and a row whose join this Island sent
+    /// and whose password was refused opens its password step again, with
+    /// the reason, while its page is still shown.
+    pub(super) fn follow_connectivity(&mut self) {
+        let gone = self.step.as_ref().is_some_and(|open| {
+            let model = open.model(&self.connectivity);
+            steps::title(&self.connectivity, open.step()).is_none()
+                || steps::view(&self.theme, &self.connectivity, &model).is_none()
+        });
+        if gone {
+            self.leave_step();
+        }
+        let Some(row) = self.join_sent.clone() else {
+            return;
+        };
+        let RowStatus::Failed(failure) = self.connectivity.net_status(&row) else {
+            return;
+        };
+        // Settled: whatever the failure, the join is followed no longer.
+        self.join_sent = None;
+        let shown = self.page_shown() == Some(PageId::NETWORK);
+        if failure != Failure::WrongSecret || !shown || self.step.is_some() {
+            return;
+        }
+        let key = network_page::row_key(row.as_str());
+        if let Some(step @ SheetStep::Password { wrong: true, .. }) =
+            steps::opens(&self.connectivity, key)
+        {
+            self.open_step(PageId::NETWORK, step);
+        }
+    }
+
+    /// What opening the Network page asks of the app, once per opening: a
+    /// scan, when the domain would take one now (Wi-Fi on). The Island's
+    /// input hands it out with its other actions; the app asks after a
+    /// command or a frame opened the page, which have no other way to say
+    /// it.
+    pub fn take_opening(&mut self) -> Option<IslandAction> {
+        let shown = self.page_shown() == Some(PageId::NETWORK);
+        let seen = std::mem::replace(&mut self.network_seen, shown);
+        if !shown || seen {
+            return None;
+        }
+        let scan = Action::Scan(Section::Network);
+        validate(&scan, &self.connectivity.inventory())
+            .is_ok()
+            .then_some(IslandAction::Connectivity(scan))
     }
 }

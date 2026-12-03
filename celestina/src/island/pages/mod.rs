@@ -151,9 +151,10 @@ pub struct PageCx<'a> {
     pub phone: &'a celestina_shell::phone::PhoneState,
     /// The players and the one shown (CEL-2-D).
     pub media: &'a media::MediaState,
-    /// The step a connectivity sheet shows instead of its list; `None`
-    /// shows the list.
-    pub step: Option<&'a steps::SheetStep>,
+    /// The step a connectivity page shows instead of its list, as the Island
+    /// holds it (which step, the part that has the keyboard, what its
+    /// fields show; never the secret); `None` shows the list.
+    pub step: Option<steps::StepModel<'a>>,
 }
 
 /// One of the Island's pages.

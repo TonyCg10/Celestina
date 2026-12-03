@@ -10,6 +10,12 @@
 //! The same is asked of the one other type a `SecretJoin` is put in, the
 //! network lane's queue item (`Request` in `src/connectivity/network.rs`).
 //!
+//! The Island holds the typed secret while a step is open and carries the
+//! join to the app (`src/island/step_state.rs`, CEL-I-025). That file is
+//! scanned with the same list, less the three needles a hand-written debug
+//! output needs: its two outputs are pinned instead, by count and by what
+//! they print.
+//!
 //! What a text scan cannot see is code elsewhere that takes the borrowed
 //! password and keeps it; the lane's review covers that (ADR 0029,
 //! Consequences).
@@ -136,6 +142,80 @@ fn asserted_absent(text: &str, ty: &str) -> Option<String> {
     let opening = ["assert_not_", "impl!(", ty, ":"].concat();
     let rest = packed.split_once(&opening)?.1;
     Some(rest.split_once(");")?.0.to_owned())
+}
+
+/// The needles the Island's step module may hold: a debug output written by
+/// hand, which the Island's own derive asks of every field.
+const HAND_WRITTEN_DEBUG: &[(&str, &str)] =
+    &[("impl std::", "fmt"), ("Debug", " for"), ("fmt", "::")];
+
+#[test]
+fn the_islands_step_module_cannot_print_copy_or_log_what_is_typed() {
+    let text = source("src/island/step_state.rs");
+    assert!(text.contains("pub(super) struct StepState {"));
+    assert!(text.contains("pub struct CarriedJoin(SecretJoin);"));
+    let found: Vec<&str> = FORBIDDEN
+        .iter()
+        .filter(|(head, tail, _)| !HAND_WRITTEN_DEBUG.contains(&(*head, *tail)))
+        .filter(|(head, tail, _)| text.contains(&[*head, *tail].concat()))
+        .map(|(_, _, why)| *why)
+        .collect();
+    assert_eq!(found, Vec::<&str>::new());
+    assert!(text.contains("#![forbid(unsafe_code)]"));
+    // Neither type carries an attribute, so neither derives anything.
+    for item in [
+        "pub(super) struct StepState {",
+        "pub struct CarriedJoin(SecretJoin);",
+    ] {
+        let attributes = attributes_of(&text, item).unwrap_or_default();
+        assert!(
+            attributes.iter().all(|line| !line.starts_with("#[")),
+            "{item} carries an attribute: {attributes:?}"
+        );
+    }
+    // Two debug outputs, written by hand: the step's names no typed field,
+    // and the carried join's is two dots.
+    assert_eq!(text.matches(&["Debug", " for "].concat()).count(), 2);
+    for field in [
+        "\"secret\"",
+        "\"typed\"",
+        "\"step\"",
+        "&self.secret)",
+        "&self.typed)",
+        "&self.0",
+    ] {
+        assert!(
+            !text.contains(&[".field(", field].concat()),
+            "{field} is printed"
+        );
+        assert!(
+            !text.contains(&[", ", field].concat()),
+            "{field} is printed"
+        );
+    }
+    assert!(text.contains("f.write_str(\"..\")"));
+    // The secret leaves in one statement that puts a fresh buffer in its
+    // place.
+    let moves = text
+        .matches("std::mem::replace(&mut self.secret, Secret::new())")
+        .count();
+    assert_eq!(moves, 1, "the secret is moved out once, in one function");
+}
+
+/// The action that carries the join is never copied: its enum derives no
+/// copy.
+#[test]
+fn the_islands_action_cannot_be_copied() {
+    let text = source("src/island/mod.rs");
+    let attributes = attributes_of(&text, "pub enum IslandAction {")
+        .unwrap_or_else(|| panic!("the Island declares its actions"));
+    assert!(attributes.iter().any(|line| line.starts_with("#[")));
+    for line in attributes {
+        assert!(
+            !line.starts_with("#[") || !line.contains("Clone"),
+            "the Island's action can be copied: {line}"
+        );
+    }
 }
 
 /// A text scan sees one file. An implementation written in another module

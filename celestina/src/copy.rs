@@ -750,10 +750,6 @@ pub const EDITOR_BLUETOOTH_MISSING: &str = "blueman-manager no está instalado";
 /// ("Applying...").
 pub const APPLYING: &str = "Aplicando…";
 
-/// A row's state while it needs nothing from the shell and the person
-/// configures it elsewhere ("Configured in nm-applet").
-pub const NET_CONFIGURE_ELSEWHERE: &str = "Se configura en nm-applet";
-
 /// The Wi-Fi switch's label ("Wi-Fi").
 pub const NET_WIFI: &str = "Wi-Fi";
 
@@ -778,6 +774,9 @@ pub const NET_UNNAMED: &str = "Red sin nombre";
 
 /// A network row's state while it is active ("Connected").
 pub const NET_CONNECTED: &str = "Conectada";
+
+/// A VPN row's state while it is off ("Disconnected").
+pub const NET_DISCONNECTED_VPN: &str = "Desconectada";
 
 /// A network row's state while it activates ("Connecting...").
 pub const NET_CONNECTING: &str = "Conectando…";
@@ -889,6 +888,20 @@ pub const STEP_DISCONNECT: &str = "Desconectar";
 /// The detail step's control that deletes the saved profile ("Forget
 /// network").
 pub const STEP_FORGET: &str = "Olvidar red";
+
+/// The detail step's state of an unsaved Wi-Fi network in range ("In
+/// range").
+pub const STEP_STATE_IN_RANGE: &str = "Al alcance";
+
+/// The detail step's security line of an open network: it says the traffic
+/// can be read ("Open: what you send can be read").
+pub const STEP_OPEN_WARNING: &str = "Abierta: lo que envíes se puede leer";
+
+/// The detail step's control that deletes a VPN's saved profile ("Forget").
+pub const STEP_FORGET_VPN: &str = "Olvidar";
+
+/// The detail step's line for the kind of connection ("Type").
+pub const STEP_DETAIL_TYPE: &str = "Tipo";
 
 /// The detail step's line for the link's state ("State").
 pub const STEP_DETAIL_STATE: &str = "Estado";
@@ -1123,8 +1136,8 @@ pub const PROFILE_DEGRADED_OTHER: &str = "Rendimiento limitado";
 pub const FAIL_TIMEOUT: &str = "No hubo respuesta a tiempo";
 
 /// The saved network needs credentials the system does not hold
-/// ("Credentials are missing: configured in nm-applet").
-pub const FAIL_NEEDS_SECRET: &str = "Faltan las credenciales: se configuran en nm-applet";
+/// ("The credentials are missing"); a VPN row shows it too.
+pub const FAIL_NEEDS_SECRET: &str = "Faltan las credenciales";
 
 /// The network refused the password that was sent ("The password is not
 /// right").
@@ -1155,16 +1168,17 @@ pub const REFUSED_NO_INVENTORY: &str = "Todavía no hay datos del servicio";
 /// The row is gone ("It is no longer available").
 pub const REFUSED_UNKNOWN: &str = "Ya no está disponible";
 
-/// The network has no saved profile ("It has no saved profile: configured in
-/// nm-applet").
-pub const REFUSED_NOT_KNOWN: &str = "No tiene perfil guardado: se configura en nm-applet";
+/// The network has no saved profile ("It has no saved profile: set it up in
+/// advanced settings").
+pub const REFUSED_NOT_KNOWN: &str = "No tiene perfil guardado: se configura en ajustes avanzados";
 
-/// A VPN ("VPNs are managed in nm-applet").
-pub const REFUSED_KIND: &str = "Las VPN se gestionan en nm-applet";
+/// The action does not fit this kind of connection ("This connection does
+/// not allow that").
+pub const REFUSED_KIND: &str = "Esta conexión no lo permite";
 
-/// An enterprise or WEP network ("It needs credentials: configured in
-/// nm-applet").
-pub const REFUSED_SECRET_CLASS: &str = "Necesita credenciales: se configura en nm-applet";
+/// An enterprise or WEP network ("It needs credentials: set it up in
+/// advanced settings").
+pub const REFUSED_SECRET_CLASS: &str = "Necesita credenciales: se configura en ajustes avanzados";
 
 /// Leaving a network that is not active ("It is not connected").
 pub const REFUSED_NOT_ACTIVE: &str = "No está conectada";

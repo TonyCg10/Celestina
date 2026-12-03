@@ -1,0 +1,55 @@
+# CEL-I-025 exact change inventory
+
+Base revision	5b1d5fb027b0364f7119a3d84a6f31d75aa3792e
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-025-network-assembly.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-025.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/bluetooth.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/rows.rs
+Pathspec	celestina/src/island/pages/steps.rs
+Pathspec	celestina/src/island/step_state.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/island/tests/notice_card.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/pieces/network.rs
+Pathspec	celestina/src/sheet/subtitle.rs
+Pathspec	celestina/tests/connectivity_secret_guard.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	74ca876b5b706bd47a8f34d1f332899b620ba7f4fbadababc24038e304d8a803	celestina/Cargo.lock
+1	1	c9f66b7c33c0e91b3912afa104b2d08b778e5e8fbbe4fbd948320111abaf11cd	celestina/Cargo.toml
+28	0	12f279e3c982cc730b422f9bd74be11504af1140a5898f5f6702c37d684f3207	celestina/VALIDATION.md
+102	0	fd712293be6efe90aea580fe463477877a219f342ae8a7893cdab143149411fb	celestina/docs/evidence/2026-12-03-cel-i-025-network-assembly.md
+55	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-025.numstat.tsv
+1	0	d0b33054da64bbb779ecf588dd15ddbad0f520a78df8d63fc6a2ab821dc86986	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+119	0	01190a1195c9b6235043f0aecf2d7a241883a6bafbbc0fafd5039ce191b997b9	celestina/src/app.rs
+28	14	ef705c3e6371461c12bd56a8f5907db8e3b891e2eea4e3c31021115ff5faa2ed	celestina/src/copy.rs
+111	34	8972b4ff082254b35fe2d6ac55442d70fc694b8242c096be2e3c770b467d464a	celestina/src/island/mod.rs
+253	13	4a632dde002a5ea90efe64c4082e70faf5a8d00cddc25f90857838f5a7493d0e	celestina/src/island/page_sheets.rs
+11	2	db1d484e6e9f526b0a9a46d81409e2ef4d52014262a9eb6019199a0a56e4dd9e	celestina/src/island/pages/bluetooth.rs
+4	3	4b0fa5270da55a84b818ed169b1dd3b792557950bd6d552d0e4c30e086161573	celestina/src/island/pages/mod.rs
+472	170	23691a9dc0b4154201576fa4a023ad23878be614511d2ca0573c5b57773da060	celestina/src/island/pages/network.rs
+4	32	d888b95a8eaf06292d85584e79670ee9677b08ee789ad6d18dc7ab7c09b50f0e	celestina/src/island/pages/rows.rs
+206	83	2dc5f2e7a3eb0cda73735fb37a948ad440e9030878182bfd0f9e7c0155db29c8	celestina/src/island/pages/steps.rs
+390	0	902f5aba536e9d6b1b538ccf6225631c1b2f8998b449007029507d3d8977591e	celestina/src/island/step_state.rs
+888	0	12fe99af7cc579cb154ee8d5b89e3c93dd821b72c79cdf3dcc054b6ebbc0fcba	celestina/src/island/tests/network_steps.rs
+4	1	17b9b3b7bdfda7b7244af36e33896494eda86b834f3c299825a9db0cb2528d02	celestina/src/island/tests/notice_card.rs
+9	8	4cf9e10ad365307ea49e35d450bc2436add7fc6c7ec8741019c7e04ef57baabf	celestina/src/island/tests/page_sheets.rs
+56	6	1976d29eab7fccc8012b5a9d7a6bac3ad8b8b733867b5018afdbf06c0b2288f2	celestina/src/island/view.rs
+78	2	7fc054f3dede5c2933be0ba0ad74c807009a93d24fc2103dc0291d54e3939679	celestina/src/pieces/network.rs
+17	2	3dd62d8c999344061a2c199e9d2939eae918aec1002ca997ee25211ee21bb3cf	celestina/src/sheet/subtitle.rs
+80	0	47804708b736ca3f0968aed0042fbd693795682c087a16371874d5cf984bd2c5	celestina/tests/connectivity_secret_guard.rs
+1	0	f8f7ea5c7edbd9779cd2e883309aae84a1e9a4f32f7f9b0712d04aa626f25b5e	docs/version-history.tsv

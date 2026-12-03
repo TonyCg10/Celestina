@@ -173,17 +173,18 @@ fn a_row_of_a_page_sheet_asks_for_its_typed_action() {
     let (mut island, t0) = new_island();
     let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
     let cafe = network_page::row_key("cafe");
-    let join = IslandAction::Connectivity(Action::Join(connectivity_sample::id("cafe")));
-    // The pointer.
+    let card = Some(steps::SheetStep::NetDetail(connectivity_sample::id("cafe")));
+    // The pointer: a network row opens its card, it sends no action.
     let at = node_at(&island, cafe, t);
-    assert_eq!(
-        click_at(&mut island, at, BTN_LEFT, t),
-        std::slice::from_ref(&join)
-    );
+    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
     assert!(island.sheets.is_open(), "a row leaves the sheet open");
-    // The keyboard: the row takes the focus, Enter acts on it.
+    assert_eq!(island.step.as_ref().map(|open| open.step().clone()), card);
+    // The keyboard: the row takes the focus, Enter opens the card too.
+    let (mut island, t0) = new_island();
+    let t = open_page_sheet(&mut island, PageId::NETWORK, t0);
     tab_to(&mut island, cafe, t);
-    assert_eq!(feed(&mut island, press_key(ENTER_KEY), t), [join]);
+    assert!(feed(&mut island, press_key(ENTER_KEY), t).is_empty());
+    assert_eq!(island.step.as_ref().map(|open| open.step().clone()), card);
 
     let (mut island, t0) = new_island();
     let t = open_page_sheet(&mut island, PageId::BLUETOOTH, t0);

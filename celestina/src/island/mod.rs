@@ -25,6 +25,7 @@ mod page_sheets;
 pub mod pages;
 mod sheets;
 pub mod state;
+mod step_state;
 mod tray_card;
 pub(crate) mod tray_peek;
 pub mod view;
@@ -78,14 +79,20 @@ use pages::{
     clipboard as clipboard_page,
     media::MediaState,
     page_view, place as place_page,
+    steps::{self, StepFocus},
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
     HistoryRow, NameOwner, PageCx,
 };
 use state::{IslandState, BASE_SURFACE_H, SILHOUETTE_STEP, STRIP_W};
+pub use step_state::CarriedJoin;
+use step_state::StepState;
 use workspaces::{rows_for, Row};
 
 /// What the Island asks the app to do: talk to the compositor, open a menu.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Not `Clone`: one action can carry a secret ([`IslandAction::SecretJoin`]),
+/// which is moved and never copied.
+#[derive(Debug, PartialEq)]
 pub enum IslandAction {
     FocusWorkspace(u64),
     FocusWindow(u64),
@@ -141,6 +148,15 @@ pub enum IslandAction {
     /// against its state and only then hands it to the worker (or starts the
     /// editing UI).
     Connectivity(Action),
+    /// A step of the Network page was submitted: the join of a row or of a
+    /// hidden network, with the typed secret moved into it. The app hands it
+    /// to the network lane as it hands an action. It prints as
+    /// `SecretJoin(..)` and is equal to nothing.
+    SecretJoin(CarriedJoin),
+    /// The captive-portal notice's control: the app opens the page its own
+    /// state names. The action carries nothing, so no view chooses what is
+    /// opened.
+    OpenPortal,
     /// The Volume piece's wheel or mute: the app commands the audio worker.
     Audio(AudioAction),
     /// The Brightness piece's wheel: the app commands the brightness workers
@@ -469,6 +485,21 @@ pub struct Island {
     /// The weather's place picker while the Clock page shows it instead of
     /// the calendar; closed with the page.
     places: Option<place_page::PlacePicker>,
+    /// The step a connectivity page shows instead of its list, with what is
+    /// typed into it ([`StepState`]); `None` shows the list. It belongs to
+    /// one page and lives only while that page is shown: every way out of
+    /// the page or of the step goes through [`Island::leave_step`], which
+    /// wipes it. While it is open every key goes to it first and nowhere
+    /// else ([`Island::step_input`]); a click on one of its nodes is read
+    /// by [`Island::step_activate`].
+    step: Option<StepState>,
+    /// The network row this Island last asked to join from a step, kept
+    /// while its page stays shown: a refused password on it reopens the
+    /// password step with the reason ([`Island::follow_connectivity`]).
+    join_sent: Option<celestina_shell::connectivity::RowId>,
+    /// The Network page was shown when the opening's scan was last asked
+    /// about ([`Island::take_opening`]).
+    network_seen: bool,
 }
 
 /// A point of the surface as the integer output coordinates an item hears
@@ -567,6 +598,9 @@ impl Island {
             today: None,
             month_offset: 0,
             places: None,
+            step: None,
+            join_sent: None,
+            network_seen: false,
         }
     }
 
@@ -653,6 +687,7 @@ impl Island {
             return false;
         }
         self.connectivity.clone_from(state);
+        self.follow_connectivity();
         let open = self.page_shown().is_some();
         self.stale |= open;
         self.invalidate_bar();
@@ -1272,13 +1307,31 @@ impl Island {
     /// Gives the focus a page action asked for (a clipboard action, a
     /// notification removed with the keyboard) to its node, when a page is
     /// shown.
+    ///
+    /// While a step is open the keyboard's place is the step's
+    /// ([`StepState::focus`]): the toolkit's ring is put on the button that
+    /// has it, and taken off every node while a field has it (the field
+    /// draws its own).
     pub(super) fn take_pending_focus(&mut self) {
-        if let Some(key) = self.pending_focus.take() {
-            if self.page_shown().is_some() {
-                if let Some((tree, input)) = self.shown_page_input() {
-                    input.focus_key(tree, key);
-                }
+        let pending = self.pending_focus.take();
+        let step = self.step.as_ref().map(StepState::focus);
+        if self.page_shown().is_none() {
+            return;
+        }
+        let Some((tree, input)) = self.shown_page_input() else {
+            return;
+        };
+        match (step, pending) {
+            (Some(StepFocus::Field(_)), _) => {
+                input.key(tree, &InputEvent::FocusLost);
             }
+            (Some(focus), _) => {
+                input.focus_key(tree, steps::focus_key(focus));
+            }
+            (None, Some(key)) => {
+                input.focus_key(tree, key);
+            }
+            (None, None) => {}
         }
     }
 
@@ -1483,6 +1536,11 @@ impl Island {
         let shown = self.state.shown_page();
         let page = page_view(shown);
         let wants = page.wants(&self.page_cx());
+        let step_title = self.step_title(shown);
+        let head = match &step_title {
+            Some(title) => view::PageHead::Step(title),
+            None => view::PageHead::Page(page.title()),
+        };
         let card = self.card().cloned();
         // The card's room: kept while the page closes so the shrinking page
         // does not jump, and dropped when a page opens without a card.
@@ -1533,7 +1591,7 @@ impl Island {
             view::page_with_card(
                 &self.theme,
                 shown,
-                page.title(),
+                head,
                 &self.clock_seconds,
                 page.view(&self.page_cx()),
                 w,
@@ -1739,6 +1797,7 @@ impl Island {
         if page != self.state.shown_page() {
             self.stale = true;
             self.forget_confirmation();
+            self.forget_step();
             self.drop_tray_card();
         }
         if self.state.is_open() {
@@ -1846,7 +1905,9 @@ impl Island {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> Vec<IslandAction> {
-        let (actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
+        let (mut actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
+        // A page this input opened asks for what its opening asks.
+        actions.extend(self.take_opening());
         // The page or sheet is closing: its menus go with it.
         if self.page_shown().is_none() {
             self.close_menu(ctl);
@@ -1904,6 +1965,12 @@ impl Island {
         {
             self.pointer = (x, y);
         }
+        // An open step takes every key before the page or the sheet does,
+        // whichever shows it.
+        let ev = match self.step_input(ev) {
+            Ok(actions) => return actions,
+            Err(ev) => ev,
+        };
         if self.sheets.is_open() {
             if let Some(actions) = self.sheet_input(&ev, now, measure) {
                 return actions;
@@ -4464,26 +4531,28 @@ mod tests {
     }
 
     #[test]
-    fn a_click_enter_or_space_on_a_row_asks_for_its_typed_action() {
-        let (mut island, t0) = connectivity_island(PageId::NETWORK);
+    fn a_click_enter_or_space_on_a_network_row_opens_its_card_and_the_editor_row_acts() {
+        let card = |row: &str| Some(steps::SheetStep::NetDetail(sample::id(row)));
+        let open = |island: &Island| island.step.as_ref().map(|open| open.step().clone());
         let cafe = network_page::row_key("cafe");
-        let join = IslandAction::Connectivity(Action::Join(sample::id("cafe")));
-        // The pointer.
+        // The pointer: a network row opens its card, it sends nothing.
+        let (mut island, t0) = connectivity_island(PageId::NETWORK);
         let at = centre(page_rect(&island, cafe));
-        assert_eq!(click_at(&mut island, at, BTN_LEFT, t0), vec![join.clone()]);
-        // The keyboard: the row takes the focus, Enter and Space act on it.
-        tab_to(&mut island, cafe, t0);
-        assert_eq!(feed(&mut island, key_event(ENTER), t0), vec![join.clone()]);
-        assert_eq!(feed(&mut island, key_event(SPACE), t0), [join]);
-        // The connected row offers to leave it; the editor row the editor.
-        let home = network_page::row_key("home");
-        tab_to(&mut island, home, t0);
-        assert_eq!(
-            feed(&mut island, key_event(ENTER), t0),
-            [IslandAction::Connectivity(Action::Leave(sample::id(
-                "home"
-            )))]
-        );
+        assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
+        assert_eq!(open(&island), card("cafe"));
+        // The keyboard: the row takes the focus, Enter and Space open it.
+        for key in [ENTER, SPACE] {
+            let (mut island, t0) = connectivity_island(PageId::NETWORK);
+            tab_to(&mut island, cafe, t0);
+            assert!(feed(&mut island, key_event(key), t0).is_empty());
+            assert_eq!(open(&island), card("cafe"));
+        }
+        let (mut island, t0) = connectivity_island(PageId::NETWORK);
+        tab_to(&mut island, network_page::row_key("home"), t0);
+        assert!(feed(&mut island, key_event(ENTER), t0).is_empty());
+        assert_eq!(open(&island), card("home"));
+        // The editor row asks for the editor, and opens no step.
+        let (mut island, t0) = connectivity_island(PageId::NETWORK);
         tab_to(&mut island, network_page::edit_key(), t0);
         assert_eq!(
             feed(&mut island, key_event(ENTER), t0),
@@ -4491,6 +4560,7 @@ mod tests {
                 Editor::Network
             ))]
         );
+        assert_eq!(open(&island), None);
         // Escape closes the page, as on every page.
         assert!(feed(&mut island, key_event(ESCAPE), t0).is_empty());
         assert!(!island.state.is_open());
@@ -4528,21 +4598,27 @@ mod tests {
     #[test]
     fn a_row_answers_only_while_its_page_is_on_screen() {
         let (mut island, t0) = connectivity_island(PageId::NETWORK);
-        let cafe = network_page::row_key("cafe");
-        assert!(island.activate(cafe, t0).is_some());
-        // Another page shown: the network row's key asks for nothing.
+        let edit = network_page::edit_key();
+        assert!(island.activate(edit, t0).is_some());
+        // Another page shown: the network page's key asks for nothing.
         island.open(PageId::TRAY, t0);
-        assert_eq!(island.activate(cafe, t0), None);
+        assert_eq!(island.activate(edit, t0), None);
         island.open(PageId::BLUETOOTH, t0);
-        assert_eq!(island.activate(cafe, t0), None);
+        assert_eq!(island.activate(edit, t0), None);
         // Closed: nothing at all.
         island.open(PageId::NETWORK, t0);
         island.close(t0);
-        assert_eq!(island.activate(cafe, t0), None);
-        // A row the page offers nothing for (an unsaved enterprise network)
-        // is no action either.
+        assert_eq!(island.activate(edit, t0), None);
+        // A network row asks for no action: it opens its card, and one
+        // with nothing to offer opens nothing.
         island.open(PageId::NETWORK, t0);
         assert_eq!(island.activate(network_page::row_key("work"), t0), None);
+        assert!(island.step.is_none());
+        assert_eq!(island.activate(network_page::row_key("cafe"), t0), None);
+        assert_eq!(
+            island.step.as_ref().map(|open| open.step().clone()),
+            Some(steps::SheetStep::NetDetail(sample::id("cafe")))
+        );
     }
 
     #[test]
@@ -7296,6 +7372,7 @@ mod tests {
     mod lent;
     mod media_card;
     mod mission;
+    mod network_steps;
     mod notice_card;
     mod now_bar;
     mod open_piece;

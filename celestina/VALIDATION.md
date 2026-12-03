@@ -3009,3 +3009,31 @@ None has been run and none is closed by an agent.
 - **Result:** not run
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-021](docs/evidence/2026-12-02-cel-i-021-greeter-backdrop.md)
+
+## VAL-CEL-I-025 — The network assembly on the real session
+
+- **Status:** pending
+- **Related implementation:** CEL-I-025 (the network assembly: join, forget,
+  hidden networks, VPN, captive portal, airplane mode and the piece's plane
+  and globe glyphs)
+- **Requires:** the deployed shell at the version that lands CEL-I-025 and a
+  restart, on the real session; an unsaved WPA network with its password, a
+  saved network, a hidden network, a VPN profile, a captive portal (a cafe, or
+  a hotspot that redirects) and a browser
+- **Procedure:** (1) join an unsaved WPA network with its real password from
+  its card and step. (2) Repeat with a wrong password. (3) Join a hidden
+  network by name. (4) Forget a saved network from its card. (5) Click a
+  connected row. (6) Raise and lower a VPN from its card. (7) Join a captive
+  portal and look at the notice, its button and the bar piece. (8) Turn
+  airplane mode on and off. (9) After all this, remove `nm-applet` from the
+  tray autostart
+- **Pass condition:** the right password joins; a wrong one shows the refusal
+  and the step reopens with its reason; the hidden network joins by name; the
+  saved network is forgotten from its card; a click on a connected row opens
+  its card and does not disconnect, and Disconnect is a button on the card;
+  the VPN goes up and down from its card; on the portal the notice appears,
+  its button opens the login page in the browser and the piece shows the
+  globe; airplane mode turns Wi-Fi and Bluetooth off and the piece shows the
+  plane, and turning it off restores both; no network task needs `nm-applet`
+- **Result:** not run
+- **Evidence:** none

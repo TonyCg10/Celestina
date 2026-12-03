@@ -553,6 +553,18 @@ impl Islands {
         self.island_of(output).is_some_and(|i| i.page_out(now))
     }
 
+    /// The connectivity requests the pages opened since the last call ask
+    /// for at their opening ([`Island::take_opening`]), in Island order.
+    fn take_openings(&mut self) -> Vec<celestina_shell::connectivity::Action> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| match slot.island.take_opening() {
+                Some(IslandAction::Connectivity(action)) => Some(action),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The outputs whose Island page is open or still closing at `now`.
     fn pages_out(&self, now: std::time::Instant) -> Vec<OutputId> {
         self.slots
@@ -637,6 +649,15 @@ fn focused_output(model: Option<&NiriModel>) -> Option<&str> {
         .iter()
         .find(|w| w.is_focused)
         .and_then(|w| w.output.as_deref())
+}
+
+/// The captive portal's login page, as the app's own connectivity state
+/// holds it: only while NetworkManager says a portal stands in the way and
+/// names a page.
+fn portal_page(state: &ConnectivityState) -> Option<&str> {
+    let section = state.network().ready().copied()?;
+    let behind = section.connectivity() == celestina_shell::connectivity::Connectivity::Portal;
+    section.portal_uri().filter(|uri| behind && !uri.is_empty())
 }
 
 /// What the overflow menu shows: the do-not-disturb setting in force, and
@@ -2195,6 +2216,7 @@ impl App {
     /// Posts [`Message::PagesChanged`] when the set of open pages is not the
     /// one the notices last saw. Cheap: called after input and frames.
     fn watch_pages(&mut self) {
+        self.carry_out_openings();
         let out = self.islands.pages_out(std::time::Instant::now());
         if out != self.pages_seen {
             self.pages_seen = out;
@@ -2829,6 +2851,13 @@ impl App {
                         ctl.request_redraw();
                     }
                 }
+                IslandAction::SecretJoin(join) => {
+                    if self.secret_join_request(join.into_join()) {
+                        // As for an action: the row shows pending now.
+                        ctl.request_redraw();
+                    }
+                }
+                IslandAction::OpenPortal => self.open_portal(),
                 IslandAction::AskTrayMenu { item, at } => {
                     // Only a window that holds the menu has a use for it: a
                     // row of the hidden-apps window or of the Tray page has
@@ -2901,6 +2930,15 @@ impl App {
     /// whether it changed (the row shows pending, a refusal, a failure or the
     /// editor's note).
     fn connectivity_request(&mut self, action: celestina_shell::connectivity::Action) -> bool {
+        self.forward_connectivity(action).is_some()
+    }
+
+    /// [`App::connectivity_request`], answering the surfaces whose Island
+    /// shows the change, `None` when nothing changed.
+    fn forward_connectivity(
+        &mut self,
+        action: celestina_shell::connectivity::Action,
+    ) -> Option<Vec<SurfaceId>> {
         let forwarded = match self.connectivity_handle.try_borrow() {
             Ok(handle) => connectivity::forward(&mut self.connectivity, handle.as_ref(), action),
             Err(_) => connectivity::forward(&mut self.connectivity, None, action),
@@ -2908,7 +2946,48 @@ impl App {
         if let Forwarded::Editor(editor) = forwarded {
             connectivity::editor::launch(&mut self.connectivity, editor);
         }
+        self.share_connectivity()
+    }
+
+    /// [`App::connectivity_request`] for a join with a payload (a typed
+    /// password, a hidden network's name): the state checks the action that
+    /// permits it and marks its row, and only a permitted join reaches the
+    /// network lane. The join is moved all the way; one that is not queued
+    /// is dropped unread.
+    fn secret_join_request(&mut self, join: connectivity::SecretJoin) -> bool {
+        match self.connectivity_handle.try_borrow() {
+            Ok(handle) => {
+                connectivity::forward_secret(&mut self.connectivity, handle.as_ref(), join)
+            }
+            Err(_) => connectivity::forward_secret(&mut self.connectivity, None, join),
+        };
         self.share_connectivity().is_some()
+    }
+
+    /// The captive-portal notice's control: opens the login page with the
+    /// session's default application. The page is the one the app's own
+    /// state holds, never one a view named, and the journal says only that
+    /// it could not be opened.
+    fn open_portal(&self) {
+        let Some(page) = portal_page(&self.connectivity) else {
+            tracing::info!("connectivity: no portal page to open; nothing was done");
+            return;
+        };
+        if launcher::spawn::open(std::ffi::OsStr::new(page)).is_err() {
+            tracing::warn!("connectivity: the portal page could not be opened");
+        }
+    }
+
+    /// Asks for what the pages that opened since the last look ask of the
+    /// app at their opening (the Network page's scan), when no input handed
+    /// it over: a command or a frame opened the page.
+    fn carry_out_openings(&mut self) {
+        for action in self.islands.take_openings() {
+            // No input is at hand to draw the change (the scan's word).
+            if let Some(surfaces) = self.forward_connectivity(action) {
+                self.post_shelf_redraw(surfaces);
+            }
+        }
     }
 
     /// Gives every Island the app's connectivity state; the surfaces whose
@@ -5132,6 +5211,46 @@ mod tests {
         assert!(hidden_arrivals(Vec::new(), &items, &hidden).is_empty());
     }
     use crate::providers::niri::Workspace;
+
+    #[test]
+    fn the_portal_page_is_read_from_the_state_and_only_behind_a_portal() {
+        use celestina_shell::connectivity::{Connectivity, Service};
+        use connectivity::{state::sample, ConnectivityEvent};
+        let state = |connectivity, uri: &str| {
+            let section = sample::network()
+                .with_connectivity(connectivity)
+                .with_portal_uri(uri);
+            let mut state = ConnectivityState::default();
+            state.apply(&ConnectivityEvent::Network(Service::Ready(section)));
+            state
+        };
+        assert_eq!(
+            portal_page(&state(Connectivity::Portal, "http://portal.test/")),
+            Some("http://portal.test/")
+        );
+        assert_eq!(portal_page(&state(Connectivity::Portal, "")), None);
+        assert_eq!(
+            portal_page(&state(Connectivity::Full, "http://portal.test/")),
+            None
+        );
+        assert_eq!(portal_page(&ConnectivityState::default()), None);
+    }
+
+    #[test]
+    fn a_network_page_opened_by_a_command_asks_for_its_scan_once() {
+        use celestina_shell::connectivity::{Action, Section};
+        let mut islands = islands();
+        for slot in &mut islands.slots {
+            slot.island
+                .set_connectivity(&connectivity::state::sample::ready());
+        }
+        assert!(islands.take_openings().is_empty());
+        if let Some(slot) = islands.slots.first_mut() {
+            slot.island.open_for_test(PageId::NETWORK, Instant::now());
+        }
+        assert_eq!(islands.take_openings(), [Action::Scan(Section::Network)]);
+        assert!(islands.take_openings().is_empty());
+    }
 
     fn islands() -> Islands {
         let mut islands = Islands::default();

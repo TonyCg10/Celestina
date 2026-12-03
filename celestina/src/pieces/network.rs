@@ -3,7 +3,7 @@
 //! Absent while NetworkManager is.
 
 use celestina_paint::Role;
-use celestina_shell::connectivity::{NetKind, NetSection, NetState};
+use celestina_shell::connectivity::{Connectivity, NetKind, NetSection, NetState};
 use celestina_ui::{Key, View};
 
 use super::{
@@ -22,6 +22,8 @@ fn node_key() -> Key {
 /// What the piece shows of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Glance {
+    Plane,
+    Globe,
     Wifi,
     Ethernet,
     Vpn,
@@ -30,10 +32,17 @@ enum Glance {
     WifiOff,
 }
 
-/// The link that stands for the connection: the first active Wi-Fi or wired
+/// The link that stands for the connection: airplane mode first, then a
+/// captive portal, then the first active Wi-Fi or wired
 /// row (the section lists the active ones first), else an active VPN, else
 /// one being activated.
 fn glance_of(section: &NetSection) -> Glance {
+    if section.airplane() {
+        return Glance::Plane;
+    }
+    if section.connectivity() == Connectivity::Portal {
+        return Glance::Globe;
+    }
     let up = |row: &&celestina_shell::connectivity::NetRow| row.state() == NetState::Connected;
     if let Some(row) = section
         .rows()
@@ -66,6 +75,8 @@ fn glance_of(section: &NetSection) -> Glance {
 /// The icon the glance is drawn with, and the subtitle repeats.
 fn glance_icon(glance: Glance) -> &'static str {
     match glance {
+        Glance::Plane => "plane",
+        Glance::Globe => "globe",
         Glance::Wifi | Glance::Connecting | Glance::Idle => "wifi",
         Glance::Ethernet => "link",
         Glance::Vpn => "cloud",
@@ -86,6 +97,8 @@ impl Piece for Network {
         let section = cx.connectivity.network().ready().copied()?;
         let glyph = Key::named("network-glyph");
         let child = match glance_of(section) {
+            Glance::Plane => conn_glyph::icon(glyph, glance_icon(Glance::Plane), Role::TextHi),
+            Glance::Globe => conn_glyph::icon(glyph, glance_icon(Glance::Globe), Role::Accent),
             Glance::Wifi => conn_glyph::icon(glyph, glance_icon(Glance::Wifi), Role::TextHi),
             Glance::Ethernet => {
                 conn_glyph::icon(glyph, glance_icon(Glance::Ethernet), Role::TextHi)
@@ -418,5 +431,68 @@ mod tests {
             Network.face(cx).map(|f| f.icon)
         });
         assert_eq!(none, Some("wifi"));
+    }
+
+    #[test]
+    fn airplane_shows_the_plane_even_with_a_wifi_up() {
+        let section = NetSection::new(true, false, [wifi_at(90)]).with_airplane(true);
+        assert_eq!(glance_of(&section), Glance::Plane);
+        let state = state_with(section);
+        with_state(&state, |cx| {
+            let v = Network.bar(cx).expect("piece");
+            let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
+            assert_eq!(
+                glyph.kind,
+                ViewKind::Icon {
+                    key: celestina_paint::IconKey::Semantic("plane"),
+                    tint: Some(Role::TextHi),
+                    size: 18.0,
+                }
+            );
+        });
+    }
+
+    #[test]
+    fn a_captive_portal_shows_the_globe_over_the_wifi() {
+        let section =
+            NetSection::new(true, false, [wifi_at(90)]).with_connectivity(Connectivity::Portal);
+        assert_eq!(glance_of(&section), Glance::Globe);
+        let state = state_with(section);
+        with_state(&state, |cx| {
+            let v = Network.bar(cx).expect("piece");
+            let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
+            assert_eq!(
+                glyph.kind,
+                ViewKind::Icon {
+                    key: celestina_paint::IconKey::Semantic("globe"),
+                    tint: Some(Role::Accent),
+                    size: 18.0,
+                }
+            );
+        });
+    }
+
+    #[test]
+    fn airplane_beats_a_portal() {
+        let section = NetSection::new(true, false, [wifi_at(90)])
+            .with_airplane(true)
+            .with_connectivity(Connectivity::Portal);
+        assert_eq!(glance_of(&section), Glance::Plane);
+    }
+
+    #[test]
+    fn the_face_repeats_the_plane_and_the_globe() {
+        let plane = state_with(NetSection::new(true, false, []).with_airplane(true));
+        let globe = state_with(
+            NetSection::new(true, false, [wifi_at(90)]).with_connectivity(Connectivity::Portal),
+        );
+        assert_eq!(
+            with_state(&plane, |cx| Network.face(cx).map(|f| f.icon)),
+            Some("plane")
+        );
+        assert_eq!(
+            with_state(&globe, |cx| Network.face(cx).map(|f| f.icon)),
+            Some("globe")
+        );
     }
 }

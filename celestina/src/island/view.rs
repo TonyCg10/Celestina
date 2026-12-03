@@ -10,14 +10,14 @@ use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
-    pages::{page_view, tabs},
+    pages::{page_view, steps, tabs},
     state::{CAPSULE_H, TOP_GAP},
     workspaces::Row,
 };
 use crate::{
     copy,
     pieces::{workspaces::Workspaces, Face, PageId, Piece},
-    sheet::subtitle::{subtitle, SUBTITLE_H},
+    sheet::subtitle::{self, subtitle, SUBTITLE_H},
 };
 
 /// Space between the capsule's edge and its content.
@@ -267,6 +267,33 @@ pub(crate) fn button_filled(
         ))
 }
 
+/// The back control of an open step: a square of this side, logical px (the
+/// approved preview's icon button).
+pub const BACK_SIDE: f32 = 32.0;
+/// The back control a step puts where the piece's icon was: a chevron in a
+/// square button, keyed [`steps::back_key`].
+fn back_button(theme: &Theme) -> View {
+    let mut back = centred(view::row(steps::back_key()))
+        .size(BACK_SIDE, BACK_SIDE)
+        .radius(theme.radius_button)
+        .interactive()
+        .focusable();
+    back.style.justify_content = JustifyContent::CENTER;
+    back.child(
+        view::icon(Key::named("step-back-icon"), "chevron-left", subtitle::ICON).tint(Role::TextHi),
+    )
+}
+
+/// What a page's title row says.
+#[derive(Clone, Copy, Debug)]
+pub enum PageHead<'a> {
+    /// The page's title.
+    Page(&'a str),
+    /// The title of the step the page shows instead of its list, after the
+    /// back control.
+    Step(&'a str),
+}
+
 /// What the page spends on everything but its content: the padding, the
 /// title row, the tabs and the gaps between them. A page of height `h` has
 /// `h - chrome_height` for its content.
@@ -296,7 +323,7 @@ pub fn page(
     page_with_card(
         theme,
         open,
-        title,
+        PageHead::Page(title),
         clock,
         content,
         surface_w,
@@ -308,12 +335,13 @@ pub fn page(
 
 /// [`page`] with room kept at its top: `lead` px that push the title row,
 /// the content and the tabs down, and `card` (a view placed at its own
-/// corner of the page) drawn in it.
+/// corner of the page) drawn in it. `head` is the title, or an open step's
+/// with its back control before it.
 #[must_use]
 pub fn page_with_card(
     theme: &Theme,
     open: PageId,
-    title: &str,
+    head: PageHead<'_>,
     clock: &str,
     content: View,
     surface_w: f32,
@@ -321,6 +349,10 @@ pub fn page_with_card(
     slide: f32,
     (lead, card): (f32, Option<View>),
 ) -> View {
+    let (back, title) = match head {
+        PageHead::Page(title) => (None, title),
+        PageHead::Step(title) => (Some(back_button(theme)), title),
+    };
     let title = view::text(
         Key::named("title"),
         title,
@@ -345,6 +377,7 @@ pub fn page_with_card(
     let title_row = centred(view::row(Key::named("title-row")))
         .height(TITLE_ROW_H)
         .gap(theme.spacing.sm)
+        .children(back)
         .child(title)
         .child(seconds)
         .child(button(theme, more_key(), "more-label", copy::MORE))
@@ -411,9 +444,26 @@ pub fn page_sheet(
     content: View,
     natural: (f32, f32),
 ) -> View {
-    let size = page_sheet_size(theme, natural);
     let more = button(theme, sheet_more_key(), "sheet-more-label", copy::MORE);
     let header = subtitle(theme, face, title, Some(more));
+    sheet_under(theme, header, content, natural)
+}
+
+/// [`page_sheet`] while the page shows a step (CEL-I-025): the subtitle is
+/// the back control and the step's `title`, as the approved preview draws
+/// it, with no piece face and no overflow button. The row keeps the
+/// subtitle's key, height and text style, so the body under it does not
+/// move.
+#[must_use]
+pub fn page_sheet_step(theme: &Theme, title: &str, content: View, natural: (f32, f32)) -> View {
+    let header = subtitle::led_by(theme, back_button(theme), title, false, None);
+    sheet_under(theme, header, content, natural)
+}
+
+/// A page sheet's body: `header` over the page's `content` in a clipped box
+/// as tall as `natural`.
+fn sheet_under(theme: &Theme, header: View, content: View, natural: (f32, f32)) -> View {
+    let size = page_sheet_size(theme, natural);
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
     let body = view::col(Key::named("sheet-content"))
         .size(body_w, natural.1.max(0.0))

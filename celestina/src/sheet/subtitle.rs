@@ -46,11 +46,26 @@ pub fn text_key() -> Key {
 #[must_use]
 pub fn subtitle(theme: &Theme, face: &Face, fallback: &str, trailing: Option<View>) -> View {
     let text = face.text.as_deref().unwrap_or(fallback);
+    let icon = view::icon(icon_key(), face.icon, ICON).tint(Role::TextHi);
+    led_by(theme, icon, text, face.text.is_some(), trailing)
+}
+
+/// A subtitle row led by `lead` (the piece's icon, or an open step's back
+/// control): then `text` at `row_title`, semibold (`tabular` figures for a
+/// piece's own text), and `trailing` at the right.
+#[must_use]
+pub fn led_by(
+    theme: &Theme,
+    lead: View,
+    text: &str,
+    tabular: bool,
+    trailing: Option<View>,
+) -> View {
     centred(view::row(row_key()))
         .height(SUBTITLE_H)
         .padding_xy(theme.spacing.xs, 0.0)
         .gap(GAP)
-        .child(view::icon(icon_key(), face.icon, ICON).tint(Role::TextHi))
+        .child(lead)
         .child(
             view::text(
                 text_key(),
@@ -58,7 +73,7 @@ pub fn subtitle(theme: &Theme, face: &Face, fallback: &str, trailing: Option<Vie
                 text_style(
                     theme.type_scale.row_title,
                     Weight::Semibold,
-                    face.text.is_some(),
+                    tabular,
                     Role::TextHi,
                 ),
             )

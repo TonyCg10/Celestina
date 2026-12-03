@@ -20,8 +20,6 @@ use crate::{
 
 /// A row's icon box, logical px.
 pub const GLYPH: f32 = 24.0;
-/// A row's detail control (its chevron), square, logical px.
-const MORE_SIZE: f32 = 32.0;
 /// The signal bars' width and the gap between two.
 const BAR_W: f32 = 3.0;
 const BAR_GAP: f32 = 2.0;
@@ -45,9 +43,6 @@ pub enum Trailing {
     Nothing,
     /// A state word.
     Text(String, Role),
-    /// A state word and, after it, a control of its own (a chevron) that
-    /// opens the row's detail.
-    TextMore(String, Role, Key),
     /// A switch showing `on`, drawn live only when `enabled`.
     Switch {
         on: bool,
@@ -69,7 +64,10 @@ pub struct Line {
     pub detail: Option<String>,
     pub trailing: Trailing,
     /// What a click or Enter on the row asks for; `None` for a row that is
-    /// only shown (it is neither focusable nor interactive).
+    /// only shown (it is neither focusable nor interactive). A row that
+    /// opens a step or a card is live through this field too: it holds the
+    /// action the step would send, and the page's `action_for` does not
+    /// return it.
     pub action: Option<Action>,
     /// The sentence of a failure, in its own row beneath this one.
     pub note: Option<(String, Role)>,
@@ -203,10 +201,6 @@ pub fn apply_status(line: &mut Line, status: RowStatus) {
         RowStatus::Pending => {
             match line.trailing {
                 Trailing::Switch { .. } => line.detail = Some(copy::APPLYING.to_owned()),
-                Trailing::TextMore(_, _, more) => {
-                    line.trailing =
-                        Trailing::TextMore(copy::APPLYING.to_owned(), Role::TextLo, more);
-                }
                 _ => line.trailing = Trailing::Text(copy::APPLYING.to_owned(), Role::TextLo),
             }
             line.action = None;
@@ -364,18 +358,6 @@ fn glyph_view(line: &Line) -> View {
     }
 }
 
-/// A chevron that is its own node: it opens the row's detail.
-fn more_view(theme: &Theme, tag: &str, key: Key) -> View {
-    let mut more = centred(view::row(key))
-        .size(MORE_SIZE, MORE_SIZE)
-        .radius(theme.radius_sm)
-        .interactive()
-        .focusable()
-        .child(view::icon(sub(tag, "more-icon"), "chevron-right", GLYPH * 0.75).tint(Role::TextLo));
-    more.style.justify_content = JustifyContent::CENTER;
-    more
-}
-
 fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
     let texts = view::col(sub(&line.tag, "texts"))
         .grow()
@@ -408,16 +390,6 @@ fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
             text,
             text_style(theme.type_scale.caption, Weight::Regular, false, *role),
         )),
-        Trailing::TextMore(text, role, more) => Some(
-            centred(view::row(sub(&line.tag, "trailing")))
-                .gap(theme.spacing.xs)
-                .child(view::text(
-                    sub(&line.tag, "state"),
-                    text,
-                    text_style(theme.type_scale.caption, Weight::Regular, false, *role),
-                ))
-                .child(more_view(theme, &line.tag, *more)),
-        ),
         Trailing::Switch { on, enabled } => Some(switch(sub(&line.tag, "switch"), *on, *enabled)),
     };
     let mut row = centred(view::row(line.key))
