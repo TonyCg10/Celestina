@@ -93,14 +93,36 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-# The smoke this verification ran, written only once it passed: `full`, or
-# the phase ids a landing of a series unit named in CELESTINA_SMOKE_ONLY
-# (land-unit.py --smoke). A landing without --smoke verifies again an
-# artifact whose scope is not `full`.
-scope_file=$project_root/target/release/smoke-scope
-rm -f "$scope_file"
+# The landing's tier (land-unit.py, CELESTINA_VERIFY_TIER) decides what runs;
+# a missing or unknown tier is critical, so a run by hand verifies fully. The
+# documents tier never runs this entry. CELESTINA_SMOKE_ONLY names the smoke
+# phases below critical, which always runs the full smoke; small without
+# phases runs no smoke.
+tier=${CELESTINA_VERIFY_TIER:-critical}
+case $tier in
+    small|medium|large|critical) ;;
+    *) tier=critical ;;
+esac
+smoke_only=${CELESTINA_SMOKE_ONLY:-}
+[ "$tier" != critical ] || smoke_only=
+if [ -n "$smoke_only" ]; then
+    smoke=$smoke_only
+elif [ "$tier" = small ]; then
+    smoke=none
+else
+    smoke=full
+fi
+# What this verification ran, written only once everything passed:
+# `tier=`, `lint=ran` and `smoke=` (full, none or the phase ids). A landing
+# verifies again a current artifact whose scope does not cover its tier. The
+# one-line `smoke-scope` of earlier verifications goes with it.
+scope_file=$project_root/target/release/verify-scope
+rm -f "$scope_file" "$project_root/target/release/smoke-scope"
 
-"$suite_root/scripts/test-production-artifacts.sh"
+# The artifact tool's own tests: any change they cover is critical.
+if [ "$tier" = critical ]; then
+    "$suite_root/scripts/test-production-artifacts.sh"
+fi
 bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo fmt --all --check)
 # Release profile here so clippy and tests share the release artifact cache
@@ -127,13 +149,17 @@ check_lock_artifacts "$project_root/target/release"
 check_greeter_artifact "$project_root/target/release"
 # The media phase of the smoke drives the shell with a fake MPRIS player, an
 # example next to the release binary; it is test support, not part of the
-# artifact.
-(cd "$project_root" && cargo build --release --locked --example fake-mpris-player)
-if [ -n "${CELESTINA_SMOKE_ONLY:-}" ]; then
-    "$project_root/scripts/smoke.sh" --binary "$binary" --only "$CELESTINA_SMOKE_ONLY"
-else
-    "$project_root/scripts/smoke.sh" --binary "$binary"
-fi
-printf '%s\n' "${CELESTINA_SMOKE_ONLY:-full}" > "$scope_file"
+# artifact, built only when the smoke runs that phase.
+case $smoke in
+    full|media|media,*|*,media|*,media,*)
+        (cd "$project_root" && cargo build --release --locked --example fake-mpris-player)
+        ;;
+esac
+case $smoke in
+    none) echo ">> smoke: none for the $tier tier" ;;
+    full) "$project_root/scripts/smoke.sh" --binary "$binary" ;;
+    *) "$project_root/scripts/smoke.sh" --binary "$binary" --only "$smoke" ;;
+esac
+printf 'tier=%s\nlint=ran\nsmoke=%s\n' "$tier" "$smoke" > "$scope_file"
 
 echo ">> Celestina verification steps completed; awaiting the runner seal"

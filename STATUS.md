@@ -51,8 +51,9 @@ requires.
 
 DEV-4 opened on 2026-12-02 to make a landing cost what its change costs: its
 first unit counts the shared Cargo workspace manifests for an app only in the
-part its build reads; the ledger is
-[the archived plan](docs/plans/archive/2026-12-02-landing-tiers.md).
+part its build reads, and its second picks the landing's tier from the unit's
+diff; the ledgers are [DEV-4-A](docs/plans/archive/2026-12-02-landing-tiers.md)
+and [DEV-4-B](docs/plans/archive/2026-12-02-landing-tiers-b.md).
 
 GRT-1 registered on 2026-12-02 the shell's greeter binary and the
 `celestina-greetd` crate, and listed their paths as sensitive; the ledger is

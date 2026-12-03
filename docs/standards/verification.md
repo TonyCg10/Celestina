@@ -84,11 +84,14 @@ A change is sensitive when it touches any of these:
   fakes the smoke runs);
 - the guards and the landing: `scripts/*.py` and `scripts/*.sh` at the
   repository root, `scripts/fixtures/`, `scripts/documentation-errata.tsv`,
-  `.githooks/`, `.github/`;
+  `scripts/landing-tiers.toml`, `.githooks/`, `.github/`;
 - the rules themselves: `docs/projects.toml`, any `AGENTS.md`,
   `CONTRIBUTING.md`, `docs/contracts/`, `docs/governance/`, `docs/standards/`.
 
 The ratchet baselines (`scripts/*-baseline.tsv`) are not sensitive.
+
+`scripts/landing-tiers.toml` holds this list as glob patterns for the
+landing's tier; a test of `scripts/test-land-unit.py` keeps the two equal.
 
 ## Light units
 
@@ -119,9 +122,41 @@ A light unit:
   evidence (see "Visible changes" in the root `AGENTS.md`).
 
 Everything else is ordinary: the ledger row, the inventory, the version rule,
-and the landing's build, verification and full smoke. A unit of a series,
-light or not, lands with only its smoke phases and the series' last unit with
-the full smoke (`--smoke` in [the landing contract](../contracts/landing.md)).
+and the landing's build and verification at the unit's tier.
+
+## Landing tiers
+
+The light unit is the session's rule: how it plans, implements and reviews.
+The tier is the landing's: how much of the shell's verification the landing
+runs. `scripts/land-unit.py` computes the tier from the unit's own diff
+against its fork from `main` (paths main brought and the landing's own
+writes, the version bump and the history row, left out), prints it with its
+reason and writes it in the evidence's Landing section. `--tier` raises it,
+never lowers it. The first rule that holds decides:
+
+| Tier | When | The shell's verification |
+|---|---|---|
+| critical | any changed path is sensitive | everything, with the full smoke |
+| documents | only documents, and no registered project's production or verification input | no build, no verification, no deploy |
+| small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; no smoke |
+| large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests, with the full smoke |
+| medium | everything else | everything but the artifact tool's tests, with the full smoke |
+
+Lines are counted as for a light unit, every document left out. A zone is a module under
+`celestina/src`, a crate under `celestina/crates` or `celestina-rs/crates`,
+the style's icons, fonts or tokens, or else a path's first two segments; tests,
+examples and ratchet baselines add none. A change to a `Cargo.lock` is a
+dependency change, so the unit is at least medium. `scripts/landing-tiers.toml`
+holds the lists. `--smoke ID[,ID...]` adds phases below critical, also to a small
+unit.
+
+Only the shell's verification reads the tier; every other affected project
+runs its own verification as before, except under the documents tier, which
+runs none. What the shell's verification ran is recorded beside the
+artifact, and a later landing whose tier needs more verifies again. The
+manifest still says `verified` after a partial verification, so a
+`complete-production.sh` run by hand accepts it; only `land-unit.py` reads
+the difference.
 
 ## Review rounds
 

@@ -1,0 +1,89 @@
+# The lists a landing's tier reads (scripts/landing.py, landing_tier).
+#
+# Patterns are globs: `*` matches within one path segment, `**` any number of
+# segments, and a trailing `/` is the directory and every path below it.
+
+# The sensitive paths of docs/standards/verification.md ("Sensitive paths"):
+# a unit that touches one lands in the critical tier.
+sensitive = [
+    # The session lock.
+    "celestina/crates/celestina-lock/",
+    "celestina/crates/celestina-lock-verify/",
+    "celestina-rs/crates/celestina-lock-proto/",
+    "celestina/src/lock/",
+    "celestina/crates/celestina-wayland/src/lock.rs",
+    "celestina/crates/celestina-wayland/src/lock/",
+    "celestina-rs/crates/celestina-shell/src/lock.rs",
+    "celestina/scripts/lock-rehearsal.sh",
+    # Polkit, PAM, secrets and the greeter.
+    "celestina/src/polkit/",
+    "celestina/src/providers/polkit/",
+    "celestina-rs/crates/celestina-shell/src/polkit.rs",
+    "celestina/crates/celestina-ui/src/secret.rs",
+    "celestina/contrib/pam.d/",
+    "celestina/crates/celestina-greeter/",
+    "celestina-rs/crates/celestina-greetd/",
+    "celestina/contrib/greetd/",
+    # Their source guards.
+    "celestina/tests/lock_*.rs",
+    "celestina/tests/polkit_*.rs",
+    # What a landing runs.
+    "**/*-production.sh",
+    "**/smoke*.sh",
+    "**/qml-tests.sh",
+    "**/scripts/smoke/",
+    "celestina/scripts/",
+    # The guards and the landing.
+    "scripts/*.py",
+    "scripts/*.sh",
+    "scripts/fixtures/",
+    "scripts/documentation-errata.tsv",
+    "scripts/landing-tiers.toml",
+    ".githooks/",
+    ".github/",
+    # The rules themselves.
+    "docs/projects.toml",
+    "**/AGENTS.md",
+    "CONTRIBUTING.md",
+    "docs/contracts/",
+    "docs/governance/",
+    "docs/standards/",
+]
+
+# Documents: a unit that changes only these, and no registered project's
+# production or verification input, lands in the documents tier. They add no
+# zone and no line.
+documents = [
+    "**/*.md",
+    "**/docs/evidence/**",
+    "**/docs/inventories/**",
+    "**/*.numstat.tsv",
+    "**/docs/**/*.png",
+]
+
+# What the line count leaves out, as the light-unit rule does.
+uncounted = ["**/*.md", "**/Cargo.lock", "scripts/*-baseline.tsv"]
+
+# What the landing itself writes; the owner's version source and mirrors, as
+# the bump changes them, are added when the tier is computed.
+landing_written = ["docs/version-history.tsv"]
+
+# How a path names its zone: a root ending in `*` names one zone per entry
+# (a directory, or a one-file module without its extension); any other path's
+# zone is its first two segments.
+zone_roots = [
+    "celestina/src/*",
+    "celestina/crates/*",
+    "celestina-rs/crates/*",
+    "celestina-style/icons",
+    "celestina-style/fonts",
+    "celestina-style/tokens.toml",
+]
+
+# Test directories and the ratchet baselines (bookkeeping a fix lowers)
+# add no zone.
+zoneless = ["celestina/tests/**", "celestina/examples/**", "scripts/*-baseline.tsv"]
+
+# A unit that changes one of these is at least medium: a lockfile change is a
+# dependency change.
+not_small = ["**/Cargo.lock"]

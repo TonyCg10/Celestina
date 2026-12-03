@@ -217,6 +217,7 @@ python3 scripts/land-unit.py unit/siderita/SID-U2-A --kind bug
 python3 scripts/land-unit.py unit/siderita/SID-U2-A --kind bug --summary "Fix picker synchronization"
 python3 scripts/land-unit.py unit/suite/AUD-1-B --kind maintenance --accept-red-ci
 python3 scripts/land-unit.py unit/celestina/CEL-I-004 --kind milestone --smoke osd
+python3 scripts/land-unit.py unit/celestina/CEL-I-031 --kind bug --tier medium
 python3 scripts/land-unit.py --continue
 python3 scripts/land-unit.py --abort
 ```
@@ -226,14 +227,22 @@ python3 scripts/land-unit.py --abort
 `Intended change`. For a versioned kind the same text is the version-history
 summary, so the subject and the history row agree as the version contract
 requires. `--continue` and `--abort` take no branch, `--kind`, `--summary`,
-`--accept-red-ci` or `--smoke`; a resumed landing keeps the phases it started
-with.
+`--accept-red-ci`, `--smoke` or `--tier`; a resumed landing keeps the phases
+and the tier it started with.
 
-`--smoke ID[,ID...]` lands a unit of a series. A unit of a series lands with
-the smoke phases of the area it touched; the last unit of the series, and any
-unit outside a series, lands without the option and runs the full smoke. A
-series left unfinished closes with a landing without it or with
-`complete-production.sh`. The ids are those `smoke.sh --list` prints, on the
+The landing's tier (documents, small, medium, large or critical) is computed
+from the unit's own diff, as
+[the verification standard](../standards/verification.md#landing-tiers)
+describes, at `preflight` on the branch and again at `build_if_stale` on the
+rebased tip; the landing keeps the highest of the two and `--tier`, prints
+`land-unit: tier <tier> (<reason>)` and writes a `Tier` line in the evidence's
+Landing section. `--tier small|medium|large|critical` raises it; one below the
+`preflight` tier stops the landing there with the computed tier and its
+reason. A rebase can only raise it.
+
+`--smoke ID[,ID...]` adds smoke phases to the shell's verification below the
+critical tier, the small tier included, whose smoke is then those phases;
+the critical tier always runs the full smoke. The ids are those `smoke.sh --list` prints, on the
 rebased tip, for each project whose smoke runs in phases (`SMOKE_PHASES` in
 `scripts/landing.py`; today the shell), so a unit may name a phase it adds.
 An unknown, repeated or empty id stops the landing at `build_if_stale` before
@@ -358,14 +367,24 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    and must pass, so the fingerprints the evidence records are the current
    ones; otherwise the landing stops at `build_if_stale`. A `suite` unit that
    changes no registered production or verification input runs nothing.
-   Every entry runs with `CELESTINA_SMOKE_ONLY` set to the `--smoke` ids, or
-   empty, so the shell's `verify-production.sh` runs only those phases or the
-   full smoke and, once the smoke passed, writes the scope it ran to
-   `celestina/target/release/smoke-scope`. A landing without `--smoke` treats a
-   current, verified shell artifact whose scope is not `full` as unverified and
-   runs the `verify_script` alone; the evidence's `Check` line says so, and its
-   `Build` line names the phases of a landing with `--smoke`. A missing scope
-   file reads as `full`.
+   Under the documents tier no entry runs and nothing is deployed: the
+   evidence's `Check` line says the documents tier changed no production
+   input. Otherwise every entry runs with `CELESTINA_VERIFY_TIER` set to the
+   tier and `CELESTINA_SMOKE_ONLY` set to the small tier's `--smoke` ids, or
+   empty (the full smoke at the medium, large and critical tiers, none at the
+   small tier without `--smoke`), so the shell's
+   `verify-production.sh` runs that tier's steps and, once they passed,
+   writes what it ran to `celestina/target/release/verify-scope`: three lines,
+   `tier=`, `lint=` (`ran`) and `smoke=` (`full`, `none` or the phase ids). A
+   current, verified shell artifact whose scope does not cover the landing's
+   tier is treated as unverified and runs the `verify_script` alone; the
+   evidence's `Check` line says so. Critical needs `tier=critical`,
+   `lint=ran` and `smoke=full`; medium and large need `lint=ran` and the phases they run;
+   small needs its `--smoke` phases. A missing scope file reads as a critical
+   verification; the one-line `smoke-scope` of earlier verifications reads as
+   critical with that smoke; an unreadable or incomplete file covers nothing.
+   A missing or unknown `CELESTINA_VERIFY_TIER` is critical, so a run by hand
+   verifies fully.
 8. **`seal`.** On the canonical checkout, the index holds the rebased tip and
    `HEAD` the base. It appends a `## Landing` section to the evidence record,
    closes the ledger row and writes the inventory, then stages the unit.
@@ -375,13 +394,15 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    ## Landing
 
    - **Base revision:** `<base>`
+   - **Tier:** <tier> (<reason>)
    - **Check:** <per project: the check command, its exit and its first output line>
    - **Build:** <per project that ran: `<project> build:` or `<project> verify:`, each entry with exit 0, then the manifest's source_fingerprint and verification_fingerprint>
    - **Deploy:** after the push: <per deployable affected project: `<project>:` and the deploy and status entries>
    - **CI:** GitHub workflows had failed on main (<workflow file> <run>[; <workflow file> <run>]); landed with `--accept-red-ci`
    ```
 
-   The `Deploy` line appears when a deployable project is affected, and the
+   The `Tier` line gives the landing's tier and the reason `land-unit.py`
+   printed. The `Deploy` line appears when a deployable project is affected, and the
    `CI` line only for a landing with `--accept-red-ci`. For example:
    `app verify: verify-production.sh exit 0, manifest source_fingerprint sha256:<digest>, verification_fingerprint sha256:<digest>`
    and `after the push: app: deploy-production.sh, status-production.sh`.

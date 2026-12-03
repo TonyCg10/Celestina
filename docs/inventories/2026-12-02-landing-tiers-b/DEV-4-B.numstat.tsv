@@ -1,0 +1,35 @@
+# DEV-4-B exact change inventory
+
+Base revision	58e60316f022f9a92dc04491304cf592394b25a6
+Pathspec	ROADMAP.md
+Pathspec	STATUS.md
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/README.md
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-02-landing-tiers-b.md
+Pathspec	docs/inventories/2026-12-02-landing-tiers-b/DEV-4-B.numstat.tsv
+Pathspec	docs/plans/archive/2026-12-02-landing-tiers-b.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	3	5305e630549e3eec13c3ef569fdc6a9116fa3451597bde59e05d1dc4e3c074f3	ROADMAP.md
+3	2	067f29c83ff6ef88467b76e154e40618e737585b3941635ba7c153be816549f7	STATUS.md
+2	2	07d9d63cd51bc1bf3ae13057ea4714d7f0be2304efc071640d071bdc33072c6a	celestina/AGENTS.md
+2	2	09c416cf7bd957e413996b14a6da3f2861c9e2acce4aeae79ae663d472e0dbad	celestina/README.md
+41	15	649eb3d6046b5a6ac8c746af2f04f90770104c3458343b2247baa7440d388a2d	celestina/scripts/verify-production.sh
+38	17	f84404a06760440363bb24cd041a5ebaf1f86957463374aadd706a15a811c66d	docs/contracts/landing.md
+74	0	ae0d35cf48b1f5ec01e0f729c37ba3e33cb6fb38b63782f49c5b46f0c752c098	docs/evidence/2026-12-02-landing-tiers-b.md
+35	0	self	docs/inventories/2026-12-02-landing-tiers-b/DEV-4-B.numstat.tsv
+73	0	9340bb2496ba8700c9c4ce7ab16375fcf822527d19ab8a2137686b4670fabd42	docs/plans/archive/2026-12-02-landing-tiers-b.md
+39	4	7af044323f7ce2d3710f546ac11578f853604fdeed1b39b64b49346af86501ac	docs/standards/verification.md
+152	22	36fe13e78205e5ee4a18624bce92db497959605442dfe8ed98dabfd863fc8ecb	scripts/land-unit.py
+89	0	c8472ca1f4eff7bae6f42bebe697805720f4ee0b1ad530442e6059ac6937c9cb	scripts/landing-tiers.toml
+321	16	c8d2dd09b24a08c44bc2a8cfaa310afed11069e8ea1d3332596206bcd14e0e85	scripts/landing.py
+702	31	cb4e28d99655120b8b14a39e15ffb12f4fe5df788e69ba23be060b24d6dec0eb	scripts/test-land-unit.py

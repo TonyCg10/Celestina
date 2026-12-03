@@ -3,6 +3,7 @@
 
     land-unit.py BRANCH --kind bug|milestone|release|maintenance [--summary TEXT]
                  [--accept-red-ci] [--smoke ID[,ID...]]
+                 [--tier small|medium|large|critical]
     land-unit.py --continue
     land-unit.py --abort
 
@@ -20,10 +21,16 @@ programs it runs; LAND_UNIT_NETWORK_TIMEOUT bounds a fetch or push (300 s);
 LAND_UNIT_CI_STATUS replaces, or with `off` skips, the read of the latest
 GitHub run on main of each workflow (`{workflow}` in it stands for the file name);
 LAND_UNIT_WORKTREE replaces scripts/worktree.sh, whose `close` the prune step
-runs on the landed unit's session worktree. `--smoke` lands a unit of a series:
-a project whose smoke runs in phases (landing.SMOKE_PHASES) verifies with only
-those phases, and a landing without it verifies again an artifact whose last
-smoke was partial.
+runs on the landed unit's session worktree.
+
+The landing's tier (landing.landing_tier: documents, small, medium, large or
+critical) comes from the unit's own diff, at preflight on the branch and again
+on the rebased tip, and only ever rises; `--tier` raises it, and a `--tier`
+below the computed one stops at preflight. The tier is printed, kept in the
+landing state and passed to the verify entries; a project whose smoke runs in
+phases (landing.SMOKE_PHASES) records what it ran in its verify scope, and a
+current artifact whose scope does not cover the tier is verified again.
+`--smoke` adds phases below the critical tier; for small they are its smoke.
 """
 
 from __future__ import annotations
@@ -44,20 +51,25 @@ import urllib.parse
 import urllib.request
 
 from landing import (
-    FULL_SMOKE,
     PLACEHOLDER_DIFFSTAT,
     SMOKE_ENV,
+    TIER_ENV,
+    TIERS,
+    UNREADABLE_SCOPE,
     VERSIONED_KINDS,
     LandingError,
     LandingStop,
     LandState,
+    Tier,
     UnitRef,
     affected_projects,
     close_ledger_row,
     discover_unit,
+    inputs_touched,
     inventory_path,
     kind_refusal,
     landing_section,
+    landing_tier,
     lockfile_blockers,
     lockfile_upgrades,
     is_active_plan,
@@ -72,17 +84,20 @@ from landing import (
     owner_docs_root,
     owner_tables,
     parse_smoke,
+    rank,
     render_inventory,
     renamed_owner_roots,
     retired_owner_deletions,
     retired_owner_roots,
+    scope_covers,
     scope_violations,
     sealed_diffstat,
     smoke_phases,
-    smoke_scope,
     subject,
+    tier_rules,
     unbumped_files,
     verification_only,
+    verify_scope,
 )
 from build_trees import PruneError, prune as prune_build_trees
 from production_artifact import session_worktree_marker
@@ -559,6 +574,75 @@ def red_workflow_runs(ctx: LandContext) -> list[tuple[str, str]]:
     return red
 
 
+# Tiers.
+
+
+def unit_tier(ctx: LandContext, rev: str) -> Tier:
+    """The tier of the unit's own change at `rev`: its diff against its fork from origin/main.
+
+    Paths main brought are not the unit's, and the landing's own writes are
+    left out: the history row, and each version source or mirror whose only
+    change is the version (unbumped_files gives them back the base's bytes).
+    A path whose bytes at `rev` equal origin/main's is not the unit's either:
+    a stacked branch carries a dependency that landed squashed (as
+    carried_paths reads it). A landing that bumps a version changes the
+    owner's production input, so it is never in the documents tier. The
+    registry and rules are those of the tree checked out at the root (main at
+    preflight, the rebased tip later), which inputs_changed reads.
+    """
+    fork = run(ctx, "merge-base", rev, "origin/main").stdout.strip()
+    differs = paths_of(
+        run(ctx, "diff", "--name-only", "--no-renames", "-z", "origin/main", rev).stdout
+    )
+    numstat: dict[str, tuple[int, int]] = {}
+    output = run(ctx, "diff", "--numstat", "--no-renames", "-z", fork, rev).stdout
+    for entry in output.split("\0"):
+        added, tab, rest = entry.partition("\t")
+        deleted, tab2, path = rest.partition("\t")
+        if not (tab and tab2 and path):
+            continue
+        numstat[path] = (
+            int(added) if added.isdigit() else 0,
+            int(deleted) if deleted.isdigit() else 0,
+        )
+
+    def read_fork(path: str) -> bytes | None:
+        return blob(ctx, f"{fork}:{path}")
+
+    rewrites = unbumped_files(
+        registry_at(ctx, fork),
+        registry_at(ctx, rev),
+        read_fork,
+        lambda path: blob(ctx, f"{rev}:{path}"),
+    )
+    own = {
+        path
+        for path in numstat
+        if path in differs and (path not in rewrites or rewrites[path] != read_fork(path))
+    }
+    try:
+        touched = inputs_touched(
+            ctx.root, registry_at(ctx, "HEAD"), own, unit_of(ctx).project_id, read_fork
+        )
+    except LandingStop as stop:
+        raise LandingStop(ctx.state.step, str(stop), stop.path) from stop
+    return landing_tier(
+        own,
+        numstat,
+        ctx.state.kind,
+        # A zone's path is a file or a directory on the fork.
+        lambda path: succeeds(ctx, "cat-file", "-e", f"{fork}:{path}"),
+        tier_rules(ctx.root),
+        touched or ctx.state.kind in VERSIONED_KINDS,
+    )
+
+
+def raise_tier(state: LandState, tier: Tier) -> None:
+    """Keep the higher of the recorded tier and `tier`; an empty record takes `tier`."""
+    if not state.tier or rank(tier.name) > rank(state.tier):
+        state.tier, state.tier_reason = tier.name, tier.reason
+
+
 # Steps.
 
 
@@ -677,6 +761,19 @@ def preflight(ctx: LandContext) -> None:
         raise LandingStop("preflight", f"row {unit.unit} has no Intended change")
     state.project_id = unit.project_id
     state.unit = unit.unit
+    # Until here the state's tier is the one --tier asked for.
+    requested = state.tier
+    computed = unit_tier(ctx, state.branch)
+    if requested and rank(requested) < rank(computed.name):
+        raise LandingStop(
+            "preflight",
+            f"--tier {requested} is below the unit's tier {computed.name} ({computed.reason})",
+        )
+    if requested and rank(requested) > rank(computed.name):
+        state.tier = requested
+        state.tier_reason = f"--tier {requested}; computed {computed.name} ({computed.reason})"
+    else:
+        state.tier, state.tier_reason = computed.name, computed.reason
     run(ctx, "worktree", "add", "--quiet", "--detach", str(ctx.landing_dir), state.branch)
     save_state(ctx)
 
@@ -1047,12 +1144,21 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     deployable = bool(project.get("deployable"))
     if deployable:
         registered_entries(project, ("deploy_script", "status_script"))
-    scope = smoke_scope(ctx.root, project_id)
+    tier = ctx.state.tier or "critical"
+    # Only small smokes less than the full smoke until the path map exists:
+    # its phases are --smoke's, none without it.
+    smoke = ctx.state.smoke if tier == "small" else ""
+    needed = frozenset(smoke.split(",")) if smoke else (frozenset() if tier == "small" else None)
+    scope = verify_scope(ctx.root, project_id)
     if checked.returncode == 0:
-        # A landing without --smoke does not take a partially smoked artifact.
-        if scope in (None, FULL_SMOKE) or ctx.state.smoke:
+        if scope is None or scope_covers(scope, tier, needed):
             return check, None, deployable
-        check += f"; smoke scope `{scope}`, not full: verify again"
+        recorded = (
+            "unreadable"
+            if scope == UNREADABLE_SCOPE
+            else f"{scope.tier}/{scope.lint}/{scope.smoke}"
+        )
+        check += f"; verify-scope `{recorded}` does not cover tier {tier}: verify again"
     if checked.returncode == 0 or verification_only(checked.stderr):
         label = "verify"
         keys: tuple[str, ...] = ("verify_script",)
@@ -1060,13 +1166,14 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
         label = "build"
         keys = ("build_script", "verify_script")
     entries = registered_entries(project, keys)
-    # Always set, so a stray value in the author's shell never narrows a full smoke.
-    smoke_environment = {SMOKE_ENV: ctx.state.smoke}
+    # Always set, so a stray value in the author's shell never lowers the
+    # tier or narrows the smoke.
+    environment = {TIER_ENV: tier, SMOKE_ENV: smoke}
     for entry in entries:
         built = run_process(
             [str(ctx.root / entry)],
             ctx.root,
-            environment=smoke_environment,
+            environment=environment,
             check=False,
             capture=False,
         )
@@ -1090,10 +1197,9 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     except tomllib.TOMLDecodeError as error:
         raise LandingError(f"cannot read the manifest {manifest_path}: {error}") from error
     ran = ", ".join(f"{posixpath.basename(entry)} exit 0" for entry in entries)
-    if scope is not None and ctx.state.smoke:
-        ran += (
-            f", smoke phases {ctx.state.smoke} only; the last landing of the series "
-            "runs the full smoke"
+    if scope is not None:
+        ran += f", tier {tier}, " + (
+            f"smoke phases {smoke} only" if smoke else "no smoke" if tier == "small" else "full smoke"
         )
     # The manifest's git_revision names the temporary detached tip; the
     # fingerprints name the inputs and tests the artifact was made from.
@@ -1120,6 +1226,17 @@ def build_if_stale(ctx: LandContext) -> None:
             parse_smoke(state.smoke, known)
         except LandingError as error:
             raise LandingStop("build_if_stale", str(error)) from error
+    # A rebase can only raise the tier: the landing keeps the highest.
+    raise_tier(state, unit_tier(ctx, state.tip))
+    save_state(ctx)
+    print(f"land-unit: tier {state.tier} ({state.tier_reason})")
+    state.deploy = ""
+    if state.tier == "documents":
+        if state.smoke:
+            say("--smoke ignored: the documents tier runs no verification")
+        state.check = "documents tier: no production input changed"
+        state.build = "none"
+        return
     registry = registry_at(ctx, state.tip)
     projects = affected_projects(
         ctx.root,
@@ -1128,7 +1245,6 @@ def build_if_stale(ctx: LandContext) -> None:
         unit_of(ctx).project_id,
         lambda path: blob(ctx, f"{state.base}:{path}"),
     )
-    state.deploy = ""
     if not projects:
         # Only a `suite` unit has no registered project as its owner.
         state.check = (
@@ -1196,6 +1312,7 @@ def seal(ctx: LandContext) -> None:
             state.build or None,
             deploy=deploy_line(ctx),
             red_ci=state.red_ci or None,
+            tier=Tier(state.tier, state.tier_reason) if state.tier else None,
         ),
     )
     plan_text = text_of(read_file(root / unit.plan_path), unit.plan_path)
@@ -1588,17 +1705,29 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--smoke",
         metavar="ID[,ID...]",
-        help="verify with only these smoke phases (a unit of a series; its last landing omits it)",
+        help="add these smoke phases below the critical tier (for small, its whole smoke)",
+    )
+    parser.add_argument(
+        "--tier",
+        choices=TIERS[1:],
+        help="land in at least this tier; a tier below the computed one stops at preflight",
     )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--continue", dest="resume", action="store_true")
     modes.add_argument("--abort", action="store_true")
     args = parser.parse_args(argv)
     if args.resume or args.abort:
-        if args.branch or args.kind or args.summary or args.accept_red_ci or args.smoke:
+        if (
+            args.branch
+            or args.kind
+            or args.summary
+            or args.accept_red_ci
+            or args.smoke
+            or args.tier
+        ):
             parser.error(
-                "--continue and --abort take no branch, --kind, --summary, --accept-red-ci "
-                "or --smoke"
+                "--continue and --abort take no branch, --kind, --summary, --accept-red-ci, "
+                "--smoke or --tier"
             )
     elif not args.branch or not args.kind:
         parser.error("a landing needs BRANCH and --kind")
@@ -1614,6 +1743,7 @@ def main(argv: list[str] | None = None) -> int:
     placeholder = LandState(
         "preflight", args.branch or "", args.kind or "", args.summary or "", "", "", 0,
         smoke=args.smoke or "",
+        tier=args.tier or "",
     )
     ctx = LandContext(root, landing_dir, {}, placeholder, None, args.accept_red_ci)
     try:

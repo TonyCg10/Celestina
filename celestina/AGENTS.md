@@ -62,8 +62,8 @@ the shell's constraints; it cannot relax the root or grant authority.
   a measuring run, so it holds the nest lock; fake greetd and logind, no PAM)
 
 A session runs the smoke phases of the area it touched; the landing runs the
-full smoke, or for a unit of a series only the phases its `--smoke` names, the
-series' last unit running the full smoke (`docs/contracts/landing.md`). A
+smoke its tier needs, plus any `--smoke` phases
+(`docs/standards/verification.md`, "Landing tiers"). A
 phase whose rest-frame check is inconclusive is retried
 alone, up to three attempts.
 

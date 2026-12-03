@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
+import fnmatch
 import hashlib
 import json
 import os
@@ -136,9 +137,14 @@ class LandState:
     # The commit of refs/heads/<branch> that unbump snapshotted; the prune
     # step closes the session only while the branch still points at it.
     snapshot: str = ""
-    # The smoke phases (`--smoke`, comma-separated) a series unit's landing
-    # verifies with; empty for the full smoke.
+    # The smoke phases (`--smoke`, comma-separated) the landing adds below
+    # the critical tier; for small, its whole smoke.
     smoke: str = ""
+    # The landing's tier (TIERS) and why: `--tier` and the preflight's at
+    # first, raised by the rebased tip's; empty in a state written before
+    # tiers, which build_if_stale computes again.
+    tier: str = ""
+    tier_reason: str = ""
 
     def dump(self) -> str:
         lines = []
@@ -966,14 +972,18 @@ def affected_projects(
 
 # The projects whose verification runs its smoke in phases: the driver that
 # prints the phase ids with `--list`, and the file the verify entry writes,
-# once the smoke passed, with the scope it ran (`full`, or the ids of
-# SMOKE_ENV). LAND_UNIT_SMOKE_PHASES="id:driver:scope" replaces the table for
-# fixtures.
+# once everything passed, with what it ran (VerifyScope).
+# LAND_UNIT_SMOKE_PHASES="id:driver:scope" replaces the table for fixtures.
 SMOKE_PHASES = {
-    "celestina": ("celestina/scripts/smoke.sh", "celestina/target/release/smoke-scope"),
+    "celestina": ("celestina/scripts/smoke.sh", "celestina/target/release/verify-scope"),
 }
 SMOKE_ENV = "CELESTINA_SMOKE_ONLY"
+TIER_ENV = "CELESTINA_VERIFY_TIER"
 FULL_SMOKE = "full"
+NO_SMOKE = "none"
+# The file the verify entry wrote before it recorded the tier (DEV-2): one
+# line, `full` or the phase ids, beside the verify scope.
+OLD_SMOKE_SCOPE = "smoke-scope"
 
 
 def smoke_phases() -> dict[str, tuple[str, str]]:
@@ -999,22 +1009,312 @@ def parse_smoke(value: str, known: list[str]) -> str:
     return value
 
 
-def smoke_scope(root: Path, project_id: str) -> str | None:
-    """The smoke the project's last verification ran; None when it has no phases.
+# Landing tiers (docs/superpowers/specs/2026-12-02-landing-tiers-design.md §1).
 
-    A missing file is `full`: every verification before the file existed ran
-    the whole smoke, and a verification that fails removes it before the
-    manifest can say verified.
+# Ascending: a landing takes the highest tier any reading gives it.
+TIERS = ("documents", "small", "medium", "large", "critical")
+TIER_RULES_FILE = "scripts/landing-tiers.toml"
+SMALL_KINDS = ("bug", "maintenance")
+LARGE_KINDS = ("milestone", "release")
+SMALL_LINES = 150
+LARGE_ZONES = 3
+
+
+@dataclass(frozen=True)
+class Tier:
+    name: str
+    reason: str
+
+
+def rank(name: str) -> int:
+    """The tier's place in TIERS; an unknown or empty name ranks as critical."""
+    return TIERS.index(name) if name in TIERS else TIERS.index("critical")
+
+
+@dataclass(frozen=True)
+class TierRules:
+    """The path lists of scripts/landing-tiers.toml, as globs (see glob_match)."""
+
+    sensitive: tuple[str, ...]
+    documents: tuple[str, ...]
+    uncounted: tuple[str, ...]
+    landing_written: tuple[str, ...]
+    zone_roots: tuple[str, ...]
+    zoneless: tuple[str, ...]
+    # Paths that make a unit at least medium, such as a lockfile (a dependency change).
+    not_small: tuple[str, ...]
+
+
+def tier_rules(root: Path) -> TierRules:
+    """The tier rules of the tree at `root`, or of the file LAND_UNIT_TIERS names (fixtures)."""
+    path = Path(os.environ.get("LAND_UNIT_TIERS") or root / TIER_RULES_FILE)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise LandingError(f"cannot read the tier rules {path}: {error}") from error
+    values: dict[str, tuple[str, ...]] = {}
+    for field in fields(TierRules):
+        value = data.get(field.name)
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item for item in value
+        ):
+            raise LandingError(
+                f"the tier rules {path}: `{field.name}` must be a list of path patterns"
+            )
+        values[field.name] = tuple(value)
+    return TierRules(**values)
+
+
+def _segments_match(path: list[str], pattern: list[str]) -> bool:
+    if not pattern:
+        return not path
+    if pattern[0] == "**":
+        return any(_segments_match(path[skip:], pattern[1:]) for skip in range(len(path) + 1))
+    return bool(path) and fnmatch.fnmatchcase(path[0], pattern[0]) and _segments_match(
+        path[1:], pattern[1:]
+    )
+
+
+def glob_match(path: str, pattern: str) -> bool:
+    """Whether `path` matches `pattern`.
+
+    `*` matches within one segment, `**` any number of segments (none
+    included), and a trailing `/` makes the pattern the directory and every
+    path below it.
+    """
+    segments = path.split("/")
+    if pattern.endswith("/"):
+        directory = pattern.rstrip("/").split("/")
+        return any(
+            _segments_match(segments[:length], directory) for length in range(1, len(segments) + 1)
+        )
+    return _segments_match(segments, pattern.split("/"))
+
+
+def matches_any(path: str, patterns: Iterable[str]) -> bool:
+    return any(glob_match(path, pattern) for pattern in patterns)
+
+
+def _zone(path: str, rules: TierRules) -> tuple[str, str] | None:
+    """(zone name, the zone's path in the tree) of `path`, or None when it adds no zone.
+
+    A zone root whose last segment is a glob names one zone per entry, a
+    directory or a one-file module whose extension the name drops
+    (`celestina/src/glance.rs` is zone `celestina/src/glance`); any other
+    path's zone is its first two segments.
+    """
+    if matches_any(path, rules.documents) or matches_any(path, rules.zoneless):
+        return None
+    segments = path.split("/")
+    for root in rules.zone_roots:
+        pattern = root.split("/")
+        if len(segments) >= len(pattern) and _segments_match(segments[: len(pattern)], pattern):
+            tree = "/".join(segments[: len(pattern)])
+            if any(character in pattern[-1] for character in "*?["):
+                head, _, leaf = tree.rpartition("/")
+                stem = leaf.split(".", 1)[0] or leaf
+                return f"{head}/{stem}" if head else stem, tree
+            return tree, tree
+    tree = "/".join(segments[:2])
+    return tree, tree
+
+
+def zone_of(path: str, rules: TierRules) -> str | None:
+    """The zone `path` belongs to; None for documents and the `zoneless` paths."""
+    zone = _zone(path, rules)
+    return None if zone is None else zone[0]
+
+
+def _lines(count: int) -> str:
+    return f"{count} line" if count == 1 else f"{count} lines"
+
+
+def landing_tier(
+    changed: set[str],
+    numstat: Mapping[str, tuple[int, int]],
+    kind: str,
+    base_has: Callable[[str], bool],
+    rules: TierRules,
+    inputs_touched: bool,
+) -> Tier:
+    """The tier of a unit that changes `changed`, with a one-line reason.
+
+    `changed` are the unit's own paths (`landing_written` ones are left out
+    here too); `numstat` holds each path's added and deleted lines; `base_has`
+    says whether a zone's path exists on the base; `inputs_touched` whether a
+    registered project's production or verification input changed. The first
+    rule that holds decides: critical, documents, small, large, medium.
+    """
+    paths = sorted(path for path in changed if not matches_any(path, rules.landing_written))
+    sensitive = [path for path in paths if matches_any(path, rules.sensitive)]
+    if sensitive:
+        return Tier("critical", f"sensitive path {sensitive[0]}")
+    if not inputs_touched and all(matches_any(path, rules.documents) for path in paths):
+        return Tier("documents", "documents only; no production or verification input changed")
+    lines = sum(
+        sum(numstat.get(path, (0, 0)))
+        for path in paths
+        if not matches_any(path, rules.uncounted) and not matches_any(path, rules.documents)
+    )
+    zones: dict[str, str] = {}
+    for path in paths:
+        zone = _zone(path, rules)
+        if zone is not None:
+            zones.setdefault(*zone)
+    named = sorted(zones)
+    where = (
+        f"zone {named[0]}"
+        if len(named) == 1
+        else "no zone"
+        if not named
+        else f"{len(named)} zones: {', '.join(named)}"
+    )
+    never_small = [path for path in paths if matches_any(path, rules.not_small)]
+    if kind in SMALL_KINDS and lines <= SMALL_LINES and len(named) <= 1:
+        if not never_small:
+            return Tier("small", f"{kind}, {_lines(lines)}, {where}")
+        return Tier("medium", f"{kind}, {never_small[0]} is never small")
+    if kind in LARGE_KINDS:
+        new = [zone for zone in named if not base_has(zones[zone])]
+        if new:
+            return Tier("large", f"{kind}, new zone {', '.join(new)}")
+        if len(named) >= LARGE_ZONES:
+            return Tier("large", f"{kind}, {where}")
+    return Tier("medium", f"{kind}, {_lines(lines)}, {where}")
+
+
+def inputs_touched(
+    root: Path,
+    registry: Mapping[str, object],
+    changed_paths: set[str],
+    owner_id: str,
+    read_base: Callable[[str], bytes | None],
+) -> bool:
+    """Whether `changed_paths` change a production or verification input of any registered project.
+
+    The owner counts through its own `inputs_changed`, since affected_projects
+    always lists it; every other affected project counts as it is.
+    """
+    for project in affected_projects(root, registry, changed_paths, owner_id, read_base):
+        if project.get("id") != owner_id:
+            return True
+        try:
+            if inputs_changed(root, dict(registry), project, changed_paths, read_base):
+                return True
+        except ContractError as error:
+            raise LandingStop(
+                "build_if_stale",
+                f"docs/projects.toml: the inputs of {owner_id} cannot be read: {error}",
+                "docs/projects.toml",
+            ) from error
+    return False
+
+
+# What a verification ran (`verify-scope`, design §3).
+
+
+@dataclass(frozen=True)
+class VerifyScope:
+    """The tier a verification ran for, its lint (`ran` or `stamp:<digest>`) and its smoke.
+
+    The smoke is `full`, `none` or comma-separated phase ids. An empty scope
+    is one that could not be read, which covers nothing.
+    """
+
+    tier: str
+    lint: str
+    smoke: str
+
+
+UNREADABLE_SCOPE = VerifyScope("", "", "")
+SCOPE_KEYS = ("tier", "lint", "smoke")
+
+
+def _smoke_value(value: str) -> bool:
+    return value in (FULL_SMOKE, NO_SMOKE) or (
+        bool(value) and all(phase and phase.strip() == phase for phase in value.split(","))
+    )
+
+
+def parse_verify_scope(text: str) -> VerifyScope:
+    """The three `key=value` lines of a verify scope; anything else is unreadable."""
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        key, equals, value = line.partition("=")
+        if not equals or key not in SCOPE_KEYS or key in values:
+            return UNREADABLE_SCOPE
+        values[key] = value
+    if set(values) != set(SCOPE_KEYS):
+        return UNREADABLE_SCOPE
+    lint = values["lint"]
+    if (
+        values["tier"] not in TIERS
+        or not (lint == "ran" or (lint.startswith("stamp:") and len(lint) > len("stamp:")))
+        or not _smoke_value(values["smoke"])
+    ):
+        return UNREADABLE_SCOPE
+    return VerifyScope(values["tier"], lint, values["smoke"])
+
+
+def verify_scope(root: Path, project_id: str) -> VerifyScope | None:
+    """What the project's last verification ran; None when its smoke has no phases.
+
+    A missing file is a critical verification with the full smoke: every
+    verification before the file existed ran everything, and a verification
+    that fails removes it before the manifest can say verified. The DEV-2
+    `smoke-scope` beside it reads as a critical verification with its smoke.
     """
     entry = smoke_phases().get(project_id)
     if entry is None:
         return None
+    path = root / entry[1]
+    old = path.with_name(OLD_SMOKE_SCOPE)
     try:
-        return (root / entry[1]).read_text(encoding="utf-8").strip()
+        return parse_verify_scope(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return FULL_SMOKE
-    except OSError as error:
-        raise LandingError(f"cannot read {entry[1]}: {error}") from error
+        pass
+    except (OSError, UnicodeDecodeError):
+        return UNREADABLE_SCOPE
+    try:
+        smoke = old.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return VerifyScope("critical", "ran", FULL_SMOKE)
+    except (OSError, UnicodeDecodeError):
+        return UNREADABLE_SCOPE
+    if not _smoke_value(smoke) or smoke == NO_SMOKE:
+        return UNREADABLE_SCOPE
+    return VerifyScope("critical", "ran", smoke)
+
+
+def scope_covers(recorded: VerifyScope, tier: str, phases: frozenset[str] | None) -> bool:
+    """Whether a verification that ran `recorded` is enough for a landing of `tier`.
+
+    `phases` are the smoke phases the landing needs, None for the full smoke.
+    Critical needs a critical verification with the lint run and the full
+    smoke; large and medium the lint
+    run and every needed phase; small a run or stamped lint and every needed
+    phase; documents nothing. An unknown tier is critical.
+    """
+    if tier == "documents":
+        return True
+    if recorded == UNREADABLE_SCOPE:
+        return False
+    if recorded.smoke == FULL_SMOKE:
+        smoked: frozenset[str] | None = None
+    else:
+        smoked = frozenset() if recorded.smoke == NO_SMOKE else frozenset(recorded.smoke.split(","))
+    if tier == "small":
+        lint = recorded.lint == "ran" or recorded.lint.startswith("stamp:")
+    else:
+        lint = recorded.lint == "ran"
+    if tier not in ("small", "medium", "large"):
+        # Only a critical verification ran the artifact tool's own tests.
+        if recorded.tier != "critical":
+            return False
+        phases = None
+    if smoked is None:
+        return lint
+    return lint and phases is not None and phases <= smoked
 
 
 def verification_only(check_output: str) -> bool:
@@ -1622,11 +1922,16 @@ def landing_section(
     *,
     deploy: str | None = None,
     red_ci: str | None = None,
+    tier: Tier | None = None,
 ) -> str:
-    """The evidence's Landing section; `deploy` and `red_ci` add a line each."""
+    """The evidence's Landing section; `tier`, `deploy` and `red_ci` add a line each."""
     lines = [
         "## Landing\n\n",
         f"- **Base revision:** `{base}`\n",
+    ]
+    if tier is not None:
+        lines.append(f"- **Tier:** {tier.name} ({tier.reason})\n")
+    lines += [
         f"- **Check:** {check_output}\n",
         f"- **Build:** {build if build is not None else 'artifact current; no build'}\n",
     ]

@@ -1643,19 +1643,352 @@ class LandingFunctions(unittest.TestCase):
                     landing.parse_smoke(value, known)
                 self.assertIn(reason, str(raised.exception))
 
-    def test_smoke_scope_reads_the_file_and_a_missing_one_is_full(self) -> None:
+    def test_verify_scope_reads_three_lines(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            phased = {"app": ("app/scripts/smoke.sh", "app/target/release/smoke-scope")}
+            phased = {"app": ("app/scripts/smoke.sh", "app/target/release/verify-scope")}
             with mock.patch.dict(landing.SMOKE_PHASES, phased, clear=True):
-                self.assertIsNone(landing.smoke_scope(root, "lib"))
-                self.assertEqual(landing.smoke_scope(root, "app"), "full")
-                scope = root / "app/target/release/smoke-scope"
+                self.assertIsNone(landing.verify_scope(root, "lib"))
+                scope = root / "app/target/release/verify-scope"
                 scope.parent.mkdir(parents=True)
-                scope.write_text("osd\n", encoding="utf-8")
-                self.assertEqual(landing.smoke_scope(root, "app"), "osd")
-                scope.write_text("", encoding="utf-8")
-                self.assertEqual(landing.smoke_scope(root, "app"), "")
+                scope.write_text("tier=small\nlint=stamp:abc\nsmoke=bar,osd\n", encoding="utf-8")
+                self.assertEqual(
+                    landing.verify_scope(root, "app"),
+                    landing.VerifyScope("small", "stamp:abc", "bar,osd"),
+                )
+                scope.write_text("tier=critical\nlint=ran\nsmoke=full\n", encoding="utf-8")
+                self.assertEqual(
+                    landing.verify_scope(root, "app"), landing.VerifyScope("critical", "ran", "full")
+                )
+
+    def test_verify_scope_missing_file_is_full(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            phased = {"app": ("app/scripts/smoke.sh", "app/target/release/verify-scope")}
+            with mock.patch.dict(landing.SMOKE_PHASES, phased, clear=True):
+                self.assertEqual(
+                    landing.verify_scope(Path(temporary), "app"),
+                    landing.VerifyScope("critical", "ran", "full"),
+                )
+
+    def test_verify_scope_reads_the_old_smoke_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            phased = {"app": ("app/scripts/smoke.sh", "app/target/release/verify-scope")}
+            old = root / "app/target/release/smoke-scope"
+            old.parent.mkdir(parents=True)
+            with mock.patch.dict(landing.SMOKE_PHASES, phased, clear=True):
+                old.write_text("osd\n", encoding="utf-8")
+                self.assertEqual(
+                    landing.verify_scope(root, "app"), landing.VerifyScope("critical", "ran", "osd")
+                )
+                old.write_text("full\n", encoding="utf-8")
+                self.assertEqual(
+                    landing.verify_scope(root, "app"), landing.VerifyScope("critical", "ran", "full")
+                )
+                old.write_text("", encoding="utf-8")
+                self.assertEqual(landing.verify_scope(root, "app"), landing.VerifyScope("", "", ""))
+
+    def test_verify_scope_unreadable_covers_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            phased = {"app": ("app/scripts/smoke.sh", "app/target/release/verify-scope")}
+            scope = root / "app/target/release/verify-scope"
+            scope.parent.mkdir(parents=True)
+            with mock.patch.dict(landing.SMOKE_PHASES, phased, clear=True):
+                for text in (
+                    "tier=small\n",
+                    "tier=small\nlint=ran\n",
+                    "tier=tiny\nlint=ran\nsmoke=full\n",
+                    "tier=small\nlint=maybe\nsmoke=none\n",
+                    "tier=small\nlint=stamp:\nsmoke=none\n",
+                    "tier=small\nlint=ran\nsmoke=\n",
+                    "tier=small\nlint=ran\nsmoke=osd,,bar\n",
+                    "tier=small\nlint=ran\nsmoke=none\nsmoke=full\n",
+                    "tier=small\nlint=ran\nsmoke=none\nextra=1\n",
+                    "not a scope\n",
+                    "",
+                ):
+                    with self.subTest(text=text):
+                        scope.write_text(text, encoding="utf-8")
+                        recorded = landing.verify_scope(root, "app")
+                        self.assertEqual(recorded, landing.VerifyScope("", "", ""))
+                        for tier in ("small", "medium", "large", "critical"):
+                            self.assertFalse(landing.scope_covers(recorded, tier, frozenset()))
+
+    def test_scope_covers_by_tier(self) -> None:
+        scope = landing.VerifyScope
+        none, osd, full = frozenset(), frozenset({"osd"}), None
+        cases = [
+            # recorded, tier, needed phases, covers
+            (scope("critical", "ran", "full"), "critical", full, True),
+            (scope("critical", "ran", "osd"), "critical", full, False),
+            # Only a critical verification ran the artifact tool's tests.
+            (scope("large", "ran", "full"), "critical", full, False),
+            (scope("medium", "ran", "full"), "critical", full, False),
+            (scope("critical", "stamp:abc", "full"), "critical", full, False),
+            (scope("small", "ran", "none"), "critical", full, False),
+            (scope("critical", "ran", "full"), "medium", full, True),
+            (scope("medium", "ran", "bar,osd"), "medium", osd, True),
+            (scope("medium", "ran", "bar"), "medium", osd, False),
+            (scope("medium", "ran", "bar,osd"), "large", full, False),
+            (scope("small", "stamp:abc", "full"), "medium", full, False),
+            (scope("small", "stamp:abc", "none"), "small", none, True),
+            (scope("small", "stamp:abc", "osd"), "small", osd, True),
+            (scope("small", "ran", "none"), "small", osd, False),
+            (scope("small", "ran", "full"), "small", osd, True),
+            (scope("critical", "ran", "none"), "small", none, True),
+            (scope("", "", ""), "small", none, False),
+            (scope("", "", ""), "documents", None, True),
+            (scope("small", "ran", "none"), "unknown", none, False),
+        ]
+        for recorded, tier, phases, covers in cases:
+            with self.subTest(recorded=recorded, tier=tier, phases=phases):
+                self.assertEqual(landing.scope_covers(recorded, tier, phases), covers)
+
+    def tier(
+        self,
+        lines: dict[str, tuple[int, int]],
+        kind: str = "bug",
+        *,
+        base_has=lambda _zone: True,
+        inputs_touched: bool = True,
+    ) -> landing.Tier:
+        return landing.landing_tier(
+            set(lines), lines, kind, base_has, landing.tier_rules(SCRIPTS.parent), inputs_touched
+        )
+
+    def test_landing_tier_is_critical_for_any_sensitive_path(self) -> None:
+        tier = self.tier(
+            {
+                "celestina/src/glance.rs": (2, 1),
+                "celestina/src/lock/surface.rs": (1, 0),
+                "README.md": (3, 0),
+            }
+        )
+        self.assertEqual(tier.name, "critical")
+        self.assertIn("celestina/src/lock/surface.rs", tier.reason)
+        self.assertEqual(self.tier({"scripts/landing.py": (1, 1)}, "maintenance").name, "critical")
+        self.assertEqual(self.tier({"celestina/AGENTS.md": (1, 0)}).name, "critical")
+
+    def test_landing_tier_documents_needs_only_documents_and_no_input(self) -> None:
+        documents = {"README.md": (4, 1), "docs/evidence/x.md": (20, 0)}
+        tier = self.tier(documents, "maintenance", inputs_touched=False)
+        self.assertEqual(tier.name, "documents")
+        self.assertNotEqual(self.tier(documents, "maintenance", inputs_touched=True).name, "documents")
+        mixed = {**documents, "celestina/src/glance.rs": (1, 0)}
+        self.assertNotEqual(self.tier(mixed, "maintenance", inputs_touched=False).name, "documents")
+        images = {"celestina/docs/evidence/shot.png": (0, 0), "docs/inventories/x.numstat.tsv": (3, 0)}
+        self.assertEqual(self.tier(images, "bug", inputs_touched=False).name, "documents")
+
+    def test_landing_tier_small_bug_one_zone_at_most_150_lines(self) -> None:
+        tier = self.tier({"celestina/src/glance.rs": (2, 1)})
+        self.assertEqual(tier, landing.Tier("small", "bug, 3 lines, zone celestina/src/glance"))
+        self.assertEqual(self.tier({"celestina/src/bar/mod.rs": (100, 50)}).name, "small")
+        self.assertEqual(self.tier({"celestina/src/bar/mod.rs": (100, 51)}).name, "medium")
+        # A ratchet baseline's lines are not counted, and it adds no zone.
+        lowered = {"celestina/src/bar/mod.rs": (100, 0), "scripts/architecture-baseline.tsv": (400, 0)}
+        self.assertEqual(
+            self.tier(lowered), landing.Tier("small", "bug, 100 lines, zone celestina/src/bar")
+        )
+        self.assertEqual(self.tier({"celestina/src/glance.rs": (2, 1)}, "maintenance").name, "small")
+        self.assertEqual(self.tier({"celestina/src/glance.rs": (2, 1)}, "milestone").name, "medium")
+        two = {"celestina/src/glance.rs": (2, 1), "celestina/src/osd/mod.rs": (1, 0)}
+        self.assertEqual(self.tier(two).name, "medium")
+
+    def test_landing_tier_a_lockfile_change_is_never_small(self) -> None:
+        locked = {"celestina/crates/foo/src/lib.rs": (1, 0), "celestina/crates/foo/Cargo.lock": (4, 0)}
+        tier = self.tier(locked, "maintenance")
+        self.assertEqual(tier.name, "medium")
+        self.assertIn("celestina/crates/foo/Cargo.lock", tier.reason)
+        self.assertEqual(self.tier({"celestina/Cargo.lock": (400, 380)}).name, "medium")
+        # Above small the list changes nothing.
+        self.assertEqual(self.tier({"celestina/src/lock/x.rs": (1, 0), **locked}).name, "critical")
+
+    def test_landing_tier_small_ignores_zoneless_and_landing_written(self) -> None:
+        tier = self.tier(
+            {
+                "celestina/src/glance.rs": (2, 1),
+                "celestina/tests/glance.rs": (10, 0),
+                "celestina/examples/fake.rs": (5, 0),
+                "docs/version-history.tsv": (1, 0),
+                "celestina/docs/evidence/fix.md": (30, 0),
+            }
+        )
+        self.assertEqual(tier, landing.Tier("small", "bug, 18 lines, zone celestina/src/glance"))
+
+    def test_landing_tier_large_on_new_zone_or_three_zones(self) -> None:
+        added = self.tier(
+            {"celestina/src/radio/mod.rs": (40, 0)},
+            "milestone",
+            base_has=lambda zone: zone != "celestina/src/radio",
+        )
+        self.assertEqual(added.name, "large")
+        self.assertIn("celestina/src/radio", added.reason)
+        # The zone's path on the base is the file itself for a one-file module.
+        asked: list[str] = []
+        self.tier(
+            {"celestina/src/glance.rs": (1, 0)},
+            "milestone",
+            base_has=lambda zone: asked.append(zone) or True,
+        )
+        self.assertEqual(asked, ["celestina/src/glance.rs"])
+        three = {
+            "celestina/src/glance.rs": (1, 0),
+            "celestina/src/osd/mod.rs": (1, 0),
+            "celestina-style/tokens.toml": (1, 0),
+        }
+        self.assertEqual(self.tier(three, "release").name, "large")
+        self.assertEqual(self.tier(three, "maintenance").name, "medium")
+        two = {"celestina/src/glance.rs": (1, 0), "celestina-style/icons/bar/wifi.svg": (1, 0)}
+        self.assertEqual(self.tier(two, "milestone").name, "medium")
+        # A new zone on a bug is not large: the kind decides.
+        self.assertEqual(
+            self.tier({"celestina/src/radio.rs": (1, 0)}, "bug", base_has=lambda _zone: False).name,
+            "small",
+        )
+
+    def test_zone_of_roots_and_first_two_segments(self) -> None:
+        rules = landing.tier_rules(SCRIPTS.parent)
+        for path, zone in (
+            ("celestina/src/glance.rs", "celestina/src/glance"),
+            ("celestina/src/bar/clock.rs", "celestina/src/bar"),
+            ("celestina/crates/celestina-ui/src/lib.rs", "celestina/crates/celestina-ui"),
+            ("celestina-rs/crates/celestina-shell/src/x.rs", "celestina-rs/crates/celestina-shell"),
+            ("celestina-style/icons/bar/wifi.svg", "celestina-style/icons"),
+            ("celestina-style/fonts/inter.ttf", "celestina-style/fonts"),
+            ("celestina-style/tokens.toml", "celestina-style/tokens.toml"),
+            ("siderita/src/main.rs", "siderita/src"),
+            ("celestina/Cargo.toml", "celestina/Cargo.toml"),
+            ("celestina/tests/glance.rs", None),
+            ("celestina/examples/fake.rs", None),
+            ("celestina/README.md", None),
+            ("docs/inventories/x.numstat.tsv", None),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(landing.zone_of(path, rules), zone)
+
+    def test_glob_match_segments_and_directories(self) -> None:
+        for path, pattern, matches in (
+            ("scripts/landing.py", "scripts/*.py", True),
+            ("scripts/sub/landing.py", "scripts/*.py", False),
+            ("celestina/scripts/smoke.sh", "**/smoke*.sh", True),
+            ("smoke.sh", "**/smoke*.sh", True),
+            ("a/b/c/build-production.sh", "**/*-production.sh", True),
+            ("celestina/scripts/smoke/bar.sh", "celestina/scripts/", True),
+            ("celestina/scriptsx/bar.sh", "celestina/scripts/", False),
+            ("celestina/scripts", "celestina/scripts/", True),
+            ("celestina/scripts/smoke/bar.sh", "**/scripts/smoke/", True),
+            ("docs/evidence/x.md", "**/docs/evidence/**", True),
+            ("celestina/docs/evidence/sub/x.png", "**/docs/evidence/**", True),
+            ("celestina/docs/a/b/shot.png", "**/docs/**/*.png", True),
+            ("celestina/docs/shot.png", "**/docs/**/*.png", True),
+            ("celestina/shot.png", "**/docs/**/*.png", False),
+            ("celestina/tests/lock_auth.rs", "celestina/tests/lock_*.rs", True),
+            ("celestina/tests/unlock_auth.rs", "celestina/tests/lock_*.rs", False),
+            ("AGENTS.md", "**/AGENTS.md", True),
+            ("celestina/AGENTS.md", "**/AGENTS.md", True),
+            ("celestina/NOTAGENTS.md", "**/AGENTS.md", False),
+        ):
+            with self.subTest(path=path, pattern=pattern):
+                self.assertEqual(landing.glob_match(path, pattern), matches)
+
+    def test_tier_rules_take_the_fixture_override_and_refuse_a_bad_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            tiers = Path(temporary) / "tiers.toml"
+            tiers.write_text(FIXTURE_TIERS, encoding="utf-8")
+            with mock.patch.dict(os.environ, {"LAND_UNIT_TIERS": str(tiers)}):
+                self.assertEqual(landing.tier_rules(Path("/nonexistent")).zone_roots, ("app/src/*", "lib/src/*"))
+                tiers.write_text('sensitive = ["a"]\n', encoding="utf-8")
+                with self.assertRaises(landing.LandingError):
+                    landing.tier_rules(Path("/nonexistent"))
+                tiers.write_text(FIXTURE_TIERS.replace('"app/src/lock/"', "3"), encoding="utf-8")
+                with self.assertRaises(landing.LandingError):
+                    landing.tier_rules(Path("/nonexistent"))
+
+    def test_rank_orders_the_tiers_and_an_unknown_one_is_critical(self) -> None:
+        self.assertEqual(landing.TIERS, ("documents", "small", "medium", "large", "critical"))
+        self.assertEqual(
+            [landing.rank(name) for name in landing.TIERS], list(range(len(landing.TIERS)))
+        )
+        self.assertEqual(landing.rank("tiny"), landing.rank("critical"))
+        self.assertEqual(landing.rank(""), landing.rank("critical"))
+
+    def test_tier_rules_match_the_verification_standard(self) -> None:
+        """Every path the standard's "Sensitive paths" names is a `sensitive` pattern, and back.
+
+        Each backquoted token of the section is a path: a glob (`*` becomes a
+        sample name), a directory (a trailing `/`, or a directory on disk: a
+        file below it is the sample) or a file. A bare name in an item that
+        says "any project", or after "any " or "a project's ", must also match
+        inside a project. A token followed by "beside it" is resolved against
+        the token before it. The paragraph that says "are not sensitive" must
+        match no pattern. Back: each pattern matches some sample.
+        """
+        rules = landing.tier_rules(SCRIPTS.parent)
+        text = (SCRIPTS.parent / "docs/standards/verification.md").read_text(encoding="utf-8")
+        section = text.split("\n## Sensitive paths\n", 1)[1].split("\n## ", 1)[0]
+        items = re.split(r"\n(?=- )|\n\n", section)
+        sensitive: list[str] = []
+        exempt: list[str] = []
+        previous = ""
+        for item in items:
+            item = " ".join(item.split())
+            for found in re.finditer(r"`([^`]+)`", item):
+                token = found.group(1)
+                before = item[: found.start()]
+                if item[found.end() :].startswith(" beside it"):
+                    head = previous.split("/")
+                    first = token.split("/")[0]
+                    cut = len(head) - 1 - head[::-1].index(first)
+                    token = "/".join(head[:cut]) + "/" + token
+                previous = token
+                sample = token.replace("*", "x")
+                if token.endswith("/") or (
+                    "*" not in token and (SCRIPTS.parent / token).is_dir()
+                ):
+                    sample = sample.rstrip("/") + "/x"
+                samples = [sample]
+                if ("/" not in token and ("any project" in item or before.endswith("any "))) or (
+                    before.endswith("a project's ")
+                ):
+                    samples.append(f"someproject/{sample}")
+                (exempt if "are not sensitive" in item else sensitive).extend(samples)
+        self.assertGreater(len(sensitive), 30)
+        for sample in sensitive:
+            with self.subTest(sample=sample):
+                self.assertTrue(
+                    any(landing.glob_match(sample, pattern) for pattern in rules.sensitive),
+                    f"{sample} matches no sensitive pattern",
+                )
+        self.assertEqual(exempt, ["scripts/x-baseline.tsv"])
+        for sample in exempt:
+            self.assertFalse(any(landing.glob_match(sample, p) for p in rules.sensitive))
+        for pattern in rules.sensitive:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(
+                    any(landing.glob_match(sample, pattern) for sample in sensitive),
+                    f"{pattern} names no path of the standard",
+                )
+
+    def test_landing_section_writes_the_tier(self) -> None:
+        section = landing.landing_section(
+            "abc", "check", None, tier=landing.Tier("small", "bug, 3 lines, zone app/src/main")
+        )
+        self.assertIn("- **Tier:** small (bug, 3 lines, zone app/src/main)\n", section)
+        self.assertNotIn("Tier", landing.landing_section("abc", "check", None))
+
+    def test_land_state_keeps_the_tier_and_loads_older_states_without_it(self) -> None:
+        state = landing.LandState(
+            step="build_if_stale", branch="b", kind="bug", summary="s", project_id="app",
+            unit="FX-A", attempts=0, tier="critical", tier_reason="--tier critical",
+        )
+        loaded = landing.LandState.load(state.dump())
+        self.assertEqual((loaded.tier, loaded.tier_reason), ("critical", "--tier critical"))
+        older = "".join(
+            line for line in state.dump().splitlines(keepends=True)
+            if not line.startswith(("tier = ", "tier_reason = "))
+        )
+        self.assertEqual(landing.LandState.load(older).tier, "")
 
     def test_smoke_phases_take_the_fixture_override(self) -> None:
         with mock.patch.dict(
@@ -1816,6 +2149,18 @@ class LandingFunctions(unittest.TestCase):
         self.assertEqual(
             landing.unbumped_files(REGISTRY, REGISTRY, reader(base), reader(bumped)), expected
         )
+
+
+# The fixture's tier rules (LAND_UNIT_TIERS): its guards and registry are
+# sensitive, `app/src/<x>` names a zone and `app/tests` adds none.
+FIXTURE_TIERS = """sensitive = ["scripts/*.py", "scripts/*.sh", "docs/projects.toml", "app/src/lock/"]
+documents = ["**/*.md", "**/docs/evidence/**", "**/docs/inventories/**", "**/*.numstat.tsv", "**/docs/**/*.png"]
+uncounted = ["**/*.md", "**/Cargo.lock", "scripts/*-baseline.tsv"]
+landing_written = ["docs/version-history.tsv"]
+zone_roots = ["app/src/*", "lib/src/*"]
+zoneless = ["app/tests/**"]
+not_small = ["**/Cargo.lock"]
+"""
 
 
 COPIED_SCRIPTS = (
@@ -1988,12 +2333,22 @@ fi
 def production_entry(project: str, phase: str) -> str:
     """A build or verify entry in the real entries' shape over the artifact runner."""
     command = "run-build" if phase == "build" else "run-verification"
-    # The verify double writes the smoke scope as the shell's entry does.
+    # The verify double writes the verify scope as the shell's entry does:
+    # an unknown tier is critical, critical always smokes fully, and small
+    # without phases runs no smoke.
     work = (
         f"mkdir -p {project}/target/release\n"
         f"printf '%s\\n' '{project} release' > {project}/target/release/{project}"
         if phase == "build"
-        else f"printf '%s\\n' \"${{CELESTINA_SMOKE_ONLY:-full}}\" > {project}/target/release/smoke-scope"
+        else f"""tier=${{CELESTINA_VERIFY_TIER:-critical}}
+case $tier in small|medium|large|critical) ;; *) tier=critical ;; esac
+smoke=${{CELESTINA_SMOKE_ONLY:-}}
+[ "$tier" != critical ] || smoke=
+if [ -z "$smoke" ]; then
+    if [ "$tier" = small ]; then smoke=none; else smoke=full; fi
+fi
+rm -f {project}/target/release/smoke-scope
+printf 'tier=%s\\nlint=ran\\nsmoke=%s\\n' "$tier" "$smoke" > {project}/target/release/verify-scope"""
     )
     return f"""#!/bin/sh
 set -eu
@@ -2208,9 +2563,12 @@ class LandUnitFixture(unittest.TestCase):
         for name in ("pre-commit", "commit-msg"):
             (hooks / name).write_text(repository_hook(name), encoding="utf-8")
             (hooks / name).chmod(0o755)
+        tiers = self.top / "landing-tiers.toml"
+        tiers.write_text(FIXTURE_TIERS, encoding="utf-8")
         self.environment = dict(os.environ)
         self.environment.update(
             {
+                "LAND_UNIT_TIERS": str(tiers),
                 "LAND_FIXTURE_RECORDS": str(self.records),
                 "LAND_FIXTURE_ORIGIN": str(self.origin),
                 "LAND_UNIT_CARGO": str(cargo),
@@ -2503,6 +2861,8 @@ class LandUnitFixture(unittest.TestCase):
 
     def test_other_product_advanced_needs_no_build(self) -> None:
         worktree = self.open_branch("FX-A")
+        # Not only documents, or the documents tier would skip the check.
+        self.write_note(worktree, "FX-A")
         self.write_unit(worktree, "FX-A", touch_source=False)
         self.build_main()
         before = self.advance_main(
@@ -2975,6 +3335,8 @@ class LandUnitFixture(unittest.TestCase):
         )
         self.write(worktree, plan, plan_text(active))
         self.write(worktree, "docs/notes.md", "# Notes\n\nSuite work.\n")
+        # Not only documents, or the documents tier would decide.
+        self.write(worktree, "docs/suite.txt", "Suite work.\n")
         self.write(worktree, "docs/evidence/2026-09-25-su-a.md", "# Evidence: SU-A\n")
         self.commit_all(worktree, "Work on SU-A")
         before = self.origin_main()
@@ -3146,10 +3508,18 @@ class LandUnitFixture(unittest.TestCase):
         self.assertEqual(self.git(self.repo, "symbolic-ref", "--short", "HEAD").strip(), "main")
         self.assertFalse(self.landing_dir.exists())
 
-    SMOKE_PHASES = {"LAND_UNIT_SMOKE_PHASES": "app:app/scripts/smoke.sh:app/target/release/smoke-scope"}
+    SMOKE_PHASES = {"LAND_UNIT_SMOKE_PHASES": "app:app/scripts/smoke.sh:app/target/release/verify-scope"}
 
-    def smoke_scope(self) -> str:
-        return (self.repo / "app/target/release/smoke-scope").read_text(encoding="utf-8").strip()
+    def verify_scope(self) -> str:
+        return (self.repo / "app/target/release/verify-scope").read_text(encoding="utf-8")
+
+    def scope_of(self, tier: str, smoke: str) -> str:
+        return f"tier={tier}\nlint=ran\nsmoke={smoke}\n"
+
+    def write_note(self, worktree: Path, unit: str) -> None:
+        """A change in the owner's tree that is neither a document nor a production input."""
+        with (worktree / "app/notes.txt").open("a", encoding="utf-8") as notes:
+            notes.write(f"{unit}\n")
 
     def test_a_landing_with_smoke_verifies_with_only_those_phases(self) -> None:
         worktree = self.open_branch("FX-A")
@@ -3159,43 +3529,329 @@ class LandUnitFixture(unittest.TestCase):
         result = self.land("unit/app/FX-A", "--kind", "bug", "--smoke", "osd", **self.SMOKE_PHASES)
 
         self.assert_landed(result, before)
-        self.assertEqual(self.smoke_scope(), "osd")
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "osd"))
         evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
-        self.assertIn(
-            "smoke phases osd only; the last landing of the series runs the full smoke", evidence
-        )
+        self.assertIn("tier small, smoke phases osd only", evidence)
+        self.assertNotIn("the last landing of the series", evidence)
 
     def test_a_landing_without_smoke_verifies_a_partially_smoked_artifact_again(self) -> None:
         # The shell's artifact is current, but its last verification ran one phase.
-        self.environment.update({"CELESTINA_SMOKE_ONLY": "osd", **self.SMOKE_PHASES})
+        self.environment.update(
+            {"CELESTINA_VERIFY_TIER": "small", "CELESTINA_SMOKE_ONLY": "osd", **self.SMOKE_PHASES}
+        )
         self.build_main()
-        self.assertEqual(self.smoke_scope(), "osd")
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "osd"))
         (self.records / ".app-entries-ran").unlink(missing_ok=True)
         worktree = self.open_branch("FX-A")
+        self.write_note(worktree, "FX-A")
         self.write_unit(worktree, "FX-A", touch_source=False)
         before = self.origin_main()
 
-        # A stray CELESTINA_SMOKE_ONLY in the author's shell does not narrow it.
-        result = self.land("unit/app/FX-A", "--kind", "maintenance")
+        # A medium landing needs the full smoke; a stray CELESTINA_SMOKE_ONLY
+        # or CELESTINA_VERIFY_TIER in the author's shell does not narrow it.
+        result = self.land("unit/app/FX-A", "--kind", "maintenance", "--tier", "medium")
 
         self.assert_landed(result, before)
         self.assertEqual(self.records_of(".app-entries-ran")[0], "verify")
-        self.assertEqual(self.smoke_scope(), "full")
+        self.assertEqual(self.verify_scope(), self.scope_of("medium", "full"))
         evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
-        self.assertIn("smoke scope `osd`, not full", evidence)
+        self.assertIn("verify-scope `small/ran/osd` does not cover tier medium", evidence)
 
     def test_a_partially_smoked_artifact_is_enough_for_another_series_unit(self) -> None:
-        self.environment.update({"CELESTINA_SMOKE_ONLY": "osd", **self.SMOKE_PHASES})
+        self.environment.update(
+            {"CELESTINA_VERIFY_TIER": "small", "CELESTINA_SMOKE_ONLY": "osd", **self.SMOKE_PHASES}
+        )
         self.build_main()
         (self.records / ".app-entries-ran").unlink(missing_ok=True)
         worktree = self.open_branch("FX-A")
+        self.write_note(worktree, "FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "maintenance", "--smoke", "osd")
+
+        self.assert_landed(result, before)
+        self.assertNotIn("verify", self.records_of(".app-entries-ran"))
+
+    def test_a_small_unit_whose_phases_were_not_smoked_verifies_again(self) -> None:
+        self.environment.update(
+            {"CELESTINA_VERIFY_TIER": "small", "CELESTINA_SMOKE_ONLY": "osd", **self.SMOKE_PHASES}
+        )
+        self.build_main()
+        (self.records / ".app-entries-ran").unlink(missing_ok=True)
+        worktree = self.open_branch("FX-A")
+        self.write_note(worktree, "FX-A")
         self.write_unit(worktree, "FX-A", touch_source=False)
         before = self.origin_main()
 
         result = self.land("unit/app/FX-A", "--kind", "maintenance", "--smoke", "bar")
 
         self.assert_landed(result, before)
-        self.assertNotIn("verify", self.records_of(".app-entries-ran"))
+        self.assertEqual(self.records_of(".app-entries-ran")[0], "verify")
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "bar"))
+
+    def test_tier_is_printed_and_written_into_the_evidence(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+
+        self.assert_landed(result, before)
+        # The bump of app/Cargo.toml, its lock and the history row are the landing's.
+        self.assertIn("land-unit: tier small (bug, 1 line, zone app/src/main)", result.stdout)
+        evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
+        self.assertIn("- **Tier:** small (bug, 1 line, zone app/src/main)\n", evidence)
+
+    def test_lower_tier_is_refused_at_preflight(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "milestone", "--tier", "small")
+
+        self.assert_not_landed(result, before)
+        self.assertIn(
+            "stopped at preflight: --tier small is below the unit's tier medium "
+            "(milestone, 1 line, zone app/src/main)",
+            result.stderr,
+        )
+        self.assertFalse(self.landing_dir.exists())
+        self.assertEqual(self.records_of(".builds-ran"), [])
+        self.assertEqual(self.records_of(".app-entries-ran"), [])
+
+    def test_higher_tier_is_kept_and_survives_continue(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        stopped = self.land(
+            "unit/app/FX-A",
+            "--kind",
+            "bug",
+            "--tier",
+            "critical",
+            "--smoke",
+            "osd",
+            LAND_FIXTURE_FAIL_GUARD="check-language-contract.py",
+            **self.SMOKE_PHASES,
+        )
+        self.assert_not_landed(stopped, before)
+        self.assertIn("stopped at guard", stopped.stderr)
+        self.assertEqual(self.records_of(".app-entries-ran"), [])
+
+        result = self.land("--continue", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier critical (--tier critical; computed small", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+
+    def test_documents_tier_runs_no_entry_and_deploys_nothing(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "maintenance")
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier documents", result.stdout)
+        self.assertEqual(self.records_of(".app-entries-ran"), [])
+        self.assertEqual(self.records_of(".builds-ran"), [])
+        evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
+        self.assertIn("- **Check:** documents tier: no production input changed\n", evidence)
+        self.assertIn("- **Build:** none\n", evidence)
+        self.assertNotIn("**Deploy:**", evidence)
+
+    def test_a_versioned_kind_never_lands_in_the_documents_tier(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug")
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier small", result.stdout)
+        self.assertEqual(len(self.records_of(".builds-ran")), 1)
+        checked = subprocess.run(
+            [sys.executable, "scripts/production_artifact.py", "check", "app", "--require-verified"],
+            cwd=self.repo,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self.environment,
+        )
+        self.assertEqual(checked.returncode, 0, msg=described(checked))
+
+    def test_a_lockfile_change_never_lands_small(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write(
+            worktree, "app/Cargo.lock", cargo_lock("0.1.0", lock_package("dep", "1.0.0", "ab" * 32))
+        )
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        refused = self.land("unit/app/FX-A", "--kind", "maintenance", "--tier", "small")
+        self.assert_not_landed(refused, before)
+        self.assertIn("below the unit's tier medium", refused.stderr)
+        self.assertIn("app/Cargo.lock", refused.stderr)
+
+    def test_smoke_is_ignored_under_the_documents_tier(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "maintenance", "--smoke", "osd", **self.SMOKE_PHASES
+        )
+
+        self.assert_landed(result, before)
+        self.assertIn(
+            "land-unit: --smoke ignored: the documents tier runs no verification", result.stderr
+        )
+        self.assertEqual(self.records_of(".app-entries-ran"), [])
+
+    def test_documents_tier_cannot_be_asked_for(self) -> None:
+        with self.assertRaises(SystemExit):
+            LAND_UNIT.parse_arguments(["unit/app/FX-A", "--kind", "bug", "--tier", "documents"])
+        for mode in ("--continue", "--abort"):
+            with self.assertRaises(SystemExit):
+                LAND_UNIT.parse_arguments([mode, "--tier", "critical"])
+
+    def test_small_tier_builds_and_verifies_without_smoke(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertEqual(len(self.records_of(".builds-ran")), 1)
+        self.assertIn("verify", self.records_of(".app-entries-ran"))
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "none"))
+
+    def test_critical_tier_verifies_again_a_small_scope(self) -> None:
+        self.environment.update({"CELESTINA_VERIFY_TIER": "small", **self.SMOKE_PHASES})
+        self.build_main()
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "none"))
+        (self.records / ".app-entries-ran").unlink(missing_ok=True)
+        worktree = self.open_branch("FX-A")
+        self.write_note(worktree, "FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        # A stray CELESTINA_VERIFY_TIER in the author's shell does not lower it.
+        result = self.land("unit/app/FX-A", "--kind", "maintenance", "--tier", "critical")
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.records_of(".app-entries-ran")[0], "verify")
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+
+    def test_medium_tier_runs_the_full_smoke_until_the_map_exists(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "milestone", "--smoke", "osd", **self.SMOKE_PHASES
+        )
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier medium (milestone, 1 line, zone app/src/main)", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("medium", "full"))
+
+    def test_smoke_adds_phases_to_a_small_tier(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "maintenance", "--smoke", "osd", **self.SMOKE_PHASES
+        )
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier small", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "osd"))
+
+    def test_landing_tier_ignores_paths_main_brought(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        # Main gains a sensitive path after the branch forked.
+        self.advance_main(
+            lambda clone: self.write(clone, "app/src/lock/guard.rs", "// guard\n"),
+            "Add the lock guard",
+        )
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier small (bug, 1 line, zone app/src/main)", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("small", "none"))
+
+    def test_a_sensitive_path_makes_the_landing_critical(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write(worktree, "app/src/lock/guard.rs", "// guard\n")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertIn(
+            "land-unit: tier critical (sensitive path app/src/lock/guard.rs)", result.stdout
+        )
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+
+    def test_rebase_can_only_raise_the_tier(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+        stopped = self.land(
+            "unit/app/FX-A",
+            "--kind",
+            "bug",
+            LAND_FIXTURE_FAIL_GUARD="check-language-contract.py",
+            **self.SMOKE_PHASES,
+        )
+        self.assert_not_landed(stopped, before)
+        state_path = self.landing_dir / ".land-state.toml"
+        state = landing.LandState.load(state_path.read_text(encoding="utf-8"))
+        self.assertEqual((state.tier, state.tier_reason), ("small", "bug, 1 line, zone app/src/main"))
+        # A tier the landing recorded earlier is never lowered by the tip's.
+        state.tier, state.tier_reason = "large", "milestone, new zone app/src/radio"
+        state_path.write_text(state.dump(), encoding="utf-8")
+
+        result = self.land("--continue", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier large (milestone, new zone app/src/radio)", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("large", "full"))
+
+    def test_an_older_state_without_a_tier_computes_it_again(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write_unit(worktree, "FX-A")
+        before = self.origin_main()
+        stopped = self.land(
+            "unit/app/FX-A",
+            "--kind",
+            "bug",
+            LAND_FIXTURE_FAIL_GUARD="check-language-contract.py",
+            **self.SMOKE_PHASES,
+        )
+        self.assert_not_landed(stopped, before)
+        state_path = self.landing_dir / ".land-state.toml"
+        older = "".join(
+            line
+            for line in state_path.read_text(encoding="utf-8").splitlines(keepends=True)
+            if not line.startswith(("tier = ", "tier_reason = "))
+        )
+        state_path.write_text(older, encoding="utf-8")
+
+        result = self.land("--continue", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertIn("land-unit: tier small (bug, 1 line, zone app/src/main)", result.stdout)
 
     def test_an_unknown_smoke_phase_stops_before_any_entry(self) -> None:
         worktree = self.open_branch("FX-A")
@@ -3227,7 +3883,9 @@ class LandUnitFixture(unittest.TestCase):
         )
 
         self.assert_landed(result, before)
-        self.assertEqual(self.smoke_scope(), "fresh")
+        # The driver and the source are two zones: medium, whose smoke is full.
+        self.assertIn("land-unit: tier medium", result.stdout)
+        self.assertEqual(self.verify_scope(), self.scope_of("medium", "full"))
 
     def test_stale_artifact_after_the_build_stops(self) -> None:
         worktree = self.open_branch("FX-A")
@@ -3687,12 +4345,12 @@ class LandUnitFixture(unittest.TestCase):
         self.assertTrue((self.landing_dir / ".land-state.toml").is_file())
         self.assertEqual(self.records_of(".builds-ran"), [])
 
-    def stack_units(self) -> Path:
+    def stack_units(self, dependency_files: dict[str, str] | None = None) -> Path:
         """Commit FX-A on its branch, then FX-B on a branch stacked on it; return FX-B's worktree.
 
-        main plans FX-A, FX-B and FX-C. FX-A appends to app/src/main.rs; FX-B
-        adds app/src/stacked.rs, so its branch also carries FX-A's change, row
-        and evidence record.
+        main plans FX-A, FX-B and FX-C. FX-A appends to app/src/main.rs, and
+        writes `dependency_files`; FX-B adds app/src/stacked.rs, so its branch
+        also carries FX-A's change, row and evidence record.
         """
 
         def plan_more(clone: Path) -> None:
@@ -3703,6 +4361,8 @@ class LandUnitFixture(unittest.TestCase):
 
         self.advance_main(plan_more, "app-maintenance: Plan the stacked units")
         dependency = self.open_branch("FX-A")
+        for path, text in (dependency_files or {}).items():
+            self.write(dependency, path, text)
         self.write_unit(dependency, "FX-A")
         stacked = self.worktrees / "app-FX-B"
         self.git(
@@ -3717,6 +4377,17 @@ class LandUnitFixture(unittest.TestCase):
         """Land FX-A as a bug; return the new main."""
         before = self.origin_main()
         return self.assert_landed(self.land("unit/app/FX-A", "--kind", "bug"), before)
+
+    def test_a_stacked_unit_is_classified_by_its_own_paths(self) -> None:
+        self.stack_units({"app/src/lock/guard.rs": "// guard\n"})
+        before = self.land_dependency()
+
+        result = self.land("unit/app/FX-B", "--kind", "maintenance", "--tier", "small")
+
+        self.assert_landed(result, before)
+        self.assertIn(
+            "land-unit: tier small (maintenance, 1 line, zone app/src/stacked)", result.stdout
+        )
 
     def test_stacked_branch_lands_after_its_dependency(self) -> None:
         self.stack_units()
