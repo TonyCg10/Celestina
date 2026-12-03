@@ -414,19 +414,28 @@ mod tests {
         let woke = SystemTime::now();
         assert_eq!(watch.service(woke), Wake::Minute);
         assert!(Wake::Minute.redraw());
-        // And it re-armed for the following boundary, within a minute.
-        let armed = rustix::time::timerfd_gettime(timer.fd.as_ref()).expect("gettime");
+        // And it re-armed for the following boundary, within a minute. The
+        // wall clock does not stop for the test: once that boundary has
+        // passed, the timer has fired as it should, so the checks below
+        // accept "the boundary passed" in place of "still armed" and of
+        // "quiet". The boundary is the one `service` armed for; that it lies
+        // in the following minute is checked here, apart from that function.
+        let boundary = next_minute_boundary(woke);
         assert!(
-            (0..=60).contains(&armed.it_value.tv_sec)
-                && armed.it_value
-                    != Timespec {
-                        tv_sec: 0,
-                        tv_nsec: 0
-                    },
-            "{:?}",
-            armed.it_value
+            boundary > woke && boundary <= woke + Duration::from_secs(60),
+            "{boundary:?} after {woke:?}"
         );
-        assert!(!ready(&timer, 20), "and is quiet until then");
+        let passed = || SystemTime::now() >= boundary;
+        let armed = rustix::time::timerfd_gettime(timer.fd.as_ref()).expect("gettime");
+        let still_armed = (0..=60).contains(&armed.it_value.tv_sec)
+            && armed.it_value
+                != Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
+        assert!(still_armed || passed(), "{:?}", armed.it_value);
+        let fired = ready(&timer, 20);
+        assert!(!fired || passed(), "and is quiet until then");
         // The epoch itself is an instant long past, never a disarm.
         timer.set(UNIX_EPOCH).expect("arm");
         assert!(ready(&timer, 2_000));

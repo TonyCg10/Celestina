@@ -1,0 +1,15 @@
+# CEL-I-035 exact change inventory
+
+Base revision	c9863f301d7da90814a0c53840683446064e8afe
+Pathspec	celestina/crates/celestina-lock/src/clock.rs
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-035-lock-clock-test.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-035.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+20	11	4c19a89d8eef1fedd9b0fe9109e47aea02ebb982373073f7ac73cffbf1d41f65	celestina/crates/celestina-lock/src/clock.rs
+52	0	1364643cfc0891f830b5b01058b0cf3ddc5508b1494addb9c1deb7394eb11143	celestina/docs/evidence/2026-12-03-cel-i-035-lock-clock-test.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-035.numstat.tsv
+1	0	3aba1c12403e203943c147ea604924010ea27270fc3a13e3d5420fbb45ad356f	celestina/docs/plans/active/2026-11-25-cel-tracks.md
