@@ -1,0 +1,25 @@
+# CEL-TRACKS-DOCS-30 exact change inventory
+
+Base revision	40f046df40cd2c36bcfec942692ff1db8d88e200
+Pathspec	docs/evidence/2026-12-04-cel-tracks-docs-30.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-30.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-04-celestina-keyring-prompter-plan.md
+Pathspec	docs/superpowers/plans/2026-12-04-celestina-notices-updates-plan.md
+Pathspec	docs/superpowers/plans/2026-12-04-celestina-removable-storage-plan.md
+Pathspec	docs/superpowers/plans/2026-12-04-celestina-session-restore-plan.md
+Pathspec	docs/superpowers/plans/2026-12-04-celestina-unresponsive-windows-plan.md
+Pathspec	docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+46	0	25f782ecfffea4ed0ef388d5c509d39e8d727569c315d4967400da06e7bdac4a	docs/evidence/2026-12-04-cel-tracks-docs-30.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-30.numstat.tsv
+2	1	e031fc1c9c473ce5d18bb128300934ab44d0f02fffbf0a61f08e187204037352	docs/plans/active/2026-11-25-cel-tracks-docs.md
+798	0	b14e706fefb885c41c0bb7255bb101de89625e4926b432e54cf01da95d7e5683	docs/superpowers/plans/2026-12-04-celestina-keyring-prompter-plan.md
+603	0	ff5432a1adeab71b2a4a6cf8b116d44fee4cbc219674d524e950648e1be4faac	docs/superpowers/plans/2026-12-04-celestina-notices-updates-plan.md
+763	0	e1b7e683d675a0e34797bbd6d829209c164c77d8b6c21d945e8f7f7d9e4f1bd4	docs/superpowers/plans/2026-12-04-celestina-removable-storage-plan.md
+499	0	84d1ab9fe79e8ebbe61dca06e8bdc2af937b737c8a0586a7e03626470eff7e0f	docs/superpowers/plans/2026-12-04-celestina-session-restore-plan.md
+535	0	ab3c4dca45ad1087b2ce0fa8a1d8121c58a293c5a5a3288c6af164739ae2d2e3	docs/superpowers/plans/2026-12-04-celestina-unresponsive-windows-plan.md
+126	0	d1a6dc3ad13b9fdb148fc4bdde42627b49862820f7d4a94cd5a60da9710c8f73	docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md
