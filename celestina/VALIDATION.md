@@ -3177,3 +3177,25 @@ None has been run and none is closed by an agent.
   icons first, as on the first opening after a start
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-042 — The greeter fades in together and out to black
+
+- **Status:** pending
+- **Related implementation:** CEL-D-042 (the greeter stays black until every
+  output has shown a frame, then fades in on all of them at once; a login
+  fades the card, then the screen, before the session starts)
+- **Requires:** the author's reinstall of the greeter with
+  `celestina/contrib/greetd/install.sh` after the landing of CEL-D-042, and a
+  logout or a reboot, with the three monitors on
+- **Procedure:** (1) reboot, or log out, and watch the three monitors as the
+  greeter appears. (2) Log in with the right password and watch the card and
+  the screens until the session appears. (3) Optional: the same with
+  `CELESTINA_REDUCED_MOTION=1` in the greeter's environment
+- **Pass condition:** (1) no monitor shows the greeter before the others: all
+  stay black, then the greeter fades in on the three together, within 6 s of
+  its start at most. (2) The card fades out, then every monitor fades to
+  black, and only then does the session start; nothing of the greeter shows
+  again before the session. (3) Both changes are cuts, and the wait for the
+  three monitors stays
+- **Result:** not run
+- **Evidence:** none

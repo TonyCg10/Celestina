@@ -1,0 +1,39 @@
+# CEL-D-042 exact change inventory
+
+Base revision	b0daff94628bcf9a31ae818fad6b7ddc30aa065b
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-greeter/src/app.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/login.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/login/tests.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/reveal.rs
+Pathspec	celestina/crates/celestina-greeter/src/main.rs
+Pathspec	celestina/crates/celestina-greeter/src/view.rs
+Pathspec	celestina/crates/celestina-greeter/src/view/tests.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	celestina/docs/evidence/2026-12-03-cel-d-042-greeter-fades.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-042.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	3a08f6630da4aee8cfdca527b5f395a4f0a2512bb37443d4c0b490a00d82c3be	celestina/Cargo.lock
+1	1	4afc6c4194cf26f9b5353b8a988ee0294beb3ab335693aca3e2c2827a87ac1d4	celestina/Cargo.toml
+22	0	e90c449142e7703bd69a4e3d43d07ccdcde5789b5411ac4d624b7ed6b254cf7a	celestina/VALIDATION.md
+100	38	7707b0be6d10a49ae996a1db6759162c5c248f79cdef1c362b70ce91523642ba	celestina/crates/celestina-greeter/src/app.rs
+69	23	a464b67559bc8c0382e8e0310a1750e571d245d9c886c3a3d59650c1485984e1	celestina/crates/celestina-greeter/src/app/login.rs
+83	16	a3eddfbd7518211042841ac8e5487b669efff85a95768996deff2aed82933629	celestina/crates/celestina-greeter/src/app/login/tests.rs
+333	0	d4bef4d9515df119e79d937e2e7fa76902722a89b513c556cf28cb0b371a56aa	celestina/crates/celestina-greeter/src/app/reveal.rs
+5	1	59c4b56a63a041f3e965fca395697da72dbb05ebe970e9923c7a2e589d00700a	celestina/crates/celestina-greeter/src/main.rs
+1	5	9bf8952c9908cae37da54cab59f9753d64e42a76828a68da04a8c8dd1b28fe62	celestina/crates/celestina-greeter/src/view.rs
+0	5	38ebd63fa63c5caa35a5725af9f84308f83bd78a0e4ba3318904baa133751542	celestina/crates/celestina-greeter/src/view/tests.rs
+24	2	90587626e046931c2f090be9fa88a53c50a1527c0dd834f8b0b7e4abc7c257bd	celestina/crates/celestina-wayland/src/runtime.rs
+117	5	f03482f62ce411de43ff7e4de380592c107a4c09c8f99a02583f712b97f506f2	celestina/crates/celestina-wayland/src/surface.rs
+46	0	482d92f2daa7b46c27bb410278cedbc08caf1971843b21027839a54c75c242be	celestina/docs/evidence/2026-12-03-cel-d-042-greeter-fades.md
+39	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-042.numstat.tsv
+1	0	8b69d7c262fc02f5419b9b622e790926d6a5c8beba0e1da091810f2ffdb8e2b9	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	0	847610cea4b768b843e9f988d521643f55b250318c2d6f9efc175ed3e1693140	docs/version-history.tsv

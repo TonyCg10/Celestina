@@ -44,22 +44,6 @@ pub const MOTION_EVERY: Duration = Duration::from_millis(250);
 /// machine a secret could not be encoded.
 const ROUNDS: usize = 3;
 
-/// How long the card stays whole after greetd accepted the login, so the
-/// "entering" label and its band are seen before the card fades.
-pub const ENTERING_HOLD: Duration = Duration::from_millis(600);
-
-/// The card's opacity target while the phase is `Entering` and began at
-/// `began`: whole for [`ENTERING_HOLD`], then 0.0 so the fade runs. Reduced
-/// motion never fades it.
-#[must_use]
-pub fn entering_card_opacity(began: Instant, now: Instant, reduced: bool) -> f32 {
-    if reduced || now.saturating_duration_since(began) < ENTERING_HOLD {
-        1.0
-    } else {
-        0.0
-    }
-}
-
 /// What an input leaves for the outside to do, in order.
 pub enum Effect {
     /// Send this to greetd's worker.
@@ -147,6 +131,16 @@ pub struct Login {
     last_motion: Option<Instant>,
     /// When the phase first became `Entering`; `None` in any other phase.
     entering_since: Option<Instant>,
+    /// When the last `Entering` began and when it ended without a session.
+    entering_ended: Option<(Instant, Instant)>,
+    /// How long the session's start waits after greetd accepted the login,
+    /// so the screen is black before the session takes it.
+    handover: Duration,
+    /// The session's start, held until this instant.
+    held: Option<(Command, Instant)>,
+    /// The last wake the machine asked for, which a held start may have
+    /// moved earlier: asked for again once the start leaves.
+    machine_wake: Option<Instant>,
 }
 
 impl std::fmt::Debug for Login {
@@ -161,9 +155,10 @@ impl std::fmt::Debug for Login {
 }
 
 impl Login {
-    /// A screen at rest: an empty field, no focus ring, no output yet.
+    /// A screen at rest: an empty field, no focus ring, no output yet. The
+    /// session's start waits `handover` after greetd accepted the login.
     #[must_use]
-    pub fn new(config: Config, now: Instant) -> Login {
+    pub fn new(config: Config, now: Instant, handover: Duration) -> Login {
         Login {
             accounts: config.accounts.clone(),
             sessions: config.sessions.clone(),
@@ -176,6 +171,10 @@ impl Login {
             caps: false,
             last_motion: None,
             entering_since: None,
+            entering_ended: None,
+            handover,
+            held: None,
+            machine_wake: None,
         }
     }
 
@@ -195,6 +194,13 @@ impl Login {
     #[must_use]
     pub fn entering_since(&self) -> Option<Instant> {
         self.entering_since
+    }
+
+    /// When the last `Entering` began and when it ended: greetd could not
+    /// start the session. `None` while it lasts, and before any.
+    #[must_use]
+    pub fn entering_ended(&self) -> Option<(Instant, Instant)> {
+        self.entering_ended
     }
 
     /// Whether the field has text. Never the text, never its length.
@@ -245,7 +251,6 @@ impl Login {
         clock: Option<&'a ClockText>,
         reduced_motion: bool,
         now: Instant,
-        card_opacity: f32,
         card_lift: f32,
     ) -> ScreenModel<'a> {
         ScreenModel {
@@ -257,14 +262,13 @@ impl Login {
             focus: self.focus,
             reduced_motion,
             now,
-            card_opacity,
             card_lift,
         }
     }
 
     /// The controls Tab walks at `now`, in order.
     fn order(&self, scene: &Scene, now: Instant) -> Vec<Hit> {
-        tab_order(scene, &self.model(None, true, now, 1.0, 0.0))
+        tab_order(scene, &self.model(None, true, now, 0.0))
     }
 
     /// Gives `input` to the machine and carries its actions out in order:
@@ -282,7 +286,10 @@ impl Login {
                     Action::ClearField => self.secret.clear(),
                     Action::RememberUser(name) => effects.push(Effect::Remember(name)),
                     Action::Power(power) => effects.push(Effect::Power(power)),
-                    Action::WakeAt(at) => effects.push(Effect::WakeAt(at)),
+                    Action::WakeAt(at) => {
+                        self.machine_wake = Some(at);
+                        effects.push(Effect::WakeAt(at));
+                    }
                     Action::Exit => {
                         // The machine wiped it on greetd's `success`; once
                         // more costs nothing.
@@ -290,6 +297,10 @@ impl Login {
                         effects.push(Effect::Exit);
                     }
                     greetd => match command_for(&greetd, &self.secret) {
+                        // The session starts once the screen is black.
+                        Some(Ok(command @ Command::Start { .. })) if !self.handover.is_zero() => {
+                            self.held = Some((command, now + self.handover));
+                        }
                         Some(Ok(command)) => effects.push(Effect::Greetd(command)),
                         // The field cannot be sent (it is empty): the
                         // machine hears that the attempt failed, and cancels.
@@ -301,9 +312,14 @@ impl Login {
         }
         if matches!(self.scene(now).phase, Phase::Entering) {
             self.entering_since.get_or_insert(now);
+            self.entering_ended = None;
         } else {
-            self.entering_since = None;
+            if let Some(began) = self.entering_since.take() {
+                self.entering_ended = Some((began, now));
+            }
+            self.held = None;
         }
+        self.hand_over(now, &mut effects);
         // A control that is no longer drawn cannot keep the ring.
         if let Some(focus) = self.focus {
             let scene = self.scene(now);
@@ -312,6 +328,36 @@ impl Login {
             }
         }
         effects
+    }
+
+    /// Sends the held start once its instant came; until then, no wake the
+    /// machine asks for passes that instant, and one is asked for when the
+    /// machine asked for none.
+    fn hand_over(&mut self, now: Instant, effects: &mut Vec<Effect>) {
+        let Some((_, at)) = &self.held else {
+            return;
+        };
+        let at = *at;
+        if now >= at {
+            if let Some((command, _)) = self.held.take() {
+                effects.push(Effect::Greetd(command));
+            }
+            // The machine's own wake (greetd's deadline) comes back.
+            if let Some(wake) = self.machine_wake.filter(|wake| *wake > now) {
+                effects.push(Effect::WakeAt(wake));
+            }
+            return;
+        }
+        let mut woken = false;
+        for effect in effects.iter_mut() {
+            if let Effect::WakeAt(wake) = effect {
+                *wake = (*wake).min(at);
+                woken = true;
+            }
+        }
+        if !woken {
+            effects.push(Effect::WakeAt(at));
+        }
     }
 
     /// A key event on the card's surface. Every press counts as activity; a

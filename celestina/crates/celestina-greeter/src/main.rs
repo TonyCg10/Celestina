@@ -90,7 +90,11 @@ fn main() -> ExitCode {
     // Held until the loop has ended: dropping it stops the clock's worker.
     let _clock = workers.clock;
     let app = App::new(Start {
-        login: Login::new(config, Instant::now()),
+        login: Login::new(
+            config,
+            Instant::now(),
+            app::reveal::handover(reduced_motion),
+        ),
         paths,
         blocks,
         fonts,

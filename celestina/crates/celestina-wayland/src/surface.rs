@@ -91,6 +91,21 @@ impl FramePacing {
         self.callback_pending = false;
         self.redraw_requested
     }
+
+    /// A deadline that must be drawn even if the callback asked for never
+    /// comes (the compositor need not answer one for an output that shows
+    /// nothing). Returns `true` when the caller must draw now (outside a
+    /// frame, surface mapped); the callback outstanding is no longer waited
+    /// for. If it still arrives it only brings one more frame, and the frame
+    /// drawn now asks for its own.
+    pub fn force(&mut self, mapped: bool) -> bool {
+        if !mapped || self.in_frame {
+            return false;
+        }
+        self.callback_pending = false;
+        self.redraw_requested = true;
+        true
+    }
 }
 
 /// The one redraw timer of a surface: `redraw_after` calls coalesce into
@@ -108,6 +123,9 @@ pub struct RedrawTimer {
     plain: Option<Instant>,
     /// The earliest deadline of the withdrawable asks.
     withdrawable: Option<Instant>,
+    /// The earliest deadline that draws even with a frame callback
+    /// outstanding ([`RedrawTimer::arm_forced`]).
+    forced: Option<Instant>,
     /// The deadline the loop timer must be (re)registered for, until the
     /// runtime takes it.
     rearm: Option<Instant>,
@@ -131,6 +149,15 @@ impl RedrawTimer {
         self.moved_from(before);
     }
 
+    /// [`RedrawTimer::arm`] for a deadline that is drawn even while a frame
+    /// callback is outstanding ([`FramePacing::force`]). It outlives an
+    /// earlier plain deadline's firing.
+    pub fn arm_forced(&mut self, deadline: Instant) {
+        let before = self.deadline();
+        self.forced = earliest(self.forced, deadline);
+        self.moved_from(before);
+    }
+
     /// Takes back the withdrawable deadline; the plain ones stay. When it
     /// was the one armed, the loop timer moves to the next deadline or, with
     /// none left, is removed ([`RedrawTimer::take_stale_token`]).
@@ -150,10 +177,10 @@ impl RedrawTimer {
 
     /// The earliest deadline asked for and not withdrawn.
     pub fn deadline(&self) -> Option<Instant> {
-        match (self.plain, self.withdrawable) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.plain, self.withdrawable, self.forced]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// The deadline the runtime must register a loop timer for, once per
@@ -164,10 +191,22 @@ impl RedrawTimer {
 
     /// The loop timer fired: nothing is armed any more.
     pub fn fired(&mut self) {
+        let _ = self.fire(Instant::now());
+    }
+
+    /// The loop timer fired at `now`: the plain and withdrawable deadlines
+    /// go, as with [`RedrawTimer::fired`]. Returns whether a forced deadline
+    /// was due; one still ahead stays armed, for the runtime to register.
+    pub fn fire(&mut self, now: Instant) -> bool {
         self.plain = None;
         self.withdrawable = None;
-        self.rearm = None;
         self.token = None;
+        let due = self.forced.is_some_and(|forced| forced <= now);
+        if due {
+            self.forced = None;
+        }
+        self.rearm = self.forced;
+        due
     }
 
     /// The registered loop timer, once nothing is armed any more: the
@@ -484,6 +523,17 @@ impl Surface {
         }
     }
 
+    /// A forced deadline came: `true` when the runtime must draw now even
+    /// with a frame callback outstanding; otherwise the request is an
+    /// ordinary [`Surface::request_redraw`].
+    pub fn force_redraw(&mut self) -> bool {
+        if self.pacing.force(self.is_mapped()) {
+            return true;
+        }
+        self.request_redraw();
+        false
+    }
+
     /// Sends the bare frame-request commit that `request_redraw` made due,
     /// if any.
     pub fn flush_commit<D>(&mut self, qh: &QueueHandle<D>)
@@ -742,6 +792,68 @@ mod tests {
         assert!(p.frame_done());
         p.begin_frame();
         assert!(!p.end_frame());
+    }
+
+    #[test]
+    fn a_forced_draw_does_not_wait_for_a_callback_that_never_comes() {
+        let mut p = FramePacing::default();
+        // A frame asked for the next one; its callback never arrives.
+        p.begin_frame();
+        assert!(!p.request_redraw(true));
+        assert!(p.end_frame());
+        assert!(!p.request_redraw(true), "the plain path waits");
+        // The forced path draws now.
+        assert!(p.force(true));
+        p.begin_frame();
+        assert!(!p.request_redraw(true));
+        assert!(p.end_frame(), "the forced frame asks for its callback");
+        // The old callback arrives late: one more frame, nothing stuck.
+        assert!(p.frame_done());
+        p.begin_frame();
+        assert!(!p.end_frame());
+        // Idle again: a plain request goes out as before.
+        assert!(p.request_redraw(true));
+        // Forcing is refused inside a frame and before the map.
+        let mut q = FramePacing::default();
+        q.begin_frame();
+        assert!(!q.force(true));
+        assert!(!FramePacing::default().force(false));
+    }
+
+    #[test]
+    fn a_forced_frame_without_a_request_leaves_no_callback_waited_for() {
+        let mut p = FramePacing::default();
+        p.begin_frame();
+        assert!(!p.request_redraw(true));
+        assert!(p.end_frame());
+        assert!(p.force(true));
+        p.begin_frame();
+        assert!(!p.end_frame(), "nothing asked for the next frame");
+        // The stale callback is not waited for: a request goes out at once.
+        assert!(p.request_redraw(true));
+    }
+
+    #[test]
+    fn a_forced_deadline_survives_an_earlier_plain_one() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        let mut timer = RedrawTimer::default();
+        timer.arm_forced(now + ms(500));
+        timer.arm(now + ms(100));
+        assert_eq!(timer.deadline(), Some(now + ms(100)));
+        assert_eq!(timer.take_rearm(), Some(now + ms(100)));
+        // The plain one fires: not forced, and the forced one is armed again.
+        assert!(!timer.fire(now + ms(100)));
+        assert_eq!(timer.deadline(), Some(now + ms(500)));
+        assert_eq!(timer.take_rearm(), Some(now + ms(500)));
+        // The forced one fires: forced, and nothing is left.
+        assert!(timer.fire(now + ms(500)));
+        assert_eq!(timer.deadline(), None);
+        assert_eq!(timer.take_rearm(), None);
+        // Without a forced deadline, firing is what it always was.
+        timer.arm(now + ms(900));
+        assert!(!timer.fire(now + ms(900)));
+        assert_eq!(timer.deadline(), None);
     }
 
     #[test]

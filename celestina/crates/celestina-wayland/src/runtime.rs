@@ -267,6 +267,16 @@ impl SurfaceCtl<'_> {
         self.surface.redraw_timer_mut().arm(Instant::now() + d);
     }
 
+    /// [`SurfaceCtl::redraw_after`] for a deadline that must be drawn even
+    /// if the compositor never answers the frame callback already asked for
+    /// (an output that shows nothing need not). Used sparingly: a forced
+    /// frame skips the pacing once, so a late callback brings one more frame.
+    pub fn redraw_after_forced(&mut self, d: Duration) {
+        self.surface
+            .redraw_timer_mut()
+            .arm_forced(Instant::now() + d);
+    }
+
     /// [`SurfaceCtl::redraw_after`] for a reason that may go away before its
     /// deadline: [`SurfaceCtl::withdraw_redraw`] takes the deadline back, and
     /// the surface's other deadlines are not touched. Asked again, it keeps
@@ -871,9 +881,21 @@ impl<S: Shell> Core<S> {
             let inserted = handle.insert_source(
                 Timer::from_deadline(deadline),
                 move |_, _, rt: &mut Runtime<S>| {
+                    // A forced deadline draws a layer surface now, even with
+                    // its frame callback outstanding; popups and the rest
+                    // wait for their callback as always.
+                    let layer = rt.core.surface_index(id);
+                    let mut draw_now = false;
                     if let Some(surface) = rt.core.surface_mut(id) {
-                        surface.redraw_timer_mut().fired();
-                        surface.request_redraw();
+                        let forced = surface.redraw_timer_mut().fire(Instant::now());
+                        if forced && layer.is_some() {
+                            draw_now = surface.force_redraw();
+                        } else {
+                            surface.request_redraw();
+                        }
+                    }
+                    if let (true, Some(idx)) = (draw_now, layer) {
+                        rt.draw(Target::Layer(idx));
                     }
                     rt.flush();
                     TimeoutAction::Drop

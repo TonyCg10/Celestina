@@ -9,6 +9,8 @@
 //!   has the card; every key, press and loss of focus goes there and comes
 //!   back as effects.
 //! * [`outputs`] — which output is the primary one.
+//! * [`reveal`] — the fade in from black of every output together, and the
+//!   card's and the screen's fade out after a login.
 //! * [`wake`] — the workers' way into the loop and the one timer.
 //!
 //! One thread, the loop's, owns all of it. The workers (greetd's socket,
@@ -17,15 +19,17 @@
 //! What is painted, bottom to top: the backdrop (the output's picture, or the
 //! token gradient) and the 60 % scrim; on the primary output the card's
 //! shadow and its translucent fill; then the view's tree (the clock, the
-//! card's content, the power row). A dimmed screen is black on every output.
+//! card's content, the power row); over it all, the black of the dimming, of
+//! the start (until every output has shown a frame) and of a login.
 //!
 //! None of the painting can be tested without a compositor and a GPU; the
-//! geometry it uses ([`shadow_rects`], [`DimFade`]) and everything it decides
-//! from are tested.
+//! geometry it uses ([`shadow_rects`], [`DimFade`], [`reveal`]) and everything
+//! it decides from are tested.
 #![forbid(unsafe_code)]
 
 pub mod login;
 pub mod outputs;
+pub mod reveal;
 pub mod wake;
 
 use std::cell::Cell;
@@ -45,8 +49,9 @@ use celestina_wayland::{
     OutputEvent, OutputId, RuntimeCtl, Shell, SurfaceCtl, SurfaceId,
 };
 
-use self::login::{discard, entering_card_opacity, Effect, Login, Shown, ENTERING_HOLD};
+use self::login::{discard, Effect, Login, Shown};
 use self::outputs::{Change, Screen};
+use self::reveal::{exit_levels, return_level, Reveal};
 use self::wake::{Outbox, Timer};
 use crate::backdrop::{block_for, cover, gradient, SCRIM};
 use crate::greetd::Command;
@@ -255,7 +260,6 @@ struct Applied {
     size: (f32, f32),
     is_primary: bool,
     lift: f32,
-    card_opacity: f32,
 }
 
 /// One output's surface.
@@ -267,6 +271,17 @@ struct Panel {
     applied: Option<Applied>,
     /// The lift the card was last laid out with.
     lift: f32,
+    /// A frame was drawn: the next one comes from a frame callback. This
+    /// leans on a rule of the runtime (`celestina-wayland`): only a layer
+    /// surface's first configure draws directly (`handlers.rs`,
+    /// `LayerShellHandler::configure` when `Surface::configure` made the EGL
+    /// window); every later draw waits for the compositor's frame callback
+    /// (`CompositorHandler::frame`, gated by `FramePacing` in `surface.rs`),
+    /// except the forced deadlines this app asks for at the fade's start and
+    /// end (`SurfaceCtl::redraw_after_forced`). A forced frame of an output
+    /// that never answered counts here as its callback; it comes at the cap,
+    /// when the fade's start is fixed already, so it changes nothing.
+    drawn: bool,
 }
 
 /// The greeter's app: the `Shell` the runtime drives.
@@ -285,6 +300,7 @@ pub struct App {
     offset: Option<i32>,
     reduced: bool,
     dim: DimFade,
+    reveal: Reveal,
     greetd: Sender<Command>,
     power: Sender<Power>,
     timer: Timer,
@@ -308,7 +324,8 @@ impl App {
             outbox,
             ending,
         } = start;
-        let first = login.start(Instant::now());
+        let now = Instant::now();
+        let first = login.start(now);
         let mut app = App {
             login,
             paths,
@@ -321,6 +338,7 @@ impl App {
             offset: None,
             reduced: reduced_motion,
             dim: DimFade::default(),
+            reveal: Reveal::new(&[], now),
             greetd,
             power,
             timer,
@@ -391,10 +409,11 @@ impl App {
         }
     }
 
-    /// A surface for an output that has none yet.
-    fn add_panel(&mut self, output: OutputId, primary: bool, ctl: &mut RuntimeCtl<'_>) {
+    /// A surface for an output that has none yet. Returns whether the
+    /// output has one now.
+    fn add_panel(&mut self, output: OutputId, primary: bool, ctl: &mut RuntimeCtl<'_>) -> bool {
         if self.panels.iter().any(|p| p.output == output) {
-            return;
+            return true;
         }
         let spec = LayerSpec {
             output,
@@ -410,14 +429,18 @@ impl App {
             },
         };
         match ctl.create_layer_surface(spec) {
-            Ok(surface) => self.panels.push(Panel {
-                output,
-                surface,
-                tree: Tree::new(self.reduced, &self.theme),
-                pointer: Interaction::new(),
-                applied: None,
-                lift: 0.0,
-            }),
+            Ok(surface) => {
+                self.panels.push(Panel {
+                    output,
+                    surface,
+                    tree: Tree::new(self.reduced, &self.theme),
+                    pointer: Interaction::new(),
+                    applied: None,
+                    lift: 0.0,
+                    drawn: false,
+                });
+                true
+            }
             Err(error) => {
                 tracing::error!(error = %chain(&error), "cannot create a surface for an output");
                 if primary {
@@ -426,6 +449,7 @@ impl App {
                     self.ending.set(Ending::CannotDraw);
                     ctl.stop();
                 }
+                false
             }
         }
     }
@@ -499,12 +523,16 @@ impl Shell for App {
         let (change, effects) = match ev {
             OutputEvent::Added(info) | OutputEvent::Changed(info) => {
                 let (change, effects) = self.login.output_changed(Screen::from(&info), now);
-                self.add_panel(info.id, change.now == Some(info.id), ctl);
+                // Waited for only when it has a surface that can answer.
+                if self.add_panel(info.id, change.now == Some(info.id), ctl) {
+                    self.reveal.output_added(info.id);
+                }
                 (change, effects)
             }
             OutputEvent::Removed(id) => {
                 // The runtime destroyed the output's surface already.
                 self.panels.retain(|p| p.output != id);
+                self.reveal.output_removed(id);
                 self.login.output_removed(id, now)
             }
         };
@@ -532,10 +560,25 @@ impl Shell for App {
         let Some(index) = self.panel_of(cx.surface) else {
             return;
         };
+        // The first frame comes from the configure; every later one from a
+        // frame callback: the compositor showed the frame before.
+        if let Some(panel) = self.panels.get_mut(index) {
+            let first = !std::mem::replace(&mut panel.drawn, true);
+            if !first {
+                if let Some(after) = self.reveal.frame_done(panel.output, now) {
+                    tracing::info!(
+                        output = cx.output,
+                        after_ms = after.as_millis(),
+                        "the first frame callback of an output"
+                    );
+                }
+            }
+        }
         let shown = self.login.shown(now);
         let dimmed = shown.dimmed();
         let fade = Duration::from_millis(u64::from(self.theme.motion.slow));
-        let level = self.dim.level(dimmed, now, fade, self.reduced);
+        let dim = self.dim.level(dimmed, now, fade, self.reduced);
+        let revealing = self.reveal.level(now, self.reduced);
         let clock = self
             .offset
             .filter(|_| !dimmed)
@@ -560,17 +603,18 @@ impl Shell for App {
         let is_primary = shown.primary == Some(panel.output);
         let entering = matches!(shown.scene.phase, Phase::Entering);
         let shaking = is_primary && !reduced && shown.scene.shake_started.is_some();
-        // The card stays whole while the label shows, then the fade runs.
-        let hold_left = match login.entering_since() {
-            Some(began) if entering && !reduced => {
-                ENTERING_HOLD.checked_sub(now.saturating_duration_since(began))
-            }
-            _ => None,
+        // After a login the card fades out, then the screen to black; the
+        // session starts once it is black.
+        let (card_fade, leaving) = match login.entering_since() {
+            Some(began) if entering => exit_levels(began, now, reduced),
+            _ => (1.0, 0.0),
         };
-        let card_opacity = match login.entering_since() {
-            Some(began) if entering => entering_card_opacity(began, now, reduced),
-            _ => 1.0,
+        // A failed start fades the screen back from the black it reached.
+        let returning = match login.entering_ended() {
+            Some((began, ended)) if !entering => return_level(began, ended, now, reduced),
+            _ => 0.0,
         };
+        let level = dim.max(revealing).max(leaving).max(returning);
 
         // Build the view when what it is made from changed; lay it out; and,
         // for the card, once more when its height asks for another lift.
@@ -582,11 +626,10 @@ impl Shell for App {
                 size,
                 is_primary,
                 lift: panel.lift,
-                card_opacity,
             };
             if shaking || panel.applied.as_ref() != Some(&wanted) {
                 let built = if is_primary {
-                    let model = login.model(clock.as_ref(), reduced, now, card_opacity, panel.lift);
+                    let model = login.model(clock.as_ref(), reduced, now, panel.lift);
                     view::primary(theme, size, &shown.scene, &model)
                 } else {
                     view::secondary(theme, size, clock.as_ref())
@@ -642,10 +685,15 @@ impl Shell for App {
                     picture,
                     panel.tree.painted_rect(card, now),
                     theme.radius_lg,
-                    panel.tree.effective_opacity(card, now),
+                    panel.tree.effective_opacity(card, now) * card_fade,
                 );
             }
-            panel.tree.paint(painter, now);
+            // The card's content fades with its box; the rest stays.
+            panel.tree.paint_hiding(painter, now, &[card_key()]);
+            painter.push_state();
+            painter.opacity(card_fade);
+            panel.tree.paint_node(painter, now, card_key());
+            painter.pop_state();
             if level > 0.0 {
                 painter.fill_rounded(whole, 0.0, BLACK.with_alpha(level));
             }
@@ -654,16 +702,30 @@ impl Shell for App {
 
         // The whole surface takes the pointer: motion anywhere is activity.
         cx.ctl.set_input_region(&[whole]);
-        if level >= 1.0 {
-            // Black until someone touches something.
-            return;
-        }
-        if DimFade::wants_frame(dimmed, level) || shaking || panel.tree.is_animating(now) {
+        // Until the fade in, or the fade back after a failed start, is over:
+        // every frame asks for the next, so each output's first frame
+        // callback is seen and the fade runs.
+        if revealing > 0.0 || returning > 0.0 {
             cx.ctl.request_redraw();
         }
-        // The hold's end is a frame of its own: nothing else wakes the loop.
-        if let Some(left) = hold_left {
-            cx.ctl.redraw_after(left);
+        // An output may never answer the callback asked for (it shows
+        // nothing): the fade's start and end are drawn regardless, so the
+        // screen is visible at the cap at the latest.
+        if let Some(at) = self.reveal.next_deadline(now) {
+            cx.ctl
+                .redraw_after_forced(at.saturating_duration_since(now));
+        }
+        if level >= 1.0 {
+            // Black until someone touches something, or the session starts.
+            return;
+        }
+        let fading_out = entering && leaving < 1.0;
+        if DimFade::wants_frame(dimmed, dim)
+            || fading_out
+            || shaking
+            || panel.tree.is_animating(now)
+        {
+            cx.ctl.request_redraw();
         }
         if let Some(wait) = panel.tree.ambient_wait(now) {
             cx.ctl.redraw_after(wait);

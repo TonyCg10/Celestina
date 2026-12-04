@@ -1,3 +1,4 @@
+use crate::app::reveal::{exit_levels, handover, EXIT_CARD};
 use celestina_greetd::ipc::{AuthMessageType, ErrorType, Response};
 use celestina_greetd::machine::{FatalKind, Line, DIM_AFTER};
 use celestina_wayland::Modifiers;
@@ -56,7 +57,7 @@ struct Rig {
 impl Rig {
     fn new(config: Config) -> Rig {
         let now = Instant::now();
-        let mut login = Login::new(config, now);
+        let mut login = Login::new(config, now, handover(false));
         let _ = login.start(now);
         let _ = login.output_changed(screen(2, "DP-1", (2560, 1440), 1.5), now);
         Rig { login, now }
@@ -358,12 +359,14 @@ fn a_login_is_create_secret_start_remember_and_exit_in_that_order() {
     assert_eq!(sent(&rig.enter()), ["create"]);
     assert_eq!(sent(&rig.greetd(secret_prompt())), ["secret"]);
     let effects = rig.greetd(Ok(Response::Success));
-    assert_eq!(sent(&effects), ["start"]);
+    assert!(sent(&effects).is_empty(), "the start waits for black");
     assert!(
         !rig.login.field_has_text(),
         "the field is wiped once greetd accepted it"
     );
     assert_eq!(rig.phase(), Phase::Entering);
+    rig.later(handover(false));
+    assert_eq!(sent(&rig.login.feed(Input::Tick, rig.now)), ["start"]);
     let effects = rig.greetd(Ok(Response::Success));
     assert!(
         matches!(&effects[..], [Effect::Remember(name), Effect::Exit] if name == "toni"),
@@ -600,7 +603,7 @@ fn the_tick_of_the_dimming_wipes_the_field() {
 #[test]
 fn the_start_asks_for_the_wake_of_the_dimming() {
     let now = Instant::now();
-    let mut login = Login::new(config(1, 1, ALL), now);
+    let mut login = Login::new(config(1, 1, ALL), now, handover(false));
     let effects = login.start(now);
     assert!(
         matches!(&effects[..], [Effect::WakeAt(at)] if *at == now + DIM_AFTER),
@@ -730,21 +733,85 @@ fn what_is_shown_changes_with_the_field_the_ring_and_the_scene() {
     assert!(rig.login.shown(rig.now + DIM_AFTER).dimmed());
 }
 
-#[test]
-fn the_entering_card_holds_before_it_fades() {
-    let began = Instant::now();
-    let at = |ms: u64| entering_card_opacity(began, began + Duration::from_millis(ms), false);
-    assert_eq!(at(0), 1.0);
-    assert_eq!(at(599), 1.0);
-    assert_eq!(at(600), 0.0);
-    assert_eq!(ENTERING_HOLD, Duration::from_millis(600));
+/// The instants of the wakes `effects` ask for.
+fn wakes(effects: &[Effect]) -> Vec<Instant> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::WakeAt(at) => Some(*at),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A rig whose login greetd has just accepted.
+fn accepted(handover: Duration) -> (Rig, Vec<Effect>) {
+    let mut rig = Rig::plain();
+    rig.login = Login::new(config(1, 1, ALL), rig.now, handover);
+    let _ = rig.login.start(rig.now);
+    let _ = rig
+        .login
+        .output_changed(screen(2, "DP-1", (2560, 1440), 1.5), rig.now);
+    let _ = rig.type_text("abc");
+    assert_eq!(sent(&rig.enter()), ["create"]);
+    assert_eq!(sent(&rig.greetd(secret_prompt())), ["secret"]);
+    let effects = rig.greetd(Ok(Response::Success));
+    (rig, effects)
 }
 
 #[test]
-fn reduced_motion_never_fades_the_entering_card() {
-    let began = Instant::now();
-    for ms in [0, 599, 600, 5_000] {
-        let now = began + Duration::from_millis(ms);
-        assert_eq!(entering_card_opacity(began, now, true), 1.0);
-    }
+fn entering_fades_card_then_screen_before_handover() {
+    let (mut rig, effects) = accepted(handover(false));
+    assert_eq!(rig.phase(), Phase::Entering);
+    let began = rig.login.entering_since().expect("entering");
+    // Nothing reaches greetd yet, and the loop is woken for the handover.
+    assert!(sent(&effects).is_empty(), "{effects:?}");
+    let release = began + Duration::from_millis(700);
+    assert!(wakes(&effects).contains(&release), "{effects:?}");
+    // The card goes first, then the screen; black when the start leaves.
+    assert_eq!(exit_levels(began, began + EXIT_CARD, false), (0.0, 0.0));
+    assert_eq!(exit_levels(began, release, false), (0.0, 1.0));
+    rig.later(Duration::from_millis(699));
+    let early = rig.login.feed(Input::Tick, rig.now);
+    assert!(sent(&early).is_empty(), "{early:?}");
+    // A wake the machine asks for meanwhile never passes the handover.
+    assert!(wakes(&early).iter().all(|at| *at <= release), "{early:?}");
+    rig.later(Duration::from_millis(1));
+    let released = rig.login.feed(Input::Tick, rig.now);
+    assert_eq!(sent(&released), ["start"]);
+    // greetd's deadline for the answer is asked for again.
+    assert!(
+        wakes(&released).iter().any(|at| *at > release),
+        "{released:?}"
+    );
+    // Once only.
+    rig.later(Duration::from_millis(50));
+    assert!(sent(&rig.login.feed(Input::Tick, rig.now)).is_empty());
+    let effects = rig.greetd(Ok(Response::Success));
+    assert!(
+        matches!(&effects[..], [Effect::Remember(_), Effect::Exit]),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn a_failed_start_shows_the_screen_again() {
+    let (mut rig, _) = accepted(handover(false));
+    let began = rig.login.entering_since().expect("entering");
+    rig.later(handover(false));
+    assert_eq!(sent(&rig.login.feed(Input::Tick, rig.now)), ["start"]);
+    assert_eq!(rig.login.entering_ended(), None);
+    // greetd cannot start the session: today's failure, the screen is back,
+    // fading in from the black it had reached.
+    let effects = rig.greetd(Err(()));
+    assert_eq!(sent(&effects), ["cancel"]);
+    assert!(matches!(rig.phase(), Phase::Waiting { .. }));
+    assert_eq!(rig.login.entering_since(), None);
+    assert_eq!(rig.login.entering_ended(), Some((began, rig.now)));
+}
+
+#[test]
+fn reduced_motion_hands_over_at_once() {
+    let (_, effects) = accepted(handover(true));
+    assert_eq!(sent(&effects), ["start"]);
 }

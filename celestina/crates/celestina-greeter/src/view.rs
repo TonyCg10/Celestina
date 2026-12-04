@@ -153,9 +153,6 @@ pub struct ScreenModel<'a> {
     pub reduced_motion: bool,
     /// The frame's time, for the shake.
     pub now: Instant,
-    /// The card's opacity, 0..=1. The tree fades a change linearly; the app
-    /// sets 0.0 when the fade of the entering state should start.
-    pub card_opacity: f32,
     /// How far the card is raised above the centre, logical px: what
     /// [`card_lift`] gives for the height the card was last laid out with
     /// (0.0 before the first layout). A layout cannot say "a share of my own
@@ -693,8 +690,7 @@ fn card_content(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
         .padding(spacing.xxxl)
         .gap(spacing.md)
         .radius(theme.radius_lg)
-        .stroke(Role::DividerStrong)
-        .opacity(model.card_opacity);
+        .stroke(Role::DividerStrong);
     column.style.align_items = AlignItems::CENTER;
     if model.card_lift.is_finite() && model.card_lift != 0.0 {
         column.style.position = Position::Relative;

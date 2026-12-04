@@ -75,7 +75,6 @@ impl Fixture {
             focus: None,
             reduced_motion: false,
             now: self.now,
-            card_opacity: 1.0,
             card_lift: 0.0,
         }
     }
@@ -476,10 +475,6 @@ fn entering_shows_its_word() {
     let view = screen(&s, &f.model());
     assert!(shows(&view, copy::ENTERING));
     assert!(!shows(&view, copy::CHECKING));
-    let mut model = f.model();
-    model.card_opacity = 0.0;
-    let faded = screen(&s, &model);
-    assert_eq!(find(&faded, card_key()).map(|v| v.opacity), Some(0.0));
 }
 
 #[test]
