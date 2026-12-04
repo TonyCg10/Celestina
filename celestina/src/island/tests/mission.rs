@@ -750,11 +750,11 @@ fn reply(opening: u64, window: u64) -> ShotReply {
     ShotReply {
         opening,
         window,
-        picture: Thumb {
+        picture: Some(Thumb {
             width: 2,
             height: 2,
             rgba: vec![9; 16],
-        },
+        }),
     }
 }
 
@@ -930,19 +930,81 @@ fn closing_ends_the_opening_and_keeps_pictures_while_shown() {
     }
 }
 
+/// Closes the menu of `pictured` and lets it go: the picture of 101 is
+/// kept, drawn by no body.
+fn closed(island: &mut Island, textures: &mut FakeTextures, t: Instant) -> Instant {
+    let at = centre(bar_rect(island, piece()));
+    assert!(click_at(island, at, BTN_RIGHT, t).is_empty());
+    shot_frame(island, textures, t);
+    let gone = t + ms(600);
+    shot_frame(island, textures, gone);
+    assert!(!island.sheets.is_shown(gone));
+    assert!(!drawn(island, 101));
+    gone
+}
+
 #[test]
-fn the_textures_are_released_when_the_menu_is_gone() {
-    let (mut island, mut textures, _, t) = pictured();
+fn the_picture_outlives_its_menu_and_shows_at_once_in_the_next() {
+    let (mut island, mut textures, first, t) = pictured();
+    let t = closed(&mut island, &mut textures, t);
+    assert!(textures.released.is_empty(), "kept, not freed");
+    assert_eq!(textures.live, [PixmapId(1)]);
+    // The next opening draws it on its first frame, before it lands, and
+    // still asks every tile.
     let at = centre(bar_rect(&island, piece()));
     assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
     shot_frame(&mut island, &mut textures, t);
-    shot_frame(&mut island, &mut textures, t + ms(600));
-    assert!(!island.sheets.is_shown(t + ms(600)));
+    assert!(drawn(&mut island, 101), "at once");
+    let second = opening_of(&mut island);
+    assert_ne!(second, first);
+    let t = t + ms(500);
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(orders(&mut island).0, [(second, vec![101, 102, 301])]);
+    // The new picture replaces it, and the old texture is freed once.
+    assert!(island.window_shot(reply(second, 101)));
+    shot_frame(&mut island, &mut textures, t);
+    assert_eq!(textures.released, [PixmapId(1)]);
+    assert_eq!(textures.live, [PixmapId(2)]);
+    assert!(drawn(&mut island, 101));
+}
+
+#[test]
+fn a_window_that_gives_no_picture_loses_the_kept_one() {
+    let (mut island, mut textures, _, t) = pictured();
+    let t = closed(&mut island, &mut textures, t);
+    let at = centre(bar_rect(&island, piece()));
+    assert!(click_at(&mut island, at, BTN_RIGHT, t).is_empty());
+    let t = t + ms(500);
+    shot_frame(&mut island, &mut textures, t);
+    let opening = opening_of(&mut island);
+    assert!(drawn(&mut island, 101));
+    // Refused (a block-out rule, the window gone): the icon comes back.
+    let mut none = reply(opening, 101);
+    none.picture = None;
+    assert!(island.window_shot(none));
+    shot_frame(&mut island, &mut textures, t);
+    assert!(!drawn(&mut island, 101));
     assert_eq!(textures.released, [PixmapId(1)]);
     assert!(textures.live.is_empty());
-    // Released once: later frames find nothing more to free.
-    shot_frame(&mut island, &mut textures, t + ms(700));
+}
+
+#[test]
+fn a_kept_picture_goes_when_its_window_is_no_longer_listed() {
+    let (mut island, mut textures, _, t) = pictured();
+    let t = closed(&mut island, &mut textures, t);
+    let mut fewer = windowed();
+    fewer.windows.retain(|w| w.id != 101);
+    set_model(&mut island, fewer);
+    assert_eq!(settle(&mut island, &mut textures, t), None);
     assert_eq!(textures.released, [PixmapId(1)]);
+    assert!(textures.live.is_empty());
+}
+
+#[test]
+fn a_lock_frees_the_kept_pictures_too() {
+    let (mut island, mut textures, _, t) = pictured();
+    let t = closed(&mut island, &mut textures, t);
+    assert_eq!(island.drop_window_shots(t), [PixmapId(1)]);
 }
 
 /// The app's part after an input or a message, with no frame: the textures
@@ -991,12 +1053,12 @@ fn the_textures_are_returned_once_the_close_has_ended_with_no_frame() {
     };
     assert!(!island.sheets.is_shown(due));
     assert_eq!(settle(&mut island, &mut textures, due), None);
-    assert_eq!(textures.released, [PixmapId(1)]);
-    assert!(!drawn(&mut island, 101), "no body keeps a freed picture");
-    // Once: a later look, or the frame that finally comes, frees nothing.
+    // Kept as the window's last picture, drawn by no body (ADR 0030).
+    assert!(textures.released.is_empty());
+    assert!(!drawn(&mut island, 101), "no body keeps it");
     assert_eq!(settle(&mut island, &mut textures, due + ms(100)), None);
     shot_frame(&mut island, &mut textures, due + ms(200));
-    assert_eq!(textures.released, [PixmapId(1)]);
+    assert!(textures.released.is_empty());
 }
 
 #[test]
@@ -1012,7 +1074,8 @@ fn travelling_to_the_list_ends_it_and_returns_the_texture_with_no_frame() {
     assert!(textures.released.is_empty() && drawn(&mut island, 101));
     assert!(due > t);
     assert_eq!(settle(&mut island, &mut textures, due), None);
-    assert_eq!(textures.released, [PixmapId(1)]);
+    // Kept as the window's last picture (ADR 0030).
+    assert!(textures.released.is_empty());
 }
 
 #[test]
@@ -1066,7 +1129,7 @@ fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
     assert!(!island.window_shot(reply(first, 102)));
     let t = t + ms(500);
     shot_frame(&mut island, &mut textures, t);
-    assert_eq!(textures.released, [PixmapId(1)]);
+    assert!(textures.released.is_empty(), "kept");
 
     // And back: the list's own opening (it asked nothing: no row unfolded)
     // ends, and a new opening of mission control asks every tile again.
@@ -1080,6 +1143,7 @@ fn travelling_to_the_list_ends_it_and_travelling_back_is_a_new_opening() {
     shot_frame(&mut island, &mut textures, t);
     let t = t + ms(500);
     shot_frame(&mut island, &mut textures, t);
+    assert!(drawn(&mut island, 101), "the kept picture stands in");
     let second = opening_of(&mut island);
     assert_ne!(second, first);
     assert_eq!(

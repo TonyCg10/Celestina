@@ -3159,3 +3159,21 @@ None has been run and none is closed by an agent.
   than five notches
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-039 — Window pictures are there when a menu opens
+
+- **Status:** pending
+- **Related implementation:** CEL-I-039 (the last picture of each window is
+  kept and shown at once; ADR 0030)
+- **Requires:** the deployed shell after the landing of CEL-I-039 and a
+  restart of it, with several windows on two workspaces
+- **Procedure:** (1) open the mini mission control, wait for the pictures
+  and close it. (2) Open it again. (3) Open the workspaces list and unfold a
+  row whose windows were in the mini mission control. (4) Close a window and
+  open the menu again. (5) Lock and unlock, then open the menu
+- **Pass condition:** (2) and (3) the pictures are there from the first
+  frame, with no icon first, and change to current ones a moment later. (4)
+  the closed window is gone. (5) the first opening after the unlock shows
+  icons first, as on the first opening after a start
+- **Result:** not run
+- **Evidence:** none

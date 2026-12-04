@@ -789,6 +789,12 @@ impl ShotHolder for MissionBody {
         MissionBody::take_gone_shots(self, now)
     }
 
+    fn forget_shot(&mut self, window: u64, now: Instant) {
+        if self.shots.remove(&window).is_some() {
+            self.show(now);
+        }
+    }
+
     fn clear_shots(&mut self, now: Instant) {
         MissionBody::clear_shots(self, now);
     }

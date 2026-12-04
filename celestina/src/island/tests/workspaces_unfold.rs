@@ -616,11 +616,11 @@ fn a_reply_for_the_list_is_taken_and_drawn() {
     assert!(island.window_shot(ShotReply {
         opening,
         window: 101,
-        picture: Thumb {
+        picture: Some(Thumb {
             width: 2,
             height: 2,
             rgba: vec![9; 16],
-        },
+        }),
     }));
     shot_frame(&mut island, &mut textures, t + ms(116));
     assert_eq!(textures.next, 1);
@@ -630,11 +630,11 @@ fn picture(opening: u64, window: u64) -> ShotReply {
     ShotReply {
         opening,
         window,
-        picture: Thumb {
+        picture: Some(Thumb {
             width: 2,
             height: 2,
             rgba: vec![9; 16],
-        },
+        }),
     }
 }
 

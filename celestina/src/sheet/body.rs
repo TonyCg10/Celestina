@@ -830,6 +830,12 @@ impl ShotHolder for WorkspacesBody {
         gone
     }
 
+    fn forget_shot(&mut self, window: u64, now: Instant) {
+        if self.shots.remove(&window).is_some() {
+            self.rebuild(now);
+        }
+    }
+
     fn clear_shots(&mut self, now: Instant) {
         if !self.shots.is_empty() {
             self.shots.clear();

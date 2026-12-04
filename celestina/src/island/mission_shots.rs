@@ -20,17 +20,23 @@
 //!   travels away ends its opening at once even when its surface gets no
 //!   frame (covered, its output off).
 //! - A texture stays while a body of its opening is on screen (closing, or
-//!   left by a travel), so the tiles never flash back to their icons, and is
-//!   released once that body has gone: by the next frame, or by the settle
-//!   the app runs at [`ShotSettle::due`]. A window that leaves the open menu
-//!   gives its texture back once its tile has faded out.
+//!   left by a travel), so the tiles never flash back to their icons. Once
+//!   that body has gone (by the next frame, or by the settle the app runs at
+//!   [`ShotSettle::due`]) it is kept as its window's last picture. A window
+//!   that leaves the open menu gives its texture back once its tile has
+//!   faded out.
+//! - The last picture of each window outlives its menu (ADR 0030): a menu
+//!   that opens shows it at once, as a stand-in, and every tile is still
+//!   asked for; a new picture replaces it, and a window that gives none
+//!   (refused, gone) loses it. At most [`MAX_SHOTS`] are kept; one goes
+//!   when its window is no longer listed or its tile left an open menu.
 //! - [`Island::drop_window_shots`] (a lock, the output going) forgets every
-//!   picture at once, hands the textures to the caller and blocks the
-//!   opening: nothing more is asked or taken for it.
+//!   picture at once, kept ones included, hands the textures to the caller
+//!   and blocks the opening: nothing more is asked or taken for it.
 //!
 //! Nothing here logs a pixel or a title.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use celestina_paint::{Painter, PixmapId};
@@ -84,12 +90,15 @@ pub struct ShotSettle {
     pub due: Option<Instant>,
 }
 
-/// A texture uploaded for one window of one opening.
+/// A texture shown for one window of one opening.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Texture {
     opening: u64,
     window: u64,
-    id: PixmapId,
+    shot: Shot,
+    /// Taken for this opening; `false` for a picture kept from an earlier
+    /// one, which a reply replaces.
+    fresh: bool,
 }
 
 /// The Island's side of the window pictures.
@@ -103,8 +112,13 @@ pub(super) struct MissionShots {
     asked: HashSet<u64>,
     /// Replies of the tracked opening not uploaded yet.
     pending: Vec<ShotReply>,
-    /// Every texture uploaded and not yet released.
+    /// Every texture a menu holds.
     textures: Vec<Texture>,
+    /// The last picture of each window whose menu has gone, and when it
+    /// was kept (the oldest goes first past [`MAX_SHOTS`]).
+    kept: HashMap<u64, (Shot, u64)>,
+    /// The counter `kept` is ordered by.
+    kept_turn: u64,
     /// What waits for the app to carry it out.
     orders: Vec<ShotOrder>,
 }
@@ -120,11 +134,41 @@ impl MissionShots {
         self.pending.clear();
     }
 
-    /// Whether a texture of `opening` already shows `window`.
+    /// Whether a picture taken for `opening` already shows `window`.
     fn has(&self, opening: u64, window: u64) -> bool {
         self.textures
             .iter()
-            .any(|t| t.opening == opening && t.window == window)
+            .any(|t| t.opening == opening && t.window == window && t.fresh)
+    }
+
+    /// Takes the stand-in `opening` shows for `window`, if any.
+    fn take_stand_in(&mut self, opening: u64, window: u64) -> Option<PixmapId> {
+        let at = self
+            .textures
+            .iter()
+            .position(|t| t.opening == opening && t.window == window && !t.fresh)?;
+        Some(self.textures.remove(at).shot.id)
+    }
+
+    /// Keeps `texture` as its window's last picture; what it replaces, and
+    /// the oldest past [`MAX_SHOTS`], come back to be freed.
+    fn keep(&mut self, texture: Texture, freed: &mut Vec<PixmapId>) {
+        self.kept_turn += 1;
+        if let Some((old, _)) = self
+            .kept
+            .insert(texture.window, (texture.shot, self.kept_turn))
+        {
+            freed.push(old.id);
+        }
+        while self.kept.len() > MAX_SHOTS {
+            let oldest = self.kept.iter().min_by_key(|(_, (_, turn))| *turn);
+            let Some(window) = oldest.map(|(window, _)| *window) else {
+                break;
+            };
+            if let Some((shot, _)) = self.kept.remove(&window) {
+                freed.push(shot.id);
+            }
+        }
     }
 }
 
@@ -169,13 +213,16 @@ impl Island {
         }
     }
 
-    /// Takes the textures nothing draws any more: those of menus that have
-    /// left the screen, and those of windows whose tile has left the open
-    /// menu. A body that still holds one of them forgets it.
+    /// Keeps the textures of menus that have left the screen as their
+    /// windows' last pictures, and takes the ones to free: those of windows
+    /// whose tile has left the open menu, the kept ones of windows no longer
+    /// listed and those a newer picture or the bound pushed out. A body of a
+    /// menu that has gone forgets its pictures.
     fn take_gone_textures(&mut self, now: Instant) -> Vec<PixmapId> {
+        let mut freed = self.forget_unlisted();
         // Most calls hold no picture: nothing to look up.
         if self.window_shots.textures.is_empty() {
-            return Vec::new();
+            return freed;
         }
         let tracked = self.window_shots.tracked;
         let left: Vec<u64> = match self.sheets.shots_body_mut() {
@@ -188,19 +235,28 @@ impl Island {
             self.window_shots.asked.remove(window);
         }
         let shown = self.sheets.shot_openings(now);
-        let mut freed = Vec::new();
         let mut gone = Vec::new();
+        let mut kept = Vec::new();
         self.window_shots.textures.retain(|t| {
             let on_screen = shown.contains(&t.opening);
-            let keep = on_screen && !(Some(t.opening) == tracked && left.contains(&t.window));
-            if !keep {
-                freed.push(t.id);
-                if !on_screen && !gone.contains(&t.opening) {
+            let tile_left = Some(t.opening) == tracked && left.contains(&t.window);
+            if on_screen && !tile_left {
+                return true;
+            }
+            if tile_left {
+                freed.push(t.shot.id);
+            } else {
+                // The menu went: the picture stays as its window's last.
+                kept.push(*t);
+                if !gone.contains(&t.opening) {
                     gone.push(t.opening);
                 }
             }
-            keep
+            false
         });
+        for texture in kept {
+            self.window_shots.keep(texture, &mut freed);
+        }
         // A body off screen may still be held (until a frame drops it):
         // it must not keep an id that is freed.
         for body in self.sheets.shot_holders_mut() {
@@ -211,6 +267,60 @@ impl Island {
         freed
     }
 
+    /// Frees the kept pictures of windows the compositor no longer lists.
+    fn forget_unlisted(&mut self) -> Vec<PixmapId> {
+        let Some(model) = self.model.as_ref() else {
+            return Vec::new();
+        };
+        let mut freed = Vec::new();
+        self.window_shots.kept.retain(|window, (shot, _)| {
+            let listed = model.windows.iter().any(|w| w.id == *window);
+            if !listed {
+                freed.push(shot.id);
+            }
+            listed
+        });
+        freed
+    }
+
+    /// Hands the tracked opening's body the kept pictures of the windows it
+    /// shows: they stand in until the new ones come.
+    fn lend_kept(&mut self, opening: u64, now: Instant) {
+        if self.window_shots.kept.is_empty() {
+            return;
+        }
+        let Some(body) = self.sheets.shots_body_mut() else {
+            return;
+        };
+        if body.opening() != opening {
+            return;
+        }
+        let shots = &mut self.window_shots;
+        let windows: Vec<u64> = shots.kept.keys().copied().collect();
+        for window in windows {
+            // A picture this opening already holds is not overwritten.
+            if shots
+                .textures
+                .iter()
+                .any(|t| t.opening == opening && t.window == window)
+            {
+                continue;
+            }
+            let Some(&(shot, _)) = shots.kept.get(&window) else {
+                continue;
+            };
+            if body.set_shot(window, shot, now) {
+                shots.kept.remove(&window);
+                shots.textures.push(Texture {
+                    opening,
+                    window,
+                    shot,
+                    fresh: false,
+                });
+            }
+        }
+    }
+
     /// The frame's part for the pictures, before the layout: follows the
     /// open menu's opening, uploads the replies that came for it, releases
     /// the textures nothing draws any more and asks for the tiles of a menu
@@ -219,30 +329,48 @@ impl Island {
         self.follow_shot_opening();
         let current = self.window_shots.tracked;
         if let Some(opening) = current {
+            self.lend_kept(opening, now);
             for reply in std::mem::take(&mut self.window_shots.pending) {
                 if reply.opening != opening || self.window_shots.has(opening, reply.window) {
                     continue;
                 }
-                let Some(id) = textures.upload(&reply.picture) else {
+                let window = reply.window;
+                // Whatever happens next, a stand-in is no longer drawn: the
+                // body forgets it before its texture is freed.
+                if let Some(old) = self.window_shots.take_stand_in(opening, window) {
+                    if let Some(body) = self.sheets.shots_body_mut() {
+                        body.forget_shot(window, now);
+                    }
+                    textures.release(old);
+                }
+                let Some(picture) = reply.picture.as_ref() else {
+                    // No picture (refused, gone): no kept one stands for it.
+                    if let Some((kept, _)) = self.window_shots.kept.remove(&window) {
+                        textures.release(kept.id);
+                    }
+                    continue;
+                };
+                let Some(id) = textures.upload(picture) else {
                     continue;
                 };
                 let shot = Shot {
                     id,
-                    size: (reply.picture.width, reply.picture.height),
+                    size: (picture.width, picture.height),
                 };
                 let shown = self
                     .sheets
                     .shots_body_mut()
-                    .is_some_and(|body| body.set_shot(reply.window, shot, now));
+                    .is_some_and(|body| body.set_shot(window, shot, now));
                 if shown {
                     self.window_shots.textures.push(Texture {
                         opening,
-                        window: reply.window,
-                        id,
+                        window,
+                        shot,
+                        fresh: true,
                     });
                 } else {
                     // Refused: a body that shows it later asks again.
-                    self.window_shots.asked.remove(&reply.window);
+                    self.window_shots.asked.remove(&window);
                     textures.release(id);
                 }
             }
@@ -309,6 +437,49 @@ impl Island {
         let shots = &mut self.window_shots;
         shots.end();
         shots.blocked = open.or(shots.blocked);
-        shots.textures.drain(..).map(|t| t.id).collect()
+        let kept = shots.kept.drain().map(|(_, (shot, _))| shot.id);
+        shots
+            .textures
+            .drain(..)
+            .map(|t| t.shot.id)
+            .chain(kept)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texture(window: u64) -> Texture {
+        Texture {
+            opening: 1,
+            window,
+            shot: Shot {
+                id: PixmapId(u32::try_from(window).unwrap_or(u32::MAX)),
+                size: (2, 2),
+            },
+            fresh: true,
+        }
+    }
+
+    #[test]
+    fn keeping_replaces_a_window_s_older_picture_and_bounds_the_rest() {
+        let mut shots = MissionShots::default();
+        let mut freed = Vec::new();
+        for window in 1..=MAX_SHOTS as u64 {
+            shots.keep(texture(window), &mut freed);
+        }
+        assert!(freed.is_empty());
+        // A newer picture of window 2 replaces its older one.
+        let mut newer = texture(2);
+        newer.shot.id = PixmapId(1000);
+        shots.keep(newer, &mut freed);
+        assert_eq!(freed, [PixmapId(2)]);
+        // Past the bound the oldest goes: window 1.
+        shots.keep(texture(500), &mut freed);
+        assert_eq!(freed, [PixmapId(2), PixmapId(1)]);
+        assert_eq!(shots.kept.len(), MAX_SHOTS);
+        assert!(!shots.kept.contains_key(&1) && shots.kept.contains_key(&500));
     }
 }

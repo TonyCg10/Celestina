@@ -33,6 +33,8 @@ pub trait ShotHolder {
     /// Forgets the pictures of windows that have gone and faded out by
     /// `now`; the windows forgotten.
     fn take_gone_shots(&mut self, now: Instant) -> Vec<u64>;
+    /// Forgets the picture of `window`, if any.
+    fn forget_shot(&mut self, window: u64, now: Instant);
     /// Forgets every picture.
     fn clear_shots(&mut self, now: Instant);
 }

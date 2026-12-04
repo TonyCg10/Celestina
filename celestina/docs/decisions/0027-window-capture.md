@@ -6,7 +6,8 @@
   [overview design](../../../docs/superpowers/specs/2026-10-17-cel-2-l-see-the-desktop-design.md),
   section 3, against per-window pictures. The reversal covers the mini mission
   control only.
-- **Amended by:** [0028](0028-shelf-pictures.md), for the shelf only.
+- **Amended by:** [0028](0028-shelf-pictures.md), for the shelf only;
+  [0030](0030-menu-pictures-outlive-their-menu.md), on when a picture is released.
 
 ## Context
 
@@ -49,7 +50,9 @@ Evidence is in
    or to the bus, and `Debug` prints sizes only. No title is logged. When the
    menu starts to close or to travel away the worker is cancelled; the pictures
    stay drawn while the menu is on screen, and each picture and texture is
-   released once it is gone, or at once if the session locks. A reply for an
+   released once it is gone (kept as the window's last picture since
+   [0030](0030-menu-pictures-outlive-their-menu.md)), or at once if the
+   session locks. A reply for an
    earlier opening is dropped.
 6. **Failure leaves the icon.** A refused capture, a `stopped` session, a
    timeout, an oversized window or a compositor without the protocol leaves

@@ -89,8 +89,9 @@ pub struct ShotReply {
     pub opening: u64,
     /// The window it shows.
     pub window: u64,
-    /// The picture; its `Debug` prints sizes only.
-    pub picture: Thumb,
+    /// The picture; its `Debug` prints sizes only. `None`: the window gave
+    /// none (refused, gone, timed out), so no older picture may stand for it.
+    pub picture: Option<Thumb>,
 }
 
 /// What the shelf wants of one window: its id, the box its picture must fit
@@ -419,6 +420,12 @@ trait Wish {
     /// The reply for `raw`, tagged with `tag`: the picture is made here, on
     /// the worker's thread.
     fn finish(&self, tag: u64, raw: &RawShot) -> Result<Reply, ThumbError>;
+
+    /// What the asker hears when the window gave no picture; nothing by
+    /// default.
+    fn failed(&self, _tag: u64) -> Option<Reply> {
+        None
+    }
 }
 
 impl Wish for ShotWish {
@@ -438,7 +445,17 @@ impl Wish for ShotWish {
         Ok(Reply::Menu(ShotReply {
             opening,
             window: self.window,
-            picture,
+            picture: Some(picture),
+        }))
+    }
+
+    /// The menu may show a picture kept from an earlier opening: it hears
+    /// that this window gave none, so that picture goes (ADR 0030).
+    fn failed(&self, opening: u64) -> Option<Reply> {
+        Some(Reply::Menu(ShotReply {
+            opening,
+            window: self.window,
+            picture: None,
         }))
     }
 }
@@ -621,7 +638,7 @@ fn serve<S: Shooter, W: Wish>(
             if error.ends_link() {
                 lane.lose_link();
             }
-            None
+            wish.failed(tag)
         }
     }
 }
@@ -926,6 +943,15 @@ mod tests {
         (0..count).map(|_| menu_reply(rig).window).collect()
     }
 
+    /// The next `count` menu replies: each window, and whether it came with
+    /// a picture.
+    fn pictured(rig: &Rig, count: usize) -> Vec<(u64, bool)> {
+        (0..count)
+            .map(|_| menu_reply(rig))
+            .map(|reply| (reply.window, reply.picture.is_some()))
+            .collect()
+    }
+
     fn shelf_windows_of(rig: &Rig, count: usize) -> Vec<u64> {
         (0..count).map(|_| shelf_reply(rig).window).collect()
     }
@@ -1009,7 +1035,8 @@ mod tests {
         rig.handle
             .shoot(1, vec![wish(10), wish(11), wish(12)])
             .unwrap();
-        assert_eq!(windows_of(&rig, 2), vec![10, 12]);
+        // The failed window is reported without a picture (ADR 0030).
+        assert_eq!(pictured(&rig, 3), [(10, true), (11, false), (12, true)]);
         assert!(rig.replies.recv_timeout(QUIET).is_err());
         // One window's failure keeps the connection.
         assert_eq!(*rig.shared.opens.lock().unwrap(), 1);
@@ -1024,7 +1051,8 @@ mod tests {
         rig.handle
             .shoot(1, vec![wish(10), wish(11), wish(12), wish(13), wish(14)])
             .unwrap();
-        assert_eq!(windows_of(&rig, 2), vec![10, 12]);
+        let expected = [(10, true), (11, false), (12, true), (13, false)];
+        assert_eq!(pictured(&rig, 4), expected);
         assert!(rig.replies.recv_timeout(QUIET).is_err());
         assert_eq!(rig.dropped.recv_timeout(WAIT).unwrap(), 1);
         assert_eq!(rig.dropped.recv_timeout(WAIT).unwrap(), 2);
@@ -1153,7 +1181,7 @@ mod tests {
         let reply = ShotReply {
             opening: 1,
             window: 2,
-            picture: picture(3),
+            picture: Some(picture(3)),
         };
         let text = format!("{reply:?}");
         assert!(text.contains("width") && text.contains("bytes"));
@@ -1167,7 +1195,7 @@ mod tests {
         let expected = ShotReply {
             opening: 3,
             window: 10,
-            picture: picture(10),
+            picture: Some(picture(10)),
         };
         assert_eq!(menu_reply(&rig), expected);
         rig.worker.join();
@@ -1337,7 +1365,7 @@ mod tests {
         let rig = rig(None);
         rig.shared.short.lock().unwrap().extend([10, 30]);
         rig.handle.shoot(1, vec![wish(10), wish(11)]).unwrap();
-        assert_eq!(windows_of(&rig, 1), vec![11]);
+        assert_eq!(pictured(&rig, 2), [(10, false), (11, true)]);
         rig.handle.shelf(1, shelf_wishes([30, 31])).unwrap();
         assert_eq!(shelf_windows_of(&rig, 1), vec![31]);
         assert!(rig.replies.recv_timeout(QUIET).is_err());

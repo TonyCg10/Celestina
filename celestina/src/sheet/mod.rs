@@ -1868,6 +1868,7 @@ mod tests {
         fn take_gone_shots(&mut self, _now: Instant) -> Vec<u64> {
             Vec::new()
         }
+        fn forget_shot(&mut self, _window: u64, _now: Instant) {}
         fn clear_shots(&mut self, _now: Instant) {}
     }
 

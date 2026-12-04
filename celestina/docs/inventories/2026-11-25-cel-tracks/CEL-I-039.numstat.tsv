@@ -1,0 +1,43 @@
+# CEL-I-039 exact change inventory
+
+Base revision	d61f10472756ff9e1bdb9146fbe7709dfad1aca1
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/decisions/0027-window-capture.md
+Pathspec	celestina/docs/decisions/0030-menu-pictures-outlive-their-menu.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-039-pictures-ready.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-039.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/capture/windows.rs
+Pathspec	celestina/src/island/mission_shots.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/island/tests/workspaces_unfold.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/shots.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	50a16b30d5a4048592c81dfa5b4409f21595b089cb54a05fffd4abec7aa2ec12	celestina/Cargo.lock
+1	1	85a2001788f907794d440005b287bea7ac6f05e933a41e25e98abf3f87941bac	celestina/Cargo.toml
+18	0	07e247178af1c2031660d728d9fea42978e6193f23e11056f7d7af4f6d1136e0	celestina/VALIDATION.md
+5	2	3abc07e98452265c68aeb33ce47acc69c811bd9166707219e9f05279535fe227	celestina/docs/decisions/0027-window-capture.md
+59	0	b365afcf78af9fa7293f26f583dad11d7337dedd2d2ef6235d31f9b296a8eaa4	celestina/docs/decisions/0030-menu-pictures-outlive-their-menu.md
+1	0	cbc6218e6db2d1bd40da26799006aaad579593a2ee1dffab058ee78379b06504	celestina/docs/decisions/README.md
+40	0	f214629edcf5778b12cbcc09e3c8e3a03dee34a55964a6e51d33bfb937a97d83	celestina/docs/evidence/2026-12-03-cel-i-039-pictures-ready.md
+43	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-039.numstat.tsv
+1	0	7a2bc83973b350d4ef6ea6d5dc8ef44f46d284aff1b51abe507425817c3c4688	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+37	9	4be1791284ca0afcab84b2a38badff61ee810c1b40032c06c98fd645f27f4f04	celestina/src/capture/windows.rs
+200	29	5a1647a57eaab891f94c048197c5fae5b4ce725e10e681fac76922e475d04686	celestina/src/island/mission_shots.rs
+77	13	4eb85d977b8274754a82d4f9de117a540d07bbb14b49a4dab0e0ddf89f89249b	celestina/src/island/tests/mission.rs
+4	4	7c22f3ba5bbd2384bb5e094d48baad67580fa6b98e9b67fe633f8ee17147b04c	celestina/src/island/tests/workspaces_unfold.rs
+6	0	c5bd34fa5d847f395bf5f124396e96c2b90e1404a47b09f2255c10b4635b91ba	celestina/src/sheet/body.rs
+6	0	02e17b6b016ee0bc3eab46bdec06cb5dc7ceec65df063619240d858e35c6dfbb	celestina/src/sheet/mission.rs
+1	0	51294fb55e91ecbf3fd5751d5fc572e6dbfc098c7cd23fc21c4898bd8ab60822	celestina/src/sheet/mod.rs
+2	0	2d08a767689ca72497f5ded419af7b36dc1118a6ed502d59f0d87c9dcf7c47dc	celestina/src/sheet/shots.rs
+1	0	cac6900045e477434946bfa1ea220739da67edd7ab825b23811bd8f36655a6a3	docs/version-history.tsv

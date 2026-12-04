@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "celestina"
-version = "1.66.3"
+version = "1.67.0"
 dependencies = [
  "calloop",
  "celestina-core",
