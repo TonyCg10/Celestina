@@ -1,4 +1,4 @@
-//! Painting one output's shelf: the rest scale, then every thumbnail of the
+//! Painting one output's shelf: the notches, then every thumbnail of the
 //! column with its shadow, its picture or box, its hover veil and its mark.
 //!
 //! The painter has no perspective: a picture and its shadow are drawn in
@@ -15,7 +15,7 @@ use celestina_shell::{melibea::Window, thumbnail::BAKE_BORDER};
 use super::{
     layout::{Face, Key},
     pictures::Pictures,
-    scale::{concave_scale, REST},
+    scale::{notches, NOTCH},
     shadow::{Shadows, OFFSET, REACH},
     state::{window_mark, Mark, Picture, Thumb, NO_INITIAL, SIZE_HOVER},
     Marks,
@@ -128,8 +128,11 @@ fn around(thumb: &Thumb) -> Rect {
 /// The colours and sizes every part of a frame is painted with.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ink {
-    /// The scale, a box and the gap.
+    /// A box and the gap.
     pub fill: Color,
+    /// The notches, at rest and with the pointer near.
+    pub notch: Color,
+    pub notch_near: Color,
     /// An initial.
     pub text: Color,
     /// An initial's size.
@@ -227,16 +230,26 @@ impl Look<'_> {
     }
 }
 
-/// Paints `picture` on a surface `height` px tall: the scale, then the
+/// Paints `picture`: the notches, then the
 /// thumbnails from top to bottom. The band is the compositor's: nothing is
 /// painted for it, with or without its blur.
-pub(super) fn paint(painter: &mut Painter, picture: &Picture, height: f32, look: &mut Look<'_>) {
+pub(super) fn paint(painter: &mut Painter, picture: &Picture, look: &mut Look<'_>) {
     let ink = look.ink;
     if picture.scale_alpha > 0.0 {
+        let (count, centre) = picture.notches;
+        let near = picture.scale_size > 1.0;
+        let colour = if near { ink.notch_near } else { ink.notch };
         painter.push_state();
-        painter.scale_about(0.0, height, picture.scale_size);
         painter.opacity(picture.scale_alpha);
-        painter.fill_path(&concave_scale(REST, height), ink.fill);
+        for r in notches(count, centre, NOTCH * picture.scale_size) {
+            // Past the edge by its width, so only the inner end is round.
+            let hung = Rect {
+                x: -r.w,
+                w: 2.0 * r.w,
+                ..r
+            };
+            painter.fill_rounded(hung, NOTCH / 2.0, colour);
+        }
         painter.pop_state();
     }
     for thumb in &picture.thumbs {
@@ -566,6 +579,8 @@ mod tests {
         let look = Look {
             ink: Ink {
                 fill: Color(255, 255, 255, 0.1),
+                notch: Color(255, 255, 255, 0.16),
+                notch_near: Color(255, 255, 255, 0.22),
                 text: Color(255, 255, 255, 1.0),
                 body: 14.0,
                 radius: 8.0,

@@ -1,127 +1,122 @@
-//! The concave scale in the screen's bottom-left vertex: its shape, its hit
-//! test and the bands that cover a shape for a surface's regions.
+//! The scale that stands for a hidden shelf: one notch on the left edge per
+//! listed window, up to [`MAX`], centred where the column shows (the author's
+//! choice of 2026-12-03, membrane preview variant B). Its geometry, its hit
+//! test and its nearness.
 //!
-//! Everything is in logical px of a surface whose left edge is the screen's;
-//! **C**, the screen's bottom-left vertex, is (0, `bottom`).
+//! Everything is in logical px of a surface whose left edge is the screen's.
 
-use celestina_paint::{slices_of_path, Rect, ShapePath, KAPPA};
+use celestina_paint::Rect;
 
-/// The side of the square the rest scale is cut from.
-pub const REST: f32 = 48.0;
-/// The height of a region's band.
-pub const SLICE: f32 = 2.0;
+/// A notch's width at rest; the state scales it, up to [`NEAR_SIZE`] while
+/// the pointer is near.
+pub const NOTCH: f32 = 5.0;
+/// The factor of [`NOTCH`] while the pointer is near.
+pub const NEAR_SIZE: f32 = 1.6;
+/// A notch's height and the gap between two.
+const HEIGHT: f32 = 22.0;
+const GAP: f32 = 6.0;
+/// The most notches drawn, however many windows are listed.
+pub const MAX: usize = 5;
+/// How far from the edge, and past the notches' ends, the pointer peeks.
+const REACH: (f32, f32) = (24.0, 12.0);
+/// How far from the edge, and past the notches' ends, the pointer is near.
+const NEAR: (f32, f32) = (40.0, 20.0);
 
-/// A shape this small or smaller is not drawn: its sides would be the
-/// zero-length segments the renderer's anti-alias fringe spikes at.
-const MIN_SHAPE: f32 = 0.3;
-
-/// From C along the bottom edge to `size`, along one cubic to the point `size`
-/// up the left edge, and back to C. Empty for a size that is not finite or too
-/// small to draw, and for a `bottom` that is not finite.
-///
-/// One contour, counter-clockwise on screen, the order the renderer takes as
-/// solid and so leaves as it is; [`ShapePath`]'s clockwise sub-paths it turns
-/// round, and [`ShapePath::contains`] reads each sub-path on its own.
-fn corner_shape(size: f32, bottom: f32, c1: (f32, f32), c2: (f32, f32)) -> ShapePath {
-    let mut path = ShapePath::new();
-    if !size.is_finite() || size <= MIN_SHAPE || !bottom.is_finite() {
-        return path;
-    }
-    path.move_to(0.0, bottom);
-    path.line_to(size, bottom);
-    path.cubic_to(c1, c2, (0.0, bottom - size));
-    path.close();
-    path
+/// The column's centre on an output `height` tall under a bar `bar_top` tall.
+#[must_use]
+pub fn centre(height: f32, bar_top: f32) -> f32 {
+    ((height + bar_top) / 2.0).round()
 }
 
-/// The rest scale: the part of the square of `side` at C that lies outside the
-/// circle of radius `side` centred on the square's inner corner. Empty for a
-/// side that is not finite or too small to draw, and for a `bottom` that is not
-/// finite; one contour, counter-clockwise on screen.
-#[must_use]
-pub fn concave_scale(side: f32, bottom: f32) -> ShapePath {
-    let handle = KAPPA * side;
-    corner_shape(
-        side,
-        bottom,
-        (side - handle, bottom),
-        (0.0, bottom - side + handle),
-    )
+/// The span the notches of `count` windows take around `centre`, [`NOTCH`]
+/// wide; none for no window or a centre that is not finite.
+fn span(count: usize, centre: f32) -> Option<Rect> {
+    let n = count.min(MAX);
+    (n > 0 && centre.is_finite()).then(|| {
+        let h = n as f32 * HEIGHT + (n - 1) as f32 * GAP;
+        Rect {
+            x: 0.0,
+            y: (centre - h / 2.0).round(),
+            w: NOTCH,
+            h,
+        }
+    })
 }
 
-/// Whether the point is inside the rest scale, its edges included, so that the
-/// screen's very vertex is.
+/// The notches, each `width` wide from the edge, top to bottom.
 #[must_use]
-pub fn in_scale(x: f32, y: f32, bottom: f32) -> bool {
-    let top = bottom - REST;
-    (0.0..=REST).contains(&x) && (top..=bottom).contains(&y) && (x - REST).hypot(y - top) >= REST
-}
-
-/// The bands, [`SLICE`] px tall, that cover `path`, cut to `bounds` (width,
-/// height): the bands are rounded outward, past the screen's edges.
-#[must_use]
-pub fn regions(path: &ShapePath, bounds: (f32, f32)) -> Vec<Rect> {
-    slices_of_path(path, SLICE)
-        .into_iter()
-        .filter_map(|band| {
-            let (x, y) = (band.x.max(0.0), band.y.max(0.0));
-            let w = (band.x + band.w).min(bounds.0) - x;
-            let h = (band.y + band.h).min(bounds.1) - y;
-            (w > 0.0 && h > 0.0).then_some(Rect { x, y, w, h })
+pub fn notches(count: usize, centre: f32, width: f32) -> Vec<Rect> {
+    let Some(span) = span(count, centre).filter(|_| width.is_finite() && width > 0.0) else {
+        return Vec::new();
+    };
+    (0..count.min(MAX))
+        .map(|i| Rect {
+            x: 0.0,
+            y: span.y + i as f32 * (HEIGHT + GAP),
+            w: width,
+            h: HEIGHT,
         })
         .collect()
+}
+
+/// Where the pointer peeks: from the edge, a little past the notches' ends.
+#[must_use]
+pub fn hit(count: usize, centre: f32) -> Option<Rect> {
+    span(count, centre).map(|s| Rect {
+        x: 0.0,
+        y: s.y - REACH.1,
+        w: REACH.0,
+        h: s.h + 2.0 * REACH.1,
+    })
+}
+
+/// Where the notches widen: the input region of a hidden shelf.
+#[must_use]
+pub fn reach(count: usize, centre: f32) -> Option<Rect> {
+    span(count, centre).map(|s| Rect {
+        x: 0.0,
+        y: s.y - NEAR.1,
+        w: NEAR.0,
+        h: s.h + 2.0 * NEAR.1,
+    })
+}
+
+/// Whether the pointer is near enough for the notches to widen.
+#[must_use]
+pub fn near(count: usize, centre: f32, x: f32, y: f32) -> bool {
+    reach(count, centre).is_some_and(|r| r.contains(x, y))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The bottom of the preview's output.
-    const BOTTOM: f32 = 960.0;
-
     #[test]
-    fn the_scale_tapers_to_the_edges() {
-        assert!(in_scale(1.0, 959.0, BOTTOM));
-        assert!(in_scale(10.0, 950.0, BOTTOM));
-        assert!(in_scale(0.0, BOTTOM, BOTTOM), "the screen's vertex");
-        assert!(!in_scale(30.0, 930.0, BOTTOM), "inside the circle");
-        assert!(!in_scale(49.0, 959.0, BOTTOM));
-        assert!(!in_scale(-1.0, 959.0, BOTTOM));
-        assert!(!in_scale(1.0, 911.0, BOTTOM));
+    fn one_notch_per_window_up_to_five_centred_on_the_column() {
+        let c = centre(1440.0, 48.0);
+        assert_eq!(c, 744.0);
+        let three = notches(3, c, NOTCH);
+        assert_eq!(three.len(), 3);
+        assert_eq!((three[0].y, three[2].y + three[2].h), (705.0, 783.0));
+        assert!(three.iter().all(|r| r.x == 0.0 && r.w == NOTCH));
+        assert_eq!(notches(9, c, NOTCH).len(), MAX);
+        assert!(notches(0, c, NOTCH).is_empty());
+        assert!(notches(3, c, 0.0).is_empty());
+        assert!(notches(3, f32::NAN, NOTCH).is_empty());
     }
 
     #[test]
-    fn the_shape_is_the_concave_scale() {
-        let scale = concave_scale(REST, BOTTOM);
-        for (x, y) in [(1.0, 959.0), (10.0, 950.0), (30.0, 930.0), (49.0, 959.0)] {
-            assert_eq!(scale.contains(x, y), in_scale(x, y, BOTTOM), "{x},{y}");
-        }
-    }
-
-    #[test]
-    fn regions_cover_the_scale() {
-        let bands = regions(&concave_scale(REST, BOTTOM), (250.0, BOTTOM));
-        assert!(!bands.is_empty());
+    fn the_hit_and_the_nearness_reach_past_the_notches() {
+        let c = centre(1440.0, 48.0);
+        let hit = hit(3, c).expect("three notches");
+        assert!(hit.contains(0.5, 694.0) && hit.contains(23.0, 794.0));
+        assert!(!hit.contains(25.0, 744.0) && !hit.contains(1.0, 640.0));
+        assert!(near(3, c, 39.0, 744.0) && near(3, c, 0.0, 686.0));
         assert!(
-            bands
-                .iter()
-                .all(|r| r.x >= 0.0 && r.x + r.w <= 49.0 && r.y >= 911.0 && r.y + r.h <= BOTTOM),
-            "{bands:?}"
+            !near(3, c, 41.0, 744.0)
+                && reach(3, c).is_some_and(|r| r.contains(39.0, 744.0))
+                && !near(3, c, 0.0, 600.0)
         );
-        assert!(bands.iter().any(|r| r.contains(0.5, 959.5)));
-    }
-
-    #[test]
-    fn non_finite_input_is_safe() {
-        assert!(!in_scale(f32::NAN, 959.0, BOTTOM));
-        assert!(!in_scale(1.0, f32::NAN, BOTTOM));
-        assert!(!in_scale(1.0, 959.0, f32::NAN));
-        for size in [f32::NAN, f32::INFINITY, 0.0, -4.0] {
-            assert!(concave_scale(size, BOTTOM).is_empty(), "scale {size}");
-        }
-        for bottom in [f32::NAN, f32::INFINITY] {
-            assert!(concave_scale(REST, bottom).is_empty(), "bottom {bottom}");
-        }
-        assert!(regions(&ShapePath::new(), (250.0, BOTTOM)).is_empty());
+        assert!(super::hit(0, c).is_none() && !near(0, c, 0.0, c));
     }
 }

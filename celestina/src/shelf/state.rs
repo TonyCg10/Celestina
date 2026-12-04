@@ -2,7 +2,7 @@
 //! and how it moves.
 //!
 //! The column of thumbnails shows while its strip of the output is free,
-//! while a pointer that entered the rest scale stays within [`PEEK_STRIP`] of
+//! while a pointer that reached the notches stays within [`PEEK_STRIP`] of
 //! the left edge (a peek), while niri moves a window over this output (a gap
 //! on top keeps the window's place) and for [`HOLD`] after a window entered
 //! the list here (its landing: the gap first, then its thumbnail). Otherwise
@@ -29,7 +29,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
     layout::{self, Entry, Face, Key, Slot},
-    scale::in_scale,
+    scale::{self, NEAR_SIZE},
 };
 use crate::{
     copy, island::pages::activity::truncate_title, pieces::MAX_WHEEL_STEPS,
@@ -55,8 +55,8 @@ pub const SIZE_HOVER: f32 = 1.06;
 
 /// The opacity of the gap's icon outside the drop zone, and inside it.
 const GAP_ICON: (f32, f32) = (0.45, 0.85);
-/// The rest scale's size about C while it is hidden.
-const SCALE_HIDDEN: f32 = 0.4;
+/// The notches' width factor while they are not shown.
+const SCALE_HIDDEN: f32 = 0.0;
 /// The mark of a window with neither an icon nor a printable title.
 pub(super) const NO_INITIAL: &str = "?";
 
@@ -67,7 +67,7 @@ pub enum Mode {
     Nothing,
     /// The strip is free: the column.
     Shown,
-    /// A window covers the strip: the rest scale.
+    /// A window covers the strip: the notches.
     Hidden,
     /// The column over a covered strip, kept by the pointer.
     Peek,
@@ -137,10 +137,12 @@ pub struct Thumb {
 /// What the shelf shows at a moment.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Picture {
-    /// The rest scale's opacity; 0 when it is not drawn.
+    /// The notches' opacity; 0 when they are not drawn.
     pub scale_alpha: f32,
-    /// The rest scale's size as a factor about C.
+    /// The notches' width as a factor of [`scale::NOTCH`].
     pub scale_size: f32,
+    /// How many windows the notches stand for, and the column's centre.
+    pub notches: (usize, f32),
     /// How far to the left of its place the column is, 0..=[`SLIDE`].
     pub slide: f32,
     /// The column's opacity.
@@ -395,7 +397,7 @@ impl Shelf {
 
     /// A menu of the bar opened on this output (`true`) or the last one
     /// closed. True when something shown changed. While one is open the
-    /// column and the scale leave as in any hide and no thumbnail takes the
+    /// column and the notches leave as in any hide and no thumbnail takes the
     /// pointer; a peek ends, and the pointer sample, the hover and the press
     /// are forgotten. A move, a landing and its hold go on underneath with
     /// their gap and their times, and the shelf is what they and the strip
@@ -588,9 +590,12 @@ impl Shelf {
         let mut restore = None;
         match *ev {
             InputEvent::PointerMotion { x, y } => {
+                let centre = scale::centre(self.output.1, self.bar_top);
+                let hidden = self.mode() == Mode::Hidden;
                 if !on_strip(x) {
                     self.peek = false;
-                } else if self.mode() == Mode::Hidden && in_scale(x, y, self.output.1) {
+                } else if hidden && scale::hit(self.count, centre).is_some_and(|r| r.contains(x, y))
+                {
                     self.peek = true;
                 }
             }
@@ -680,6 +685,7 @@ impl Shelf {
         Picture {
             scale_alpha: self.scale_alpha.value(now),
             scale_size: self.scale_size.value(now),
+            notches: (self.count, scale::centre(self.output.1, self.bar_top)),
             slide: self.slide.value(now),
             fade,
             thumbs,
@@ -948,8 +954,13 @@ impl Shelf {
         self.slide.animate_to(slide, slow, ONE_UI, now, reduced);
         self.fade
             .animate_to(fade, slow, LINEAR, now, Reduced::Opacity);
+        // The pointer sample is forgotten on a leave, a menu and a move.
+        let centre = scale::centre(self.output.1, self.bar_top);
+        let near = self
+            .pointer
+            .is_some_and(|(x, y)| scale::near(self.count, centre, x, y));
         let (alpha, size) = if self.mode() == Mode::Hidden && !self.menu {
-            (1.0, 1.0)
+            (1.0, if near { NEAR_SIZE } else { 1.0 })
         } else {
             (0.0, SCALE_HIDDEN)
         };
@@ -1215,8 +1226,8 @@ mod tests {
     const BAR: f32 = 40.0;
     /// The right button, which arms nothing.
     const BTN_RIGHT: u32 = 0x111;
-    /// A point of the rest scale.
-    const IN_SCALE: (f32, f32) = (4.0, 956.0);
+    /// A point of the notches' reach.
+    const IN_SCALE: (f32, f32) = (4.0, 500.0);
     /// A point of the strip no thumbnail reaches.
     const BESIDE: (f32, f32) = (200.0, 500.0);
     /// One mouse wheel notch: the compositor's 15 px (libinput's 15° notch).
@@ -1499,11 +1510,11 @@ mod tests {
         assert!(between(p.slide, 0.0, 230.0), "{}", p.slide);
         assert!(between(p.fade, 0.0, 1.0), "{}", p.fade);
         assert_eq!(p.thumbs.len(), 1, "and as it goes");
-        // The scale comes back: opacity in 200 ms, size from 0.4 in 350.
+        // The notches come back: opacity in 200 ms, width from 0 in 350.
         assert!(between(p.scale_alpha, 0.0, 1.0), "{}", p.scale_alpha);
         let p = s.picture(ms(t1, 200));
         assert_eq!(p.scale_alpha, 1.0);
-        assert!(between(p.scale_size, 0.4, 1.0), "{}", p.scale_size);
+        assert!(between(p.scale_size, 0.0, 1.0), "{}", p.scale_size);
         assert!(s.is_animating(ms(t1, 349)));
         assert!(!s.is_animating(ms(t1, 350)));
     }
@@ -1512,11 +1523,15 @@ mod tests {
     fn motion_in_the_scale_peeks_and_leaving_215_px_hides() {
         let t0 = Instant::now();
         let (mut s, windows) = hidden(3, t0);
-        // Inside the scale's square but not its shape: hidden still.
-        assert!(s
-            .pointer(&motion((30.0, 930.0)), &windows, t0, FULL)
-            .is_empty());
+        // Near the notches but past their reach: hidden still, and they widen.
+        s.pointer(&motion((30.0, 500.0)), &windows, t0, FULL);
         assert_eq!(s.mode(), Mode::Hidden);
+        assert_eq!(s.picture(ms(t0, 350)).scale_size, NEAR_SIZE);
+        // A menu forgets the pointer: they are back to rest once it closes.
+        s.set_menu(true, &windows, t0, FULL);
+        s.set_menu(false, &windows, t0, FULL);
+        assert_eq!(s.picture(ms(t0, 700)).scale_size, 1.0);
+        s.pointer(&motion((30.0, 500.0)), &windows, t0, FULL);
         let effects = s.pointer(&motion(IN_SCALE), &windows, t0, FULL);
         assert_eq!(effects, [Effect::Redraw]);
         assert_eq!(s.mode(), Mode::Peek);
@@ -1864,10 +1879,9 @@ mod tests {
             .is_empty());
         assert_eq!(s.scroll(), 0);
 
+        // A wheel on the notches only widens them.
         let (mut s, windows) = hidden(9, t0);
-        assert!(s
-            .pointer(&wheel(IN_SCALE, NOTCH), &windows, t0, FULL)
-            .is_empty());
+        s.pointer(&wheel(IN_SCALE, NOTCH), &windows, t0, FULL);
         assert_eq!((s.scroll(), s.mode()), (0, Mode::Hidden));
     }
 
@@ -2410,7 +2424,7 @@ mod tests {
         assert!(between(rest.scale_alpha, 0.0, 1.0));
         s.set_covered(false, &windows, t0, spatial);
         let first = s.picture(ms(t0, 1));
-        assert_eq!((first.slide, first.scale_size), (0.0, 0.4));
+        assert_eq!((first.slide, first.scale_size), (0.0, 0.0));
         assert!(between(first.fade, 0.0, 1.0), "{}", first.fade);
         assert_eq!(rects(&first), laid(&windows, 0));
         assert!(first.thumbs.iter().all(|t| (t.turn, t.size) == (22.0, 1.0)));
@@ -2565,11 +2579,11 @@ mod tests {
         assert_eq!(s.hit_rects(), [moved]);
         assert!(!s.is_animating(t1));
         assert!(!s.set_output((1100.0, 1440.0), 48.0, &windows), "again");
-        // The scale follows the new bottom: a peek opens at the new vertex.
+        // The notches follow the new centre: a peek opens there.
         s.set_covered(true, &windows, t1, FULL);
         s.pointer(&motion(IN_SCALE), &windows, t1, FULL);
         assert_eq!(s.mode(), Mode::Hidden);
-        s.pointer(&motion((4.0, 1436.0)), &windows, t1, FULL);
+        s.pointer(&motion((4.0, 744.0)), &windows, t1, FULL);
         assert_eq!(s.mode(), Mode::Peek);
         // The gap moves with it.
         let (mut s, windows) = hidden(3, t0);

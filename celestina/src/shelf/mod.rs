@@ -1,5 +1,5 @@
 //! The shelf of minimized windows (CEL-D-031): the column of thumbnails on the
-//! left edge of each output and the concave scale it hides behind.
+//! left edge of each output and the notches it hides behind.
 //!
 //! [`Shelves`] holds one [`state::Shelf`] per output with its layer surface,
 //! and for all of them one set of window pictures and one of shadows, because
@@ -46,7 +46,7 @@ use crate::{
 };
 use paint::{Ink, Look};
 use pictures::Pictures;
-use scale::{concave_scale, regions, REST};
+use scale::{notches, reach, NEAR_SIZE, NOTCH};
 use shadow::Shadows;
 use state::{window_mark, Effect, Incoming, Listed, Mark, Mode, Picture, Shelf, HOLD, PEEK_STRIP};
 
@@ -121,7 +121,8 @@ struct Regions {
 ///   fades: nothing of the shelf blurs the menu or takes a click from it.
 /// - Nothing: no input; the band while the emptied column is still seen over a
 ///   covered strip.
-/// - Hidden: the rest scale takes the pointer, and the blur while it is seen.
+/// - Hidden: the zone where the notches widen takes the pointer; they blur
+///   while seen.
 /// - Peek: the strip a peek lasts on takes the pointer, so a click beside a
 ///   thumbnail does not reach the window under it.
 /// - Shown, Drag and Hold: each thumbnail takes the pointer.
@@ -152,11 +153,11 @@ fn regions_for(picture: &Picture, shelf: &Shelf, size: (f32, f32)) -> Regions {
     let input = match mode {
         Mode::Nothing => Vec::new(),
         Mode::Hidden => {
-            let scale = regions(&concave_scale(REST, size.1), size);
+            let (count, centre) = picture.notches;
             if picture.scale_alpha > 0.0 {
-                blur.extend_from_slice(&scale);
+                blur.extend(notches(count, centre, NOTCH * NEAR_SIZE));
             }
-            scale
+            reach(count, centre).into_iter().collect()
         }
         Mode::Peek => vec![strip(PEEK_STRIP)],
         Mode::Shown | Mode::Drag | Mode::Hold => shelf.hit_rects(),
@@ -854,6 +855,8 @@ impl Shelves {
             let theme = painter.theme();
             let ink = Ink {
                 fill: theme.color(Role::ControlFill),
+                notch: theme.color(Role::ControlHover),
+                notch_near: theme.color(Role::ControlPressed),
                 text: theme.color(Role::TextHi),
                 body: theme.type_scale.body,
                 radius: theme.radius_sm,
@@ -866,7 +869,7 @@ impl Shelves {
                 pictures: &self.pictures,
                 shadows: &mut self.shadows,
             };
-            paint::paint(painter, &picture, cx.size.1, &mut look);
+            paint::paint(painter, &picture, &mut look);
         }
         painter.end();
         if let Some(regions) = live.due_regions(&picture, cx.size) {
@@ -1199,7 +1202,7 @@ mod tests {
     use celestina_ui::BTN_LEFT;
 
     use super::layout::{Face, Key, BOX};
-    use super::scale::{concave_scale, regions, REST};
+    use super::scale::{centre, notches, reach, NEAR_SIZE, NOTCH};
     use super::state::{Incoming, Listed, Mark};
     use super::*;
     use crate::providers::niri::{Window as NiriWindow, Workspace};
@@ -1208,8 +1211,8 @@ mod tests {
     const FULL: Reduced = Reduced::Opacity;
     /// The Island's exclusive zone.
     const BAR: f32 = 48.0;
-    /// A point of the rest scale of an output 1440 px tall.
-    const IN_SCALE: (f32, f32) = (4.0, 1436.0);
+    /// A point of the notches' reach on an output 1440 px tall.
+    const IN_SCALE: (f32, f32) = (4.0, 744.0);
 
     fn ms(t0: Instant, n: u64) -> Instant {
         t0 + Duration::from_millis(n)
@@ -1498,8 +1501,9 @@ mod tests {
         let size = (250.0, 1440.0);
         // The band and the peek's strip start where the bar ends.
         let band = rect(0.0, BAR, 250.0, 1440.0 - BAR);
-        let scale = regions(&concave_scale(REST, 1440.0), size);
-        assert!(!scale.is_empty());
+        let marks = notches(2, centre(1440.0, BAR), NOTCH * NEAR_SIZE);
+        let reach: Vec<Rect> = reach(2, centre(1440.0, BAR)).into_iter().collect();
+        assert!(!marks.is_empty() && !reach.is_empty());
         let list: Vec<Listed> = [1, 2]
             .into_iter()
             .map(|id| Listed {
@@ -1520,13 +1524,13 @@ mod tests {
         let mut shelf = Shelf::new((2560.0, 1440.0), BAR);
         assert_eq!(at(&shelf, t0), Regions::default());
 
-        // Hidden: the scale takes the pointer and the blur.
+        // Hidden: the notches' reach takes the pointer, the notches the blur.
         shelf.set_list(&list, t0, FULL);
         let t1 = t0 + SETTLED;
         assert_eq!(shelf.mode(), Mode::Hidden);
         let hidden = Regions {
-            blur: scale.clone(),
-            input: scale.clone(),
+            blur: marks.clone(),
+            input: reach.clone(),
         };
         assert_eq!(at(&shelf, t1), hidden);
 
@@ -1544,9 +1548,9 @@ mod tests {
         shelf.pointer(&InputEvent::PointerLeave, &list, t2, FULL);
         assert_eq!(shelf.mode(), Mode::Hidden);
         let fading = at(&shelf, ms(t2, 100));
-        assert_eq!(fading.input, scale);
+        assert_eq!(fading.input, reach);
         assert_eq!(fading.blur[0], band);
-        assert_eq!(fading.blur[1..], scale[..]);
+        assert_eq!(fading.blur[1..], marks[..]);
         let t3 = t2 + SETTLED;
         assert_eq!(at(&shelf, t3), hidden);
 
@@ -1600,10 +1604,9 @@ mod tests {
 
         world.bubbles = live(&[1, 2]);
         shelves.sync(true, &world.cx(t0));
-        let scale = regions(&concave_scale(REST, 1440.0), size);
         let rest = Regions {
-            blur: scale.clone(),
-            input: scale,
+            blur: notches(2, centre(1440.0, BAR), NOTCH * NEAR_SIZE),
+            input: reach(2, centre(1440.0, BAR)).into_iter().collect(),
         };
         assert_eq!(due(&mut shelves, t0 + SETTLED), Some(rest));
         assert_eq!(due(&mut shelves, t0 + SETTLED), None);
@@ -1804,7 +1807,7 @@ mod tests {
         let t0 = Instant::now();
         let world = World::new(&[1]);
         let mut shelves = two(&world, t0);
-        let out = shelves.input(surface(2), &motion((4.0, 1076.0)), &world.cx(t0));
+        let out = shelves.input(surface(2), &motion((4.0, 564.0)), &world.cx(t0));
         assert_eq!(out.redraw, vec![surface(2)]);
         assert_eq!(mode(&shelves, "HDMI-A-1"), Mode::Peek);
         // The output goes with the pointer on it: no leave ever comes.

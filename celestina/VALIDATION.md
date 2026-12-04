@@ -3140,3 +3140,22 @@ None has been run and none is closed by an agent.
   leave a stray piece on screen
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-038 — Notches stand for a hidden shelf
+
+- **Status:** pending
+- **Related implementation:** CEL-D-038 (the concave scale of a hidden
+  window shelf becomes notches on the left edge)
+- **Requires:** the deployed shell after the landing of CEL-D-038 and a
+  restart of it, with two or three windows minimized and a window over the
+  left edge
+- **Procedure:** (1) look at the left edge where the shelf shows. (2) Bring
+  the pointer close to the notches, then onto them. (3) Move the pointer
+  away to the right. (4) Minimize more windows until there are six
+- **Pass condition:** (1) one notch per minimized window, centred on the
+  shelf's place, and nothing left in the bottom-left corner. (2) The
+  notches widen as the pointer comes near and the shelf peeks when it
+  reaches them. (3) The shelf hides and the notches come back. (4) No more
+  than five notches
+- **Result:** not run
+- **Evidence:** none

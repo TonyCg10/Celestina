@@ -1,0 +1,29 @@
+# CEL-D-038 exact change inventory
+
+Base revision	41a9935c6a873cd01f4da60bb2764fe6c9d38e26
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-d-038-shelf-notches.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-038.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/shelf/paint.rs
+Pathspec	celestina/src/shelf/scale.rs
+Pathspec	celestina/src/shelf/state.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	22107aa5f4c78b1da039fe738a31dc361a7376883f1f5b8e748556d24ad4846f	celestina/Cargo.lock
+1	1	99af2ca8f832132ac516de186935919ed30bf31487dee8002c22701f12151003	celestina/Cargo.toml
+19	0	c500ae8bea7a88399ea85f2ec7b032657f9ab61a8b34146e53b66484d3b55141	celestina/VALIDATION.md
+40	0	8b37a497e2478b5acbc4a9dfbe46deed933d8e4758b2ca32415828ba5b964450	celestina/docs/evidence/2026-12-03-cel-d-038-shelf-notches.md
+29	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-038.numstat.tsv
+1	0	1668986ac940e580828377a2f77b9fca3aad2e593bf105a75b12f8c960731257	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+24	21	b95246413dd8b6eb23b6407ec894ccfd36aaa10364ebd17a457d8d5e4ef3263b	celestina/src/shelf/mod.rs
+22	7	6356f134b1ee5ebc9555c5f4b1e1d73fa333dd4db243e76034b202db71ca54db	celestina/src/shelf/paint.rs
+94	99	48886fad4984435055e8bf2c5f5f62d201ebbd8a16e30b80bd8984e4938ee78b	celestina/src/shelf/scale.rs
+38	24	727f8a6364830dd6244b8c25b014c1e75fc3fd7664f2e21cb6dc91535a72560b	celestina/src/shelf/state.rs
+1	0	c8a2e2c7ca3ad742854321493897797ba854478911943821d76e7bba168e6167	docs/version-history.tsv
