@@ -140,6 +140,38 @@ fn the_wrapper_defaults_to_the_installed_profile() {
     );
 }
 
+/// An empty argument is no profile at all: the wrapper validates the
+/// installed path, and a failed validation still ends in the text login.
+#[test]
+fn an_empty_argument_takes_the_installed_profile() {
+    let dir = scratch("empty-profile");
+    let niri = recording_stub(&dir, "niri");
+    let agreety = recording_stub(&dir, "agreety");
+    for (validate_exit, started) in [
+        (0, "niri -c /etc/greetd/celestina-greeter.kdl"),
+        (1, "agreety --cmd niri-session"),
+    ] {
+        let (output, log) = run_wrapper(
+            &dir,
+            &Wrapper {
+                niri: &niri,
+                agreety: &agreety,
+                validate_exit,
+                profile: Some(""),
+            },
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            log,
+            [
+                "niri validate -c /etc/greetd/celestina-greeter.kdl",
+                started
+            ],
+            "validate exit {validate_exit}"
+        );
+    }
+}
+
 #[test]
 fn the_wrapper_falls_back_to_agreety_when_it_does_not() {
     let dir = scratch("falls-back");
@@ -252,10 +284,13 @@ fn the_wrapper_never_starts_niri_without_a_successful_validation() {
         // Root reads a mode 0 file; the check is only meaningful for others.
         let skip_unreadable = fs::read_to_string(&unreadable).is_ok();
         let missing = dir.join("missing.kdl");
+        // No empty argument here: it stands for the installed profile under
+        // `/etc`, which exists and validates on a machine where the greeter
+        // is installed. `an_empty_argument_takes_the_installed_profile`
+        // covers it with stubs.
         let mut cases = vec![
             missing.to_string_lossy().into_owned(),
             broken.to_string_lossy().into_owned(),
-            String::new(),
         ];
         if !skip_unreadable {
             cases.push(unreadable.to_string_lossy().into_owned());

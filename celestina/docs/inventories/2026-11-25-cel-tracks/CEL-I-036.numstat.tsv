@@ -1,0 +1,15 @@
+# CEL-I-036 exact change inventory
+
+Base revision	d6cf847bf4b1541f4989b4aff23099420cd16797
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-036-greeter-wrapper-test.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-036.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/greeter_scripts.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+54	0	10f4e9ab3fcbb34061169cba6df867db77466c0c790cec784fa54cdd9766c749	celestina/docs/evidence/2026-12-03-cel-i-036-greeter-wrapper-test.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-036.numstat.tsv
+1	0	d5019de978648e87a5edebf374d969a276ef1fec34ab37869ceb75d5449189b2	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+36	1	f6fca430be59a19dc9b2a7301c03ea907b663fdb9121a3b04113e56b6e73e8df	celestina/tests/greeter_scripts.rs
