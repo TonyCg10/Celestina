@@ -509,6 +509,9 @@ fn shell(world: &World, script: &str, pam_installed: bool) -> Shell {
                 config: Ok(config),
                 system,
                 notices,
+                // No compositor: the veil is refused at once, as on a niri
+                // without it, and every step below is today's.
+                compositor: None,
             }))
         },
         Box::new(Instant::now),

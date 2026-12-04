@@ -12,7 +12,8 @@
 //!   every [`Action`] it answers with, through the [`Effects`] seam.
 //! * [`Live`] is the real [`Effects`]: the workers. [`supervisor`] runs the
 //!   child, [`sleep`] holds logind's delay inhibitor and reports
-//!   `PrepareForSleep`, [`tick`] is the policy's one-second timer,
+//!   `PrepareForSleep`, [`tick`] is the policy's one-second timer and the
+//!   veil's one-shot alarm,
 //!   [`notify`] posts the notices, and one `logind` worker (the caffeine
 //!   worker's code, tied to the policy's generation counter) is the only
 //!   thing that suspends.
@@ -25,6 +26,12 @@
 //! **Runs.** Every start of the workers gets a run number; their events carry
 //! it, and the handle drops an event whose run is not the current one, so a
 //! worker that was just switched off cannot feed the policy of its successor.
+//!
+//! **The veil** (CEL-D-040). The policy's `VeilOut` goes on the compositor's
+//! request queue; its answer comes back through [`LockHandle::veil_answered`].
+//! A request that cannot be queued is answered "no" at once, which is today's
+//! behaviour. Whenever the policy has a veil wait, the timer thread is armed
+//! for its end, so the wait ends without any other event.
 //!
 //! **No unlock.** Nothing in this module can unlock a session: there is no
 //! verb, method or signal handler for it, and the only process that can end a
@@ -52,8 +59,9 @@ use celestina_wayland::Sender;
 
 use crate::command::Verb;
 use crate::energy::logind::{self, LogindBus, LogindConfig, LogindHandle};
-use crate::energy::EnergyEvent;
+use crate::energy::{queue_request, CompositorQueue, EnergyEvent};
 use crate::message::Message;
+use crate::providers::niri::NiriRequest;
 use crate::providers::{Reaper, Worker};
 use crate::wallpaper::thumbnail::ThumbnailStore;
 
@@ -99,6 +107,12 @@ pub trait Effects {
     /// Wait for the workers that [`Effects::stop`] is stopping, and for the
     /// notice worker. The shell's exit calls this.
     fn join(&self);
+    /// Ask the compositor for its black veil. `false` if it was not queued.
+    fn veil_out(&self) -> bool;
+    /// Send [`Event::VeilDue`] at `at`, replacing the alarm armed before.
+    fn veil_timer(&self, at: Instant);
+    /// Ask the compositor to lift the veil asked for a suspend given up.
+    fn veil_in(&self);
 }
 
 struct Inner {
@@ -110,6 +124,8 @@ struct Inner {
     /// Whether the workers of [`Inner::run`] are alive.
     workers: bool,
     ticking: bool,
+    /// The end of the veil wait the timer was last armed for.
+    veil_armed: Option<Instant>,
 }
 
 /// The lock's side of the shell, on the loop.
@@ -140,6 +156,7 @@ impl LockHandle {
         sender: Sender<Message>,
         availability: Box<dyn Fn(bool)>,
         thumbnails: ThumbnailStore,
+        compositor: CompositorQueue,
     ) -> Self {
         Self::with_effects(
             |generation| {
@@ -148,6 +165,7 @@ impl LockHandle {
                     availability,
                     generation,
                     thumbnails,
+                    compositor,
                 ))
             },
             Box::new(Instant::now),
@@ -171,6 +189,7 @@ impl LockHandle {
                 run: 0,
                 workers: false,
                 ticking: false,
+                veil_armed: None,
             }),
             next_run: Cell::new(1),
         }
@@ -241,6 +260,11 @@ impl LockHandle {
         }
     }
 
+    /// The compositor's answer to a `VeilOut` (from the request worker).
+    pub fn veil_answered(&self, handled: bool) {
+        self.feed(Event::VeilAnswered(handled));
+    }
+
     /// Runs a lock verb; `false` for any other verb.
     pub fn verb(&self, verb: &Verb) -> bool {
         match verb {
@@ -268,6 +292,16 @@ impl LockHandle {
             inner.ticking = wanted;
             inner.effects.ticking(wanted);
         }
+        // Every veil wait has its alarm: its end needs no other event. An
+        // alarm left from an earlier wait only sends an early `VeilDue`,
+        // which changes nothing.
+        let due = inner.policy.veil_due();
+        if due != inner.veil_armed {
+            inner.veil_armed = due;
+            if let Some(at) = due {
+                inner.effects.veil_timer(at);
+            }
+        }
     }
 }
 
@@ -293,6 +327,12 @@ impl Inner {
             Action::Notice(notice) => self.effects.notice(notice, now),
             Action::PublishAvailability(available) => self.effects.availability(available),
             Action::Log(reason) => log(reason),
+            Action::VeilOut => {
+                if !self.effects.veil_out() {
+                    queue.push_back(Event::VeilAnswered(false));
+                }
+            }
+            Action::VeilIn => self.effects.veil_in(),
         }
     }
 }
@@ -394,6 +434,8 @@ pub struct Wiring {
     pub system: LogindBus,
     /// The session bus: the notices.
     pub notices: NoticeBus,
+    /// The compositor's request queue: the veil.
+    pub compositor: CompositorQueue,
 }
 
 /// The workers of one run.
@@ -435,6 +477,7 @@ impl Live {
         availability: Box<dyn Fn(bool)>,
         generation: GenerationReader,
         thumbnails: ThumbnailStore,
+        compositor: CompositorQueue,
     ) -> Self {
         let send: Arc<dyn Fn(Message) -> bool + Send + Sync> =
             Arc::new(move |message| sender.send(message).is_ok());
@@ -449,6 +492,7 @@ impl Live {
             config,
             system: LogindBus::System,
             notices: NoticeBus::Session,
+            compositor,
         })
     }
 
@@ -582,6 +626,33 @@ impl Effects for Live {
         self.reaper.borrow_mut().wait();
         self.notifier.stop();
     }
+
+    fn veil_out(&self) -> bool {
+        match queue_request(&self.wiring.compositor, NiriRequest::VeilOut) {
+            Ok(()) => true,
+            Err(why) => {
+                tracing::debug!("lock: the veil was not asked for: {why}");
+                false
+            }
+        }
+    }
+
+    fn veil_in(&self) {
+        // Not queued: the compositor's own cap lifts it.
+        if let Err(why) = queue_request(&self.wiring.compositor, NiriRequest::VeilIn) {
+            tracing::debug!("lock: the veil was not lifted: {why}");
+        }
+    }
+
+    fn veil_timer(&self, at: Instant) {
+        // The veil is asked for only while the lock is available, which the
+        // workers' own reports make it: they, and the timer thread, run.
+        // Without them no inhibitor is held, so nothing waits for the veil.
+        match self.running.borrow().as_ref() {
+            Some(running) => running.ticker.alarm(at),
+            None => tracing::warn!("lock: no timer thread for the veil; nothing waits for it"),
+        }
+    }
 }
 
 impl Drop for Live {
@@ -608,8 +679,10 @@ pub(crate) mod test_support {
         policy.handle(now, Event::Lock);
         policy.handle(now, Event::Line(StatusLine::Requested));
         policy.handle(now, Event::Line(StatusLine::Locked));
-        let proof = policy
-            .handle(now, Event::LockAndSuspend(Origin::Verb))
+        // A niri without the veil: the refusal lets the suspend go at once.
+        let mut actions = policy.handle(now, Event::LockAndSuspend(Origin::Verb));
+        actions.extend(policy.handle(now, Event::VeilAnswered(false)));
+        let proof = actions
             .into_iter()
             .find_map(|action| match action {
                 Action::Suspend(proof) => Some(proof),
@@ -625,6 +698,7 @@ mod tests {
     use super::*;
     use celestina_lock_proto::{AttemptKind, StatusLine};
     use celestina_shell::lock::{ChildExit, Why};
+    use std::rc::Rc;
     use std::sync::Mutex;
 
     /// Everything the effects were asked, in order.
@@ -652,6 +726,29 @@ mod tests {
         calls: Calls,
         refuse_spawn: bool,
         refuse_hold: bool,
+        refuse_veil: bool,
+        clock: Clock,
+    }
+
+    /// A test clock: the base it counts from and the time it says now.
+    #[derive(Clone)]
+    struct Clock(Rc<Cell<(Instant, Instant)>>);
+
+    impl Clock {
+        fn new() -> Self {
+            let now = Instant::now();
+            Self(Rc::new(Cell::new((now, now))))
+        }
+        fn now(&self) -> Instant {
+            self.0.get().1
+        }
+        fn set(&self, since_base: Duration) {
+            let (base, _) = self.0.get();
+            self.0.set((base, base + since_base));
+        }
+        fn millis(&self, at: Instant) -> u128 {
+            at.saturating_duration_since(self.0.get().0).as_millis()
+        }
     }
 
     impl Effects for Fake {
@@ -691,17 +788,113 @@ mod tests {
         fn join(&self) {
             self.calls.say("join");
         }
+        fn veil_out(&self) -> bool {
+            self.calls.say("veil out");
+            !self.refuse_veil
+        }
+        fn veil_timer(&self, at: Instant) {
+            self.calls
+                .say(format!("veil timer {}ms", self.clock.millis(at)));
+        }
+        fn veil_in(&self) {
+            self.calls.say("veil in");
+        }
     }
 
+    /// A handle whose compositor cannot take the veil (a niri without it):
+    /// every step is today's.
     fn handle_with(refuse_spawn: bool, refuse_hold: bool) -> (LockHandle, Calls) {
+        let (handle, calls, _) = handle_full(refuse_spawn, refuse_hold, true);
+        (handle, calls)
+    }
+
+    fn handle_full(
+        refuse_spawn: bool,
+        refuse_hold: bool,
+        refuse_veil: bool,
+    ) -> (LockHandle, Calls, Clock) {
         let calls = Calls::default();
+        let clock = Clock::new();
         let fake = Fake {
             calls: calls.clone(),
             refuse_spawn,
             refuse_hold,
+            refuse_veil,
+            clock: clock.clone(),
         };
-        let handle = LockHandle::with_effects(|_| Box::new(fake), Box::new(Instant::now));
-        (handle, calls)
+        let now = clock.clone();
+        let handle = LockHandle::with_effects(|_| Box::new(fake), Box::new(move || now.now()));
+        (handle, calls, clock)
+    }
+
+    #[test]
+    fn the_veil_is_asked_with_the_lock_and_only_its_timer_lets_the_inhibitor_go() {
+        let (handle, calls, clock) = handle_full(false, false, false);
+        available(&handle);
+        worker(&handle, 1, Event::PrepareForSleep(true));
+        let all = calls.all();
+        let veil = all.iter().position(|c| c == "veil out").expect("asked");
+        let spawn = all
+            .iter()
+            .position(|c| c == "spawn 0 0ms")
+            .expect("spawned");
+        assert!(veil < spawn, "{all:?}");
+        assert_eq!(calls.starting("veil timer"), ["veil timer 600ms"]);
+        worker(&handle, 1, Event::Line(StatusLine::Requested));
+        clock.set(Duration::from_millis(100));
+        worker(&handle, 1, Event::Line(StatusLine::Locked));
+        assert!(calls.starting("release").is_empty(), "the veil still fades");
+        // Melibea handled it: the timer moves to the end of the fade.
+        clock.set(Duration::from_millis(120));
+        handle.veil_answered(true);
+        assert_eq!(
+            calls.starting("veil timer"),
+            ["veil timer 600ms", "veil timer 470ms"]
+        );
+        // Nothing else happens; the timer alone ends the wait.
+        clock.set(Duration::from_millis(470));
+        worker(&handle, 1, Event::VeilDue);
+        assert_eq!(calls.starting("release"), ["release"]);
+    }
+
+    #[test]
+    fn a_veil_out_that_never_answers_ends_at_the_cap_on_its_timer() {
+        let (handle, calls, clock) = handle_full(false, false, false);
+        available(&handle);
+        worker(&handle, 1, Event::PrepareForSleep(true));
+        worker(&handle, 1, Event::Line(StatusLine::Requested));
+        clock.set(Duration::from_millis(50));
+        worker(&handle, 1, Event::Line(StatusLine::Locked));
+        assert_eq!(calls.starting("veil timer"), ["veil timer 600ms"]);
+        clock.set(Duration::from_millis(600));
+        worker(&handle, 1, Event::VeilDue);
+        assert_eq!(calls.starting("release"), ["release"]);
+    }
+
+    #[test]
+    fn input_during_the_veil_cancels_the_idle_suspend_and_lifts_the_veil() {
+        let (handle, calls, clock) = handle_full(false, false, false);
+        available(&handle);
+        locked(&handle);
+        handle.message(LockMessage::Idle(Event::LockAndSuspend(Origin::Idle)));
+        clock.set(Duration::from_millis(100));
+        handle.message(LockMessage::Idle(Event::IdleResumed));
+        assert_eq!(calls.starting("veil in"), ["veil in"]);
+        clock.set(Duration::from_millis(600));
+        worker(&handle, 1, Event::VeilDue);
+        assert!(calls.starting("suspend").is_empty(), "{:?}", calls.all());
+    }
+
+    #[test]
+    fn a_veil_out_that_cannot_be_queued_is_today() {
+        let (handle, calls, clock) = handle_full(false, false, true);
+        available(&handle);
+        worker(&handle, 1, Event::PrepareForSleep(true));
+        assert!(calls.starting("veil timer").is_empty(), "{:?}", calls.all());
+        worker(&handle, 1, Event::Line(StatusLine::Requested));
+        clock.set(Duration::from_millis(50));
+        worker(&handle, 1, Event::Line(StatusLine::Locked));
+        assert_eq!(calls.starting("release"), ["release"]);
     }
 
     fn handle() -> (LockHandle, Calls) {

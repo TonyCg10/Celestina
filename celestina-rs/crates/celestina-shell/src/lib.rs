@@ -54,6 +54,8 @@
 //! - [`lock`] — when the shell's own session lock is started, what its
 //!   confirmations mean, and the only way to mint a proof that the session is
 //!   covered before it suspends.
+//! - [`veil`] — how long a session transition waits for the compositor's
+//!   black veil, bounded whatever the compositor answers.
 
 #![forbid(unsafe_code)]
 
@@ -83,6 +85,7 @@ pub mod polkit;
 pub mod session;
 pub mod settings;
 pub mod thumbnail;
+pub mod veil;
 pub mod wallpaper;
 pub mod weather;
 pub mod workspace_groups;

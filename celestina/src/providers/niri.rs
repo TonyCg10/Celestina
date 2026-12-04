@@ -33,10 +33,13 @@
 //!   and writes each as one hand-built line over a short-lived socket of its
 //!   own, then reads one bounded reply line ([`exchange`]). A typed request is
 //!   the line `niri_ipc` would write; the two drop-anchor actions of the
-//!   author's niri, which niri-ipc 26.4.0 lacks, are written by hand. A niri
-//!   that cannot read them answers once and is not asked again
-//!   ([`ForkActions`]). A full queue refuses at once
-//!   ([`NiriProvider::request`]), never building a backlog.
+//!   author's niri, which niri-ipc 26.4.0 lacks, are written by hand, and so
+//!   are Melibea's veil actions (CEL-D-040). A niri that cannot read the
+//!   drop-anchor actions, or the veil's, answers once and is not asked for
+//!   that family again ([`ForkActions`]). The answer to `VeilOut` goes back
+//!   to the loop as [`Message::VeilAnswered`], within
+//!   [`celestina_shell::veil::VEIL_CAP`] whatever niri does. A full queue
+//!   refuses at once ([`NiriProvider::request`]), never building a backlog.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -53,6 +56,7 @@ use celestina_core::desktop_entry;
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
 use celestina_shell::melibea::BubbleAnchor;
+use celestina_shell::veil::VEIL_CAP;
 use celestina_shell::workspace_groups::MAX_NAME_CHARS;
 use celestina_shell::workspace_map::MAX_APP_ID_CHARS;
 use celestina_wayland::Sender;
@@ -231,8 +235,13 @@ pub enum NiriRequest {
     FocusWindow(u64),
     /// Turn every monitor off (DPMS); the idle chain's first step.
     PowerOffMonitors,
-    /// Leave niri, with niri's own confirmation prompt (`session log-out`).
-    Quit,
+    /// Leave niri (`session log-out`), with niri's own confirmation prompt
+    /// unless `skip_confirmation`: only after Melibea's veil was handled,
+    /// which would hide the prompt, and the session menu's danger card had
+    /// asked already (CEL-D-040).
+    Quit {
+        skip_confirmation: bool,
+    },
     /// The author's niri fork: a window dropped in the minimize zone of the
     /// anchor's output travels to this rectangle (output-local logical px).
     SetMinimizeDropAnchor {
@@ -242,6 +251,11 @@ pub enum NiriRequest {
     ClearMinimizeDropAnchor {
         output: String,
     },
+    /// Melibea (U07): fade every output to black and stay black. The answer
+    /// is reported as [`Message::VeilAnswered`].
+    VeilOut,
+    /// Melibea (U07): the shell is ready, or fade the black veil in now.
+    VeilIn,
 }
 
 impl NiriRequest {
@@ -254,10 +268,13 @@ impl NiriRequest {
             }),
             Self::FocusWindow(id) => Some(Action::FocusWindow { id: *id }),
             Self::PowerOffMonitors => Some(Action::PowerOffMonitors {}),
-            Self::Quit => Some(Action::Quit {
-                skip_confirmation: false,
+            Self::Quit { skip_confirmation } => Some(Action::Quit {
+                skip_confirmation: *skip_confirmation,
             }),
-            Self::SetMinimizeDropAnchor { .. } | Self::ClearMinimizeDropAnchor { .. } => None,
+            Self::SetMinimizeDropAnchor { .. }
+            | Self::ClearMinimizeDropAnchor { .. }
+            | Self::VeilOut
+            | Self::VeilIn => None,
         }
     }
 
@@ -267,6 +284,8 @@ impl NiriRequest {
         match self {
             Self::SetMinimizeDropAnchor { .. } => Some("SetMinimizeDropAnchor"),
             Self::ClearMinimizeDropAnchor { .. } => Some("ClearMinimizeDropAnchor"),
+            Self::VeilOut => Some(VEIL_OUT),
+            Self::VeilIn => Some(VEIL_IN),
             _ => None,
         }
     }
@@ -294,6 +313,8 @@ impl NiriRequest {
                     r#"{{"Action":{{"ClearMinimizeDropAnchor":{{"output":{output}}}}}}}"#
                 ))
             }
+            Self::VeilOut => Ok(r#"{"Action":{"VeilOut":{}}}"#.to_owned()),
+            Self::VeilIn => Ok(r#"{"Action":{"VeilIn":{}}}"#.to_owned()),
             // The typed ones; `action` is `Some` for each, and a `None` would
             // encode as JSON `null`, which niri refuses.
             typed => serde_json::to_string(&typed.action().map(Request::Action)),
@@ -301,32 +322,62 @@ impl NiriRequest {
     }
 }
 
+/// The fork action names of Melibea's veil.
+const VEIL_OUT: &str = "VeilOut";
+const VEIL_IN: &str = "VeilIn";
+
 /// What the request worker knows about the fork's actions on this compositor.
+///
+/// The drop-anchor actions and the veil are two families: a Melibea older
+/// than the veil reads the first and not the second, so each family is found
+/// absent on its own.
 #[derive(Debug, Default)]
 pub struct ForkActions {
-    /// niri could not read a fork action: none is sent again.
+    /// niri could not read a drop-anchor action: none is sent again.
     absent: bool,
+    /// niri could not read a veil action: none is sent again.
+    veil_absent: bool,
     /// Names whose other refusal was already reported.
     reported: HashSet<&'static str>,
 }
 
 impl ForkActions {
-    /// The compositor answered that it cannot read a fork action: none is sent again.
+    /// The compositor answered that it cannot read a drop-anchor action: none
+    /// is sent again.
     #[must_use]
     pub fn absent(&self) -> bool {
         self.absent
     }
 
+    /// Whether the family of the fork action `name` is known to be absent.
+    #[must_use]
+    pub fn absent_for(&self, name: &str) -> bool {
+        if is_veil(name) {
+            self.veil_absent
+        } else {
+            self.absent
+        }
+    }
+
     /// Records niri's refusal `message` of the fork action `name`; whether to
-    /// log it (the first time the fork is found absent, and the first other
+    /// log it (the first time its family is found absent, and the first other
     /// refusal of each name).
     pub fn refused(&mut self, name: &'static str, message: &str) -> bool {
         if message.starts_with(UNREADABLE_REQUEST) {
-            !std::mem::replace(&mut self.absent, true)
+            let flag = if is_veil(name) {
+                &mut self.veil_absent
+            } else {
+                &mut self.absent
+            };
+            !std::mem::replace(flag, true)
         } else {
             self.reported.insert(name)
         }
     }
+}
+
+fn is_veil(name: &str) -> bool {
+    name == VEIL_OUT || name == VEIL_IN
 }
 
 /// What niri's IPC server puts before every request it cannot decode
@@ -716,6 +767,7 @@ pub fn spawn(
     let stream_shutdown = Arc::clone(shutdown);
     let path = std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from);
     let request_path = path.clone();
+    let answers = sender.clone();
     let stream = Worker::spawn("niri-stream", shutdown, move || {
         let mut publish = |news: StreamNews| {
             let message = match news {
@@ -731,7 +783,12 @@ pub fn spawn(
     let (requests, queue) = mpsc::sync_channel(REQUEST_QUEUE);
     let request_shutdown = Arc::clone(shutdown);
     let request = Worker::spawn("niri-requests", shutdown, move || {
-        request_worker(request_path.as_deref(), &queue, &request_shutdown);
+        let answer = |handled| {
+            if answers.send(Message::VeilAnswered(handled)).is_err() {
+                tracing::debug!("niri: the loop is gone; the veil's answer is dropped");
+            }
+        };
+        request_worker(request_path.as_deref(), &queue, &request_shutdown, &answer);
     })?;
     Ok((NiriProvider { requests }, stream, request))
 }
@@ -1042,14 +1099,25 @@ fn next_line(
     }
 }
 
-fn request_worker(path: Option<&Path>, queue: &Receiver<NiriRequest>, shutdown: &AtomicBool) {
+/// Sends each queued request; the answer to a `VeilOut` goes to `answer`.
+fn request_worker(
+    path: Option<&Path>,
+    queue: &Receiver<NiriRequest>,
+    shutdown: &AtomicBool,
+    answer: &dyn Fn(bool),
+) {
     let mut fork = ForkActions::default();
     loop {
         if shutdown.load(Ordering::Acquire) {
             return;
         }
         match queue.recv_timeout(POLL) {
-            Ok(request) => perform(path, &request, &mut fork),
+            Ok(request) => {
+                let handled = perform(path, &request, &mut fork);
+                if request == NiriRequest::VeilOut {
+                    answer(handled);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1057,10 +1125,13 @@ fn request_worker(path: Option<&Path>, queue: &Receiver<NiriRequest>, shutdown: 
 }
 
 /// Writes `line` to the socket at `path` and reads niri's one-line reply, as
-/// `niri_ipc::socket::Socket::send` does. No time-outs, as it has none; the
-/// reply is hostile input, read at most [`MAX_REPLY_BYTES`].
-fn exchange(path: &Path, line: &str) -> io::Result<Reply> {
+/// `niri_ipc::socket::Socket::send` does. No time-outs unless `limit` gives
+/// one, as niri-ipc has none; the reply is hostile input, read at most
+/// [`MAX_REPLY_BYTES`].
+fn exchange(path: &Path, line: &str, limit: Option<Duration>) -> io::Result<Reply> {
     let mut stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(limit)?;
+    stream.set_write_timeout(limit)?;
     stream.write_all(line.as_bytes())?;
     stream.write_all(b"\n")?;
     stream.flush()?;
@@ -1077,12 +1148,15 @@ fn exchange(path: &Path, line: &str) -> io::Result<Reply> {
     serde_json::from_slice(&reply).map_err(io::Error::from)
 }
 
-/// Sends one request once over a socket of its own and logs what came back.
-fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) {
+/// Sends one request once over a socket of its own and logs what came back;
+/// whether niri handled it. A veil action waits at most [`VEIL_CAP`] for the
+/// answer, so a silent niri never holds the worker past the shell's own bound.
+fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) -> bool {
     let fork_name = request.fork_name();
-    if fork_name.is_some() && fork.absent() {
-        return;
+    if fork_name.is_some_and(|name| fork.absent_for(name)) {
+        return false;
     }
+    let limit = fork_name.filter(|name| is_veil(name)).map(|_| VEIL_CAP);
     let reply = path
         .ok_or_else(|| {
             // The words niri-ipc's own `Socket::connect` has for it.
@@ -1093,8 +1167,9 @@ fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) {
         })
         .and_then(|path| {
             let line = request.line().map_err(io::Error::from)?;
-            exchange(path, &line)
+            exchange(path, &line, limit)
         });
+    let handled = matches!(reply, Ok(Ok(Response::Handled)));
     match (reply, fork_name) {
         (Ok(Ok(Response::Handled)), _) => {}
         (Ok(Ok(other)), None) => tracing::warn!("niri: {request:?} answered with {other:?}"),
@@ -1114,6 +1189,7 @@ fn perform(path: Option<&Path>, request: &NiriRequest, fork: &mut ForkActions) {
         (Err(error), None) => tracing::warn!("niri: {request:?} not sent: {error}"),
         (Err(error), Some(name)) => tracing::debug!("niri: {name} not sent: {error}"),
     }
+    handled
 }
 
 #[cfg(test)]
@@ -1404,7 +1480,10 @@ mod tests {
             Some(Action::PowerOffMonitors {})
         ));
         assert!(matches!(
-            NiriRequest::Quit.action(),
+            NiriRequest::Quit {
+                skip_confirmation: false
+            }
+            .action(),
             Some(Action::Quit {
                 skip_confirmation: false
             })
@@ -1525,6 +1604,88 @@ mod tests {
     }
 
     #[test]
+    fn veil_lines_are_exact() {
+        // The lines Melibea U07 reads (`niri-ipc/src/lib.rs` of the fork).
+        assert_eq!(
+            NiriRequest::VeilOut.line().ok().as_deref(),
+            Some(r#"{"Action":{"VeilOut":{}}}"#)
+        );
+        assert_eq!(
+            NiriRequest::VeilIn.line().ok().as_deref(),
+            Some(r#"{"Action":{"VeilIn":{}}}"#)
+        );
+        assert!(NiriRequest::VeilOut.action().is_none());
+        assert!(NiriRequest::VeilIn.action().is_none());
+    }
+
+    #[test]
+    fn the_veil_out_answer_is_whether_niri_handled_it() {
+        let (path, server) = fake_niri_requests(
+            "veil-answer",
+            vec![
+                r#"{"Ok":"Handled"}"#,
+                r#"{"Err":"error parsing request: unknown variant `VeilOut`"}"#,
+            ],
+        );
+        let mut fork = ForkActions::default();
+        assert!(perform(Some(&path), &NiriRequest::VeilOut, &mut fork));
+        assert!(!perform(Some(&path), &NiriRequest::VeilOut, &mut fork));
+        // A niri without the veil is not asked again, and answers "no" at once.
+        assert!(!perform(Some(&path), &NiriRequest::VeilOut, &mut fork));
+        assert_eq!(server.join().expect("the fake ends").len(), 2);
+        // No socket: no.
+        assert!(!perform(None, &NiriRequest::VeilOut, &mut fork));
+    }
+
+    #[test]
+    fn a_niri_without_the_veil_still_gets_the_drop_anchors() {
+        // The installed Melibea may predate the veil (U07): its refusal must
+        // not stop the drop-anchor actions it reads.
+        let (path, server) = fake_niri_requests(
+            "veil-absent-anchor-present",
+            vec![
+                r#"{"Err":"error parsing request: unknown variant `VeilIn`"}"#,
+                r#"{"Ok":"Handled"}"#,
+            ],
+        );
+        let mut fork = ForkActions::default();
+        perform(Some(&path), &NiriRequest::VeilIn, &mut fork);
+        let clear = NiriRequest::ClearMinimizeDropAnchor {
+            output: "DP-1".to_owned(),
+        };
+        assert!(perform(Some(&path), &clear, &mut fork));
+        assert_eq!(server.join().expect("the fake ends").len(), 2);
+    }
+
+    #[test]
+    fn a_veil_out_that_is_never_answered_frees_the_worker() {
+        use std::os::unix::net::UnixListener;
+
+        let directory =
+            std::env::temp_dir().join(format!("celestina-niri-veil-silent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("a test directory");
+        let path = directory.join("niri.sock");
+        let listener = UnixListener::bind(&path).expect("a test socket");
+        // Accepts and never answers.
+        let server = thread::spawn(move || {
+            let held = listener.accept().expect("the shell connects");
+            thread::sleep(Duration::from_secs(3));
+            drop(held);
+        });
+        let mut fork = ForkActions::default();
+        let started = Instant::now();
+        assert!(!perform(Some(&path), &NiriRequest::VeilOut, &mut fork));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        server.join().expect("the fake ends");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn a_reply_past_the_bound_or_no_socket_is_an_error_not_a_panic() {
         use std::os::unix::net::UnixListener;
 
@@ -1542,12 +1703,18 @@ mod tests {
             // The peer may close once the bound is reached; a failed write is its end.
             let _ = reader.get_mut().write_all(&vec![b'x'; 100 * 1024]);
         });
-        assert!(exchange(&path, "\"x\"").is_err());
+        assert!(exchange(&path, "\"x\"", None).is_err());
         server.join().expect("the fake ends");
         let _ = std::fs::remove_dir_all(&directory);
 
         let mut fork = ForkActions::default();
-        perform(None, &NiriRequest::Quit, &mut fork);
+        perform(
+            None,
+            &NiriRequest::Quit {
+                skip_confirmation: false,
+            },
+            &mut fork,
+        );
         perform(
             None,
             &NiriRequest::ClearMinimizeDropAnchor {

@@ -39,6 +39,13 @@ pub enum Message {
     /// A compositor request was refused because the request queue was full or
     /// its worker had stopped; the loop shows the failure instead of queueing.
     NiriRequestRefused(NiriRequest),
+    /// Melibea's answer to `VeilOut` (CEL-D-040): `true` if it handled it,
+    /// `false` for a refusal, a niri without the veil, or no answer within
+    /// the bound.
+    VeilAnswered(bool),
+    /// The wait for the veil before a power off, a reboot or a log out may be
+    /// over (CEL-D-040): the energy handle's timer.
+    PowerDue,
     /// A verb of `org.celestina.Shell1`, from the bus worker.
     Command(Verb),
     /// The session's applications the launcher offers, from the desktop

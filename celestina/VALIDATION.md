@@ -3223,3 +3223,25 @@ None has been run and none is closed by an agent.
   with no wait and no rise. The other monitors show only their backdrop
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-040 — The screen fades to black before sleep, power off and log out
+
+- **Status:** pending
+- **Related implementation:** CEL-D-040 (the shell asks Melibea's veil
+  before a sleep, a power off, a reboot and a log out, and tells it when
+  the bar is up)
+- **Requires:** Melibea U07 installed (the author's word; it counts from
+  the next login), the deployed shell after the landing of CEL-D-040 and a
+  new login
+- **Procedure:** (1) suspend from the session menu, then wake the machine.
+  (2) Close the lid or run `systemctl suspend`, then wake it. (3) Log out
+  from the session menu. (4) Log in again. (5) Power off from the session
+  menu
+- **Pass condition:** (1) and (2) the screen fades to black, the lock is
+  never seen before the black, and the wake brings the lock back with no
+  cut. (3) and (5) the screen fades to black before the session ends or
+  the machine powers off, with no frame of the desktop after the black.
+  (4) the desktop appears with the bar already on every output, with no
+  bar popping in afterwards
+- **Result:** not run
+- **Evidence:** none

@@ -226,7 +226,7 @@ fn shell(cfg: Config) -> ExitCode {
         // exists but could not be read) runs quiet, every duty off, until
         // the follower's first clean read.
         let loop_handle = handle;
-        let handle = EnergyHandle::new(sender.clone(), compositor);
+        let handle = EnergyHandle::new(sender.clone(), compositor.clone());
         handle.apply(&settings_read);
         // The slot is empty: `setup` runs once.
         let _ = energy.set(handle);
@@ -268,7 +268,13 @@ fn shell(cfg: Config) -> ExitCode {
                 }
             })
         };
-        let handle = LockHandle::new(sender.clone(), availability, thumbnails.clone());
+        // The veil before a sleep goes on the compositor's request queue too.
+        let handle = LockHandle::new(
+            sender.clone(),
+            availability,
+            thumbnails.clone(),
+            compositor.clone(),
+        );
         handle.apply(&settings_read);
         // The slot is empty: `setup` runs once.
         let _ = lock.set(handle);

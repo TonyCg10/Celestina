@@ -1,0 +1,43 @@
+# CEL-D-040 exact change inventory
+
+Base revision	2f4f60813681dc63a584e725c8535f890e39ee0d
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/lock.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/veil.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-d-040-session-veil.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-040.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/energy/mod.rs
+Pathspec	celestina/src/lock/mod.rs
+Pathspec	celestina/src/lock/tick.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/tests/lock_sleep.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	d32cd1e6d20f4025e37525372b69976a64d26304a8f0395a4c89a5a950955a42	celestina-rs/crates/celestina-shell/src/lib.rs
+644	26	946b37bf3f6561f1fe2360835ff4092ded2a5ab3b32a76555c36b584df5954ee	celestina-rs/crates/celestina-shell/src/lock.rs
+98	0	88bbea32fffe525467a33374d7670f976e6f044edea9d2db2de76cdaf18bd3ef	celestina-rs/crates/celestina-shell/src/veil.rs
+1	1	e0e882ad4411c5ac7c1ca2e08219f1007a252c96af69dd348bd714bf3d5827c7	celestina/Cargo.lock
+1	1	97337a7e744d26a43d304269581ef432190a81eab30985ddd4ca7e6916e4f456	celestina/Cargo.toml
+22	0	338836b0d47eea7da1d5fae66843a4033710f25cedec5d739588be08322b4971	celestina/VALIDATION.md
+45	0	8b09417f5e74b8540e1b9bbe0428758d6d7c92b5a4d0352fe1c142c9b40b8e6f	celestina/docs/evidence/2026-12-03-cel-d-040-session-veil.md
+43	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-040.numstat.tsv
+1	0	1cb2f90b3933718191a264537c08a031ec70f6a83abb0213b7e727f2e23320de	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+145	1	6fd0c678a6168e8fc39e0e2dd723118afb7f8a973a9b37737f85c5c2a0c98cc4	celestina/src/app.rs
+452	16	275bfe9b72f3bb87a24bb23f987aa52e2e0d6958ee103274870d5c42313c7c01	celestina/src/energy/mod.rs
+199	6	d13634af3c3e27199cdbc47d592f829d2841517b7579f3f0f5db1873622c4e08	celestina/src/lock/mod.rs
+75	15	179a77bba876260fdb9ac2595b1b04bb18ab6348861ab40d3d8d897e0763e07b	celestina/src/lock/tick.rs
+8	2	f40e732115f99869a75d627315c1361fa8bee7aa3c51906ab2ba5963c663d447	celestina/src/main.rs
+7	0	04823eeb3df6dc899bfa60973eec60dfac05e342bc31b37fed4333325d4058cf	celestina/src/message.rs
+194	27	a9f4b0f6d44628569c9caa628e013419d9bd3cc0417a79e09d1f97dac5c7318b	celestina/src/providers/niri.rs
+3	0	d5e78a813de93f7a6aa81c25ae2553d12a958e15b2fef7ba07b4522f6cd89cba	celestina/tests/lock_sleep.rs
+1	0	8fcee4e89d57679392f895347957623e6c18f05da19ed8400b68c71b900e82ce	docs/version-history.tsv

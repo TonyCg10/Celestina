@@ -35,6 +35,15 @@
 //! soon as the lock is confirmed or can no longer be, and takes it again when
 //! the sleep is over.
 //!
+//! **The veil goes first, and never holds the lock back** (CEL-D-040). Before
+//! a sleep the policy asks the compositor for its black veil
+//! ([`Action::VeilOut`]) in the same answer that starts the lock. A covered
+//! session keeps the inhibitor, and a suspend asked for waits, only while
+//! that veil may still be fading ([`crate::veil::VeilWait`]): at most
+//! [`crate::veil::VEIL_CAP`] after it was asked, and not at all once the
+//! compositor refused it. The policy has no clock, so the worker arms a timer
+//! for [`LockPolicy::veil_due`] that sends [`Event::VeilDue`].
+//!
 //! # What the workers must keep true
 //!
 //! The policy trusts its callers on two points. Events about the child
@@ -50,6 +59,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use celestina_lock_proto::{AttemptKind, LockExit, StatusLine, PROTOCOL_VERSION};
+
+use crate::veil::VeilWait;
 
 /// A `Spawning` child that has not printed `requested` by now never asked to
 /// lock, so it is killed.
@@ -192,6 +203,11 @@ pub enum Event {
     /// from taking the inhibitor may be over, so a failed one is asked for
     /// again.
     SleepBusBack,
+    /// The compositor answered [`Action::VeilOut`]: `true` if it handled it,
+    /// `false` for a refusal or a request that was never sent.
+    VeilAnswered(bool),
+    /// The timer armed for [`LockPolicy::veil_due`] went off.
+    VeilDue,
 }
 
 /// Why a desktop notice is posted. Reasons, never text: the words are the
@@ -330,6 +346,12 @@ pub enum Action {
     PublishAvailability(bool),
     /// Write a line to the log.
     Log(LogReason),
+    /// Ask the compositor for its black veil, and report the answer as
+    /// [`Event::VeilAnswered`].
+    VeilOut,
+    /// Tell the compositor to lift the veil this policy asked for: the
+    /// suspend it was asked for will not happen.
+    VeilIn,
 }
 
 /// The proof that this shell's lock was confirmed `locked` and has not ended.
@@ -397,6 +419,14 @@ pub struct LockPolicy {
     relaunches: VecDeque<Instant>,
     requested_timed_out: bool,
     generation: Arc<AtomicU64>,
+    /// The veil asked for before a sleep, while it may still be fading.
+    veil: Option<VeilWait>,
+    /// A suspend owed to a confirmed lock, held back while the veil fades,
+    /// and who asked for it (input cancels idle's).
+    suspend_after_veil: Option<Origin>,
+    /// This policy asked for the veil for a suspend that has not happened
+    /// yet: if the suspend is given up, the veil is lifted ([`Action::VeilIn`]).
+    veil_owed: bool,
 }
 
 impl Default for LockPolicy {
@@ -424,6 +454,9 @@ impl LockPolicy {
             relaunches: VecDeque::new(),
             requested_timed_out: false,
             generation: Arc::new(AtomicU64::new(0)),
+            veil: None,
+            suspend_after_veil: None,
+            veil_owed: false,
         }
     }
 
@@ -473,6 +506,13 @@ impl LockPolicy {
         self.generation.load(Ordering::Acquire)
     }
 
+    /// When the veil asked for may have finished fading, while that is still
+    /// ahead: the worker arms a timer that sends [`Event::VeilDue`] then.
+    #[must_use]
+    pub fn veil_due(&self) -> Option<Instant> {
+        self.veil.map(|veil| veil.due())
+    }
+
     /// A reader for the logind worker's pre-suspend check.
     #[must_use]
     pub fn generation_reader(&self) -> GenerationReader {
@@ -483,6 +523,7 @@ impl LockPolicy {
     pub fn handle(&mut self, now: Instant, event: Event) -> Vec<Action> {
         let was_available = self.available();
         let mut out = Vec::new();
+        self.expire_veil(now);
         match event {
             Event::Duty(on) => {
                 let turned_on = on && !self.duty;
@@ -513,11 +554,17 @@ impl LockPolicy {
             }
             Event::Tick => self.on_tick(now, &mut out),
             Event::IdleResumed => {
-                if self
+                let idle_intent = self
                     .intent
-                    .is_some_and(|intent| intent.origin == Origin::Idle)
-                {
+                    .is_some_and(|intent| intent.origin == Origin::Idle);
+                let idle_waiting = self.suspend_after_veil == Some(Origin::Idle);
+                if idle_intent {
                     self.intent = None;
+                }
+                if idle_waiting {
+                    self.suspend_after_veil = None;
+                }
+                if idle_intent || idle_waiting {
                     out.push(Action::Log(LogReason::IntentCancelledByInput));
                 }
             }
@@ -525,6 +572,16 @@ impl LockPolicy {
             Event::PrepareForSleep(false) => {
                 let was_preparing = self.sleep == Sleep::Preparing;
                 self.sleep = Sleep::Awake;
+                if was_preparing {
+                    // A wake: whatever waited for the veil before that sleep
+                    // is over, and a held-back suspend is never sent after
+                    // it. A `false` that finds the policy awake is only the
+                    // worker's report after an inhibitor order: the suspend
+                    // waiting for the veil stays.
+                    self.veil = None;
+                    self.suspend_after_veil = None;
+                    self.veil_owed = false;
+                }
                 // Only the end of a sleep that was being prepared changes
                 // anything. The worker also reports the property's value on
                 // every request, and a `false` that finds the policy awake
@@ -544,7 +601,21 @@ impl LockPolicy {
                 }
                 out.push(Action::Log(LogReason::InhibitorFailed(failure)));
             }
+            Event::VeilAnswered(handled) => {
+                self.veil = self.veil.and_then(|veil| veil.answered(now, handled));
+                if !handled {
+                    // No veil to lift.
+                    self.veil_owed = false;
+                }
+            }
+            // Only time matters: the wait is over once it is due.
+            Event::VeilDue => {}
         }
+        self.expire_veil(now);
+        self.sync_inhibitor(&mut out);
+        self.suspend_once_veiled(&mut out);
+        self.lift_unowed_veil(&mut out);
+        // A lifted veil keeps no inhibitor.
         self.sync_inhibitor(&mut out);
         if self.available() != was_available {
             out.push(Action::PublishAvailability(self.available()));
@@ -570,6 +641,71 @@ impl LockPolicy {
         self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// Ends a veil wait that is due at `now`.
+    fn expire_veil(&mut self, now: Instant) {
+        if self.veil.is_some_and(|veil| veil.over(now)) {
+            self.veil = None;
+        }
+    }
+
+    /// Asks for the veil, unless a request is already being waited for (its
+    /// bound counts from the first request). `for_suspend`: a request to
+    /// suspend asks it, so giving that request up lifts it again.
+    ///
+    /// A request to suspend made while a sleep is already under way asks for
+    /// nothing: the sleep has its own veil, and a late request could land
+    /// after the wake.
+    fn ask_veil(&mut self, now: Instant, for_suspend: bool, out: &mut Vec<Action>) {
+        if self.veil.is_none() && (!for_suspend || self.sleep == Sleep::Awake) {
+            self.veil = Some(VeilWait::asked(now));
+            self.veil_owed |= for_suspend;
+            out.push(Action::VeilOut);
+        }
+    }
+
+    /// The suspend a confirmed lock earned for `origin`, now or once the veil
+    /// has faded. A person's request is not downgraded to idle's. While a
+    /// sleep is already under way it goes at once, as before the veil.
+    fn suspend_or_wait(&mut self, origin: Origin, out: &mut Vec<Action>) {
+        if self.veil.is_some() && self.sleep == Sleep::Awake {
+            if self.suspend_after_veil != Some(Origin::Verb) {
+                self.suspend_after_veil = Some(origin);
+            }
+        } else {
+            self.suspend_now(out);
+        }
+    }
+
+    fn suspend_now(&mut self, out: &mut Vec<Action>) {
+        if let Some(proof) = self.mint() {
+            // The sleep takes the veil from here.
+            self.veil_owed = false;
+            out.push(Action::Suspend(proof));
+        }
+    }
+
+    /// Sends the suspend held back for the veil once the veil is done, if the
+    /// lock that earned it still covers; drops it once the lock is gone.
+    fn suspend_once_veiled(&mut self, out: &mut Vec<Action>) {
+        if !matches!(self.state, State::Locked) {
+            self.suspend_after_veil = None;
+        } else if self.suspend_after_veil.is_some() && self.veil.is_none() {
+            self.suspend_after_veil = None;
+            self.suspend_now(out);
+        }
+    }
+
+    /// The veil asked for a suspend that nothing waits for any more (input,
+    /// an expired or refused request, a lock that never came, the duty off)
+    /// is lifted at once rather than left black until the compositor's cap.
+    fn lift_unowed_veil(&mut self, out: &mut Vec<Action>) {
+        if self.veil_owed && self.intent.is_none() && self.suspend_after_veil.is_none() {
+            self.veil_owed = false;
+            self.veil = None;
+            out.push(Action::VeilIn);
+        }
+    }
+
     /// A failed inhibitor is asked for again once something has changed.
     fn retry_inhibitor(&mut self) {
         if self.inhibitor == Inhibitor::Failed {
@@ -579,7 +715,8 @@ impl LockPolicy {
 
     /// Takes or lets go of the inhibitor so the invariant holds: held iff the
     /// lock is available, the session is uncovered and awake. While a sleep is
-    /// prepared only a lock still being waited for keeps one.
+    /// prepared only a lock still being waited for keeps one, and a confirmed
+    /// lock keeps the one it held while the veil may still be fading.
     fn sync_inhibitor(&mut self, out: &mut Vec<Action>) {
         let covered = matches!(self.state, State::Locked);
         let usable = self.available();
@@ -589,7 +726,9 @@ impl LockPolicy {
         );
         match self.inhibitor {
             Inhibitor::Held => {
-                let keep = usable && !covered && (self.sleep == Sleep::Awake || waiting_for_lock);
+                let veiling = covered && self.sleep == Sleep::Preparing && self.veil.is_some();
+                let keep = usable
+                    && ((!covered && (self.sleep == Sleep::Awake || waiting_for_lock)) || veiling);
                 if !keep {
                     self.inhibitor = Inhibitor::Released;
                     out.push(Action::ReleaseInhibitor);
@@ -650,6 +789,7 @@ impl LockPolicy {
         self.pending_lock = false;
         self.explicit = false;
         self.requested_timed_out = false;
+        self.suspend_after_veil = None;
     }
 
     /// Back to idle with nothing pending.
@@ -727,16 +867,17 @@ impl LockPolicy {
             }
             State::Idle => {
                 self.set_intent(origin, now, out);
+                self.ask_veil(now, true, out);
                 self.spawn(now, Duration::ZERO, out);
             }
             State::Spawning { .. } | State::Requested { .. } | State::Ending { .. } => {
                 self.set_intent(origin, now, out);
+                self.ask_veil(now, true, out);
             }
             State::Locked => {
                 out.push(Action::Log(LogReason::IntentSet(origin)));
-                if let Some(proof) = self.mint() {
-                    out.push(Action::Suspend(proof));
-                }
+                self.ask_veil(now, true, out);
+                self.suspend_or_wait(origin, out);
             }
         }
     }
@@ -784,11 +925,7 @@ impl LockPolicy {
         // suspend that follows is already on its way.
         self.sync_inhibitor(out);
         match self.intent.take() {
-            Some(intent) if now < intent.deadline => {
-                if let Some(proof) = self.mint() {
-                    out.push(Action::Suspend(proof));
-                }
-            }
+            Some(intent) if now < intent.deadline => self.suspend_or_wait(intent.origin, out),
             Some(intent) => {
                 out.push(Action::Log(LogReason::IntentExpired));
                 if intent.origin == Origin::Verb {
@@ -960,6 +1097,17 @@ impl LockPolicy {
     fn on_sleep_announced(&mut self, now: Instant, out: &mut Vec<Action>) {
         let already = self.sleep == Sleep::Preparing;
         self.sleep = Sleep::Preparing;
+        // The sleep is under way: a suspend held back for the veil is not
+        // sent on top of it, and the veil is the sleep's now.
+        self.suspend_after_veil = None;
+        self.veil_owed = false;
+        if !already && self.inhibitor == Inhibitor::Held {
+            // Only an inhibitor this policy holds lets the veil fade before
+            // the sleep; without one the sleep starts at once and a late
+            // request could blacken the wake. In the same answer as the
+            // spawn below, and before it: the veil never delays the lock.
+            self.ask_veil(now, false, out);
+        }
         match self.state {
             State::Locked | State::Spawning { .. } | State::Requested { .. } => {}
             State::Idle => {
@@ -999,12 +1147,17 @@ mod tests {
         line(StatusLine::Attempt(kind))
     }
 
-    /// The actions without the log lines: what the workers would carry out.
+    /// The actions without the log lines and the veil requests: what the
+    /// workers would carry out about the lock. The veil has tests of its own.
     fn quiet(actions: &[Action]) -> Vec<&Action> {
         actions
             .iter()
-            .filter(|action| !matches!(action, Action::Log(_)))
+            .filter(|action| !matches!(action, Action::Log(_) | Action::VeilOut | Action::VeilIn))
             .collect()
+    }
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
     }
 
     fn spawn(prior_failures: u8) -> Action {
@@ -1048,6 +1201,22 @@ mod tests {
         policy: LockPolicy,
         now: Instant,
         held: bool,
+        /// How the compositor answers `VeilOut`, at once.
+        veil: Veil,
+        /// Whether to play the sleep worker, which reports the property
+        /// (`PrepareForSleep(false)` while awake) after every inhibitor order.
+        echo_sleep: bool,
+    }
+
+    /// The compositor the rig talks to.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Veil {
+        /// A niri without the veil: every request is refused (today).
+        Refused,
+        /// Melibea with the veil: every request is handled.
+        Handled,
+        /// A compositor that never answers.
+        Silent,
     }
 
     impl Rig {
@@ -1057,7 +1226,17 @@ mod tests {
                 policy: LockPolicy::new(),
                 now: Instant::now(),
                 held: false,
+                veil: Veil::Refused,
+                echo_sleep: false,
             }
+        }
+
+        /// [`Rig::idle`] against a compositor that answers the veil as
+        /// `veil` does.
+        fn idle_with(veil: Veil) -> Self {
+            let mut rig = Self::idle();
+            rig.veil = veil;
+            rig
         }
 
         /// The duty on and both binaries pinned: `Idle` with the inhibitor
@@ -1089,7 +1268,7 @@ mod tests {
                 // never taken.
                 self.held = false;
             }
-            let actions = self.policy.handle(self.now, event);
+            let mut actions = self.policy.handle(self.now, event);
             for action in &actions {
                 match action {
                     Action::HoldInhibitor => {
@@ -1109,6 +1288,19 @@ mod tests {
                 }
             }
             self.check();
+            let ordered = actions
+                .iter()
+                .any(|a| matches!(a, Action::HoldInhibitor | Action::ReleaseInhibitor));
+            if self.echo_sleep && ordered && self.policy.sleep() == Sleep::Awake {
+                actions.extend(self.send(Event::PrepareForSleep(false)));
+            }
+            if actions.contains(&Action::VeilOut) {
+                match self.veil {
+                    Veil::Refused => actions.extend(self.send(Event::VeilAnswered(false))),
+                    Veil::Handled => actions.extend(self.send(Event::VeilAnswered(true))),
+                    Veil::Silent => {}
+                }
+            }
             actions
         }
 
@@ -1126,14 +1318,36 @@ mod tests {
             let policy = &self.policy;
             let state = policy.state();
             assert_eq!(self.held, policy.inhibitor() == Inhibitor::Held);
-            if matches!(state, State::Locked) {
+            // Only a veil still fading before a sleep keeps a covered
+            // session's inhibitor.
+            let veiling = policy.sleep() == Sleep::Preparing && policy.veil_due().is_some();
+            if matches!(state, State::Locked) && !veiling {
                 assert!(!self.held, "held while locked");
+            }
+            if let Some(due) = policy.veil_due() {
+                assert!(self.now < due, "a veil wait outlived its end");
+            }
+            if policy.suspend_after_veil.is_some() {
+                assert!(
+                    matches!(state, State::Locked),
+                    "a waiting suspend without the lock"
+                );
+                assert!(
+                    policy.veil_due().is_some(),
+                    "a waiting suspend with no veil"
+                );
+                assert_eq!(
+                    policy.sleep(),
+                    Sleep::Awake,
+                    "a waiting suspend during a sleep"
+                );
             }
             if self.held {
                 assert!(policy.available(), "held while unavailable");
             }
             if policy.sleep() == Sleep::Preparing
-                && matches!(state, State::Idle | State::Unavailable(_) | State::Locked)
+                && (matches!(state, State::Idle | State::Unavailable(_))
+                    || (matches!(state, State::Locked) && !veiling))
             {
                 assert!(!self.held, "held while preparing with no lock to wait for");
             }
@@ -2364,21 +2578,54 @@ mod tests {
 
     #[test]
     fn t_p3_a_proof_is_minted_only_by_a_locked_line_or_a_request_in_locked() {
+        // A proof goes out only while this shell's lock covers, never while
+        // the veil asked for may still be fading (awake), at most one per event, and
+        // only for a request still alive: a lock confirmed within a live
+        // intent, a request made while locked, or the suspend that request
+        // left waiting for the veil (which input cancels for idle's).
         let mut rng = Xorshift(0xDEAD_BEEF_CAFE_F00D);
-        for _ in 0..200 {
+        // The runs reach the suspend held back for the veil, not only today's.
+        let mut after_veil = 0;
+        for run in 0..600 {
             let mut rig = Rig::off();
+            rig.veil = veil_of_run(run);
+            rig.echo_sleep = run % 2 == 1;
             for _ in 0..80 {
                 let event = random_event(&mut rng, &mut rig);
                 let was_locked = matches!(rig.policy.state(), State::Locked);
+                let live_intent = rig
+                    .policy
+                    .intent()
+                    .is_some_and(|intent| rig.now < intent.deadline);
+                let waiting = rig.policy.suspend_after_veil;
                 let actions = rig.send(event.clone());
-                if has_proof(&actions) {
+                let proofs = actions
+                    .iter()
+                    .filter(|action| matches!(action, Action::Suspend(_)))
+                    .count();
+                assert!(proofs <= 1, "{event:?}: {actions:?}");
+                if proofs == 1 {
                     assert_eq!(rig.policy.state(), State::Locked, "{event:?}");
-                    let fresh_lock = matches!(event, Event::Line(StatusLine::Locked));
-                    let asked = matches!(event, Event::LockAndSuspend(_));
+                    // While awake; once a sleep is under way the suspend
+                    // goes as before the veil (the sleep's veil is not its).
+                    if rig.policy.sleep() == Sleep::Awake {
+                        assert_eq!(rig.policy.veil_due(), None, "{event:?}: the veil fades");
+                    }
+                    let fresh_lock =
+                        matches!(event, Event::Line(StatusLine::Locked)) && live_intent;
+                    let asked = matches!(event, Event::LockAndSuspend(_)) && was_locked;
+                    let released = match waiting {
+                        Some(Origin::Idle) => event != Event::IdleResumed,
+                        Some(Origin::Verb) => true,
+                        None => false,
+                    };
                     assert!(
-                        (asked && was_locked) || fresh_lock,
-                        "a proof from {event:?}"
+                        fresh_lock || asked || released,
+                        "a proof from {event:?} (intent {live_intent}, waiting {waiting:?})"
                     );
+                    if released && !fresh_lock && !asked {
+                        after_veil += 1;
+                    }
                     for action in &actions {
                         if let Action::Suspend(proof) = action {
                             assert_eq!(proof.generation(), rig.policy.generation());
@@ -2387,6 +2634,10 @@ mod tests {
                 }
             }
         }
+        assert!(
+            after_veil > 0,
+            "no run reached a suspend held back for the veil"
+        );
     }
 
     #[test]
@@ -2541,7 +2792,7 @@ mod tests {
         } else {
             Origin::Verb
         };
-        match rng.below(20) {
+        match rng.below(21) {
             0 => Event::Duty(rng.below(4) != 0),
             1 => Event::Pinned(rng.below(4) != 0),
             2 => Event::Lock,
@@ -2560,13 +2811,26 @@ mod tests {
             }
             16 => Event::IdleResumed,
             17 | 18 => Event::PrepareForSleep(rng.below(2) == 0),
+            19 if rng.below(2) == 0 => {
+                // The veil's own timer, at any point of its wait.
+                rig.now += Duration::from_millis(rng.below(700));
+                Event::VeilDue
+            }
+            19 if rng.below(2) == 0 => Event::VeilAnswered(rng.below(2) == 0),
             _ => match rng.below(4) {
+                // 19 that drew neither veil event, and 20.
                 0 => Event::InhibitorFailed(InhibitorFailure::Bus),
                 1 => Event::InhibitorFailed(InhibitorFailure::SleepInProgress),
                 2 => Event::SleepBusBack,
                 _ => Event::PamFileMissing,
             },
         }
+    }
+
+    /// The compositor of run `run`: a niri without the veil, Melibea, or one
+    /// that never answers, in turn.
+    fn veil_of_run(run: usize) -> Veil {
+        [Veil::Refused, Veil::Handled, Veil::Silent][run % 3]
     }
 
     #[test]
@@ -2576,8 +2840,11 @@ mod tests {
         // whenever awake, available and uncovered (unless the bus refused),
         // and the model of the actions always agrees with the policy.
         let mut rng = Xorshift(0x9E37_79B9_7F4A_7C15);
-        for _ in 0..500 {
+        for run in 0..900 {
             let mut rig = Rig::off();
+            rig.veil = veil_of_run(run);
+            // Half the runs play the sleep worker's reports too.
+            rig.echo_sleep = run % 2 == 1;
             for _ in 0..120 {
                 let event = random_event(&mut rng, &mut rig);
                 rig.send(event);
@@ -2620,5 +2887,356 @@ mod tests {
         ] {
             assert_eq!(died, ChildExit::Died);
         }
+    }
+
+    // --- The veil before a sleep (CEL-D-040). ---
+
+    fn position(actions: &[Action], wanted: impl Fn(&Action) -> bool) -> Option<usize> {
+        actions.iter().position(wanted)
+    }
+
+    #[test]
+    fn sleep_announced_asks_for_the_veil_first() {
+        let mut rig = Rig::idle_with(Veil::Silent);
+        let actions = rig.send(Event::PrepareForSleep(true));
+        let veil = position(&actions, |a| *a == Action::VeilOut).expect("the veil is asked");
+        let spawn = position(&actions, |a| matches!(a, Action::Spawn { .. })).expect("a spawn");
+        assert!(veil < spawn, "{actions:?}");
+        assert_eq!(rig.policy.veil_due(), Some(rig.now + ms(600)));
+        // A repeated report of the same sleep does not ask again.
+        let actions = rig.send(Event::PrepareForSleep(true));
+        assert!(!actions.contains(&Action::VeilOut), "{actions:?}");
+    }
+
+    #[test]
+    fn veil_never_delays_the_lock_spawn() {
+        for veil in [Veil::Refused, Veil::Handled, Veil::Silent] {
+            let mut rig = Rig::idle_with(veil);
+            let actions = rig.send(Event::PrepareForSleep(true));
+            assert_eq!(spawns(&actions), [&spawn(0)], "same event, no delay");
+            let mut rig = Rig::idle_with(veil);
+            let actions = rig.send(Event::LockAndSuspend(Origin::Verb));
+            assert_eq!(spawns(&actions), [&spawn(0)], "same event, no delay");
+        }
+    }
+
+    /// The idle rig, a sleep announced at `t` with the veil handled at once,
+    /// and the lock confirmed at `t + locked`. Returns the time the inhibitor
+    /// was let go, driving only the veil's own timer after the lock.
+    fn release_after(veil: Veil, locked: Duration) -> Duration {
+        let mut rig = Rig::idle_with(veil);
+        let start = rig.now;
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(line(StatusLine::Requested));
+        rig.now = start + locked;
+        if rig
+            .send(line(StatusLine::Locked))
+            .contains(&Action::ReleaseInhibitor)
+        {
+            return locked;
+        }
+        assert!(rig.held, "kept while the veil fades");
+        let due = rig.policy.veil_due().expect("a timer is due");
+        // Nothing else happens: only the veil's timer fires.
+        rig.now = due;
+        let actions = rig.send(Event::VeilDue);
+        assert!(actions.contains(&Action::ReleaseInhibitor), "{actions:?}");
+        assert!(rig.policy.veil_due().is_none());
+        due - start
+    }
+
+    #[test]
+    fn release_waits_for_lock_and_veil() {
+        assert_eq!(release_after(Veil::Handled, ms(100)), ms(350));
+        assert_eq!(release_after(Veil::Handled, ms(500)), ms(500));
+        // A refused veil (niri without it) lets go as today: on the lock.
+        assert_eq!(release_after(Veil::Refused, ms(100)), ms(100));
+    }
+
+    #[test]
+    fn a_veil_that_never_answers_holds_the_release_until_the_cap_only() {
+        assert_eq!(release_after(Veil::Silent, ms(100)), ms(600));
+        assert_eq!(release_after(Veil::Silent, ms(700)), ms(700));
+    }
+
+    #[test]
+    fn a_late_answer_does_not_stretch_the_wait_past_the_cap() {
+        let mut rig = Rig::idle_with(Veil::Silent);
+        let start = rig.now;
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(line(StatusLine::Requested));
+        rig.after(ms(100), line(StatusLine::Locked));
+        assert!(rig.held);
+        rig.now = start + ms(450);
+        rig.send(Event::VeilAnswered(true));
+        assert_eq!(rig.policy.veil_due(), Some(start + ms(600)));
+        rig.now = start + ms(600);
+        let actions = rig.send(Event::VeilDue);
+        assert!(actions.contains(&Action::ReleaseInhibitor));
+    }
+
+    #[test]
+    fn a_veil_refused_while_waiting_lets_go_at_once() {
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(line(StatusLine::Requested));
+        rig.after(ms(100), line(StatusLine::Locked));
+        assert!(rig.held);
+        let actions = rig.after(ms(20), Event::VeilAnswered(false));
+        assert_eq!(quiet(&actions), [&Action::ReleaseInhibitor]);
+    }
+
+    #[test]
+    fn an_early_veil_timer_changes_nothing() {
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(line(StatusLine::Requested));
+        rig.after(ms(100), line(StatusLine::Locked));
+        let actions = rig.after(ms(100), Event::VeilDue);
+        assert!(quiet(&actions).is_empty(), "{actions:?}");
+        assert!(rig.held);
+    }
+
+    #[test]
+    fn the_veil_does_not_keep_an_inhibitor_the_lock_could_not_earn() {
+        // The lock refused (another lock runs): let go at once, as today.
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(status(LockExit::FinishedBeforeLocked));
+        let actions = rig.send(status(LockExit::FinishedBeforeLocked));
+        rig.send(status(LockExit::FinishedBeforeLocked));
+        assert_eq!(rig.policy.state(), State::Idle, "{actions:?}");
+        assert!(!rig.held);
+        // The duty switched off lets go whatever the veil does.
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::PrepareForSleep(true));
+        rig.send(line(StatusLine::Requested));
+        rig.after(ms(100), line(StatusLine::Locked));
+        assert!(rig.held);
+        let actions = rig.send(Event::Duty(false));
+        assert!(actions.contains(&Action::ReleaseInhibitor));
+    }
+
+    #[test]
+    fn lock_and_suspend_asks_for_the_veil() {
+        let mut rig = Rig::idle_with(Veil::Handled);
+        let start = rig.now;
+        let actions = rig.send(Event::LockAndSuspend(Origin::Verb));
+        let veil = position(&actions, |a| *a == Action::VeilOut).expect("the veil is asked");
+        let spawn = position(&actions, |a| matches!(a, Action::Spawn { .. })).expect("a spawn");
+        assert!(veil < spawn);
+        rig.send(line(StatusLine::Requested));
+        let actions = rig.after(ms(100), line(StatusLine::Locked));
+        assert!(!has_proof(&actions), "the veil is still fading");
+        assert_eq!(rig.policy.veil_due(), Some(start + ms(350)));
+        rig.now = start + ms(350);
+        let actions = rig.send(Event::VeilDue);
+        assert!(has_proof(&actions), "{actions:?}");
+        // Asked while locked: the suspend waits for the veil too.
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        let start = rig.now;
+        let actions = rig.send(Event::LockAndSuspend(Origin::Idle));
+        assert!(actions.contains(&Action::VeilOut));
+        assert!(!has_proof(&actions));
+        rig.now = start + ms(600);
+        assert!(has_proof(&rig.send(Event::VeilDue)));
+    }
+
+    #[test]
+    fn a_lock_that_ends_while_the_veil_fades_suspends_nothing() {
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        let actions = rig.after(ms(100), line(StatusLine::Unlocked));
+        assert!(!has_proof(&actions));
+        rig.now += ms(600);
+        assert!(!has_proof(&rig.send(Event::VeilDue)));
+    }
+
+    #[test]
+    fn an_unavailable_lock_asks_for_no_veil() {
+        let mut rig = Rig::off();
+        rig.veil = Veil::Silent;
+        assert!(!rig
+            .send(Event::PrepareForSleep(true))
+            .contains(&Action::VeilOut));
+        assert!(!rig
+            .send(Event::LockAndSuspend(Origin::Verb))
+            .contains(&Action::VeilOut));
+        assert_eq!(rig.policy.veil_due(), None);
+    }
+
+    // --- Round 1 of the review (CEL-D-040). ---
+
+    #[test]
+    fn input_cancels_an_idle_suspend_waiting_for_the_veil_and_lifts_it() {
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        rig.send(Event::LockAndSuspend(Origin::Idle));
+        let actions = rig.after(ms(100), Event::IdleResumed);
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+        assert!(logs(&actions, LogReason::IntentCancelledByInput));
+        rig.now += ms(500);
+        assert!(!has_proof(&rig.send(Event::VeilDue)));
+        // A person's own request is not cancelled by input.
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        let start = rig.now;
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        let actions = rig.after(ms(100), Event::IdleResumed);
+        assert!(!actions.contains(&Action::VeilIn));
+        rig.now = start + ms(600);
+        assert!(has_proof(&rig.send(Event::VeilDue)));
+    }
+
+    #[test]
+    fn an_idle_intent_cancelled_before_the_lock_lifts_the_veil() {
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::LockAndSuspend(Origin::Idle));
+        let actions = rig.after(ms(50), Event::IdleResumed);
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+        // The lock still comes; nothing suspends and nothing asks again.
+        rig.send(line(StatusLine::Requested));
+        let actions = rig.send(line(StatusLine::Locked));
+        assert!(!has_proof(&actions));
+        assert!(!actions.contains(&Action::VeilIn));
+    }
+
+    #[test]
+    fn a_suspend_given_up_after_the_veil_lifts_it() {
+        // The lock is never confirmed: the intent expires.
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        rig.send(line(StatusLine::Requested));
+        let actions = rig.tick(secs(11));
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+        // The lock cannot start: given up at once.
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        let actions = rig.send(Event::SpawnFailed);
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+        // The duty switched off while the suspend waits.
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        let actions = rig.send(Event::Duty(false));
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+        // A niri without the veil is never told to lift one.
+        let mut rig = Rig::idle();
+        rig.send(Event::LockAndSuspend(Origin::Idle));
+        let actions = rig.send(Event::IdleResumed);
+        assert!(!actions.contains(&Action::VeilIn), "{actions:?}");
+    }
+
+    #[test]
+    fn a_suspend_waiting_for_the_veil_is_not_replayed_after_another_sleep() {
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        let start = rig.now;
+        rig.send(Event::LockAndSuspend(Origin::Verb));
+        rig.after(ms(150), Event::PrepareForSleep(true));
+        rig.after(ms(10), Event::PrepareForSleep(false));
+        assert_eq!(rig.policy.veil_due(), None, "the wake ends the wait");
+        rig.now = start + ms(600);
+        let actions = rig.send(Event::VeilDue);
+        assert!(!has_proof(&actions), "{actions:?}");
+        assert!(!actions.contains(&Action::VeilIn), "the sleep took it");
+    }
+
+    #[test]
+    fn a_sleep_with_nothing_held_asks_for_no_veil() {
+        // After the shell's own suspend: the sleep it asked for arrives.
+        let mut rig = Rig::locked();
+        let actions = rig.send(Event::LockAndSuspend(Origin::Verb));
+        assert!(has_proof(&actions));
+        let actions = rig.send(Event::PrepareForSleep(true));
+        assert!(!actions.contains(&Action::VeilOut), "{actions:?}");
+        // A lid closed under the lock: nothing to hold, so no request.
+        let mut rig = Rig::locked();
+        rig.veil = Veil::Silent;
+        let actions = rig.send(Event::PrepareForSleep(true));
+        assert!(!actions.contains(&Action::VeilOut), "{actions:?}");
+        // A failed inhibitor holds nothing either.
+        let mut rig = Rig::idle_with(Veil::Silent);
+        rig.send(Event::InhibitorFailed(InhibitorFailure::Bus));
+        let actions = rig.send(Event::PrepareForSleep(true));
+        assert!(!actions.contains(&Action::VeilOut), "{actions:?}");
+        assert_eq!(spawns(&actions).len(), 1, "the lock is still asked for");
+    }
+
+    // --- Round 2 of the review (CEL-D-040). ---
+
+    #[test]
+    fn a_report_of_no_sleep_while_awake_keeps_the_suspend_waiting_for_the_veil() {
+        // The sleep worker reports the property after the release that
+        // follows the lock: that `false` must not drop the held-back suspend.
+        let mut rig = Rig::idle_with(Veil::Handled);
+        let start = rig.now;
+        rig.send(Event::LockAndSuspend(Origin::Idle));
+        rig.after(ms(10), line(StatusLine::Requested));
+        let actions = rig.after(ms(10), line(StatusLine::Locked));
+        assert!(actions.contains(&Action::ReleaseInhibitor));
+        rig.after(ms(10), Event::PrepareForSleep(false));
+        assert!(rig.policy.veil_due().is_some(), "the wait survives");
+        rig.now = start + ms(350);
+        assert!(
+            has_proof(&rig.send(Event::VeilDue)),
+            "the suspend still goes"
+        );
+        // And input still cancels it, lifting the veil.
+        let mut rig = Rig::idle_with(Veil::Handled);
+        rig.send(Event::LockAndSuspend(Origin::Idle));
+        rig.send(line(StatusLine::Requested));
+        rig.after(ms(10), line(StatusLine::Locked));
+        rig.after(ms(10), Event::PrepareForSleep(false));
+        let actions = rig.after(ms(10), Event::IdleResumed);
+        assert!(actions.contains(&Action::VeilIn), "{actions:?}");
+    }
+
+    #[test]
+    fn t_p3_a_suspend_waiting_for_the_veil_goes_when_the_wait_ends() {
+        // Liveness: whatever came before, with the sleep worker's reports
+        // mixed in, a suspend held back for the veil goes out at the end of
+        // the wait when nothing else happens.
+        let mut rng = Xorshift(0x0123_4567_89AB_CDEF);
+        let mut reached = 0;
+        for run in 0..600 {
+            let mut rig = Rig::off();
+            rig.veil = [Veil::Handled, Veil::Silent][run % 2];
+            rig.echo_sleep = true;
+            for _ in 0..80 {
+                let event = random_event(&mut rng, &mut rig);
+                // A lock confirmed within a live intent while the veil still
+                // fades and nothing sleeps holds the suspend back, whatever
+                // the worker reports right after.
+                let owed = rig
+                    .policy
+                    .intent()
+                    .is_some_and(|intent| rig.now < intent.deadline)
+                    && matches!(
+                        rig.policy.state(),
+                        State::Spawning { .. } | State::Requested { .. }
+                    )
+                    && rig.policy.veil_due().is_some_and(|due| rig.now < due)
+                    && rig.policy.sleep() == Sleep::Awake
+                    && rig.policy.available()
+                    && event == line(StatusLine::Locked);
+                rig.send(event);
+                if owed {
+                    assert!(
+                        rig.policy.suspend_after_veil.is_some(),
+                        "a confirmed lock's suspend was dropped"
+                    );
+                }
+                if rig.policy.suspend_after_veil.is_some() {
+                    reached += 1;
+                    rig.now = rig.policy.veil_due().expect("a wait");
+                    let actions = rig.send(Event::VeilDue);
+                    assert!(has_proof(&actions), "the held-back suspend was lost");
+                }
+            }
+        }
+        assert!(reached > 0, "no run held a suspend back for the veil");
     }
 }

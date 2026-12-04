@@ -13,6 +13,13 @@
 //! Each worker gets a shutdown flag of its own: [`crate::providers::Worker`]
 //! raises the flag it was given when it is joined, and joining the idle worker
 //! must not stop the shell.
+//!
+//! **The veil before leaving** (CEL-D-040). Power off, reboot and log out ask
+//! the compositor for its black veil first and send the request once the
+//! fade has run ([`celestina_shell::veil::VeilWait`]): a timer of the
+//! handle's own posts [`Message::PowerDue`] at the wait's end, so no other
+//! event is needed. A veil that cannot be asked for, or that the compositor
+//! refuses (a niri without it), sends the request at once, as before.
 
 pub mod idle;
 pub mod logind;
@@ -25,12 +32,13 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use celestina_shell::idle::{IdleAction, IdleConfig};
 use celestina_shell::lock::{Event as LockEvent, Origin};
 use celestina_shell::session::PowerAction;
 use celestina_shell::settings::{Duty, Settings};
+use celestina_shell::veil::VeilWait;
 use celestina_wayland::Sender;
 
 use crate::lock::LockMessage;
@@ -44,6 +52,8 @@ use self::nightlight::{NightLightEvent, NightLightHandle};
 
 /// How long stopping one worker waits for it.
 const JOIN_WAIT: Duration = Duration::from_secs(2);
+/// How often the veil's timer looks whether it was dropped.
+const TIMER_POLL: Duration = Duration::from_millis(20);
 
 /// What the energy workers report to the loop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,13 +201,20 @@ pub trait Spawner {
     ///
     /// Why it was not queued: no compositor, a full queue, a stopped worker.
     fn compositor(&self, request: NiriRequest) -> Result<(), String>;
+    /// A thread that posts [`Message::PowerDue`] at `at`; dropping it
+    /// cancels it.
+    ///
+    /// # Errors
+    ///
+    /// The failure to start the thread.
+    fn timer(&self, at: Instant) -> io::Result<Worker>;
 }
 
 /// The compositor's request queue, when there is one.
 pub type CompositorQueue = Option<SyncSender<NiriRequest>>;
 
 /// Queues `request` on `queue` without blocking.
-fn queue_request(queue: &CompositorQueue, request: NiriRequest) -> Result<(), String> {
+pub(crate) fn queue_request(queue: &CompositorQueue, request: NiriRequest) -> Result<(), String> {
     match queue {
         None => Err("no compositor connection".to_owned()),
         Some(queue) => queue
@@ -292,6 +309,44 @@ impl Spawner for Live {
     fn compositor(&self, request: NiriRequest) -> Result<(), String> {
         queue_request(&self.compositor, request)
     }
+
+    fn timer(&self, at: Instant) -> io::Result<Worker> {
+        let sender = self.sender.clone();
+        alarm(at, move || {
+            if sender.send(Message::PowerDue).is_err() {
+                tracing::debug!("session: the loop is gone; the request after the veil is dropped");
+            }
+        })
+    }
+}
+
+/// A thread that runs `fire` once at `at`, unless it is dropped first. It
+/// looks at its flag every [`TIMER_POLL`], so dropping it (a join) is quick.
+fn alarm(at: Instant, fire: impl FnOnce() + Send + 'static) -> io::Result<Worker> {
+    let stop = new_flag();
+    let flag = Arc::clone(&stop);
+    Worker::spawn("power-veil", &stop, move || {
+        let dropped = || flag.load(std::sync::atomic::Ordering::Acquire);
+        while Instant::now() < at {
+            if dropped() {
+                return;
+            }
+            std::thread::sleep(TIMER_POLL.min(at.saturating_duration_since(Instant::now())));
+        }
+        if !dropped() {
+            fire();
+        }
+    })
+}
+
+/// A power off, reboot or log out waiting for the veil to fade.
+struct Deferred {
+    action: PowerAction,
+    wait: VeilWait,
+    /// The compositor handled the veil: the screen is black now.
+    handled: bool,
+    /// Posts [`Message::PowerDue`] at the wait's end.
+    _timer: Worker,
 }
 
 /// A running worker.
@@ -412,6 +467,10 @@ struct Inner {
     idle_reaper: Reaper,
     night_reaper: Reaper,
     logind_reaper: Reaper,
+    /// The session request waiting for the veil, if one is.
+    deferred: Option<Deferred>,
+    /// A logind request sent after the veil, whose failure lifts the veil.
+    veiled: Option<PowerAction>,
 }
 
 /// The energy duties of the shell: the workers the settings ask for.
@@ -450,6 +509,8 @@ impl EnergyHandle {
                 idle_reaper: Reaper::default(),
                 night_reaper: Reaper::default(),
                 logind_reaper: Reaper::default(),
+                deferred: None,
+                veiled: None,
             }),
         }
     }
@@ -509,19 +570,107 @@ impl EnergyHandle {
     ///
     /// Why the request was not queued. How it ends is reported later as an
     /// [`EnergyEvent`].
+    ///
+    /// Power off, reboot and log out wait for the compositor's veil first
+    /// (at most [`celestina_shell::veil::VEIL_CAP`]); a second one asked
+    /// meanwhile takes the first one's place and its wait.
     pub fn power(&self, action: PowerAction) -> Result<(), String> {
+        self.power_at(action, Instant::now())
+    }
+
+    /// [`EnergyHandle::power`] asked at `now`.
+    ///
+    /// # Errors
+    ///
+    /// As [`EnergyHandle::power`].
+    pub fn power_at(&self, action: PowerAction, now: Instant) -> Result<(), String> {
         let mut inner = self.inner.borrow_mut();
-        if action == PowerAction::LogOut {
-            return inner.spawner.compositor(NiriRequest::Quit);
+        if action == PowerAction::Suspend {
+            return inner.send_power(action, false);
         }
-        if inner.logind.is_none() {
-            inner.start_logind()?;
+        if let Some(deferred) = inner.deferred.as_mut() {
+            deferred.action = action;
+            return Ok(());
         }
-        let Some(logind) = inner.logind.as_mut() else {
-            return Err("logind is not running".to_owned());
+        if let Err(why) = inner.spawner.compositor(NiriRequest::VeilOut) {
+            tracing::debug!("session: the veil was not asked for: {why}");
+            return inner.send_power(action, false);
+        }
+        let wait = VeilWait::asked(now);
+        match inner.spawner.timer(wait.due()) {
+            Ok(timer) => {
+                inner.deferred = Some(Deferred {
+                    action,
+                    wait,
+                    handled: false,
+                    _timer: timer,
+                });
+                Ok(())
+            }
+            Err(err) => {
+                tracing::warn!(%err, "session: no timer for the veil; not waiting for it");
+                inner.send_power(action, false)
+            }
+        }
+    }
+
+    /// The compositor's answer to `VeilOut`, at `now`: a refusal sends the
+    /// waiting request at once, a handled veil moves the timer to the end of
+    /// its fade.
+    pub fn veil_answered(&self, handled: bool, now: Instant) {
+        let mut inner = self.inner.borrow_mut();
+        let Some(deferred) = inner.deferred.as_mut() else {
+            return;
         };
-        logind.session_used = true;
-        logind.slot.control.power(action)
+        deferred.handled |= handled;
+        let Some(wait) = deferred.wait.answered(now, handled) else {
+            inner.send_deferred();
+            return;
+        };
+        if wait.over(now) {
+            inner.send_deferred();
+        } else if wait.due() != deferred.wait.due() {
+            match inner.spawner.timer(wait.due()) {
+                Ok(timer) => {
+                    if let Some(deferred) = inner.deferred.as_mut() {
+                        deferred.wait = wait;
+                        // The earlier timer is dropped (joined) here.
+                        deferred._timer = timer;
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "session: no timer for the veil; not waiting for it");
+                    inner.send_deferred();
+                }
+            }
+        }
+    }
+
+    /// How logind ended a power request: one sent after the veil that did
+    /// not go through lifts the veil (`VeilIn`) rather than leave the screen
+    /// black until the compositor's cap.
+    pub fn power_outcome(&self, action: PowerAction, outcome: &Outcome) {
+        let mut inner = self.inner.borrow_mut();
+        if inner.veiled != Some(action) {
+            return;
+        }
+        inner.veiled = None;
+        if *outcome != Outcome::Done {
+            inner.lift_veil();
+        }
+    }
+
+    /// The veil's timer went off at `now`: the waiting request goes if its
+    /// wait is over.
+    pub fn power_due(&self, now: Instant) {
+        let mut inner = self.inner.borrow_mut();
+        if inner
+            .deferred
+            .as_ref()
+            .is_some_and(|deferred| deferred.wait.over(now))
+        {
+            inner.send_deferred();
+        }
     }
 
     /// Stops every worker, releasing gamma, the inhibitor and the idle
@@ -530,6 +679,10 @@ impl EnergyHandle {
     /// the handle does.
     pub fn stop(&self) {
         let mut inner = self.inner.borrow_mut();
+        // The shell is leaving: a request still waiting for the veil is sent
+        // now rather than lost (best effort: the workers stop right after,
+        // and one that sees its flag first may drop it), and its timer stops.
+        inner.send_deferred();
         if let Some(idle) = inner.idle.take() {
             let _ = idle.slot.control.set_enabled(false);
             idle.slot.stop();
@@ -566,6 +719,57 @@ fn note(what: &str, result: Result<(), String>) -> bool {
 }
 
 impl Inner {
+    /// Sends a session request: log out to the compositor, the rest to
+    /// logind, whose worker is started for it when no duty has done so.
+    ///
+    /// `veiled`: the compositor handled the veil, so the screen is black and
+    /// niri's own log-out prompt would sit unseen under it; the session
+    /// menu's danger card has asked already, so niri does not ask again.
+    fn send_power(&mut self, action: PowerAction, veiled: bool) -> Result<(), String> {
+        if action == PowerAction::LogOut {
+            return self.spawner.compositor(NiriRequest::Quit {
+                skip_confirmation: veiled,
+            });
+        }
+        if self.logind.is_none() {
+            self.start_logind()?;
+        }
+        let Some(logind) = self.logind.as_mut() else {
+            return Err("logind is not running".to_owned());
+        };
+        logind.session_used = true;
+        logind.slot.control.power(action)
+    }
+
+    /// Sends the request that waited for the veil, and says how it went.
+    fn send_deferred(&mut self) {
+        let Some(deferred) = self.deferred.take() else {
+            return;
+        };
+        let action = deferred.action;
+        match self.send_power(action, deferred.handled) {
+            Ok(()) => {
+                tracing::info!("session {action:?}: requested after the veil");
+                // Log out has no logind outcome: the compositor quits.
+                if action != PowerAction::LogOut {
+                    self.veiled = Some(action);
+                }
+            }
+            Err(why) => {
+                tracing::warn!("session {action:?}: not requested: {why}");
+                self.lift_veil();
+            }
+        }
+    }
+
+    /// Asks the compositor to lift the veil asked for a request that did not
+    /// go through; not queued, the compositor's own cap lifts it.
+    fn lift_veil(&mut self) {
+        if let Err(why) = self.spawner.compositor(NiriRequest::VeilIn) {
+            tracing::debug!("session: the veil was not lifted: {why}");
+        }
+    }
+
     fn apply_idle(&mut self, on: bool, caffeine: bool) {
         match (on, self.idle.is_some()) {
             (true, false) => {
@@ -789,6 +993,8 @@ pub(crate) mod tests {
         compositor: CompositorQueue,
         busy: Busy,
         release: Arc<AtomicBool>,
+        /// What the timers are logged against.
+        base: Instant,
     }
 
     impl Fake {
@@ -808,6 +1014,7 @@ pub(crate) mod tests {
                 compositor: None,
                 busy: Arc::clone(&busy),
                 release: Arc::clone(&release),
+                base: Instant::now(),
             };
             (
                 EnergyHandle::with_spawner(Box::new(spawner)),
@@ -855,6 +1062,222 @@ pub(crate) mod tests {
         fn compositor(&self, request: NiriRequest) -> Result<(), String> {
             queue_request(&self.compositor, request)
         }
+        fn timer(&self, at: Instant) -> io::Result<Worker> {
+            self.log.lock().expect("log").push(format!(
+                "timer +{}ms",
+                at.saturating_duration_since(self.base).as_millis()
+            ));
+            Worker::spawn("fake-timer", &new_flag(), || {})
+        }
+    }
+
+    /// A handle whose compositor queue is `queue`, and the instant its timers
+    /// count from.
+    fn with_compositor(queue: CompositorQueue) -> (EnergyHandle, Log, Instant) {
+        let log = Log::default();
+        let base = Instant::now();
+        let handle = EnergyHandle::with_spawner(Box::new(Fake {
+            log: Arc::clone(&log),
+            compositor: queue,
+            busy: Busy::default(),
+            release: Arc::new(AtomicBool::new(true)),
+            base,
+        }));
+        (handle, log, base)
+    }
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn the_veil_alarm_fires_by_itself_once_and_not_after_a_drop() {
+        let (sent, fired) = std::sync::mpsc::channel();
+        let at = Instant::now() + ms(40);
+        let worker = alarm(at, move || sent.send(Instant::now()).expect("sent")).expect("a thread");
+        let when = fired
+            .recv_timeout(Duration::from_secs(2))
+            .expect("it fired");
+        assert!(when >= at);
+        drop(worker);
+        let (sent, fired) = std::sync::mpsc::channel::<()>();
+        let worker = alarm(Instant::now() + ms(200), move || {
+            let _ = sent.send(());
+        })
+        .expect("a thread");
+        let started = Instant::now();
+        drop(worker);
+        assert!(started.elapsed() < ms(150), "the drop is quick");
+        assert!(
+            fired.recv_timeout(ms(300)).is_err(),
+            "a dropped alarm stays silent"
+        );
+    }
+
+    #[test]
+    fn power_off_waits_350ms_after_veil() {
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::PowerOff, t).expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert_eq!(said(&log), ["timer +600ms"], "nothing sent yet");
+        handle.veil_answered(true, t + ms(10));
+        assert_eq!(said(&log), ["timer +600ms", "timer +360ms"]);
+        handle.power_due(t + ms(359));
+        assert!(!said(&log).contains(&"logind power PowerOff".to_owned()));
+        // The timer, and nothing else, sends it.
+        handle.power_due(t + ms(360));
+        assert_eq!(said(&log)[2..], ["logind spawned", "logind power PowerOff"]);
+        // Once only.
+        handle.power_due(t + ms(900));
+        assert_eq!(said(&log).len(), 4);
+    }
+
+    #[test]
+    fn a_veil_that_never_answers_sends_the_power_request_at_the_cap() {
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::Reboot, t).expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        handle.power_due(t + ms(600));
+        assert_eq!(
+            said(&log),
+            ["timer +600ms", "logind spawned", "logind power Reboot"]
+        );
+    }
+
+    #[test]
+    fn stock_niri_does_not_wait() {
+        // The veil refused (a niri without it): the request goes at once.
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::PowerOff, t).expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        handle.veil_answered(false, t + ms(3));
+        assert_eq!(
+            said(&log),
+            ["timer +600ms", "logind spawned", "logind power PowerOff"]
+        );
+        // No compositor queue at all: no veil, no timer, at once.
+        let (bare, log, t) = with_compositor(None);
+        bare.power_at(PowerAction::Reboot, t).expect("asked");
+        assert_eq!(said(&log), ["logind spawned", "logind power Reboot"]);
+    }
+
+    #[test]
+    fn log_out_quits_after_the_veil() {
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::LogOut, t).expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert!(taken.try_recv().is_err(), "not yet");
+        handle.veil_answered(true, t + ms(5));
+        handle.power_due(t + ms(355));
+        // Under Melibea's veil niri's own prompt would sit unseen: the
+        // menu's danger card already asked, so the quit is not asked again.
+        assert_eq!(
+            taken.try_recv(),
+            Ok(NiriRequest::Quit {
+                skip_confirmation: true
+            })
+        );
+        assert_eq!(said(&log), ["timer +600ms", "timer +355ms"]);
+    }
+
+    #[test]
+    fn log_out_keeps_niris_prompt_unless_the_veil_was_handled() {
+        // A veil that never answered: niri asks, as today.
+        let (queue, taken) = sync_channel(4);
+        let (handle, _log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::LogOut, t).expect("asked");
+        handle.power_due(t + ms(600));
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert_eq!(
+            taken.try_recv(),
+            Ok(NiriRequest::Quit {
+                skip_confirmation: false
+            })
+        );
+        // Refused (a niri without the veil): as today.
+        let (queue, taken) = sync_channel(4);
+        let (handle, _log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::LogOut, t).expect("asked");
+        handle.veil_answered(false, t + ms(3));
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert_eq!(
+            taken.try_recv(),
+            Ok(NiriRequest::Quit {
+                skip_confirmation: false
+            })
+        );
+    }
+
+    #[test]
+    fn a_shell_that_stops_while_the_veil_fades_still_sends_the_request() {
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::PowerOff, t).expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        handle.stop();
+        assert!(
+            said(&log).contains(&"logind power PowerOff".to_owned()),
+            "{:?}",
+            said(&log)
+        );
+        let (queue, taken) = sync_channel(4);
+        let (handle, _log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::LogOut, t).expect("asked");
+        handle.stop();
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert_eq!(
+            taken.try_recv(),
+            Ok(NiriRequest::Quit {
+                skip_confirmation: false
+            })
+        );
+    }
+
+    #[test]
+    fn a_power_request_refused_after_the_veil_lifts_it() {
+        // logind denies it (polkit): the veil asked for it is lifted.
+        let (queue, taken) = sync_channel(4);
+        let (handle, _log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::PowerOff, t).expect("asked");
+        handle.power_due(t + ms(600));
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        handle.power_outcome(PowerAction::PowerOff, &Outcome::Failed("denied".to_owned()));
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilIn));
+        // Once only, and nothing for a request that went through.
+        handle.power_outcome(PowerAction::PowerOff, &Outcome::Failed("again".to_owned()));
+        assert!(taken.try_recv().is_err());
+        let (queue, taken) = sync_channel(4);
+        let (handle, _log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::Reboot, t).expect("asked");
+        handle.power_due(t + ms(600));
+        handle.power_outcome(PowerAction::Reboot, &Outcome::Done);
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert!(taken.try_recv().is_err(), "a reboot under way keeps it");
+        // A request sent at once (no veil) lifts nothing.
+        let (handle, _log, t) = with_compositor(None);
+        handle.power_at(PowerAction::Reboot, t).expect("asked");
+        handle.power_outcome(PowerAction::Reboot, &Outcome::Failed("denied".to_owned()));
+    }
+
+    #[test]
+    fn a_second_request_while_the_veil_fades_replaces_the_first() {
+        let (queue, taken) = sync_channel(4);
+        let (handle, log, t) = with_compositor(Some(queue));
+        handle.power_at(PowerAction::Reboot, t).expect("asked");
+        handle
+            .power_at(PowerAction::PowerOff, t + ms(50))
+            .expect("asked");
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        assert!(taken.try_recv().is_err(), "the veil is asked once");
+        handle.power_due(t + ms(600));
+        assert_eq!(
+            said(&log),
+            ["timer +600ms", "logind spawned", "logind power PowerOff"]
+        );
     }
 
     fn settings(duties: Duties, energy: Energy) -> Settings {
@@ -1166,10 +1589,18 @@ pub(crate) mod tests {
             compositor: Some(queue),
             busy: Busy::default(),
             release: Arc::new(AtomicBool::new(true)),
+            base: Instant::now(),
         }));
         handle.power(PowerAction::LogOut).expect("queued");
-        assert_eq!(taken.try_recv(), Ok(NiriRequest::Quit));
-        assert!(said(&log).is_empty());
+        assert_eq!(taken.try_recv(), Ok(NiriRequest::VeilOut));
+        handle.veil_answered(false, Instant::now());
+        assert_eq!(
+            taken.try_recv(),
+            Ok(NiriRequest::Quit {
+                skip_confirmation: false
+            })
+        );
+        assert!(!said(&log).iter().any(|line| line.starts_with("logind")));
         // Without a compositor the refusal is stated.
         let (bare, _log) = Fake::handle();
         assert!(bare.power(PowerAction::LogOut).is_err());
@@ -1251,12 +1682,17 @@ pub(crate) mod tests {
             joined
         }
 
-        /// How many suspends the policy asked for in answer to `event`.
+        /// How many suspends the policy asked for in answer to `event`. The
+        /// compositor has no veil (today): a `VeilOut` is refused at once.
         fn lock(&mut self, event: LockEvent) -> usize {
-            self.policy
-                .handle(self.now, event)
+            use celestina_shell::lock::Action;
+            let mut actions = self.policy.handle(self.now, event);
+            if actions.contains(&Action::VeilOut) {
+                actions.extend(self.policy.handle(self.now, LockEvent::VeilAnswered(false)));
+            }
+            actions
                 .iter()
-                .filter(|action| matches!(action, celestina_shell::lock::Action::Suspend(_)))
+                .filter(|action| matches!(action, Action::Suspend(_)))
                 .count()
         }
 

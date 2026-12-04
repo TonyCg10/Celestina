@@ -13,6 +13,7 @@
 
 use std::{
     cell::{OnceCell, RefCell},
+    collections::BTreeSet,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -883,6 +884,8 @@ pub struct App {
     /// Why the run stopped on a failure, for the binary to report.
     fatal: Rc<OnceCell<String>>,
     refusal_logged: bool,
+    /// When to tell Melibea the bar is up (CEL-D-040).
+    veil_in: VeilInGate,
     metrics: bool,
     /// The tray host's command queue, set once the host runs.
     tray: Rc<OnceCell<TrayProvider>>,
@@ -1018,6 +1021,7 @@ impl App {
             tile_sizes: TileSizes::default(),
             fatal,
             refusal_logged: false,
+            veil_in: VeilInGate::default(),
             metrics,
             tray: Rc::new(OnceCell::new()),
             tray_items: TrayList::default(),
@@ -3478,6 +3482,29 @@ impl App {
         self.tray_menus_held = after;
     }
 
+    /// The bar drew on the output of `surface`: once it has on every output,
+    /// Melibea is told (`VeilIn`); a refused request is tried again on a
+    /// later frame, a bounded number of times.
+    fn bar_drawn(&mut self, surface: SurfaceId) {
+        let Some(output) = self.islands.output_of(surface) else {
+            return;
+        };
+        let outputs: Vec<OutputId> = self.outputs.iter().map(|info| info.id).collect();
+        if !self.veil_in.island_drawn(output, &outputs) {
+            return;
+        }
+        let queued = self
+            .niri
+            .get()
+            .is_some_and(|niri| niri.request(NiriRequest::VeilIn).is_ok());
+        if queued {
+            tracing::info!("the bar is on every output: Melibea's veil may lift");
+        } else {
+            tracing::debug!("VeilIn was not queued; a later frame tries again");
+            self.veil_in.refused();
+        }
+    }
+
     fn request(&mut self, request: NiriRequest) {
         let Some(niri) = self.niri.get() else {
             tracing::debug!(?request, "no niri provider: the request is dropped");
@@ -4768,6 +4795,9 @@ impl Shell for App {
             self.appearance.reduced_motion,
         );
         drop(painter);
+        if self.veil_in.waiting() {
+            self.bar_drawn(cx.surface);
+        }
         if self.islands.ask_height(cx.surface, cx.now, &mut cx.ctl) {
             // The catcher starts under the new height.
             self.post(Message::SyncCatchers);
@@ -5064,7 +5094,32 @@ impl Shell for App {
                     .message(event, &mut self.settings, ctl, self.painter.as_ref());
             }
             Message::ShellSettings(read) => self.shell_settings_read(*read, ctl),
-            Message::Energy(event) => event.log(),
+            Message::Energy(event) => {
+                event.log();
+                if let energy::EnergyEvent::Logind(energy::logind::LogindEvent::Power(
+                    action,
+                    outcome,
+                )) = &event
+                {
+                    if let Some(handle) = self.energy.get() {
+                        handle.power_outcome(*action, outcome);
+                    }
+                }
+            }
+            Message::VeilAnswered(handled) => {
+                // One veil for the session: whoever waits for it hears it.
+                if let Some(lock) = self.lock.get() {
+                    lock.veil_answered(handled);
+                }
+                if let Some(energy) = self.energy.get() {
+                    energy.veil_answered(handled, Instant::now());
+                }
+            }
+            Message::PowerDue => {
+                if let Some(energy) = self.energy.get() {
+                    energy.power_due(Instant::now());
+                }
+            }
             Message::PolkitApply => self.polkit_apply(ctl),
             Message::Polkit(event) => {
                 event.log();
@@ -5281,6 +5336,52 @@ pub(crate) fn drop_all_shots(
     islands.drop_window_shots(now)
 }
 
+/// When the shell tells Melibea it is ready (CEL-D-040): once per shell
+/// start, the first time the bar has drawn a frame on every output known
+/// then. Melibea holds its start-up veil until it hears `VeilIn`, or for at
+/// most 3 s after its outputs are ready; a niri without the veil ignores it.
+#[derive(Debug, Default)]
+struct VeilInGate {
+    sent: bool,
+    /// Requests the queue refused so far.
+    refusals: u8,
+    drawn: BTreeSet<OutputId>,
+}
+
+/// How many times a refused `VeilIn` is tried, on the next bar frames.
+const VEIL_IN_TRIES: u8 = 3;
+
+impl VeilInGate {
+    /// Whether frames still count: nothing sent yet (cheap, every frame).
+    fn waiting(&self) -> bool {
+        !self.sent
+    }
+
+    /// The bar drew a frame on `output`, with `outputs` the outputs known
+    /// now; whether to send `VeilIn` now.
+    fn island_drawn(&mut self, output: OutputId, outputs: &[OutputId]) -> bool {
+        if self.sent {
+            return false;
+        }
+        self.drawn.insert(output);
+        let everywhere =
+            !outputs.is_empty() && outputs.iter().all(|output| self.drawn.contains(output));
+        if everywhere {
+            self.sent = true;
+        }
+        everywhere
+    }
+
+    /// The request was not queued: the next frame tries again, up to
+    /// [`VEIL_IN_TRIES`] in all; after that Melibea's own 3 s cap lifts it.
+    fn refused(&mut self) {
+        self.refusals = self.refusals.saturating_add(1);
+        if self.refusals < VEIL_IN_TRIES {
+            self.sent = false;
+        }
+    }
+}
+
 /// Lets a window-shot timer go off the loop's thread (its join is bounded,
 /// but the loop never waits on one).
 fn reap_shot_timer(timer: crate::providers::Worker) {
@@ -5310,6 +5411,49 @@ impl Drop for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn veil_in_once_after_bar_presented() {
+        let (a, b) = (OutputId(1), OutputId(2));
+        let mut gate = VeilInGate::default();
+        // No output known yet: nothing to wait for, nothing said.
+        assert!(!gate.island_drawn(a, &[]));
+        assert!(!gate.island_drawn(a, &[a, b]), "the bar is not on b yet");
+        assert!(!gate.island_drawn(a, &[a, b]));
+        assert!(gate.island_drawn(b, &[a, b]), "on every output: say it");
+        // Once per shell start: later frames and outputs say nothing.
+        assert!(!gate.island_drawn(b, &[a, b]));
+        assert!(!gate.island_drawn(OutputId(3), &[a, b, OutputId(3)]));
+    }
+
+    #[test]
+    fn a_refused_veil_in_is_tried_again_a_bounded_number_of_times() {
+        let a = OutputId(1);
+        let mut gate = VeilInGate::default();
+        assert!(gate.waiting());
+        assert!(gate.island_drawn(a, &[a]));
+        assert!(!gate.waiting());
+        for _ in 0..2 {
+            gate.refused();
+            assert!(gate.waiting());
+            assert!(gate.island_drawn(a, &[a]), "the next frame tries again");
+        }
+        gate.refused();
+        assert!(
+            !gate.waiting(),
+            "three tries; Melibea's own cap does the rest"
+        );
+        assert!(!gate.island_drawn(a, &[a]));
+    }
+
+    #[test]
+    fn veil_in_counts_only_the_outputs_still_there() {
+        let (a, b) = (OutputId(1), OutputId(2));
+        let mut gate = VeilInGate::default();
+        assert!(!gate.island_drawn(a, &[a, b]));
+        // b went away before its bar was drawn.
+        assert!(gate.island_drawn(a, &[a]));
+    }
 
     #[test]
     fn only_hidden_apps_among_the_arrivals_peek() {
