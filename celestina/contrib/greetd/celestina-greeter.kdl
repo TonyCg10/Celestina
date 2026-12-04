@@ -15,7 +15,9 @@
 // The `output` blocks (mode, scale, position) are the author's monitor layout
 // and are not kept in the repository. `install.sh` prints the `awk` line that
 // appends them from `~/.config/niri/config.kdl` after this file is installed
-// to /etc/greetd/celestina-greeter.kdl.
+// to /etc/greetd/celestina-greeter.kdl, with `focus-at-startup` added to the
+// output the greeter puts its card on: niri starts with it focused and the
+// pointer on it, so the card has the keyboard before any click.
 
 binds {
 }
@@ -41,6 +43,9 @@ input {
         // Empty: niri takes the system keymap, as the author's session does.
         xkb {
         }
+        // The keypad types digits, as in the author's session: a password
+        // with digits can be typed on it.
+        numlock
     }
 }
 

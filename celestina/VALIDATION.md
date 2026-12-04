@@ -3245,3 +3245,24 @@ None has been run and none is closed by an agent.
   bar popping in afterwards
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-041 — The greeter takes the keyboard at once, NumLock on
+
+- **Status:** pending
+- **Related implementation:** CEL-I-041 (`focus-at-startup` on the greeter's
+  output, NumLock in the greeter's profile, niri's output to the journal,
+  the greetd drop-in after plymouth)
+- **Requires:** the author's reinstall of the profile (with the new `awk`
+  line) and of the wrapper from `celestina/contrib/greetd/install.sh`, steps
+  2 and 4, and step 8 if the drop-in is not there yet
+- **Procedure:** (1) Reboot from the shell's session menu (a cold start of
+  greetd). (2) At the greeter, without touching the mouse, type the password
+  with some digits on the keypad, then Enter. (3) Lock the session and
+  unlock it typing the digits on the keypad. (4) `journalctl -b -t
+  celestina-greeter` shows niri's log of the boot
+- **Pass condition:** (1) the greeter shows after a cold boot, the pointer on
+  the monitor with the card. (2) the dots appear as you type, with no click
+  first, keypad digits included, and the session starts. (3) the lock takes
+  the keypad's digits. (4) the log is there and VT 1 showed no text
+- **Result:** not run
+- **Evidence:** none

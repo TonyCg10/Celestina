@@ -1294,6 +1294,24 @@ mod tests {
         assert_eq!(started(&rig.press(KEY_KP_ENTER, None)).len(), 1);
     }
 
+    /// With NumLock on, the keypad's digits (`KP_0`..`KP_9`, 0xffb0..0xffb9)
+    /// carry the digit as their text and type it; with it off they carry no
+    /// text (`KP_End` and the like) and type nothing.
+    #[test]
+    fn keypad_digits_type_with_numlock_and_nothing_without() {
+        let mut rig = Rig::locked();
+        for digit in 0..10u8 {
+            let text = char::from(b'0' + digit).to_string();
+            rig.press(0xffb0 + u32::from(digit), Some(&text));
+        }
+        rig.press(0xff9c, None); // KP_End: the keypad's 1 without NumLock
+        assert_eq!(rig.scene().field_chars, 10);
+        assert_eq!(
+            started(&rig.press(KEY_KP_ENTER, None)),
+            vec![(1, b"0123456789".to_vec())]
+        );
+    }
+
     #[test]
     fn t_m6_fade_after_the_token_delay_a_key_or_motion_restores_and_the_field_survives() {
         let mut rig = Rig::locked();

@@ -350,6 +350,34 @@ fn enter_on_the_field_submits_and_escape_clears() {
     assert_eq!(sent(&rig.key(XKB_KEY_KP_ENTER, Some("\r"))), ["create"]);
 }
 
+/// With NumLock on (the greeter's niri profile turns it on), the keypad's
+/// digits (`KP_0`..`KP_9`, 0xffb0..0xffb9) carry the digit as their text and
+/// reach greetd as the password; with it off they carry no text and type
+/// nothing.
+#[test]
+fn keypad_digits_type_with_numlock_and_nothing_without() {
+    let mut rig = Rig::plain();
+    for digit in 0..10u8 {
+        let text = char::from(b'0' + digit).to_string();
+        let _ = rig.key(0xffb0 + u32::from(digit), Some(&text));
+    }
+    let _ = rig.key(0xff9c, None); // KP_End: the keypad's 1 without NumLock
+    assert_eq!(sent(&rig.key(XKB_KEY_KP_ENTER, Some("\r"))), ["create"]);
+    let effects = rig.greetd(secret_prompt());
+    let frame = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Greetd(Command::Secret(frame)) => Some(frame.as_slice()),
+            _ => None,
+        })
+        .expect("the secret reaches greetd");
+    assert!(
+        frame.ends_with(b"\"response\":\"0123456789\"}"),
+        "{}",
+        String::from_utf8_lossy(frame)
+    );
+}
+
 // ---- the whole flow, as the effects the app carries out ----
 
 #[test]

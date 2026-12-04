@@ -44,10 +44,18 @@ fonts=/usr/local/share/celestina/fonts
 icons=/usr/local/share/celestina/icons
 state=/var/lib/celestina-greeter
 
-# One line, no single quote: it is printed between single quotes. It copies
-# every top-level `output "..." { ... }` block of the niri config, nested
-# braces and all, and nothing else.
-awk_program='/^[ \t]*output[ \t]+"/ && !inb { inb = 1; depth = 0; seen = 0 } inb { l = $0; sub(/\/\/.*/, "", l); o = gsub(/[{]/, "{", l); c = gsub(/[}]/, "}", l); print; depth += o - c; if (o > 0) { seen = 1 } if (seen && depth <= 0) { inb = 0 } }'
+# One line, no single quote: it is printed between single quotes. It reads
+# the niri config twice. The first pass measures every top-level
+# `output "..." { ... }` block by the pixels of its `mode` and notes whether
+# one already says `focus-at-startup`. The second copies those blocks, nested
+# braces and all, and nothing else, and, unless one already says it, adds
+# `focus-at-startup;` after the opening brace of the largest (ties to the name
+# that sorts first): the output the greeter puts its card on (greeter design
+# section 5.2), so niri starts with that output focused and the pointer on it,
+# and the card has the keyboard before any click. A block without a `mode`
+# counts as no pixels; with none measured, no block gets it. It matches the
+# greeter only when every connected output has its `mode` written.
+awk_program='FNR == 1 { pass++; inb = 0; n = 0; if (pass == 2 && !has) { for (i = 1; i <= blocks; i++) { if (px[i] > 0 && (px[i] > bpx || (px[i] == bpx && nm[i] < bnm))) { best = i; bpx = px[i]; bnm = nm[i] } } } } /^[ \t]*output[ \t]+"/ && !inb { inb = 1; depth = 0; seen = 0; n++; if (pass == 1) { blocks = n; s = $0; sub(/^[ \t]*output[ \t]+"/, "", s); sub(/".*/, "", s); nm[n] = s } } inb { l = $0; sub(/\/\/.*/, "", l); o = gsub(/[{]/, "{", l); c = gsub(/[}]/, "}", l); if (pass == 1) { if (match(l, /(^|[ \t;{])mode[ \t]+(custom=[a-z]+[ \t]+)?"[0-9]+x[0-9]+/)) { m = substr(l, RSTART, RLENGTH); sub(/.*"/, "", m); split(m, wh, "x"); px[n] = wh[1] * wh[2] } if (l ~ /(^|[ \t;{])focus-at-startup/) { has = 1 } } else { if (n == best && o > 0 && !seen) { sub(/[{]/, "{ focus-at-startup;") } print } depth += o - c; if (o > 0) { seen = 1 } if (seen && depth <= 0) { inb = 0 } }'
 
 say() {
     printf '%s\n' "$1"
@@ -70,10 +78,11 @@ for icon in arrow-right circle-alert moon power rotate-ccw; do
     say "sudo install -m 0644 -o root -g root '$style/icons/$icon.svg' $icons/$icon.svg"
 done
 say ""
-say "# 4. The compositor profile, then your output blocks appended to it, then a parse check."
+say "# 4. The compositor profile, then your output blocks appended to it (the largest output"
+say "#    gets focus-at-startup), then a parse check."
 say "sudo install -d -m 0755 -o root -g root /etc/greetd"
 say "sudo install -m 0644 -o root -g root '$contrib/celestina-greeter.kdl' $profile"
-printf "awk '%s' '%s' | sudo tee -a %s >/dev/null\n" "$awk_program" "$niri_config" "$profile"
+printf "awk '%s' '%s' '%s' | sudo tee -a %s >/dev/null\n" "$awk_program" "$niri_config" "$niri_config" "$profile"
 say "niri validate -c $profile"
 say ""
 say "# 5. The greeter's state directory and the backdrop directory the shell writes."
@@ -98,3 +107,10 @@ say "#      command = \"noctalia-greeter-session\""
 say "sudoedit /etc/greetd/config.toml"
 say "sudo systemctl restart greetd"
 say "# noctalia-greeter-git stays installed until you remove it."
+say ""
+say "# 8. Once: greetd waits for plymouth to let go of the screen. Without it, on a cold boot"
+say "#    greetd can start while plymouth still holds the display, and the greeter's niri"
+say "#    fails to take it (EBUSY) and shows nothing. Takes effect at the next boot."
+say "sudo install -d -m 0755 -o root -g root /etc/systemd/system/greetd.service.d"
+say "printf '[Unit]\\nAfter=plymouth-quit.service\\n' | sudo tee /etc/systemd/system/greetd.service.d/after-plymouth.conf >/dev/null"
+say "sudo systemctl daemon-reload"

@@ -632,7 +632,7 @@ directory it logs once and the screen shows a dark gradient. Nothing in the repo
 prints the commands: it runs nothing and needs no root. Build first
 (`cargo build --release --locked -p celestina-greeter` in `celestina/`, or the
 production entries), read the output, and run the lines yourself. From the
-canonical checkout it prints this (as of 2026-12-02; the lines are the real
+canonical checkout it prints this (as of 2026-12-04; the lines are the real
 output, the checkout path is the canonical one):
 
 ```sh
@@ -655,10 +655,11 @@ sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-styl
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/power.svg' /usr/local/share/celestina/icons/power.svg
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/rotate-ccw.svg' /usr/local/share/celestina/icons/rotate-ccw.svg
 
-# 4. The compositor profile, then your output blocks appended to it, then a parse check.
+# 4. The compositor profile, then your output blocks appended to it (the largest output
+#    gets focus-at-startup), then a parse check.
 sudo install -d -m 0755 -o root -g root /etc/greetd
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter.kdl' /etc/greetd/celestina-greeter.kdl
-awk '/^[ \t]*output[ \t]+"/ && !inb { inb = 1; depth = 0; seen = 0 } inb { l = $0; sub(/\/\/.*/, "", l); o = gsub(/[{]/, "{", l); c = gsub(/[}]/, "}", l); print; depth += o - c; if (o > 0) { seen = 1 } if (seen && depth <= 0) { inb = 0 } }' '/home/toni/.config/niri/config.kdl' | sudo tee -a /etc/greetd/celestina-greeter.kdl >/dev/null
+awk 'FNR == 1 { pass++; inb = 0; n = 0; if (pass == 2 && !has) { for (i = 1; i <= blocks; i++) { if (px[i] > 0 && (px[i] > bpx || (px[i] == bpx && nm[i] < bnm))) { best = i; bpx = px[i]; bnm = nm[i] } } } } /^[ \t]*output[ \t]+"/ && !inb { inb = 1; depth = 0; seen = 0; n++; if (pass == 1) { blocks = n; s = $0; sub(/^[ \t]*output[ \t]+"/, "", s); sub(/".*/, "", s); nm[n] = s } } inb { l = $0; sub(/\/\/.*/, "", l); o = gsub(/[{]/, "{", l); c = gsub(/[}]/, "}", l); if (pass == 1) { if (match(l, /(^|[ \t;{])mode[ \t]+(custom=[a-z]+[ \t]+)?"[0-9]+x[0-9]+/)) { m = substr(l, RSTART, RLENGTH); sub(/.*"/, "", m); split(m, wh, "x"); px[n] = wh[1] * wh[2] } if (l ~ /(^|[ \t;{])focus-at-startup/) { has = 1 } } else { if (n == best && o > 0 && !seen) { sub(/[{]/, "{ focus-at-startup;") } print } depth += o - c; if (o > 0) { seen = 1 } if (seen && depth <= 0) { inb = 0 } }' '/home/toni/.config/niri/config.kdl' '/home/toni/.config/niri/config.kdl' | sudo tee -a /etc/greetd/celestina-greeter.kdl >/dev/null
 niri validate -c /etc/greetd/celestina-greeter.kdl
 
 # 5. The greeter's state directory and the backdrop directory the shell writes.
@@ -683,10 +684,20 @@ sudo systemctl restart greetd
 sudoedit /etc/greetd/config.toml
 sudo systemctl restart greetd
 # noctalia-greeter-git stays installed until you remove it.
+
+# 8. Once: greetd waits for plymouth to let go of the screen. Without it, on a cold boot
+#    greetd can start while plymouth still holds the display, and the greeter's niri
+#    fails to take it (EBUSY) and shows nothing. Takes effect at the next boot.
+sudo install -d -m 0755 -o root -g root /etc/systemd/system/greetd.service.d
+printf '[Unit]\nAfter=plymouth-quit.service\n' | sudo tee /etc/systemd/system/greetd.service.d/after-plymouth.conf >/dev/null
+sudo systemctl daemon-reload
 ```
 
 Step 6 is the switch: it restarts greetd, which ends the graphical session, so
-close your work first. Step 7 is the way back to Noctalia.
+close your work first. Step 7 is the way back to Noctalia. Step 8 is needed
+once, for cold boots: it makes greetd wait for plymouth to let go of the
+screen. The greeter's niri and the greeter log to the journal
+(`journalctl -t celestina-greeter`), not to VT 1.
 
 ### If the greeter does not let you in
 

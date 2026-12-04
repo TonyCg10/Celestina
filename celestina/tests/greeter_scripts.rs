@@ -79,6 +79,8 @@ fn run_wrapper(dir: &Path, wrapper: &Wrapper) -> (Output, Vec<String>) {
         .env("LOG", &log)
         .env("NIRI", wrapper.niri)
         .env("AGREETY", wrapper.agreety)
+        // Absent unless the test wrote a stub there: niri starts without it.
+        .env("SYSTEMD_CAT", dir.join("systemd-cat"))
         .env("STUB_VALIDATE", wrapper.validate_exit.to_string());
     if let Some(profile) = wrapper.profile {
         command.arg(profile);
@@ -112,6 +114,34 @@ fn the_wrapper_starts_niri_when_the_profile_validates() {
         [
             "niri validate -c /somewhere/profile.kdl",
             "niri -c /somewhere/profile.kdl"
+        ]
+    );
+}
+
+#[test]
+fn the_wrapper_sends_niri_to_the_journal_when_systemd_cat_is_there() {
+    let dir = scratch("journal");
+    let niri = recording_stub(&dir, "niri");
+    let agreety = recording_stub(&dir, "agreety");
+    let _ = recording_stub(&dir, "systemd-cat");
+    let (output, log) = run_wrapper(
+        &dir,
+        &Wrapper {
+            niri: &niri,
+            agreety: &agreety,
+            validate_exit: 0,
+            profile: Some("/somewhere/profile.kdl"),
+        },
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        log,
+        [
+            "niri validate -c /somewhere/profile.kdl".to_owned(),
+            format!(
+                "systemd-cat -t celestina-greeter {} -c /somewhere/profile.kdl",
+                niri.display()
+            ),
         ]
     );
 }
@@ -385,11 +415,17 @@ fn the_wrapper_text_is_strict_posix_sh() {
             .any(|l| *l == "fi" || l.starts_with("else")),
         "the exec is inside the validating branch"
     );
-    // Nothing runs niri but the validation and that exec; nothing but the
-    // wrapper's two exec lines starts a program.
+    // The journal's exec sits in the same branch, right before niri's own.
+    assert_eq!(
+        code[exec_niri[0] - 1],
+        "[ -x \"$SYSTEMD_CAT\" ] && exec \"$SYSTEMD_CAT\" -t celestina-greeter \"$NIRI\" -c \"$profile\""
+    );
+    assert!(guard < exec_niri[0] - 1);
+    // Nothing runs niri but the validation and those two execs; nothing but
+    // the wrapper's exec lines starts a program.
     assert_eq!(
         code.iter().filter(|l| l.contains("$NIRI")).count(),
-        2,
+        3,
         "{code:?}"
     );
     assert_eq!(
@@ -433,6 +469,7 @@ fn the_profile_has_no_bind_and_spawns_only_the_greeter() {
         "animations {",
         "background-color \"#050608\"",
         "xkb {",
+        "numlock",
     ] {
         assert!(code.iter().any(|l| l == line), "{line}");
     }
@@ -709,28 +746,15 @@ fn install_sh_takes_the_release_directory_and_the_niri_config() {
     assert!(stdout(&output).is_empty());
 }
 
-/// The `awk` line the script prints copies the `output` blocks of a niri
-/// config, nested braces included, and nothing else. Run for real against a
-/// fixture (with the pipe to `sudo tee` cut off: nothing is written).
-#[test]
-fn the_printed_awk_line_copies_only_the_output_blocks() {
-    let dir = scratch("awk");
-    let config = dir.join("config.kdl");
-    fs::write(
-        &config,
-        "// the author's config\n\
-         input {\n    keyboard { xkb { layout \"es\" } }\n}\n\
-         output \"HDMI-A-1\" {\n    mode \"1920x1080@74.97\"\n    scale 1\n    // a comment with a brace {\n    hot-corners {\n        off\n    }\n    position x=0 y=120\n}\n\
-         layout {\n    gaps 8\n}\n\
-         /-output \"OLD\" {\n    scale 2\n}\n\
-         output \"DP-1\" { scale 1.5; }\n\
-         binds {\n    Mod+T { spawn \"kitty\"; }\n}\n\
-         output \"DP-2\"\n{\n    scale 1\n}\n",
-    )
-    .expect("write the fixture");
+/// Runs the `awk` line install.sh prints for `config` (with the pipe to
+/// `sudo tee` cut off: nothing is written) and returns what it prints.
+fn run_awk_line(test: &str, config: &str) -> String {
+    let dir = scratch(test);
+    let path = dir.join("config.kdl");
+    fs::write(&path, config).expect("write the fixture");
     let (output, record) = run_install(
-        "awk-line",
-        &["/opt/release", &config.to_string_lossy()],
+        &format!("{test}-install"),
+        &["/opt/release", &path.to_string_lossy()],
         Some("tester"),
     );
     assert_eq!(record, "");
@@ -750,12 +774,78 @@ fn the_printed_awk_line_copies_only_the_output_blocks() {
         .output()
         .expect("run the awk line");
     assert!(ran.status.success(), "{ran:?}");
+    String::from_utf8(ran.stdout).expect("utf-8")
+}
+
+/// The `awk` line the script prints copies the `output` blocks of a niri
+/// config, nested braces included, and nothing else; the one block with a
+/// `mode` gets `focus-at-startup`.
+#[test]
+fn the_printed_awk_line_copies_only_the_output_blocks() {
+    let printed = run_awk_line(
+        "awk",
+        "// the author's config\n\
+         input {\n    keyboard { xkb { layout \"es\" } }\n}\n\
+         output \"HDMI-A-1\" {\n    mode \"1920x1080@74.97\"\n    scale 1\n    // a comment with a brace {\n    hot-corners {\n        off\n    }\n    position x=0 y=120\n}\n\
+         layout {\n    gaps 8\n}\n\
+         /-output \"OLD\" {\n    mode \"7680x4320\"\n}\n\
+         output \"DP-1\" { scale 1.5; }\n\
+         binds {\n    Mod+T { spawn \"kitty\"; }\n}\n\
+         output \"DP-2\"\n{\n    scale 1\n}\n",
+    );
     assert_eq!(
-        String::from_utf8(ran.stdout).expect("utf-8"),
-        "output \"HDMI-A-1\" {\n    mode \"1920x1080@74.97\"\n    scale 1\n    // a comment with a brace {\n    hot-corners {\n        off\n    }\n    position x=0 y=120\n}\n\
+        printed,
+        "output \"HDMI-A-1\" { focus-at-startup;\n    mode \"1920x1080@74.97\"\n    scale 1\n    // a comment with a brace {\n    hot-corners {\n        off\n    }\n    position x=0 y=120\n}\n\
          output \"DP-1\" { scale 1.5; }\n\
          output \"DP-2\"\n{\n    scale 1\n}\n"
     );
+}
+
+/// `focus-at-startup` goes to the output the greeter puts its card on: the
+/// most pixels of its `mode` (the greeter counts logical size times the
+/// square of the scale, the same number), ties to the name that sorts first;
+/// none when a block already says it.
+#[test]
+fn the_printed_awk_line_focuses_the_largest_output() {
+    // The author's layout: DP-1 is 4K at scale 1.5, the others 1080p.
+    let author = "output \"HDMI-A-1\" {\n    mode \"1920x1080@74.973\"\n    scale 1\n}\n\
+                  output \"DP-1\" {\n    mode \"3840x2160@165.058\"\n    scale 1.5\n}\n\
+                  output \"DP-2\" {\n    mode \"1920x1080@119.982\"\n    scale 1\n}\n";
+    assert_eq!(
+        run_awk_line("awk-author", author),
+        author.replace(
+            "output \"DP-1\" {\n",
+            "output \"DP-1\" { focus-at-startup;\n"
+        )
+    );
+    // A tie goes to the name that sorts first, whatever the order; a
+    // one-line block and a brace on its own line take it as well.
+    let tie = "output \"DP-2\" { mode \"2560x1440\"; }\n\
+               output \"DP-1\"\n{\n    mode \"2560x1440@60\"\n}\n";
+    assert_eq!(
+        run_awk_line("awk-tie", tie),
+        "output \"DP-2\" { mode \"2560x1440\"; }\n\
+         output \"DP-1\"\n{ focus-at-startup;\n    mode \"2560x1440@60\"\n}\n"
+    );
+    let one_line =
+        "output \"DP-3\" { mode \"800x600\"; }\noutput \"DP-4\" { mode \"1024x768\"; scale 1; }\n";
+    assert_eq!(
+        run_awk_line("awk-one-line", one_line),
+        "output \"DP-3\" { mode \"800x600\"; }\noutput \"DP-4\" { focus-at-startup; mode \"1024x768\"; scale 1; }\n"
+    );
+    // A custom mode counts too.
+    let custom = "output \"A\" { mode \"1920x1080\"; }\noutput \"B\" { mode custom=true \"3840x2160@60\"; }\n";
+    assert_eq!(
+        run_awk_line("awk-custom", custom),
+        custom.replace("\"B\" {", "\"B\" { focus-at-startup;")
+    );
+    // The config already chose: it is copied as it is.
+    let chosen = "output \"DP-1\" {\n    mode \"3840x2160\"\n}\n\
+                  output \"HDMI-A-1\" {\n    mode \"1920x1080\"\n    focus-at-startup\n}\n";
+    assert_eq!(run_awk_line("awk-chosen", chosen), chosen);
+    // No mode anywhere: nothing measured, nothing added.
+    let unmeasured = "output \"DP-1\" {\n    scale 2\n}\n";
+    assert_eq!(run_awk_line("awk-unmeasured", unmeasured), unmeasured);
 }
 
 // --- The rehearsal (greeter design section 7 and section 6 item 10) ---

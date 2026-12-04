@@ -1,0 +1,35 @@
+# CEL-I-041 exact change inventory
+
+Base revision	8ec2c940d461aa2e61b78eeb2d2551d51a5323b0
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/greetd/celestina-greeter-session
+Pathspec	celestina/contrib/greetd/celestina-greeter.kdl
+Pathspec	celestina/contrib/greetd/install.sh
+Pathspec	celestina/crates/celestina-greeter/src/app/login/tests.rs
+Pathspec	celestina/crates/celestina-lock/src/machine.rs
+Pathspec	celestina/docs/evidence/2026-12-04-cel-i-041-greeter-focus-numlock.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-041.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/greeter_scripts.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	859ae6f9ea967be213b6ce5ffb3a8c9be959a2250816ec2c0967d29156953c57	celestina/Cargo.lock
+1	1	a03f210de6a80ece48ae1c645e5e149b5be080c0ca88874aebe7a645c5a06989	celestina/Cargo.toml
+15	4	f1b6cb956a7b936c6c4fa4c3a6a72dc07272092bf7b50531db9a1c2f09c62f5f	celestina/README.md
+21	0	4727572485984c9fc9f0daf6f78fcb52e08526368251d6ca5567bb209a989f86	celestina/VALIDATION.md
+10	3	c7f1f04d78a329559e11136e172a3cc592d415fd8e7b84dc26be11adf354bd78	celestina/contrib/greetd/celestina-greeter-session
+6	1	aec6203be8c51ff619e385812900193d3d64bc963447ccec6b757709f301d235	celestina/contrib/greetd/celestina-greeter.kdl
+22	6	69243be19eeacb6ebc83530f6307189da32d56e413b1276bb820fb9cde8e4e96	celestina/contrib/greetd/install.sh
+28	0	ccb40428ccd7284625681f25676b18955cde35de5f5963a222863187101c83ef	celestina/crates/celestina-greeter/src/app/login/tests.rs
+18	0	657d410d9c180db1a8cbee32942d02d489b2edd9d3a7b4d2ff440888ad60e569	celestina/crates/celestina-lock/src/machine.rs
+43	0	8116e002353123bc7e5179a6d84bfd0a0becd33d642bfc07147fe627b6005772	celestina/docs/evidence/2026-12-04-cel-i-041-greeter-focus-numlock.md
+35	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-041.numstat.tsv
+1	0	0d970ad8b468780b478a5805a71374473c86a653d5c9506e61e85eaad8194376	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+116	26	894cc9bb9bfcd23281f2743b0c880ecc70945109887bf8420940843195a62169	celestina/tests/greeter_scripts.rs
+1	0	26ce9a88e3f3e1a413484ee90ad16c14a8b66c91951430f45bdaf9a0f6f3f891	docs/version-history.tsv

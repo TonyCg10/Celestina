@@ -11,8 +11,13 @@
 # the `exec` fails and the script ends non-zero: greetd shows its own failure
 # and nothing runs with a default config.
 #
-# `NIRI` and `AGREETY` default to the absolute paths because greetd's PATH is
-# not promised; the script test overrides them with stubs.
+# niri's output goes to the journal (`journalctl -t celestina-greeter`), not
+# to the VT, where greetd points the session's: through `systemd-cat` when it
+# is there, otherwise nowhere. The greeter writes its own log through niri's,
+# so it lands there too.
+#
+# `NIRI`, `AGREETY` and `SYSTEMD_CAT` default to the absolute paths because
+# greetd's PATH is not promised; the script test overrides them with stubs.
 #
 # Usage: celestina-greeter-session [PROFILE]
 set -eu
@@ -20,9 +25,11 @@ set -eu
 profile=${1:-/etc/greetd/celestina-greeter.kdl}
 NIRI=${NIRI:-/usr/bin/niri}
 AGREETY=${AGREETY:-/usr/bin/agreety}
+SYSTEMD_CAT=${SYSTEMD_CAT:-/usr/bin/systemd-cat}
 
 if "$NIRI" validate -c "$profile" >/dev/null 2>&1; then
-    exec "$NIRI" -c "$profile"
+    [ -x "$SYSTEMD_CAT" ] && exec "$SYSTEMD_CAT" -t celestina-greeter "$NIRI" -c "$profile"
+    exec "$NIRI" -c "$profile" >/dev/null 2>&1
 fi
 
 exec "$AGREETY" --cmd niri-session
