@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use celestina_greetd::machine::{Action, Config, Input, Machine, Phase, Power, PowerCan, Scene};
 use celestina_greetd::sessions::Session;
 use celestina_greetd::users::Account;
-use celestina_ui::{Secret, SecretField, SecretKey};
+use celestina_ui::{Secret, SecretField, SecretFieldState, SecretKey};
 use celestina_wayland::{InputEvent, OutputId};
 
 use super::outputs::{Change, Outputs, Screen};
@@ -88,11 +88,11 @@ impl std::fmt::Debug for Effect {
 }
 
 /// What a frame is drawn from, so two of them tell whether anything a person
-/// sees changed. No secret is in it: the field is one bit.
+/// sees changed. No secret is in it: the field is its dot count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub scene: Scene,
-    pub field_has_text: bool,
+    pub field: SecretFieldState,
     pub focus: Option<Hit>,
     pub primary: Option<OutputId>,
 }
@@ -203,6 +203,12 @@ impl Login {
         !self.secret.is_empty()
     }
 
+    /// What the field shows: empty, or one dot per character up to the cap.
+    #[must_use]
+    pub fn field_state(&self) -> SecretFieldState {
+        SecretFieldState::of(&self.secret)
+    }
+
     /// The control with the focus ring.
     #[must_use]
     pub fn focus(&self) -> Option<Hit> {
@@ -226,7 +232,7 @@ impl Login {
     pub fn shown(&self, now: Instant) -> Shown {
         Shown {
             scene: self.scene(now),
-            field_has_text: self.field_has_text(),
+            field: self.field_state(),
             focus: self.focus,
             primary: self.primary(),
         }
@@ -247,7 +253,7 @@ impl Login {
             sessions: &self.sessions,
             can: self.can,
             clock,
-            field_has_text: self.field_has_text(),
+            field: self.field_state(),
             focus: self.focus,
             reduced_motion,
             now,

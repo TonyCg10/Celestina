@@ -26,7 +26,7 @@
 //! the secondary one is the danger text button on the left.
 //!
 //! A view never holds or returns the secret: the field draws
-//! [`SecretFieldState`]'s fixed dots and nothing else. The PIN of a device
+//! [`SecretFieldState`]'s dots, one per typed character, and nothing else. The PIN of a device
 //! is not a secret: the Island passes it in [`StepModel::name`], and nothing
 //! here logs it.
 //!
@@ -58,11 +58,9 @@ use crate::{
     },
     copy,
     island::view::{button_filled, centred, text_style, BUTTON_H},
-    polkit::view::FIELD_DOTS,
+    polkit::view::SECRET_DOT,
 };
 
-/// One dot of a secret field, logical px (the polkit card's).
-const DOT: f32 = 8.0;
 /// A line of the detail step: label left, value right.
 const KV_H: f32 = 28.0;
 /// The width of the ring around the field that has the keyboard.
@@ -451,7 +449,7 @@ impl StepModel<'_> {
     fn ready(&self) -> bool {
         match self.step {
             SheetStep::Password { .. } => {
-                !self.detail.busy && self.secret == SecretFieldState::HasContent
+                !self.detail.busy && self.secret != SecretFieldState::Empty
             }
             // A name the lane would take: the same rule builds the join.
             SheetStep::Hidden => HiddenName::new(self.name).is_some(),
@@ -678,7 +676,7 @@ fn pill(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
     pill
 }
 
-/// The secret field: nothing, or twelve dots whatever was typed.
+/// The secret field: one dot per typed character, up to the cap.
 fn secret_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
     let field = pill(theme, model, n);
     if model.secret == SecretFieldState::Empty {
@@ -687,10 +685,10 @@ fn secret_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
     field.child(
         centred(view::row(Key::named("step-dots")))
             .gap(theme.spacing.xs)
-            .children((0..FIELD_DOTS).map(|i| {
+            .children((0..model.secret.dots()).map(|i| {
                 view::row(Key::indexed("step-dot", i as u64))
-                    .size(DOT, DOT)
-                    .radius(DOT / 2.0)
+                    .size(SECRET_DOT, SECRET_DOT)
+                    .radius(SECRET_DOT / 2.0)
                     .fill(Role::TextHi)
             })),
     )

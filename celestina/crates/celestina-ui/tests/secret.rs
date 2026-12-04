@@ -4,6 +4,7 @@
 
 use celestina_ui::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,
+    MAX_SECRET_DOTS,
 };
 use celestina_wayland::{InputEvent, Modifiers};
 
@@ -317,23 +318,23 @@ fn field_ignores_preedit_and_commit_text() {
 }
 
 #[test]
-fn field_shows_no_length_only_empty_or_content() {
+fn field_shows_one_dot_per_character_up_to_the_cap() {
     let mut field = SecretField::new();
     let mut secret = Secret::new();
     assert_eq!(field.state(), SecretFieldState::Empty);
-    assert_eq!(field.handle(&mut secret, typed_key('a')), SecretKey::Edited);
-    let one = field.state();
-    for _ in 0..99 {
+    for n in 1..=100 {
         assert_eq!(field.handle(&mut secret, typed_key('b')), SecretKey::Edited);
+        assert_eq!(
+            field.state(),
+            SecretFieldState::HasContent {
+                dots: n.min(MAX_SECRET_DOTS)
+            },
+            "after {n} characters"
+        );
     }
-    assert_eq!(one, SecretFieldState::HasContent);
-    assert_eq!(field.state(), one, "100 characters look like 1");
-    // The state has these two values and no third that could carry a count.
-    match field.state() {
-        SecretFieldState::Empty | SecretFieldState::HasContent => {}
-    }
-    // Backspacing to nothing is "empty" again.
-    for _ in 0..100 {
+    // Backspace takes one dot off once the length is under the cap again,
+    // and backspacing to nothing is "empty" again.
+    for n in (0..100).rev() {
         assert_eq!(
             field.handle(
                 &mut secret,
@@ -341,6 +342,7 @@ fn field_shows_no_length_only_empty_or_content() {
             ),
             SecretKey::Edited
         );
+        assert_eq!(field.state().dots(), n.min(MAX_SECRET_DOTS));
     }
     assert_eq!(field.state(), SecretFieldState::Empty);
 }

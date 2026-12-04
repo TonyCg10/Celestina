@@ -49,6 +49,7 @@ pub use key::Key;
 pub use scroll::Scroll;
 pub use secret::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,
+    MAX_SECRET_DOTS,
 };
 pub use slider::Slider;
 pub use tree::{Held, NodeId, Plate, Tree, TreeError};

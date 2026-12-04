@@ -720,9 +720,11 @@ fn what_is_shown_changes_with_the_field_the_ring_and_the_scene() {
     let _ = rig.type_text("a");
     let typed = rig.login.shown(rig.now);
     assert_ne!(rest, typed);
-    // A second character changes nothing a person sees: twelve dots.
+    // A second character adds a dot, so the frame changes too.
     let _ = rig.type_text("b");
-    assert_eq!(typed, rig.login.shown(rig.now));
+    assert_ne!(typed, rig.login.shown(rig.now));
+    assert_eq!(rig.login.shown(rig.now).field.dots(), 2);
+    let typed = rig.login.shown(rig.now);
     let _ = rig.tab();
     assert_ne!(typed, rig.login.shown(rig.now));
     assert!(rig.login.shown(rig.now + DIM_AFTER).dimmed());

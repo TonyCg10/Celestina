@@ -10,10 +10,11 @@
 //! N-18). The icon is the shell's own glyph, never the `icon_name` polkit
 //! sent (N-20).
 //!
-//! The answer field shows **no per-character glyphs** (design S-4): empty, or,
-//! once anything is typed, a row of [`FIELD_DOTS`] dots whose number does not
-//! depend on the length of the answer. Colours, radii and spacing are the
-//! theme's tokens.
+//! The answer field shows **no glyph of the answer** (design S-4, amended by
+//! CEL-I-040 to show the length): empty, or
+//! one dot per typed character up to `MAX_SECRET_DOTS` (CEL-I-040, the
+//! author's choice of 2026-12-03, which replaced the fixed row of twelve).
+//! Colours, radii and spacing are the theme's tokens.
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, SecretFieldState, View};
@@ -32,10 +33,8 @@ pub const LOCK_GLYPH: &str = "key";
 pub const CARD_W: f32 = 440.0;
 /// The glyph's size.
 const GLYPH_SIZE: f32 = 28.0;
-/// The dots a non-empty answer shows, whatever its length.
-pub const FIELD_DOTS: usize = 12;
-/// One dot's diameter.
-const DOT: f32 = 8.0;
+/// One dot of a secret field, logical px: the Island's secret fields share it.
+pub const SECRET_DOT: f32 = 8.0;
 
 /// Which part of the card the keyboard acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,12 +147,12 @@ pub fn focus_key(focus: Focus) -> Key {
 }
 
 /// The accessible name and state of the answer field: its state says only
-/// whether something is typed, never what or how much (design S-4, S-5).
+/// whether something is typed, never what or how much (design S-5).
 #[must_use]
 pub fn field_accessible(state: SecretFieldState) -> (&'static str, &'static str) {
     let state = match state {
         SecretFieldState::Empty => copy::POLKIT_FIELD_EMPTY,
-        SecretFieldState::HasContent => copy::POLKIT_FIELD_HAS_CONTENT,
+        SecretFieldState::HasContent { .. } => copy::POLKIT_FIELD_HAS_CONTENT,
     };
     (copy::POLKIT_FIELD_NAME, state)
 }
@@ -202,13 +201,13 @@ fn wrapped(theme: &Theme, key: &'static str, text: &str, size: f32, role: Role) 
     .max_width(CARD_W - 2.0 * theme.spacing.lg)
 }
 
-fn dots(theme: &Theme) -> View {
+fn dots(theme: &Theme, count: usize) -> View {
     centred(view::row(Key::named("polkit-dots")))
         .gap(theme.spacing.xs)
-        .children((0..FIELD_DOTS).map(|i| {
+        .children((0..count).map(|i| {
             view::row(Key::indexed("polkit-dot", i as u64))
-                .size(DOT, DOT)
-                .radius(DOT / 2.0)
+                .size(SECRET_DOT, SECRET_DOT)
+                .radius(SECRET_DOT / 2.0)
                 .fill(Role::TextHi)
         }))
 }
@@ -220,8 +219,8 @@ fn field(theme: &Theme, state: SecretFieldState) -> View {
         .fill(Role::ControlFill)
         .padding_xy(theme.spacing.lg, 0.0)
         .interactive();
-    if state == SecretFieldState::HasContent {
-        field = field.child(dots(theme));
+    if state.dots() > 0 {
+        field = field.child(dots(theme, state.dots()));
     }
     field
 }
@@ -318,7 +317,7 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
     }
     let mut buttons = centred(view::row(Key::named("polkit-buttons"))).gap(spacing.sm);
     buttons.style.justify_content = JustifyContent::FLEX_END;
-    let ready = model.phase == Phase::Asking && model.field == SecretFieldState::HasContent;
+    let ready = model.phase == Phase::Asking && model.field != SecretFieldState::Empty;
     let (fill, ink) = if ready {
         (Role::Accent, Role::AccentInk)
     } else {
@@ -413,33 +412,30 @@ mod tests {
     }
 
     #[test]
-    fn the_card_shows_no_per_character_glyphs() {
+    fn the_card_shows_one_dot_per_character_and_no_glyph() {
         let theme = Theme::dark();
         let empty = card_surface(&theme, (1280.0, 800.0), &model(SecretFieldState::Empty));
-        let typed = card_surface(
-            &theme,
-            (1280.0, 800.0),
-            &model(SecretFieldState::HasContent),
-        );
         let dots_of = |view: &View| {
             let mut count = 0;
             count_dots(view, &mut count);
             count
         };
         assert_eq!(dots_of(&empty), 0, "nothing typed: no dots");
-        assert_eq!(dots_of(&typed), FIELD_DOTS, "something typed: a fixed row");
-        // The view is a function of the field's two states, so one character
-        // and five hundred show the same row and the same text.
-        assert_eq!(texts(&empty).len(), texts(&typed).len());
-        assert_eq!(
-            card(&theme, &model(SecretFieldState::HasContent)),
-            card(&theme, &model(SecretFieldState::HasContent))
-        );
+        for dots in [1, 7, celestina_ui::MAX_SECRET_DOTS] {
+            let typed = card_surface(
+                &theme,
+                (1280.0, 800.0),
+                &model(SecretFieldState::HasContent { dots }),
+            );
+            assert_eq!(dots_of(&typed), dots, "one dot per character");
+            // Dots only: typing adds no text to the card.
+            assert_eq!(texts(&empty).len(), texts(&typed).len());
+        }
     }
 
     fn count_dots(view: &View, count: &mut usize) {
-        if view.key == Key::indexed("polkit-dot", 0)
-            || (0..FIELD_DOTS as u64).any(|i| view.key == Key::indexed("polkit-dot", i))
+        if (0..=celestina_ui::MAX_SECRET_DOTS as u64)
+            .any(|i| view.key == Key::indexed("polkit-dot", i))
         {
             *count += 1;
         }
@@ -455,7 +451,7 @@ mod tests {
             (copy::POLKIT_FIELD_NAME, copy::POLKIT_FIELD_EMPTY)
         );
         assert_eq!(
-            field_accessible(SecretFieldState::HasContent),
+            field_accessible(SecretFieldState::HasContent { dots: 3 }),
             (copy::POLKIT_FIELD_NAME, copy::POLKIT_FIELD_HAS_CONTENT)
         );
     }

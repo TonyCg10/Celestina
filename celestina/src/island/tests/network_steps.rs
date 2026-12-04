@@ -298,7 +298,10 @@ fn typing_goes_to_the_secret_field_only() {
             .shown_page_input()
             .map(|(tree, _)| tree.highlight().focused);
         type_text(&mut island, "hunter2", t);
-        assert_eq!(field_of(&island), Some(SecretFieldState::HasContent));
+        assert!(matches!(
+            field_of(&island),
+            Some(SecretFieldState::HasContent { .. })
+        ));
         // No other node saw a key: nothing is focused or activated, the
         // plain value is empty and no text of the page holds a typed
         // character run.
@@ -376,7 +379,10 @@ fn the_submit_moves_the_typed_secret_out_and_leaves_an_empty_one() {
     for c in "hunter2".chars() {
         open.key(typed(c), &ConnectivityState::default());
     }
-    assert_eq!(open.field_state(), SecretFieldState::HasContent);
+    assert!(matches!(
+        open.field_state(),
+        SecretFieldState::HasContent { .. }
+    ));
     let Some((JoinTarget::Row(row), Some(secret))) = open.take_join() else {
         panic!("no join of a row with a secret");
     };
@@ -479,7 +485,10 @@ fn a_click_on_a_field_gives_it_the_keyboard() {
     assert!(click(&mut island, steps::field_key(1), t).is_empty());
     assert_eq!(focus_of(&island), Some(StepFocus::Field(1)));
     type_text(&mut island, "pw", t);
-    assert_eq!(field_of(&island), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        field_of(&island),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     assert_eq!(island.step.as_ref().map(StepState::typed), Some(""));
 }
 
@@ -511,7 +520,10 @@ fn typing(island: (Island, Instant)) -> (Island, Instant) {
     let (mut island, t) = island;
     click(&mut island, network_page::row_key("neigh"), t);
     type_text(&mut island, "hunter2", t);
-    assert_eq!(field_of(&island), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        field_of(&island),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     (island, t)
 }
 

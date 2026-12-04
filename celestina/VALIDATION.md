@@ -3088,3 +3088,23 @@ None has been run and none is closed by an agent.
   whole
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-040 — Password fields show one dot per typed character
+
+- **Status:** pending
+- **Related implementation:** CEL-I-040 (the polkit prompt, the greeter and
+  the Island's Wi-Fi password fields, the hidden network's included, draw one
+  dot per character)
+- **Requires:** the deployed shell after the landing of CEL-I-040 and a
+  restart of it; for the greeter, the author's reinstall with
+  `celestina/contrib/greetd/install.sh` and a logout
+- **Procedure:** (1) start an action that asks polkit for the password, type
+  three characters, then Backspace once. (2) In the Island's network sheet,
+  choose a secured network and type into its password field. (3) At the
+  greeter, type the password slowly before pressing Enter. (4) Type more
+  than twenty characters into any of them
+- **Pass condition:** each key adds one dot and Backspace takes one away, as
+  on the lock screen; past twenty characters the row stops
+  growing; no typed letter is ever shown
+- **Result:** not run
+- **Evidence:** none

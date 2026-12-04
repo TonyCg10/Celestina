@@ -8,7 +8,9 @@
 //! implements nothing that could print, copy, compare or serialise it.
 //! [`SecretField`] is the view state of the field that edits one: it takes
 //! character keys, Backspace, Enter and Escape and nothing else, and it shows
-//! no per-character echo, only whether something was typed.
+//! no glyph of the answer, only one dot per typed character up to
+//! [`MAX_SECRET_DOTS`] (the author's choice of 2026-12-03, CEL-I-040, which
+//! replaced the fixed row of dots that hid the length).
 //!
 //! Nothing here knows about polkit: the lock screen reuses both.
 #![forbid(unsafe_code)]
@@ -23,6 +25,10 @@ const XKB_KEY_BACKSPACE: u32 = 0xff08;
 /// The most bytes of content a [`Secret`] holds: content plus the newline
 /// that ends the answer line fits the 512-byte `fgets` of polkit's helper.
 pub const MAX_SECRET_BYTES: usize = 510;
+
+/// The most dots a secret field shows: past it the row stops growing, as the
+/// session lock's field does.
+pub const MAX_SECRET_DOTS: usize = 20;
 
 /// Why [`Secret::push`] kept a character out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -96,6 +102,17 @@ impl Secret {
         self.len == 0
     }
 
+    /// How many characters (not bytes) the secret holds: one for every byte
+    /// that starts a character, which the content's UTF-8 makes exact.
+    fn chars(&self) -> usize {
+        self.buf
+            .get(..self.len)
+            .unwrap_or_default()
+            .iter()
+            .filter(|&&b| b & 0xc0 != 0x80)
+            .count()
+    }
+
     /// Wipes the used bytes and empties the buffer.
     pub fn clear(&mut self) {
         if let Some(used) = self.buf.get_mut(..self.len) {
@@ -123,13 +140,49 @@ impl Default for Secret {
     }
 }
 
-/// What a [`SecretField`] shows of its secret: nothing else, so neither the
-/// glyphs nor the length of the answer can be read off the screen or out of
-/// an accessibility tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a [`SecretField`] shows of its secret: nothing else, so no glyph of
+/// the answer can be read off the screen. The number of dots is the number of
+/// characters, capped at [`MAX_SECRET_DOTS`]; an accessibility tree is told
+/// only whether something was typed, and so is a log: its `Debug` names
+/// the state without the count.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum SecretFieldState {
+    #[default]
     Empty,
-    HasContent,
+    /// `dots` is between 1 and [`MAX_SECRET_DOTS`].
+    HasContent { dots: usize },
+}
+
+impl std::fmt::Debug for SecretFieldState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            SecretFieldState::Empty => "Empty",
+            SecretFieldState::HasContent { .. } => "HasContent",
+        })
+    }
+}
+
+impl SecretFieldState {
+    /// What a field holding `secret` shows.
+    #[must_use]
+    pub fn of(secret: &Secret) -> SecretFieldState {
+        match secret.chars() {
+            0 => SecretFieldState::Empty,
+            chars => SecretFieldState::HasContent {
+                dots: chars.min(MAX_SECRET_DOTS),
+            },
+        }
+    }
+
+    /// How many dots the field draws: none when it is empty, and between 1
+    /// and [`MAX_SECRET_DOTS`] otherwise, whatever a hand-built value says.
+    #[must_use]
+    pub fn dots(self) -> usize {
+        match self {
+            SecretFieldState::Empty => 0,
+            SecretFieldState::HasContent { dots } => dots.clamp(1, MAX_SECRET_DOTS),
+        }
+    }
 }
 
 /// What a [`SecretField`] made of one event.
@@ -151,7 +204,7 @@ pub enum SecretKey {
 /// The view state of a password field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SecretField {
-    has_content: bool,
+    state: SecretFieldState,
     focused: bool,
 }
 
@@ -161,11 +214,7 @@ impl SecretField {
     }
 
     pub fn state(&self) -> SecretFieldState {
-        if self.has_content {
-            SecretFieldState::HasContent
-        } else {
-            SecretFieldState::Empty
-        }
+        self.state
     }
 
     pub fn focused(&self) -> bool {
@@ -232,7 +281,7 @@ impl SecretField {
             }
             _ => SecretKey::Ignored,
         };
-        self.has_content = !secret.is_empty();
+        self.state = SecretFieldState::of(secret);
         outcome
     }
 }
@@ -344,6 +393,38 @@ mod tests {
         assert!(secret.is_empty());
         assert!(secret.bytes().iter().all(|&b| b == 0));
         assert_eq!(secret.push('y'), Ok(()), "a cleared secret is reusable");
+    }
+
+    #[test]
+    fn the_state_counts_characters_not_bytes_up_to_the_cap() {
+        assert_eq!(
+            SecretFieldState::of(&Secret::new()),
+            SecretFieldState::Empty
+        );
+        // 'a', then a two-byte, a three-byte and a four-byte character.
+        let mut secret = typed("a\u{e9}\u{20ac}\u{1f600}");
+        assert_eq!(
+            SecretFieldState::of(&secret),
+            SecretFieldState::HasContent { dots: 4 }
+        );
+        secret.pop();
+        assert_eq!(SecretFieldState::of(&secret).dots(), 3);
+        let long = typed(&"\u{e9}".repeat(MAX_SECRET_DOTS + 5));
+        assert_eq!(
+            SecretFieldState::of(&long),
+            SecretFieldState::HasContent {
+                dots: MAX_SECRET_DOTS
+            }
+        );
+        assert_eq!(SecretFieldState::Empty.dots(), 0);
+        // A hand-built state never draws none or past the cap.
+        assert_eq!(SecretFieldState::HasContent { dots: 0 }.dots(), 1);
+        assert_eq!(
+            SecretFieldState::HasContent { dots: 999 }.dots(),
+            MAX_SECRET_DOTS
+        );
+        // A log of the state never carries the count.
+        assert_eq!(format!("{:?}", SecretFieldState::of(&long)), "HasContent");
     }
 
     #[test]

@@ -4,10 +4,10 @@
 //! bottom. Pure functions of the machine's [`Scene`] and the few facts the
 //! view needs besides ([`ScreenModel`]).
 //!
-//! The password never reaches this module: the model carries whether the
-//! field has text, never the text or its length, and the field draws
-//! [`FIELD_DOTS`] fixed dots whatever was typed (design §11, decided
-//! 2026-12-01).
+//! The password never reaches this module: the model carries the field's
+//! [`SecretFieldState`], never the text, and the field draws one dot per typed
+//! character up to `MAX_SECRET_DOTS` (CEL-I-040, the author's choice of
+//! 2026-12-03, which replaced design §11's twelve fixed dots).
 //!
 //! Colours, radii and type sizes come from `Theme` and `celestina-tokens`;
 //! the numbers that have no token (the card is 424 wide, the field 360 by 52)
@@ -30,13 +30,11 @@ use celestina_greetd::sessions::Session;
 use celestina_greetd::users::{initial, Account};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, control, size, Rgba, DARK};
-use celestina_ui::{view, Key, View, WaveShape};
+use celestina_ui::{view, Key, SecretFieldState, View, WaveShape};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 use crate::copy;
 
-/// The dots a non-empty field shows, whatever was typed (design §11).
-pub const FIELD_DOTS: usize = 12;
 /// The card's width, logical px (design §5.6).
 pub const CARD_W: f32 = 424.0;
 /// The field's width (design §5.6).
@@ -55,8 +53,9 @@ const CLOCK_TOP: f32 = 72.0;
 const POWER_BOTTOM: f32 = 72.0;
 /// The most other accounts the selector draws; the card is 424 wide.
 pub const MAX_OTHER_USERS: usize = 8;
-/// The gap between the field's dots.
-const DOT_GAP: f32 = 6.0;
+/// The gap between the field's dots: the polkit card's `spacing.xs`, so
+/// twenty dots (236 px) stay clear of the enter button at the field's end.
+const DOT_GAP: f32 = 4.0;
 /// The gap between the lines of the status block.
 const LINE_GAP: f32 = 6.0;
 /// The progress piece shown while greetd checks: width and height.
@@ -144,8 +143,8 @@ pub struct ScreenModel<'a> {
     pub can: PowerCan,
     /// The clock and the date; `None` draws neither.
     pub clock: Option<&'a ClockText>,
-    /// Whether the field has text. Never the text, never its length.
-    pub field_has_text: bool,
+    /// What the field shows: empty, or how many dots. Never the text.
+    pub field: SecretFieldState,
     /// The control with the keyboard focus ring. `None` draws no ring: typing
     /// goes to the field and the dots show it. `Some(Hit::Field)` rings the
     /// field (Tab walked back to it).
@@ -363,12 +362,12 @@ fn clock_block(theme: &Theme, width: f32, clock: &ClockText) -> View {
         ))
 }
 
-/// The row of twelve fixed dots.
-fn dots() -> View {
+/// The row of dots, one per typed character.
+fn dots(count: usize) -> View {
     let dot = control::STATUS_INDICATOR_SIZE;
     centred(view::row(Key::named("greeter-dots")))
         .gap(DOT_GAP)
-        .children((0..FIELD_DOTS).map(|i| {
+        .children((0..count).map(|i| {
             view::row(Key::indexed("greeter-dot", i as u64))
                 .size(dot, dot)
                 .radius(dot / 2.0)
@@ -426,7 +425,7 @@ fn icon_size() -> f32 {
     celestina_tokens::icon::SM
 }
 
-/// The password field: the placeholder, the fixed dots or the working word,
+/// The password field: the placeholder, the dots or the working word,
 /// with the enter button at its end.
 fn field(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
     let height = size::CONTROL_HEIGHT_XL;
@@ -446,7 +445,7 @@ fn field(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
     field = match scene.phase {
         Phase::Checking => field.child(working(theme, copy::CHECKING, model.reduced_motion)),
         Phase::Entering => field.child(working(theme, copy::ENTERING, model.reduced_motion)),
-        _ if model.field_has_text => field.child(dots()),
+        _ if model.field.dots() > 0 => field.child(dots(model.field.dots())),
         _ => field.child(label(
             "greeter-placeholder",
             copy::FIELD,
@@ -457,7 +456,7 @@ fn field(theme: &Theme, scene: &Scene, model: &ScreenModel<'_>) -> View {
     };
     field = field.child(enter_button(
         theme,
-        idle && model.field_has_text,
+        idle && model.field != SecretFieldState::Empty,
         model.focus == Some(Hit::Enter),
     ));
     if matches!(scene.phase, Phase::Waiting { .. }) {

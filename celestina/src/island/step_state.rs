@@ -66,7 +66,7 @@ const MAX_TYPED_BYTES: usize = MAX_HIDDEN_NAME_BYTES;
 enum FieldKind {
     /// The plain value, shown as typed.
     Plain,
-    /// The secret, shown as fixed dots.
+    /// The secret, shown as one dot per typed character.
     Secret,
 }
 

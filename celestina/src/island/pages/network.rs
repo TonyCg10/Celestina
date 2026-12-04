@@ -1214,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn the_password_field_has_the_polkit_fields_metrics_and_twelve_dots() {
+    fn the_password_field_has_the_polkit_fields_metrics_and_one_dot_per_character() {
         let state = preview();
         let theme = Theme::dark();
         let step = SheetStep::Password {
@@ -1224,7 +1224,7 @@ mod tests {
         let typed = steps::StepModel {
             step: &step,
             focus: steps::StepFocus::Primary,
-            secret: celestina_ui::SecretFieldState::HasContent,
+            secret: celestina_ui::SecretFieldState::HasContent { dots: 5 },
             name: "",
             detail: steps::DetailParts::default(),
             device: steps::DeviceParts::default(),
@@ -1241,7 +1241,7 @@ mod tests {
                 pam_prompt: None,
                 pam_line: None,
                 failure: None,
-                field: celestina_ui::SecretFieldState::HasContent,
+                field: celestina_ui::SecretFieldState::HasContent { dots: 5 },
                 focus: Focus::Field,
                 phase: Phase::Asking,
             },
@@ -1258,10 +1258,10 @@ mod tests {
             }
             ref other => panic!("{other:?}"),
         }
-        let dots: Vec<&View> = (0..13)
+        let dots: Vec<&View> = (0..21)
             .filter_map(|i| find(field, Key::indexed("step-dot", i)))
             .collect();
-        assert_eq!(dots.len(), 12);
+        assert_eq!(dots.len(), 5, "one dot per typed character");
         assert!(dots.iter().all(|dot| {
             dot.style.size.width == Dimension::length(8.0)
                 && dot.style.size.height == Dimension::length(8.0)
@@ -1314,7 +1314,7 @@ mod tests {
             device: steps::DeviceParts::default(),
         };
         let empty = model(celestina_ui::SecretFieldState::Empty);
-        let typed = model(celestina_ui::SecretFieldState::HasContent);
+        let typed = model(celestina_ui::SecretFieldState::HasContent { dots: 1 });
         assert_eq!(steps::ask_for(&empty, steps::primary_key()), None);
         assert_eq!(
             steps::ask_for(&typed, steps::primary_key()),
@@ -1626,7 +1626,7 @@ mod tests {
             };
             [steps::primary_key(), steps::secondary_key()].map(|key| steps::ask_for(&model, key))
         };
-        let typed = celestina_ui::SecretFieldState::HasContent;
+        let typed = celestina_ui::SecretFieldState::HasContent { dots: 1 };
         assert_ne!(asks(&state, &card, typed), [None, None]);
         assert_ne!(asks(&state, &password, typed)[0], None);
         assert_eq!(state.begin(&Action::Join(id("cafe"))), Ok(()));

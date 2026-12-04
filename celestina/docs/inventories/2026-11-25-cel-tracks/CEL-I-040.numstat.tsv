@@ -1,0 +1,49 @@
+# CEL-I-040 exact change inventory
+
+Base revision	961f10e6c3ea3a048a8b14ef276c521c2ab74c27
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-greeter/src/app/login.rs
+Pathspec	celestina/crates/celestina-greeter/src/app/login/tests.rs
+Pathspec	celestina/crates/celestina-greeter/src/view.rs
+Pathspec	celestina/crates/celestina-greeter/src/view/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/secret.rs
+Pathspec	celestina/crates/celestina-ui/tests/secret.rs
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-040-secret-dots.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-040.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/steps.rs
+Pathspec	celestina/src/island/step_state.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	celestina/src/polkit/view.rs
+Pathspec	celestina/tests/polkit_guards.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	d05c79c7f540795e9afc0f81d431951476c36d2244b7a5ffa24e1df2a7ffd27c	celestina/Cargo.lock
+1	1	874754e4ac7c01a3e0ccb70ad2483694a886328991b3771133c183327ec085d5	celestina/Cargo.toml
+20	0	7792adc171cb271a7832df803f4b46ed489d922fa0834dec93646f0f1b44a020	celestina/VALIDATION.md
+11	5	59ff3856a07e9e760eb37e832dd3fea5f3c510edbe79853914474546a60cf79a	celestina/crates/celestina-greeter/src/app/login.rs
+4	2	364f2317e2efba58ddffbde9164e66bc53c41ab2ed586217896d072d53790ae7	celestina/crates/celestina-greeter/src/app/login/tests.rs
+16	17	bfb09e53fbcd8340d7a0453e2d342d88acb2c30cfc69b99f2aefa8921f480c0c	celestina/crates/celestina-greeter/src/view.rs
+30	11	67a6a9aa8bd49bb023e9c534bd5d0611ae825c20a85f197b4c379c5874d3e686	celestina/crates/celestina-greeter/src/view/tests.rs
+1	0	5523e17db35a8b26492afba7e21d7d8dfbbb5aa24deba7117546b50574a026fc	celestina/crates/celestina-ui/src/lib.rs
+94	13	9ed56a2734f01fa2bd06b21172f2f8ccaa14603bd1b09e62c3e9bf34c121b975	celestina/crates/celestina-ui/src/secret.rs
+14	12	edc7158ce0cda6358f3800ab28821446eaec32268c75f3c75a90eb0fca6a6205	celestina/crates/celestina-ui/tests/secret.rs
+44	0	d2fae2c1a0d7a0a81140f0817b1e3974644160e3f72801f06242d1fba408528a	celestina/docs/evidence/2026-12-03-cel-i-040-secret-dots.md
+49	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-040.numstat.tsv
+1	0	52eed54826c10b6ba7b4c82657ec26366911512e2cfae280b27d6ad1fa0dc81a	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+7	7	c91302092833a1ce0d120b7765098f82630c5c6e7bc2a00f65105fbfae8e429f	celestina/src/island/pages/network.rs
+7	9	933e47d5b69ec8b1490b2d022a4b14cb8dead96df374956d1230c6f843d3e62f	celestina/src/island/pages/steps.rs
+1	1	b0751bd5c73423f87e8822195c5a525d38c13a3dc43e78826af341b2dd666478	celestina/src/island/step_state.rs
+16	4	c0de0193acc8c1ff0a7e471b03e0debe05b2b483980bc1592d29f666a5307eb7	celestina/src/island/tests/network_steps.rs
+32	10	6211a3e5bafe367ef44793c1b858a22f0f0c7042c22b52f9bc5bbfa0adb3e223	celestina/src/polkit/state/tests.rs
+30	34	3b02115bd8051582f78201552eb6060e2fd1356da8ba30150aa04d274a25dc9d	celestina/src/polkit/view.rs
+67	5	1ea40d3c22578b6bcea8a400ec0bfb9041657a739b62cca31f3a1bb3f952200d	celestina/tests/polkit_guards.rs
+1	0	3266be830ead1bdf4fbb97f2b97b09e160373ac98a6215d095e7040446583822	docs/version-history.tsv

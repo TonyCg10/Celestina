@@ -3,7 +3,7 @@ use std::time::Instant;
 use celestina_greetd::machine::FatalKind;
 use celestina_paint::TextStyle;
 use celestina_tokens::{Rgba, DARK};
-use celestina_ui::{Tree, ViewKind};
+use celestina_ui::{Tree, ViewKind, MAX_SECRET_DOTS};
 
 use super::*;
 use crate::backdrop::SCRIM;
@@ -71,7 +71,7 @@ impl Fixture {
             sessions: &self.sessions,
             can: all_can(),
             clock: Some(&self.clock),
-            field_has_text: false,
+            field: SecretFieldState::Empty,
             focus: None,
             reduced_motion: false,
             now: self.now,
@@ -143,16 +143,14 @@ fn laid_out(view: View) -> Tree {
 }
 
 #[test]
-fn the_field_draws_twelve_dots_whatever_was_typed() {
+fn the_field_draws_one_dot_per_typed_character() {
     let f = Fixture::new();
     let mut typed = f.model();
-    typed.field_has_text = true;
+    for count in [1, 9, MAX_SECRET_DOTS] {
+        typed.field = SecretFieldState::HasContent { dots: count };
+        assert_eq!(dots(&screen(&scene(), &typed)), count);
+    }
     let view = screen(&scene(), &typed);
-    assert_eq!(dots(&view), FIELD_DOTS);
-    assert_eq!(FIELD_DOTS, 12);
-    // The view is a function of one bit: one character and five hundred
-    // draw the same row.
-    assert_eq!(view, screen(&scene(), &typed));
     // Nothing typed: no dots, the placeholder instead.
     let empty = screen(&scene(), &f.model());
     assert_eq!(dots(&empty), 0);
@@ -161,12 +159,33 @@ fn the_field_draws_twelve_dots_whatever_was_typed() {
 }
 
 #[test]
+fn twenty_dots_stay_clear_of_the_enter_button() {
+    let f = Fixture::new();
+    let mut model = f.model();
+    model.field = SecretFieldState::HasContent {
+        dots: MAX_SECRET_DOTS,
+    };
+    let tree = laid_out(screen(&scene(), &model));
+    let rect = |key: Key| tree.node_by_key(key).map(|id| tree.rect(id)).unwrap();
+    let last = rect(Key::indexed("greeter-dot", (MAX_SECRET_DOTS - 1) as u64));
+    let first = rect(Key::indexed("greeter-dot", 0));
+    let field = rect(Hit::Field.key());
+    let enter = rect(Hit::Enter.key());
+    assert!(last.x + last.w < enter.x, "{last:?} reaches {enter:?}");
+    assert!(first.x > field.x, "{first:?} leaves {field:?}");
+}
+
+#[test]
 fn the_enter_button_is_dimmed_while_empty() {
     let f = Fixture::new();
     let theme = Theme::dark();
     let enter = |has_text: bool| {
         let mut model = f.model();
-        model.field_has_text = has_text;
+        model.field = if has_text {
+            SecretFieldState::HasContent { dots: 1 }
+        } else {
+            SecretFieldState::Empty
+        };
         find(&screen(&scene(), &model), Hit::Enter.key())
             .map(|v| v.opacity)
             .unwrap_or(f32::NAN)
@@ -430,7 +449,7 @@ fn checking_shows_its_word_and_a_field_that_refuses_input() {
     let mut s = scene();
     s.phase = Phase::Checking;
     let mut model = f.model();
-    model.field_has_text = true;
+    model.field = SecretFieldState::HasContent { dots: 3 };
     let view = screen(&s, &model);
     assert!(shows(&view, copy::CHECKING));
     assert!(!shows(&view, copy::FIELD));

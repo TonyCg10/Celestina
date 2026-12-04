@@ -900,15 +900,77 @@ fn n01_secret_has_no_derive_and_implements_only_default() {
         !before.contains('#'),
         "N-1: Secret carries an attribute (a derive?): `{before}`"
     );
-    let impls: Vec<&str> = lines
-        .iter()
-        .map(|l| l.trim())
-        .filter(|l| l.starts_with("impl") && l.contains(" for Secret"))
+    let impls: Vec<String> = impl_headers(secret)
+        .into_iter()
+        .filter(|header| implements_for(header, "Secret"))
         .collect();
     assert_eq!(
         impls,
-        ["impl Default for Secret {"],
+        ["impl Default for Secret"],
         "N-1: Secret implements nothing but Default"
+    );
+}
+
+/// Every `impl` header of `source`, from `impl` to its `{` or `;`, joined
+/// across lines and with its whitespace collapsed, so a header rustfmt breaks
+/// over several lines reads as one.
+fn impl_headers(source: &str) -> Vec<String> {
+    let mut headers = Vec::new();
+    let mut open: Option<String> = None;
+    for line in source.lines().map(str::trim) {
+        let starts = line == "impl" || line.starts_with("impl ") || line.starts_with("impl<");
+        let mut current = match open.take() {
+            Some(text) => text + " " + line,
+            None if starts => line.to_owned(),
+            None => continue,
+        };
+        match current.find(['{', ';']) {
+            Some(end) => {
+                current.truncate(end);
+                headers.push(current.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+            None => open = Some(current),
+        }
+    }
+    headers
+}
+
+/// Whether `header` implements a trait for the type named `ty`, written bare
+/// or through a path, and not for a type that only starts with that name.
+fn implements_for(header: &str, ty: &str) -> bool {
+    header.rsplit_once(" for ").is_some_and(|(_, target)| {
+        let end = target
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+            .unwrap_or(target.len());
+        target[..end].rsplit("::").next() == Some(ty)
+    })
+}
+
+#[test]
+fn the_impl_matcher_sees_every_form_of_an_impl_for_secret() {
+    let source = "impl Default for Secret {\n\
+        impl Clone for Secret\nwhere\n    u8: Copy,\n{\n\
+        impl Clone for Secret{\n\
+        impl<T> From<T> for Secret {\n\
+        impl std::fmt::Debug for crate::secret::Secret {\n\
+        impl\n    PartialEq\n    for Secret\n{\n\
+        impl std::fmt::Debug for SecretFieldState {\n\
+        impl Default for SecretField {\n\
+        impl Secret {\n";
+    let found: Vec<String> = impl_headers(source)
+        .into_iter()
+        .filter(|header| implements_for(header, "Secret"))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "impl Default for Secret",
+            "impl Clone for Secret where u8: Copy,",
+            "impl Clone for Secret",
+            "impl<T> From<T> for Secret",
+            "impl std::fmt::Debug for crate::secret::Secret",
+            "impl PartialEq for Secret",
+        ]
     );
 }
 

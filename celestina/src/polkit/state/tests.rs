@@ -853,7 +853,10 @@ fn keys_inside_the_guard_window_are_ignored() {
     fx.typed(31, "q", 900);
     assert_eq!(fx.state.field_state(), Some(SecretFieldState::Empty));
     fx.typed(32, "z", 800 + FOCUS_GUARD.as_millis() as u64);
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     fx.key(33, RETURN, None, 1_300);
     assert_eq!(fx.answers(), vec![b"z\n".to_vec()]);
 }
@@ -897,7 +900,10 @@ fn typing_before_the_card_is_ready_is_dropped() {
     );
     fx.tick(100 + FOCUS_GUARD.as_millis() as u64);
     fx.typed(20, "x", 700);
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
 }
 
 /// The cause of the faillock bug lived here: the card used to wait for PAM's
@@ -929,7 +935,10 @@ fn the_card_is_ready_to_type_without_a_pam_prompt() {
     );
     assert!(!fx.texts().contains(&copy::POLKIT_PREPARING.to_owned()));
     fx.typed(11, "pw", 700);
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(
         connects.load(Ordering::Acquire),
@@ -1039,7 +1048,10 @@ fn focus_loss_wipes_the_partial_secret_and_cancels_after_the_grace() {
     let mut fx = Fx::new();
     let id = fx.ready();
     fx.typed(11, "abc", 700);
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     fx.leave(1_000);
     assert_eq!(
         fx.state.field_state(),
@@ -1362,16 +1374,20 @@ fn the_card_text_comes_only_from_the_sanitised_request() {
 }
 
 #[test]
-fn the_card_shows_no_per_character_glyphs() {
+fn the_card_shows_one_dot_per_character_and_no_glyph() {
     let mut fx = Fx::new();
     fx.ready();
     fx.typed(11, "\u{d1}", 700);
+    assert_eq!(fx.state.field_state().map(SecretFieldState::dots), Some(1));
     let one = fx.card_view();
     fx.typed(12, &"\u{d1}".repeat(40), 710);
-    let many = fx.card_view();
-    assert_eq!(one, many, "one character and forty look the same");
+    assert_ne!(one, fx.card_view(), "more characters, more dots");
     assert!(!fx.texts().iter().any(|t| t.contains('\u{d1}')));
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    // Forty-one characters stop at the cap.
+    assert_eq!(
+        fx.state.field_state().map(SecretFieldState::dots),
+        Some(celestina_ui::MAX_SECRET_DOTS)
+    );
 }
 
 // ---- the queue --------------------------------------------------------------------------------------------------------
@@ -1595,7 +1611,10 @@ fn a_repeated_key_reaches_nothing() {
     let mut fx = Fx::new();
     fx.ready();
     fx.typed(11, "x", 700);
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     let card = fx.card();
     // Past the guard window, in any shape: letters, Backspace, Enter, Escape.
     for (keysym, text) in [
@@ -1616,7 +1635,10 @@ fn a_repeated_key_reaches_nothing() {
             "{keysym:#x}"
         );
     }
-    assert_eq!(fx.state.field_state(), Some(SecretFieldState::HasContent));
+    assert!(matches!(
+        fx.state.field_state(),
+        Some(SecretFieldState::HasContent { .. })
+    ));
     assert!(fx.answers().is_empty());
 }
 
