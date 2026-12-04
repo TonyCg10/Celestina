@@ -113,11 +113,11 @@ pub struct Request {
     pub body: SheetBody,
 }
 
-/// What waits for the open thing to finish closing.
+/// What waits for the open thing to finish closing: a sheet waits for the
+/// Island's page and for another sheet's close. The page never waits.
 #[derive(Debug)]
 pub enum Next {
     Sheet(Request),
-    Page(PageId),
 }
 
 /// The sheet on screen, from its first frame to the end of its close.
@@ -1128,16 +1128,11 @@ impl Sheets {
         }
     }
 
-    /// What waited, once the sheet is gone and, for a sheet, the Island's
-    /// page too (`island_closed`).
+    /// The sheet that waited, once the sheet before it is gone and the
+    /// Island's page is closed (`island_closed`).
     pub fn take_due(&mut self, now: Instant, island_closed: bool) -> Option<Next> {
         self.reap(now);
-        let ready = !self.is_shown(now)
-            && match &self.queued {
-                Some(Next::Sheet(_)) => island_closed,
-                Some(Next::Page(_)) => true,
-                None => false,
-            };
+        let ready = !self.is_shown(now) && island_closed && self.queued.is_some();
         if ready {
             self.bump();
             self.queued.take()

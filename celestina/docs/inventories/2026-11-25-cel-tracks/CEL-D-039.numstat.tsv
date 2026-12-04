@@ -1,0 +1,29 @@
+# CEL-D-039 exact change inventory
+
+Base revision	40c24b08c941f57155d02b51071f26350815dfe5
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-d-039-island-without-wait.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-039.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	402098de31fdbd90cf6abcfb6ee05d593c39d97f59c8c64ee92991de7b6e9ead	celestina/Cargo.lock
+1	1	b282955988e6c393a067e8af51623552123c0d67a1cc0806afd6e008ca9885a3	celestina/Cargo.toml
+16	0	07a6aa16b4a7152921fb68241fcb030d32fdf0400215740bc8c7e9cd844e5397	celestina/VALIDATION.md
+36	0	a5dd48f3b2bb6136657b35a1aea1d9377d9f36d6dd0099393f26b0637ec28f52	celestina/docs/evidence/2026-12-03-cel-d-039-island-without-wait.md
+29	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-039.numstat.tsv
+1	0	df6762f59408dadf96bf3a094aec1f73811488fa21ea3dea590138fd73628068	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+36	77	2810c1cc1263a8698e7576e089f7d66d456388307912efa29320782bc47f7a80	celestina/src/island/mod.rs
+4	6	48d77d58fc58032ca98b3460fc7ed7e04495f1e89c570be2f66316280b66083e	celestina/src/island/sheets.rs
+3	2	faecd7c5f7cface36b8346ff848985646b4a764c639b9572715b97e9781ee068	celestina/src/island/tests/page_sheets.rs
+5	10	85e58007971cf9ef3780d1b2a33209d87d684a1c40d8a0037f0fa175833bd842	celestina/src/sheet/mod.rs
+1	0	60f71b5816cce8d844a55658b8f62ce7893152d00d4afcee265fd0ef37b910fa	docs/version-history.tsv

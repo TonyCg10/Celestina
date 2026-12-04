@@ -452,13 +452,14 @@ fn island_open_still_opens_the_island_page_with_its_tabs() {
         assert!(island.page.node_by_key(key).is_some(), "{key:?}");
     }
     assert!(island.page.node_by_key(sheet_more_key()).is_none());
-    // With a sheet open, the verb closes it and the page opens after.
+    // With a sheet open, the verb closes it and the page opens with it.
     island.close_everything(t0);
     island.state.close(t0, true);
     let t = open_page_sheet(&mut island, PageId::CLOCK, t0 + ms(400));
     assert!(island.command_at(&Verb::IslandOpen(PageId::NETWORK), t));
     assert!(!island.sheets.is_open());
-    assert!(island.sheets.has_queued());
+    assert!(!island.sheets.has_queued());
+    assert_eq!(island.page(), Some(PageId::NETWORK));
     let later = t + ms(600);
     step(&mut island, later);
     assert_eq!(island.page(), Some(PageId::NETWORK));

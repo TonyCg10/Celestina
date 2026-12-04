@@ -65,7 +65,7 @@ use crate::{
         sysmon::SysReading, weather::WeatherReading,
     },
     session_menu::SessionAction,
-    sheet::{geometry, Measure, Next, Sheets},
+    sheet::{geometry, Measure, Sheets},
     tray::{
         card::{CardSlot, CardToggle, CardView},
         menu::ShellEntry,
@@ -1820,13 +1820,12 @@ impl Island {
             tracing::info!("island open phone: the phone duty is off; nothing was done");
             return;
         }
-        if self.sheets.is_shown(now) {
-            // One thing at a time: the sheet closes, the page opens once it
-            // is gone.
+        if self.sheets.is_open() {
+            // It drops back while the page grows; a closing sheet takes no input.
             self.close_sheet(now);
-            self.sheets.queue(Next::Page(page));
-            return;
         }
+        // A capture waiting for its menu to leave would show the page.
+        self.drop_capture();
         // A page asked for supersedes a sheet that waited behind it.
         self.sheets.drop_queue();
         if page != self.state.shown_page() {
@@ -3813,6 +3812,12 @@ mod tests {
         let gone = soon + ms(3000);
         assert!(!island.sheets.any_on_screen(gone));
         assert_eq!(island.take_capture(gone), None, "it does not run late");
+        // The Island opened within the close gives it up too.
+        let (mut island, t) = capture_sheet();
+        let at = session_node_at(&island, CaptureAction::Screen.key(), t);
+        assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
+        assert!(island.command_at(&Verb::IslandOpen(PageId::ACTIVITY), t + ms(100)));
+        assert_eq!(island.take_capture(t + ms(3000)), None);
     }
 
     #[test]
@@ -6714,28 +6719,26 @@ mod tests {
         assert!(!island.state.is_open());
         assert!(island.sheets.is_open());
         // A press on the Island's capsule is the Island's: the window
-        // closes, the page waits for it.
+        // closes while the page already opens.
         assert!(click_at(&mut island, over, BTN_LEFT, t).is_empty());
         assert!(!island.sheets.is_open());
-        assert!(island.sheets.has_queued());
+        assert!(island.state.is_open());
+        assert!(!island.sheets.has_queued());
     }
 
     #[test]
-    fn the_island_capsule_while_a_sheet_is_open_closes_it_then_opens_the_page() {
+    fn the_island_capsule_while_a_sheet_is_open_opens_the_page_as_the_sheet_closes() {
         let (mut island, t0) = settled();
         let capsule = island.state.rect(t0, island.size.0);
         let at = centre(capsule);
         assert!(!shown_rect(&island, t0).contains(at.0, at.1));
         assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
+        // The same press: the sheet drops back and the page grows.
         assert!(!island.sheets.is_open() && island.sheets.is_shown(t0 + ms(1)));
-        assert!(!island.state.is_open(), "not yet");
-        assert!(island.sheets.has_queued());
-        step(&mut island, t0 + ms(100));
-        assert!(!island.state.is_open(), "still closing at +100 ms");
-        step(&mut island, t0 + ms(400));
-        assert!(island.state.is_open(), "the page opens at +400 ms");
+        assert!(island.state.is_open(), "the page opens at once");
         assert_eq!(island.page(), Some(PageId::CLOCK), "the clock page");
-        assert!(!island.sheets.is_shown(t0 + ms(400)));
+        step(&mut island, t0 + ms(100));
+        assert!(island.sheets.is_shown(t0 + ms(100)));
     }
 
     #[test]
@@ -6784,8 +6787,8 @@ mod tests {
 
         let (mut island, t0) = settled();
         assert!(island.command_at(&Verb::IslandOpen(PageId::ACTIVITY), t0));
-        assert!(!island.state.is_open(), "the sheet closes first");
-        assert!(!island.sheets.is_open());
+        assert!(!island.sheets.is_open(), "the sheet closes");
+        assert_eq!(island.page(), Some(PageId::ACTIVITY));
         step(&mut island, t0 + ms(400));
         assert_eq!(island.page(), Some(PageId::ACTIVITY));
         // Toggle with nothing open opens the last page.
@@ -6889,8 +6892,10 @@ mod tests {
                     let sheet_painted = island
                         .sheet_rect(at)
                         .is_some_and(|r| r.w > 0.0 && r.h > 0.0);
+                    // A sheet may still drop back while the page grows; an
+                    // open sheet never shares the screen with the page.
                     assert!(
-                        !(page_painted && sheet_painted),
+                        !(page_painted && sheet_painted && island.sheets.is_open()),
                         "gap {gap} op {n}: both painted"
                     );
                 }
@@ -7317,27 +7322,25 @@ mod tests {
         assert!(open_on(&mut island, volume(), t0));
         let at = centre(island.state.rect(t0, island.size.0));
         assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
-        // The window fades out (nothing flies), and what waited opens once
-        // it has.
+        // The window fades out (nothing flies) while the page is already
+        // there.
         assert!(island.sheets.is_shown(t0 + ms(1)), "it still fades");
+        assert!(island.state.is_open(), "the page opens on the same input");
         let done = t0 + ms(400);
         step(&mut island, done);
         assert!(!island.sheets.is_shown(done));
-        assert!(island.state.is_open(), "the page opens when it has faded");
+        assert!(island.state.is_open());
     }
 
     #[test]
-    fn escape_and_focus_loss_drop_what_waited_behind_a_closing_sheet() {
-        for ev in [escape(), InputEvent::FocusLost] {
-            let (mut island, t0) = settled();
-            island.command_at(&Verb::IslandOpen(PageId::ACTIVITY), t0);
-            assert!(island.sheets.has_queued());
-            feed(&mut island, ev, t0 + ms(20));
-            assert!(!island.sheets.has_queued());
-            step(&mut island, t0 + ms(400));
-            assert!(!island.state.is_open(), "the page never opened");
-            assert!(!island.sheets.is_shown(t0 + ms(400)));
-        }
+    fn escape_after_island_open_over_a_sheet_leaves_nothing_open() {
+        let (mut island, t0) = settled();
+        island.command_at(&Verb::IslandOpen(PageId::ACTIVITY), t0);
+        assert!(!island.sheets.has_queued(), "nothing waits");
+        feed(&mut island, escape(), t0 + ms(20));
+        step(&mut island, t0 + ms(400));
+        assert!(!island.state.is_open(), "Escape closed the page");
+        assert!(!island.sheets.is_shown(t0 + ms(400)));
     }
 
     #[test]
@@ -7366,50 +7369,6 @@ mod tests {
             island.sheets.is_open(),
             "the sheet opens once the page is gone"
         );
-    }
-
-    #[test]
-    fn a_sheet_opened_in_the_gap_after_a_close_does_not_swallow_the_waiting_page() {
-        let (mut island, t0) = settled();
-        let at = centre(island.state.rect(t0, island.size.0));
-        assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
-        assert!(island.sheets.has_queued());
-        // The owner itself keeps a waiting page when a sheet opens directly.
-        let t = t0 + ms(160);
-        let zone = 3;
-        let anchor = match island.live_anchor(zone, volume(), t) {
-            Some(a) => a,
-            None => panic!("no anchor"),
-        };
-        let request = crate::sheet::Request {
-            zone,
-            piece: volume(),
-            kind: crate::pieces::SheetKind::Volume,
-            body: crate::sheet::SheetBody::Level(Box::new(volume_core(&island.theme))),
-        };
-        island
-            .sheets
-            .open(request, &anchor, &island.theme.clone(), t, false);
-        assert!(island.sheets.has_queued(), "the page still waits");
-        // And through the Island, the page opens first and the sheet follows.
-        let (mut island, t0) = settled();
-        let at = centre(island.state.rect(t0, island.size.0));
-        click_at(&mut island, at, BTN_LEFT, t0);
-        let t = t0 + ms(160);
-        assert!(open_on(&mut island, volume(), t));
-        assert!(!(island.state.is_open() && island.sheets.is_open()));
-        step(&mut island, t + ms(400));
-        assert!(island.sheets.is_open() && !island.state.is_open());
-        // The newer request wins: the page that waited is given up, so it
-        // does not open on its own when that sheet closes.
-        assert!(!island.sheets.has_queued(), "the page no longer waits");
-        let later = t + ms(500);
-        island.close_sheet(later);
-        step(&mut island, later + ms(1));
-        step(&mut island, later + ms(400));
-        assert!(!island.sheets.is_shown(later + ms(400)));
-        assert!(!island.state.is_open(), "the page stays closed");
-        assert!(!island.anything_open());
     }
 
     mod bluetooth_steps;

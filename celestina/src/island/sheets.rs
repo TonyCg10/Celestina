@@ -134,8 +134,8 @@ impl Island {
         };
         let page_shown = self.state.is_open() || self.state.progress(now) > 0.0;
         if page_shown {
-            // The Island's page and a sheet never show together: the page
-            // closes and the sheet waits for it.
+            // A sheet asked for while the page shows waits for the page to
+            // close (the page itself never waits: `Island::open`).
             if self.state.is_open() {
                 self.close(now);
             }
@@ -993,10 +993,8 @@ impl Island {
     /// Opens what waited for the close to end, if that has ended.
     fn open_what_waited(&mut self, now: Instant) {
         let closed = self.state.progress(now) <= 0.0;
-        match self.sheets.take_due(now, closed) {
-            Some(Next::Page(page)) => self.open(page, now),
-            Some(Next::Sheet(request)) => self.open_request(request, now),
-            None => {}
+        if let Some(Next::Sheet(request)) = self.sheets.take_due(now, closed) {
+            self.open_request(request, now);
         }
     }
 

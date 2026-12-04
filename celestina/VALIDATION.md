@@ -3124,3 +3124,19 @@ None has been run and none is closed by an agent.
   second window opens
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-039 — The Island opens while a capsule's menu closes
+
+- **Status:** pending
+- **Related implementation:** CEL-D-039 (the Island no longer waits for a
+  capsule's menu to close)
+- **Requires:** the deployed shell after the landing of CEL-D-039 and a
+  restart of it
+- **Procedure:** (1) open the menu of a capsule at one end of the bar, then
+  click the Island. (2) Repeat from the other end. (3) Repeat with the
+  Island's keybinding instead of the click
+- **Pass condition:** the Island starts to grow on the click itself while
+  the menu drops back to its capsule; nothing waits, and the two never
+  leave a stray piece on screen
+- **Result:** not run
+- **Evidence:** none
