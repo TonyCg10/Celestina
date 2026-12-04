@@ -1619,6 +1619,53 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_registration_is_announced_once() {
+        let Some(bus) = PrivateBus::start("repeat") else {
+            return;
+        };
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let (_provider, worker, rx) = start(&bus, &shutdown);
+        assert_eq!(rx.recv_timeout(WAIT), Ok(TrayEvent::Owner(None)));
+
+        let listener = bus.builder().build().expect("a listener");
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(WATCHER_INTERFACE)
+            .expect("an interface")
+            .member("StatusNotifierItemRegistered")
+            .expect("a member")
+            .build();
+        let mut announced =
+            MessageIterator::for_match_rule(rule, &listener, Some(16)).expect("a match");
+
+        // An item that registers again on every announcement (Solaar does)
+        // used to loop with the watcher: a repeat must say nothing.
+        let (first, _) = fake("Uno", "network-wired", Vec::new(), "/Menu");
+        let first = serve_item(&bus, first, None);
+        for _ in 0..3 {
+            register(&first);
+        }
+        // A second item's announcement marks the end of what the first sent.
+        let (second, _) = fake("Dos", "network-wired", Vec::new(), "/Menu");
+        let second = serve_item(&bus, second, None);
+        let last = format!(
+            "{}{ITEM_PATH}",
+            second.unique_name().expect("a unique name").as_str()
+        );
+
+        let mut seen = Vec::new();
+        while seen.last() != Some(&last) {
+            let message = announced.next().expect("a signal").expect("readable");
+            let (service,): (String,) = message.body().deserialize().expect("a service");
+            seen.push(service);
+        }
+        assert_eq!(seen.len(), 2, "one announcement per item: {seen:?}");
+
+        shutdown.store(true, std::sync::atomic::Ordering::Release);
+        worker.join();
+    }
+
+    #[test]
     fn right_click_without_menu_calls_context_menu() {
         let Some(bus) = PrivateBus::start("context-menu") else {
             return;

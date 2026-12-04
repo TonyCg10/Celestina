@@ -1,0 +1,25 @@
+# CEL-I-048 exact change inventory
+
+Base revision	0009d1c7fecac713a677a89b91edc5a2a8c34a76
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-04-cel-i-048-tray-register-storm.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-048.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/providers/tray.rs
+Pathspec	celestina/src/tray/watcher.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	5cbe7a1f3087564bf51d19b8e5c0f658661dfeb9994622f73e542cc602920273	celestina/Cargo.lock
+1	1	11820d728fac3098d908aff0117831748fd0a7ab5e14bb69ce72c9d06b82e46c	celestina/Cargo.toml
+14	0	d19fe48e0cd75a298f2869e503f1ebd9d40dd79106dcee1b0a7d443b50aa8958	celestina/VALIDATION.md
+38	0	478ec33135d6332c1cea246584d052684184336f56681731684b3c052547bf4d	celestina/docs/evidence/2026-12-04-cel-i-048-tray-register-storm.md
+25	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-048.numstat.tsv
+1	0	a49f260fa485ea4f6d9d379666b5ee7ac7fb5b8c132382c635df1a395e37f135	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+47	0	04b45a646915af23d6292a1439a7a6803d696d5ee124ea0258b1c36dfc674a61	celestina/src/providers/tray.rs
+17	3	8b2d368b56c914e471c22865a3d1c27671c0f3084375fd1b008a07921e86d4b7	celestina/src/tray/watcher.rs
+1	0	3f03ef286b31637f7f5c3d3c440c20d96cd79f3009c7dffaefa7baa3d66d911d	docs/version-history.tsv

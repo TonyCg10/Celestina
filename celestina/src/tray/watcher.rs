@@ -232,9 +232,20 @@ impl Watcher {
         service: &str,
     ) -> zbus::fdo::Result<()> {
         let sender = sender_of(&header)?;
-        let id = self
-            .with_state(|state| state.register_item(&sender, service))
+        let (id, new) = self
+            .with_state(|state| {
+                let before = state.generation();
+                state
+                    .register_item(&sender, service)
+                    .map(|id| (id, state.generation() != before))
+            })
             .map_err(|err| zbus::fdo::Error::InvalidArgs(err.to_string()))?;
+        // A repeat changes nothing, so it says nothing: an item that registers
+        // again on every `StatusNotifierItemRegistered` (Solaar does) would
+        // otherwise loop with the watcher, thousands of calls a second.
+        if !new {
+            return Ok(());
+        }
         (self.poke)();
         Self::status_notifier_item_registered(&emitter, &service_of(&id)).await?;
         self.registered_status_notifier_items_changed(&emitter)
@@ -398,9 +409,12 @@ mod tests {
             state.register_item(":1.1", "/one_more"),
             Err(RegisterError::SenderFull)
         );
-        // A repeat of a known item is not a new registration.
+        // A repeat of a known item is not a new registration: the generation
+        // stays, which is what keeps the watcher from announcing it again.
+        let before = state.generation();
         assert!(state.register_item(":1.1", "/item0").is_ok());
         assert_eq!(state.items().len(), MAX_ITEMS_PER_SENDER);
+        assert_eq!(state.generation(), before);
 
         let mut n = 0;
         while state.items().len() < MAX_ITEMS {

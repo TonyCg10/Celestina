@@ -3266,3 +3266,17 @@ None has been run and none is closed by an agent.
   the keypad's digits. (4) the log is there and VT 1 showed no text
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-048 — Solaar in the tray costs no processor
+
+- **Status:** pending
+- **Related implementation:** CEL-I-048 (a repeated tray registration is not
+  announced again)
+- **Requires:** the shell restarted on the landed build, Solaar running with
+  its tray icon
+- **Procedure:** (1) With Solaar open for a minute, look at `top`. (2) Click
+  Solaar's tray icon
+- **Pass condition:** (1) `solaar`, `celestina` and `dbus-broker` each stay
+  under 5 % of a core at rest. (2) the icon is in the tray and its menu opens
+- **Result:** not run
+- **Evidence:** none
