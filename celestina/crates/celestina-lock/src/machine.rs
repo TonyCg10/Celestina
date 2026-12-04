@@ -23,7 +23,13 @@
 //!   key or pointer motion brings the prompt back and the field survives;
 //! * the prompt follows the keyboard focus, else the pointer, else the first
 //!   output by connector name, and moves when its output goes away;
-//! * in rehearsal an `Authenticated` outcome is refused too (T-M5).
+//! * in rehearsal an `Authenticated` outcome is refused too (T-M5);
+//! * the prompt arrives once: unseen for [`reveal::HOLD`] after the first
+//!   frame that shows it (the compositor's crossfade), then it rises and fades
+//!   in over [`reveal::DURATION`]. The machine asks for each of its
+//!   frames with its own deadline; typing is live from the first frame, the
+//!   unlock draws nothing and asks for nothing, and reduced motion, or a
+//!   deadline timer that cannot run, skips the wait and the arrival.
 //!
 //! A [`Scene`] is what a view may know: how many characters were typed, never
 //! which. Nothing is rendered before `locked`.
@@ -38,6 +44,7 @@ use celestina_lock_proto::{
 use celestina_wayland::{InputEvent, OutputId, OutputInfo};
 
 use crate::field::{Field, Secret};
+use crate::reveal;
 use crate::verify::{Authenticated, Denial, Outcome};
 
 /// How long without input before every output goes black. A proposal of the
@@ -123,6 +130,9 @@ pub enum Input {
     Redraw,
     /// The deadline the machine armed has passed.
     Tick,
+    /// The deadline timer cannot be registered or armed: nothing will tick,
+    /// so the prompt is shown at once instead of arriving.
+    NoTimer,
 }
 
 /// What the process must do.
@@ -224,6 +234,10 @@ pub struct Scene {
     pub keyboard: bool,
     /// Every output is drawn black, the prompt included.
     pub faded: bool,
+    /// How long the prompt has been arriving (it rises and fades in the first
+    /// time it is shown, [`crate::reveal`]); `None` once it has arrived, and
+    /// always under reduced motion.
+    pub reveal: Option<Duration>,
     /// This is a rehearsal: the lock never unlocks.
     pub rehearsal: bool,
 }
@@ -239,6 +253,8 @@ pub struct Config {
     /// Failures the previous lock counted (the bundle's header).
     pub prior_failures: u8,
     pub fade_after: Duration,
+    /// The prompt shows at once instead of arriving.
+    pub reduced_motion: bool,
 }
 
 impl Config {
@@ -249,8 +265,30 @@ impl Config {
             service_missing,
             prior_failures,
             fade_after: FADE_AFTER,
+            reduced_motion: false,
         }
     }
+
+    /// The same set-up with reduced motion `on`: the prompt is never animated.
+    #[must_use]
+    pub const fn with_reduced_motion(mut self, on: bool) -> Self {
+        self.reduced_motion = on;
+        self
+    }
+}
+
+/// Where the prompt's arrival is (CEL-D-041): it starts once, at the first
+/// frame that can show the prompt, and is over after [`reveal::DURATION`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Arrival {
+    /// Nothing has been shown yet.
+    Waiting,
+    /// Starts (or started) at this instant: the first frame that shows the
+    /// prompt plus [`reveal::HOLD`], the compositor's crossfade. Before it the
+    /// prompt is drawn invisible.
+    Since(Instant),
+    /// Over, or never to be (reduced motion): the prompt shows as it is.
+    Done,
 }
 
 struct OutputEntry {
@@ -277,6 +315,7 @@ pub struct Machine {
     pointer_output: Option<OutputId>,
     rendered: Option<Scene>,
     armed: Option<Instant>,
+    arrival: Arrival,
 }
 
 impl Machine {
@@ -299,6 +338,11 @@ impl Machine {
             pointer_output: None,
             rendered: None,
             armed: None,
+            arrival: if cfg.reduced_motion {
+                Arrival::Done
+            } else {
+                Arrival::Waiting
+            },
         }
     }
 
@@ -360,6 +404,12 @@ impl Machine {
                 }
             }
             Input::Tick => self.tick(now, &mut out),
+            Input::NoTimer => {
+                if self.arrival != Arrival::Done {
+                    self.arrival = Arrival::Done;
+                    self.rendered = None;
+                }
+            }
         }
         self.settle(now, &mut out);
         out
@@ -620,13 +670,66 @@ impl Machine {
             caps_lock: self.caps_lock,
             keyboard: self.keyboard,
             faded: self.faded,
+            reveal: self.arriving_for(now),
             rehearsal: self.cfg.rehearsal,
+        }
+    }
+
+    /// How long the prompt has been arriving at `now`, while it still is.
+    fn arriving_for(&self, now: Instant) -> Option<Duration> {
+        match self.arrival {
+            // Before `at` the elapsed time is zero: alpha 0, the prompt unseen.
+            Arrival::Since(at) => {
+                Some(now.saturating_duration_since(at)).filter(|e| *e < reveal::DURATION)
+            }
+            Arrival::Waiting | Arrival::Done => None,
+        }
+    }
+
+    /// Whether a frame drawn now would show the prompt: the lock is up, the
+    /// screen is not faded and the prompt's output has a surface.
+    fn prompt_is_visible(&self) -> bool {
+        matches!(self.state, State::Prompt | State::Verifying { .. })
+            && !self.faded
+            && self
+                .prompt_output()
+                .and_then(|id| self.outputs.get(&id))
+                .is_some_and(|entry| entry.size.is_some())
+    }
+
+    /// Starts the arrival at the first frame that shows the prompt, and ends
+    /// it once its time is spent.
+    fn advance_arrival(&mut self, now: Instant) {
+        self.arrival = match self.arrival {
+            Arrival::Waiting if self.prompt_is_visible() => Arrival::Since(now + reveal::HOLD),
+            Arrival::Since(at) if now.saturating_duration_since(at) >= reveal::DURATION => {
+                Arrival::Done
+            }
+            other => other,
+        };
+    }
+
+    /// When the next frame of the arrival is due: one [`reveal::FRAME`] on,
+    /// and exactly the end of the arrival for the last one. The machine asks
+    /// for each frame itself, through its one timer, so no frame waits on an
+    /// event from outside.
+    fn arrival_wake(&self, now: Instant) -> Option<Instant> {
+        match self.arrival {
+            Arrival::Since(at) if matches!(self.state, State::Prompt | State::Verifying { .. }) => {
+                // Held: the one deadline is its start. Then a frame at a time.
+                Some(if now < at {
+                    at
+                } else {
+                    (now + reveal::FRAME).min(at + reveal::DURATION)
+                })
+            }
+            _ => None,
         }
     }
 
     /// When the machine next needs a [`Input::Tick`].
     fn next_wake(&self, now: Instant) -> Option<Instant> {
-        match self.state {
+        let base = match self.state {
             State::Prompt if !self.faded => {
                 let fade = self.last_activity + self.cfg.fade_after;
                 let countdown = self
@@ -637,11 +740,16 @@ impl Machine {
             }
             State::Verifying { deadline, .. } => Some(deadline),
             _ => None,
+        };
+        match (base, self.arrival_wake(now)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
     }
 
     /// Adds the render and the timer the new state calls for.
     fn settle(&mut self, now: Instant, out: &mut Vec<Action>) {
+        self.advance_arrival(now);
         if matches!(self.state, State::Prompt | State::Verifying { .. }) {
             let scene = self.scene(now);
             if self.rendered.as_ref() != Some(&scene) {
@@ -1473,6 +1581,201 @@ mod tests {
             event: InputEvent::Modifiers(Modifiers::default()),
         });
         assert!(!rig.scene().caps_lock);
+    }
+
+    use crate::reveal::{DURATION, FRAME};
+
+    /// A lock that is up with its one output's surface configured: the first
+    /// moment the prompt can be seen.
+    fn shown_rig(cfg: Config) -> (Rig, Vec<Action>) {
+        let mut rig = Rig::new(cfg);
+        rig.feed(Input::Keyboard { present: true });
+        rig.feed(Input::OutputAdded(info(1, "DP-1")));
+        rig.feed(Input::Connected);
+        rig.feed(Input::Locked);
+        let actions = rig.feed(Input::SurfaceConfigured {
+            output: OutputId(1),
+            size: (1920, 1080),
+        });
+        (rig, actions)
+    }
+
+    fn last_scene(actions: &[Action]) -> Option<&Scene> {
+        actions.iter().rev().find_map(|a| match a {
+            Action::Render(scene) => Some(scene),
+            _ => None,
+        })
+    }
+
+    fn armed(actions: &[Action]) -> Option<Option<Instant>> {
+        actions.iter().rev().find_map(|a| match a {
+            Action::Arm(at) => Some(*at),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn prompt_rises_6px_and_fades_in_over_350ms() {
+        // The machine's part: unseen for the compositor's crossfade (alpha 0
+        // for 350 ms), then the arrival over 350 ms, every frame asked for by
+        // the machine's own timer until the one that settles.
+        use crate::reveal::HOLD;
+        let (mut rig, first) = shown_rig(Config::new(false, false, 0));
+        let shown = rig.now;
+        let start = shown + HOLD;
+        assert_eq!(
+            last_scene(&first).map(|s| s.reveal),
+            Some(Some(Duration::ZERO)),
+            "the first frame holds the prompt unseen"
+        );
+        assert_eq!(armed(&first), Some(Some(start)), "one deadline: the start");
+        // Nothing is asked for before the start, and a redraw stays unseen.
+        rig.advance(HOLD / 2);
+        assert_eq!(
+            last_scene(&rig.feed(Input::Redraw)).map(|s| s.reveal),
+            Some(Some(Duration::ZERO))
+        );
+        rig.now = start;
+        let at_start = rig.tick();
+        assert_eq!(armed(&at_start), Some(Some(start + FRAME)));
+        let mut frames = 0;
+        let mut elapsed = Duration::ZERO;
+        while elapsed + FRAME < DURATION {
+            rig.advance(FRAME);
+            elapsed += FRAME;
+            let actions = rig.tick();
+            assert_eq!(
+                last_scene(&actions).map(|s| s.reveal),
+                Some(Some(elapsed)),
+                "frame {frames}"
+            );
+            let next = (start + elapsed + FRAME).min(start + DURATION);
+            assert_eq!(armed(&actions), Some(Some(next)), "frame {frames}");
+            frames += 1;
+        }
+        // The next frame is the last: armed for exactly the end.
+        rig.now = start + DURATION;
+        let last = rig.tick();
+        assert_eq!(last_scene(&last).map(|s| s.reveal), Some(None), "settled");
+        assert_eq!(
+            armed(&last),
+            Some(Some(shown + FADE_AFTER)),
+            "after the last frame only the idle fade is armed"
+        );
+        assert!(frames >= 20, "about 60 per second: {frames}");
+        // Later frames never animate again.
+        rig.advance(SECS(1));
+        rig.press(u32::from('a'), Some("a"));
+        assert_eq!(rig.scene().reveal, None);
+    }
+
+    #[test]
+    fn prompt_takes_keys_from_the_first_frame() {
+        use crate::reveal::HOLD;
+        let (mut rig, first) = shown_rig(Config::new(false, false, 0));
+        assert_eq!(
+            last_scene(&first).map(|s| (s.reveal, s.field_chars)),
+            Some((Some(Duration::ZERO), 0))
+        );
+        // A key at t = 0 edits the field and is drawn in that very frame
+        // (unseen until the arrival starts, but the field has it).
+        let typed = rig.press(u32::from('x'), Some("x"));
+        let scene = last_scene(&typed).expect("a render");
+        assert_eq!(scene.field_chars, 1);
+        assert_eq!(scene.reveal, Some(Duration::ZERO));
+        assert_eq!(scene.phase, Phase::Prompt);
+        // Enter during the hold starts the attempt at once.
+        let entered = rig.enter();
+        assert_eq!(started(&entered).len(), 1);
+        // The deadline of the start stays armed while the verdict is awaited,
+        // then the frames go on.
+        let start = rig.now + HOLD;
+        rig.now = start;
+        let tick = rig.tick();
+        assert_eq!(armed(&tick), Some(Some(start + FRAME)));
+        rig.advance(FRAME);
+        let tick = rig.tick();
+        assert_eq!(last_scene(&tick).map(|s| s.phase), Some(Phase::Checking));
+        assert_eq!(armed(&tick), Some(Some(start + FRAME * 2)));
+    }
+
+    #[test]
+    fn reduced_motion_shows_the_prompt_at_once() {
+        let cfg = Config::new(false, false, 0).with_reduced_motion(true);
+        let (mut rig, first) = shown_rig(cfg);
+        assert_eq!(last_scene(&first).map(|s| s.reveal), Some(None));
+        // No wait, no frame: the idle fade armed at the lock stays.
+        assert_eq!(armed(&first), None);
+        rig.advance(FRAME);
+        assert_eq!(renders(&rig.tick()), 0);
+    }
+
+    #[test]
+    fn a_timer_that_cannot_run_shows_the_prompt_at_once() {
+        // The first frame is held; the host then says the timer is dead.
+        let (mut rig, first) = shown_rig(Config::new(false, false, 0));
+        assert_eq!(
+            last_scene(&first).map(|s| s.reveal),
+            Some(Some(Duration::ZERO))
+        );
+        let actions = rig.feed(Input::NoTimer);
+        assert_eq!(last_scene(&actions).map(|s| s.reveal), Some(None));
+        // Nothing short is armed any more, and a second report changes nothing.
+        assert_eq!(armed(&actions), Some(Some(rig.now + FADE_AFTER)));
+        assert!(rig.feed(Input::NoTimer).is_empty());
+    }
+
+    #[test]
+    fn no_animation_on_unlock() {
+        // Success in the middle of the hold: no frame, no timer; the unlock
+        // goes out and the exit follows at once.
+        let (mut rig, _) = shown_rig(Config::new(false, false, 0));
+        rig.type_text("pw");
+        rig.enter();
+        rig.advance(FRAME);
+        let actions = rig.feed(authenticated(1));
+        assert_eq!(unlocks(&actions), 1);
+        assert_eq!(renders(&actions), 0, "the unlock draws nothing");
+        assert_eq!(armed(&actions), Some(None), "no frame is still asked for");
+        let done = rig.feed(Input::UnlockConfirmed);
+        assert_eq!(exit_of(&done), Some(LockExit::Unlocked));
+        rig.advance(FRAME);
+        assert!(rig.tick().is_empty());
+    }
+
+    #[test]
+    fn the_arrival_waits_for_a_surface_and_never_comes_back_after_the_fade() {
+        use crate::reveal::HOLD;
+        // Locked, but the output has no surface yet: nothing to show, so the
+        // clock of the arrival has not started.
+        let mut rig = Rig::new(Config::new(false, false, 0));
+        rig.feed(Input::OutputAdded(info(1, "DP-1")));
+        rig.feed(Input::Connected);
+        let locked = rig.feed(Input::Locked);
+        assert_eq!(last_scene(&locked).map(|s| s.reveal), Some(None));
+        assert_eq!(armed(&locked), Some(Some(rig.now + FADE_AFTER)));
+        rig.advance(SECS(2));
+        let shown_at = rig.now;
+        let sized = rig.feed(Input::SurfaceConfigured {
+            output: OutputId(1),
+            size: (1920, 1080),
+        });
+        assert_eq!(
+            last_scene(&sized).map(|s| s.reveal),
+            Some(Some(Duration::ZERO))
+        );
+        assert_eq!(armed(&sized), Some(Some(shown_at + HOLD)));
+        // Let it finish, fade to black, wake with a key: a cut, no arrival.
+        rig.now = shown_at + HOLD + DURATION;
+        rig.tick();
+        rig.now += FADE_AFTER;
+        let faded = rig.tick();
+        assert_eq!(last_scene(&faded).map(|s| s.faded), Some(true));
+        rig.advance(SECS(1));
+        let woke = rig.press(u32::from('a'), Some("a"));
+        let scene = last_scene(&woke).expect("a render");
+        assert!(!scene.faded);
+        assert_eq!(scene.reveal, None, "the prompt is back with no motion");
     }
 
     #[test]

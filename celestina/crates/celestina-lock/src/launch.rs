@@ -3,9 +3,11 @@
 //! lock. Everything before `requested` that fails ends the process with exit
 //! 15 (setup) or 1, and nothing has been asked of the compositor yet.
 //!
-//! The environment is read in exactly two places, both here and both from the
-//! allowlist the shell spawns the lock with: `XDG_RUNTIME_DIR` and
-//! `WAYLAND_DISPLAY`, for the author's pid file. (The toolkit reads
+//! The environment is read only here, and only from the allowlist the shell
+//! spawns the lock with: `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` for the
+//! author's pid file, `WAYLAND_SOCKET` as the number of the descriptor the
+//! lock is handed, and `CELESTINA_REDUCED_MOTION`, whose presence alone turns
+//! the prompt's arrival into a cut (no security path reads it). (The toolkit reads
 //! `WAYLAND_DISPLAY` and the launcher marker itself, in its connection guard:
 //! `celestina_wayland::lock::ConnectPolicy`, round 5.) No variable names a
 //! binary, a service or a library.
@@ -108,6 +110,22 @@ pub fn init_logging() {
 fn handed_in_descriptor() -> Option<i32> {
     let socket = std::env::var_os("WAYLAND_SOCKET");
     celestina_lock_proto::wayland_fd(socket.as_deref().and_then(|v| v.to_str()))
+}
+
+/// The variable the shell sets for a spawn when reduced motion is on.
+#[cfg(test)]
+const REDUCED_MOTION_VARIABLE: &str = "CELESTINA_REDUCED_MOTION";
+
+/// The variable's value as the process holds it.
+fn reduced_motion_value() -> Option<std::ffi::OsString> {
+    std::env::var_os("CELESTINA_REDUCED_MOTION")
+}
+
+/// Whether reduced motion is on: the variable is set, to anything, the rule of
+/// the greeter and the settings crate. Missing means motion, which is only
+/// cosmetic: no security path reads it.
+fn reduced_motion(value: Option<std::ffi::OsString>) -> bool {
+    value.is_some()
 }
 
 /// Runs the whole process and returns its exit status.
@@ -238,7 +256,8 @@ fn prepare_and_run_with(
     // blocked the signals the lock ignores (see `Reporter`).
     let reporter = Reporter::new(std::io::stdout());
     Ok(run(Run {
-        config: Config::new(launch.rehearsal, service_missing, header.prior_failures),
+        config: Config::new(launch.rehearsal, service_missing, header.prior_failures)
+            .with_reduced_motion(reduced_motion(reduced_motion_value())),
         attempts: Attempts::new(verifier, Timings::default()),
         presenter: CpuPresenter::with_backdrop(backdrop)
             .with_utc_offset(header.offset_known.then_some(header.utc_offset_s)),
@@ -268,6 +287,15 @@ mod tests {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn reduced_motion_is_the_variable_being_set_whatever_its_value() {
+        assert!(!reduced_motion(None));
+        for value in ["1", "0", ""] {
+            assert!(reduced_motion(Some(value.into())), "{value:?}");
+        }
+        assert_eq!(REDUCED_MOTION_VARIABLE, "CELESTINA_REDUCED_MOTION");
     }
 
     #[test]

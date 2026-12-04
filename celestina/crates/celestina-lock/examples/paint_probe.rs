@@ -264,6 +264,7 @@ fn main() {
             caps_lock: false,
             keyboard: true,
             faded: false,
+            reveal: None,
             rehearsal: true,
         },
         samples: Vec::new(),

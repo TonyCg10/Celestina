@@ -44,6 +44,8 @@ pub enum Message {
     Verdict { attempt: u64, outcome: Outcome },
     /// The deadline timer fired.
     Tick,
+    /// The deadline timer could not be registered on the loop.
+    TimerFailed,
     /// The clock's realtime timer fired (a minute boundary, a resume from
     /// suspend or a clock step): the machine only redraws (design §4.8).
     ClockTick,
@@ -114,9 +116,13 @@ impl<P: Presenter> Host for ToolkitHost<'_, '_, P> {
         confirm_unlock(self.parts.capability.take(), token)
     }
 
-    fn arm(&mut self, at: Option<Instant>) {
-        if let Err(err) = self.parts.wake.arm(at, Instant::now()) {
-            tracing::error!(%err, "cannot arm the deadline timer");
+    fn arm(&mut self, at: Option<Instant>) -> bool {
+        match self.parts.wake.arm(at, Instant::now()) {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::error!(%err, "cannot arm the deadline timer");
+                false
+            }
         }
     }
 
@@ -179,6 +185,7 @@ impl<P: Presenter + 'static> LockShell for LockApp<P> {
                 self.feed(Input::Verdict { attempt, outcome }, ctl);
             }
             Message::Tick => self.feed(Input::Tick, ctl),
+            Message::TimerFailed => self.feed(Input::NoTimer, ctl),
             Message::ClockTick => self.feed(Input::Redraw, ctl),
             Message::BackdropReady => self.feed(Input::Redraw, ctl),
             #[cfg(feature = "fake-verifier")]
@@ -280,8 +287,10 @@ pub fn run<P: Presenter + 'static>(run: Run<P>) -> LockExit {
             let _ = tick.send(Message::Tick);
         }) {
             // Without the timer the fade, the countdown and the watchdog do
-            // not run; the prompt and the lock itself still do.
+            // not run, and the prompt shows at once instead of arriving; the
+            // prompt and the lock itself still work.
             tracing::error!(%err, "cannot register the deadline timer");
+            let _ = sender.send(Message::TimerFailed);
         }
         install_clock(&sender, handle);
         #[cfg(feature = "fake-verifier")]

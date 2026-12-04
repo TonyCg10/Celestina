@@ -441,6 +441,7 @@ impl World {
             }),
             thumbnails: ThumbnailStore::default(),
             utc_offset: Arc::new(|| None),
+            reduced_motion: Arc::new(|| false),
         }
     }
 }

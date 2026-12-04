@@ -507,8 +507,10 @@ fn no_new_privs_is_never_set() {
 
 /// §6 items 13 and 14, TM-8: no environment variable names a binary, a
 /// service, a library or a level. The environment is read in `launch.rs` only,
-/// and for three allowlisted names (`WAYLAND_SOCKET` is added by round 4: the
-/// number of an inherited descriptor to keep open, never a path or a name);
+/// and for four allowlisted names (`WAYLAND_SOCKET` is added by round 4: the
+/// number of an inherited descriptor to keep open, never a path or a name;
+/// `CELESTINA_REDUCED_MOTION` by CEL-D-041: whether it is set, a flag that
+/// only drops the prompt's arrival);
 /// `argv` is read once.
 #[test]
 fn no_override_variable_is_read() {
@@ -523,6 +525,7 @@ fn no_override_variable_is_read() {
         reads,
         [
             "let socket = std::env::var_os(\"WAYLAND_SOCKET\");",
+            "std::env::var_os(\"CELESTINA_REDUCED_MOTION\")",
             "let runtime = std::env::var_os(\"XDG_RUNTIME_DIR\")?;",
             "let display = std::env::var_os(\"WAYLAND_DISPLAY\")?;"
         ]

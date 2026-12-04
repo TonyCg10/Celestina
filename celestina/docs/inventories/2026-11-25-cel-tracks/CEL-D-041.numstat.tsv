@@ -1,0 +1,45 @@
+# CEL-D-041 exact change inventory
+
+Base revision	7b4327b51c1f43ef040d4fb9d07b4355456f88f9
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-lock/examples/paint_probe.rs
+Pathspec	celestina/crates/celestina-lock/src/app.rs
+Pathspec	celestina/crates/celestina-lock/src/driver.rs
+Pathspec	celestina/crates/celestina-lock/src/launch.rs
+Pathspec	celestina/crates/celestina-lock/src/lib.rs
+Pathspec	celestina/crates/celestina-lock/src/machine.rs
+Pathspec	celestina/crates/celestina-lock/src/reveal.rs
+Pathspec	celestina/crates/celestina-lock/src/view.rs
+Pathspec	celestina/crates/celestina-lock/tests/guards.rs
+Pathspec	celestina/docs/evidence/2026-12-03-cel-d-041-lock-prompt-rises.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-041.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/lock/supervisor.rs
+Pathspec	celestina/tests/lock_sleep.rs
+Pathspec	celestina/tests/lock_supervisor.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	de0f6777d14e8ae0157031351f8ebfcf54958da99ec64415e7902e2137e9dd70	celestina/Cargo.lock
+1	1	7aeb3e1dc936fb93fcc9b012876ef6f31fdd47728ab97c4e02327a366a7b1c44	celestina/Cargo.toml
+24	0	77a9264fcd98e90acda453625460524f574bd3d930c196760e4598d149117559	celestina/VALIDATION.md
+1	0	6cba8e8cd58bb13d65ba9e14ffc9074dc242b6eadf5c985d40266e8920d9cb36	celestina/crates/celestina-lock/examples/paint_probe.rs
+13	4	f8436b9644af47bfc1d7272bd9f3bfd115411610f7b8e692a31de3c79e3b05ea	celestina/crates/celestina-lock/src/app.rs
+42	4	acef048d31e25a6643de2f0a2ac1686802ed5e1ea511bac8db5875f7de6bcac3	celestina/crates/celestina-lock/src/driver.rs
+32	4	d28efd623b81a9e3acae02b3ec60c59df5a75fcecff4ad23ee9848f7b05994c4	celestina/crates/celestina-lock/src/launch.rs
+4	0	deaf47ec3f94805a91b97ffbab99ef5d05681ed40d467a9784dea3149113b19d	celestina/crates/celestina-lock/src/lib.rs
+305	2	4c874ca8add51dc9558e2b719bbb7828fbca13b3bca7432f69c3f6dd446b6ae0	celestina/crates/celestina-lock/src/machine.rs
+144	0	3420971f0a8b5b2558fcd985a0df2dafcfbeda3fdc4a5db7e76ca31867eaf1fc	celestina/crates/celestina-lock/src/reveal.rs
+199	8	b504fc4c0b8d5741ef3268605887aaa37d56b294b4c916feace437d0f62bac2c	celestina/crates/celestina-lock/src/view.rs
+5	2	868b186b9797c0a43279c481ae461629528f0a3d900e9602d1a90a05fced9dfc	celestina/crates/celestina-lock/tests/guards.rs
+43	0	5741c7c5f4cfc4a9ad808477f2ad56db91a18f8704996d1202d255bc191d685c	celestina/docs/evidence/2026-12-03-cel-d-041-lock-prompt-rises.md
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-041.numstat.tsv
+1	0	cd380819f242d00aae457ae3e9d049f977d6c359a4506c1165ca074f328e5d41	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+65	1	d990bb3d5d53f445576d48d70ed6b46e3df72f9266fc861abcb9155ad6d1517f	celestina/src/lock/supervisor.rs
+1	0	1efa01e88213e545ca749f62e6575cd1d6a2097a01582176fd5f81ad3e1d99ee	celestina/tests/lock_sleep.rs
+1	0	f3ee0a10a5d8f80a6848c5e7fdb949366d76103efe08dff70f0f8f01e53b1710	celestina/tests/lock_supervisor.rs
+1	0	c142a07e6b2ad4f74eca4aa699824e99ba780770c1f131899cab5b15912d234e	docs/version-history.tsv

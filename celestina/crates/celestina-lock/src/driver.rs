@@ -43,8 +43,10 @@ pub trait Host {
     ///
     /// [`UnlockFailure`] when the confirmation failed.
     fn unlock(&mut self, token: Authenticated) -> Result<(), UnlockFailure>;
-    /// Arms the single deadline timer (`None` disarms it).
-    fn arm(&mut self, at: Option<Instant>);
+    /// Arms the single deadline timer (`None` disarms it). `false` says the
+    /// timer could not be armed: the machine then stops asking for frames of
+    /// its own ([`Input::NoTimer`]).
+    fn arm(&mut self, at: Option<Instant>) -> bool;
     /// The process is done: flush and stop with this status.
     fn finish(&mut self, exit: LockExit);
 }
@@ -89,7 +91,11 @@ impl Driver {
                             Err(failure) => Input::UnlockFailed(failure),
                         });
                     }
-                    Action::Arm(at) => host.arm(at),
+                    Action::Arm(at) => {
+                        if !host.arm(at) {
+                            queue.push_back(Input::NoTimer);
+                        }
+                    }
                     Action::Exit(code) => host.finish(code),
                 }
             }
@@ -126,6 +132,7 @@ mod tests {
         verdicts_tx: Sender<(u64, Outcome)>,
         unlock_result: Result<(), UnlockFailure>,
         refuse_attempts: bool,
+        timer_dead: bool,
         scenes: Vec<Scene>,
     }
 
@@ -149,6 +156,7 @@ mod tests {
                     verdicts_tx,
                     unlock_result: Ok(()),
                     refuse_attempts: false,
+                    timer_dead: false,
                     scenes: Vec::new(),
                 },
                 rx,
@@ -180,7 +188,9 @@ mod tests {
             self.events.push(Event::Unlock);
             self.unlock_result
         }
-        fn arm(&mut self, _at: Option<Instant>) {}
+        fn arm(&mut self, _at: Option<Instant>) -> bool {
+            !self.timer_dead
+        }
         fn finish(&mut self, exit: LockExit) {
             self.events.push(Event::Finish(exit));
         }
@@ -247,6 +257,34 @@ mod tests {
                 .expect("a verdict");
             self.feed(Input::Verdict { attempt, outcome });
         }
+    }
+
+    #[test]
+    fn a_timer_that_cannot_be_armed_shows_the_prompt_at_once() {
+        // M-2: with a working timer the first frame holds the prompt unseen;
+        // with one that refuses to arm, the driver tells the machine and the
+        // next frame is the settled prompt.
+        let mut rig = Rig::new("exit 1");
+        rig.feed(Input::SurfaceConfigured {
+            output: OutputId(1),
+            size: (1920, 1080),
+        });
+        assert_eq!(
+            rig.host.scenes.last().map(|s| s.reveal),
+            Some(Some(Duration::ZERO)),
+            "a live timer: held"
+        );
+        let mut rig = Rig::new("exit 1");
+        rig.host.timer_dead = true;
+        rig.feed(Input::SurfaceConfigured {
+            output: OutputId(1),
+            size: (1920, 1080),
+        });
+        assert_eq!(
+            rig.host.scenes.last().map(|s| s.reveal),
+            Some(None),
+            "a dead timer: shown at once"
+        );
     }
 
     #[test]

@@ -83,6 +83,7 @@ impl Rig {
             thumbnails: ThumbnailStore::default(),
             // No `date` in the tests: the offset is whatever the test says.
             utc_offset: Arc::new(|| None),
+            reduced_motion: Arc::new(|| false),
         }
     }
 }

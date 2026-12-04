@@ -19,6 +19,9 @@
 //! * [`view`], [`paint`], [`copy`] — the CPU painter (design §4.6.1): the
 //!   prompt over `tiny-skia` and `cosmic-text`, one embedded font, and the
 //!   Spanish copy.
+//! * [`reveal`] — the one motion: the first time it is shown the prompt waits
+//!   350 ms for the compositor's crossfade, then rises 6 px and fades in over
+//!   350 ms; at once under reduced motion (CEL-D-041).
 //! * [`field`], [`report`], [`wake`], [`hardening`], [`state_file`],
 //!   [`backdrop`], [`present`] — the secret field, the status lines, the
 //!   deadline timer, the first things the process does, the author's pid file,
@@ -41,6 +44,7 @@ pub mod machine;
 pub mod paint;
 pub mod present;
 pub mod report;
+pub mod reveal;
 pub mod state_file;
 pub mod unlock;
 pub mod verify;

@@ -3199,3 +3199,27 @@ None has been run and none is closed by an agent.
   three monitors stays
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-D-041 — The lock's prompt rises and fades in
+
+- **Status:** pending
+- **Related implementation:** CEL-D-041 (the first time the lock shows its
+  prompt it rises 6 px and fades in over 350 ms; the black cover, the fade to
+  black when idle and the unlock stay cuts)
+- **Requires:** the deployed shell after the landing of CEL-D-041 and a
+  restart of it, with Melibea's U08 installed to see the whole set (the
+  compositor's crossfade at the lock and at the unlock)
+- **Procedure:** (1) lock the session (the session menu or the lock key) and
+  watch the prompt as it appears on the monitor that holds it, and press a
+  key in the first instant. (2) Leave the lock idle until the screen goes
+  black, then press a key. (3) Unlock with the right password. (4) Optional:
+  the same with reduced motion on in the appearance file
+- **Pass condition:** (1) the prompt is not seen while the compositor's
+  crossfade runs (about a third of a second), then rises a few pixels and fades
+  in within about a third of a second more; a key pressed at once shows as a
+  dot when it appears. (2) The prompt comes back at once, with no
+  rise. (3) Nothing animates in the lock itself: the session opens at once
+  and the compositor's fade carries the exit. (4) The prompt shows at once,
+  with no wait and no rise. The other monitors show only their backdrop
+- **Result:** not run
+- **Evidence:** none

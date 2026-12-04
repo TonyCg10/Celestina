@@ -188,6 +188,11 @@ pub struct Config {
     /// cannot be read (CEL-2-H-b, design §4.8, M1). It may block on a child
     /// process, and is called only on the worker, never on the loop.
     pub utc_offset: Arc<dyn Fn() -> Option<i32> + Send + Sync>,
+    /// Whether reduced motion is on for one spawn, read afresh like the UTC
+    /// offset: the shell's effective setting, the appearance file with the
+    /// environment override applied. When it is, the lock gets
+    /// [`REDUCED_MOTION_VARIABLE`] and shows its prompt at once.
+    pub reduced_motion: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl std::fmt::Debug for Config {
@@ -221,8 +226,29 @@ impl Config {
             pam_existing: Arc::new(production_pam_files),
             thumbnails,
             utc_offset: Arc::new(production_utc_offset),
+            reduced_motion: Arc::new(|| celestina_settings::load().reduced_motion),
         })
     }
+}
+
+/// The variable that tells the lock reduced motion is on: the name and the
+/// meaning (set, to anything) the greeter and the settings crate use. It is the
+/// one name added to the allowlist, and only per spawn, when the setting is on.
+pub const REDUCED_MOTION_VARIABLE: &str = "CELESTINA_REDUCED_MOTION";
+
+/// The environment of one spawn: `base` (the allowlist), and the reduced
+/// motion variable when `reduced` is on. A value the base held for that name
+/// is dropped, so only the shell's setting decides.
+fn spawn_environment(base: &[(OsString, OsString)], reduced: bool) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = base
+        .iter()
+        .filter(|(name, _)| name != REDUCED_MOTION_VARIABLE)
+        .cloned()
+        .collect();
+    if reduced {
+        env.push((OsString::from(REDUCED_MOTION_VARIABLE), OsString::from("1")));
+    }
+    env
 }
 
 /// The Island's `date +%z` parse, without its cell: afresh on every call, so a
@@ -702,7 +728,11 @@ impl Run {
             .arg0(self.config.lock_file)
             .args(&self.config.args)
             .env_clear()
-            .envs(self.config.env.iter().map(|(k, v)| (k, v)))
+            .envs(
+                spawn_environment(&self.config.env, (self.config.reduced_motion)())
+                    .iter()
+                    .map(|(k, v)| (k, v)),
+            )
             // A group of its own: a signal to the shell's group does not
             // reach the lock.
             .process_group(0)
@@ -1063,6 +1093,39 @@ mod tests {
     }
 
     #[test]
+    fn reduced_motion_reaches_the_lock_only_as_one_variable_when_it_is_on() {
+        let base = allowlisted_environment(|name| {
+            Some(OsString::from(match name {
+                "WAYLAND_DISPLAY" => "wayland-9",
+                _ => "/run/user/1",
+            }))
+        });
+        let names = |env: &[(OsString, OsString)]| -> Vec<String> {
+            env.iter()
+                .map(|(k, _)| k.to_string_lossy().into_owned())
+                .collect()
+        };
+        // Off: the allowlist, byte for byte.
+        assert_eq!(spawn_environment(&base, false), base);
+        // On: the same four and the one variable, valued 1.
+        let on = spawn_environment(&base, true);
+        let mut expected = names(&base);
+        expected.push("CELESTINA_REDUCED_MOTION".to_owned());
+        assert_eq!(names(&on), expected);
+        assert_eq!(on.last().map(|(_, v)| v.as_os_str()), Some("1".as_ref()));
+        // A value the base held for it is never passed on.
+        let mut hostile = base.clone();
+        hostile.push((OsString::from(REDUCED_MOTION_VARIABLE), OsString::from("0")));
+        assert_eq!(spawn_environment(&hostile, false), base);
+        assert_eq!(spawn_environment(&hostile, true), on);
+        // The allowlist itself never holds it: the setting is per spawn.
+        assert!(
+            !names(&allowlisted_environment(|_| Some(OsString::from("x"))))
+                .contains(&"CELESTINA_REDUCED_MOTION".to_owned())
+        );
+    }
+
+    #[test]
     fn no_override_variable_is_read_by_the_supervisor() {
         // The only `env::var` of the module is the production allowlist's.
         let source = include_str!("supervisor.rs");
@@ -1107,6 +1170,7 @@ mod tests {
                 pam_existing: Arc::new(Vec::new),
                 thumbnails: ThumbnailStore::default(),
                 utc_offset: Arc::new(|| None),
+                reduced_motion: Arc::new(|| false),
             },
             publish: Box::new(move |event| {
                 events.lock().expect("events").push(event);

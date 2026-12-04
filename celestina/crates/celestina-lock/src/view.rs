@@ -27,8 +27,17 @@
 //! * A painter that cannot draw (no font, no shared memory) leaves the covers
 //!   as they are; the field still takes keys blind (F16).
 //!
-//! There is no motion anywhere, so `reducedMotion` is honoured trivially:
-//! nothing animates, not even the fade, which is a cut to black.
+//! The one motion is the prompt's arrival (CEL-D-041, variant C of the
+//! session transitions design): the first time the prompt is shown it waits,
+//! unseen, 350 ms for the compositor's crossfade, then rises 6 px and fades in
+//! over 350 ms on the standard curve ([`crate::reveal`]). The scene says how
+//! far along it is (alpha 0 during the wait); only the prompt rectangle
+//! repaints, so the damage rule above holds for every frame, and the field
+//! takes keys from the first frame. Nothing else moves: the black cover, the
+//! fade to black when idle, the prompt coming back after it and the unlock are
+//! cuts. Under `reducedMotion` (the lock gets `CELESTINA_REDUCED_MOTION` from
+//! the shell), or when the deadline timer cannot run, the machine never starts
+//! the arrival and the prompt shows at once.
 //!
 //! Sizes and colours come from `celestina-tokens`. Two values are local
 //! constants for now, [`SCRIM`] and [`VEIL`], and the fade delay is a local
@@ -43,7 +52,7 @@ use celestina_tokens::{radius, size, type_scale, Rgba, DARK};
 use celestina_wayland::lock::{FrameBuf, LockCtl, PresentError};
 use celestina_wayland::{OutputId, PixelRect};
 use cosmic_text::Align;
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use crate::backdrop::{Backdrop, Base, WakeLoop};
 use crate::clock::local_time;
@@ -54,6 +63,7 @@ use crate::paint::{
     TextStyle,
 };
 use crate::present::Presenter;
+use crate::reveal::{Level, RISE_PX};
 
 /// The dimming laid over the backdrop, black at 60 % (local constant, see the
 /// module head). Chosen so that the ink of the status text over the *whitest*
@@ -100,8 +110,9 @@ const DATE_LINE_H: f32 = 22.0;
 /// The height of the clock and date block at the top of the prompt rectangle.
 const CLOCK_BLOCK: f32 = CLOCK_LINE_H + DATE_LINE_H + 10.0;
 /// Logical height of the prompt rectangle: the clock and the date, banner,
-/// field, up to three lines of status, the wait, the hint, Caps Lock.
-const RECT_H: f32 = CLOCK_BLOCK + 320.0;
+/// field, up to three lines of status, the wait, the hint, Caps Lock, and the
+/// distance the arrival lowers all of it by, so the lowered prompt stays inside.
+const RECT_H: f32 = CLOCK_BLOCK + 320.0 + RISE_PX;
 /// Where the field's top edge sits inside the prompt rectangle.
 const FIELD_TOP: f32 = CLOCK_BLOCK + 32.0;
 /// Where the rehearsal banner sits: just above the field.
@@ -240,7 +251,8 @@ struct Under<'a> {
 }
 
 /// Draws the prompt of `scene` into `pixmap`, which covers the prompt
-/// rectangle of an output of `logical` size, over `under`.
+/// rectangle of an output of `logical` size, over `under`, at `level` of its
+/// arrival: lowered by `level.drop` logical pixels and shown at `level.alpha`.
 fn draw_prompt(
     fonts: &mut Fonts,
     pixmap: &mut Pixmap,
@@ -248,6 +260,7 @@ fn draw_prompt(
     geometry: &Geometry,
     under: Option<Under<'_>>,
     clock: &ClockLines,
+    level: Level,
 ) {
     let s = geometry.scale;
     match under {
@@ -270,6 +283,44 @@ fn draw_prompt(
         }
     }
 
+    if level.is_settled() {
+        draw_content(fonts, pixmap, scene, geometry, clock);
+        return;
+    }
+    // Arriving: the content goes on a clear layer of its own, lowered, and the
+    // layer is laid over the backdrop at its opacity, so the capsules, the
+    // text and the bullets fade as one picture.
+    let Some(mut layer) = Pixmap::new(pixmap.width(), pixmap.height()) else {
+        return;
+    };
+    let lowered = Geometry {
+        scale: geometry.scale,
+        origin: (geometry.origin.0, geometry.origin.1 + level.drop * s),
+    };
+    draw_content(fonts, &mut layer, scene, &lowered, clock);
+    pixmap.draw_pixmap(
+        0,
+        0,
+        layer.as_ref(),
+        &PixmapPaint {
+            opacity: level.alpha.clamp(0.0, 1.0),
+            ..PixmapPaint::default()
+        },
+        Transform::identity(),
+        None,
+    );
+}
+
+/// The prompt's own drawing (clock, date, banner, field, status) onto
+/// `pixmap`, which already holds what is behind it or is clear.
+fn draw_content(
+    fonts: &mut Fonts,
+    pixmap: &mut Pixmap,
+    scene: &Scene,
+    geometry: &Geometry,
+    clock: &ClockLines,
+) {
+    let s = geometry.scale;
     // The clock, large, and the date under it: on the scrim, no capsule.
     if let Some(time) = &clock.time {
         let (x, y) = geometry.px(PAD, 0.0);
@@ -546,7 +597,8 @@ fn paint_output(
                     Layer::Base => base.map(|base| Under { base, at }),
                     Layer::Black => None,
                 };
-                draw_prompt(fonts, &mut pixmap, scene, &geometry, under, clock);
+                let level = scene.reveal.map_or(Level::SETTLED, Level::at);
+                draw_prompt(fonts, &mut pixmap, scene, &geometry, under, clock, level);
                 copy_to_xrgb(&pixmap, frame.pixels, frame.stride, size, at);
                 drawn = Some(rect);
                 touched = true;
@@ -814,6 +866,7 @@ mod tests {
             caps_lock: false,
             keyboard: true,
             faded: false,
+            reveal: None,
             rehearsal: false,
         }
     }
@@ -1037,6 +1090,140 @@ mod tests {
         painter.render_to(&s, &mut screen);
         let fake = &screen.outputs[&OutputId(1)];
         assert!(non_black(fake, 0) > 0);
+    }
+
+    /// The prompt output's buffer on screen after drawing `scene` once on
+    /// a fresh painter: one output, scale 1, no picture (black and scrim).
+    fn first_frame(scene: &Scene) -> Vec<u8> {
+        let mut painter = painter();
+        let mut screen = Screen::new(&[(1, SMALL, 1.0), (2, OTHER, 1.0)]);
+        painter.render_to(scene, &mut screen);
+        on_screen(&screen.outputs[&OutputId(1)]).to_vec()
+    }
+
+    /// The first buffer row inside the prompt rectangle that holds any ink.
+    fn top_ink_row(buffer: &[u8]) -> Option<u32> {
+        let rect = rect_of(SMALL);
+        (rect.y as u32..(rect.y + rect.h) as u32).find(|y| {
+            (rect.x as u32..(rect.x + rect.w) as u32).any(|x| {
+                let i = (*y as usize * SMALL.0 as usize + x as usize) * 4;
+                buffer[i] | buffer[i + 1] | buffer[i + 2] != 0
+            })
+        })
+    }
+
+    fn arriving(elapsed: Option<Duration>) -> Scene {
+        let mut s = small_scene();
+        s.reveal = elapsed;
+        s
+    }
+
+    #[test]
+    fn prompt_rises_6px_and_fades_in_over_350ms() {
+        use crate::reveal::{Level, DURATION, RISE_PX};
+        let settled = first_frame(&arriving(None));
+        let settled_row = top_ink_row(&settled).expect("the settled prompt has ink");
+        // At the start nothing is seen: the frame holds no ink at all.
+        let start = first_frame(&arriving(Some(Duration::ZERO)));
+        assert_eq!(top_ink_row(&start), None, "alpha 0 draws nothing");
+        // Part way: the ink sits `drop` lower than in place and is dimmer.
+        for ms in [40_u64, 100, 200] {
+            let elapsed = Duration::from_millis(ms);
+            let level = Level::at(elapsed);
+            let frame = first_frame(&arriving(Some(elapsed)));
+            let row = top_ink_row(&frame).expect("some ink");
+            let expected = settled_row as f32 + level.drop;
+            assert!(
+                (row as f32 - expected).abs() <= 1.0,
+                "{ms} ms: first ink row {row}, expected about {expected}"
+            );
+            assert!(level.drop <= RISE_PX && level.alpha < 1.0);
+            let sum = |b: &[u8]| b.iter().map(|v| u64::from(*v)).sum::<u64>();
+            assert!(
+                sum(&frame) < sum(&settled),
+                "{ms} ms is dimmer than settled"
+            );
+        }
+        // At 350 ms the arrival is the settled prompt, byte for byte.
+        let end = first_frame(&arriving(Some(DURATION)));
+        assert_eq!(end, settled);
+        // The first ink at 40 ms is lower than at 200 ms: it rises.
+        let low = top_ink_row(&first_frame(&arriving(Some(Duration::from_millis(40)))));
+        let high = top_ink_row(&first_frame(&arriving(Some(Duration::from_millis(200)))));
+        assert!(low > high, "{low:?} then {high:?}");
+    }
+
+    #[test]
+    fn only_the_prompt_rectangle_is_repainted_while_it_arrives() {
+        use crate::reveal::{DURATION, FRAME};
+        let mut painter = painter();
+        let mut screen = Screen::new(&[(1, SMALL, 1.0), (2, OTHER, 1.0)]);
+        let rect = rect_of(SMALL);
+        let mut elapsed = Duration::ZERO;
+        let mut frames = 0;
+        while elapsed < DURATION {
+            painter.render_to(&arriving(Some(elapsed)), &mut screen);
+            elapsed += FRAME;
+            frames += 1;
+        }
+        painter.render_to(&arriving(None), &mut screen);
+        let fake = &screen.outputs[&OutputId(1)];
+        assert_eq!(fake.damage.len(), frames + 1, "one frame per request");
+        // The first frame is fresh buffers, whole; the second fills the other
+        // buffer; after that the damage is the rectangle and nothing more.
+        for damage in &fake.damage[2..] {
+            assert_eq!(*damage, rect, "the arrival damages the prompt only");
+        }
+        // Nothing outside the rectangle was ever drawn, on either buffer.
+        for buffer in &fake.buffers {
+            for (n, px) in buffer.as_chunks::<4>().0.iter().enumerate() {
+                if px[0] | px[1] | px[2] == 0 {
+                    continue;
+                }
+                let (x, y) = ((n as u32 % SMALL.0) as i32, (n as u32 / SMALL.0) as i32);
+                assert!(
+                    x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h,
+                    "pixel ({x},{y}) lies outside the prompt rectangle"
+                );
+            }
+        }
+        // The other output is never touched by it.
+        assert!(screen.outputs[&OutputId(2)].damage.len() <= 1);
+    }
+
+    #[test]
+    fn the_arrival_is_not_drawn_on_a_faded_screen() {
+        let mut s = arriving(Some(Duration::from_millis(100)));
+        s.faded = true;
+        assert_eq!(
+            top_ink_row(&first_frame(&s)),
+            None,
+            "black, prompt included"
+        );
+    }
+
+    #[test]
+    fn the_lowered_prompt_still_fits_its_rectangle() {
+        // The worst status text, lowered by the whole rise, at 1.5.
+        let mut fonts = Fonts::embedded().expect("font");
+        let mut s = scene();
+        s.status = Status::ServiceMissing;
+        s.wait_secs = Some(30);
+        s.faillock_hint = true;
+        s.caps_lock = true;
+        s.keyboard = false;
+        let s_px = 1.5_f32;
+        let text_w = (PANEL_W - 2.0 * STATUS_PAD) * s_px;
+        let lines = status_lines(&s);
+        let body: f32 = lines
+            .iter()
+            .map(|(t, size)| fonts.measure(t, size * s_px, Some(text_w)).height)
+            .sum::<f32>()
+            + LINE_GAP * s_px * (lines.len() - 1) as f32;
+        let bottom = (FIELD_TOP + size::CONTROL_HEIGHT_XL + GAP + crate::reveal::RISE_PX) * s_px
+            + body
+            + 2.0 * STATUS_PAD * s_px;
+        assert!(bottom <= RECT_H * s_px, "{bottom} > {}", RECT_H * s_px);
     }
 
     #[test]
@@ -2012,8 +2199,12 @@ mod tests {
                 lock.feed(Input::Redraw);
                 assert_eq!(lock.screen.frames, 1 + minute, "minute {minute}");
             }
+            // (The prompt's own arrival, in the first 350 ms, asks for frames
+            // of its own; after it nothing does.)
             assert!(
-                lock.armed.iter().all(|at| *at >= started + 10 * HOUR),
+                lock.armed.iter().all(
+                    |at| *at >= started + 10 * HOUR || *at <= started + crate::reveal::DURATION
+                ),
                 "no deadline shorter than the fade at rest: {:?}",
                 lock.armed
             );
