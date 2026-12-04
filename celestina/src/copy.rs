@@ -735,8 +735,8 @@ pub const EDIT: &str = "Editar…";
 pub const EDIT_NETWORK_DETAIL: &str = "Perfiles de red y contraseñas";
 
 /// Shown under the network edit row when its program is not installed
-/// ("nm-connection-editor is not installed").
-pub const EDITOR_NETWORK_MISSING: &str = "nm-connection-editor no está instalado";
+/// ("Cuprita is not installed").
+pub const EDITOR_NETWORK_MISSING: &str = "Cuprita no está instalado";
 
 /// A row's state while its request waits for the system to confirm it
 /// ("Applying...").

@@ -1,0 +1,27 @@
+# CEL-I-038 exact change inventory
+
+Base revision	27addbee595e5bf4d2900d2e3747aa826340894b
+Pathspec	celestina-rs/crates/celestina-shell/src/connectivity.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-038-network-settings-in-cuprita.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-038.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/connectivity/editor.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	3	6cf309d94a032ab915385c787e76452b571aaef6348eb9c5a312752addd6e59c	celestina-rs/crates/celestina-shell/src/connectivity.rs
+1	1	dab7032ca73a53e5d8756b980ff2ce4e9204c7d62ce039a34a2dcf9ea395b4e3	celestina/Cargo.lock
+1	1	471154c777db006492cae3b993b058f4dce4d5fdccc43cfc21758e4d35854106	celestina/Cargo.toml
+16	0	44a85474117ae72a0e7d5147f9fbf4cd70b380d12063bb42ee37c967b0ffbf8d	celestina/VALIDATION.md
+36	0	2d7a7df1497b9aee8ad052c07f0dc40e9ca5fed1ba826a49a4edb38ea4510ce9	celestina/docs/evidence/2026-12-03-cel-i-038-network-settings-in-cuprita.md
+27	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-038.numstat.tsv
+1	0	26b490b765ba86c78e987f88fb3afcecc12f2bf02f5b3340ec9b314cde993e03	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+14	23	f765cb06ecdc0a6da3ec2bad42ab7d21d69513ff03dc7d10ad67183085b1357d	celestina/src/connectivity/editor.rs
+2	2	fef4972b23936846f7ef681f57369ec71ebec14fa0f80d3df33bf0ce043dc6b5	celestina/src/copy.rs
+1	0	8a86fa15f38c9d74e0dc58ba75cbfd9a490b3f4c7adb6da5f2846051053a1224	docs/version-history.tsv

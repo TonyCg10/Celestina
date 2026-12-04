@@ -1,5 +1,5 @@
-//! The editing UI the Network page hands over to (D11): its `Editar…` row
-//! starts `nm-connection-editor`, a fixed program the shell names itself
+//! The editing UI the Network page hands over to (D11): its `Ajustes avanzados…` row
+//! starts `cuprita`, a fixed program the shell names itself
 //! ([`Editor::program`]), looked up only in the absolute directories of
 //! `PATH` and started with no arguments and no environment from data,
 //! detached through the launcher's spawn path
@@ -7,7 +7,7 @@
 //! is remembered in the state, and the row says so; nothing else happens.
 //!
 //! The lookup reads at most [`MAX_PATH_DIRS`] directory entries' metadata on
-//! the loop's thread, once per deliberate activation of an `Editar…` row.
+//! the loop's thread, once per deliberate activation of that row.
 
 use std::{
     ffi::OsStr,
@@ -68,7 +68,7 @@ pub fn open_with(
     Ok(())
 }
 
-/// The `Editar…` row was chosen: starts `editor` and records in `state`
+/// The `Ajustes avanzados…` row was chosen: starts `editor` and records in `state`
 /// whether its program is missing. Returns whether `state` changed (the
 /// row's note appears or goes).
 pub fn launch(state: &mut ConnectivityState, editor: Editor) -> bool {
@@ -141,27 +141,24 @@ mod tests {
         let empty = Scratch::new("empty");
         let plain = Scratch::new("plain");
         let bin = Scratch::new("bin");
-        plain.program("nm-connection-editor", 0o644);
-        let want = bin.program("nm-connection-editor", 0o755);
-        fs::create_dir_all(empty.0.join("nm-connection-editor")).expect("a directory");
+        plain.program("cuprita", 0o644);
+        let want = bin.program("cuprita", 0o755);
+        fs::create_dir_all(empty.0.join("cuprita")).expect("a directory");
 
         let path = joined(&[&empty.0, &plain.0, &bin.0]);
-        assert_eq!(find("nm-connection-editor", Some(&path)), Some(want));
+        assert_eq!(find("cuprita", Some(&path)), Some(want));
         // A directory named like the program is not the program.
-        assert_eq!(
-            find("nm-connection-editor", Some(&joined(&[&empty.0]))),
-            None
-        );
+        assert_eq!(find("cuprita", Some(&joined(&[&empty.0]))), None);
         // No PATH, and relative or empty entries (the working directory).
-        assert_eq!(find("nm-connection-editor", None), None);
+        assert_eq!(find("cuprita", None), None);
         let relative = OsString::from(":.:bin");
-        assert_eq!(find("nm-connection-editor", Some(&relative)), None);
+        assert_eq!(find("cuprita", Some(&relative)), None);
     }
 
     #[test]
     fn the_fixed_program_starts_with_no_arguments_or_is_noted_missing() {
         let bin = Scratch::new("start");
-        let program = bin.program("nm-connection-editor", 0o755);
+        let program = bin.program("cuprita", 0o755);
         let path = joined(&[&bin.0]);
         let started = RefCell::new(Vec::new());
         let opened = open_with(Editor::Network, Some(&path), |found, name| {
@@ -171,10 +168,7 @@ mod tests {
             Ok(())
         });
         assert!(opened.is_ok());
-        assert_eq!(
-            started.into_inner(),
-            [(program, "nm-connection-editor".to_owned())]
-        );
+        assert_eq!(started.into_inner(), [(program, "cuprita".to_owned())]);
 
         let mut state = ConnectivityState::default();
         let empty = Scratch::new("none");
@@ -182,10 +176,7 @@ mod tests {
         let missing = open_with(Editor::Network, Some(&none), |_, _| {
             panic!("a missing program is never started")
         });
-        assert!(matches!(
-            missing,
-            Err(EditorError::Missing("nm-connection-editor"))
-        ));
+        assert!(matches!(missing, Err(EditorError::Missing("cuprita"))));
         assert!(record(&mut state, Editor::Network, missing));
         assert!(state.editor_missing(Editor::Network));
         // Found later (installed meanwhile): the note goes.

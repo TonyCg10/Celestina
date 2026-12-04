@@ -1007,7 +1007,9 @@ impl ProfileSection {
 /// The editing UI an `OpenEditor` request launches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Editor {
-    /// `nm-connection-editor`.
+    /// `cuprita`, the suite's one settings application (the author's rule of
+    /// 2026-12-03). Cuprita takes no section argument: a new window opens on
+    /// Red, its first section, and a running one only comes forward.
     Network,
 }
 
@@ -1017,7 +1019,7 @@ impl Editor {
     #[must_use]
     pub fn program(self) -> &'static str {
         match self {
-            Self::Network => "nm-connection-editor",
+            Self::Network => "cuprita",
         }
     }
 }
@@ -2033,7 +2035,7 @@ mod tests {
 
     #[test]
     fn editors_are_fixed_programs() {
-        assert_eq!(Editor::Network.program(), "nm-connection-editor");
+        assert_eq!(Editor::Network.program(), "cuprita");
     }
 
     #[test]

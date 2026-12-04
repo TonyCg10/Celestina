@@ -3108,3 +3108,19 @@ None has been run and none is closed by an agent.
   growing; no typed letter is ever shown
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-038 — The network page's advanced settings open Cuprita
+
+- **Status:** pending
+- **Related implementation:** CEL-I-038 (the advanced settings row starts
+  Cuprita instead of `nm-connection-editor`)
+- **Requires:** the deployed shell after the landing of CEL-I-038 and a
+  restart of it, with Cuprita installed
+- **Procedure:** (1) with Cuprita closed, open the Island's network page and
+  choose the advanced settings row. (2) Switch Cuprita to another section,
+  leave it open, and choose the row again
+- **Pass condition:** (1) Cuprita opens on its Red section and no other
+  settings program opens. (2) The running Cuprita window comes forward; no
+  second window opens
+- **Result:** not run
+- **Evidence:** none
