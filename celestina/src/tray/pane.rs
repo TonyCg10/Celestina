@@ -28,9 +28,9 @@ use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
     menu::{
-        entry_key, entry_row_labelled, index_of, level_at, row_at, row_count, rows, separator,
-        separator_h, shell_row, short, MenuRow, ShellEntry, MARK, MENU_W, XKB_KEY_DOWN,
-        XKB_KEY_LEFT, XKB_KEY_RIGHT, XKB_KEY_TAB, XKB_KEY_UP,
+        entry_key, entry_row_labelled, index_of, level_at, row_at, row_count, rows, running,
+        separator, separator_h, shell_row, short, MenuRow, ShellEntry, MARK, MENU_GROW, MENU_W,
+        XKB_KEY_DOWN, XKB_KEY_LEFT, XKB_KEY_RIGHT, XKB_KEY_TAB, XKB_KEY_UP,
     },
     MenuTree,
 };
@@ -43,6 +43,8 @@ use crate::sheet::{translated, Measure};
 pub(crate) struct PaneFrame {
     /// The pane's width.
     pub width: f32,
+    /// The widest the pane may grow to for a label its width cuts.
+    pub grow_to: f32,
     /// The padding left and right of the rows.
     pub pad_x: f32,
     /// The padding over the first row and under the last.
@@ -50,9 +52,11 @@ pub(crate) struct PaneFrame {
 }
 
 impl PaneFrame {
-    /// A bar menu window: 300 wide, 8 px of padding all round.
+    /// A bar menu window: 300 wide, 8 px of padding all round, and up to
+    /// [`MENU_GROW`] wider for a label 300 cuts.
     pub(crate) const WINDOW: PaneFrame = PaneFrame {
         width: MENU_W,
+        grow_to: MENU_W + MENU_GROW,
         pad_x: 8.0,
         pad_y: 8.0,
     };
@@ -60,8 +64,15 @@ impl PaneFrame {
     /// A card `width` wide: its rows touch its sides and it has 4 px under
     /// and over them.
     pub(crate) fn card(width: f32) -> PaneFrame {
+        PaneFrame::card_growing(width, width)
+    }
+
+    /// A card `width` wide that may grow to `grow_to` for a label its width
+    /// cuts.
+    pub(crate) fn card_growing(width: f32, grow_to: f32) -> PaneFrame {
         PaneFrame {
             width,
+            grow_to,
             pad_x: 0.0,
             pad_y: 4.0,
         }
@@ -69,8 +80,10 @@ impl PaneFrame {
 
     /// The frame with every length finite and not negative.
     fn sane(self) -> PaneFrame {
+        let width = length(self.width);
         PaneFrame {
-            width: length(self.width),
+            width,
+            grow_to: length(self.grow_to).max(width),
             pad_x: length(self.pad_x),
             pad_y: length(self.pad_y),
         }
@@ -230,7 +243,12 @@ fn build_view_cut(
                     Spot::Plain
                 };
                 let label = cuts.of(&short(&entry.label), spot);
-                entry_row_labelled(theme, i, entry, &label)
+                if label == entry.label {
+                    entry_row_labelled(theme, i, entry, &label, false)
+                } else {
+                    // Cut: the row runs the whole label instead.
+                    entry_row_labelled(theme, i, entry, &running(&entry.label), true)
+                }
             }
             MenuRow::Shell(entry) => shell_row(theme, i, entry),
         }))
@@ -926,7 +944,6 @@ impl MenuPane {
     /// Whether the look changed.
     pub(crate) fn fit_labels(&mut self, measure: &mut Measure<'_>, now: Instant) -> bool {
         let md = self.theme.spacing.md;
-        let plain = (self.frame.width - 2.0 * self.frame.pad_x - 2.0 * md - MARK - md).max(0.0);
         let mut wanted: Vec<(String, Spot)> = Vec::new();
         collect_labels(&self.root, &mut wanted);
         let style = text_style(
@@ -935,6 +952,29 @@ impl MenuPane {
             false,
             Role::TextHi,
         );
+        // A label the width cuts widens the pane first, as far as its frame
+        // lets it grow; what still does not fit runs as a marquee.
+        let new = wanted
+            .iter()
+            .any(|(label, spot)| !self.cuts.0.contains_key(&(label.clone(), *spot)));
+        let mut need = self.frame.width;
+        if new && self.frame.grow_to > self.frame.width {
+            // Whole labels, not the ones [`short`] leaves: a label is shown
+            // whole once the pane is wide enough.
+            let chrome = 2.0 * self.frame.pad_x + 2.0 * md + MARK + md;
+            let mut whole = Vec::new();
+            collect_whole_labels(&self.root, &mut whole);
+            for (label, chevron) in whole {
+                let chevron = if chevron { md + MARK } else { 0.0 };
+                need = need.max(measure(&label, &style, None).0.ceil() + chrome + chevron);
+            }
+        }
+        let grown = need.min(self.frame.grow_to);
+        if grown > self.frame.width {
+            self.frame.width = grown;
+            self.cuts = Cuts::default();
+        }
+        let plain = (self.frame.width - 2.0 * self.frame.pad_x - 2.0 * md - MARK - md).max(0.0);
         let mut added = false;
         for (label, spot) in wanted {
             if self.cuts.0.contains_key(&(label.clone(), spot)) {
@@ -954,7 +994,24 @@ impl MenuPane {
         for depth in 0..self.count() {
             self.rebuild(depth, now);
         }
+        self.sync_extent();
         true
+    }
+
+    /// Whether the row at `index` of the shown level runs its whole label
+    /// as a marquee, because the label it would show is cut (tests).
+    #[cfg(test)]
+    pub(crate) fn shown_running(&self, index: usize) -> bool {
+        let level = self.top();
+        let Some(menu) = level_at(&self.root, &level.path) else {
+            return false;
+        };
+        match row_at(menu, shell_at(self.shell, &level.path), index) {
+            Some(MenuRow::Entry(entry)) => {
+                self.shown_label(index).as_deref() != Some(entry.label.as_str())
+            }
+            _ => false,
+        }
     }
 
     /// The label the row at `index` of the shown level has, as it is built
@@ -1111,6 +1168,17 @@ fn collect_labels(level: &MenuTree, out: &mut Vec<(String, Spot)>) {
                 collect_labels(sub, out);
             }
             None => out.push((label, Spot::Plain)),
+        }
+    }
+}
+
+/// Every entry's label of `level` and its submenus as a marquee would run
+/// it ([`running`]), and whether a chevron follows it.
+fn collect_whole_labels(level: &MenuTree, out: &mut Vec<(String, bool)>) {
+    for entry in level.entries.iter().filter(|e| !e.separator) {
+        out.push((running(&entry.label), entry.submenu.is_some()));
+        if let Some(sub) = &entry.submenu {
+            collect_whole_labels(sub, out);
         }
     }
 }
@@ -1431,6 +1499,64 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_label_widens_the_card_then_runs_whole() {
+        let t0 = Instant::now();
+        let fits = "a".repeat(30);
+        let long = "b".repeat(80);
+        let tree = || MenuTree {
+            id: 0,
+            entries: vec![entry(1, &fits), entry(2, &long)],
+        };
+        let mut measure = fake_measure;
+        // A card that may grow widens to its limit for the widest label...
+        let mut pane = pane_in(
+            tree(),
+            None,
+            PaneFrame::card_growing(200.0, 300.0),
+            400.0,
+            false,
+            t0,
+        );
+        assert_eq!(pane.size().0, 200.0, "nothing is measured before the fit");
+        assert!(pane.fit_labels(&mut measure, t0));
+        assert_eq!(pane.size().0, 300.0);
+        // ...so the label that now fits shows whole and plain, and the one
+        // still cut runs whole as a marquee.
+        assert_eq!(pane.shown_label(0).as_deref(), Some(fits.as_str()));
+        assert!(!pane.shown_running(0));
+        assert!(pane.shown_running(1));
+        assert!(!pane.fit_labels(&mut measure, t0), "measured once");
+        // A card with no room to grow keeps its width and runs both.
+        let mut fixed = pane_in(tree(), None, PaneFrame::card(200.0), 400.0, false, t0);
+        assert!(fixed.fit_labels(&mut measure, t0));
+        assert_eq!(fixed.size().0, 200.0);
+        assert!(fixed.shown_running(0) && fixed.shown_running(1));
+        // A card whose labels fit does not grow.
+        let mut short_labels = pane_in(
+            level(),
+            None,
+            PaneFrame::card_growing(200.0, 300.0),
+            400.0,
+            false,
+            t0,
+        );
+        short_labels.fit_labels(&mut measure, t0);
+        assert_eq!(short_labels.size().0, 200.0);
+        assert!(!short_labels.shown_running(0));
+    }
+
+    #[test]
+    fn running_labels_are_bounded() {
+        let real = "Open the main window of the application";
+        assert_eq!(running(real), real, "a real label runs whole");
+        let hostile = "x".repeat(10_000);
+        assert_eq!(
+            running(&hostile).chars().count(),
+            crate::tray::menu::MAX_RUNNING_GRAPHEMES
+        );
+    }
+
+    #[test]
     fn labels_are_cut_at_36_graphemes() {
         assert_eq!(short("Open"), "Open");
         let exact = "a".repeat(MAX_LABEL_GRAPHEMES);
@@ -1446,7 +1572,8 @@ mod tests {
         let cut = short(&accents);
         assert_eq!(cut.graphemes(true).count(), MAX_LABEL_GRAPHEMES);
         assert!(cut.ends_with('\u{2026}'));
-        // The row and the back row show the cut label.
+        // The back row shows the cut label; the entry's row runs the whole
+        // one as a marquee.
         let theme = Theme::dark();
         let tree = MenuTree {
             id: 0,
@@ -1459,9 +1586,11 @@ mod tests {
             None,
             Some(&short(&"z".repeat(100))),
         );
-        assert_eq!(
-            find(&v, Key::indexed("tray-menu-label", 0)).and_then(text_of),
-            Some(short(&"y".repeat(100)).as_str())
+        let row_label = find(&v, Key::indexed("tray-menu-label", 0)).expect("the label");
+        assert!(
+            matches!(&row_label.kind, ViewKind::Marquee { text, playing: true, .. } if *text == "y".repeat(100)),
+            "{:?}",
+            row_label.kind
         );
         assert_eq!(
             find(&v, back_label_key()).and_then(text_of),
@@ -2078,6 +2207,7 @@ mod tests {
         assert!(pane.size().0.is_finite());
         let huge = PaneFrame {
             width: f32::INFINITY,
+            grow_to: f32::NAN,
             pad_x: f32::NAN,
             pad_y: -3.0,
         };

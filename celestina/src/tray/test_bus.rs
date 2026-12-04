@@ -92,6 +92,16 @@ impl PrivateBus {
         let _ = self.child.wait();
     }
 
+    /// The tray host's connector to this bus, with the tray's call timeout.
+    pub(crate) fn connector(&self) -> crate::providers::tray::Connect {
+        let address = self.address.clone();
+        Box::new(move || {
+            Builder::address(address.as_str())?
+                .method_timeout(crate::providers::tray::CALL_TIMEOUT)
+                .build()
+        })
+    }
+
     /// A connection builder for this bus.
     pub(crate) fn builder(&self) -> Builder<'static> {
         match Builder::address(self.address.as_str()) {

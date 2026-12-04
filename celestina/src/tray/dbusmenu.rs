@@ -905,7 +905,7 @@ mod tests {
         let publish: Publish = Box::new(move |event| tx.send(event).is_ok());
         let shutdown = Arc::new(AtomicBool::new(false));
         let (provider, worker) = spawn_on(
-            Ok(bus.builder()),
+            bus.connector(),
             publish,
             crate::providers::tray::production_menu(),
             &shutdown,

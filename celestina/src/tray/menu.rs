@@ -112,6 +112,9 @@ pub fn level_at<'a>(tree: &'a MenuTree, path: &[i32]) -> Option<&'a MenuTree> {
 
 /// A menu level's width, logical px.
 pub const MENU_W: f32 = 300.0;
+/// How much wider than [`MENU_W`] the bar's app menu window may grow for a
+/// label its width cuts; past that the label runs.
+pub const MENU_GROW: f32 = 96.0;
 /// The longest label shown, in grapheme clusters, the ellipsis included.
 pub const MAX_LABEL_GRAPHEMES: usize = 36;
 /// The check mark's and the chevron's size.
@@ -137,14 +140,25 @@ pub(crate) fn separator_h(theme: &Theme) -> f32 {
 
 /// `label` cut to [`MAX_LABEL_GRAPHEMES`] grapheme clusters with an ellipsis.
 pub(crate) fn short(label: &str) -> String {
-    let kept: Vec<&str> = label
-        .graphemes(true)
-        .take(MAX_LABEL_GRAPHEMES + 1)
-        .collect();
-    if kept.len() <= MAX_LABEL_GRAPHEMES {
+    cut_to(label, MAX_LABEL_GRAPHEMES)
+}
+
+/// The most grapheme clusters a running label shows: it reads the whole of
+/// any real label and stays bounded for a hostile one.
+pub const MAX_RUNNING_GRAPHEMES: usize = 160;
+
+/// `label` cut to [`MAX_RUNNING_GRAPHEMES`] for a marquee.
+pub(crate) fn running(label: &str) -> String {
+    cut_to(label, MAX_RUNNING_GRAPHEMES)
+}
+
+/// `label` cut to `most` grapheme clusters, the last an ellipsis.
+fn cut_to(label: &str, most: usize) -> String {
+    let kept: Vec<&str> = label.graphemes(true).take(most + 1).collect();
+    if kept.len() <= most {
         return label.to_owned();
     }
-    let mut cut = kept[..MAX_LABEL_GRAPHEMES - 1].concat();
+    let mut cut = kept[..most - 1].concat();
     cut.push('\u{2026}');
     cut
 }
@@ -162,12 +176,15 @@ pub(crate) fn separator(theme: &Theme, index: usize) -> View {
 }
 
 /// The row of an entry showing `label`: the entry's label, cut ([`short`])
-/// and, in a narrow card, cut again to the room the row leaves it.
+/// and, in a narrow card, cut again to the room the row leaves it. With
+/// `running` the label is the whole one and runs as a marquee instead,
+/// for a label its row cannot show.
 pub(crate) fn entry_row_labelled(
     theme: &Theme,
     index: usize,
     entry: &super::MenuEntry,
     label: &str,
+    running: bool,
 ) -> View {
     let role = if entry.enabled {
         Role::TextHi
@@ -186,14 +203,22 @@ pub(crate) fn entry_row_labelled(
         .gap(theme.spacing.md)
         .radius(theme.radius_sm)
         .child(mark)
-        .child(
+        .child(if running {
+            view::marquee(
+                Key::indexed("tray-menu-label", at),
+                label,
+                text_style(theme.type_scale.body, Weight::Regular, false, role),
+                true,
+            )
+            .grow()
+        } else {
             view::text(
                 Key::indexed("tray-menu-label", at),
                 label,
                 text_style(theme.type_scale.body, Weight::Regular, false, role),
             )
-            .grow(),
-        );
+            .grow()
+        });
     if entry.submenu.is_some() {
         row = row.child(
             view::icon(Key::indexed("tray-menu-more", at), "chevron-right", MARK).tint(role),

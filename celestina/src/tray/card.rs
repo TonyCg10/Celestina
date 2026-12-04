@@ -418,7 +418,7 @@ impl MenuCard {
         theme: &Theme,
         tree: MenuTree,
         shell: Option<ShellEntry>,
-        width: f32,
+        frame: PaneFrame,
         cap: f32,
         reduced: bool,
         now: Instant,
@@ -426,15 +426,7 @@ impl MenuCard {
         if self.waiting {
             self.waiting = false;
             self.retarget = celestina_ui::Motion::Normal.duration(&theme.motion);
-            let mut pane = MenuPane::new(
-                theme,
-                tree,
-                shell,
-                PaneFrame::card(width),
-                cap,
-                reduced,
-                now,
-            );
+            let mut pane = MenuPane::new(theme, tree, shell, frame, cap, reduced, now);
             if self.keyboard {
                 pane.focus_first();
             }
@@ -518,6 +510,15 @@ impl MenuCard {
     #[must_use]
     pub(crate) fn pane_ref(&self) -> Option<&MenuPane> {
         if self.unfold.is_open() {
+            self.pane.as_ref()
+        } else {
+            None
+        }
+    }
+
+    /// The pane while it is on screen (open or folding).
+    pub(crate) fn pane_shown(&self) -> Option<&MenuPane> {
+        if self.shown() {
             self.pane.as_ref()
         } else {
             None
@@ -787,6 +788,9 @@ pub struct CardView {
     pub answered: bool,
     /// The box's height now; a box of 1 px or less is not shown.
     pub box_h: f32,
+    /// The box's width: its menu's, which grows for a label its first
+    /// width cuts; 0 while the app has not answered.
+    pub w: f32,
     /// The most rows the list draws while the box shows (`usize::MAX`: all
     /// of them). A list that cannot hold the rows under the box and the box
     /// leaves the last ones out.
@@ -889,6 +893,8 @@ impl CardSlot {
             held: card.held(),
             answered: card.is_open(),
             box_h: card.box_height(now).min(cap),
+            // A folding card keeps its width until it is gone.
+            w: card.pane_shown().map_or(0.0, |pane| pane.size().0),
             rows: usize::MAX,
         })
     }
@@ -1073,7 +1079,15 @@ mod tests {
         let mut card = MenuCard::waiting(2, item(), false);
         assert!(card.is_waiting());
         assert_eq!(card.box_height(now), 0.0);
-        assert!(card.arrive(&Theme::dark(), menu(n), None, 264.0, cap, reduced, now));
+        assert!(card.arrive(
+            &Theme::dark(),
+            menu(n),
+            None,
+            PaneFrame::card(264.0),
+            cap,
+            reduced,
+            now
+        ));
         card
     }
 
@@ -1183,7 +1197,15 @@ mod tests {
         assert!(card.gone(t1 + ms(350)));
         assert!(card.is_animating(t1 + ms(200)));
         // A folding card takes no menu.
-        assert!(!card.arrive(&Theme::dark(), menu(1), None, 264.0, 260.0, false, t1));
+        assert!(!card.arrive(
+            &Theme::dark(),
+            menu(1),
+            None,
+            PaneFrame::card(264.0),
+            260.0,
+            false,
+            t1
+        ));
     }
 
     #[test]
@@ -1208,7 +1230,15 @@ mod tests {
         let t1 = t0 + ms(1000);
         let before = card.box_height(t1);
         // The republish brings more entries: the height glides to them.
-        assert!(card.arrive(&Theme::dark(), menu(4), None, 264.0, 260.0, false, t1));
+        assert!(card.arrive(
+            &Theme::dark(),
+            menu(4),
+            None,
+            PaneFrame::card(264.0),
+            260.0,
+            false,
+            t1
+        ));
         let want = 4.0 * 40.0 + 8.0;
         assert!(near(card.box_height(t1), before));
         let mid = card.box_height(t1 + ms(100));
@@ -1237,6 +1267,39 @@ mod tests {
     }
 
     #[test]
+    fn a_grown_card_keeps_its_width_while_it_folds() {
+        let t0 = Instant::now();
+        let mut slot = CardSlot::default();
+        slot.toggle(1, item(), false, t0);
+        let long = MenuTree {
+            id: 0,
+            entries: vec![MenuEntry {
+                id: 1,
+                label: "x".repeat(60),
+                enabled: true,
+                ..MenuEntry::default()
+            }],
+        };
+        let frame = PaneFrame::card_growing(264.0, 360.0);
+        let card = slot.card_mut().expect("a card");
+        assert!(card.arrive(&Theme::dark(), long, None, frame, 400.0, false, t0));
+        let mut measure = |s: &str, _: &celestina_paint::TextStyle, _: Option<f32>| {
+            (7.0 * s.chars().count() as f32, 16.0)
+        };
+        let pane = card.pane_shown_mut().expect("the pane");
+        assert!(pane.fit_labels(&mut measure, t0));
+        let open = slot.view(t0 + ms(400), 400.0).expect("open");
+        assert_eq!(open.w, 360.0, "grown to its limit");
+        // Folding: the box shrinks, its width stays until the card is gone.
+        slot.toggle(1, item(), false, t0 + ms(400));
+        let folding = slot.view(t0 + ms(500), 400.0).expect("folding");
+        assert_eq!(folding.w, 360.0);
+        assert!(slot
+            .view(t0 + ms(800), 400.0)
+            .is_none_or(|v| v.box_h <= 1.0));
+    }
+
+    #[test]
     fn the_open_row_is_the_answered_cards() {
         let t0 = Instant::now();
         let mut slot = CardSlot::default();
@@ -1244,7 +1307,15 @@ mod tests {
         slot.toggle(2, item(), false, t0);
         assert_eq!(slot.open_row(), None, "waiting: no blur yet");
         if let Some(c) = slot.card_mut() {
-            c.arrive(&Theme::dark(), menu(2), None, 264.0, 260.0, false, t0);
+            c.arrive(
+                &Theme::dark(),
+                menu(2),
+                None,
+                PaneFrame::card(264.0),
+                260.0,
+                false,
+                t0,
+            );
         }
         assert_eq!(slot.open_row(), Some(2));
         if let Some(c) = slot.card_mut() {
@@ -1271,7 +1342,15 @@ mod tests {
         let mut slot = CardSlot::default();
         slot.toggle(0, item(), false, t0);
         if let Some(c) = slot.card_mut() {
-            c.arrive(&Theme::dark(), menu(3), None, 264.0, 0.0, false, t0);
+            c.arrive(
+                &Theme::dark(),
+                menu(3),
+                None,
+                PaneFrame::card(264.0),
+                0.0,
+                false,
+                t0,
+            );
         }
         let down = InputEvent::Key {
             keysym: 0xff54,

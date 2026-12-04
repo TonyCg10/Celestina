@@ -1247,7 +1247,16 @@ impl Island {
             .and_then(|anchor| self.sheets.ambient_wait(&anchor, now));
         let page_painted = self.paints_capsule(now) && self.state.page_opacity(now) > 0.0;
         let page = page_painted.then(|| self.page.ambient_wait(now)).flatten();
-        [bar, sheet, page].into_iter().flatten().min()
+        // A tray card's menu on the page: its cut labels run.
+        let card = page_painted
+            .then(|| {
+                self.tray_card
+                    .card()
+                    .and_then(crate::tray::card::MenuCard::pane_ref)
+                    .and_then(|pane| pane.tree().ambient_wait(now))
+            })
+            .flatten();
+        [bar, sheet, page, card].into_iter().flatten().min()
     }
 
     /// Reads the wall clock: a new minute may change the text; the minute

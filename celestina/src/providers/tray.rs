@@ -25,6 +25,12 @@
 //!
 //! Both look at the shell's shutdown flag at least every [`POLL`]; the host
 //! owns the signal worker and joins it before it leaves.
+//!
+//! The bus may drop the connection (dbus-broker drops a peer when the user's
+//! byte quota runs out, as at a crowded login). The host then empties the
+//! list, waits [`RECONNECT_FIRST`] (doubling up to [`RECONNECT_MAX`]),
+//! connects again and claims the watcher; items register again when they see
+//! it return. The signal worker stops with its own connection.
 
 use std::{
     collections::HashSet,
@@ -91,6 +97,15 @@ pub const MIN_REREAD: Duration = Duration::from_secs(1);
 /// unread wait for the next pass, so a queued command or the shutdown flag
 /// is looked at within about this long plus one item's read.
 pub const READ_BUDGET: Duration = Duration::from_millis(300);
+/// How long the host waits before it connects again after the bus dropped
+/// its connection (dbus-broker drops a peer when the user's byte quota runs
+/// out); each refused attempt doubles the wait up to [`RECONNECT_MAX`].
+pub const RECONNECT_FIRST: Duration = Duration::from_secs(1);
+/// The longest wait between two attempts to connect again.
+pub const RECONNECT_MAX: Duration = Duration::from_secs(30);
+/// A connection that lived this long brings the next wait back to
+/// [`RECONNECT_FIRST`].
+pub const STABLE_CONNECTION: Duration = Duration::from_secs(60);
 /// How often a blocked worker looks at the shutdown flag.
 const POLL: Duration = Duration::from_millis(100);
 
@@ -143,7 +158,17 @@ pub fn spawn(
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(TrayProvider, Worker)> {
     let publish: Publish = Box::new(move |event| sender.send(Message::Tray(event)).is_ok());
-    spawn_on(Builder::session(), publish, production_menu(), shutdown)
+    spawn_on(session_connect(), publish, production_menu(), shutdown)
+}
+
+/// Opens the tray's connection to its bus: once at start, and again each
+/// time the bus drops it.
+pub type Connect = Box<dyn FnMut() -> zbus::Result<Connection> + Send>;
+
+/// Opens a connection to the session bus with the tray's call timeout.
+#[must_use]
+pub fn session_connect() -> Connect {
+    Box::new(|| Builder::session()?.method_timeout(CALL_TIMEOUT).build())
 }
 
 /// The menu client the production tray serves menus with: the DBusMenu
@@ -154,14 +179,14 @@ pub fn production_menu() -> Box<dyn MenuClient> {
     Box::new(DbusMenu::default())
 }
 
-/// Starts the tray on the bus `builder` connects to, with `menu` serving
-/// the menu commands.
+/// Starts the tray on the bus `connect` opens, with `menu` serving the
+/// menu commands.
 ///
 /// # Errors
 ///
 /// The failure to start the host thread.
 pub fn spawn_on(
-    builder: zbus::Result<Builder<'static>>,
+    connect: Connect,
     publish: Publish,
     menu: Box<dyn MenuClient>,
     shutdown: &Arc<AtomicBool>,
@@ -170,7 +195,7 @@ pub fn spawn_on(
     let poker = Poker::new(inbox.clone());
     let flag = Arc::clone(shutdown);
     let worker = Worker::spawn("tray-host", shutdown, move || {
-        host_worker(builder, publish, menu, queue, poker, &flag);
+        host_worker(connect, publish, menu, queue, poker, &flag);
     })?;
     Ok((TrayProvider { inbox }, worker))
 }
@@ -354,12 +379,16 @@ fn signal_worker(
     pending: SharedPending,
     poker: Poker,
     shutdown: &AtomicBool,
+    stop: &AtomicBool,
 ) {
     let mut stream = MessageIterator::from(&connection).into_inner();
     let (wake, woken) = mpsc::sync_channel(1);
     let waker = Waker::from(Arc::new(ChannelWaker(wake)));
     let mut cx = Context::from_waker(&waker);
-    while !shutdown.load(Ordering::Acquire) {
+    while !shutdown.load(Ordering::Acquire)
+        && !stop.load(Ordering::Acquire)
+        && !connection.is_closed()
+    {
         let mut any = false;
         let open = drain(&mut stream, &mut cx, |message| {
             if let Some(signal) = item::recognise(&message) {
@@ -459,28 +488,125 @@ struct Host {
 enum Stopped {
     Shutdown,
     LoopGone,
+    /// The bus dropped the connection.
+    Dropped,
+}
+
+/// How a connection's session ended.
+#[derive(Debug)]
+enum Session {
+    /// For good: shutdown, the loop gone, the watcher name held by another
+    /// program, or a failure that is not the bus dropping the connection.
+    Over,
+    /// The bus dropped the connection: connect again.
+    Dropped,
 }
 
 fn host_worker(
-    builder: zbus::Result<Builder<'static>>,
+    mut connect: Connect,
     mut publish: Publish,
-    menu: Box<dyn MenuClient>,
+    mut menu: Box<dyn MenuClient>,
     queue: Receiver<Inbox>,
     poker: Poker,
     shutdown: &Arc<AtomicBool>,
 ) {
-    let connection = match builder.and_then(|b| b.method_timeout(CALL_TIMEOUT).build()) {
+    let mut connection = match connect() {
         Ok(connection) => connection,
         Err(err) => {
             tracing::warn!(%err, "tray: no session bus; the tray is disabled");
             return;
         }
     };
+    let mut wait = RECONNECT_FIRST;
+    loop {
+        let started = Instant::now();
+        let ended;
+        (ended, publish, menu) = session(connection, publish, menu, &queue, &poker, shutdown);
+        if matches!(ended, Session::Over) {
+            return;
+        }
+        if started.elapsed() >= STABLE_CONNECTION {
+            wait = RECONNECT_FIRST;
+        }
+        // What was listed came through the dropped connection: none of it
+        // can be reached until the items register again.
+        if !publish(TrayEvent::Items(Vec::new())) {
+            return;
+        }
+        loop {
+            tracing::warn!(
+                ?wait,
+                "tray: the bus dropped the tray's connection; connecting again"
+            );
+            if !wait_down(wait, &queue, &poker, &mut publish, shutdown) {
+                return;
+            }
+            wait = (wait * 2).min(RECONNECT_MAX);
+            match connect() {
+                Ok(new) => {
+                    connection = new;
+                    break;
+                }
+                Err(err) => tracing::warn!(%err, "tray: the session bus refused the tray"),
+            }
+        }
+    }
+}
+
+/// Waits `wait` while the tray has no connection: the page's request for a
+/// menu ends at once (nothing opens until the tray connects again), other
+/// commands are dropped. `false` on shutdown or once the loop is gone.
+fn wait_down(
+    wait: Duration,
+    queue: &Receiver<Inbox>,
+    poker: &Poker,
+    publish: &mut Publish,
+    shutdown: &AtomicBool,
+) -> bool {
+    let until = Instant::now() + wait;
+    loop {
+        if shutdown.load(Ordering::Acquire) {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        match queue.recv_timeout(left.min(POLL)) {
+            Ok(Inbox::Command(TrayCommand::OpenMenu(id, _, _))) => {
+                if !publish(TrayEvent::NoMenu(id)) {
+                    return false;
+                }
+            }
+            Ok(Inbox::Command(command)) => {
+                tracing::debug!(?command, "tray: no connection; the command is dropped");
+            }
+            Ok(Inbox::Poke) => poker.taken(),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+}
+
+/// One connection's life: claims the watcher, follows the items and sends
+/// the page's commands until shutdown, the loop going away or the bus
+/// dropping the connection. Hands `publish` and `menu` back for the next.
+fn session(
+    connection: Connection,
+    mut publish: Publish,
+    menu: Box<dyn MenuClient>,
+    queue: &Receiver<Inbox>,
+    poker: &Poker,
+    shutdown: &Arc<AtomicBool>,
+) -> (Session, Publish, Box<dyn MenuClient>) {
+    // A bus failure while the session starts counts as a drop: zbus fails
+    // the pending call before it marks the connection closed, so a drop can
+    // look like any error here, and the growing wait bounds the retries.
     let dbus = match DBusProxy::new(&connection) {
         Ok(dbus) => dbus,
         Err(err) => {
-            tracing::warn!(%err, "tray: no bus proxy; the tray is disabled");
-            return;
+            tracing::warn!(%err, "tray: no bus proxy");
+            return (Session::Dropped, publish, menu);
         }
     };
     let state = SharedState::default();
@@ -499,11 +625,11 @@ fn host_worker(
                 "tray: {WATCHER_NAME} is held by another program; the tray is disabled for the session"
             );
             publish(TrayEvent::Owner(Some(holder)));
-            return;
+            return (Session::Over, publish, menu);
         }
         Err(Claim::Bus(err)) => {
-            tracing::warn!(%err, "tray: cannot serve the watcher; the tray is disabled");
-            return;
+            tracing::warn!(%err, "tray: cannot serve the watcher");
+            return (Session::Dropped, publish, menu);
         }
     }
     if let Err(err) = register_as_host(&connection, &state) {
@@ -513,13 +639,17 @@ fn host_worker(
         tracing::warn!(%err, "tray: cannot follow the bus; items will not update");
     }
     let pending = SharedPending::default();
+    // The signal worker's own stop: joining a worker raises the flag it was
+    // spawned with, and this one ends with its connection, not with the shell.
+    let stop = Arc::new(AtomicBool::new(false));
     let signals = {
         let connection = connection.clone();
         let pending = Arc::clone(&pending);
-        let flag = Arc::clone(shutdown);
+        let shell = Arc::clone(shutdown);
+        let own = Arc::clone(&stop);
         let poker = poker.clone();
-        Worker::spawn("tray-signals", shutdown, move || {
-            signal_worker(connection, pending, poker, &flag);
+        Worker::spawn("tray-signals", &stop, move || {
+            signal_worker(connection, pending, poker, &shell, &own);
         })
     };
     let signals = match signals {
@@ -527,11 +657,11 @@ fn host_worker(
         Err(err) => {
             tracing::warn!(%err, "tray: cannot start the signal worker; the tray is disabled");
             let _ = connection.release_name(WATCHER_NAME);
-            return;
+            return (Session::Over, publish, menu);
         }
     };
     if !publish(TrayEvent::Owner(None)) || !publish(TrayEvent::Items(Vec::new())) {
-        return;
+        return (Session::Over, publish, menu);
     }
     let mut host = Host {
         connection: connection.clone(),
@@ -546,14 +676,22 @@ fn host_worker(
         start: Instant::now(),
         publish,
         menu,
-        poker,
+        poker: poker.clone(),
     };
-    let stopped = host.run(&queue, shutdown);
+    let stopped = host.run(queue, shutdown);
     tracing::debug!(?stopped, "tray: the host stops");
-    if let Err(err) = connection.release_name(WATCHER_NAME) {
-        tracing::debug!(%err, "releasing {WATCHER_NAME}");
+    if !connection.is_closed() {
+        if let Err(err) = connection.release_name(WATCHER_NAME) {
+            tracing::debug!(%err, "releasing {WATCHER_NAME}");
+        }
     }
     signals.join();
+    let Host { publish, menu, .. } = host;
+    let ended = match stopped {
+        Stopped::Dropped => Session::Dropped,
+        Stopped::Shutdown | Stopped::LoopGone => Session::Over,
+    };
+    (ended, publish, menu)
 }
 
 /// Why the watcher name was not claimed.
@@ -657,6 +795,9 @@ impl Host {
         loop {
             if shutdown.load(Ordering::Acquire) {
                 return Stopped::Shutdown;
+            }
+            if self.connection.is_closed() {
+                return Stopped::Dropped;
             }
             let now = self.now_ms();
             if self.work_owed() {
@@ -1141,7 +1282,7 @@ mod tests {
     ) -> (TrayProvider, Worker, Receiver<TrayEvent>) {
         let (tx, rx) = channel();
         let publish: Publish = Box::new(move |event| tx.send(event).is_ok());
-        let (provider, worker) = spawn_on(Ok(bus.builder()), publish, Box::new(NoMenu), shutdown)
+        let (provider, worker) = spawn_on(bus.connector(), publish, Box::new(NoMenu), shutdown)
             .expect("the tray starts");
         (provider, worker, rx)
     }
@@ -1343,6 +1484,108 @@ mod tests {
         drop(net_connection);
     }
 
+    /// A connector to `bus` that keeps every connection it opens, so a test
+    /// can close one as the bus does when it drops a peer.
+    fn recording_connect(bus: &PrivateBus, made: Arc<Mutex<Vec<Connection>>>) -> Connect {
+        let address = bus.address().to_owned();
+        Box::new(move || {
+            let connection = Builder::address(address.as_str())?
+                .method_timeout(CALL_TIMEOUT)
+                .build()?;
+            lock(&made).push(connection.clone());
+            Ok(connection)
+        })
+    }
+
+    /// Calls `register` until it succeeds, within [`WAIT`].
+    fn until_ok(mut register: impl FnMut() -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !register() {
+            assert!(Instant::now() < deadline, "not done within {WAIT:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The bus may drop the tray's connection (dbus-broker does when the
+    /// user's byte quota runs out): the host connects again, claims the
+    /// watcher and takes the items that register again; a menu asked for
+    /// meanwhile ends at once instead of hanging the page.
+    #[test]
+    fn the_host_connects_again_when_the_bus_drops_it() {
+        let Some(bus) = PrivateBus::start("reconnect") else {
+            return;
+        };
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let made = Arc::new(Mutex::new(Vec::new()));
+        let (tx, rx) = channel();
+        let publish: Publish = Box::new(move |event| tx.send(event).is_ok());
+        let (provider, worker) = spawn_on(
+            recording_connect(&bus, Arc::clone(&made)),
+            publish,
+            Box::new(NoMenu),
+            &shutdown,
+        )
+        .expect("the tray starts");
+        assert_eq!(rx.recv_timeout(WAIT), Ok(TrayEvent::Owner(None)));
+        assert_eq!(rx.recv_timeout(WAIT), Ok(TrayEvent::Items(Vec::new())));
+        let (item, calls) = fake("Red", "network-wired", Vec::new(), "/Menu");
+        let item_connection = serve_item(&bus, item, None);
+        let items = items_until(&rx, |items| items.len() == 1);
+        let id = items[0].id.clone();
+
+        // The bus drops the tray: the list empties at once.
+        let first = lock(&made)[0].clone();
+        first.close().expect("the bus drops the tray");
+        items_until(&rx, <[TrayItem]>::is_empty);
+        // While it waits to connect again, the page's request for a menu
+        // ends at once instead of hanging it.
+        provider
+            .command(TrayCommand::OpenMenu(id.clone(), 1, 2))
+            .expect("queued");
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(TrayEvent::NoMenu(no)) => {
+                    assert_eq!(no, id);
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => panic!("no NoMenu within {WAIT:?}"),
+            }
+        }
+        // Losing the connection is not the shell stopping.
+        assert!(!shutdown.load(Ordering::Acquire), "the shell keeps running");
+
+        // A new connection claims the watcher again, and the item registers
+        // again when it sees the watcher return, as real items do.
+        until_ok(|| lock(&made).len() >= 2);
+        until_ok(|| {
+            item_connection
+                .call_method(
+                    Some(WATCHER_NAME),
+                    WATCHER_PATH,
+                    Some(WATCHER_INTERFACE),
+                    "RegisterStatusNotifierItem",
+                    &(ITEM_PATH,),
+                )
+                .is_ok()
+        });
+        let items = items_until(&rx, |items| items.len() == 1);
+        assert_eq!(items[0].id, id, "the same item, read on the new connection");
+
+        // Commands reach the item through the new connection.
+        provider
+            .command(TrayCommand::ContextMenu(id, 5, 6))
+            .expect("queued");
+        assert_eq!(calls_until(&calls, 1), ["ContextMenu(5,6)"]);
+        assert!(!shutdown.load(Ordering::Acquire), "the shell keeps running");
+
+        shutdown.store(true, Ordering::Release);
+        assert!(worker.join_within(WAIT));
+        drop(item_connection);
+    }
+
     /// Starts the host with the production menu client, serves `item` and
     /// returns the host, its worker, its events and the item's id.
     fn start_serving(
@@ -1358,7 +1601,7 @@ mod tests {
     ) {
         let (tx, rx) = channel();
         let publish: Publish = Box::new(move |event| tx.send(event).is_ok());
-        let (provider, worker) = spawn_on(Ok(bus.builder()), publish, production_menu(), shutdown)
+        let (provider, worker) = spawn_on(bus.connector(), publish, production_menu(), shutdown)
             .expect("the tray starts");
         assert_eq!(rx.recv_timeout(WAIT), Ok(TrayEvent::Owner(None)));
         assert_eq!(rx.recv_timeout(WAIT), Ok(TrayEvent::Items(Vec::new())));

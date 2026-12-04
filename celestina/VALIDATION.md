@@ -3066,3 +3066,25 @@ None has been run and none is closed by an agent.
   needs `blueman`
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-037 — The tray comes back after the bus drops it, and long labels read whole
+
+- **Status:** pending
+- **Related implementation:** CEL-I-037 (the tray host connects again when
+  the session bus drops its connection)
+- **Requires:** the deployed shell after the landing of CEL-I-037 and a
+  restart of it, with several applications in the tray
+- **Procedure:** (1) log in through the greeter with the usual applications
+  starting at once. (2) Right-click two applications in the tray. (3) If the
+  journal shows `tray: the bus dropped the tray's connection; connecting
+  again` (`journalctl --user -t celestina -g "dropped the tray"`), right-click
+  the same applications again a few seconds later
+  (4) Open the menu of an application with a long entry, from the bar and
+  from the hidden-apps window
+- **Pass condition:** each application's own menu opens; after a drop the
+  tray's icons are gone for at most a few seconds and come back, and their
+  menus open again without restarting the shell; a long entry makes the menu
+  wider, and one still too long scrolls sideways until it has been read
+  whole
+- **Result:** not run
+- **Evidence:** none

@@ -1688,7 +1688,7 @@ impl Sheets {
         if frame.rect.w <= 0.0 || frame.rect.h <= 0.0 || frame.content <= 0.0 {
             return None;
         }
-        self.open.as_ref()?.body.tree()?.ambient_wait(now)
+        self.open.as_ref()?.body.ambient_wait(now)
     }
 
     /// How long until the body's throttle or an asked-level hold is due;

@@ -732,3 +732,26 @@ fn a_smaller_output_shrinks_an_open_menu() {
     assert_eq!(shown_rect(&island, t).h, 656.0);
     assert_eq!(island.sheets.body_size(), Some((300.0, 656.0)));
 }
+
+#[test]
+fn a_label_the_window_cuts_widens_it_within_its_limit() {
+    use crate::tray::menu::{MENU_GROW, MENU_W};
+    // Labels that fit leave the window as it was.
+    let (island, _, _) = shown(menu(3), None);
+    assert_eq!(island.sheets.body_size().map(|s| s.0), Some(MENU_W));
+    // A label 300 px cuts widens the window, never past its limit. (That
+    // the label then runs needs shaped text, which the tests' fake measure
+    // does not do: the pane's tests check the marquee itself.)
+    let long = "Open the main window of the application with every advanced option";
+    let tree = MenuTree {
+        id: 0,
+        entries: vec![entry(1, long), entry(2, "Quit")],
+    };
+    let (island, _, _) = shown(tree, None);
+    let w = island.sheets.body_size().expect("a window").0;
+    assert_eq!(
+        w,
+        MENU_W + MENU_GROW,
+        "the long label takes all the room it may"
+    );
+}

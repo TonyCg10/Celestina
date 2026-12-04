@@ -24,6 +24,9 @@ use crate::tray::card::CardView;
 pub const LIST_W: f32 = 280.0;
 /// A card's width: the list's less its padding.
 pub const CARD_W: f32 = LIST_W - 2.0 * PAD;
+/// How much wider than [`CARD_W`] a card's menu may grow, the window with
+/// it, for a label the card's width cuts; past that the label runs.
+pub const CARD_GROW: f32 = 96.0;
 /// The padding around the rows.
 pub const PAD: f32 = 8.0;
 /// The gap between rows.
@@ -66,15 +69,24 @@ fn card_pad(last: bool) -> f32 {
     }
 }
 
-/// [`list_size`] for `rows` apps with `card` (its box height and whether
-/// its row is the last) under one of them.
+/// [`list_size`] for `rows` apps with `card` (its box height, whether its
+/// row is the last and its width) under one of them.
 #[must_use]
-pub fn list_size_with(theme: &Theme, rows: usize, card: Option<(f32, bool)>) -> (f32, f32) {
+pub fn list_size_with(theme: &Theme, rows: usize, card: Option<(f32, bool, f32)>) -> (f32, f32) {
     let (w, h) = list_size(theme, rows);
     match card {
-        Some((box_h, last)) if box_h > 1.0 => (w, h + ROW_GAP + box_h + card_pad(last)),
+        Some((box_h, last, card_w)) if box_h > 1.0 => {
+            (list_w(card_w).max(w), h + ROW_GAP + box_h + card_pad(last))
+        }
         _ => (w, h),
     }
+}
+
+/// The list's width around a card `card_w` wide (0 for the usual one): it
+/// grows with a card that grew, never past [`CARD_GROW`] more.
+fn list_w(card_w: f32) -> f32 {
+    let card = if card_w.is_finite() { card_w } else { 0.0 };
+    card.clamp(CARD_W, CARD_W + CARD_GROW) + 2.0 * PAD
 }
 
 /// The list: one row for each of `rows` (an app's place in the tray's list,
@@ -107,7 +119,7 @@ pub fn overflow_view(
         children.push(card_slot(theme, None, false));
     }
     view::col(list_key())
-        .width(LIST_W)
+        .width(list_w(shown.map_or(0.0, |c| c.w)))
         .padding(PAD)
         .gap(ROW_GAP)
         .children(children)
@@ -117,11 +129,12 @@ pub fn overflow_view(
 /// the layout while there is no box.
 fn card_slot(theme: &Theme, card: Option<CardView>, last: bool) -> View {
     let (box_h, pad) = card.map_or((0.0, 0.0), |c| (c.box_h, card_pad(last)));
+    let card_w = list_w(card.map_or(0.0, |c| c.w)) - 2.0 * PAD;
     view::col(card_slot_key())
-        .size(CARD_W, box_h + pad)
+        .size(card_w, box_h + pad)
         .padding_sides(0.0, 0.0, pad)
         .hidden(card.is_none())
-        .child(card_box(theme, box_h, Some(CARD_W)))
+        .child(card_box(theme, box_h, Some(card_w)))
 }
 
 /// The card's box: `box_h` tall and `width` wide (as wide as its place when
@@ -305,6 +318,7 @@ mod tests {
         let rows = [(3, TrayRow::default()), (7, TrayRow::default())];
         let titles = fit_titles(&theme, &rows, None, &mut measure);
         let card = |box_h| CardView {
+            w: 0.0,
             index: 3,
             held: true,
             answered: true,
@@ -314,7 +328,7 @@ mod tests {
         let laid = |card: Option<CardView>| {
             let mut tree = Tree::new(false, &theme);
             tree.apply(overflow_view(&theme, &rows, &titles, card), Instant::now());
-            let size = list_size_with(&theme, 2, card.map(|c| (c.box_h, false)));
+            let size = list_size_with(&theme, 2, card.map(|c| (c.box_h, false, c.w)));
             tree.layout_measured(size, measure);
             tree
         };
@@ -333,7 +347,7 @@ mod tests {
         assert_eq!(next.y, boxed.y + boxed.h + 4.0, "4 px under the box");
         assert_eq!(
             rect(&tree, list_key()).h,
-            list_size_with(&theme, 2, Some((120.0, false))).1
+            list_size_with(&theme, 2, Some((120.0, false, 0.0))).1
         );
         // A box of 1 px or less takes no room.
         for tree in [laid(Some(card(1.0))), laid(None)] {
@@ -342,6 +356,7 @@ mod tests {
         // The last row's card has 4 px to the padding.
         let mut tree = Tree::new(false, &theme);
         let last = CardView {
+            w: 0.0,
             index: 7,
             ..card(100.0)
         };
@@ -349,11 +364,41 @@ mod tests {
             overflow_view(&theme, &rows, &titles, Some(last)),
             Instant::now(),
         );
-        let size = list_size_with(&theme, 2, Some((100.0, true)));
+        let size = list_size_with(&theme, 2, Some((100.0, true, 0.0)));
         tree.layout_measured(size, measure);
         let root = rect(&tree, list_key());
         let boxed = rect(&tree, card_key());
         assert_eq!(root.h, boxed.y + boxed.h + 4.0 + PAD);
+    }
+
+    #[test]
+    fn a_grown_card_widens_the_window_within_its_limit() {
+        let theme = Theme::dark();
+        let (base, h) = list_size_with(&theme, 2, Some((100.0, false, 0.0)));
+        assert_eq!(base, LIST_W, "an unchanged card keeps the window's width");
+        let (grown, grown_h) = list_size_with(&theme, 2, Some((100.0, false, 300.0)));
+        assert_eq!(grown, 300.0 + 2.0 * PAD);
+        assert_eq!(grown_h, h, "only the width changes");
+        let (most, _) = list_size_with(&theme, 2, Some((100.0, false, 9_000.0)));
+        assert_eq!(most, CARD_W + CARD_GROW + 2.0 * PAD);
+        let (nan, _) = list_size_with(&theme, 2, Some((100.0, false, f32::NAN)));
+        assert_eq!(nan, LIST_W);
+        // The list's view and the card's slot take the same width.
+        let card = CardView {
+            index: 0,
+            held: true,
+            answered: true,
+            box_h: 100.0,
+            w: 300.0,
+            rows: usize::MAX,
+        };
+        let rows: Vec<(usize, TrayRow)> = Vec::new();
+        let view = overflow_view(&theme, &rows, &[], Some(card));
+        let mut tree = Tree::new(false, &theme);
+        tree.apply(view, Instant::now());
+        tree.layout_measured((grown, 560.0), measure);
+        let root = tree.rect(tree.node_by_key(list_key()).expect("the list"));
+        assert_eq!(root.w, grown);
     }
 
     #[test]
@@ -404,6 +449,12 @@ mod tests {
             let text_w = 7.0 * shown.chars().count() as f32;
             assert!(text_w <= label.w + 0.01, "{shown}: {text_w} in {label:?}");
             assert!(label.x + text_w <= end + 0.01, "{shown} ends before {end}");
+            // The row runs the whole label in its box: the box, not only the
+            // text, ends before the chevron or the row's end.
+            assert!(
+                label.x + label.w <= end + 0.01,
+                "{label:?} ends before {end}"
+            );
             assert!(shown.contains(ELLIPSIS), "{shown}");
         }
     }

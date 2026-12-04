@@ -984,7 +984,7 @@ impl TrayOverflowBody {
         self.size = tray_overflow::list_size_with(
             &self.theme,
             self.rows.len(),
-            view.map(|v| (v.box_h, last)),
+            view.map(|v| (v.box_h, last, v.w)),
         );
     }
 
@@ -1095,7 +1095,11 @@ impl TrayOverflowBody {
             return false;
         };
         self.reduced = reduced;
-        card.arrive(theme, tree, shell, tray_overflow::CARD_W, cap, reduced, now);
+        let frame = crate::tray::pane::PaneFrame::card_growing(
+            tray_overflow::CARD_W,
+            tray_overflow::CARD_W + tray_overflow::CARD_GROW,
+        );
+        card.arrive(theme, tree, shell, frame, cap, reduced, now);
         // The first answer opens the card (no level before it); a republish
         // can bring the entries of a submenu the card was waiting to enter,
         // or fill the level shown.
@@ -1567,6 +1571,23 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => body.tree(),
             SheetBody::Mission(body) => Some(body.tree()),
         }
+    }
+
+    /// How long until the body's nodes that move on their own want a frame
+    /// ([`Tree::ambient_wait`]): its tree's, and a tray card's menu, whose
+    /// cut labels run.
+    #[must_use]
+    pub fn ambient_wait(&self, now: Instant) -> Option<Duration> {
+        let own = self.tree().and_then(|tree| tree.ambient_wait(now));
+        let card = match self {
+            SheetBody::TrayOverflow(body) => body
+                .card
+                .card()
+                .and_then(MenuCard::pane_ref)
+                .and_then(|pane| pane.tree().ambient_wait(now)),
+            _ => None,
+        };
+        own.into_iter().chain(card).min()
     }
 
     /// Whether the body's own animations still run.

@@ -1,0 +1,45 @@
+# CEL-I-037 exact change inventory
+
+Base revision	341e4a772590d77ba2951e4d6a263cbfc7b4cef8
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-03-cel-i-037-tray-reconnect.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-037.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/tests/tray_menu.rs
+Pathspec	celestina/src/island/tray_card.rs
+Pathspec	celestina/src/providers/tray.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/tray_overflow.rs
+Pathspec	celestina/src/tray/card.rs
+Pathspec	celestina/src/tray/dbusmenu.rs
+Pathspec	celestina/src/tray/menu.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	celestina/src/tray/test_bus.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	b24b426d082c2e22945c52f3bba5de62edb91e6da00d5c40eb35058739f49765	celestina/Cargo.lock
+1	1	ab140984889b8b4e7b409e688fdf97027e49ce3c5efb695c579d0305272ad25d	celestina/Cargo.toml
+22	0	6333b8a25e530b16f45911f3043b0ef4f5c10c3f993c54b5fb2a0ea3a0cac99e	celestina/VALIDATION.md
+67	0	71c364fb4f4a0787ff92b211cf82a8f5d9dfd1f242891bfd020583312dc131e1	celestina/docs/evidence/2026-12-03-cel-i-037-tray-reconnect.md
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-037.numstat.tsv
+1	0	4f6f6b3b04560f7967dd0243d578b23b06e5961c246ee947c9b4a18fabf58c67	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+10	1	2e092d7a9f97cca04073e8dff34ce517fe17fb38c6f26c9cd6637658486ea74f	celestina/src/island/mod.rs
+23	0	50f662a290b42cf58da43874ff543c47dd8aa50368fd6388b500e7b35c87336c	celestina/src/island/tests/tray_menu.rs
+3	1	661054084cf8f694954de6b3936209683fa555a4cfc05ec1af87874e44ca11b9	celestina/src/island/tray_card.rs
+268	25	9fa55531ec6778735f8e8266ac191a6055e19c8c29941837ccbbeb1d3e58b611	celestina/src/providers/tray.rs
+23	2	76aa4b2ecc6d87b7bb6cc38071c3839fd4072864a8919f4e285bc9bcd2639676	celestina/src/sheet/body.rs
+1	1	962bbda461489b8b014a84247ad6e3f627626e8e17e4bf2681e8d07d14d7c325	celestina/src/sheet/mod.rs
+61	10	37ff77dd4bd8aeae7c4a3964eee820d0cc99b67b7b56b605c6ea6cbe133e64cb	celestina/src/sheet/tray_overflow.rs
+94	15	c4c91e520d66dce88a38fe23b335e4e87f2ad5388d5f9725050319b62b8a4502	celestina/src/tray/card.rs
+1	1	bc50f2b732e518521a9b30950919f3433dee6b6cc9a38d3e3831105c7017c308	celestina/src/tray/dbusmenu.rs
+35	10	11e1245d73185b4ee1a49086bebb19bf2aab13fec0a11bec3d2d138e24b807e1	celestina/src/tray/menu.rs
+141	11	2214283c4204d09e6bf372d5c51d7f5f675f6c890a5e8e480864c4e8b26441bc	celestina/src/tray/pane.rs
+10	0	e275bf1a65818ee4a07f5a020555e544b9874f1c8de0fb218b64d908572d9c7c	celestina/src/tray/test_bus.rs
+1	0	87b640869cd7f9611ec08970dbb1348e80f899e0f267ac25474bde3db5ac3675	docs/version-history.tsv

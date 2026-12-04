@@ -227,7 +227,9 @@ impl Island {
         }
         let (theme, reduced) = (self.theme.clone(), self.reduced);
         if let Some(card) = self.tray_card.card_mut() {
-            card.arrive(&theme, tree, shell, width, cap, reduced, now);
+            // The page has no room to widen into: a long label runs.
+            let frame = crate::tray::pane::PaneFrame::card(width);
+            card.arrive(&theme, tree, shell, frame, cap, reduced, now);
         }
         self.settle_tray_card(now);
         self.stale = true;
