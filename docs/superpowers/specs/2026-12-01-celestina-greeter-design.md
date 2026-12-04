@@ -216,7 +216,7 @@ to write wins, which is recorded as a known limit.
 - Keyboard: typing always goes to the field; Enter submits; Escape clears the field and disarms; Tab
   and Shift+Tab walk field → enter button → selectors → power capsules with the 2 px `focusRing`;
   Space or Enter activates the focused control. Caps Lock shows its line.
-- States: empty, typing (twelve fixed dots, §11), checking (spinner, field refuses input),
+- States: empty, typing (one dot per character up to twenty since CEL-I-040; twelve fixed dots before, §11), checking (spinner, field refuses input),
   refused (field shakes once, 350 ms, the motion ladder's `slow`), waiting (countdown), entering (card
   fades), fatal. Reduced motion (`CELESTINA_REDUCED_MOTION`, as the shell reads it) drops the shake
   and the fade.
@@ -341,3 +341,6 @@ that only prints them.
 **The dots (decided by the author, 2026-12-01): fixed.** While the field has content it draws twelve
 fixed dots, as the polkit prompt does (`FIELD_DOTS`), whatever the password's length;
 `celestina-ui/src/secret.rs` is not changed. The preview was updated to match.
+*Amended 2026-12-03 (CEL-I-040):* the author found the fixed dots confusing and chose one dot per
+typed character, up to twenty, as the session lock draws; the dot gap is 4 px so twenty dots clear
+the enter button.

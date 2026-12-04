@@ -639,7 +639,7 @@ author confirms them, Q4):
 - **S-2. The field.** `SecretField` is a view of its own; the only keys are
   character insertion, Backspace, Enter and Escape.
 - **S-3. IME.** Text input is never enabled on the prompt's surface.
-- **S-4. Echo.** No per-character glyphs, only "empty" or "has content".
+- **S-4. Echo.** No per-character glyphs, only "empty" or "has content". *Amended 2026-12-03 (CEL-I-040, the author's choice):* the field shows one dot per typed character, up to twenty; no glyph is drawn, the accessible state still says only empty or has content, and no log carries the count.
 - **S-5. Accessibility.** If the toolkit gains AT-SPI the field is a
   password-text role with no value or length; today the Rust toolkit has no
   AT-SPI (U-6), recorded as a validation gap and not claimed.
