@@ -1712,7 +1712,7 @@ mod tests {
     }
 
     #[test]
-    fn configured_blocks_are_never_listed_or_mounted() {
+    fn configured_blocks_are_listed_but_never_mounted() {
         let Some(system) = fake("st-fstab", Services::with_udisks()) else {
             return;
         };
@@ -1722,11 +1722,13 @@ mod tests {
         system.udisks_add_drive(stick).expect("a stick");
         let seen = drain(&running, FAST.settle * 5);
         assert!(
+            seen.iter().any(|e| matches!(e, StorageEvent::Changes(_))),
+            "an fstab disk is listed: {seen:?}"
+        );
+        assert!(
             seen.iter().all(|e| !matches!(
                 e,
-                StorageEvent::Changes(_)
-                    | StorageEvent::Mounted { .. }
-                    | StorageEvent::Unrecognized { .. }
+                StorageEvent::Mounted { .. } | StorageEvent::Unrecognized { .. }
             )),
             "{seen:?}"
         );

@@ -3434,3 +3434,18 @@ None has been run and none is closed by an agent.
   dim; while the field shrinks under the press, the ring shrinks with it
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-051 — The fstab disks are in the storage piece
+
+- **Status:** pending
+- **Related implementation:** CEL-I-051 (USB disks with an `fstab` entry
+  count, the shell never mounts them)
+- **Requires:** the shell restarted on the landed build, the Samsung T7 and
+  the WD 4T plugged in and mounted from `fstab`
+- **Procedure:** open the storage piece; eject the WD 4T and answer the
+  password card; plug it in again
+- **Pass condition:** both disks are listed with their free space; the
+  eject asks for the password, then the row goes and the notice says it can
+  be unplugged; plugged in again, the system mounts it and it is listed again
+- **Result:** not run
+- **Evidence:** none

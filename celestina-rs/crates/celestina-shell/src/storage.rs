@@ -11,9 +11,9 @@
 //!
 //! - **Counted** ([`counted`]): a block of a removable or USB drive that holds
 //!   a filesystem or an encrypted container, is not a system or ignored
-//!   device, and has no `fstab` or `crypttab` entry. A configured block is
-//!   one the person declared permanent (the author's backup disks are), so it
-//!   is never mounted, listed or ejected here.
+//!   device. A block with an `fstab` or `crypttab` entry (the author's USB
+//!   backup disks have one) counts too: it is listed and may be ejected, but
+//!   the system mounts it, never the shell (CEL-I-051).
 //! - **Mount on plug** ([`mountable_on_plug`]): only a counted block that
 //!   appeared after the first read ([`Baseline`]), with udisks' automount
 //!   hint, a filesystem interface and no mount point, and only once.
@@ -206,7 +206,6 @@ pub fn counted(drive: &RawDrive, block: &RawBlock) -> bool {
         && (drive.removable || drive.connection_bus == "usb")
         && !block.hint_system
         && !block.hint_ignore
-        && !block.configured
         && !block.is_container
         && (block.id_usage == "filesystem" || is_encrypted(block))
 }
@@ -421,9 +420,10 @@ impl Baseline {
     }
 }
 
-/// Whether the shell mounts `block` now: counted, with udisks' automount
-/// hint, a filesystem interface and no mount point, not present at the
-/// first read and not mounted by the shell before.
+/// Whether the shell mounts `block` now: counted, with no `fstab` or
+/// `crypttab` entry (the system mounts those), with udisks' automount hint,
+/// a filesystem interface and no mount point, not present at the first read
+/// and not mounted by the shell before.
 #[must_use]
 pub fn mountable_on_plug(
     baseline: &Baseline,
@@ -432,6 +432,7 @@ pub fn mountable_on_plug(
     block: &RawBlock,
 ) -> bool {
     counted(drive, block)
+        && !block.configured
         && block.hint_auto
         && !is_encrypted(block)
         && block.mount_points.is_some()
@@ -778,11 +779,22 @@ mod tests {
     }
 
     #[test]
-    fn the_authors_usb_disks_are_configured_so_they_do_not_count() {
-        assert!(!counted(&t7_drive(), &t7_block()));
-        let mut block = t7_block();
-        block.configured = false;
-        assert!(counted(&t7_drive(), &block));
+    fn the_authors_usb_disks_count_but_the_shell_never_mounts_them() {
+        assert!(counted(&t7_drive(), &t7_block()));
+        let mut unmounted = t7_block();
+        unmounted.mount_points = Some(Vec::new());
+        let baseline = Baseline::new(&Snapshot::default());
+        assert!(
+            !mountable_on_plug(&baseline, &BTreeSet::new(), &t7_drive(), &unmounted),
+            "fstab mounts it, not the shell"
+        );
+        unmounted.configured = false;
+        assert!(mountable_on_plug(
+            &baseline,
+            &BTreeSet::new(),
+            &t7_drive(),
+            &unmounted
+        ));
     }
 
     #[test]
@@ -831,14 +843,12 @@ mod tests {
 
     #[test]
     fn devices_group_volumes_by_drive_and_name_falls_back_to_the_model() {
-        let mut t7 = t7_block();
-        t7.configured = false;
         let snapshot = Snapshot {
             drives: vec![stick_drive(), t7_drive(), nvme_drive()],
             blocks: vec![
                 stick_block("sdc2", "DATA"),
                 nvme_block(),
-                t7,
+                t7_block(),
                 stick_block("sdc1", "KINGSTON"),
             ],
         };
