@@ -162,3 +162,49 @@ fn a_snapshot_that_arrives_while_the_menu_is_open_reshapes_it() {
         Some(updates_size(&island.theme, 2))
     );
 }
+
+#[test]
+fn the_terminal_button_is_inside_the_sheet() {
+    for n in [1, 3, 8, 40] {
+        let snapshot = waiting(n);
+        let (mut island, t) = sheet_with(&snapshot);
+        let (_, later) = open_the_step(&mut island, t);
+        let sheet = shown_rect(&island, later);
+        let button = island
+            .sheets
+            .body_node_rect(terminal_key())
+            .expect("the terminal button");
+        let body = island.sheets.body_size().expect("a body");
+        assert!(
+            button.y + button.h <= body.1,
+            "{n} updates: the button ends at {} in a body {} tall",
+            button.y + button.h,
+            body.1
+        );
+        assert!(
+            button.y + button.h <= sheet.h,
+            "{n} updates: the button ends at {} in a sheet {} tall: {sheet:?}",
+            button.y + button.h,
+            sheet.h
+        );
+    }
+}
+
+#[test]
+fn the_terminal_button_is_inside_the_sheet_under_the_error_panel() {
+    let mut snapshot = waiting(40);
+    snapshot.failed_at_unix = Some(2_000);
+    let (mut island, t) = sheet_with(&snapshot);
+    let (_, later) = open_the_step(&mut island, t);
+    let sheet = shown_rect(&island, later);
+    let button = island
+        .sheets
+        .body_node_rect(terminal_key())
+        .expect("the terminal button");
+    assert!(
+        button.y + button.h <= sheet.h,
+        "the button ends at {} in a sheet {} tall",
+        button.y + button.h,
+        sheet.h
+    );
+}

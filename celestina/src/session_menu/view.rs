@@ -10,9 +10,15 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use super::{Mode, SessionAction, MENU_W, UPDATES_W};
 use crate::{
     copy,
-    island::view::{back_control, button_filled, centred, text_style, BUTTON_H},
+    island::{
+        state::BASE_SURFACE_H,
+        view::{back_control, button_filled, centred, text_style, BUTTON_H},
+    },
     pieces::session,
-    sheet::subtitle::{self, subtitle, SUBTITLE_H},
+    sheet::{
+        geometry,
+        subtitle::{self, subtitle, SUBTITLE_H},
+    },
 };
 
 /// A row's icon, logical px.
@@ -178,23 +184,39 @@ pub fn updates_row_extra(theme: &Theme, snapshot: &Snapshot) -> f32 {
     }
 }
 
-/// The height of the step's list for `rows` updates: all of them, or the cap.
+/// Everything in the step but the list: the subtitle, the body's padding,
+/// the error panel when `panel`, the label line and the footer.
+fn step_chrome(theme: &Theme, panel: bool) -> f32 {
+    let mut h = SUBTITLE_H + theme.spacing.xs + theme.spacing.sm;
+    if panel {
+        h += BUTTON_H + 2.0 * theme.spacing.sm + 2.0 * theme.spacing.xs;
+    }
+    h + LABEL_H + theme.spacing.sm + BUTTON_H
+}
+
+/// The height of the step's list for `rows` updates: all of them, up to
+/// [`LIST_CAP`] and never more than leaves the footer inside the tallest
+/// window the sheet opens at rest ([`geometry::max_height`]).
 #[must_use]
-pub fn list_height(theme: &Theme, rows: usize) -> f32 {
-    (rows as f32 * theme.row_height).min(LIST_CAP)
+pub fn list_height(theme: &Theme, rows: usize, panel: bool) -> f32 {
+    let room = geometry::max_height((0.0, BASE_SURFACE_H)) - step_chrome(theme, panel);
+    (rows as f32 * theme.row_height).min(LIST_CAP.min(room).max(0.0))
 }
 
 /// The step's size for `rows` updates, with the error panel above the list
 /// when `panel`. With no list, the panel stands alone.
 #[must_use]
 pub fn step_size(theme: &Theme, rows: usize, panel: bool) -> (f32, f32) {
-    let mut h = SUBTITLE_H + theme.spacing.xs + theme.spacing.sm;
-    if panel {
-        h += BUTTON_H + 2.0 * theme.spacing.sm + 2.0 * theme.spacing.xs;
-    }
-    if rows > 0 || !panel {
-        h += LABEL_H + list_height(theme, rows) + theme.spacing.sm + BUTTON_H;
-    }
+    let h = if rows > 0 || !panel {
+        step_chrome(theme, panel) + list_height(theme, rows, panel)
+    } else {
+        SUBTITLE_H
+            + theme.spacing.xs
+            + theme.spacing.sm
+            + BUTTON_H
+            + 2.0 * theme.spacing.sm
+            + 2.0 * theme.spacing.xs
+    };
     (UPDATES_W, h)
 }
 
@@ -502,7 +524,7 @@ fn list(theme: &Theme, snapshot: &Snapshot, scroll: f32) -> View {
             .map(|(at, package)| package_row(theme, first + at, package)),
     );
     let mut window = view::col(list_key())
-        .height(list_height(theme, rows))
+        .height(list_height(theme, rows, snapshot.has_error()))
         .clip()
         .child(inner);
     window.style.flex_shrink = 0.0;

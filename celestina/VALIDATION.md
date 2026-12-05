@@ -3408,3 +3408,15 @@ None has been run and none is closed by an agent.
   notice goes away by itself
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-049 — The updates button is whole
+
+- **Status:** pending
+- **Related implementation:** CEL-I-049 (the updates list leaves room for
+  the footer)
+- **Requires:** the shell restarted on the landed build, pending updates
+- **Procedure:** open the session menu, then its updates row
+- **Pass condition:** the "Actualizar en terminal" button is whole, with its
+  margin under it, and the list scrolls above it
+- **Result:** not run
+- **Evidence:** none

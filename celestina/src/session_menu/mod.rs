@@ -227,7 +227,7 @@ impl SessionCore {
         self.now_unix = unix_now();
         let (rows, window) = (
             self.updates.count(),
-            view::list_height(&self.theme, self.updates.count()),
+            view::list_height(&self.theme, self.updates.count(), self.updates.has_error()),
         );
         self.scroll
             .set_extent(rows as f32 * self.theme.row_height, window);
@@ -314,7 +314,7 @@ impl SessionCore {
             return None;
         }
         let row = self.theme.row_height;
-        let window = view::list_height(&self.theme, self.updates.count());
+        let window = view::list_height(&self.theme, self.updates.count(), self.updates.has_error());
         let delta = match *keysym {
             UP => -row,
             DOWN => row,
@@ -992,14 +992,24 @@ mod tests {
     }
 
     #[test]
-    fn the_step_is_420_wide_and_the_list_is_capped_at_392() {
+    fn the_step_is_420_wide_and_the_list_is_capped_to_the_sheets_room() {
         let theme = Theme::dark();
         let c = step_of(&waiting(100, 0));
         assert_eq!(LIST_CAP, 392.0);
         assert_eq!(c.size(), updates_size(&theme, 100));
         assert_eq!(c.size().0, 420.0);
         let list = rect_of(&c, list_key());
-        assert_eq!(list.h, 392.0, "100 rows of 40 px are capped");
+        let cap = view::list_height(&theme, 100, false);
+        assert!(
+            cap < LIST_CAP,
+            "the sheet's room is under the page lists' cap"
+        );
+        assert_eq!(list.h, cap, "100 rows of 40 px are capped");
+        assert_eq!(
+            c.size().1,
+            crate::sheet::geometry::max_height((0.0, crate::island::state::BASE_SURFACE_H)),
+            "the step fills the tallest window at rest, footer included"
+        );
         assert_eq!(
             c.size().1,
             updates_size(&theme, 1000).1,
@@ -1011,7 +1021,7 @@ mod tests {
         assert_eq!(rect_of(&short, list_key()).h, 2.0 * theme.row_height);
         assert_eq!(
             updates_size(&theme, 100).1 - updates_size(&theme, 2).1,
-            392.0 - 80.0
+            cap - 80.0
         );
         // The footer sits under the list and inside the card.
         let foot = rect_of(&c, terminal_key());
@@ -1298,7 +1308,7 @@ mod tests {
     fn the_keyboard_scrolls_the_steps_list() {
         let theme = Theme::dark();
         let row = theme.row_height;
-        let window = view::list_height(&theme, 3000);
+        let window = view::list_height(&theme, 3000, false);
         let mut c = step_of(&waiting(3000, 0));
         assert_eq!(press(&mut c, DOWN), Outcome::Keep { changed: true });
         assert_eq!(c.scroll.offset(), row);
