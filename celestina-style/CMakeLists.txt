@@ -139,6 +139,7 @@ qt_add_qml_module(celestina-style
         icons/eraser.svg
         icons/eye.svg
         icons/eye-off.svg
+        icons/eject.svg
         icons/file-archive.svg
         icons/file-braces.svg
         icons/file-code.svg
@@ -160,6 +161,7 @@ qt_add_qml_module(celestina-style
         icons/gauge.svg
         icons/globe.svg
         icons/hard-drive.svg
+        icons/hourglass.svg
         icons/image.svg
         icons/info.svg
         icons/layout-template.svg
@@ -171,6 +173,7 @@ qt_add_qml_module(celestina-style
         icons/mail.svg
         icons/monitor.svg
         icons/moon.svg
+        icons/package.svg
         icons/paintbrush.svg
         icons/pencil.svg
         icons/pin.svg
@@ -186,6 +189,7 @@ qt_add_qml_module(celestina-style
         icons/toolbox.svg
         icons/type.svg
         icons/unplug.svg
+        icons/usb.svg
         icons/wifi.svg
         icons/zap.svg
         icons/case-sensitive.svg

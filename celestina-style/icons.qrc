@@ -70,6 +70,7 @@
     <file alias="eraser.svg">icons/eraser.svg</file>
     <file alias="eye.svg">icons/eye.svg</file>
     <file alias="eye-off.svg">icons/eye-off.svg</file>
+    <file alias="eject.svg">icons/eject.svg</file>
     <file alias="file-archive.svg">icons/file-archive.svg</file>
     <file alias="file-braces.svg">icons/file-braces.svg</file>
     <file alias="file-code.svg">icons/file-code.svg</file>
@@ -91,6 +92,7 @@
     <file alias="gauge.svg">icons/gauge.svg</file>
     <file alias="globe.svg">icons/globe.svg</file>
     <file alias="hard-drive.svg">icons/hard-drive.svg</file>
+    <file alias="hourglass.svg">icons/hourglass.svg</file>
     <file alias="image.svg">icons/image.svg</file>
     <file alias="info.svg">icons/info.svg</file>
     <file alias="layout-template.svg">icons/layout-template.svg</file>
@@ -102,6 +104,7 @@
     <file alias="mail.svg">icons/mail.svg</file>
     <file alias="monitor.svg">icons/monitor.svg</file>
     <file alias="moon.svg">icons/moon.svg</file>
+    <file alias="package.svg">icons/package.svg</file>
     <file alias="paintbrush.svg">icons/paintbrush.svg</file>
     <file alias="pencil.svg">icons/pencil.svg</file>
     <file alias="pin.svg">icons/pin.svg</file>
@@ -117,6 +120,7 @@
     <file alias="toolbox.svg">icons/toolbox.svg</file>
     <file alias="type.svg">icons/type.svg</file>
     <file alias="unplug.svg">icons/unplug.svg</file>
+    <file alias="usb.svg">icons/usb.svg</file>
     <file alias="wifi.svg">icons/wifi.svg</file>
     <file alias="zap.svg">icons/zap.svg</file>
     <file alias="case-sensitive.svg">icons/case-sensitive.svg</file>

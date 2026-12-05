@@ -1,0 +1,35 @@
+# STYLE-ICONS-7 exact change inventory
+
+Base revision	64b10c0456348963d5f259ca36b6e9ba4df6a79c
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/docs/evidence/2026-12-04-storage-updates-icons.md
+Pathspec	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-7.numstat.tsv
+Pathspec	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/eject.svg
+Pathspec	celestina-style/icons/hourglass.svg
+Pathspec	celestina-style/icons/package.svg
+Pathspec	celestina-style/icons/usb.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	9af79aeb37235519eb9c824458b4fd2c5a1403a82064b233d16044ee6b20b279	celestina-style/CMakeLists.txt
+4	0	442a4cb4ca5cad47d3b372db19ec3d894072aeef722eb3fcebba30b86eea314b	celestina-style/CelestinaIcons.qml
+3	1	46c97b6da0aed1570d9dea1d0cfe698a03f0bd2761e6a744501916e3ee6b5c3f	celestina-style/ROADMAP.md
+3	1	e13e0e863b2584f7a4dfd8e3da107d6709c5078d645b57b062fc2d539376c5be	celestina-style/STATUS.md
+47	0	2a4563ade52c0357c6f67f536993d547143be0d74a2650fc2a75656051e24299	celestina-style/docs/evidence/2026-12-04-storage-updates-icons.md
+35	0	self	celestina-style/docs/inventories/2026-11-25-shell-track-icons/STYLE-ICONS-7.numstat.tsv
+7	1	6bb905093e4c29c7ab7770b8961bdd8d00450e723b335895f8b62b973ac196f9	celestina-style/docs/plans/active/2026-11-25-shell-track-icons.md
+4	0	7fc923f4899c85971bcf407b4361d6cee4305d9925439c64434259a4db4e9b93	celestina-style/icons.qrc
+14	0	b3b010b2dd06d266c63a68ace8332300be2a079b654ebae284d187f1d15ad5f5	celestina-style/icons/eject.svg
+16	0	688ff907542ec449362a32d4c4a12ac11e02388a954b14a51e83c2f98b1cc994	celestina-style/icons/hourglass.svg
+16	0	fa351bafee7728ac4344ec5b1fac8ddcf9315632552b4a54cb9a87ce6b2219f4	celestina-style/icons/package.svg
+19	0	3fb35bc4e9783ccf273e6fead082eb0d89703e3937b308b6ccac21c63a1ba9eb	celestina-style/icons/usb.svg
+5	4	25736dd5e2225d10d312137290a2a6a075ac994f7f5f9a79c69c615f729bc69a	celestina-style/scripts/sync-lucide-icons.sh
+2	1	0002c7114a635e7ba5eadb055fe234dd936842cc309f080b40ce6f5e76011a57	celestina-style/tests/tst_iconcatalog.qml

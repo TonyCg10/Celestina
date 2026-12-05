@@ -10,7 +10,8 @@ icon_dir=$(cd -- "$script_dir/../icons" && pwd)
 work_dir=$(mktemp -d /tmp/celestina-lucide-XXXXXX)
 trap 'rm -rf -- "$work_dir"' EXIT
 
-# Every shipped filename is reproducibly tied to an upstream Lucide glyph.
+# Every shipped filename is reproducibly tied to an upstream Lucide glyph,
+# except `eject.svg`, a hand-drawn glyph that is not synced.
 # Compatibility filenames stay stable for QML and persisted Siderita settings;
 # the value after ':' is the canonical filename in the pinned Lucide tag.
 icons=(
@@ -27,21 +28,21 @@ icons=(
     folder-git-2:folder-git-2 folder-heart:folder-heart folder-open:folder-open
     folder-plus:folder-plus folder-sync:folder-sync gamepad-2:gamepad-2
     go-home:house go-next:arrow-right go-previous:arrow-left go-up:arrow-up
-    hard-drive:hard-drive image:image info:info key:key
+    hard-drive:hard-drive hourglass:hourglass image:image info:info key:key
     layout-template:layout-template list-x:list-x loader-circle:loader-circle mail:mail
     media-pause:pause media-play:play media-skip-back:skip-back
     media-skip-forward:skip-forward media-volume:volume-2
     media-pause-fill:pause media-play-fill:play
     media-skip-back-fill:skip-back media-skip-forward-fill:skip-forward
     camera:camera crop:crop pipette:pipette ruler:ruler video:video
-    media-volume-muted:volume-x monitor:monitor music:music
+    media-volume-muted:volume-x monitor:monitor music:music package:package
     paintbrush:paintbrush pencil:pencil phone:smartphone pin:pin plane:plane plus:plus
     printer:printer
     rotate-ccw:rotate-ccw scissors:scissors search:search settings:sliders-horizontal
     share-2:share-2 smile:smile star:star star-outline:star symlink:link-2
     system-tray:inbox terminal:terminal
     toolbox:tool-case
-    type:type unplug:unplug user-trash:trash-2 view-details:table-properties
+    type:type unplug:unplug usb:usb user-trash:trash-2 view-details:table-properties
     view-grid:layout-grid view-list:list view-refresh:refresh-cw
     view-sort-ascending:arrow-up-narrow-wide
     view-sort-descending:arrow-down-wide-narrow x:x

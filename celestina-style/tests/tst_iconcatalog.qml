@@ -60,7 +60,8 @@ TestCase {
                             "media-play-fill", "media-pause-fill",
                             "media-skip-back-fill", "media-skip-forward-fill",
                             "camera", "crop", "pipette", "ruler", "video",
-                            "loader-circle", "smile"]) {
+                            "loader-circle", "smile",
+                            "usb", "eject", "package", "hourglass"]) {
             compare(CelestinaIcons.resolve(name, ""), name)
             verify(CelestinaIcons.source(name, "").endsWith(name + ".svg"))
         }

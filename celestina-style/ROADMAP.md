@@ -21,7 +21,9 @@ and `media-skip-forward` for the media controls. The fourth,
 `STYLE-ICONS-4`, adds `camera`, `crop`, `pipette`, `ruler` and `video` for the
 capture menu. `STYLE-ICONS-6` adds `loader-circle` and `smile` for the
 launcher's file search and emoji mode. `STYLE-ICONS-5` adds
-`plane` for the airplane mode of the network sheet.
+`plane` for the airplane mode of the network sheet. `STYLE-ICONS-7` adds
+`usb`, `eject`, `package` and `hourglass` for the shell's storage notices and
+the updates row.
 
 ## STYLE-G7 — Shared reading controls and demonstrated visual primitives (closed 2026-11-25)
 
