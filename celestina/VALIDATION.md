@@ -3420,3 +3420,17 @@ None has been run and none is closed by an agent.
   margin under it, and the list scrolls above it
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-050 — The card's edge is smooth and its ring follows the press
+
+- **Status:** pending
+- **Related implementation:** CEL-I-050 (the card's blur inside its curve,
+  the ring scaled with its field)
+- **Requires:** the shell restarted on the landed build
+- **Procedure:** lock the login keyring (`secret-tool lock
+  --collection=/org/freedesktop/secrets/collection/login`), open
+  `seahorse` so the shell asks for it; click and hold on the password field
+- **Pass condition:** the card's rounded corners show no steps against the
+  dim; while the field shrinks under the press, the ring shrinks with it
+- **Result:** not run
+- **Evidence:** none

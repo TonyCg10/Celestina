@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use celestina_paint::{TextStyle, Theme};
+use celestina_paint::{Rect, TextStyle, Theme};
 use celestina_shell::polkit::{
     decode_line, Admission, CancelOutcome, Cookie, Ended, Ending, HelperLine, Identity, PamText,
     Promotion, Queue, Reply, Request, RequestId, FOCUS_GRACE, FOCUS_GUARD, IDLE_TIMEOUT,
@@ -1970,4 +1970,19 @@ fn a_handed_off_agent_is_never_asked_again() {
     assert!(!fx.is_up(), "nothing asks the old agent for a prompt");
     fx.state.set_locked(true, fx.at(10_100));
     assert_eq!(fx.agent.ends().len(), 1);
+}
+
+#[test]
+fn the_ring_shrinks_with_its_pressed_control_about_its_centre() {
+    let field = Rect {
+        x: 10.0,
+        y: 20.0,
+        w: 100.0,
+        h: 40.0,
+    };
+    let pressed = super::scaled_about_centre(field, 0.96);
+    assert!((pressed.w - 96.0).abs() < 1e-4 && (pressed.h - 38.4).abs() < 1e-4);
+    assert!((pressed.x + pressed.w / 2.0 - 60.0).abs() < 1e-4);
+    assert!((pressed.y + pressed.h / 2.0 - 40.0).abs() < 1e-4);
+    assert_eq!(super::scaled_about_centre(field, 1.0), field);
 }

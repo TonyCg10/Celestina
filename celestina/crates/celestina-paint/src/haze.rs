@@ -122,6 +122,68 @@ pub fn silhouette_slices(rect: Rect, radius: f32, step: f32) -> Vec<Rect> {
     out
 }
 
+/// Horizontal slices of a rounded rect, each at most `step` tall, that stay
+/// inside the shape: the mirror of [`silhouette_slices`] for a blur behind
+/// an edge drawn over a contrasting backdrop, where a slice past the curve
+/// shows as a step outside the corner. The slicing works on the pixel-aligned
+/// inward rect of `rect` (ceil left/top, floor right/bottom); each corner
+/// slice's width follows the circle at the edge farthest from the middle,
+/// so the union never oversteps the curve.
+pub fn silhouette_slices_within(rect: Rect, radius: f32, step: f32) -> Vec<Rect> {
+    if rect.w <= 0.0 || rect.h <= 0.0 || step <= 0.0 {
+        return Vec::new();
+    }
+    let (left, top) = (rect.x.ceil(), rect.y.ceil());
+    let (right, bottom) = ((rect.x + rect.w).floor(), (rect.y + rect.h).floor());
+    if right <= left || bottom <= top {
+        return Vec::new();
+    }
+    let r = radius.clamp(0.0, ((right - left).min(bottom - top)) / 2.0);
+    let y1 = (top + r).ceil().min(bottom);
+    let y2 = (bottom - r).floor().max(y1);
+
+    let inset = |t: f32| {
+        if t >= r {
+            0.0
+        } else {
+            let dy = r - t.max(0.0);
+            r - (r * r - dy * dy).max(0.0).sqrt()
+        }
+    };
+    let slice = |inset: f32, ya: f32, yb: f32| {
+        let x0 = (left + inset).ceil();
+        let x1 = (right - inset).floor();
+        (x1 > x0).then_some(Rect {
+            x: x0,
+            y: ya,
+            w: x1 - x0,
+            h: yb - ya,
+        })
+    };
+
+    let mut out = Vec::new();
+    let mut ya = top;
+    while ya < y1 {
+        let yb = (ya + step).min(y1);
+        // The narrowest extent of a top band is at its upper edge.
+        out.extend(slice(inset(ya - top), ya, yb));
+        ya = yb;
+    }
+    if y2 > y1 {
+        out.extend(slice(0.0, y1, y2));
+    }
+    let first_bottom = out.len();
+    let mut yb = bottom;
+    while yb > y2 {
+        let ya = (yb - step).max(y2);
+        // The narrowest extent of a bottom band is at its lower edge.
+        out.extend(slice(inset(bottom - yb), ya, yb));
+        yb = ya;
+    }
+    out[first_bottom..].reverse();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,5 +357,58 @@ mod tests {
             }
         );
         assert_eq!(fallback.fill.3, 1.0, "the fallback is opaque");
+    }
+
+    #[test]
+    fn slices_within_never_leave_the_shape() {
+        for (rect, radius) in [
+            (
+                Rect {
+                    x: 10.3,
+                    y: 20.6,
+                    w: 360.0,
+                    h: 240.0,
+                },
+                16.0,
+            ),
+            (
+                Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    h: 40.0,
+                },
+                20.0,
+            ),
+            (
+                Rect {
+                    x: 5.5,
+                    y: 5.5,
+                    w: 80.0,
+                    h: 80.0,
+                },
+                0.0,
+            ),
+        ] {
+            let slices = silhouette_slices_within(rect, radius, 1.0);
+            assert!(!slices.is_empty());
+            for s in &slices {
+                for (px, py) in [
+                    (s.x, s.y),
+                    (s.x + s.w, s.y),
+                    (s.x, s.y + s.h),
+                    (s.x + s.w, s.y + s.h),
+                ] {
+                    assert!(
+                        sdf(rect, radius, px, py) <= 1e-3,
+                        "{s:?} leaves {rect:?} r {radius} at ({px}, {py})"
+                    );
+                }
+            }
+            // Away from the corners the shape is covered.
+            let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            assert!(in_slices(&slices, cx, cy));
+            assert!(in_slices(&slices, rect.x + rect.w / 2.0, rect.y + 1.5));
+        }
     }
 }

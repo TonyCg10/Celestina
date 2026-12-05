@@ -36,7 +36,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme};
+use celestina_paint::{silhouette_slices_within, Painter, Rect, Role, Theme};
 use celestina_shell::polkit::{
     Ended, Ending, Moment, Promotion, PromptClock, RequestId, MAX_ATTEMPTS, REGRAB_GAP,
 };
@@ -53,7 +53,6 @@ use super::dumpable::DumpableWindow;
 use super::view::{self, CardModel, Focus, Phase};
 use super::{AgentPort, HelperHandle, HelperSpawner, NoAgent, Notice, PromptHost, NAMESPACE};
 use crate::copy;
-use crate::island::state::SILHOUETTE_STEP;
 use crate::providers::polkit::helper::HelperEvent;
 use crate::providers::polkit::{PolkitEvent, Prompt};
 use crate::providers::Reaper;
@@ -174,14 +173,20 @@ impl Surf {
         self.tree.paint(painter, now);
         if let Some((key, radius)) = ring {
             if let Some(node) = self.tree.node_by_key(key) {
-                let (rect, radius) = focus_ring(self.tree.rect(node), radius);
+                // The ring recoils with its control: the press scale about
+                // the control's centre, as the tree paints the control.
+                let s = self.tree.scale(node, now);
+                let (rect, radius) =
+                    focus_ring(scaled_about_centre(self.tree.rect(node), s), radius * s);
                 painter.stroke_rounded(rect, radius, FOCUS_WIDTH, theme.color(Role::FocusRing));
             }
         }
         painter.end();
         let blur = card
             .and_then(|key| self.tree.node_by_key(key))
-            .map(|node| silhouette_slices(self.tree.rect(node), theme.radius_lg, SILHOUETTE_STEP))
+            .map(|node| {
+                silhouette_slices_within(self.tree.rect(node), theme.radius_lg, CARD_BLUR_STEP)
+            })
             .unwrap_or_default();
         cx.ctl.set_blur_region(&blur);
         cx.ctl.set_input_region(&[Rect::whole(cx.size)]);
@@ -1128,6 +1133,21 @@ impl Drop for PolkitState {
             }
         }
         // The window restores the previous value in its own `Drop`.
+    }
+}
+
+/// The blur behind a card is sliced 1 px at a time and kept inside its
+/// curve: over the dim, a slice past the corner shows as a step.
+const CARD_BLUR_STEP: f32 = 1.0;
+
+/// `rect` scaled by `s` about its centre.
+fn scaled_about_centre(rect: Rect, s: f32) -> Rect {
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    Rect {
+        x: cx - rect.w * s / 2.0,
+        y: cy - rect.h * s / 2.0,
+        w: rect.w * s,
+        h: rect.h * s,
     }
 }
 

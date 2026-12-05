@@ -1,0 +1,29 @@
+# CEL-I-050 exact change inventory
+
+Base revision	306a8da443c6f751afbd5b55ab6ae14ce7ae1079
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/haze.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-050-card-edge-ring.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-050.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/polkit/state.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	8cb9f3d9bf0ee50f25f933800d5b1b62aa57d6ea39d6c239e197c08efe1e6551	celestina/Cargo.lock
+1	1	481cafb1b72fe8707f6ae1abaede71c2e200e44e82084921be49e34409b90539	celestina/Cargo.toml
+14	0	37bba3b07464da887a79fde510cf5df14b51bf890b155005ade45244b72ee820	celestina/VALIDATION.md
+115	0	5e8b93b850c2d549e837ed822e7e2b4961db254d9189614d1542f02c5826a728	celestina/crates/celestina-paint/src/haze.rs
+1	1	11e87c5deb47bcd082928cc871e0f817b3a761e360233ebd6936f59df55e7b11	celestina/crates/celestina-paint/src/lib.rs
+39	0	d28ba81f51eede02537fa2f94f2e734026076c3a0785d3eafac0ed14663150ee	celestina/docs/evidence/2026-12-05-cel-i-050-card-edge-ring.md
+29	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-050.numstat.tsv
+1	0	2b302477f901ddf2aca7cb749286ebb785009cfbc1364d668f3fe0d77c5e0efe	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+24	4	24a7c35d25c5f23b4dca16d67e80e91d8360639635017cf27982825aef58ab8b	celestina/src/polkit/state.rs
+16	1	69ad34dcbeff58b20a7345249660d44c06390e863cbcf0bfdeb6e2dffa089d9e	celestina/src/polkit/state/tests.rs
+1	0	d1b236650fc24661af2466729bcb2f63268536ba880daa5f14b1f51713b8b030	docs/version-history.tsv

@@ -21,7 +21,7 @@ pub use backend::GpuError;
 pub use celestina_wayland::Rect;
 pub use color::{Color, ColorError};
 pub use haze::GrainError;
-pub use haze::{silhouette_slices, HazePlan};
+pub use haze::{silhouette_slices, silhouette_slices_within, HazePlan};
 pub use icon::{broad_icon_dir, default_icon_dirs, icon_in_dir, peer_icon_file, IconKey, PixmapId};
 pub use painter::{AtlasUsage, CutRow, IconThemes, PaintError, Painter};
 pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
