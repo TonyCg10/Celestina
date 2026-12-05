@@ -267,6 +267,29 @@ in [the handover note](docs/handover.md).
   path first: [Installing the lock's PAM service](#installing-the-locks-pam-service).
   Decisions: [ADR 0022](docs/decisions/0022-session-lock.md); evidence:
   [CEL-2-H-a](docs/evidence/2026-10-22-cel-2-h-a.md).
+- The session restore (`session.restore` in `~/.config/celestina/shell.json`,
+  on unless the file says `false`) keeps a snapshot of each workspace's
+  windows in `$XDG_STATE_HOME/celestina/session.json`, written 2 s after a
+  change settles and at once on a confirmed log out, reboot or power off. At
+  the shell's first start in a niri session (the marker
+  `$XDG_RUNTIME_DIR/celestina/session-restore` holds the value of
+  `$NIRI_SOCKET`, so a restarted shell starts nothing again) it starts each
+  application of the snapshot once, 200 ms apart and at most 32, and until
+  30 s after the last launch moves each new window of that `app_id` to the
+  workspace it had, with niri's `MoveWindowToWorkspace`. Left out: an
+  `app_id` with no `.desktop` entry (`<app_id>.desktop`, then its lowercase;
+  `StartupWMClass` is not read), `Terminal=true`, `Hidden=true` and
+  non-application entries, entries that do not show in
+  `$XDG_CURRENT_DESKTOP`, what XDG autostart already starts (by id, or by
+  program name; for a launcher such as `flatpak`, `sh` or `env`, by the whole
+  command), an application already open and the shell's own windows. Columns and widths are not
+  restored, and an application that opens its own windows (a browser) keeps
+  doing so. With the setting off, or a `shell.json` the shell could not
+  read, nothing is written or started and the file stays as it is; the
+  first clean read turns it on. `CELESTINA_SESSION_RESTORE=0` (or `false`)
+  starts no restore worker at all: the file and the marker are neither read
+  nor written. `scripts/dev-session.sh` sets it to `0` in every nest, so a
+  nested shell never restores or records the real session.
 - niri only; the compositor supplies the blur.
 
 ## Architecture
@@ -453,11 +476,13 @@ release build), `--scale` and `--monitor` set the nested output's factor and
 where the window goes, and `dev-session.sh --shell` opens a shell attached
 to the running nest. A nest never drives the monitors of the session it is
 watched from: the script starts every nest with `CELESTINA_DDC=0`,
-`CELESTINA_BACKLIGHT=0` and `CELESTINA_GREETER_BACKDROP=0` unless the caller
-set that variable, because the nested shell reaches the same I2C buses and the
+`CELESTINA_BACKLIGHT=0`, `CELESTINA_GREETER_BACKDROP=0` and
+`CELESTINA_SESSION_RESTORE=0` unless the caller set that variable, because the nested shell reaches the same I2C buses and the
 same backlight and, with the defaults above, would run `ddcutil` at start and
 read, and on a wheel step write, the host's panel; the third keeps a nest from
-replacing the greeter's backdrop with its own window's. The interactive
+replacing the greeter's backdrop with its own window's, and the fourth keeps
+it from restoring the real session's applications inside the nest and writing
+its own windows over `session.json`. The interactive
 nest otherwise reads the real `shell.json` and state home, and no nest
 started by hand gets a system bus of its own: with the lock and the polkit
 duties on (the defaults, when the configuration home has no `shell.json`)

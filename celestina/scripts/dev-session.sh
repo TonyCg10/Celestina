@@ -412,6 +412,7 @@ fi
 ddc_pinned=no
 backlight_pinned=no
 backdrop_pinned=no
+restore_pinned=no
 [ -n "${CELESTINA_DDC:-}" ] || ddc_pinned=yes
 [ -n "${CELESTINA_BACKLIGHT:-}" ] || backlight_pinned=yes
 # The shell exports the wallpaper's blurred thumbnails for the greeter to
@@ -420,8 +421,17 @@ backdrop_pinned=no
 # output. `CELESTINA_GREETER_BACKDROP=0` forbids the export, pinned like the
 # two above.
 [ -n "${CELESTINA_GREETER_BACKDROP:-}" ] || backdrop_pinned=yes
+# The session restore (CEL-I-046) keeps `$XDG_STATE_HOME/celestina/session.json`
+# and a first-start marker in `$XDG_RUNTIME_DIR`, the real ones in a nest. The
+# nest's own `$NIRI_SOCKET` makes it a first start: it would start the real
+# session's applications inside the nest, replace the file with the nest's
+# windows, and replace the marker, so the real shell's next restart would
+# restore again. `CELESTINA_SESSION_RESTORE=0` starts no restore worker at
+# all, pinned like the three above.
+[ -n "${CELESTINA_SESSION_RESTORE:-}" ] || restore_pinned=yes
 : "${CELESTINA_DDC:=0}" "${CELESTINA_BACKLIGHT:=0}" "${CELESTINA_GREETER_BACKDROP:=0}"
-export CELESTINA_DDC CELESTINA_BACKLIGHT CELESTINA_GREETER_BACKDROP
+: "${CELESTINA_SESSION_RESTORE:=0}"
+export CELESTINA_DDC CELESTINA_BACKLIGHT CELESTINA_GREETER_BACKDROP CELESTINA_SESSION_RESTORE
 
 # One notice for a switch of the nest: `$1` its name, `$2` its value, `$3`
 # whether the script pinned it, `$4` what the nest never does when it is
@@ -446,8 +456,9 @@ if [ -z "$once" ]; then
     # real state home) and, since CEL-2-M-LOCK-POLKIT, the lock and the
     # polkit agent included (the nest reaches the host's system bus unless
     # the caller points DBUS_SYSTEM_BUS_ADDRESS elsewhere), so say so once;
-    # nothing is written. DDC, the backlight and the greeter's backdrop are
-    # the exceptions, pinned off above, and the notices say which they are.
+    # nothing is written. DDC, the backlight, the greeter's backdrop and the
+    # session restore are the exceptions, pinned off above, and the notices
+    # say which they are.
     if [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/celestina/shell.json" ]; then
         echo ">> no celestina/shell.json in ${XDG_CONFIG_HOME:-$HOME/.config}: every shipped duty will be on in the nest, the lock and the polkit agent included (write a shell.json naming what you want off)" >&2
     fi
@@ -460,6 +471,9 @@ if [ -z "$once" ]; then
     say_nest_switch CELESTINA_GREETER_BACKDROP "$CELESTINA_GREETER_BACKDROP" "$backdrop_pinned" \
         "writes the greeter's backdrop file" \
         "write the greeter's backdrop file"
+    say_nest_switch CELESTINA_SESSION_RESTORE "$CELESTINA_SESSION_RESTORE" "$restore_pinned" \
+        "restores or records this session's applications" \
+        "restore and record this session's applications"
 fi
 
 # The `--once` nest presents without waiting for the host (the `environment`

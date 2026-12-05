@@ -141,4 +141,11 @@
   greetd; not installed or seen on a real login. Validation
   `VAL-CEL-I-020-LIVE`, `-KEYMAP` and `-ROLLBACK`;
   [evidence](docs/evidence/2026-12-01-cel-i-020-greeter.md).
+- **CEL-I-046:** the session restore keeps a snapshot of each workspace's
+  windows and, at the first start in a niri session, starts the last
+  session's applications again and moves their windows to their workspaces
+  until 30 s after the last launch; `session.restore` turns it off, and
+  nests set `CELESTINA_SESSION_RESTORE=0`. Tested with a fake IO only.
+  Validation `VAL-CEL-I-046`;
+  [evidence](docs/evidence/2026-12-04-cel-i-046-session-restore.md).
 - **Blockers:** none.

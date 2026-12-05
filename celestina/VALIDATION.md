@@ -3280,3 +3280,24 @@ None has been run and none is closed by an agent.
   under 5 % of a core at rest. (2) the icon is in the tray and its menu opens
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-046 — The applications of the last session come back on their workspaces
+
+- **Status:** pending
+- **Related implementation:** CEL-I-046 (the shell keeps a snapshot of the
+  session's windows and restores them at the first start in a session)
+- **Requires:** the deployed shell after the landing of CEL-I-046 and a new
+  login; `session.restore` not set to false
+- **Procedure:** (1) With three or four applications open on two workspaces
+  (include Firefox with two windows and one terminal-only program), wait
+  3 s, then log out from the session menu and log in again. (2) Wait 30 s.
+  (3) Restart the shell by hand (`celestina` started the usual way) and
+  look again. (4) Set `session.restore` to false, repeat (1)
+- **Pass condition:** (1) and (2) each desktop application starts once and
+  its window ends on its workspace, in about the recorded order; the
+  terminal-only program and any autostarted application are not started
+  twice; Firefox opens its own windows and they land one by one. (3)
+  nothing starts again. (4) nothing starts and no `session.json` change is
+  written
+- **Result:** not run
+- **Evidence:** none

@@ -17,6 +17,7 @@ pub mod niri_shelf;
 pub mod notifications;
 pub mod places;
 pub mod polkit;
+pub mod session_restore;
 pub mod settings;
 pub mod sysmon;
 pub mod tile_sizes;

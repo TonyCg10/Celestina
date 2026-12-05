@@ -764,6 +764,13 @@ pub struct Settings {
         skip_serializing_if = "LauncherChoice::is_unset"
     )]
     pub launcher: LauncherChoice,
+    /// What the shell does with the last session's windows. Written only once
+    /// the person turned something off.
+    #[serde(
+        deserialize_with = "lenient",
+        skip_serializing_if = "SessionSettings::is_default"
+    )]
+    pub session: SessionSettings,
 }
 
 impl Default for Settings {
@@ -778,7 +785,32 @@ impl Default for Settings {
             weather: None,
             osd: OsdSettings::default(),
             launcher: LauncherChoice::default(),
+            session: SessionSettings::default(),
         }
+    }
+}
+
+/// The session's own choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionSettings {
+    /// Whether the last session's applications start again after a login and
+    /// the shell keeps their snapshot. On unless the file says `false`.
+    #[serde(deserialize_with = "lenient_true")]
+    pub restore: bool,
+}
+
+impl Default for SessionSettings {
+    fn default() -> Self {
+        Self { restore: true }
+    }
+}
+
+impl SessionSettings {
+    /// Nothing was chosen.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -1094,6 +1126,44 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_restore_defaults_on() {
+        assert!(Settings::default().session.restore);
+        let parsed = Settings::from_bytes(b"{}").expect("reads");
+        assert!(parsed.session.restore);
+    }
+
+    #[test]
+    fn session_restore_false_is_read() {
+        let parsed = Settings::from_bytes(br#"{"session":{"restore":false}}"#).expect("reads");
+        assert!(!parsed.session.restore);
+    }
+
+    #[test]
+    fn session_restore_wrong_type_stays_on() {
+        for text in [r#"{"session":{"restore":"no"}}"#, r#"{"session":7}"#] {
+            let parsed = Settings::from_bytes(text.as_bytes()).expect("reads");
+            assert!(parsed.session.restore, "{text}");
+        }
+    }
+
+    #[test]
+    fn default_session_is_not_written() {
+        let bytes = Settings::default().to_bytes().expect("serializes");
+        assert!(!String::from_utf8_lossy(&bytes).contains("\"session\""));
+    }
+
+    #[test]
+    fn session_restore_false_roundtrips() {
+        let settings = Settings {
+            session: SessionSettings { restore: false },
+            ..Settings::default()
+        };
+        let bytes = settings.to_bytes().expect("serializes");
+        assert!(String::from_utf8_lossy(&bytes).contains("\"session\""));
+        assert_eq!(Settings::from_bytes(&bytes), Some(settings));
+    }
 
     #[test]
     fn the_defaults_turn_nothing_on() {

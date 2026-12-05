@@ -67,7 +67,7 @@ impl DesktopIndexer {
 /// The desktop name `OnlyShowIn` and `NotShowIn` are compared with: the
 /// first name of `$XDG_CURRENT_DESKTOP`; empty when the session names none,
 /// which excludes nothing.
-fn current_desktop() -> String {
+pub(crate) fn current_desktop() -> String {
     std::env::var("XDG_CURRENT_DESKTOP")
         .ok()
         .and_then(|value| value.split(':').next().map(str::to_owned))

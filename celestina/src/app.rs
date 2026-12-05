@@ -24,6 +24,7 @@ use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_shell::notifications::Notification;
 use celestina_shell::phone::PhoneState;
+use celestina_shell::session::PowerAction;
 use celestina_shell::settings::{BarLayout, Duties, Duty, Location, Settings};
 use celestina_ui::Reduced;
 use celestina_wayland::{
@@ -90,6 +91,7 @@ use crate::{
         niri::{NiriModel, NiriProvider, NiriRequest},
         notifications::{NotificationsCommand, NotificationsProvider},
         places::{Answer as PlacesAnswer, PlacesProvider},
+        session_restore::SessionRestoreHandle,
         settings::ShellSettings,
         sysmon::SysReading,
         tile_sizes::TileSizes,
@@ -165,6 +167,15 @@ enum BarChange {
     /// The bar has another layout: each Island lays it out again on the
     /// surface it has.
     Relayout,
+}
+
+/// Whether `verb` ends the session (a confirmed log out, reboot or power
+/// off), so the session snapshot is written before it is asked for.
+fn freezes_session(verb: &Verb) -> bool {
+    matches!(
+        verb,
+        Verb::Session(PowerAction::LogOut | PowerAction::Reboot | PowerAction::PowerOff)
+    )
 }
 
 fn bar_change(before: &Settings, after: &Settings) -> BarChange {
@@ -946,6 +957,8 @@ pub struct App {
     bubble_closes: bubbles::PendingCloses,
     /// The media duty's worker and the state it published, set once the loop runs.
     media: Rc<OnceCell<MediaControl>>,
+    /// The session restore's worker, set once the loop runs (CEL-I-046).
+    session_restore: Rc<OnceCell<SessionRestoreHandle>>,
     /// The media state in force was not given to the Islands (the painter
     /// was in use): the next event or frame gives it.
     media_dirty: bool,
@@ -1059,6 +1072,7 @@ impl App {
             bubbles_state: Bubbles::default(),
             bubble_closes: bubbles::PendingCloses::default(),
             media: Rc::new(OnceCell::new()),
+            session_restore: Rc::new(OnceCell::new()),
             media_dirty: false,
             overview: OverviewSlot::default(),
             outputs: Vec::new(),
@@ -1213,6 +1227,17 @@ impl App {
         self
     }
 
+    /// Takes the slot the session restore's handle is put in once the loop
+    /// runs.
+    #[must_use]
+    pub fn with_session_restore(
+        mut self,
+        session_restore: Rc<OnceCell<SessionRestoreHandle>>,
+    ) -> App {
+        self.session_restore = session_restore;
+        self
+    }
+
     /// Takes the slot the energy handle is put in once the loop runs.
     #[must_use]
     pub fn with_energy(mut self, energy: Rc<OnceCell<EnergyHandle>>) -> App {
@@ -1278,6 +1303,15 @@ impl App {
             if duty.deletion_deferred() && !self.settings.is_protected() {
                 duty.apply(self.settings.current(), false);
             }
+        }
+        // The session restore gets the value in force on every read, not
+        // only when the switch changed: a protected start spawned it off, and
+        // the clean read that ends the protection may change nothing. The
+        // worker ignores a value it already has.
+        if let Some(handle) = self.session_restore.get() {
+            handle.set_enabled(crate::providers::session_restore::enabled_by(
+                &self.settings,
+            ));
         }
         if !adopted {
             return;
@@ -2443,6 +2477,12 @@ impl App {
                     tracing::warn!(?verb, "no energy handle: the verb does nothing");
                     return;
                 };
+                // The snapshot is written before the session ends.
+                if freezes_session(&verb) {
+                    if let Some(restore) = self.session_restore.get() {
+                        restore.freeze();
+                    }
+                }
                 if let Some(outcome) = energy::verbs::run(verb, &mut self.settings, handle) {
                     outcome.log();
                 }
@@ -4964,6 +5004,9 @@ impl Shell for App {
                     }
                 }
                 self.tile_sizes.record(&model);
+                if let Some(restore) = self.session_restore.get() {
+                    restore.model(&model);
+                }
                 self.model = Some(model);
                 self.refresh_launcher(ctl);
                 // A move published before the model knew its window.
@@ -5411,6 +5454,20 @@ impl Drop for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_out_reboot_and_power_off_freeze_the_session_snapshot() {
+        for action in [
+            PowerAction::LogOut,
+            PowerAction::Reboot,
+            PowerAction::PowerOff,
+        ] {
+            assert!(freezes_session(&Verb::Session(action)), "{action:?}");
+        }
+        assert!(!freezes_session(&Verb::Session(PowerAction::Suspend)));
+        assert!(!freezes_session(&Verb::LockAndSuspend));
+        assert!(!freezes_session(&Verb::Lock));
+    }
 
     #[test]
     fn veil_in_once_after_bar_presented() {

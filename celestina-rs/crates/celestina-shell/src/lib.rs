@@ -56,6 +56,8 @@
 //!   covered before it suspends.
 //! - [`veil`] — how long a session transition waits for the compositor's
 //!   black veil, bounded whatever the compositor answers.
+//! - [`session_restore`] — how the last session's windows are kept and put
+//!   back.
 
 #![forbid(unsafe_code)]
 
@@ -83,6 +85,7 @@ pub mod phone;
 pub mod places;
 pub mod polkit;
 pub mod session;
+pub mod session_restore;
 pub mod settings;
 pub mod thumbnail;
 pub mod veil;

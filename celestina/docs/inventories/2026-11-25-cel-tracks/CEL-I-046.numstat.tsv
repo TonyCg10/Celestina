@@ -1,0 +1,45 @@
+# CEL-I-046 exact change inventory
+
+Base revision	cdc9a99a638af97049de5a5c12cdabcceb3d4816
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/session_restore.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/settings.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-04-cel-i-046-session-restore.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-046.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/dev-session.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/providers/desktop.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/providers/session_restore.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	fec4af25fac967738dd28ec9eb10ec3fab019149d7074ceade261e61ca274e33	celestina-rs/crates/celestina-shell/src/lib.rs
+1451	0	3b90b3fe932574c29b3d33a2d4564a4a5ba7c6495923514a482c4c2978523970	celestina-rs/crates/celestina-shell/src/session_restore.rs
+70	0	a77b3197bcd8a9cd95bcc05ca31cc8ea743b35123caf4d38196f6505e5ca0695	celestina-rs/crates/celestina-shell/src/settings.rs
+1	1	c6ea609493689d02b6a20d3e190917140ba81428028d7821b55cedd5e2fc6902	celestina/Cargo.lock
+1	1	39db59b1aa822dd3634a2d786cf488fac50c5128cff07f0769102fe2f0eedcb9	celestina/Cargo.toml
+28	3	a517081bcb424bd7a32bbf1f7b405e3f93bea6a9295a47cc6cc054ec0921af15	celestina/README.md
+7	0	e74db040a3b48237de45f140f23fe8c78827f1bb3a8cb282ff07aa2cb503461f	celestina/STATUS.md
+21	0	209949f08bdb6f249fcb3d28c8b9f772f6b84af472df8e0c02172d2260d3d0b9	celestina/VALIDATION.md
+46	0	f4517f4b4a065409b7083264625a458f0cf097def1fba152cacfdee0c3098e71	celestina/docs/evidence/2026-12-04-cel-i-046-session-restore.md
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-046.numstat.tsv
+1	0	c959c448056d1662d1ee5597bf87d2dd68ff2be7fbe9ceed5ec2bf4cfdf0d3aa	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+17	3	66727ca7ed9adb5a7bacfa8c9be8a3e96170b87a08e66a39f6238efcb497d444	celestina/scripts/dev-session.sh
+57	0	05e717ea8e66dad100ca2165fee094e1f8ef0395d6b901b2d6bba1d555a8f58e	celestina/src/app.rs
+31	0	6b617a3536efdd63cf12241ce2bd1ae4c769bd42dcebbe2f391523090591cfa3	celestina/src/main.rs
+1	1	b56adfd91a490623f0d291afa26b4bd974bc6fe1ba01c298293017f9a0849a3b	celestina/src/providers/desktop.rs
+1	0	a0fbf194df6b45cd3fad82149934b4159853c5b6987e17d2f9b5248408789a79	celestina/src/providers/mod.rs
+106	13	9b18853d39a7de81015b32626dc64d0d819b89c60b586f0113523b5696b9198c	celestina/src/providers/niri.rs
+1486	0	dcd008a5cae78359b22484c3c5b0d1a14725f966a3be5e81745d8160bf88cc15	celestina/src/providers/session_restore.rs
+1	0	baf35b7e844c698af70378c8a9669575b44208ac9bfb14a3b2c98cb347efd419	docs/version-history.tsv

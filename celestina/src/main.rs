@@ -50,6 +50,7 @@ use celestina::{
 use celestina_paint::{default_font_dirs, TextSystem, Theme};
 use celestina_shell::settings::Duty;
 use celestina_wayland::Config;
+use niri_ipc::socket::SOCKET_PATH_ENV;
 use tracing_subscriber::EnvFilter;
 
 /// How long the exit waits for each worker.
@@ -168,8 +169,10 @@ fn shell(cfg: Config) -> ExitCode {
     let phone = Rc::new(OnceCell::new());
     let bubbles = Rc::new(OnceCell::new());
     let media = Rc::new(OnceCell::new());
+    let session_restore = Rc::new(OnceCell::new());
     let settings_read = settings.current().clone();
     let settings_protected = settings.is_protected();
+    let restore_on = providers::session_restore::enabled_by(&settings);
     let follow_from = settings.follow_from();
     let app = App::new(
         fonts,
@@ -192,6 +195,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_osd(Rc::clone(&osd))
     .with_phone_and_bubbles(Rc::clone(&phone), Rc::clone(&bubbles))
     .with_media(Rc::clone(&media))
+    .with_session_restore(Rc::clone(&session_restore))
     .with_polkit(Rc::clone(&polkit));
     let mut workers: Vec<Worker> = Vec::new();
     let mut indexer = None;
@@ -219,6 +223,33 @@ fn shell(cfg: Config) -> ExitCode {
                 workers.push(requests);
             }
             Err(err) => tracing::warn!(%err, "no niri provider; the capsule shows its fallback"),
+        }
+        // The session restore: it keeps the snapshot and, at the first
+        // start in this compositor run, starts the last session's
+        // applications again (CEL-I-046). A nest forbids it through its
+        // variable, and then no worker starts and the slot stays empty.
+        let restore_paths = providers::session_restore::allowed_in_env()
+            .then(providers::session_restore::Paths::from_env);
+        match restore_paths {
+            None => {}
+            Some(Some(paths)) => match providers::session_restore::spawn(
+                paths,
+                std::env::var(SOCKET_PATH_ENV).ok(),
+                providers::session_restore::current_desktop(),
+                restore_on,
+                compositor.clone(),
+                &shutdown,
+            ) {
+                Ok((restore, worker)) => {
+                    // The slot is empty: `setup` runs once.
+                    let _ = session_restore.set(restore);
+                    workers.push(worker);
+                }
+                Err(err) => tracing::warn!(%err, "no session restore worker"),
+            },
+            Some(None) => tracing::warn!(
+                "no state home or runtime directory; the session is not kept nor restored"
+            ),
         }
         // Since the cutover (CEL-2-M) every shipped duty is on unless
         // `shell.json` says off, so with a file that chose nothing the idle

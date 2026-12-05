@@ -52,7 +52,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use celestina_core::desktop_entry;
+use celestina_core::desktop_entry::{self, DesktopEntry};
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
 use celestina_shell::melibea::BubbleAnchor;
@@ -204,10 +204,7 @@ impl AppIcons {
     }
 
     fn lookup(&self, app_id: &str) -> Option<String> {
-        let exact = format!("{app_id}.desktop");
-        let lower = format!("{}.desktop", app_id.to_lowercase());
-        let entry = desktop_entry::find(&self.dirs, &exact)
-            .or_else(|| desktop_entry::find(&self.dirs, &lower))?;
+        let entry = app_entry(&self.dirs, app_id)?;
         (!entry.icon.is_empty()).then_some(entry.icon)
     }
 
@@ -222,6 +219,12 @@ impl AppIcons {
     }
 }
 
+/// The desktop entry of an `app_id`: `<app_id>.desktop`, then its lowercase.
+pub(crate) fn app_entry(dirs: &[PathBuf], app_id: &str) -> Option<DesktopEntry> {
+    desktop_entry::find(dirs, &format!("{app_id}.desktop"))
+        .or_else(|| desktop_entry::find(dirs, &format!("{}.desktop", app_id.to_lowercase())))
+}
+
 impl Default for AppIcons {
     fn default() -> Self {
         Self::new()
@@ -233,6 +236,12 @@ impl Default for AppIcons {
 pub enum NiriRequest {
     FocusWorkspace(u64),
     FocusWindow(u64),
+    /// Send a window to a workspace without focusing it (the session
+    /// restore, CEL-I-046).
+    MoveWindowToWorkspace {
+        window_id: u64,
+        workspace_id: u64,
+    },
     /// Turn every monitor off (DPMS); the idle chain's first step.
     PowerOffMonitors,
     /// Leave niri (`session log-out`), with niri's own confirmation prompt
@@ -267,6 +276,14 @@ impl NiriRequest {
                 reference: WorkspaceReferenceArg::Id(*id),
             }),
             Self::FocusWindow(id) => Some(Action::FocusWindow { id: *id }),
+            Self::MoveWindowToWorkspace {
+                window_id,
+                workspace_id,
+            } => Some(Action::MoveWindowToWorkspace {
+                window_id: Some(*window_id),
+                reference: WorkspaceReferenceArg::Id(*workspace_id),
+                focus: false,
+            }),
             Self::PowerOffMonitors => Some(Action::PowerOffMonitors {}),
             Self::Quit { skip_confirmation } => Some(Action::Quit {
                 skip_confirmation: *skip_confirmation,
@@ -966,10 +983,18 @@ fn session(
     let mut coalescer = Coalescer::default();
     let mut state = EventStreamState::default();
     let mut dirty = false;
+    // niri opens the stream with `WorkspacesChanged` and then
+    // `WindowsChanged` (always, even with no windows). A model published
+    // between the two would show the workspaces with no windows, and a
+    // consumer that reads the first model as the session's state (the session
+    // restore) would take every open window for missing. So no model goes
+    // out on this connection until the window list has arrived.
+    let mut windows_known = false;
     let mut last: Option<NiriModel> = None;
     let mut icons = AppIcons::new();
     loop {
-        if dirty && coalescer.due(millis_since(start)) {
+        let owed = dirty && windows_known;
+        if owed && coalescer.due(millis_since(start)) {
             let mut model = reduce(&state);
             icons.fill(&mut model);
             if last.as_ref() != Some(&model) {
@@ -985,7 +1010,7 @@ fn session(
 
         // While a model is owed, wake when it falls due; otherwise only to
         // look at the shutdown flag.
-        let wait = if dirty {
+        let wait = if owed {
             coalescer
                 .wait_ms(millis_since(start))
                 .map_or(POLL, |ms| Duration::from_millis(ms.max(1)).min(POLL))
@@ -1005,7 +1030,9 @@ fn session(
         match parse_event(text) {
             Ok(Some(event)) => {
                 check_applicable(&state, &event)?;
+                let window_list = matches!(event, Event::WindowsChanged { .. });
                 if state.apply(event).is_none() {
+                    windows_known |= window_list;
                     dirty = true;
                     coalescer.mark();
                 }
@@ -1532,6 +1559,25 @@ mod tests {
     }
 
     #[test]
+    fn move_window_to_workspace_line_is_the_typed_action() {
+        let request = NiriRequest::MoveWindowToWorkspace {
+            window_id: 42,
+            workspace_id: 7,
+        };
+        let line = request.line().expect("the typed line");
+        let parsed: Request = serde_json::from_str(&line).expect("niri reads it");
+        assert!(matches!(
+            parsed,
+            Request::Action(Action::MoveWindowToWorkspace {
+                window_id: Some(42),
+                reference: WorkspaceReferenceArg::Id(7),
+                focus: false,
+            })
+        ));
+        assert_eq!(request.fork_name(), None);
+    }
+
+    #[test]
     fn a_typed_request_is_written_as_niri_ipc_writes_it() {
         let expected = serde_json::to_string(&Request::Action(Action::FocusWindow { id: 9 }))
             .expect("niri-ipc's own line");
@@ -1929,16 +1975,63 @@ mod tests {
         (ended, models, skipped)
     }
 
-    fn workspaces_line() -> String {
-        let event = Event::WorkspacesChanged {
+    /// `event` as one stream line.
+    fn event_line(event: &Event) -> String {
+        let mut line = serde_json::to_string(event).expect("an event encodes");
+        line.push('\n');
+        line
+    }
+
+    fn workspaces_only_line() -> String {
+        event_line(&Event::WorkspacesChanged {
             workspaces: vec![
                 ws(1, 1, None, "DP-1", true, true),
                 ws(2, 2, None, "DP-1", false, false),
             ],
-        };
-        let mut line = serde_json::to_string(&event).expect("an event encodes");
-        line.push('\n');
-        line
+        })
+    }
+
+    /// How niri opens a stream: the workspaces, then the window list (here
+    /// empty), as two lines in one write.
+    fn workspaces_line() -> String {
+        workspaces_only_line() + &event_line(&Event::WindowsChanged { windows: vec![] })
+    }
+
+    #[test]
+    fn the_first_model_waits_for_the_window_list() {
+        let (path, server) = fake_niri(
+            "opening",
+            vec![
+                workspaces_only_line(),
+                event_line(&Event::WindowsChanged {
+                    windows: vec![window(7, "w", Some(1), true, Some(1))],
+                }),
+            ],
+            Duration::from_millis(300),
+        );
+
+        let (ended, models, _) = run_session(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert_eq!(models.len(), 1, "{models:?}");
+        assert_eq!(models[0].workspaces.len(), 2);
+        assert_eq!(models[0].windows.len(), 1, "{models:?}");
+    }
+
+    #[test]
+    fn workspaces_without_a_window_list_publish_no_model() {
+        let (path, server) = fake_niri(
+            "no-window-list",
+            vec![workspaces_only_line()],
+            Duration::from_millis(300),
+        );
+
+        let (ended, models, _) = run_session(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert!(models.is_empty(), "{models:?}");
     }
 
     #[test]
