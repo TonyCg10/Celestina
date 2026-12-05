@@ -60,6 +60,10 @@ use crate::{
         Island, IslandAction, Shared,
     },
     keymap::{self, describe::AppNames, Keymaps},
+    keyring::{
+        duty::{Change as KeyringChange, KeyringDuty, LauncherSlot as KeyringLauncherSlot},
+        KeyringState,
+    },
     launcher::{self, usage::Usage, Launcher, LauncherAction, Switch},
     lock::{LockHandle, LockMessage},
     media::control::{route, MediaControl, Routed, Snapshot as MediaSnapshot},
@@ -918,6 +922,9 @@ pub struct App {
     /// The `polkit` duty (CEL-2-I): nothing while off, the agent and the
     /// prompt state while on.
     polkit: PolkitDuty,
+    /// The `keyring` duty (CEL-I-047): nothing while off, the prompter's
+    /// worker and the card's state while on.
+    keyring: KeyringDuty,
     /// The session lock's side of the shell, set once the loop runs.
     lock: Rc<OnceCell<LockHandle>>,
     /// The glance workers (system monitor, weather), set once the loop runs.
@@ -1045,6 +1052,7 @@ impl App {
             wallpapers: crate::wallpaper::surface::Wallpapers::default(),
             energy: Rc::new(OnceCell::new()),
             polkit: PolkitDuty::new(Rc::new(OnceCell::new())),
+            keyring: KeyringDuty::new(Rc::new(OnceCell::new())),
             lock: Rc::new(OnceCell::new()),
             glance: Rc::new(OnceCell::new()),
             places: Rc::new(OnceCell::new()),
@@ -1088,6 +1096,15 @@ impl App {
     #[must_use]
     pub fn with_polkit(mut self, launcher: LauncherSlot) -> App {
         self.polkit = PolkitDuty::new(launcher);
+        self
+    }
+
+    /// Takes the slot the keyring launcher is put in once the loop runs. The
+    /// `keyring` duty starts the prompter's worker through it, at start when
+    /// the duty is on and live whenever `shell.json` flips it.
+    #[must_use]
+    pub fn with_keyring(mut self, launcher: KeyringLauncherSlot) -> App {
+        self.keyring = KeyringDuty::new(launcher);
         self
     }
 
@@ -1337,6 +1354,9 @@ impl App {
         }
         if before.duties.polkit != after.duties.polkit {
             self.polkit_apply(ctl);
+        }
+        if before.duties.keyring != after.duties.keyring {
+            self.keyring_apply(ctl);
         }
         if before.duties.lock != after.duties.lock {
             if let Some(handle) = self.lock.get() {
@@ -2391,15 +2411,15 @@ impl App {
 
     /// Opens `page` on `output`'s Island.
     fn open_page_on(&mut self, output: OutputId, page: PageId, ctl: &mut RuntimeCtl<'_>) {
-        if self.polkit_claims_keyboard() {
-            tracing::info!("island: page not opened while a polkit prompt holds the keyboard");
+        if self.prompt_claims_keyboard() {
+            tracing::info!("island: page not opened while a prompt holds the keyboard");
             return;
         }
         let Some(surface) = self.islands.surface_of(output) else {
             tracing::debug!(output = output.0, "the output is gone: no page to open");
             return;
         };
-        let claimed = self.polkit_claims_keyboard();
+        let claimed = self.prompt_claims_keyboard();
         if let (Some(island), Some(mut ctl)) = (self.islands.get_mut(surface), ctl.surface(surface))
         {
             // The Island hears the claim before the verb: its own flag is
@@ -2449,10 +2469,10 @@ impl App {
                 tracing::info!("quit requested over the bus");
                 ctl.stop();
             }
-            Verb::IslandToggle | Verb::IslandOpen(_) if self.polkit_claims_keyboard() => {
+            Verb::IslandToggle | Verb::IslandOpen(_) if self.prompt_claims_keyboard() => {
                 tracing::info!(
                     ?verb,
-                    "island: not opened while a polkit prompt holds the keyboard"
+                    "island: not opened while a prompt holds the keyboard"
                 );
             }
             Verb::IslandToggle | Verb::IslandOpen(_) | Verb::IslandClose => {
@@ -2463,7 +2483,7 @@ impl App {
                     tracing::info!(?verb, "no output: the verb has no Island");
                     return;
                 };
-                let claimed = self.polkit_claims_keyboard();
+                let claimed = self.prompt_claims_keyboard();
                 if let (Some(island), Some(mut ctl)) =
                     (self.islands.get_mut(surface), ctl.surface(surface))
                 {
@@ -2530,10 +2550,8 @@ impl App {
             Verb::NotificationsClear => {
                 self.notifications.send(NotificationsCommand::Clear);
             }
-            Verb::NotificationsToggle if self.polkit_claims_keyboard() => {
-                tracing::info!(
-                    "notifications: not toggled while a polkit prompt holds the keyboard"
-                );
+            Verb::NotificationsToggle if self.prompt_claims_keyboard() => {
+                tracing::info!("notifications: not toggled while a prompt holds the keyboard");
             }
             Verb::NotificationsToggle => {
                 let target = self
@@ -2543,7 +2561,7 @@ impl App {
                     tracing::info!(?verb, "no output: the verb has no Island");
                     return;
                 };
-                let claimed = self.polkit_claims_keyboard();
+                let claimed = self.prompt_claims_keyboard();
                 if let (Some(island), Some(mut ctl)) =
                     (self.islands.get_mut(surface), ctl.surface(surface))
                 {
@@ -2568,8 +2586,8 @@ impl App {
             self.free_launcher_textures();
             return;
         }
-        if self.polkit_claims_keyboard() {
-            tracing::info!("launcher: not opened while a polkit prompt holds the keyboard");
+        if self.prompt_claims_keyboard() {
+            tracing::info!("launcher: not opened while a prompt holds the keyboard");
             return;
         }
         let Some((surface, output)) = self.overlay_surface(ctl) else {
@@ -2638,8 +2656,8 @@ impl App {
             tracing::info!("bubbles select: the bubbles duty is off; nothing was done");
             return;
         }
-        if self.polkit_claims_keyboard() {
-            tracing::info!("bubbles select: not opened while a polkit prompt holds the keyboard");
+        if self.prompt_claims_keyboard() {
+            tracing::info!("bubbles select: not opened while a prompt holds the keyboard");
             return;
         }
         // One overlay at a time: an open overview goes, as it does for the
@@ -2797,8 +2815,8 @@ impl App {
             }
             return;
         };
-        if self.polkit_claims_keyboard() {
-            tracing::info!("launcher: switch dropped while a polkit prompt holds the keyboard");
+        if self.prompt_claims_keyboard() {
+            tracing::info!("launcher: switch dropped while a prompt holds the keyboard");
             return;
         }
         let Some(surface) = self.islands.surface_on(output).or_else(|| {
@@ -2807,7 +2825,7 @@ impl App {
         }) else {
             return;
         };
-        let claimed = self.polkit_claims_keyboard();
+        let claimed = self.prompt_claims_keyboard();
         if let (Some(island), Some(mut ctl)) = (self.islands.get_mut(surface), ctl.surface(surface))
         {
             // The Island hears the claim before the verb: its own flag is
@@ -3145,7 +3163,7 @@ impl App {
     ///   the shell has no notification of its own with an action to ask
     ///   with. With no Island, the question is cancelled.
     fn pairing_event(&mut self, ask: &connectivity::PairingAsk, ctl: &mut RuntimeCtl<'_>) {
-        let claimed = self.polkit_claims_keyboard();
+        let claimed = self.prompt_claims_keyboard();
         let surfaces: Vec<SurfaceId> = match ask {
             connectivity::PairingAsk::Withdrawn => {
                 self.islands.iter().map(|slot| slot.surface).collect()
@@ -3681,8 +3699,8 @@ impl App {
         presence: Presence,
         ctl: &mut RuntimeCtl<'_>,
     ) {
-        if !matches!(presence, Presence::Close) && self.polkit_claims_keyboard() {
-            tracing::info!("overview: not opened while a polkit prompt holds the keyboard");
+        if !matches!(presence, Presence::Close) && self.prompt_claims_keyboard() {
+            tracing::info!("overview: not opened while a prompt holds the keyboard");
             return;
         }
         let steps = self.overview.flow.verb(wanted, presence);
@@ -3982,8 +4000,8 @@ impl App {
     fn open_overview_surface(&mut self, mode: OverviewMode, ctl: &mut RuntimeCtl<'_>) {
         // A prompt may have appeared while the capture was awaited: the
         // panel's exclusive keyboard would starve its proof.
-        if self.polkit_claims_keyboard() {
-            tracing::info!("overview: not opened while a polkit prompt holds the keyboard");
+        if self.prompt_claims_keyboard() {
+            tracing::info!("overview: not opened while a prompt holds the keyboard");
             self.overview.flow.closed();
             self.overview.clear_pending();
             return;
@@ -4269,6 +4287,9 @@ struct PolkitHost<'a, 'b> {
     notifications: &'a mut NotificationsState,
     overview: &'a mut OverviewSlot,
     painter: Option<&'a SharedPainter>,
+    /// The other prompt (polkit's for the keyring's card, the keyring's for
+    /// polkit's) holds the keyboard.
+    prompt_elsewhere: bool,
 }
 
 impl PromptHost for PolkitHost<'_, '_> {
@@ -4291,7 +4312,7 @@ impl PromptHost for PolkitHost<'_, '_> {
     /// compositor and starve the proof.
     fn close_keyboard_surfaces(&mut self) {
         if let Some(open) = self.launcher.take() {
-            tracing::info!("launcher: closed by a polkit prompt");
+            tracing::info!("launcher: closed by a prompt");
             close_surface(open.surface(), self.ctl);
         }
         for slot in &mut self.islands.slots {
@@ -4314,7 +4335,7 @@ impl PromptHost for PolkitHost<'_, '_> {
             self.overview.flow.closed();
             self.overview.clear_pending();
             if let Some(open) = self.overview.panel.take() {
-                tracing::info!("overview: closed by a polkit prompt");
+                tracing::info!("overview: closed by a prompt");
                 let surface = open.surface();
                 release_overview_panel(self.overview, self.painter, open);
                 if let Some(mut s) = self.ctl.surface(surface) {
@@ -4323,6 +4344,10 @@ impl PromptHost for PolkitHost<'_, '_> {
                 self.ctl.destroy_surface(surface);
             }
         }
+    }
+
+    fn prompt_elsewhere(&self) -> bool {
+        self.prompt_elsewhere
     }
 
     fn notice(&mut self, notice: Notice) {
@@ -4340,7 +4365,7 @@ impl PromptHost for PolkitHost<'_, '_> {
 }
 
 impl App {
-    /// Whether a polkit prompt holds the keyboard (or has surfaces left to
+    /// Whether a prompt holds the keyboard (or has surfaces left to
     /// destroy that do): nothing else that takes it opens meanwhile.
     fn polkit_claims_keyboard(&self) -> bool {
         self.polkit
@@ -4356,6 +4381,7 @@ impl App {
         f: impl FnOnce(&mut PolkitState, &Ctx<'_>, &mut dyn PromptHost) -> R,
     ) -> Option<R> {
         let focused = focused_output(self.model.as_ref()).map(str::to_owned);
+        let elsewhere = self.keyring_claims_keyboard();
         let polkit = self.polkit.state_mut()?;
         let mut host = PolkitHost {
             ctl,
@@ -4364,6 +4390,7 @@ impl App {
             notifications: &mut self.notifications,
             overview: &mut self.overview,
             painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
         };
         let ctx = Ctx {
             now: std::time::Instant::now(),
@@ -4381,6 +4408,7 @@ impl App {
         let want = self.settings.current().duties.polkit;
         let theme = self.theme();
         let reduced = self.appearance.reduced_motion;
+        let elsewhere = self.keyring_claims_keyboard();
         let mut host = PolkitHost {
             ctl,
             launcher: &mut self.launcher,
@@ -4388,6 +4416,7 @@ impl App {
             notifications: &mut self.notifications,
             overview: &mut self.overview,
             painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
         };
         let change = self
             .polkit
@@ -4454,6 +4483,165 @@ impl App {
     }
 }
 
+/// Whether either of the shell's prompts holds the keyboard: nothing else
+/// that takes it opens meanwhile.
+fn either_claims_keyboard(polkit: bool, keyring: bool) -> bool {
+    polkit || keyring
+}
+
+/// What a status line of the lock child says about the session's lock, for
+/// the keyring's card: it is locked from the request on and open again at the
+/// unlock. Other lines say nothing.
+fn lock_line_locks(line: &StatusLine) -> Option<bool> {
+    match line {
+        StatusLine::Requested | StatusLine::Locked => Some(true),
+        StatusLine::Unlocked => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the keyring's card is locked away after a lock message: the
+/// child's `line` says it first, and otherwise the policy's cover after the
+/// message (`None` where the policy cannot say, which changes nothing).
+fn keyring_lock_verdict(line: Option<&StatusLine>, covers: Option<bool>) -> Option<bool> {
+    match line.and_then(lock_line_locks) {
+        Some(locked) => Some(locked),
+        None => covers,
+    }
+}
+
+impl App {
+    /// Whether a polkit prompt or a keyring card holds the keyboard (or has
+    /// surfaces left to destroy that do): nothing else that takes it opens
+    /// meanwhile.
+    fn prompt_claims_keyboard(&self) -> bool {
+        either_claims_keyboard(
+            self.polkit_claims_keyboard(),
+            self.keyring_claims_keyboard(),
+        )
+    }
+
+    /// Whether the keyring's card holds the keyboard (or has surfaces left to
+    /// destroy that do).
+    fn keyring_claims_keyboard(&self) -> bool {
+        self.keyring
+            .state()
+            .is_some_and(KeyringState::keyboard_claimed)
+    }
+
+    /// Runs `f` on the keyring state with a host over the rest of the app;
+    /// `None` when the duty has started no worker.
+    fn keyring_run<R>(
+        &mut self,
+        ctl: &mut RuntimeCtl<'_>,
+        f: impl FnOnce(&mut KeyringState, &Ctx<'_>, &mut dyn PromptHost) -> R,
+    ) -> Option<R> {
+        let focused = focused_output(self.model.as_ref()).map(str::to_owned);
+        let elsewhere = self.polkit_claims_keyboard();
+        let keyring = self.keyring.state_mut()?;
+        let mut host = PolkitHost {
+            ctl,
+            launcher: &mut self.launcher,
+            islands: &mut self.islands,
+            notifications: &mut self.notifications,
+            overview: &mut self.overview,
+            painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
+        };
+        let ctx = Ctx {
+            now: std::time::Instant::now(),
+            focused_output: focused.as_deref(),
+        };
+        Some(f(keyring, &ctx, &mut host))
+    }
+
+    /// Brings the `keyring` duty to what `shell.json` says: starts the
+    /// worker and the card's state, or tears them down (a card up answered
+    /// `Dismiss`, the text wiped, the surfaces destroyed, the name released).
+    fn keyring_apply(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let want = self.settings.current().duties.keyring;
+        let theme = self.theme();
+        let reduced = self.appearance.reduced_motion;
+        let elsewhere = self.polkit_claims_keyboard();
+        let mut host = PolkitHost {
+            ctl,
+            launcher: &mut self.launcher,
+            islands: &mut self.islands,
+            notifications: &mut self.notifications,
+            overview: &mut self.overview,
+            painter: self.painter.as_ref(),
+            prompt_elsewhere: elsewhere,
+        };
+        let change =
+            self.keyring
+                .apply(want, &theme, reduced, std::time::Instant::now(), &mut host);
+        if change == KeyringChange::Started {
+            // A card state born under a running lock starts locked away.
+            if let Some(true) = self.lock.get().and_then(LockHandle::covers) {
+                self.keyring_run(ctl, |keyring, cx, host| keyring.set_locked(true, cx, host));
+            }
+        }
+        if change != KeyringChange::Unchanged {
+            tracing::info!(?change, "keyring: the duty was applied");
+            self.arm_keyring_timer(ctl);
+        }
+    }
+
+    /// Wakes the loop at the card's next deadline through the first Island's
+    /// surface, which always exists while a card can.
+    fn arm_keyring_timer(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let Some(wait) = self
+            .keyring
+            .state()
+            .and_then(|k| k.next_wake(std::time::Instant::now()))
+        else {
+            return;
+        };
+        let carrier = self.islands.iter().next().map(|slot| slot.surface);
+        if let Some(mut surface) = carrier.and_then(|id| ctl.surface(id)) {
+            surface.redraw_after(wait);
+        }
+    }
+
+    /// Posts [`Message::KeyringSettle`] to the loop: a card ended during an
+    /// input or frame call, which cannot destroy a surface or map the next.
+    fn post_keyring_settle(&self) {
+        match self
+            .sender
+            .get()
+            .map(|sender| sender.send(Message::KeyringSettle))
+        {
+            Some(Ok(())) => {}
+            _ => tracing::warn!("keyring: the loop cannot be reached; the card's surfaces stay"),
+        }
+    }
+
+    /// Input on one of the keyring card's surfaces.
+    fn keyring_input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) {
+        let now = std::time::Instant::now();
+        let surface = ctl.id();
+        let Some(keyring) = self.keyring.state_mut() else {
+            return;
+        };
+        let outcome = keyring.input(surface, ev, now);
+        if outcome.redraw {
+            ctl.request_redraw();
+        }
+        if outcome.settle {
+            // The keyboard and the pointer are released now; the surface
+            // goes when the posted message arrives.
+            ctl.set_keyboard_interactivity(KeyboardInteractivity::None);
+            ctl.set_input_region(&[]);
+        }
+        if let Some(wait) = keyring.next_wake(now) {
+            ctl.redraw_after(wait);
+        }
+        if outcome.settle {
+            self.post_keyring_settle();
+        }
+    }
+}
+
 impl Shell for App {
     type Message = Message;
 
@@ -4462,6 +4650,8 @@ impl Shell for App {
             OutputEvent::Added(info) => {
                 self.polkit.note_output(&info);
                 self.polkit_run(ctl, |polkit, _, host| polkit.output_added(&info, host));
+                self.keyring.note_output(&info);
+                self.keyring_run(ctl, |keyring, _, host| keyring.output_added(&info, host));
                 self.outputs.retain(|o| o.id != info.id);
                 self.outputs.push(info.clone());
                 self.osds.output_added(&info);
@@ -4487,6 +4677,7 @@ impl Shell for App {
             }
             OutputEvent::Changed(info) => {
                 self.polkit.note_output(&info);
+                self.keyring.note_output(&info);
                 if let Some(known) = self.outputs.iter_mut().find(|o| o.id == info.id) {
                     *known = info.clone();
                 }
@@ -4533,6 +4724,14 @@ impl Shell for App {
                     }
                 });
                 self.arm_polkit_timer(ctl);
+                self.keyring.forget_output(output);
+                self.keyring_run(ctl, |keyring, cx, host| {
+                    keyring.output_removed(output, cx.now);
+                    if keyring.needs_settle(cx.now) {
+                        keyring.settle(cx, host);
+                    }
+                });
+                self.arm_keyring_timer(ctl);
                 self.osds.output_removed(output);
                 if self.controls.readings.output_removed(output) {
                     self.levels_changed(ctl);
@@ -4669,7 +4868,35 @@ impl Shell for App {
         if settle {
             self.post_polkit_settle();
         }
-        if prompt_surface {
+        let mut keyring_surface = false;
+        let mut keyring_settle = false;
+        if let Some(keyring) = self.keyring.state_mut() {
+            keyring.tick(cx.now);
+            keyring_surface = keyring.owns(cx.surface);
+            if keyring_surface {
+                match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+                    Some(Ok(mut painter)) => {
+                        keyring.frame(cx, &mut painter);
+                    }
+                    _ => {
+                        tracing::warn!(
+                            "the painter is in use; the keyring card's frame is skipped"
+                        );
+                        cx.ctl.request_redraw();
+                    }
+                }
+            } else if keyring.keyboard_claimed() {
+                // Every frame keeps the card's timer armed.
+                if let Some(wait) = keyring.next_wake(cx.now) {
+                    cx.ctl.redraw_after(wait);
+                }
+            }
+            keyring_settle = keyring.needs_settle(cx.now);
+        }
+        if keyring_settle {
+            self.post_keyring_settle();
+        }
+        if prompt_surface || keyring_surface {
             return;
         }
         if self.media_dirty {
@@ -4798,7 +5025,7 @@ impl Shell for App {
             self.notice_frame(cx);
             return;
         }
-        let claimed = self.polkit_claims_keyboard();
+        let claimed = self.prompt_claims_keyboard();
         let (Some(shared), Some(island)) =
             (self.painter.as_ref(), self.islands.get_mut(cx.surface))
         else {
@@ -4860,6 +5087,10 @@ impl Shell for App {
         let surface = ctl.id();
         if self.polkit.state().is_some_and(|p| p.owns(surface)) {
             self.polkit_input(ev, ctl);
+            return;
+        }
+        if self.keyring.state().is_some_and(|k| k.owns(surface)) {
+            self.keyring_input(ev, ctl);
             return;
         }
         if let Some(banners) = self.banners.as_mut().filter(|b| b.surface == surface) {
@@ -4929,7 +5160,7 @@ impl Shell for App {
             return;
         }
         let closed = matches!(ev, InputEvent::PopupClosed { .. });
-        let claimed = self.polkit_claims_keyboard();
+        let claimed = self.prompt_claims_keyboard();
         let (Some(shared), Some(island)) = (self.painter.clone(), self.islands.get_mut(surface))
         else {
             return;
@@ -5027,6 +5258,9 @@ impl Shell for App {
                 let reduced = self.appearance.reduced_motion;
                 if let Some(polkit) = self.polkit.state_mut() {
                     polkit.set_appearance(theme.clone(), reduced);
+                }
+                if let Some(keyring) = self.keyring.state_mut() {
+                    keyring.set_appearance(theme.clone(), reduced);
                 }
                 match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
                     Some(Ok(mut painter)) => painter.set_theme(theme),
@@ -5181,13 +5415,43 @@ impl Shell for App {
             Message::PolkitSettle => {
                 self.polkit_run(ctl, |polkit, cx, host| polkit.settle(cx, host));
                 self.arm_polkit_timer(ctl);
+                // A polkit card that ended frees the keyboard the keyring's
+                // waiting card looks for.
+                self.keyring_run(ctl, |keyring, cx, host| keyring.settle(cx, host));
+                self.arm_keyring_timer(ctl);
+            }
+            Message::KeyringApply => self.keyring_apply(ctl),
+            Message::Keyring { generation, event } => {
+                if !self.keyring.takes(generation) {
+                    tracing::debug!(generation, "keyring: news of a stopped worker was dropped");
+                    return;
+                }
+                event.log();
+                if let crate::providers::keyring::KeyringEvent::Status(status) = &*event {
+                    self.keyring.status_reported(status.clone());
+                }
+                if let crate::providers::keyring::KeyringEvent::Prompt(prompt) = *event {
+                    self.keyring_run(ctl, |keyring, cx, host| keyring.on_event(prompt, cx, host));
+                }
+                self.arm_keyring_timer(ctl);
+            }
+            Message::KeyringSettle => {
+                self.keyring_run(ctl, |keyring, cx, host| keyring.settle(cx, host));
+                self.arm_keyring_timer(ctl);
+                // A keyring card that ended frees the keyboard polkit's
+                // waiting prompt looks for.
+                self.polkit_run(ctl, |polkit, cx, host| polkit.settle(cx, host));
+                self.arm_polkit_timer(ctl);
             }
             Message::Lock(message) => {
-                if let LockMessage::Worker {
-                    event: celestina_shell::lock::Event::Line(line),
-                    ..
-                } = &message
-                {
+                let line = match &message {
+                    LockMessage::Worker {
+                        event: celestina_shell::lock::Event::Line(line),
+                        ..
+                    } => Some(line.clone()),
+                    _ => None,
+                };
+                if let Some(line) = &line {
                     let session_open = *line == StatusLine::Unlocked;
                     // Any status line of our lock child: no window picture
                     // stays under a locked session.
@@ -5199,9 +5463,23 @@ impl Shell for App {
                         self.apply_shelf(outcome, ctl);
                     }
                 }
-                match self.lock.get() {
-                    Some(handle) => handle.message(message),
-                    None => tracing::warn!("no lock handle: a lock message was dropped"),
+                let covers = match self.lock.get() {
+                    Some(handle) => {
+                        handle.message(message);
+                        handle.covers()
+                    }
+                    None => {
+                        tracing::warn!("no lock handle: a lock message was dropped");
+                        None
+                    }
+                };
+                // After the policy took the message in: a child that ended
+                // without `unlocked` leaves it idle, and the card comes back.
+                if let Some(locked) = keyring_lock_verdict(line.as_ref(), covers) {
+                    self.keyring_run(ctl, |keyring, cx, host| {
+                        keyring.set_locked(locked, cx, host);
+                    });
+                    self.arm_keyring_timer(ctl);
                 }
             }
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),
@@ -5467,6 +5745,47 @@ mod tests {
         assert!(!freezes_session(&Verb::Session(PowerAction::Suspend)));
         assert!(!freezes_session(&Verb::LockAndSuspend));
         assert!(!freezes_session(&Verb::Lock));
+    }
+
+    #[test]
+    fn prompt_claims_keyboard_covers_both_prompts() {
+        assert!(!either_claims_keyboard(false, false));
+        assert!(either_claims_keyboard(true, false), "polkit's card");
+        assert!(either_claims_keyboard(false, true), "the keyring's card");
+        assert!(either_claims_keyboard(true, true));
+    }
+
+    #[test]
+    fn a_lock_line_reaches_the_keyring_state() {
+        // The request locks the card away at once; the unlock lets it come
+        // back; every other line says nothing.
+        assert_eq!(lock_line_locks(&StatusLine::Requested), Some(true));
+        assert_eq!(lock_line_locks(&StatusLine::Locked), Some(true));
+        assert_eq!(lock_line_locks(&StatusLine::Unlocked), Some(false));
+        assert_eq!(lock_line_locks(&StatusLine::Hello(1)), None);
+    }
+
+    #[test]
+    fn the_keyring_follows_the_lock_past_a_child_that_never_unlocks() {
+        // A line says it first; without one the policy's cover does, so a
+        // child that ends without `unlocked` frees the card.
+        let requested = StatusLine::Requested;
+        let unlocked = StatusLine::Unlocked;
+        let hello = StatusLine::Hello(1);
+        assert_eq!(
+            keyring_lock_verdict(Some(&requested), Some(false)),
+            Some(true)
+        );
+        assert_eq!(
+            keyring_lock_verdict(Some(&unlocked), Some(true)),
+            Some(false)
+        );
+        assert_eq!(keyring_lock_verdict(Some(&hello), Some(true)), Some(true));
+        assert_eq!(keyring_lock_verdict(None, Some(false)), Some(false));
+        assert_eq!(keyring_lock_verdict(None, Some(true)), Some(true));
+        // The policy cannot say: the card stays as it is.
+        assert_eq!(keyring_lock_verdict(None, None), None);
+        assert_eq!(keyring_lock_verdict(Some(&hello), None), None);
     }
 
     #[test]

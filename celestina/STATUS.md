@@ -148,4 +148,9 @@
   nests set `CELESTINA_SESSION_RESTORE=0`. Tested with a fake IO only.
   Validation `VAL-CEL-I-046`;
   [evidence](docs/evidence/2026-12-04-cel-i-046-session-restore.md).
+- **CEL-I-047:** the keyring prompt: behind the `keyring` duty, off by
+  default and fail-closed, the shell owns `org.gnome.keyring.SystemPrompter`
+  and draws the keyring daemon's password prompts with the polkit card's look
+  ([ADR 0031](docs/decisions/0031-keyring-prompter.md); `VAL-CEL-I-047`
+  pending).
 - **Blockers:** none.

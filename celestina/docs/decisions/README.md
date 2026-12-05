@@ -45,5 +45,6 @@ Open questions belong to the
 | [0028](0028-shelf-pictures.md) | proposed | The shelf of minimized windows keeps one still picture of each window, asked once while listed; amends 0027 for the shelf only |
 | [0029](0029-connectivity-secrets-travel-beside-the-action.md) | proposed | A Wi-Fi password travels inline beside a checked action, with no secret agent; the action list grows; supersedes 0019 and amends 0018 (number provisional) |
 | [0030](0030-menu-pictures-outlive-their-menu.md) | proposed | The last picture of each window outlives its menu and stands in at the next opening until the new one comes; amends 0027 on release |
+| [0031](0031-keyring-prompter.md) | proposed | The shell serves the keyring daemon's prompter behind the `keyring` duty, off by default; only the daemon's owner is obeyed (number provisional) |
 
 New records use the suite [decision template](../../../docs/templates/decision.md).

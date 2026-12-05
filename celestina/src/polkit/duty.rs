@@ -136,6 +136,10 @@ impl AgentPort for Gated {
         self.agent.set_locked(locked);
     }
 
+    fn waiting(&self) -> bool {
+        self.agent.waiting()
+    }
+
     fn promote(&self, now: Instant) -> Promotion {
         self.agent.promote(now)
     }

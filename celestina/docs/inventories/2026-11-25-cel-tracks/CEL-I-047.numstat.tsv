@@ -1,0 +1,111 @@
+# CEL-I-047 exact change inventory
+
+Base revision	b28d43beec4ffb250f5aa7766f439f0467c83f2a
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/celestina-shell/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-shell/src/keyring.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/keyring/exchange.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/keyring/prompter.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/settings.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/secret.rs
+Pathspec	celestina/docs/decisions/0031-keyring-prompter.md
+Pathspec	celestina/docs/decisions/README.md
+Pathspec	celestina/docs/evidence/2026-12-04-cel-i-047-keyring-prompter.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-047.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/lock-rehearsal.sh
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/common.sh
+Pathspec	celestina/scripts/smoke/cutover.sh
+Pathspec	celestina/scripts/smoke/keyring.sh
+Pathspec	celestina/scripts/wallpaper-backdrop-probe.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/keyring/duty.rs
+Pathspec	celestina/src/keyring/duty/tests.rs
+Pathspec	celestina/src/keyring/mod.rs
+Pathspec	celestina/src/keyring/state.rs
+Pathspec	celestina/src/keyring/state/tests.rs
+Pathspec	celestina/src/keyring/view.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/lock/mod.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/polkit/duty.rs
+Pathspec	celestina/src/polkit/mod.rs
+Pathspec	celestina/src/polkit/state.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	celestina/src/polkit/view.rs
+Pathspec	celestina/src/providers/keyring/bus.rs
+Pathspec	celestina/src/providers/keyring/mod.rs
+Pathspec	celestina/src/providers/keyring/tests.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/polkit/mod.rs
+Pathspec	celestina/src/test_support.rs
+Pathspec	celestina/tests/keyring_guards.rs
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	celestina/tests/polkit_guards.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+58	4	5425b01f7898a669d8fb0720ea72e6ee9cd15ed3df4675cc61e7478f7f43603c	celestina-rs/Cargo.lock
+21	0	76bc253e121f2377b6ac91a88a9ba4b81c61fe68f7701c3d70fa0d0c87e659ca	celestina-rs/crates/celestina-shell/Cargo.toml
+46	0	800009876f0cd1bd3eabdb1a854bc7603b7dd81baedb0e70bdf0cb168c26ec85	celestina-rs/crates/celestina-shell/src/keyring.rs
+634	0	78cbc10c4d6501926157c0c35a7098dc3dd3552a3566c9a43f4ad8eed6e2f5dc	celestina-rs/crates/celestina-shell/src/keyring/exchange.rs
+1347	0	b0068fe90db485ded42b35f0453a731a0276243a2ed3af53d7d28f8be30dd535	celestina-rs/crates/celestina-shell/src/keyring/prompter.rs
+1	0	49e5b5ea25c8e97e5eb5430eacc967838ea8ec9152074f52ddf8338270821387	celestina-rs/crates/celestina-shell/src/lib.rs
+66	0	fa6e7c24828883180c17acc969dfc811f94b3162f03640f5d5dacfa6cfdbf001	celestina-rs/crates/celestina-shell/src/settings.rs
+186	1	ee7d82d78836b685cedb5440168059b74a608609830db3bb0cd5f6acaf50fd0c	celestina/Cargo.lock
+1	1	d2af9d6a3f95aab3c254dbd7be2d49052aa70afa55c4b11ed116a76f5291c3fb	celestina/Cargo.toml
+13	0	bb28ae714e33a429b97b6e3ab71a2b441888c1353d2bd946a31bb268e44c6dce	celestina/README.md
+5	0	82edc600329c69042c86098a976464fc3dd51020bb4711cb1b85ee2192bcf93c	celestina/STATUS.md
+21	0	60b57c87002e4c5fd174abd835a77c91593883056c962b4fc4ac1a3d1369a801	celestina/VALIDATION.md
+35	4	e871e9ee85f2426328786198feca5dcb1eb7470edb327c51e3a988ffdfdec349	celestina/crates/celestina-paint/src/theme.rs
+39	0	5aa209b15680ca23aa3c8c0d6a042f5cc1a22ae972aa62c094cba5d08712e012	celestina/crates/celestina-ui/src/secret.rs
+80	0	4ac7e140ddb6b17d8959be39981ad6e91cfea18c38297cbcd4b4da5e82cf29ac	celestina/docs/decisions/0031-keyring-prompter.md
+1	0	493c756bb8bf93023a60b73dfab4b4025c99e0d5f5862b3041aff36d735754be	celestina/docs/decisions/README.md
+36	0	cee48883fc1915d01266d90773d70c8f6686d14cbdb00c34a124b2af676ecb9f	celestina/docs/evidence/2026-12-04-cel-i-047-keyring-prompter.md
+111	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-047.numstat.tsv
+1	0	5446658c737a1cac93fb542e38defac81b560005784fa7ab07b7e756f7ac1d29	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+3	3	98f89268fe2b355829414dd8c6227e71a7fbff33a299977d3336de0f3e73775a	celestina/scripts/lock-rehearsal.sh
+1	1	4b43e272d554df498176ce28ef42c0486d344e4557c22f8b520efdace0a25ceb	celestina/scripts/smoke.sh
+1	1	408e2e1ac9408f5923e235939e85ed4a8559a34b140c03868f9d9315482116a2	celestina/scripts/smoke/common.sh
+1	1	e31a2af3d51378c5751122b36a94f1de67854ac2141078d1305fa2b81ec997a2	celestina/scripts/smoke/cutover.sh
+46	0	908ec7234227ca307b36c9a11ac3eb85ef2df0ab4ff68c478e5977b0005ced3a	celestina/scripts/smoke/keyring.sh
+1	1	bbcd51731bc8122e537eb4cbb33953c974d8cce1d3c554cb60ed4555ec8fa351	celestina/scripts/wallpaper-backdrop-probe.sh
+356	37	a91e17efea62fdce0665c28c3069e2c9d9ad2a54771f9e67fe6da8156a7e3859	celestina/src/app.rs
+61	0	a89a7ed8f5c93437673bf3300510da00160190211ce3ac89adc3bd30c5f94294	celestina/src/copy.rs
+349	0	671c4e38dd50d9b15378f19b924e2987fe9728898a8d386b39760cb2640c3677	celestina/src/keyring/duty.rs
+228	0	bb1b1e95b85846631a951293a7141bcf94235c1b99f9cd9ea34cb897a8058b35	celestina/src/keyring/duty/tests.rs
+51	0	6f0a382170cab3d4406a23fdb9e61fd79a7d8dac630d0e87b72028cb6891db68	celestina/src/keyring/mod.rs
+877	0	62ea19e4ae4f0d4401dafa8dd3f2cdc9277d1998bc3f9e7a7f140143475f2273	celestina/src/keyring/state.rs
+1060	0	ab744d89670a5a1f018b8bd2cb6cfee2754b15f356e42f64235bf9482bb235a2	celestina/src/keyring/state/tests.rs
+669	0	a1d721162c466adbd1367d1a84b546b931c2e771ade2b1abbabb328a8c679d26	celestina/src/keyring/view.rs
+1	0	a5002f293f1b813ca5effb83fc743b56ac1cfb5403ede5bcb1e5319c795a75b6	celestina/src/lib.rs
+68	1	19eb81fb6ceb02109c506c746f7d3313c612a9fa7147c82bb87808352aa0805e	celestina/src/lock/mod.rs
+19	1	6a1fca026b56a28e37f474addc7948621f6294ba7598130f26f784ef5625c17a	celestina/src/main.rs
+17	0	3e8f17257558cc2f9bd752e95f7bf97095261b09dfc9499cbf40badd6525cdf0	celestina/src/message.rs
+4	0	429ad4f92a7000920de67d5d09aa60938c0edae25b4f7843085a7f38fea1961a	celestina/src/polkit/duty.rs
+17	0	6548e9237cf39ed362fb53cdaf47ed13f11d77c1af4f0425cdd4c68a93e8cfb2	celestina/src/polkit/mod.rs
+140	89	482bfbae811f72b8f0f0531e25bd903d7fa8221b5a9dfd5e58a8e04858c5ee61	celestina/src/polkit/state.rs
+59	0	52d1eaed620739c5b651076a4647bac77143aa046cda2ac788cd4dd3a6d5888d	celestina/src/polkit/state/tests.rs
+2	2	da4ac9c3b1e8da4259b8d953e1efcc67e8714a869f22d03e65efc06e4886bc96	celestina/src/polkit/view.rs
+803	0	ca43f5872484ed96d568f7f4aa761489ce65d186025278382562c6ad18695d10	celestina/src/providers/keyring/bus.rs
+358	0	fffaecb2cbafdd9c7ff37d36c8276b671cd0faf6f5c8082c5821680c9c6ab352	celestina/src/providers/keyring/mod.rs
+1045	0	4071dbb3931da4d409051500f731f5cf667474a699263a96a7186af130afdd7e	celestina/src/providers/keyring/tests.rs
+1	0	65c0d3e5f9e34e00188ca99fc76756a7c9575a3edaa0aaa426d03a10a3df1956	celestina/src/providers/mod.rs
+6	0	f7c926be247a56f0887d4b87022bd9362adf8f8a9fe2d85ded8bb859face5c56	celestina/src/providers/polkit/mod.rs
+1	0	fbbbc02a03c6713ab09445607a746e511140c4594f3fbf5428b6d543e6f3f2ff	celestina/src/test_support.rs
+319	0	8b2935327660ddfbdc09abd50ee2f4c0c7913a5f7c955be6ddc177e1856a2d18	celestina/tests/keyring_guards.rs
+2	1	2b2b6a897fc6fe67fee1444dc396880feef7550b16d2a36dd416d1ff39ed6ccf	celestina/tests/nest_run.rs
+7	4	097596fbd4a7cd29870daec6dee85940929f3f6cce5f4e15a1a9e650b1d76c9c	celestina/tests/polkit_guards.rs
+1	0	360a210fa6e82a7a12663145d8a31c862ad7354c5200436e86246a25e5eea695	docs/version-history.tsv

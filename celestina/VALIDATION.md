@@ -3301,3 +3301,24 @@ None has been run and none is closed by an agent.
   written
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-047 — The keyring asks with the shell's card
+
+- **Status:** pending
+- **Related implementation:** CEL-I-047 (the shell serves gcr's prompter protocol)
+- **Requires:** the deployed shell after the landing of CEL-I-047, `"keyring": "on"` under
+  `duties` in `shell.json` (read live), `seahorse` for steps 3 and 4
+- **Procedure:** (1) `secret-tool lock --collection=login`, then `secret-tool lookup` any
+  attribute (or open an application that reads a stored password). (2) At the card, type a wrong
+  password, Enter; then the right one. (3) In Seahorse create a new keyring: type two different
+  passwords, then the same one twice, then Create. (4) Lock that keyring, start unlocking it, and
+  before typing lock the session (`Mod+L` or the session menu); unlock the session. (5) Switch the
+  duty off and repeat (1)
+- **Pass condition:** (1) the shell's card appears (not GTK's), dimming every monitor, and takes
+  the keyboard without a click. (2) one dot per character; the wrong one empties the field and
+  shows the red line; the right one closes the card and the lookup answers. (3) two fields; the
+  red mismatch line and Create off while they differ; the keyring is created. (4) the card goes
+  away under the lock and comes back after unlocking, empty; the keyring unlocks. (5) GTK's
+  `gcr-prompter` dialog appears, as before
+- **Result:** not run
+- **Evidence:** none

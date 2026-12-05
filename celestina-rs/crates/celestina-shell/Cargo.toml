@@ -41,5 +41,26 @@ celestina-lock-proto = { path = "../celestina-lock-proto" }
 # (`celestina --keybinds-probe`, decided by the author on 2026-10-17).
 kdl = { version = "6", features = ["v1-fallback"] }
 
+# `keyring::exchange` (gcr's `sx-aes-1`): Diffie-Hellman over RFC 3526's
+# 1536-bit MODP group. `FixedMontyForm::pow` is constant-time in the exponent, so the
+# shell's private key does not leak through timing; `zeroize` wipes the limbs.
+crypto-bigint = { version = "0.7.11", default-features = false, features = ["zeroize"] }
+# `keyring::exchange`: gcr seals the secret with AES-128; `zeroize` wipes the
+# expanded key schedule when the cipher is dropped.
+aes = { version = "0.9.3", features = ["zeroize"] }
+# `keyring::exchange`: the CBC mode and `cipher`'s PKCS#7 padding that gcr uses.
+cbc = "0.2.1"
+# `keyring::exchange`: gcr derives the AES key from the shared secret with
+# HKDF-SHA256 (no salt, empty info, 16 bytes).
+hkdf = "0.13.0"
+# `keyring::exchange`: the hash under HKDF.
+sha2 = "0.11.0"
+# `keyring::exchange`: gcr writes `public`, `secret` and `iv` as standard
+# padded base64.
+base64 = "0.22.1"
+# `keyring::exchange`: the private key and each IV come from the OS's random
+# source.
+getrandom = "0.4.3"
+
 [lints]
 workspace = true

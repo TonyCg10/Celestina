@@ -128,6 +128,25 @@ impl Secret {
         out.write_all(b"\n")
     }
 
+    /// Writes the content alone, as one `write_all`: no newline, no copy.
+    pub fn write_to(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
+        out.write_all(self.buf.get(..self.len).unwrap_or_default())
+    }
+
+    /// Whether `other` holds the same content, in time that depends only on
+    /// the longer length: every byte is folded, there is no early return.
+    #[must_use]
+    pub fn same_as(&self, other: &Secret) -> bool {
+        let longest = self.len.max(other.len);
+        let mut diff = self.len ^ other.len;
+        for i in 0..longest {
+            let a = self.buf.get(i).copied().unwrap_or(0);
+            let b = other.buf.get(i).copied().unwrap_or(0);
+            diff |= usize::from(a ^ b);
+        }
+        diff == 0
+    }
+
     /// Whether all of `text` still fits.
     pub(crate) fn has_room_for(&self, text: &str) -> bool {
         self.len + text.len() <= MAX_SECRET_BYTES
@@ -425,6 +444,26 @@ mod tests {
         );
         // A log of the state never carries the count.
         assert_eq!(format!("{:?}", SecretFieldState::of(&long)), "HasContent");
+    }
+
+    #[test]
+    fn write_to_writes_the_content_without_a_newline() {
+        let mut out = Vec::new();
+        assert!(typed("pa\u{e9}ss").write_to(&mut out).is_ok());
+        assert_eq!(out, "pa\u{e9}ss".as_bytes());
+        let mut none = Vec::new();
+        assert!(Secret::new().write_to(&mut none).is_ok());
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn same_as_is_true_only_for_equal_content() {
+        assert!(Secret::new().same_as(&Secret::new()));
+        assert!(typed("abc").same_as(&typed("abc")));
+        assert!(!typed("a").same_as(&typed("b")));
+        assert!(!typed("ab").same_as(&typed("a")));
+        assert!(!typed("a").same_as(&typed("ab")));
+        assert!(!typed("a").same_as(&Secret::new()));
     }
 
     #[test]

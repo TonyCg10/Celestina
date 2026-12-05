@@ -54,6 +54,8 @@ pub trait AgentPort {
     /// Whether the session is locked; nothing is admitted or shown while it
     /// is (design N-26).
     fn set_locked(&self, locked: bool);
+    /// Whether a request waits to be shown.
+    fn waiting(&self) -> bool;
     /// What the front of the queue does at `now`.
     fn promote(&self, now: Instant) -> Promotion;
     /// The text of request `id` while it is the active one.
@@ -82,6 +84,10 @@ struct NoAgent;
 
 impl AgentPort for NoAgent {
     fn set_locked(&self, _locked: bool) {}
+
+    fn waiting(&self) -> bool {
+        false
+    }
 
     fn promote(&self, _now: Instant) -> Promotion {
         Promotion::Idle
@@ -113,6 +119,10 @@ impl AgentPort for NoAgent {
 impl AgentPort for PolkitAgent {
     fn set_locked(&self, locked: bool) {
         PolkitAgent::set_locked(self, locked);
+    }
+
+    fn waiting(&self) -> bool {
+        PolkitAgent::waiting(self)
     }
 
     fn promote(&self, now: Instant) -> Promotion {
@@ -249,6 +259,13 @@ pub trait PromptHost {
     fn close_keyboard_surfaces(&mut self);
     /// Raises `notice` through the shell's own notification path.
     fn notice(&mut self, notice: Notice);
+    /// Whether another of the shell's prompts holds, or is about to free, the
+    /// keyboard (the keyring's card for polkit's, polkit's for the
+    /// keyring's): a waiting prompt is not shown meanwhile, so two exclusive
+    /// cards never race for the keyboard proof.
+    fn prompt_elsewhere(&self) -> bool {
+        false
+    }
 }
 
 /// The notice as a notification the shell posts to itself: the shell's words

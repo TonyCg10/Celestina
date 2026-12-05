@@ -1123,7 +1123,7 @@ fn n24_the_prompt_namespace_literal_appears_once_in_production_and_a_test_cites_
 /// N-25: no surface that takes the keyboard exclusively opens while a prompt
 /// holds it. The only production code outside the polkit modules that asks for
 /// `Exclusive` is `App::overlay_surface` (the launcher and the bubbles
-/// selector, each caller refusing while `polkit_claims_keyboard()` is true,
+/// selector, each caller refusing while `prompt_claims_keyboard()` is true,
 /// before it closes or replaces anything) and `App::open_overview_surface` (the
 /// overview and the shortcut sheet, which refuses before it creates its surface
 /// and whose verb refuses too), plus the Island's own surface while it shows a
@@ -1147,6 +1147,9 @@ fn n25_every_exclusive_keyboard_opener_outside_the_prompt_checks_the_claim() {
             || relative.contains("/tests/")
             || relative.starts_with("src/polkit/")
             || relative.starts_with("src/providers/polkit/")
+            // The keyring's card is the other prompt: it yields to polkit's
+            // through `PromptHost::prompt_elsewhere`.
+            || relative.starts_with("src/keyring/")
         {
             continue;
         }
@@ -1222,7 +1225,7 @@ fn n25_every_exclusive_keyboard_opener_outside_the_prompt_checks_the_claim() {
         creators.push(name.clone());
         if name == "open_overview_surface" {
             assert!(
-                head.contains("self.polkit_claims_keyboard()"),
+                head.contains("self.prompt_claims_keyboard()"),
                 "`{name}` creates an exclusive overlay without refusing while a polkit prompt holds the keyboard"
             );
         }
@@ -1237,7 +1240,7 @@ fn n25_every_exclusive_keyboard_opener_outside_the_prompt_checks_the_claim() {
     for (at, _) in app.match_indices("self.overlay_surface(") {
         let (name, head) = function_head(at);
         assert!(
-            head.contains("self.polkit_claims_keyboard()"),
+            head.contains("self.prompt_claims_keyboard()"),
             "`{name}` opens an exclusive overlay without refusing while a polkit prompt holds the keyboard"
         );
         callers += 1;
@@ -1253,7 +1256,7 @@ fn n25_every_exclusive_keyboard_opener_outside_the_prompt_checks_the_claim() {
         .map(|at| &app[at..at + 700])
         .unwrap_or("");
     assert!(
-        verb.contains("self.polkit_claims_keyboard()"),
+        verb.contains("self.prompt_claims_keyboard()"),
         "overview_verb refuses while a polkit prompt holds the keyboard"
     );
     let host = app

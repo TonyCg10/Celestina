@@ -352,6 +352,67 @@ pub const POLKIT_HELPER_SUMMARY: &str = "No se pudo completar una autorización"
 pub const POLKIT_HELPER_BODY: &str =
     "El ayudante de contraseñas de polkit no está disponible. La solicitud se canceló.";
 
+// The keyring prompt (CEL-I-047). The title, the message, the description and
+// the button labels the keyring daemon sends are its own words; everything
+// below is the shell's labels around them, and the defaults where it sent
+// none.
+
+/// The label over the password field ("Password").
+pub const KEYRING_PASSWORD_LABEL: &str = POLKIT_PASSWORD_PROMPT;
+
+/// The label over the second field of a new keyring's password ("Confirm
+/// password").
+pub const KEYRING_CONFIRM_LABEL: &str = "Confirmar contraseña";
+
+/// The label over the password field while the daemon checks the password
+/// ("Checking...").
+pub const KEYRING_CHECKING: &str = POLKIT_CHECKING;
+
+/// The line under the field when the daemon asks again after a wrong
+/// password ("Wrong password. Type it again.").
+pub const KEYRING_WRONG: &str = STEP_WRONG_SECRET;
+
+/// The line under the fields of a new password while the two differ ("The
+/// passwords do not match").
+pub const KEYRING_MISMATCH: &str = "Las contraseñas no coinciden";
+
+/// The line under the fields of a new password while both are empty
+/// ("Without a password, the keyring stays unencrypted").
+pub const KEYRING_UNENCRYPTED: &str = "Sin contraseña, el llavero queda sin cifrar";
+
+/// The checkbox's label when the daemon offers the choice ("Unlock
+/// automatically at login").
+pub const KEYRING_CHOICE: &str = "Desbloquear automáticamente al iniciar sesión";
+
+/// The continue button of a password prompt when the daemon names none
+/// ("Unlock").
+pub const KEYRING_UNLOCK: &str = "Desbloquear";
+
+/// The continue button of a new keyring's password when the daemon names none
+/// ("Create").
+pub const KEYRING_CREATE: &str = "Crear";
+
+/// The continue button of a confirmation when the daemon names none
+/// ("Continue").
+pub const KEYRING_CONTINUE: &str = "Continuar";
+
+/// The cancel button when the daemon names none ("Cancel").
+pub const KEYRING_CANCEL: &str = POLKIT_CANCEL;
+
+/// The title of a password prompt when the daemon sends none ("Unlock
+/// keyring").
+pub const KEYRING_TITLE_UNLOCK: &str = "Desbloquear llavero";
+
+/// The title of a new keyring's password prompt when the daemon sends none
+/// ("New keyring").
+pub const KEYRING_TITLE_NEW: &str = "Llavero nuevo";
+
+/// The checkbox's accessible state when it is ticked ("checked").
+pub const KEYRING_CHOICE_ON: &str = "marcada";
+
+/// The checkbox's accessible state when it is not ticked ("unchecked").
+pub const KEYRING_CHOICE_OFF: &str = "sin marcar";
+
 // Glance: the system monitor, the weather and the calendar (CEL-2-K).
 
 /// The title of the Clock page ("Clock").

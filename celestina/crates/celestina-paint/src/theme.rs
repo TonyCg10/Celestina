@@ -73,11 +73,13 @@ pub enum Role {
     /// The placeholder artwork gradient's last stop (the scheme's
     /// `media_artwork_end`).
     MediaArtworkEnd,
+    /// The warning tone (the scheme's `warning`).
+    Warning,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 32] = [
+    pub const ALL: [Role; 33] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -110,6 +112,7 @@ impl Role {
         Role::MediaArtworkStart,
         Role::MediaArtworkMid,
         Role::MediaArtworkEnd,
+        Role::Warning,
     ];
 }
 
@@ -219,6 +222,8 @@ pub struct Theme {
     pub media_artwork_mid: Color,
     /// The placeholder artwork gradient's last stop.
     pub media_artwork_end: Color,
+    /// The warning tone.
+    pub warning: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     /// Haze's grain alpha, drawn under the tint.
@@ -226,6 +231,8 @@ pub struct Theme {
     pub radius_lg: f32,
     pub radius_md: f32,
     pub radius_sm: f32,
+    /// The smallest corner radius (a checkbox's box).
+    pub radius_xs: f32,
     pub radius_button: f32,
     pub row_height: f32,
     pub top_bar: f32,
@@ -239,6 +246,8 @@ pub struct Theme {
     pub overshoot: f32,
     /// A linear track's height (slider, progress).
     pub linear_track_height: f32,
+    /// A checkbox indicator's side.
+    pub checkbox_indicator_size: f32,
     /// A slider handle's diameter.
     pub slider_handle_size: f32,
     /// The alpha a disabled control is drawn at.
@@ -305,11 +314,13 @@ impl From<&Scheme> for Theme {
             media_artwork_start: color_of(scheme.media_artwork_start),
             media_artwork_mid: color_of(scheme.media_artwork_mid),
             media_artwork_end: color_of(scheme.media_artwork_end),
+            warning: color_of(scheme.warning),
             scrim: color_of(scheme.scrim),
             grain_alpha: haze::GRAIN,
             radius_lg: radius::LG,
             radius_md: radius::MD,
             radius_sm: radius::SM,
+            radius_xs: radius::XS,
             radius_button: radius::BUTTON,
             row_height: spacing::ROW_HEIGHT,
             top_bar: spacing::TOP_BAR_HEIGHT,
@@ -333,6 +344,7 @@ impl From<&Scheme> for Theme {
             press_scale: motion::PRESS_SCALE,
             overshoot: motion::OVERSHOOT,
             linear_track_height: control::LINEAR_TRACK_HEIGHT,
+            checkbox_indicator_size: control::CHECKBOX_INDICATOR_SIZE,
             slider_handle_size: control::SLIDER_HANDLE_SIZE,
             disabled_opacity: opacity::DISABLED,
             muted_content_opacity: opacity::MUTED_CONTENT,
@@ -383,6 +395,7 @@ impl Theme {
             Role::MediaArtworkStart => self.media_artwork_start,
             Role::MediaArtworkMid => self.media_artwork_mid,
             Role::MediaArtworkEnd => self.media_artwork_end,
+            Role::Warning => self.warning,
         }
     }
 
@@ -465,7 +478,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 32);
+        assert_eq!(Role::ALL.len(), 33);
     }
 
     #[test]
@@ -522,6 +535,7 @@ mod tests {
                 Role::MediaArtworkStart => DARK.media_artwork_start,
                 Role::MediaArtworkMid => DARK.media_artwork_mid,
                 Role::MediaArtworkEnd => DARK.media_artwork_end,
+                Role::Warning => DARK.warning,
             };
             assert_eq!(
                 t.color(role),
@@ -593,6 +607,20 @@ mod tests {
     }
 
     #[test]
+    fn the_warning_role_is_the_tokens() {
+        let t = Theme::dark();
+        assert_eq!(t.color(Role::Warning), hex("#f7b27f"));
+        assert_eq!(t.warning, t.color(Role::Warning));
+        assert_eq!(Role::ALL.last(), Some(&Role::Warning));
+    }
+
+    #[test]
+    fn the_checkbox_and_xs_radius_are_the_tokens() {
+        let t = Theme::dark();
+        assert_eq!((t.checkbox_indicator_size, t.radius_xs), (18.0, 3.0));
+    }
+
+    #[test]
     fn the_media_roles_are_appended_after_success_and_are_the_tokens() {
         use celestina_tokens::DARK;
         let t = Theme::dark();
@@ -633,7 +661,10 @@ mod tests {
             .skip(success.map_or(Role::ALL.len(), |i| i + 1))
             .copied()
             .collect();
-        assert_eq!(after, media.map(|(role, ..)| role));
+        // The warning role was appended after the media roles.
+        let mut expected: Vec<Role> = media.map(|(role, ..)| role).to_vec();
+        expected.push(Role::Warning);
+        assert_eq!(after, expected);
     }
 
     #[test]
@@ -643,7 +674,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 32);
+        assert_eq!(Role::ALL.len(), 33);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

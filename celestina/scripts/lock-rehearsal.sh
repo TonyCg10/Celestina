@@ -1165,12 +1165,12 @@ run_step() {
             folder=$work/wallpapers
             make_wallpaper "$folder"
         fi
-        printf '{"schema_version":1,"duties":{"lock":"on","wallpaper":"on","bubbles":"off","caffeine":"off","clipboard":"off","idle":"off","media":"off","nightlight":"off","osd":"off","phone":"off","polkit":"off"},"wallpaper":{"folder":"%s"}}\n' "$folder" > "$work/xdg/celestina/shell.json"
+        printf '{"schema_version":1,"duties":{"lock":"on","wallpaper":"on","bubbles":"off","caffeine":"off","clipboard":"off","idle":"off","media":"off","nightlight":"off","osd":"off","phone":"off","keyring":"off","polkit":"off"},"wallpaper":{"folder":"%s"}}\n' "$folder" > "$work/xdg/celestina/shell.json"
         echo "R-10 setup: nest scale 1.5, window on $r10_monitor, wallpaper folder $folder" | tee -a "$summary"
     elif [ "$idle" = yes ]; then
-        printf '%s\n' '{"schema_version":1,"duties":{"lock":"on","idle":"on","bubbles":"off","caffeine":"off","clipboard":"off","media":"off","nightlight":"off","osd":"off","phone":"off","polkit":"off","wallpaper":"off"}}' > "$work/xdg/celestina/shell.json"
+        printf '%s\n' '{"schema_version":1,"duties":{"lock":"on","idle":"on","bubbles":"off","caffeine":"off","clipboard":"off","media":"off","nightlight":"off","osd":"off","phone":"off","keyring":"off","polkit":"off","wallpaper":"off"}}' > "$work/xdg/celestina/shell.json"
     else
-        printf '%s\n' '{"schema_version":1,"duties":{"lock":"on","idle":"off","bubbles":"off","caffeine":"off","clipboard":"off","media":"off","nightlight":"off","osd":"off","phone":"off","polkit":"off","wallpaper":"off"}}' > "$work/xdg/celestina/shell.json"
+        printf '%s\n' '{"schema_version":1,"duties":{"lock":"on","idle":"off","bubbles":"off","caffeine":"off","clipboard":"off","media":"off","nightlight":"off","osd":"off","phone":"off","keyring":"off","polkit":"off","wallpaper":"off"}}' > "$work/xdg/celestina/shell.json"
     fi
 
     # The fake logind, on a private bus, with a command pipe held open here.

@@ -119,6 +119,10 @@ impl AgentPort for Rc<FakeAgent> {
         }
     }
 
+    fn waiting(&self) -> bool {
+        self.queue.borrow().waiting_len() > 0
+    }
+
     fn promote(&self, now: Instant) -> Promotion {
         let promotion = self.queue.borrow_mut().promote(self.moment(now));
         if let Promotion::Refused { id, refusal } = promotion {
@@ -264,6 +268,8 @@ struct FakeHost {
     keyboard_closed: usize,
     notices: Vec<Notice>,
     refuse_output: Option<OutputId>,
+    /// The keyring's card holds the keyboard.
+    elsewhere: bool,
 }
 
 impl PromptHost for FakeHost {
@@ -291,6 +297,10 @@ impl PromptHost for FakeHost {
 
     fn notice(&mut self, notice: Notice) {
         self.notices.push(notice);
+    }
+
+    fn prompt_elsewhere(&self) -> bool {
+        self.elsewhere
     }
 }
 
@@ -665,6 +675,55 @@ fn other_keyboard_surfaces_are_closed_when_a_prompt_activates_and_refused_until_
     assert!(fx.state.keyboard_claimed());
     fx.settle(701);
     assert!(!fx.state.keyboard_claimed(), "free again once it is gone");
+}
+
+#[test]
+fn a_waiting_request_is_not_shown_while_another_prompt_holds_the_keyboard() {
+    let mut fx = Fx::new();
+    fx.host.elsewhere = true;
+    let id = fx.admit(0, "cookie-1", "m");
+    assert!(fx.host.created.is_empty(), "nothing was mapped");
+    assert!(!fx.is_up());
+    assert!(fx.agent.replies().is_empty(), "the request still waits");
+    assert_eq!(fx.state.next_wake(fx.at(0)), Some(REGRAB_GAP));
+    assert!(!fx.state.needs_settle(fx.at(1)));
+    // Still held at the retry: still waiting.
+    let retry = REGRAB_GAP.as_millis() as u64;
+    assert!(fx.state.needs_settle(fx.at(retry)));
+    fx.settle(retry);
+    assert!(fx.host.created.is_empty());
+    // The other prompt is gone: the next settle shows it.
+    fx.host.elsewhere = false;
+    fx.settle(2 * retry);
+    assert!(fx.is_up());
+    assert_eq!(fx.exclusive_surfaces(), 1);
+    assert!(fx.agent.ended_ids().is_empty());
+    assert_eq!(
+        fx.agent.queue.borrow().active().map(Request::id),
+        Some(id),
+        "the waiting request is the one shown"
+    );
+}
+
+#[test]
+fn the_other_prompt_holding_the_keyboard_arms_no_tight_retry() {
+    let mut fx = Fx::new();
+    // A prompt ended long ago: the regrab gap from its end is past.
+    fx.ready();
+    fx.key(11, ESCAPE, None, 700);
+    fx.settle(701);
+    assert!(!fx.is_up());
+    let later = 60_000;
+    // The other card is up and nothing waits here: no retry at all.
+    fx.host.elsewhere = true;
+    fx.settle(later);
+    assert_eq!(fx.state.next_wake(fx.at(later)), None, "an empty queue");
+    assert!(!fx.state.needs_settle(fx.at(later + 1)));
+    // A request waits: it looks again a whole gap later, not at once.
+    fx.admit(later + 10, "cookie-2", "m");
+    assert!(!fx.is_up());
+    assert_eq!(fx.state.next_wake(fx.at(later + 10)), Some(REGRAB_GAP));
+    assert!(!fx.state.needs_settle(fx.at(later + 11)));
 }
 
 #[test]

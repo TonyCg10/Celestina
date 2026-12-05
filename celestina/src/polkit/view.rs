@@ -31,8 +31,8 @@ use crate::{
 pub const LOCK_GLYPH: &str = "key";
 /// The card's width, logical px.
 pub const CARD_W: f32 = 440.0;
-/// The glyph's size.
-const GLYPH_SIZE: f32 = 28.0;
+/// The glyph's size, logical px: the keyring card shares it.
+pub const GLYPH_SIZE: f32 = 28.0;
 /// One dot of a secret field, logical px: the Island's secret fields share it.
 pub const SECRET_DOT: f32 = 8.0;
 

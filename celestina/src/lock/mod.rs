@@ -52,7 +52,7 @@ use std::time::{Duration, Instant};
 
 use celestina_shell::lock::{
     Action, Event, GenerationReader, InhibitorFailure, Level, LockPolicy, LockedProof, LogReason,
-    Notice, Origin,
+    Notice, Origin, State,
 };
 use celestina_shell::settings::{Duty, Settings};
 use celestina_wayland::Sender;
@@ -199,6 +199,21 @@ impl LockHandle {
     #[must_use]
     pub fn available(&self) -> bool {
         self.inner.borrow().policy.available()
+    }
+
+    /// Whether a lock of this shell covers the session, for the keyring's
+    /// card: `Some(true)` from the spawn until the child unlocks or ends,
+    /// relaunches and retries included; `Some(false)` when no child of this
+    /// shell runs or the unlock happened; `None` when the policy cannot say
+    /// (duty off or a binary not pinned, where a running lock is not
+    /// followed).
+    #[must_use]
+    pub fn covers(&self) -> Option<bool> {
+        match self.inner.borrow().policy.state() {
+            State::Spawning { .. } | State::Requested { .. } | State::Locked => Some(true),
+            State::Idle | State::Ending { .. } => Some(false),
+            State::Unavailable(_) => None,
+        }
     }
 
     /// Brings the workers to what `settings` ask for: the duty on has them,
@@ -1119,6 +1134,58 @@ mod tests {
             calls.starting("spawn"),
             ["spawn 0 0ms", "spawn 0 500ms", "spawn 0 500ms"]
         );
+    }
+
+    #[test]
+    fn the_cover_ends_when_the_child_leaves_without_unlocking() {
+        use celestina_lock_proto::LockExit;
+        let (handle, _calls) = handle();
+        assert_eq!(handle.covers(), None, "the duty off vouches for nothing");
+        available(&handle);
+        assert_eq!(handle.covers(), Some(false));
+        // Refused by the compositor after `requested`: the retries still
+        // cover, giving up does not.
+        handle.verb(&Verb::Lock);
+        assert_eq!(handle.covers(), Some(true));
+        worker(&handle, 1, Event::Line(StatusLine::Requested));
+        assert_eq!(handle.covers(), Some(true));
+        for _ in 0..2 {
+            worker(
+                &handle,
+                1,
+                Event::Exit(ChildExit::Status(LockExit::FinishedBeforeLocked)),
+            );
+            assert_eq!(handle.covers(), Some(true), "a retry is on its way");
+        }
+        worker(
+            &handle,
+            1,
+            Event::Exit(ChildExit::Status(LockExit::FinishedBeforeLocked)),
+        );
+        assert_eq!(handle.covers(), Some(false), "the shell gave up");
+        // Locked, then the compositor ends the lock its own way.
+        locked(&handle);
+        assert_eq!(handle.covers(), Some(true));
+        worker(
+            &handle,
+            1,
+            Event::Exit(ChildExit::Status(LockExit::FinishedAfterLocked)),
+        );
+        assert_eq!(handle.covers(), Some(false));
+        // An unlock: covered no more while the child ends.
+        locked(&handle);
+        worker(&handle, 1, Event::Line(StatusLine::Unlocked));
+        assert_eq!(handle.covers(), Some(false));
+        worker(
+            &handle,
+            1,
+            Event::Exit(ChildExit::Status(LockExit::Unlocked)),
+        );
+        assert_eq!(handle.covers(), Some(false));
+        // The duty off with a lock up: the shell can no longer say.
+        locked(&handle);
+        handle.apply(&settings(Duty::Off));
+        assert_eq!(handle.covers(), None);
     }
 
     #[test]

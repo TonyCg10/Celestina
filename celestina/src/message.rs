@@ -127,6 +127,23 @@ pub enum Message {
     /// destroy a surface nor map the next prompt; the app posts this to
     /// itself and finishes the work here (as for [`Message::LauncherClosed`]).
     PolkitSettle,
+    /// The keyring prompter's news (CEL-I-047): a prompt to show or take
+    /// down, where the worker stands with the prompter's name. Never a
+    /// secret: the password travels the other way, moved into the worker,
+    /// and the prompt's text is the daemon's, sanitised. `generation` names
+    /// the worker's launch: a switched-off worker's news is dropped.
+    Keyring {
+        generation: u64,
+        event: Box<crate::providers::keyring::KeyringEvent>,
+    },
+    /// Bring the `keyring` duty to what the settings in force say: the loop
+    /// posts it to itself once the shell has started, when the duty is on at
+    /// start. Never a secret.
+    KeyringApply,
+    /// A keyring prompt ended during an input or frame call, which can
+    /// neither destroy a surface nor map the next prompt; the app posts this
+    /// to itself and finishes the work here. Never a secret.
+    KeyringSettle,
     /// The system monitor's reading, or `None` once when its counters can no
     /// longer be read.
     Sysmon(Option<crate::providers::sysmon::SysReading>),

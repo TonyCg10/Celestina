@@ -246,6 +246,18 @@ pub struct Duties {
     /// Whether this shell turns the screens off, locks and suspends when idle.
     #[serde(deserialize_with = "lenient_duty_on")]
     pub idle: Duty,
+    /// Whether this shell is the session's keyring prompter (CEL-I-047): it
+    /// owns `org.gnome.keyring.SystemPrompter` and asks for the keyring's
+    /// passwords with its own card. **Off when the key is absent**, the one
+    /// shipped duty that is, until its live row (`VAL-CEL-I-047`) passes
+    /// (the author's decision of 2026-12-04); with it off `gcr-prompter`
+    /// serves the daemon as before. It fails closed, like
+    /// [`Duties::polkit`]: a value that is not `"on"` or `"off"` reads as
+    /// **off**, because a person who tried to write "off" and got it wrong
+    /// must not get a card that takes the keyring's passwords. Off by
+    /// mistake costs GTK's dialog, which works.
+    #[serde(deserialize_with = "lenient_duty")]
+    pub keyring: Duty,
     /// Whether this shell's own session lock runs: the `lock` verbs, the idle
     /// chain's second step and the sleep inhibitor (CEL-2-H). On when the
     /// key is absent, since the lock's live rows passed
@@ -328,6 +340,7 @@ impl Duties {
             caffeine: Duty::On,
             clipboard: Duty::On,
             idle: Duty::On,
+            keyring: Duty::Off,
             lock: Duty::On,
             media: Duty::On,
             nightlight: Duty::On,
@@ -352,6 +365,7 @@ impl Duties {
             caffeine: Duty::Off,
             clipboard: Duty::Off,
             idle: Duty::Off,
+            keyring: Duty::Off,
             lock: Duty::Off,
             media: Duty::Off,
             nightlight: Duty::Off,
@@ -1291,6 +1305,7 @@ mod tests {
                 caffeine: Duty::On,
                 clipboard: Duty::Off,
                 idle: Duty::On,
+                keyring: Duty::On,
                 lock: Duty::On,
                 media: Duty::On,
                 nightlight: Duty::Off,
@@ -1496,6 +1511,9 @@ mod tests {
         ] {
             assert_eq!(duty, Duty::On, "{name}");
         }
+        // The keyring prompt is the one duty that ships off, until its live
+        // row passes.
+        assert_eq!(read.duties.keyring, Duty::Off);
         assert_eq!(read.duties, Duties::default());
         // An explicit "off" written while Noctalia held a duty, or by a shell
         // from before a default flipped, is honoured.
@@ -1623,6 +1641,53 @@ mod tests {
         let pending = store.stage(|s| s.duties.polkit = Duty::Off);
         assert_eq!(store.current().duties.polkit, Duty::On);
         assert_eq!(pending.wanted().duties.polkit, Duty::Off);
+    }
+
+    #[test]
+    fn keyring_fails_closed_and_defaults_off() {
+        // The keyring prompt ships off until its live row passes (the
+        // author's decision of 2026-12-04): absent key, a file that predates
+        // it and the defaults all read as off, and only a clear "on" turns
+        // it on.
+        assert_eq!(Settings::default().duties.keyring, Duty::Off);
+        assert_eq!(Duties::unclear().keyring, Duty::Off);
+        assert_eq!(Duties::all_off().keyring, Duty::Off);
+        let bare = Settings::from_bytes(br#"{"schema_version":1,"do_not_disturb":true}"#)
+            .expect("an old file is read");
+        assert_eq!(bare.duties.keyring, Duty::Off);
+        let without = Settings::from_bytes(br#"{"duties":{"idle":"on"}}"#).expect("read");
+        assert_eq!(without.duties.keyring, Duty::Off);
+        assert_eq!(without.duties.polkit, Duty::On);
+        let on = Settings::from_bytes(br#"{"duties":{"keyring":"on"}}"#).expect("read");
+        assert_eq!(on.duties.keyring, Duty::On);
+        assert_eq!(
+            on.duties.polkit,
+            Duty::On,
+            "one duty's on is not the other's"
+        );
+        // A value that is neither "on" nor "off" reads as off, whatever its
+        // shape, and costs the rest of the file nothing.
+        for garbage in GARBAGE_DUTY_VALUES {
+            let bytes = format!(
+                r#"{{"do_not_disturb":true,"duties":{{"keyring":{garbage},"idle":"on"}}}}"#
+            );
+            let read = Settings::from_bytes(bytes.as_bytes()).expect("the file is still read");
+            assert_eq!(read.duties.keyring, Duty::Off, "{garbage}");
+            assert_eq!(read.duties.polkit, Duty::On, "{garbage}");
+            assert_eq!(read.duties.idle, Duty::On, "{garbage}");
+            assert!(read.do_not_disturb, "{garbage}");
+        }
+        // Written between idle and lock, on and off alike, and read back.
+        for keyring in [Duty::On, Duty::Off] {
+            let mut settings = Settings::default();
+            settings.duties.keyring = keyring;
+            let bytes = settings.to_bytes().expect("settings serialize");
+            assert_eq!(Settings::from_bytes(&bytes), Some(settings), "{keyring:?}");
+            let text = String::from_utf8(bytes).expect("utf8");
+            let at = |key: &str| text.find(key).expect(key);
+            assert!(at("\"idle\"") < at("\"keyring\""));
+            assert!(at("\"keyring\"") < at("\"lock\""));
+        }
     }
 
     #[test]
@@ -1764,6 +1829,7 @@ mod tests {
                 "caffeine",
                 "clipboard",
                 "idle",
+                "keyring",
                 "lock",
                 "media",
                 "nightlight",

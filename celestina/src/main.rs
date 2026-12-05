@@ -37,6 +37,7 @@ use celestina::{
     error_chain,
     glance::GlanceHandle,
     island::clock,
+    keyring::duty::{KeyringLauncher, SystemKeyringLauncher},
     launcher::usage::Usage,
     lock::LockHandle,
     media::control::MediaControl,
@@ -160,6 +161,7 @@ fn shell(cfg: Config) -> ExitCode {
     let thumbnails = celestina::wallpaper::thumbnail::ThumbnailStore::default();
     let energy = Rc::new(OnceCell::new());
     let polkit = Rc::new(OnceCell::new());
+    let keyring = Rc::new(OnceCell::new());
     let lock = Rc::new(OnceCell::new());
     let glance = Rc::new(OnceCell::new());
     let places = Rc::new(OnceCell::new());
@@ -196,7 +198,8 @@ fn shell(cfg: Config) -> ExitCode {
     .with_phone_and_bubbles(Rc::clone(&phone), Rc::clone(&bubbles))
     .with_media(Rc::clone(&media))
     .with_session_restore(Rc::clone(&session_restore))
-    .with_polkit(Rc::clone(&polkit));
+    .with_polkit(Rc::clone(&polkit))
+    .with_keyring(Rc::clone(&keyring));
     let mut workers: Vec<Worker> = Vec::new();
     let mut indexer = None;
     let mut follower = None;
@@ -279,6 +282,21 @@ fn shell(cfg: Config) -> ExitCode {
                 .is_err()
         {
             tracing::warn!("the loop did not take the polkit duty's start");
+        }
+        // The keyring duty: off unless the file says on (until its live row
+        // passes), so with a file that chose nothing no worker starts, no
+        // bus connection is made and `gcr-prompter` serves the daemon as
+        // before. Live whenever `shell.json` flips the duty.
+        // The slot is empty: `setup` runs once.
+        let keyring_launcher: Box<dyn KeyringLauncher> =
+            Box::new(SystemKeyringLauncher::new(sender.clone()));
+        let _ = keyring.set(keyring_launcher);
+        if settings_read.duties.keyring == Duty::On
+            && sender
+                .send(celestina::message::Message::KeyringApply)
+                .is_err()
+        {
+            tracing::warn!("the loop did not take the keyring duty's start");
         }
         // The session lock: on unless the file says off (and off for a value
         // that is neither: it fails closed), so with a file that chose

@@ -164,6 +164,19 @@ in [the handover note](docs/handover.md).
   re-enable Noctalia's agent; without any agent, polkit refuses what needs
   interaction. The live check is `VAL-CEL2-POLKIT-LIVE` in
   [VALIDATION.md](VALIDATION.md).
+- The keyring duty (`duties.keyring` in `~/.config/celestina/shell.json`) is
+  **off** unless the file says `on`, until its live row passes; it fails
+  closed, so a value that is neither `on` nor `off` reads as off
+  ([ADR 0031](docs/decisions/0031-keyring-prompter.md)). When it is on, the
+  shell owns `org.gnome.keyring.SystemPrompter` on the session bus and draws
+  the password prompts of `gnome-keyring-daemon` with the polkit card's look
+  (a second field for a new keyring, the auto-unlock checkbox, the mismatch
+  and wrong-password lines), sealing the password with gcr's secret exchange.
+  It obeys only the daemon's owner, shows nothing while the session is locked
+  and never with the polkit card. While a running `gcr-prompter` holds the
+  name the shell waits for it. With the duty off, or the shell gone, D-Bus
+  starts `gcr-prompter` as before. The live check is `VAL-CEL-I-047` in
+  [VALIDATION.md](VALIDATION.md).
 - Surfaces take no keyboard at rest
   ([ADR 0007](docs/decisions/0007-focus-policy.md)); well-known bus names are
   claimed only when free, so the shell runs beside Noctalia

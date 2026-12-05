@@ -376,6 +376,12 @@ impl PolkitAgent {
         self.shared.lock().queue.set_locked(locked);
     }
 
+    /// Whether a request waits to be shown.
+    #[must_use]
+    pub fn waiting(&self) -> bool {
+        self.shared.lock().queue.waiting_len() > 0
+    }
+
     /// What the front of the queue does at `now` ([`Queue::promote`]). A
     /// request refused at promotion is answered here; call again until
     /// [`Promotion::Idle`] or [`Promotion::Later`].

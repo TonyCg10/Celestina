@@ -73,6 +73,7 @@ pub mod display_text;
 pub mod glance;
 pub mod idle;
 pub mod keybinds;
+pub mod keyring;
 pub mod launcher;
 pub mod launcher_search;
 pub mod lock;

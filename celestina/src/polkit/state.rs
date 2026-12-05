@@ -41,8 +41,8 @@ use celestina_shell::polkit::{
     Ended, Ending, Moment, Promotion, PromptClock, RequestId, MAX_ATTEMPTS, REGRAB_GAP,
 };
 use celestina_ui::{
-    focus_ring, Interaction, Secret, SecretField, SecretFieldState, SecretKey, Tree, UiEvent,
-    FOCUS_WIDTH,
+    focus_ring, Interaction, Key, Secret, SecretField, SecretFieldState, SecretKey, Tree, UiEvent,
+    View, FOCUS_WIDTH,
 };
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId, OutputInfo,
@@ -64,12 +64,12 @@ use crate::providers::Reaper;
 /// compositor never configures would wait for the idle cap.
 pub const MAP_TIMEOUT: Duration = Duration::from_secs(2);
 
-const XKB_KEY_TAB: u32 = 0xff09;
-const XKB_KEY_ISO_LEFT_TAB: u32 = 0xfe20;
-const XKB_KEY_RETURN: u32 = 0xff0d;
-const XKB_KEY_KP_ENTER: u32 = 0xff8d;
-const XKB_KEY_ESCAPE: u32 = 0xff1b;
-const XKB_KEY_SPACE: u32 = 0x20;
+pub(crate) const XKB_KEY_TAB: u32 = 0xff09;
+pub(crate) const XKB_KEY_ISO_LEFT_TAB: u32 = 0xfe20;
+pub(crate) const XKB_KEY_RETURN: u32 = 0xff0d;
+pub(crate) const XKB_KEY_KP_ENTER: u32 = 0xff8d;
+pub(crate) const XKB_KEY_ESCAPE: u32 = 0xff1b;
+pub(crate) const XKB_KEY_SPACE: u32 = 0x20;
 
 /// What the loop knows at the moment of a call that may map a prompt.
 #[derive(Clone, Copy, Debug)]
@@ -91,25 +91,26 @@ pub struct InputOutcome {
     pub settle: bool,
 }
 
-struct Known {
-    id: OutputId,
-    name: String,
+/// An output a prompt can go on.
+pub(crate) struct Known {
+    pub(crate) id: OutputId,
+    pub(crate) name: String,
 }
 
-/// One surface of the prompt.
-struct Surf {
-    id: SurfaceId,
-    output: OutputId,
-    tree: Tree,
-    input: Interaction,
-    size: (f32, f32),
+/// One surface of a prompt (polkit's or the keyring's).
+pub(crate) struct Surf {
+    pub(crate) id: SurfaceId,
+    pub(crate) output: OutputId,
+    pub(crate) tree: Tree,
+    pub(crate) input: Interaction,
+    pub(crate) size: (f32, f32),
     /// The view must be built again before the next layout.
-    stale: bool,
-    theme: Theme,
+    pub(crate) stale: bool,
+    pub(crate) theme: Theme,
 }
 
 impl Surf {
-    fn new(id: SurfaceId, output: OutputId, theme: &Theme, reduced: bool) -> Surf {
+    pub(crate) fn new(id: SurfaceId, output: OutputId, theme: &Theme, reduced: bool) -> Surf {
         Surf {
             id,
             output,
@@ -118,6 +119,77 @@ impl Surf {
             size: (0.0, 0.0),
             stale: true,
             theme: theme.clone(),
+        }
+    }
+
+    /// Whether the surface needs a new view for `size` and `theme`.
+    pub(crate) fn needs_view(&self, size: (f32, f32), theme: &Theme) -> bool {
+        self.stale || self.size != size || &self.theme != theme
+    }
+
+    /// Brings the tree to `theme`, applies `view` when one was built, and lays
+    /// it out at `size`. `who` names the prompt in the fault log.
+    pub(crate) fn refresh(
+        &mut self,
+        view: Option<View>,
+        size: (f32, f32),
+        theme: &Theme,
+        reduced: bool,
+        now: Instant,
+        measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
+        who: &str,
+    ) {
+        self.tree.set_reduced_motion(reduced);
+        if &self.theme != theme {
+            self.theme = theme.clone();
+            self.tree.set_theme(theme);
+        }
+        if let Some(view) = view {
+            self.size = size;
+            self.tree.apply(view, now);
+            self.stale = false;
+        }
+        self.tree.layout_measured(size, measure);
+        if let Some(fault) = self.tree.take_fault() {
+            tracing::warn!(%fault, "{who}: layout fault");
+        }
+    }
+
+    /// Paints the surface: the tree, the focus ring on `ring` (the focused
+    /// node's key and the ring's radius) and, for the card (`card` is its
+    /// key), the blur behind its silhouette. The whole surface takes the
+    /// pointer: nothing under the dim is reachable, and a click outside the
+    /// card does nothing.
+    pub(crate) fn paint(
+        &mut self,
+        cx: &mut FrameCx<'_>,
+        painter: &mut Painter,
+        theme: &Theme,
+        ring: Option<(Key, f32)>,
+        card: Option<Key>,
+        wake: Option<Duration>,
+    ) {
+        let now = cx.now;
+        painter.begin(cx.size, cx.scale as f32, cx.blur_available);
+        self.tree.paint(painter, now);
+        if let Some((key, radius)) = ring {
+            if let Some(node) = self.tree.node_by_key(key) {
+                let (rect, radius) = focus_ring(self.tree.rect(node), radius);
+                painter.stroke_rounded(rect, radius, FOCUS_WIDTH, theme.color(Role::FocusRing));
+            }
+        }
+        painter.end();
+        let blur = card
+            .and_then(|key| self.tree.node_by_key(key))
+            .map(|node| silhouette_slices(self.tree.rect(node), theme.radius_lg, SILHOUETTE_STEP))
+            .unwrap_or_default();
+        cx.ctl.set_blur_region(&blur);
+        cx.ctl.set_input_region(&[Rect::whole(cx.size)]);
+        if self.tree.is_animating(now) {
+            cx.ctl.request_redraw();
+        }
+        if let Some(wait) = wake {
+            cx.ctl.redraw_after(wait);
         }
     }
 }
@@ -198,21 +270,26 @@ impl Active {
 
 /// Whether a key's serial is newer than the enter's (wrapping): a key that is
 /// not began before the keyboard came to this card.
-fn newer(key: u32, enter: u32) -> bool {
+pub(crate) fn newer(key: u32, enter: u32) -> bool {
     key.wrapping_sub(enter) as i32 > 0
 }
 
 /// Drops an event that may carry typed text, wiping the text: the discarded
 /// key goes through the toolkit's field, which zeroes what it consumes.
-fn discard(ev: InputEvent) {
+pub(crate) fn discard(ev: InputEvent) {
     let mut scratch = Secret::new();
     let _ = SecretField::new().handle(&mut scratch, ev);
 }
 
-fn layer(output: OutputId, keyboard: KeyboardInteractivity) -> LayerSpec {
+/// A prompt's whole-output overlay on `output` in `namespace`.
+pub(crate) fn layer(
+    namespace: &'static str,
+    output: OutputId,
+    keyboard: KeyboardInteractivity,
+) -> LayerSpec {
     LayerSpec {
         output,
-        namespace: NAMESPACE,
+        namespace,
         layer: Layer::Overlay,
         anchor: Anchoring::Fill,
         size: (0, 0),
@@ -381,7 +458,7 @@ impl PolkitState {
         if active.surfaces.iter().any(|s| s.output == info.id) {
             return;
         }
-        match host.create_surface(layer(info.id, KeyboardInteractivity::None)) {
+        match host.create_surface(layer(NAMESPACE, info.id, KeyboardInteractivity::None)) {
             Ok(id) => active
                 .surfaces
                 .push(Surf::new(id, info.id, &theme, reduced)),
@@ -579,6 +656,16 @@ impl PolkitState {
             return;
         }
         self.retry_at = None;
+        if host.prompt_elsewhere() {
+            // The other prompt's card has the keyboard: a waiting request
+            // looks again a whole regrab gap from now (the gap from the last
+            // end may be long past, and the other card's end settles this
+            // state anyway). Nothing waiting, nothing to look for.
+            if self.agent.waiting() {
+                self.retry_at = Some(ctx.now + REGRAB_GAP);
+            }
+            return;
+        }
         loop {
             match self.agent.promote(ctx.now) {
                 Promotion::Idle => return,
@@ -618,17 +705,18 @@ impl PolkitState {
         // The launcher and an open Island page go first: two exclusive
         // overlays leave the choice to the compositor and starve the proof.
         host.close_keyboard_surfaces();
-        let card = match host.create_surface(layer(target, KeyboardInteractivity::Exclusive)) {
-            Ok(card) => card,
-            Err(err) => {
-                tracing::warn!(%err, "polkit: the card has no surface");
-                self.end_unshown(id, Ending::PromptUnavailable, now);
-                return false;
-            }
-        };
+        let card =
+            match host.create_surface(layer(NAMESPACE, target, KeyboardInteractivity::Exclusive)) {
+                Ok(card) => card,
+                Err(err) => {
+                    tracing::warn!(%err, "polkit: the card has no surface");
+                    self.end_unshown(id, Ending::PromptUnavailable, now);
+                    return false;
+                }
+            };
         let mut surfaces = vec![Surf::new(card, target, &self.theme, self.reduced)];
         for known in self.outputs.iter().filter(|known| known.id != target) {
-            match host.create_surface(layer(known.id, KeyboardInteractivity::None)) {
+            match host.create_surface(layer(NAMESPACE, known.id, KeyboardInteractivity::None)) {
                 Ok(dim) => surfaces.push(Surf::new(dim, known.id, &self.theme, self.reduced)),
                 Err(err) => {
                     tracing::warn!(output = known.id.0, %err, "polkit: no dim on this output");
@@ -943,10 +1031,7 @@ impl PolkitState {
         let Some(index) = active.surfaces.iter().position(|s| s.id == surface) else {
             return false;
         };
-        let stale = {
-            let surf = &active.surfaces[index];
-            surf.stale || surf.size != size || &surf.theme != theme
-        };
+        let stale = active.surfaces[index].needs_view(size, theme);
         let view = stale.then(|| {
             if index == 0 {
                 view::card_surface(theme, size, &active.model())
@@ -954,23 +1039,7 @@ impl PolkitState {
                 view::dim(size)
             }
         });
-        let Some(surf) = active.surfaces.get_mut(index) else {
-            return false;
-        };
-        surf.tree.set_reduced_motion(reduced);
-        if &surf.theme != theme {
-            surf.theme = theme.clone();
-            surf.tree.set_theme(theme);
-        }
-        if let Some(view) = view {
-            surf.size = size;
-            surf.tree.apply(view, now);
-            surf.stale = false;
-        }
-        surf.tree.layout_measured(size, measure);
-        if let Some(fault) = surf.tree.take_fault() {
-            tracing::warn!(%fault, "polkit: layout fault");
-        }
+        active.surfaces[index].refresh(view, size, theme, reduced, now, measure, "polkit");
         true
     }
 
@@ -1002,39 +1071,21 @@ impl PolkitState {
             return true;
         };
         let is_card = card_id == Some(surf.id);
-        painter.begin(cx.size, dpr, cx.blur_available);
-        surf.tree.paint(painter, now);
-        if is_card && has_keyboard {
-            if let Some(node) = surf.tree.node_by_key(view::focus_key(focus)) {
-                let radius = match focus {
-                    Focus::Field => theme.top_bar / 2.0,
-                    Focus::Authenticate | Focus::Cancel => theme.radius_button,
-                };
-                let (rect, radius) = focus_ring(surf.tree.rect(node), radius);
-                painter.stroke_rounded(rect, radius, FOCUS_WIDTH, theme.color(Role::FocusRing));
-            }
-        }
-        painter.end();
-        let blur = if is_card {
-            surf.tree
-                .node_by_key(view::card_key())
-                .map(|node| {
-                    silhouette_slices(surf.tree.rect(node), theme.radius_lg, SILHOUETTE_STEP)
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        cx.ctl.set_blur_region(&blur);
-        // The whole surface takes the pointer: nothing under the dim is
-        // reachable, and a click outside the card does nothing.
-        cx.ctl.set_input_region(&[Rect::whole(cx.size)]);
-        if surf.tree.is_animating(now) {
-            cx.ctl.request_redraw();
-        }
-        if let Some(wait) = wake {
-            cx.ctl.redraw_after(wait);
-        }
+        let ring = (is_card && has_keyboard).then(|| {
+            let radius = match focus {
+                Focus::Field => theme.top_bar / 2.0,
+                Focus::Authenticate | Focus::Cancel => theme.radius_button,
+            };
+            (view::focus_key(focus), radius)
+        });
+        surf.paint(
+            cx,
+            painter,
+            &theme,
+            ring,
+            is_card.then(view::card_key),
+            wake,
+        );
         true
     }
 

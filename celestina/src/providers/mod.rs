@@ -8,6 +8,7 @@ pub mod brightness;
 pub mod desktop;
 pub mod duty;
 pub mod keybinds;
+pub mod keyring;
 pub mod magnetita;
 pub mod melibea;
 pub mod niri;
