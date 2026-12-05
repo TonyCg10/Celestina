@@ -27,6 +27,7 @@ fn notice(id: u32, buttons: &[&str]) -> Notification {
         read: false,
         origin: celestina_shell::notifications::Origin::Bus,
         busy: false,
+        icon_role: None,
     }
 }
 

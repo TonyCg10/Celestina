@@ -63,6 +63,8 @@
 //!   back.
 //! - [`updates`] — the pending package updates read from `checkupdates` and
 //!   `paru -Qua` text, and when the next check is due.
+//! - [`unresponsive`] — the notice for windows that stop answering, one per
+//!   process, and the judge of which process the shell may end.
 
 #![forbid(unsafe_code)]
 
@@ -95,6 +97,7 @@ pub mod session_restore;
 pub mod settings;
 pub mod storage;
 pub mod thumbnail;
+pub mod unresponsive;
 pub mod updates;
 pub mod veil;
 pub mod wallpaper;

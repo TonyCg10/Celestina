@@ -3387,3 +3387,24 @@ None has been run and none is closed by an agent.
   is mounted or announced
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-045 — An unresponsive window is announced and can be forced closed
+
+- **Status:** pending
+- **Related implementation:** CEL-I-045 (the niri provider keeps each
+  window's pid and Melibea's `is_unresponsive` flag; a persistent notice
+  with wait and force close; force close through a pidfd after the guards)
+- **Requires:** Melibea U11 installed (the author's word; from the next
+  login) and the deployed shell after the landing
+- **Procedure:** (1) Open a `kitty`; from another terminal run
+  `kill -STOP <its pid>`, focus it and wait about 8 s. (2) Press
+  `"Esperar"`, then `kill -CONT` and `kill -STOP` again. (3) Press
+  `"Forzar cierre"`. (4) Repeat with a window whose process answers again
+  (`kill -CONT` while the notice is up)
+- **Pass condition:** (1) the notice appears with the look of the approved
+  preview (hourglass, red force button). (2) it goes, and comes back only
+  after the second stop. (3) the spinner shows and the window closes within
+  about 4 s (a stopped process ignores `SIGTERM` until `SIGKILL`). (4) the
+  notice goes away by itself
+- **Result:** not run
+- **Evidence:** none

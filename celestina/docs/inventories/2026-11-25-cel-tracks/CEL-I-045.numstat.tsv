@@ -1,0 +1,59 @@
+# CEL-I-045 exact change inventory
+
+Base revision	5aec599364cb790ac388ba48bf6fb041d76f7ad5
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/notifications.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/unresponsive.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-04-cel-i-045-unresponsive-notice.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-045.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/smoke/notify.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/tests/notice_card.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/notifications/banners.rs
+Pathspec	celestina/src/notifications/mod.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	celestina/src/providers/niri_unresponsive.rs
+Pathspec	celestina/src/unresponsive/kill.rs
+Pathspec	celestina/src/unresponsive/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	72b1299795b7bd501c9d724b0a807976eec8e1904718b979b445028d10001777	celestina-rs/crates/celestina-shell/src/lib.rs
+35	0	3c2ca5c4e3bb59a6c076a1349e99781d38ba23ae0a0cc3aac8c2e89ba4dc4ef8	celestina-rs/crates/celestina-shell/src/notifications.rs
+733	0	6f92b267ef97e690a966e5a7b5524a34a832ee5ebd43f326fe5cda09ee5cef56	celestina-rs/crates/celestina-shell/src/unresponsive.rs
+1	1	0333714ee64d3f314b3588f20384c7bf388813a53ebdaeeecd64d1cc8b15356d	celestina/Cargo.lock
+1	1	ec0ee2cfdf4655a23265eee03bc4a4a0d257ea42a4e6d027ae32d412aa450ceb	celestina/Cargo.toml
+6	0	0b226ecb7abf53dae0a909a4a2a706ac9f16fc80fe4a095d855d627cdb1785b7	celestina/README.md
+21	0	00d48b28e8f0f8d7b36cb8c1932619b4fc1893daa83600d3cbe79b66aafae7a4	celestina/VALIDATION.md
+46	0	877488862cffacb47b0c9eabf884553922c1b6e284d6b2d42b3e018e0dffb59e	celestina/docs/evidence/2026-12-04-cel-i-045-unresponsive-notice.md
+59	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-045.numstat.tsv
+1	0	26cc8c3521a43428a23578aabf60a3dd62820a5b945401523b814f093558826d	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	1	ff0db15c7ceabb28b8d6626dedaeb4ec6ef9b66de6d3ae26095bdb7b1bb52d75	celestina/scripts/smoke/notify.sh
+44	1	ac8dd4bdfa6b146a86f124f32fc7b9b4293da14203ec3e0c936e2e5ea93da8b5	celestina/src/app.rs
+51	0	727d009306b6179cadb41c2c549a53a8ca2e03736e5d6be363af91ff8ce76f5d	celestina/src/copy.rs
+1	0	7079d030bb5c9bee85e116a329adadb1800b80a2cd004e9139adc5c987e3f829	celestina/src/island/tests/notice_card.rs
+1	0	c2ba64f58214cc701ad8609409650a1ce101d008d8414731dc92e814f04897e1	celestina/src/island/tests/tray_page_card.rs
+1	0	efe1ab502f9ea59763e77b30262df73a8bc9297ead12ce0a8bb74a1eabd1ed59	celestina/src/lib.rs
+15	1	4f6e6faa0a0d0579f556601d340b159b3c43c5e6cfaa4b554c4c4957fc2e33a6	celestina/src/main.rs
+6	0	e01eff3ab87c4657064a6650f539241aea96867d7ff589d7a9eae002bf87aaa2	celestina/src/message.rs
+60	3	fa11237f293ae41af2d50f4150bd702c9d49839ce83e41e8dcd2fc5a37154678	celestina/src/notifications/banners.rs
+2	0	6a264310f093de9a185c209fd98c3b5ba3a2998871524651b0ea2e6502dc143e	celestina/src/notifications/mod.rs
+1	0	fa87a7ef840a823463bee3f8353feee4000734f2a23c54ed1c4e03ca9db8ef32	celestina/src/providers/mod.rs
+223	18	116f676304fb1a5b06b3fe181dfc2dbdd6ab233c6d2d78186f611b2998795afe	celestina/src/providers/niri.rs
+205	0	48e93a90f5a8082892a20e4909b2dae3b31afa27d4c7eb044d53ded4e7af1455	celestina/src/providers/niri_unresponsive.rs
+411	0	a420eb1e46433b8ca6d7952c1bec22913f6af459ecbb728f15fd6aed1172f4bf	celestina/src/unresponsive/kill.rs
+515	0	ef23886cb614019082cdf5413b7bba67cd776625ba6ccacb2766c08af49b6ac7	celestina/src/unresponsive/mod.rs
+1	0	dc8479e11f468ec7a5c52b49565237ca67bea5651f3d14e07bddb792c8438105	docs/version-history.tsv

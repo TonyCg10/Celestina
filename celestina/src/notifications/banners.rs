@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use celestina_paint::{
     silhouette_slices, IconKey, Painter, Rect, Role, Theme, Weight, LINE_HEIGHT,
 };
-use celestina_shell::notifications::{ActionStyle, Image, Notification};
+use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
 use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View, ViewKind, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId,
@@ -310,6 +310,26 @@ pub(crate) fn icon_of(image: Option<&Image>) -> (IconKey, Option<Role>) {
     }
 }
 
+/// The suite's own icons a shell notice may name: the painter resolves them
+/// from `celestina-style/icons`, where a theme lookup would find nothing.
+const SHELL_ICONS: [&str; 1] = ["hourglass"];
+
+/// The icon of `n`: [`icon_of`], except that a shell notice naming one of
+/// [`SHELL_ICONS`] draws it as a semantic icon in its role's colour.
+fn notice_icon(n: &Notification) -> (IconKey, Option<Role>) {
+    if let (Origin::Shell(_), Some(Image::Name(name))) = (n.origin, &n.image) {
+        if let Some(icon) = SHELL_ICONS.iter().find(|icon| **icon == name) {
+            let tint = match n.icon_role {
+                Some(IconRole::Warning) => Role::Warning,
+                Some(IconRole::Danger) => Role::Danger,
+                None => Role::TextLo,
+            };
+            return (IconKey::Semantic(icon), Some(tint));
+        }
+    }
+    icon_of(n.image.as_ref())
+}
+
 /// The cards of `shown`, one under the other at their own places (the
 /// painter moves each to where its face or sheet is).
 fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32) -> View {
@@ -403,7 +423,7 @@ fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32) -> View {
     let id = u64::from(n.id);
     let text_w = shape.width - 2.0 * shape.pad.0 - ICON_SIZE - theme.spacing.md;
     let summary_w = text_w - DISMISS_SIZE - theme.spacing.sm;
-    let (icon_key, tint) = icon_of(n.image.as_ref());
+    let (icon_key, tint) = notice_icon(n);
     let icon = View::new(
         Key::indexed("banner-icon", id),
         ViewKind::Icon {
@@ -1177,7 +1197,7 @@ fn paint_card(
 mod tests {
     use celestina_paint::TextStyle;
     use celestina_shell::notifications::{
-        ActionStyle, CloseReason, Incoming, Notifications, Urgency,
+        ActionStyle, CloseReason, Incoming, NoticeSource, Notifications, ShellOrigin, Urgency,
     };
     use std::time::Duration;
 
@@ -2080,6 +2100,43 @@ mod tests {
         let b = view_find(&card, action_key(n.id, 0)).expect("button");
         assert_eq!(fill_of(b), Some(Role::ControlFill));
         assert_eq!(ink_of(b), Some(Role::TextHi));
+    }
+
+    #[test]
+    fn a_shell_notice_icon_is_drawn_in_its_role() {
+        let shell = |role| Notification {
+            image: Some(Image::Name("hourglass".to_owned())),
+            origin: Origin::Shell(ShellOrigin {
+                source: NoticeSource::Unresponsive,
+                slot: 1,
+            }),
+            icon_role: role,
+            ..one(&[])
+        };
+        for (role, tint) in [
+            (Some(IconRole::Warning), Role::Warning),
+            (Some(IconRole::Danger), Role::Danger),
+            (None, Role::TextLo),
+        ] {
+            let n = shell(role);
+            let key = Key::indexed("banner-icon", u64::from(n.id));
+            for tree in [island_card(&n), page_card(&Theme::dark(), &n, 400.0, 0.0)] {
+                let icon = view_find(&tree, key).expect("icon");
+                assert!(matches!(
+                    &icon.kind,
+                    ViewKind::Icon { key: IconKey::Semantic("hourglass"), tint: Some(t), .. }
+                        if *t == tint
+                ));
+            }
+        }
+        let bus = Notification {
+            origin: Origin::Bus,
+            ..shell(None)
+        };
+        assert_eq!(
+            notice_icon(&bus),
+            (IconKey::Theme("hourglass".to_owned()), None)
+        );
     }
 
     #[test]

@@ -246,4 +246,10 @@ pub enum Message {
     SyncCatchers,
     /// A press on this catcher: the Island it serves closes what it shows.
     CatcherPress(SurfaceId),
+    /// The force-close worker ended, refused or failed to end the process of
+    /// the unresponsive notice `key` (CEL-I-045).
+    ForceClosed {
+        key: celestina_shell::unresponsive::HungKey,
+        outcome: celestina_shell::unresponsive::ForceOutcome,
+    },
 }

@@ -42,6 +42,7 @@ pub mod storage;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tray;
+pub mod unresponsive;
 pub mod wallpaper;
 
 /// `err` and its sources, outermost first, joined by `: `: how the shell

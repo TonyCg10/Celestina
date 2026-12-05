@@ -147,6 +147,15 @@ pub enum NoticeSource {
     Polkit,
     /// Removable storage (CEL-I-044): one notice per drive.
     Storage,
+    /// A window that stopped answering the compositor (CEL-I-045).
+    Unresponsive,
+}
+
+/// The tone of a shell notice's icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconRole {
+    Warning,
+    Danger,
 }
 
 /// The identity of a shell notice: its producer and a slot that tells two
@@ -208,6 +217,8 @@ pub struct Incoming {
     pub danger: Option<String>,
     /// A spinner replaces the buttons; honoured only for a `Shell` origin.
     pub busy: bool,
+    /// The tone the icon is drawn in; honoured only for a `Shell` origin.
+    pub icon_role: Option<IconRole>,
 }
 
 /// One notification as this server holds it: bounded, identified, and with its
@@ -231,6 +242,8 @@ pub struct Notification {
     /// Whether a spinner stands in for the buttons. Always false for a bus
     /// notice.
     pub busy: bool,
+    /// The tone of the icon. Always `None` for a bus notice.
+    pub icon_role: Option<IconRole>,
 }
 
 impl Notification {
@@ -452,6 +465,7 @@ impl Notifications {
             read: false,
             origin: incoming.origin,
             busy: incoming.busy && shell,
+            icon_role: incoming.icon_role.filter(|_| shell),
         };
 
         match replaced {
@@ -752,6 +766,27 @@ mod tests {
         let styles: Vec<ActionStyle> = entry.actions.iter().map(|a| a.style).collect();
         assert_eq!(styles, vec![ActionStyle::Neutral, ActionStyle::Danger]);
         assert!(entry.busy);
+    }
+
+    #[test]
+    fn a_shell_notice_icon_takes_its_role() {
+        let mut server = Notifications::new();
+        let mut shell = shell_incoming("hung", 1);
+        shell.icon_role = Some(IconRole::Warning);
+        server.post(&shell, 0);
+        assert_eq!(server.live()[0].icon_role, Some(IconRole::Warning));
+        shell.icon_role = Some(IconRole::Danger);
+        server.post(&shell, 10);
+        assert_eq!(server.live()[0].icon_role, Some(IconRole::Danger));
+    }
+
+    #[test]
+    fn a_bus_notice_icon_has_no_role() {
+        let mut server = Notifications::new();
+        let mut bus = incoming("bus");
+        bus.icon_role = Some(IconRole::Danger);
+        server.post(&bus, 0);
+        assert_eq!(server.live()[0].icon_role, None);
     }
 
     #[test]

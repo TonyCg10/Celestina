@@ -177,6 +177,12 @@ in [the handover note](docs/handover.md).
   name the shell waits for it. With the duty off, or the shell gone, D-Bus
   starts `gcr-prompter` as before. The live check is `VAL-CEL-I-047` in
   [VALIDATION.md](VALIDATION.md).
+- A window that stops answering the compositor (Melibea's `is_unresponsive`
+  flag; a stock niri never sends it, so nothing shows) gets one persistent
+  notice for its process, with `"Esperar"` and `"Forzar cierre"`. Forcing sends
+  `SIGTERM`, waits 3 s and sends `SIGKILL` through a pidfd, and refuses a pid
+  that is not the user's own or is PID 1, the shell, its parent, the
+  compositor or the leader of the shell's own session.
 - Surfaces take no keyboard at rest
   ([ADR 0007](docs/decisions/0007-focus-policy.md)); well-known bus names are
   claimed only when free, so the shell runs beside Noctalia

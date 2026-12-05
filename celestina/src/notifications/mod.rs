@@ -250,6 +250,7 @@ mod tests {
             read: false,
             origin: celestina_shell::notifications::Origin::Bus,
             busy: false,
+            icon_role: None,
         };
         let unread = NotificationsSnapshot {
             live: vec![notification.clone()],
@@ -292,6 +293,7 @@ mod tests {
             read: false,
             origin: celestina_shell::notifications::Origin::Bus,
             busy: false,
+            icon_role: None,
         };
         let unread = NotificationsSnapshot {
             history: vec![notification],

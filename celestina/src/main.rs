@@ -174,6 +174,7 @@ fn shell(cfg: Config) -> ExitCode {
     let storage = Rc::new(OnceCell::new());
     let media = Rc::new(OnceCell::new());
     let session_restore = Rc::new(OnceCell::new());
+    let closer: celestina::unresponsive::CloserSlot = Rc::new(OnceCell::new());
     let settings_read = settings.current().clone();
     let settings_protected = settings.is_protected();
     let restore_on = providers::session_restore::enabled_by(&settings);
@@ -203,7 +204,8 @@ fn shell(cfg: Config) -> ExitCode {
     .with_media(Rc::clone(&media))
     .with_session_restore(Rc::clone(&session_restore))
     .with_polkit(Rc::clone(&polkit))
-    .with_keyring(Rc::clone(&keyring));
+    .with_keyring(Rc::clone(&keyring))
+    .with_force_closer(Rc::clone(&closer));
     let mut workers: Vec<Worker> = Vec::new();
     let mut indexer = None;
     let mut follower = None;
@@ -218,6 +220,18 @@ fn shell(cfg: Config) -> ExitCode {
                 std::process::exit(0);
             }
             Err(err) => tracing::warn!("no command surface: {}", error_chain(&err)),
+        }
+        // The force-close worker: the notice of a hung window asks it to end
+        // that window's process. Without it a force answers "could not close".
+        match celestina::unresponsive::ForceCloser::spawn(&shutdown, sender.clone()) {
+            Ok((forcer, worker)) => {
+                // The slot is empty: `setup` runs once.
+                let _ = closer.set(Box::new(move |key, pid| forcer.request(key, pid)));
+                workers.push(worker);
+            }
+            Err(err) => {
+                tracing::warn!(%err, "no force-close worker; a hung window cannot be forced")
+            }
         }
         let mut compositor = None;
         match providers::niri::spawn(sender.clone(), &shutdown) {

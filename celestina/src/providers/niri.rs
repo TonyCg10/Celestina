@@ -21,7 +21,11 @@
 //!   published at once as [`StreamNews::Move`], [`StreamNews::Shelf`] or
 //!   [`StreamNews::Mode`], none coalesced nor logged.
 //!   Any other unknown variant, a malformed line of those three included, is logged
-//!   once per name and skipped, and the stream continues. A line that is
+//!   once per name and skipped, and the stream continues. The fork's
+//!   `is_unresponsive` field of a window, which niri-ipc 26.4.0 drops, is read
+//!   from the raw `WindowsChanged` and `WindowOpenedOrChanged` lines
+//!   ([`parse_unresponsive`]), as the fork's other fields are, and marked on
+//!   the model after [`reduce`]. A line that is
 //!   complete JSON but does not decode is logged once per name and skipped
 //!   too. Only a closed connection (which is also what a truncated line
 //!   means) or a failure to connect ends the session; the worker then
@@ -52,7 +56,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use celestina_core::desktop_entry::{self, DesktopEntry};
+use celestina_core::desktop_entry::{self, DesktopEntry, Locale};
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
 use celestina_shell::coalesce::Coalescer;
 use celestina_shell::melibea::BubbleAnchor;
@@ -68,6 +72,7 @@ use crate::message::Message;
 use crate::providers::niri_mode::parse_mode_event;
 use crate::providers::niri_move::{parse_move_event, MoveEvent};
 use crate::providers::niri_shelf::{parse_shelf_event, ShelfEvent};
+use crate::providers::niri_unresponsive::{mark_unresponsive, parse_unresponsive, FlagUpdate};
 use crate::providers::Worker;
 
 /// How many focus requests may wait for the request worker. A person cannot
@@ -129,6 +134,17 @@ pub struct Window {
     pub column: Option<u16>,
     /// The 1-based tile index within its column; `None` for a floating window.
     pub row: Option<u16>,
+    /// The process id of the window's client as niri reports it; `None` when
+    /// niri has none or it is 0 or 1, which no client has.
+    pub pid: Option<i32>,
+    /// The localized `Name` of the window's `.desktop` entry (see
+    /// [`AppIcons`]); `None` out of [`reduce`] and for an application without
+    /// an entry.
+    pub app_name: Option<String>,
+    /// Whether Melibea reports the window's client as not answering its
+    /// pings; `false` out of [`reduce`] (see [`mark_unresponsive`]) and on a
+    /// stock niri.
+    pub is_unresponsive: bool,
 }
 
 /// Rounds a compositor pixel value to whole pixels, saturating at the `i32`
@@ -161,30 +177,39 @@ pub struct NiriModel {
 /// windows ask again.
 pub const MAX_ICON_CACHE: usize = 512;
 
-/// The application id → icon name lookup of the Activity page's rows: the
-/// `Icon` of the `.desktop` entry whose id is the window's `app_id`, found
-/// through [`celestina_core::desktop_entry::find`] in the XDG application
+/// The application id → icon name and name lookup of the Activity page's
+/// rows and the unresponsive notice: the `Icon` and the localized `Name` of
+/// the `.desktop` entry whose id is the window's `app_id`, found through
+/// [`celestina_core::desktop_entry::find`] in the XDG application
 /// directories. Each id is read at most once while remembered (a miss too),
 /// and the stream worker owns it, so the UI thread only ever reads
-/// [`Window::icon`]: it never touches the filesystem.
+/// [`Window::icon`] and [`Window::app_name`]: it never touches the
+/// filesystem.
 #[derive(Debug)]
 pub struct AppIcons {
     dirs: Vec<PathBuf>,
-    cache: HashMap<String, Option<String>>,
+    locale: Option<Locale>,
+    cache: HashMap<String, (Option<String>, Option<String>)>,
 }
 
 impl AppIcons {
-    /// A lookup over the session's XDG application directories.
+    /// A lookup over the session's XDG application directories, naming
+    /// applications in the session's locale.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_dirs(desktop_entry::application_search_dirs())
+        Self {
+            locale: Locale::from_env(),
+            ..Self::with_dirs(desktop_entry::application_search_dirs())
+        }
     }
 
-    /// A lookup over `dirs`, most specific first.
+    /// A lookup over `dirs`, most specific first, naming applications by the
+    /// entries' unlocalized `Name`.
     #[must_use]
     pub fn with_dirs(dirs: Vec<PathBuf>) -> Self {
         Self {
             dirs,
+            locale: None,
             cache: HashMap::new(),
         }
     }
@@ -192,6 +217,16 @@ impl AppIcons {
     /// The `Icon=` value for `app_id`, a theme name or an absolute path, or
     /// `None` when no entry names one.
     pub fn icon_name(&mut self, app_id: &str) -> Option<String> {
+        self.known(app_id).0
+    }
+
+    /// The entry's `Name` for `app_id` in the lookup's locale, or `None` when
+    /// no entry names one.
+    pub fn app_name(&mut self, app_id: &str) -> Option<String> {
+        self.known(app_id).1
+    }
+
+    fn known(&mut self, app_id: &str) -> (Option<String>, Option<String>) {
         if let Some(known) = self.cache.get(app_id) {
             return known.clone();
         }
@@ -203,18 +238,29 @@ impl AppIcons {
         found
     }
 
-    fn lookup(&self, app_id: &str) -> Option<String> {
-        let entry = app_entry(&self.dirs, app_id)?;
-        (!entry.icon.is_empty()).then_some(entry.icon)
+    fn lookup(&self, app_id: &str) -> (Option<String>, Option<String>) {
+        let Some(entry) = app_entry(&self.dirs, app_id) else {
+            return (None, None);
+        };
+        let name = self
+            .locale
+            .as_ref()
+            .and_then(|locale| entry.localized_name(locale))
+            .unwrap_or(&entry.name);
+        let name = (!name.is_empty()).then(|| bounded(name, MAX_TEXT_UNITS));
+        ((!entry.icon.is_empty()).then_some(entry.icon), name)
     }
 
-    /// Sets the icon of every window of `model` that has an `app_id`.
+    /// Sets the icon and the name of every window of `model` that has an
+    /// `app_id`.
     pub fn fill(&mut self, model: &mut NiriModel) {
         for window in &mut model.windows {
-            window.icon = window
+            let (icon, name) = window
                 .app_id
                 .as_deref()
-                .and_then(|app_id| self.icon_name(app_id));
+                .map_or((None, None), |app_id| self.known(app_id));
+            window.icon = icon;
+            window.app_name = name;
         }
     }
 }
@@ -580,6 +626,9 @@ pub fn reduce(state: &EventStreamState) -> NiriModel {
                 .layout
                 .pos_in_scrolling_layout
                 .and_then(|(_, row)| u16::try_from(row).ok()),
+            pid: window.pid.filter(|pid| *pid > 1),
+            app_name: None,
+            is_unresponsive: false,
         })
         .collect();
     windows.sort_by(|a, b| a.workspace_id.cmp(&b.workspace_id).then(a.id.cmp(&b.id)));
@@ -992,11 +1041,11 @@ fn session(
     let mut windows_known = false;
     let mut last: Option<NiriModel> = None;
     let mut icons = AppIcons::new();
+    let mut unresponsive: HashSet<u64> = HashSet::new();
     loop {
         let owed = dirty && windows_known;
         if owed && coalescer.due(millis_since(start)) {
-            let mut model = reduce(&state);
-            icons.fill(&mut model);
+            let model = published_model(&state, &mut icons, &mut unresponsive);
             if last.as_ref() != Some(&model) {
                 if !publish(StreamNews::Model(model.clone())) {
                     return Ok(Ended::RuntimeGone);
@@ -1031,6 +1080,20 @@ fn session(
             Ok(Some(event)) => {
                 check_applicable(&state, &event)?;
                 let window_list = matches!(event, Event::WindowsChanged { .. });
+                match parse_unresponsive(text) {
+                    Some(FlagUpdate::All(ids)) => unresponsive = ids.into_iter().collect(),
+                    Some(FlagUpdate::One {
+                        id,
+                        unresponsive: hung,
+                    }) => {
+                        if hung {
+                            unresponsive.insert(id);
+                        } else {
+                            unresponsive.remove(&id);
+                        }
+                    }
+                    None => {}
+                }
                 if state.apply(event).is_none() {
                     windows_known |= window_list;
                     dirty = true;
@@ -1073,6 +1136,22 @@ fn session(
             }
         }
     }
+}
+
+/// The model the stream state publishes: reduced, with each window's icon
+/// and name, and flagged as Melibea last said. `unresponsive` keeps only the
+/// ids of windows still in `state`, so a closed window's flag does not
+/// outlive it.
+fn published_model(
+    state: &EventStreamState,
+    icons: &mut AppIcons,
+    unresponsive: &mut HashSet<u64>,
+) -> NiriModel {
+    let mut model = reduce(state);
+    icons.fill(&mut model);
+    unresponsive.retain(|id| state.windows.windows.contains_key(id));
+    mark_unresponsive(&mut model, unresponsive);
+    model
 }
 
 /// Appends one whole line to `line`, reading in [`POLL`] slices so the
@@ -1867,6 +1946,11 @@ mod tests {
                     .write_all(b"{\"Ok\":\"Handled\"}\n")
                     .expect("the reply is written");
                 for line in lines {
+                    if line.is_empty() {
+                        // A pause past the coalescing interval, so the
+                        // lines on either side publish apart.
+                        thread::sleep(Duration::from_millis(300));
+                    }
                     stream
                         .write_all(line.as_bytes())
                         .expect("a line is written");
@@ -2566,6 +2650,127 @@ mod tests {
             icons.icon_name(&format!("app{n}"));
         }
         assert!(icons.cache.len() <= MAX_ICON_CACHE);
+    }
+
+    #[test]
+    fn reduce_keeps_the_pid() {
+        let mut s = state();
+        let with_pid = |id: u64, pid: Option<i32>| {
+            let mut w = window(id, "t", Some(11), false, Some(1));
+            w.pid = pid;
+            w
+        };
+        s.apply(Event::WindowsChanged {
+            windows: vec![
+                with_pid(1, Some(4242)),
+                with_pid(2, Some(1)),
+                with_pid(3, Some(0)),
+                with_pid(4, None),
+            ],
+        });
+        let m = reduce(&s);
+        let pids: Vec<Option<i32>> = m.windows.iter().map(|w| w.pid).collect();
+        assert_eq!(pids, [Some(4242), None, None, None]);
+        assert!(m.windows.iter().all(|w| !w.is_unresponsive));
+    }
+
+    fn changed_line(id: u64, flagged: Option<bool>) -> String {
+        let event = Event::WindowOpenedOrChanged {
+            window: window(id, "editor", Some(1), false, Some(1)),
+        };
+        let mut value = serde_json::to_value(&event).expect("an event encodes");
+        if let Some(flag) = flagged {
+            value["WindowOpenedOrChanged"]["window"]["is_unresponsive"] = flag.into();
+        }
+        format!("{value}\n")
+    }
+
+    #[test]
+    fn session_publishes_a_flag_change_alone() {
+        let (path, server) = fake_niri(
+            "flag",
+            vec![
+                workspaces_line(),
+                changed_line(7, None),
+                String::new(),
+                changed_line(7, Some(true)),
+            ],
+            Duration::from_millis(400),
+        );
+
+        let (ended, models, _) = run_session(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        // Workspaces, then the window, then the flag and nothing else.
+        assert_eq!(models.len(), 3, "{models:?}");
+        assert!(!models[1].windows[0].is_unresponsive);
+        let mut flagged = models[1].clone();
+        flagged.windows[0].is_unresponsive = true;
+        assert_eq!(models[2], flagged, "the flag is the only change");
+    }
+
+    #[test]
+    fn closed_window_drops_its_flag() {
+        let mut s = state();
+        s.apply(Event::WindowsChanged {
+            windows: vec![
+                window(1, "a", Some(11), false, Some(1)),
+                window(2, "b", Some(11), false, Some(2)),
+            ],
+        });
+        let mut icons = AppIcons::with_dirs(Vec::new());
+        let mut flags: HashSet<u64> = HashSet::from([1, 2]);
+        let model = published_model(&s, &mut icons, &mut flags);
+        assert!(model.windows.iter().all(|w| w.is_unresponsive));
+
+        s.apply(Event::WindowClosed { id: 1 });
+        let model = published_model(&s, &mut icons, &mut flags);
+        assert_eq!(flags, HashSet::from([2]));
+        assert_eq!(model.windows.len(), 1);
+        assert!(model.windows[0].is_unresponsive);
+    }
+
+    #[test]
+    fn app_icons_fill_the_localized_name() {
+        let dir = desktop_dir(
+            "names",
+            &[(
+                "firefox.desktop",
+                "[Desktop Entry]\nType=Application\nName=Firefox\nName[es]=Firefox ES\nExec=ff\nIcon=ff\n",
+            )],
+        );
+        let model_for = |icons: &mut AppIcons| {
+            let mut model = NiriModel {
+                windows: vec![
+                    Window {
+                        id: 1,
+                        app_id: Some("firefox".to_owned()),
+                        ..Window::default()
+                    },
+                    Window {
+                        id: 2,
+                        app_id: Some("ghost".to_owned()),
+                        ..Window::default()
+                    },
+                ],
+                ..NiriModel::default()
+            };
+            icons.fill(&mut model);
+            model
+        };
+
+        let mut plain = AppIcons::with_dirs(vec![dir.clone()]);
+        let model = model_for(&mut plain);
+        assert_eq!(model.windows[0].app_name.as_deref(), Some("Firefox"));
+        assert_eq!(model.windows[0].icon.as_deref(), Some("ff"));
+        assert_eq!(model.windows[1].app_name, None);
+
+        let mut spanish = AppIcons::with_dirs(vec![dir]);
+        spanish.locale = Locale::parse("es_ES.UTF-8");
+        let model = model_for(&mut spanish);
+        assert_eq!(model.windows[0].app_name.as_deref(), Some("Firefox ES"));
+        assert_eq!(model.windows[1].app_name, None);
     }
 
     fn with_layout(

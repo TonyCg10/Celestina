@@ -22,7 +22,7 @@ use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_lock_proto::StatusLine;
 use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
-use celestina_shell::notifications::Notification;
+use celestina_shell::notifications::{NoticeSource, Notification};
 use celestina_shell::phone::PhoneState;
 use celestina_shell::session::PowerAction;
 use celestina_shell::settings::{BarLayout, Duties, Duty, Location, Settings};
@@ -929,6 +929,8 @@ pub struct App {
     /// The `keyring` duty (CEL-I-047): nothing while off, the prompter's
     /// worker and the card's state while on.
     keyring: KeyringDuty,
+    /// The notices of windows that stopped answering (CEL-I-045).
+    unresponsive: crate::unresponsive::UnresponsiveNotices,
     /// The session lock's side of the shell, set once the loop runs.
     lock: Rc<OnceCell<LockHandle>>,
     /// The glance workers (system monitor, weather), set once the loop runs.
@@ -1069,6 +1071,7 @@ impl App {
             energy: Rc::new(OnceCell::new()),
             polkit: PolkitDuty::new(Rc::new(OnceCell::new())),
             keyring: KeyringDuty::new(Rc::new(OnceCell::new())),
+            unresponsive: crate::unresponsive::UnresponsiveNotices::new(Rc::new(OnceCell::new())),
             lock: Rc::new(OnceCell::new()),
             glance: Rc::new(OnceCell::new()),
             places: Rc::new(OnceCell::new()),
@@ -1126,6 +1129,14 @@ impl App {
     #[must_use]
     pub fn with_keyring(mut self, launcher: KeyringLauncherSlot) -> App {
         self.keyring = KeyringDuty::new(launcher);
+        self
+    }
+
+    /// Takes the slot the force-close worker's request function is put in
+    /// once the loop runs.
+    #[must_use]
+    pub fn with_force_closer(mut self, closer: crate::unresponsive::CloserSlot) -> App {
+        self.unresponsive = crate::unresponsive::UnresponsiveNotices::new(closer);
         self
     }
 
@@ -4555,8 +4566,30 @@ impl App {
             celestina_shell::notifications::NoticeSource::Storage => {
                 self.storage_notice(event, ctl);
             }
+            NoticeSource::Unresponsive => {
+                let out = self.unresponsive.chosen(&event);
+                self.apply_unresponsive(out);
+            }
             celestina_shell::notifications::NoticeSource::Polkit => {
                 tracing::debug!(?event, "a shell notice event");
+            }
+        }
+    }
+
+    /// Posts and withdraws the unresponsive-window notices; a post the shell
+    /// cannot serve (another program holds the notification name) is logged.
+    fn apply_unresponsive(&mut self, out: Vec<crate::unresponsive::Outgoing>) {
+        for outgoing in out {
+            match outgoing {
+                crate::unresponsive::Outgoing::Raise(incoming) => {
+                    if !self.raise_notice(incoming) {
+                        tracing::warn!("an unresponsive window could not be announced");
+                    }
+                }
+                crate::unresponsive::Outgoing::Close(origin) => {
+                    self.notifications
+                        .send(NotificationsCommand::CloseOwn(origin));
+                }
             }
         }
     }
@@ -5452,6 +5485,10 @@ impl Shell for App {
                     restore.model(&model);
                 }
                 self.model = Some(model);
+                if let Some(model) = &self.model {
+                    let out = self.unresponsive.follow(model);
+                    self.apply_unresponsive(out);
+                }
                 self.refresh_launcher(ctl);
                 // A move published before the model knew its window.
                 let outcome = self.ask_shelves(|shelves, cx| shelves.model_changed(cx));
@@ -5819,6 +5856,11 @@ impl Shell for App {
             Message::OverviewClosed { surface } => ctl.destroy_surface(surface),
             Message::SyncCatchers => self.sync_catchers(ctl),
             Message::CatcherPress(surface) => self.catcher_pressed(surface, ctl),
+            Message::ForceClosed { key, outcome } => {
+                tracing::debug!(?key, ?outcome, "the force-close worker answered");
+                let out = self.unresponsive.finished(key, outcome);
+                self.apply_unresponsive(out);
+            }
             // With the duty on or off: niri says it only when it changes.
             Message::NiriShelf(event) => {
                 let outcome = self.ask_shelves(|shelves, cx| shelves.strip(&event, cx));
@@ -6363,6 +6405,7 @@ mod tests {
             read: false,
             origin: celestina_shell::notifications::Origin::Bus,
             busy: false,
+            icon_role: None,
         }
     }
 

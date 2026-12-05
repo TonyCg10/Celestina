@@ -418,6 +418,57 @@ pub const KEYRING_CHOICE_ON: &str = "marcada";
 /// The checkbox's accessible state when it is not ticked ("unchecked").
 pub const KEYRING_CHOICE_OFF: &str = "sin marcar";
 
+// The notice of a window that stopped answering (CEL-I-045).
+
+/// The summary of the notice of a window that stopped answering
+/// ("{name} is not responding").
+#[must_use]
+pub fn unresponsive_summary(name: &str) -> String {
+    format!("{name} no responde")
+}
+
+/// The notice's body: wait, or force it closed ("You can wait for it to come
+/// back or force it closed; you will lose what you have not saved.").
+pub const UNRESPONSIVE_BODY: &str =
+    "Puedes esperar a que vuelva o forzar el cierre; perderás lo que no hayas guardado.";
+
+/// The notice's body while the process is being ended ("Closing {name}...").
+#[must_use]
+pub fn unresponsive_closing(name: &str) -> String {
+    format!("Cerrando {name}…")
+}
+
+/// The button that keeps waiting ("Wait").
+pub const UNRESPONSIVE_WAIT: &str = "Esperar";
+
+/// The button that ends the process ("Force close").
+pub const UNRESPONSIVE_FORCE: &str = "Forzar cierre";
+
+/// The summary when the window could not be closed ("Could not close
+/// {name}").
+#[must_use]
+pub fn unresponsive_failed(name: &str) -> String {
+    format!("No se pudo cerrar {name}")
+}
+
+/// The body when the process of the window is not known ("It is not known
+/// which process this window is. Close it from the application itself.").
+pub const UNRESPONSIVE_FAILED_BODY: &str =
+    "No se sabe qué proceso es esta ventana. Ciérrala desde la propia aplicación.";
+
+/// The body when the process was known but forcing it did not close the
+/// window: refused by a guard, failed, or it ended and the window stayed
+/// ("The process of this window could not be closed. Close it from the
+/// application itself.").
+pub const UNRESPONSIVE_FORCE_FAILED_BODY: &str =
+    "No se pudo cerrar el proceso de esta ventana. Ciérrala desde la propia aplicación.";
+
+/// The button that dismisses the failure ("Dismiss").
+pub const UNRESPONSIVE_DISMISS: &str = BANNER_DISMISS;
+
+/// What a window with no name at all is called ("A window").
+pub const UNRESPONSIVE_UNNAMED: &str = "Una ventana";
+
 // Glance: the system monitor, the weather and the calendar (CEL-2-K).
 
 /// The title of the Clock page ("Clock").

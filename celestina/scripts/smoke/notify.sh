@@ -13,7 +13,7 @@ set -eu
 # and gdbus the notification part is skipped with a notice.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only notify`.
-# smoke-paths: celestina/src/notifications/ celestina/src/osd/ celestina/src/tray/
+# smoke-paths: celestina/src/notifications/ celestina/src/osd/ celestina/src/tray/ celestina/src/unresponsive/
 SMOKE_PHASE=notify
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 
