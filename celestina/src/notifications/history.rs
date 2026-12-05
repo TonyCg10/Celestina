@@ -4,7 +4,10 @@
 //! [`celestina_shell::notifications::PAGE_HISTORY`]). Pure: the page reads
 //! the rows, the snapshot stays the worker's.
 
-use celestina_shell::{calendar, notifications::Notification};
+use celestina_shell::{
+    calendar,
+    notifications::{ActionStyle, Notification},
+};
 
 use super::{banners::DEFAULT_ACTION, excerpt};
 use crate::{
@@ -44,10 +47,11 @@ fn row(n: &Notification, live: bool, when: String) -> HistoryRow {
     let actions = if live {
         n.actions
             .iter()
-            .filter(|a| a.key != DEFAULT_ACTION)
+            .filter(|a| !n.busy && a.key != DEFAULT_ACTION)
             .map(|a| RowAction {
                 key: a.key.clone(),
                 label: a.label.clone(),
+                danger: a.style == ActionStyle::Danger,
             })
             .collect()
     } else {
@@ -63,6 +67,7 @@ fn row(n: &Notification, live: bool, when: String) -> HistoryRow {
         read: n.read,
         when,
         actions,
+        busy: live && n.busy,
         folding: false,
     }
 }
@@ -137,6 +142,7 @@ mod tests {
             urgency: Urgency::Normal,
             image: None,
             expire_timeout: -1,
+            ..Incoming::default()
         }
     }
 
@@ -191,6 +197,27 @@ mod tests {
         assert!(machine.close(id, CloseReason::Dismissed).is_some());
         let rows = history_rows(&snapshot(&machine), 0, 0);
         assert!(!rows[0].live && rows[0].actions.is_empty());
+    }
+
+    #[test]
+    fn a_busy_live_row_is_busy_with_no_buttons_and_an_ended_one_is_not() {
+        use celestina_shell::notifications::{NoticeSource, Origin, ShellOrigin};
+        let mut machine = Notifications::new();
+        let working = Incoming {
+            origin: Origin::Shell(ShellOrigin {
+                source: NoticeSource::Polkit,
+                slot: 1,
+            }),
+            busy: true,
+            actions: ["go", "Go"].map(str::to_owned).to_vec(),
+            ..incoming("working", "")
+        };
+        let id = machine.post(&working, 0);
+        let rows = history_rows(&snapshot(&machine), 0, 0);
+        assert!(rows[0].busy && rows[0].actions.is_empty());
+        assert!(machine.close(id, CloseReason::Dismissed).is_some());
+        let rows = history_rows(&snapshot(&machine), 0, 0);
+        assert!(!rows[0].live && !rows[0].busy);
     }
 
     const HOUR: u64 = 3_600_000;

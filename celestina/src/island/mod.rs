@@ -404,6 +404,10 @@ pub struct Island {
     /// The theme the views were built with.
     theme: Theme,
     reduced: bool,
+    /// When the card's spinner counts its turns from.
+    born: Instant,
+    /// The angle the page was last built with for the card's spinner.
+    card_spun: f32,
     /// The views must be built again before the next layout.
     stale: bool,
     /// The open page sheet's body is built again at the frame's next step
@@ -576,6 +580,8 @@ impl Island {
             page_steps: false,
             theme,
             reduced: false,
+            born: Instant::now(),
+            card_spun: 0.0,
             stale: true,
             page_sheet_stale: false,
             moving: false,
@@ -1142,6 +1148,9 @@ impl Island {
         self.sheets_before_layout(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
         });
+        if let Some(wait) = self.turn_card_spinner(now) {
+            cx.ctl.redraw_after(wait);
+        }
         if self.stale || self.state.slide(now) != self.applied_slide {
             self.apply_views(now);
         }
@@ -1468,6 +1477,25 @@ impl Island {
             .filter(|_| self.state.is_open() && self.state.shown_page() != PageId::NOTIFICATIONS)
     }
 
+    /// Turns the busy card's spinner to its step at `now`: the page is built
+    /// again when the step changed. Returns when the next step is due; `None`
+    /// when no spinner turns (no busy card, or motion reduced, which draws it
+    /// still).
+    fn turn_card_spinner(&mut self, now: Instant) -> Option<Duration> {
+        let busy = self.card().is_some_and(|n| n.busy);
+        let angle = if busy {
+            banners::spinner_at(self.born, now, self.reduced)
+        } else {
+            self.card_spun
+        };
+        let angle = if self.reduced { 0.0 } else { angle };
+        if angle != self.card_spun {
+            self.card_spun = angle;
+            self.stale = true;
+        }
+        (busy && !self.reduced).then(|| banners::spinner_wait(self.born, now))
+    }
+
     /// Where the card is on the surface, once laid out.
     fn card_rect(&self) -> Option<Rect> {
         let id = self.card()?.id;
@@ -1634,8 +1662,9 @@ impl Island {
                 slide,
                 (
                     self.lead,
-                    card.as_ref()
-                        .map(|n| banners::page_card(&self.theme, n, self.state.page_size().0)),
+                    card.as_ref().map(|n| {
+                        banners::page_card(&self.theme, n, self.state.page_size().0, self.card_spun)
+                    }),
                 ),
             ),
             now,

@@ -3322,3 +3322,21 @@ None has been run and none is closed by an agent.
   `gcr-prompter` dialog appears, as before
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-042 — The shell's own notices: danger button, spinner, update in place
+
+- **Status:** pending
+- **Related implementation:** CEL-I-042 (shell notices with a producer and a
+  slot, a danger action, a busy spinner, their action, close and expiry
+  reported to the loop)
+- **Requires:** CEL-I-044 or CEL-I-045 landed and installed (the first shell
+  producers); until then no notice of the shell's own can be raised
+- **Procedure:** (1) Plug in a USB stick (CEL-I-044) or hang a window
+  (CEL-I-045). (2) Press `"Expulsar"` or `"Forzar cierre"` on its notice.
+  (3) Wait for the work to end, then dismiss the notice
+- **Pass condition:** (1) the notice shows and stays until dismissed. (2) the
+  button is red; pressing it turns the notice into a spinner that turns while
+  the work runs, in the same place. (3) the notice changes in place to its
+  result and stays until dismissed
+- **Result:** not run
+- **Evidence:** none

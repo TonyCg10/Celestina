@@ -545,6 +545,8 @@ fn notice(id: u32) -> celestina_shell::notifications::Notification {
         posted_ms: 0,
         expires_at_ms: None,
         read: false,
+        origin: celestina_shell::notifications::Origin::Bus,
+        busy: false,
     }
 }
 

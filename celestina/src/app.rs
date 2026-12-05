@@ -93,7 +93,9 @@ use crate::{
         magnetita::{MagnetitaEvent, MediaKind},
         melibea::{BubbleAction, MelibeaEvent},
         niri::{NiriModel, NiriProvider, NiriRequest},
-        notifications::{NotificationsCommand, NotificationsProvider},
+        notifications::{
+            NotificationsCommand, NotificationsEvent, NotificationsProvider, ShellNoticeEvent,
+        },
         places::{Answer as PlacesAnswer, PlacesProvider},
         session_restore::SessionRestoreHandle,
         settings::ShellSettings,
@@ -4365,6 +4367,21 @@ impl PromptHost for PolkitHost<'_, '_> {
 }
 
 impl App {
+    /// Posts a notice of the shell's own. `false` means this shell serves no
+    /// notifications (another program holds the name, or the worker is
+    /// gone, or its queue is full): the producer logs and falls back. What
+    /// becomes of the notice comes back as a [`ShellNoticeEvent`].
+    pub fn raise_notice(&mut self, incoming: celestina_shell::notifications::Incoming) -> bool {
+        self.notifications
+            .send(NotificationsCommand::Post(Box::new(incoming)))
+    }
+
+    /// What became of a notice of the shell's own. The producers answer here
+    /// by `source`; none does yet.
+    fn shell_notice(&mut self, event: ShellNoticeEvent, _ctl: &mut RuntimeCtl<'_>) {
+        tracing::debug!(?event, "a shell notice event");
+    }
+
     /// Whether a prompt holds the keyboard (or has surfaces left to
     /// destroy that do): nothing else that takes it opens meanwhile.
     fn polkit_claims_keyboard(&self) -> bool {
@@ -5344,6 +5361,9 @@ impl Shell for App {
                     self.mark_read_if_viewed();
                 }
             }
+            Message::Notifications(NotificationsEvent::Shell(event)) => {
+                self.shell_notice(event, ctl);
+            }
             Message::Notifications(event) => {
                 let applied = self.notifications.apply(event);
                 // `set_owners` keeps the tray's holder.
@@ -6095,6 +6115,8 @@ mod tests {
             posted_ms: 0,
             expires_at_ms: None,
             read: false,
+            origin: celestina_shell::notifications::Origin::Bus,
+            busy: false,
         }
     }
 

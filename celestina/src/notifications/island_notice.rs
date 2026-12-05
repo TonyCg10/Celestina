@@ -852,6 +852,7 @@ mod tests {
                     urgency: Urgency::Normal,
                     image: None,
                     expire_timeout: -1,
+                    ..Incoming::default()
                 },
                 i as u64,
             );

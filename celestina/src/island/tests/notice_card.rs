@@ -18,12 +18,15 @@ fn notice(id: u32, buttons: &[&str]) -> Notification {
             .map(|k| NoticeAction {
                 key: (*k).to_owned(),
                 label: (*k).to_owned(),
+                style: celestina_shell::notifications::ActionStyle::Neutral,
             })
             .collect(),
         urgency: Urgency::Normal,
         posted_ms: 0,
         expires_at_ms: None,
         read: false,
+        origin: celestina_shell::notifications::Origin::Bus,
+        busy: false,
     }
 }
 
@@ -367,4 +370,40 @@ fn a_press_on_the_card_of_a_page_still_growing_does_not_close_it() {
     // A press far from the page still closes it.
     feed(&mut island, press(10.0, 300.0, BTN_LEFT), late);
     assert!(!island.page_open());
+}
+
+#[test]
+fn a_busy_card_turns_its_spinner_a_step_at_a_time_and_a_still_one_asks_for_nothing() {
+    let (mut island, t) = open_page(PageId::CLOCK);
+    let busy = Notification {
+        busy: true,
+        ..notice(7, &[])
+    };
+    island.set_notice(Some(busy), t);
+    settle(&mut island, t);
+
+    // The step is due within a step's length; the page is built again only
+    // when the angle changed.
+    let wait = island.turn_card_spinner(t).expect("a busy card turns");
+    assert!(wait <= ms(75), "{wait:?} is within one of the 12 steps");
+    island.stale = false;
+    assert!(island.turn_card_spinner(t).is_some());
+    assert!(!island.stale, "the same step builds nothing");
+    let later = t + ms(300);
+    assert!(island.turn_card_spinner(later).is_some());
+    assert!(island.stale, "a new step builds the page again");
+    assert_eq!(
+        island.card_spun,
+        banners::spinner_at(island.born, later, false)
+    );
+
+    // Motion reduced: still, and no frame owed.
+    island.set_reduced_motion(true);
+    assert_eq!(island.turn_card_spinner(later + ms(100)), None);
+    assert_eq!(island.card_spun, 0.0);
+
+    // An idle card owes nothing.
+    island.set_reduced_motion(false);
+    island.set_notice(Some(notice(8, &[])), later);
+    assert_eq!(island.turn_card_spinner(later), None);
 }

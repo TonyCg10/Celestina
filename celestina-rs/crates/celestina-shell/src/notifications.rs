@@ -139,12 +139,48 @@ impl Image {
     }
 }
 
+/// Which part of the shell raised a notice of its own.
+///
+/// One variant per producer; later units add more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NoticeSource {
+    Polkit,
+}
+
+/// The identity of a shell notice: its producer and a slot that tells two
+/// notices of one producer apart (a device, a window).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ShellOrigin {
+    pub source: NoticeSource,
+    pub slot: u64,
+}
+
+/// Who posted a notification: a client over the bus, or the shell itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// A `Notify` call from the bus.
+    #[default]
+    Bus,
+    /// A producer inside the shell, answered through events, not the bus.
+    Shell(ShellOrigin),
+}
+
+/// How a button is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ActionStyle {
+    #[default]
+    Neutral,
+    Danger,
+}
+
 /// One button a producer offered. The key is what is sent back when it is
 /// pressed; the label is what a person reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
     pub key: String,
     pub label: String,
+    /// Drawn as danger only for a shell notice that asked for it.
+    pub style: ActionStyle,
 }
 
 /// A `Notify` call, before any of it is believed.
@@ -164,6 +200,12 @@ pub struct Incoming {
     /// -1 for the server's default, 0 to stay until dismissed, else
     /// milliseconds.
     pub expire_timeout: i32,
+    /// Who posts it. A `Shell` origin replaces its own live notice in place.
+    pub origin: Origin,
+    /// The action key drawn as danger; honoured only for a `Shell` origin.
+    pub danger: Option<String>,
+    /// A spinner replaces the buttons; honoured only for a `Shell` origin.
+    pub busy: bool,
 }
 
 /// One notification as this server holds it: bounded, identified, and with its
@@ -182,13 +224,27 @@ pub struct Notification {
     pub expires_at_ms: Option<u64>,
     /// Whether the person has seen it since it arrived.
     pub read: bool,
+    /// Who posted it.
+    pub origin: Origin,
+    /// Whether a spinner stands in for the buttons. Always false for a bus
+    /// notice.
+    pub busy: bool,
 }
 
 impl Notification {
-    /// Whether this action key is one the producer actually offered.
+    /// Whether this action key is one the producer actually offered. A busy
+    /// notice offers none: its work is under way and nothing can be pressed.
     #[must_use]
     pub fn offers(&self, key: &str) -> bool {
-        self.actions.iter().any(|action| action.key == key)
+        !self.busy && self.actions.iter().any(|action| action.key == key)
+    }
+
+    /// Whether eviction at [`MAX_VISIBLE`] should spare it in the first
+    /// pass: critical, or a shell notice that stays until its producer ends
+    /// it.
+    fn is_sticky(&self) -> bool {
+        self.urgency == Urgency::Critical
+            || (matches!(self.origin, Origin::Shell(_)) && self.expires_at_ms.is_none())
     }
 }
 
@@ -272,7 +328,7 @@ pub fn capabilities() -> &'static [&'static str] {
     &["actions", "body", "icon-static"]
 }
 
-fn read_actions(flat: &[String]) -> Vec<Action> {
+fn read_actions(flat: &[String], danger: Option<&str>) -> Vec<Action> {
     flat.chunks_exact(2)
         .filter_map(|pair| {
             let key = pair[0].trim();
@@ -282,6 +338,11 @@ fn read_actions(flat: &[String]) -> Vec<Action> {
             (!key.is_empty() && !label.is_empty()).then(|| Action {
                 key: bounded(key, MAX_ACTION_KEY_CHARS),
                 label: bounded(label, MAX_ACTION_LABEL_CHARS),
+                style: if danger == Some(key) {
+                    ActionStyle::Danger
+                } else {
+                    ActionStyle::Neutral
+                },
             })
         })
         .take(MAX_ACTIONS)
@@ -352,9 +413,16 @@ impl Notifications {
     /// refused: the producer's own record is simply older than the session's.
     pub fn post(&mut self, incoming: &Incoming, now_ms: u64) -> u32 {
         let urgency = incoming.urgency;
-        let replaced = (incoming.replaces_id != 0)
-            .then(|| self.position_of(incoming.replaces_id))
-            .flatten();
+        let shell = matches!(incoming.origin, Origin::Shell(_));
+        // A shell notice replaces its own slot and ignores `replaces_id`.
+        let replaced = match incoming.origin {
+            Origin::Shell(origin) => self.position_of_shell(origin),
+            // A bus `replaces_id` only matches a live bus notice.
+            Origin::Bus => (incoming.replaces_id != 0)
+                .then(|| self.position_of(incoming.replaces_id))
+                .flatten()
+                .filter(|position| self.live[*position].origin == Origin::Bus),
+        };
         let id = match replaced {
             Some(position) => self.live[position].id,
             None => self.next_id(),
@@ -370,33 +438,90 @@ impl Notifications {
                 .as_deref()
                 .and_then(Image::read)
                 .or_else(|| Image::read(&incoming.app_icon)),
-            actions: read_actions(&incoming.actions),
+            actions: read_actions(
+                &incoming.actions,
+                incoming.danger.as_deref().filter(|_| shell),
+            ),
             urgency,
             posted_ms: now_ms,
             expires_at_ms: deadline(incoming, urgency, now_ms),
             // A replacement is news again: a person who already looked has not
             // seen what it just became.
             read: false,
+            origin: incoming.origin,
+            busy: incoming.busy && shell,
         };
 
         match replaced {
             Some(position) => self.live[position] = entry,
             None => {
                 self.live.push(entry);
-                // The oldest goes to history rather than vanishing, and a
-                // critical one is never pushed out by a routine one.
+                // One goes to history rather than vanishing, chosen by
+                // `eviction_position`: a critical notice is never pushed out
+                // while another can go.
                 while self.live.len() > MAX_VISIBLE {
-                    let position = self
-                        .live
-                        .iter()
-                        .position(|entry| entry.urgency != Urgency::Critical)
-                        .unwrap_or(0);
+                    let position = self.eviction_position();
                     let dropped = self.live.remove(position);
                     self.remember(dropped);
                 }
             }
         }
         id
+    }
+
+    /// Who goes to the history when the stack is over [`MAX_VISIBLE`]: the
+    /// oldest that is not sticky. Failing that, a bus newcomer never pushes a
+    /// persistent shell notice out (the author's rule of 2026-12-04): it goes
+    /// to the history itself, unless it is critical and an older bus notice
+    /// can go. A shell newcomer pushes out the oldest that is not critical,
+    /// else goes itself when it is not critical; only a stack of nothing but
+    /// critical notices gives up its oldest.
+    fn eviction_position(&self) -> usize {
+        let last = self.live.len() - 1;
+        let newcomer = &self.live[last];
+        let older = &self.live[..last];
+        if let Some(position) = older.iter().position(|entry| !entry.is_sticky()) {
+            return position;
+        }
+        let critical = |entry: &Notification| entry.urgency == Urgency::Critical;
+        if newcomer.origin == Origin::Bus {
+            if !critical(newcomer) {
+                return last;
+            }
+            return older
+                .iter()
+                .position(|entry| entry.origin == Origin::Bus)
+                .unwrap_or(last);
+        }
+        older
+            .iter()
+            .position(|entry| !critical(entry))
+            .or_else(|| (!critical(newcomer)).then_some(last))
+            .unwrap_or(0)
+    }
+
+    fn position_of_shell(&self, origin: ShellOrigin) -> Option<usize> {
+        self.live
+            .iter()
+            .position(|entry| entry.origin == Origin::Shell(origin))
+    }
+
+    /// The live notice of this shell producer and slot, if any.
+    #[must_use]
+    pub fn find_shell(&self, origin: ShellOrigin) -> Option<&Notification> {
+        self.position_of_shell(origin).map(|at| &self.live[at])
+    }
+
+    /// Ends the live notice of this shell producer and slot, if any.
+    pub fn close_shell(&mut self, origin: ShellOrigin, reason: CloseReason) -> Option<Closed> {
+        let id = self.find_shell(origin)?.id;
+        self.close(id, reason)
+    }
+
+    /// Who posted this notification. Live notices only.
+    #[must_use]
+    pub fn origin_of(&self, id: u32) -> Option<Origin> {
+        self.position_of(id).map(|at| self.live[at].origin)
     }
 
     /// Ends one notification, if it is live.
@@ -528,6 +653,209 @@ mod tests {
             expire_timeout: -1,
             ..Incoming::default()
         }
+    }
+
+    fn shell_incoming(summary: &str, slot: u64) -> Incoming {
+        Incoming {
+            origin: Origin::Shell(ShellOrigin {
+                source: NoticeSource::Polkit,
+                slot,
+            }),
+            ..incoming(summary)
+        }
+    }
+
+    fn shell_origin(slot: u64) -> ShellOrigin {
+        ShellOrigin {
+            source: NoticeSource::Polkit,
+            slot,
+        }
+    }
+
+    #[test]
+    fn a_shell_notice_updates_in_place() {
+        let mut server = Notifications::new();
+        let first = server.post(&shell_incoming("first", 1), 0);
+        let mut second = shell_incoming("second", 1);
+        second.actions = vec!["a".to_owned(), "Uno".to_owned()];
+        let id = server.post(&second, 10);
+
+        assert_eq!(id, first);
+        assert_eq!(server.live().len(), 1);
+        assert_eq!(server.live()[0].summary, "second");
+        assert_eq!(server.live()[0].actions.len(), 1);
+        assert_eq!(
+            server.find_shell(shell_origin(1)).map(|entry| entry.id),
+            Some(first)
+        );
+    }
+
+    #[test]
+    fn a_bus_notice_cannot_replace_a_shell_notice() {
+        let mut server = Notifications::new();
+        let shell = server.post(&shell_incoming("shell", 1), 0);
+        let hijack = Incoming {
+            replaces_id: shell,
+            ..incoming("bus")
+        };
+        let id = server.post(&hijack, 10);
+
+        assert_ne!(id, shell, "a fresh id, not the shell's");
+        assert_eq!(server.live().len(), 2);
+        assert_eq!(
+            server
+                .find_shell(shell_origin(1))
+                .map(|entry| entry.summary.as_str()),
+            Some("shell")
+        );
+        assert_eq!(server.origin_of(id), Some(Origin::Bus));
+    }
+
+    #[test]
+    fn different_slots_are_different_notices() {
+        let mut server = Notifications::new();
+        let one = server.post(&shell_incoming("one", 1), 0);
+        let two = server.post(&shell_incoming("two", 2), 0);
+
+        assert_ne!(one, two);
+        assert_eq!(server.live().len(), 2);
+    }
+
+    #[test]
+    fn a_bus_notice_never_gets_a_danger_style() {
+        let mut server = Notifications::new();
+        let mut bus = incoming("bus");
+        bus.actions = vec!["go".to_owned(), "Go".to_owned()];
+        bus.danger = Some("go".to_owned());
+        bus.busy = true;
+        let id = server.post(&bus, 0);
+        let entry = &server.live()[0];
+
+        assert_eq!(entry.id, id);
+        assert_eq!(entry.actions[0].style, ActionStyle::Neutral);
+        assert!(!entry.busy);
+        assert_eq!(server.origin_of(id), Some(Origin::Bus));
+    }
+
+    #[test]
+    fn a_shell_notice_marks_one_action_danger() {
+        let mut server = Notifications::new();
+        let mut shell = shell_incoming("danger", 1);
+        shell.actions = ["a", "Uno", "b", "Dos"].map(str::to_owned).to_vec();
+        shell.danger = Some("b".to_owned());
+        shell.busy = true;
+        server.post(&shell, 0);
+        let entry = &server.live()[0];
+
+        let styles: Vec<ActionStyle> = entry.actions.iter().map(|a| a.style).collect();
+        assert_eq!(styles, vec![ActionStyle::Neutral, ActionStyle::Danger]);
+        assert!(entry.busy);
+    }
+
+    #[test]
+    fn persistent_shell_notices_survive_routine_arrivals() {
+        let mut server = Notifications::new();
+        let mut shell = shell_incoming("kept", 1);
+        shell.expire_timeout = 0;
+        let kept = server.post(&shell, 0);
+        let mut bus_ids = Vec::new();
+        for n in 0..5 {
+            bus_ids.push(server.post(&incoming(&format!("bus {n}")), 0));
+        }
+
+        assert_eq!(server.live().len(), MAX_VISIBLE);
+        assert!(server.live().iter().any(|entry| entry.id == kept));
+        assert_eq!(server.history()[0].id, bus_ids[0]);
+    }
+
+    #[test]
+    fn a_bus_notice_never_pushes_a_persistent_shell_notice_out() {
+        let mut server = Notifications::new();
+        let mut shell_ids = Vec::new();
+        for slot in 1..=MAX_VISIBLE as u64 {
+            let mut shell = shell_incoming("kept", slot);
+            shell.expire_timeout = 0;
+            shell_ids.push(server.post(&shell, slot));
+        }
+        let bus = server.post(&incoming("newcomer"), 10);
+
+        // The author's rule: the bus notice goes to the history and every
+        // persistent shell notice stays.
+        assert_eq!(server.live().len(), MAX_VISIBLE);
+        assert!(server.live().iter().all(|entry| entry.id != bus));
+        assert_eq!(server.history()[0].id, bus);
+        assert!(shell_ids
+            .iter()
+            .all(|id| server.live().iter().any(|entry| entry.id == *id)));
+    }
+
+    #[test]
+    fn a_critical_shell_notice_is_never_the_one_pushed_out() {
+        let mut server = Notifications::new();
+        let mut critical = shell_incoming("critical", 1);
+        critical.expire_timeout = 0;
+        critical.urgency = Urgency::Critical;
+        let kept = server.post(&critical, 0);
+        for slot in 2..=MAX_VISIBLE as u64 {
+            let mut shell = shell_incoming("kept", slot);
+            shell.expire_timeout = 0;
+            server.post(&shell, slot);
+        }
+        let mut newcomer = shell_incoming("newcomer", 99);
+        newcomer.expire_timeout = 0;
+        server.post(&newcomer, 10);
+
+        assert!(server.live().iter().any(|entry| entry.id == kept));
+        assert_eq!(server.history()[0].summary, "kept");
+    }
+
+    #[test]
+    fn a_busy_notice_offers_no_action() {
+        let mut server = Notifications::new();
+        let mut shell = shell_incoming("working", 1);
+        shell.actions = ["default", "Open", "stop", "Stop"]
+            .map(str::to_owned)
+            .to_vec();
+        shell.busy = true;
+        let id = server.post(&shell, 0);
+
+        assert!(!server.accepts_action(id, "default"));
+        assert!(!server.accepts_action(id, "stop"));
+        assert!(!server.live()[0].offers("default"));
+        shell.busy = false;
+        server.post(&shell, 1);
+        assert!(server.accepts_action(id, "default"));
+        assert!(server.live()[0].offers("stop"));
+    }
+
+    #[test]
+    fn a_shell_notice_with_no_deadline_never_expires() {
+        let mut server = Notifications::new();
+        let mut shell = shell_incoming("forever", 1);
+        shell.expire_timeout = 0;
+        server.post(&shell, 0);
+
+        assert!(server.expire(u64::MAX).is_empty());
+        assert_eq!(server.live().len(), 1);
+    }
+
+    #[test]
+    fn close_shell_reports_the_reason_and_forgets_the_slot() {
+        let mut server = Notifications::new();
+        let first = server.post(&shell_incoming("one", 1), 0);
+        let closed = server.close_shell(shell_origin(1), CloseReason::Requested);
+
+        assert_eq!(
+            closed,
+            Some(Closed {
+                id: first,
+                reason: CloseReason::Requested
+            })
+        );
+        assert!(server.find_shell(shell_origin(1)).is_none());
+        assert_eq!(server.origin_of(first), None);
+        let again = server.post(&shell_incoming("one", 1), 5);
+        assert_ne!(again, first);
     }
 
     #[test]
@@ -1027,6 +1355,7 @@ mod tests {
                 urgency: Urgency::Normal,
                 image: None,
                 expire_timeout: -1,
+                ..Incoming::default()
             },
             0,
         );

@@ -85,6 +85,9 @@ pub struct HistoryRow {
     /// default, which belongs to the banner's body), at most the machine's
     /// bound; ended rows offer none.
     pub actions: Vec<RowAction>,
+    /// Work is under way: a spinner stands in for the buttons (a live shell
+    /// notice only).
+    pub busy: bool,
     /// A clear-all is folding the row: the list has no clear-all bar while
     /// any row folds, so the bar leaves with the press, not with the last row.
     pub folding: bool,
@@ -97,6 +100,8 @@ pub struct RowAction {
     pub key: String,
     /// The label the producer gave it.
     pub label: String,
+    /// Drawn with the danger roles: a shell notice asked for it.
+    pub danger: bool,
 }
 
 /// One status notifier item as the Tray page lists it.
@@ -462,8 +467,10 @@ mod tests {
                 .map(|(key, label)| RowAction {
                     key: (*key).to_owned(),
                     label: (*label).to_owned(),
+                    danger: false,
                 })
                 .collect(),
+            busy: false,
             folding: false,
         }
     }

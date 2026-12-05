@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 use celestina_paint::{
     silhouette_slices, IconKey, Painter, Rect, Role, Theme, Weight, LINE_HEIGHT,
 };
-use celestina_shell::notifications::{Image, Notification};
+use celestina_shell::notifications::{ActionStyle, Image, Notification};
 use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View, ViewKind, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId,
 };
-use taffy::JustifyContent;
+use taffy::{AlignItems, JustifyContent};
 
 use super::{
     excerpt,
@@ -84,6 +84,69 @@ pub fn action_key(id: u32, index: usize) -> Key {
     )
 }
 
+/// The spinner of busy notification `id`.
+#[must_use]
+pub fn banner_spinner_key(id: u32) -> Key {
+    Key::indexed("banner-spinner", u64::from(id))
+}
+
+/// The fill and ink of an action's button: the danger roles when its
+/// notice asked for them, the control's otherwise.
+#[must_use]
+pub(crate) fn action_roles(danger: bool) -> (Role, Role) {
+    if danger {
+        (Role::Danger, Role::DangerInk)
+    } else {
+        (Role::ControlFill, Role::TextHi)
+    }
+}
+
+/// How long the spinner takes for one turn.
+const SPINNER_TURN_MS: u64 = 900;
+/// The steps one turn is drawn in: the cards are rebuilt per step, not per
+/// frame.
+const SPINNER_STEPS: u64 = 12;
+/// The spinner's glyph. The gap between it and the text is the theme's
+/// `spacing.sm`.
+pub(crate) const SPINNER_SIZE: f32 = 16.0;
+
+/// How far the spinner has turned after `elapsed`, in degrees: a full turn
+/// every 900 ms, in 12 steps of 30 degrees. A reduced motion draws it
+/// still, at 0.
+#[must_use]
+pub(crate) fn spinner_angle(elapsed: Duration, reduced: bool) -> f32 {
+    if reduced {
+        return 0.0;
+    }
+    let step = elapsed.as_millis() as u64 * SPINNER_STEPS / SPINNER_TURN_MS;
+    step as f32 * (360.0 / SPINNER_STEPS as f32)
+}
+
+/// The spinner's angle at `now`, turns counted from `born`.
+#[must_use]
+pub(crate) fn spinner_at(born: Instant, now: Instant, reduced: bool) -> f32 {
+    let ms = now.saturating_duration_since(born).as_millis() as u64;
+    spinner_angle(Duration::from_millis(ms % SPINNER_TURN_MS), reduced)
+}
+
+/// How long until the spinner turns to its next step at `now`.
+#[must_use]
+pub(crate) fn spinner_wait(born: Instant, now: Instant) -> Duration {
+    let ms = now.saturating_duration_since(born).as_millis() as u64 % SPINNER_TURN_MS;
+    let step_ms = SPINNER_TURN_MS / SPINNER_STEPS;
+    Duration::from_millis(step_ms - ms % step_ms)
+}
+
+/// The accessible name of node `key` among the cards of `shown`: the
+/// spinner of a busy notice (a glyph with no button to name it).
+#[must_use]
+pub fn spinner_name(shown: &[Notification], key: Key) -> Option<&'static str> {
+    shown
+        .iter()
+        .any(|n| n.busy && key == banner_spinner_key(n.id))
+        .then_some(copy::BANNER_BUSY)
+}
+
 /// What a person's gesture on the stack asks the app to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BannerAction {
@@ -104,9 +167,10 @@ pub fn shown(toasts: &[Notification]) -> &[Notification] {
 }
 
 /// What a click on node `key` of the stack showing `shown` asks for: the
-/// body runs the default action when offered, else opens the page and
-/// closes the banner; an action button invokes its key; the dismiss button
-/// closes. Anything else asks for nothing.
+/// body runs the default action when offered, only opens the page while the
+/// notice is busy (its work goes on), else opens the page and closes the
+/// banner; an action button invokes its key; the dismiss button closes.
+/// Anything else asks for nothing.
 #[must_use]
 pub fn actions_for(shown: &[Notification], key: Key) -> Vec<BannerAction> {
     for n in shown {
@@ -116,6 +180,9 @@ pub fn actions_for(shown: &[Notification], key: Key) -> Vec<BannerAction> {
                     n.id,
                     DEFAULT_ACTION.to_owned(),
                 ))];
+            }
+            if n.busy {
+                return vec![BannerAction::OpenPage];
             }
             return vec![
                 BannerAction::OpenPage,
@@ -136,11 +203,12 @@ pub fn actions_for(shown: &[Notification], key: Key) -> Vec<BannerAction> {
 }
 
 /// The action buttons of `n`, numbered as drawn: every offered action but
-/// the default, which is the body's.
+/// the default, which is the body's. A busy notice draws none: its spinner
+/// stands in for them.
 pub(crate) fn buttons(n: &Notification) -> impl Iterator<Item = (usize, &str)> {
     n.actions
         .iter()
-        .filter(|a| a.key != DEFAULT_ACTION)
+        .filter(|a| !n.busy && a.key != DEFAULT_ACTION)
         .map(|a| a.key.as_str())
         .enumerate()
 }
@@ -244,7 +312,7 @@ pub(crate) fn icon_of(image: Option<&Image>) -> (IconKey, Option<Role>) {
 
 /// The cards of `shown`, one under the other at their own places (the
 /// painter moves each to where its face or sheet is).
-fn cards_view(theme: &Theme, shown: &[&Notification]) -> View {
+fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32) -> View {
     view::col(Key::named("notice-cards"))
         .absolute(0.0, 0.0)
         .width(BANNER_W)
@@ -258,6 +326,7 @@ fn cards_view(theme: &Theme, shown: &[&Notification]) -> View {
                     pad: (theme.spacing.lg, theme.spacing.md),
                     height: banner_height(buttons(n).next().is_some()),
                 },
+                spinner,
             )
         }))
 }
@@ -299,7 +368,7 @@ pub fn page_card_room(n: &Notification) -> f32 {
 /// control fill, placed at its corner of the page. The same keys as the
 /// Island's notice, so a click means what it means there.
 #[must_use]
-pub fn page_card(theme: &Theme, n: &Notification, page_w: f32) -> View {
+pub fn page_card(theme: &Theme, n: &Notification, page_w: f32, spinner: f32) -> View {
     card(
         theme,
         n,
@@ -308,6 +377,7 @@ pub fn page_card(theme: &Theme, n: &Notification, page_w: f32) -> View {
             pad: PAGE_CARD_PAD,
             height: page_card_height(n),
         },
+        spinner,
     )
     .fill(Role::ControlFill)
     .radius(theme.radius_md)
@@ -325,9 +395,11 @@ struct Shape {
 }
 
 /// One notice's content: the icon, the summary on one line beside the
-/// dismiss button, the body clipped to two lines and the buttons. No glass of
-/// its own: the Island or a sheet is the glass behind it.
-fn card(theme: &Theme, n: &Notification, shape: Shape) -> View {
+/// dismiss button, the body clipped to two lines and the buttons (a busy
+/// notice's body follows a spinner turned `spinner` degrees, and it has no
+/// buttons). No glass of its own: the Island or a sheet is the glass behind
+/// it.
+fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32) -> View {
     let id = u64::from(n.id);
     let text_w = shape.width - 2.0 * shape.pad.0 - ICON_SIZE - theme.spacing.md;
     let summary_w = text_w - DISMISS_SIZE - theme.spacing.sm;
@@ -372,36 +444,55 @@ fn card(theme: &Theme, n: &Notification, shape: Shape) -> View {
         .child(summary)
         .child(dismiss);
     let body_size = theme.type_scale.body;
-    let body = (!n.body.is_empty()).then(|| {
-        view::col(Key::indexed("banner-body", id))
+    let body_text = |width: f32| {
+        view::text(
+            Key::indexed("banner-body-text", id),
+            excerpt(&n.body),
+            text_style(body_size, Weight::Regular, false, Role::TextLo),
+        )
+        .max_width(width)
+    };
+    let body = if n.busy {
+        // One node for the glyph, turned by the caller's angle, at once: the
+        // tree would otherwise spring it back every frame.
+        let mut row = view::row(Key::indexed("banner-body", id))
             .height(2.0 * line(body_size))
+            .gap(theme.spacing.sm)
             .clip()
             .child(
-                view::text(
-                    Key::indexed("banner-body-text", id),
-                    excerpt(&n.body),
-                    text_style(body_size, Weight::Regular, false, Role::TextLo),
-                )
-                .max_width(text_w),
+                view::icon(banner_spinner_key(n.id), "loader-circle", SPINNER_SIZE)
+                    .tint(Role::TextLo)
+                    .rotate(spinner)
+                    .at_once(),
             )
-    });
+            .children(
+                (!n.body.is_empty()).then(|| body_text(text_w - SPINNER_SIZE - theme.spacing.sm)),
+            );
+        row.style.align_items = AlignItems::FLEX_START;
+        Some(row)
+    } else {
+        (!n.body.is_empty()).then(|| {
+            view::col(Key::indexed("banner-body", id))
+                .height(2.0 * line(body_size))
+                .clip()
+                .child(body_text(text_w))
+        })
+    };
     let buttons: Vec<View> = buttons(n)
         .map(|(i, key)| {
-            let label = n
-                .actions
-                .iter()
-                .find(|a| a.key == key)
-                .map_or(key, |a| a.label.as_str());
+            let action = n.actions.iter().find(|a| a.key == key);
+            let label = action.map_or(key, |a| a.label.as_str());
+            let (fill, ink) = action_roles(action.is_some_and(|a| a.style == ActionStyle::Danger));
             centred(view::row(action_key(n.id, i)))
                 .height(BUTTON_H)
                 .padding_xy(theme.spacing.md, 0.0)
                 .radius(theme.radius_button)
-                .fill(Role::ControlFill)
+                .fill(fill)
                 .interactive()
                 .child(view::text(
                     Key::indexed("banner-action-label", (id << 8) | (i as u64 & 0xff)),
                     label,
-                    text_style(body_size, Weight::Regular, false, Role::TextHi),
+                    text_style(body_size, Weight::Regular, false, ink),
                 ))
         })
         .collect();
@@ -544,6 +635,12 @@ pub struct NoticePainter {
     wheel: WheelLatch,
     /// The notification whose collapsed sheet a left press began on.
     sheet_down: Option<u32>,
+    /// Motion is reduced: the spinner is drawn without turning.
+    reduced: bool,
+    /// When the spinner's turns are counted from.
+    born: Instant,
+    /// The angle the cards were last built with.
+    spun: f32,
 }
 
 impl NoticePainter {
@@ -572,7 +669,25 @@ impl NoticePainter {
             clock_down: false,
             wheel: WheelLatch::default(),
             sheet_down: None,
+            reduced,
+            born: Instant::now(),
+            spun: 0.0,
         }
+    }
+
+    /// Whether a busy notice is on screen and its spinner turns: a frame
+    /// is owed per turn step while it is, and none otherwise.
+    fn spinning(&self) -> bool {
+        !self.reduced
+            && self
+                .shown
+                .iter()
+                .any(|id| self.known.iter().any(|n| n.id == *id && n.busy))
+    }
+
+    /// The spinner's angle at `now`.
+    fn spinner_at(&self, now: Instant) -> f32 {
+        spinner_at(self.born, now, self.reduced)
     }
 
     /// The model, for what the app asks of it (rest, animation).
@@ -681,13 +796,21 @@ impl NoticePainter {
             self.shown = ids;
             self.stale = true;
         }
+        if self.spinning() {
+            let angle = self.spinner_at(now);
+            if angle != self.spun {
+                self.spun = angle;
+                self.stale = true;
+            }
+        }
         if self.stale {
             let cards: Vec<&Notification> = self
                 .shown
                 .iter()
                 .filter_map(|id| self.known.iter().find(|n| n.id == *id))
                 .collect();
-            self.cards.apply(cards_view(&self.theme, &cards), now);
+            self.cards
+                .apply(cards_view(&self.theme, &cards, self.spun), now);
             self.stale = false;
         }
         if let Some(level) = self.model.level() {
@@ -922,7 +1045,7 @@ impl NoticePainter {
         let region = regions(&look);
         cx.ctl.set_blur_region(&region);
         cx.ctl.set_input_region(&input_regions(&look));
-        if self.model.is_animating(now) || self.cards.is_animating(now) {
+        if self.model.is_animating(now) || self.cards.is_animating(now) || self.spinning() {
             cx.ctl.request_redraw();
         }
         self.wants_surface(now)
@@ -1053,7 +1176,9 @@ fn paint_card(
 #[cfg(test)]
 mod tests {
     use celestina_paint::TextStyle;
-    use celestina_shell::notifications::{CloseReason, Incoming, Notifications, Urgency};
+    use celestina_shell::notifications::{
+        ActionStyle, CloseReason, Incoming, Notifications, Urgency,
+    };
     use std::time::Duration;
 
     use super::*;
@@ -1075,6 +1200,7 @@ mod tests {
             urgency,
             image: None,
             expire_timeout: -1,
+            ..Incoming::default()
         }
     }
 
@@ -1883,5 +2009,191 @@ mod tests {
                 (IconKey::Semantic(FALLBACK_ICON), Some(Role::TextLo))
             );
         }
+    }
+    fn with_style(mut n: Notification, style: ActionStyle) -> Notification {
+        for a in &mut n.actions {
+            a.style = style;
+        }
+        n
+    }
+
+    fn busy(n: Notification) -> Notification {
+        Notification { busy: true, ..n }
+    }
+
+    fn view_find(v: &View, key: Key) -> Option<&View> {
+        if v.key == key {
+            return Some(v);
+        }
+        v.children.iter().find_map(|c| view_find(c, key))
+    }
+
+    fn fill_of(v: &View) -> Option<Role> {
+        match &v.kind {
+            ViewKind::Box { fill, .. } => *fill,
+            _ => None,
+        }
+    }
+
+    fn ink_of(v: &View) -> Option<Role> {
+        match &v.kind {
+            ViewKind::Text { style, .. } => Some(style.role),
+            _ => v.children.iter().find_map(ink_of),
+        }
+    }
+
+    fn island_card(n: &Notification) -> View {
+        cards_view(&Theme::dark(), &[n], 0.0)
+    }
+
+    #[test]
+    fn a_danger_action_is_filled_with_the_danger_role() {
+        let n = with_style(one(&["go", "Go"]), ActionStyle::Danger);
+        let tree = island_card(&n);
+        let b = view_find(&tree, action_key(n.id, 0)).expect("button");
+        assert_eq!(fill_of(b), Some(Role::Danger));
+        assert_eq!(ink_of(b), Some(Role::DangerInk));
+    }
+
+    #[test]
+    fn a_neutral_action_keeps_the_control_fill() {
+        let n = one(&["go", "Go"]);
+        let tree = island_card(&n);
+        let b = view_find(&tree, action_key(n.id, 0)).expect("button");
+        assert_eq!(fill_of(b), Some(Role::ControlFill));
+        assert_eq!(ink_of(b), Some(Role::TextHi));
+    }
+
+    #[test]
+    fn the_page_card_fills_a_danger_action_with_the_danger_role() {
+        let n = with_style(one(&["go", "Go"]), ActionStyle::Danger);
+        let card = page_card(&Theme::dark(), &n, 400.0, 0.0);
+        let b = view_find(&card, action_key(n.id, 0)).expect("button");
+        assert_eq!(fill_of(b), Some(Role::Danger));
+        assert_eq!(ink_of(b), Some(Role::DangerInk));
+    }
+
+    #[test]
+    fn the_page_card_keeps_the_control_fill_of_a_neutral_action() {
+        let n = one(&["go", "Go"]);
+        let card = page_card(&Theme::dark(), &n, 400.0, 0.0);
+        let b = view_find(&card, action_key(n.id, 0)).expect("button");
+        assert_eq!(fill_of(b), Some(Role::ControlFill));
+        assert_eq!(ink_of(b), Some(Role::TextHi));
+    }
+
+    #[test]
+    fn a_busy_notice_shows_a_spinner_and_no_buttons() {
+        let n = busy(one(&["go", "Go"]));
+        for tree in [island_card(&n), page_card(&Theme::dark(), &n, 400.0, 0.0)] {
+            assert!(view_find(&tree, action_key(n.id, 0)).is_none());
+            assert!(view_find(&tree, Key::indexed("banner-buttons", u64::from(n.id))).is_none());
+            let spinner = view_find(&tree, banner_spinner_key(n.id)).expect("spinner");
+            assert!(matches!(
+                &spinner.kind,
+                ViewKind::Icon {
+                    key: IconKey::Semantic("loader-circle"),
+                    tint: Some(Role::TextLo),
+                    ..
+                }
+            ));
+            assert!(view_find(&tree, dismiss_key(n.id)).is_some(), "the x stays");
+        }
+        let idle = one(&["go", "Go"]);
+        assert!(view_find(&island_card(&idle), banner_spinner_key(idle.id)).is_none());
+    }
+
+    #[test]
+    fn a_busy_notice_has_the_height_without_buttons() {
+        let n = busy(one(&["go", "Go"]));
+        assert_eq!(buttons(&n).count(), 0);
+        assert_eq!(page_card_height(&n), PAGE_CARD_H);
+        let t0 = Instant::now();
+        let mut model = IslandNotice::new(&Theme::dark(), true);
+        model.set_rest(rest(), t0);
+        model.set_toasts(std::slice::from_ref(&n), t0);
+        assert_eq!(model.look(t0).island.0.h, banner_height(false));
+    }
+
+    #[test]
+    fn the_spinner_turns_a_full_turn_in_900_ms() {
+        assert_eq!(spinner_angle(Duration::from_millis(900), false), 360.0);
+        assert_eq!(spinner_angle(Duration::from_millis(450), false), 180.0);
+        assert_eq!(spinner_angle(Duration::ZERO, false), 0.0);
+    }
+
+    #[test]
+    fn the_spinner_turns_in_twelve_steps() {
+        let at = |ms| spinner_angle(Duration::from_millis(ms), false);
+        assert_eq!(at(74), 0.0);
+        assert_eq!(at(75), 30.0);
+        assert_eq!(at(899), 330.0);
+        let born = Instant::now();
+        assert_eq!(spinner_wait(born, born), Duration::from_millis(75));
+        assert_eq!(spinner_wait(born, ms(born, 70)), Duration::from_millis(5));
+        assert_eq!(spinner_wait(born, ms(born, 75)), Duration::from_millis(75));
+    }
+
+    #[test]
+    fn a_busy_notice_names_its_spinner_and_a_click_on_it_never_invokes_the_default() {
+        let n = busy(one(&["default", "Open", "go", "Go"]));
+        let shown = std::slice::from_ref(&n);
+        assert_eq!(
+            spinner_name(shown, banner_spinner_key(n.id)),
+            Some(copy::BANNER_BUSY)
+        );
+        let idle = one(&["go", "Go"]);
+        assert_eq!(
+            spinner_name(std::slice::from_ref(&idle), banner_spinner_key(idle.id)),
+            None
+        );
+        // The work goes on: the body opens the page and neither invokes nor
+        // closes, so the producer never reads a dismissal as a cancel.
+        assert_eq!(
+            actions_for(shown, banner_key(n.id)),
+            vec![BannerAction::OpenPage]
+        );
+    }
+
+    #[test]
+    fn the_page_card_turns_the_spinner_by_the_angle_it_is_given() {
+        let n = busy(one(&["go", "Go"]));
+        let card = page_card(&Theme::dark(), &n, 400.0, 90.0);
+        let spinner = view_find(&card, banner_spinner_key(n.id)).expect("spinner");
+        assert_eq!(spinner.rotation, 90.0);
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_spinner_still() {
+        assert_eq!(spinner_angle(Duration::from_millis(450), true), 0.0);
+        let t0 = Instant::now();
+        let mut p = painter(true);
+        p.set_toasts(&[busy(one(&["go", "Go"]))], t0);
+        prepare(&mut p, t0);
+        assert!(!p.spinning(), "no frame per turn when reduced");
+    }
+
+    #[test]
+    fn a_frame_per_turn_is_owed_only_while_a_busy_notice_is_shown() {
+        let t0 = Instant::now();
+        let mut p = painter(false);
+        let idle = one(&["go", "Go"]);
+        p.set_toasts(std::slice::from_ref(&idle), t0);
+        prepare(&mut p, t0);
+        assert!(!p.spinning());
+        let working = busy(Notification { id: 9, ..idle });
+        p.set_toasts(std::slice::from_ref(&working), ms(t0, 10));
+        prepare(&mut p, ms(t0, 10));
+        assert!(p.spinning());
+        let node = p.cards.node_by_key(banner_spinner_key(9)).expect("spinner");
+        let first = p.cards.rotation(node, ms(t0, 10));
+        prepare(&mut p, ms(t0, 460));
+        assert_ne!(p.cards.rotation(node, ms(t0, 460)), first, "it turns");
+    }
+
+    #[test]
+    fn actions_for_ignores_buttons_of_a_busy_notice() {
+        let n = busy(one(&["go", "Go"]));
+        assert!(actions_for(std::slice::from_ref(&n), action_key(n.id, 0)).is_empty());
     }
 }

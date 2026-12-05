@@ -9,7 +9,7 @@
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, View, ViewKind};
-use taffy::JustifyContent;
+use taffy::{AlignItems, JustifyContent};
 
 use super::{note_list, HistoryRow, NameOwner, PageCx, PageView};
 use crate::{
@@ -20,7 +20,7 @@ use crate::{
         IslandAction,
     },
     notifications::{
-        banners::{icon_of, line, DISMISS_SIZE, ICON_SIZE},
+        banners::{action_roles, icon_of, line, DISMISS_SIZE, ICON_SIZE, SPINNER_SIZE},
         excerpt,
     },
     providers::notifications::NotificationsCommand,
@@ -175,6 +175,18 @@ pub fn button_name(
         .iter()
         .any(|r| key == dismiss_key(r.id))
         .then_some(copy::BANNER_DISMISS)
+        .or_else(|| {
+            history
+                .iter()
+                .any(|r| r.busy && key == spinner_key(r.id))
+                .then_some(copy::BANNER_BUSY)
+        })
+}
+
+/// The spinner of busy row `id`.
+#[must_use]
+pub fn spinner_key(id: u32) -> Key {
+    Key::indexed("note-spinner", u64::from(id))
 }
 
 /// The switch row and the gap under it.
@@ -191,7 +203,7 @@ fn text_width(theme: &Theme) -> f32 {
 /// it has, never less than a plain row.
 fn entry_height(theme: &Theme, row: &HistoryRow) -> f32 {
     let mut h = line(theme.type_scale.row_title);
-    if !row.body.is_empty() {
+    if !row.body.is_empty() || row.busy {
         h += theme.spacing.xs + 2.0 * line(theme.type_scale.body);
     }
     if !row.actions.is_empty() {
@@ -285,17 +297,28 @@ fn entries(theme: &Theme, rows: &[HistoryRow]) -> View {
 
 /// A text button of the page.
 fn button(theme: &Theme, key: Key, label_key: Key, label: &str) -> View {
+    button_with(theme, key, label_key, label, action_roles(false))
+}
+
+/// A text button of the page filled with `fill` and its text in `ink`.
+fn button_with(
+    theme: &Theme,
+    key: Key,
+    label_key: Key,
+    label: &str,
+    (fill, ink): (Role, Role),
+) -> View {
     centred(view::row(key))
         .height(BUTTON_H)
         .padding_xy(theme.spacing.md, 0.0)
         .radius(theme.radius_button)
-        .fill(Role::ControlFill)
+        .fill(fill)
         .interactive()
         .focusable()
         .child(view::text(
             label_key,
             label,
-            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
+            text_style(theme.type_scale.body, Weight::Regular, false, ink),
         ))
 }
 
@@ -366,29 +389,49 @@ fn entry(theme: &Theme, n: &HistoryRow) -> View {
         .child(when)
         .child(dismiss);
     let body_size = theme.type_scale.body;
-    let body = (!n.body.is_empty()).then(|| {
-        view::col(Key::indexed("note-body", id))
+    let body_text = |width: f32| {
+        view::text(
+            Key::indexed("note-body-text", id),
+            excerpt(&n.body),
+            text_style(body_size, Weight::Regular, false, body_role),
+        )
+        .max_width(width)
+    };
+    let body = if n.busy {
+        // The banner's spinner, still: the page's rows do not turn it.
+        let mut row = view::row(Key::indexed("note-body", id))
             .height(2.0 * line(body_size))
+            .gap(theme.spacing.sm)
             .clip()
             .child(
-                view::text(
-                    Key::indexed("note-body-text", id),
-                    excerpt(&n.body),
-                    text_style(body_size, Weight::Regular, false, body_role),
-                )
-                .max_width(text_w),
+                view::icon(spinner_key(n.id), "loader-circle", SPINNER_SIZE)
+                    .tint(Role::TextLo)
+                    .at_once(),
             )
-    });
+            .children(
+                (!n.body.is_empty()).then(|| body_text(text_w - SPINNER_SIZE - theme.spacing.sm)),
+            );
+        row.style.align_items = AlignItems::FLEX_START;
+        Some(row)
+    } else {
+        (!n.body.is_empty()).then(|| {
+            view::col(Key::indexed("note-body", id))
+                .height(2.0 * line(body_size))
+                .clip()
+                .child(body_text(text_w))
+        })
+    };
     let buttons = (!n.actions.is_empty()).then(|| {
         view::row(Key::indexed("note-buttons", id))
             .gap(theme.spacing.sm)
             .clip()
             .children(n.actions.iter().enumerate().map(|(i, a)| {
-                button(
+                button_with(
                     theme,
                     action_key(n.id, i),
                     Key::indexed("note-action-label", (id << 8) | (i as u64 & 0xff)),
                     &a.label,
+                    action_roles(a.danger),
                 )
             }))
     });
@@ -478,10 +521,37 @@ mod tests {
                 .map(|k| RowAction {
                     key: (*k).to_owned(),
                     label: k.to_uppercase(),
+                    danger: false,
                 })
                 .collect(),
             ..HistoryRow::default()
         }
+    }
+
+    #[test]
+    fn a_busy_row_draws_the_spinner_for_its_buttons_and_names_it() {
+        let busy = HistoryRow {
+            busy: true,
+            actions: Vec::new(),
+            ..live(4, &[])
+        };
+        let rows = [busy, live(5, &["go"])];
+        let tree = page_with(&NameOwner::default(), &rows, MAX);
+        let spinner = find(&tree, spinner_key(4)).expect("spinner");
+        assert!(matches!(
+            &spinner.kind,
+            ViewKind::Icon {
+                key: celestina_paint::IconKey::Semantic("loader-circle"),
+                ..
+            }
+        ));
+        assert!(find(&tree, spinner_key(5)).is_none());
+        let theme = celestina_paint::Theme::dark();
+        assert_eq!(
+            button_name(&rows, &theme, MAX, spinner_key(4)),
+            Some(copy::BANNER_BUSY)
+        );
+        assert_eq!(button_name(&rows, &theme, MAX, spinner_key(5)), None);
     }
 
     fn ended(id: u32) -> HistoryRow {
@@ -887,5 +957,20 @@ mod tests {
         assert!(act(last).is_some());
         assert_eq!(act(last + 1), None);
         assert!(wants_in(&NameOwner::default(), &rows, max).1 <= max.1);
+    }
+
+    #[test]
+    fn a_danger_row_action_is_filled_with_the_danger_role() {
+        let mut row = live(1, &["go", "stay"]);
+        row.actions[0].danger = true;
+        let v = page_with(&NameOwner::default(), &[row], MAX);
+        let danger = find(&v, action_key(1, 0)).expect("danger button");
+        let neutral = find(&v, action_key(1, 1)).expect("neutral button");
+        let fill = |b: &View| match &b.kind {
+            ViewKind::Box { fill, .. } => *fill,
+            _ => None,
+        };
+        assert_eq!(fill(danger), Some(Role::Danger));
+        assert_eq!(fill(neutral), Some(Role::ControlFill));
     }
 }

@@ -11,17 +11,20 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use celestina::providers::notifications::{
-    spawn_on, Bus, NotificationsCommand, NotificationsEvent, NotificationsSnapshot, BUS_NAME,
-    INTERFACE, OBJECT_PATH,
+    spawn_on, Bus, NotificationsCommand, NotificationsEvent, NotificationsSnapshot,
+    ShellNoticeEvent, BUS_NAME, INTERFACE, OBJECT_PATH,
 };
-use celestina_shell::notifications::{capabilities, MAX_ACTIONS, MAX_BODY_CHARS};
+use celestina_shell::notifications::{
+    capabilities, CloseReason, Incoming, NoticeSource, Origin, ShellOrigin, MAX_ACTIONS,
+    MAX_BODY_CHARS,
+};
 use zbus::blocking::{connection::Builder, Connection, MessageIterator};
 use zbus::message::Type as MessageType;
 use zbus::zvariant::Value;
@@ -39,9 +42,12 @@ struct PrivateBus {
 
 impl PrivateBus {
     fn start() -> Option<Self> {
+        // One directory per bus: the tests of this file run side by side.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "celestina-notifications-bus-{}",
-            std::process::id()
+            "celestina-notifications-bus-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).ok()?;
@@ -342,5 +348,94 @@ fn the_server_bounds_answers_and_steps_aside_on_a_private_bus() {
     assert!(second.send(NotificationsCommand::MarkRead).is_err());
 
     second_worker.join();
+    worker.join();
+}
+
+/// Waits for the next event of a shell notice.
+fn shell_event(rx: &Receiver<NotificationsEvent>) -> ShellNoticeEvent {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(NotificationsEvent::Shell(event)) => return event,
+            Ok(_) => {}
+            Err(err) => panic!("no shell event within {DEADLINE:?}: {err}"),
+        }
+    }
+}
+
+#[test]
+fn a_shell_notice_posted_by_command_is_shown_and_never_on_the_bus() {
+    let Some(bus) = PrivateBus::start() else {
+        println!("skipped: dbus-daemon is absent");
+        return;
+    };
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let (events, from_worker) = mpsc::channel();
+    let (provider, worker) = match spawn_on(
+        Bus::Address(bus.address.clone()),
+        move |event| events.send(event).is_ok(),
+        &shutdown,
+    ) {
+        Ok(started) => started,
+        Err(err) => panic!("the provider does not start: {err}"),
+    };
+    assert_eq!(owner_event(&from_worker), None);
+    let client = bus.connect();
+    let on_bus = signals(&client);
+
+    let origin = ShellOrigin {
+        source: NoticeSource::Polkit,
+        slot: 7,
+    };
+    let notice = Incoming {
+        app_name: "Shell".to_owned(),
+        summary: "Own".to_owned(),
+        actions: vec!["go".to_owned(), "Go".to_owned()],
+        expire_timeout: 0,
+        origin: Origin::Shell(origin),
+        ..Incoming::default()
+    };
+    assert!(provider
+        .send(NotificationsCommand::Post(Box::new(notice)))
+        .is_ok());
+    let snapshot = snapshot_where(&from_worker, |s| !s.live.is_empty());
+    let id = snapshot.live[0].id;
+    assert_eq!(snapshot.live[0].origin, Origin::Shell(origin));
+
+    // The action goes to the loop, not to the bus; the notice stays.
+    assert!(provider
+        .send(NotificationsCommand::Invoke(id, "go".to_owned()))
+        .is_ok());
+    assert_eq!(
+        shell_event(&from_worker),
+        ShellNoticeEvent::Invoked {
+            origin,
+            key: "go".to_owned()
+        }
+    );
+    // A bus client cannot close it.
+    let reply = client.call_method(
+        Some(BUS_NAME),
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "CloseNotification",
+        &(id,),
+    );
+    assert!(reply.is_ok(), "CloseNotification answers");
+
+    // Closing it reports to the loop; the bus hears nothing.
+    assert!(provider.send(NotificationsCommand::Close(id)).is_ok());
+    assert_eq!(
+        shell_event(&from_worker),
+        ShellNoticeEvent::Closed {
+            origin,
+            reason: CloseReason::Dismissed
+        }
+    );
+    assert!(matches!(
+        on_bus.recv_timeout(Duration::from_millis(900)),
+        Err(RecvTimeoutError::Timeout)
+    ));
     worker.join();
 }

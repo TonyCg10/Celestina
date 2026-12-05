@@ -42,8 +42,8 @@ use std::time::{Duration, Instant};
 
 use celestina_shell::bounded::bounded;
 use celestina_shell::notifications::{
-    capabilities, CloseReason, Closed, Incoming, Notification, Notifications, PausableClock,
-    Urgency, MAX_ICON_CHARS,
+    capabilities, CloseReason, Closed, Incoming, Notification, Notifications, Origin,
+    PausableClock, ShellOrigin, Urgency, MAX_ICON_CHARS,
 };
 use celestina_wayland::Sender;
 use zbus::blocking::{connection::Builder, fdo::DBusProxy, Connection};
@@ -85,6 +85,23 @@ pub enum NotificationsEvent {
     Owner(Option<String>),
     /// The whole state, sent whenever it changed.
     Snapshot(NotificationsSnapshot),
+    /// What became of a notice the shell posted itself: told to the loop,
+    /// never to the bus.
+    Shell(ShellNoticeEvent),
+}
+
+/// What happened to a notice of the shell's own, for its producer to answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellNoticeEvent {
+    /// The person pressed one of its actions. The notice stays: the
+    /// producer answers with a `Post` of the same origin or a `CloseOwn`.
+    Invoked { origin: ShellOrigin, key: String },
+    /// It ended: dismissed, expired or withdrawn by its producer. A `Post`
+    /// that replaces it is not an end.
+    Closed {
+        origin: ShellOrigin,
+        reason: CloseReason,
+    },
 }
 
 /// Everything the banners and the Notifications page draw.
@@ -132,6 +149,8 @@ pub enum NotificationsCommand {
     /// cooling down): posted like a `Notify` call, so it is a banner that
     /// takes no keyboard. Boxed: it would size every command.
     Post(Box<Incoming>),
+    /// A shell producer withdraws its own notice (reason `Requested`).
+    CloseOwn(ShellOrigin),
 }
 
 /// The handle the loop sends commands through.
@@ -220,7 +239,12 @@ pub fn spawn_on(
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Signal {
     Closed(Closed),
-    Action { id: u32, key: String },
+    Action {
+        id: u32,
+        key: String,
+    },
+    /// Owed to the loop, not to the bus: a notice of the shell's own.
+    Shell(ShellNoticeEvent),
 }
 
 /// The machine, its clock and whether a snapshot is owed. Every method takes
@@ -233,6 +257,9 @@ struct Core {
     dirty: bool,
     /// See [`NotificationsSnapshot::epoch_unix_ms`].
     epoch_unix_ms: u64,
+    /// Shell notices a post pushed out into the history, owed their end;
+    /// a bus `Notify` cannot publish, so the next command or tick does.
+    evicted: Vec<ShellOrigin>,
 }
 
 impl Core {
@@ -243,13 +270,51 @@ impl Core {
             clock: PausableClock::new(),
             dirty: true,
             epoch_unix_ms: unix_now_ms(),
+            evicted: Vec::new(),
         }
     }
 
+    /// Posts one notice. A post may push a live shell notice, or the shell's
+    /// newcomer itself, out into the history (the stack is full of sticky
+    /// ones): its producer is owed the end, as for any other, so it is kept
+    /// for [`Core::take_evicted`]. The
+    /// one the post replaced in place keeps its origin, so it is not among
+    /// them.
     fn post(&mut self, incoming: &Incoming, real_ms: u64) -> u32 {
         let now = self.clock.now_ms(real_ms);
         self.dirty = true;
-        self.machine.post(incoming, now)
+        let before = self.origins();
+        let id = self.machine.post(incoming, now);
+        let live = self.machine.live();
+        // A slot published again is live again: its owed end is void. A
+        // newcomer that went straight to the history is owed its end.
+        if let Origin::Shell(published) = incoming.origin {
+            self.evicted.retain(|owed| *owed != published);
+            if !live.iter().any(|entry| entry.origin == incoming.origin) {
+                self.evicted.push(published);
+            }
+        }
+        self.evicted
+            .extend(before.into_iter().filter_map(|(_, origin)| match origin {
+                Origin::Shell(shell) if !live.iter().any(|entry| entry.origin == origin) => {
+                    Some(shell)
+                }
+                Origin::Shell(_) | Origin::Bus => None,
+            }));
+        id
+    }
+
+    /// The ends owed to shell notices that posts pushed out.
+    fn take_evicted(&mut self) -> Vec<Signal> {
+        self.evicted
+            .drain(..)
+            .map(|origin| {
+                Signal::Shell(ShellNoticeEvent::Closed {
+                    origin,
+                    reason: CloseReason::Undefined,
+                })
+            })
+            .collect()
     }
 
     fn close(&mut self, id: u32, reason: CloseReason) -> Option<Closed> {
@@ -258,19 +323,59 @@ impl Core {
         closed
     }
 
+    /// A bus client's `CloseNotification`: only a bus notice can be closed
+    /// this way, a shell notice is its producer's.
+    fn close_from_bus(&mut self, id: u32) -> Option<Closed> {
+        match self.machine.origin_of(id) {
+            Some(Origin::Bus) => self.close(id, CloseReason::Requested),
+            Some(Origin::Shell(_)) | None => None,
+        }
+    }
+
+    /// Who posted each live notice, to tell the end of a shell notice from
+    /// the end of a bus one once the machine has forgotten the difference.
+    fn origins(&self) -> Vec<(u32, Origin)> {
+        self.machine
+            .live()
+            .iter()
+            .map(|entry| (entry.id, entry.origin))
+            .collect()
+    }
+
+    /// The signal owed for one end: the loop's for a shell notice, the
+    /// bus's for any other.
+    fn ended(origins: &[(u32, Origin)], closed: Closed) -> Signal {
+        let origin = origins
+            .iter()
+            .find_map(|(id, origin)| (*id == closed.id).then_some(*origin));
+        match origin {
+            Some(Origin::Shell(origin)) => Signal::Shell(ShellNoticeEvent::Closed {
+                origin,
+                reason: closed.reason,
+            }),
+            Some(Origin::Bus) | None => Signal::Closed(closed),
+        }
+    }
+
     fn command(&mut self, command: NotificationsCommand, real_ms: u64) -> Vec<Signal> {
         match command {
-            NotificationsCommand::Close(id) => self
-                .close(id, CloseReason::Dismissed)
-                .map(Signal::Closed)
-                .into_iter()
-                .collect(),
+            NotificationsCommand::Close(id) => {
+                let origins = self.origins();
+                self.close(id, CloseReason::Dismissed)
+                    .map(|closed| Self::ended(&origins, closed))
+                    .into_iter()
+                    .collect()
+            }
             NotificationsCommand::Remove(id) => {
+                let origins = self.origins();
                 let before = self.machine.live().len() + self.machine.history().len();
                 let closed = self.machine.remove(id);
                 // A history entry has no close to report, but it is gone.
                 self.dirty |= self.machine.live().len() + self.machine.history().len() != before;
-                closed.map(Signal::Closed).into_iter().collect()
+                closed
+                    .map(|closed| Self::ended(&origins, closed))
+                    .into_iter()
+                    .collect()
             }
             NotificationsCommand::Invoke(id, key) => {
                 // A key the producer never offered is never sent on its
@@ -279,14 +384,22 @@ impl Core {
                     tracing::debug!(id, "an action the notification does not offer");
                     return Vec::new();
                 }
+                if let Some(Origin::Shell(origin)) = self.machine.origin_of(id) {
+                    // The producer answers; the bus knows nothing of it.
+                    return vec![Signal::Shell(ShellNoticeEvent::Invoked { origin, key })];
+                }
                 let mut signals = vec![Signal::Action { id, key }];
                 signals.extend(self.close(id, CloseReason::Dismissed).map(Signal::Closed));
                 signals
             }
             NotificationsCommand::DismissAll => {
+                let origins = self.origins();
                 let closed = self.machine.dismiss_all();
                 self.dirty |= !closed.is_empty();
-                closed.into_iter().map(Signal::Closed).collect()
+                closed
+                    .into_iter()
+                    .map(|closed| Self::ended(&origins, closed))
+                    .collect()
             }
             NotificationsCommand::SetQuiet(quiet) => {
                 self.dirty |= self.machine.is_quiet() != quiet;
@@ -294,10 +407,14 @@ impl Core {
                 Vec::new()
             }
             NotificationsCommand::Clear => {
+                let origins = self.origins();
                 let closed = self.machine.dismiss_all();
                 self.dirty |= !closed.is_empty() || !self.machine.history().is_empty();
                 self.machine.clear_history();
-                closed.into_iter().map(Signal::Closed).collect()
+                closed
+                    .into_iter()
+                    .map(|closed| Self::ended(&origins, closed))
+                    .collect()
             }
             NotificationsCommand::Hover(hovered) => {
                 self.clock.set_paused(real_ms, hovered);
@@ -309,16 +426,36 @@ impl Core {
             }
             NotificationsCommand::Post(notice) => {
                 self.post(&notice, real_ms);
-                Vec::new()
+                self.take_evicted()
+            }
+            NotificationsCommand::CloseOwn(origin) => {
+                let closed = self.machine.close_shell(origin, CloseReason::Requested);
+                self.dirty |= closed.is_some();
+                closed
+                    .map(|closed| {
+                        Signal::Shell(ShellNoticeEvent::Closed {
+                            origin,
+                            reason: closed.reason,
+                        })
+                    })
+                    .into_iter()
+                    .collect()
             }
         }
     }
 
     fn tick(&mut self, real_ms: u64) -> Vec<Signal> {
         let now = self.clock.now_ms(real_ms);
+        let origins = self.origins();
         let expired = self.machine.expire(now);
         self.dirty |= !expired.is_empty();
-        expired.into_iter().map(Signal::Closed).collect()
+        let mut signals = self.take_evicted();
+        signals.extend(
+            expired
+                .into_iter()
+                .map(|closed| Self::ended(&origins, closed)),
+        );
+        signals
     }
 
     /// The snapshot owed since the last one, if any.
@@ -471,6 +608,7 @@ impl Server {
             urgency: urgency_of(&hints),
             image: image_of(&hints),
             expire_timeout,
+            ..Incoming::default()
         };
         lock(&self.core).post(&incoming, real_ms(self.started))
     }
@@ -483,7 +621,7 @@ impl Server {
         id: u32,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
-        let closed = lock(&self.core).close(id, CloseReason::Requested);
+        let closed = lock(&self.core).close_from_bus(id);
         if let Some(closed) = closed {
             if let Err(err) =
                 Self::notification_closed(&emitter, closed.id, closed.reason as u32).await
@@ -565,9 +703,21 @@ fn claim(bus: &Bus, core: &Arc<Mutex<Core>>, started: Instant) -> Claim {
     }
 }
 
-fn emit(connection: &Connection, signals: &[Signal]) {
+/// Sends each signal where it is owed: the bus's to the bus, a shell
+/// notice's to the loop. Whether the loop still listens.
+fn deliver(
+    connection: &Connection,
+    publish: &mut impl FnMut(NotificationsEvent) -> bool,
+    signals: Vec<Signal>,
+) -> bool {
     for signal in signals {
         let sent = match signal {
+            Signal::Shell(event) => {
+                if !publish(NotificationsEvent::Shell(event)) {
+                    return false;
+                }
+                continue;
+            }
             Signal::Closed(closed) => connection.emit_signal(
                 Option::<&str>::None,
                 OBJECT_PATH,
@@ -580,13 +730,14 @@ fn emit(connection: &Connection, signals: &[Signal]) {
                 OBJECT_PATH,
                 INTERFACE,
                 "ActionInvoked",
-                &(*id, key.as_str()),
+                &(id, key.as_str()),
             ),
         };
         if let Err(err) = sent {
             tracing::debug!(%err, "emitting a notification signal");
         }
     }
+    true
 }
 
 fn run(
@@ -658,11 +809,15 @@ fn serve(
                 signals.extend(held.command(more, real_ms(started)));
             }
             drop(held);
-            emit(connection, &signals);
+            if !deliver(connection, publish, signals) {
+                return;
+            }
         }
         if Instant::now() >= next_tick {
             let signals = lock(core).tick(real_ms(started));
-            emit(connection, &signals);
+            if !deliver(connection, publish, signals) {
+                return;
+            }
             next_tick = Instant::now() + TICK;
         }
         let owed = lock(core).take_snapshot();
@@ -677,7 +832,7 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use celestina_shell::notifications::{MAX_ACTIONS, MAX_BODY_CHARS, PAGE_HISTORY};
+    use celestina_shell::notifications::{NoticeSource, MAX_ACTIONS, MAX_BODY_CHARS, PAGE_HISTORY};
     use zbus::zvariant::Value;
 
     fn hint(key: &str, value: Value<'static>) -> HashMap<String, OwnedValue> {
@@ -858,6 +1013,260 @@ mod tests {
             ]
         );
         assert!(core.machine.live().is_empty());
+    }
+
+    fn shell_origin(slot: u64) -> ShellOrigin {
+        ShellOrigin {
+            source: NoticeSource::Polkit,
+            slot,
+        }
+    }
+
+    fn shell_notice(summary: &str, slot: u64, expire_timeout: i32) -> Incoming {
+        Incoming {
+            origin: Origin::Shell(shell_origin(slot)),
+            actions: vec!["go".to_owned(), "Go".to_owned()],
+            ..incoming(summary, Urgency::Normal, expire_timeout)
+        }
+    }
+
+    fn shell_closed(slot: u64, reason: CloseReason) -> Signal {
+        Signal::Shell(ShellNoticeEvent::Closed {
+            origin: shell_origin(slot),
+            reason,
+        })
+    }
+
+    #[test]
+    fn invoking_a_shell_action_reports_it_and_keeps_the_notice() {
+        let mut core = Core::new();
+        let id = core.post(&shell_notice("s", 1, 0), 0);
+        assert_eq!(
+            core.command(NotificationsCommand::Invoke(id, "go".to_owned()), 1),
+            vec![Signal::Shell(ShellNoticeEvent::Invoked {
+                origin: shell_origin(1),
+                key: "go".to_owned()
+            })]
+        );
+        assert_eq!(core.machine.live().len(), 1, "the producer answers");
+        assert!(core
+            .command(NotificationsCommand::Invoke(id, "other".to_owned()), 2)
+            .is_empty());
+    }
+
+    #[test]
+    fn invoking_a_bus_action_still_signals_the_bus() {
+        let mut core = Core::new();
+        let shell = core.post(&shell_notice("s", 1, 0), 0);
+        let bus = core.post(&with_action("b", "open"), 0);
+        assert_ne!(shell, bus);
+        assert_eq!(
+            core.command(NotificationsCommand::Invoke(bus, "open".to_owned()), 1),
+            vec![
+                Signal::Action {
+                    id: bus,
+                    key: "open".to_owned()
+                },
+                closed(bus, CloseReason::Dismissed),
+            ]
+        );
+    }
+
+    #[test]
+    fn closing_a_shell_notice_reports_it_and_sends_no_bus_signal() {
+        let mut core = Core::new();
+        let one = core.post(&shell_notice("one", 1, 0), 0);
+        let _two = core.post(&shell_notice("two", 2, 0), 0);
+        let bus = core.post(&incoming("bus", Urgency::Normal, 0), 0);
+        assert_eq!(
+            core.command(NotificationsCommand::Close(one), 1),
+            vec![shell_closed(1, CloseReason::Dismissed)]
+        );
+        assert_eq!(
+            core.command(NotificationsCommand::DismissAll, 2),
+            vec![
+                shell_closed(2, CloseReason::Dismissed),
+                closed(bus, CloseReason::Dismissed)
+            ]
+        );
+        let again = core.post(&shell_notice("three", 3, 0), 3);
+        assert_eq!(
+            core.command(NotificationsCommand::Remove(again), 4),
+            vec![shell_closed(3, CloseReason::Dismissed)]
+        );
+        core.post(&shell_notice("four", 4, 0), 5);
+        assert_eq!(
+            core.command(NotificationsCommand::Clear, 6),
+            vec![shell_closed(4, CloseReason::Dismissed)]
+        );
+    }
+
+    #[test]
+    fn replacing_a_shell_notice_reports_nothing() {
+        let mut core = Core::new();
+        let first = core.post(&shell_notice("one", 1, 0), 0);
+        assert!(core
+            .command(
+                NotificationsCommand::Post(Box::new(shell_notice("two", 1, 0))),
+                1
+            )
+            .is_empty());
+        assert_eq!(core.machine.live().len(), 1);
+        assert_eq!(core.machine.live()[0].id, first);
+    }
+
+    #[test]
+    fn an_evicted_shell_notice_is_reported_closed() {
+        let mut core = Core::new();
+        for slot in 1..=celestina_shell::notifications::MAX_VISIBLE as u64 {
+            assert!(core
+                .command(
+                    NotificationsCommand::Post(Box::new(shell_notice("s", slot, 0))),
+                    slot
+                )
+                .is_empty());
+        }
+        // Every live notice is sticky: the oldest goes to the history.
+        let over = celestina_shell::notifications::MAX_VISIBLE as u64 + 1;
+        assert_eq!(
+            core.command(
+                NotificationsCommand::Post(Box::new(shell_notice("s", over, 0))),
+                over
+            ),
+            vec![shell_closed(1, CloseReason::Undefined)]
+        );
+        // A bus `Notify`, critical or not, never pushes a persistent shell
+        // notice out (the author's rule): it goes to the history and no end
+        // is owed.
+        core.post(&incoming("bus", Urgency::Critical, 0), over + 1);
+        assert!(core.tick(over + 1).is_empty());
+        assert!(core.machine.find_shell(shell_origin(2)).is_some());
+        // Replacing one in place evicts nobody.
+        assert!(core
+            .command(
+                NotificationsCommand::Post(Box::new(shell_notice("again", over, 0))),
+                over + 1
+            )
+            .is_empty());
+    }
+
+    #[test]
+    fn republishing_an_evicted_slot_before_the_tick_reports_nothing_for_it() {
+        let mut core = Core::new();
+        for slot in 1..=celestina_shell::notifications::MAX_VISIBLE as u64 {
+            core.post(&shell_notice("s", slot, 0), slot);
+        }
+        // A post outside a command pushes slot 1 out; its end waits in the
+        // outbox for the next drain.
+        let over = celestina_shell::notifications::MAX_VISIBLE as u64 + 1;
+        core.post(&shell_notice("s", over, 0), 10);
+        assert!(core.machine.find_shell(shell_origin(1)).is_none());
+        // The producer publishes slot 1 again first: the new notice is live,
+        // so no end for slot 1 is sent; only slot 2, which it pushed out.
+        assert_eq!(
+            core.command(
+                NotificationsCommand::Post(Box::new(shell_notice("again", 1, 0))),
+                11
+            ),
+            vec![shell_closed(2, CloseReason::Undefined)]
+        );
+        assert!(core.tick(12).is_empty());
+        assert!(core.machine.find_shell(shell_origin(1)).is_some());
+    }
+
+    #[test]
+    fn a_shell_newcomer_pushed_straight_out_is_reported_closed() {
+        let mut core = Core::new();
+        for at in 1..=celestina_shell::notifications::MAX_VISIBLE as u64 {
+            core.post(&incoming("alarm", Urgency::Critical, 0), at);
+        }
+        // A stack of critical notices keeps them all: the shell's own goes
+        // straight to the history, and its producer is owed the end.
+        core.post(&shell_notice("s", 1, 0), 10);
+        assert!(core.machine.find_shell(shell_origin(1)).is_none());
+        assert_eq!(
+            core.tick(11),
+            vec![Signal::Shell(ShellNoticeEvent::Closed {
+                origin: shell_origin(1),
+                reason: CloseReason::Undefined,
+            })]
+        );
+    }
+
+    #[test]
+    fn invoking_any_action_of_a_busy_shell_notice_is_ignored() {
+        let mut core = Core::new();
+        let mut busy = shell_notice("working", 1, 0);
+        busy.actions = ["default", "Open", "go", "Go"].map(str::to_owned).to_vec();
+        busy.busy = true;
+        let id = core.post(&busy, 0);
+        for key in ["default", "go"] {
+            assert!(core
+                .command(NotificationsCommand::Invoke(id, key.to_owned()), 1)
+                .is_empty());
+        }
+        busy.busy = false;
+        core.post(&busy, 2);
+        assert_eq!(
+            core.command(NotificationsCommand::Invoke(id, "default".to_owned()), 3),
+            vec![Signal::Shell(ShellNoticeEvent::Invoked {
+                origin: shell_origin(1),
+                key: "default".to_owned()
+            })]
+        );
+    }
+
+    #[test]
+    fn expiry_of_a_shell_notice_is_reported() {
+        let mut core = Core::new();
+        core.post(&shell_notice("s", 1, 1_000), 0);
+        assert!(core.tick(500).is_empty());
+        assert_eq!(
+            core.tick(1_500),
+            vec![shell_closed(1, CloseReason::Expired)]
+        );
+    }
+
+    #[test]
+    fn invoke_on_a_closed_shell_notice_is_ignored() {
+        let mut core = Core::new();
+        let id = core.post(&shell_notice("s", 1, 0), 0);
+        core.command(NotificationsCommand::Close(id), 1);
+        assert!(core
+            .command(NotificationsCommand::Invoke(id, "go".to_owned()), 2)
+            .is_empty());
+    }
+
+    #[test]
+    fn close_own_withdraws_the_notice() {
+        let mut core = Core::new();
+        core.post(&shell_notice("s", 1, 0), 0);
+        let _ = core.take_snapshot();
+        assert_eq!(
+            core.command(NotificationsCommand::CloseOwn(shell_origin(1)), 1),
+            vec![shell_closed(1, CloseReason::Requested)]
+        );
+        assert!(core.machine.live().is_empty());
+        assert!(core.take_snapshot().is_some());
+        assert!(core
+            .command(NotificationsCommand::CloseOwn(shell_origin(1)), 2)
+            .is_empty());
+    }
+
+    #[test]
+    fn a_bus_client_cannot_close_a_shell_notice() {
+        let mut core = Core::new();
+        let id = core.post(&shell_notice("s", 1, 0), 0);
+        assert_eq!(core.close_from_bus(id), None);
+        assert_eq!(core.machine.live().len(), 1);
+        let bus = core.post(&incoming("b", Urgency::Normal, 0), 0);
+        assert_eq!(
+            core.close_from_bus(bus),
+            Some(Closed {
+                id: bus,
+                reason: CloseReason::Requested
+            })
+        );
     }
 
     #[test]

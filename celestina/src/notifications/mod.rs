@@ -135,6 +135,8 @@ impl NotificationsState {
                 self.owner = owner;
                 Applied::Changed
             }
+            // The loop's app answers it; the state holds nothing of it.
+            NotificationsEvent::Shell(_) => Applied::Unchanged,
             NotificationsEvent::Snapshot(snapshot) => {
                 let answered = std::mem::take(&mut self.seen_unanswered);
                 if snapshot == self.snapshot {
@@ -211,7 +213,10 @@ pub fn toggle_verb(open: Option<PageId>) -> Verb {
 mod tests {
     use std::sync::mpsc::Receiver;
 
-    use celestina_shell::notifications::{Notification, Urgency};
+    use crate::providers::notifications::ShellNoticeEvent;
+    use celestina_shell::notifications::{
+        CloseReason, NoticeSource, Notification, ShellOrigin, Urgency,
+    };
 
     use super::*;
 
@@ -243,6 +248,8 @@ mod tests {
             posted_ms: 0,
             expires_at_ms: None,
             read: false,
+            origin: celestina_shell::notifications::Origin::Bus,
+            busy: false,
         };
         let unread = NotificationsSnapshot {
             live: vec![notification.clone()],
@@ -283,6 +290,8 @@ mod tests {
             posted_ms: 0,
             expires_at_ms: None,
             read: false,
+            origin: celestina_shell::notifications::Origin::Bus,
+            busy: false,
         };
         let unread = NotificationsSnapshot {
             history: vec![notification],
@@ -395,6 +404,36 @@ mod tests {
         assert!(state.refusal_logged);
         assert!(!state.send(NotificationsCommand::DismissAll));
         drop(queue);
+    }
+
+    #[test]
+    fn a_shell_event_changes_nothing() {
+        let (mut state, _queue) = state_with_worker();
+        let origin = ShellOrigin {
+            source: NoticeSource::Polkit,
+            slot: 1,
+        };
+        let applied = state.apply(NotificationsEvent::Shell(ShellNoticeEvent::Closed {
+            origin,
+            reason: CloseReason::Expired,
+        }));
+        assert_eq!(applied, Applied::Unchanged);
+        let applied = state.apply(NotificationsEvent::Shell(ShellNoticeEvent::Invoked {
+            origin,
+            key: "go".to_owned(),
+        }));
+        assert_eq!(applied, Applied::Unchanged);
+        assert_eq!(state.snapshot(), &NotificationsSnapshot::default());
+    }
+
+    #[test]
+    fn post_is_refused_when_the_worker_serves_nothing() {
+        let (mut state, queue) = state_with_worker();
+        drop(queue);
+        let incoming = || Box::new(celestina_shell::notifications::Incoming::default());
+        assert!(!state.send(NotificationsCommand::Post(incoming())));
+        let mut none = NotificationsState::new(Rc::new(OnceCell::new()));
+        assert!(!none.send(NotificationsCommand::Post(incoming())));
     }
 
     #[test]

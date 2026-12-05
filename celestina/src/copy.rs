@@ -233,6 +233,11 @@ pub const SWITCH_TRAY_LABEL: &str = "Abre la página Bandeja";
 /// assistive technology reads ("Dismiss").
 pub const BANNER_DISMISS: &str = "Descartar";
 
+/// The name of the spinner of a notice whose work is under way; the glyph
+/// has no button, so this is what an assistive technology reads ("In
+/// progress").
+pub const BANNER_BUSY: &str = "En curso";
+
 // The Notifications page's rows (CEL-1-F).
 
 /// The button above the list that empties it, live rows and finished ones

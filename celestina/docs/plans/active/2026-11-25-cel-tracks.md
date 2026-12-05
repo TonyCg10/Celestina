@@ -76,6 +76,20 @@ Current order (2026-11-25):
 
 `CEL-D-002` is the foundation of `CEL-D-003`, `CEL-D-005` and `CEL-I-003`.
 
+Third wave order (2026-12-04, design `docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md`,
+"Order and dependencies"), small and safe first:
+
+1. `STYLE-ICONS-7` (the `usb`, `eject`, `package` and `hourglass` glyphs);
+2. `CEL-I-042` (notice actions), then `CEL-I-043` (updates), in one session;
+3. `CEL-I-044` (removable storage), which needs 1 and 2;
+4. Melibea `U11`, then `CEL-I-045` (unresponsive), which needs 2 for the notice;
+5. `CEL-I-046` (restore), independent;
+6. `CEL-I-047` (keyring), independent; a security unit.
+
+Steps 3 to 6 can be built in parallel in their own worktrees; they land one
+at a time, and each later landing rebuilds the ledger and `VALIDATION.md` rows
+from `main`.
+
 ## Implementation exit
 
 Standing: the checkpoint stays open while the author keeps the tracks. Each
@@ -167,6 +181,7 @@ row closes on its own landing with its inventory and evidence.
 | CEL-I-048 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-048.numstat.tsv) | 9 files, +145/-5 | Fix the tray watcher answering a repeated `RegisterStatusNotifierItem` with a new `StatusNotifierItemRegistered`: a repeat of a known item now emits nothing and wakes nobody, so an item that registers again on every announcement (Solaar does) no longer loops with the watcher at some 46,000 calls a second, which held about three cores between Solaar, the shell and the bus (the author's report of 2026-12-04: the processor reached 95 °C) | [evidence](../../evidence/2026-12-04-cel-i-048-tray-register-storm.md) | VAL-CEL-I-048 |
 | CEL-I-046 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-046.numstat.tsv) | 19 files, +3374/-22 | Restore the last session's applications after a login: the shell keeps a snapshot of each workspace's windows in $XDG_STATE_HOME/celestina/session.json (written 2 s after a change and at log out), and on the first start of the shell in a niri session it starts each restorable desktop entry once and, for 30 s, moves each new window of that app_id to its recorded workspace with niri's MoveWindowToWorkspace; entries with no desktop file, with Terminal=true, started by XDG autostart or belonging to the shell are left out, columns and widths stay approximate, and session.restore in shell.json turns it off (the author's request of 2026-12-04; third wave design docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md; plan docs/superpowers/plans/2026-12-04-celestina-session-restore-plan.md) | [evidence](../../evidence/2026-12-04-cel-i-046-session-restore.md) | VAL-CEL-I-046 |
 | CEL-I-047 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-047.numstat.tsv) | 52 files, +9276/-152 | Add the keyring prompt: the shell owns `org.gnome.keyring.SystemPrompter` on the session bus and serves gcr's prompter protocol to `gnome-keyring-daemon` with the polkit card's look (a second field for a new keyring, the auto-unlock checkbox, the mismatch, unencrypted and wrong-password lines), sends the password sealed with gcr's secret exchange (`sx-aes-1`: Diffie–Hellman on the 1536-bit IKE group, HKDF-SHA256, AES-128-CBC), obeys only the owner of `org.gnome.keyring`, shows nothing while the session is locked and never with the polkit card; duty `keyring`, off by default; with the shell gone D-Bus starts `gcr-prompter` as before (the author's request of 2026-12-04; third-wave preview, keyring card, approved 2026-12-04; design `docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md`; plan `docs/superpowers/plans/2026-12-04-celestina-keyring-prompter-plan.md`) | [evidence](../../evidence/2026-12-04-cel-i-047-keyring-prompter.md) | VAL-CEL-I-047 |
+| CEL-I-042 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-042.numstat.tsv) | 21 files, +1624/-94 | Add the shell's own notices: a notice posted by the shell carries a producer and a slot, replaces itself in place, stays until closed, may draw one action as a danger button or show a spinner instead of buttons, and reports its action, close and expiry to the loop instead of the bus (the author's request of 2026-12-04; third wave design `docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md`; plan `docs/superpowers/plans/2026-12-04-celestina-notices-updates-plan.md`) | [evidence](../../evidence/2026-12-04-cel-i-042-shell-notice-actions.md) | VAL-CEL-I-042 |
 
 ## Backlog
 
