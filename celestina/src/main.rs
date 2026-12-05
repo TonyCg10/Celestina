@@ -165,6 +165,7 @@ fn shell(cfg: Config) -> ExitCode {
     let lock = Rc::new(OnceCell::new());
     let glance = Rc::new(OnceCell::new());
     let places = Rc::new(OnceCell::new());
+    let updates = Rc::new(OnceCell::new());
     let clipboard = Rc::new(OnceCell::new());
     let connectivity = Rc::new(RefCell::new(None));
     let osd = Rc::new(OnceCell::new());
@@ -192,6 +193,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_lock(Rc::clone(&lock))
     .with_glance(Rc::clone(&glance))
     .with_places(Rc::clone(&places))
+    .with_updates(Rc::clone(&updates))
     .with_clipboard(Rc::clone(&clipboard))
     .with_connectivity(Rc::clone(&connectivity))
     .with_osd(Rc::clone(&osd))
@@ -343,6 +345,21 @@ fn shell(cfg: Config) -> ExitCode {
                 workers.push(worker);
             }
             Err(err) => tracing::warn!(%err, "no place search; the weather's place is not found"),
+        }
+        // The pending updates (CEL-I-043): read-only checks, the first two
+        // minutes from now. A nest forbids it through its variable, and then
+        // no worker starts, the slot stays empty and the row never appears.
+        if providers::updates::allowed_in_env() {
+            match providers::updates::spawn(sender.clone(), &shutdown) {
+                Ok((provider, worker)) => {
+                    // The slot is empty: `setup` runs once.
+                    let _ = updates.set(provider);
+                    workers.push(worker);
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "no updates worker; pending updates are not counted");
+                }
+            }
         }
         // On unless the file says off (and off for a value that is neither,
         // the clipboard failing closed): with the duty off the history file

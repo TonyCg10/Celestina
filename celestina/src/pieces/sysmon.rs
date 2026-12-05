@@ -167,6 +167,7 @@ mod tests {
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            updates: &crate::pieces::NO_UPDATES,
         })
     }
 

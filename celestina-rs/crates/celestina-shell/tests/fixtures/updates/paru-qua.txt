@@ -1,0 +1,5 @@
+decent-sampler-bin 1.43.2-1 -> 1.46.0-1
+input-remapper-git 2.2.1.r23.ge38b3a31-1 -> latest-commit
+it87-dkms-git 365.92bd278-1 -> latest-commit
+noctalia-git 1:5.6.0.r6463.g30daf36c1-1 -> latest-commit
+noctalia-greeter-git 1.7.1.r329.gec778fcba-1 -> latest-commit

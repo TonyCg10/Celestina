@@ -489,13 +489,14 @@ release build), `--scale` and `--monitor` set the nested output's factor and
 where the window goes, and `dev-session.sh --shell` opens a shell attached
 to the running nest. A nest never drives the monitors of the session it is
 watched from: the script starts every nest with `CELESTINA_DDC=0`,
-`CELESTINA_BACKLIGHT=0`, `CELESTINA_GREETER_BACKDROP=0` and
-`CELESTINA_SESSION_RESTORE=0` unless the caller set that variable, because the nested shell reaches the same I2C buses and the
+`CELESTINA_BACKLIGHT=0`, `CELESTINA_GREETER_BACKDROP=0`,
+`CELESTINA_SESSION_RESTORE=0` and `CELESTINA_UPDATES=0` unless the caller set that variable, because the nested shell reaches the same I2C buses and the
 same backlight and, with the defaults above, would run `ddcutil` at start and
 read, and on a wheel step write, the host's panel; the third keeps a nest from
 replacing the greeter's backdrop with its own window's, and the fourth keeps
 it from restoring the real session's applications inside the nest and writing
-its own windows over `session.json`. The interactive
+its own windows over `session.json`; the fifth starts no updates worker, so no
+nest or smoke runs `checkupdates` or `paru`. The interactive
 nest otherwise reads the real `shell.json` and state home, and no nest
 started by hand gets a system bus of its own: with the lock and the polkit
 duties on (the defaults, when the configuration home has no `shell.json`)

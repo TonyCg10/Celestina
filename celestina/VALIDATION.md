@@ -3340,3 +3340,24 @@ None has been run and none is closed by an agent.
   result and stays until dismissed
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-043 — Pending updates in the session menu
+
+- **Status:** pending
+- **Related implementation:** CEL-I-043 (a bounded worker counts repository
+  and AUR updates; the session piece's dot, the menu's row, the 420 px list
+  and the button that opens the terminal)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author
+- **Procedure:** (1) Wait two minutes after the shell starts. (2) Look at
+  the session piece and the menu. (3) Open the row and scroll the list, with
+  the wheel and with the arrow keys. (4) Press `"Actualizar en terminal"`.
+  (5) Run the update in the terminal, then reopen the menu. (6) With the network off,
+  press `"Reintentar"`
+- **Pass condition:** (1) and (2) a dot while updates exist, and the row shows
+  the count. (3) the sheet widens to 420 px with the packages, `"AUR"` marked,
+  and no AUR `-git` packages. (4) a kitty window runs `paru`. (5) the dot and the
+  row go away within about 20 s of the pacman run ending. (6) the
+  error panel says the check failed offline, and the old list stays
+- **Result:** not run
+- **Evidence:** none

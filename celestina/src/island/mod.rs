@@ -185,6 +185,11 @@ pub enum IslandAction {
     /// A row of the session sheet was chosen (the confirmation card's
     /// button for the dangerous ones): the app posts its verb at once.
     Session(SessionAction),
+    /// The session menu's updates step asks the worker for a check
+    /// (CEL-I-043): it was opened, or Reintentar was chosen.
+    CheckUpdates(celestina_shell::updates::Trigger),
+    /// The updates step's button: the app opens the terminal to update.
+    UpdateInTerminal,
     /// A transport button of the Phone page: the app asks Magnetita for
     /// the same request `phone media` makes.
     PhoneMedia(MediaKind),
@@ -240,6 +245,8 @@ pub struct Shared<'a> {
     /// Whether `duties.phone` is on: the Phone tab and `island open phone`
     /// exist only then (CEL-2-J).
     pub phone_duty: bool,
+    /// The pending updates (CEL-I-043).
+    pub updates: &'a celestina_shell::updates::Snapshot,
 }
 
 /// Whether the bar's clipboard piece draws something else for `new` than
@@ -450,6 +457,9 @@ pub struct Island {
     phone: PhoneState,
     /// Whether the phone duty is on, as the last frame saw it.
     phone_duty: bool,
+    /// The pending updates the bar's Session piece and the session menu read
+    /// (CEL-I-043).
+    updates: celestina_shell::updates::Snapshot,
     /// Whether a polkit prompt holds the keyboard (N-25): nothing opens and
     /// the surface asks for no keyboard while it does. The app sets it
     /// before every frame and input call.
@@ -602,6 +612,7 @@ impl Island {
             delete_held: false,
             phone: PhoneState::Absent,
             phone_duty: false,
+            updates: celestina_shell::updates::Snapshot::default(),
             keyboard_claimed: false,
             icons: IconCache::default(),
             media: MediaState::default(),
@@ -741,6 +752,7 @@ impl Island {
             levels: self.levels,
             phone: &self.phone,
             media: &self.media,
+            updates: &self.updates,
         }
     }
 
@@ -1051,6 +1063,7 @@ impl Island {
             brightness,
             phone,
             phone_duty,
+            updates,
         } = *shared;
         let now = cx.now;
         self.set_reduced_motion(reduced);
@@ -1110,6 +1123,11 @@ impl Island {
         }
         if *phone != self.phone {
             self.phone = phone.clone();
+            seen = true;
+        }
+        if *updates != self.updates {
+            self.updates.clone_from(updates);
+            self.sheets.set_updates(updates, now);
             seen = true;
         }
         if tray.generation != self.tray_generation || self.dpr != self.tray_dpr {
@@ -7410,6 +7428,7 @@ mod tests {
     mod now_bar;
     mod open_piece;
     mod page_sheets;
+    mod session_updates;
     mod tray_menu;
     mod tray_overflow;
     mod tray_page_card;

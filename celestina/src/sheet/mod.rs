@@ -1286,10 +1286,33 @@ impl Sheets {
             BodyOutcome::Keep { changed: true }
                 | BodyOutcome::Activate { .. }
                 | BodyOutcome::TrayMenu(_)
+                | BodyOutcome::UpdatesOpened
+                | BodyOutcome::UpdatesRetry
         ) {
             self.bump();
         }
         outcome
+    }
+
+    /// The pending updates changed: an open session menu takes them in (its
+    /// row, its step and its size follow). Whether anything looks different.
+    pub fn set_updates(
+        &mut self,
+        snapshot: &celestina_shell::updates::Snapshot,
+        now: Instant,
+    ) -> bool {
+        let Some(o) = self.open.as_mut().filter(|o| !o.motion.is_closing()) else {
+            return false;
+        };
+        let SheetBody::Session(core) = &mut o.body else {
+            return false;
+        };
+        if !core.set_updates(snapshot, now) {
+            return false;
+        }
+        self.retarget(now);
+        self.bump();
+        true
     }
 
     /// Where the keyboard is: the body's focused node and the focused row of

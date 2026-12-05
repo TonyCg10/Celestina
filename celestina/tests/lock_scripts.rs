@@ -511,6 +511,41 @@ fn every_nest_starts_with_ddc_and_backlight_forbidden_unless_the_caller_chose() 
     assert!(launches.iter().all(|launch| exported < *launch));
 }
 
+/// CEL-I-043: a nest or a smoke never runs `checkupdates` or `paru`.
+/// `dev-session.sh` pins `CELESTINA_UPDATES=0` unless the caller chose a
+/// value, under the name the shell reads, exported with the other switches
+/// and announced like them (the author's decision of 2026-12-04).
+#[test]
+fn dev_session_pins_the_updates_worker_off() {
+    assert_eq!(
+        celestina::providers::updates::UPDATES_ENABLED_VAR,
+        "CELESTINA_UPDATES"
+    );
+    let lines = code("scripts/dev-session.sh");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("\"${CELESTINA_UPDATES:=0}\"")),
+        "the default is 0"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("[ -n \"${CELESTINA_UPDATES:-}\" ] || updates_pinned=yes")));
+    let exported = lines
+        .iter()
+        .position(|l| l.starts_with("export ") && l.contains("CELESTINA_DDC"))
+        .expect("dev-session.sh exports the switches");
+    assert!(
+        lines[exported..=exported + 1]
+            .iter()
+            .any(|l| l.contains("CELESTINA_UPDATES")),
+        "with the others"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("say_nest_switch CELESTINA_UPDATES")));
+}
+
 /// CEL-I-021: a nest never writes the real greeter backdrop. `dev-session.sh`
 /// pins `CELESTINA_GREETER_BACKDROP=0` unless the caller chose a value, under
 /// the name the shell reads, exported with the other two before either launch.

@@ -108,8 +108,32 @@ pub fn spawn_command(argv: &[&str]) -> Result<(), SpawnError> {
             name: String::new(),
         });
     };
-    let line: Vec<OsString> = SETSID.iter().chain(argv).map(OsString::from).collect();
-    start(&line, name, name)
+    start(&command_argv(argv), name, name)
+}
+
+/// The command line [`spawn_command`] starts: `setsid -f` and `argv`.
+#[must_use]
+pub fn command_argv(argv: &[&str]) -> Vec<OsString> {
+    SETSID.iter().chain(argv).map(OsString::from).collect()
+}
+
+/// The session menu's update: the terminal runs the AUR helper, which
+/// updates the repositories and the AUR in one go (CEL-I-043).
+pub const UPDATE_ARGV: [&str; 3] = ["kitty", "-e", "paru"];
+
+/// The update without `paru`: the terminal runs `sudo pacman -Syu` and asks
+/// for the password itself; the shell never runs `sudo`.
+pub const UPDATE_ARGV_NO_PARU: [&str; 5] = ["kitty", "-e", "sudo", "pacman", "-Syu"];
+
+/// The terminal command of the update: [`UPDATE_ARGV`], or
+/// [`UPDATE_ARGV_NO_PARU`] when `paru` is missing.
+#[must_use]
+pub fn update_argv(paru_missing: bool) -> &'static [&'static str] {
+    if paru_missing {
+        &UPDATE_ARGV_NO_PARU
+    } else {
+        &UPDATE_ARGV
+    }
 }
 
 /// The command line that opens `target`: `setsid -f xdg-open` and the target
@@ -227,6 +251,25 @@ mod tests {
             spawn(&entry("")),
             Err(SpawnError::NoProgram { .. })
         ));
+    }
+
+    #[test]
+    fn update_argv_is_kitty_dash_e_paru() {
+        assert_eq!(UPDATE_ARGV, ["kitty", "-e", "paru"]);
+        assert_eq!(
+            command_argv(&UPDATE_ARGV),
+            ["setsid", "-f", "kitty", "-e", "paru"]
+        );
+    }
+
+    #[test]
+    fn update_argv_follows_paru() {
+        assert_eq!(
+            UPDATE_ARGV_NO_PARU,
+            ["kitty", "-e", "sudo", "pacman", "-Syu"]
+        );
+        assert_eq!(update_argv(false), UPDATE_ARGV.as_slice());
+        assert_eq!(update_argv(true), UPDATE_ARGV_NO_PARU.as_slice());
     }
 
     #[test]

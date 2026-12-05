@@ -289,6 +289,7 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
+            updates: &crate::pieces::NO_UPDATES,
         })
     }
 

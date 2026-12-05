@@ -273,7 +273,12 @@ pub const BACK_SIDE: f32 = 32.0;
 /// The back control a step puts where the piece's icon was: a chevron in a
 /// square button, keyed [`steps::back_key`].
 fn back_button(theme: &Theme) -> View {
-    let mut back = centred(view::row(steps::back_key()))
+    back_control(theme, steps::back_key())
+}
+
+/// The back control keyed `key`: the step's chevron in its square button.
+pub(crate) fn back_control(theme: &Theme, key: Key) -> View {
+    let mut back = centred(view::row(key))
         .size(BACK_SIDE, BACK_SIDE)
         .radius(theme.radius_button)
         .interactive()

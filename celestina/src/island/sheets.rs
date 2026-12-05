@@ -472,7 +472,7 @@ impl Island {
                 return None;
             }
             SheetKind::Session => {
-                let core = SessionCore::new(&self.theme, self.reduced, now);
+                let core = SessionCore::new(&self.theme, self.reduced, now, &self.updates);
                 self.open_sheet_at(
                     key,
                     SheetKind::Session,
@@ -1263,6 +1263,21 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::Session(action)]
+            }
+            // The step opened or asks again: the worker checks, and the
+            // sheet stays.
+            BodyOutcome::UpdatesOpened => {
+                vec![IslandAction::CheckUpdates(
+                    celestina_shell::updates::Trigger::ListOpened,
+                )]
+            }
+            BodyOutcome::UpdatesRetry => vec![IslandAction::CheckUpdates(
+                celestina_shell::updates::Trigger::Retry,
+            )],
+            BodyOutcome::UpdateInTerminal => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::UpdateInTerminal]
             }
             // The command waits until the window is off the screen
             // (`take_capture`): a capture never shows its own menu.

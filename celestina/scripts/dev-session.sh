@@ -413,6 +413,7 @@ ddc_pinned=no
 backlight_pinned=no
 backdrop_pinned=no
 restore_pinned=no
+updates_pinned=no
 [ -n "${CELESTINA_DDC:-}" ] || ddc_pinned=yes
 [ -n "${CELESTINA_BACKLIGHT:-}" ] || backlight_pinned=yes
 # The shell exports the wallpaper's blurred thumbnails for the greeter to
@@ -429,9 +430,15 @@ restore_pinned=no
 # restore again. `CELESTINA_SESSION_RESTORE=0` starts no restore worker at
 # all, pinned like the three above.
 [ -n "${CELESTINA_SESSION_RESTORE:-}" ] || restore_pinned=yes
+# The updates worker (CEL-I-043) runs `checkupdates`, which goes to the
+# network, and `paru -Qua` two minutes after the start; a nest or a smoke
+# never does. `CELESTINA_UPDATES=0` starts no updates worker, pinned like the
+# four above (the author's decision of 2026-12-04).
+[ -n "${CELESTINA_UPDATES:-}" ] || updates_pinned=yes
 : "${CELESTINA_DDC:=0}" "${CELESTINA_BACKLIGHT:=0}" "${CELESTINA_GREETER_BACKDROP:=0}"
-: "${CELESTINA_SESSION_RESTORE:=0}"
-export CELESTINA_DDC CELESTINA_BACKLIGHT CELESTINA_GREETER_BACKDROP CELESTINA_SESSION_RESTORE
+: "${CELESTINA_SESSION_RESTORE:=0}" "${CELESTINA_UPDATES:=0}"
+export CELESTINA_DDC CELESTINA_BACKLIGHT CELESTINA_GREETER_BACKDROP CELESTINA_SESSION_RESTORE \
+    CELESTINA_UPDATES
 
 # One notice for a switch of the nest: `$1` its name, `$2` its value, `$3`
 # whether the script pinned it, `$4` what the nest never does when it is
@@ -456,8 +463,8 @@ if [ -z "$once" ]; then
     # real state home) and, since CEL-2-M-LOCK-POLKIT, the lock and the
     # polkit agent included (the nest reaches the host's system bus unless
     # the caller points DBUS_SYSTEM_BUS_ADDRESS elsewhere), so say so once;
-    # nothing is written. DDC, the backlight, the greeter's backdrop and the
-    # session restore are the exceptions, pinned off above, and the notices
+    # nothing is written. DDC, the backlight, the greeter's backdrop, the
+    # session restore and the updates worker are the exceptions, pinned off above, and the notices
     # say which they are.
     if [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/celestina/shell.json" ]; then
         echo ">> no celestina/shell.json in ${XDG_CONFIG_HOME:-$HOME/.config}: every shipped duty will be on in the nest, the lock and the polkit agent included (write a shell.json naming what you want off)" >&2
@@ -474,6 +481,9 @@ if [ -z "$once" ]; then
     say_nest_switch CELESTINA_SESSION_RESTORE "$CELESTINA_SESSION_RESTORE" "$restore_pinned" \
         "restores or records this session's applications" \
         "restore and record this session's applications"
+    say_nest_switch CELESTINA_UPDATES "$CELESTINA_UPDATES" "$updates_pinned" \
+        "runs checkupdates and paru on this host" \
+        "run checkupdates and paru on this host"
 fi
 
 # The `--once` nest presents without waiting for the host (the `environment`

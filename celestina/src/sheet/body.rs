@@ -1438,6 +1438,14 @@ pub enum BodyOutcome {
     Close,
     /// A session row was chosen: the sheet closes and the Island posts it.
     Session(SessionAction),
+    /// The session menu opened its updates step: the app is asked for a
+    /// check (CEL-I-043).
+    UpdatesOpened,
+    /// The updates step's Reintentar: the app is asked to check again.
+    UpdatesRetry,
+    /// The updates step's button: the sheet closes and the app opens the
+    /// terminal to update.
+    UpdateInTerminal,
     /// The capture menu closes with this choice (CEL-I-032).
     Capture(CaptureAction),
     /// A node of a page body was clicked or activated (`keyboard`): the
@@ -1487,8 +1495,8 @@ impl SheetBody {
         match self {
             SheetBody::Level(core) => core.slider_at(x, y, now).is_some(),
             SheetBody::TrayMenu(body) => body.takes_wheel(),
+            SheetBody::Session(core) => core.takes_wheel(x, y),
             SheetBody::TrayOverflow(_)
-            | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1659,7 +1667,7 @@ impl SheetBody {
     pub fn takes_escape(&self) -> bool {
         match self {
             SheetBody::Level(_) => false,
-            SheetBody::Session(core) => core.asking(),
+            SheetBody::Session(core) => core.takes_escape(),
             SheetBody::Screenshot(_) => false,
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
@@ -1930,6 +1938,9 @@ impl SheetBody {
                 match core.input(ev, now, &mut fit) {
                     session_menu::Outcome::Close(Some(action)) => BodyOutcome::Session(action),
                     session_menu::Outcome::Close(None) => BodyOutcome::Close,
+                    session_menu::Outcome::UpdatesOpened => BodyOutcome::UpdatesOpened,
+                    session_menu::Outcome::UpdatesRetry => BodyOutcome::UpdatesRetry,
+                    session_menu::Outcome::UpdateInTerminal => BodyOutcome::UpdateInTerminal,
                     session_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
                 }
             }

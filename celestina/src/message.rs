@@ -150,6 +150,9 @@ pub enum Message {
     /// The weather worker's reading, or `None` once when it is withdrawn (no
     /// location, or the last reading stopped being fresh).
     Weather(Option<crate::providers::weather::WeatherReading>),
+    /// The updates worker's new snapshot of the pending updates, or that
+    /// `checkupdates` is not there (CEL-I-043).
+    Updates(crate::providers::updates::UpdatesEvent),
     /// The place search worker's answer to a search the Island asked for.
     Places(crate::providers::places::Answer),
     /// The place picked on the Island (or none: the place removed): the

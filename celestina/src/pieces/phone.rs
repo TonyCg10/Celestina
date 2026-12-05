@@ -159,6 +159,7 @@ mod tests {
             connectivity: &crate::connectivity::state::ConnectivityState::default(),
             levels: crate::pieces::Levels::default(),
             media: &crate::island::pages::media::NO_MEDIA,
+            updates: &crate::pieces::NO_UPDATES,
         })
     }
 

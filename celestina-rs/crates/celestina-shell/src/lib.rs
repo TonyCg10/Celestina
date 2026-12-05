@@ -58,6 +58,8 @@
 //!   black veil, bounded whatever the compositor answers.
 //! - [`session_restore`] — how the last session's windows are kept and put
 //!   back.
+//! - [`updates`] — the pending package updates read from `checkupdates` and
+//!   `paru -Qua` text, and when the next check is due.
 
 #![forbid(unsafe_code)]
 
@@ -89,6 +91,7 @@ pub mod session;
 pub mod session_restore;
 pub mod settings;
 pub mod thumbnail;
+pub mod updates;
 pub mod veil;
 pub mod wallpaper;
 pub mod weather;

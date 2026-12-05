@@ -102,6 +102,7 @@ use crate::{
         sysmon::SysReading,
         tile_sizes::TileSizes,
         tray::TrayProvider,
+        updates::{UpdatesEvent, UpdatesProvider},
         weather::WeatherReading,
     },
     screenshot::{self, CaptureAction, Detached},
@@ -937,6 +938,13 @@ pub struct App {
     sysmon: Option<SysReading>,
     /// The weather's reading, while its worker runs.
     weather: Option<WeatherReading>,
+    /// The updates worker (CEL-I-043), set once the loop runs.
+    updates_provider: Rc<OnceCell<UpdatesProvider>>,
+    /// The updates worker found no `paru`; until it says so, `paru` is assumed.
+    paru_missing: bool,
+    /// The pending updates as the worker last published them; empty while
+    /// none was published or `checkupdates` is not there.
+    updates: celestina_shell::updates::Snapshot,
     /// The clipboard duty's worker, set once the loop runs.
     clipboard: Rc<OnceCell<ClipboardDuty>>,
     /// The latest rows the clipboard worker published: previews only, empty
@@ -1060,6 +1068,9 @@ impl App {
             places: Rc::new(OnceCell::new()),
             sysmon: None,
             weather: None,
+            updates_provider: Rc::new(OnceCell::new()),
+            paru_missing: false,
+            updates: celestina_shell::updates::Snapshot::default(),
             clipboard: Rc::new(OnceCell::new()),
             clipboard_state: ClipboardState::default(),
             connectivity: ConnectivityState::default(),
@@ -1122,6 +1133,33 @@ impl App {
     pub fn with_places(mut self, places: Rc<OnceCell<PlacesProvider>>) -> App {
         self.places = places;
         self
+    }
+
+    /// Takes the slot the updates worker is put in once the loop runs.
+    #[must_use]
+    pub fn with_updates(mut self, updates: Rc<OnceCell<UpdatesProvider>>) -> App {
+        self.updates_provider = updates;
+        self
+    }
+
+    /// The updates worker published: everything is redrawn when the snapshot
+    /// differs from the one held, so an open step takes a changed list (3 to
+    /// 5 packages) or a retry that failed again (a later `failed_at`) too.
+    fn updates_event(&mut self, event: UpdatesEvent, ctl: &mut RuntimeCtl<'_>) {
+        let snapshot = match event {
+            UpdatesEvent::Snapshot(snapshot) => snapshot,
+            // Nothing is ever counted: no dot, no row.
+            UpdatesEvent::Unavailable => celestina_shell::updates::Snapshot::default(),
+            // Only the terminal command follows it; nothing is redrawn.
+            UpdatesEvent::ParuMissing(missing) => {
+                self.paru_missing = missing;
+                return;
+            }
+        };
+        if updates_differ(&self.updates, &snapshot) {
+            self.updates = snapshot;
+            self.redraw_all(ctl);
+        }
     }
 
     /// The place search found places, or failed: the Islands that asked
@@ -2977,6 +3015,17 @@ impl App {
                 // No popup grab is held, so the verb goes out at once; the
                 // lock maps over the closing sheet.
                 IslandAction::Session(action) => self.post(Message::Command(action.verb())),
+                IslandAction::CheckUpdates(trigger) => {
+                    if let Some(provider) = self.updates_provider.get() {
+                        provider.request(trigger);
+                    }
+                }
+                IslandAction::UpdateInTerminal => {
+                    let argv = launcher::spawn::update_argv(self.paru_missing);
+                    if let Err(err) = launcher::spawn::spawn_command(argv) {
+                        tracing::warn!(%err, "updates: the terminal did not start");
+                    }
+                }
                 IslandAction::Capture(action) => screenshot::run(action, &mut Detached),
                 IslandAction::OpenMenu { more, keyboard } => {
                     let Ok(painter) = shared.try_borrow() else {
@@ -5066,6 +5115,7 @@ impl Shell for App {
             brightness: self.controls.readings.by_output(),
             phone: &self.phone_state,
             phone_duty: self.settings.current().duties.phone == Duty::On,
+            updates: &self.updates,
         };
         island.set_keyboard_claimed(claimed);
         for id in self.dead_textures.drain(..) {
@@ -5505,6 +5555,7 @@ impl Shell for App {
             Message::Sysmon(reading) => self.sysmon_read(reading, ctl),
             Message::Weather(reading) => self.weather_read(reading, ctl),
             Message::Places(answer) => self.places_found(&answer, ctl),
+            Message::Updates(event) => self.updates_event(event, ctl),
             Message::PlaceChosen(place) => self.place_chosen(place, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
             Message::Connectivity(event) => self.connectivity_event(&event, ctl),
@@ -5749,6 +5800,14 @@ impl Drop for App {
     }
 }
 
+/// Whether a published snapshot changes anything a bar or an open menu shows.
+fn updates_differ(
+    held: &celestina_shell::updates::Snapshot,
+    published: &celestina_shell::updates::Snapshot,
+) -> bool {
+    held != published
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5806,6 +5865,32 @@ mod tests {
         // The policy cannot say: the card stays as it is.
         assert_eq!(keyring_lock_verdict(None, None), None);
         assert_eq!(keyring_lock_verdict(Some(&hello), None), None);
+    }
+
+    #[test]
+    fn a_changed_snapshot_redraws_even_when_the_dot_and_the_row_stay() {
+        use celestina_shell::updates::{Origin, Package, Snapshot};
+        let waiting = |n: usize| Snapshot {
+            packages: (0..n)
+                .map(|i| Package {
+                    name: format!("p{i}"),
+                    from: "1".into(),
+                    to: "2".into(),
+                    origin: Origin::Repo,
+                })
+                .collect(),
+            checked_at_unix: Some(100),
+            failed_at_unix: None,
+        };
+        assert!(!updates_differ(&waiting(3), &waiting(3)));
+        // An open step 3 -> 5: the count stays above zero.
+        assert!(updates_differ(&waiting(3), &waiting(5)));
+        // A retry that fails again: only `failed_at` moves.
+        let failed = |at| Snapshot {
+            failed_at_unix: Some(at),
+            ..waiting(3)
+        };
+        assert!(updates_differ(&failed(200), &failed(260)));
     }
 
     #[test]

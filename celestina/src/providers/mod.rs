@@ -23,6 +23,7 @@ pub mod settings;
 pub mod sysmon;
 pub mod tile_sizes;
 pub mod tray;
+pub mod updates;
 pub mod wallpaper;
 pub mod weather;
 pub mod worker;

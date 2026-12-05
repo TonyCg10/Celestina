@@ -1847,6 +1847,99 @@ pub fn launcher_mode_detail(name: &str, about: &str) -> String {
     format!("{name} · {about}")
 }
 
+// The pending updates in the session menu (CEL-I-043).
+
+/// The Session piece's accessible name while updates wait.
+pub const PIECE_SESSION_UPDATES: &str = "Sesión, hay actualizaciones";
+/// An update's origin, on its row: the repositories.
+pub const UPDATES_OFFICIAL: &str = "Oficial";
+/// An update's origin, on its row: the AUR.
+pub const UPDATES_AUR: &str = "AUR";
+/// The button that opens the terminal to update.
+pub const UPDATES_IN_TERMINAL: &str = "Actualizar en terminal";
+/// The panel's title when the last check failed.
+pub const UPDATES_OFFLINE: &str = "Sin conexión: no se pudo comprobar";
+/// The menu's row when there is no good list and the check failed.
+pub const UPDATES_NOT_CHECKED: &str = "No se pudo comprobar";
+/// The panel's button: check again.
+pub const UPDATES_RETRY: &str = "Reintentar";
+/// The step's back control.
+pub const UPDATES_BACK: &str = "Volver";
+/// The step's title when no list is shown.
+pub const UPDATES_TITLE: &str = "Actualizaciones";
+
+/// A count of updates ("1 actualización", "3 actualizaciones").
+#[must_use]
+pub fn updates_count(n: usize) -> String {
+    if n == 1 {
+        "1 actualización".to_owned()
+    } else {
+        format!("{n} actualizaciones")
+    }
+}
+
+/// The split of the count: repositories and AUR.
+#[must_use]
+pub fn updates_split(repo: usize, aur: usize) -> String {
+    format!("{repo} oficiales · {aur} AUR")
+}
+
+/// An update's two versions: from and to.
+#[must_use]
+pub fn updates_versions(from: &str, to: &str) -> String {
+    format!("{from} \u{2192} {to}")
+}
+
+/// When the list was last checked, `minutes` ago: "now" under a minute,
+/// minutes under an hour, whole hours after.
+#[must_use]
+pub fn updates_checked(minutes: u64) -> String {
+    match minutes {
+        0 => "Comprobado ahora mismo".to_owned(),
+        1..=59 => format!("Comprobado hace {minutes} min"),
+        _ => format!("Comprobado hace {} h", minutes / 60),
+    }
+}
+
+/// When the last failed check ran, `minutes` ago, in the units of
+/// [`updates_checked`].
+#[must_use]
+pub fn updates_last_try(minutes: u64) -> String {
+    match minutes {
+        0 => "Último intento ahora mismo".to_owned(),
+        1..=59 => format!("Último intento hace {minutes} min"),
+        _ => format!("Último intento hace {} h", minutes / 60),
+    }
+}
+
+#[cfg(test)]
+mod updates_copy_tests {
+    use super::*;
+
+    #[test]
+    fn updates_count_singular_and_plural() {
+        assert_eq!(updates_count(1), "1 actualización");
+        assert_eq!(updates_count(3), "3 actualizaciones");
+        assert_eq!(updates_count(132), "132 actualizaciones");
+        assert_eq!(updates_split(11, 3), "11 oficiales · 3 AUR");
+        assert_eq!(updates_versions("1:1.2-1", "1:1.3-1"), "1:1.2-1 → 1:1.3-1");
+    }
+
+    #[test]
+    fn updates_checked_units() {
+        assert_eq!(updates_checked(0), "Comprobado ahora mismo");
+        assert_eq!(updates_checked(1), "Comprobado hace 1 min");
+        assert_eq!(updates_checked(59), "Comprobado hace 59 min");
+        assert_eq!(updates_checked(60), "Comprobado hace 1 h");
+        assert_eq!(updates_checked(125), "Comprobado hace 2 h");
+        assert_eq!(updates_last_try(0), "Último intento ahora mismo");
+        assert_eq!(updates_last_try(2), "Último intento hace 2 min");
+        assert_eq!(updates_last_try(59), "Último intento hace 59 min");
+        assert_eq!(updates_last_try(60), "Último intento hace 1 h");
+        assert_eq!(updates_last_try(125), "Último intento hace 2 h");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

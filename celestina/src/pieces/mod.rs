@@ -202,7 +202,18 @@ pub struct BarCx<'a> {
     pub phone: &'a PhoneState,
     /// The players and the one shown (CEL-2-D).
     pub media: &'a MediaState,
+    /// The pending updates as the worker last counted them (CEL-I-043); the
+    /// Session piece's dot reads it.
+    pub updates: &'a celestina_shell::updates::Snapshot,
 }
+
+/// No updates are pending and none was checked: what a context holds before
+/// the worker has said anything.
+pub static NO_UPDATES: celestina_shell::updates::Snapshot = celestina_shell::updates::Snapshot {
+    packages: Vec::new(),
+    checked_at_unix: None,
+    failed_at_unix: None,
+};
 
 /// One audio device's reading: whole percent and whether it is muted. Muted
 /// is not zero; the level is the one the device remembers.
@@ -648,6 +659,7 @@ mod tests {
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            updates: &crate::pieces::NO_UPDATES,
         };
         piece(id)
             .expect("in the table")
@@ -977,6 +989,7 @@ pub(crate) mod tests_support {
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
+            updates: &crate::pieces::NO_UPDATES,
         })
     }
 
