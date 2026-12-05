@@ -193,6 +193,8 @@ pub enum Message {
     /// Magnetita's news (the phone), stamped with the run of the worker that
     /// sent it.
     Phone(Box<crate::phone::PhoneNews>),
+    /// The removable storage worker's news, stamped with its run (CEL-I-044).
+    Storage(Box<crate::storage::StorageNews>),
     /// News from the media worker: the players, a cover, the bus lost.
     Media(crate::media::MediaEvent),
     /// News for the session lock's policy: from the idle chain, or from the
@@ -212,8 +214,9 @@ pub enum Message {
     /// a shelf's thumbnail has faded, by now: the pictures are settled again
     /// (CEL-D-023, CEL-D-031), with or without a frame.
     WindowShotsDue,
-    /// Frames the shelves asked for during a frame or an input call, which
-    /// reaches only its own surface; the app posts this to itself.
+    /// Frames asked for during a frame or an input call (the shelves', the
+    /// storage sheet's), which reaches only its own surface; the app posts
+    /// this to itself.
     ShelfRedraw(Vec<SurfaceId>),
     /// The niri config's key bindings, read once as the Shortcuts mode opened,
     /// tagged with the overview's opening (CEL-2-L).

@@ -1723,6 +1723,188 @@ pub const CAPTURE_COLOR: &str = "Copiar un color";
 pub const CAPTURE_TEXT: &str = "Copiar un texto";
 pub const CAPTURE_RULER: &str = "Regla de pantalla";
 
+/// The Storage piece's accessible name, and its sheet's subtitle (CEL-I-044).
+pub const PIECE_STORAGE: &str = "Almacenamiento";
+/// The storage sheet's caption of a drive that is being ejected.
+pub const STORAGE_EJECTING: &str = "Expulsando…";
+/// The storage sheet's last row, and its detail.
+pub const STORAGE_OPEN: &str = "Abrir";
+pub const STORAGE_OPEN_ALL: &str = "Todas las unidades en Siderita";
+
+/// What a device nobody named is called in a notice.
+pub const STORAGE_FALLBACK_NAME: &str = "Disco";
+/// The app name of the storage notices.
+pub const STORAGE_NOTICE_APP: &str = "Celestina";
+/// The notices' buttons.
+pub const STORAGE_EJECT: &str = "Expulsar";
+pub const STORAGE_RETRY: &str = "Reintentar";
+/// The title of the notice that ends an eject.
+pub const STORAGE_EJECTED: &str = "Ya puedes quitarlo";
+/// The body of a notice about a format udisks cannot mount.
+pub const STORAGE_UNRECOGNIZED: &str = "Formato no reconocido";
+/// The body of a notice about an encrypted volume (never unlocked here).
+pub const STORAGE_ENCRYPTED: &str = "Disco cifrado";
+
+/// The body of a mounted device with one volume.
+#[must_use]
+pub fn storage_mounted_at(path: &str) -> String {
+    format!("Montado en {path}")
+}
+
+/// The body of a mounted device with several volumes.
+#[must_use]
+pub fn storage_volumes_mounted(n: usize) -> String {
+    format!("{n} volúmenes montados")
+}
+
+/// The body while a device is being ejected.
+#[must_use]
+pub fn storage_ejecting_body(name: &str) -> String {
+    format!("Expulsando {name}…")
+}
+
+/// The body of the notice that ends an eject.
+#[must_use]
+pub fn storage_ejected_body(name: &str) -> String {
+    format!("{name} se ha expulsado.")
+}
+
+/// The body of a notice about a mount that failed.
+#[must_use]
+pub fn storage_mount_failed(name: &str) -> String {
+    format!("No se pudo montar {name}")
+}
+
+/// The SI units a size is told in.
+const SI_UNITS: [&str; 6] = ["B", "kB", "MB", "GB", "TB", "PB"];
+
+/// `bytes` in SI units with a comma decimal: a whole number from `whole_from`
+/// (in the chosen unit) up and below that one decimal, with ",0" dropped. A
+/// count of bytes is always whole. A value that rounds up to 1000 is told in
+/// the next unit.
+fn si_size(bytes: u64, whole_from: f64) -> String {
+    let rounded = |value: f64, unit: usize| {
+        if unit == 0 || value >= whole_from {
+            value.round()
+        } else {
+            (value * 10.0).round() / 10.0
+        }
+    };
+    let (mut unit, mut value) = (0, bytes as f64);
+    while value >= 1000.0 && unit + 1 < SI_UNITS.len() {
+        value /= 1000.0;
+        unit += 1;
+    }
+    let mut shown = rounded(value, unit);
+    if shown >= 1000.0 && unit + 1 < SI_UNITS.len() {
+        unit += 1;
+        shown = rounded(shown / 1000.0, unit);
+    }
+    let number = if shown.fract() == 0.0 {
+        format!("{shown:.0}")
+    } else {
+        format!("{shown:.1}").replace('.', ",")
+    };
+    format!("{number} {}", SI_UNITS[unit])
+}
+
+/// A device's size in a title ("32 GB", "2 TB"): whole from 10 of a unit up,
+/// else one decimal ("9,5 GB").
+#[must_use]
+pub fn storage_size(bytes: u64) -> String {
+    si_size(bytes, 10.0)
+}
+
+/// A device's free space ("19,5 GB", "78 GB"): one decimal, ",0" dropped.
+#[must_use]
+pub fn storage_free(free_bytes: u64) -> String {
+    si_size(free_bytes, f64::INFINITY)
+}
+
+/// The caption under a drive's track ("19,5 GB libres").
+#[must_use]
+pub fn storage_free_caption(free_bytes: u64) -> String {
+    format!("{} libres", storage_free(free_bytes))
+}
+
+/// What kind of device a drive is, in a row's title.
+#[must_use]
+pub fn storage_kind_word(kind: celestina_shell::storage::Kind) -> &'static str {
+    use celestina_shell::storage::Kind;
+    match kind {
+        Kind::Usb => "USB",
+        Kind::Disk => "Disco externo",
+        Kind::Optical => "Disco óptico",
+    }
+}
+
+/// The title of a device's notice ("USB de 32 GB"); an optical disc has no
+/// size in it.
+#[must_use]
+pub fn storage_title(kind: celestina_shell::storage::Kind, size_bytes: u64) -> String {
+    use celestina_shell::storage::Kind;
+    match kind {
+        Kind::Usb => format!("USB de {}", storage_size(size_bytes)),
+        Kind::Disk => format!("Disco externo de {}", storage_size(size_bytes)),
+        Kind::Optical => storage_kind_word(kind).to_owned(),
+    }
+}
+
+/// The dim end of a sheet row's title (" · USB · 32 GB"), after the name.
+#[must_use]
+pub fn storage_row_tail(kind: celestina_shell::storage::Kind, size_bytes: u64) -> String {
+    format!(
+        " · {} · {}",
+        storage_kind_word(kind),
+        storage_size(size_bytes)
+    )
+}
+
+/// A sheet row's whole title ("KINGSTON · USB · 32 GB").
+#[must_use]
+pub fn storage_row_title(
+    name: &str,
+    kind: celestina_shell::storage::Kind,
+    size_bytes: u64,
+) -> String {
+    format!("{name}{}", storage_row_tail(kind, size_bytes))
+}
+
+/// The accessible name of a row (it opens the drive in Siderita).
+#[must_use]
+pub fn storage_open_name(name: &str) -> String {
+    format!("Abrir {name} en Siderita")
+}
+
+/// The accessible name of a row's eject button.
+#[must_use]
+pub fn storage_eject_name(name: &str) -> String {
+    format!("Expulsar {name}")
+}
+
+/// The accessible name of the piece while `mounted` devices are mounted.
+#[must_use]
+pub fn storage_piece_name(mounted: usize) -> String {
+    if mounted == 1 {
+        "Almacenamiento: 1 montado".to_owned()
+    } else {
+        format!("Almacenamiento: {mounted} montados")
+    }
+}
+
+/// The note under a row whose eject failed: which drive, and why when the
+/// reason is one a person can act on.
+#[must_use]
+pub fn storage_eject_failed(error: celestina_shell::storage::EjectError, name: &str) -> String {
+    use celestina_shell::storage::EjectError;
+    match error {
+        EjectError::Busy => format!("No se puede expulsar: hay archivos abiertos en {name}"),
+        EjectError::Denied | EjectError::Gone | EjectError::Failed => {
+            format!("No se pudo expulsar {name}")
+        }
+    }
+}
+
 /// The Session piece's accessible name.
 pub const PIECE_SESSION: &str = "Sesión";
 /// The session menu's rows, in order.
@@ -2264,5 +2446,76 @@ mod tests {
         assert!(lock_notice(Notice::Unavailable(Why::DutyOff))
             .1
             .contains(NOTICE_LOCK_WHY_DUTY_OFF));
+    }
+
+    #[test]
+    fn storage_sizes_are_si_with_a_comma_and_whole_from_ten() {
+        assert_eq!(storage_size(31_914_983_424), "32 GB");
+        assert_eq!(storage_size(2_000_398_934_016), "2 TB");
+        assert_eq!(storage_size(9_500_000_000), "9,5 GB");
+        assert_eq!(storage_size(8_000_000_000), "8 GB");
+        assert_eq!(storage_size(999_960_000), "1 GB");
+        assert_eq!(storage_size(512), "512 B");
+        assert_eq!(storage_free(19_500_000_000), "19,5 GB");
+        assert_eq!(storage_free(78_000_000_000), "78 GB");
+        assert_eq!(storage_free(0), "0 B");
+        assert_eq!(storage_free(123_456_000_000), "123,5 GB");
+        assert_eq!(storage_free_caption(19_500_000_000), "19,5 GB libres");
+    }
+
+    #[test]
+    fn storage_notice_texts_carry_the_name_or_path() {
+        assert_eq!(
+            storage_mounted_at("/run/media/x"),
+            "Montado en /run/media/x"
+        );
+        assert_eq!(storage_volumes_mounted(2), "2 volúmenes montados");
+        assert_eq!(storage_ejecting_body("K"), "Expulsando K…");
+        assert_eq!(storage_ejected_body("K"), "K se ha expulsado.");
+        assert_eq!(storage_mount_failed("K"), "No se pudo montar K");
+        assert_eq!(STORAGE_EJECTED, "Ya puedes quitarlo");
+    }
+
+    #[test]
+    fn storage_titles_name_the_kind_and_the_size() {
+        use celestina_shell::storage::Kind;
+        assert_eq!(storage_title(Kind::Usb, 31_914_983_424), "USB de 32 GB");
+        assert_eq!(
+            storage_title(Kind::Disk, 1_000_204_886_016),
+            "Disco externo de 1 TB"
+        );
+        assert_eq!(storage_title(Kind::Optical, 700_000_000), "Disco óptico");
+        assert_eq!(
+            storage_row_title("KINGSTON", Kind::Usb, 31_914_983_424),
+            "KINGSTON · USB · 32 GB"
+        );
+        assert_eq!(
+            storage_row_tail(Kind::Disk, 1_000_204_886_016),
+            " · Disco externo · 1 TB"
+        );
+    }
+
+    #[test]
+    fn storage_names_and_failure_notes_carry_the_device() {
+        use celestina_shell::storage::EjectError;
+        assert_eq!(PIECE_STORAGE, "Almacenamiento");
+        assert_eq!(storage_open_name("KINGSTON"), "Abrir KINGSTON en Siderita");
+        assert_eq!(storage_eject_name("KINGSTON"), "Expulsar KINGSTON");
+        assert_eq!(storage_piece_name(1), "Almacenamiento: 1 montado");
+        assert_eq!(storage_piece_name(2), "Almacenamiento: 2 montados");
+        assert_eq!(
+            storage_eject_failed(EjectError::Busy, "KINGSTON"),
+            "No se puede expulsar: hay archivos abiertos en KINGSTON"
+        );
+        for other in [EjectError::Denied, EjectError::Gone, EjectError::Failed] {
+            assert_eq!(
+                storage_eject_failed(other, "KINGSTON"),
+                "No se pudo expulsar KINGSTON"
+            );
+        }
+        assert_eq!(
+            [STORAGE_EJECTING, STORAGE_OPEN, STORAGE_OPEN_ALL],
+            ["Expulsando…", "Abrir", "Todas las unidades en Siderita"]
+        );
     }
 }

@@ -1,6 +1,7 @@
 //! Fake system services on a private bus: UPower's display device,
 //! power-profiles-daemon (under either of its two bus names), a minimal
-//! NetworkManager and a minimal BlueZ, served in-process by `zbus` on a
+//! NetworkManager, a minimal BlueZ and a minimal UDisks2 (drives, blocks,
+//! mount and power off; nothing is ever mounted), served in-process by `zbus` on a
 //! `dbus-daemon` of the caller's own (the recipe of
 //! `celestina/src/tray/test_bus.rs`, repeated here because that one is
 //! crate-private).
@@ -34,7 +35,7 @@
 //! the agent says yes.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     io::{BufRead, BufReader},
     path::PathBuf,
@@ -62,6 +63,8 @@ const BUS_CONFIG: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bu
   <servicedir>SERVICES</servicedir>
   <keep_umask/>
   <auth>EXTERNAL</auth>
+  <!-- An activatable fake never takes its name: the start fails soon. -->
+  <limit name="service_start_timeout">500</limit>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
     <allow eavesdrop="true"/>
@@ -1049,6 +1052,504 @@ impl BluezBattery {
     }
 }
 
+// ---------------------------------------------------------------- UDisks2
+
+/// The well-known name of udisks2.
+pub const UDISKS_NAME: &str = "org.freedesktop.UDisks2";
+const UDISKS_ROOT: &str = "/org/freedesktop/UDisks2";
+const UDISKS_BUSY: &str = "org.freedesktop.UDisks2.Error.DeviceBusy";
+
+/// A drive the fake udisks exports, with the properties the shell reads.
+#[derive(Debug, Clone)]
+pub struct FakeDrive {
+    pub name: &'static str,
+    pub vendor: &'static str,
+    pub model: &'static str,
+    pub size: u64,
+    pub removable: bool,
+    pub bus: &'static str,
+    pub optical: bool,
+    pub can_power_off: bool,
+    pub ejectable: bool,
+    pub volumes: Vec<FakeVolume>,
+}
+
+/// A partition of a [`FakeDrive`], exported as a block device.
+#[derive(Debug, Clone)]
+pub struct FakeVolume {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub id_type: &'static str,
+    pub size: u64,
+    pub hint_auto: bool,
+    /// Whether `Block.Configuration` holds an `fstab` entry.
+    pub configured: bool,
+    /// A mount point the volume already has when exported.
+    pub mounted_at: Option<&'static str>,
+    /// Whether the `Filesystem` interface is exported with the block (else
+    /// [`FakeSystem::udisks_add_filesystem_later`] adds it).
+    pub filesystem_interface: bool,
+}
+
+impl FakeDrive {
+    /// A removable USB stick with one `vfat` volume (`sdc`, `sdc1`), the
+    /// recorded flags of a real USB disk.
+    #[must_use]
+    pub fn usb_stick() -> Self {
+        Self {
+            name: "sdc",
+            vendor: "KINGSTON",
+            model: "DataTraveler 3.0",
+            size: 31_914_983_424,
+            removable: true,
+            bus: "usb",
+            optical: false,
+            can_power_off: true,
+            ejectable: false,
+            volumes: vec![FakeVolume {
+                name: "sdc1",
+                label: "STICK",
+                id_type: "vfat",
+                size: 31_913_934_848,
+                hint_auto: true,
+                configured: false,
+                mounted_at: None,
+                filesystem_interface: true,
+            }],
+        }
+    }
+
+    /// An internal NVMe disk: not removable, no bus, a system volume.
+    #[must_use]
+    pub fn internal_nvme() -> Self {
+        Self {
+            name: "nvme0n1",
+            vendor: "",
+            model: "Fake NVMe",
+            size: 512_110_190_592,
+            removable: false,
+            bus: "",
+            optical: false,
+            can_power_off: false,
+            ejectable: false,
+            volumes: vec![FakeVolume {
+                name: "nvme0n1p2",
+                label: "",
+                id_type: "ext4",
+                size: 511_000_000_000,
+                hint_auto: false,
+                configured: true,
+                mounted_at: Some("/"),
+                filesystem_interface: true,
+            }],
+        }
+    }
+}
+
+#[derive(Default)]
+struct UState {
+    drives: Vec<FakeDrive>,
+    mounts: HashMap<String, Vec<String>>,
+    filesystems: HashSet<String>,
+    mount_errors: HashMap<String, &'static str>,
+    unmount_errors: HashMap<String, &'static str>,
+    /// Volumes whose next `Unmount` never answers.
+    unmount_stalls: std::collections::HashSet<String>,
+}
+
+type UShared = Arc<Mutex<UState>>;
+
+fn udisks_lock(state: &UShared) -> std::sync::MutexGuard<'_, UState> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn drive_path(name: &str) -> String {
+    format!("{UDISKS_ROOT}/drives/{name}")
+}
+
+fn block_path(name: &str) -> String {
+    format!("{UDISKS_ROOT}/block_devices/{name}")
+}
+
+/// A D-Bus error with a name chosen at run time (a scripted udisks error).
+#[derive(Debug)]
+struct UError {
+    name: String,
+    text: String,
+}
+
+impl UError {
+    fn new(name: &str, text: impl Into<String>) -> Self {
+        Self {
+            name: name.to_owned(),
+            text: text.into(),
+        }
+    }
+
+    fn failed(error: impl fmt::Display) -> Self {
+        Self::new("org.freedesktop.UDisks2.Error.Failed", error.to_string())
+    }
+}
+
+impl fmt::Display for UError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.name, self.text)
+    }
+}
+
+impl std::error::Error for UError {}
+
+impl zbus::DBusError for UError {
+    fn create_reply(
+        &self,
+        msg: &zbus::message::Header<'_>,
+    ) -> zbus::Result<zbus::message::Message> {
+        zbus::message::Message::error(msg, self.name())?.build(&self.text)
+    }
+
+    fn name(&self) -> zbus::names::ErrorName<'_> {
+        zbus::names::ErrorName::try_from(self.name.as_str()).unwrap_or_else(|_| {
+            zbus::names::ErrorName::from_static_str_unchecked(
+                "org.freedesktop.UDisks2.Error.Failed",
+            )
+        })
+    }
+
+    fn description(&self) -> Option<&str> {
+        Some(&self.text)
+    }
+}
+
+struct UDrive {
+    calls: Calls,
+    state: UShared,
+    drive: FakeDrive,
+}
+
+impl UDrive {
+    /// `PowerOff` and `Eject`: refused while a volume has a mount point.
+    async fn leave(&self, verb: &str, server: &zbus::ObjectServer) -> Result<(), UError> {
+        let name = self.drive.name;
+        let busy = {
+            let state = udisks_lock(&self.state);
+            self.drive
+                .volumes
+                .iter()
+                .any(|v| state.mounts.get(v.name).is_some_and(|m| !m.is_empty()))
+        };
+        if busy {
+            self.calls.record(format!("UDisks2.{verb}(refused) {name}"));
+            return Err(UError::new(
+                UDISKS_BUSY,
+                format!("{name} has a mounted volume"),
+            ));
+        }
+        self.calls.record(format!("UDisks2.{verb} {name}"));
+        remove_drive_objects(server, &self.state, name)
+            .await
+            .map_err(UError::failed)
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Drive")]
+impl UDrive {
+    async fn power_off(
+        &self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) -> Result<(), UError> {
+        self.leave("PowerOff", server).await
+    }
+
+    async fn eject(
+        &self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(object_server)] server: &zbus::ObjectServer,
+    ) -> Result<(), UError> {
+        self.leave("Eject", server).await
+    }
+
+    #[zbus(property)]
+    fn vendor(&self) -> String {
+        self.drive.vendor.to_owned()
+    }
+
+    #[zbus(property)]
+    fn model(&self) -> String {
+        self.drive.model.to_owned()
+    }
+
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        self.drive.size
+    }
+
+    #[zbus(property)]
+    fn removable(&self) -> bool {
+        self.drive.removable
+    }
+
+    #[zbus(property)]
+    fn connection_bus(&self) -> String {
+        self.drive.bus.to_owned()
+    }
+
+    #[zbus(property)]
+    fn optical(&self) -> bool {
+        self.drive.optical
+    }
+
+    #[zbus(property)]
+    fn can_power_off(&self) -> bool {
+        self.drive.can_power_off
+    }
+
+    #[zbus(property)]
+    fn ejectable(&self) -> bool {
+        self.drive.ejectable
+    }
+}
+
+struct UBlock {
+    drive: String,
+    hint_system: bool,
+    hint_auto: bool,
+    id_type: &'static str,
+    id_label: &'static str,
+    size: u64,
+    configured: bool,
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
+impl UBlock {
+    #[zbus(property)]
+    fn drive(&self) -> OwnedObjectPath {
+        path(&self.drive)
+    }
+
+    #[zbus(property)]
+    fn hint_system(&self) -> bool {
+        self.hint_system
+    }
+
+    #[zbus(property)]
+    fn hint_ignore(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn hint_auto(&self) -> bool {
+        self.hint_auto
+    }
+
+    #[zbus(property)]
+    fn id_usage(&self) -> String {
+        if self.id_type.is_empty() {
+            String::new()
+        } else {
+            "filesystem".to_owned()
+        }
+    }
+
+    #[zbus(property)]
+    fn id_type(&self) -> String {
+        self.id_type.to_owned()
+    }
+
+    #[zbus(property)]
+    fn id_label(&self) -> String {
+        self.id_label.to_owned()
+    }
+
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    #[zbus(property)]
+    fn configuration(&self) -> Vec<(String, HashMap<String, OwnedValue>)> {
+        if !self.configured {
+            return Vec::new();
+        }
+        let entry = props(vec![
+            ("dir", Value::from(b"/mnt/fake\0".to_vec())),
+            ("opts", Value::from(b"nofail\0".to_vec())),
+        ]);
+        vec![("fstab".to_owned(), entry)]
+    }
+}
+
+struct UPartitionTable;
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.PartitionTable")]
+impl UPartitionTable {
+    #[zbus(property, name = "Type")]
+    fn table_type(&self) -> String {
+        "gpt".to_owned()
+    }
+}
+
+struct UFilesystem {
+    calls: Calls,
+    state: UShared,
+    volume: &'static str,
+    label: &'static str,
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
+impl UFilesystem {
+    async fn mount(
+        &self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> Result<String, UError> {
+        self.calls.record(format!("UDisks2.Mount {}", self.volume));
+        let target = format!("/run/media/fake/{}", self.label);
+        {
+            let mut state = udisks_lock(&self.state);
+            if let Some(name) = state.mount_errors.remove(self.volume) {
+                return Err(UError::new(name, "scripted mount error"));
+            }
+            let points = state.mounts.entry(self.volume.to_owned()).or_default();
+            if !points.is_empty() {
+                return Err(UError::new(
+                    "org.freedesktop.UDisks2.Error.AlreadyMounted",
+                    format!("{} is mounted", self.volume),
+                ));
+            }
+            points.push(target.clone());
+        }
+        self.mount_points_changed(&emitter)
+            .await
+            .map_err(UError::failed)?;
+        Ok(target)
+    }
+
+    async fn unmount(
+        &self,
+        _options: HashMap<String, OwnedValue>,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> Result<(), UError> {
+        self.calls
+            .record(format!("UDisks2.Unmount {}", self.volume));
+        let stalled = udisks_lock(&self.state).unmount_stalls.remove(self.volume);
+        if stalled {
+            // A caller that bounds its call gives up; this one never ends.
+            std::future::pending::<()>().await;
+        }
+        {
+            let mut state = udisks_lock(&self.state);
+            if let Some(name) = state.unmount_errors.remove(self.volume) {
+                return Err(UError::new(name, "scripted unmount error"));
+            }
+            let points = state.mounts.entry(self.volume.to_owned()).or_default();
+            if points.is_empty() {
+                return Err(UError::new(
+                    "org.freedesktop.UDisks2.Error.NotMounted",
+                    format!("{} is not mounted", self.volume),
+                ));
+            }
+            points.clear();
+        }
+        self.mount_points_changed(&emitter)
+            .await
+            .map_err(UError::failed)
+    }
+
+    #[zbus(property)]
+    fn mount_points(&self) -> Vec<Vec<u8>> {
+        udisks_lock(&self.state)
+            .mounts
+            .get(self.volume)
+            .into_iter()
+            .flatten()
+            .map(|point| {
+                let mut bytes = point.as_bytes().to_vec();
+                bytes.push(0);
+                bytes
+            })
+            .collect()
+    }
+
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        0
+    }
+}
+
+fn block_for(drive: &FakeDrive, volume: Option<&FakeVolume>) -> UBlock {
+    match volume {
+        Some(volume) => UBlock {
+            drive: drive_path(drive.name),
+            hint_system: !drive.removable,
+            hint_auto: volume.hint_auto,
+            id_type: volume.id_type,
+            id_label: volume.label,
+            size: volume.size,
+            configured: volume.configured,
+        },
+        None => UBlock {
+            drive: drive_path(drive.name),
+            hint_system: !drive.removable,
+            hint_auto: false,
+            id_type: "",
+            id_label: "",
+            size: drive.size,
+            configured: false,
+        },
+    }
+}
+
+fn filesystem_for(calls: &Calls, state: &UShared, volume: &FakeVolume) -> UFilesystem {
+    UFilesystem {
+        calls: calls.clone(),
+        state: Arc::clone(state),
+        volume: volume.name,
+        label: volume.label,
+    }
+}
+
+/// Removes every object of the drive and emits `InterfacesRemoved` through
+/// the object manager; the drive leaves the shared state first.
+async fn remove_drive_objects(
+    server: &zbus::ObjectServer,
+    state: &UShared,
+    name: &str,
+) -> zbus::Result<()> {
+    let (drive, exported) = {
+        let mut state = udisks_lock(state);
+        let Some(index) = state.drives.iter().position(|d| d.name == name) else {
+            return Ok(());
+        };
+        let drive = state.drives.remove(index);
+        let exported: Vec<bool> = drive
+            .volumes
+            .iter()
+            .map(|v| state.filesystems.remove(v.name))
+            .collect();
+        for volume in &drive.volumes {
+            state.mounts.remove(volume.name);
+        }
+        (drive, exported)
+    };
+    for (volume, filesystem) in drive.volumes.iter().zip(exported) {
+        let at = block_path(volume.name);
+        if filesystem {
+            server.remove::<UFilesystem, _>(at.as_str()).await?;
+        }
+        server.remove::<UBlock, _>(at.as_str()).await?;
+    }
+    let disk = block_path(drive.name);
+    if !drive.volumes.is_empty() {
+        server.remove::<UPartitionTable, _>(disk.as_str()).await?;
+    }
+    server.remove::<UBlock, _>(disk.as_str()).await?;
+    server
+        .remove::<UDrive, _>(drive_path(drive.name).as_str())
+        .await?;
+    Ok(())
+}
+
 // ------------------------------------------------------------ the system
 
 /// Which fake services to serve.
@@ -1058,6 +1559,7 @@ pub struct Services {
     pub ppd: Ppd,
     pub network_manager: bool,
     pub bluez: bool,
+    pub udisks: bool,
 }
 
 impl Services {
@@ -1069,6 +1571,7 @@ impl Services {
             ppd: Ppd::Upower,
             network_manager: true,
             bluez: true,
+            udisks: false,
         }
     }
 
@@ -1080,6 +1583,16 @@ impl Services {
             ppd: Ppd::Absent,
             network_manager: false,
             bluez: false,
+            udisks: false,
+        }
+    }
+
+    /// The bus with udisks2 only.
+    #[must_use]
+    pub fn with_udisks() -> Self {
+        Self {
+            udisks: true,
+            ..Self::none()
         }
     }
 }
@@ -1105,6 +1618,8 @@ pub struct FakeSystem {
     ppd_hadess: Option<Connection>,
     nm: Option<Connection>,
     bluez: Option<Connection>,
+    udisks: Option<Connection>,
+    udisks_state: UShared,
     bluez_pairing: BluezShared,
     calls: Calls,
     bus: PrivateBus,
@@ -1318,12 +1833,23 @@ impl FakeSystem {
             None
         };
 
+        let udisks_state = UShared::default();
+        let udisks = if services.udisks {
+            let connection = connect(&[UDISKS_NAME])?;
+            serve(&connection, UDISKS_ROOT, zbus::fdo::ObjectManager)?;
+            Some(connection)
+        } else {
+            None
+        };
+
         Ok(Self {
             upower,
             ppd_upower,
             ppd_hadess,
             nm,
             bluez,
+            udisks,
+            udisks_state,
             bluez_pairing,
             calls,
             bus,
@@ -1365,10 +1891,127 @@ impl FakeSystem {
             (PPD_HADESS_NAME, self.ppd_hadess.is_some()),
             (NM_NAME, self.nm.is_some()),
             (BLUEZ_NAME, self.bluez.is_some()),
+            (UDISKS_NAME, self.udisks.is_some()),
         ]
         .into_iter()
         .filter_map(|(name, served)| served.then_some(name))
         .collect()
+    }
+
+    fn udisks_connection(&self) -> Result<&Connection, FakeError> {
+        self.udisks.as_ref().ok_or_else(|| failed("no UDisks2"))
+    }
+
+    /// Exports the drive's objects (`drives/<name>`, `block_devices/<name>`
+    /// and one block per volume) and publishes `InterfacesAdded` through the
+    /// object manager.
+    pub fn udisks_add_drive(&self, drive: FakeDrive) -> Result<(), FakeError> {
+        let connection = self.udisks_connection()?;
+        {
+            let mut state = udisks_lock(&self.udisks_state);
+            if state.drives.iter().any(|d| d.name == drive.name) {
+                return Err(failed(format!("drive {} exists", drive.name)));
+            }
+            for volume in &drive.volumes {
+                state.mounts.insert(
+                    volume.name.to_owned(),
+                    volume.mounted_at.map(str::to_owned).into_iter().collect(),
+                );
+                if volume.filesystem_interface {
+                    state.filesystems.insert(volume.name.to_owned());
+                }
+            }
+            state.drives.push(drive.clone());
+        }
+        serve(
+            connection,
+            &drive_path(drive.name),
+            UDrive {
+                calls: self.calls.clone(),
+                state: Arc::clone(&self.udisks_state),
+                drive: drive.clone(),
+            },
+        )?;
+        serve(connection, &block_path(drive.name), block_for(&drive, None))?;
+        if !drive.volumes.is_empty() {
+            serve(connection, &block_path(drive.name), UPartitionTable)?;
+        }
+        for volume in &drive.volumes {
+            let at = block_path(volume.name);
+            serve(connection, &at, block_for(&drive, Some(volume)))?;
+            if volume.filesystem_interface {
+                serve(
+                    connection,
+                    &at,
+                    filesystem_for(&self.calls, &self.udisks_state, volume),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the `Filesystem` interface of a volume exported without it, in a
+    /// second `InterfacesAdded` signal (a block that was probed late).
+    pub fn udisks_add_filesystem_later(&self, volume: &str) -> Result<(), FakeError> {
+        let connection = self.udisks_connection()?;
+        let found = udisks_lock(&self.udisks_state)
+            .drives
+            .iter()
+            .flat_map(|d| d.volumes.iter())
+            .find(|v| v.name == volume)
+            .cloned()
+            .ok_or_else(|| failed(format!("no volume {volume}")))?;
+        udisks_lock(&self.udisks_state)
+            .filesystems
+            .insert(found.name.to_owned());
+        serve(
+            connection,
+            &block_path(found.name),
+            filesystem_for(&self.calls, &self.udisks_state, &found),
+        )
+    }
+
+    /// Removes the drive's objects and publishes `InterfacesRemoved`, as a
+    /// device that was pulled out. Mount points go with it.
+    pub fn udisks_remove_drive(&self, name: &str) -> Result<(), FakeError> {
+        let connection = self.udisks_connection()?;
+        zbus::block_on(remove_drive_objects(
+            connection.object_server().inner(),
+            &self.udisks_state,
+            name,
+        ))
+        .map_err(failed)
+    }
+
+    /// The next `Unmount` of `volume` fails with the D-Bus error `name`.
+    pub fn udisks_script_unmount_error(&self, volume: &str, name: &'static str) {
+        udisks_lock(&self.udisks_state)
+            .unmount_errors
+            .insert(volume.to_owned(), name);
+    }
+
+    /// The next `Unmount` of `volume` never answers (a flush that hangs).
+    pub fn udisks_stall_unmount(&self, volume: &str) {
+        udisks_lock(&self.udisks_state)
+            .unmount_stalls
+            .insert(volume.to_owned());
+    }
+
+    /// The next `Mount` of `volume` fails with the D-Bus error `name`.
+    pub fn udisks_script_mount_error(&self, volume: &str, name: &'static str) {
+        udisks_lock(&self.udisks_state)
+            .mount_errors
+            .insert(volume.to_owned(), name);
+    }
+
+    /// The mount points the fake reports for `volume` now.
+    #[must_use]
+    pub fn udisks_mount_points(&self, volume: &str) -> Vec<String> {
+        udisks_lock(&self.udisks_state)
+            .mounts
+            .get(volume)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The recorded calls.
@@ -1906,5 +2549,228 @@ mod tests {
             .is_empty());
         assert_eq!(system.calls().count("bluez:Pair("), 3);
         assert_eq!(system.calls().count("bluez:UnregisterAgent("), 1);
+    }
+
+    // ------------------------------------------------------------ UDisks2
+
+    type Managed = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+
+    const STICK_FS: &str = "/org/freedesktop/UDisks2/block_devices/sdc1";
+    const STICK_DRIVE: &str = "/org/freedesktop/UDisks2/drives/sdc";
+
+    fn udisks_system(name: &str) -> Option<FakeSystem> {
+        match FakeSystem::start(name, Services::with_udisks()) {
+            Ok(system) => Some(system),
+            Err(FakeError::DaemonMissing) => {
+                eprintln!("dbus-daemon is not installed: the fake bus test is skipped");
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    fn udisks_proxy<'a>(connection: &Connection, at: &'a str, interface: &'a str) -> Proxy<'a> {
+        let built = zbus::blocking::proxy::Builder::new(connection)
+            .destination(UDISKS_NAME)
+            .and_then(|b| b.path(at))
+            .and_then(|b| b.interface(interface))
+            .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            .and_then(|b| b.build());
+        match built {
+            Ok(proxy) => proxy,
+            Err(error) => panic!("cannot build a proxy: {error}"),
+        }
+    }
+
+    fn managed(connection: &Connection) -> Managed {
+        match udisks_proxy(
+            connection,
+            "/org/freedesktop/UDisks2",
+            "org.freedesktop.DBus.ObjectManager",
+        )
+        .call("GetManagedObjects", &())
+        {
+            Ok(objects) => objects,
+            Err(error) => panic!("GetManagedObjects failed: {error}"),
+        }
+    }
+
+    fn no_options() -> HashMap<String, OwnedValue> {
+        HashMap::new()
+    }
+
+    fn error_name(error: &zbus::Error) -> String {
+        match error {
+            zbus::Error::MethodError(name, _, _) => name.to_string(),
+            other => panic!("not a method error: {other}"),
+        }
+    }
+
+    #[test]
+    fn the_fake_udisks_serves_the_manager_and_lists_a_stick() {
+        let Some(system) = udisks_system("fake-udisks-list") else {
+            return;
+        };
+        assert_eq!(system.serving(), vec![UDISKS_NAME]);
+        let connection = client(&system);
+        assert!(managed(&connection).is_empty());
+        assert!(system.udisks_add_drive(FakeDrive::usb_stick()).is_ok());
+        assert!(system.udisks_add_drive(FakeDrive::internal_nvme()).is_ok());
+
+        let objects = managed(&connection);
+        let drive = &objects[&path(STICK_DRIVE)]["org.freedesktop.UDisks2.Drive"];
+        assert_eq!(
+            String::try_from(drive["Vendor"].try_clone().unwrap()).unwrap(),
+            "KINGSTON"
+        );
+        assert_eq!(
+            u64::try_from(drive["Size"].try_clone().unwrap()).unwrap(),
+            31_914_983_424
+        );
+        assert!(bool::try_from(drive["Removable"].try_clone().unwrap()).unwrap());
+        assert_eq!(
+            String::try_from(drive["ConnectionBus"].try_clone().unwrap()).unwrap(),
+            "usb"
+        );
+        assert!(bool::try_from(drive["CanPowerOff"].try_clone().unwrap()).unwrap());
+        assert!(!bool::try_from(drive["Ejectable"].try_clone().unwrap()).unwrap());
+        assert!(!bool::try_from(drive["Optical"].try_clone().unwrap()).unwrap());
+
+        let block = &objects[&path(STICK_FS)];
+        let properties = &block["org.freedesktop.UDisks2.Block"];
+        assert_eq!(
+            OwnedObjectPath::try_from(properties["Drive"].try_clone().unwrap()).unwrap(),
+            path(STICK_DRIVE)
+        );
+        assert!(!bool::try_from(properties["HintSystem"].try_clone().unwrap()).unwrap());
+        assert!(!bool::try_from(properties["HintIgnore"].try_clone().unwrap()).unwrap());
+        assert!(bool::try_from(properties["HintAuto"].try_clone().unwrap()).unwrap());
+        assert_eq!(
+            String::try_from(properties["IdType"].try_clone().unwrap()).unwrap(),
+            "vfat"
+        );
+        assert!(block.contains_key("org.freedesktop.UDisks2.Filesystem"));
+        let nobody: Vec<Vec<u8>> = Vec::try_from(
+            block["org.freedesktop.UDisks2.Filesystem"]["MountPoints"]
+                .try_clone()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(nobody.is_empty());
+
+        // The whole-disk block carries a partition table; the partition does not.
+        let disk = &objects[&path("/org/freedesktop/UDisks2/block_devices/sdc")];
+        assert!(disk.contains_key("org.freedesktop.UDisks2.PartitionTable"));
+        assert!(!block.contains_key("org.freedesktop.UDisks2.PartitionTable"));
+
+        // The internal disk reads as a system disk with no bus.
+        let internal = &objects[&path("/org/freedesktop/UDisks2/drives/nvme0n1")];
+        let internal = &internal["org.freedesktop.UDisks2.Drive"];
+        assert!(!bool::try_from(internal["Removable"].try_clone().unwrap()).unwrap());
+        assert_eq!(
+            String::try_from(internal["ConnectionBus"].try_clone().unwrap()).unwrap(),
+            ""
+        );
+    }
+
+    #[test]
+    fn mount_and_unmount_change_mount_points_and_are_recorded() {
+        let Some(system) = udisks_system("fake-udisks-mount") else {
+            return;
+        };
+        let connection = client(&system);
+        assert!(system.udisks_add_drive(FakeDrive::usb_stick()).is_ok());
+        let filesystem = udisks_proxy(&connection, STICK_FS, "org.freedesktop.UDisks2.Filesystem");
+
+        let mounted: String = filesystem.call("Mount", &(no_options(),)).unwrap();
+        assert_eq!(mounted, "/run/media/fake/STICK");
+        assert_eq!(system.udisks_mount_points("sdc1"), vec![mounted.clone()]);
+        let points: Vec<Vec<u8>> = filesystem.get_property("MountPoints").unwrap();
+        assert_eq!(points, vec![b"/run/media/fake/STICK\0".to_vec()]);
+
+        assert!(filesystem
+            .call::<_, _, ()>("Unmount", &(no_options(),))
+            .is_ok());
+        assert!(system.udisks_mount_points("sdc1").is_empty());
+
+        // A scripted error fails the next call only, with that name.
+        system.udisks_script_mount_error(
+            "sdc1",
+            "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain",
+        );
+        let error = filesystem
+            .call::<_, _, String>("Mount", &(no_options(),))
+            .unwrap_err();
+        assert_eq!(
+            error_name(&error),
+            "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain"
+        );
+        assert!(system.udisks_mount_points("sdc1").is_empty());
+        assert!(filesystem
+            .call::<_, _, String>("Mount", &(no_options(),))
+            .is_ok());
+        system.udisks_script_unmount_error("sdc1", "org.freedesktop.UDisks2.Error.DeviceBusy");
+        let error = filesystem
+            .call::<_, _, ()>("Unmount", &(no_options(),))
+            .unwrap_err();
+        assert_eq!(
+            error_name(&error),
+            "org.freedesktop.UDisks2.Error.DeviceBusy"
+        );
+        assert_eq!(system.udisks_mount_points("sdc1").len(), 1);
+
+        assert_eq!(
+            system.calls().all(),
+            vec![
+                "UDisks2.Mount sdc1",
+                "UDisks2.Unmount sdc1",
+                "UDisks2.Mount sdc1",
+                "UDisks2.Mount sdc1",
+                "UDisks2.Unmount sdc1",
+            ]
+        );
+    }
+
+    #[test]
+    fn power_off_is_refused_while_mounted_and_removes_the_drive_after() {
+        let Some(system) = udisks_system("fake-udisks-poweroff") else {
+            return;
+        };
+        let connection = client(&system);
+        assert!(system.udisks_add_drive(FakeDrive::usb_stick()).is_ok());
+        let filesystem = udisks_proxy(&connection, STICK_FS, "org.freedesktop.UDisks2.Filesystem");
+        let drive = udisks_proxy(&connection, STICK_DRIVE, "org.freedesktop.UDisks2.Drive");
+        let _: String = filesystem.call("Mount", &(no_options(),)).unwrap();
+
+        for method in ["PowerOff", "Eject"] {
+            let error = drive
+                .call::<_, _, ()>(method, &(no_options(),))
+                .unwrap_err();
+            assert_eq!(
+                error_name(&error),
+                "org.freedesktop.UDisks2.Error.DeviceBusy"
+            );
+        }
+        assert!(managed(&connection).contains_key(&path(STICK_DRIVE)));
+
+        assert!(filesystem
+            .call::<_, _, ()>("Unmount", &(no_options(),))
+            .is_ok());
+        assert!(drive.call::<_, _, ()>("PowerOff", &(no_options(),)).is_ok());
+        let objects = managed(&connection);
+        assert!(!objects.contains_key(&path(STICK_DRIVE)));
+        assert!(!objects.contains_key(&path(STICK_FS)));
+        // zbus keeps the emptied parent nodes (`drives`, `block_devices`).
+        assert!(objects.values().all(HashMap::is_empty), "{objects:?}");
+        assert_eq!(
+            system.calls().all(),
+            vec![
+                "UDisks2.Mount sdc1",
+                "UDisks2.PowerOff(refused) sdc",
+                "UDisks2.Eject(refused) sdc",
+                "UDisks2.Unmount sdc1",
+                "UDisks2.PowerOff sdc",
+            ]
+        );
     }
 }

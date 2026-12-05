@@ -38,6 +38,7 @@ pub mod scrolling;
 pub mod session_menu;
 pub mod sheet;
 pub mod shelf;
+pub mod storage;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tray;

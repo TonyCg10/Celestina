@@ -311,8 +311,9 @@ dependencies = [
 
 [[package]]
 name = "celestina"
-version = "1.74.0"
+version = "1.75.0"
 dependencies = [
+ "async-io",
  "calloop",
  "celestina-core",
  "celestina-fake-system",
@@ -323,6 +324,7 @@ dependencies = [
  "celestina-ui",
  "celestina-wayland",
  "cuprita-core",
+ "futures-lite",
  "hematita-core",
  "image",
  "niri-ipc",

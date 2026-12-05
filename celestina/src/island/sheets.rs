@@ -35,6 +35,7 @@ use crate::{
         Anchor, BodyOutcome, MissionBody, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody,
         WindowGlass, WorkspacesBody,
     },
+    storage::view::{StorageAction, StorageCore, UsageMap},
     tray::{card::CardToggle, menu::ShellEntry, pane::MenuOutcome, ItemId, MenuTree, TrayCommand},
 };
 
@@ -401,6 +402,37 @@ impl Island {
         }
     }
 
+    /// The removable devices changed: the bar's Storage piece and its sheet
+    /// read `state` and the drives' `usage` from now on. The sheet follows an
+    /// open one and closes when the last device goes (its piece is gone with
+    /// it). Returns whether this Island shows any of it, so the caller asks
+    /// for a frame only then.
+    pub fn set_storage(
+        &mut self,
+        state: &celestina_shell::storage::StorageState,
+        usage: &UsageMap,
+        now: Instant,
+    ) -> bool {
+        if *state == self.storage && *usage == self.storage_usage {
+            return false;
+        }
+        self.storage.clone_from(state);
+        self.storage_usage.clone_from(usage);
+        self.invalidate_bar();
+        let mut shown = self.bar.is_some();
+        if self.sheets.kind() == Some(SheetKind::Storage) {
+            if self.storage.mounted_devices().next().is_none() {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+            } else if let Some(core) = self.sheets.storage_body_mut() {
+                let changed = core.set_state(&self.storage, &self.storage_usage, now);
+                self.stale |= changed;
+            }
+            shown = true;
+        }
+        shown
+    }
+
     /// Starts the sheet's close.
     pub(super) fn close_sheet(&mut self, now: Instant) {
         self.page_sheet_ends();
@@ -469,6 +501,24 @@ impl Island {
                     SheetBody::Screenshot(Box::new(core)),
                     now,
                 );
+                return None;
+            }
+            SheetKind::Storage => {
+                let core = StorageCore::new(
+                    &self.theme,
+                    self.reduced,
+                    &self.storage,
+                    &self.storage_usage,
+                    now,
+                );
+                if core.devices() > 0 {
+                    self.open_sheet_at(
+                        key,
+                        SheetKind::Storage,
+                        SheetBody::Storage(Box::new(core)),
+                        now,
+                    );
+                }
                 return None;
             }
             SheetKind::Session => {
@@ -1286,6 +1336,16 @@ impl Island {
                 self.close_sheet(now);
                 self.capture_due = Some(action);
                 Vec::new()
+            }
+            // Ejecting keeps the sheet (the row shows it under way); opening a
+            // folder hands the person over to Siderita and closes it.
+            BodyOutcome::Storage(action @ StorageAction::Eject(_)) => {
+                vec![IslandAction::Storage(action)]
+            }
+            BodyOutcome::Storage(action) => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::Storage(action)]
             }
             BodyOutcome::FocusWorkspace(id) => {
                 self.sheets.drop_queue();

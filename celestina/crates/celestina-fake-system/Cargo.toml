@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Test support: fake UPower, power-profiles-daemon, NetworkManager and BlueZ on a private bus"
+description = "Test support: fake UPower, power-profiles-daemon, NetworkManager, BlueZ and UDisks2 on a private bus"
 publish = false
 
 [lints]

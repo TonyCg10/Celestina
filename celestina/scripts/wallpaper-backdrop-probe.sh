@@ -101,7 +101,7 @@ PNG
 # XDG_RUNTIME_DIR, so an unnamed OSD, DDC, phone or bubbles duty would reach
 # the host's PipeWire, monitors or Melibea socket. Only the wallpaper runs.
 cat > "$work/config/celestina/shell.json" <<JSON
-{"schema_version":1,"duties":{"bubbles":"off","caffeine":"off","clipboard":"off","idle":"off","lock":"off","media":"off","nightlight":"off","osd":"off","phone":"off","keyring":"off","polkit":"off","wallpaper":"on"},"wallpaper":{"folder":"$fixture"}}
+{"schema_version":1,"duties":{"bubbles":"off","caffeine":"off","clipboard":"off","idle":"off","lock":"off","media":"off","nightlight":"off","osd":"off","phone":"off","keyring":"off","polkit":"off","storage":"off","wallpaper":"on"},"wallpaper":{"folder":"$fixture"}}
 JSON
 
 echo "backdrop-probe: $(niri --version)"

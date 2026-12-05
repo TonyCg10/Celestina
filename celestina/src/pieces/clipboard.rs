@@ -109,6 +109,7 @@ mod tests {
         let theme = Theme::dark();
         let owners = NameOwner::default();
         f(&BarCx {
+            storage: &crate::pieces::NO_STORAGE,
             theme: &theme,
             output: "DP-1",
             model: None,

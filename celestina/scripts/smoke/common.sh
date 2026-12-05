@@ -61,7 +61,7 @@ export CELESTINA_HOST_BUS
 # keeps the dead system bus.
 duties() {
     d_out=
-    for d_name in bubbles caffeine clipboard idle keyring lock media nightlight osd phone polkit wallpaper; do
+    for d_name in bubbles caffeine clipboard idle keyring lock media nightlight osd phone polkit storage wallpaper; do
         d_state=off
         case " $* " in
             *" $d_name "*) d_state=on ;;

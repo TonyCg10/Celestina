@@ -145,6 +145,8 @@ impl Image {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NoticeSource {
     Polkit,
+    /// Removable storage (CEL-I-044): one notice per drive.
+    Storage,
 }
 
 /// The identity of a shell notice: its producer and a slot that tells two

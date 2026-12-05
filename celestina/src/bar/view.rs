@@ -276,6 +276,7 @@ mod tests {
         let theme = Theme::dark();
         let owners = NameOwner::default();
         let cx = BarCx {
+            storage: &crate::pieces::NO_STORAGE,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             theme: &theme,
             output: "DP-1",

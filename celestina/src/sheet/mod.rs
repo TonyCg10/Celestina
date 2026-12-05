@@ -43,6 +43,7 @@ pub use tray_menu::TrayMenuBody;
 use crate::{
     pieces::{PageId, SheetKind},
     scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W},
+    storage::view::StorageCore,
     tray::{menu::ShellEntry, ItemId, MenuTree},
 };
 
@@ -382,6 +383,17 @@ impl Sheets {
             .as_mut()
             .filter(|o| !o.motion.is_closing())
             .and_then(|o| o.body.workspaces_body_mut())
+    }
+
+    /// The open storage body (not closing), when the sheet is one.
+    pub fn storage_body_mut(&mut self) -> Option<&mut StorageCore> {
+        self.open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| match &mut o.body {
+                SheetBody::Storage(core) => Some(core.as_mut()),
+                _ => None,
+            })
     }
 
     /// The open mission control body (not closing), when the sheet is one.

@@ -3361,3 +3361,29 @@ None has been run and none is closed by an agent.
   error panel says the check failed offline, and the old list stays
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-044 — A USB stick is mounted, announced and ejected from the shell
+
+- **Status:** pending
+- **Related implementation:** CEL-I-044 (UDisks2 worker, the `storage` piece
+  and sheet, the notices with `"Abrir"` and `"Expulsar"`)
+- **Requires:** the deployed shell after the landing of CEL-I-044, a new
+  login, `"storage"` added to `bar.end` in the author's `shell.json`, a spare
+  USB stick (not one of the `fstab` disks)
+- **Procedure:** (1) With the shell running, plug the stick in. (2) Click
+  `"Abrir"` in the notice. (3) Open the piece's sheet: check the name, size
+  and free space. (4) Open a file from the stick in a terminal's directory
+  (`cd` into it) and press `"Expulsar"`. (5) Leave the directory, press
+  `"Reintentar"`. (6) Plug in a stick with an unknown format. (7) Look at the
+  bar with only the `fstab` disks mounted. (8) Lock the session, plug the
+  stick in, unlock. (9) Set `duties.storage` to `"off"`, plug the stick
+- **Pass condition:** (1) a notice `"USB de ..."` and the stick mounted under
+  `/run/media/<user>`, the piece appears. (2) Siderita opens that directory.
+  (3) a row with the usb glyph, the used bar and an eject button. (4) a notice
+  that says files are open on the stick, the stick still mounted. (5) a
+  spinner, then `"Ya puedes quitarlo"`, the piece gone, the stick's light off.
+  (6) `"Formato no reconocido"`. (7) no `storage` piece. (8) nothing while
+  locked; after the unlock the stick mounts and its notice shows. (9) nothing
+  is mounted or announced
+- **Result:** not run
+- **Evidence:** none

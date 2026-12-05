@@ -107,6 +107,7 @@ use crate::{
     },
     screenshot::{self, CaptureAction, Detached},
     shelf::{self, Shelves},
+    storage::{StorageHandle, StorageNews},
     tray::{
         arrivals::Arrivals, menu::ShellEntry, ItemId, MenuTree, TrayCommand, TrayEvent, TrayItem,
     },
@@ -965,6 +966,11 @@ pub struct App {
     phone: Rc<OnceCell<PhoneHandle>>,
     /// The phone as the last accepted news shows it.
     phone_state: PhoneState,
+    /// The removable storage duty's worker, set once the loop runs
+    /// (CEL-I-044).
+    storage: Rc<OnceCell<StorageHandle>>,
+    /// The devices, their usage and their notices.
+    storage_flow: crate::storage::Flow,
     /// The bubbles duty's worker, set once the loop runs (CEL-2-J).
     bubbles: Rc<OnceCell<BubblesHandle>>,
     /// The minimised windows as the last accepted news shows them.
@@ -1089,6 +1095,8 @@ impl App {
             controls: Controls::new(),
             phone: Rc::new(OnceCell::new()),
             phone_state: PhoneState::Absent,
+            storage: Rc::new(OnceCell::new()),
+            storage_flow: crate::storage::Flow::default(),
             bubbles: Rc::new(OnceCell::new()),
             bubbles_state: Bubbles::default(),
             bubble_closes: bubbles::PendingCloses::default(),
@@ -1277,6 +1285,14 @@ impl App {
         self
     }
 
+    /// Takes the slot the removable storage handle is put in once the loop
+    /// runs.
+    #[must_use]
+    pub fn with_storage(mut self, storage: Rc<OnceCell<StorageHandle>>) -> App {
+        self.storage = storage;
+        self
+    }
+
     /// Takes the slot the media control is put in once the loop runs.
     #[must_use]
     pub fn with_media(mut self, media: Rc<OnceCell<MediaControl>>) -> App {
@@ -1430,6 +1446,7 @@ impl App {
         self.levels_settings_changed(&before, &after, ctl);
         if before.duties != after.duties {
             self.apply_phone_and_bubbles(&after, ctl);
+            self.apply_storage(&after, ctl);
         }
         if self.media.get().is_some_and(|media| media.apply(&after)) {
             let draw = self.media_sync();
@@ -1460,6 +1477,103 @@ impl App {
             self.redraw_all(ctl);
         }
         self.sync_shelves(settings.duties.bubbles == Duty::On, ctl);
+    }
+
+    /// Brings the storage worker to `settings`; a duty that went off takes the
+    /// devices and their notices with it.
+    fn apply_storage(&mut self, settings: &Settings, ctl: &mut RuntimeCtl<'_>) {
+        let Some(handle) = self.storage.get() else {
+            return;
+        };
+        if handle.apply(settings) && !handle.running() {
+            let effects = self.storage_flow.reset();
+            self.storage_effects(effects, Some(ctl));
+        }
+    }
+
+    /// News from the storage worker: only the running worker's is taken.
+    fn storage_news(&mut self, news: StorageNews, ctl: &mut RuntimeCtl<'_>) {
+        if !self
+            .storage
+            .get()
+            .is_some_and(|handle| handle.accepts(news.run))
+        {
+            return;
+        }
+        let effects = self.storage_flow.news(news.event);
+        self.storage_effects(effects, Some(ctl));
+    }
+
+    /// Does what the storage flow decided: notices, folders, and the state
+    /// given to every Island.
+    fn storage_effects(
+        &mut self,
+        effects: crate::storage::Effects,
+        ctl: Option<&mut RuntimeCtl<'_>>,
+    ) {
+        for incoming in effects.raise {
+            if !self.raise_notice(incoming) {
+                tracing::info!("storage: no notification server; the notice is not shown");
+            }
+        }
+        for origin in effects.withdraw {
+            self.notifications
+                .send(NotificationsCommand::CloseOwn(origin));
+        }
+        for path in effects.open {
+            if let Err(err) = launcher::spawn::open(path.as_os_str()) {
+                tracing::info!(kind = ?std::mem::discriminant(&err), "storage: the folder was not opened");
+            }
+        }
+        if effects.shown {
+            let shown = self.share_storage();
+            match ctl {
+                Some(ctl) => Self::redraw_surfaces(ctl, &shown),
+                // A sheet's action runs in its surface's input call, which
+                // reaches only that surface: the loop asks for the other
+                // frames on its next turn.
+                None => self.post_shelf_redraw(shown),
+            }
+        }
+    }
+
+    /// Gives every Island the storage state and usage in force; the surfaces
+    /// that show any of it.
+    fn share_storage(&mut self) -> Vec<SurfaceId> {
+        let now = Instant::now();
+        let flow = &self.storage_flow;
+        self.islands
+            .slots
+            .iter_mut()
+            .filter_map(|slot| {
+                slot.island
+                    .set_storage(flow.state(), flow.usage(), now)
+                    .then_some(slot.surface)
+            })
+            .collect()
+    }
+
+    /// The storage sheet's choice: eject through the worker, or open a folder.
+    fn storage_action(&mut self, action: &crate::storage::view::StorageAction) {
+        let effects = self
+            .storage_flow
+            .sheet_action(action, &mut storage_request(self.storage.get()));
+        self.storage_effects(effects, None);
+    }
+
+    /// What became of a storage notice.
+    fn storage_notice(&mut self, event: ShellNoticeEvent, ctl: &mut RuntimeCtl<'_>) {
+        match event {
+            ShellNoticeEvent::Invoked { origin, key } => {
+                let effects = self.storage_flow.invoked(
+                    origin.slot,
+                    &key,
+                    &mut storage_request(self.storage.get()),
+                );
+                self.storage_effects(effects, Some(ctl));
+            }
+            ShellNoticeEvent::Closed { origin, .. } => self.storage_flow.closed(origin.slot),
+        }
     }
 
     /// The shelves follow the bubbles duty `on`: one per output while it is
@@ -1565,8 +1679,9 @@ impl App {
         redraw
     }
 
-    /// Asks for the shelves' frames where no [`RuntimeCtl`] is at hand to
-    /// reach every surface (a frame, an input): the loop does on its next turn.
+    /// Asks for frames where no [`RuntimeCtl`] is at hand to reach every
+    /// surface (a frame, an input: the shelves', the storage sheet's): the
+    /// loop does on its next turn.
     fn post_shelf_redraw(&self, surfaces: Vec<SurfaceId>) {
         if !surfaces.is_empty() {
             self.post(Message::ShelfRedraw(surfaces));
@@ -2489,6 +2604,8 @@ impl App {
             Ok(surface) => self.islands.add(info.id, surface, island),
             Err(err) => tracing::error!(output = %info.name, %err, "no Island on this output"),
         }
+        // The new Island knows the devices in force.
+        self.share_storage();
         // The new Island draws the media state in force.
         let draw = self.media_sync();
         Self::redraw_surfaces(ctl, &draw);
@@ -3027,6 +3144,7 @@ impl App {
                     }
                 }
                 IslandAction::Capture(action) => screenshot::run(action, &mut Detached),
+                IslandAction::Storage(action) => self.storage_action(&action),
                 IslandAction::OpenMenu { more, keyboard } => {
                     let Ok(painter) = shared.try_borrow() else {
                         tracing::warn!("the painter is in use; the menu is not opened");
@@ -4425,10 +4543,22 @@ impl App {
             .send(NotificationsCommand::Post(Box::new(incoming)))
     }
 
-    /// What became of a notice of the shell's own. The producers answer here
-    /// by `source`; none does yet.
-    fn shell_notice(&mut self, event: ShellNoticeEvent, _ctl: &mut RuntimeCtl<'_>) {
-        tracing::debug!(?event, "a shell notice event");
+    /// What became of a notice of the shell's own: its producer answers, by
+    /// `source`.
+    fn shell_notice(&mut self, event: ShellNoticeEvent, ctl: &mut RuntimeCtl<'_>) {
+        let source = match &event {
+            ShellNoticeEvent::Invoked { origin, .. } | ShellNoticeEvent::Closed { origin, .. } => {
+                origin.source
+            }
+        };
+        match source {
+            celestina_shell::notifications::NoticeSource::Storage => {
+                self.storage_notice(event, ctl);
+            }
+            celestina_shell::notifications::NoticeSource::Polkit => {
+                tracing::debug!(?event, "a shell notice event");
+            }
+        }
     }
 
     /// Whether a prompt holds the keyboard (or has surfaces left to
@@ -4705,6 +4835,22 @@ impl App {
         if outcome.settle {
             self.post_keyring_settle();
         }
+    }
+}
+
+/// Queues a storage command on `handle`; whether the worker took it (a
+/// refusal is logged).
+fn storage_request(
+    handle: Option<&StorageHandle>,
+) -> impl FnMut(crate::storage::StorageCommand) -> bool + '_ {
+    move |command| {
+        handle.is_some_and(|handle| match handle.request(command) {
+            Ok(()) => true,
+            Err(why) => {
+                tracing::info!("storage: nothing was done: {why}");
+                false
+            }
+        })
     }
 }
 
@@ -5526,6 +5672,20 @@ impl Shell for App {
                     // Any status line of our lock child: no window picture
                     // stays under a locked session.
                     self.drop_window_shots(ctl);
+                    // Nothing is mounted under a locked session: from
+                    // `locked` to `unlocked` the storage worker holds its
+                    // mounts and notices, and at the release mounts what came
+                    // meanwhile. Not from `requested`: a lock the compositor
+                    // refuses never says `unlocked`, and the hold would stay.
+                    // Only this shell's lock child is seen; a session locked
+                    // by another locker does not hold them.
+                    if let Some(storage) = self.storage.get() {
+                        match line {
+                            StatusLine::Locked => storage.hold_mounts(true),
+                            StatusLine::Unlocked => storage.hold_mounts(false),
+                            _ => {}
+                        }
+                    }
                     if session_open {
                         // After the drop: the shelves ask for their pictures
                         // again.
@@ -5623,6 +5783,7 @@ impl Shell for App {
             }
             Message::Melibea(news) => self.bubbles_news(*news, ctl),
             Message::Phone(news) => self.phone_news(*news, ctl),
+            Message::Storage(news) => self.storage_news(*news, ctl),
             Message::Media(event) => self.media_event(event, ctl),
             Message::Captured(reply) => self.overview_captured(reply, ctl),
             // A reply for an opening no Island waits for is dropped.
@@ -6639,6 +6800,7 @@ mod tests {
             "volume".to_owned(),
             "brightness".to_owned(),
             "clipboard".to_owned(),
+            "storage".to_owned(),
             "session".to_owned(),
         ]);
         assert_eq!(bar_change(&settings, &chosen_end), BarChange::Nothing);

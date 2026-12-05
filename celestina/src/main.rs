@@ -171,6 +171,7 @@ fn shell(cfg: Config) -> ExitCode {
     let osd = Rc::new(OnceCell::new());
     let phone = Rc::new(OnceCell::new());
     let bubbles = Rc::new(OnceCell::new());
+    let storage = Rc::new(OnceCell::new());
     let media = Rc::new(OnceCell::new());
     let session_restore = Rc::new(OnceCell::new());
     let settings_read = settings.current().clone();
@@ -198,6 +199,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_connectivity(Rc::clone(&connectivity))
     .with_osd(Rc::clone(&osd))
     .with_phone_and_bubbles(Rc::clone(&phone), Rc::clone(&bubbles))
+    .with_storage(Rc::clone(&storage))
     .with_media(Rc::clone(&media))
     .with_session_restore(Rc::clone(&session_restore))
     .with_polkit(Rc::clone(&polkit))
@@ -402,6 +404,10 @@ fn shell(cfg: Config) -> ExitCode {
         let handle = BubblesHandle::new(sender.clone());
         handle.apply(&settings_read);
         let _ = bubbles.set(handle);
+        // The removable storage duty: its worker starts only with the duty on.
+        let handle = celestina::storage::StorageHandle::new(sender.clone());
+        handle.apply(&settings_read);
+        let _ = storage.set(handle);
         // The media duty: its worker starts only with the duty on.
         let control = MediaControl::new(sender.clone());
         control.apply(&settings_read);
@@ -502,6 +508,9 @@ fn shell(cfg: Config) -> ExitCode {
         handle.stop();
     }
     if let Some(handle) = bubbles.get() {
+        handle.stop();
+    }
+    if let Some(handle) = storage.get() {
         handle.stop();
     }
     if let Some(control) = media.get() {

@@ -15,7 +15,7 @@ all = { level = "warn", priority = -1 }
 
 [package]
 name = "celestina"
-version = "1.74.0"
+version = "1.75.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -73,6 +73,12 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 # verbs call it. Blocking API only, on zbus's own async-io thread: no async
 # executor in the shell (design §6.4), as `celestina-core`'s activation does.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The storage worker bounds each udisks call itself: zbus applies a
+# connection's method timeout to `call_method` only, never to a call with
+# flags (`NoAutoStart`). Both already come with zbus's async-io thread; the
+# race runs on the worker's own thread, so the shell still has no executor.
+async-io = "2"
+futures-lite = "2"
 # The compositor's own event and request types, pinned to the release the
 # author's niri speaks; the stream is parsed line by line with serde_json so
 # an unknown variant is skipped instead of ending the stream (design §5.6).

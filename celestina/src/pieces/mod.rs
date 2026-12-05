@@ -63,6 +63,7 @@ pub mod phone;
 pub mod power_profile;
 pub mod screenshot;
 pub mod session;
+pub mod storage;
 pub mod sysmon;
 pub mod tray;
 pub mod volume;
@@ -76,6 +77,7 @@ use celestina_shell::glance::Today;
 use celestina_ui::{Key, View};
 
 use celestina_shell::phone::PhoneState;
+use celestina_shell::storage::StorageState;
 
 use crate::{
     connectivity::state::ConnectivityState,
@@ -205,6 +207,9 @@ pub struct BarCx<'a> {
     /// The pending updates as the worker last counted them (CEL-I-043); the
     /// Session piece's dot reads it.
     pub updates: &'a celestina_shell::updates::Snapshot,
+    /// The removable devices (CEL-I-044); empty while the `storage` duty is
+    /// off or nothing is plugged in.
+    pub storage: &'a StorageState,
 }
 
 /// No updates are pending and none was checked: what a context holds before
@@ -213,6 +218,15 @@ pub static NO_UPDATES: celestina_shell::updates::Snapshot = celestina_shell::upd
     packages: Vec::new(),
     checked_at_unix: None,
     failed_at_unix: None,
+};
+
+/// The storage state of a shell with no removable device: what a context
+/// reads while the duty is off.
+pub static NO_STORAGE: StorageState = StorageState {
+    devices: Vec::new(),
+    ejecting: std::collections::BTreeSet::new(),
+    failed: std::collections::BTreeMap::new(),
+    available: false,
 };
 
 /// One audio device's reading: whole percent and whether it is muted. Muted
@@ -255,6 +269,8 @@ pub enum SheetKind {
     Session,
     /// The capture menu (CEL-I-032).
     Screenshot,
+    /// The removable devices' sheet (CEL-I-044).
+    Storage,
     /// An Island page, with its overflow button: what a bar piece that asked
     /// for a page opens.
     Page(PageId),
@@ -370,6 +386,9 @@ pub enum PieceAction {
     /// A capture action that runs at once, with no menu on the screen: the
     /// Capture piece stopping a recording (CEL-I-032).
     Capture(crate::screenshot::CaptureAction),
+    /// Something the Storage piece's sheet asks of the loop (CEL-I-044): the
+    /// Island forwards it as [`crate::island::IslandAction::Storage`].
+    Storage(crate::storage::view::StorageAction),
 }
 
 /// What a piece shows of itself when its sheet opens: the icon and the text
@@ -438,6 +457,7 @@ pub static PIECES: &[&dyn Piece] = &[
     &phone::Phone,
     &media::Media,
     &screenshot::Screenshot,
+    &storage::Storage,
     &session::Session,
 ];
 
@@ -499,6 +519,7 @@ mod tests {
                 "phone",
                 "media",
                 "screenshot",
+                "storage",
                 "session"
             ]
         );
@@ -641,6 +662,7 @@ mod tests {
         let theme = Theme::dark();
         let owners = NameOwner::default();
         let cx = BarCx {
+            storage: &crate::pieces::NO_STORAGE,
             theme: &theme,
             output: "DP-1",
             model,
@@ -878,6 +900,7 @@ mod key_tests {
                     "phone",
                     "media",
                     "screenshot",
+                    "storage",
                     "session"
                 ]
             );
@@ -990,7 +1013,34 @@ pub(crate) mod tests_support {
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            storage: &NO_STORAGE,
         })
+    }
+
+    /// A device on the removable devices' list, with one volume in `state`.
+    pub(crate) fn storage_device(
+        name: &str,
+        kind: celestina_shell::storage::Kind,
+        state: celestina_shell::storage::FsState,
+    ) -> celestina_shell::storage::Device {
+        use celestina_shell::storage::{BlockId, Device, DriveId, Volume};
+        let slug: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        Device {
+            drive: DriveId::new(&format!("/org/freedesktop/UDisks2/drives/{slug}"))
+                .expect("a drive path"),
+            name: name.to_owned(),
+            kind,
+            size: 31_914_983_424,
+            can_power_off: true,
+            ejectable: false,
+            volumes: vec![Volume {
+                block: BlockId::new(&format!("/org/freedesktop/UDisks2/block_devices/{slug}1"))
+                    .expect("a block path"),
+                label: name.to_owned(),
+                size: 31_914_983_424,
+                state,
+            }],
+        }
     }
 
     /// A workspace on `output`, active and focused or neither.
@@ -1094,6 +1144,7 @@ pub(crate) mod tests_support {
         clipboard: ClipboardPanel,
         phone: PhoneState,
         media: MediaState,
+        storage: celestina_shell::storage::StorageState,
     }
 
     impl Everything {
@@ -1120,6 +1171,14 @@ pub(crate) mod tests_support {
                 },
                 phone: phone_device(Some(80), false),
                 media: media_state(vec![media_player(true, "Artist", "Title")]),
+                storage: celestina_shell::storage::StorageState {
+                    devices: vec![storage_device(
+                        "KINGSTON",
+                        celestina_shell::storage::Kind::Usb,
+                        celestina_shell::storage::FsState::Mounted(vec!["/run/media/x".into()]),
+                    )],
+                    ..Default::default()
+                },
             }
         }
 
@@ -1146,6 +1205,7 @@ pub(crate) mod tests_support {
                     },
                     phone: &self.phone,
                     media: &self.media,
+                    storage: &self.storage,
                     ..*base
                 })
             })

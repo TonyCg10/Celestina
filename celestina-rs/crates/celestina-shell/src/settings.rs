@@ -298,6 +298,13 @@ pub struct Duties {
     /// refusing: its safe baseline, and one the person can see and fix.
     #[serde(deserialize_with = "lenient_duty")]
     pub polkit: Duty,
+    /// Whether this shell mounts removable drives plugged in after it
+    /// started, shows the storage piece and ejects them (CEL-I-044). Off
+    /// means no worker, nothing mounted, no piece. Lenient like
+    /// [`Duties::bubbles`]: a typo leaves it on, which mounts nothing the
+    /// person did not plug in and shows a piece they can switch off.
+    #[serde(deserialize_with = "lenient_duty_on")]
+    pub storage: Duty,
     /// Whether this shell paints the wallpaper.
     #[serde(deserialize_with = "lenient_duty_on")]
     pub wallpaper: Duty,
@@ -347,6 +354,7 @@ impl Duties {
             osd: Duty::On,
             phone: Duty::On,
             polkit: Duty::On,
+            storage: Duty::On,
             wallpaper: Duty::On,
         }
     }
@@ -372,6 +380,7 @@ impl Duties {
             osd: Duty::Off,
             phone: Duty::Off,
             polkit: Duty::Off,
+            storage: Duty::Off,
             wallpaper: Duty::Off,
         }
     }
@@ -412,8 +421,9 @@ impl Default for BarLayout {
             centre: Vec::new(),
             // Noctalia's order: tray, network, bluetooth (CEL-2-F), the
             // volume and the brightness (CEL-2-C; both absent until a reading
-            // exists), then the clipboard (CEL-2-G) and the session menu
-            // (CEL-I-006) at the very end. `battery` and `power-profile` are
+            // exists), then the clipboard (CEL-2-G), the removable storage
+            // (CEL-I-044; absent while nothing is mounted) and the session
+            // menu (CEL-I-006) at the very end. `battery` and `power-profile` are
             // registered pieces but not placed.
             end: ids(&[
                 "tray",
@@ -422,6 +432,7 @@ impl Default for BarLayout {
                 "volume",
                 "brightness",
                 "clipboard",
+                "storage",
                 "session",
             ]),
             // Blueman's item `Id` is expected to be `blueman` (the halted
@@ -1312,6 +1323,7 @@ mod tests {
                 osd: Duty::Off,
                 phone: Duty::On,
                 polkit: Duty::Off,
+                storage: Duty::On,
                 wallpaper: Duty::On,
             },
             energy: Energy {
@@ -1507,6 +1519,7 @@ mod tests {
             ("osd", read.duties.osd),
             ("phone", read.duties.phone),
             ("polkit", read.duties.polkit),
+            ("storage", read.duties.storage),
             ("wallpaper", read.duties.wallpaper),
         ] {
             assert_eq!(duty, Duty::On, "{name}");
@@ -1724,7 +1737,7 @@ mod tests {
         let earlier = br#"{"schema_version":1,"do_not_disturb":false,
             "duties":{"bubbles":"on","caffeine":"on","clipboard":"on","idle":"on",
                       "lock":"off","media":"on","nightlight":"on","osd":"on",
-                      "phone":"on","polkit":"off","wallpaper":"on"}}"#;
+                      "phone":"on","polkit":"off","storage":"on","wallpaper":"on"}}"#;
         let read = Settings::from_bytes(earlier).expect("an earlier file is read");
         assert_eq!(read.duties.lock, Duty::Off);
         assert_eq!(read.duties.polkit, Duty::Off);
@@ -1774,6 +1787,33 @@ mod tests {
         assert_eq!(read.duties.bubbles, Duty::Off);
         let text = String::from_utf8(bytes).expect("utf8");
         assert!(text.contains("\"phone\"") && text.contains("\"bubbles\""));
+    }
+
+    #[test]
+    fn storage_duty_defaults_on_and_a_typo_stays_on() {
+        assert_eq!(Settings::default().duties.storage, Duty::On);
+        let older = Settings::from_bytes(br#"{"schema_version":1,"duties":{"idle":"on"}}"#)
+            .expect("an older file is read");
+        assert_eq!(older.duties.storage, Duty::On, "absent: on");
+        for value in GARBAGE_DUTY_VALUES {
+            let json = format!(r#"{{"duties":{{"storage":{value},"idle":"off"}}}}"#);
+            let read = Settings::from_bytes(json.as_bytes()).expect("the file is still read");
+            assert_eq!(read.duties.storage, Duty::On, "{value}");
+            assert_eq!(read.duties.idle, Duty::Off, "{value}");
+        }
+        assert_eq!(Duties::unclear().storage, Duty::On);
+        assert_eq!(Duties::all_off().storage, Duty::Off);
+    }
+
+    #[test]
+    fn storage_duty_round_trips_off() {
+        let mut settings = Settings::default();
+        settings.duties.storage = Duty::Off;
+        let bytes = settings.to_bytes().expect("serialize");
+        assert!(String::from_utf8_lossy(&bytes).contains(r#""storage": "off""#));
+        let read = Settings::from_bytes(&bytes).expect("read");
+        assert_eq!(read.duties.storage, Duty::Off);
+        assert_eq!(read, settings);
     }
 
     #[test]
@@ -1836,6 +1876,7 @@ mod tests {
                 "osd",
                 "phone",
                 "polkit",
+                "storage",
                 "wallpaper"
             ]
         );
@@ -1911,6 +1952,7 @@ mod tests {
                 ("nightlight", read.duties.nightlight),
                 ("osd", read.duties.osd),
                 ("phone", read.duties.phone),
+                ("storage", read.duties.storage),
                 ("wallpaper", read.duties.wallpaper),
             ] {
                 assert_eq!(duty, Duty::On, "{name} for {value}");
@@ -2120,6 +2162,7 @@ mod tests {
                 "volume",
                 "brightness",
                 "clipboard",
+                "storage",
                 "session"
             ])
         );
@@ -2129,6 +2172,23 @@ mod tests {
         );
         assert_eq!(layout, BarLayout::default());
         assert!(settings.bar.is_unset());
+    }
+
+    #[test]
+    fn the_default_end_zone_lists_storage_between_clipboard_and_session() {
+        assert_eq!(
+            BarLayout::default().end,
+            ids(&[
+                "tray",
+                "network",
+                "bluetooth",
+                "volume",
+                "brightness",
+                "clipboard",
+                "storage",
+                "session"
+            ])
+        );
     }
 
     #[test]
@@ -2197,6 +2257,7 @@ mod tests {
                 "volume",
                 "brightness",
                 "clipboard",
+                "storage",
                 "session"
             ])
         );
@@ -2215,6 +2276,7 @@ mod tests {
                 "volume",
                 "brightness",
                 "clipboard",
+                "storage",
                 "session"
             ])
         );

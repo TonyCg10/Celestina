@@ -200,6 +200,9 @@ pub enum IslandAction {
     /// the Capture piece stopping a recording (CEL-I-032). A row of the
     /// capture menu comes out of [`Island::take_capture`] instead.
     Capture(crate::screenshot::CaptureAction),
+    /// A row of the Storage sheet was chosen (CEL-I-044): eject a drive, or
+    /// open one drive or every drive in Siderita. The loop acts on it.
+    Storage(crate::storage::view::StorageAction),
 }
 
 /// How long a clear-all waits between one row's leave and the next's.
@@ -460,6 +463,11 @@ pub struct Island {
     /// The pending updates the bar's Session piece and the session menu read
     /// (CEL-I-043).
     updates: celestina_shell::updates::Snapshot,
+    /// The removable devices the bar's Storage piece and its sheet read
+    /// (CEL-I-044); empty while the duty is off.
+    storage: celestina_shell::storage::StorageState,
+    /// The space each mounted drive has, as the loop read it (CEL-I-044).
+    storage_usage: crate::storage::view::UsageMap,
     /// Whether a polkit prompt holds the keyboard (N-25): nothing opens and
     /// the surface asks for no keyboard while it does. The app sets it
     /// before every frame and input call.
@@ -613,6 +621,8 @@ impl Island {
             phone: PhoneState::Absent,
             phone_duty: false,
             updates: celestina_shell::updates::Snapshot::default(),
+            storage: celestina_shell::storage::StorageState::default(),
+            storage_usage: crate::storage::view::UsageMap::new(),
             keyboard_claimed: false,
             icons: IconCache::default(),
             media: MediaState::default(),
@@ -753,6 +763,7 @@ impl Island {
             phone: &self.phone,
             media: &self.media,
             updates: &self.updates,
+            storage: &self.storage,
         }
     }
 
@@ -2314,6 +2325,7 @@ impl Island {
                 PieceAction::Notification(command) => out.push(IslandAction::Notification(command)),
                 PieceAction::Connectivity(action) => out.push(IslandAction::Connectivity(action)),
                 PieceAction::Media(command) => out.push(IslandAction::Media(command)),
+                PieceAction::Storage(action) => out.push(IslandAction::Storage(action)),
                 PieceAction::Capture(action) => {
                     // The stop replaces a choice that still waits.
                     self.drop_capture();
@@ -7429,6 +7441,7 @@ mod tests {
     mod open_piece;
     mod page_sheets;
     mod session_updates;
+    mod storage_sheet;
     mod tray_menu;
     mod tray_overflow;
     mod tray_page_card;

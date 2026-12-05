@@ -25,7 +25,7 @@ set -eu
 # other run writes the duties it wants off (`duties` in `smoke/common.sh`).
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only cutover`.
-# smoke-paths: celestina/src/lock/ celestina/src/wallpaper/ celestina/src/energy/ celestina/src/clipboard/ celestina/src/osd/ celestina/src/media/ celestina/src/phone/ celestina/src/bubbles/ celestina/src/shelf/ celestina/src/polkit/ celestina/src/connectivity/ celestina/src/glance.rs celestina/src/tray/ celestina/src/notifications/ celestina/tests/fixtures/cutover/ celestina/src/capture/ celestina/src/launcher/
+# smoke-paths: celestina/src/lock/ celestina/src/wallpaper/ celestina/src/energy/ celestina/src/clipboard/ celestina/src/osd/ celestina/src/media/ celestina/src/phone/ celestina/src/bubbles/ celestina/src/shelf/ celestina/src/polkit/ celestina/src/connectivity/ celestina/src/glance.rs celestina/src/tray/ celestina/src/notifications/ celestina/tests/fixtures/cutover/ celestina/src/capture/ celestina/src/launcher/ celestina/src/storage/
 SMOKE_PHASE=cutover
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 
@@ -100,7 +100,8 @@ cutover_run() {
   "duties": {
     "idle": "on", "caffeine": "on", "nightlight": "on",
     "wallpaper": "on", "osd": "on", "media": "on", "clipboard": "on",
-    "lock": "on", "polkit": "on", "phone": "on", "bubbles": "on", "keyring": "off"
+    "lock": "on", "polkit": "on", "phone": "on", "bubbles": "on", "keyring": "off",
+    "storage": "on"
   },
   "energy": { "caffeine": true, "night_light": true },
   "wallpaper": { "folder": "$fixture", "mode": "fill" },
@@ -284,7 +285,7 @@ LAYERS
     fi
     # The switch: every duty reports off, in the journal after the rewrite.
     cutover_switches=0
-    for duty in wallpaper idle night-light clipboard osd phone bubbles; do
+    for duty in wallpaper idle night-light clipboard osd phone bubbles storage; do
         awk '/smoke-cutover-rewrite/ { on = 1; next } on' "$run.err" | grep -q "$duty duty off" ||
             fail "the journal does not report '$duty duty off' after the rewrite (cutover run)"
         cutover_switches=$((cutover_switches + 1))
