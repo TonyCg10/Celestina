@@ -2088,8 +2088,19 @@ pub const PIECE_SESSION_UPDATES: &str = "Sesión, hay actualizaciones";
 pub const UPDATES_OFFICIAL: &str = "Oficial";
 /// An update's origin, on its row: the AUR.
 pub const UPDATES_AUR: &str = "AUR";
-/// The button that opens the terminal to update.
-pub const UPDATES_IN_TERMINAL: &str = "Actualizar en terminal";
+/// The footer button that opens the terminal to update the system
+/// (repositories and AUR).
+pub const UPDATES_SYSTEM: &str = "Actualizar sistema";
+/// The footer button that opens the terminal to update Flatpak.
+pub const UPDATES_FLATPAK: &str = "Actualizar Flatpak";
+/// An update's origin, on its row and its chip: Flatpak.
+pub const UPDATES_ORIGIN_FLATPAK: &str = "Flatpak";
+/// The filter chip that lists every origin.
+pub const UPDATES_ALL: &str = "Todas";
+/// The step's icon button, by name: check again now.
+pub const UPDATES_RECHECK: &str = "Comprobar ahora";
+/// The step's label line while a check runs.
+pub const UPDATES_CHECKING: &str = "Comprobando…";
 /// The panel's title when the last check failed.
 pub const UPDATES_OFFLINE: &str = "Sin conexión: no se pudo comprobar";
 /// The menu's row when there is no good list and the check failed.
@@ -2111,31 +2122,53 @@ pub fn updates_count(n: usize) -> String {
     }
 }
 
-/// The split of the count: repositories and AUR.
+/// The label line of a step with one origin: its repository updates.
 #[must_use]
-pub fn updates_split(repo: usize, aur: usize) -> String {
-    format!("{repo} oficiales · {aur} AUR")
+pub fn updates_split_repo(n: usize) -> String {
+    if n == 1 {
+        "1 oficial".to_owned()
+    } else {
+        format!("{n} oficiales")
+    }
 }
 
-/// An update's two versions: from and to.
+/// The label line of a step with one origin: its AUR updates.
+#[must_use]
+pub fn updates_split_aur(n: usize) -> String {
+    format!("{n} AUR")
+}
+
+/// The label line of a step with one origin: its Flatpak updates.
+#[must_use]
+pub fn updates_split_flatpak(n: usize) -> String {
+    format!("{n} {UPDATES_ORIGIN_FLATPAK}")
+}
+
+/// An update's two versions: from and to. With no installed version, or the
+/// same one (a Flatpak whose revision changed), only the new one, as a new
+/// revision.
 #[must_use]
 pub fn updates_versions(from: &str, to: &str) -> String {
-    format!("{from} \u{2192} {to}")
+    if from.is_empty() || from == to {
+        format!("{to} · revisión nueva")
+    } else {
+        format!("{from} \u{2192} {to}")
+    }
 }
 
-/// When the list was last checked, `minutes` ago: "now" under a minute,
+/// How long ago the list was checked, `minutes` ago: "now" under a minute,
 /// minutes under an hour, whole hours after.
 #[must_use]
-pub fn updates_checked(minutes: u64) -> String {
+pub fn updates_age(minutes: u64) -> String {
     match minutes {
-        0 => "Comprobado ahora mismo".to_owned(),
-        1..=59 => format!("Comprobado hace {minutes} min"),
-        _ => format!("Comprobado hace {} h", minutes / 60),
+        0 => "Ahora mismo".to_owned(),
+        1..=59 => format!("Hace {minutes} min"),
+        _ => format!("Hace {} h", minutes / 60),
     }
 }
 
 /// When the last failed check ran, `minutes` ago, in the units of
-/// [`updates_checked`].
+/// [`updates_age`].
 #[must_use]
 pub fn updates_last_try(minutes: u64) -> String {
     match minutes {
@@ -2154,17 +2187,37 @@ mod updates_copy_tests {
         assert_eq!(updates_count(1), "1 actualización");
         assert_eq!(updates_count(3), "3 actualizaciones");
         assert_eq!(updates_count(132), "132 actualizaciones");
-        assert_eq!(updates_split(11, 3), "11 oficiales · 3 AUR");
-        assert_eq!(updates_versions("1:1.2-1", "1:1.3-1"), "1:1.2-1 → 1:1.3-1");
+        assert_eq!(updates_split_repo(11), "11 oficiales");
+        assert_eq!(updates_split_repo(1), "1 oficial");
+        assert_eq!(updates_split_aur(3), "3 AUR");
+        assert_eq!(updates_split_flatpak(3), "3 Flatpak");
     }
 
     #[test]
-    fn updates_checked_units() {
-        assert_eq!(updates_checked(0), "Comprobado ahora mismo");
-        assert_eq!(updates_checked(1), "Comprobado hace 1 min");
-        assert_eq!(updates_checked(59), "Comprobado hace 59 min");
-        assert_eq!(updates_checked(60), "Comprobado hace 1 h");
-        assert_eq!(updates_checked(125), "Comprobado hace 2 h");
+    fn versions_say_new_revision_when_there_is_nothing_to_compare() {
+        assert_eq!(updates_versions("1:1.2-1", "1:1.3-1"), "1:1.2-1 → 1:1.3-1");
+        assert_eq!(updates_versions("", "24.08"), "24.08 · revisión nueva");
+        assert_eq!(updates_versions("24.08", "24.08"), "24.08 · revisión nueva");
+    }
+
+    #[test]
+    fn the_step_names() {
+        assert_eq!(UPDATES_SYSTEM, "Actualizar sistema");
+        assert_eq!(UPDATES_FLATPAK, "Actualizar Flatpak");
+        assert_eq!(UPDATES_ORIGIN_FLATPAK, "Flatpak");
+        assert_eq!(UPDATES_ALL, "Todas");
+        assert_eq!(UPDATES_RECHECK, "Comprobar ahora");
+        assert_eq!(UPDATES_CHECKING, "Comprobando…");
+    }
+
+    #[test]
+    fn updates_age_units() {
+        assert_eq!(updates_age(0), "Ahora mismo");
+        assert_eq!(updates_age(1), "Hace 1 min");
+        assert_eq!(updates_age(12), "Hace 12 min");
+        assert_eq!(updates_age(59), "Hace 59 min");
+        assert_eq!(updates_age(60), "Hace 1 h");
+        assert_eq!(updates_age(125), "Hace 2 h");
         assert_eq!(updates_last_try(0), "Último intento ahora mismo");
         assert_eq!(updates_last_try(2), "Último intento hace 2 min");
         assert_eq!(updates_last_try(59), "Último intento hace 59 min");

@@ -7,7 +7,8 @@ use celestina_shell::updates::{Origin, Package, Snapshot, Trigger};
 
 use super::*;
 use crate::session_menu::{
-    back_key, list_size, retry_key, terminal_key, updates_row_key, updates_size,
+    back_key, chip_key, flatpak_key, list_size, recheck_key, retry_key, spinner_key, terminal_key,
+    updates_row_key, updates_size, Filter,
 };
 
 /// `n` repository updates, checked at some time.
@@ -20,6 +21,24 @@ fn waiting(n: usize) -> Snapshot {
                 to: "1.1-1".to_owned(),
                 origin: Origin::Repo,
             })
+            .collect(),
+        checked_at_unix: Some(1_000),
+        failed_at_unix: None,
+    }
+}
+
+/// `repo` repository and `flatpak` Flatpak updates, checked at some time.
+fn with_flatpak(repo: usize, flatpak: usize) -> Snapshot {
+    let package = |i: usize, origin| Package {
+        name: format!("pkg{i}"),
+        from: "1.0-1".to_owned(),
+        to: "1.1-1".to_owned(),
+        origin,
+    };
+    Snapshot {
+        packages: (0..repo)
+            .map(|i| package(i, Origin::Repo))
+            .chain((repo..repo + flatpak).map(|i| package(i, Origin::Flatpak)))
             .collect(),
         checked_at_unix: Some(1_000),
         failed_at_unix: None,
@@ -207,4 +226,103 @@ fn the_terminal_button_is_inside_the_sheet_under_the_error_panel() {
         button.y + button.h,
         sheet.h
     );
+}
+
+#[test]
+fn the_flatpak_button_leaves_as_its_own_action_and_the_sheet_closes() {
+    let (mut island, t) = sheet_with(&with_flatpak(2, 3));
+    let (_, later) = open_the_step(&mut island, t);
+    let at = session_node_at(&island, flatpak_key(), later);
+    assert_eq!(
+        click_at(&mut island, at, BTN_LEFT, later),
+        [IslandAction::UpdateFlatpakInTerminal]
+    );
+    assert!(!island.sheets.is_open(), "the sheet is closing");
+    assert!(!island.sheets.has_queued());
+}
+
+#[test]
+fn the_system_button_of_a_two_button_footer_still_leaves_its_action() {
+    let (mut island, t) = sheet_with(&with_flatpak(2, 3));
+    let (_, later) = open_the_step(&mut island, t);
+    let at = session_node_at(&island, terminal_key(), later);
+    assert_eq!(
+        click_at(&mut island, at, BTN_LEFT, later),
+        [IslandAction::UpdateInTerminal]
+    );
+    assert!(!island.sheets.is_open());
+}
+
+#[test]
+fn both_buttons_are_inside_the_sheet() {
+    let (mut island, t) = sheet_with(&with_flatpak(40, 40));
+    let (_, later) = open_the_step(&mut island, t);
+    let sheet = shown_rect(&island, later);
+    for key in [terminal_key(), flatpak_key()] {
+        let button = island.sheets.body_node_rect(key).expect("a button");
+        assert!(
+            button.y + button.h <= sheet.h,
+            "{key:?} ends inside the sheet"
+        );
+    }
+}
+
+#[test]
+fn a_chip_filters_the_step_and_asks_for_nothing() {
+    let (mut island, t) = sheet_with(&with_flatpak(2, 3));
+    let (_, later) = open_the_step(&mut island, t);
+    assert_eq!(
+        island.sheets.body_size(),
+        Some(updates_size(&island.theme, 5))
+    );
+    let at = session_node_at(&island, chip_key(Filter::Flatpak), later);
+    assert!(click_at(&mut island, at, BTN_LEFT, later).is_empty());
+    assert!(island.sheets.is_open(), "the sheet stays");
+    assert_eq!(
+        island.sheets.body_size(),
+        Some(updates_size(&island.theme, 3)),
+        "the step is as tall as the rows it lists"
+    );
+}
+
+#[test]
+fn the_recheck_button_leaves_as_a_retry_check_and_the_sheet_stays() {
+    let (mut island, t) = sheet_with(&with_flatpak(2, 3));
+    let (_, later) = open_the_step(&mut island, t);
+    let at = session_node_at(&island, recheck_key(), later);
+    assert_eq!(
+        click_at(&mut island, at, BTN_LEFT, later),
+        [IslandAction::CheckUpdates(Trigger::Retry)]
+    );
+    assert!(island.sheets.is_open());
+}
+
+#[test]
+fn a_running_check_reaches_the_open_step_and_a_step_opened_during_one() {
+    let (mut island, t) = sheet_with(&with_flatpak(2, 3));
+    let (_, later) = open_the_step(&mut island, t);
+    assert!(island.sheets.body_node_rect(spinner_key()).is_none());
+    assert!(island.sheets.set_checking(true, later));
+    assert!(
+        !island.sheets.set_checking(true, later),
+        "the same state changes nothing"
+    );
+    step(&mut island, later);
+    assert!(island.sheets.body_node_rect(spinner_key()).is_some());
+    assert!(island.sheets.set_checking(false, later));
+    // A menu opened while the worker is checking shows it at once.
+    let (mut busy, t) = {
+        let (mut island, t0) = bar_island(1920.0);
+        island.updates = with_flatpak(2, 3);
+        island.updates_checking = true;
+        island.invalidate_bar();
+        step(&mut island, t0);
+        let at = centre(bar_rect(&island, Key::named("session")));
+        assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
+        step(&mut island, t0);
+        (island, t0 + ms(500))
+    };
+    step(&mut busy, t);
+    open_the_step(&mut busy, t);
+    assert!(busy.sheets.body_node_rect(spinner_key()).is_some());
 }

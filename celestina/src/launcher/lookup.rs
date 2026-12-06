@@ -41,6 +41,16 @@ pub const TURN: Duration = Duration::from_millis(900);
 /// [`AMBIENT_FRAME`]: celestina_ui::AMBIENT_FRAME
 pub const TURN_STEP: f32 = 15.0;
 
+/// How far a loader has turned after `waited`, in degrees, in steps of
+/// [`TURN_STEP`] (so a frame that falls in the same step builds nothing
+/// new). Never wrapped to a turn: the tree turns a node on a spring toward
+/// each new angle, and a drop from 345 to 0 would spin it back.
+#[must_use]
+pub fn turned(waited: Duration) -> f32 {
+    let turned = 360.0 * waited.as_secs_f32() / TURN.as_secs_f32();
+    (turned / TURN_STEP).floor() * TURN_STEP
+}
+
 /// Where the worker's answers go: the loop's message queue, from the worker's
 /// thread, with the token of the search that gave them.
 pub type Post = Box<dyn Fn(u64, FilesNews) + Send>;
@@ -226,16 +236,10 @@ impl Lookup {
         }
     }
 
-    /// How far the loader has turned at `now`, in degrees, in steps of
-    /// [`TURN_STEP`] (so a frame that falls in the same step builds nothing
-    /// new). The angle is never wrapped to a turn: the tree turns a node on a
-    /// spring toward each new angle, and a drop from 345 to 0 would spin it
-    /// back.
+    /// How far the loader has turned at `now`, in degrees ([`turned`]).
     #[must_use]
     pub fn angle(&self, now: Instant) -> f32 {
-        let waited = self.waited(now).unwrap_or_default();
-        let turned = 360.0 * waited.as_secs_f32() / TURN.as_secs_f32();
-        (turned / TURN_STEP).floor() * TURN_STEP
+        turned(self.waited(now).unwrap_or_default())
     }
 
     /// How long until the phase changes, while a query is pending. A worker

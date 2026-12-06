@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use celestina_paint::{Painter, Rect, Role, Theme, Weight};
+use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_ui::{fit_end, fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
@@ -1446,9 +1446,12 @@ pub enum BodyOutcome {
     UpdatesOpened,
     /// The updates step's Reintentar: the app is asked to check again.
     UpdatesRetry,
-    /// The updates step's button: the sheet closes and the app opens the
-    /// terminal to update.
+    /// The updates step's system button: the sheet closes and the app opens
+    /// the terminal to update the repositories and the AUR.
     UpdateInTerminal,
+    /// The updates step's Flatpak button: the sheet closes and the app opens
+    /// the terminal to update Flatpak (CEL-I-053).
+    UpdateFlatpakInTerminal,
     /// The capture menu closes with this choice (CEL-I-032).
     Capture(CaptureAction),
     /// A device row or its eject button was chosen (CEL-I-044): the Island
@@ -1472,10 +1475,19 @@ pub enum BodyOutcome {
     TrayMenu(MenuOutcome),
 }
 
-/// The height of a session question wrapped at `width`, with `measure`.
-fn question_h(measure: &mut Measure<'_>, text: &str, size: f32, width: f32) -> f32 {
-    let style = text_style(size, Weight::Regular, false, Role::DangerFillInk);
-    measure(text, &style, Some(width)).1
+/// The session menu's measure: a wrapped question's height and a line's
+/// width, both from the sheet's `measure`.
+struct SessionGauge<'a, 'm>(&'a mut Measure<'m>);
+
+impl session_menu::Gauge for SessionGauge<'_, '_> {
+    fn question(&mut self, text: &str, size: f32, width: f32) -> f32 {
+        let style = text_style(size, Weight::Regular, false, Role::DangerFillInk);
+        (self.0)(text, &style, Some(width)).1
+    }
+
+    fn line(&mut self, text: &str, style: &TextStyle) -> Option<f32> {
+        Some((self.0)(text, style, None).0)
+    }
 }
 
 impl SheetBody {
@@ -1643,8 +1655,8 @@ impl SheetBody {
                 .flatten()
                 .min(),
             SheetBody::Storage(core) => core.wait(now),
-            SheetBody::Session(_)
-            | SheetBody::Screenshot(_)
+            SheetBody::Session(core) => core.wait(now),
+            SheetBody::Screenshot(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1962,17 +1974,17 @@ impl SheetBody {
                     Outcome::Keep { changed } => BodyOutcome::Keep { changed },
                 }
             }
-            SheetBody::Session(core) => {
-                let mut fit = |text: &str, size, width| question_h(measure, text, size, width);
-                match core.input(ev, now, &mut fit) {
-                    session_menu::Outcome::Close(Some(action)) => BodyOutcome::Session(action),
-                    session_menu::Outcome::Close(None) => BodyOutcome::Close,
-                    session_menu::Outcome::UpdatesOpened => BodyOutcome::UpdatesOpened,
-                    session_menu::Outcome::UpdatesRetry => BodyOutcome::UpdatesRetry,
-                    session_menu::Outcome::UpdateInTerminal => BodyOutcome::UpdateInTerminal,
-                    session_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
+            SheetBody::Session(core) => match core.input(ev, now, &mut SessionGauge(measure)) {
+                session_menu::Outcome::Close(Some(action)) => BodyOutcome::Session(action),
+                session_menu::Outcome::Close(None) => BodyOutcome::Close,
+                session_menu::Outcome::UpdatesOpened => BodyOutcome::UpdatesOpened,
+                session_menu::Outcome::UpdatesRetry => BodyOutcome::UpdatesRetry,
+                session_menu::Outcome::UpdateInTerminal => BodyOutcome::UpdateInTerminal,
+                session_menu::Outcome::UpdateFlatpakInTerminal => {
+                    BodyOutcome::UpdateFlatpakInTerminal
                 }
-            }
+                session_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
+            },
             SheetBody::Screenshot(core) => match core.input(ev, now) {
                 screenshot::Outcome::Close(Some(action)) => BodyOutcome::Capture(action),
                 screenshot::Outcome::Close(None) => BodyOutcome::Close,
@@ -2008,8 +2020,11 @@ impl SheetBody {
                 changed
             }
             SheetBody::Session(core) => {
-                let mut fit = |text: &str, size, width| question_h(measure, text, size, width);
-                core.set_theme(theme, now, &mut fit)
+                let mut gauge = SessionGauge(measure);
+                let themed = core.set_theme(theme, now, &mut gauge);
+                let turned = core.tick(now);
+                let cut = core.fit_rows(now, &mut gauge);
+                themed || turned || cut
             }
             SheetBody::Screenshot(core) => core.set_theme(theme, now),
             SheetBody::Storage(core) => core.sync(theme, now, measure),

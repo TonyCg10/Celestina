@@ -3459,3 +3459,31 @@ None has been run and none is closed by an agent.
   session locks and none appears until the unlock
 - **Result:** not run
 - **Evidence:** none
+
+## VAL-CEL-I-053 — Flatpak updates and the filtered updates step
+
+- **Status:** pending
+- **Related implementation:** CEL-I-053 (Flatpak counted by the updates
+  worker; the step's origin chips, ellipsis, check-again button and two
+  update buttons)
+- **Requires:** the deployed shell after the landing, a restart of the shell
+  by the author, and at least one pending Flatpak update beside a system one
+  (or the check is done when they come)
+- **Procedure:** (1) Open the session menu; the row counts system and
+  Flatpak updates together. (2) Open the step: chips `"Todas"`, `"Oficial"`,
+  `"AUR"`, `"Flatpak"` for the origins with updates; press each, by click and
+  by Tab and Enter. (3) Find a long name or version (or a Flatpak runtime id)
+  and look at its row. (4) Press the check-again button beside the age.
+  (5) Press `"Actualizar Flatpak"`, then reopen and press
+  `"Actualizar sistema"`
+- **Pass condition:** the chips list only their origin and the origin caption
+  goes under one origin; a long name ends in `…` and a long versions line keeps
+  its new version after a middle `…`; a Flatpak whose version did not change
+  shows that version with the new-revision note; the button turns while the
+  check runs and the age
+  resets after it; `"Actualizar Flatpak"` opens kitty running
+  `flatpak update` and `"Actualizar sistema"` opens kitty running `paru`,
+  both closing the menu; the shell never starts an update by itself
+
+- **Result:** not run
+- **Evidence:** none

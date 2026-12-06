@@ -1,0 +1,6 @@
+com.usebottles.bottles	x86_64	stable	67.7	Botellas
+org.example.Nameless	x86_64	stable	1.0	
+com.usebottles.bottles.Locale	x86_64	stable	67.7	Botellas
+org.example.App.Debug	x86_64	stable	3.1	App
+				
+org.freedesktop.Platform.GL.default	x86_64	23.08		

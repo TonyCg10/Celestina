@@ -1327,6 +1327,22 @@ impl Sheets {
         true
     }
 
+    /// The updates worker started or ended a check: an open session menu
+    /// shows it in its step. Whether anything looks different.
+    pub fn set_checking(&mut self, checking: bool, now: Instant) -> bool {
+        let Some(o) = self.open.as_mut().filter(|o| !o.motion.is_closing()) else {
+            return false;
+        };
+        let SheetBody::Session(core) = &mut o.body else {
+            return false;
+        };
+        if !core.set_checking(checking, now) {
+            return false;
+        }
+        self.bump();
+        true
+    }
+
     /// Where the keyboard is: the body's focused node and the focused row of
     /// a card inside it, which moves while that node stays.
     fn focus_mark(&self) -> (Option<Key>, Option<Rect>) {

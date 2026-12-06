@@ -121,6 +121,10 @@ pub fn command_argv(argv: &[&str]) -> Vec<OsString> {
 /// updates the repositories and the AUR in one go (CEL-I-043).
 pub const UPDATE_ARGV: [&str; 3] = ["kitty", "-e", "paru"];
 
+/// The Flatpak update: the terminal runs `flatpak update`, which asks for
+/// its own confirmation; the shell never runs it (CEL-I-053).
+pub const FLATPAK_UPDATE_ARGV: [&str; 4] = ["kitty", "-e", "flatpak", "update"];
+
 /// The update without `paru`: the terminal runs `sudo pacman -Syu` and asks
 /// for the password itself; the shell never runs `sudo`.
 pub const UPDATE_ARGV_NO_PARU: [&str; 5] = ["kitty", "-e", "sudo", "pacman", "-Syu"];
@@ -259,6 +263,15 @@ mod tests {
         assert_eq!(
             command_argv(&UPDATE_ARGV),
             ["setsid", "-f", "kitty", "-e", "paru"]
+        );
+    }
+
+    #[test]
+    fn flatpak_update_argv_is_kitty_dash_e_flatpak_update() {
+        assert_eq!(FLATPAK_UPDATE_ARGV, ["kitty", "-e", "flatpak", "update"]);
+        assert_eq!(
+            command_argv(&FLATPAK_UPDATE_ARGV),
+            ["setsid", "-f", "kitty", "-e", "flatpak", "update"]
         );
     }
 

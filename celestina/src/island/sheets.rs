@@ -522,7 +522,8 @@ impl Island {
                 return None;
             }
             SheetKind::Session => {
-                let core = SessionCore::new(&self.theme, self.reduced, now, &self.updates);
+                let mut core = SessionCore::new(&self.theme, self.reduced, now, &self.updates);
+                core.set_checking(self.updates_checking, now);
                 self.open_sheet_at(
                     key,
                     SheetKind::Session,
@@ -1328,6 +1329,11 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::UpdateInTerminal]
+            }
+            BodyOutcome::UpdateFlatpakInTerminal => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::UpdateFlatpakInTerminal]
             }
             // The command waits until the window is off the screen
             // (`take_capture`): a capture never shows its own menu.

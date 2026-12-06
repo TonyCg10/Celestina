@@ -945,6 +945,9 @@ pub struct App {
     updates_provider: Rc<OnceCell<UpdatesProvider>>,
     /// The updates worker found no `paru`; until it says so, `paru` is assumed.
     paru_missing: bool,
+    /// Whether the updates worker is running a check, as it last said
+    /// ([`UpdatesEvent::Checking`]); the updates step shows it as busy.
+    updates_checking: bool,
     /// The pending updates as the worker last published them; empty while
     /// none was published or `checkupdates` is not there.
     updates: celestina_shell::updates::Snapshot,
@@ -1079,6 +1082,7 @@ impl App {
             weather: None,
             updates_provider: Rc::new(OnceCell::new()),
             paru_missing: false,
+            updates_checking: false,
             updates: celestina_shell::updates::Snapshot::default(),
             clipboard: Rc::new(OnceCell::new()),
             clipboard_state: ClipboardState::default(),
@@ -1172,6 +1176,14 @@ impl App {
             // Only the terminal command follows it; nothing is redrawn.
             UpdatesEvent::ParuMissing(missing) => {
                 self.paru_missing = missing;
+                return;
+            }
+            // Only the busy flag changes; the step shows it (CEL-I-053).
+            UpdatesEvent::Checking(checking) => {
+                if self.updates_checking != checking {
+                    self.updates_checking = checking;
+                    self.redraw_all(ctl);
+                }
                 return;
             }
         };
@@ -3151,6 +3163,13 @@ impl App {
                 IslandAction::UpdateInTerminal => {
                     let argv = launcher::spawn::update_argv(self.paru_missing);
                     if let Err(err) = launcher::spawn::spawn_command(argv) {
+                        tracing::warn!(%err, "updates: the terminal did not start");
+                    }
+                }
+                IslandAction::UpdateFlatpakInTerminal => {
+                    if let Err(err) =
+                        launcher::spawn::spawn_command(&launcher::spawn::FLATPAK_UPDATE_ARGV)
+                    {
                         tracing::warn!(%err, "updates: the terminal did not start");
                     }
                 }
@@ -5304,6 +5323,7 @@ impl Shell for App {
             phone: &self.phone_state,
             phone_duty: self.settings.current().duties.phone == Duty::On,
             updates: &self.updates,
+            updates_checking: self.updates_checking,
         };
         island.set_keyboard_claimed(claimed);
         for id in self.dead_textures.drain(..) {

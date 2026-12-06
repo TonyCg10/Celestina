@@ -23,7 +23,7 @@ use crate::{
         menu::menu_events,
         view::{centred, text_style, BACK_SIDE},
     },
-    launcher::lookup::{TURN, TURN_STEP},
+    launcher::lookup::turned,
     sheet::subtitle::{subtitle, SUBTITLE_H},
     sheet::Measure,
 };
@@ -578,9 +578,7 @@ impl StorageCore {
         let Some(since) = self.spinning_since.filter(|_| !self.reduced) else {
             return 0.0;
         };
-        let turned =
-            360.0 * now.saturating_duration_since(since).as_secs_f32() / TURN.as_secs_f32();
-        (turned / TURN_STEP).floor() * TURN_STEP
+        turned(now.saturating_duration_since(since))
     }
 
     /// Moves the spinner to `now`; whether the view was built again.

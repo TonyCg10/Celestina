@@ -7,8 +7,10 @@
 //! only runs the check, on one named thread behind the [`Worker`] guard:
 //!
 //! - A check is `nice -n 19 checkupdates` and then, unless `checkupdates` is
-//!   missing, `nice -n 19 paru -Qua`; nothing else is ever run, never through
-//!   a shell, never as root. Each child gets `LC_ALL=C`, stdin on
+//!   missing, `nice -n 19 paru -Qua`, then `nice -n 19 flatpak remote-ls
+//!   --updates` and, only when that listed something, `nice -n 19 flatpak
+//!   list` for the installed versions (CEL-I-053); nothing else is ever run
+//!   (`flatpak update` never), never through a shell, never as root. Each child gets `LC_ALL=C`, stdin on
 //!   `/dev/null`, its stdout read to at most [`OUTPUT_CAP`], its stderr to at
 //!   most [`STDERR_CAP`] (the rest is drained and dropped), a process group
 //!   of its own, and [`RUN_BOUND`]: past the bound, on the shutdown flag, on
@@ -17,7 +19,9 @@
 //!   can start while it runs.
 //! - `checkupdates` not on the search path: [`UpdatesEvent::Unavailable`] is
 //!   published once and the worker never spawns again. `paru` missing: the
-//!   repositories count alone.
+//!   repositories count alone; `flatpak` missing: no Flatpak count (each is
+//!   logged once). `flatpak list` failing only empties the old versions.
+//! - [`UpdatesEvent::Checking`] is published around each check.
 //! - The triggers come through a queue of [`QUEUE`]: the loop's requests and
 //!   a debounced watch on `/var/lib/pacman/local`. A resume is seen by the
 //!   wall clock gaining on the monotonic one between two wakes ([`TICK`]
@@ -37,8 +41,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use celestina_shell::updates::{
-    checkupdates_outcome, paru_outcome, resumed, Outcome, Schedule, Snapshot, Trigger, DEBOUNCE,
-    RUN_BOUND,
+    checkupdates_outcome, flatpak_outcome, paru_outcome, resumed, Outcome, Schedule, Snapshot,
+    Trigger, DEBOUNCE, RUN_BOUND,
 };
 use celestina_wayland::Sender;
 use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode};
@@ -105,15 +109,22 @@ pub enum UpdatesEvent {
     /// No `checkupdates` on the search path; sent once, and nothing is ever
     /// counted.
     Unavailable,
+    /// A check started (`true`) or ended (`false`, after its snapshot, when
+    /// it published one); sent only while the loop is still there.
+    Checking(bool),
 }
 
-/// One of the two programs the worker may run.
+/// One of the programs the worker may run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Program {
     /// `checkupdates`: the repositories, with its own temporary database.
     Checkupdates,
     /// `paru -Qua`: the AUR, read only.
     ParuQua,
+    /// `flatpak remote-ls --updates`: the Flatpak updates of every installation.
+    FlatpakUpdates,
+    /// `flatpak list`: the installed versions, for the old side of each row.
+    FlatpakInstalled,
 }
 
 impl Program {
@@ -123,6 +134,17 @@ impl Program {
         match self {
             Self::Checkupdates => &["checkupdates"],
             Self::ParuQua => &["paru", "-Qua"],
+            Self::FlatpakUpdates => &[
+                "flatpak",
+                "remote-ls",
+                "--updates",
+                "--columns=application,arch,branch,version,name",
+            ],
+            Self::FlatpakInstalled => &[
+                "flatpak",
+                "list",
+                "--columns=application,arch,branch,version",
+            ],
         }
     }
 }
@@ -140,7 +162,7 @@ pub struct Run {
     pub missing: bool,
 }
 
-/// Runs one of the two programs to its end, its bound or the shutdown flag.
+/// Runs one of the programs to its end, its bound or the shutdown flag.
 pub trait Runner: Send {
     /// Runs `program`; a raised `shutdown` cuts the run short.
     fn run(&mut self, program: Program, shutdown: &AtomicBool) -> Run;
@@ -592,6 +614,7 @@ struct State {
     last: Snapshot,
     unavailable: bool,
     paru_missing_told: bool,
+    flatpak_missing_told: bool,
     /// What the last check found.
     paru_missing: bool,
     /// What the loop was last told.
@@ -611,6 +634,7 @@ fn run(
         last: Snapshot::default(),
         unavailable: false,
         paru_missing_told: false,
+        flatpak_missing_told: false,
         paru_missing: false,
         paru_published: false,
     };
@@ -632,9 +656,15 @@ fn run(
         if schedule.due(now) {
             let mut ok = true;
             if !state.unavailable {
+                if !publish(UpdatesEvent::Checking(true)) {
+                    return;
+                }
                 match check_and_publish(&mut runner, &timing, shutdown, &mut state, &mut publish) {
                     Some(done) => ok = done,
                     None => return,
+                }
+                if !publish(UpdatesEvent::Checking(false)) {
+                    return;
                 }
             }
             schedule.finished(timing.schedule_time(origin, Instant::now()), ok);
@@ -714,6 +744,39 @@ fn check(
         }
         Some(outcome)
     };
+    let flatpak = runner.run(Program::FlatpakUpdates, shutdown);
+    if shutdown.load(Ordering::Acquire) {
+        return Check::Stopped;
+    }
+    let mut installed = String::new();
+    let flatpak = if flatpak.missing {
+        if !state.flatpak_missing_told {
+            tracing::info!("updates: no flatpak on the path; Flatpak updates are not counted");
+            state.flatpak_missing_told = true;
+        }
+        None
+    } else {
+        let outcome = flatpak_outcome(flatpak.exit, &flatpak.stdout);
+        match outcome {
+            Outcome::Failed => {
+                tracing::warn!(exit = ?flatpak.exit, "updates: flatpak remote-ls failed");
+            }
+            Outcome::List(_) => {
+                let list = runner.run(Program::FlatpakInstalled, shutdown);
+                if shutdown.load(Ordering::Acquire) {
+                    return Check::Stopped;
+                }
+                // Failing only loses the old versions; never a failed check.
+                if list.exit == Some(0) {
+                    installed = list.stdout;
+                } else {
+                    tracing::warn!(exit = ?list.exit, "updates: flatpak list failed");
+                }
+            }
+            Outcome::None => {}
+        }
+        Some(outcome)
+    };
     let outcome = checkupdates_outcome(repo.exit, &repo.stdout);
     if outcome == Outcome::Failed {
         tracing::warn!(exit = ?repo.exit, "updates: checkupdates failed");
@@ -721,6 +784,8 @@ fn check(
     Check::Done(Snapshot::merged(
         outcome,
         aur,
+        flatpak,
+        &installed,
         timing.unix_now(),
         &state.last,
     ))
@@ -751,7 +816,18 @@ mod tests {
             }
         }
 
+        /// The calls to the repository and AUR tools, in order.
         fn calls(&self) -> Vec<(Program, Instant)> {
+            self.all_calls()
+                .into_iter()
+                .filter(|(program, _)| {
+                    !matches!(program, Program::FlatpakUpdates | Program::FlatpakInstalled)
+                })
+                .collect()
+        }
+
+        /// Every call, the Flatpak ones too.
+        fn all_calls(&self) -> Vec<(Program, Instant)> {
             self.calls.lock().expect("the calls").clone()
         }
 
@@ -773,8 +849,13 @@ mod tests {
                 .lock()
                 .expect("the calls")
                 .push((program, Instant::now()));
-            let next = self.answers.lock().expect("the answers").pop_front();
-            match next {
+            let mut answers = self.answers.lock().expect("the answers");
+            let flatpak = matches!(program, Program::FlatpakUpdates | Program::FlatpakInstalled);
+            // A script that does not mention Flatpak is a host without it.
+            if flatpak && answers.front().is_none_or(|(next, _)| *next != program) {
+                return missing();
+            }
+            match answers.pop_front() {
                 Some((expected, run)) => {
                     assert_eq!(expected, program, "the programs run in order");
                     run
@@ -857,9 +938,22 @@ mod tests {
         }
     }
 
+    /// The next event that is not a [`UpdatesEvent::Checking`].
+    fn next_event(events: &Receiver<UpdatesEvent>, within: Duration) -> Option<UpdatesEvent> {
+        let until = Instant::now() + within;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match events.recv_timeout(left) {
+                Ok(UpdatesEvent::Checking(_)) => {}
+                Ok(event) => return Some(event),
+                Err(_) => return None,
+            }
+        }
+    }
+
     fn snapshot(events: &Receiver<UpdatesEvent>) -> Snapshot {
-        match events.recv_timeout(Duration::from_secs(5)) {
-            Ok(UpdatesEvent::Snapshot(snapshot)) => snapshot,
+        match next_event(events, Duration::from_secs(5)) {
+            Some(UpdatesEvent::Snapshot(snapshot)) => snapshot,
             other => panic!("expected a snapshot, got {other:?}"),
         }
     }
@@ -931,17 +1025,164 @@ mod tests {
         let started = start(&fake, None, timing(1, ticking_wall));
         assert!(started.provider.request(Trigger::Retry));
         assert_eq!(
-            started.events.recv_timeout(Duration::from_secs(5)),
-            Ok(UpdatesEvent::Unavailable)
+            next_event(&started.events, Duration::from_secs(5)),
+            Some(UpdatesEvent::Unavailable)
         );
         // Still serving, never spawning again, never saying it twice.
         assert!(started.provider.request(Trigger::Retry));
         assert!(started.provider.request(Trigger::Resumed));
-        assert!(started
-            .events
-            .recv_timeout(Duration::from_millis(300))
-            .is_err());
+        assert!(next_event(&started.events, Duration::from_millis(300)).is_none());
         assert_eq!(fake.calls().len(), 1);
+        started.worker.join();
+    }
+
+    const FLATPAK_ROWS: &str = "com.usebottles.bottles\tx86_64\tstable\t67.7\tBotellas\n";
+    const FLATPAK_HAVE: &str = "com.usebottles.bottles\tx86_64\tstable\t67.6\n";
+
+    fn programs(fake: &Fake) -> Vec<Program> {
+        fake.all_calls().into_iter().map(|(p, _)| p).collect()
+    }
+
+    #[test]
+    fn flatpak_argv_is_static_and_reads_only() {
+        assert_eq!(
+            Program::FlatpakUpdates.argv(),
+            [
+                "flatpak",
+                "remote-ls",
+                "--updates",
+                "--columns=application,arch,branch,version,name"
+            ]
+        );
+        assert_eq!(
+            Program::FlatpakInstalled.argv(),
+            [
+                "flatpak",
+                "list",
+                "--columns=application,arch,branch,version"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_four_programs_run_in_order_and_the_flatpak_rows_are_counted() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(2), "")),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, exited(Some(0), FLATPAK_ROWS)),
+            (Program::FlatpakInstalled, exited(Some(0), FLATPAK_HAVE)),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let got = snapshot(&started.events);
+        assert_eq!(
+            programs(&fake),
+            [
+                Program::Checkupdates,
+                Program::ParuQua,
+                Program::FlatpakUpdates,
+                Program::FlatpakInstalled
+            ]
+        );
+        assert_eq!(got.split().flatpak, 1);
+        assert_eq!(got.packages[0].from, "67.6");
+        assert_eq!(got.packages[0].to, "67.7");
+        started.worker.join();
+    }
+
+    #[test]
+    fn flatpak_list_is_skipped_on_an_empty_answer() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(0), ONE)),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, exited(Some(0), "\n")),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let got = snapshot(&started.events);
+        assert_eq!(got.count(), 1);
+        assert!(!programs(&fake).contains(&Program::FlatpakInstalled));
+        started.worker.join();
+    }
+
+    #[test]
+    fn missing_flatpak_counts_no_flatpak() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(0), ONE)),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, missing()),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let got = snapshot(&started.events);
+        assert_eq!(got.count(), 1);
+        assert!(!got.has_error());
+        assert_eq!(programs(&fake).len(), 3);
+        started.worker.join();
+    }
+
+    #[test]
+    fn a_failing_flatpak_list_only_empties_the_old_versions() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(2), "")),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, exited(Some(0), FLATPAK_ROWS)),
+            (Program::FlatpakInstalled, exited(Some(1), "")),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let got = snapshot(&started.events);
+        assert!(!got.has_error());
+        assert_eq!(got.packages[0].from, "");
+        assert_eq!(got.packages[0].to, "67.7");
+        started.worker.join();
+    }
+
+    #[test]
+    fn a_failing_flatpak_remote_ls_keeps_the_last_flatpak_packages() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(0), ONE)),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, exited(Some(0), FLATPAK_ROWS)),
+            (Program::FlatpakInstalled, exited(Some(0), FLATPAK_HAVE)),
+            (Program::Checkupdates, exited(Some(2), "")),
+            (Program::ParuQua, exited(Some(1), "")),
+            (Program::FlatpakUpdates, exited(Some(1), "")),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let good = snapshot(&started.events);
+        assert_eq!(good.count(), 2);
+        assert!(started.provider.request(Trigger::Retry));
+        let after = snapshot(&started.events);
+        let flatpak = |s: &Snapshot| s.split().flatpak;
+        assert_eq!(flatpak(&after), flatpak(&good));
+        assert_eq!(after.split().repo, 0, "the system list is the new one");
+        assert!(!after.has_error());
+        started.worker.join();
+    }
+
+    #[test]
+    fn checking_is_published_around_a_check() {
+        let fake = Fake::new(vec![
+            (Program::Checkupdates, exited(Some(0), ONE)),
+            (Program::ParuQua, exited(Some(1), "")),
+        ]);
+        let started = start(&fake, None, timing(1, ticking_wall));
+        assert!(started.provider.request(Trigger::Retry));
+        let wait = Duration::from_secs(5);
+        assert_eq!(
+            started.events.recv_timeout(wait),
+            Ok(UpdatesEvent::Checking(true))
+        );
+        assert!(matches!(
+            started.events.recv_timeout(wait),
+            Ok(UpdatesEvent::Snapshot(_))
+        ));
+        assert_eq!(
+            started.events.recv_timeout(wait),
+            Ok(UpdatesEvent::Checking(false))
+        );
         started.worker.join();
     }
 
@@ -965,12 +1206,13 @@ mod tests {
         let started = start(&fake, None, timing(1, ticking_wall));
         assert!(started.provider.request(Trigger::Retry));
         let got = snapshot(&started.events);
-        assert_eq!(got.split(), (2, 0));
+        assert_eq!(got.split().repo, 2);
+        assert_eq!(got.split().aur, 0);
         assert!(!got.has_error());
         // The loop is told once, after the snapshot.
         assert_eq!(
-            started.events.recv_timeout(Duration::from_secs(5)),
-            Ok(UpdatesEvent::ParuMissing(true))
+            next_event(&started.events, Duration::from_secs(5)),
+            Some(UpdatesEvent::ParuMissing(true))
         );
         started.worker.join();
     }
@@ -1002,10 +1244,7 @@ mod tests {
         let _ = snapshot(&started.events);
         assert!(started.provider.request(Trigger::Retry));
         assert!(fake.wait_calls(4, Duration::from_secs(5)));
-        assert!(started
-            .events
-            .recv_timeout(Duration::from_millis(300))
-            .is_err());
+        assert!(next_event(&started.events, Duration::from_millis(300)).is_none());
         started.worker.join();
     }
 

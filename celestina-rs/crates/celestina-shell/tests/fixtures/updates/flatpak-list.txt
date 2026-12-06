@@ -1,0 +1,3 @@
+com.usebottles.bottles	x86_64	stable	67.6
+org.example.Nameless	x86_64	stable	1.0
+com.usebottles.bottles.Locale	x86_64	stable	67.6

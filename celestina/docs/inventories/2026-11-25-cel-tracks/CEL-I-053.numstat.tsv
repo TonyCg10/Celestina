@@ -1,0 +1,53 @@
+# CEL-I-053 exact change inventory
+
+Base revision	0de054b73c8b6d530641aea3528e735cf1d78e71
+Pathspec	celestina-rs/crates/celestina-shell/src/updates.rs
+Pathspec	celestina-rs/crates/celestina-shell/tests/fixtures/updates/flatpak-list.txt
+Pathspec	celestina-rs/crates/celestina-shell/tests/fixtures/updates/flatpak-remote-ls.txt
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-053-updates-flatpak.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-053.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/tests/session_updates.rs
+Pathspec	celestina/src/launcher/lookup.rs
+Pathspec	celestina/src/launcher/spawn.rs
+Pathspec	celestina/src/providers/updates.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/session_menu/view.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+279	23	edc045e9020f470dfd6655bdea7de6658ad103d5cf4939d03fa66de03852df05	celestina-rs/crates/celestina-shell/src/updates.rs
+3	0	2634b24452e4755020c3a94ed7371946fc80f70782b3236e7949f77c0bb1b740	celestina-rs/crates/celestina-shell/tests/fixtures/updates/flatpak-list.txt
+6	0	9f11643bd47983f79f19691fa67050a010fc6edde5e9c5f60b7ef069921f73f6	celestina-rs/crates/celestina-shell/tests/fixtures/updates/flatpak-remote-ls.txt
+1	1	4db5a472c7e25e241e41f2b61abed4d2a599aed8cdf9be61296ff9e5940b8e78	celestina/Cargo.lock
+1	1	62df7d031be2496107e5d2f3a5532ba577bc72a05b72ba02192d8979d89eea2d	celestina/Cargo.toml
+28	0	233b14a02d70134f3931155ec58b360fb1d171fb2fefa7e76b8c06ca15ca0f32	celestina/VALIDATION.md
+46	0	1d502158979ca7c33d6359ffb60ae2821a93036e8c27b80a84af455109670f45	celestina/docs/evidence/2026-12-05-cel-i-053-updates-flatpak.md
+53	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-053.numstat.tsv
+1	0	ee7a79a01ba3fdc55e75e33614f5291a3ccccc5b5674521d4503cb753c635cd3	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+20	0	f2d11e55df9c3cbd498ceae43f7eb0c384e97e0de3db5d2a8cba1a2eb137e615	celestina/src/app.rs
+73	20	bccc5b21acd59c3b18c4fff6188214a3c3b74a9c44ef3a4c8d1886cae3d5e0d4	celestina/src/copy.rs
+14	0	513dab2f1a2ac0e593a25b881189e44271d7904b09f68d13cd78e7270fe939a3	celestina/src/island/mod.rs
+7	1	1d7c969971a2e544b9bde7e7ab2838c7fe9ba7a8e9dd91a79ba6e66365a0f51d	celestina/src/island/sheets.rs
+119	1	a845133d76071d8edb76bed68d3f0845ceffb1f608389c831717f9857067ed34	celestina/src/island/tests/session_updates.rs
+12	8	b8044d935ec5e21c2662605225cbcc4d833bb910580dbd23b051722a397c1818	celestina/src/launcher/lookup.rs
+13	0	3295bf9b7f2496b434d87297d89d4345a29b1957130f690424916147cff4b968	celestina/src/launcher/spawn.rs
+263	24	faa544fac0d0d3cf108935fc5c932389270eaa8319e85be44be6751bb90aa92c	celestina/src/providers/updates.rs
+815	36	d90b2ec12e8bf0654b894fdf256a104789c62f362a19a45d161f23da9f47c990	celestina/src/session_menu/mod.rs
+476	91	423290154d0e20748c888015622fb0a6494a46d26e76d7b82f0b70483eeb92bf	celestina/src/session_menu/view.rs
+36	21	fe5f3aeae506faea9d59347d56a90fd32f0dc116de3a96207b56a1499fbe9fce	celestina/src/sheet/body.rs
+16	0	3d4ae3ede631ed5ed7fd5f83b0d0265afb71f331bc906cb03fe3cee0b9f0f925	celestina/src/sheet/mod.rs
+2	4	143ad02cfa398120fc18d3164a4b76cc65be297342d1391598e383c5bbdcc1e0	celestina/src/storage/view.rs
+1	0	3c41dba9a326bf4c685dafba32de6a9dd2086a6097aad08be4f136fe44a6a6f9	docs/version-history.tsv

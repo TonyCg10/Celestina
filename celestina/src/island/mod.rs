@@ -190,6 +190,9 @@ pub enum IslandAction {
     CheckUpdates(celestina_shell::updates::Trigger),
     /// The updates step's button: the app opens the terminal to update.
     UpdateInTerminal,
+    /// The updates step's Flatpak button: the app opens the terminal to run
+    /// `flatpak update` (CEL-I-053).
+    UpdateFlatpakInTerminal,
     /// A transport button of the Phone page: the app asks Magnetita for
     /// the same request `phone media` makes.
     PhoneMedia(MediaKind),
@@ -250,6 +253,8 @@ pub struct Shared<'a> {
     pub phone_duty: bool,
     /// The pending updates (CEL-I-043).
     pub updates: &'a celestina_shell::updates::Snapshot,
+    /// Whether the updates worker is running a check (CEL-I-053).
+    pub updates_checking: bool,
 }
 
 /// Whether the bar's clipboard piece draws something else for `new` than
@@ -463,6 +468,9 @@ pub struct Island {
     /// The pending updates the bar's Session piece and the session menu read
     /// (CEL-I-043).
     updates: celestina_shell::updates::Snapshot,
+    /// Whether the updates worker is running a check, as the last frame saw
+    /// it (CEL-I-053).
+    updates_checking: bool,
     /// The removable devices the bar's Storage piece and its sheet read
     /// (CEL-I-044); empty while the duty is off.
     storage: celestina_shell::storage::StorageState,
@@ -621,6 +629,7 @@ impl Island {
             phone: PhoneState::Absent,
             phone_duty: false,
             updates: celestina_shell::updates::Snapshot::default(),
+            updates_checking: false,
             storage: celestina_shell::storage::StorageState::default(),
             storage_usage: crate::storage::view::UsageMap::new(),
             keyboard_claimed: false,
@@ -1075,6 +1084,7 @@ impl Island {
             phone,
             phone_duty,
             updates,
+            updates_checking,
         } = *shared;
         let now = cx.now;
         self.set_reduced_motion(reduced);
@@ -1140,6 +1150,10 @@ impl Island {
             self.updates.clone_from(updates);
             self.sheets.set_updates(updates, now);
             seen = true;
+        }
+        if updates_checking != self.updates_checking {
+            self.updates_checking = updates_checking;
+            self.sheets.set_checking(updates_checking, now);
         }
         if tray.generation != self.tray_generation || self.dpr != self.tray_dpr {
             self.tray_generation = tray.generation;

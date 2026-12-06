@@ -2,10 +2,12 @@
 //! dangerous row replaced by its confirmation card, the step that lists the
 //! pending updates (CEL-I-043), and the sizes all three take.
 
+use std::{collections::HashMap, ops::Range};
+
 use celestina_paint::{Role, Theme, Weight};
-use celestina_shell::updates::{self, Origin, Package, Snapshot};
+use celestina_shell::updates::{self, Origin, Package, Snapshot, Split};
 use celestina_ui::{view, Key, View};
-use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
+use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{Mode, SessionAction, MENU_W, UPDATES_W};
 use crate::{
@@ -29,6 +31,15 @@ const DIVIDER_H: f32 = 1.0;
 const GLYPH_BOX: f32 = 24.0;
 /// The terminal button's glyph, logical px.
 const TERMINAL_ICON: f32 = 16.0;
+/// A filter chip's height, logical px (the preview's `.chip`).
+const CHIP_H: f32 = 24.0;
+/// The recheck button's side, logical px.
+const RECHECK_SIDE: f32 = 24.0;
+/// The recheck button's glyph, and the spinner's, logical px.
+const RECHECK_ICON: f32 = 14.0;
+/// The gap between the age (or the spinner) and the recheck button, logical
+/// px (the preview's `.lab span:last-child`).
+const RECHECK_GAP: f32 = 6.0;
 
 /// The menu card.
 #[must_use]
@@ -90,10 +101,41 @@ pub fn retry_key() -> Key {
     Key::named("session-updates-retry")
 }
 
-/// The step's accent button, which opens the terminal to update.
+/// The step's system button, which opens the terminal to update the
+/// repositories and the AUR.
 #[must_use]
 pub fn terminal_key() -> Key {
     Key::named("session-updates-terminal")
+}
+
+/// The step's Flatpak button, which opens the terminal to update Flatpak.
+#[must_use]
+pub fn flatpak_key() -> Key {
+    Key::named("session-updates-flatpak")
+}
+
+/// The label line's icon button: check again now.
+#[must_use]
+pub fn recheck_key() -> Key {
+    Key::named("session-updates-recheck")
+}
+
+/// The spinner that turns while a check runs.
+#[must_use]
+pub fn spinner_key() -> Key {
+    Key::named("session-updates-spinner")
+}
+
+/// The label line's filter chips.
+#[must_use]
+pub fn chips_key() -> Key {
+    Key::named("session-updates-chips")
+}
+
+/// The chip of `filter`.
+#[must_use]
+pub fn chip_key(filter: Filter) -> Key {
+    Key::named(&format!("session-updates-chip-{}", filter.slug()))
 }
 
 /// The step's error panel.
@@ -153,13 +195,199 @@ pub fn row_kind(snapshot: &Snapshot) -> Option<RowKind> {
     }
 }
 
+/// Which updates the step lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Filter {
+    /// Every origin, each row with its origin's caption.
+    All,
+    /// The repositories only.
+    Repo,
+    /// The AUR only.
+    Aur,
+    /// Flatpak only.
+    Flatpak,
+}
+
+impl Filter {
+    /// The origins' filters, in the order of the chips and the list.
+    pub const ORIGINS: [Filter; 3] = [Filter::Repo, Filter::Aur, Filter::Flatpak];
+
+    /// The origin this filter keeps; `None` for [`Filter::All`].
+    #[must_use]
+    pub fn origin(self) -> Option<Origin> {
+        match self {
+            Filter::All => None,
+            Filter::Repo => Some(Origin::Repo),
+            Filter::Aur => Some(Origin::Aur),
+            Filter::Flatpak => Some(Origin::Flatpak),
+        }
+    }
+
+    fn slug(self) -> &'static str {
+        match self {
+            Filter::All => "all",
+            Filter::Repo => "repo",
+            Filter::Aur => "aur",
+            Filter::Flatpak => "flatpak",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Filter::All => copy::UPDATES_ALL,
+            Filter::Repo => copy::UPDATES_OFFICIAL,
+            Filter::Aur => copy::UPDATES_AUR,
+            Filter::Flatpak => copy::UPDATES_ORIGIN_FLATPAK,
+        }
+    }
+
+    fn count(self, split: Split) -> usize {
+        match self {
+            Filter::All => split.repo + split.aur + split.flatpak,
+            Filter::Repo => split.repo,
+            Filter::Aur => split.aur,
+            Filter::Flatpak => split.flatpak,
+        }
+    }
+}
+
+/// The origins with updates, in the order of the chips.
+fn origins_present(split: Split) -> Vec<Filter> {
+    Filter::ORIGINS
+        .into_iter()
+        .filter(|filter| filter.count(split) > 0)
+        .collect()
+}
+
+/// The filter `snapshot` shows when `asked` is the one chosen: `asked` while
+/// its origin has updates and there are chips to have chosen it, else
+/// [`Filter::All`].
+#[must_use]
+pub fn effective(snapshot: &Snapshot, asked: Filter) -> Filter {
+    let split = snapshot.split();
+    if asked != Filter::All && asked.count(split) > 0 && origins_present(split).len() >= 2 {
+        asked
+    } else {
+        Filter::All
+    }
+}
+
+/// The updates `filter` lists, as indices into the snapshot's packages.
+#[must_use]
+pub fn shown_rows(snapshot: &Snapshot, filter: Filter) -> Vec<usize> {
+    snapshot
+        .packages
+        .iter()
+        .enumerate()
+        .filter(|(_, package)| {
+            filter
+                .origin()
+                .is_none_or(|origin| package.origin == origin)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The rows of a list of `rows` the window builds when scrolled by
+/// `scroll`: those it shows and one past each end.
+#[must_use]
+pub fn visible_rows(theme: &Theme, rows: usize, scroll: f32) -> Range<usize> {
+    let step = theme.row_height;
+    let first = ((scroll / step).floor().max(0.0) as usize).min(rows);
+    let shown = (LIST_CAP / step).ceil() as usize + 1;
+    first..(first + shown).min(rows)
+}
+
+/// The width a row's name and versions have, logical px: the step's width
+/// less the card's padding, the row's padding, the icon box and the gaps,
+/// and `origin` (the origin caption's width) when the row shows one.
+#[must_use]
+pub fn text_room(theme: &Theme, origin: Option<f32>) -> f32 {
+    let origin = origin.map_or(0.0, |w| w + theme.spacing.md);
+    UPDATES_W
+        - 2.0 * theme.spacing.sm
+        - 2.0 * theme.spacing.md
+        - GLYPH_BOX
+        - theme.spacing.md
+        - origin
+}
+
+/// A row's name and versions cut to the text column.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cut {
+    /// The width the cut was made for, as `f32` bits.
+    pub width: u32,
+    /// The name, cut at its end.
+    pub name: String,
+    /// The versions, cut in the middle.
+    pub versions: String,
+}
+
+/// The cuts made so far, by package index and filter (the width is in the
+/// [`Cut`]). Dropped when the snapshot, the theme or the measure changes.
+#[derive(Clone, Debug, Default)]
+pub struct Cuts(HashMap<(usize, Filter), Cut>);
+
+/// How many cuts are kept before the cache starts again: the rows a window
+/// builds are few, so only a long scroll gets here.
+pub const CUTS_KEPT: usize = 512;
+
+impl Cuts {
+    /// The cut of package `i` under `filter`.
+    #[must_use]
+    pub fn get(&self, i: usize, filter: Filter) -> Option<&Cut> {
+        self.0.get(&(i, filter))
+    }
+
+    /// Whether package `i` under `filter` has a cut for `width`.
+    #[must_use]
+    pub fn has(&self, i: usize, filter: Filter, width: f32) -> bool {
+        self.get(i, filter)
+            .is_some_and(|cut| cut.width == width.to_bits())
+    }
+
+    /// Keeps `cut` for package `i` under `filter`.
+    pub fn put(&mut self, i: usize, filter: Filter, cut: Cut) {
+        self.0.insert((i, filter), cut);
+    }
+
+    /// Forgets every cut.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// How many cuts are kept.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether no cut is kept.
+    #[cfg(test)]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// What the views read of the updates: the snapshot, the wall clock at the
-/// time the view was built (for the ages) and how far the list is scrolled.
+/// time the view was built (for the ages), how far the list is scrolled, the
+/// filter chosen, whether a check runs (and how far its spinner has turned)
+/// and the cuts of the rows' texts.
 #[derive(Clone, Copy, Debug)]
 pub struct UpdatesCx<'a> {
     pub snapshot: &'a Snapshot,
     pub now_unix: u64,
     pub scroll: f32,
+    /// The filter chosen; the view shows [`effective`] of it.
+    pub filter: Filter,
+    /// A check is running.
+    pub checking: bool,
+    /// The spinner's angle, degrees.
+    pub angle: f32,
+    /// The rows' cut texts; none until a measure made them (the row's full
+    /// text is then clipped).
+    pub cuts: Option<&'a Cuts>,
 }
 
 impl UpdatesCx<'static> {
@@ -170,6 +398,10 @@ impl UpdatesCx<'static> {
             snapshot: &crate::pieces::NO_UPDATES,
             now_unix: 0,
             scroll: 0.0,
+            filter: Filter::All,
+            checking: false,
+            angle: 0.0,
+            cuts: None,
         }
     }
 }
@@ -227,10 +459,11 @@ pub fn updates_size(theme: &Theme, rows: usize) -> (f32, f32) {
     step_size(theme, rows, false)
 }
 
-/// The step's size for `snapshot`.
+/// The step's size for `snapshot` under `filter`: the rows it lists.
 #[must_use]
-pub fn step_size_of(theme: &Theme, snapshot: &Snapshot) -> (f32, f32) {
-    step_size(theme, snapshot.count(), snapshot.has_error())
+pub fn step_size_of(theme: &Theme, snapshot: &Snapshot, filter: Filter) -> (f32, f32) {
+    let rows = effective(snapshot, filter).count(snapshot.split());
+    step_size(theme, rows, snapshot.has_error())
 }
 
 /// The width the question wraps at.
@@ -436,10 +669,12 @@ fn updates_row(theme: &Theme, kind: RowKind, active: bool) -> View {
 
 /// The step: the subtitle with its back control, the error panel when the
 /// last check failed, and while there is a list the label line, the rows in
-/// a clipped window and the footer with the button that updates.
+/// a clipped window and the footer with the buttons that update.
 fn step(theme: &Theme, up: &UpdatesCx<'_>) -> View {
     let snapshot = up.snapshot;
-    let (w, h) = step_size_of(theme, snapshot);
+    let filter = effective(snapshot, up.filter);
+    let shown = shown_rows(snapshot, filter);
+    let (w, h) = step_size_of(theme, snapshot, filter);
     let title = if snapshot.count() > 0 {
         copy::updates_count(snapshot.count())
     } else {
@@ -458,20 +693,24 @@ fn step(theme: &Theme, up: &UpdatesCx<'_>) -> View {
         None,
     ));
     if snapshot.has_error() {
-        card = card.child(panel(theme, snapshot, up.now_unix));
+        card = card.child(panel(theme, snapshot, up.now_unix, up.checking));
     }
     if snapshot.count() > 0 || !snapshot.has_error() {
         card = card
-            .child(label_line(theme, snapshot, up.now_unix))
-            .child(list(theme, snapshot, up.scroll))
-            .child(footer(theme));
+            .child(label_line(theme, up, filter))
+            .child(list(theme, up, filter, &shown))
+            .child(footer(theme, snapshot));
     }
     card
 }
 
-/// The label line: the split of the count, and when it was checked.
-fn label_line(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
-    let (repo, aur) = snapshot.split();
+/// The label line: the filter chips (the split of the count when only one
+/// origin has updates), and at the right when it was checked, or the spinner
+/// while a check runs, and the button that checks again.
+fn label_line(theme: &Theme, up: &UpdatesCx<'_>, filter: Filter) -> View {
+    let snapshot = up.snapshot;
+    let split = snapshot.split();
+    let origins = origins_present(split);
     let mut row = view::row(label_key()).height(LABEL_H).padding_sides(
         0.0,
         theme.spacing.md,
@@ -479,10 +718,17 @@ fn label_line(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
     );
     row.style.align_items = AlignItems::FLEX_END;
     row.style.flex_shrink = 0.0;
-    row.child(
+    let left = if origins.len() >= 2 {
+        // The chips' own padding puts their text where the label's was.
+        row.style.padding.left = LengthPercentage::length(theme.spacing.xs);
+        let mut chips = view::row(chips_key()).gap(theme.spacing.xs).grow();
+        chips.style.align_items = AlignItems::CENTER;
+        let all = std::iter::once(Filter::All).chain(origins);
+        chips.children(all.map(|chip| chip_view(theme, split, chip, chip == filter)))
+    } else {
         view::text(
             Key::named("session-updates-split"),
-            &copy::updates_split(repo, aur).to_uppercase(),
+            &split_text(split).to_uppercase(),
             text_style(
                 theme.type_scale.mini,
                 Weight::Regular,
@@ -490,12 +736,62 @@ fn label_line(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
                 Role::TextFaint,
             ),
         )
-        .grow(),
-    )
-    .children(snapshot.checked_at_unix.map(|at| {
+        .grow()
+    };
+    row.child(left).child(recheck_group(theme, up))
+}
+
+/// What the label line says when one origin has updates: its count.
+fn split_text(split: Split) -> String {
+    if split.flatpak > 0 {
+        copy::updates_split_flatpak(split.flatpak)
+    } else if split.aur > 0 {
+        copy::updates_split_aur(split.aur)
+    } else {
+        copy::updates_split_repo(split.repo)
+    }
+}
+
+/// One filter chip: its name and count, with the accent-soft fill and border
+/// while it is the filter shown.
+fn chip_view(theme: &Theme, split: Split, chip: Filter, pressed: bool) -> View {
+    let part = |name: &str| Key::named(&format!("session-updates-chip-{name}-{}", chip.slug()));
+    let ink = if pressed { Role::TextHi } else { Role::TextLo };
+    let mut view = centred(view::row(chip_key(chip)))
+        .height(CHIP_H)
+        .padding_xy(theme.spacing.sm, 0.0)
+        .gap(theme.spacing.xs)
+        .radius(theme.radius_sm)
+        .interactive()
+        .focusable();
+    view.style.flex_shrink = 0.0;
+    if pressed {
+        view = view.fill(Role::AccentSoft).stroke(Role::AccentSoftBorder);
+    }
+    view.child(view::text(
+        part("label"),
+        chip.label(),
+        text_style(theme.type_scale.caption, Weight::Regular, false, ink),
+    ))
+    .child(view::text(
+        part("count"),
+        &chip.count(split).to_string(),
+        text_style(
+            theme.type_scale.caption,
+            Weight::Regular,
+            true,
+            Role::TextFaint,
+        ),
+    ))
+}
+
+/// The right of the label line: the age, or the spinner and "Comprobando…"
+/// while a check runs, and the recheck button, which is off meanwhile.
+fn recheck_group(theme: &Theme, up: &UpdatesCx<'_>) -> View {
+    let caption = |key: &str, text: &str| {
         view::text(
-            Key::named("session-updates-age"),
-            &copy::updates_checked(updates::age_minutes(now_unix, at)),
+            Key::named(key),
+            text,
             text_style(
                 theme.type_scale.caption,
                 Weight::Regular,
@@ -503,40 +799,86 @@ fn label_line(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
                 Role::TextLo,
             ),
         )
-    }))
+    };
+    let mut group =
+        centred(view::row(Key::named("session-updates-recheck-group"))).gap(RECHECK_GAP);
+    group.style.flex_shrink = 0.0;
+    if up.checking {
+        group = group
+            .child(
+                view::icon(spinner_key(), "loader-circle", RECHECK_ICON)
+                    .tint(Role::TextLo)
+                    .rotate(up.angle)
+                    .at_once(),
+            )
+            .child(caption("session-updates-age", copy::UPDATES_CHECKING));
+    } else if let Some(at) = up.snapshot.checked_at_unix {
+        group = group.child(caption(
+            "session-updates-age",
+            &copy::updates_age(updates::age_minutes(up.now_unix, at)),
+        ));
+    }
+    let mut button = centred(view::row(recheck_key()))
+        .size(RECHECK_SIDE, RECHECK_SIDE)
+        .radius(theme.radius_sm);
+    button.style.justify_content = JustifyContent::CENTER;
+    button.style.flex_shrink = 0.0;
+    if !up.checking {
+        button = button.interactive().focusable();
+    }
+    let ink = if up.checking {
+        Role::TextFaint
+    } else {
+        Role::TextLo
+    };
+    group.child(
+        button.child(
+            view::icon(
+                Key::named("session-updates-recheck-icon"),
+                "rotate-ccw",
+                RECHECK_ICON,
+            )
+            .tint(ink),
+        ),
+    )
 }
 
 /// The rows' window: [`list_height`] tall, clipped, holding only the rows
-/// the scroll shows (a list of thousands stays a few dozen nodes).
-fn list(theme: &Theme, snapshot: &Snapshot, scroll: f32) -> View {
-    let rows = snapshot.count();
+/// the scroll shows (a list of thousands stays a few dozen nodes). `shown`
+/// are the packages `filter` lists.
+fn list(theme: &Theme, up: &UpdatesCx<'_>, filter: Filter, shown: &[usize]) -> View {
+    let snapshot = up.snapshot;
     let step = theme.row_height;
-    let first = ((scroll / step).floor().max(0.0) as usize).min(rows);
-    let shown = (LIST_CAP / step).ceil() as usize + 1;
-    let last = (first + shown).min(rows);
+    let window = visible_rows(theme, shown.len(), up.scroll);
     let mut inner = view::col(Key::named("session-updates-rows"));
     inner.style.flex_shrink = 0.0;
-    inner.style.margin.top = LengthPercentageAuto::length(first as f32 * step - scroll);
-    let inner = inner.children(
-        snapshot.packages[first..last]
-            .iter()
-            .enumerate()
-            .map(|(at, package)| package_row(theme, first + at, package)),
-    );
+    inner.style.margin.top = LengthPercentageAuto::length(window.start as f32 * step - up.scroll);
+    let inner = inner.children(shown[window].iter().map(|&i| {
+        let cut = up.cuts.and_then(|cuts| cuts.get(i, filter));
+        package_row(theme, i, &snapshot.packages[i], filter == Filter::All, cut)
+    }));
     let mut window = view::col(list_key())
-        .height(list_height(theme, rows, snapshot.has_error()))
+        .height(list_height(theme, shown.len(), snapshot.has_error()))
         .clip()
         .child(inner);
     window.style.flex_shrink = 0.0;
     window
 }
 
-/// One pending update: its name, `from -> to` under it, its origin at the
-/// right.
-fn package_row(theme: &Theme, i: usize, package: &Package) -> View {
-    let (origin, ink) = match package.origin {
+/// One pending update: its name, `from -> to` under it, and under
+/// [`Filter::All`] (`origin`) its origin at the right. `cut` holds the texts
+/// cut to the column; without it the full texts are clipped.
+fn package_row(
+    theme: &Theme,
+    i: usize,
+    package: &Package,
+    origin: bool,
+    cut: Option<&Cut>,
+) -> View {
+    let (origin_text, ink) = match package.origin {
         Origin::Repo => (copy::UPDATES_OFFICIAL, Role::TextFaint),
         Origin::Aur => (copy::UPDATES_AUR, Role::Warning),
+        Origin::Flatpak => (copy::UPDATES_ORIGIN_FLATPAK, Role::TextFaint),
     };
     let caption = |key: &str, text: &str, tabular: bool, role: Role| {
         view::text(
@@ -550,39 +892,43 @@ fn package_row(theme: &Theme, i: usize, package: &Package) -> View {
     let glyph = glyph.child(
         view::icon(package_part_key("icon", i), "package", GLYPH_BOX * 0.75).tint(Role::TextLo),
     );
-    // The texts give way to the origin: they may shrink to nothing and are
-    // clipped (the toolkit's cut to an ellipsis needs a measure the view
-    // does not have), so a long name or version never pushes it out.
+    let versions = copy::updates_versions(&package.from, &package.to);
+    let (name, versions) = match cut {
+        Some(cut) => (cut.name.as_str(), cut.versions.as_str()),
+        None => (package.name.as_str(), versions.as_str()),
+    };
+    // The texts give way to the origin: they may shrink to nothing. The
+    // core cuts them to the column with the sheet's measure (the ellipsis);
+    // the clip is the guard for a row it has not cut yet.
     let mut texts = view::col(package_part_key("texts", i))
         .grow()
         .clip()
         .child(view::text(
             package_part_key("name", i),
-            &package.name,
+            name,
             text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
         ))
-        .child(caption(
-            "versions",
-            &copy::updates_versions(&package.from, &package.to),
-            true,
-            Role::TextLo,
-        ));
+        .child(caption("versions", versions, true, Role::TextLo));
     texts.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let mut origin = caption("origin", origin, false, ink);
-    origin.style.flex_shrink = 0.0;
-    centred(view::row(package_key(i)))
+    let row = centred(view::row(package_key(i)))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .child(glyph)
-        .child(texts)
-        .child(origin)
+        .child(texts);
+    if !origin {
+        return row;
+    }
+    let mut origin = caption("origin", origin_text, false, ink);
+    origin.style.flex_shrink = 0.0;
+    row.child(origin)
 }
 
 /// The panel above the list when the last check failed: what happened, when
-/// it was tried, and the button that tries again.
-fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
+/// it was tried, and the button that tries again, faint while a check runs
+/// (it does nothing then).
+fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64, checking: bool) -> View {
     let minutes = snapshot
         .failed_at_unix
         .map_or(0, |at| updates::age_minutes(now_unix, at));
@@ -630,7 +976,11 @@ fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
             "session-updates-retry-label",
             copy::UPDATES_RETRY,
             Role::ControlFill,
-            Role::TextHi,
+            if checking {
+                Role::TextFaint
+            } else {
+                Role::TextHi
+            },
         ));
     let mut margin = view::col(Key::named("session-updates-panel-margin")).padding_sides(
         theme.spacing.xs,
@@ -641,40 +991,75 @@ fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64) -> View {
     margin.child(card)
 }
 
-/// The footer: the accent button that opens the terminal to update.
-fn footer(theme: &Theme) -> View {
-    let mut foot =
-        view::row(Key::named("session-updates-footer")).padding_sides(theme.spacing.sm, 0.0, 0.0);
+/// The footer, right-aligned: the Flatpak and the system buttons for the
+/// groups that have updates. The group with more updates (the system on a
+/// tie) has the accent and stands rightmost; with one group, only its button.
+fn footer(theme: &Theme, snapshot: &Snapshot) -> View {
+    let split = snapshot.split();
+    let (system, flatpak) = (split.repo + split.aur, split.flatpak);
+    let mut foot = view::row(Key::named("session-updates-footer"))
+        .padding_sides(theme.spacing.sm, 0.0, 0.0)
+        .gap(theme.spacing.sm);
     foot.style.justify_content = JustifyContent::FLEX_END;
     foot.style.flex_shrink = 0.0;
-    foot.child(
-        centred(view::row(terminal_key()))
-            .height(BUTTON_H)
-            .padding_xy(theme.spacing.md, 0.0)
-            .gap(theme.spacing.sm)
-            .radius(theme.radius_button)
-            .fill(Role::Accent)
-            .interactive()
-            .focusable()
-            .child(
-                view::icon(
-                    Key::named("session-updates-terminal-icon"),
-                    "terminal",
-                    TERMINAL_ICON,
-                )
-                .tint(Role::AccentInk),
+    let system_button = |accent| {
+        update_button(
+            theme,
+            terminal_key(),
+            "session-updates-terminal",
+            copy::UPDATES_SYSTEM,
+            accent,
+        )
+    };
+    let flatpak_button = |accent| {
+        update_button(
+            theme,
+            flatpak_key(),
+            "session-updates-flatpak",
+            copy::UPDATES_FLATPAK,
+            accent,
+        )
+    };
+    if flatpak == 0 {
+        foot.child(system_button(true))
+    } else if system == 0 {
+        foot.child(flatpak_button(true))
+    } else if flatpak > system {
+        foot.child(system_button(false)).child(flatpak_button(true))
+    } else {
+        foot.child(flatpak_button(false)).child(system_button(true))
+    }
+}
+
+/// A footer button: the terminal glyph and `label`, in the accent when
+/// `accent`, else on the control fill.
+fn update_button(theme: &Theme, key: Key, part: &str, label: &str, accent: bool) -> View {
+    let (fill, ink) = if accent {
+        (Role::Accent, Role::AccentInk)
+    } else {
+        (Role::ControlFill, Role::TextHi)
+    };
+    centred(view::row(key))
+        .height(BUTTON_H)
+        .padding_xy(theme.spacing.md, 0.0)
+        .gap(theme.spacing.sm)
+        .radius(theme.radius_button)
+        .fill(fill)
+        .interactive()
+        .focusable()
+        .child(
+            view::icon(
+                Key::named(&format!("{part}-icon")),
+                "terminal",
+                TERMINAL_ICON,
             )
-            .child(view::text(
-                Key::named("session-updates-terminal-label"),
-                copy::UPDATES_IN_TERMINAL,
-                text_style(
-                    theme.type_scale.body,
-                    Weight::Regular,
-                    false,
-                    Role::AccentInk,
-                ),
-            )),
-    )
+            .tint(ink),
+        )
+        .child(view::text(
+            Key::named(&format!("{part}-label")),
+            label,
+            text_style(theme.type_scale.body, Weight::Regular, false, ink),
+        ))
 }
 
 #[cfg(test)]
