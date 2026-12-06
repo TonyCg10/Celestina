@@ -87,7 +87,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-POPUP — Popup grab semantics
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-1-D, CEL-1-G
 - **Requires:** the deployed shell with a tray item that has a nested DBusMenu
 - **Procedure:** from CEL-1-D: open a page and click the overflow (More) button
@@ -121,8 +121,8 @@ None has been run and none is closed by an agent.
   checked entry shows its mark; Enter on a row activates and the Menu key
   opens the menu; a republished menu updates the open levels without
   closing them; a lazily filled submenu opens once its entries arrive
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-KEYBOARD — Keyboard-only operation
 
@@ -193,7 +193,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-NOCTALIA — Beside Noctalia and without it
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-1-F, CEL-1-G
 - **Requires:** the deployed shell; Noctalia running, then stopped
 - **Procedure:** start the shell while Noctalia runs and open the
@@ -214,12 +214,12 @@ None has been run and none is closed by an agent.
   nothing is claimed; without it the shell serves notifications and the tray;
   tray items appear, activate, open their menus and disappear with their
   program
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-BANNERS — Banners, actions, hover and do-not-disturb
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-1-F (the banners, the history page and the
   do-not-disturb switch)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -241,8 +241,8 @@ None has been run and none is closed by an agent.
   described; four notifications show one notice and two sheets; hover pauses the expiry
   and leaving resumes it; the dismiss button closes the notice; do-not-disturb
   hides banners and keeps history
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL2-BAR-LIVE — The bar beside Noctalia, its blur, its popups, focus and two scales
 
@@ -505,7 +505,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-GLANCE-TABS — Five tabs on the Island page
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-2-K (the Sistema and Reloj tabs beside
   Activity, Notifications and Tray)
 - **Requires:** the author's niri session with the deployed shell, at scale 1.5
@@ -516,8 +516,8 @@ None has been run and none is closed by an agent.
   the overflow popup behaves
 - **Pass condition:** every tab label is fully visible and every tab is easy to
   hit; otherwise record the failure and open a corrective unit
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL2-CLIPBOARD-LIVE — The clipboard history with real applications
 
@@ -775,7 +775,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-OSD-PIECES — The volume and brightness pieces and their popup
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-2-C (the `volume` and `brightness` pieces,
   the slider popup, the verbs)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -807,8 +807,8 @@ None has been run and none is closed by an agent.
   keyboard with a visible focus; the popup opens and closes cleanly; no OSD
   for the change the popup drives, during it or after it closes; another
   kind's OSD still shows while it is open
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL2-PHONE — The phone piece beside Noctalia's phone widget
 
@@ -850,7 +850,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-BUBBLES — Minimised windows as bubbles, on the author's niri
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-2-J (the `bubbles` duty, off by default, the
   Melibea worker over its socket with the v1 default and the v2 transition
   hint and the `bubbles minimize` verb); CEL-D-019 (the corner of minimized
@@ -885,12 +885,12 @@ None has been run and none is closed by an agent.
   v1-only Melibea is served with no anchor and no error; a missing Melibea
   shows no corner and no error beyond those lines, written once per change of
   state
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL2-BUBBLES-KEYS — The bubbles selector on Mod+K
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-2-J (the selector: the launcher's overlay
   with a bubbles source, `celestina bubbles select` as a toggle)
 - **Requires:** the same session as VAL-CEL2-BUBBLES, with at least three
@@ -915,8 +915,8 @@ None has been run and none is closed by an agent.
   keyboard while open and gives it back on close; `Delete` never removes a row
   by itself; an empty selector explains itself in one line and does nothing
   when `Enter` is pressed
-- **Result:** not run
-- **Evidence:** none
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL2-MEDIA — The media duty: the piece, the page, the buttons and the pin
 
@@ -1551,7 +1551,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-002 — The volume menu grows out of the bar's end capsule
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-D-002 (the capsule sheet and the volume menu
   as its first content;
   [design](../docs/superpowers/specs/2026-11-25-celestina-capsule-sheets-design.md),
@@ -1572,9 +1572,8 @@ None has been run and none is closed by an agent.
   unfolded the menu scrolls; the wheel over a slider moves the slider and does not scroll the
   menu; Escape and a press outside close it; dragging a slider shows no
   on-screen display; opening the menu on the second output closes the first
-- **Result:** not run
-- **Evidence:** none; the unit's automated evidence is
-  [CEL-D-002](docs/evidence/2026-11-25-cel-d-002-capsule-sheets.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-D-003 — Every piece's menu grows out of its capsule
 
@@ -1685,7 +1684,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-008 — The capsule keeps its row and the open piece becomes the menu's subtitle
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-D-008 (a sheet is never narrower than its
   capsule, so every other piece of the row stays visible and clickable; the
   piece a sheet opens on leaves its capsule and the others close over its
@@ -1717,9 +1716,8 @@ None has been run and none is closed by an agent.
   slides; over the open sheet's subtitle the wheel steps the workspaces or the
   volume as it did over the piece, a right click mutes, and a click closes the
   sheet; the system load and the clock fly their text to the subtitle
-- **Result:** not run
-- **Evidence:** none; the unit's automated evidence is
-  [CEL-D-008](docs/evidence/2026-11-26-cel-d-008-capsule-keeps-its-row.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-D-009 — Each capsule menu is its own window, lined up with its capsule
 
@@ -1837,7 +1835,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-I-014 — The launcher's quick clear
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-I-014 (holding Backspace for 600 ms sweeps
   the launcher's query and empties it; a clear button sits in the field while
   it holds text; Ctrl+Backspace and Ctrl+Delete delete a word in every field)
@@ -1849,9 +1847,8 @@ None has been run and none is closed by an agent.
   type two words and press Ctrl+Backspace
 - **Pass condition:** the button shows only with text and empties the field;
   Ctrl+Backspace removes the last word
-- **Result:** not run
-- **Evidence:** none; the unit's automated evidence is
-  [CEL-I-014](docs/evidence/2026-11-27-cel-i-014-quick-clear.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-I-013 — The chevron's plate and its window's place
 
@@ -1916,7 +1913,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-010 — A menu window blurs out towards its piece and the piece crossfades
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-D-010 (a closing menu window blurs, fades and
   shrinks towards its piece in 260 ms; the open piece no longer flies: it fades
   out of the bar, blurred and sinking, when its menu opens, and fades back in
@@ -1944,9 +1941,8 @@ None has been run and none is closed by an agent.
   window blurs out while the new one grows and the old piece fades back in;
   Escape closes the same way; with reduced motion nothing blurs or moves and
   the opacities still fade; at rest nothing moves
-- **Result:** not run
-- **Evidence:** none; the unit's automated evidence is
-  [CEL-D-010](docs/evidence/2026-11-26-cel-d-010-menu-close.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-D-011 — Notifications and the level display come out of the Island
 
@@ -2239,7 +2235,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-019 — Minimized windows live in the corner
 
-- **Status:** pending
+- **Status:** obsolete
 - **Note:** since CEL-D-031 the shelf of minimized windows replaces the corner; this procedure is superseded by `VAL-CEL-D-031`.
 - **Related implementation:** CEL-D-019 (a `celestina-corner` surface in the
   bottom-left corner of every output replaces the bar's bubbles: a concave
@@ -2314,9 +2310,8 @@ None has been run and none is closed by an agent.
   13. No hard edge of the blur is bothersome while the radial grows or shrinks.
   14. One notch moves every window one slot, a fast turn stays followable and
       the touchpad turns the arc under control, without spinning it.
-- **Result:** not run
-- **Evidence:** none; the unit's automated and nested evidence is
-  [CEL-D-019](docs/evidence/2026-11-28-cel-d-019-corner-bubbles.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-D-031 — Minimized windows live on the shelf
 
@@ -2677,7 +2672,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-033 — The keymap dot
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CEL-D-033 (while a niri binding mode is active,
   a blue dot at the bottom right of every output grows under the pointer into
   a card of that mode's shortcuts; [README](README.md#user-contract))
@@ -2705,10 +2700,8 @@ None has been run and none is closed by an agent.
   fullscreen; clicks outside the corner and the card reach the window; the
   keyboard shortcuts of the mode work as before; a monitor that returns has its
   dot again
-- **Result:** partly seen: on 2026-11-30 the author rejected the look of the
-  dot; CEL-D-037 replaces it. The rest not run
-- **Evidence:** none; the unit's automated and nested evidence is
-  [CEL-D-033](docs/evidence/2026-11-30-cel-d-033-keymap-dot.md)
+- **Result:** obsolete, not run: the author closed it on 2026-12-05 because a later unit changed or removed the behaviour it checks
+- **Evidence:** [CEL-I-054](docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md)
 
 ## VAL-CEL-D-037 — The keymap capsule
 

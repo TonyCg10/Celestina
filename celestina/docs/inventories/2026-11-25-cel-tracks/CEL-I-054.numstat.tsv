@@ -1,0 +1,15 @@
+# CEL-I-054 exact change inventory
+
+Base revision	041f8f8c9e6ef16a80717cec0e0082ebcde1817b
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-054.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+39	46	688cd7f11d30dc2414a08c333798a2d805406b7885a6157bbea11bfc28b1ed51	celestina/VALIDATION.md
+32	0	9d59f8343c6b89ef781373318f08cef5dead888e07618d244e28c0ce1f445547	celestina/docs/evidence/2026-12-05-cel-i-054-obsolete-validations.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-054.numstat.tsv
+1	0	baf7df00b2fd7711ddc22e6e66e2ca3d20651f250375f14bf3423a8bc5e4ed43	celestina/docs/plans/active/2026-11-25-cel-tracks.md
