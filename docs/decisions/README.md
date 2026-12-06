@@ -18,6 +18,7 @@ authority or replace operational rules.
 | [0011](0011-seal-at-landing.md) | accepted | A unit is sealed, bumped and built at landing, on the commit that will be its parent |
 | [0012](0012-suite-conventions.md) | accepted | One activation interface, one appearance file, explicit send and `text/uri-list` drops across the suite |
 | [0013](0013-development-speed.md) | accepted | Bound the session build cache, tier the agent preflight and lighten small units |
+| [0014](0014-suite-identity.md) | accepted | Geist replaces Inter, level tokens, and a wallpaper tone that tints neutral fills only |
 
 An accepted decision is superseded by another ADR, never rewritten to hide its
 historical verdict. Every ADR retains at least Context, Decision, Consequences,

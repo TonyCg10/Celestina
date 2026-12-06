@@ -1,0 +1,25 @@
+# CEL-TRACKS-DOCS-33 exact change inventory
+
+Base revision	c050d83dfacd22f8c8bf6f445052ec6617172b72
+Pathspec	docs/decisions/0014-suite-identity.md
+Pathspec	docs/decisions/README.md
+Pathspec	docs/evidence/2026-12-06-suite-identity-niri-comparison.png
+Pathspec	docs/evidence/2026-12-06-suite-identity-previews.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-33.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-06-suite-identity.md
+Pathspec	docs/superpowers/specs/2026-11-26-suite-identity-direction-design.md
+Pathspec	docs/superpowers/specs/2026-12-06-suite-identity-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+103	0	0d9afb01b60235911a29295cccc2b0eb266c0e8aedff7fb17cf97fde56eb6d96	docs/decisions/0014-suite-identity.md
+1	0	f944e56fc00c1b9b553ba2c3f04cb2b35f11b291cbcdfbae7ea5da229cfb029f	docs/decisions/README.md
+-	-	41b3d84c93f0bb1cd4e9e70dc06f17172f116f7c0713f845cf98fb36ba782659	docs/evidence/2026-12-06-suite-identity-niri-comparison.png
+54	0	afe42715a06c8f9b3d2106789c2e95eb187e04299a052ba217eb91ba4aac471d	docs/evidence/2026-12-06-suite-identity-previews.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-33.numstat.tsv
+2	1	29d0be8e62f4e23b5fd0378e3cd0f537b7cf3741282fae121f6fa5c960e35a15	docs/plans/active/2026-11-25-cel-tracks-docs.md
+658	0	2735015c050f6ec5dc56ea0086bff4d6f958c5a1e5bd20ce900744bda07d203c	docs/superpowers/plans/2026-12-06-suite-identity.md
+478	0	59e44da1c48a482c38f6ec72f148b00f8af4cdc0a177456f9930a755abbd6737	docs/superpowers/specs/2026-11-26-suite-identity-direction-design.md
+237	0	64c3de478d404e0398359a4b340da875b70400d500c16dfb7c7993c0abd519ab	docs/superpowers/specs/2026-12-06-suite-identity-design.md
