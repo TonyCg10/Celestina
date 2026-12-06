@@ -73,7 +73,10 @@ A change is sensitive when it touches any of these:
 - polkit, PAM and secrets: `celestina/src/polkit`,
   `celestina/src/providers/polkit`,
   `celestina-rs/crates/celestina-shell/src/polkit.rs`,
-  `celestina/crates/celestina-ui/src/secret.rs`, `celestina/contrib/pam.d`,
+  `celestina/crates/celestina-ui/src/secret.rs`, the keyring prompter
+  (`celestina/src/keyring`, `celestina/src/providers/keyring`,
+  `celestina-rs/crates/celestina-shell/src/keyring.rs` and `src/keyring/`
+  beside it), `celestina/contrib/pam.d`,
   `celestina/crates/celestina-greeter`, `celestina-rs/crates/celestina-greetd`,
   `celestina/contrib/greetd`;
 - their source guards: `celestina/tests/lock_*.rs` and

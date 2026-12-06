@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-31 exact change inventory
+
+Base revision	5da0d6aeeb59fc4a9651e0a1571ae25eee76e32e
+Pathspec	docs/evidence/2026-12-05-cel-tracks-docs-31.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-31.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/landing-tiers.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+27	0	9322d20ec0f176ef866075a844558c35f91a4b72b09f745004387f40c282622b	docs/evidence/2026-12-05-cel-tracks-docs-31.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-31.numstat.tsv
+1	0	5f7604742040615feda8182ae759126b834fd67784354cc320826310f869a122	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	1	9466f94285bb59bcd66dad45ee677cff59046042eac266f714d5ba1e4f2d981e	docs/standards/verification.md
+4	0	1348209d8ed3ff73042449c4a1b6c844986a0c71a65f5c4c78dee80189ffe3f7	scripts/landing-tiers.toml
