@@ -3308,7 +3308,8 @@ None has been run and none is closed by an agent.
 - **Related implementation:** CEL-I-047 (the shell serves gcr's prompter protocol)
 - **Requires:** the deployed shell after the landing of CEL-I-047, `"keyring": "on"` under
   `duties` in `shell.json` (read live), `seahorse` for steps 3 and 4
-- **Procedure:** (1) `secret-tool lock --collection=login`, then `secret-tool lookup` any
+- **Procedure:** (1) `secret-tool lock
+  --collection=/org/freedesktop/secrets/collection/login`, then `secret-tool lookup` any
   attribute (or open an application that reads a stored password). (2) At the card, type a wrong
   password, Enter; then the right one. (3) In Seahorse create a new keyring: type two different
   passwords, then the same one twice, then Create. (4) Lock that keyring, start unlocking it, and
@@ -3447,5 +3448,21 @@ None has been run and none is closed by an agent.
 - **Pass condition:** both disks are listed with their free space; the
   eject asks for the password, then the row goes and the notice says it can
   be unplugged; plugged in again, the system mounts it and it is listed again
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-CEL-I-052 — A recording leaves the shell's niri link alone
+
+- **Status:** pending
+- **Related implementation:** CEL-I-052 (casts of a kind niri-ipc cannot
+  read, bounded power calls, polkit told of the lock)
+- **Requires:** the shell restarted on the landed build, Selenita and the
+  suite's portal
+- **Procedure:** record ten seconds of a monitor with Selenita and stop;
+  then `journalctl --user -b | grep "niri connection lost"`. Lock the
+  session while a polkit card is up (`pkexec true`), then unlock
+- **Pass condition:** no "niri connection lost" line from the recording and
+  the bar never blinks to its fallback; the polkit card ends when the
+  session locks and none appears until the unlock
 - **Result:** not run
 - **Evidence:** none

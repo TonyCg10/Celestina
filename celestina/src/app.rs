@@ -4650,6 +4650,15 @@ impl App {
         let change = self
             .polkit
             .apply(want, &theme, reduced, std::time::Instant::now(), &mut host);
+        if change == Change::Started {
+            // An agent born under a running lock admits nothing until the
+            // unlock (N-26).
+            if let Some(true) = self.lock.get().and_then(LockHandle::covers) {
+                if let Some(polkit) = self.polkit.state_mut() {
+                    polkit.set_locked(true, std::time::Instant::now());
+                }
+            }
+        }
         if change != Change::Unchanged {
             tracing::info!(?change, "polkit: the duty was applied");
             self.arm_polkit_timer(ctl);
@@ -5743,6 +5752,12 @@ impl Shell for App {
                 // After the policy took the message in: a child that ended
                 // without `unlocked` leaves it idle, and the card comes back.
                 if let Some(locked) = keyring_lock_verdict(line.as_ref(), covers) {
+                    // Polkit admits nothing while the session is locked and
+                    // ends a prompt that is up when it locks (N-26).
+                    if let Some(polkit) = self.polkit.state_mut() {
+                        polkit.set_locked(locked, std::time::Instant::now());
+                    }
+                    self.arm_polkit_timer(ctl);
                     self.keyring_run(ctl, |keyring, cx, host| {
                         keyring.set_locked(locked, cx, host);
                     });

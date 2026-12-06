@@ -389,6 +389,37 @@ fn properties_proxy(
     Proxy::new(connection, name, path, PROPERTIES_INTERFACE).map_err(|error| call_error(&error))
 }
 
+/// `method` on `proxy` with `NoAutoStart`, given up after the connection's
+/// `method_timeout`. zbus applies that bound to `call_method` only, not to a
+/// call with flags, so it is raced here; a call that outlives it is
+/// [`PowerError::Lost`], as the module says.
+fn bounded_call<B, R>(
+    proxy: &Proxy<'_>,
+    method: &'static str,
+    body: &B,
+) -> Result<Option<R>, PowerError>
+where
+    B: zbus::export::serde::ser::Serialize + zbus::zvariant::DynamicType,
+    R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+{
+    let reply =
+        proxy
+            .inner()
+            .call_with_flags::<_, _, R>(method, MethodFlags::NoAutoStart.into(), body);
+    let bounded = async { Some(reply.await) };
+    let reply = match proxy.inner().connection().method_timeout() {
+        Some(bound) => async_io::block_on(futures_lite::future::or(bounded, async {
+            async_io::Timer::after(bound).await;
+            None
+        })),
+        None => async_io::block_on(bounded),
+    };
+    match reply {
+        Some(result) => result.map_err(|error| call_error(&error)),
+        None => Err(PowerError::Lost),
+    }
+}
+
 fn get_all(
     connection: &Connection,
     name: &'static str,
@@ -398,14 +429,9 @@ fn get_all(
     let proxy = properties_proxy(connection, name, path)?;
     let interface = InterfaceName::try_from(interface)
         .map_err(|error| PowerError::Call(clip(&error.to_string())))?;
-    match proxy.call_with_flags::<_, _, Properties>(
-        "GetAll",
-        MethodFlags::NoAutoStart.into(),
-        &(interface,),
-    ) {
-        Ok(Some(properties)) => Ok(properties),
-        Ok(None) => Err(PowerError::Shape { what: "GetAll" }),
-        Err(error) => Err(call_error(&error)),
+    match bounded_call::<_, Properties>(&proxy, "GetAll", &(interface,))? {
+        Some(properties) => Ok(properties),
+        None => Err(PowerError::Shape { what: "GetAll" }),
     }
 }
 
@@ -514,14 +540,7 @@ impl Link {
         let interface = InterfaceName::try_from(name)
             .map_err(|error| PowerError::Call(clip(&error.to_string())))?;
         let value = Value::from(profile.as_str());
-        proxy
-            .call_with_flags::<_, _, ()>(
-                "Set",
-                MethodFlags::NoAutoStart.into(),
-                &(interface, "ActiveProfile", value),
-            )
-            .map(drop)
-            .map_err(|error| call_error(&error))
+        bounded_call::<_, ()>(&proxy, "Set", &(interface, "ActiveProfile", value)).map(drop)
     }
 }
 

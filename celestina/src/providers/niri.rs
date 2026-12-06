@@ -778,6 +778,19 @@ pub fn check_applicable(state: &EventStreamState, event: &Event) -> Result<(), S
     unknown.map_or(Ok(()), |name| Err(SessionError::UnknownId(name)))
 }
 
+/// The name of a cast event about a stream the state never held: one whose
+/// `CastStartedOrChanged` did not decode (a cast kind newer than niri-ipc
+/// 26.4.0) and was skipped. The shell reads nothing of casts, so the event is
+/// skipped rather than refused by [`check_applicable`].
+fn cast_never_read(state: &EventStreamState, event: &Event) -> Option<&'static str> {
+    match event {
+        Event::CastStopped { stream_id } if !state.casts.casts.contains_key(stream_id) => {
+            Some("CastStopped")
+        }
+        _ => None,
+    }
+}
+
 /// What one bounded read produced.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum LineRead {
@@ -1078,6 +1091,15 @@ fn session(
         let text = std::str::from_utf8(&line).map_err(|_| SessionError::NotText)?;
         match parse_event(text) {
             Ok(Some(event)) => {
+                if let Some(name) = cast_never_read(&state, &event) {
+                    // Its start was a cast kind niri-ipc 26.4.0 cannot read
+                    // (the fork's `ExtImageCopyCapture`), skipped above; its
+                    // stop is skipped too, not a reason to reconnect.
+                    if skipped.first(name) {
+                        tracing::info!("niri: skipping the {name} of a cast that never decoded");
+                    }
+                    continue;
+                }
                 check_applicable(&state, &event)?;
                 let window_list = matches!(event, Event::WindowsChanged { .. });
                 match parse_unresponsive(text) {
@@ -2140,6 +2162,33 @@ mod tests {
         assert!(models[0].workspaces[0].is_focused);
         assert!(models[1].workspaces[1].is_focused);
         assert!(!skipped.first("MinimizedWindowsChanged"));
+    }
+
+    #[test]
+    fn a_cast_of_a_kind_niri_ipc_cannot_read_does_not_end_the_session() {
+        // The fork's portal capture: the start does not decode, so the stop
+        // names a stream the state never held. The session goes on.
+        let start = "{\"CastStartedOrChanged\":{\"cast\":{\"stream_id\":5,\"session_id\":1,\"kind\":\"ExtImageCopyCapture\",\"target\":{\"Output\":{\"name\":\"DP-1\"}},\"is_dynamic_target\":false,\"is_active\":true,\"pid\":null}}}\n";
+        let (path, server) = fake_niri(
+            "cast-kind",
+            vec![
+                workspaces_line(),
+                start.to_owned(),
+                "{\"CastStopped\":{\"stream_id\":5}}\n".to_owned(),
+                "{\"WorkspaceActivated\":{\"id\":2,\"focused\":true}}\n".to_owned(),
+            ],
+            Duration::from_millis(400),
+        );
+
+        let (ended, models, mut skipped) = run_session(&path);
+        server.join().expect("the fake niri ends");
+
+        assert!(matches!(ended, Err(SessionError::Closed)), "{ended:?}");
+        assert!(
+            models.last().is_some_and(|m| m.workspaces[1].is_focused),
+            "the event after the cast still applies: {models:?}"
+        );
+        assert!(!skipped.first("CastStopped"));
     }
 
     #[test]

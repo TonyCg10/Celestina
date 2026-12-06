@@ -1,0 +1,27 @@
+# CEL-I-052 exact change inventory
+
+Base revision	293939a0275a99fe991b9d2b96a6a7a5b8b1302c
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-052-cast-power-polkit-lock.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-052.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/connectivity/power.rs
+Pathspec	celestina/src/providers/niri.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	e7ad891c2f78a40723d832ad89713c6b3993447ed40a061deb617ac3b207cfe3	celestina/Cargo.lock
+1	1	a2094ed2e5927fbc2c69f7cbd12aa501a7ef33fb94c403dce8d7bc803d76d062	celestina/Cargo.toml
+18	1	b31d1c6e511b2b2b34570ac372d1b3f7746a88e4f3b7496a8878dee9fd29471d	celestina/VALIDATION.md
+44	0	fe7c3669ba6cc9f1666d1ef77d7c8f83a614c374f9ee87d839900a740a2eacc8	celestina/docs/evidence/2026-12-05-cel-i-052-cast-power-polkit-lock.md
+27	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-052.numstat.tsv
+1	0	d2bedab39157f1d266ec89fe500b7a84045f7d8cecd542ec3549131ad54bb2be	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+15	0	7ce5fe2d17c24ec7c7796ba3b19f5f677cfd0a7fd24154cc57afcf460f4c9775	celestina/src/app.rs
+35	16	467ad03a2bff9119425b6a4d595111324f9af45bc82cbd8b283935b66e6a5243	celestina/src/connectivity/power.rs
+49	0	7d164ac589b347d9c4475d8645cd42b0eaeed6e35336f5dc5fa0192f7b365be2	celestina/src/providers/niri.rs
+1	0	5cd779a6a9d84adc97210acc75fc847d462da85b4cc65e3547df00214e620339	docs/version-history.tsv
