@@ -121,6 +121,7 @@ Steps 3, 4, 5 and 6 can be built in parallel in their own worktrees; they land o
 
 ## Pending, not in this wave
 
-- Unlocking an encrypted removable disk with the keyring card.
-- Restoring exact columns and widths (needs a Melibea request).
-- Counting Flatpak updates.
+- Unlocking an encrypted removable disk with the keyring card: closed by the author on 2026-12-05.
+- Restoring exact columns and widths (needs a Melibea request): closed by the author on 2026-12-05.
+- Counting Flatpak updates: still wanted; the author asked on 2026-12-05 for its own session, with
+  other improvements to the updates step.

@@ -1,0 +1,25 @@
+# CEL-TRACKS-DOCS-32 exact change inventory
+
+Base revision	54f416323c0b8ab9aaa8504948e4e70a0ecae5d7
+Pathspec	docs/evidence/2026-12-05-cel-tracks-docs-32.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-32.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-01-celestina-cel-i-032-plan.md
+Pathspec	docs/superpowers/specs/2026-12-01-celestina-greeter-design.md
+Pathspec	docs/superpowers/specs/2026-12-02-landing-tiers-design.md
+Pathspec	docs/superpowers/specs/2026-12-03-celestina-session-transitions-design.md
+Pathspec	docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md
+Pathspec	docs/superpowers/specs/2026-12-05-celestina-build-speed-archive.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+33	0	2074186a7ec1631f39d82cd865cf342b6ca143ea44716b75a7df4412eabb3724	docs/evidence/2026-12-05-cel-tracks-docs-32.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-32.numstat.tsv
+1	0	7ec0a8939aecec31aa0fd32da599de9261be584c1b3b38036b7d04c12473fe9c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	0f7ce6e0b63cdf04ce3fbc265daff5ea6f821aa45d00525a722dabb5bdd531b2	docs/superpowers/plans/2026-12-01-celestina-cel-i-032-plan.md
+8	2	975f479e8a8c487d5a364010cb1d2d28bf2e85f019b253443ae6c81c8776b888	docs/superpowers/specs/2026-12-01-celestina-greeter-design.md
+3	1	5d1bdb61f2bf7a0322e0fcdc56e654fc0d9d478bfd1743c2b91700a6560a9eb4	docs/superpowers/specs/2026-12-02-landing-tiers-design.md
+2	2	b2a244a63d5f851b6d833627ca8a1cbe104287dc85c44960a4a75277cfdb2868	docs/superpowers/specs/2026-12-03-celestina-session-transitions-design.md
+4	3	1381cb76811a7a45964d8db9f3e85c466df7948ccfeb58ded4defa0ae79b333f	docs/superpowers/specs/2026-12-04-celestina-third-wave-design.md
+41	0	e1aec9de5bd88f33ca293695d445335d9b46863a74884455befb31fcb648a5c9	docs/superpowers/specs/2026-12-05-celestina-build-speed-archive.md

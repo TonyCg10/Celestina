@@ -76,7 +76,9 @@ production input of every app, although every app builds with its own
 - Running the smoke in parallel with clippy and the tests (it measures rest
   frames; load makes it flaky).
 - Removing the smoke's minute waits, and clippy limited to the touched
-  crates (about 8 s): later units if wanted.
+  crates (about 8 s): later units if wanted. Archived on 2026-12-05 with the
+  shell split proposal as not important for now:
+  `2026-12-05-celestina-build-speed-archive.md`.
 
 ## Anti-goals
 

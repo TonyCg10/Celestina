@@ -72,9 +72,9 @@ Durations and curve from `celestina-style/tokens.toml`: leaving 350 ms (`motion.
 - The greeter runs under stock niri, so it does everything itself: start with its surfaces black, wait until each output's surface has received its first frame callback plus 300 ms (cap 6 s), then fade in over 500 ms together (the synchronized wake for the login screen).
 - On a successful login, replace the 600 ms hold and the card fade with: card fades over 350 ms, then the whole surface fades to black over 350 ms before the greeter hands over to greetd. Failure paths keep today's behaviour.
 
-### CEL-D-043 — reserved
+### CEL-D-043 — closed
 
-Kept free for a corrective unit of this series (for example tuning the margin after the author's measurement).
+Was kept free for a corrective unit of this series (for example tuning the margin after the author's measurement). The author closed it on 2026-12-05 without such a unit; the id stays unused.
 
 ## Order and dependencies
 

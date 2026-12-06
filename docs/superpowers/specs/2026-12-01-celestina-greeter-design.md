@@ -36,6 +36,7 @@ Goals:
 Non-goals (each is its own later unit if wanted): switching users from a running session; fingerprint,
 smart card or any PAM prompt beyond one password; a keyboard-layout picker; avatars from
 AccountsService (the card draws the user's initial); remembering the last session per user; AT-SPI.
+The author archived these as not important on 2026-12-05: none is planned.
 
 Anti-goals, any of which makes the unit a failure even if login works:
 
@@ -185,13 +186,18 @@ to write wins, which is recorded as a known limit.
   `xwayland-satellite { off }`, animations off, `background-color "#050608"`, an empty `xkb` block
   (niri then takes the system keymap, as the author's session does), and
   `spawn-at-startup "/bin/sh" "-c" "/usr/local/bin/celestina-greeter; /usr/bin/niri msg action quit --skip-confirmation"`
-  (absolute paths: greetd's `PATH` is not promised): when
+  (absolute paths: greetd's `PATH` is not promised), and `numlock` in its `input { keyboard { } }`
+  block (amended 2026-12-05 after `CEL-I-041`: the greeter's field types the keypad digits). When
   the greeter exits for any reason niri quits, greetd sees its child end and either starts the session
   (after a successful `start_session`) or starts the greeter again. Checked: `niri validate` accepts
   the profile.
 - The profile needs the author's `output` blocks (mode, scale, position). The install instructions
   copy them from `~/.config/niri/config.kdl` with a one-line `awk`; the repository does not hold his
-  monitor layout.
+  monitor layout. Amended 2026-12-05 after `CEL-I-041`: the same `awk` adds `focus-at-startup;` to
+  the block with the most mode pixels (ties to the name that sorts first, the greeter's own rule for
+  its card), unless a block already says it. niri gives an `Exclusive` layer surface the keyboard
+  only on the focused output and otherwise focuses the first output in sorted order at start, so
+  without it the card could wait for a click.
 - **The profile must not fail open.** A niri whose config does not parse starts with its default
   config, which binds keys that spawn a terminal: a shell as `greeter` at the login screen. So greetd
   does not start niri directly. It starts `celestina/contrib/greetd/celestina-greeter-session`, a

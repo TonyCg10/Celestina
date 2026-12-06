@@ -97,7 +97,7 @@ pub fn recording(model: Option<&NiriModel>) -> bool;      // app_id == "org.cele
 
 - [ ] Tests first: `the_capture_action_leaves_only_after_the_sheet_is_gone` (choose a row; no `IslandAction::Capture` while the close runs; exactly one when it ends), `a_reopen_during_the_close_does_not_run_it_twice`.
 - [ ] The default `bar.end` stays as it is: a new default piece would move every bar the tests and the smoke measure, and the author's `shell.json` names its pieces anyway.
-- [ ] Implement: the Island keeps the choice in `capture_due` and gives it out of `take_capture(now)` once `Sheets::any_on_screen` is false; the app asks after every input, message and frame. No `capture toggle` verb in this unit (`command.rs` stays untouched): it becomes `CEL-I-033` if the author wants the shortcut.
+- [ ] Implement: the Island keeps the choice in `capture_due` and gives it out of `take_capture(now)` once `Sheets::any_on_screen` is false; the app asks after every input, message and frame. No `capture toggle` verb in this unit (`command.rs` stays untouched): it becomes `CEL-I-033` if the author wants the shortcut. (The author closed `CEL-I-033` on 2026-12-05: no shortcut; the id stays unused.)
 - [ ] Guard, fmt, clippy, `cargo test -p celestina screenshot` and the touched island tests; `/simplify`; one `/code-review` round; commit.
 
 ## Outside the repository (the author's call)
