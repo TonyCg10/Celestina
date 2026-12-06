@@ -31,6 +31,15 @@
 //!   vanishes or loses its media is forgotten, so the next device or medium
 //!   under the same name is new again; one with no media at the first read
 //!   is not part of the baseline.
+//! - **While udisks comes back nothing is mounted**: a read that answers
+//!   after udisks was unavailable, or `NameOwnerChanged` for its name while
+//!   it was available (a restart between two reads), opens a window of
+//!   [`RECOVERY`]. In it a block absent from a read is not forgotten
+//!   and every block that shows up joins the baseline, so a partial first
+//!   answer cannot make a block present since the start look plugged in;
+//!   the devices are still listed. The tree is read again when the window
+//!   ends, and the usual rules resume: a block absent then is forgotten. A
+//!   stick plugged in during the restart is listed but not mounted.
 //! - **Held while the session is locked** (the shared flag of
 //!   [`super::StorageHandle::hold_mounts`]): the devices are still listed,
 //!   but nothing is mounted and no drive is announced. At the release the
@@ -89,6 +98,7 @@ use zbus::proxy::MethodFlags;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::MatchRule;
 
+use crate::bus_signal::name_owner_change;
 use crate::connectivity::power::{Bus, CALL_TIMEOUT, RETRY_MAX, RETRY_START, TICK};
 use crate::providers::Worker;
 
@@ -100,6 +110,9 @@ pub const SAFETY_POLL: Duration = Duration::from_secs(20);
 /// How long a plugged drive must stay unchanged before it is announced, and
 /// a block without a filesystem before it is called unrecognized.
 pub const SETTLE: Duration = Duration::from_millis(500);
+/// How long after udisks comes back nothing is mounted or forgotten: its
+/// first answers may still be enumerating the devices.
+pub const RECOVERY: Duration = Duration::from_secs(10);
 /// The longest a write (`Mount`, `Unmount`, `PowerOff`, `Eject`) may hold
 /// the worker. udisks answers an unmount only after the volume's dirty pages
 /// are flushed, and a mount of a large exFAT or NTFS volume can take seconds:
@@ -142,6 +155,8 @@ pub struct Timing {
     pub write_timeout: Duration,
     /// Between usage reads while anything is mounted ([`USAGE_POLL`]).
     pub usage_poll: Duration,
+    /// The window after udisks comes back ([`RECOVERY`]).
+    pub recovery: Duration,
 }
 
 /// Reads `(free, total)` bytes of the filesystem mounted at a path; the
@@ -157,6 +172,7 @@ impl Default for Timing {
             retry_max: RETRY_MAX,
             write_timeout: WRITE_TIMEOUT,
             usage_poll: USAGE_POLL,
+            recovery: RECOVERY,
         }
     }
 }
@@ -553,6 +569,8 @@ fn unreadable(drive: &RawDrive, block: &RawBlock) -> bool {
 struct Pump {
     connection: Connection,
     dirty: Arc<AtomicBool>,
+    /// udisks' name changed hands: it left, came or was restarted.
+    restarted: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
     worker: Option<Worker>,
 }
@@ -593,14 +611,16 @@ impl Pump {
         let messages = MessageIterator::from(&connection);
         subscribe(&connection).map_err(|e| call_error(&e))?;
         let dirty = Arc::new(AtomicBool::new(true));
+        let restarted = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let worker = {
             let dirty = Arc::clone(&dirty);
+            let restarted = Arc::clone(&restarted);
             let ended = Arc::clone(&ended);
             let stop_flag = Arc::clone(&stop);
             Worker::spawn("storage-signals", &stop, move || {
-                pump(messages, &dirty, &stop_flag);
+                pump(messages, &dirty, &restarted, &stop_flag);
                 ended.store(true, Ordering::Release);
             })
             .map_err(|_| BusError::Connect)?
@@ -608,6 +628,7 @@ impl Pump {
         Ok(Self {
             connection,
             dirty,
+            restarted,
             ended,
             worker: Some(worker),
         })
@@ -616,6 +637,11 @@ impl Pump {
     /// Whether a signal came since the last look.
     fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::AcqRel)
+    }
+
+    /// Whether udisks' name changed hands since the last look.
+    fn take_restarted(&self) -> bool {
+        self.restarted.swap(false, Ordering::AcqRel)
     }
 
     fn has_ended(&self) -> bool {
@@ -642,16 +668,23 @@ impl Drop for Pump {
     }
 }
 
-fn pump(messages: MessageIterator, dirty: &AtomicBool, stop: &AtomicBool) {
+fn pump(messages: MessageIterator, dirty: &AtomicBool, restarted: &AtomicBool, stop: &AtomicBool) {
     for message in messages {
         if stop.load(Ordering::Acquire) {
             return;
         }
-        if let Err(error) = message {
-            tracing::debug!(
-                kind = call_error(&error).kind(),
-                "storage: a signal could not be read"
-            );
+        match message {
+            Ok(message) => {
+                if name_owner_change(&message).is_some_and(|change| change.name == UDISKS_NAME) {
+                    restarted.store(true, Ordering::Release);
+                }
+            }
+            Err(error) => {
+                tracing::debug!(
+                    kind = call_error(&error).kind(),
+                    "storage: a signal could not be read"
+                );
+            }
         }
         dirty.store(true, Ordering::Release);
     }
@@ -767,6 +800,11 @@ struct State {
     mounted_once: BTreeSet<BlockId>,
     /// Blocks already looked at.
     seen: BTreeSet<BlockId>,
+    /// The end of the window opened when udisks came back.
+    recovering_until: Option<Instant>,
+    /// udisks changed hands before a read that failed: the next read that
+    /// answers opens the window.
+    restart_pending: bool,
     news: BTreeMap<DriveId, News>,
     /// Drives announced (unrecognized, encrypted, failed) while no device
     /// listed them: their `Gone` is published when they leave the tree.
@@ -798,6 +836,8 @@ impl State {
             devices: Vec::new(),
             mounted_once: BTreeSet::new(),
             seen: BTreeSet::new(),
+            recovering_until: None,
+            restart_pending: false,
             news: BTreeMap::new(),
             unlisted: BTreeSet::new(),
             ejecting: None,
@@ -849,13 +889,33 @@ impl State {
         }
     }
 
+    /// Every read goes through here, the eject's included, so udisks
+    /// coming back opens the recovery window before any of its answers is
+    /// absorbed.
     fn read(&mut self) -> Result<Snapshot, BusError> {
+        // A restart between two reads: no read failed to tell. Taken before
+        // the read, so an answer of the new daemon is never read outside
+        // the window.
+        let before = self.take_restarted();
         let start = self.read_start();
         let result = self
             .reads()
             .and_then(|connection| read_tree(connection, start));
-        if let Err(error) = &result {
-            self.note(error);
+        // A change during the read may already be the new daemon's answer.
+        // A restart seen before a failed read is kept for the next read
+        // that answers, whichever path reads and even if the link is
+        // dropped with its pump.
+        let restarted =
+            std::mem::take(&mut self.restart_pending) || before || self.take_restarted();
+        match &result {
+            Ok(_) if restarted || self.available == Some(false) => {
+                self.came_back(Instant::now());
+            }
+            Ok(_) => {}
+            Err(error) => {
+                self.restart_pending = restarted;
+                self.note(error);
+            }
         }
         result
     }
@@ -882,6 +942,21 @@ impl State {
                 self.read_failed(&error, now, out);
                 false
             }
+        }
+    }
+
+    /// Whether udisks' name changed hands since the last look.
+    fn take_restarted(&self) -> bool {
+        self.link
+            .as_ref()
+            .is_some_and(|link| link.pump.take_restarted())
+    }
+
+    /// udisks came back at `now`: opens the recovery window, once a baseline
+    /// exists (before it, the first answer is the baseline).
+    fn came_back(&mut self, now: Instant) {
+        if self.baseline.is_some() {
+            self.recovering_until = Some(now + self.timing.recovery);
         }
     }
 
@@ -949,30 +1024,42 @@ impl State {
             .filter(|b| has_media(b))
             .map(|b| b.id.clone())
             .collect();
-        self.mounted_once.retain(|block| present.contains(block));
-        self.seen.retain(|block| present.contains(block));
+        // While udisks comes back its answers may be partial: nothing is
+        // forgotten, and the tree is read again when the window ends.
+        self.recovering_until = self.recovering_until.filter(|end| now < *end);
+        if let Some(end) = self.recovering_until {
+            self.schedule.next = self.schedule.next.min(end);
+        } else {
+            self.mounted_once.retain(|block| present.contains(block));
+            self.seen.retain(|block| present.contains(block));
+        }
         let Some((start, baseline)) = self.baseline.as_mut() else {
             self.baseline = Some((present.clone(), Baseline::new(&snapshot)));
             self.seen = present;
             self.snapshot = snapshot;
             return;
         };
-        let before = start.len();
-        start.retain(|block| present.contains(block));
-        if start.len() != before {
-            // A block of the first read vanished or lost its media: a device
-            // plugged in later under its name is new.
-            let kept = Snapshot {
-                drives: Vec::new(),
-                blocks: snapshot
-                    .blocks
-                    .iter()
-                    .filter(|b| start.contains(&b.id))
-                    .cloned()
-                    .collect(),
-            };
-            *baseline = Baseline::new(&kept);
+        if self.recovering_until.is_some() {
+            // What shows up then is taken as present at the first read: never
+            // mounted, never announced.
+            start.extend(present.iter().cloned());
+            self.seen.extend(present);
+        } else {
+            // A block of the first read that vanished or lost its media is
+            // forgotten: a device plugged in later under its name is new.
+            start.retain(|block| present.contains(block));
         }
+        // The baseline of this read: the blocks of the start set it lists.
+        let kept = Snapshot {
+            drives: Vec::new(),
+            blocks: snapshot
+                .blocks
+                .iter()
+                .filter(|b| start.contains(&b.id))
+                .cloned()
+                .collect(),
+        };
+        *baseline = Baseline::new(&kept);
 
         // A volume seen mounted, by the shell or anyone else, is never the
         // shell's to mount again (after an unmount by hand, or an eject).
@@ -1300,7 +1387,8 @@ impl State {
     }
 
     /// Whether a signal came, or the pump ended (the link is then dropped
-    /// and read again at once).
+    /// and read again at once). udisks' name changing hands is left for
+    /// [`State::read`], which opens the recovery window.
     fn woken(&mut self) -> bool {
         let Some(link) = &self.link else {
             return false;
@@ -1382,6 +1470,7 @@ mod tests {
         retry_max: Duration::from_millis(160),
         write_timeout: Duration::from_secs(1),
         usage_poll: Duration::from_secs(30),
+        recovery: Duration::from_millis(150),
     };
     const WAIT: Duration = Duration::from_secs(5);
     const JOIN_WAIT: Duration = Duration::from_secs(2);
@@ -2167,6 +2256,161 @@ mod tests {
         assert!(events
             .iter()
             .all(|e| !matches!(e, StorageEvent::EjectFailed { .. })));
+    }
+
+    // ------------------------------------------------------------ udisks back
+
+    /// A recovery window long enough for a test's reads to fall inside it on
+    /// a loaded machine.
+    const BACK: Timing = Timing {
+        recovery: Duration::from_secs(1),
+        ..FAST
+    };
+
+    /// The events a `State` reading `system` published while `steps` ran.
+    fn on_state(
+        system: &FakeSystem,
+        steps: impl FnOnce(&mut State, &mut Out<'_>),
+    ) -> Vec<StorageEvent> {
+        let mut state = State::new(Bus::Address(plain(system.address())), BACK, Instant::now());
+        let mut events = Vec::new();
+        {
+            let mut publish = |event| {
+                events.push(event);
+                true
+            };
+            let mut out = Out {
+                publish: &mut publish,
+                open: true,
+            };
+            steps(&mut state, &mut out);
+        }
+        events
+    }
+
+    /// udisks came back without the stick present since the start, then
+    /// found it; `came_back` makes the worker learn of the restart.
+    fn stick_found_again(system: &FakeSystem, came_back: impl FnOnce(&mut State, &mut Out<'_>)) {
+        system
+            .udisks_add_drive(FakeDrive::usb_stick())
+            .expect("a stick");
+        let events = on_state(system, |state, out| {
+            assert!(state.refresh(out), "the baseline");
+            came_back(state, out);
+            // Its first answer does not list the stick yet.
+            system.udisks_remove_drive("sdc").expect("not found yet");
+            assert!(state.refresh(out));
+            system
+                .udisks_add_drive(FakeDrive::usb_stick())
+                .expect("found");
+            assert!(state.refresh(out));
+            assert!(state.news.is_empty(), "nothing to announce");
+            // Past the window it is still part of the baseline.
+            std::thread::sleep(BACK.recovery);
+            assert!(state.refresh(out));
+            state.settle(out);
+        });
+        assert!(
+            events.iter().any(appeared(&drive_id("sdc"))),
+            "still listed: {events:?}"
+        );
+        assert_eq!(system.calls().count("UDisks2.Mount"), 0);
+        assert!(events.iter().all(|e| !announcement(e)), "{events:?}");
+    }
+
+    #[test]
+    fn a_partial_answer_after_udisks_returns_mounts_nothing() {
+        let Some(system) = fake("st-back", Services::with_udisks()) else {
+            return;
+        };
+        stick_found_again(&system, |state, out| {
+            state.read_failed(&BusError::Absent, Instant::now(), out);
+            assert_eq!(state.available, Some(false));
+        });
+    }
+
+    #[test]
+    fn a_restart_between_two_reads_mounts_nothing() {
+        let Some(system) = fake("st-restart", Services::with_udisks()) else {
+            return;
+        };
+        stick_found_again(&system, |state, _| {
+            // Only the owner change tells: no read failed in between.
+            let link = state.link.as_ref().expect("linked");
+            link.pump.restarted.store(true, Ordering::Release);
+            state.woken();
+            assert_eq!(state.available, Some(true));
+        });
+    }
+
+    #[test]
+    fn a_read_outside_the_refresh_after_udisks_returns_mounts_nothing() {
+        let Some(system) = fake("st-ejread", Services::with_udisks()) else {
+            return;
+        };
+        stick_found_again(&system, |state, out| {
+            state.read_failed(&BusError::Absent, Instant::now(), out);
+            // An eject's read absorbs before any refresh publishes udisks
+            // available again: the window is already open.
+            let snapshot = state.read().expect("udisks answers");
+            state.absorb(snapshot, out);
+            assert!(state.recovering_until.is_some());
+        });
+    }
+
+    #[test]
+    fn a_restart_seen_before_a_failed_read_opens_the_window_at_the_next_answer() {
+        let Some(system) = fake("st-pending", Services::with_udisks()) else {
+            return;
+        };
+        stick_found_again(&system, |state, _| {
+            // The read that took the change failed and dropped the link
+            // with its pump: the change is kept by the state.
+            state.restart_pending = true;
+            state.link = None;
+            assert_eq!(state.available, Some(true));
+        });
+    }
+
+    #[test]
+    fn a_stick_plugged_after_the_window_is_mounted() {
+        let Some(system) = fake("st-after", Services::with_udisks()) else {
+            return;
+        };
+        on_state(&system, |state, out| {
+            assert!(state.refresh(out), "the baseline");
+            state.read_failed(&BusError::Absent, Instant::now(), out);
+            assert!(state.refresh(out), "udisks is back");
+            std::thread::sleep(BACK.recovery);
+            system
+                .udisks_add_drive(FakeDrive::usb_stick())
+                .expect("a stick");
+            assert!(state.refresh(out));
+        });
+        assert_eq!(system.calls().all(), ["UDisks2.Mount sdc1"]);
+    }
+
+    #[test]
+    fn a_block_absent_at_the_end_of_the_window_is_forgotten() {
+        let Some(system) = fake("st-forgot", Services::with_udisks()) else {
+            return;
+        };
+        system
+            .udisks_add_drive(FakeDrive::usb_stick())
+            .expect("a stick");
+        on_state(&system, |state, out| {
+            assert!(state.refresh(out), "the baseline");
+            state.read_failed(&BusError::Absent, Instant::now(), out);
+            system.udisks_remove_drive("sdc").expect("pulled out");
+            assert!(state.refresh(out), "udisks is back");
+            std::thread::sleep(BACK.recovery);
+            assert!(state.refresh(out), "still absent after the window");
+            system
+                .udisks_add_drive(FakeDrive::usb_stick())
+                .expect("plugged in again");
+            assert!(state.refresh(out));
+        });
+        assert_eq!(system.calls().all(), ["UDisks2.Mount sdc1"]);
     }
 
     #[test]

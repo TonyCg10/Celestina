@@ -1,0 +1,21 @@
+# CEL-I-055 exact change inventory
+
+Base revision	46ada8d6f226efef453d84bcc01b16f6601733c2
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-055-udisks-recovery.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-055.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/storage/worker.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	c99a02d100d709fbbd0f5b071c7a871fea508516d1d329ac81a158b758414147	celestina/Cargo.lock
+1	1	a7a7e6c1c2c8fef5d0a12b6c99334c65dcfbefc8481d619f2001f1d4c072a06d	celestina/Cargo.toml
+47	0	0f5879ddbbde73ed2e224368b6e45a685ad977b4c8ed3d748cd3b95f4ca5468b	celestina/docs/evidence/2026-12-05-cel-i-055-udisks-recovery.md
+21	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-055.numstat.tsv
+1	0	beea70981e73ebf4903ccf550d4b72578bce3707bfc92d79292f18b7bf0c5119	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+272	28	525d6820423314ad58b2dac9b1ae1ddd2022ed4f2a5221b7361dd137cf557c4e	celestina/src/storage/worker.rs
+1	0	81e744d6929c634819f13933415d433090fdb07a0b0635890e51cc15d303a3f9	docs/version-history.tsv
