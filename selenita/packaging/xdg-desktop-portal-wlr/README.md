@@ -40,6 +40,15 @@ backend"). No release carries it yet. Over 0.8.4 it brings, among others:
 3. **A larger pool.** 8 buffers, at least 4 (was 2 and 2), so an encoder
    that holds a frame for a moment does not starve the capture.
 
+`0002-screencast-prefer-wlr-screencopy-for-monitors.patch` (SEL-6-A,
+2026-12-05): **a monitor goes through wlr-screencopy.** niri now offers
+`ext-image-copy-capture` as well, and the backend chose it whenever it was
+offered. On that path the backend creates a frame before the previous one is
+destroyed; niri ends the client for the protocol error and the recording
+stops. 0001's fixes are on the wlr-screencopy path, so a monitor uses it
+whenever the compositor offers it. A window can only be captured through
+`ext-image-copy-capture` and still uses it.
+
 ## Measurements (2026-10-10, niri 26.04, PipeWire 1.6.9, 1920×1080 at 60)
 
 A D-Bus test client drove `CreateSession`, `SelectSources`, `Start` and

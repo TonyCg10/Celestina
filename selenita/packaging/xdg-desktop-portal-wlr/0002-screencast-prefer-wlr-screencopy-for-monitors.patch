@@ -1,0 +1,57 @@
+diff --git a/src/screencast/wlr_screencast.c b/src/screencast/wlr_screencast.c
+index b16e323..4955ba7 100644
+--- a/src/screencast/wlr_screencast.c
++++ b/src/screencast/wlr_screencast.c
+@@ -26,13 +26,22 @@
+ #include "logger.h"
+ #include "fps_limit.h"
+ 
++// The suite's fixes (patch 0001) live on the wlr-screencopy path, and the
++// ext-image-copy-capture path breaks niri's protocol (create_frame before
++// the previous frame is destroyed), so a monitor goes through
++// wlr-screencopy whenever the compositor offers it. A window can only be
++// captured through ext-image-copy-capture.
++static bool use_screencopy(struct xdpw_screencast_instance *cast) {
++	return cast->ctx->screencopy_manager && cast->target->type == MONITOR;
++}
++
+ static void wlr_frame_capture_start(struct xdpw_screencast_instance *cast) {
+ 	fps_limit_measure_start(&cast->fps_limit, cast->framerate);
+-	if (cast->ctx->ext_image_copy_capture_manager
++	if (use_screencopy(cast)) {
++		xdpw_wlr_sc_frame_capture(cast);
++	} else if (cast->ctx->ext_image_copy_capture_manager
+ 			&& cast->ctx->ext_output_image_capture_source_manager) {
+ 		xdpw_ext_ic_frame_capture(cast);
+-	} else if (cast->ctx->screencopy_manager) {
+-		xdpw_wlr_sc_frame_capture(cast);
+ 	}
+ }
+ 
+@@ -51,20 +60,20 @@ void xdpw_wlr_frame_capture(struct xdpw_screencast_instance *cast) {
+ }
+ 
+ void xdpw_wlr_session_close(struct xdpw_screencast_instance *cast) {
+-	if (cast->ctx->ext_image_copy_capture_manager
++	if (use_screencopy(cast)) {
++		xdpw_wlr_sc_session_close(cast);
++	} else if (cast->ctx->ext_image_copy_capture_manager
+ 			&& cast->ctx->ext_output_image_capture_source_manager) {
+ 		xdpw_ext_ic_session_close(cast);
+-	} else if (cast->ctx->screencopy_manager) {
+-		xdpw_wlr_sc_session_close(cast);
+ 	}
+ }
+ 
+ int xdpw_wlr_session_init(struct xdpw_screencast_instance *cast) {
+-	if (cast->ctx->ext_image_copy_capture_manager
++	if (use_screencopy(cast)) {
++		return xdpw_wlr_sc_session_init(cast);
++	} else if (cast->ctx->ext_image_copy_capture_manager
+ 			&& cast->ctx->ext_output_image_capture_source_manager) {
+ 		return xdpw_ext_ic_session_init(cast);
+-	} else if (cast->ctx->screencopy_manager) {
+-		return xdpw_wlr_sc_session_init(cast);
+ 	}
+ 	return -1;
+ }

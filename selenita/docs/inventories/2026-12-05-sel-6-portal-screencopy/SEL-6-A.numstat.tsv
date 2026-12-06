@@ -1,0 +1,29 @@
+# SEL-6-A exact change inventory
+
+Base revision	2f9a34e7edef67248ac53971d2149033d8d0b7c5
+Pathspec	docs/version-history.tsv
+Pathspec	selenita/Cargo.lock
+Pathspec	selenita/Cargo.toml
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/docs/evidence/2026-12-05-portal-screencopy.md
+Pathspec	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-A.numstat.tsv
+Pathspec	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md
+Pathspec	selenita/docs/plans/active/README.md
+Pathspec	selenita/packaging/xdg-desktop-portal-wlr/0002-screencast-prefer-wlr-screencopy-for-monitors.patch
+Pathspec	selenita/packaging/xdg-desktop-portal-wlr/README.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	e849f22128534b0448341675388df2714ede89801f7ef1a52d76d2d05e9f7573	docs/version-history.tsv
+1	1	527a6f3deeaa9cc1d10cbc0aca46b4848d20d8ccdb9bbd3c0de2c6c84d3e51b3	selenita/Cargo.lock
+1	1	c119cdb8060cd4259d69340a015fc621d15c506b97b9a78803586cfe484354fa	selenita/Cargo.toml
+4	3	b7670a737f72c41c83710a71aa145e5d5cbf754ef8981c282c2b05fda4d05297	selenita/ROADMAP.md
+20	5	563089f59a8eb2e3dd0be600944fa02d508f6a4795b6868beb7f397d54564bfb	selenita/VALIDATION.md
+28	0	93b86a6b55c3bab4ef851af0e72cf4b26ce4d42651f03043ba0ee6d362776b1d	selenita/docs/evidence/2026-12-05-portal-screencopy.md
+29	0	self	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-A.numstat.tsv
+55	0	0a4b8138fb24566bd95add7c9bab5a0a5f4a5091bffb3f3aaa5af9ed31f707aa	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md
+1	1	ad521db475cc40d59899690d2c230c216f42ab52c679c2ec4830160ce975f6fa	selenita/docs/plans/active/README.md
+57	0	049ea71e81344480cc26d6146e846afd46dfb1189ff480fff077ac1b9e57c346	selenita/packaging/xdg-desktop-portal-wlr/0002-screencast-prefer-wlr-screencopy-for-monitors.patch
+9	0	c46ca40c8f8c2deffadd7c0568a0503fa1ccbf22eb4c6d5f95ec8cbc044c63b9	selenita/packaging/xdg-desktop-portal-wlr/README.md

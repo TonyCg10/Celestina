@@ -78,9 +78,9 @@ SEL-4-A's bar and SEL-4-B's pause).
   and play the file (the pipeline builder's shape, which the subagent could
   not run without the muxer); open Selenita and read the recording card
   (no missing-element line); press «Grabar», choose the output in the
-  portal's dialog, wait 10 s while moving a window, press «Detener»; at
+  portal's dialog, wait 10 s while moving a window, press `"Detener"`; at
   once press «Grabar» again, choose the output, watch the clock start from
-  0:00, wait 5 s and press «Detener» (the two-in-a-row sequence that failed
+  0:00, wait 5 s and press `"Detener"` (the two-in-a-row sequence that failed
   on 2026-10-10); turn «Con sonido del sistema» on and record 10 s with
   nothing playing, then 10 s more while something audible plays; press
   «Abrir en Fluorita» on the last recording, then «Mover a la papelera» on
@@ -209,7 +209,7 @@ SEL-4-A's bar and SEL-4-B's pause).
   more monitors; a text editor open on one of them
 - **Procedure:** with Selenita closed and the focus in the editor on one
   monitor, press `V`; keep typing in the editor for a few seconds; look at
-  the top of that monitor and watch the time; press «Detener» on the bar;
+  the top of that monitor and watch the time; press `"Detener"` on the bar;
   press `V` again on the other monitor, wait 5 s and press «Descartar»;
   look in the videos folder's `Grabaciones`, at Selenita's history and
   for a preview, then run `pgrep -x selenita`; open Selenita, press
@@ -217,8 +217,8 @@ SEL-4-A's bar and SEL-4-B's pause).
   bar with niri's close-window key while the pointer is on it, then press
   `R` in the window to stop; record with `V`, press «Pausar» after about
   5 s, wait 10 s while moving a window, press «Reanudar», record 5 s more,
-  pause again, resume, record 5 s and press «Detener», then play the file
-  in Fluorita; record once more, pause and press «Detener» while paused;
+  pause again, resume, record 5 s and press `"Detener"`, then play the file
+  in Fluorita; record once more, pause and press `"Detener"` while paused;
   record, pause and press «Descartar» while paused; record, pause, run
   `selenita --stop` from a terminal; record, pause and close Selenita's
   main window (from a window launch); record, pause, press «Reanudar» and
@@ -266,5 +266,20 @@ SEL-4-A's bar and SEL-4-B's pause).
   shows the previous chooser's dialog; the pill's corners show no square
   blur behind them (if they do, the rule wants a corner radius: report
   it)
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-SEL-SCREENCOPY — A monitor recording is not cut
+
+- **Status:** pending
+- **Related implementation:** SEL-6-A
+- **Requires:** the portal built with patches 0001 and 0002 installed in
+  `~/.local/libexec` (done on 2026-12-05) and running
+  (`busctl --user list | grep portal.desktop.wlr`)
+- **Procedure:** record a monitor for about 30 s with `V` while moving a
+  window, press `"Detener"` and play the file; record once more from
+  Selenita's window choosing an output in the dialog
+- **Pass condition:** neither recording stops with Selenita's
+  interrupted-recording message; each file plays for its whole length with the motion in it
 - **Result:** not run
 - **Evidence:** none
