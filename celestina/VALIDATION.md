@@ -25,7 +25,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-GLASS — Haze and blur on the Island, a banner and a popup
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-B, CEL-1-F
 - **Requires:** the deployed shell started by hand in the author's niri
   session with blur armed
@@ -38,12 +38,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** each surface shows the Haze material over the
   compositor's blur of the real windows below, with no outline, no lit edge
   and no opaque plate
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-ISLAND — Capsule to page at 165 Hz without jank
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-B (the growth into a page), CEL-1-D (the
   pages and their switching)
 - **Requires:** the deployed shell on DP-1 at 3840x2160@165 Hz, scale 1.5,
@@ -68,12 +68,12 @@ None has been run and none is closed by an agent.
   during a slide continues from where the content is, and Activity grows with
   its rows up to the Island surface's height (560 logical px, less the top
   gap and the page margin) and never lists more than 24 rows
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-REST — Zero frames in rest and memory under budget
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-B
 - **Requires:** the deployed shell with two outputs connected
 - **Procedure:** start the shell by hand with `celestina --metrics`, leave the
@@ -82,8 +82,8 @@ None has been run and none is closed by an agent.
   (`frames=`, `rest_frames=`) and `rss_mib=`
 - **Pass condition:** `rest_frames` is at most one per output per minute (the
   clock's), and `rss_mib` stays under 100
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-POPUP — Popup grab semantics
 
@@ -126,7 +126,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-KEYBOARD — Keyboard-only operation
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-D, CEL-1-E
 - **Requires:** the deployed shell and the author's niri key bindings for the
   Shell1 verbs
@@ -158,12 +158,12 @@ None has been run and none is closed by an agent.
   only after keyboard input, never from the pointer alone; the arrows skip the
   dimmed do-not-disturb row while another program holds the name; Escape
   closes the menu and leaves the page open
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-IME — IME in the launcher's field
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-E
 - **Requires:** the deployed shell and an input method running in the session
 - **Procedure:** type a query with composed characters and a dead key in the
@@ -174,12 +174,12 @@ None has been run and none is closed by an agent.
   one typed, and the ranking follows it; cancelling a composition leaves no
   text behind, the candidate window sits at the caret, and no character is
   lost while typing fast
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-SCALE — Sharp text at scale 1.5 and 1.0
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-1-B
 - **Requires:** the deployed shell on DP-1 (scale 1.5) and HDMI-A-1 (scale 1)
 - **Procedure:** compare the Island's clock in the capsule and the open
@@ -188,8 +188,8 @@ None has been run and none is closed by an agent.
   `~/.config/celestina/appearance.toml` (the shell follows the file live)
 - **Pass condition:** text is sharp on both outputs, with tabular figures in
   the clock and no blurred or doubled glyphs
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-NOCTALIA — Beside Noctalia and without it
 
@@ -246,7 +246,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-BAR-LIVE — The bar beside Noctalia, its blur, its popups, focus and two scales
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-A (the bar surface and the piece table;
   the bar duty it shipped with is gone since CEL-2-M)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -275,12 +275,12 @@ None has been run and none is closed by an agent.
   Blueman are absent from the bar and present on the Tray page; (4) clicks and
   focus behave as ADR 0007 describes on the wider surface, and clicks outside
   reach the windows below; (5) text is sharp on both outputs
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-WALLPAPER — The wallpaper duty beside Noctalia's
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-E (the `wallpaper` duty, off by default,
   one `celestina-wallpaper` surface per output on the Background layer)
 - **Requires:** the author's niri session with the deployed shell; Noctalia
@@ -305,12 +305,12 @@ None has been run and none is closed by an agent.
   at scale 1.5; `next`, `mode`, hotplug and restart behave as described; after
   `celestina wallpaper retry` with Noctalia's wallpaper still on an output, the
   shell draws nothing on that output and names the holder
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-IDLE — The idle chain: screen off, and no suspend without a lock
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-B (the idle worker on `ext-idle-notify`
   and the pure chain)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -333,12 +333,12 @@ None has been run and none is closed by an agent.
   wake on input; the session never suspends and the refusal is logged once
   per idle period; with the duty off the shell does nothing on idle; Noctalia
   and the shell were never both enabled
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-CAFFEINE — Caffeine as a logind inhibitor
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-B (the logind worker and the caffeine
   verbs)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -369,12 +369,12 @@ None has been run and none is closed by an agent.
   the shell stopping; `energy.caffeine` in `shell.json` follows the verb;
   with the duty off the verb does nothing to the system and says so in the
   journal
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-NIGHTLIGHT — Forced night light on the three outputs
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-B (the gamma worker and the night-light
   verbs); CEL-2-B-GAMMA (the sweep paced by the compositor and the
   connection opened again after a loss)
@@ -410,12 +410,12 @@ None has been run and none is closed by an agent.
   (`night light: not applied: ...`), then `night light: applied` must follow
   by itself within the backoff (1 s, doubling to 30 s), with no verb and no
   restart
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-SESSION — Session verbs through logind
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-B (the logind worker and the session
   verbs)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -434,12 +434,12 @@ None has been run and none is closed by an agent.
   machine stays awake; the logind probe answers; log out goes to niri's
   confirmation and not to logind; reboot and power off are never exercised
   by this row
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-SYSMON — The system monitor piece and page
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-K (the `sysmon` piece and the Sistema
   page)
 - **Note:** since CEL-D-021 the bar shows two icons with meters instead of
@@ -459,12 +459,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the numbers agree with the monitor; the colour follows the
   thresholds; the page and its monitor row work; with the piece removed there is
   no sysmon thread and no periodic wakeup
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-WEATHER — The weather piece and the network rule
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-K (the `weather` piece, the Reloj page's
   reading and ADR 0016)
 - **Requires:** the author's niri session with the deployed shell; network
@@ -482,12 +482,12 @@ None has been run and none is closed by an agent.
   request is made
 - **Pass condition:** no request without a valid manual location; with one, a
   correct reading; stale readings are absent; removing the key stops requests
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-CALENDAR — The clock piece and the Reloj page
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-K (the `clock` piece, the Reloj page)
 - **Requires:** the author's niri session with the deployed shell; `"clock"`
   placed in a zone of `bar`
@@ -500,8 +500,8 @@ None has been run and none is closed by an agent.
   the bar still rests at about one frame a minute with `clock` placed
 - **Pass condition:** the date, the grid and the highlight are right; navigation
   works and resets on close; the day change is picked up
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-GLANCE-TABS — Five tabs on the Island page
 
@@ -521,7 +521,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-CLIPBOARD-LIVE — The clipboard history with real applications
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-G (`duties.clipboard`, the bar piece and
   the Island page)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -536,12 +536,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** entries appear and paste back unchanged; the password
   manager's copy never appears; no duplicate after a re-selection; the piece
   and page look like the rest of the shell and work from the keyboard
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-CLIPBOARD-SECRET — The history file and the journal hold no secret
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-G (persistence and logging rules)
 - **Requires:** as above
 - **Procedure:** with the duty on and a few texts copied, run
@@ -550,12 +550,12 @@ None has been run and none is closed by an agent.
   `journalctl --user -b | grep -F` for a distinctive string you copied
 - **Pass condition:** file mode `600`, directory `700`; the file is absent
   with the duty off; the string appears in no journal line
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-CLIPBOARD-IMAGE — A screenshot copy round trip
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-G (PNG entries, thumbnails)
 - **Requires:** as above
 - **Procedure:** copy a screenshot to the clipboard with the screenshot tool,
@@ -563,12 +563,12 @@ None has been run and none is closed by an agent.
   entry again and paste it in an image-aware application
 - **Pass condition:** the thumbnail shows; the pasted image is the original;
   no image bytes are written under `~/.local/state/celestina/`
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-CLIPBOARD-LOOK — The page's tabs, rows line and thumbnails
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-G round B (tab strip, the "N more" line,
   thumbnail alpha)
 - **Requires:** as above; try the text scales Compact, Normal, Large and Larger
@@ -584,12 +584,12 @@ None has been run and none is closed by an agent.
   clipped, never overlapping its neighbour, at Large and Larger; the "N more"
   line is complete and counts right; a transparent thumbnail is acceptable on
   both (it is composited over black, a known limit)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-NETWORK — The network piece and its page beside nm-applet
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-F (the network worker over
   `cuprita-core`'s NetworkManager client, the network piece and the `network`
   page)
@@ -619,12 +619,12 @@ None has been run and none is closed by an agent.
   `nm-applet`; an unsaved or protected network never opens a shell dialog and
   is answered with the `nm-applet` sentence; the shell never asks for or shows
   a password; `Editar…` opens `nm-connection-editor` only
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-BLUETOOTH — The Bluetooth piece and its page beside blueman
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-F (the Bluetooth worker over
   `cuprita-core`'s BlueZ client, the Bluetooth piece and the `bluetooth` page)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -647,12 +647,12 @@ None has been run and none is closed by an agent.
   state in `blueman`; no scan, pairing, trust or removal is ever started by the
   shell; `Editar…` opens `blueman-manager` only; the icons and the device names
   read correctly at the real scale
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-POWER — The battery and power-profile pieces beside UPower and the profile daemon
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-F (the power worker over UPower and
   power-profiles-daemon, the battery and power-profile pieces, the `power`
   page, and the six-tab strip of the Island)
@@ -678,12 +678,12 @@ None has been run and none is closed by an agent.
   the piece converges to the same profile; every tab fits the body without
   overlap at the default scale; the icons are legible; no profile is set that
   the daemon does not list
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-OSD-AUDIO — Volume and microphone OSD beside Noctalia's
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-C (the `osd` duty, the audio worker on
   `pactl subscribe` and `wpctl`, the `celestina-osd` surface)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -708,12 +708,12 @@ None has been run and none is closed by an agent.
   other programs, shows muted state, replaces in place and is destroyed
   after its exit; the verbs move the real volume with the duty on and are
   rejected with it off; the two OSDs were never on at once
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-OSD-BRIGHTNESS — Brightness OSD over DDC, beside Noctalia's
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-C (the brightness worker: sysfs where
   present, DDC through one `ddcutil` thread under a lease)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -770,8 +770,8 @@ None has been run and none is closed by an agent.
   shows an OSD; the OSD shows the read-back value, never 0 for an unread
   monitor; no GPU loss, flicker or freeze; the monitor's own buttons are not
   followed, as documented
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-OSD-PIECES — The volume and brightness pieces and their popup
 
@@ -812,7 +812,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-PHONE — The phone piece beside Noctalia's phone widget
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-J (the `phone` duty, off by default, the
   Magnetita worker on the session bus, the phone piece, the Phone page of the
   Island and the `phone media` verbs)
@@ -845,8 +845,8 @@ None has been run and none is closed by an agent.
   when Magnetita is absent or the duty is off the shell draws no phone piece
   and reports nothing as an error; Noctalia's widget and the shell's piece do
   not fight over the phone
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-BUBBLES — Minimised windows as bubbles, on the author's niri
 
@@ -920,7 +920,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL2-MEDIA — The media duty: the piece, the page, the buttons and the pin
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-D (the `media` duty, off by default, the
   MPRIS client, the media piece and the Medios page)
 - **Requires:** the deployed shell started by hand in the author's niri session,
@@ -941,12 +941,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the piece and the page show the shown player; the three
   buttons, the middle click and the pin act on that player; the pin does not
   survive a restart of the shell; the keys run `playerctl` as before
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-MEDIA-COVER — Cover art: a file shows, an https link shows none
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-D (the cover pipeline, the cover cache of
   eight entries, the bounded decode to 128 by 128)
 - **Requires:** the deployed shell with `duties.media` `"on"` as in
@@ -962,12 +962,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the file cover shows on the page; the `https` cover shows
   none, with the rest of the page working; nothing else is fetched from the
   network
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-PAM — The PAM service, installed by hand
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (`celestina/contrib/pam.d/celestina-lock`,
   `celestina-lock-verify`)
 - **Requires:** root on the author's machine; the repository checkout. No agent
@@ -985,11 +985,13 @@ None has been run and none is closed by an agent.
   the service is missing, and the lock refuses everything with the
   missing-service message
 - **Result:** partial, 2026-10-23: the author installed the service by hand and ran the shell in a nest (own bus, throwaway `XDG_CONFIG_HOME` with `duties.lock` on, the deployed 1.10.0 binaries): a wrong password was refused and the right one accepted through `celestina-lock`, both logged by `pam_unix(celestina-lock:auth)`, with the `faillock` tally empty afterwards. Not run: `pamtester`, and the file removed again (the missing-service notice on the live shell)
+  Deferred by the author on 2026-12-05 (`CEL-I-056`) before it was finished.
 - **Evidence:** [the nest check of 2026-10-23](docs/evidence/2026-10-23-cel-2-h-b.md#the-nest-check-of-2026-10-23-pam-and-live)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-LIVE — The lock on the real session
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (the lock, the covers, the CPU painter,
   the field, the status words, Caps Lock and the fade)
 - **Requires:** the deployed shell started by hand in the author's niri session
@@ -1016,14 +1018,16 @@ None has been run and none is closed by an agent.
   unlocks and nothing else does; the delay and the messages are as written; the
   accented password works; the field is readable; the fade and its recovery work
 - **Result:** partial, 2026-10-23, in a nest with one output and not on the live session: `celestina lock` covered the output and showed the field, a wrong password was refused and the right one unlocked, the lock ended by itself and left no process. Not run: the three real outputs, the field following the pointer, Caps Lock, accented passwords, contrast at scale 1.0 and 1.5, the fade (30 s) and its recovery
+  Deferred by the author on 2026-12-05 (`CEL-I-056`) before it was finished.
 - **Evidence:** [the nest check of 2026-10-23](docs/evidence/2026-10-23-cel-2-h-b.md#the-nest-check-of-2026-10-23-pam-and-live)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 - **Rollback:** switch `duties.lock` off and leave `swaylock` on `Mod+Shift+A`.
   A running lock is not touched by switching the duty off; unlock it with the
   password
 
 ## VAL-CEL2-LOCK-SUSPEND — Suspend only after the lock covers
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (the idle chain's second step, the
   `lock suspend` verb, the logind delay inhibitor)
 - **Requires:** as VAL-CEL2-LOCK-LIVE, plus `duties.idle` set to `"on"`; the
@@ -1040,12 +1044,12 @@ None has been run and none is closed by an agent.
   resume the first thing shown is the lock; the screen-off while locked wakes on
   input. A glimpse of the session on resume is a finding (it is logind's cap on
   delay inhibitors, F24 of the design) and is recorded with its duration
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-HOTPLUG — An output plugged and unplugged while locked
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (one cover per output, the prompt
   moving with the focus)
 - **Requires:** as VAL-CEL2-LOCK-LIVE; a second or third output that can be
@@ -1056,12 +1060,12 @@ None has been run and none is closed by an agent.
   lock covering all outputs and then with only one output left
 - **Pass condition:** at no moment does any part of the session show on any
   output; the prompt is always on an output that exists
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-RECOVERY — Getting back in when the lock does not let you
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (the pid file, the relaunch, the
   recovery path of the README and the design's §8)
 - **Requires:** as VAL-CEL2-LOCK-LIVE; a console login that works on
@@ -1082,12 +1086,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the lock is killed by pid and the session stays locked;
   the relaunch and the `swaylock` takeover both work; you know your root path
   to `faillock --user <name> --reset`
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-NOTICES — The lock's notices and the fade
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (the notices of explicit refusals, the
   missing-PAM-file notice at duty-on, the fade)
 - **Requires:** as VAL-CEL2-LOCK-LIVE, with a notification owner running
@@ -1102,12 +1106,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** a refused `lock suspend` and a missing PAM file at duty-on
   each reach the notification owner once; an idle refusal produces no
   notification; the fade follows the delay
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-COEXIST — Beside Noctalia's lock
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-a (the protocol's single lock, exit 10
   and its bounded retry)
 - **Requires:** Noctalia running with its lock enabled, `duties.lock` `"on"`
@@ -1118,12 +1122,12 @@ None has been run and none is closed by an agent.
   unaffected
 - **Pass condition:** the second locker is refused in both orders and neither
   lock is displaced; a refused `celestina lock suspend` never suspends
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-OVERVIEW — The workspace overview and its preview
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-L (the overview panel, the workspace
   geometry and the one on-demand `wlr-screencopy` preview per opening)
 - **Requires:** the author's niri session with the deployed shell, or a
@@ -1155,12 +1159,12 @@ None has been run and none is closed by an agent.
   the panel opens on and is taken once per opening; blocked windows are black;
   no preview survives a close; a rotated output shows geometry only; the
   panel's own surface never appears in its preview
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-SHORTCUTS — The shortcut sheet beside the author's config
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-L (the shortcut sheet, read from niri's
   `config.kdl` once per opening of the Shortcuts mode)
 - **Requires:** the same niri session or nest as VAL-CEL2-OVERVIEW; the
@@ -1180,12 +1184,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the sheet matches `config.kdl` bind for bind and group
   for group; a change to the file shows on the next opening and not before;
   each close action works; nothing is read from any other file
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-BACKDROP — The dimmed wallpaper under the lock
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-b (the wallpaper thumbnail per output,
   the bundle's pixel blocks, the lock's backdrop worker and the scrim)
 - **Requires:** as VAL-CEL2-LOCK-LIVE, plus `duties.wallpaper` set to `"on"`
@@ -1206,11 +1210,13 @@ None has been run and none is closed by an agent.
   off (coexistence with Noctalia) the backdrop is black, which is the intended
   result there and not a failure, and the prompt is complete in both cases
 - **Result:** partial, 2026-10-23, in a nest with one output (R-10 of the rehearsal, [evidence](docs/evidence/2026-10-23-cel-2-h-b.md)): the dimmed and blurred picture showed under the field with the clock and the date, and the clock redrew at the minute. Not run: the live session, three outputs, hotplug, the brightest real picture, resume from suspend, the unreadable-offset case
+  Deferred by the author on 2026-12-05 (`CEL-I-056`) before it was finished.
 - **Evidence:** [2026-10-23-cel-2-h-b.md](docs/evidence/2026-10-23-cel-2-h-b.md), section R-10
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-LOCK-CLOCK — The lock's clock and date
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-H-b (the realtime minute timer, the
   uncached UTC offset read at each spawn)
 - **Requires:** as VAL-CEL2-LOCK-LIVE; for the offset case, a way to make
@@ -1229,11 +1235,13 @@ None has been run and none is closed by an agent.
   place, when the offset could not be read; a daylight-saving change during
   one lock keeps the offset read at its spawn
 - **Result:** partial, 2026-10-23, in a nest with one output (R-10 of the rehearsal, [evidence](docs/evidence/2026-10-23-cel-2-h-b.md)): the dimmed and blurred picture showed under the field with the clock and the date, and the clock redrew at the minute. Not run: the live session, three outputs, hotplug, the brightest real picture, resume from suspend, the unreadable-offset case
+  Deferred by the author on 2026-12-05 (`CEL-I-056`) before it was finished.
 - **Evidence:** [2026-10-23-cel-2-h-b.md](docs/evidence/2026-10-23-cel-2-h-b.md), section R-10
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL2-POLKIT-LIVE — The polkit agent in the author's session
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-2-I (the `polkit` duty: the agent, the
   prompt card and the helper conversation)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -1336,13 +1344,14 @@ None has been run and none is closed by an agent.
     lock: `celestina-style/icons` has no `lock.svg` yet.
   - **Accessibility.** The toolkit has no AT-SPI; the answer field has no
     accessible tree, and nothing is claimed.
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [2026-10-17-cel-2-i.md](docs/evidence/2026-10-17-cel-2-i.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-004 — Devices and per-application volume in the volume popup
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-004 (the audio graph in the audio worker,
   the collapsible output, input and application sections of the volume popup)
 - **Requires:** the deployed shell started by hand in the author's niri
@@ -1377,13 +1386,14 @@ None has been run and none is closed by an agent.
   input each switch to the chosen device and back, and the mark follows;
   lowering or muting one application leaves the others and the main volume
   alone; no OSD flashes during the steps or on closing the popup
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [2026-11-25-cel-i-004-audio.md](docs/evidence/2026-11-25-cel-i-004-audio.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-006 — The session menu
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-006 (the `session` piece and its menu)
 - **Requires:** the deployed shell started by hand in the author's niri
   session, after the landing of CEL-I-006, with `"session"` added last to
@@ -1411,13 +1421,14 @@ None has been run and none is closed by an agent.
   and Escape go back to the list; confirming the reboot row reboots the
   machine. (After log out niri shows its own confirmation: that is known and
   not a failure.)
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [2026-11-25-cel-i-006-session-menu.md](docs/evidence/2026-11-25-cel-i-006-session-menu.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-003 — The brightness of every monitor
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-003 (the brightness popup's monitor list
   and the DDC worker's round-robin of writes)
 - **Requires:** the deployed shell after the landing of CEL-I-003, started by
@@ -1442,13 +1453,14 @@ None has been run and none is closed by an agent.
   they end level; a monitor without DDC is greyed and inert; no OSD appears
   during the popup or its six-second settle; `ddcutil` never runs twice at
   once
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [2026-11-25-cel-i-003-brightness.md](docs/evidence/2026-11-25-cel-i-003-brightness.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-001 — Icons in the Island's tab row
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-001 (the Island's tab row)
 - **Requires:** the deployed shell after the landing of CEL-D-001
 - **Procedure:** open the Island (`celestina island open clock`). Check that
@@ -1457,13 +1469,14 @@ None has been run and none is closed by an agent.
   page title above matches, and that the open tab is plainly the selected one
 - **Pass condition:** nine icon pills of equal width, none cut or overlapping;
   every icon says its page; the open tab stands out in the accent fill
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-001](docs/evidence/2026-11-25-cel-d-001-tab-icons.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-006 — The speaker button that mutes one application
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-006 (the applications section of the
   volume popup)
 - **Requires:** the deployed shell after the landing of CEL-D-006, the
@@ -1475,13 +1488,14 @@ None has been run and none is closed by an agent.
   and a struck-through speaker while it is muted; muting silences only that
   application and dims its name; the button lines up with the mute switches
   above it
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-006](docs/evidence/2026-11-25-cel-d-006-app-mute-button.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-007 — Brightness rows stay where they are released
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-007 (the brightness popup's monitor rows)
 - **Requires:** the deployed shell after the landing of CEL-I-007 and at
   least two DDC monitors
@@ -1490,13 +1504,14 @@ None has been run and none is closed by an agent.
   release. Watch each row for the next ten seconds
 - **Pass condition:** every row stays at the released value and never jumps
   to an earlier value of the drag; each monitor ends at that value
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-007](docs/evidence/2026-11-25-cel-i-007-brightness-hold.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-008 — The wheel on the popups' sliders
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-008 (the volume and brightness popups)
 - **Requires:** the deployed shell after the landing of CEL-I-008
 - **Procedure:** open the volume popup and turn the wheel one notch at a time
@@ -1507,13 +1522,14 @@ None has been run and none is closed by an agent.
   percent (up raises, down lowers), the sound or the monitor follows, All
   moves every monitor together, and the wheel over the bar's own pieces still
   steps as before
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-008](docs/evidence/2026-11-25-cel-i-008-slider-wheel.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-009 — Brightness gaps after CEL-I-007 and CEL-I-008
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-009 (the brightness popup)
 - **Requires:** the deployed shell after the landing of CEL-I-009; a session
   with one DDC monitor for the first check (or one output's monitor alone),
@@ -1523,13 +1539,14 @@ None has been run and none is closed by an agent.
   then turn the wheel one notch up over All
 - **Pass condition:** (1) the slider stays where it was released; (2) both
   monitors end at 100 %
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-009](docs/evidence/2026-11-25-cel-i-009-brightness-gaps.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-010 — Removing notifications and clearing the list
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-010 (the Notifications page: a close
   button on every row, the clear-all bar, the history marked read when the page
   is seen)
@@ -1545,9 +1562,10 @@ None has been run and none is closed by an agent.
   shows its hover plate and its focus ring; (4) every row and the banner go and
   the window narrows to its smallest width on a short spring, showing "Sin
   notificaciones"; (5) the row goes without sliding
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-010](docs/evidence/2026-11-26-cel-i-010-notifications.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-002 — The volume menu grows out of the bar's end capsule
 
@@ -1577,7 +1595,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-003 — Every piece's menu grows out of its capsule
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-003 (the brightness, session and page
   menus of the bar's pieces as capsule sheets, the level and session
   `xdg_popup` paths removed;
@@ -1605,13 +1623,14 @@ None has been run and none is closed by an agent.
   menu closes; a press on another capsule closes
   the open sheet, then opens that capsule's sheet; tray item menus and the
   Island's own menu still open as popups
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-003](docs/evidence/2026-11-25-cel-d-003-menus-as-sheets.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-004 — One centre capsule with time, date and weather
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-004 (the Island capsule shows the time,
   the date and the weather; a click on it opens the clock page; the clock
   and weather pieces leave the default centre;
@@ -1626,13 +1645,14 @@ None has been run and none is closed by an agent.
   shell. Read the centre capsule. Press the capsule once
 - **Pass condition:** the centre reads `HH:MM`, the date and the weather (an
   icon and the temperature); a click opens the calendar (the clock page)
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-004](docs/evidence/2026-11-25-cel-d-004-centre-capsule.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-005 — The workspaces list
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-005 (a press on the workspaces piece
   opens a list sheet with one row per workspace of the output, its windows'
   icons and the current one marked; a click focuses a workspace and closes
@@ -1655,13 +1675,14 @@ None has been run and none is closed by an agent.
   on a row focuses that workspace and closes the list; the wheel moves the active
   workspace one step per notch, clamped at the first and last, with the list
   open or closed, and never closes the list
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-005](docs/evidence/2026-11-25-cel-d-005-workspaces-list.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-007 — The open piece keeps one pill and the others stay at full opacity
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-007 (with a capsule sheet open, the other
   pieces of its row are painted at their normal opacity, not dimmed; the open
   piece shows only the sliding indicator pill and never its own hover or
@@ -1678,9 +1699,10 @@ None has been run and none is closed by an agent.
   switching to a hovered piece shows one pill travelling, never a fixed hover
   pill under it as well; hovering the open piece adds nothing; after the
   close the piece under the pointer shows its hover again
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-007](docs/evidence/2026-11-26-cel-d-007-focus-tweaks.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-008 — The capsule keeps its row and the open piece becomes the menu's subtitle
 
@@ -1721,7 +1743,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-009 — Each capsule menu is its own window, lined up with its capsule
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-009 (a capsule's menu is a window of its
   own under the bar, sized to its content and lined up with the capsule's
   outer edge: the right edge for the end capsule, the left edge for the start
@@ -1746,13 +1768,14 @@ None has been run and none is closed by an agent.
   rows), grows out of the open piece's pill on the spring and folds back into
   the piece's slot on close; during a switch exactly two windows show for
   about 150 ms (the old one folding, the new one growing) and one afterwards
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-009](docs/evidence/2026-11-26-cel-d-009-menu-windows.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-011 — Tray icons resolve and tray menus open
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-011 (the tray's icons and menus: the
   item's own icon directory, a fallback glyph, `ContextMenu` for an item
   with no dbusmenu or a failed layout, `ItemIsMenu` on the left click, a menu
@@ -1774,13 +1797,14 @@ None has been run and none is closed by an agent.
   menu beside it (see `VAL-CEL-D-016`). (5) a theme
   installed after the shell started is not seen until the shell restarts: that
   is the known limit (the `freedesktop-icons` cache), not a failure
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-011](docs/evidence/2026-11-26-cel-i-011-tray-fixes.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-017 — The launcher scrolls
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-017 (the launcher lists every answer;
   the wheel scrolls the list; a keyboard move keeps the selected row in view;
   a thin bar shows while it moves)
@@ -1791,13 +1815,14 @@ None has been run and none is closed by an agent.
   applications and a thin bar shows at its right edge, then fades; the
   selected row and its focus ring stay inside the card while Down repeats;
   typing brings the list back to its top
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-017](docs/evidence/2026-11-27-cel-i-017-scrolling.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-016 — The launcher's calculator
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-016 (a typed expression shows its result
   as the launcher's first row; Enter copies it as shown, marks it copied and
   closes the launcher 350 ms later)
@@ -1808,13 +1833,14 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the first row reads `= 49` and Enter shows the copied
   mark before the launcher closes; the paste is `49`; `sqrt(2)/2` shows
   `0,707106781187`; `2+` shows no calculator row
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-016](docs/evidence/2026-11-27-cel-i-016-calculator.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-015 — The launcher's search
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-015 (the launcher reads the Spanish
   names and keywords of the desktop files, matches words in any order, one
   typo and Spanish category words, and orders the list by how often and how
@@ -1829,9 +1855,10 @@ None has been run and none is closed by an agent.
   Floorp, LibreWolf); the typo still finds the application; the reversed
   words find it; the application opened most moves to the top of the empty
   list
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-015](docs/evidence/2026-11-27-cel-i-015-search.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-014 — The launcher's quick clear
 
@@ -1852,7 +1879,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-I-013 — The chevron's plate and its window's place
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-013 (the chevron's glyph sits and turns
   in the middle of its 32 px plate; the hidden-apps window opens centred
   under the chevron, 8 px under the bar, 16 px from the screen's sides)
@@ -1865,13 +1892,14 @@ None has been run and none is closed by an agent.
   plate, which matches a tray icon's; it turns about its own centre; the
   window opens under the chevron, centred on it, and stays 16 px inside the
   screen
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-013](docs/evidence/2026-11-27-cel-i-013-chevron-fixes.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-012 — The collapsible tray
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-012 (a chevron at the tray's left end opens
   a 240 px window of the hidden apps (280 px since
   CEL-D-016), lined up with the right capsule's right
@@ -1907,9 +1935,10 @@ None has been run and none is closed by an agent.
   first. (7) the window lives on the pressed output, and the other bar follows
   the new list. (8) the last show closes the window and folds the chevron out.
   (9) with reduced motion the glyph flips and nothing springs
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-012](docs/evidence/2026-11-26-cel-i-012-collapsible-tray.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-010 — A menu window blurs out towards its piece and the piece crossfades
 
@@ -1946,7 +1975,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-011 — Notifications and the level display come out of the Island
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-011 (a notification is the Island growing
   into a notice; older live ones wait as sheets under it and fan out under the
   pointer; right click or wheel up closes a notice, middle click closes all;
@@ -1984,13 +2013,14 @@ None has been run and none is closed by an agent.
   the notice follows the focused monitor only; it shows over a fullscreen
   window; with reduced motion nothing blurs or moves and the faces still fade;
   at rest nothing moves and no frame is drawn
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-011](docs/evidence/2026-11-26-cel-d-011-island-notices.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-018 — A held key repeats
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-018 (a held key repeats at the
   compositor's delay and rate in text fields, sliders, the launcher's rows
   and the menus' Up and Down; keys that act on their press act once; polkit's
@@ -2007,13 +2037,14 @@ None has been run and none is closed by an agent.
   walking and wraps at the ends. (3) the slider keeps stepping. (4) the focus
   keeps moving down the entries. (5) Return launches the application once; Escape closes one
   level only; the overview switches once
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-018](docs/evidence/2026-11-27-cel-i-018-key-repeat.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-012 — The launcher's tabs and grid
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-012 (the launcher opens on Recents,
   offers All and a tab per group of applications, and shows any tab or
   search as a list or a six-column grid whose choice it remembers)
@@ -2031,13 +2062,14 @@ None has been run and none is closed by an agent.
   shows, the arrows move the selection by a cell and by a line, and with text
   Left moves the caret; (5) it reopens on Recents in the grid; (6) it is back
   to the list, and the card never changes size
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-012](docs/evidence/2026-11-27-cel-d-012-tabs-grid.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-014 — The open piece stays in its slot
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-014 (the open piece stays in its slot with
   the grey pill and its content at 80 %; the pill slides on a switch and fades
   on the close; no hover fill on the open piece; its gestures are its own; the
@@ -2055,13 +2087,14 @@ None has been run and none is closed by an agent.
   on the open piece closes the menu; the pill fades and the piece is at full
   opacity once the window has gone; with reduced motion everything changes at
   once; at rest nothing moves
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-014](docs/evidence/2026-11-27-cel-d-014-piece-in-slot.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-015 — A menu switch is one window that travels
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-015 (a switch between two menus of one
   capsule is one window that travels to the new menu's shape in 300 ms while
   the old content blurs out and the new one sharpens in; the pill slides to the
@@ -2085,13 +2118,14 @@ None has been run and none is closed by an agent.
   had, with no second window; a quick back and forth ends with the last menu
   alone; with reduced motion the window takes the new menu's size and
   content at once and nothing fades; at rest nothing moves
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-015](docs/evidence/2026-11-27-cel-d-015-travelling-switch.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-013 — A menu opens and closes as a drop
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-013 (a menu window swells out of its piece
   as a round drop that hangs from the capsule on a thinning thread; the thread
   breaks, the drop falls a little, rounds off and opens into the window in 460
@@ -2129,13 +2163,14 @@ None has been run and none is closed by an agent.
   while the first one closes, each with its own drop; with reduced motion
   there is no drop and no neck and the window and its content fade together;
   the result is the same on every monitor; at rest nothing moves
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-013](docs/evidence/2026-11-27-cel-d-013-drop.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-017 — A menu opens next to its piece
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-017 (a menu window opens next to its piece
   instead of on its capsule's outer edge: an end capsule's window starts 16 px
   before the piece and moves inward only as far as it must to stay inside the
@@ -2157,13 +2192,14 @@ None has been run and none is closed by an agent.
   short of the capsule's right edge; the last end piece's menu sits where it
   did (on the capsule's right edge); an open window keeps its x while a text
   in the bar changes width (a CPU or battery digit), and at rest nothing moves
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-017](docs/evidence/2026-11-27-cel-d-017-menu-from-icon.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-018 — The wallpaper is brightest behind the bar
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-018 (the wallpaper surface draws a spotlight
   after the picture: one black fill from 52 px to the bottom of the picture,
   clear at 52 px and growing to 30 % by 200 px, then 30 % to the bottom; the lock screen's
@@ -2175,13 +2211,14 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the wallpaper is at full brightness behind the bar and
   visibly dimmer below it; no line where the dimming ends (about 200 px from
   the top), also on an output at a fractional scale such as 1.33; the lock screen's picture is unchanged
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-018](docs/evidence/2026-11-28-cel-d-018-wallpaper-spotlight.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-016 — An app's menu is a window or a card
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-016 (a tray icon's menu on the bar opens as
   a capsule menu window next to its icon, 300 px wide, with the drop of
   `VAL-CEL-D-013`; in the hidden-apps window (now 280 px) an app's menu is a
@@ -2229,9 +2266,10 @@ None has been run and none is closed by an agent.
   as it reaches them, and it all comes back when it folds; on the last row of
   a full page the app's own menu opens instead of a card. (9) with reduced
   motion there is no drop, no slide, and the card appears and goes at once
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-016](docs/evidence/2026-11-27-cel-d-016-app-menus.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-019 — Minimized windows live in the corner
 
@@ -2315,7 +2353,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-031 — Minimized windows live on the shelf
 
-- **Status:** pending
+- **Status:** deferred
 - **Pass condition:** each numbered step below holds as written.
 - **Related implementation:** CEL-D-031 (a `celestina-shelf` surface on the
   left edge of every output shows the minimized windows as still pictures in
@@ -2365,13 +2403,14 @@ None has been run and none is closed by an agent.
       workspaces list unfolded included) nothing of that output's shelf shows
       or takes a click; it returns when the menu closes; other outputs keep
       theirs.
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none yet; the unit's nest captures are in
   [the evidence record](docs/evidence/2026-11-30-cel-d-031-window-shelf.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-019 — A held Backspace deletes like any text box
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-019 (a held Backspace in the launcher
   deletes one character on the press and one on each key repeat; the sweep of
   CEL-I-014 is gone)
@@ -2385,13 +2424,14 @@ None has been run and none is closed by an agent.
   delay, one per repeat at the other application's pace; no blue band appears;
   letting go stops at once; the empty field keeps the launcher open;
   Ctrl+Backspace, the clear button and the selector work as before
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-I-019](docs/evidence/2026-11-28-cel-i-019-plain-backspace.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-020 — Every pixel of a capsule answers
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-020 (each bar piece answers over the
   capsule's whole height and half of the gap on each side, the end pieces over
   the end padding too; the hover and open pill is 32 px tall; the session piece
@@ -2416,13 +2456,14 @@ None has been run and none is closed by an agent.
   and, with the pill showing, stick out a little above it, which the author
   accepts or asks to change. A pill under a resting pointer may stay on the old
   piece until the pointer moves, if the pieces move under it
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-020](docs/evidence/2026-11-28-cel-d-020-hit-cells.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-021 — The system load meters and the Wi-Fi icon
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-021 (the system load piece draws the CPU
   and memory icons, each with a vertical meter in the colour of its own value,
   instead of text; a connected Wi-Fi's piece draws the `wifi` icon instead of
@@ -2446,13 +2487,14 @@ None has been run and none is closed by an agent.
   rows keep their signal bars; the 4 px meters read sharp on each monitor's
   scale; both pieces are as easy to hit as their neighbours; dots, pills and
   handles read round and even, not thinner than wanted
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-021](docs/evidence/2026-11-28-cel-d-021-meters-wifi.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-024 — The capsule keeps its size under its menu
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-024 (the glass of a capsule with a menu,
   of the drop and of the menu window is painted with its edge on the geometry,
   as the bar's own capsules are)
@@ -2466,13 +2508,14 @@ None has been run and none is closed by an agent.
   closes; the drop shows no points, gaps or dark seam; the window, now half a
   device px slimmer at its edge than before (one when it fades on its own, as
   with reduced motion), reads sharp
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-024](docs/evidence/2026-11-29-cel-d-024-capsule-growth.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-022 — A right click on the workspaces piece shows its windows
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-022 (a right click on the workspaces piece
   opens a menu window with this output's windows as icon and title tiles, one
   row per workspace; a click on a tile focuses its window)
@@ -2501,11 +2544,12 @@ None has been run and none is closed by an agent.
   resting acts on the windows there are at that moment; a tall one scrolls; the
   keyboard reaches a tile; the menu of the output without the focus outlines no
   window
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-022](docs/evidence/2026-11-28-cel-d-022-mission-control.md), which
   lists the defects open at its landing: a moved window's tile stays lit until
   the next pointer event, and the keyboard focus ring crosses a tile's caption
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 - **Note:** since `CEL-D-025` the keyboard focus ring goes around the whole
   tile ([evidence](docs/evidence/2026-11-29-cel-d-025-tile-focus-ring.md)). In
   step 7, check that it cuts neither the picture nor the caption. Since
@@ -2515,7 +2559,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-023 — The tiles of the mini mission control show their window
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-023 (each tile of the mini mission control
   shows a still picture of its window, taken once per opening from niri's
   per-window capture; a tile without a picture keeps its icon)
@@ -2539,7 +2583,7 @@ None has been run and none is closed by an agent.
   window gives its last frame or keeps the icon and the menu stays usable; the
   lock hides the pictures at once and leaves none after the unlock; a blocked
   window keeps its icon
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-023](docs/evidence/2026-11-29-cel-d-023-window-thumbnails.md). The
   nest showed stand-in colour windows on one output at scales 1.5 and 1.0 and
@@ -2547,10 +2591,11 @@ None has been run and none is closed by an agent.
   outputs, a frozen window, a lock with the menu open, Chromium or Electron,
   translucent or fullscreen windows, the opening's time cost, or the approved
   preview side by side
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-028 — The hidden-apps window blurs by distance and scrolls first
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-028 (with an app's menu open as a card, the
   nearest row stays almost sharp and each further one blurs and fades more; in
   the hidden-apps window the card takes up to the window's height less its row,
@@ -2576,14 +2621,15 @@ None has been run and none is closed by an agent.
   and goes away; the keyboard keeps the focused entry in view; with
   no card the wheel over a row reaches that app; the Tray page card blurs by
   distance and scrolls as before
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-028](docs/evidence/2026-11-29-cel-d-028-tray-blur-wheel.md). It
   replaces the three blur levels of step 5 of `VAL-CEL-D-016`
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-029 — The hidden-apps window draws a card's fold at once
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-029 (a second right click, or the Menu key,
   on the row whose card is open folds the card without waiting for the pointer
   to move)
@@ -2594,13 +2640,14 @@ None has been run and none is closed by an agent.
   press the Menu key and press it again
 - **Pass condition:** each second press folds the card on screen while the
   pointer and the keyboard stay still
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-029](docs/evidence/2026-11-29-cel-d-029-tray-fold-repaint.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-027 — A workspace unfolds in the workspaces list
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-027 (a right click, or the Menu key or
   Shift+F10, on a row of the workspaces list widens the list from 240 to 780
   px and unfolds that row into a 330 px card with its windows' pictures, laid
@@ -2624,13 +2671,14 @@ None has been run and none is closed by an agent.
   when its last window goes; the list grows up to 70 % of the screen and keeps
   the open row in view; the bar never jumps and windows never move when the
   list grows or shrinks
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-027](docs/evidence/2026-11-29-cel-d-027-workspace-unfold.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-032 — Tray menus use the screen's height
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-032 (a tray app's menu and the hidden-apps
   window are as tall as their content, up to 8 px from the bottom of the
   output, and scroll only past that)
@@ -2648,13 +2696,14 @@ None has been run and none is closed by an agent.
   windows under that point take clicks again; nothing is cut half way down the
   screen while one menu leaves and the other arrives; the other menus look as
   before
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-032](docs/evidence/2026-11-30-cel-d-032-tall-tray-menus.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-034 — The chevron shows the app that arrived
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-034 (when an app listed in
   `bar.tray_hidden` registers its icon, the tray's chevron shows that icon for
   2.8 s and goes back; no mark stays)
@@ -2666,9 +2715,10 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the chevron turns into the app's icon and back, no other
   piece moves and nothing stays marked; two apps show one after the other; with
   the window open nothing peeks; a restart of the shell peeks nothing
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-034](docs/evidence/2026-11-30-cel-d-034-chevron-peek.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-033 — The keymap dot
 
@@ -2705,7 +2755,7 @@ None has been run and none is closed by an agent.
 
 ## VAL-CEL-D-037 — The keymap capsule
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-037 (the dot of an active binding mode is a
   small glass capsule holding a blue pill)
 - **Requires:** the deployed shell after the landing of CEL-D-037 and a restart
@@ -2715,13 +2765,14 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the capsule reads as a piece of the bar, with no ring and
   no glow; its glass has no box around it as it appears or leaves; it grows into
   the card and back without a jump
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-037](docs/evidence/2026-11-30-cel-d-037-keymap-capsule.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-035 — The media capsule
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-035 (the media piece is a capsule after the
   start capsule, with waves and a running title)
 - **Requires:** the deployed shell after the landing of CEL-D-035 and a restart,
@@ -2737,13 +2788,14 @@ None has been run and none is closed by an agent.
   capsules move and returns to its start in pause; the clicks do what they say;
   with no player there is no capsule; the machine does not run warmer or louder
   while music plays
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated and nested evidence is
   [CEL-D-035](docs/evidence/2026-11-30-cel-d-035-now-bar.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-036 — The media menu card
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-036 (the media menu is a card that the
   cover fills, with waves as its progress)
 - **Requires:** the deployed shell after the landing of CEL-D-036 and a restart,
@@ -2766,13 +2818,14 @@ None has been run and none is closed by an agent.
   the same card with rounded corners and its cover well framed; nothing moves
   with reduced motion; the machine does not run warmer or louder while music
   plays
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-D-036](docs/evidence/2026-11-30-cel-d-036-now-bar-menu.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-022 — The weather's states and the three-day forecast
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-022 (the Reloj page says when no place is
   set or the place has no fresh reading, shows the next three days, and a clear
   night has the moon)
@@ -2788,13 +2841,14 @@ None has been run and none is closed by an agent.
   their highest and lowest temperature; (3) the days and figures are right;
   (4) the page says the place has no recent reading and the capsule shows no
   weather
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-022](docs/evidence/2026-12-01-cel-i-022-weather-forecast.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-032 — The capture menu
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-032 (the capture piece and its menu)
 - **Requires:** the deployed shell after the landing of CEL-I-032 and of
   STYLE-ICONS-4, `"screenshot"` before `"session"` in `bar.end` of
@@ -2813,13 +2867,14 @@ None has been run and none is closed by an agent.
   moment Selenita's recording bar shows until it goes, and the menu then has
   the stop row alone in its group; nothing happens, and the shell goes on,
   when a tool is missing
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-032](docs/evidence/2026-12-01-cel-i-032-capture-menu.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-023 — The weather's place, picked on the Island
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-023 (the Reloj page's `Elegir lugar` and
   `Cambiar` buttons, the place picker and ADR 0016's second amendment)
 - **Requires:** the deployed shell after the landing of CEL-I-023 and a
@@ -2835,13 +2890,14 @@ None has been run and none is closed by an agent.
   `shell.json` and the weather shows without a restart; no name says so, no
   network says so; Escape and the back button return to the calendar, and
   `Quitar lugar` removes the key and the weather
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-023](docs/evidence/2026-12-01-cel-i-023-weather-place-picker.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-029 — The launcher's search modes
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-029 (the default search answers open
   windows and the switches by name; a command enters a search mode; the web
   and clipboard modes)
@@ -2871,13 +2927,14 @@ None has been run and none is closed by an agent.
   never enters a mode; in the grid the window and switch rows sit above the
   cells; typing an application's name does not feel noisier or slower than
   before
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-029](docs/evidence/2026-12-01-cel-i-029-launcher-modes.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-031 — The launcher's files and emoji modes
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-031 (the files mode asks the file search
   worker and opens the chosen file; the emoji mode lists the table and copies
   the chosen emoji; a turning loader shows while a file search is pending)
@@ -2906,13 +2963,14 @@ None has been run and none is closed by an agent.
   lists the table at once, an emoji row shows the glyph, its name and the word
   to copy, Enter copies it, the row says copied and the launcher closes, and
   the emoji pastes; a query survives a change of mode
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-031](docs/evidence/2026-12-01-cel-i-031-files-and-emoji-modes.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-034 — A new application reaches the launcher at once
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-034 (the desktop index watches the
   application directories)
 - **Requires:** the deployed shell after the landing of CEL-I-034 and a restart
@@ -2923,13 +2981,14 @@ None has been run and none is closed by an agent.
   and the removed one is gone.
 - **Pass condition:** both steps show the change within about ten seconds,
   without restarting the shell.
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-034](docs/evidence/2026-12-02-cel-i-034-desktop-index-watch.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-020-LIVE — The greeter at a real login
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-020 (the greeter, `celestina-greeter` under
   greetd on VT 1; README, "The greeter")
 - **Requires:** the greeter installed and greetd switched to it with the
@@ -2945,13 +3004,14 @@ None has been run and none is closed by an agent.
   the wrong password shows the refused line and clears the field; the right
   one starts the niri session; suspend, reboot and power off act (the last two
   after the second press); no crash loop
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-020](docs/evidence/2026-12-01-cel-i-020-greeter.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-020-KEYMAP — The layout at the greeter is the session's
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-020 (the greeter's niri reads the system
   keymap)
 - **Requires:** as VAL-CEL-I-020-LIVE
@@ -2963,12 +3023,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the same keys give the same characters at the TTY and at
   the greeter, and the password is accepted; otherwise the system keymap is
   not the session's and the row fails
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-020-ROLLBACK — The Noctalia line restores the old greeter
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-020 (README, "If the greeter does not let
   you in"; `install.sh` step 7)
 - **Requires:** as VAL-CEL-I-020-LIVE
@@ -2977,12 +3037,12 @@ None has been run and none is closed by an agent.
   comment the Celestina line, and `sudo systemctl restart greetd`
 - **Pass condition:** the Noctalia greeter shows on VT 1 and you can log in
   with it; switching back to the Celestina line works the same way
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-021 — The greeter shows the wallpaper behind its card
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-021 (the shell's export,
   `src/wallpaper/greeter_backdrop.rs`; README, "The greeter")
 - **Requires:** the greeter installed as in VAL-CEL-I-020-LIVE, with the
@@ -2999,13 +3059,14 @@ None has been run and none is closed by an agent.
   behind the card; with the directory gone the shell logs one info line about
   the missing directory, writes nothing, and the greeter shows the dark
   gradient
-- **Result:** not run
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is
   [CEL-I-021](docs/evidence/2026-12-02-cel-i-021-greeter-backdrop.md)
+  Deferral: [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-025 — The network assembly on the real session
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-025 (the network assembly: join, forget,
   hidden networks, VPN, captive portal, airplane mode and the piece's plane
   and globe glyphs)
@@ -3028,12 +3089,12 @@ None has been run and none is closed by an agent.
   its button opens the login page in the browser and the piece shows the
   globe; airplane mode turns Wi-Fi and Bluetooth off and the piece shows the
   plane, and turning it off restores both; no network task needs `nm-applet`
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-027 — The Bluetooth assembly on the real session
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-027 (the Bluetooth assembly: device cards,
   pairing steps, the shell's pairing agent and the removal of the `Editar…`
   row from the Bluetooth page)
@@ -3057,12 +3118,12 @@ None has been run and none is closed by an agent.
   itself on its step; leaving a step with Escape makes the device show the
   pairing as refused and leaves no failure note on its row; no Bluetooth task
   needs `blueman`
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-037 — The tray comes back after the bus drops it, and long labels read whole
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-037 (the tray host connects again when
   the session bus drops its connection)
 - **Requires:** the deployed shell after the landing of CEL-I-037 and a
@@ -3079,12 +3140,12 @@ None has been run and none is closed by an agent.
   menus open again without restarting the shell; a long entry makes the menu
   wider, and one still too long scrolls sideways until it has been read
   whole
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-040 — Password fields show one dot per typed character
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-040 (the polkit prompt, the greeter and
   the Island's Wi-Fi password fields, the hidden network's included, draw one
   dot per character)
@@ -3099,12 +3160,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** each key adds one dot and Backspace takes one away, as
   on the lock screen; past twenty characters the row stops
   growing; no typed letter is ever shown
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-038 — The network page's advanced settings open Cuprita
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-038 (the advanced settings row starts
   Cuprita instead of `nm-connection-editor`)
 - **Requires:** the deployed shell after the landing of CEL-I-038 and a
@@ -3115,12 +3176,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** (1) Cuprita opens on its Red section and no other
   settings program opens. (2) The running Cuprita window comes forward; no
   second window opens
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-039 — The Island opens while a capsule's menu closes
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-039 (the Island no longer waits for a
   capsule's menu to close)
 - **Requires:** the deployed shell after the landing of CEL-D-039 and a
@@ -3131,12 +3192,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** the Island starts to grow on the click itself while
   the menu drops back to its capsule; nothing waits, and the two never
   leave a stray piece on screen
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-038 — Notches stand for a hidden shelf
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-038 (the concave scale of a hidden
   window shelf becomes notches on the left edge)
 - **Requires:** the deployed shell after the landing of CEL-D-038 and a
@@ -3150,12 +3211,12 @@ None has been run and none is closed by an agent.
   notches widen as the pointer comes near and the shelf peeks when it
   reaches them. (3) The shelf hides and the notches come back. (4) No more
   than five notches
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-039 — Window pictures are there when a menu opens
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-039 (the last picture of each window is
   kept and shown at once; ADR 0030)
 - **Requires:** the deployed shell after the landing of CEL-I-039 and a
@@ -3168,12 +3229,12 @@ None has been run and none is closed by an agent.
   frame, with no icon first, and change to current ones a moment later. (4)
   the closed window is gone. (5) the first opening after the unlock shows
   icons first, as on the first opening after a start
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-042 — The greeter fades in together and out to black
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-042 (the greeter stays black until every
   output has shown a frame, then fades in on all of them at once; a login
   fades the card, then the screen, before the session starts)
@@ -3190,12 +3251,12 @@ None has been run and none is closed by an agent.
   black, and only then does the session start; nothing of the greeter shows
   again before the session. (3) Both changes are cuts, and the wait for the
   three monitors stays
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-041 — The lock's prompt rises and fades in
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-041 (the first time the lock shows its
   prompt it rises 6 px and fades in over 350 ms; the black cover, the fade to
   black when idle and the unlock stay cuts)
@@ -3214,12 +3275,12 @@ None has been run and none is closed by an agent.
   rise. (3) Nothing animates in the lock itself: the session opens at once
   and the compositor's fade carries the exit. (4) The prompt shows at once,
   with no wait and no rise. The other monitors show only their backdrop
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-D-040 — The screen fades to black before sleep, power off and log out
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-D-040 (the shell asks Melibea's veil
   before a sleep, a power off, a reboot and a log out, and tells it when
   the bar is up)
@@ -3236,12 +3297,12 @@ None has been run and none is closed by an agent.
   the machine powers off, with no frame of the desktop after the black.
   (4) the desktop appears with the bar already on every output, with no
   bar popping in afterwards
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-041 — The greeter takes the keyboard at once, NumLock on
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-041 (`focus-at-startup` on the greeter's
   output, NumLock in the greeter's profile, niri's output to the journal,
   the greetd drop-in after plymouth)
@@ -3257,12 +3318,12 @@ None has been run and none is closed by an agent.
   the monitor with the card. (2) the dots appear as you type, with no click
   first, keypad digits included, and the session starts. (3) the lock takes
   the keypad's digits. (4) the log is there and VT 1 showed no text
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-048 — Solaar in the tray costs no processor
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-048 (a repeated tray registration is not
   announced again)
 - **Requires:** the shell restarted on the landed build, Solaar running with
@@ -3271,12 +3332,12 @@ None has been run and none is closed by an agent.
   Solaar's tray icon
 - **Pass condition:** (1) `solaar`, `celestina` and `dbus-broker` each stay
   under 5 % of a core at rest. (2) the icon is in the tray and its menu opens
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-046 — The applications of the last session come back on their workspaces
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-046 (the shell keeps a snapshot of the
   session's windows and restores them at the first start in a session)
 - **Requires:** the deployed shell after the landing of CEL-I-046 and a new
@@ -3292,12 +3353,12 @@ None has been run and none is closed by an agent.
   twice; Firefox opens its own windows and they land one by one. (3)
   nothing starts again. (4) nothing starts and no `session.json` change is
   written
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-047 — The keyring asks with the shell's card
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-047 (the shell serves gcr's prompter protocol)
 - **Requires:** the deployed shell after the landing of CEL-I-047, `"keyring": "on"` under
   `duties` in `shell.json` (read live), `seahorse` for steps 3 and 4
@@ -3314,12 +3375,12 @@ None has been run and none is closed by an agent.
   red mismatch line and Create off while they differ; the keyring is created. (4) the card goes
   away under the lock and comes back after unlocking, empty; the keyring unlocks. (5) GTK's
   `gcr-prompter` dialog appears, as before
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-042 — The shell's own notices: danger button, spinner, update in place
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-042 (shell notices with a producer and a
   slot, a danger action, a busy spinner, their action, close and expiry
   reported to the loop)
@@ -3332,12 +3393,12 @@ None has been run and none is closed by an agent.
   button is red; pressing it turns the notice into a spinner that turns while
   the work runs, in the same place. (3) the notice changes in place to its
   result and stays until dismissed
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-043 — Pending updates in the session menu
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-043 (a bounded worker counts repository
   and AUR updates; the session piece's dot, the menu's row, the 420 px list
   and the button that opens the terminal)
@@ -3353,12 +3414,12 @@ None has been run and none is closed by an agent.
   and no AUR `-git` packages. (4) a kitty window runs `paru`. (5) the dot and the
   row go away within about 20 s of the pacman run ending. (6) the
   error panel says the check failed offline, and the old list stays
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-044 — A USB stick is mounted, announced and ejected from the shell
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-044 (UDisks2 worker, the `storage` piece
   and sheet, the notices with `"Abrir"` and `"Expulsar"`)
 - **Requires:** the deployed shell after the landing of CEL-I-044, a new
@@ -3379,12 +3440,12 @@ None has been run and none is closed by an agent.
   (6) `"Formato no reconocido"`. (7) no `storage` piece. (8) nothing while
   locked; after the unlock the stick mounts and its notice shows. (9) nothing
   is mounted or announced
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-045 — An unresponsive window is announced and can be forced closed
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-045 (the niri provider keeps each
   window's pid and Melibea's `is_unresponsive` flag; a persistent notice
   with wait and force close; force close through a pidfd after the guards)
@@ -3400,24 +3461,24 @@ None has been run and none is closed by an agent.
   after the second stop. (3) the spinner shows and the window closes within
   about 4 s (a stopped process ignores `SIGTERM` until `SIGKILL`). (4) the
   notice goes away by itself
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-049 — The updates button is whole
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-049 (the updates list leaves room for
   the footer)
 - **Requires:** the shell restarted on the landed build, pending updates
 - **Procedure:** open the session menu, then its updates row
 - **Pass condition:** the "Actualizar en terminal" button is whole, with its
   margin under it, and the list scrolls above it
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-050 — The card's edge is smooth and its ring follows the press
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-050 (the card's blur inside its curve,
   the ring scaled with its field)
 - **Requires:** the shell restarted on the landed build
@@ -3426,12 +3487,12 @@ None has been run and none is closed by an agent.
   `seahorse` so the shell asks for it; click and hold on the password field
 - **Pass condition:** the card's rounded corners show no steps against the
   dim; while the field shrinks under the press, the ring shrinks with it
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-051 — The fstab disks are in the storage piece
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-051 (USB disks with an `fstab` entry
   count, the shell never mounts them)
 - **Requires:** the shell restarted on the landed build, the Samsung T7 and
@@ -3441,12 +3502,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** both disks are listed with their free space; the
   eject asks for the password, then the row goes and the notice says it can
   be unplugged; plugged in again, the system mounts it and it is listed again
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-052 — A recording leaves the shell's niri link alone
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-052 (casts of a kind niri-ipc cannot
   read, bounded power calls, polkit told of the lock)
 - **Requires:** the shell restarted on the landed build, Selenita and the
@@ -3457,12 +3518,12 @@ None has been run and none is closed by an agent.
 - **Pass condition:** no "niri connection lost" line from the recording and
   the bar never blinks to its fallback; the polkit card ends when the
   session locks and none appears until the unlock
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
 ## VAL-CEL-I-053 — Flatpak updates and the filtered updates step
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** CEL-I-053 (Flatpak counted by the updates
   worker; the step's origin chips, ellipsis, check-again button and two
   update buttons)
@@ -3485,5 +3546,5 @@ None has been run and none is closed by an agent.
   `flatpak update` and `"Actualizar sistema"` opens kitty running `paru`,
   both closing the menu; the shell never starts an update by itself
 
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
+- **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)

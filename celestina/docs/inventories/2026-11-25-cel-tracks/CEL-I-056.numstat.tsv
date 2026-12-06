@@ -1,0 +1,15 @@
+# CEL-I-056 exact change inventory
+
+Base revision	c584b308b4b4c958b2f9c93cca2e707ea9f84a00
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-056-deferred-validations.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-056.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+351	290	911da91da75003b507c44fc6d75dc00aedd4afd4f93024e2f86bca21202ea59a	celestina/VALIDATION.md
+32	0	df4e30b60af3dac37f37f00f7a2ccd37c2e39cc7a9fa129dbfdf31c3f9916bad	celestina/docs/evidence/2026-12-05-cel-i-056-deferred-validations.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-056.numstat.tsv
+1	0	6b69d3453e07725c00d4c3ea116c4ab545d25bf57350a7ee1bfd1261f4ce21c1	celestina/docs/plans/active/2026-11-25-cel-tracks.md
