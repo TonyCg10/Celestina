@@ -31,6 +31,7 @@ README describing it.
 
 - `SEL-6-A` — the patch, its README section, this plan, the roadmap row,
   the evidence and `VAL-SEL-SCREENCOPY`.
+- `SEL-6-B` — every pending validation row closed as deferred.
 
 ## Exclusions
 
@@ -40,6 +41,7 @@ README describing it.
 ## Build order
 
 1. `SEL-6-A`.
+2. `SEL-6-B`.
 
 ## Implementation exit
 
@@ -51,5 +53,6 @@ patches and the documentation guard passes on the sealed commit.
 | Unit | Commit prefix | Status | Files / areas | Diffstat | Intended change | Automated evidence | Author validation |
 |---|---|---|---|---|---|---|---|
 | SEL-6-A | `selenita:` | done | [inventory](../../inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-A.numstat.tsv) | 11 files, +206/-11 | Fix monitor recordings that niri cut with a protocol error: the suite's portal captures a monitor through wlr-screencopy whenever the compositor offers it (the author's report of 2026-12-05) | [evidence](../../evidence/2026-12-05-portal-screencopy.md) | VAL-SEL-SCREENCOPY |
+| SEL-6-B | `selenita:` | done | [inventory](../../inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-B.numstat.tsv) | 5 files, +68/-21 | Close every pending validation row as deferred on the author's word of 2026-12-05: six rows are closed as `deferred` and not run (the author's request of 2026-12-05) | [evidence](../../evidence/2026-12-05-deferred-validations.md) | None |
 
 This plan records intent; it grants no authority.

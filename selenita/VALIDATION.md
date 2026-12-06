@@ -12,7 +12,7 @@ SEL-4-A's bar and SEL-4-B's pause).
 
 ## VAL-SEL-SHOT — Capture the screen, a window and a region
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-1-A
 - **Requires:** the deployed Selenita (`scripts/complete-production.sh`),
   `grim`, `slurp` and `wl-clipboard` installed, and the three key bindings of
@@ -51,12 +51,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   Delete moves it to the trash and the next row keeps the focus; Orca reads
   «Captura» for the card, the switches as check boxes with their labels and
   a row as its name, kind, size and time
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
 
 ## VAL-SEL-REC — Record the screen, with and without sound
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-1-B, SEL-1-D, SEL-1-E, SEL-1-F (the run of
   2026-10-10 found the SEL-1-D findings; the 1.0.1 run received no frame
   from the portal; re-run on the SEL-1-E binary, started from a terminal
@@ -113,12 +113,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   dialog) and the recording is in the history on the next launch; `R`
   starts and stops like the button; Orca reads «Grabar» with «Tecla R» and
   the last recording's line as the last recording with the file's name
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
 
 ## VAL-SEL-PREVIEW — The corner preview: place, focus, drag and edit
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-2-A
 - **Requires:** the deployed Selenita (`scripts/complete-production.sh`),
   the niri window rule of the README («La vista previa») in niri's config
@@ -162,12 +162,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   abrir Fluorita.» on the preview); the saved copy is a new history row;
   neither `pgrep` finds a Selenita (a key-binding launch ends with its
   preview, and closing the window ends Selenita and its preview)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
 
 ## VAL-SEL-FIXES — A sharp preview, the focused monitor and `Grabaciones`
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-3-A (the author's first live use of the
   corner preview, 2026-10-10)
 - **Requires:** the deployed Selenita (the SEL-3-A landing), the README's
@@ -192,12 +192,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   the bottom-right corner without the focus (not tiled), and its picture is
   sharp at every scale, edges and text without the jagged or blurred look
   of 1.1.0, a wide three-monitor capture included
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
 
 ## VAL-SEL-BAR — The recording bar, pausing, and the focused monitor without the dialog
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-4-A, SEL-4-B
 - **Requires:** the deployed Selenita (the SEL-4-B landing); `ffmpeg`
   installed (`ffmpeg -version`; it comes with libmpv); in niri's
@@ -266,12 +266,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   shows the previous chooser's dialog; the pill's corners show no square
   blur behind them (if they do, the rule wants a corner radius: report
   it)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
 
 ## VAL-SEL-SCREENCOPY — A monitor recording is not cut
 
-- **Status:** pending
+- **Status:** deferred
 - **Related implementation:** SEL-6-A
 - **Requires:** the portal built with patches 0001 and 0002 installed in
   `~/.local/libexec` (done on 2026-12-05) and running
@@ -281,5 +281,5 @@ SEL-4-A's bar and SEL-4-B's pause).
   Selenita's window choosing an output in the dialog
 - **Pass condition:** neither recording stops with Selenita's
   interrupted-recording message; each file plays for its whole length with the motion in it
-- **Result:** not run
-- **Evidence:** none
+- **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
+- **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)

@@ -1,0 +1,17 @@
+# SEL-6-B exact change inventory
+
+Base revision	a6af8663f482aec0120923260e53f000bfca33ae
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/docs/evidence/2026-12-05-deferred-validations.md
+Pathspec	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-B.numstat.tsv
+Pathspec	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	3	9adb62dc6046998540d949b6f9f8ba1d0dfdd1ba449c50778c0a7cebe5569bd9	selenita/ROADMAP.md
+18	18	5c9deee4aa3b2db21c14fd2c9201905de8ad43894a8ca85cfe7ff31f6a821e9a	selenita/VALIDATION.md
+27	0	daefbffcd468dd4d7c23a5ed3202e620f13e8f5f3732355a3cee3a54c7c5ed87	selenita/docs/evidence/2026-12-05-deferred-validations.md
+17	0	self	selenita/docs/inventories/2026-12-05-sel-6-portal-screencopy/SEL-6-B.numstat.tsv
+3	0	40dfe790c9401b2d4bf813170ff791bd6cd090d50fc097d9fa60d54f161f6b0e	selenita/docs/plans/active/2026-12-05-sel-6-portal-screencopy.md

@@ -2,9 +2,8 @@
 
 - **Status:** active
 - **Active implementation checkpoint:** SEL-6
-- **Related author validation:** VAL-SEL-SHOT, VAL-SEL-REC,
-  VAL-SEL-PREVIEW, VAL-SEL-FIXES, VAL-SEL-BAR and VAL-SEL-SCREENCOPY pending in
-  [VALIDATION.md](VALIDATION.md) (they do not block)
+- **Related author validation:** none pending; the author deferred every
+  pending row in [VALIDATION.md](VALIDATION.md) on 2026-12-05
 
 ## Hypothesis and tangible outcome
 
@@ -50,6 +49,7 @@ the terminal: one window with the capture, the recording and the history.
 | SEL-4-B | done | SEL-4-A | the `Paused` state, segments on one portal session, the `ffmpeg` join and its fallbacks, the bar's pause button | [recording pause](docs/evidence/2026-10-11-recording-pause.md) |
 | SEL-5-A | done | SEL-4-B | the status keeps a summary; its account of the checkout moves to the history | [status trim](docs/evidence/2026-11-25-status-trim.md) |
 | SEL-6-A | active | SEL-5-A | the portal captures a monitor through wlr-screencopy (patch 0002) | [portal screencopy](docs/evidence/2026-12-05-portal-screencopy.md) |
+| SEL-6-B | active | SEL-6-A | every pending validation row closed as deferred | [deferred validations](docs/evidence/2026-12-05-deferred-validations.md) |
 
 SEL-1 closed on 2026-10-10 at 1.0.2, after the bug units SEL-1-D and SEL-1-E
 and the capture portal of SEL-1-F. The build order, exclusions, exit and
