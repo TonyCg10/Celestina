@@ -1,0 +1,29 @@
+# APP-1-A exact change inventory
+
+Base revision	ee94742accf8dbf9b91ea8469682991baaa2a1a7
+Pathspec	AGENTS.md
+Pathspec	ROADMAP.md
+Pathspec	docs/decisions/0015-app-windows-on-the-shell-toolkit.md
+Pathspec	docs/decisions/README.md
+Pathspec	docs/evidence/2026-12-06-app-base-docs.md
+Pathspec	docs/inventories/2026-12-06-app-base-docs/APP-1-A.numstat.tsv
+Pathspec	docs/plans/active/README.md
+Pathspec	docs/plans/archive/2026-12-06-app-base-docs.md
+Pathspec	docs/standards/architecture.md
+Pathspec	docs/superpowers/plans/2026-12-06-app-base-plan.md
+Pathspec	docs/superpowers/specs/2026-12-06-app-base-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	7c6a50609ca51583768bb2d3eda52e19445d5cb21f66ac0b49ab04d7bfd15acc	AGENTS.md
+11	0	3dc75f947938ca18cac2a96cdd85f3a0e28ab51063afc7ed042fec6709e3bd52	ROADMAP.md
+94	0	f14eaf2b6cf5b30f8a5392746cbb52c61c9bcde12a07377a5125b67ed016e038	docs/decisions/0015-app-windows-on-the-shell-toolkit.md
+1	0	1e699c00250e3744947162c29b87999ac8e4d6fb346c13105df6481c3a657bff	docs/decisions/README.md
+38	0	9e6ce3df16080257cb8bd9fa47064ef73eafa594b8e438d1bb8b5ef5e8fba39d	docs/evidence/2026-12-06-app-base-docs.md
+29	0	self	docs/inventories/2026-12-06-app-base-docs/APP-1-A.numstat.tsv
+1	1	f3b36a5aedecb52fbd5d6244eddda87ff0fa40de7bae8a863d4d12dcbc142214	docs/plans/active/README.md
+57	0	09d9dd07786fbf514661dc77be3c4a178e9dbd72a4b21165c6517ba7aab35690	docs/plans/archive/2026-12-06-app-base-docs.md
+3	0	29fe3093624b99110b707e8ea4ceed69e3c25690069b284e6b32d465e4f3f71c	docs/standards/architecture.md
+623	0	b5901ac691fe27483f4f4ebea218263e7bd45f029a7f2d783d3e84bf48716a88	docs/superpowers/plans/2026-12-06-app-base-plan.md
+398	0	069e724112a2e70fa5a8b1b6427dd79aafbb599e4c391ec1bab79a30b5227718	docs/superpowers/specs/2026-12-06-app-base-design.md

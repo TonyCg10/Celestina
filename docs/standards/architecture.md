@@ -11,6 +11,9 @@
 | Common visual tokens and controls | `celestina-style/` | no application state or workflow |
 | App-local CXX-Qt gap | application `cpp/` | no logic Rust/CXX-Qt can cover |
 | Inter-process contract | stable backward-compatible API | no internal QML IDs or types |
+| Wayland, painting and UI tree for the shell and Rust applications | `celestina/crates/celestina-wayland`, `celestina-paint`, `celestina-ui` | no product, no application state; scope closed by ADR 0015 |
+| Window host and shared controls of Rust applications | `celestina/crates/celestina-app` | no product copy, no application workflow; the shell does not depend on it |
+| A Rust application's state and views | application `src/` | no extractable domain rules |
 
 Dependencies point from presentation and adapters toward pure contracts, never
 in reverse. One application does not import another application's UI.

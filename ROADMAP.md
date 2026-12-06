@@ -410,6 +410,17 @@ builds them.
 The plan, opened and closed in the same commit, is
 [the archived plan](docs/plans/archive/2026-12-02-greeter-registration.md).
 
+## APP-1 — Documents of the app base (closed 2026-12-06)
+
+ADR 0015 widens the shell's toolkit to application windows, by consumer, and the
+architecture standard names where a Rust application's parts live, before the
+code units of the app base start.
+
+- [x] ADR 0015, the destination rows and the app-base design and plan (`APP-1-A`).
+
+The plan, opened and closed in the same commit, is
+[the archived plan](docs/plans/archive/2026-12-06-app-base-docs.md).
+
 ## DEV-4 — Land at the cost of the change (closed 2026-12-03)
 
 The landing picks a tier from the unit's diff (documents, small, medium,
