@@ -207,7 +207,8 @@ qt_add_qml_module(celestina-style
         icons/whole-word.svg
         icons/zoom-in.svg
         icons/haze-noise.png
-        fonts/InterVariable.ttf
+        fonts/Geist-Variable.ttf
+        fonts/GeistMono-Variable.ttf
 )
 
 target_link_libraries(celestina-style PRIVATE Qt6::Quick)

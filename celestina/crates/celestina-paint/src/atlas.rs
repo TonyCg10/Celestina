@@ -27,7 +27,7 @@ const SHELF_STEP: u32 = 8;
 pub(crate) struct GlyphKey {
     pub font_id: fontdb::ID,
     pub glyph_id: u16,
-    /// The `wght` the glyph was rasterised at: Inter Variable is one face id
+    /// The `wght` the glyph was rasterised at: Geist is one face id
     /// for every weight.
     pub weight: u16,
     /// Font size in whole device pixels.

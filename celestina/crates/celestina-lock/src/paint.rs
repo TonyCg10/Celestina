@@ -6,12 +6,12 @@
 //! process that can end the session lock, nothing here reads anything from the
 //! person's account either:
 //!
-//! * the single face, Inter, is compiled into the binary and loaded into an
+//! * the single face, Geist, is compiled into the binary and loaded into an
 //!   **empty** `fontdb::Database` handed to
 //!   `FontSystem::new_with_locale_and_db`; the system's fonts, `fonts.conf`
 //!   and fontconfig are never touched (TM-7b, T-F1);
 //! * there is no icon lookup and no image decoder; every glyph the screen
-//!   needs (bullets, digits, the Spanish letters) is in Inter;
+//!   needs (bullets, digits, the Spanish letters) is in Geist;
 //! * there is no locale detection: the locale is a literal.
 #![forbid(unsafe_code)]
 
@@ -22,10 +22,10 @@ use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, Stroke, Trans
 
 use celestina_tokens::Rgba;
 
-/// The one face of the lock: Inter (OFL, `celestina-style/fonts/LICENSE.txt`),
+/// The one face of the lock: Geist (OFL, `celestina-style/fonts/LICENSE.txt`),
 /// compiled in. The path is outside the package; `celestina-style/fonts` is a
 /// registered production input of the project.
-static INTER: &[u8] = include_bytes!("../../../../celestina-style/fonts/InterVariable.ttf");
+static FACE: &[u8] = include_bytes!("../../../../celestina-style/fonts/Geist-Variable.ttf");
 
 /// The locale handed to the shaper. A literal, never the environment's.
 const LOCALE: &str = "en-US";
@@ -83,7 +83,7 @@ impl Fonts {
     /// test of this crate rules out.
     pub fn embedded() -> Result<Self, PaintError> {
         let mut db = fontdb::Database::new();
-        db.load_font_data(INTER.to_vec());
+        db.load_font_data(FACE.to_vec());
         let family = db
             .faces()
             .find_map(|face| face.families.first().map(|(name, _)| name.clone()))
@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(db.len(), 1, "the database holds the embedded face only");
         let face = db.faces().next().expect("one face");
         assert_eq!(fonts.family(), face.families[0].0);
-        assert_eq!(fonts.family(), "Inter Variable");
+        assert_eq!(fonts.family(), "Geist");
         assert!(
             matches!(face.source, fontdb::Source::Binary(_)),
             "the face comes from the binary, not from a file"
@@ -389,7 +389,7 @@ mod tests {
             "something was drawn"
         );
         // The same text shaped from an empty database would come out with no
-        // glyphs at all; here every character resolved to a glyph of Inter.
+        // glyphs at all; here every character resolved to a glyph of Geist.
         let again = fonts.measure(text, 20.0, None);
         assert!(again.width > 0.0);
     }

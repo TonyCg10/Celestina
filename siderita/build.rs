@@ -233,7 +233,7 @@ fn main() {
     }
     let builder = CxxQtBuilder::new_qml_module(module)
         .qrc("qml/icons.qrc")
-        // Inter Variable, compiled in so the suite's typeface travels with the
+        // Geist, compiled in so the suite's typeface travels with the
         // binary (the canonical fonts.qrc lives in ../celestina-style, symlinked).
         .qrc("qml/fonts.qrc")
         .cpp_file("cpp/clipboard.cpp")

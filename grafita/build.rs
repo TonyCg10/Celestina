@@ -120,7 +120,7 @@ fn main() {
     let builder = CxxQtBuilder::new_qml_module(module)
         // Shared icon and noise resources used by the glass surfaces.
         .qrc("qml/icons.qrc")
-        // Inter Variable, compiled in so the app renders in the suite's
+        // Geist, compiled in so the app renders in the suite's
         // typeface (the canonical fonts.qrc is a style symlink).
         .qrc("qml/fonts.qrc")
         // The syntax highlighter: hand-written C++ because colouring a Qt text

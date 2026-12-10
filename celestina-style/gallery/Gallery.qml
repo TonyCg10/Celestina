@@ -20,12 +20,12 @@ Window {
     color: CelestinaTheme.canvas
     title: "CelestinaStyle — Gallery"
 
-    // The gallery loads Inter by file path; a compiled app gets it from its qrc.
+    // The gallery loads Geist by file path; a compiled app gets it from its qrc.
     FontLoader {
-        id: inter
-        source: Qt.resolvedUrl("../fonts/InterVariable.ttf")
+        id: geist
+        source: Qt.resolvedUrl("../fonts/Geist-Variable.ttf")
     }
-    readonly property string sans: inter.status === FontLoader.Ready ? inter.name : CelestinaTheme.sansFamily
+    readonly property string sans: geist.status === FontLoader.Ready ? geist.name : CelestinaTheme.sansFamily
 
     CelestinaBackdrop {
         anchors.fill: parent

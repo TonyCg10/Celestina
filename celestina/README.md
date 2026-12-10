@@ -686,15 +686,16 @@ output, the checkout path is the canonical one):
 # Nothing below has been run. Built files come from: /home/toni/CODIGO/CELESTINA/celestina/target/release
 
 # 1. The files the install needs must exist (each line prints MISSING or stays quiet).
-for f in '/home/toni/CODIGO/CELESTINA/celestina/target/release/celestina-greeter' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter-session' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter.kdl' '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/InterVariable.ttf' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/arrow-right.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/circle-alert.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/moon.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/power.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/rotate-ccw.svg' '/home/toni/.config/niri/config.kdl'; do [ -f "$f" ] || echo "MISSING: $f"; done
+for f in '/home/toni/CODIGO/CELESTINA/celestina/target/release/celestina-greeter' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter-session' '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter.kdl' '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/Geist-Variable.ttf' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/arrow-right.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/circle-alert.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/moon.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/power.svg' '/home/toni/CODIGO/CELESTINA/celestina-style/icons/rotate-ccw.svg' '/home/toni/.config/niri/config.kdl'; do [ -f "$f" ] || echo "MISSING: $f"; done
 
 # 2. The program and the wrapper.
+# The new program needs the font of step 3, by name: run both steps, or the login screen does not start.
 sudo install -m 0755 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/target/release/celestina-greeter' /usr/local/bin/celestina-greeter
 sudo install -m 0755 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/celestina-greeter-session' /usr/local/bin/celestina-greeter-session
 
 # 3. The font and the five icons the screen draws.
 sudo install -d -m 0755 -o root -g root /usr/local/share/celestina /usr/local/share/celestina/fonts /usr/local/share/celestina/icons
-sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/InterVariable.ttf' /usr/local/share/celestina/fonts/InterVariable.ttf
+sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/fonts/Geist-Variable.ttf' /usr/local/share/celestina/fonts/Geist-Variable.ttf
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/arrow-right.svg' /usr/local/share/celestina/icons/arrow-right.svg
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/circle-alert.svg' /usr/local/share/celestina/icons/circle-alert.svg
 sudo install -m 0644 -o root -g root '/home/toni/CODIGO/CELESTINA/celestina-style/icons/moon.svg' /usr/local/share/celestina/icons/moon.svg

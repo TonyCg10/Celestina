@@ -5,8 +5,9 @@ the shell.
 
 ## User contract
 
-- The module supplies semantic tokens, embedded fonts and icons, level
-  surfaces and glass, focus/modal primitives and a finite set of reusable controls.
+- The module supplies semantic tokens, embedded icons and fonts (Geist for the
+  interface, Geist Mono for code), level surfaces and glass, focus/modal
+  primitives and a finite set of reusable controls.
 - Flat graphite in four levels, with a hairline that grows stronger with the
   level, is the accepted visual direction for a pointer-driven desktop
   ([ADR 0014](../docs/decisions/0014-suite-identity.md)); [DESIGN.md](DESIGN.md)

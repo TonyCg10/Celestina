@@ -1,4 +1,4 @@
-//! Text: a cosmic-text `FontSystem` with Inter Variable plus the system's
+//! Text: a cosmic-text `FontSystem` with Geist plus the system's
 //! fonts for fallback, laid out once per change into a `TextRun` whose glyphs
 //! the painter draws from the atlas. Layout runs at whole device-pixel font
 //! sizes, so a run is sharp at a fractional scale and its glyph keys are
@@ -21,7 +21,7 @@ use crate::atlas::GlyphKey;
 use crate::theme::Role;
 
 /// The face the style ships (`celestina-style/fonts`).
-const INTER_FILE: &str = "InterVariable.ttf";
+const FONT_FILE: &str = "Geist-Variable.ttf";
 
 /// Line height as a multiple of the font size; a view that clamps text to
 /// whole lines sizes its clip with it.
@@ -56,8 +56,8 @@ pub struct TextStyle {
 /// The fonts could not be loaded.
 #[derive(Debug, thiserror::Error)]
 pub enum TextError {
-    #[error("{INTER_FILE} is in none of {searched:?}")]
-    InterMissing { searched: Vec<PathBuf> },
+    #[error("{FONT_FILE} is in none of {searched:?}")]
+    FontMissing { searched: Vec<PathBuf> },
     #[error("cannot load {path:?}")]
     Load {
         path: PathBuf,
@@ -177,7 +177,7 @@ pub(crate) struct GlyphBitmap {
 pub struct TextSystem {
     fonts: FontSystem,
     swash: SwashCache,
-    /// Inter Variable's family name as the face declares it.
+    /// Geist's family name as the face declares it.
     pub(crate) family: String,
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str) -> Attrs<'a> {
         .font_features(features)
 }
 
-/// Where Inter Variable is looked for: `CELESTINA_FONTS`, the checkout's
+/// Where Geist is looked for: `CELESTINA_FONTS`, the checkout's
 /// `celestina-style/fonts`, then `$prefix/share/celestina/fonts` beside the
 /// installed binary.
 pub fn default_font_dirs() -> Vec<PathBuf> {
@@ -216,14 +216,14 @@ pub(crate) fn font_dirs_from(over: Option<OsString>, exe: Option<PathBuf>) -> Ve
 }
 
 impl TextSystem {
-    /// Loads Inter Variable from the first of `font_dirs` that holds it, and
+    /// Loads Geist from the first of `font_dirs` that holds it, and
     /// the system's fonts for fallback.
     pub fn new(font_dirs: &[PathBuf]) -> Result<TextSystem, TextError> {
         let path = font_dirs
             .iter()
-            .map(|dir| dir.join(INTER_FILE))
+            .map(|dir| dir.join(FONT_FILE))
             .find(|path| path.is_file())
-            .ok_or_else(|| TextError::InterMissing {
+            .ok_or_else(|| TextError::FontMissing {
                 searched: font_dirs.to_vec(),
             })?;
         let mut fonts = FontSystem::new();
@@ -358,16 +358,16 @@ mod tests {
         static SYSTEM: OnceLock<Mutex<TextSystem>> = OnceLock::new();
         let lock = SYSTEM.get_or_init(|| {
             let dirs = font_dirs_from(None, None);
-            Mutex::new(TextSystem::new(&dirs).expect("Inter Variable in the checkout"))
+            Mutex::new(TextSystem::new(&dirs).expect("Geist in the checkout"))
         });
         lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     #[test]
     fn tabular_style_sets_tnum_and_semibold_sets_wght_600() {
-        let attrs = attrs_for(&style(Weight::Semibold, true), "Inter Variable");
+        let attrs = attrs_for(&style(Weight::Semibold, true), "Geist");
         assert_eq!(attrs.weight, cosmic_text::Weight(600));
-        assert_eq!(attrs.family, Family::Name("Inter Variable"));
+        assert_eq!(attrs.family, Family::Name("Geist"));
         let tnum = FeatureTag::new(b"tnum");
         assert!(attrs
             .font_features
@@ -375,7 +375,7 @@ mod tests {
             .iter()
             .any(|f| f.tag == tnum && f.value == 1));
 
-        let attrs = attrs_for(&style(Weight::Regular, false), "Inter Variable");
+        let attrs = attrs_for(&style(Weight::Regular, false), "Geist");
         assert_eq!(attrs.weight, cosmic_text::Weight(400));
         assert!(attrs.font_features.features.iter().all(|f| f.tag != tnum));
     }
@@ -396,12 +396,9 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_inter_is_a_typed_error() {
+    fn a_missing_face_is_a_typed_error() {
         let err = TextSystem::new(&[PathBuf::from("/nonexistent/celestina-fonts")]);
-        assert!(
-            matches!(err, Err(TextError::InterMissing { .. })),
-            "{err:?}"
-        );
+        assert!(matches!(err, Err(TextError::FontMissing { .. })), "{err:?}");
     }
 
     #[test]
@@ -449,8 +446,9 @@ mod tests {
     }
 
     #[test]
-    fn glyphs_are_laid_out_in_inter_and_rasterise_to_a_mask() {
+    fn glyphs_are_laid_out_in_the_shipped_face_and_rasterise_to_a_mask() {
         let mut text = system();
+        assert_eq!(text.family, "Geist");
         let run = text.layout("A", &style(Weight::Semibold, false), None, 1.5);
         let glyph = run.glyphs().next().expect("one glyph");
         let family = text.family_of(glyph.cache_key.font_id);

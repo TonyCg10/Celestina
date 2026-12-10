@@ -271,7 +271,11 @@ TestCase {
 
     function clickName(index) {
         const label = nameOf(index)
-        mouseClick(label, Math.min(12, label.width / 2), label.height / 2)
+        // On the painted text, whatever the face measures: the grid centres
+        // its names, so a short one starts well inside its label.
+        const x = label.horizontalAlignment === Text.AlignHCenter
+                ? label.width / 2 : Math.min(12, label.width / 2)
+        mouseClick(label, x, label.height / 2)
     }
     function select(index) {
         clickName(index)

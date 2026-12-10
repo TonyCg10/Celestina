@@ -108,7 +108,7 @@ fn main() {
     }
 
     CxxQtBuilder::new_qml_module(module)
-        // Shared icon resources and Inter Variable, compiled in.
+        // Shared icon and font resources, compiled in.
         .qrc("qml/icons.qrc")
         .qrc("qml/fonts.qrc")
         .files([

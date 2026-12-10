@@ -4,6 +4,20 @@ This queue contains only checks that need the author's real compositor,
 perception, input devices or assistive-technology stack. It does not block
 [ROADMAP.md](ROADMAP.md).
 
+## VAL-STYLE-12 — Geist on the real session
+
+- **Status:** pending
+- **Related implementation:** the suite unit `IDN-3`, recorded in
+  [the evidence](../docs/evidence/2026-12-09-idn-3-geist.md)
+- **Requires:** the deployed shell and applications on the real session, at the
+  author's output scale
+- **Procedure:** look at the bar, the clock page, the lock and the greeter;
+  open Cuprita and Grafita
+- **Pass condition:** every one is set in Geist, small text reads sharply, bar
+  figures keep their positions as they change, and no label is clipped
+- **Result:** not run by hand
+- **Evidence:** what the author sees
+
 ## VAL-STYLE-11 — The graphite levels in the applications
 
 - **Status:** pending

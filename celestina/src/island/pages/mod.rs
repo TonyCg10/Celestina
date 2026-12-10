@@ -257,7 +257,7 @@ pub(crate) fn measure_real(
 
     static SYSTEM: OnceLock<Mutex<TextSystem>> = OnceLock::new();
     let lock = SYSTEM.get_or_init(|| {
-        Mutex::new(TextSystem::new(&default_font_dirs()).expect("Inter Variable in the checkout"))
+        Mutex::new(TextSystem::new(&default_font_dirs()).expect("Geist in the checkout"))
     });
     let mut system = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     system.measure(text, style, max_width, 1.0)

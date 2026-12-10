@@ -698,21 +698,28 @@ QtObject {
     }
 
     // ── Typography ───────────────────────────────────────────────────────────
-    // Inter Variable ships inside the module (celestina-style/fonts, OFL) so the
-    // suite renders in its own typeface instead of whatever fontconfig resolves.
-    // The font is compiled into each app's qrc; where it is not (the shell's
+    // Geist and Geist Mono ship inside the module (celestina-style/fonts, OFL) so
+    // the suite renders in its own typeface instead of whatever fontconfig
+    // resolves. Geist is the interface face; Geist Mono is for code only.
+    // Both are compiled into each app's qrc; where they are not (the shell's
     // output chooser imports the plain module at runtime), sansFamily degrades to
     // an empty family and Qt picks the application default — the same honest
-    // fallback posture as fallbackIcon().
-    readonly property FontLoader interLoader: FontLoader {
-        source: Qt.resolvedUrl(".").toString().startsWith("file:")
-                ? Qt.resolvedUrl("fonts/InterVariable.ttf")
-                : "qrc:/qt/qml/CelestinaStyle/fonts/InterVariable.ttf"
+    // fallback posture as fallbackIcon() — and monoFamily to "monospace".
+    readonly property string fontBase: Qt.resolvedUrl(".").toString().startsWith("file:")
+                                       ? Qt.resolvedUrl("fonts/")
+                                       : "qrc:/qt/qml/CelestinaStyle/fonts/"
+    readonly property FontLoader sansLoader: FontLoader {
+        source: theme.fontBase + "Geist-Variable.ttf"
     }
-    readonly property string sansFamily: interLoader.status === FontLoader.Ready
-                                         ? interLoader.name
+    readonly property FontLoader monoLoader: FontLoader {
+        source: theme.fontBase + "GeistMono-Variable.ttf"
+    }
+    readonly property string sansFamily: sansLoader.status === FontLoader.Ready
+                                         ? sansLoader.name
                                          : ""
-    readonly property string monoFamily: "monospace"
+    readonly property string monoFamily: monoLoader.status === FontLoader.Ready
+                                         ? monoLoader.name
+                                         : "monospace"
     // OpenType tabular figures — equal-width digits for panel numerics that must
     // not jitter as values change (sizes, transfer counts). Bind into
     // Text.font.features on the numeric labels that need it.

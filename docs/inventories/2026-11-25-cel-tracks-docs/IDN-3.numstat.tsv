@@ -1,0 +1,79 @@
+# IDN-3 exact change inventory
+
+Base revision	f46a4ea79662d15c560c2827ea4b485fa432568f
+Pathspec	calcita/build.rs
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaTheme.qml
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/README.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/VALIDATION.md
+Pathspec	celestina-style/fonts.qrc
+Pathspec	celestina-style/fonts/Geist-Variable.ttf
+Pathspec	celestina-style/fonts/GeistMono-Variable.ttf
+Pathspec	celestina-style/fonts/InterVariable.ttf
+Pathspec	celestina-style/fonts/LICENSE.txt
+Pathspec	celestina-style/gallery/Gallery.qml
+Pathspec	celestina/README.md
+Pathspec	celestina/contrib/greetd/install.sh
+Pathspec	celestina/crates/celestina-lock/src/paint.rs
+Pathspec	celestina/crates/celestina-paint/src/atlas.rs
+Pathspec	celestina/crates/celestina-paint/src/text.rs
+Pathspec	celestina/crates/celestina-ui/src/testing.rs
+Pathspec	celestina/crates/celestina-ui/tests/field.rs
+Pathspec	celestina/scripts/deploy-production.sh
+Pathspec	celestina/scripts/greeter-rehearsal.sh
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/tests/greeter_scripts.rs
+Pathspec	cuprita/build.rs
+Pathspec	docs/evidence/2026-12-09-idn-3-geist-nest.png
+Pathspec	docs/evidence/2026-12-09-idn-3-geist.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/build.rs
+Pathspec	grafita/build.rs
+Pathspec	hematita/build.rs
+Pathspec	magnetita/build.rs
+Pathspec	selenita/build.rs
+Pathspec	siderita/build.rs
+Pathspec	siderita/tests/qml/tst_inline_rename.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	fe1ddf562c3e49a19a7353ff69ed5abac90b2ec2752d7dd06eba82b6664e67bf	calcita/build.rs
+2	1	800a9bbdfec6076b49e0db82ec616669e518e0b67ce0cdef498ffc6bb885de95	celestina-style/CMakeLists.txt
+18	11	245ee07f0ba7dcdb4aece852f004c20fdeeca620785996e74410d29be07f9457	celestina-style/CelestinaTheme.qml
+12	7	2270ed221d4ecce4cd0b0437adf69d248ccc00c058f03d4e8301b086b7c7b519	celestina-style/DESIGN.md
+3	2	0a3190e5f303409c99f670c9f9c6131183ec126d7e06d4ad7b79ff060c20376a	celestina-style/README.md
+4	1	cab1570881bed5f8ad49fff3a374499b9663e15e5e73bb4a88c032f943504b14	celestina-style/STATUS.md
+14	0	f4a16f9877477bd89a6a846f10a8a6a35cec2e5b601dc0d7b40923bcc2419955	celestina-style/VALIDATION.md
+2	1	a7e403422072b8add7f67d49ec9a7334fcf5f63cdf6ac01124beafaec530ae1d	celestina-style/fonts.qrc
+-	-	73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659	celestina-style/fonts/Geist-Variable.ttf
+-	-	87c2aff9723544a9adaea19d92e42a33705c9723624801b6e0224c2206a6af0d	celestina-style/fonts/GeistMono-Variable.ttf
+-	-	deleted	celestina-style/fonts/InterVariable.ttf
+5	4	021caa749f89fecd7c2e40a50499de29e84d2bc19251659b47d499c2fbfffc17	celestina-style/fonts/LICENSE.txt
+4	4	a2a0e9d928bc80c307164e6b6e098670e441ea99ab901a2b86283c05f1df5dfc	celestina-style/gallery/Gallery.qml
+3	2	fb967666c1c33a9aa5392c0d140278636c8798efae7cbfddd8cb91d1a1238342	celestina/README.md
+3	2	451cd7911647edc6ee3b5a8a3746922c7e4661e695a72f4439ad319476c139ab	celestina/contrib/greetd/install.sh
+7	7	ed261c7bc26a5f8a89766e017ea6231e294e0049159c64f374d442e228a1b5ae	celestina/crates/celestina-lock/src/paint.rs
+1	1	4b0a751a26f8ed6037a5ab127559058a4c673d918bf889405bb1b5fa1e818129	celestina/crates/celestina-paint/src/atlas.rs
+17	19	3cf943e10d41d65fc79e4478e79f0574897645a31bdf6840346e8951d7382128	celestina/crates/celestina-paint/src/text.rs
+1	1	33e2deb17a7cac90154da89a2f14fac6024ac1f441894c13b550de3561e6feea	celestina/crates/celestina-ui/src/testing.rs
+1	1	dfe5cbaf07e164ddac241a9ef24baf1230ae2278c8ad5ac2aa864f16e0d5686f	celestina/crates/celestina-ui/tests/field.rs
+1	1	e45de4ce984c2c12bc7964616065ab4ca903284a7ee79be4ca652afc7c9b6970	celestina/scripts/deploy-production.sh
+1	1	fa60ffb837e703229047a169966481e59fc0e49a7dda4e199ab472a8f1f9eeea	celestina/scripts/greeter-rehearsal.sh
+1	1	add066d2ebc23aea2763b702aeb156b917fb03163b79e4a476cdd0cf33d6c2cf	celestina/src/island/pages/mod.rs
+1	1	af8ee8ee00e974b68df03948d2399bfda2a9bd0fe81dd13597253e8be205600b	celestina/tests/greeter_scripts.rs
+1	1	93f7c8ea9ee762f7f8ccb0c4b3123bb1888c206567239d64b03017dfd684991b	cuprita/build.rs
+-	-	3bcdd9553fa8a0a4998fb026e3ba208d3348f7312fcacf3b380d14d2a4c4f451	docs/evidence/2026-12-09-idn-3-geist-nest.png
+66	0	c395091d87629a342a0aa1fc310f579455312535322be99694ac3c7ec63ce9e5	docs/evidence/2026-12-09-idn-3-geist.md
+79	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-3.numstat.tsv
+1	0	d81c34a39270a47b6df18c74d66356d569bca8a73be6c6e3ab71170fd9c10b2c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	f3d3d68669d7a67aa75e0a55d8d89df1297a30b66746b120769c3ad2a1a21c5b	fluorita/build.rs
+1	1	8d96cfb92a718eabde59014ec7833c642f8b12a0773681bd4ed68c80b449160e	grafita/build.rs
+1	1	e48a4a06098ddcfe7c4b77cc17d170c71e97d7aeeae1ad769c51d158d11d96c3	hematita/build.rs
+1	1	b672d2a29f54075d1c2e5326e7c5110d70398d3afe5eabd5560c773e9a10d3e9	magnetita/build.rs
+1	1	884e333218f76705bf81a5512f5f651bcd109ac4839755c6511c84d63e6de10c	selenita/build.rs
+1	1	9c39111cd729906f4ca34936350758dca09fdb87626c76e370b31bd8bacd63a8	siderita/build.rs
+5	1	7d6ae24f557199d7311ac77f8cdfa39c73447c09adfb6ff49bdcd66be204f420	siderita/tests/qml/tst_inline_rename.qml

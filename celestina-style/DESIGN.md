@@ -126,7 +126,7 @@ floor.
 - `RectangularShadow` is the Qt 6.9 floor for soft elevation. Shape paths and
   gradient strokes use GPU-backed `Shape` where available; CPU `Canvas` is not
   the shared silhouette implementation.
-- Inter Variable and `font.features` provide typography and tabular numerics.
+- Geist and `font.features` provide typography and tabular numerics.
   On Wayland, use Qt/curve text rendering where fractional scaling would make
   native hinting unstable.
 - Animation performs no JavaScript work per frame. Always-on surfaces prefer
@@ -339,16 +339,19 @@ host's responsibility unless a component below says otherwise.
 
 ### 5.4 Typography
 
-Inter Variable (OFL) ships in the module; no public component depends on an
-accidental fontconfig choice. Roles are:
+Geist and Geist Mono (variable, OFL) ship in the module
+([ADR 0014](../docs/decisions/0014-suite-identity.md)); no public component
+depends on an accidental fontconfig choice. Geist is the interface face
+(`CelestinaTheme.sansFamily`) and the only one the shell loads. Geist Mono is
+the mono face (`CelestinaTheme.monoFamily`), for code only. Roles are:
 
 `display 34` · `headerExpanded 30` · `headerCollapsed 20` · `title 17` ·
 `rowTitle 15` · `body 13–14` · `rowSecondary 12–13` · `caption 11` ·
 `mini 10`.
 
-Body uses weight 400 and titles 600. Panel numerics enable `tnum`. A mono face
-or fallback must be declared by the public font contract before a component
-depends on it.
+Body uses weight 400 and titles 600. Panel and bar numerics are set in Geist
+with `tnum`, not in the mono face. A component reaches the mono face only
+through `monoFamily`, which falls back to `monospace`.
 
 The text scale is a host-controlled accessibility input like reduced motion:
 `CelestinaTheme.textScale` (default `1.0`) comes from the suite's appearance
@@ -526,7 +529,9 @@ Sealed by the author on 2026-07-27; accent tuned on 2026-07-28:
 
 1. **Accent:** One UI-adapted blue `#3e91ff`, interactive/active only, with
    `accentInk #050608`; `#fcfcff` is derivation input, not foreground ink.
-2. **Typeface:** Inter Variable (OFL), shipped inside the module.
+2. **Typeface:** Geist for the interface and Geist Mono for code only (both
+   OFL), shipped inside the module. Reopened on 2026-12-06 and sealed again by
+   [ADR 0014](../docs/decisions/0014-suite-identity.md); it was Inter Variable.
 3. **UI icon set:** Lucide (ISC), behind the semantic-name mapping.
 4. **Schemes:** dark only for now. Light reference values remain documented,
    but a light implementation requires a future accepted checkpoint.

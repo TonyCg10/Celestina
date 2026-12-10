@@ -118,7 +118,7 @@ fn main() {
         .qt_module("OpenGL")
         // Shared icon and noise resources used by the glass surfaces.
         .qrc("qml/icons.qrc")
-        // Inter Variable, compiled in so the app renders in the suite's
+        // Geist, compiled in so the app renders in the suite's
         // typeface (the canonical fonts.qrc is a style symlink).
         .qrc("qml/fonts.qrc")
         // The header carries Q_OBJECT, so it is moc'd as well as compiled.

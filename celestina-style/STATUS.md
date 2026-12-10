@@ -133,8 +133,11 @@
 - The declared compiled-module floor is Qt 6.9. `DESIGN.md` also records APIs
   observed on the author's newer Qt environment; those observations do not
   silently raise the minimum.
-- Tokens, glass, semantic surfaces, controls, Lucide icons, Inter Variable,
+- Tokens, glass, semantic surfaces, controls, Lucide icons, Geist and Geist Mono,
   content icons and host-controlled reduced motion are implemented.
+- Some applications still set elapsed times and device values in `monoFamily`,
+  which now resolves to Geist Mono. ADR 0014 keeps the mono face for code only;
+  moving those labels to `sansFamily` with `tnum` is not done.
 - The semantic Lucide catalogue includes the finite network, Bluetooth,
   resource, notification, power-profile, brightness and session glyphs used by
   Celestina's accepted panel baseline. The shell still owns their state,

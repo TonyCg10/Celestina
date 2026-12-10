@@ -96,7 +96,7 @@ fn main() {
         // Shared icon/noise resources used by GlassSurface and future icon-only
         // controls; the qrc and directory are canonical style symlinks.
         .qrc("qml/icons.qrc")
-        // Inter Variable, compiled in so the app renders in the suite's typeface
+        // Geist, compiled in so the app renders in the suite's typeface
         // (the canonical fonts.qrc lives in ../celestina-style, symlinked into qml/).
         .qrc("qml/fonts.qrc")
         // The shared media surface, compiled from the crate that owns it; the

@@ -593,7 +593,7 @@ fn install_sh_only_prints() {
         ),
         // The font and the five icons.
         format!(
-            "sudo install -m 0644 -o root -g root '{}/celestina-style/fonts/InterVariable.ttf' /usr/local/share/celestina/fonts/InterVariable.ttf",
+            "sudo install -m 0644 -o root -g root '{}/celestina-style/fonts/Geist-Variable.ttf' /usr/local/share/celestina/fonts/Geist-Variable.ttf",
             repo.display()
         ),
         "sudo install -d -m 0755 -o greeter -g greeter /var/lib/celestina-greeter".to_owned(),

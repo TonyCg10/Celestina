@@ -188,7 +188,7 @@ fn main() {
     }
 
     let builder = CxxQtBuilder::new_qml_module(module)
-        // The shared icons and Inter Variable, compiled in.
+        // The shared icons and fonts, compiled in.
         .qrc("qml/icons.qrc")
         .qrc("qml/fonts.qrc")
         // The reading mode's shader, baked from qml/shaders/ in OUT_DIR.

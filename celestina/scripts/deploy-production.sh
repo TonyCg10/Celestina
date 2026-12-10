@@ -34,7 +34,7 @@ applications=$prefix/share/applications
 production_install_file "$project_root/celestina.desktop" "$applications/celestina.desktop" 0644
 style=$suite_root/celestina-style
 share=$prefix/share/celestina
-production_install_file "$style/fonts/InterVariable.ttf" "$share/fonts/InterVariable.ttf" 0644
+production_install_file "$style/fonts/Geist-Variable.ttf" "$share/fonts/Geist-Variable.ttf" 0644
 for icon in "$style"/icons/*.svg; do
     production_install_file "$icon" "$share/icons/$(basename -- "$icon")" 0644
 done

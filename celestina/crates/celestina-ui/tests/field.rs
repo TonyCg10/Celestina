@@ -39,7 +39,7 @@ fn style() -> TextStyle {
 fn system() -> MutexGuard<'static, TextSystem> {
     static SYSTEM: OnceLock<Mutex<TextSystem>> = OnceLock::new();
     let lock = SYSTEM.get_or_init(|| {
-        Mutex::new(TextSystem::new(&default_font_dirs()).expect("Inter Variable in the checkout"))
+        Mutex::new(TextSystem::new(&default_font_dirs()).expect("Geist in the checkout"))
     });
     lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }

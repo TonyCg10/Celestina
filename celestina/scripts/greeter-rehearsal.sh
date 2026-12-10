@@ -601,7 +601,7 @@ for pair in "$fake_greetd:fake_greetd.rs" "$fake_logind:fake_logind.rs"; do
 done
 [ -f "$profile_source" ] || refuse "$profile_source is missing"
 [ "$(grep -c '^spawn-at-startup ' "$profile_source")" = 1 ] || refuse "$profile_source does not have exactly one spawn-at-startup line to replace"
-[ -f "$fonts/InterVariable.ttf" ] || refuse "$fonts/InterVariable.ttf is missing"
+[ -f "$fonts/Geist-Variable.ttf" ] || refuse "$fonts/Geist-Variable.ttf is missing"
 [ -f "$icons/power.svg" ] || refuse "$icons/power.svg is missing"
 # These paths are written into the nest's profile between single quotes
 # inside a KDL string, and into the private bus's configuration.

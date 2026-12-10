@@ -65,15 +65,16 @@ say "# Celestina greeter: install, switch, way back. Read it, then run it yourse
 say "# Nothing below has been run. Built files come from: $release"
 say ""
 say "# 1. The files the install needs must exist (each line prints MISSING or stays quiet)."
-say "for f in '$release/celestina-greeter' '$contrib/celestina-greeter-session' '$contrib/celestina-greeter.kdl' '$style/fonts/InterVariable.ttf' '$style/icons/arrow-right.svg' '$style/icons/circle-alert.svg' '$style/icons/moon.svg' '$style/icons/power.svg' '$style/icons/rotate-ccw.svg' '$niri_config'; do [ -f \"\$f\" ] || echo \"MISSING: \$f\"; done"
+say "for f in '$release/celestina-greeter' '$contrib/celestina-greeter-session' '$contrib/celestina-greeter.kdl' '$style/fonts/Geist-Variable.ttf' '$style/icons/arrow-right.svg' '$style/icons/circle-alert.svg' '$style/icons/moon.svg' '$style/icons/power.svg' '$style/icons/rotate-ccw.svg' '$niri_config'; do [ -f \"\$f\" ] || echo \"MISSING: \$f\"; done"
 say ""
 say "# 2. The program and the wrapper."
+say "# The new program needs the font of step 3, by name: run both steps, or the login screen does not start."
 say "sudo install -m 0755 -o root -g root '$release/celestina-greeter' /usr/local/bin/celestina-greeter"
 say "sudo install -m 0755 -o root -g root '$contrib/celestina-greeter-session' /usr/local/bin/celestina-greeter-session"
 say ""
 say "# 3. The font and the five icons the screen draws."
 say "sudo install -d -m 0755 -o root -g root /usr/local/share/celestina $fonts $icons"
-say "sudo install -m 0644 -o root -g root '$style/fonts/InterVariable.ttf' $fonts/InterVariable.ttf"
+say "sudo install -m 0644 -o root -g root '$style/fonts/Geist-Variable.ttf' $fonts/Geist-Variable.ttf"
 for icon in arrow-right circle-alert moon power rotate-ccw; do
     say "sudo install -m 0644 -o root -g root '$style/icons/$icon.svg' $icons/$icon.svg"
 done
