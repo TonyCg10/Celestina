@@ -1,8 +1,8 @@
-//! xdg_popup plumbing: the `xdg_wm_base` global (bound without sctk's
-//! `XdgShell`, whose decoration-manager binding would demand a
-//! `WindowHandler`), the placement and positioner maths, the queue of popup
-//! requests made through `SurfaceCtl`, and the runtime side of opening,
-//! routing to and closing popups, nested ones included.
+//! xdg_popup plumbing: the `xdg_wm_base` global (the one binding of the
+//! process, through sctk's `XdgShell`, shared with the window role), the
+//! placement and positioner maths, the queue of popup requests made through
+//! `SurfaceCtl`, and the runtime side of opening, routing to and closing
+//! popups, nested ones included.
 #![forbid(unsafe_code)]
 
 use std::collections::VecDeque;
@@ -12,7 +12,8 @@ use smithay_client_toolkit::{
     globals::{GlobalData, ProvidesBoundGlobal},
     shell::xdg::{
         popup::{Popup, PopupConfigure},
-        XdgPositioner,
+        window::{Window, WindowData, WindowDecorations, WindowHandler},
+        XdgPositioner, XdgShell,
     },
 };
 use wayland_client::{
@@ -20,16 +21,27 @@ use wayland_client::{
     protocol::wl_surface::WlSurface,
     Dispatch, Proxy, QueueHandle,
 };
-use wayland_protocols::xdg::shell::client::{
-    xdg_positioner::{Anchor as XdgAnchor, ConstraintAdjustment, Gravity as XdgGravity},
-    xdg_wm_base::XdgWmBase,
+use wayland_protocols::xdg::{
+    decoration::zv1::client::{
+        zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+        zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+    },
+    dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1,
+    shell::client::{
+        xdg_positioner::{Anchor as XdgAnchor, ConstraintAdjustment, Gravity as XdgGravity},
+        xdg_surface::XdgSurface,
+        xdg_toplevel::XdgToplevel,
+        xdg_wm_base::XdgWmBase,
+    },
 };
 
 pub use crate::ids::{CloseReason, PopupId};
 use crate::{
     geometry::{PixelRect, Rect},
     input::InputEvent,
-    runtime::{Core, Parent, PopupShell, Runtime, RuntimeError, Shell, SurfaceId, Target},
+    runtime::{
+        require_wm_base, Core, Parent, PopupShell, Runtime, RuntimeError, Shell, SurfaceId, Target,
+    },
     surface::{Role, Surface},
 };
 
@@ -40,33 +52,54 @@ pub enum PopupAction {
     Close,
 }
 
-/// The bound `xdg_wm_base`. sctk answers its pings (`Dispatch2` on
-/// `GlobalData`).
-pub struct WmBase(XdgWmBase);
+/// The bound `xdg_wm_base`, the only one of the process: popups and windows
+/// are both made on it. It is sctk's `XdgShell`, which answers the pings
+/// (`Dispatch2` on `GlobalData`), acks a window's configures and also binds
+/// `zxdg_decoration_manager_v1` when the compositor has it (absent, a window
+/// is created all the same, with no decoration request).
+pub struct WmBase(XdgShell);
 
 impl WmBase {
     pub fn bind<D>(globals: &GlobalList, qh: &QueueHandle<D>) -> Result<Self, BindError>
     where
-        D: Dispatch<XdgWmBase, GlobalData> + 'static,
+        D: Dispatch<XdgWmBase, GlobalData>
+            + Dispatch<XdgWmDialogV1, GlobalData>
+            + Dispatch<ZxdgDecorationManagerV1, GlobalData>
+            + 'static,
     {
-        Ok(Self(globals.bind(qh, 1..=6, GlobalData)?))
+        Ok(Self(XdgShell::bind(globals, qh)?))
     }
 
-    /// Call after every popup is gone.
+    /// A new, unmapped `xdg_toplevel` on `surface`, asking for server-side
+    /// decoration when the compositor offers `xdg-decoration` (under niri
+    /// that keeps the tiled states; a client-side request drops them).
+    pub fn create_window<D>(&self, surface: WlSurface, qh: &QueueHandle<D>) -> Window
+    where
+        D: Dispatch<XdgSurface, WindowData>
+            + Dispatch<XdgToplevel, WindowData>
+            + Dispatch<ZxdgToplevelDecorationV1, WindowData>
+            + WindowHandler
+            + 'static,
+    {
+        self.0
+            .create_window(surface, WindowDecorations::RequestServer, qh)
+    }
+
+    /// Call after every popup and window is gone.
     pub fn destroy(self) {
-        self.0.destroy();
+        self.0.xdg_wm_base().destroy();
     }
 }
 
 impl ProvidesBoundGlobal<XdgWmBase, 5> for WmBase {
     fn bound_global(&self) -> Result<XdgWmBase, GlobalError> {
-        Ok(self.0.clone())
+        Ok(self.0.xdg_wm_base().clone())
     }
 }
 
 impl ProvidesBoundGlobal<XdgWmBase, 6> for WmBase {
     fn bound_global(&self) -> Result<XdgWmBase, GlobalError> {
-        Ok(self.0.clone())
+        Ok(self.0.xdg_wm_base().clone())
     }
 }
 
@@ -614,7 +647,8 @@ impl<S: Shell> Core<S> {
     /// first commit), grab, scale and blur objects, then the initial commit
     /// without a buffer. The EGL window waits for the first `configure`. A
     /// parent that is not live (a popup already closed when its request is
-    /// applied) is refused with `RuntimeError::NoParent`.
+    /// applied) is refused with `RuntimeError::NoParent`, and so is a window
+    /// (`Targets::parent_of`), before anything is created.
     fn open_popup(
         &mut self,
         id: PopupId,
@@ -624,7 +658,7 @@ impl<S: Shell> Core<S> {
         shell: Box<dyn PopupShell>,
     ) -> Result<(), RuntimeError> {
         let parent_kind = self.targets().parent_of(parent)?;
-        let wm = self.wm_base.as_ref().ok_or(RuntimeError::NoWmBase)?;
+        let wm = require_wm_base(self.wm_base.as_ref())?;
         let geometry = positioner_geometry(placement.anchor, size);
         let positioner = positioner(wm, &placement, geometry).map_err(RuntimeError::Popup)?;
         let wl_surface = self.compositor.create_surface(&self.qh);
@@ -640,7 +674,7 @@ impl<S: Shell> Core<S> {
                 let popup = Popup::from_surface(None, &positioner, &self.qh, wl_surface, wm)
                     .map_err(RuntimeError::Popup)?;
                 layer.get_popup(popup.xdg_popup());
-                (popup, parent_surface.output().clone())
+                (popup, parent_surface.output().cloned())
             }
             Parent::Popup(parent_id) => {
                 let parent_surface = self
@@ -660,7 +694,7 @@ impl<S: Shell> Core<S> {
                     wm,
                 )
                 .map_err(RuntimeError::Popup)?;
-                (popup, parent_surface.output().clone())
+                (popup, parent_surface.output().cloned())
             }
         };
 
@@ -697,7 +731,7 @@ impl<S: Shell> Core<S> {
         .map_err(RuntimeError::Region)?;
         if let Some(metrics) = &mut self.metrics {
             let period = metrics.period(parent);
-            let label = format!("{} popup", surface.output().name);
+            let label = format!("{} popup", surface.output_name());
             metrics.register(surface_id, label, period);
         }
         surface.wl_surface().commit();

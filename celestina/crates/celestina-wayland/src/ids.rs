@@ -1,10 +1,11 @@
 //! Plain value types that name things on a surface: the surface itself, a
-//! popup and the reason a popup ended. They carry no protocol object, so the
-//! input events both profiles deliver can mention them (`InputEvent::PopupClosed`)
-//! whether or not the `gl` feature compiles the shell runtime.
+//! popup, the reason a popup ended and the state of a window. They carry no
+//! protocol object, so the input events both profiles deliver can mention
+//! them (`InputEvent::PopupClosed`, `InputEvent::WindowState`) whether or not
+//! the `gl` feature compiles the shell runtime.
 #![forbid(unsafe_code)]
 
-/// A layer surface or a popup surface.
+/// A layer surface, a window or a popup surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceId(pub u32);
 
@@ -31,4 +32,17 @@ pub enum CloseReason {
     Failed,
     /// The runtime is shutting down.
     Exit,
+}
+
+/// The state the compositor reports for a window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowState {
+    /// The window has keyboard focus.
+    pub activated: bool,
+    /// The window fills the work area.
+    pub maximized: bool,
+    /// The window fills its whole output.
+    pub fullscreen: bool,
+    /// The window is tiled against other windows or edges.
+    pub tiled: bool,
 }

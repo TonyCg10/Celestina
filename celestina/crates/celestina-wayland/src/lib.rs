@@ -3,13 +3,14 @@
 //! The **shell profile** (feature `gl`, on by default) is the runtime of the
 //! shell: outputs, layer surfaces, `xdg_popup` children, fractional scale,
 //! blur and input regions, frame pacing and EGL, as the design specifies in
-//! §5.2 (`docs/superpowers/specs/2026-10-14-celestina-rust-shell-design.md`).
+//! §5.2 (`docs/superpowers/specs/2026-10-14-celestina-rust-shell-design.md`),
+//! and the `xdg_toplevel` windows of the suite's applications (ADR 0015).
 //!
 //! The **lock profile** ([`lock`]) is the session-lock client of
 //! `celestina-lock` (CEL-2-H design §4.13): a black cover on every output, the
 //! keyboard and pointer, and one non-cloneable capability that ends the lock.
 //! It needs no GPU, so it is what remains with `gl` off; the process that can
-//! end the session lock links no EGL, GL, popup or clipboard code.
+//! end the session lock links no EGL, GL, popup, window or clipboard code.
 //!
 //! `unsafe` is allowed in [`egl`] only; this root denies it and every other
 //! module forbids it outright.
@@ -38,9 +39,11 @@ mod sender;
 pub mod surface;
 #[cfg(feature = "gl")]
 mod text_input;
+#[cfg(feature = "gl")]
+mod window;
 
 pub use geometry::{PixelRect, Rect};
-pub use ids::{CloseReason, PopupId, SurfaceId};
+pub use ids::{CloseReason, PopupId, SurfaceId, WindowState};
 pub use input::{CursorShape, InputEvent, Modifiers};
 pub use output::{OutputId, OutputInfo};
 #[cfg(feature = "gl")]
@@ -51,3 +54,5 @@ pub use runtime::{
     PopupShell, RunReport, Runtime, RuntimeCtl, RuntimeError, Shell, SurfaceCtl,
 };
 pub use sender::{RuntimeGone, Sender};
+#[cfg(feature = "gl")]
+pub use window::WindowSpec;

@@ -1,0 +1,37 @@
+# CEL-I-057 exact change inventory
+
+Base revision	a9ffd001d9971e0b48a9e46147173fdba9c2fea5
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-wayland/Cargo.toml
+Pathspec	celestina/crates/celestina-wayland/examples/window.rs
+Pathspec	celestina/crates/celestina-wayland/src/handlers.rs
+Pathspec	celestina/crates/celestina-wayland/src/ids.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/popup.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	celestina/crates/celestina-wayland/src/window.rs
+Pathspec	celestina/crates/celestina-wayland/tests/lock_profile.rs
+Pathspec	celestina/docs/evidence/2026-12-05-cel-i-057-window-role.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-057.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	a6c23c065839210006ec696888d1501714ffcdd113091f9a4b7f9b6bbf30626d	celestina/Cargo.lock
+18	4	42461b699879dc164581fa8e5130e06d89e2a8569a182f6f0035615af390591a	celestina/crates/celestina-wayland/Cargo.toml
+244	0	5b3fbb868ff9fcf66733388312bea067f8b1ae47619cb93f7e1afb93a98059b4	celestina/crates/celestina-wayland/examples/window.rs
+49	9	d497b099a26b778e60c91c7a3759c48058bdf978e5221bbfad1b4e8c02e84da6	celestina/crates/celestina-wayland/src/handlers.rs
+18	4	3bde866f804120a5a11ee022d0546c0d81259ba7bf0a9a12178dbb02377480ee	celestina/crates/celestina-wayland/src/ids.rs
+10	4	b86a3a9e0c8b58e1d46625b8ae05cbbb542513b655114469a08ec5c26b3db88d	celestina/crates/celestina-wayland/src/input.rs
+8	3	d67992b69460982c61b5059150f20ea11e70d3889c756b15d07969fa357ee394	celestina/crates/celestina-wayland/src/lib.rs
+58	24	0bcf1da365f3c7e80cf2e8204c0f2030ea43ed4b4482a1706abe7f06d23cb01c	celestina/crates/celestina-wayland/src/popup.rs
+293	56	5a02fb6a2e4f933eb6efebe5cfdfdcac8e8f7319b5c68903df974dfdd0fbd6f9	celestina/crates/celestina-wayland/src/runtime.rs
+160	24	1db3ef6d7c05d2aa91856807c486d87e6f26077a60f4a668753388b2c53161af	celestina/crates/celestina-wayland/src/surface.rs
+524	0	b34bb52ff4e2789b3f4b9efb0106c7fd3345cd7a8d8a2d4f8f452dc8eb36db87	celestina/crates/celestina-wayland/src/window.rs
+1	0	50329f5029053c5efa2bf43933ff35d1e0f19e8fed7517a011f03fa41a3d75fd	celestina/crates/celestina-wayland/tests/lock_profile.rs
+100	0	1f9c1f3e5a9993dbe957a175086c13ee4ae55be2644a602953bd15c1ab4691ac	celestina/docs/evidence/2026-12-05-cel-i-057-window-role.md
+37	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-057.numstat.tsv
+1	0	fb08f93cee4a98d721d5e3bd44898d47986bd9d847b1005d1f13047558c1f25a	celestina/docs/plans/active/2026-11-25-cel-tracks.md

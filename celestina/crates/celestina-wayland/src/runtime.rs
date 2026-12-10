@@ -1,7 +1,7 @@
 //! The runtime: the calloop loop, the `Shell` and `PopupShell` contracts,
 //! the controls a shell drives surfaces and the runtime with, outputs,
 //! layer surfaces and `run()`. The sctk handler impls live in `handlers`,
-//! the popup side in `popup`.
+//! the popup side in `popup`, the window side in `window`.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -51,6 +51,7 @@ use crate::{
     },
     surface::{NoEvents, OutputRef, Protocols, Role, Surface},
     text_input::TextInput,
+    window::WindowSpec,
 };
 pub use crate::{
     ids::SurfaceId,
@@ -160,6 +161,16 @@ pub(crate) fn resize_request(
     (request != last).then_some(request)
 }
 
+/// [`resize_request`] for any surface: a popup or a window has no anchoring
+/// and sends nothing to a layer surface it is not.
+pub(crate) fn layer_resize_request(
+    anchoring: Option<Anchoring>,
+    size: (u32, u32),
+    last: (u32, u32),
+) -> Option<(u32, u32)> {
+    resize_request(anchoring?, size, last)
+}
+
 /// How a layer surface is created.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerSpec {
@@ -179,12 +190,14 @@ pub struct LayerSpec {
 pub trait Shell: 'static {
     /// What workers publish through the [`Sender`].
     type Message: Send + 'static;
-    /// An output appeared, changed or went away (its surfaces and popups
-    /// are already destroyed when `Removed` arrives).
+    /// An output appeared, changed or went away (its layer surfaces and
+    /// their popups are already destroyed when `Removed` arrives; a window
+    /// that was on it lives on).
     fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>);
     /// Called once per paced frame of a surface that requested a redraw.
     fn frame(&mut self, cx: &mut FrameCx<'_>);
-    /// Pointer and keyboard input for a layer surface.
+    /// Pointer and keyboard input for a layer surface or a window, and a
+    /// window's close request and state changes.
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>);
     /// A message a worker sent through the [`Sender`].
     fn message(&mut self, msg: Self::Message, ctl: &mut RuntimeCtl<'_>);
@@ -207,7 +220,8 @@ pub trait PopupShell: 'static {
 /// One frame of one surface.
 pub struct FrameCx<'a> {
     pub surface: SurfaceId,
-    /// Name of the output the surface is on.
+    /// Name of the output the surface is on; `""` for a window that is on
+    /// no output.
     pub output: &'a str,
     /// Logical size.
     pub size: (f32, f32),
@@ -250,9 +264,10 @@ impl SurfaceCtl<'_> {
     }
 
     /// Name of the output this surface was created on (a popup reports its
-    /// parent's).
+    /// parent's). A window reports the output it entered last and is still
+    /// on, and `""` while it is on none.
     pub fn output_name(&self) -> &str {
-        &self.surface.output().name
+        self.surface.output_name()
     }
 
     /// Schedules the next frame. Outside a frame the runtime commits a bare
@@ -309,19 +324,27 @@ impl SurfaceCtl<'_> {
     /// surface": `PendingRegions` keeps `Some(vec![])` as a value, the
     /// region cache reports it as a change, and `build_region` adds no
     /// rectangle before `wl_surface.set_input_region(Some(..))` (a `None`,
-    /// which would mean the whole surface, is never sent). Every surface
-    /// also starts with that empty region (`Surface::new`), so a surface
-    /// that never calls this — a wallpaper — takes no pointer or touch.
+    /// which would mean the whole surface, is never sent). Every layer
+    /// surface and popup also starts with that empty region
+    /// (`Surface::new`), so one that never calls this — a wallpaper — takes
+    /// no pointer or touch.
+    ///
+    /// A window is the exception: it starts with the protocol's default, its
+    /// whole surface, so a window that never calls this takes input
+    /// everywhere. Once it calls this, the region is what it set, as for
+    /// any surface (an empty slice makes the window pass-through).
     pub fn set_input_region(&mut self, rects: &[Rect]) {
         self.surface.pending_regions_mut().set_input(rects);
     }
 
-    /// Layer surfaces only; takes effect on the next commit.
+    /// Layer surfaces only; takes effect on the next commit. A no-op on a
+    /// popup or a window.
     pub fn set_keyboard_interactivity(&mut self, k: KeyboardInteractivity) {
         self.surface.set_keyboard_interactivity(k);
     }
 
-    /// Layer surfaces only; takes effect on the next commit.
+    /// Layer surfaces only; takes effect on the next commit. A no-op on a
+    /// popup or a window.
     pub fn set_exclusive_zone(&mut self, zone: i32) {
         self.surface.set_exclusive_zone(zone);
     }
@@ -331,7 +354,7 @@ impl SurfaceCtl<'_> {
     /// The compositor's `configure` then resizes the surface, and a later
     /// frame's `size` is the new one; until then the surface keeps the old
     /// size. A size already asked for sends nothing. The exclusive zone is
-    /// not touched. On a popup nothing is sent.
+    /// not touched. On a popup or a window nothing is sent.
     pub fn set_layer_size(&mut self, size: (u32, u32)) {
         if self.surface.is_popup() {
             tracing::debug!(
@@ -341,6 +364,21 @@ impl SurfaceCtl<'_> {
             return;
         }
         if self.surface.set_layer_size(size) {
+            self.surface.request_redraw();
+        }
+    }
+
+    /// Windows only; a no-op on a layer surface or a popup.
+    pub fn set_title(&mut self, title: &str) {
+        self.surface.set_title(title);
+    }
+
+    /// Windows only; a no-op elsewhere. `None` removes a limit. The limits
+    /// are in force with the next commit (a frame is requested for it) and
+    /// clamp the size of every later configure; a maximum below the minimum
+    /// is raised to it.
+    pub fn set_size_limits(&mut self, min: Option<(u32, u32)>, max: Option<(u32, u32)>) {
+        if self.surface.set_size_limits(min, max) {
             self.surface.request_redraw();
         }
     }
@@ -382,7 +420,8 @@ impl SurfaceCtl<'_> {
     /// or key press. Applied right after the current shell call returns;
     /// one popup per parent (an open one is closed first); a popup may
     /// open its own (nested menus). However it ends, the parent gets
-    /// `InputEvent::PopupClosed` with the reason.
+    /// `InputEvent::PopupClosed` with the reason. A window does not parent
+    /// popups yet: one asked of it ends at once with `CloseReason::Failed`.
     pub fn open_popup(
         &mut self,
         placement: Placement,
@@ -424,17 +463,26 @@ pub struct RuntimeCtl<'a> {
 
 impl RuntimeCtl<'_> {
     /// Creates a layer surface on `spec.output`; its first frame follows
-    /// the compositor's configure.
+    /// the compositor's configure. Fails with `RuntimeError::MissingGlobal`
+    /// when the compositor has no `zwlr_layer_shell_v1`.
     pub fn create_layer_surface(&mut self, spec: LayerSpec) -> Result<SurfaceId, RuntimeError> {
         self.ops.create_layer_surface(spec)
     }
 
-    /// Destroys a layer surface and its popups (no `PopupClosed` follows).
+    /// Creates an `xdg_toplevel`. Fails with `RuntimeError::NoWmBase` when
+    /// the compositor has no `xdg_wm_base`. Its first frame follows the
+    /// compositor's configure; it is on no output until it enters one.
+    pub fn create_window(&mut self, spec: WindowSpec) -> Result<SurfaceId, RuntimeError> {
+        self.ops.create_window(spec)
+    }
+
+    /// Destroys a layer surface or a window and its popups, deepest popup
+    /// first (no `PopupClosed` follows).
     pub fn destroy_surface(&mut self, id: SurfaceId) {
         self.ops.destroy_surface(id);
     }
 
-    /// The control of a live surface (layer or popup).
+    /// The control of a live surface (layer, window or popup).
     pub fn surface(&mut self, id: SurfaceId) -> Option<SurfaceCtl<'_>> {
         self.ops.surface_ctl(id)
     }
@@ -446,7 +494,8 @@ impl RuntimeCtl<'_> {
         self.ops.popup_surface(id)
     }
 
-    /// Ids of the live layer surfaces, in creation order.
+    /// Ids of the live layer surfaces and windows, in creation order (one
+    /// list for both; popups are not in it).
     pub fn surfaces(&self) -> Vec<SurfaceId> {
         self.ops.surfaces()
     }
@@ -467,6 +516,7 @@ impl RuntimeCtl<'_> {
 /// The runtime behind a `RuntimeCtl`, without the shell type.
 trait RuntimeOps {
     fn create_layer_surface(&mut self, spec: LayerSpec) -> Result<SurfaceId, RuntimeError>;
+    fn create_window(&mut self, spec: WindowSpec) -> Result<SurfaceId, RuntimeError>;
     fn destroy_surface(&mut self, id: SurfaceId);
     fn surface_ctl(&mut self, id: SurfaceId) -> Option<SurfaceCtl<'_>>;
     fn popup_surface(&self, id: PopupId) -> Option<SurfaceId>;
@@ -511,12 +561,31 @@ pub enum RuntimeError {
     UnknownOutput(OutputId),
     #[error("cannot create a wl_region")]
     Region(#[source] SctkGlobalError),
-    #[error("the compositor has no xdg_wm_base: popups are unavailable")]
+    #[error("the compositor has no xdg_wm_base: popups and windows are unavailable")]
     NoWmBase,
     #[error("popup parent {0:?} is not a live surface")]
     NoParent(SurfaceId),
     #[error("cannot create the popup")]
     Popup(#[source] SctkGlobalError),
+}
+
+/// The bound `xdg_wm_base`, which popups and windows need; without it a
+/// typed refusal.
+pub(crate) fn require_wm_base<T>(wm_base: Option<&T>) -> Result<&T, RuntimeError> {
+    wm_base.ok_or(RuntimeError::NoWmBase)
+}
+
+/// The refusal of a layer surface on a compositor without
+/// `zwlr_layer_shell_v1`, with the bind error of the start as its source
+/// (`BindError` cannot be cloned, so it is rebuilt).
+fn missing_layer_shell(source: &BindError) -> RuntimeError {
+    RuntimeError::MissingGlobal {
+        interface: "zwlr_layer_shell_v1",
+        source: match source {
+            BindError::UnsupportedVersion => BindError::UnsupportedVersion,
+            BindError::NotPresent => BindError::NotPresent,
+        },
+    }
 }
 
 fn insert_error<T>(what: &'static str) -> impl FnOnce(calloop::InsertError<T>) -> RuntimeError {
@@ -544,7 +613,9 @@ pub(crate) struct Core<S: Shell> {
     pub(crate) output_state: OutputState,
     pub(crate) seat_state: SeatState,
     pub(crate) compositor: CompositorState,
-    layer_shell: LayerShell,
+    /// Optional: an application opens windows only. The bind error of the
+    /// start is what the first `create_layer_surface` then answers with.
+    layer_shell: Result<LayerShell, BindError>,
     pub(crate) wm_base: Option<WmBase>,
     pub(crate) viewporter: WpViewporter,
     pub(crate) fractional_scale: WpFractionalScaleManagerV1,
@@ -558,6 +629,7 @@ pub(crate) struct Core<S: Shell> {
     shape_device: Option<WpCursorShapeDeviceV1>,
     pending_cursor: Option<CursorShape>,
     current_cursor: Option<CursorShape>,
+    /// The layer surfaces and the windows, in creation order.
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) popups: Vec<PopupEntry>,
     pub(crate) popup_queue: PopupQueue,
@@ -574,7 +646,7 @@ pub(crate) struct Core<S: Shell> {
     /// The last pointer and key press serials: the popup grab serial is
     /// the newer of the two.
     pub(crate) grab_serial: GrabSerial,
-    /// Layer surface or popup surface.
+    /// Layer surface, window or popup surface.
     pub(crate) keyboard_focus: KeyboardFocus,
     pub(crate) next_surface_id: u32,
     frames_drawn: u64,
@@ -685,7 +757,9 @@ impl<S: Shell> Core<S> {
             move |source: BindError| RuntimeError::MissingGlobal { interface, source }
         };
         let compositor = CompositorState::bind(globals, qh).map_err(missing("wl_compositor"))?;
-        let layer_shell = LayerShell::bind(globals, qh).map_err(missing("zwlr_layer_shell_v1"))?;
+        let layer_shell = LayerShell::bind(globals, qh).inspect_err(
+            |err| tracing::info!(%err, "no zwlr_layer_shell_v1: layer surfaces are unavailable"),
+        );
         // Both are required: buffers are sized at the real (fractional) DPR
         // and scaled back by the viewport; there is no integer-scale path.
         let viewporter = globals
@@ -696,7 +770,7 @@ impl<S: Shell> Core<S> {
             .map_err(missing("wp_fractional_scale_manager_v1"))?;
         let blur = Blur::bind(globals, qh);
         let wm_base = WmBase::bind(globals, qh)
-            .inspect_err(|err| tracing::warn!(%err, "no xdg_wm_base: popups disabled"))
+            .inspect_err(|err| tracing::warn!(%err, "no xdg_wm_base: popups and windows disabled"))
             .ok();
         let cursor_shape = CursorShapeManager::bind(globals, qh)
             .inspect_err(|err| tracing::info!(%err, "no wp_cursor_shape_v1: set_cursor is a no-op"))
@@ -776,7 +850,7 @@ impl<S: Shell> Core<S> {
         }
     }
 
-    /// The target of a surface id, layer or popup.
+    /// The target of a surface id: layer or window, or popup.
     pub(crate) fn target_of(&self, id: SurfaceId) -> Option<Target> {
         self.surface_index(id).map(Target::Layer).or_else(|| {
             self.popups
@@ -786,7 +860,7 @@ impl<S: Shell> Core<S> {
         })
     }
 
-    /// A layer surface or a popup surface by id.
+    /// A layer surface, a window or a popup surface by id.
     pub(crate) fn surface_mut(&mut self, id: SurfaceId) -> Option<&mut Surface> {
         self.surfaces
             .iter_mut()
@@ -830,7 +904,11 @@ impl<S: Shell> Core<S> {
     pub(crate) fn targets(&self) -> Targets {
         let mut targets = Targets::default();
         for surface in &self.surfaces {
-            targets.layer(surface.id, surface.output().id);
+            if surface.is_window() {
+                targets.window(surface.id);
+            } else if let Some(output) = surface.output() {
+                targets.layer(surface.id, output.id);
+            }
         }
         for popup in &self.popups {
             targets.popup(popup.id, popup.surface.id, popup.parent);
@@ -838,7 +916,23 @@ impl<S: Shell> Core<S> {
         targets
     }
 
-    /// Removes a layer surface and its loop timer; popups were closed first.
+    /// Executes a removal plan of [`Targets`]: each popup closes because its
+    /// parent goes (no `PopupClosed` follows), each surface is destroyed.
+    pub(crate) fn destroy_steps(&mut self, steps: Vec<Destroy>) {
+        for step in steps {
+            match step {
+                Destroy::Popup(popup) => {
+                    if let Some(idx) = self.popups.iter().position(|p| p.id == popup) {
+                        self.close_popup_at(idx, CloseReason::ParentGone);
+                    }
+                }
+                Destroy::Surface(surface) => self.destroy_layer_surface(surface),
+            }
+        }
+    }
+
+    /// Removes a layer surface or a window and its loop timer; popups were
+    /// closed first.
     pub(crate) fn destroy_layer_surface(&mut self, id: SurfaceId) {
         let Some(idx) = self.surface_index(id) else {
             return;
@@ -848,7 +942,8 @@ impl<S: Shell> Core<S> {
         self.destroy_surface_object(surface);
     }
 
-    /// Destroys a surface (layer or popup) after removing its redraw timer.
+    /// Destroys a surface (layer, window or popup) after removing its redraw
+    /// timer.
     pub(crate) fn destroy_surface_object(&mut self, mut surface: Surface) {
         self.text_input.forget(surface.id);
         if let Some(token) = surface.redraw_timer_mut().take_token() {
@@ -881,9 +976,9 @@ impl<S: Shell> Core<S> {
             let inserted = handle.insert_source(
                 Timer::from_deadline(deadline),
                 move |_, _, rt: &mut Runtime<S>| {
-                    // A forced deadline draws a layer surface now, even with
-                    // its frame callback outstanding; popups and the rest
-                    // wait for their callback as always.
+                    // A forced deadline draws a layer surface or a window
+                    // now, even with its frame callback outstanding; popups
+                    // and the rest wait for their callback as always.
                     let layer = rt.core.surface_index(id);
                     let mut draw_now = false;
                     if let Some(surface) = rt.core.surface_mut(id) {
@@ -1011,8 +1106,9 @@ impl<S: Shell> RuntimeOps for Core<S> {
         let info = self
             .output_info(&output)
             .ok_or(RuntimeError::UnknownOutput(spec.output))?;
+        let layer_shell = self.layer_shell.as_ref().map_err(missing_layer_shell)?;
         let wl_surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layer_shell.create_layer_surface(
+        let layer = layer_shell.create_layer_surface(
             &self.qh,
             wl_surface,
             wlr_layer_of(spec.layer),
@@ -1035,7 +1131,7 @@ impl<S: Shell> RuntimeOps for Core<S> {
             id,
             Role::Layer(layer),
             size,
-            output_ref,
+            Some(output_ref),
             self.protocols(),
             blur,
             &self.qh,
@@ -1062,9 +1158,12 @@ impl<S: Shell> RuntimeOps for Core<S> {
         Ok(id)
     }
 
+    fn create_window(&mut self, spec: WindowSpec) -> Result<SurfaceId, RuntimeError> {
+        self.create_window_surface(spec)
+    }
+
     fn destroy_surface(&mut self, id: SurfaceId) {
-        self.close_popups_of(id);
-        self.destroy_layer_surface(id);
+        self.destroy_steps(self.targets().remove_surface(id));
     }
 
     fn surface_ctl(&mut self, id: SurfaceId) -> Option<SurfaceCtl<'_>> {
@@ -1117,9 +1216,11 @@ enum Sink<'a> {
     Popup(&'a mut dyn PopupShell),
 }
 
-/// A surface the runtime draws: a layer surface or a popup, by index.
+/// A surface the runtime draws, by index: a layer surface or a window
+/// (both live in `Core::surfaces` and are drawn by the shell), or a popup.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Target {
+    /// An index into `Core::surfaces`: a layer surface or a window.
     Layer(usize),
     Popup(usize),
 }
@@ -1165,12 +1266,12 @@ impl<S: Shell> Runtime<S> {
 
         surface.pacing_mut().begin_frame();
         let started = Instant::now();
-        let output = Rc::clone(&surface.output().name);
+        let output = surface.output().map(|output| Rc::clone(&output.name));
         {
             let proc_address = |name: &str| egl.proc_address(name);
             let mut cx = FrameCx {
                 surface: surface.id,
-                output: &output,
+                output: output.as_deref().unwrap_or(""),
                 size: (geometry.logical.0 as f32, geometry.logical.1 as f32),
                 scale: geometry.scale,
                 now: Instant::now(),
@@ -1225,8 +1326,8 @@ impl<S: Shell> Runtime<S> {
         self.flush();
     }
 
-    /// Routes an input event to the layer shell or the popup shell that
-    /// owns surface `id`; events for a surface that is gone are dropped.
+    /// Routes an input event to the shell (a layer surface or a window) or
+    /// the popup shell that owns surface `id`; events for a surface that is gone are dropped.
     fn deliver(&mut self, id: SurfaceId, ev: InputEvent) {
         match self.core.target_of(id) {
             Some(Target::Layer(idx)) => {
@@ -1286,17 +1387,13 @@ impl<S: Shell> Runtime<S> {
     }
 
     /// An output went away: its popups, then its layer surfaces, then the
-    /// product is told.
+    /// product is told. A window that was on it lives on, on the output it
+    /// entered before or on none.
     pub(crate) fn output_destroyed(&mut self, id: OutputId) {
-        for step in self.core.targets().remove_output(id) {
-            match step {
-                Destroy::Popup(popup) => {
-                    if let Some(idx) = self.core.popups.iter().position(|p| p.id == popup) {
-                        self.core.close_popup_at(idx, CloseReason::ParentGone);
-                    }
-                }
-                Destroy::Surface(surface) => self.core.destroy_layer_surface(surface),
-            }
+        let steps = self.core.targets().remove_output(id);
+        self.core.destroy_steps(steps);
+        for surface in &mut self.core.surfaces {
+            surface.output_left(id);
         }
         self.output_event(OutputEvent::Removed(id));
     }
@@ -1323,6 +1420,8 @@ impl<S: Shell> Runtime<S> {
 
     fn shutdown(mut self) -> RunReport {
         // Popups before their parents: a parent must outlive its popups.
+        // Then the layer surfaces and the windows, and `xdg_wm_base` after
+        // every `xdg_surface` made on it.
         while !self.core.popups.is_empty() {
             let last = self.core.popups.len() - 1;
             self.core.close_popup_at(last, CloseReason::Exit);
@@ -1351,11 +1450,13 @@ impl<S: Shell> Runtime<S> {
 }
 
 /// What the runtime holds on which output, as a pure table: the destroy
-/// order of an output's removal is computed here and executed by the
-/// runtime.
+/// order of an output's or a surface's removal is computed here and executed
+/// by the runtime.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Targets {
     layers: Vec<(SurfaceId, OutputId)>,
+    /// Windows belong to no output: none is removed with one.
+    windows: Vec<SurfaceId>,
     popups: Vec<PopupRow>,
 }
 
@@ -1385,8 +1486,12 @@ pub(crate) enum Parent {
 
 impl Targets {
     /// What a popup opened on `surface` is parented on; a surface that is
-    /// not live (a closed or unknown popup) is refused.
+    /// not live (a closed or unknown popup) is refused, and so is a window,
+    /// which parents no popup yet.
     pub(crate) fn parent_of(&self, surface: SurfaceId) -> Result<Parent, RuntimeError> {
+        if self.windows.contains(&surface) {
+            return Err(RuntimeError::NoParent(surface));
+        }
         if self.layers.iter().any(|(s, _)| *s == surface) {
             return Ok(Parent::Layer);
         }
@@ -1449,8 +1554,12 @@ impl Targets {
         self.layers.push((surface, output));
     }
 
-    /// A popup `id` drawn on `surface`, child of `parent` (a layer surface
-    /// or another popup's surface). Call in creation order.
+    pub(crate) fn window(&mut self, surface: SurfaceId) {
+        self.windows.push(surface);
+    }
+
+    /// A popup `id` drawn on `surface`, child of `parent` (a layer surface,
+    /// a window or another popup's surface). Call in creation order.
     pub(crate) fn popup(&mut self, id: PopupId, surface: SurfaceId, parent: SurfaceId) {
         self.popups.push(PopupRow {
             id,
@@ -1459,9 +1568,22 @@ impl Targets {
         });
     }
 
+    /// The destroy order of layer surface or window `surface`: every popup
+    /// rooted on it, children before parents (the order
+    /// [`Targets::close_popup`] gives), then the surface itself.
+    pub(crate) fn remove_surface(&self, surface: SurfaceId) -> Vec<Destroy> {
+        self.descendants(surface)
+            .into_iter()
+            .rev()
+            .map(Destroy::Popup)
+            .chain([Destroy::Surface(surface)])
+            .collect()
+    }
+
     /// The destroy order when `output` goes away: every popup rooted on one
     /// of its layer surfaces, children before parents, then those layer
-    /// surfaces in creation order. Nothing of another output appears.
+    /// surfaces in creation order. Nothing of another output appears, and no
+    /// window: a window outlives its output.
     pub(crate) fn remove_output(&self, output: OutputId) -> Vec<Destroy> {
         let layers: Vec<SurfaceId> = self
             .layers
@@ -1703,6 +1825,121 @@ mod tests {
             closed.parent_of(SurfaceId(12)),
             Err(RuntimeError::NoParent(SurfaceId(12)))
         ));
+    }
+
+    /// A layer surface with a menu on output 1, and a window with a menu
+    /// (popup 2) and its submenu (popup 3).
+    fn with_a_window() -> Targets {
+        let mut targets = Targets::default();
+        targets.layer(SurfaceId(1), OutputId(1));
+        targets.window(SurfaceId(2));
+        targets.popup(PopupId(1), SurfaceId(10), SurfaceId(1));
+        targets.popup(PopupId(2), SurfaceId(11), SurfaceId(2));
+        targets.popup(PopupId(3), SurfaceId(12), SurfaceId(11));
+        targets
+    }
+
+    #[test]
+    fn a_window_is_a_target_and_outlives_its_output() {
+        let targets = with_a_window();
+        // Removing the output lists the layer surface and its menu; the
+        // window and what hangs from it stay.
+        assert_eq!(
+            targets.remove_output(OutputId(1)),
+            vec![Destroy::Popup(PopupId(1)), Destroy::Surface(SurfaceId(1))]
+        );
+        // The window is a target like a layer surface: the keys it holds go
+        // to the newest popup of its chain.
+        assert_eq!(targets.key_target(SurfaceId(2)), Some(PopupId(3)));
+        let mut bare = Targets::default();
+        bare.window(SurfaceId(7));
+        assert_eq!(bare.key_target(SurfaceId(7)), None);
+        assert_eq!(bare.remove_output(OutputId(1)), Vec::new());
+    }
+
+    #[test]
+    fn destroying_a_window_closes_its_popups_deepest_first() {
+        let targets = with_a_window();
+        assert_eq!(
+            targets.remove_surface(SurfaceId(2)),
+            vec![
+                Destroy::Popup(PopupId(3)),
+                Destroy::Popup(PopupId(2)),
+                Destroy::Surface(SurfaceId(2)),
+            ]
+        );
+        // The layer surface's menu is not the window's.
+        assert_eq!(
+            targets.remove_surface(SurfaceId(1)),
+            vec![Destroy::Popup(PopupId(1)), Destroy::Surface(SurfaceId(1))]
+        );
+        // The order `close_popup` gives for the window's menu is the same.
+        assert_eq!(
+            targets.close_popup(PopupId(2), CloseReason::ParentGone),
+            vec![
+                (PopupId(3), CloseReason::Parent),
+                (PopupId(2), CloseReason::ParentGone),
+            ]
+        );
+        // A surface with nothing open goes alone.
+        let mut bare = Targets::default();
+        bare.window(SurfaceId(7));
+        assert_eq!(
+            bare.remove_surface(SurfaceId(7)),
+            vec![Destroy::Surface(SurfaceId(7))]
+        );
+    }
+
+    #[test]
+    fn a_window_does_not_parent_a_popup_yet() {
+        // Until popups on windows exist, a popup asked of a window is
+        // refused the way a dead parent is.
+        assert!(matches!(
+            with_a_window().parent_of(SurfaceId(2)),
+            Err(RuntimeError::NoParent(SurfaceId(2)))
+        ));
+    }
+
+    #[test]
+    fn the_layer_only_calls_do_nothing_on_a_window() {
+        // A window (like a popup) has no anchoring: whatever size is asked,
+        // no `layer.set_size` request comes out.
+        assert_eq!(layer_resize_request(None, (400, 300), (200, 200)), None);
+        assert_eq!(layer_resize_request(None, (0, 0), (880, 640)), None);
+        // A layer surface still resizes as before.
+        assert_eq!(
+            layer_resize_request(Some(Anchoring::Top), (400, 300), (200, 200)),
+            Some((400, 300))
+        );
+    }
+
+    #[test]
+    fn a_missing_shell_global_is_a_typed_refusal() {
+        // No `xdg_wm_base`: no popup and no window.
+        assert!(matches!(
+            require_wm_base::<()>(None),
+            Err(RuntimeError::NoWmBase)
+        ));
+        assert_eq!(
+            RuntimeError::NoWmBase.to_string(),
+            "the compositor has no xdg_wm_base: popups and windows are unavailable"
+        );
+        assert!(require_wm_base(Some(&7)).is_ok_and(|wm| *wm == 7));
+        // No `zwlr_layer_shell_v1`: the runtime starts, and the first layer
+        // surface is refused with the bind error of the start.
+        for source in [BindError::NotPresent, BindError::UnsupportedVersion] {
+            let expected = source.to_string();
+            let err = missing_layer_shell(&source);
+            assert_eq!(
+                err.to_string(),
+                "the compositor lacks the required global zwlr_layer_shell_v1"
+            );
+            let RuntimeError::MissingGlobal { interface, source } = err else {
+                unreachable!("missing_layer_shell builds MissingGlobal");
+            };
+            assert_eq!(interface, "zwlr_layer_shell_v1");
+            assert_eq!(source.to_string(), expected);
+        }
     }
 
     #[test]

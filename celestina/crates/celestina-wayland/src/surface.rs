@@ -1,7 +1,8 @@
-//! One surface with a role (a layer surface or an xdg_popup): configure,
-//! viewport, fractional scale, blur and input regions, EGL window, frame
-//! pacing, the coalesced redraw timer and the regions pending for the next
-//! frame. Both roles share all of it; only the role object differs.
+//! One surface with a role (a layer surface, an xdg_popup or a window):
+//! configure, viewport, fractional scale, blur and input regions, EGL
+//! window, frame pacing, the coalesced redraw timer and the regions pending
+//! for the next frame. The roles share all of it; the role object differs,
+//! and a window keeps its own model (`window::WindowModel`).
 #![forbid(unsafe_code)]
 
 use std::{rc::Rc, time::Instant};
@@ -13,7 +14,7 @@ use smithay_client_toolkit::{
     error::GlobalError,
     shell::{
         wlr_layer::{self, LayerSurface},
-        xdg::popup::Popup,
+        xdg::{popup::Popup, window::Window},
         WaylandSurface,
     },
 };
@@ -34,7 +35,8 @@ use crate::{
     blur::{build_region, BlurSurface, RegionCache},
     egl::{Egl, EglError, EglWindow},
     geometry::Rect,
-    runtime::{resize_request, Anchoring, KeyboardInteractivity, OutputId, SurfaceId},
+    runtime::{layer_resize_request, Anchoring, KeyboardInteractivity, OutputId, SurfaceId},
+    window::{limit_requests, WindowModel, WindowState},
 };
 
 /// Buffer size for a logical size at a scale: round, never truncate, and
@@ -271,6 +273,16 @@ impl Geometry {
     pub fn buffer(&self) -> (u32, u32) {
         buffer_size(self.logical, self.scale)
     }
+
+    /// Takes a new scale; whether it differs from the one in force, so the
+    /// next frame needs the new buffer size.
+    pub fn rescale(&mut self, scale: f64) -> bool {
+        if (scale - self.scale).abs() < f64::EPSILON {
+            return false;
+        }
+        self.scale = scale;
+        true
+    }
 }
 
 /// The role object of a surface. Dropping it destroys the role, then the
@@ -278,6 +290,9 @@ impl Geometry {
 pub enum Role {
     Layer(LayerSurface),
     Popup(Popup),
+    /// An `xdg_toplevel`; its drop also destroys the decoration object
+    /// first, when there is one.
+    Window(Window),
 }
 
 impl Role {
@@ -285,6 +300,7 @@ impl Role {
         match self {
             Role::Layer(layer) => layer.wl_surface(),
             Role::Popup(popup) => popup.wl_surface(),
+            Role::Window(window) => window.wl_surface(),
         }
     }
 
@@ -292,18 +308,20 @@ impl Role {
         match self {
             Role::Layer(_) => "layer",
             Role::Popup(_) => "popup",
+            Role::Window(_) => "window",
         }
     }
 }
 
-/// Which output a surface was created on (a popup inherits its parent's).
+/// Which output a surface is on: the one a layer surface was created on (a
+/// popup inherits its parent's), or the one a window entered last.
 #[derive(Clone, Debug)]
 pub struct OutputRef {
     pub id: OutputId,
     pub name: Rc<str>,
 }
 
-/// Protocol objects for one surface (layer surface or popup).
+/// Protocol objects for one surface (layer surface, popup or window).
 pub struct Surface {
     pub id: SurfaceId,
     role: Role,
@@ -313,7 +331,9 @@ pub struct Surface {
     egl_window: Option<EglWindow>,
     geometry: Geometry,
     pacing: FramePacing,
-    output: OutputRef,
+    /// The output a layer surface or a popup was created on; a window's is
+    /// in its model, so this stays `None` for one.
+    output: Option<OutputRef>,
     blur_cache: RegionCache,
     input_cache: RegionCache,
     pending: PendingRegions,
@@ -321,8 +341,10 @@ pub struct Surface {
     keyboard: KeyboardInteractivity,
     /// A bare commit carrying a frame request is due (outside a frame).
     commit_pending: bool,
-    /// How a layer surface is anchored; `None` for a popup.
+    /// How a layer surface is anchored; `None` for a popup or a window.
     anchoring: Option<Anchoring>,
+    /// What a window remembers between configures; `None` for the others.
+    window: Option<WindowModel>,
     /// The size last sent to `layer.set_size` (logical px, as sent: 0 for
     /// a side the compositor gives).
     asked: (u32, u32),
@@ -349,13 +371,15 @@ pub trait PreferredScaleSink {
 
 impl Surface {
     /// Wraps a freshly created role object (initial commit sent by the
-    /// caller after this returns). The input region starts empty so the
-    /// transparent surface never swallows input before the first frame.
+    /// caller after this returns). The input region of a layer surface or a
+    /// popup starts empty so the transparent surface never swallows input
+    /// before the first frame; a window keeps the protocol's default, its
+    /// whole surface, until `SurfaceCtl::set_input_region` says otherwise.
     pub fn new<D>(
         id: SurfaceId,
         role: Role,
         logical: (u32, u32),
-        output: OutputRef,
+        output: Option<OutputRef>,
         protocols: Protocols<'_>,
         blur: Option<BlurSurface>,
         qh: &QueueHandle<D>,
@@ -389,9 +413,12 @@ impl Surface {
             keyboard: KeyboardInteractivity::None,
             commit_pending: false,
             anchoring: None,
+            window: None,
             asked: logical,
         };
-        surface.send_input_region(protocols.compositor, &[])?;
+        if !surface.is_window() {
+            surface.send_input_region(protocols.compositor, &[])?;
+        }
         Ok(surface)
     }
 
@@ -405,6 +432,16 @@ impl Surface {
         self
     }
 
+    /// A window's model, given right after [`Surface::new`] (whose
+    /// `logical` is then the size the model gives a configure without one).
+    #[must_use]
+    pub(crate) fn windowed(mut self, model: WindowModel) -> Self {
+        if self.is_window() {
+            self.window = Some(model);
+        }
+        self
+    }
+
     pub fn wl_surface(&self) -> &WlSurface {
         self.role.wl_surface()
     }
@@ -413,7 +450,7 @@ impl Surface {
     pub fn layer(&self) -> Option<&LayerSurface> {
         match &self.role {
             Role::Layer(layer) => Some(layer),
-            Role::Popup(_) => None,
+            Role::Popup(_) | Role::Window(_) => None,
         }
     }
 
@@ -421,7 +458,7 @@ impl Surface {
     pub fn popup(&self) -> Option<&Popup> {
         match &self.role {
             Role::Popup(popup) => Some(popup),
-            Role::Layer(_) => None,
+            Role::Layer(_) | Role::Window(_) => None,
         }
     }
 
@@ -429,9 +466,38 @@ impl Surface {
         matches!(self.role, Role::Popup(_))
     }
 
-    /// The output the surface lives on.
-    pub fn output(&self) -> &OutputRef {
-        &self.output
+    pub fn is_window(&self) -> bool {
+        matches!(self.role, Role::Window(_))
+    }
+
+    /// The output the surface lives on; `None` for a window that is on no
+    /// output (before it enters one, and after its last one went away).
+    pub fn output(&self) -> Option<&OutputRef> {
+        match &self.window {
+            Some(model) => model.output(),
+            None => self.output.as_ref(),
+        }
+    }
+
+    /// The name of [`Surface::output`], `""` without one.
+    pub fn output_name(&self) -> &str {
+        self.output().map_or("", |output| &output.name)
+    }
+
+    /// `wl_surface.enter`: a window follows the outputs it is on. The other
+    /// roles keep the output they were created on.
+    pub fn output_entered(&mut self, output: OutputRef) {
+        if let Some(model) = &mut self.window {
+            model.output_entered(output);
+        }
+    }
+
+    /// `wl_surface.leave`, or the output went away: a window that was on it
+    /// falls back to the one it entered before, or to none, and lives on.
+    pub fn output_left(&mut self, output: OutputId) {
+        if let Some(model) = &mut self.window {
+            model.output_left(output);
+        }
     }
 
     pub fn geometry(&self) -> Geometry {
@@ -480,16 +546,45 @@ impl Surface {
         Ok(true)
     }
 
+    /// Applies the `configure` of a window: the size is the one its model
+    /// gives (`WindowModel::resize_for`: the spec's for a side left to the
+    /// client, clamped to the limits), and a later configure that changes no
+    /// size redraws nothing: it is answered with a bare commit, so the
+    /// compositor sees the configure it had acked applied. Returns `true` on
+    /// the first configure, as [`Surface::configure`] does. Another role
+    /// takes `configure` as is.
+    pub(crate) fn configure_window(
+        &mut self,
+        configure: (u32, u32),
+        egl: &Egl,
+    ) -> Result<bool, EglError> {
+        let Some(model) = &self.window else {
+            return self.configure(configure, egl);
+        };
+        match model.resize_for(configure, self.geometry.logical, self.is_mapped()) {
+            Some(size) => self.configure(size, egl),
+            None => {
+                self.wl_surface().commit();
+                Ok(false)
+            }
+        }
+    }
+
+    /// The state to tell a window's shell for a configure reporting
+    /// `state`; `None` when it was told already, or for another role.
+    pub(crate) fn window_state_event(&mut self, state: WindowState) -> Option<WindowState> {
+        self.window.as_mut()?.state_event(state)
+    }
+
     /// `wp_fractional_scale_v1.preferred_scale`.
     pub fn set_preferred_scale(&mut self, preferred: u32) {
         self.set_scale(scale_from_preferred(preferred));
     }
 
     fn set_scale(&mut self, scale: f64) {
-        if (scale - self.geometry.scale).abs() < f64::EPSILON {
+        if !self.geometry.rescale(scale) {
             return;
         }
-        self.geometry.scale = scale;
         if self.egl_window.is_some() {
             self.apply_geometry();
             self.request_redraw();
@@ -613,7 +708,7 @@ impl Surface {
     }
 
     /// Takes effect on the next commit. Layer surfaces only: a popup's
-    /// keyboard follows its grab.
+    /// keyboard follows its grab, and a window's the compositor's focus.
     pub fn set_keyboard_interactivity(&mut self, keyboard: KeyboardInteractivity) {
         let Role::Layer(layer) = &self.role else {
             return;
@@ -633,10 +728,10 @@ impl Surface {
     /// `layer.set_size` with what [`resize_request`] answers, remembered as
     /// the last size asked. Layer surfaces only. Whether a request was sent.
     pub fn set_layer_size(&mut self, size: (u32, u32)) -> bool {
-        let (Role::Layer(layer), Some(anchoring)) = (&self.role, self.anchoring) else {
+        let Role::Layer(layer) = &self.role else {
             return false;
         };
-        let Some(request) = resize_request(anchoring, size, self.asked) else {
+        let Some(request) = layer_resize_request(self.anchoring, size, self.asked) else {
             return false;
         };
         layer.set_size(request.0, request.1);
@@ -654,6 +749,30 @@ impl Surface {
         if let Role::Layer(layer) = &self.role {
             layer.set_exclusive_zone(zone);
         }
+    }
+
+    /// Windows only: the title the compositor shows.
+    pub fn set_title(&self, title: &str) {
+        if let Role::Window(window) = &self.role {
+            window.set_title(title);
+        }
+    }
+
+    /// Windows only: new size limits, sent as `window::limit_requests` gives them
+    /// and in force with the next commit; later configures are clamped to
+    /// them. Whether a request was sent (limits already in force send none).
+    pub fn set_size_limits(&mut self, min: Option<(u32, u32)>, max: Option<(u32, u32)>) -> bool {
+        let (Role::Window(window), Some(model)) = (&self.role, &mut self.window) else {
+            return false;
+        };
+        if !model.set_limits(min, max) {
+            return false;
+        }
+        let (min, max) = limit_requests(min, max);
+        window.set_min_size(Some(min));
+        window.set_max_size(Some(max));
+        tracing::debug!(surface = self.id.0, ?min, ?max, "window limits asked");
+        true
     }
 
     /// Destroys the EGL window and every protocol object, in order: EGL
@@ -750,6 +869,23 @@ mod tests {
     #[test]
     fn buffer_size_is_never_zero() {
         assert_eq!(buffer_size((0, 0), 1.5), (1, 1));
+    }
+
+    #[test]
+    fn a_new_scale_changes_the_buffer_of_the_next_frame() {
+        // A window moved to an output with another scale, or left without
+        // one, learns its scale from `wp_fractional_scale_v1` like every
+        // surface: the next frame is drawn at the new buffer size.
+        let mut geometry = Geometry {
+            logical: (880, 640),
+            scale: 1.0,
+        };
+        assert!(!geometry.rescale(1.0), "the same scale redraws nothing");
+        assert!(geometry.rescale(1.5));
+        assert_eq!(geometry.buffer(), (1320, 960));
+        assert!(geometry.rescale(2.0));
+        assert_eq!(geometry.buffer(), (1760, 1280));
+        assert_eq!(geometry.logical, (880, 640));
     }
 
     #[test]

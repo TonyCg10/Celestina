@@ -13,7 +13,7 @@ workspace = true
 default = ["gl"]
 # The shell profile: the layer-shell runtime and everything that needs a GPU
 # or a surface role the session lock must not have (EGL windows, the blur
-# regions, xdg popups, the clipboard, text input). The lock profile
+# regions, xdg popups, xdg windows, the clipboard, text input). The lock profile
 # (`lock`) is what remains with this feature off; `celestina-lock` depends
 # on this crate with `default-features = false`, so no EGL, GL or femtovg
 # code is linked into the process that can end the lock (design §4.6.1).
@@ -35,9 +35,11 @@ smithay-client-toolkit = { version = "0.21", features = ["calloop", "xkbcommon"]
 wayland-client = "0.31"
 # `ext_session_lock_v1` (`staging`, through sctk's `session_lock`), and for
 # the shell profile `wp_viewporter`, `wp_fractional_scale_v1`,
-# `wp_cursor_shape_v1`, `ext_background_effect_v1` and `xdg_shell`
-# (`client` + `staging`), and `zwp_text_input_v3` for IME input
-# (`unstable`, switched on by the `gl` feature).
+# `wp_cursor_shape_v1`, `ext_background_effect_v1`, `xdg_shell` and
+# `xdg_wm_dialog_v1` (`client` + `staging`; the dialog global only because
+# sctk's `XdgShell` binds it beside `xdg_wm_base`), and `zwp_text_input_v3`
+# for IME input and `zxdg_decoration_manager_v1` for a window's server-side
+# decoration request (`unstable`, switched on by the `gl` feature).
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # One `wl_egl_window` per surface, resized to the buffer size. Shell profile.
 wayland-egl = { version = "0.32", optional = true }
@@ -78,6 +80,13 @@ celestina-lock-proto = { path = "../../../celestina-rs/crates/celestina-lock-pro
 # ignored signals with `kill_process`; a dev-dependency feature, so
 # no shipped build gains it.
 rustix = { version = "1", features = ["process"] }
+# The window example paints with the painter (`Painter`, `Theme`, `TextSystem`).
+# A dev-dependency cycle (the painter depends on this crate) is fine for cargo,
+# and the example only builds with the `gl` feature.
+celestina-paint = { path = "../celestina-paint" }
+# The window example installs a stderr subscriber, as the greeter's binary
+# does; no environment filter, so no regex. Already in the lockfile.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 # The signal test must run on a process with a single thread: a signal the
 # loop blocks only on the thread that created its signal source would
@@ -87,3 +96,8 @@ rustix = { version = "1", features = ["process"] }
 name = "lock_signals"
 path = "tests/lock_signals.rs"
 harness = false
+
+# A throwaway client of the window role for the nest (app base, unit W1).
+[[example]]
+name = "window"
+required-features = ["gl"]

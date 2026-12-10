@@ -335,6 +335,7 @@ fn the_gl_feature_off_does_not_link_egl_blur_or_popup() {
         "runtime",
         "surface",
         "text_input",
+        "window",
     ] {
         let gated = lib.lines().collect::<Vec<_>>().windows(2).any(|w| {
             w[0].trim() == "#[cfg(feature = \"gl\")]" && w[1].contains(&format!("mod {module};"))

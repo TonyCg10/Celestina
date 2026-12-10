@@ -9,7 +9,7 @@ use smithay_client_toolkit::seat::{
     pointer::PointerEventKind,
 };
 
-use crate::ids::{CloseReason, PopupId};
+use crate::ids::{CloseReason, PopupId, WindowState};
 #[cfg(feature = "gl")]
 use crate::{geometry::Rect, ids::SurfaceId};
 
@@ -132,6 +132,10 @@ pub enum InputEvent {
     CommitText(String),
     /// The clipboard's text, read for `SurfaceCtl::request_paste`.
     Paste(String),
+    /// The compositor asked the window to close. Nothing closes by itself.
+    CloseRequested,
+    /// The window's states changed.
+    WindowState(WindowState),
 }
 
 /// A stand-in that prints as `<redacted>` wherever typed text would be.
@@ -235,6 +239,8 @@ impl fmt::Debug for InputEvent {
                 .finish(),
             InputEvent::CommitText(_) => f.debug_tuple("CommitText").field(&Redacted).finish(),
             InputEvent::Paste(_) => f.debug_tuple("Paste").field(&Redacted).finish(),
+            InputEvent::CloseRequested => f.write_str("CloseRequested"),
+            InputEvent::WindowState(state) => f.debug_tuple("WindowState").field(state).finish(),
         }
     }
 }
@@ -334,7 +340,7 @@ pub(crate) fn pointer_input(kind: &PointerEventKind, position: (f64, f64)) -> Op
 /// The surface a keyboard enter or leave names, as the runtime resolved it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FocusTarget {
-    /// A layer surface: its shell is told.
+    /// A layer surface or a window: its shell is told.
     Layer(SurfaceId),
     /// An `xdg_popup`: the focus moves, the shell is not told.
     Popup(SurfaceId),
@@ -365,8 +371,8 @@ impl KeyboardFocus {
     }
 
     /// `wl_keyboard.enter`: the focus moves to `target` (to nothing for a
-    /// surface that is not ours). A layer surface is told, with the enter's
-    /// serial and the moment.
+    /// surface that is not ours). A layer surface or a window is told, with
+    /// the enter's serial and the moment.
     pub(crate) fn enter(
         &mut self,
         target: Option<FocusTarget>,

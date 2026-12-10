@@ -1,9 +1,9 @@
 //! The sctk handler impls of `Runtime`: compositor, output, layer shell,
-//! xdg popup, seat, keyboard, pointer, background effect and registry. They
+//! xdg popup, xdg window, seat, keyboard, pointer, background effect and registry. They
 //! translate protocol events into runtime calls and end each with a flush.
 #![forbid(unsafe_code)]
 
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
 use smithay_client_toolkit::{
     background_effect::{BackgroundEffectHandler, BackgroundEffectState},
@@ -19,7 +19,10 @@ use smithay_client_toolkit::{
     },
     shell::{
         wlr_layer::{LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
-        xdg::popup::{Popup, PopupConfigure, PopupHandler},
+        xdg::{
+            popup::{Popup, PopupConfigure, PopupHandler},
+            window::{Window, WindowConfigure, WindowHandler},
+        },
         WaylandSurface,
     },
 };
@@ -32,8 +35,8 @@ use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3;
 
 use crate::{
     input::{key_input, key_repeat_input, pointer_input, FocusTarget, InputEvent, Modifiers},
-    runtime::{OutputEvent, Runtime, Shell, SurfaceId, Target},
-    surface::PreferredScaleSink,
+    runtime::{OutputEvent, OutputId, Runtime, Shell, SurfaceId, Target},
+    surface::{OutputRef, PreferredScaleSink},
     text_input::TextInputSink,
 };
 
@@ -91,24 +94,43 @@ impl<S: Shell> CompositorHandler for Runtime<S> {
         }
     }
 
+    /// A window follows the outputs it enters (its name for the product;
+    /// the scale comes from `wp_fractional_scale_v1`). The other roles keep
+    /// the output they were created on.
     fn surface_enter(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
+        surface: &wl_surface::WlSurface,
         output: &wl_output::WlOutput,
     ) {
         let name = self.core.output_state.info(output).and_then(|i| i.name);
         tracing::debug!(output = ?name, "surface entered output");
+        let Some(info) = self.core.output_info(output) else {
+            return;
+        };
+        if let Some(idx) = self.core.surface_index_by_wl(surface) {
+            self.core.surfaces[idx].output_entered(OutputRef {
+                id: info.id,
+                name: Rc::from(info.name.as_str()),
+            });
+        }
     }
 
     fn surface_leave(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &wl_surface::WlSurface,
-        _: &wl_output::WlOutput,
+        surface: &wl_surface::WlSurface,
+        output: &wl_output::WlOutput,
     ) {
+        // An output already gone was forgotten by `output_destroyed`.
+        let Some(info) = self.core.output_state.info(output) else {
+            return;
+        };
+        if let Some(idx) = self.core.surface_index_by_wl(surface) {
+            self.core.surfaces[idx].output_left(OutputId(info.id));
+        }
     }
 }
 
@@ -200,6 +222,23 @@ impl<S: Shell> PopupHandler for Runtime<S> {
     fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup) {
         tracing::info!("popup: popup_done from the compositor");
         self.popup_done(popup);
+    }
+}
+
+impl<S: Shell> WindowHandler for Runtime<S> {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window) {
+        self.window_close_requested(window);
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        window: &Window,
+        configure: WindowConfigure,
+        _serial: u32,
+    ) {
+        self.window_configure(window, &configure);
     }
 }
 
@@ -383,7 +422,8 @@ impl<S: Shell> KeyboardHandler for Runtime<S> {
 }
 
 impl<S: Shell> Runtime<S> {
-    /// The surface a keyboard enter or leave names, if it is one of ours.
+    /// The surface a keyboard enter or leave names, if it is one of ours (a
+    /// window is told like a layer surface).
     fn focus_target(&self, surface: &wl_surface::WlSurface) -> Option<FocusTarget> {
         match self.core.target_by_wl(surface)? {
             Target::Layer(idx) => Some(FocusTarget::Layer(self.core.surfaces[idx].id)),
