@@ -1,0 +1,15 @@
+# CEL-I-059 exact change inventory
+
+Base revision	fd8e1e324bf4f137d8578b78fe8adaf53238e552
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-059-updates-runner-flake.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-059.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/updates_runner.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+44	0	d1df1224f441a8b5b3798fe1468134b2ab6c84531c30644cc70f5f6e4dfaf36f	celestina/docs/evidence/2026-12-10-cel-i-059-updates-runner-flake.md
+15	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-059.numstat.tsv
+1	0	629c1194b92e2407c9ff64b4b451ca58b46cced4fb0ff2984f48f3807643b568	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+25	10	fa54a84021dad3765f45bcd083099ff5e8a4e7ae6cb1c3a148fe935515e1dc51	celestina/tests/updates_runner.rs

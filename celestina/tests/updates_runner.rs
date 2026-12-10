@@ -8,12 +8,20 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use celestina::providers::updates::{
-    Program, Runner, SystemRunner, Timing, OUTPUT_CAP, STDERR_CAP, TERM_GRACE,
+    Program, Run, Runner, SystemRunner, Timing, OUTPUT_CAP, STDERR_CAP, TERM_GRACE,
 };
+
+/// Held for writing while a stub is written and for reading while a runner
+/// starts a child. The tests run in parallel threads: a child forked while
+/// another thread still has a stub open for writing keeps a copy of that
+/// file until its own `exec`, and starting that stub in the meantime fails
+/// with `ETXTBSY` ("Text file busy"), so the run came back with no exit.
+static STUBS: RwLock<()> = RwLock::new(());
 
 /// A fresh directory under the system temp dir, named for the test.
 fn scratch(test: &str) -> PathBuf {
@@ -24,6 +32,7 @@ fn scratch(test: &str) -> PathBuf {
 }
 
 fn stub(dir: &Path, name: &str, body: &str) {
+    let _writing = STUBS.write().unwrap_or_else(PoisonError::into_inner);
     let path = dir.join(name);
     fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write a stub");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod a stub");
@@ -38,6 +47,12 @@ fn runner(dir: &Path, bound: Duration) -> SystemRunner {
     };
     let path = format!("{}:/usr/bin:/bin", dir.display());
     SystemRunner::with_search_path(path, &timing)
+}
+
+/// `runner.run`, with no stub open for writing while it starts its child.
+fn run(runner: &mut SystemRunner, program: Program, shutdown: &AtomicBool) -> Run {
+    let _starting = STUBS.read().unwrap_or_else(PoisonError::into_inner);
+    runner.run(program, shutdown)
 }
 
 fn gone(pid: &str) -> bool {
@@ -75,7 +90,7 @@ fn a_run_past_its_bound_is_killed() {
     );
     let mut runner = runner(&dir, Duration::from_millis(300));
     let started = Instant::now();
-    let run = runner.run(Program::Checkupdates, &AtomicBool::new(false));
+    let run = run(&mut runner, Program::Checkupdates, &AtomicBool::new(false));
     let took = started.elapsed();
     assert_eq!(run.exit, None);
     assert!(!run.missing);
@@ -104,7 +119,7 @@ fn a_shutdown_kills_a_running_child() {
         })
     };
     let started = Instant::now();
-    let run = runner.run(Program::Checkupdates, &shutdown);
+    let run = run(&mut runner, Program::Checkupdates, &shutdown);
     assert_eq!(run.exit, None);
     assert!(started.elapsed() < Duration::from_secs(5));
     let _ = raise.join();
@@ -138,9 +153,9 @@ fn the_runner_never_runs_anything_but_the_two_programs() {
     let mut runner = runner(&dir, Duration::from_secs(10));
     let flag = AtomicBool::new(false);
 
-    let repo = runner.run(Program::Checkupdates, &flag);
+    let repo = run(&mut runner, Program::Checkupdates, &flag);
     assert_eq!((repo.exit, repo.stdout.as_str()), (Some(0), "a 1 -> 2\n"));
-    let aur = runner.run(Program::ParuQua, &flag);
+    let aur = run(&mut runner, Program::ParuQua, &flag);
     assert_eq!((aur.exit, aur.stdout.as_str()), (Some(1), ""));
 
     let logged = fs::read_to_string(dir.join("log")).expect("the stubs logged");
@@ -167,7 +182,7 @@ fn output_is_capped() {
     );
     let mut runner = runner(&dir, Duration::from_secs(20));
     let started = Instant::now();
-    let run = runner.run(Program::Checkupdates, &AtomicBool::new(false));
+    let run = run(&mut runner, Program::Checkupdates, &AtomicBool::new(false));
     assert!(run.stdout.len() <= OUTPUT_CAP, "{}", run.stdout.len());
     assert_eq!(run.exit, None, "an oversized answer is cut short");
     assert!(started.elapsed() < Duration::from_secs(10));
@@ -181,7 +196,7 @@ fn a_program_not_on_the_search_path_is_missing() {
     let mut runner = SystemRunner::with_search_path(dir.as_os_str(), &Timing::default());
     let flag = AtomicBool::new(false);
     for program in [Program::Checkupdates, Program::ParuQua] {
-        let run = runner.run(program, &flag);
+        let run = run(&mut runner, program, &flag);
         assert!(run.missing, "{program:?}");
         assert_eq!(run.exit, None);
     }
@@ -201,7 +216,7 @@ fn stderr_is_read_and_bounded() {
     );
     let mut runner = runner(&dir, Duration::from_secs(20));
     let started = Instant::now();
-    let run = runner.run(Program::ParuQua, &AtomicBool::new(false));
+    let run = run(&mut runner, Program::ParuQua, &AtomicBool::new(false));
     assert_eq!(run.exit, Some(1));
     assert_eq!(run.stdout, "");
     assert!(run.stderr.starts_with("error: could not resolve host"));
@@ -224,7 +239,7 @@ fn a_cut_run_gets_sigterm_first() {
     );
     let mut runner = runner(&dir, Duration::from_millis(500));
     let started = Instant::now();
-    let run = runner.run(Program::Checkupdates, &AtomicBool::new(false));
+    let run = run(&mut runner, Program::Checkupdates, &AtomicBool::new(false));
     assert_eq!(run.exit, None);
     assert!(marker.exists(), "the trap saw SIGTERM");
     assert!(started.elapsed() < TERM_GRACE, "it left on its own");
@@ -245,7 +260,7 @@ fn a_child_that_ignores_sigterm_is_killed_after_the_grace() {
     );
     let mut runner = runner(&dir, Duration::from_millis(300));
     let started = Instant::now();
-    let run = runner.run(Program::Checkupdates, &AtomicBool::new(false));
+    let run = run(&mut runner, Program::Checkupdates, &AtomicBool::new(false));
     let took = started.elapsed();
     assert_eq!(run.exit, None);
     assert!(took >= TERM_GRACE, "{took:?}");
