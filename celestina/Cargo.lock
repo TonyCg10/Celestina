@@ -321,6 +321,7 @@ dependencies = [
  "celestina-paint",
  "celestina-settings",
  "celestina-shell",
+ "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
  "cuprita-core",

@@ -6022,6 +6022,9 @@ fn reap_shot_timer(timer: crate::providers::Worker) {
 
 impl Drop for App {
     fn drop(&mut self) {
+        // The loop has stopped (the runtime drops the app on its way out,
+        // before the workers are told to stop): no tone outlives the shell.
+        self.wallpapers.exit();
         if !self.metrics {
             return;
         }

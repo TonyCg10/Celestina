@@ -45,6 +45,7 @@ mod tests {
         let values = Values::from(Appearance {
             reduced_motion: true,
             text_scale: TextScale::Large,
+            wallpaper_tint: true,
         });
         assert!(values.reduced_motion);
         assert_eq!(values.text_scale, TextScale::Large.factor());

@@ -46,7 +46,12 @@ use celestina::{
     phone::PhoneHandle,
     polkit::duty::{AgentLauncher, SystemLauncher},
     providers::notifications::NotificationsCommand,
-    providers::{self, settings::ShellSettings, wallpaper::WallpaperCommand, Worker},
+    providers::{
+        self,
+        settings::ShellSettings,
+        wallpaper::{WallpaperCommand, WallpaperEvent},
+        Worker,
+    },
 };
 use celestina_paint::{default_font_dirs, TextSystem, Theme};
 use celestina_shell::settings::Duty;
@@ -475,6 +480,16 @@ fn shell(cfg: Config) -> ExitCode {
                     }
                 }
                 let _ = wallpaper.set(provider);
+                // The outputs were announced before the worker existed, so
+                // their first palette was refused: `Ready`, taken once the
+                // loop runs, sends it, with the duty off too (a palette a
+                // crash left is rewritten).
+                if sender
+                    .send(Message::Wallpaper(WallpaperEvent::Ready))
+                    .is_err()
+                {
+                    tracing::warn!("the loop did not take the wallpaper worker's start");
+                }
                 workers.push(worker);
             }
             Err(err) => tracing::warn!(%err, "no wallpaper worker; no wallpaper is painted"),

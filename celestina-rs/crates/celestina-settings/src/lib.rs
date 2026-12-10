@@ -1,16 +1,21 @@
-//! The suite's shared settings: today, the appearance file.
+//! The suite's shared settings: the appearance file and the wallpaper palette.
 //!
-//! `~/.config/celestina/appearance.toml` holds the two appearance choices every
-//! first-party window honours: reduced motion and the text scale. This crate
-//! is their one owner. It reads and writes the file ([`load`], [`load_stored`], [`save`]),
-//! watches it ([`watch`]), and applies the `CELESTINA_REDUCED_MOTION`
-//! development and accessibility override. It has no Qt: each application
-//! runs [`watch`] on a worker and queues the values to its window, which binds
-//! `CelestinaTheme.reducedMotion` and `CelestinaTheme.textScale` to them.
+//! `~/.config/celestina/appearance.toml` holds the appearance choices every
+//! first-party window honours: reduced motion, the text scale and whether the
+//! wallpaper tints the surfaces. This crate is the one owner of that file. It
+//! reads and writes it ([`load`], [`load_stored`], [`save`]), watches it
+//! ([`watch`]), and applies the `CELESTINA_REDUCED_MOTION` development and
+//! accessibility override. The tone the shell publishes from the wallpapers
+//! lives in [`palette`], and [`look::follow_look`] follows both files. It has
+//! no Qt: each application runs [`watch`] or [`look::follow_look`] on a worker
+//! and queues the values to its window, which binds `CelestinaTheme.reducedMotion`
+//! and `CelestinaTheme.textScale` to them.
 
 #![forbid(unsafe_code)]
 
 mod appearance;
+pub mod look;
+pub mod palette;
 mod watch;
 
 pub use appearance::{
@@ -29,6 +34,9 @@ pub enum SettingsError {
     /// Neither `$XDG_CONFIG_HOME` nor `$HOME` is an absolute path, so there is
     /// no configuration directory to use.
     NoConfigHome,
+    /// Neither `$XDG_STATE_HOME` nor `$HOME` is an absolute path, so there is
+    /// no state directory to use.
+    NoStateHome,
     /// The existing file could not be read before it was rewritten.
     Read {
         path: PathBuf,
@@ -51,6 +59,8 @@ impl fmt::Display for SettingsError {
             Self::NoConfigHome => formatter.write_str(
                 "no configuration directory: neither XDG_CONFIG_HOME nor HOME is absolute",
             ),
+            Self::NoStateHome => formatter
+                .write_str("no state directory: neither XDG_STATE_HOME nor HOME is absolute"),
             Self::Read { path, .. } => write!(formatter, "cannot read {}", path.display()),
             Self::NotText { path } => write!(formatter, "{} is not UTF-8", path.display()),
             Self::Write { path, .. } => write!(formatter, "cannot write {}", path.display()),
@@ -62,7 +72,7 @@ impl fmt::Display for SettingsError {
 impl Error for SettingsError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::NoConfigHome | Self::NotText { .. } => None,
+            Self::NoConfigHome | Self::NoStateHome | Self::NotText { .. } => None,
             Self::Read { source, .. } => Some(source),
             Self::Write { source, .. } => Some(source),
             Self::Watch { source, .. } => Some(source),

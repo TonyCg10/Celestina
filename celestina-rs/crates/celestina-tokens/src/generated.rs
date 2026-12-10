@@ -1541,3 +1541,32 @@ pub mod control {
     /// The segmented control in the top bar's leading slot.
     pub const SEGMENT_HEIGHT: f32 = 32.0;
 }
+
+pub mod tint {
+    /// The tone's HSL lightness: fixed for every wallpaper (spec 5.1).
+    pub const LIGHTNESS: f32 = 0.72;
+
+    /// The wallpaper mean's saturation is multiplied by this before clamping.
+    pub const SATURATION_GAIN: f32 = 1.3;
+
+    /// The tone's smallest HSL saturation, so a grey wallpaper keeps a muted tone.
+    pub const SATURATION_MIN: f32 = 0.25;
+
+    /// The tone's largest HSL saturation, so a vivid wallpaper stays calm.
+    pub const SATURATION_MAX: f32 = 0.7;
+
+    /// A bar piece's tinted fill under the pointer (replaces white at 10 %).
+    pub const PIECE_HOVER: f32 = 0.16;
+
+    /// A bar piece's tinted fill pressed or open (replaces white at 22 %).
+    pub const PIECE_PRESSED: f32 = 0.3;
+
+    /// A control's tinted fill under the pointer (replaces white at 19 %).
+    pub const CONTROL_HOVER: f32 = 0.28;
+
+    /// A row's tinted fill under the pointer (replaces white at 5 %).
+    pub const ROW_HOVER: f32 = 0.08;
+
+    /// A row's tinted fill pressed (replaces white at 10 %).
+    pub const ROW_PRESSED: f32 = 0.15;
+}

@@ -226,6 +226,7 @@ mod tests {
             value: Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Normal,
+                wallpaper_tint: true,
             },
             forced: false,
         };
@@ -235,6 +236,7 @@ mod tests {
             Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Large,
+                wallpaper_tint: true,
             }
         );
         update(|value| value.reduced_motion = false)(&mut store).expect("saved");
@@ -248,6 +250,7 @@ mod tests {
             value: Appearance {
                 reduced_motion: false,
                 text_scale: TextScale::Normal,
+                wallpaper_tint: true,
             },
             forced: true,
         };
@@ -258,6 +261,7 @@ mod tests {
             Appearance {
                 reduced_motion: false,
                 text_scale: TextScale::Large,
+                wallpaper_tint: true,
             }
         );
     }

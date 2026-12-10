@@ -6,8 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-# The base directory (`xdg::config_home`), the atomic replace and the bounded
-# read: the suite's one owner of each, reused rather than copied.
+# The base directories (`xdg::config_home`, `xdg::state_home`), the private
+# state directory (`xdg::ensure_private_dir`), the atomic replace and the
+# bounded read: the suite's one owner of each, reused rather than copied.
 celestina-core.workspace = true
 # Noticing that the appearance file changed. Already the suite's watcher
 # (Siderita's folder view and Fluorita's library use this version, Magnetita

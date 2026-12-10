@@ -30,6 +30,19 @@
 //!   destroyed, the texture released and the bytes dropped. A surface the
 //!   compositor closed (the runtime destroys it without telling the product)
 //!   is noticed before reuse and made again.
+//! - The wallpaper tone (IDN-5): an output's tone follows the picture shown
+//!   on it: set when a decoded picture lands on a surface, dropped when the
+//!   output shows nothing (a fallback, a failure, a holder, the duty off, a
+//!   surface the compositor closed). On a connector rename the tone moves
+//!   with the output to its new name (the thumbnail does not). The set of
+//!   tones by connector name is sent to the worker as `Publish` whenever it
+//!   changes, and once, empty, on the shell's clean exit
+//!   ([`Wallpapers::exit`]), so a stopped shell leaves no palette file. A
+//!   refused `Publish` is sent again by the next decision; the worker's
+//!   `Ready` (posted once its queue is in the slot, and after each palette
+//!   it writes) is one, so the first decision of a run, refused before the
+//!   worker existed, still reaches it and a file a crash left is rewritten,
+//!   with the duty off too.
 //! - Owner check (decision 2): asked when the duty turns on, when an output
 //!   appears and on `wallpaper retry`; a held output gets no surface.
 //! - Verbs: a target that is not a connected output is refused and nothing
@@ -41,10 +54,12 @@
 //! compositor or GL; [`Wallpapers`]' public methods supply the real one.
 
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use celestina_paint::{Color, Painter, PixmapId, Rect};
+use celestina_settings::palette::Palette;
 use celestina_shell::settings::{Duty, Settings, WallpaperSettings};
 use celestina_shell::wallpaper::{choose, next, Choice};
 use celestina_wayland::surface::buffer_size;
@@ -120,6 +135,9 @@ struct Output {
     texture: Option<Texture>,
     /// Decoded bytes waiting for the surface's next frame.
     incoming: Option<Decoded>,
+    /// The wallpaper tone of the picture shown, kept and dropped with the
+    /// output's thumbnail.
+    tone: Option<[u8; 3]>,
 }
 
 impl Output {
@@ -136,6 +154,7 @@ impl Output {
             surface: None,
             texture: None,
             incoming: None,
+            tone: None,
         }
     }
 
@@ -182,6 +201,9 @@ pub struct Wallpapers {
     /// asked after every hook that may have changed them. `None` in tests
     /// and in a default state: only `new` starts it.
     backdrop: Option<Exporter>,
+    /// The tones last taken by the worker as `Publish`; `None` until the
+    /// first is taken.
+    published: Option<BTreeMap<String, [u8; 3]>>,
 }
 
 /// A `wallpaper next`/`prev` waiting for the folder's listing.
@@ -230,6 +252,18 @@ impl Wallpapers {
         if let Some(backdrop) = &self.backdrop {
             backdrop.kick();
         }
+    }
+
+    /// The shell's clean exit: asks the worker to remove the palette file
+    /// (an empty palette). The worker writes the last `Publish` waiting in
+    /// its queue even after the shutdown flag rose.
+    pub fn exit(&mut self) {
+        let provider = Rc::clone(&self.provider);
+        // No worker ever ran: nothing was written.
+        let Some(provider) = provider.get() else {
+            return;
+        };
+        self.farewell(&mut |command| provider.request(command).is_ok());
     }
 
     /// Whether `surface` is a wallpaper surface.
@@ -442,12 +476,12 @@ impl Wallpapers {
             self.forget(gone, host);
         }
         self.outputs.push(Output::new(info));
-        if !duty_on(settings) {
-            return;
+        if duty_on(settings) {
+            let index = self.outputs.len() - 1;
+            self.check(&[index], host);
+            self.resolve(index, settings, host);
         }
-        let index = self.outputs.len() - 1;
-        self.check(&[index], host);
-        self.resolve(index, settings, host);
+        self.publish(host);
     }
 
     fn changed(&mut self, info: &OutputInfo, settings: &Settings, host: &mut impl Host) {
@@ -460,7 +494,11 @@ impl Wallpapers {
             self.thumbnails.remove(&self.outputs[index].name);
         }
         self.outputs[index].name.clone_from(&info.name);
-        if let Some(surface) = self.live_surface(index, host) {
+        // A dead surface drops the tone; a live one keeps it, under the new
+        // name.
+        let live = self.live_surface(index, host);
+        self.publish(host);
+        if let Some(surface) = live {
             // The surface's next frame says its own size and scale; a
             // different device size asks for the picture again there.
             host.redraw(surface);
@@ -478,8 +516,19 @@ impl Wallpapers {
     }
 
     /// Stores the picture the lock will dim, or forgets it when the decode
-    /// made none.
-    fn keep_thumbnail(&mut self, output: &str, thumbnail: Option<Thumbnail>) {
+    /// made none, and the tone of the picture now shown at `index`. The tone
+    /// follows the picture shown, not the thumbnail: it stays with the
+    /// output, under its new name, when the connector is renamed.
+    fn keep_shown(
+        &mut self,
+        index: usize,
+        output: &str,
+        thumbnail: Option<Thumbnail>,
+        tone: [u8; 3],
+    ) {
+        if let Some(out) = self.outputs.get_mut(index) {
+            out.tone = Some(tone);
+        }
         match thumbnail {
             Some(thumbnail) => self.thumbnails.set(output, thumbnail),
             None => self.thumbnails.remove(output),
@@ -494,9 +543,15 @@ impl Wallpapers {
             gone.surface = None;
             self.forget(gone, host);
         }
+        self.publish(host);
     }
 
     fn event(&mut self, event: WallpaperEvent, settings: &Settings, host: &mut impl Host) {
+        self.take_event(event, settings, host);
+        self.publish(host);
+    }
+
+    fn take_event(&mut self, event: WallpaperEvent, settings: &Settings, host: &mut impl Host) {
         self.flush_releases(host);
         match event {
             WallpaperEvent::Decoded {
@@ -504,6 +559,7 @@ impl Wallpapers {
                 generation,
                 image,
                 thumbnail,
+                tone,
             } => {
                 let Some(index) = self.current(&output, generation, settings) else {
                     tracing::debug!(%output, generation, "a stale wallpaper is dropped");
@@ -511,7 +567,7 @@ impl Wallpapers {
                 };
                 self.outputs[index].incoming = Some(image);
                 if let Some(surface) = self.live_surface(index, host) {
-                    self.keep_thumbnail(&output, thumbnail);
+                    self.keep_shown(index, &output, thumbnail, tone);
                     host.redraw(surface);
                     return;
                 }
@@ -520,12 +576,14 @@ impl Wallpapers {
                     Some(surface) => {
                         out.surface = Some(surface);
                         tracing::info!(output = %out.name, "wallpaper surface created");
-                        self.keep_thumbnail(&output, thumbnail);
+                        self.keep_shown(index, &output, thumbnail, tone);
                     }
                     None => {
                         // Nothing is shown on this output, so the lock must
-                        // not show a picture the desktop does not (M9b).
+                        // not show a picture the desktop does not (M9b), nor
+                        // the palette a tone of it.
                         out.incoming = None;
+                        out.tone = None;
                         self.thumbnails.remove(&output);
                     }
                 }
@@ -565,6 +623,8 @@ impl Wallpapers {
                     self.resolve(index, settings, host);
                 }
             }
+            // Nothing to take: `event` sends a palette still refused.
+            WallpaperEvent::Ready => {}
             WallpaperEvent::Folder { names } => {
                 let changed = self.folder.as_ref().is_some_and(|old| *old != names);
                 self.folder = Some(names);
@@ -583,6 +643,11 @@ impl Wallpapers {
     }
 
     fn apply(&mut self, before: &Settings, after: &Settings, host: &mut impl Host) {
+        self.apply_settings(before, after, host);
+        self.publish(host);
+    }
+
+    fn apply_settings(&mut self, before: &Settings, after: &Settings, host: &mut impl Host) {
         self.flush_releases(host);
         match (duty_on(before), duty_on(after)) {
             (_, false) => {
@@ -887,7 +952,8 @@ impl Wallpapers {
 
     /// Drops a surface the compositor closed: the runtime destroyed it
     /// without telling the product, so it is not destroyed again; its
-    /// texture is released. Returns `index`'s live surface, if any.
+    /// texture is released and the tone dropped (nothing is shown; the
+    /// caller publishes). Returns `index`'s live surface, if any.
     fn live_surface(&mut self, index: usize, host: &mut impl Host) -> Option<SurfaceId> {
         let surface = self.outputs.get(index)?.surface?;
         if host.alive(surface) {
@@ -896,6 +962,7 @@ impl Wallpapers {
         let out = &mut self.outputs[index];
         tracing::warn!(output = %out.name, "the compositor closed the wallpaper surface");
         out.surface = None;
+        out.tone = None;
         if let Some(texture) = out.texture.take() {
             self.release(texture.id, host);
         }
@@ -975,6 +1042,7 @@ impl Wallpapers {
             return;
         };
         out.incoming = None;
+        out.tone = None;
         self.thumbnails.remove(&out.name);
         let surface = out.surface.take();
         let texture = out.texture.take();
@@ -993,6 +1061,37 @@ impl Wallpapers {
         }
         if let Some(texture) = gone.texture {
             self.release(texture.id, host);
+        }
+    }
+
+    /// Sends the outputs' tones as `Publish` when they differ from the last
+    /// the worker took; a refusal is tried again by the next decision, of
+    /// which the worker's `Ready` is one.
+    fn publish(&mut self, host: &mut impl Host) {
+        let tones: BTreeMap<String, [u8; 3]> = self
+            .outputs
+            .iter()
+            .filter_map(|o| o.tone.map(|tone| (o.name.clone(), tone)))
+            .collect();
+        if self.published.as_ref() == Some(&tones) {
+            return;
+        }
+        let palette = Palette::with_default(tones.clone());
+        if host.request(WallpaperCommand::Publish { palette }) {
+            self.published = Some(tones);
+        } else {
+            tracing::debug!("wallpaper: the palette was not taken; the next change sends it");
+        }
+    }
+
+    /// The last `Publish` of a run: no tone, so no palette file.
+    fn farewell(&mut self, request: &mut dyn FnMut(WallpaperCommand) -> bool) {
+        if request(WallpaperCommand::Publish {
+            palette: Palette::default(),
+        }) {
+            self.published = Some(BTreeMap::new());
+        } else {
+            tracing::warn!("wallpaper: the worker did not take the last palette; the file stays");
         }
     }
 
@@ -1281,6 +1380,8 @@ mod tests {
         /// The settings file, read back at each request.
         file: Option<PathBuf>,
         file_at_request: Vec<Option<String>>,
+        /// The palettes sent as `Publish`, kept apart from `requests`.
+        published: Vec<Palette>,
     }
 
     impl Host for Fake {
@@ -1303,6 +1404,12 @@ mod tests {
             self.redrawn.push(surface);
         }
         fn request(&mut self, command: WallpaperCommand) -> bool {
+            if let WallpaperCommand::Publish { palette } = command {
+                if !self.refuse {
+                    self.published.push(palette);
+                }
+                return !self.refuse;
+            }
             if let Some(file) = &self.file {
                 self.file_at_request
                     .push(std::fs::read_to_string(file).ok());
@@ -1375,13 +1482,247 @@ mod tests {
         }
     }
 
+    /// The tone every [`decoded`] picture carries.
+    const TONE: [u8; 3] = [90, 120, 150];
+
     fn decoded(output: &str, generation: u64, px: (u32, u32)) -> WallpaperEvent {
+        decoded_with(output, generation, px, TONE)
+    }
+
+    fn decoded_with(
+        output: &str,
+        generation: u64,
+        px: (u32, u32),
+        tone: [u8; 3],
+    ) -> WallpaperEvent {
         WallpaperEvent::Decoded {
             output: output.to_owned(),
             generation,
             image: image(px),
             thumbnail: crate::wallpaper::thumbnail::derive(&image(px)),
+            tone,
         }
+    }
+
+    /// The palette with these outputs' tones.
+    fn palette(tones: &[(&str, [u8; 3])]) -> Palette {
+        Palette::with_default(
+            tones
+                .iter()
+                .map(|(name, tone)| ((*name).to_owned(), *tone))
+                .collect(),
+        )
+    }
+
+    /// The palette last sent.
+    fn last_palette(host: &Fake) -> Option<&Palette> {
+        host.published.last()
+    }
+
+    /// Two outputs showing a picture each, with tones 1 and 2.
+    fn two_shown(w: &mut Wallpapers, host: &mut Fake, settings: &Settings) {
+        w.added(&info(1, "DP-1"), settings, host);
+        w.added(&info(2, "HDMI-A-1"), settings, host);
+        w.event(
+            decoded_with("DP-1", 1, (2000, 1200), [1; 3]),
+            settings,
+            host,
+        );
+        w.event(
+            decoded_with("HDMI-A-1", 2, (2000, 1200), [2; 3]),
+            settings,
+            host,
+        );
+    }
+
+    #[test]
+    fn two_decoded_outputs_publish_both_tones_once() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        assert_eq!(
+            last_palette(&host),
+            Some(&palette(&[("DP-1", [1; 3]), ("HDMI-A-1", [2; 3])]))
+        );
+        // The same tone again changes nothing, so nothing is sent.
+        let sent = host.published.len();
+        w.resolve(0, &settings, &mut host);
+        let generation = w.generation;
+        w.event(
+            decoded_with("DP-1", generation, (2000, 1200), [1; 3]),
+            &settings,
+            &mut host,
+        );
+        assert_eq!(host.published.len(), sent);
+    }
+
+    #[test]
+    fn the_first_decision_of_a_run_publishes_so_a_stale_file_goes() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        w.added(&info(1, "DP-1"), &quiet_settings(), &mut host);
+        assert_eq!(host.published, [Palette::default()]);
+    }
+
+    #[test]
+    fn a_fallback_or_a_failure_drops_the_tone_and_none_left_is_empty() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        w.resolve(0, &settings, &mut host);
+        let generation = w.generation;
+        w.event(
+            WallpaperEvent::Fallback {
+                output: "DP-1".into(),
+                generation,
+            },
+            &settings,
+            &mut host,
+        );
+        assert_eq!(last_palette(&host), Some(&palette(&[("HDMI-A-1", [2; 3])])));
+        w.resolve(1, &settings, &mut host);
+        let generation = w.generation;
+        w.event(
+            WallpaperEvent::Failed {
+                output: "HDMI-A-1".into(),
+                generation,
+                why: "unreadable".into(),
+            },
+            &settings,
+            &mut host,
+        );
+        assert_eq!(last_palette(&host), Some(&Palette::default()));
+    }
+
+    #[test]
+    fn a_foreign_holder_drops_the_tone() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        w.event(
+            WallpaperEvent::Held {
+                output: "HDMI-A-1".into(),
+                by: "swaybg".into(),
+            },
+            &settings,
+            &mut host,
+        );
+        assert_eq!(last_palette(&host), Some(&palette(&[("DP-1", [1; 3])])));
+    }
+
+    #[test]
+    fn a_removed_output_drops_its_tone_and_the_last_one_empties_it() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        w.removed(OutputId(1), &mut host);
+        assert_eq!(last_palette(&host), Some(&palette(&[("HDMI-A-1", [2; 3])])));
+        w.removed(OutputId(2), &mut host);
+        assert_eq!(last_palette(&host), Some(&Palette::default()));
+    }
+
+    #[test]
+    fn the_duty_off_empties_the_palette() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        let mut off = settings.clone();
+        off.duties.wallpaper = Duty::Off;
+        w.apply(&settings, &off, &mut host);
+        assert_eq!(last_palette(&host), Some(&Palette::default()));
+    }
+
+    #[test]
+    fn a_stale_decode_or_no_surface_publishes_no_tone() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        let sent = host.published.len();
+        w.event(
+            decoded_with("DP-1", 99, (2000, 1200), [7; 3]),
+            &settings,
+            &mut host,
+        );
+        assert_eq!(
+            host.published.len(),
+            sent,
+            "a stale generation sends nothing"
+        );
+        // A picture whose surface cannot be made shows nothing: no tone.
+        w.added(&info(3, "DP-2"), &settings, &mut host);
+        host.no_surface = true;
+        let generation = w.generation;
+        w.event(
+            decoded_with("DP-2", generation, (2000, 1200), [3; 3]),
+            &settings,
+            &mut host,
+        );
+        assert_eq!(
+            last_palette(&host),
+            Some(&palette(&[("DP-1", [1; 3]), ("HDMI-A-1", [2; 3])]))
+        );
+    }
+
+    #[test]
+    fn a_refused_palette_is_sent_by_the_next_decision() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        w.added(&info(1, "DP-1"), &settings, &mut host);
+        host.refuse = true;
+        w.event(
+            decoded_with("DP-1", 1, (2000, 1200), [4; 3]),
+            &settings,
+            &mut host,
+        );
+        host.refuse = false;
+        w.removed(OutputId(9), &mut host);
+        assert_eq!(last_palette(&host), Some(&palette(&[("DP-1", [4; 3])])));
+    }
+
+    #[test]
+    fn a_palette_refused_before_the_worker_ran_is_sent_on_ready_with_the_duty_off() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        // At start the outputs arrive before the worker exists: refused.
+        host.refuse = true;
+        w.added(&info(1, "DP-1"), &quiet_settings(), &mut host);
+        assert!(host.published.is_empty());
+        // The worker now takes commands; nothing else happens with the duty
+        // off, and `Ready` alone sends the empty palette, once.
+        host.refuse = false;
+        w.event(WallpaperEvent::Ready, &quiet_settings(), &mut host);
+        assert_eq!(host.published, [Palette::default()]);
+        w.event(WallpaperEvent::Ready, &quiet_settings(), &mut host);
+        assert_eq!(host.published, [Palette::default()]);
+    }
+
+    #[test]
+    fn a_surface_found_closed_on_an_output_change_drops_its_tone() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        host.closed.push(SurfaceId(101));
+        // The same size: nothing is asked again, so nothing is shown there.
+        w.changed(&info(1, "DP-1"), &settings, &mut host);
+        assert_eq!(last_palette(&host), Some(&palette(&[("HDMI-A-1", [2; 3])])));
+    }
+
+    #[test]
+    fn the_exit_sends_an_empty_palette_once() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        let mut sent = Vec::new();
+        w.farewell(&mut |command| {
+            sent.push(command);
+            true
+        });
+        assert_eq!(
+            sent,
+            [WallpaperCommand::Publish {
+                palette: Palette::default()
+            }]
+        );
+        // With no worker, the exit asks nothing.
+        w.exit();
     }
 
     /// Pretends the surface's first frame uploaded the bytes.
@@ -1498,6 +1839,7 @@ mod tests {
                 generation,
                 image: image((2000, 1200)),
                 thumbnail: None,
+                tone: TONE,
             },
             &settings,
             &mut host,

@@ -546,6 +546,41 @@ fn dev_session_pins_the_updates_worker_off() {
         .any(|l| l.contains("say_nest_switch CELESTINA_UPDATES")));
 }
 
+/// IDN-5: a nest never writes or removes the real palette file.
+/// `dev-session.sh` pins `CELESTINA_PALETTE=0` unless the caller chose a
+/// value, under the name the shell reads, exported with the other switches
+/// and announced like them.
+#[test]
+fn dev_session_pins_the_palette_file_off() {
+    assert_eq!(
+        celestina::providers::wallpaper::PALETTE_ENABLED_VAR,
+        "CELESTINA_PALETTE"
+    );
+    let lines = code("scripts/dev-session.sh");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("\"${CELESTINA_PALETTE:=0}\"")),
+        "the default is 0"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("[ -n \"${CELESTINA_PALETTE:-}\" ] || palette_pinned=yes")));
+    let exported = lines
+        .iter()
+        .position(|l| l.starts_with("export ") && l.contains("CELESTINA_DDC"))
+        .expect("dev-session.sh exports the switches");
+    assert!(
+        lines[exported..=exported + 1]
+            .iter()
+            .any(|l| l.contains("CELESTINA_PALETTE")),
+        "with the others"
+    );
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("say_nest_switch CELESTINA_PALETTE")));
+}
+
 /// CEL-I-021: a nest never writes the real greeter backdrop. `dev-session.sh`
 /// pins `CELESTINA_GREETER_BACKDROP=0` unless the caller chose a value, under
 /// the name the shell reads, exported with the other two before either launch.

@@ -1,0 +1,71 @@
+# IDN-5 exact change inventory
+
+Base revision	1704b6413df0399db62c35a9ff3332be9ee878ec
+Pathspec	calcita/src/appearance.rs
+Pathspec	celestina-rs/crates/celestina-settings/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-settings/src/appearance.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/look.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/palette.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/watch.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/appearance.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/look.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/palette.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/watch.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/tint.rs
+Pathspec	celestina-style/CelestinaDesignTokens.qml
+Pathspec	celestina-style/tokens.toml
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/README.md
+Pathspec	celestina/scripts/dev-session.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/providers/wallpaper.rs
+Pathspec	celestina/src/wallpaper/mod.rs
+Pathspec	celestina/src/wallpaper/surface.rs
+Pathspec	celestina/src/wallpaper/tone.rs
+Pathspec	celestina/tests/lock_scripts.rs
+Pathspec	cuprita/src/controller/appearance.rs
+Pathspec	docs/evidence/2026-12-09-idn-5-wallpaper-tone.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	selenita/src/appearance.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	98b400b3a993d1f842cf79fbaa480a637bf668fe9db330033185a9cb8c3e1ec8	calcita/src/appearance.rs
+3	2	16d27b2bed54e5e317285e741b47326c00c03b6d31c91ba1ef8d1df581b15a79	celestina-rs/crates/celestina-settings/Cargo.toml
+128	33	88093d1e3ba372b9030e11d217164e1c51656dc5df9c41680e58ce0d13d15649	celestina-rs/crates/celestina-settings/src/appearance.rs
+19	9	ff5e668abaaff70f88ec95989d8d97b3633f9cd3fff4d16b81f5a4a1b4c413ec	celestina-rs/crates/celestina-settings/src/lib.rs
+97	0	3d3212819d586ba01b7dc54020fed9793c45a5726f177d9eba674b7e7a0a7358	celestina-rs/crates/celestina-settings/src/look.rs
+603	0	7b19025a942be96c5e5d4d9027aa9d4d921003bde66d338d232ae0d348b826e2	celestina-rs/crates/celestina-settings/src/palette.rs
+110	38	de00dbf3726513049cf4e11b48472c107a898549e06e88b426f7b3cf7c2d68f8	celestina-rs/crates/celestina-settings/src/watch.rs
+33	6	743c73cd658d9e8d32432eefb3ca02c3a8f88c6175d9bcfc920e65607c50f17e	celestina-rs/crates/celestina-settings/tests/appearance.rs
+186	0	1db0551301ceba441ec976baea02946e51257caf5e745ba9a39c946f645bb14f	celestina-rs/crates/celestina-settings/tests/look.rs
+85	0	463cdc44317bf534a0c7d768ec3c9bb411aebdfc9599952d88732c52cb1f4c8b	celestina-rs/crates/celestina-settings/tests/palette.rs
+3	0	8db2ef807b43d99e62bc4fd61d73f2a7dfe9794147ee841c4156341854acaae0	celestina-rs/crates/celestina-settings/tests/watch.rs
+29	0	a169c6822e5e7140fd19d06a4a54b4b2900f365c492860121cc6f5378f20df07	celestina-rs/crates/celestina-tokens/src/generated.rs
+1	0	95d1103959f2e4b9c3a9e3663be8fbd7a84853a87fcca6a536db6cc30d286ecc	celestina-rs/crates/celestina-tokens/src/lib.rs
+65	0	be89c0de75ddd67e423a76e34e6a2a558413c4e65357935dd2a0e45087589fc6	celestina-rs/crates/celestina-tokens/src/tint.rs
+19	0	8bd4ae218a2b7206c76251a6b17b84f44121396c003acbce950883a7186e06d2	celestina-style/CelestinaDesignTokens.qml
+20	0	59ba70998a25f66b91bca2fd17e5ab57003a2553da1f7cfd33c6a421bd4810be	celestina-style/tokens.toml
+1	0	a7d92cdd485d1d8ee86ce9d995fd44ca7458b6465ae8de1c1a18f1eeee79a920	celestina/Cargo.lock
+3	0	0aee17f4d86fb1fdd0aaaf6e54b3c9cfd6cc0c4800243505523509bc7179979f	celestina/Cargo.toml
+3	2	75396b3fc3b621756dbc290dd8cf085575a9ad1a302d5fcaa43216f689d70661	celestina/README.md
+14	4	b1b9c2d26e34642b71b604ae562131782e265fef54ae4d3bf1348984f7905131	celestina/scripts/dev-session.sh
+3	0	efb081756f64b48deff97923a85345c87de8f195420933c5b976e42f50d29383	celestina/src/app.rs
+16	1	e25c3238c51c5301738db827c8ad6c7777dbf8f532f5d4c2f961d70f070a0c1b	celestina/src/main.rs
+244	12	b813d193a7638cc1d572762018a7ecdd2ccf5c00d24b5b6f89714ae1676888ee	celestina/src/providers/wallpaper.rs
+4	1	2573f1c31b33d8211f92e82bf71326806e0c9057add3dbee02f2fcbfb9c61d0b	celestina/src/wallpaper/mod.rs
+354	12	954eedf8d8fbee1d8c2ed3cc0601cccf0de24ce5a901d4599547393a4fa67dac	celestina/src/wallpaper/surface.rs
+127	0	3d77fece9eece26c3a8e9ecfba67dab6fcdc1d58324ce430aef643d190b88393	celestina/src/wallpaper/tone.rs
+35	0	0f326acd7f2f3acd6d5de209545a054bd58d19b0667867f394c20556e3c1974f	celestina/tests/lock_scripts.rs
+4	0	52aeef64bf3df63c0252231d3a36fa7c1cc0d37c22b5ba635812dbafe08b7985	cuprita/src/controller/appearance.rs
+107	0	7fd508963b71f407c19e37347fa5e6221fe9a5c70cdbd7eade9280de10687113	docs/evidence/2026-12-09-idn-5-wallpaper-tone.md
+71	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-5.numstat.tsv
+1	0	17daeb80d278a708f91377d74e886f06103a9150a88e57ef9aac23c139901d92	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	0	42ded562ad62cca3c0736706bb16ca87bc565352fe97e55c205c5352fc26056b	selenita/src/appearance.rs

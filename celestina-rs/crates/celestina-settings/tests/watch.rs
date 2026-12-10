@@ -48,6 +48,7 @@ fn large() -> Appearance {
     Appearance {
         reduced_motion: true,
         text_scale: TextScale::Large,
+        wallpaper_tint: true,
     }
 }
 
@@ -112,6 +113,7 @@ fn two_writes_inside_the_debounce_call_back_once_with_the_last() {
     let last = Appearance {
         reduced_motion: false,
         text_scale: TextScale::Larger,
+        wallpaper_tint: true,
     };
     save(&last).expect("second");
     assert_eq!(received.recv_timeout(Duration::from_secs(2)), Ok(last));
@@ -139,6 +141,7 @@ fn follow_delivers_the_loaded_value_first_and_then_a_change() {
     save(&Appearance {
         reduced_motion: false,
         text_scale: TextScale::Compact,
+        wallpaper_tint: true,
     })
     .expect("saved");
     let (deliver, received) = channel();

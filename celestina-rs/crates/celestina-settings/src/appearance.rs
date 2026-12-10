@@ -1,6 +1,6 @@
-//! The appearance file: `reduced_motion` and `text_scale`.
+//! The appearance file: `reduced_motion`, `text_scale` and `wallpaper_tint`.
 //!
-//! The file is TOML, but this module reads and rewrites only its two keys in
+//! The file is TOML, but this module reads and rewrites only its three keys in
 //! the root table, line by line. That is what lets [`save`] keep every other
 //! line — an unknown key a later release added, a comment the author wrote —
 //! byte for byte, which a parse-and-serialise round trip through a TOML
@@ -25,6 +25,7 @@ const READ_LIMIT: u64 = 64 * 1024;
 
 const REDUCED_MOTION_KEY: &str = "reduced_motion";
 const TEXT_SCALE_KEY: &str = "text_scale";
+const WALLPAPER_TINT_KEY: &str = "wallpaper_tint";
 
 /// How large the suite draws its text, as a factor on the theme's type roles.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -73,10 +74,23 @@ impl TextScale {
 }
 
 /// The suite's appearance choices.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Appearance {
     pub reduced_motion: bool,
     pub text_scale: TextScale,
+    /// Whether the suite's surfaces take the wallpaper's tone. On unless the
+    /// file says otherwise; `false` paints the plain neutral washes.
+    pub wallpaper_tint: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            reduced_motion: false,
+            text_scale: TextScale::default(),
+            wallpaper_tint: true,
+        }
+    }
 }
 
 /// `$XDG_CONFIG_HOME/celestina/appearance.toml`.
@@ -162,7 +176,8 @@ fn read_file(path: &Path) -> Appearance {
     }
 }
 
-/// Writes both values, atomically, keeping every other line of the file.
+/// Writes the three keys (`reduced_motion`, `text_scale` and
+/// `wallpaper_tint`), atomically, keeping every other line of the file.
 ///
 /// # Errors
 ///
@@ -192,11 +207,12 @@ pub(crate) struct Malformed {
     reason: &'static str,
 }
 
-/// One of the two keys this module owns.
+/// One of the three keys this module owns.
 #[derive(Clone, Copy)]
 enum Known {
     ReducedMotion,
     TextScale,
+    WallpaperTint,
 }
 
 /// What one line of the file is, as far as this module cares.
@@ -326,6 +342,7 @@ fn classify<'a>(lines: &[&'a str]) -> Vec<Line<'a>> {
         match key {
             REDUCED_MOTION_KEY => kinds.push(Line::Known(Known::ReducedMotion, value)),
             TEXT_SCALE_KEY => kinds.push(Line::Known(Known::TextScale, value)),
+            WALLPAPER_TINT_KEY => kinds.push(Line::Known(Known::WallpaperTint, value)),
             _ => {
                 let trimmed = value.trim_start();
                 for delimiter in ["\"\"\"", "'''"] {
@@ -370,11 +387,37 @@ fn scalar(value: &str) -> Scalar<'_> {
     Scalar::Bare(value)
 }
 
+/// A boolean key's value, refused when it is repeated or not a bare `true` or
+/// `false`.
+fn boolean(
+    raw: &str,
+    line: usize,
+    seen: &mut bool,
+    repeated: &'static str,
+    invalid: &'static str,
+) -> Result<bool, Malformed> {
+    if std::mem::replace(seen, true) {
+        return Err(Malformed {
+            line,
+            reason: repeated,
+        });
+    }
+    match scalar(raw) {
+        Scalar::Bare("true") => Ok(true),
+        Scalar::Bare("false") => Ok(false),
+        _ => Err(Malformed {
+            line,
+            reason: invalid,
+        }),
+    }
+}
+
 pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
     let lines: Vec<&str> = text.lines().collect();
     let mut value = Appearance::default();
     let mut seen_motion = false;
     let mut seen_scale = false;
+    let mut seen_tint = false;
     for (index, kind) in classify(&lines).into_iter().enumerate() {
         let line = index + 1;
         let (key, raw) = match kind {
@@ -384,22 +427,13 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
         };
         match key {
             Known::ReducedMotion => {
-                if std::mem::replace(&mut seen_motion, true) {
-                    return Err(Malformed {
-                        line,
-                        reason: "reduced_motion is repeated",
-                    });
-                }
-                value.reduced_motion = match scalar(raw) {
-                    Scalar::Bare("true") => true,
-                    Scalar::Bare("false") => false,
-                    _ => {
-                        return Err(Malformed {
-                            line,
-                            reason: "reduced_motion is not true or false",
-                        })
-                    }
-                };
+                value.reduced_motion = boolean(
+                    raw,
+                    line,
+                    &mut seen_motion,
+                    "reduced_motion is repeated",
+                    "reduced_motion is not true or false",
+                )?;
             }
             Known::TextScale => {
                 if std::mem::replace(&mut seen_scale, true) {
@@ -417,6 +451,15 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
                     reason: "text_scale is not \"compact\", \"normal\", \"large\" or \"larger\"",
                 })?;
             }
+            Known::WallpaperTint => {
+                value.wallpaper_tint = boolean(
+                    raw,
+                    line,
+                    &mut seen_tint,
+                    "wallpaper_tint is repeated",
+                    "wallpaper_tint is not true or false",
+                )?;
+            }
         }
     }
     Ok(value)
@@ -430,7 +473,7 @@ fn trailing_comment(value: &str) -> &str {
     }
 }
 
-/// `existing` with the two known lines of the root table replaced (a repeat is
+/// `existing` with the three known lines of the root table replaced (a repeat is
 /// dropped, a trailing comment kept), and any missing one added at the end of
 /// the root table, before the first real header. The rewritten lines use the
 /// file's own line ending.
@@ -442,6 +485,7 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
     };
     let motion = format!("{REDUCED_MOTION_KEY} = {}", value.reduced_motion);
     let scale = format!("{TEXT_SCALE_KEY} = \"{}\"", value.text_scale.as_str());
+    let tint = format!("{WALLPAPER_TINT_KEY} = {}", value.wallpaper_tint);
     let pieces: Vec<&str> = existing.split_inclusive('\n').collect();
     let bodies: Vec<&str> = pieces
         .iter()
@@ -451,9 +495,11 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
                 .map_or(*piece, |body| body.strip_suffix('\r').unwrap_or(body))
         })
         .collect();
-    let mut output = String::with_capacity(existing.len() + motion.len() + scale.len() + 8);
+    let mut output =
+        String::with_capacity(existing.len() + motion.len() + scale.len() + tint.len() + 12);
     let mut wrote_motion = false;
     let mut wrote_scale = false;
+    let mut wrote_tint = false;
     let mut in_root = true;
     for (piece, kind) in pieces.iter().zip(classify(&bodies)) {
         match kind {
@@ -462,13 +508,18 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
                 append_missing(
                     &mut output,
                     eol,
-                    [(wrote_motion, &motion), (wrote_scale, &scale)],
+                    [
+                        (wrote_motion, &motion),
+                        (wrote_scale, &scale),
+                        (wrote_tint, &tint),
+                    ],
                 );
             }
             Line::Known(key, raw) if in_root => {
                 let (written, line) = match key {
                     Known::ReducedMotion => (&mut wrote_motion, &motion),
                     Known::TextScale => (&mut wrote_scale, &scale),
+                    Known::WallpaperTint => (&mut wrote_tint, &tint),
                 };
                 if !std::mem::replace(written, true) {
                     output.push_str(line);
@@ -485,14 +536,18 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         append_missing(
             &mut output,
             eol,
-            [(wrote_motion, &motion), (wrote_scale, &scale)],
+            [
+                (wrote_motion, &motion),
+                (wrote_scale, &scale),
+                (wrote_tint, &tint),
+            ],
         );
     }
     output
 }
 
 /// Appends each line not yet written, on a line of its own.
-fn append_missing(output: &mut String, eol: &str, lines: [(bool, &String); 2]) {
+fn append_missing(output: &mut String, eol: &str, lines: [(bool, &String); 3]) {
     if lines.iter().any(|(written, _)| !written) && !output.is_empty() && !output.ends_with('\n') {
         output.push_str(eol);
     }
@@ -516,7 +571,8 @@ mod tests {
             value,
             Appearance {
                 reduced_motion: true,
-                text_scale: TextScale::Large
+                text_scale: TextScale::Large,
+                wallpaper_tint: true,
             }
         );
     }
@@ -534,11 +590,12 @@ mod tests {
             &Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Compact,
+                wallpaper_tint: true,
             },
         );
         assert_eq!(
             text,
-            "# head\nreduced_motion = true\ntext_scale = \"compact\"\n[other]\nx = 1\n"
+            "# head\nreduced_motion = true\ntext_scale = \"compact\"\nwallpaper_tint = true\n[other]\nx = 1\n"
         );
     }
 
@@ -549,7 +606,10 @@ mod tests {
             "reduced_motion = true\nreduced_motion = false\n",
             &Appearance::default(),
         );
-        assert_eq!(text, "reduced_motion = false\ntext_scale = \"normal\"\n");
+        assert_eq!(
+            text,
+            "reduced_motion = false\ntext_scale = \"normal\"\nwallpaper_tint = true\n"
+        );
     }
 
     #[test]
@@ -559,11 +619,12 @@ mod tests {
             &Appearance {
                 reduced_motion: true,
                 text_scale: TextScale::Compact,
+                wallpaper_tint: true,
             },
         );
         assert_eq!(
             text,
-            "text_scale = \"compact\"  # mine\nreduced_motion = true\n"
+            "text_scale = \"compact\"  # mine\nreduced_motion = true\nwallpaper_tint = true\n"
         );
     }
 
@@ -575,7 +636,7 @@ mod tests {
         );
         assert_eq!(
             text,
-            "# head\r\ntext_scale = \"normal\"\r\nreduced_motion = false\r\n"
+            "# head\r\ntext_scale = \"normal\"\r\nreduced_motion = false\r\nwallpaper_tint = true\r\n"
         );
         assert!(!text.replace("\r\n", "").contains('\n'));
     }
@@ -586,7 +647,7 @@ mod tests {
         let text = rewrite(existing, &Appearance::default());
         assert_eq!(
             text,
-            "paths = [\n  [1, 2],\n  \"x\",\n]\nreduced_motion = false\ntext_scale = \"normal\"\n[other]\nx = 1\n"
+            "paths = [\n  [1, 2],\n  \"x\",\n]\nreduced_motion = false\ntext_scale = \"normal\"\nwallpaper_tint = true\n[other]\nx = 1\n"
         );
         let after = "list = [\n  [3],\n]\ntext_scale = \"larger\"\n";
         assert_eq!(parse(after).expect("valid").text_scale, TextScale::Larger);
@@ -611,7 +672,8 @@ mod tests {
             value,
             Appearance {
                 reduced_motion: true,
-                text_scale: TextScale::Large
+                text_scale: TextScale::Large,
+                wallpaper_tint: true,
             }
         );
     }
@@ -621,5 +683,38 @@ mod tests {
         let value =
             parse("accent = \"a = b # [c]\"\ntext_scale = \"larger\" # big\n").expect("valid");
         assert_eq!(value.text_scale, TextScale::Larger);
+    }
+
+    #[test]
+    fn a_file_without_the_key_tints_the_wallpaper() {
+        let value = parse("reduced_motion = true\n").expect("valid");
+        assert!(value.wallpaper_tint);
+        assert!(Appearance::default().wallpaper_tint);
+    }
+
+    #[test]
+    fn wallpaper_tint_false_is_read_and_a_bad_value_is_malformed() {
+        assert!(
+            !parse("wallpaper_tint = false # off\n")
+                .expect("valid")
+                .wallpaper_tint
+        );
+        assert!(parse("wallpaper_tint = \"no\"\n").is_err());
+        assert!(parse("wallpaper_tint = false\nwallpaper_tint = true\n").is_err());
+    }
+
+    #[test]
+    fn a_rewrite_adds_the_tint_key_and_keeps_unknown_lines() {
+        let text = rewrite(
+            "# mine\naccent = \"teal\"\nreduced_motion = true\n[other]\nwallpaper_tint = true\n",
+            &Appearance {
+                wallpaper_tint: false,
+                ..Appearance::default()
+            },
+        );
+        assert_eq!(
+            text,
+            "# mine\naccent = \"teal\"\nreduced_motion = false\ntext_scale = \"normal\"\nwallpaper_tint = false\n[other]\nwallpaper_tint = true\n"
+        );
     }
 }

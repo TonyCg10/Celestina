@@ -90,6 +90,9 @@ serde_json = "1"
 # (celestina-shell). Path dependencies into the suite workspace.
 celestina-core = { path = "../celestina-rs/crates/celestina-core" }
 celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
+# IDN-5: the wallpaper tone (`tint::wallpaper_tone`) the shell publishes in
+# the palette file; already in the graph through `celestina-paint`.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 celestina-shell = { path = "../celestina-rs/crates/celestina-shell" }
 # CEL-2-H: the vocabulary the shell shares with `celestina-lock` and
 # `celestina-lock-verify` (status lines, exit codes, the backdrop bundle and
