@@ -327,6 +327,7 @@ fn the_gl_feature_off_does_not_link_egl_blur_or_popup() {
     // The shell-profile modules are compiled only with the feature.
     let lib = fs::read_to_string(crate_dir().join("src/lib.rs")).expect("lib.rs");
     for module in [
+        "activation",
         "blur",
         "data_device",
         "egl",

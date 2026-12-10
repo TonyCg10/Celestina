@@ -110,6 +110,8 @@ pub(crate) fn limit_requests(
 /// told to its shell and the outputs it is on.
 #[derive(Debug)]
 pub(crate) struct WindowModel {
+    /// The application id, which an activation request names.
+    app_id: &'static str,
     spec: (u32, u32),
     min: Option<(u32, u32)>,
     max: Option<(u32, u32)>,
@@ -123,12 +125,18 @@ pub(crate) struct WindowModel {
 impl WindowModel {
     pub(crate) fn new(spec: &WindowSpec) -> Self {
         Self {
+            app_id: spec.app_id,
             spec: spec.size,
             min: spec.min_size,
             max: spec.max_size,
             told: WindowState::default(),
             outputs: Vec::new(),
         }
+    }
+
+    /// The application id the window was created with.
+    pub(crate) fn app_id(&self) -> &'static str {
+        self.app_id
     }
 
     /// The logical size the window takes for a configure of `configure`

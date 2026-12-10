@@ -40,6 +40,7 @@ use wayland_protocols::wp::{
 };
 
 use crate::{
+    activation::Activation,
     blur::Blur,
     data_device::Clipboard,
     egl::{Egl, EglError},
@@ -220,8 +221,9 @@ pub trait PopupShell: 'static {
 /// One frame of one surface.
 pub struct FrameCx<'a> {
     pub surface: SurfaceId,
-    /// Name of the output the surface is on; `""` for a window that is on
-    /// no output.
+    /// Name of the output the surface is on, as [`SurfaceCtl::output_name`]
+    /// reports it; `""` for a window that is on no output (and for a popup
+    /// of a window that was on none when the popup opened).
     pub output: &'a str,
     /// Logical size.
     pub size: (f32, f32),
@@ -264,8 +266,10 @@ impl SurfaceCtl<'_> {
     }
 
     /// Name of the output this surface was created on (a popup reports its
-    /// parent's). A window reports the output it entered last and is still
-    /// on, and `""` while it is on none.
+    /// parent's, as it was when the popup opened). A window reports the
+    /// output it entered last and is still on, and `""` while it is on none;
+    /// a popup of a window keeps the window's output of the moment it
+    /// opened, `""` when the window was on none then.
     pub fn output_name(&self) -> &str {
         self.surface.output_name()
     }
@@ -395,7 +399,7 @@ impl SurfaceCtl<'_> {
     /// `InputEvent::CommitText`. A no-op without `zwp_text_input_v3`.
     pub fn set_text_input_enabled(&mut self, enabled: bool) {
         self.seat
-            .push((self.surface.id, SeatRequest::TextInput(enabled)));
+            .push(self.surface.id, SeatRequest::TextInput(enabled));
     }
 
     /// The caret's rectangle in logical px of this surface, where the input
@@ -403,7 +407,7 @@ impl SurfaceCtl<'_> {
     /// is enabled.
     pub fn set_text_input_rect(&mut self, rect: Rect) {
         self.seat
-            .push((self.surface.id, SeatRequest::CursorRect(rect)));
+            .push(self.surface.id, SeatRequest::CursorRect(rect));
     }
 
     /// Reads the clipboard's text off the loop and delivers it to this
@@ -412,7 +416,38 @@ impl SurfaceCtl<'_> {
     /// answer in time, a read is already in flight, or the compositor has
     /// no `wl_data_device_manager`.
     pub fn request_paste(&mut self) {
-        self.seat.push((self.surface.id, SeatRequest::Paste));
+        self.seat.push(self.surface.id, SeatRequest::Paste);
+    }
+
+    /// Windows only: asks the compositor to focus this window, through
+    /// `xdg-activation` with the serial of the last key or button press when
+    /// there is one. A no-op without the global, and on other roles.
+    ///
+    /// Applied right after the current shell call returns: a token is asked
+    /// for, and this window's surface is activated with it when it arrives
+    /// (a window destroyed meanwhile is not). The serial is sent only while
+    /// one of the client's surfaces holds the keyboard; without it the
+    /// compositor decides alone, and niri then marks the window urgent
+    /// instead of focusing it.
+    pub fn request_activation(&mut self) {
+        self.seat
+            .request_activation(self.surface.id, self.surface.is_window());
+    }
+
+    /// Offers `text` as the clipboard's content (`text/plain;charset=utf-8`
+    /// and `text/plain`), with the serial of the last key or button press.
+    /// Returns `false`, and offers nothing, when `text` is over the paste
+    /// bound or the compositor has no `wl_data_device_manager`.
+    ///
+    /// The offer is made right after the current shell call returns, and
+    /// replaces the previous one. A reader gets the text from a worker
+    /// thread, never from the loop, and is abandoned after the paste
+    /// deadline. `true` is the call's answer; the offer still needs the
+    /// keyboard: while none of the client's surfaces holds it, before any key
+    /// or button press, or on a seat without a data device, nothing is
+    /// offered and the previous offer stays.
+    pub fn set_clipboard_text(&mut self, text: String) -> bool {
+        self.seat.offer_clipboard(self.surface.id, text)
     }
 
     /// Opens an `xdg_popup` of this surface at `placement` (logical px of
@@ -420,8 +455,8 @@ impl SurfaceCtl<'_> {
     /// or key press. Applied right after the current shell call returns;
     /// one popup per parent (an open one is closed first); a popup may
     /// open its own (nested menus). However it ends, the parent gets
-    /// `InputEvent::PopupClosed` with the reason. A window does not parent
-    /// popups yet: one asked of it ends at once with `CloseReason::Failed`.
+    /// `InputEvent::PopupClosed` with the reason. A layer surface, a window
+    /// or a popup may parent one; a popup may leave its window's edge.
     pub fn open_popup(
         &mut self,
         placement: Placement,
@@ -624,7 +659,9 @@ pub(crate) struct Core<S: Shell> {
     cursor_shape: Option<CursorShapeManager>,
     pub(crate) text_input: TextInput,
     pub(crate) clipboard: Clipboard,
-    /// Text-input and paste requests of the running shell call.
+    /// Optional `xdg_activation_v1`.
+    pub(crate) activation: Activation,
+    /// Text-input, paste and activation requests of the running shell call.
     seat_requests: SeatRequests,
     shape_device: Option<WpCursorShapeDeviceV1>,
     pending_cursor: Option<CursorShape>,
@@ -785,6 +822,8 @@ impl<S: Shell> Core<S> {
             })
             .map_err(insert_error("insert the paste channel"))?;
         let clipboard = Clipboard::bind(globals, qh, paste_tx);
+        let seat_requests = SeatRequests::new(clipboard.can_offer());
+        let activation = Activation::bind(globals, qh);
         let egl = Egl::new(&conn)?;
         let metrics = config.metrics.then(Metrics::default);
         Ok(Self {
@@ -806,7 +845,8 @@ impl<S: Shell> Core<S> {
             cursor_shape,
             text_input,
             clipboard,
-            seat_requests: SeatRequests::new(),
+            activation,
+            seat_requests,
             shape_device: None,
             pending_cursor: None,
             current_cursor: None,
@@ -1023,12 +1063,28 @@ impl<S: Shell> Core<S> {
         }
     }
 
-    /// Applies the text-input and paste requests the shell calls recorded;
-    /// turning text input off may clear a composition (queued as events).
+    /// Applies the text-input, paste, activation and clipboard requests the
+    /// shell calls recorded; turning text input off may clear a composition
+    /// (queued as events).
+    /// The serial of the newest key or button press, while one of our
+    /// surfaces holds the keyboard; `None` otherwise. A compositor refuses a
+    /// selection from a client without the keyboard, and niri ignores an
+    /// activation whose serial is older than the focus it lost, so neither
+    /// is sent with a serial that cannot work.
+    pub(crate) fn focused_serial(&self) -> Option<u32> {
+        self.keyboard_focus.surface()?;
+        self.grab_serial.current()
+    }
+
     fn apply_seat_requests(&mut self) {
-        for (id, request) in std::mem::take(&mut self.seat_requests) {
+        for (id, request) in self.seat_requests.take() {
             match request {
                 SeatRequest::Paste => self.clipboard.request(id, &self.conn),
+                SeatRequest::Activate => self.request_activation(id),
+                SeatRequest::Clipboard(text) => {
+                    let serial = self.focused_serial();
+                    self.clipboard.offer(text.0, serial, &self.qh);
+                }
                 other => self.text_input.request(id, other),
             }
         }
@@ -1434,6 +1490,7 @@ impl<S: Shell> Runtime<S> {
         }
         self.core.pointer_removed();
         self.core.clipboard.shutdown();
+        self.core.activation.destroy();
         self.core.text_input.destroy();
         self.core.fractional_scale.destroy();
         self.core.viewporter.destroy();
@@ -1482,15 +1539,16 @@ pub(crate) enum Parent {
     /// A live popup: the child's `xdg_popup` parent is that popup's
     /// `xdg_surface`, and its grab nests in the parent's.
     Popup(PopupId),
+    /// A window: the `xdg_popup` parent is the window's `xdg_surface`.
+    Window,
 }
 
 impl Targets {
     /// What a popup opened on `surface` is parented on; a surface that is
-    /// not live (a closed or unknown popup) is refused, and so is a window,
-    /// which parents no popup yet.
+    /// not live (a closed or unknown popup) is refused.
     pub(crate) fn parent_of(&self, surface: SurfaceId) -> Result<Parent, RuntimeError> {
         if self.windows.contains(&surface) {
-            return Err(RuntimeError::NoParent(surface));
+            return Ok(Parent::Window);
         }
         if self.layers.iter().any(|(s, _)| *s == surface) {
             return Ok(Parent::Layer);
@@ -1807,7 +1865,11 @@ mod tests {
     }
 
     #[test]
-    fn a_popup_parents_on_a_layer_surface_or_a_live_popup_only() {
+    fn a_popup_parents_on_a_layer_surface_a_window_or_a_live_popup_only() {
+        assert_eq!(
+            with_a_window().parent_of(SurfaceId(2)).ok(),
+            Some(Parent::Window)
+        );
         let targets = nested();
         assert_eq!(targets.parent_of(SurfaceId(1)).ok(), Some(Parent::Layer));
         assert_eq!(
@@ -1890,14 +1952,46 @@ mod tests {
         );
     }
 
+    /// The compositor's `close` on a window only reaches the app as
+    /// `CloseRequested`; nothing closes by itself. What follows is the app's:
+    /// it closes its menu (`SurfaceCtl::close_popup`, applied with
+    /// `CloseReason::Parent`) or destroys the window. Either way each popup
+    /// of the chain closes exactly once, deepest first.
     #[test]
-    fn a_window_does_not_parent_a_popup_yet() {
-        // Until popups on windows exist, a popup asked of a window is
-        // refused the way a dead parent is.
-        assert!(matches!(
-            with_a_window().parent_of(SurfaceId(2)),
-            Err(RuntimeError::NoParent(SurfaceId(2)))
-        ));
+    fn closing_a_window_reports_each_popup_closed_once() {
+        let targets = with_a_window();
+        // The window's menu closed by the app: the submenu first, both for
+        // `CloseReason::Parent`, each once.
+        let plan = targets.close_popup(PopupId(2), CloseReason::Parent);
+        assert_eq!(
+            plan,
+            vec![
+                (PopupId(3), CloseReason::Parent),
+                (PopupId(2), CloseReason::Parent),
+            ]
+        );
+        // Once the chain is gone, destroying the window closes nothing more.
+        let mut closed = with_a_window();
+        closed
+            .popups
+            .retain(|row| !plan.iter().any(|(id, _)| *id == row.id));
+        assert_eq!(
+            closed.remove_surface(SurfaceId(2)),
+            vec![Destroy::Surface(SurfaceId(2))]
+        );
+        // The window destroyed with the chain open: each popup once, deepest
+        // first, then the window; the layer surface's menu is not touched.
+        let steps = targets.remove_surface(SurfaceId(2));
+        assert_eq!(
+            steps,
+            vec![
+                Destroy::Popup(PopupId(3)),
+                Destroy::Popup(PopupId(2)),
+                Destroy::Surface(SurfaceId(2)),
+            ]
+        );
+        // The window stays a parent after its chain closed.
+        assert_eq!(closed.parent_of(SurfaceId(2)).ok(), Some(Parent::Window));
     }
 
     #[test]

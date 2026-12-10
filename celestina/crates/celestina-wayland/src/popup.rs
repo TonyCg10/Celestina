@@ -13,7 +13,7 @@ use smithay_client_toolkit::{
     shell::xdg::{
         popup::{Popup, PopupConfigure},
         window::{Window, WindowData, WindowDecorations, WindowHandler},
-        XdgPositioner, XdgShell,
+        XdgPositioner, XdgShell, XdgSurface as _,
     },
 };
 use wayland_client::{
@@ -500,7 +500,8 @@ impl PopupQueue {
 }
 
 /// A live popup: its surface (role `Popup`), its shell, the surface it
-/// belongs to (a layer surface, or another popup's surface when nested)
+/// belongs to (a layer surface, a window, or another popup's surface when
+/// nested)
 /// and the placement it was opened at, which a resize repositions with.
 pub struct PopupEntry {
     pub id: PopupId,
@@ -642,12 +643,12 @@ impl<S: Shell> Core<S> {
     }
 
     /// Creates the popup in protocol order: positioner, `xdg_surface` +
-    /// `xdg_popup` (its parent the parent popup's `xdg_surface` when
-    /// nested, else set through `layer_surface.get_popup`; both before the
-    /// first commit), grab, scale and blur objects, then the initial commit
-    /// without a buffer. The EGL window waits for the first `configure`. A
-    /// parent that is not live (a popup already closed when its request is
-    /// applied) is refused with `RuntimeError::NoParent`, and so is a window
+    /// `xdg_popup` (its parent the parent popup's or the window's
+    /// `xdg_surface`, else set through `layer_surface.get_popup`; both
+    /// before the first commit), grab, scale and blur objects, then the
+    /// initial commit without a buffer. The EGL window waits for the first
+    /// `configure`. A parent that is not live (a popup already closed when
+    /// its request is applied) is refused with `RuntimeError::NoParent`
     /// (`Targets::parent_of`), before anything is created.
     fn open_popup(
         &mut self,
@@ -694,6 +695,25 @@ impl<S: Shell> Core<S> {
                     wm,
                 )
                 .map_err(RuntimeError::Popup)?;
+                (popup, parent_surface.output().cloned())
+            }
+            Parent::Window => {
+                let parent_surface = self
+                    .surface_index(parent)
+                    .map(|idx| &self.surfaces[idx])
+                    .ok_or(RuntimeError::NoParent(parent))?;
+                let window = parent_surface
+                    .window()
+                    .ok_or(RuntimeError::NoParent(parent))?;
+                let popup = Popup::from_surface(
+                    Some(window.xdg_surface()),
+                    &positioner,
+                    &self.qh,
+                    wl_surface,
+                    wm,
+                )
+                .map_err(RuntimeError::Popup)?;
+                // The window's output now; the popup does not follow it.
                 (popup, parent_surface.output().cloned())
             }
         };

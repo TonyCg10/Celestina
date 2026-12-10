@@ -412,7 +412,7 @@ impl KeyboardFocus {
 /// What a shell asked of the seat through a `SurfaceCtl`, applied by the
 /// runtime right after the shell call returns.
 #[cfg(feature = "gl")]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SeatRequest {
     /// IME text input on (or off) while the surface has the text-input focus.
     TextInput(bool),
@@ -420,11 +420,85 @@ pub(crate) enum SeatRequest {
     CursorRect(Rect),
     /// Read the clipboard's text and deliver it as `InputEvent::Paste`.
     Paste,
+    /// Ask the compositor to focus the window, through `xdg-activation`.
+    Activate,
+    /// Offer the text as the clipboard's content.
+    Clipboard(OfferedText),
+}
+
+/// Text offered to the clipboard; its `Debug` shows the length only, so a
+/// copied password never reaches a log.
+#[cfg(feature = "gl")]
+#[derive(Clone, PartialEq)]
+pub(crate) struct OfferedText(pub(crate) String);
+
+#[cfg(feature = "gl")]
+impl fmt::Debug for OfferedText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "OfferedText({} bytes)", self.0.len())
+    }
 }
 
 /// The seat requests recorded during shell calls, in order.
 #[cfg(feature = "gl")]
-pub(crate) type SeatRequests = Vec<(SurfaceId, SeatRequest)>;
+#[derive(Debug, Default)]
+pub(crate) struct SeatRequests {
+    requests: Vec<(SurfaceId, SeatRequest)>,
+    /// The compositor has `wl_data_device_manager`, so the clipboard can be
+    /// offered text.
+    clipboard: bool,
+}
+
+#[cfg(feature = "gl")]
+impl SeatRequests {
+    /// An empty queue; `clipboard` says whether the compositor has
+    /// `wl_data_device_manager`.
+    pub(crate) fn new(clipboard: bool) -> Self {
+        Self {
+            requests: Vec::new(),
+            clipboard,
+        }
+    }
+
+    /// Records `request` of `surface`.
+    pub(crate) fn push(&mut self, surface: SurfaceId, request: SeatRequest) {
+        self.requests.push((surface, request));
+    }
+
+    /// Records an activation request of `surface`: only a window asks for
+    /// one; for another role nothing is recorded.
+    pub(crate) fn request_activation(&mut self, surface: SurfaceId, is_window: bool) {
+        if is_window {
+            self.push(surface, SeatRequest::Activate);
+        } else {
+            tracing::debug!(
+                surface = surface.0,
+                "request_activation on a surface that is not a window; nothing sent"
+            );
+        }
+    }
+
+    /// Records a clipboard offer of `text` from `surface`, and says whether
+    /// it was: refused (nothing recorded) when the text is over the paste
+    /// bound or the compositor has no `wl_data_device_manager`.
+    pub(crate) fn offer_clipboard(&mut self, surface: SurfaceId, text: String) -> bool {
+        if !crate::data_device::may_offer(&text, self.clipboard) {
+            tracing::debug!(
+                surface = surface.0,
+                bytes = text.len(),
+                "clipboard: offer refused"
+            );
+            return false;
+        }
+        self.push(surface, SeatRequest::Clipboard(OfferedText(text)));
+        true
+    }
+
+    /// The requests recorded so far, in order; the queue is left empty.
+    pub(crate) fn take(&mut self) -> Vec<(SurfaceId, SeatRequest)> {
+        std::mem::take(&mut self.requests)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -701,5 +775,23 @@ mod lock_profile_tests {
                 caps_lock: true
             }
         );
+    }
+
+    #[cfg(feature = "gl")]
+    #[test]
+    fn an_activation_request_is_recorded_for_a_window_only() {
+        let mut queue = SeatRequests::default();
+        // A layer surface or a popup asks: nothing is recorded.
+        queue.request_activation(SurfaceId(1), false);
+        queue.request_activation(SurfaceId(2), true);
+        queue.push(SurfaceId(1), SeatRequest::Paste);
+        assert_eq!(
+            queue.take(),
+            vec![
+                (SurfaceId(2), SeatRequest::Activate),
+                (SurfaceId(1), SeatRequest::Paste),
+            ]
+        );
+        assert!(queue.take().is_empty(), "taking empties the queue");
     }
 }

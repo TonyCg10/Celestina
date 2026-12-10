@@ -1,0 +1,35 @@
+# CEL-I-058 exact change inventory
+
+Base revision	b7ebbab50eeba628d0a7d2c691aba49f4caf7f86
+Pathspec	celestina/crates/celestina-wayland/Cargo.toml
+Pathspec	celestina/crates/celestina-wayland/examples/window.rs
+Pathspec	celestina/crates/celestina-wayland/src/activation.rs
+Pathspec	celestina/crates/celestina-wayland/src/data_device.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/popup.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	celestina/crates/celestina-wayland/src/window.rs
+Pathspec	celestina/crates/celestina-wayland/tests/lock_profile.rs
+Pathspec	celestina/docs/evidence/2026-12-09-cel-i-058-popups-activation-clipboard.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-058.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	7	8bbd94a11807d5c58de851544b76e5c99beec49a8947ab2cb71e4cf7afbd919c	celestina/crates/celestina-wayland/Cargo.toml
+170	27	455351fce7ba50f8a89093d73b73a3e6de7eea0068086b7d50542bb9fd53dae0	celestina/crates/celestina-wayland/examples/window.rs
+134	0	d4965c6c48c1a9762f9fa739da17dfe58645a5243fb87444ead662bb88e5aaa2	celestina/crates/celestina-wayland/src/activation.rs
+321	21	db4139ba316afe6c12b1ee26b5750642367cab98db5a7bfdce0898a6e10ff148	celestina/crates/celestina-wayland/src/data_device.rs
+94	2	3f02ae4e83cd377c3ca796de1b5c9f4c6c4cfb9ef4e2389ddbd5b4cc959013b7	celestina/crates/celestina-wayland/src/input.rs
+6	2	724e38c5c2155c1635d2e26fd30485dfb60285005e001d1142fca89dfa9311a6	celestina/crates/celestina-wayland/src/lib.rs
+28	8	d6c469ab0daba882c304c8058d4828fbfe87c1b995c8ce853d960a06d3e05486	celestina/crates/celestina-wayland/src/popup.rs
+119	25	0c86e3bc54dd54408feb8955599bab6a62235da11b520c7f182c96bbeaac4708	celestina/crates/celestina-wayland/src/runtime.rs
+13	0	314acade3db5db1cb576b15015f292b2cf993ba366145715948831914c5ef4ef	celestina/crates/celestina-wayland/src/surface.rs
+8	0	2b1faf29889dab09bd990b59dd6a877e738040abe95187ab76927a270363f13b	celestina/crates/celestina-wayland/src/window.rs
+1	0	f817855b91b46cb8897f44815ec9faf352192dafdb6bcdf092bbf4fd518bd315	celestina/crates/celestina-wayland/tests/lock_profile.rs
+81	0	c870886b4e5ebda24f653892aa8a209543150b7b7a28992924e07ef933b25c1f	celestina/docs/evidence/2026-12-09-cel-i-058-popups-activation-clipboard.md
+35	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-058.numstat.tsv
+1	0	b412119bb7e3fc13a2d687167c81fbbd20f0f0e1c9c168ee43cd0833f47c4248	celestina/docs/plans/active/2026-11-25-cel-tracks.md

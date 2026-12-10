@@ -3,10 +3,16 @@
 //! and one line of text with the toolkit's painter, asks for a blur behind the
 //! whole window and logs what the compositor tells it (window states, the
 //! logical size and scale when they change). It stops on a close request and
-//! on Escape.
+//! on Escape. Unit W2 adds: `m` opens a small popup on the window (Escape
+//! closes it, and the window logs `PopupClosed` with its reason), Ctrl+C
+//! offers [`COPIED`] to the clipboard and logs whether the offer was taken,
+//! and `--activate-after SECONDS` asks for the window's activation once,
+//! from a timer, the way a D-Bus `Activate()` would (with no input of its
+//! own).
 //!
 //! ```text
-//! cargo run -p celestina-wayland --example window -- [--exit-after SECONDS] [--debug]
+//! cargo run -p celestina-wayland --example window -- [--exit-after SECONDS]
+//!     [--activate-after SECONDS] [--debug]
 //! ```
 //!
 //! `--debug` logs at debug level, which shows the `xdg-decoration` answer. It
@@ -15,20 +21,32 @@
 //! created or the runtime fails.
 #![forbid(unsafe_code)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Duration;
 
+use calloop::timer::{TimeoutAction, Timer};
 use celestina_paint::{
     default_font_dirs, IconThemes, Painter, Rect, Role, TextStyle, TextSystem, Theme, Weight,
 };
 use celestina_wayland::{
-    Config, FrameCx, InputEvent, OutputEvent, RuntimeCtl, Shell, SurfaceCtl, WindowSpec,
+    AnchorEdge, Config, FrameCx, Gravity, InputEvent, OutputEvent, Placement, PopupAction,
+    PopupShell, RuntimeCtl, Shell, SurfaceCtl, SurfaceId, WindowSpec,
 };
 
 /// `XKB_KEY_Escape`.
 const KEY_ESCAPE: u32 = 0xff1b;
+/// `XKB_KEY_m`: opens the popup.
+const KEY_M: u32 = 0x006d;
+/// `XKB_KEY_c`: with Ctrl, copies [`COPIED`].
+const KEY_C: u32 = 0x0063;
+
+/// What Ctrl+C offers to the clipboard.
+const COPIED: &str = "celestina window example";
+
+/// The painter the window and its popup share (one GL context).
+type SharedPainter = Rc<RefCell<Option<Painter>>>;
 
 /// The one line the window shows.
 const LINE: &str = "Window example";
@@ -36,12 +54,58 @@ const LINE: &str = "Window example";
 enum Message {
     /// Sent from `setup`, which has no `RuntimeCtl`: create the window.
     Start,
+    /// Sent by the `--activate-after` timer: ask for the window's activation.
+    Activate,
+}
+
+/// The popup `m` opens: a theme fill, closed by Escape.
+struct ExamplePopup {
+    theme: Theme,
+    painter: SharedPainter,
+}
+
+impl PopupShell for ExamplePopup {
+    fn frame(&mut self, cx: &mut FrameCx<'_>) {
+        let whole = Rect::whole(cx.size);
+        cx.ctl.set_input_region(&[whole]);
+        let Ok(mut slot) = self.painter.try_borrow_mut() else {
+            return;
+        };
+        let Some(painter) = slot.as_mut() else {
+            return;
+        };
+        let dpr = cx.scale as f32;
+        painter.begin(cx.size, dpr, false);
+        painter.fill_rounded(
+            whole,
+            self.theme.radius_md,
+            self.theme.color(Role::GlassFallback),
+        );
+        painter.end();
+    }
+
+    fn input(&mut self, ev: InputEvent, _ctl: &mut SurfaceCtl<'_>) -> PopupAction {
+        match ev {
+            InputEvent::Key {
+                keysym: KEY_ESCAPE,
+                pressed: true,
+                ..
+            } => PopupAction::Close,
+            _ => PopupAction::Keep,
+        }
+    }
+
+    fn dismissed(&mut self) {
+        tracing::info!("popup dismissed by the compositor");
+    }
 }
 
 struct App {
     theme: Theme,
     fonts: Option<TextSystem>,
-    painter: Option<Painter>,
+    painter: SharedPainter,
+    /// The window, once created.
+    window: Option<SurfaceId>,
     /// The size and scale of the last frame, to log only a change.
     last: Option<((f32, f32), f64)>,
     /// Set when the window could not be created.
@@ -50,7 +114,7 @@ struct App {
 
 impl App {
     fn ensure_painter(&mut self, cx: &FrameCx<'_>) -> bool {
-        if self.painter.is_some() {
+        if self.painter.borrow().is_some() {
             return true;
         }
         let Some(fonts) = self.fonts.take() else {
@@ -63,7 +127,7 @@ impl App {
             IconThemes::SuiteOnly,
         ) {
             Ok(painter) => {
-                self.painter = Some(painter);
+                *self.painter.borrow_mut() = Some(painter);
                 true
             }
             Err(error) => {
@@ -100,7 +164,10 @@ impl Shell for App {
         if cx.blur_available {
             cx.ctl.set_blur_region(&[whole]);
         }
-        let Some(painter) = self.painter.as_mut() else {
+        let Ok(mut slot) = self.painter.try_borrow_mut() else {
+            return;
+        };
+        let Some(painter) = slot.as_mut() else {
             return;
         };
         // Translucent when the compositor blurs behind it, opaque otherwise:
@@ -132,6 +199,41 @@ impl Shell for App {
                 ctl.stop();
             }
             InputEvent::WindowState(state) => tracing::info!(?state, "window state"),
+            InputEvent::PopupClosed { id, reason } => {
+                tracing::info!(?id, ?reason, "popup closed");
+            }
+            InputEvent::Key {
+                keysym: KEY_C,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.ctrl => {
+                let offered = ctl.set_clipboard_text(COPIED.to_owned());
+                tracing::info!(offered, "copy requested");
+            }
+            InputEvent::Key {
+                keysym: KEY_M,
+                pressed: true,
+                ..
+            } => {
+                let placement = Placement {
+                    anchor: Rect {
+                        x: self.theme.spacing.xl,
+                        y: self.theme.spacing.xl,
+                        w: 1.0,
+                        h: 1.0,
+                    },
+                    anchor_edge: AnchorEdge::BottomRight,
+                    gravity: Gravity::BottomRight,
+                    offset: (0, 0),
+                };
+                let popup = ExamplePopup {
+                    theme: self.theme.clone(),
+                    painter: Rc::clone(&self.painter),
+                };
+                let id = ctl.open_popup(placement, (240.0, 160.0), Box::new(popup));
+                tracing::info!(?id, "popup opened");
+            }
             InputEvent::Key {
                 keysym: KEY_ESCAPE,
                 pressed: true,
@@ -145,7 +247,16 @@ impl Shell for App {
     }
 
     fn message(&mut self, msg: Message, ctl: &mut RuntimeCtl<'_>) {
-        let Message::Start = msg;
+        if let Message::Activate = msg {
+            match self.window.and_then(|id| ctl.surface(id)) {
+                Some(mut window) => {
+                    tracing::info!("activation requested");
+                    window.request_activation();
+                }
+                None => tracing::warn!("activation: no window yet"),
+            }
+            return;
+        }
         let spec = WindowSpec {
             app_id: "org.celestina.WindowExample",
             title: "Window example".to_owned(),
@@ -154,7 +265,10 @@ impl Shell for App {
             max_size: None,
         };
         match ctl.create_window(spec) {
-            Ok(id) => tracing::info!(?id, "window created"),
+            Ok(id) => {
+                tracing::info!(?id, "window created");
+                self.window = Some(id);
+            }
             Err(error) => {
                 tracing::error!(%error, "cannot create the window");
                 self.failed.set(true);
@@ -164,30 +278,48 @@ impl Shell for App {
     }
 }
 
-/// `--exit-after SECONDS` and `--debug`; `Err` is the text to print.
-fn parse(args: impl Iterator<Item = String>) -> Result<(Option<Duration>, bool), String> {
-    let mut exit_after = None;
-    let mut debug = false;
+/// What the command line asks for.
+struct Args {
+    exit_after: Option<Duration>,
+    activate_after: Option<Duration>,
+    debug: bool,
+}
+
+/// A number of seconds for `flag`; `Err` is the text to print.
+fn seconds(flag: &str, value: Option<String>) -> Result<Duration, String> {
+    value
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        .map(Duration::from_secs_f64)
+        .ok_or(format!("{flag} takes a number of seconds"))
+}
+
+/// `--exit-after SECONDS`, `--activate-after SECONDS` and `--debug`; `Err`
+/// is the text to print.
+fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut parsed = Args {
+        exit_after: None,
+        activate_after: None,
+        debug: false,
+    };
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--debug" => debug = true,
-            "--exit-after" => {
-                let seconds = args
-                    .next()
-                    .and_then(|value| value.parse::<f64>().ok())
-                    .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
-                    .ok_or("--exit-after takes a number of seconds")?;
-                exit_after = Some(Duration::from_secs_f64(seconds));
-            }
+            "--debug" => parsed.debug = true,
+            "--exit-after" => parsed.exit_after = Some(seconds(&arg, args.next())?),
+            "--activate-after" => parsed.activate_after = Some(seconds(&arg, args.next())?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
-    Ok((exit_after, debug))
+    Ok(parsed)
 }
 
 fn main() -> ExitCode {
-    let (exit_after, debug) = match parse(std::env::args().skip(1)) {
+    let Args {
+        exit_after,
+        activate_after,
+        debug,
+    } = match parse(std::env::args().skip(1)) {
         Ok(parsed) => parsed,
         Err(text) => {
             eprintln!("window example: {text}");
@@ -218,7 +350,8 @@ fn main() -> ExitCode {
     let app = App {
         theme: Theme::dark(),
         fonts: Some(fonts),
-        painter: None,
+        painter: Rc::new(RefCell::new(None)),
+        window: None,
         last: None,
         failed: Rc::clone(&failed),
     };
@@ -226,9 +359,19 @@ fn main() -> ExitCode {
         exit_after,
         ..Config::default()
     };
-    let ran = celestina_wayland::run(config, app, |sender, _| {
+    let ran = celestina_wayland::run(config, app, |sender, handle| {
         // A loop that is gone has nobody to start.
         let _ = sender.send(Message::Start);
+        if let Some(after) = activate_after {
+            let timer = handle.insert_source(Timer::from_duration(after), move |_, _, _| {
+                tracing::info!("--activate-after elapsed");
+                let _ = sender.send(Message::Activate);
+                TimeoutAction::Drop
+            });
+            if let Err(error) = timer {
+                tracing::error!(%error, "cannot insert the activation timer");
+            }
+        }
     });
     match ran {
         Ok(report) if !failed.get() => {

@@ -35,9 +35,11 @@ smithay-client-toolkit = { version = "0.21", features = ["calloop", "xkbcommon"]
 wayland-client = "0.31"
 # `ext_session_lock_v1` (`staging`, through sctk's `session_lock`), and for
 # the shell profile `wp_viewporter`, `wp_fractional_scale_v1`,
-# `wp_cursor_shape_v1`, `ext_background_effect_v1`, `xdg_shell` and
-# `xdg_wm_dialog_v1` (`client` + `staging`; the dialog global only because
-# sctk's `XdgShell` binds it beside `xdg_wm_base`), and `zwp_text_input_v3`
+# `wp_cursor_shape_v1`, `ext_background_effect_v1`, `xdg_shell`,
+# `xdg_activation_v1` for a window's activation (through sctk's
+# `activation`) and `xdg_wm_dialog_v1` (`client` + `staging`; the dialog
+# global only because sctk's `XdgShell` binds it beside `xdg_wm_base`), and
+# `zwp_text_input_v3`
 # for IME input and `zxdg_decoration_manager_v1` for a window's server-side
 # decoration request (`unstable`, switched on by the `gl` feature).
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
@@ -59,10 +61,12 @@ femtovg = { version = "0.27", default-features = false, optional = true }
 calloop = { version = "0.14", features = ["signals"] }
 # Adapts the Wayland queue to a calloop source.
 calloop-wayland-source = "0.4"
-# `poll` with a timeout on the clipboard pipe, so the paste worker honours
-# its deadline and stop flag and its join stays bounded (`event`, shell
-# profile); `SO_PEERCRED` and the process's own uid for the connection guard
-# of the lock profile (`net`, `process`, round 5): safe calls, no `unsafe`.
+# `poll` with a timeout on the clipboard pipes, so the paste worker and the
+# copy writers honour their deadline and stop flag and their joins stay
+# bounded (`event`, shell profile; a writer's pipe is made non-blocking with
+# `ioctl_fionbio`, which needs no feature); `SO_PEERCRED` and the process's
+# own uid for the connection guard of the lock profile (`net`, `process`,
+# round 5): safe calls, no `unsafe`.
 # Already in the tree through sctk and calloop.
 rustix = { version = "1", features = ["event", "net", "process"] }
 # Diagnostics; the binary installs the subscriber.

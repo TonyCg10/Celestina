@@ -4,18 +4,22 @@
 //! shell: outputs, layer surfaces, `xdg_popup` children, fractional scale,
 //! blur and input regions, frame pacing and EGL, as the design specifies in
 //! §5.2 (`docs/superpowers/specs/2026-10-14-celestina-rust-shell-design.md`),
-//! and the `xdg_toplevel` windows of the suite's applications (ADR 0015).
+//! and the `xdg_toplevel` windows of the suite's applications (ADR 0015),
+//! with their popups and `xdg-activation`.
 //!
 //! The **lock profile** ([`lock`]) is the session-lock client of
 //! `celestina-lock` (CEL-2-H design §4.13): a black cover on every output, the
 //! keyboard and pointer, and one non-cloneable capability that ends the lock.
 //! It needs no GPU, so it is what remains with `gl` off; the process that can
-//! end the session lock links no EGL, GL, popup, window or clipboard code.
+//! end the session lock links no EGL, GL, popup, window, activation or
+//! clipboard code.
 //!
 //! `unsafe` is allowed in [`egl`] only; this root denies it and every other
 //! module forbids it outright.
 #![deny(unsafe_code)]
 
+#[cfg(feature = "gl")]
+mod activation;
 #[cfg(feature = "gl")]
 pub mod blur;
 #[cfg(feature = "gl")]

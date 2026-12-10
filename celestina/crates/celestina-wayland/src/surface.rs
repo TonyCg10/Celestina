@@ -462,6 +462,19 @@ impl Surface {
         }
     }
 
+    /// The window, when that is the role.
+    pub(crate) fn window(&self) -> Option<&Window> {
+        match &self.role {
+            Role::Window(window) => Some(window),
+            Role::Layer(_) | Role::Popup(_) => None,
+        }
+    }
+
+    /// A window's application id; `None` for the other roles.
+    pub(crate) fn app_id(&self) -> Option<&'static str> {
+        self.window.as_ref().map(WindowModel::app_id)
+    }
+
     pub fn is_popup(&self) -> bool {
         matches!(self.role, Role::Popup(_))
     }
