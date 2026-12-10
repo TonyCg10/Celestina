@@ -964,10 +964,14 @@ mod tests {
         let theme = Theme::dark();
         let c = fv_color(theme.color(Role::Divider));
         assert!((c.a - 22.0 / 255.0).abs() < 1e-6);
+        // The card is a translucent white (level 1): colour and alpha both kept.
         let c = fv_color(theme.color(Role::Card));
+        assert!((c.a - 17.0 / 255.0).abs() < 1e-6);
+        assert_eq!((c.r, c.g, c.b), (1.0, 1.0, 1.0));
+        let c = fv_color(theme.color(Role::Canvas));
         assert_eq!(c.a, 1.0);
-        assert!((c.r - 11.0 / 255.0).abs() < 1e-6);
-        assert!((c.b - 16.0 / 255.0).abs() < 1e-6);
+        assert!((c.r - 16.0 / 255.0).abs() < 1e-6);
+        assert!((c.b - 21.0 / 255.0).abs() < 1e-6);
         let c = fv_color(Color(255, 255, 255, 0.5));
         assert_eq!((c.r, c.g, c.b, c.a), (1.0, 1.0, 1.0, 0.5));
     }

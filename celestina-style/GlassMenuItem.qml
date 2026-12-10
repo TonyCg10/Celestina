@@ -75,7 +75,7 @@ MenuItem {
                        ? CelestinaTheme.clear : control.swatchColor
                 border.width: CelestinaTheme.borderHairline
                 border.color: control.automaticSwatch
-                              ? CelestinaTheme.textMuted
+                              ? CelestinaTheme.textMutedFloating
                               : CelestinaTheme.swatchOutline
 
                 Rectangle {
@@ -85,7 +85,7 @@ MenuItem {
                     height: CelestinaTheme.borderHairline
                     radius: height / 2
                     rotation: -45
-                    color: CelestinaTheme.textMuted
+                    color: CelestinaTheme.textMutedFloating
                 }
             }
         }
@@ -142,7 +142,7 @@ MenuItem {
                    ? CelestinaTheme.accent
                    : control.enabled
                      ? CelestinaTheme.text
-                     : CelestinaTheme.textMuted
+                     : CelestinaTheme.textMutedFloating
             font.family: CelestinaTheme.sansFamily
             font.pixelSize: CelestinaTheme.fontBody
             verticalAlignment: Text.AlignVCenter

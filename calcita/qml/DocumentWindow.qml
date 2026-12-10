@@ -614,6 +614,7 @@ ApplicationWindow {
         width: Math.min(parent.width - CelestinaTheme.windowMargin * 2, 360)
         height: errorText.implicitHeight + CelestinaTheme.spaceLg * 2
         role: CelestinaSurface.Grouped
+        overContent: true
 
         Text {
             id: errorText

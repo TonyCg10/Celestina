@@ -11,12 +11,10 @@ import QtQuick
 //
 // - `Control` — sidebar rows, tabs, column titles, menu-like rows. They behave
 //   like buttons: a neutral lift under the pointer, and the press sinks.
-// - `Content` — the files, cards and choices in the middle of the window. The
-//   pointer already announces "this is the thing you are looking at", so the
-//   hover is the accent's own hue at its faintest, the press deepens the same
-//   hue, and selection settles between the two. One colour, three depths: the
-//   grey plate that turned blue on the click was the transition that read as
-//   a flicker.
+// - `Content` — the files, cards and choices in the middle of the window. A row
+//   inside a card has no hairline (DESIGN §5.2): under the pointer it takes the
+//   grey `contentHover`, pressed the grey `pressedWash`, and selection is the
+//   accent wash. Grey never turns blue on the click; selection alone is blue.
 //
 // Press is part of the contract in both: the plate sinks by `rowRecoilScale`
 // and takes the pressed wash, so the click is seen the instant it is taken.

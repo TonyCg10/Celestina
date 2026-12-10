@@ -9,11 +9,17 @@ QtObject {
     // ref.*: the primitive colour ramps (RefPalette). Apps never read them; only a
     // scheme maps a primitive onto a role.
     component RefTokens: QtObject {
-        // The near-black of the window and the canvas.
+        // The near-black ink on accent, danger, warning and success, and the target of the accentPressed mix.
         readonly property color night: "#050608"
+        // The window and canvas graphite (level 0).
+        readonly property color graphite: "#101115"
+        // Graphite lifted one step: the floating surface's tint (level 3).
+        readonly property color graphiteLift: "#1c1e25"
+        // The one secondary text tone, on every surface.
+        readonly property color textMid: "#bfc5ce"
         // The input and backdrop floor, one step above night.
         readonly property color d1: "#090b0f"
-        // The black a Haze-tinted bar shows over the glass canvas, made opaque.
+        // The retired opaque card black; no scheme role reads it.
         readonly property color card: "#0b0c10"
         // The strong tonal surface.
         readonly property color d2: "#1a1e25"
@@ -25,9 +31,9 @@ QtObject {
         readonly property color d4: "#24ffffff"
         // Primary text.
         readonly property color textHi: "#f7f8fc"
-        // Secondary text.
+        // The retired secondary text tone; no scheme role reads it.
         readonly property color textLo: "#9ba3af"
-        // Labels and metadata.
+        // The retired faint text tone; no scheme role reads it.
         readonly property color textFaint: "#78818e"
         // The One UI accent seed every accent state is derived from.
         readonly property color accent: "#3e91ff"
@@ -58,12 +64,12 @@ QtObject {
     // declaration order. Opaque surfaces carry their ink pair; translucent washes
     // take text/textMuted as foreground by contract.
     component SchemeDarkTokens: QtObject {
-        // The window canvas: ref.night.
-        readonly property color canvas: "#050608"
+        // The window canvas: ref.graphite.
+        readonly property color canvas: "#101115"
         // Ink on the canvas: ref.textHi.
         readonly property color canvasInk: "#f7f8fc"
-        // A grouped card: ref.card.
-        readonly property color card: "#0b0c10"
+        // A grouped card (level 1): white at 6.7 % over the window, the value seen in the nest.
+        readonly property color card: "#11ffffff"
         // Ink on a card: ref.textHi.
         readonly property color cardInk: "#f7f8fc"
         // An elevated surface: ref.elevated.
@@ -72,14 +78,26 @@ QtObject {
         readonly property color elevatedInk: "#f7f8fc"
         // Primary text: ref.textHi.
         readonly property color text: "#f7f8fc"
-        // Secondary text: ref.textLo.
-        readonly property color textMuted: "#9ba3af"
-        // Labels and metadata: ref.textFaint.
-        readonly property color textFaint: "#78818e"
+        // Secondary text: ref.textMid.
+        readonly property color textMuted: "#bfc5ce"
+        // Labels and metadata, the same tone as secondary text: ref.textMid.
+        readonly property color textFaint: "#bfc5ce"
+        // Secondary text on a floating surface: ref.textMid.
+        readonly property color textMutedFloating: "#bfc5ce"
         // The quiet hairline: ref.divider.
         readonly property color divider: "#16ffffff"
         // The strong hairline: ref.d4.
         readonly property color dividerStrong: "#24ffffff"
+        // The window's hairline (level 0): white at 6.5 %.
+        readonly property color hairlineWindow: "#11ffffff"
+        // A card's hairline (level 1): white at 7.5 %.
+        readonly property color hairlineCard: "#13ffffff"
+        // A control's hairline at rest (level 2): white at 12 %.
+        readonly property color hairlineControl: "#1fffffff"
+        // A control's hairline under the pointer: white at 20 %.
+        readonly property color hairlineControlHover: "#33ffffff"
+        // A floating surface's hairline (level 3): white at 18 %.
+        readonly property color hairlineFloating: "#2effffff"
         // The accent: ref.accent.
         readonly property color accent: "#3e91ff"
         // Ink on the accent: ref.accentInk.
@@ -122,26 +140,30 @@ QtObject {
         readonly property color surfaceHover: "#1affffff"
         // The selected wash: ref.accent at alpha 0.20 (accent.selectedOpacity).
         readonly property color surfaceSelected: "#333e91ff"
-        // A row or cell under the pointer: ref.accent at alpha 0.07 (accent.contentHoverOpacity).
-        readonly property color contentHover: "#123e91ff"
-        // A row or cell under a press: ref.accent at alpha 0.26 (accent.pressedWashOpacity).
-        readonly property color pressedWash: "#423e91ff"
+        // A row or cell under the pointer: grey, white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
+        readonly property color contentHover: "#11ffffff"
+        // A row or cell under a press: grey, white at 10 %.
+        readonly property color pressedWash: "#1affffff"
+        // A bar piece under the pointer: white at 10 %.
+        readonly property color pieceHover: "#1affffff"
+        // A bar piece under a press: white at 22 %.
+        readonly property color piecePressed: "#38ffffff"
         // The rubber-band selection: ref.accent at alpha 0.18 (accent.marqueeOpacity).
         readonly property color selectionMarquee: "#2e3e91ff"
-        // A text field's fill.
-        readonly property color inputFill: "#8c14171c"
+        // A text field's fill: white at 10 %.
+        readonly property color inputFill: "#1affffff"
         // A focused text field's fill.
         readonly property color inputFillFocus: "#b31a1e25"
-        // A text field's outline.
-        readonly property color inputBorder: "#16ffffff"
-        // The neutral control plate: a tonal button at rest, a switch track, a disabled fill.
-        readonly property color controlFill: "#1affffff"
-        // The plate under the pointer, one visible step above controlFill.
-        readonly property color controlHover: "#29ffffff"
-        // The plate of a pressed control, one more step above controlHover.
-        readonly property color controlPressed: "#38ffffff"
-        // A floating pill: the Haze tint over its own glass capture.
-        readonly property color pillFill: "#b3050608"
+        // A text field's outline, the control hairline: white at 12 %.
+        readonly property color inputBorder: "#1fffffff"
+        // The neutral control plate (level 2): a tonal button at rest, a switch track, a disabled fill; white at 13 %.
+        readonly property color controlFill: "#21ffffff"
+        // The plate under the pointer, one visible step above controlFill: white at 19 %.
+        readonly property color controlHover: "#30ffffff"
+        // The plate of a pressed control, one step below controlFill: white at 6 %.
+        readonly property color controlPressed: "#0fffffff"
+        // A floating pill: white at 13 %, the control plate.
+        readonly property color pillFill: "#21ffffff"
         // A neutral badge floor.
         readonly property color badgeFill: "#0effffff"
         // The current or selected row's badge: ref.accent at alpha 0.15 (accent.badgeOpacity).
@@ -220,16 +242,16 @@ QtObject {
         readonly property color gradientMid: "#0b0e14"
         // The canvas backdrop gradient's last stop.
         readonly property color gradientEnd: "#08090d"
-        // The opaque panel body: ref.elevated at alpha 0.55 (opacity.panelTint).
-        readonly property color panelTint: "#8c222831"
-        // Haze's tint: the canvas at 0.70 over the blur (spec §5.3).
-        readonly property color glassTint: "#b3050608"
+        // The panel body: ref.graphiteLift at alpha 0.80 (haze.tint), the floating material.
+        readonly property color panelTint: "#cc1c1e25"
+        // The floating tint over the blur (level 3): ref.graphiteLift at 0.80 (haze.tint).
+        readonly property color glassTint: "#cc1c1e25"
         // GlassCard's Strong density; the same material as glassTint.
-        readonly property color glassTintStrong: "#b3050608"
-        // The tint over compositor-owned blur; a contrast floor over untrusted wallpaper.
-        readonly property color compositorGlassTint: "#e61a1e25"
-        // The denser tint when the host cannot arm compositor blur.
-        readonly property color compositorGlassFallback: "#f51a1e25"
+        readonly property color glassTintStrong: "#cc1c1e25"
+        // The window tint over compositor-owned blur (level 0): ref.graphite at 0.90; a contrast floor over untrusted wallpaper.
+        readonly property color compositorGlassTint: "#e6101115"
+        // The denser tint when the host cannot arm compositor blur: ref.graphiteLift at 0.96.
+        readonly property color compositorGlassFallback: "#f51c1e25"
         // The highlight edge of a glass surface.
         readonly property color glassHighlight: "#2effffff"
         // The drop shadow under floating layers (L2).
@@ -247,8 +269,14 @@ QtObject {
         "text",
         "textMuted",
         "textFaint",
+        "textMutedFloating",
         "divider",
         "dividerStrong",
+        "hairlineWindow",
+        "hairlineCard",
+        "hairlineControl",
+        "hairlineControlHover",
+        "hairlineFloating",
         "accent",
         "accentInk",
         "accentLink",
@@ -272,6 +300,8 @@ QtObject {
         "surfaceSelected",
         "contentHover",
         "pressedWash",
+        "pieceHover",
+        "piecePressed",
         "selectionMarquee",
         "inputFill",
         "inputFillFocus",
@@ -442,10 +472,10 @@ QtObject {
     // two shell material strengths.
     // The blur's Gaussian sigma in px (DESIGN.md §5.3; no CelestinaTheme literal, the blur is calibrated by glass.blurMax).
     readonly property int hazeSigma: 12
-    // The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity).
-    readonly property real hazeGrain: 0.15
-    // The tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
-    readonly property real hazeTint: 0.7
+    // The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity); no surface shows grain.
+    readonly property real hazeGrain: 0.0
+    // The floating tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
+    readonly property real hazeTint: 0.8
     // The content surface strength of compositor-backed shell glass, measured from the reference crop.
     readonly property real hazeContentStrength: 0.64
     // The contextual veil strength, only an organizing trace.
@@ -462,8 +492,8 @@ QtObject {
     readonly property real glassSaturation: 0.0
     // The capture's sampling scale; full resolution.
     readonly property real glassSampleScale: 1.0
-    // The grain of the window-sized canvas pane, a third of Haze's.
-    readonly property real glassCanvasNoiseOpacity: 0.05
+    // The grain of the window-sized canvas pane; no surface shows grain.
+    readonly property real glassCanvasNoiseOpacity: 0.0
 
     // Ambient light: a blurred copy of the content lighting the space around it.
     // The brightness pull-back of the ambient light.
@@ -492,6 +522,18 @@ QtObject {
     readonly property int shadowAmbientSpread: 0
     // The ambient layer's colour.
     readonly property color shadowAmbient: "#2e000000"
+    // The bar capsule's drop shadow: vertical offset.
+    readonly property int shadowCapsuleOffsetY: 10
+    // The bar capsule's drop shadow: blur.
+    readonly property int shadowCapsuleBlur: 28
+    // The bar capsule's drop shadow: black at 30 %.
+    readonly property color shadowCapsule: "#4d000000"
+    // The drop shadow of a menu, notification, launcher or indicator: vertical offset.
+    readonly property int shadowFloatingOffsetY: 24
+    // The drop shadow of a menu, notification, launcher or indicator: blur.
+    readonly property int shadowFloatingBlur: 60
+    // The drop shadow of a menu, notification, launcher or indicator: black at 45 %.
+    readonly property color shadowFloating: "#73000000"
 
     // The scrim an open contextual surface lays over the whole output.
     // The full-output dim, bar included.
@@ -522,8 +564,6 @@ QtObject {
     readonly property real opacityDecorationStrong: 0.8
     // A colour swatch's outline, a faint ring of the text ink.
     readonly property real opacitySwatchOutline: 0.24
-    // The panel body's balance: roughly half elevated tint, half what it sits on.
-    readonly property real opacityPanelTint: 0.55
     // How strongly a usage tile fills with its rank colour; keeps 4.5:1 for its caption.
     readonly property real opacityUsageTile: 0.48
 
@@ -544,10 +584,6 @@ QtObject {
     readonly property real accentSoftOpacity: 0.14
     // The soft accent wash outline's alpha.
     readonly property real accentSoftBorderOpacity: 0.18
-    // The hover wash of a row or cell, below the selected wash.
-    readonly property real accentContentHoverOpacity: 0.07
-    // The press wash of a row or cell, above the selected wash.
-    readonly property real accentPressedWashOpacity: 0.26
     // A disabled primary action's ink alpha.
     readonly property real accentDisabledInkOpacity: 0.75
 

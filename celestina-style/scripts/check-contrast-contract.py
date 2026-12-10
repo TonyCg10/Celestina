@@ -18,59 +18,65 @@ from typing import Iterable
 
 
 TOKENS = pathlib.Path(__file__).resolve().parents[1] / "CelestinaDesignTokens.qml"
-TEXT = TOKENS.read_text(encoding="utf-8")
 RGBA = tuple[float, float, float, float]
 
 
-def block(component: str) -> str:
-    """The body of one generated colour block (`ref` or a scheme).
-
-    The reference palette and the scheme share names (`card`, `accent`,
-    `danger`), so each read names the block it means.
-    """
-    match = re.search(
-        rf"(?ms)^    component {re.escape(component)}: QtObject \{{\n(.*?)^    \}}$",
-        TEXT,
+def hex_rgba(value: str) -> RGBA:
+    """`#rrggbb` or Qt's `#aarrggbb` as 0..1 channels."""
+    digits = value.removeprefix("#")
+    if len(digits) == 6:
+        digits = "ff" + digits
+    if len(digits) != 8:
+        raise ValueError(f"not a colour: {value}")
+    alpha, red, green, blue = (
+        int(digits[index : index + 2], 16) / 255 for index in (0, 2, 4, 6)
     )
-    if not match:
-        raise ValueError(f"no {component} block in {TOKENS.name}")
-    return match.group(1)
+    return red, green, blue, alpha
 
 
-REF = block("RefTokens")
-SCHEME = block("SchemeDarkTokens")
-# Everything outside the colour blocks: the scalar and section-colour tokens.
-SCALARS = TEXT.replace(REF, "").replace(SCHEME, "")
+class Tokens:
+    """The generated token file, split into the blocks the checks read."""
 
+    def __init__(self, text: str) -> None:
+        self.ref = self._block(text, "RefTokens")
+        self.scheme = self._block(text, "SchemeDarkTokens")
+        # Everything outside the colour blocks: the scalar and section-colour tokens.
+        self.scalars = text.replace(self.ref, "").replace(self.scheme, "")
 
-def literal(name: str, text: str = SCHEME) -> RGBA:
-    """A colour token of `text`: by default a role of the dark scheme."""
-    match = re.search(
-        rf"(?m)^\s*(?:readonly\s+property\s+color\s+)?{re.escape(name)}"
-        rf"\s*:\s*\"(#[0-9a-fA-F]{{6}}|#[0-9a-fA-F]{{8}})\"\s*(?://.*)?$",
-        text,
-    )
-    if not match:
-        raise ValueError(f"no direct literal found for {name}")
-    value = match.group(1)[1:]
-    if len(value) == 6:
-        alpha = 255
-        red, green, blue = (int(value[index : index + 2], 16) for index in (0, 2, 4))
-    else:
-        alpha, red, green, blue = (
-            int(value[index : index + 2], 16) for index in (0, 2, 4, 6)
+    @staticmethod
+    def _block(text: str, component: str) -> str:
+        """The body of one generated colour block (`ref` or a scheme).
+
+        The reference palette and the scheme share names (`card`, `accent`,
+        `danger`), so each read names the block it means.
+        """
+        match = re.search(
+            rf"(?ms)^    component {re.escape(component)}: QtObject \{{\n(.*?)^    \}}$",
+            text,
         )
-    return red / 255, green / 255, blue / 255, alpha / 255
+        if not match:
+            raise ValueError(f"no {component} block in {TOKENS.name}")
+        return match.group(1)
 
+    def literal(self, name: str, text: str | None = None) -> RGBA:
+        """A colour token of `text`: by default a role of the dark scheme."""
+        match = re.search(
+            rf"(?m)^\s*(?:readonly\s+property\s+color\s+)?{re.escape(name)}"
+            rf"\s*:\s*\"(#[0-9a-fA-F]{{6}}|#[0-9a-fA-F]{{8}})\"\s*(?://.*)?$",
+            self.scheme if text is None else text,
+        )
+        if not match:
+            raise ValueError(f"no direct literal found for {name}")
+        return hex_rgba(match.group(1))
 
-def scalar(name: str) -> float:
-    match = re.search(
-        rf"(?m)^\s*readonly\s+property\s+real\s+{re.escape(name)}\s*:\s*([0-9.]+)",
-        SCALARS,
-    )
-    if not match:
-        raise ValueError(f"scalar {name} not found")
-    return float(match.group(1))
+    def scalar(self, name: str) -> float:
+        match = re.search(
+            rf"(?m)^\s*readonly\s+property\s+real\s+{re.escape(name)}\s*:\s*([0-9.]+)",
+            self.scalars,
+        )
+        if not match:
+            raise ValueError(f"scalar {name} not found")
+        return float(match.group(1))
 
 
 def composite(foreground: RGBA, background: RGBA) -> RGBA:
@@ -168,13 +174,12 @@ def linear_to_srgb(channel: float) -> float:
     return channel * 12.92 if channel <= 0.0031308 else 1.055 * (channel ** (1 / 2.4)) - 0.055
 
 
-failures: list[str] = []
-
-
-def require(label: str, foreground: RGBA, background: RGBA, minimum: float) -> None:
+def shortfall(label: str, foreground: RGBA, background: RGBA, minimum: float) -> str | None:
+    """The failure line for a pair below `minimum`, or None when it holds."""
     ratio = contrast(foreground, background)
     if ratio + 1e-9 < minimum:
-        failures.append(f"{label}: {ratio:.2f}:1; minimum {minimum:.1f}:1")
+        return f"{label}: {ratio:.2f}:1; minimum {minimum:.1f}:1"
+    return None
 
 
 def extremes() -> Iterable[tuple[str, RGBA]]:
@@ -182,7 +187,34 @@ def extremes() -> Iterable[tuple[str, RGBA]]:
     yield "white", (1, 1, 1, 1)
 
 
-try:
+def surface_stack(
+    backdrop: RGBA, *, window: RGBA, card: RGBA, control: RGBA, floating: RGBA
+) -> dict[str, RGBA]:
+    """The painted colour of each surface level over one hostile backdrop.
+
+    The declared stack: the window over the backdrop, a card over the window,
+    a control over the card; a floating surface sits over the backdrop itself.
+    """
+    painted_window = composite(window, backdrop)
+    painted_card = composite(card, painted_window)
+    return {
+        "window": painted_window,
+        "card": painted_card,
+        "control": composite(control, painted_card),
+        "floating": composite(floating, backdrop),
+    }
+
+
+def check(tokens: Tokens) -> list[str]:
+    """Every contrast floor of `tokens`; the failure lines, empty when all hold."""
+    failures: list[str] = []
+    literal, scalar = tokens.literal, tokens.scalar
+
+    def require(label: str, foreground: RGBA, background: RGBA, minimum: float) -> None:
+        failure = shortfall(label, foreground, background, minimum)
+        if failure is not None:
+            failures.append(failure)
+
     # The roles as the theme paints them. The derived ones (accentLink,
     # focusRing, accentHover, accentPressed, glyphDirectory) are resolved
     # colours in tokens.toml; test-gen-tokens.py ties each to its recipe.
@@ -217,18 +249,46 @@ try:
                     f"{tint_name}/{backdrop_name}/{ink_name}", ink, surface, 4.5
                 )
 
+    # The declared surface stack, over each extreme: the window
+    # (compositorGlassTint) over the backdrop, a card over the window, a
+    # control plate over the card, and the floating surface (glassTint) over
+    # the backdrop itself. Every check of a card or a control reads its painted
+    # colour from here, so a translucent card is judged where it is painted.
+    stacks = {
+        backdrop_name: surface_stack(
+            backdrop,
+            window=literal("compositorGlassTint"),
+            card=card,
+            control=literal("controlFill"),
+            floating=literal("glassTint"),
+        )
+        for backdrop_name, backdrop in extremes()
+    }
+
     # In-scene glass (the Haze recipe: canvas at 0.70 over the blur) sits over
     # the suite's own near-black canvas in every application, and over a
     # photograph only in Fluorita's floating dock. Primary text must therefore
     # read over both extremes; secondary text and the focus ring are required
     # only over black, because no in-scene glass carries them over a light image.
-    glass_tint = literal("glassTint")
-    for backdrop_name, backdrop in extremes():
-        surface = composite(glass_tint, backdrop)
-        require(f"glassTint/{backdrop_name}/text", text_hi, surface, 4.5)
-    glass_on_black = composite(glass_tint, (0, 0, 0, 1))
+    for backdrop_name, levels in stacks.items():
+        require(f"glassTint/{backdrop_name}/text", text_hi, levels["floating"], 4.5)
+        require(f"glassTint/{backdrop_name}/floating secondary text",
+                literal("textMutedFloating"), levels["floating"], 4.5)
+    glass_on_black = stacks["black"]["floating"]
     require("glassTint/black/secondary text", text_lo, glass_on_black, 4.5)
     require("glassTint/black/outer focus", focus_ring, glass_on_black, 3.0)
+
+    for backdrop_name, levels in stacks.items():
+        for ink_name, ink in {"text": text_hi, "secondary text": text_lo}.items():
+            require(f"card/{backdrop_name}/{ink_name}", ink, levels["card"], 4.5)
+            require(f"control/{backdrop_name}/{ink_name}", ink, levels["control"], 4.5)
+
+    # The opaque surfaces and the card as painted over each extreme.
+    surfaces = {
+        "canvas": night,
+        **{f"card/{name}": levels["card"] for name, levels in stacks.items()},
+        "elevated": elevated,
+    }
 
     media_scrim = literal("mediaScrim")
     progress = literal("mediaProgress")
@@ -252,16 +312,13 @@ try:
     for state, fill in primary_states.items():
         require(f"primary button/{state}", accent_ink, fill, 4.5)
 
-    for surface_name, surface in {
-        "canvas": night,
-        "card": card,
-        "elevated": elevated,
-    }.items():
+    for surface_name, surface in surfaces.items():
         require(f"outer focus/{surface_name}", focus_ring, surface, 3.0)
 
     for state in ("normal", "hover", "pressed"):
-        require(f"focus/destructive button/{state}/outer",
-                focus_ring, card, 3.0)
+        for backdrop_name, levels in stacks.items():
+            require(f"focus/destructive button/{state}/outer/{backdrop_name}",
+                    focus_ring, levels["card"], 3.0)
 
     require(
         "selected text/field",
@@ -281,11 +338,7 @@ try:
         "favorite": literal("favorite"),
     }
     for tone_name, tone in glyph_tones.items():
-        for surface_name, surface in {
-            "canvas": night,
-            "card": card,
-            "elevated": elevated,
-        }.items():
+        for surface_name, surface in surfaces.items():
             require(f"glyph {tone_name}/{surface_name}", tone, surface, 3.0)
 
     # Content icon washes paint the two endpoints and the folder backdrop, not
@@ -301,11 +354,7 @@ try:
         lightness, saturation, hue = to_oklch(tone)
         backdrop = from_oklch(max(0.0, lightness - backdrop_drop),
                               saturation * (1 + wash_chroma / 2), hue, tone[3])
-        for surface_name, surface in {
-            "canvas": night,
-            "card": card,
-            "elevated": elevated,
-        }.items():
+        for surface_name, surface in surfaces.items():
             require(f"icon {tone_name}/{surface_name}/high wash",
                     top, surface, 3.0)
             require(f"icon {tone_name}/{surface_name}/low wash",
@@ -316,7 +365,7 @@ try:
     # The sheet and emblem are painted on the icon rather than the window, so
     # their pairs are the pocket and folder backdrop. Emblem ink is not fixed:
     # a light tone selects a deeper ink, which is reproduced here.
-    sheet = literal("iconSheet", SCALARS)
+    sheet = literal("iconSheet", tokens.scalars)
     ink_threshold = scalar("iconEmblemInkThreshold")
     ink_lightness = scalar("iconEmblemInkLightness")
     for tone_name, tone in glyph_tones.items():
@@ -341,33 +390,52 @@ try:
         require(f"sheet/{tone_name}", paper, backdrop, 3.0)
 
     require("destructive button/pressed", night, danger, 4.5)
-    require("faint metadata/card", text_faint, card, 4.5)
-
     # The neutral control ladder has to be seen: the plate a tonal button rests
     # on lifts above the card, the hover lifts above the plate, and a ghost's
     # hover lifts above the card. A plate darker than the card, or a hover equal
     # to its rest, is the 2026-10-06 defect where `controlFill` became a dark
-    # tint and buttons stopped answering the pointer.
-    control_fill = literal("controlFill")
+    # tint and buttons stopped answering the pointer. A ghost row (a list row
+    # on a card) answers the pointer with `contentHover`, the ghost button with
+    # `surfaceHover`; each must lift above the card it sits on.
     control_hover = literal("controlHover")
     surface_hover = literal("surfaceHover")
-    plate = composite(control_fill, card)
-    lifted = composite(control_hover, card)
-    ghost_lifted = composite(surface_hover, card)
-    if relative_luminance(plate) <= relative_luminance(card):
-        failures.append("control plate/card: controlFill must be lighter than card")
-    if relative_luminance(lifted) <= relative_luminance(plate):
-        failures.append("control hover/plate: controlHover must be lighter than controlFill")
-    require("control plate/card", plate, card, 1.2)
-    require("control hover/plate", lifted, plate, 1.2)
-    require("ghost hover/card", ghost_lifted, card, 1.2)
-except (OSError, ValueError) as error:
-    print(f"contrast: ERROR: {error}", file=sys.stderr)
-    raise SystemExit(2) from error
+    content_hover = literal("contentHover")
+    for backdrop_name, levels in stacks.items():
+        painted_card = levels["card"]
+        plate = levels["control"]
+        lifted = composite(control_hover, painted_card)
+        on = f"/{backdrop_name}"
+        require(f"faint metadata/card{on}", text_faint, painted_card, 4.5)
+        if relative_luminance(plate) <= relative_luminance(painted_card):
+            failures.append(
+                f"control plate/card{on}: controlFill must be lighter than card"
+            )
+        if relative_luminance(lifted) <= relative_luminance(plate):
+            failures.append(
+                f"control hover/plate{on}: controlHover must be lighter than controlFill"
+            )
+        require(f"control plate/card{on}", plate, painted_card, 1.2)
+        require(f"control hover/plate{on}", lifted, plate, 1.2)
+        require(f"ghost hover/card{on}",
+                composite(surface_hover, painted_card), painted_card, 1.2)
+        require(f"ghost row hover/card{on}",
+                composite(content_hover, painted_card), painted_card, 1.2)
+    return failures
 
-if failures:
-    for failure in failures:
-        print(f"contrast: ERROR: {failure}", file=sys.stderr)
-    raise SystemExit(1)
 
-print("Contrast contract: OK")
+def main() -> int:
+    try:
+        failures = check(Tokens(TOKENS.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as error:
+        print(f"contrast: ERROR: {error}", file=sys.stderr)
+        return 2
+    if failures:
+        for failure in failures:
+            print(f"contrast: ERROR: {failure}", file=sys.stderr)
+        return 1
+    print("Contrast contract: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

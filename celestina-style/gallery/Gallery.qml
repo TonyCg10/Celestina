@@ -96,7 +96,7 @@ Window {
             }
 
             Section {
-                heading: "SEMANTIC SURFACES"
+                heading: "SEMANTIC SURFACES — LEVEL 1 CARD, LEVEL 2 PLATE"
                 Row {
                     spacing: 12
                     Repeater {
@@ -105,11 +105,12 @@ Window {
                             { role: CelestinaSurface.Grouped, name: "Grouped" },
                             { role: CelestinaSurface.Content, name: "Content" },
                             { role: CelestinaSurface.Tonal, name: "Tonal" },
+                            { role: CelestinaSurface.Elevated, name: "Elevated" },
                             { role: CelestinaSurface.Selected, name: "Selected" }
                         ]
                         CelestinaSurface {
                             id: surfaceSpec
-                            width: 158
+                            width: 130
                             height: 72
                             role: modelData.role
                             Text {
@@ -439,7 +440,7 @@ Window {
 
             // ── Glass (needs a real GPU session) ───────────────────────────
             Section {
-                heading: "GLASS — THE HAZE RECIPE (real session only)"
+                heading: "GLASS — THE FLOATING MATERIAL (real session only)"
                 Item {
                     width: sheet.width; height: 180
                     // The same three colours the reference backdrop carries.
@@ -467,10 +468,10 @@ Window {
                             Text { anchors.centerIn: parent; text: "Live GlassSurface"; color: CelestinaTheme.text; font.family: win.sans; font.pixelSize: CelestinaTheme.iconSm; font.weight: CelestinaTheme.weightDemiBold }
                         }
 
-                        // scripts/glass-reference.py: Pillow, σ = 12.05, grain
-                        // 0.15, canvas at 0.70. The blur width is calibrated by
-                        // the profile-std criterion (met at 20/24/28); the
-                        // residual ≈ 7/255 blue offset is tint, not blur — do
+                        // scripts/glass-reference.py: Pillow, σ = 12.05, no
+                        // grain, graphite lift at 0.80. The blur width is
+                        // calibrated by the profile-std criterion (met at
+                        // 20/24/28); the residual offset is tint, not blur — do
                         // not chase it with glassBlurMax (evidence 2026-09-30).
                         Item {
                             width: 300; height: 130

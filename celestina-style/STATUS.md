@@ -1,6 +1,6 @@
 # CelestinaStyle status
 
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-06
 - **Implementation:** the shared source contract is at 1.13.4, with the
   reading controls, the shared treemap and usage list, the glass material
   roles and the vendored icon catalogue published; `STYLE-G7` closed on
@@ -20,6 +20,15 @@
 
 ## Current checkout truth
 
+- `IDN-2` moves the tokens and components to the suite identity (ADR 0014):
+  window `#101115` at 0.90, card white 6.7 %, control plates 13 % / 19 % /
+  6 %, floating `#1c1e25` at 0.80, a hairline per level, no grain, grey content
+  hover (`contentHover` 6.7 %), one secondary text tone `#bfc5ce`. `DESIGN.md`
+  describes it; the contrast guard composites the real stack. Not built
+  here: the new controls, shadows, Geist and the wallpaper tint. Known:
+  `inputFillFocus` is darker than a resting field, and `glassHighlight`
+  remains only as the contextual veil's tint. The entries below that state the
+  old values (opaque `#0b0c10` card, grain, 10 % / 16 % plates) are history.
 - `STYLE-G7-S` repairs the hover vocabulary `STYLE-G7-Q` broke: `controlFill`
   is the neutral control plate again (10 % white) with `controlHover` one
   step above it (16 %), `surfaceHover` lifts to 10 % so a row or a ghost

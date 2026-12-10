@@ -55,16 +55,30 @@ fn hovered(length: f32, scale: f64) -> f64 {
     f64::from(length) * f64::from(SIZE_HOVER) * bake_scale(scale)
 }
 
+/// The card as it shows on a window: [`Role::Card`] is translucent, and a
+/// picture's backing is opaque, so it is composited over [`Role::Canvas`].
+fn opaque_card(theme: &Theme) -> [u8; 3] {
+    let card = theme.color(Role::Card);
+    let under = theme.color(Role::Canvas);
+    let mix = |over: u8, below: u8| {
+        (f32::from(below) + (f32::from(over) - f32::from(below)) * card.3).round() as u8
+    };
+    [
+        mix(card.0, under.0),
+        mix(card.1, under.1),
+        mix(card.2, under.2),
+    ]
+}
+
 /// How the shelf's pictures are finished at output scale `scale`: backing
-/// [`Role::Card`], hairline [`Role::DividerStrong`] with its alpha as a byte,
+/// [`opaque_card`], hairline [`Role::DividerStrong`] with its alpha as a byte,
 /// and the small radius at the hovered size. `scale` as [`within`] takes it.
 #[must_use]
 pub fn bake_style(theme: &Theme, scale: f64) -> BakeStyle {
-    let card = theme.color(Role::Card);
     let line = theme.color(Role::DividerStrong);
     let alpha = (line.3 * 255.0).round().clamp(0.0, 255.0) as u8;
     BakeStyle {
-        backing: [card.0, card.1, card.2],
+        backing: opaque_card(theme),
         hairline: [line.0, line.1, line.2, alpha],
         radius: hovered(theme.radius_sm, scale).round() as u32,
     }
@@ -418,7 +432,7 @@ mod tests {
         assert_eq!(
             bake_style(&theme, 1.5),
             BakeStyle {
-                backing: [11, 12, 16],
+                backing: [32, 33, 37],
                 hairline: [255, 255, 255, 36],
                 radius: 13,
             }

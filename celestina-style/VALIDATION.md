@@ -4,6 +4,26 @@ This queue contains only checks that need the author's real compositor,
 perception, input devices or assistive-technology stack. It does not block
 [ROADMAP.md](ROADMAP.md).
 
+## VAL-STYLE-11 — The graphite levels in the applications
+
+- **Status:** pending
+- **Related implementation:** the suite unit `IDN-2`, recorded in
+  [the evidence](../docs/evidence/2026-12-06-idn-2-token-base.md)
+- **Requires:** the deployed applications on the real session, over a bright
+  wallpaper and over the usual one
+- **Procedure:** open Cuprita and Siderita; look at a window, a card, a row
+  under the pointer, a pressed row, a selected row, a text field at rest and
+  focused, a context menu and a dialog; in Fluorita, look at a pill over a
+  bright photograph
+- **Pass condition:** the window, the cards and the controls are told apart
+  by their fill and their 1 px edge; secondary text reads on every one of
+  them, a hovered row included; a row under the pointer is grey and only a
+  selected row is blue; nothing shows grain; no opaque plate looks wrong
+  where a card became translucent (Siderita's sidebar headers and operation
+  callout, the treemap, Cuprita's scale choice, Grafita's document view)
+- **Result:** not run by hand
+- **Evidence:** what the author sees
+
 ## VAL-STYLE-10 — A slow drag selects in a dialog's field
 
 - **Status:** pending

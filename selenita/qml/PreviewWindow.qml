@@ -273,7 +273,7 @@ Window {
                 width: length.implicitWidth + CelestinaTheme.spaceSm * 2
                 height: length.implicitHeight + CelestinaTheme.spaceXs
                 radius: CelestinaTheme.radiusPill
-                color: CelestinaTheme.pillFill
+                color: CelestinaTheme.mediaScrim
 
                 Row {
                     id: length
@@ -313,7 +313,7 @@ Window {
                 visible: SelenitaController.previewNotice !== ""
                 height: notice.implicitHeight + CelestinaTheme.spaceXs * 2
                 radius: CelestinaTheme.radiusSm
-                color: CelestinaTheme.pillFill
+                color: CelestinaTheme.mediaScrim
 
                 Text {
                     id: notice

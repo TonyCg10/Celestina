@@ -345,7 +345,7 @@ mod tests {
             HazePlan::for_(&theme, true),
             HazePlan {
                 fill: theme.color(Role::GlassTint),
-                grain: Some(0.15),
+                grain: Some(0.0),
             }
         );
         let fallback = HazePlan::for_(&theme, false);

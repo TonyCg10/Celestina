@@ -88,6 +88,7 @@ Item {
     CelestinaSurface {
         anchors.fill: parent
         role: CelestinaSurface.Grouped
+        overContent: true
         Accessible.ignored: true
     }
 

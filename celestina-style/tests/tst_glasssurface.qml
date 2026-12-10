@@ -160,19 +160,12 @@ TestCase {
             contentGlass, "celestina-glass-material-tint")
         const contextualTint = findByObjectName(
             contextualGlass, "celestina-glass-material-tint")
-        const contextualNoise = findByObjectName(
-            contextualGlass, "celestina-glass-noise")
         verify(contentTint)
         verify(contextualTint)
-        verify(contextualNoise)
-        verify(contextualNoise.visible)
         compare(contentTint.opacity,
                 CelestinaTheme.glassContentSurfaceStrength)
         compare(contextualTint.opacity,
                 CelestinaTheme.glassContextualVeilStrength)
-        compare(contextualNoise.opacity,
-                CelestinaTheme.glassNoiseOpacity
-                * CelestinaTheme.glassContextualVeilStrength)
 
         // Haze has no outline and no lit edge; neither does any role now.
         for (const surface of [externalGlass, contentGlass, contextualGlass]) {
@@ -181,37 +174,46 @@ TestCase {
         }
     }
 
-    function test_grain_lies_under_the_tint() {
-        const noise = findByObjectName(capturedGlass, "celestina-glass-noise")
-        const tint = findByObjectName(capturedGlass, "celestina-glass-material-tint")
-        const wrapper = findByObjectName(capturedGlass, "celestina-glass-noise-mask")
-        verify(noise && tint && wrapper)
-        compare(noise.parent, wrapper)
-        compare(wrapper.parent, tint.parent)
-        const siblings = wrapper.parent.children
-        let noiseIndex = -1
-        let tintIndex = -1
-        for (let index = 0; index < siblings.length; ++index) {
-            if (siblings[index] === wrapper) noiseIndex = index
-            if (siblings[index] === tint) tintIndex = index
+    function test_no_surface_paints_grain() {
+        compare(CelestinaTheme.glassNoiseOpacity, 0)
+        for (const surface of [capturedGlass, externalGlass, contentGlass,
+                               contextualGlass, silhouetteGlass]) {
+            compare(findByObjectName(surface, "celestina-glass-noise"), null)
+            compare(findByObjectName(surface, "celestina-glass-noise-mask"), null)
         }
-        verify(noiseIndex >= 0 && tintIndex >= 0)
-        verify(noiseIndex < tintIndex, "Haze composes blur, then grain, then tint")
-        compare(noise.opacity, CelestinaTheme.glassNoiseOpacity)
     }
 
-    function test_grain_is_clipped_to_the_corners() {
-        const mask = findByObjectName(capturedGlass, "celestina-glass-noise-mask")
-        verify(mask)
-        verify(mask.layer.enabled)
-        verify(mask.layer.effect !== null)
+    // A floating surface is level 3: a 1 px stroke inside the shape, in the
+    // floating hairline role, over the tint and under the content.
+    function test_floating_surface_wears_the_floating_hairline() {
+        const hairline = findByObjectName(capturedGlass, "celestina-glass-hairline")
+        const tint = findByObjectName(capturedGlass, "celestina-glass-material-tint")
+        verify(hairline && tint)
+        verify(hairline.visible)
+        compare(hairline.border.width, 1)
+        compare(hairline.border.width, CelestinaTheme.borderHairline)
+        verify(Qt.colorEqual(hairline.border.color, CelestinaTheme.hairlineFloating))
+        verify(Qt.colorEqual(hairline.color, CelestinaTheme.clear))
+        compare(hairline.radius, capturedGlass.cornerRadius)
+        compare(hairline.parent, tint.parent)
+        const siblings = tint.parent.children
+        let tintIndex = -1
+        let hairlineIndex = -1
+        for (let index = 0; index < siblings.length; ++index) {
+            if (siblings[index] === tint) tintIndex = index
+            if (siblings[index] === hairline) hairlineIndex = index
+        }
+        verify(tintIndex >= 0 && hairlineIndex > tintIndex,
+               "the hairline lies over the tint")
     }
 
-    function test_grain_is_visible_while_active() {
-        const noise = findByObjectName(capturedGlass, "celestina-glass-noise")
-        verify(noise)
-        verify(noise.visible)
-        compare(noise.opacity, CelestinaTheme.glassNoiseOpacity)
+    function test_another_levels_material_and_a_silhouette_wear_no_hairline() {
+        verify(!findByObjectName(
+                   contentGlass, "celestina-glass-hairline").visible)
+        verify(!findByObjectName(
+                   contextualGlass, "celestina-glass-hairline").visible)
+        verify(!findByObjectName(
+                   silhouetteGlass, "celestina-glass-hairline").visible)
     }
 
     function test_fallback_is_the_opaque_canvas() {
@@ -254,12 +256,5 @@ TestCase {
         verify(silhouetteTint.visible)
         compare(silhouetteTint.opacity,
                 CelestinaTheme.glassContextualVeilStrength)
-    }
-
-    function test_grain_is_the_haze_texture() {
-        const noise = findByObjectName(capturedGlass, "celestina-glass-noise")
-        verify(noise)
-        verify(noise.source.toString().endsWith("/haze-noise.png"),
-               "grain must be Haze's texture: " + noise.source)
     }
 }

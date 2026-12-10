@@ -11,14 +11,14 @@ import QtQuick.Shapes
 // Wayland client is not part of this scene — and renders the same material over
 // the host-provided blur or fallback instead.
 //
-// Recipe (Haze 1.6, the phone's glass; DESIGN §5.3): bounded capture at full
-// resolution → blur of σ ≈ 12 px → Haze's grain at 0.15 → the canvas tint at
-// 0.70. Nothing else: no desaturation, no outline, no lit edge. A role only
-// scales the grain and the tint (`materialStrength`). `elevation > 0` adds the
-// L2 drop shadow, which is the phone pill's `shadowElevation`. When the surface
-// cannot blur it paints the opaque canvas, which is what Haze's
-// `backgroundColor` does. The shadow lives outside the clipped body, so the
-// root itself does not clip.
+// Recipe (DESIGN §5.2 and §5.3): bounded capture at full resolution → blur of
+// σ ≈ 12 px → the floating tint (graphite lifted, 0.80) → a 1 px inner
+// hairline in the floating role. No grain, no desaturation, no lit edge. A role
+// only scales the tint (`materialStrength`). `elevation > 0` adds the L2 drop
+// shadow, which is the phone pill's `shadowElevation`. When the surface cannot
+// blur it paints the opaque canvas, which is what Haze's `backgroundColor`
+// does. The shadow lives outside the clipped body, so the root itself does
+// not clip.
 // ──────────────────────────────────────────────────────────────────────────────
 Item {
     id: root
@@ -76,8 +76,13 @@ Item {
     property int materialRole: GlassSurface.StandardMaterial
     default property alias contentData: foreground.data
 
+    // The 1 px inner stroke of the surface's level. Every GlassSurface is a
+    // floating surface (level 3), so the default is the floating hairline; a
+    // host that paints this inside another level's edge may pass `clear`.
+    property color hairlineColor: CelestinaTheme.hairlineFloating
+
     // Consumers may supply a semantic, state-derived tint while the component
-    // remains the sole owner of material ordering and grain.
+    // remains the sole owner of material ordering.
     property color materialTint:
             materialRole === GlassSurface.ContentSurface
             ? CelestinaTheme.canvas
@@ -233,46 +238,6 @@ Item {
             }
         }
 
-        // Haze's grain, drawn over the blur and under the tint: its texture
-        // tiled with alpha 0.15 (times the role's strength). The order is
-        // Haze's — blur, noise, then tints — and it is what the phone shows.
-        // The grain is masked to the same rounded corners as the tint and blur.
-        Item {
-            id: noiseMask
-            anchors.fill: parent
-            visible: false
-            layer.enabled: true
-
-            Rectangle {
-                anchors.fill: parent
-                radius: root.cornerRadius
-                color: CelestinaTheme.opaqueMask
-            }
-        }
-
-        Item {
-            objectName: "celestina-glass-noise-mask"
-            anchors.fill: parent
-            visible: root.active && !root.usesSilhouette
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: noiseMask
-            }
-
-            Image {
-                objectName: "celestina-glass-noise"
-                anchors.fill: parent
-                visible: root.active && !root.usesSilhouette
-                source: Qt.resolvedUrl(".").toString().startsWith("file:")
-                        ? Qt.resolvedUrl("icons/haze-noise.png")
-                        : "qrc:/qt/qml/CelestinaStyle/icons/haze-noise.png"
-                fillMode: Image.Tile
-                opacity: CelestinaTheme.glassNoiseOpacity * root.materialStrength
-                smooth: false
-            }
-        }
-
         Rectangle {
             objectName: "celestina-glass-material-tint"
             anchors.fill: parent
@@ -282,6 +247,22 @@ Item {
             opacity: root.active
                      ? root.materialOpacity * root.materialStrength
                      : 1
+        }
+
+        // The level's hairline: a plain 1 px stroke inside the shape, all the
+        // way round, over the tint and under the content. Only the standard
+        // material is a floating level: a content surface or a veil is
+        // another level's material, and a silhouette has no rectangle to
+        // stroke, so none of them wears it.
+        Rectangle {
+            objectName: "celestina-glass-hairline"
+            anchors.fill: parent
+            visible: !root.usesSilhouette
+                     && root.materialRole === GlassSurface.StandardMaterial
+            radius: root.cornerRadius
+            color: CelestinaTheme.clear
+            border.width: CelestinaTheme.borderHairline
+            border.color: root.hairlineColor
         }
 
         Shape {

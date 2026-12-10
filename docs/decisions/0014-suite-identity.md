@@ -46,7 +46,9 @@ spans several ledgers. This record states the decisions once and says where each
 7. **The token base follows the direction as settled in nested niri:** window `#101115` at 0.90,
    floating `#1c1e25` at 0.80, secondary text `#9ba3af` on windows and cards and `#bfc5ce` on
    floating surfaces, no grain, a card of white at 6.7 %. The contrast guard learns to composite a
-   translucent surface over what lies under it.
+   translucent surface over what lies under it. Amended by `IDN-2` on 2026-12-06: the plan's gate
+   measured `#9ba3af` under 4.5:1 on a hovered row and on a field's fill, and the author chose
+   `#bfc5ce` as the only secondary tone, on windows and cards too.
 8. **Unit hosting.** The units are labels of the plan, not repository ids (`IDN-1` to `IDN-7`). The
    repository allows one active plan per checkpoint and one landing commit per unit under one
    registered prefix, so each unit takes a row in the ledger its files belong to, and a unit that

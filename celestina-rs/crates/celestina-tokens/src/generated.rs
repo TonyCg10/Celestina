@@ -15,11 +15,11 @@ pub struct Rgba {
 /// One colour per semantic role of `CelestinaTheme`'s `ColorScheme`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scheme {
-    /// The window canvas: ref.night.
+    /// The window canvas: ref.graphite.
     pub canvas: Rgba,
     /// Ink on the canvas: ref.textHi.
     pub canvas_ink: Rgba,
-    /// A grouped card: ref.card.
+    /// A grouped card (level 1): white at 6.7 % over the window, the value seen in the nest.
     pub card: Rgba,
     /// Ink on a card: ref.textHi.
     pub card_ink: Rgba,
@@ -29,14 +29,26 @@ pub struct Scheme {
     pub elevated_ink: Rgba,
     /// Primary text: ref.textHi.
     pub text: Rgba,
-    /// Secondary text: ref.textLo.
+    /// Secondary text: ref.textMid.
     pub text_muted: Rgba,
-    /// Labels and metadata: ref.textFaint.
+    /// Labels and metadata, the same tone as secondary text: ref.textMid.
     pub text_faint: Rgba,
+    /// Secondary text on a floating surface: ref.textMid.
+    pub text_muted_floating: Rgba,
     /// The quiet hairline: ref.divider.
     pub divider: Rgba,
     /// The strong hairline: ref.d4.
     pub divider_strong: Rgba,
+    /// The window's hairline (level 0): white at 6.5 %.
+    pub hairline_window: Rgba,
+    /// A card's hairline (level 1): white at 7.5 %.
+    pub hairline_card: Rgba,
+    /// A control's hairline at rest (level 2): white at 12 %.
+    pub hairline_control: Rgba,
+    /// A control's hairline under the pointer: white at 20 %.
+    pub hairline_control_hover: Rgba,
+    /// A floating surface's hairline (level 3): white at 18 %.
+    pub hairline_floating: Rgba,
     /// The accent: ref.accent.
     pub accent: Rgba,
     /// Ink on the accent: ref.accentInk.
@@ -79,25 +91,29 @@ pub struct Scheme {
     pub surface_hover: Rgba,
     /// The selected wash: ref.accent at alpha 0.20 (accent.selectedOpacity).
     pub surface_selected: Rgba,
-    /// A row or cell under the pointer: ref.accent at alpha 0.07 (accent.contentHoverOpacity).
+    /// A row or cell under the pointer: grey, white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
     pub content_hover: Rgba,
-    /// A row or cell under a press: ref.accent at alpha 0.26 (accent.pressedWashOpacity).
+    /// A row or cell under a press: grey, white at 10 %.
     pub pressed_wash: Rgba,
+    /// A bar piece under the pointer: white at 10 %.
+    pub piece_hover: Rgba,
+    /// A bar piece under a press: white at 22 %.
+    pub piece_pressed: Rgba,
     /// The rubber-band selection: ref.accent at alpha 0.18 (accent.marqueeOpacity).
     pub selection_marquee: Rgba,
-    /// A text field's fill.
+    /// A text field's fill: white at 10 %.
     pub input_fill: Rgba,
     /// A focused text field's fill.
     pub input_fill_focus: Rgba,
-    /// A text field's outline.
+    /// A text field's outline, the control hairline: white at 12 %.
     pub input_border: Rgba,
-    /// The neutral control plate: a tonal button at rest, a switch track, a disabled fill.
+    /// The neutral control plate (level 2): a tonal button at rest, a switch track, a disabled fill; white at 13 %.
     pub control_fill: Rgba,
-    /// The plate under the pointer, one visible step above controlFill.
+    /// The plate under the pointer, one visible step above controlFill: white at 19 %.
     pub control_hover: Rgba,
-    /// The plate of a pressed control, one more step above controlHover.
+    /// The plate of a pressed control, one step below controlFill: white at 6 %.
     pub control_pressed: Rgba,
-    /// A floating pill: the Haze tint over its own glass capture.
+    /// A floating pill: white at 13 %, the control plate.
     pub pill_fill: Rgba,
     /// A neutral badge floor.
     pub badge_fill: Rgba,
@@ -177,15 +193,15 @@ pub struct Scheme {
     pub gradient_mid: Rgba,
     /// The canvas backdrop gradient's last stop.
     pub gradient_end: Rgba,
-    /// The opaque panel body: ref.elevated at alpha 0.55 (opacity.panelTint).
+    /// The panel body: ref.graphiteLift at alpha 0.80 (haze.tint), the floating material.
     pub panel_tint: Rgba,
-    /// Haze's tint: the canvas at 0.70 over the blur (spec §5.3).
+    /// The floating tint over the blur (level 3): ref.graphiteLift at 0.80 (haze.tint).
     pub glass_tint: Rgba,
     /// GlassCard's Strong density; the same material as glassTint.
     pub glass_tint_strong: Rgba,
-    /// The tint over compositor-owned blur; a contrast floor over untrusted wallpaper.
+    /// The window tint over compositor-owned blur (level 0): ref.graphite at 0.90; a contrast floor over untrusted wallpaper.
     pub compositor_glass_tint: Rgba,
-    /// The denser tint when the host cannot arm compositor blur.
+    /// The denser tint when the host cannot arm compositor blur: ref.graphiteLift at 0.96.
     pub compositor_glass_fallback: Rgba,
     /// The highlight edge of a glass surface.
     pub glass_highlight: Rgba,
@@ -198,9 +214,9 @@ pub struct Scheme {
 /// take text/textMuted as foreground by contract.
 pub const DARK: Scheme = Scheme {
     canvas: Rgba {
-        r: 5,
-        g: 6,
-        b: 8,
+        r: 16,
+        g: 17,
+        b: 21,
         a: 1.0,
     },
     canvas_ink: Rgba {
@@ -210,10 +226,10 @@ pub const DARK: Scheme = Scheme {
         a: 1.0,
     },
     card: Rgba {
-        r: 11,
-        g: 12,
-        b: 16,
-        a: 1.0,
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 17.0 / 255.0,
     },
     card_ink: Rgba {
         r: 247,
@@ -240,15 +256,21 @@ pub const DARK: Scheme = Scheme {
         a: 1.0,
     },
     text_muted: Rgba {
-        r: 155,
-        g: 163,
-        b: 175,
+        r: 191,
+        g: 197,
+        b: 206,
         a: 1.0,
     },
     text_faint: Rgba {
-        r: 120,
-        g: 129,
-        b: 142,
+        r: 191,
+        g: 197,
+        b: 206,
+        a: 1.0,
+    },
+    text_muted_floating: Rgba {
+        r: 191,
+        g: 197,
+        b: 206,
         a: 1.0,
     },
     divider: Rgba {
@@ -262,6 +284,36 @@ pub const DARK: Scheme = Scheme {
         g: 255,
         b: 255,
         a: 36.0 / 255.0,
+    },
+    hairline_window: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 17.0 / 255.0,
+    },
+    hairline_card: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 19.0 / 255.0,
+    },
+    hairline_control: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 31.0 / 255.0,
+    },
+    hairline_control_hover: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 51.0 / 255.0,
+    },
+    hairline_floating: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 46.0 / 255.0,
     },
     accent: Rgba {
         r: 62,
@@ -390,16 +442,28 @@ pub const DARK: Scheme = Scheme {
         a: 51.0 / 255.0,
     },
     content_hover: Rgba {
-        r: 62,
-        g: 145,
+        r: 255,
+        g: 255,
         b: 255,
-        a: 18.0 / 255.0,
+        a: 17.0 / 255.0,
     },
     pressed_wash: Rgba {
-        r: 62,
-        g: 145,
+        r: 255,
+        g: 255,
         b: 255,
-        a: 66.0 / 255.0,
+        a: 26.0 / 255.0,
+    },
+    piece_hover: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 26.0 / 255.0,
+    },
+    piece_pressed: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 56.0 / 255.0,
     },
     selection_marquee: Rgba {
         r: 62,
@@ -408,10 +472,10 @@ pub const DARK: Scheme = Scheme {
         a: 46.0 / 255.0,
     },
     input_fill: Rgba {
-        r: 20,
-        g: 23,
-        b: 28,
-        a: 140.0 / 255.0,
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 26.0 / 255.0,
     },
     input_fill_focus: Rgba {
         r: 26,
@@ -423,31 +487,31 @@ pub const DARK: Scheme = Scheme {
         r: 255,
         g: 255,
         b: 255,
-        a: 22.0 / 255.0,
+        a: 31.0 / 255.0,
     },
     control_fill: Rgba {
         r: 255,
         g: 255,
         b: 255,
-        a: 26.0 / 255.0,
+        a: 33.0 / 255.0,
     },
     control_hover: Rgba {
         r: 255,
         g: 255,
         b: 255,
-        a: 41.0 / 255.0,
+        a: 48.0 / 255.0,
     },
     control_pressed: Rgba {
         r: 255,
         g: 255,
         b: 255,
-        a: 56.0 / 255.0,
+        a: 15.0 / 255.0,
     },
     pill_fill: Rgba {
-        r: 5,
-        g: 6,
-        b: 8,
-        a: 179.0 / 255.0,
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 33.0 / 255.0,
     },
     badge_fill: Rgba {
         r: 255,
@@ -684,31 +748,31 @@ pub const DARK: Scheme = Scheme {
         a: 1.0,
     },
     panel_tint: Rgba {
-        r: 34,
-        g: 40,
-        b: 49,
-        a: 140.0 / 255.0,
-    },
-    glass_tint: Rgba {
-        r: 5,
-        g: 6,
-        b: 8,
-        a: 0.7,
-    },
-    glass_tint_strong: Rgba {
-        r: 5,
-        g: 6,
-        b: 8,
-        a: 0.7,
-    },
-    compositor_glass_tint: Rgba {
-        r: 26,
+        r: 28,
         g: 30,
         b: 37,
+        a: 204.0 / 255.0,
+    },
+    glass_tint: Rgba {
+        r: 28,
+        g: 30,
+        b: 37,
+        a: 0.8,
+    },
+    glass_tint_strong: Rgba {
+        r: 28,
+        g: 30,
+        b: 37,
+        a: 0.8,
+    },
+    compositor_glass_tint: Rgba {
+        r: 16,
+        g: 17,
+        b: 21,
         a: 230.0 / 255.0,
     },
     compositor_glass_fallback: Rgba {
-        r: 26,
+        r: 28,
         g: 30,
         b: 37,
         a: 245.0 / 255.0,
@@ -742,11 +806,35 @@ impl Scheme {
 pub mod ref_palette {
     use super::Rgba;
 
-    /// The near-black of the window and the canvas.
+    /// The near-black ink on accent, danger, warning and success, and the target of the accentPressed mix.
     pub const NIGHT: Rgba = Rgba {
         r: 5,
         g: 6,
         b: 8,
+        a: 1.0,
+    };
+
+    /// The window and canvas graphite (level 0).
+    pub const GRAPHITE: Rgba = Rgba {
+        r: 16,
+        g: 17,
+        b: 21,
+        a: 1.0,
+    };
+
+    /// Graphite lifted one step: the floating surface's tint (level 3).
+    pub const GRAPHITE_LIFT: Rgba = Rgba {
+        r: 28,
+        g: 30,
+        b: 37,
+        a: 1.0,
+    };
+
+    /// The one secondary text tone, on every surface.
+    pub const TEXT_MID: Rgba = Rgba {
+        r: 191,
+        g: 197,
+        b: 206,
         a: 1.0,
     };
 
@@ -758,7 +846,7 @@ pub mod ref_palette {
         a: 1.0,
     };
 
-    /// The black a Haze-tinted bar shows over the glass canvas, made opaque.
+    /// The retired opaque card black; no scheme role reads it.
     pub const CARD: Rgba = Rgba {
         r: 11,
         g: 12,
@@ -806,7 +894,7 @@ pub mod ref_palette {
         a: 1.0,
     };
 
-    /// Secondary text.
+    /// The retired secondary text tone; no scheme role reads it.
     pub const TEXT_LO: Rgba = Rgba {
         r: 155,
         g: 163,
@@ -814,7 +902,7 @@ pub mod ref_palette {
         a: 1.0,
     };
 
-    /// Labels and metadata.
+    /// The retired faint text tone; no scheme role reads it.
     pub const TEXT_FAINT: Rgba = Rgba {
         r: 120,
         g: 129,
@@ -1081,11 +1169,11 @@ pub mod haze {
     /// The blur's Gaussian sigma in px (DESIGN.md §5.3; no CelestinaTheme literal, the blur is calibrated by glass.blurMax).
     pub const SIGMA: f32 = 12.0;
 
-    /// The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity).
-    pub const GRAIN: f32 = 0.15;
+    /// The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity); no surface shows grain.
+    pub const GRAIN: f32 = 0.0;
 
-    /// The tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
-    pub const TINT: f32 = 0.7;
+    /// The floating tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
+    pub const TINT: f32 = 0.8;
 
     /// The content surface strength of compositor-backed shell glass, measured from the reference crop.
     pub const CONTENT_STRENGTH: f32 = 0.64;
@@ -1111,8 +1199,8 @@ pub mod glass {
     /// The capture's sampling scale; full resolution.
     pub const SAMPLE_SCALE: f32 = 1.0;
 
-    /// The grain of the window-sized canvas pane, a third of Haze's.
-    pub const CANVAS_NOISE_OPACITY: f32 = 0.05;
+    /// The grain of the window-sized canvas pane; no surface shows grain.
+    pub const CANVAS_NOISE_OPACITY: f32 = 0.0;
 }
 
 /// Ambient light: a blurred copy of the content lighting the space around it.
@@ -1166,6 +1254,34 @@ pub mod shadow {
         g: 0,
         b: 0,
         a: 46.0 / 255.0,
+    };
+
+    /// The bar capsule's drop shadow: vertical offset.
+    pub const CAPSULE_OFFSET_Y: f32 = 10.0;
+
+    /// The bar capsule's drop shadow: blur.
+    pub const CAPSULE_BLUR: f32 = 28.0;
+
+    /// The bar capsule's drop shadow: black at 30 %.
+    pub const CAPSULE: Rgba = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 77.0 / 255.0,
+    };
+
+    /// The drop shadow of a menu, notification, launcher or indicator: vertical offset.
+    pub const FLOATING_OFFSET_Y: f32 = 24.0;
+
+    /// The drop shadow of a menu, notification, launcher or indicator: blur.
+    pub const FLOATING_BLUR: f32 = 60.0;
+
+    /// The drop shadow of a menu, notification, launcher or indicator: black at 45 %.
+    pub const FLOATING: Rgba = Rgba {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 115.0 / 255.0,
     };
 }
 
@@ -1232,9 +1348,6 @@ pub mod opacity {
     /// A colour swatch's outline, a faint ring of the text ink.
     pub const SWATCH_OUTLINE: f32 = 0.24;
 
-    /// The panel body's balance: roughly half elevated tint, half what it sits on.
-    pub const PANEL_TINT: f32 = 0.55;
-
     /// How strongly a usage tile fills with its rank colour; keeps 4.5:1 for its caption.
     pub const USAGE_TILE: f32 = 0.48;
 }
@@ -1264,12 +1377,6 @@ pub mod accent {
 
     /// The soft accent wash outline's alpha.
     pub const SOFT_BORDER_OPACITY: f32 = 0.18;
-
-    /// The hover wash of a row or cell, below the selected wash.
-    pub const CONTENT_HOVER_OPACITY: f32 = 0.07;
-
-    /// The press wash of a row or cell, above the selected wash.
-    pub const PRESSED_WASH_OPACITY: f32 = 0.26;
 
     /// A disabled primary action's ink alpha.
     pub const DISABLED_INK_OPACITY: f32 = 0.75;

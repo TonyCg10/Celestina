@@ -20,11 +20,17 @@
 # ref.*: the primitive colour ramps (RefPalette). Apps never read them; only a
 # scheme maps a primitive onto a role.
 [ref]
-# The near-black of the window and the canvas.
+# The near-black ink on accent, danger, warning and success, and the target of the accentPressed mix.
 night = "#050608"
+# The window and canvas graphite (level 0).
+graphite = "#101115"
+# Graphite lifted one step: the floating surface's tint (level 3).
+graphiteLift = "#1c1e25"
+# The one secondary text tone, on every surface.
+textMid = "#bfc5ce"
 # The input and backdrop floor, one step above night.
 d1 = "#090b0f"
-# The black a Haze-tinted bar shows over the glass canvas, made opaque.
+# The retired opaque card black; no scheme role reads it.
 card = "#0b0c10"
 # The strong tonal surface.
 d2 = "#1a1e25"
@@ -36,9 +42,9 @@ divider = "#16ffffff"
 d4 = "#24ffffff"
 # Primary text.
 textHi = "#f7f8fc"
-# Secondary text.
+# The retired secondary text tone; no scheme role reads it.
 textLo = "#9ba3af"
-# Labels and metadata.
+# The retired faint text tone; no scheme role reads it.
 textFaint = "#78818e"
 # The One UI accent seed every accent state is derived from.
 accent = "#3e91ff"
@@ -67,12 +73,12 @@ codeKeyword = "#c4b5fd"
 # declaration order. Opaque surfaces carry their ink pair; translucent washes
 # take text/textMuted as foreground by contract.
 [scheme.dark]
-# The window canvas: ref.night.
-canvas = "#050608"
+# The window canvas: ref.graphite.
+canvas = "#101115"
 # Ink on the canvas: ref.textHi.
 canvasInk = "#f7f8fc"
-# A grouped card: ref.card.
-card = "#0b0c10"
+# A grouped card (level 1): white at 6.7 % over the window, the value seen in the nest.
+card = "#11ffffff"
 # Ink on a card: ref.textHi.
 cardInk = "#f7f8fc"
 # An elevated surface: ref.elevated.
@@ -81,14 +87,26 @@ elevated = "#222831"
 elevatedInk = "#f7f8fc"
 # Primary text: ref.textHi.
 text = "#f7f8fc"
-# Secondary text: ref.textLo.
-textMuted = "#9ba3af"
-# Labels and metadata: ref.textFaint.
-textFaint = "#78818e"
+# Secondary text: ref.textMid.
+textMuted = "#bfc5ce"
+# Labels and metadata, the same tone as secondary text: ref.textMid.
+textFaint = "#bfc5ce"
+# Secondary text on a floating surface: ref.textMid.
+textMutedFloating = "#bfc5ce"
 # The quiet hairline: ref.divider.
 divider = "#16ffffff"
 # The strong hairline: ref.d4.
 dividerStrong = "#24ffffff"
+# The window's hairline (level 0): white at 6.5 %.
+hairlineWindow = "#11ffffff"
+# A card's hairline (level 1): white at 7.5 %.
+hairlineCard = "#13ffffff"
+# A control's hairline at rest (level 2): white at 12 %.
+hairlineControl = "#1fffffff"
+# A control's hairline under the pointer: white at 20 %.
+hairlineControlHover = "#33ffffff"
+# A floating surface's hairline (level 3): white at 18 %.
+hairlineFloating = "#2effffff"
 # The accent: ref.accent.
 accent = "#3e91ff"
 # Ink on the accent: ref.accentInk.
@@ -131,26 +149,30 @@ surfaceStrong = "#f01a1e25"
 surfaceHover = "#1affffff"
 # The selected wash: ref.accent at alpha 0.20 (accent.selectedOpacity).
 surfaceSelected = "#333e91ff"
-# A row or cell under the pointer: ref.accent at alpha 0.07 (accent.contentHoverOpacity).
-contentHover = "#123e91ff"
-# A row or cell under a press: ref.accent at alpha 0.26 (accent.pressedWashOpacity).
-pressedWash = "#423e91ff"
+# A row or cell under the pointer: grey, white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
+contentHover = "#11ffffff"
+# A row or cell under a press: grey, white at 10 %.
+pressedWash = "#1affffff"
+# A bar piece under the pointer: white at 10 %.
+pieceHover = "#1affffff"
+# A bar piece under a press: white at 22 %.
+piecePressed = "#38ffffff"
 # The rubber-band selection: ref.accent at alpha 0.18 (accent.marqueeOpacity).
 selectionMarquee = "#2e3e91ff"
-# A text field's fill.
-inputFill = "#8c14171c"
+# A text field's fill: white at 10 %.
+inputFill = "#1affffff"
 # A focused text field's fill.
 inputFillFocus = "#b31a1e25"
-# A text field's outline.
-inputBorder = "#16ffffff"
-# The neutral control plate: a tonal button at rest, a switch track, a disabled fill.
-controlFill = "#1affffff"
-# The plate under the pointer, one visible step above controlFill.
-controlHover = "#29ffffff"
-# The plate of a pressed control, one more step above controlHover.
-controlPressed = "#38ffffff"
-# A floating pill: the Haze tint over its own glass capture.
-pillFill = "#b3050608"
+# A text field's outline, the control hairline: white at 12 %.
+inputBorder = "#1fffffff"
+# The neutral control plate (level 2): a tonal button at rest, a switch track, a disabled fill; white at 13 %.
+controlFill = "#21ffffff"
+# The plate under the pointer, one visible step above controlFill: white at 19 %.
+controlHover = "#30ffffff"
+# The plate of a pressed control, one step below controlFill: white at 6 %.
+controlPressed = "#0fffffff"
+# A floating pill: white at 13 %, the control plate.
+pillFill = "#21ffffff"
 # A neutral badge floor.
 badgeFill = "#0effffff"
 # The current or selected row's badge: ref.accent at alpha 0.15 (accent.badgeOpacity).
@@ -229,16 +251,16 @@ gradientStart = "#080a0f"
 gradientMid = "#0b0e14"
 # The canvas backdrop gradient's last stop.
 gradientEnd = "#08090d"
-# The opaque panel body: ref.elevated at alpha 0.55 (opacity.panelTint).
-panelTint = "#8c222831"
-# Haze's tint: the canvas at 0.70 over the blur (spec §5.3).
-glassTint = { color = "#050608", alpha = 0.70 }
+# The panel body: ref.graphiteLift at alpha 0.80 (haze.tint), the floating material.
+panelTint = "#cc1c1e25"
+# The floating tint over the blur (level 3): ref.graphiteLift at 0.80 (haze.tint).
+glassTint = { color = "#1c1e25", alpha = 0.80 }
 # GlassCard's Strong density; the same material as glassTint.
-glassTintStrong = { color = "#050608", alpha = 0.70 }
-# The tint over compositor-owned blur; a contrast floor over untrusted wallpaper.
-compositorGlassTint = "#e61a1e25"
-# The denser tint when the host cannot arm compositor blur.
-compositorGlassFallback = "#f51a1e25"
+glassTintStrong = { color = "#1c1e25", alpha = 0.80 }
+# The window tint over compositor-owned blur (level 0): ref.graphite at 0.90; a contrast floor over untrusted wallpaper.
+compositorGlassTint = "#e6101115"
+# The denser tint when the host cannot arm compositor blur: ref.graphiteLift at 0.96.
+compositorGlassFallback = "#f51c1e25"
 # The highlight edge of a glass surface.
 glassHighlight = "#2effffff"
 # The drop shadow under floating layers (L2).
@@ -364,10 +386,10 @@ curveSineInOut90 = [0.33, 0.0, 0.1, 1.0]
 [haze]
 # The blur's Gaussian sigma in px (DESIGN.md §5.3; no CelestinaTheme literal, the blur is calibrated by glass.blurMax).
 sigma = 12
-# The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity).
-grain = 0.15
-# The tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
-tint = 0.70
+# The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity); no surface shows grain.
+grain = 0.0
+# The floating tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
+tint = 0.80
 # The content surface strength of compositor-backed shell glass, measured from the reference crop.
 contentStrength = 0.64
 # The contextual veil strength, only an organizing trace.
@@ -385,8 +407,8 @@ blurMultiplier = 1.0
 saturation = 0.0
 # The capture's sampling scale; full resolution.
 sampleScale = 1.0
-# The grain of the window-sized canvas pane, a third of Haze's.
-canvasNoiseOpacity = 0.05
+# The grain of the window-sized canvas pane; no surface shows grain.
+canvasNoiseOpacity = 0.0
 
 # Ambient light: a blurred copy of the content lighting the space around it.
 [ambient]
@@ -417,6 +439,18 @@ ambientOffsetY = 8
 ambientSpread = 0
 # The ambient layer's colour.
 ambient = "#2e000000"
+# The bar capsule's drop shadow: vertical offset.
+capsuleOffsetY = 10
+# The bar capsule's drop shadow: blur.
+capsuleBlur = 28
+# The bar capsule's drop shadow: black at 30 %.
+capsule = "#4d000000"
+# The drop shadow of a menu, notification, launcher or indicator: vertical offset.
+floatingOffsetY = 24
+# The drop shadow of a menu, notification, launcher or indicator: blur.
+floatingBlur = 60
+# The drop shadow of a menu, notification, launcher or indicator: black at 45 %.
+floating = "#73000000"
 
 # The scrim an open contextual surface lays over the whole output.
 [backdrop]
@@ -450,8 +484,6 @@ decorationSoft = 0.7
 decorationStrong = 0.8
 # A colour swatch's outline, a faint ring of the text ink.
 swatchOutline = 0.24
-# The panel body's balance: roughly half elevated tint, half what it sits on.
-panelTint = 0.55
 # How strongly a usage tile fills with its rank colour; keeps 4.5:1 for its caption.
 usageTile = 0.48
 
@@ -473,10 +505,6 @@ badgeOpacity = 0.15
 softOpacity = 0.14
 # The soft accent wash outline's alpha.
 softBorderOpacity = 0.18
-# The hover wash of a row or cell, below the selected wash.
-contentHoverOpacity = 0.07
-# The press wash of a row or cell, above the selected wash.
-pressedWashOpacity = 0.26
 # A disabled primary action's ink alpha.
 disabledInkOpacity = 0.75
 

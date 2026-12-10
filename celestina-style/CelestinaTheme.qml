@@ -226,22 +226,11 @@ QtObject {
     readonly property real accentBadgeOpacity: CelestinaDesignTokens.accentBadgeOpacity
     readonly property real accentSoftOpacity: CelestinaDesignTokens.accentSoftOpacity
     readonly property real accentSoftBorderOpacity: CelestinaDesignTokens.accentSoftBorderOpacity
-    // The two interaction washes a row or cell paints in the accent's own hue,
-    // so hover → press → selected is one ramp of one colour rather than a grey
-    // that turns blue on the click. Hover sits below the selected wash and the
-    // press above it: the release is felt as a settle, not a jump.
-    readonly property real accentContentHoverOpacity: CelestinaDesignTokens.accentContentHoverOpacity
-    readonly property real accentPressedWashOpacity: CelestinaDesignTokens.accentPressedWashOpacity
     readonly property real accentDisabledInkOpacity: CelestinaDesignTokens.accentDisabledInkOpacity
 
     // A colour swatch's outline: a faint ring of the text ink, so a swatch as
     // dark as the menu behind it still reads as a disc.
     readonly property real swatchOutlineOpacity: CelestinaDesignTokens.opacitySwatchOutline
-
-    // The panel body's balance: roughly half elevated tint, half of whatever
-    // the surface sits on. One dial for every panel, menu section and context
-    // menu — they held three identical copies of it before.
-    readonly property real panelTintOpacity: CelestinaDesignTokens.opacityPanelTint
 
     // ══ ref.* — primitive colour ramps ═══════════════════════════════════════
     // Every neutral keeps a subtle cool cast (never pure grey); the accent is the
@@ -250,9 +239,14 @@ QtObject {
         // Near-black neutral ramp (dark scheme). `dN` are derived intermediate
         // steps the SESL table does not name but the surfaces need.
         readonly property color night: CelestinaDesignTokens.ref.night
+        // The window and canvas graphite, its lift for floating surfaces and
+        // the one secondary text tone.
+        readonly property color graphite: CelestinaDesignTokens.ref.graphite
+        readonly property color graphiteLift: CelestinaDesignTokens.ref.graphiteLift
+        readonly property color textMid: CelestinaDesignTokens.ref.textMid
         readonly property color d1: CelestinaDesignTokens.ref.d1
-        // The black a Haze-tinted bar shows over the glass canvas, made
-        // opaque: cards sit flat on the canvas in that same black.
+        // The retired opaque card black: the scheme's card is a translucent
+        // white now and reads no ref.
         readonly property color card: CelestinaDesignTokens.ref.card
         readonly property color d2: CelestinaDesignTokens.ref.d2
         readonly property color elevated: CelestinaDesignTokens.ref.elevated
@@ -308,8 +302,17 @@ QtObject {
         required property color text
         required property color textMuted
         required property color textFaint
+        // Secondary text on a floating surface (level 3).
+        required property color textMutedFloating
         required property color divider
         required property color dividerStrong
+        // The 1 px inner stroke of each level: window, card, control at rest,
+        // control under the pointer, floating.
+        required property color hairlineWindow
+        required property color hairlineCard
+        required property color hairlineControl
+        required property color hairlineControlHover
+        required property color hairlineFloating
         required property color accent
         required property color accentInk
         required property color accentLink
@@ -334,6 +337,9 @@ QtObject {
         required property color surfaceSelected
         required property color contentHover
         required property color pressedWash
+        // A piece of the bar under the pointer and under a press.
+        required property color pieceHover
+        required property color piecePressed
         required property color selectionMarquee
         required property color inputFill
         required property color inputFillFocus
@@ -419,8 +425,14 @@ QtObject {
         text: CelestinaDesignTokens.schemeDark.text
         textMuted: CelestinaDesignTokens.schemeDark.textMuted
         textFaint: CelestinaDesignTokens.schemeDark.textFaint
+        textMutedFloating: CelestinaDesignTokens.schemeDark.textMutedFloating
         divider: CelestinaDesignTokens.schemeDark.divider
         dividerStrong: CelestinaDesignTokens.schemeDark.dividerStrong
+        hairlineWindow: CelestinaDesignTokens.schemeDark.hairlineWindow
+        hairlineCard: CelestinaDesignTokens.schemeDark.hairlineCard
+        hairlineControl: CelestinaDesignTokens.schemeDark.hairlineControl
+        hairlineControlHover: CelestinaDesignTokens.schemeDark.hairlineControlHover
+        hairlineFloating: CelestinaDesignTokens.schemeDark.hairlineFloating
         accent: CelestinaDesignTokens.schemeDark.accent
         accentInk: CelestinaDesignTokens.schemeDark.accentInk
         accentLink: CelestinaDesignTokens.schemeDark.accentLink
@@ -443,11 +455,15 @@ QtObject {
         // opaque card/elevated roles through CelestinaSurface.
         surface: CelestinaDesignTokens.schemeDark.surface
         surfaceStrong: CelestinaDesignTokens.schemeDark.surfaceStrong
-        // A pointer lift that is seen on the #0b0c10 card: 5 % white was
-        // 1.1:1 there, below any eye; 10 % is the step the guard enforces.
+        // A pointer lift that is seen on the card: 5 % white was 1.1:1 there,
+        // below any eye; 10 % is the step the guard enforces.
         surfaceHover: CelestinaDesignTokens.schemeDark.surfaceHover
+        // A row or cell: grey under the pointer and under a press, the same
+        // two steps in every list. Never the accent: that is selection.
         contentHover: CelestinaDesignTokens.schemeDark.contentHover
         pressedWash: CelestinaDesignTokens.schemeDark.pressedWash
+        pieceHover: CelestinaDesignTokens.schemeDark.pieceHover
+        piecePressed: CelestinaDesignTokens.schemeDark.piecePressed
         // Selection reads as a soft accent wash — the One UI "selected" language.
         surfaceSelected: CelestinaDesignTokens.schemeDark.surfaceSelected
         selectionMarquee: CelestinaDesignTokens.schemeDark.selectionMarquee
@@ -456,12 +472,12 @@ QtObject {
         inputBorder: CelestinaDesignTokens.schemeDark.inputBorder
         // The neutral control plate: a tonal button at rest, a switch track,
         // a disabled fill. `controlHover` is the lift the pointer gives it:
-        // one visible step above the plate, never the same value.
+        // one visible step above the plate, never the same value; a press
+        // drops `controlPressed` below the plate.
         controlFill: CelestinaDesignTokens.schemeDark.controlFill
         controlHover: CelestinaDesignTokens.schemeDark.controlHover
         controlPressed: CelestinaDesignTokens.schemeDark.controlPressed
-        // A floating pill wears the Haze tint over its own glass capture,
-        // the same material as the bar and the menus. Not a control plate.
+        // A floating pill is a control plate (level 2) of the bar.
         pillFill: CelestinaDesignTokens.schemeDark.pillFill
         badgeFill: CelestinaDesignTokens.schemeDark.badgeFill
         // Current/selected row wash: accent-tinted (alpha nudged up — blue reads
@@ -510,11 +526,9 @@ QtObject {
         gradientStart: CelestinaDesignTokens.schemeDark.gradientStart
         gradientMid: CelestinaDesignTokens.schemeDark.gradientMid
         gradientEnd: CelestinaDesignTokens.schemeDark.gradientEnd
-        // Dense enough for desktop text, but translucent enough for the
-        // reference's pink/green backdrop colour to remain visible through the
-        // blur. Strong is reserved for modal readability.
+        // The floating material (level 3) as a body colour.
         panelTint: CelestinaDesignTokens.schemeDark.panelTint
-        // Haze's tint: the background colour at 0.70 over the blur. One value;
+        // The floating tint: graphite lifted at 0.80 over the blur. One value;
         // `glassTintStrong` survives as a name for GlassCard's Strong density
         // and paints the same material.
         glassTint: CelestinaDesignTokens.schemeDark.glassTint
@@ -544,8 +558,14 @@ QtObject {
     readonly property color text: scheme.text
     readonly property color textMuted: scheme.textMuted
     readonly property color textFaint: scheme.textFaint
+    readonly property color textMutedFloating: scheme.textMutedFloating
     readonly property color divider: scheme.divider
     readonly property color dividerStrong: scheme.dividerStrong
+    readonly property color hairlineWindow: scheme.hairlineWindow
+    readonly property color hairlineCard: scheme.hairlineCard
+    readonly property color hairlineControl: scheme.hairlineControl
+    readonly property color hairlineControlHover: scheme.hairlineControlHover
+    readonly property color hairlineFloating: scheme.hairlineFloating
     readonly property color accent: scheme.accent
     readonly property color accentInk: scheme.accentInk
     readonly property color accentLink: scheme.accentLink
@@ -569,6 +589,8 @@ QtObject {
     readonly property color surfaceHover: scheme.surfaceHover
     readonly property color contentHover: scheme.contentHover
     readonly property color pressedWash: scheme.pressedWash
+    readonly property color pieceHover: scheme.pieceHover
+    readonly property color piecePressed: scheme.piecePressed
     readonly property color surfaceSelected: scheme.surfaceSelected
     readonly property color selectionMarquee: scheme.selectionMarquee
     readonly property color inputFill: scheme.inputFill
@@ -815,6 +837,9 @@ QtObject {
     readonly property int borderFocus: CelestinaDesignTokens.borderFocus
     readonly property real disabledOpacity: CelestinaDesignTokens.opacityDisabled
     readonly property real disabledContentOpacity: CelestinaDesignTokens.opacityDisabledContent
+    // A disabled shape (a slider's fill and handle): the secondary tone at the
+    // disabled opacity, so it does not read as a live neutral control.
+    readonly property color disabledShape: withAlpha(textFaint, disabledOpacity)
     readonly property real unavailableContentOpacity: CelestinaDesignTokens.opacityUnavailableContent
     readonly property real missingContentOpacity: CelestinaDesignTokens.opacityMissingContent
     readonly property real draggedContentOpacity: CelestinaDesignTokens.opacityDraggedContent
@@ -895,10 +920,9 @@ QtObject {
     readonly property real ambientSaturation: CelestinaDesignTokens.ambientSaturation
     readonly property int glassSampleMargin:
             Math.ceil(glassBlurMax * (1 + glassBlurMultiplier))
-    // Haze's grain: its texture drawn under the tint with alpha 0.15.
+    // Haze's grain alpha: 0, no surface shows grain (DESIGN §5.3).
     readonly property real glassNoiseOpacity: CelestinaDesignTokens.hazeGrain
-    // The canvas is one glass pane the size of the window: at 0.15 the
-    // grain reads as texture, so the backdrop takes a third of it.
+    // The canvas pane's grain alpha: 0 as well.
     readonly property real glassCanvasNoiseOpacity: CelestinaDesignTokens.glassCanvasNoiseOpacity
     // What Haze paints when it cannot blur: the opaque background colour.
     readonly property color glassFallback: canvas

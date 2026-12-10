@@ -147,11 +147,11 @@ Button {
                 return control.down ? CelestinaTheme.surfaceSelected
                      : control.hovered ? CelestinaTheme.accentSoft
                      : CelestinaTheme.badgeAccentFill
-            // Neutral roles lift grey under the pointer and take the accent's
+            // Neutral roles lift grey under the pointer and take the grey
             // pressed wash under the finger, with the sink: the same three
             // steps a Control-family row makes, so a button and the sidebar
-            // row beside it answer the hand in one language. A darker grey on
-            // press was the old vocabulary, and it read as nothing happening.
+            // row beside it answer the hand in one language. Never the
+            // accent: blue is selection (DESIGN §7).
             // The one neutral ladder, shared with CelestinaRowHighlight's
             // Control family: Ghost rests clear and lifts to surfaceHover;
             // Tonal rests on the controlFill plate and lifts to controlHover,

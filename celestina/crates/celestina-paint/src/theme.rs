@@ -434,21 +434,27 @@ mod tests {
     #[test]
     fn dark_matches_design_md() {
         let t = Theme::dark();
-        assert_eq!(t.card, hex("#0b0c10"));
-        assert_eq!(t.color(Role::Card), hex("#0b0c10"));
-        assert_eq!(t.glass_tint, t.canvas.with_alpha(0.70));
-        assert_eq!(t.color(Role::GlassTint), hex("#050608").with_alpha(0.70));
+        // Level 1: white at 6.7 % over the window, a translucent card.
+        let card = Color(255, 255, 255, 17.0 / 255.0);
+        assert_eq!(t.card, card);
+        assert_eq!(t.color(Role::Card), card);
+        // Level 3: graphite lifted at 0.80, over the blur.
+        assert_eq!(t.glass_tint, hex("#1c1e25").with_alpha(0.80));
+        assert_eq!(
+            t.color(Role::GlassTint),
+            hex("#1c1e25").with_alpha(0.80)
+        );
         assert_eq!(
             t.color(Role::GlassFallback),
-            hex("#050608"),
+            hex("#101115"),
             "opaque canvas"
         );
-        assert_eq!(t.grain_alpha, 0.15);
+        assert_eq!(t.grain_alpha, 0.0, "no visible grain");
         assert_eq!(t.color(Role::Accent), hex("#3e91ff"));
-        assert_eq!(t.color(Role::Canvas), hex("#050608"));
+        assert_eq!(t.color(Role::Canvas), hex("#101115"));
         assert_eq!(t.color(Role::AccentInk), hex("#050608"));
         assert_eq!(t.color(Role::TextHi), hex("#f7f8fc"));
-        assert_eq!(t.color(Role::TextLo), hex("#9ba3af"));
+        assert_eq!(t.color(Role::TextLo), hex("#bfc5ce"));
         assert_eq!(
             (t.radius_lg, t.radius_md, t.radius_sm, t.radius_button),
             (20.0, 12.0, 8.0, 10.0)
@@ -486,9 +492,9 @@ mod tests {
         use celestina_tokens::{motion, DARK};
         let t = Theme::from(&DARK);
         assert_eq!(t.color(Role::Accent), hex("#3e91ff"));
-        assert_eq!(t.color(Role::Card), hex("#0b0c10"));
-        assert_eq!(t.glass_tint, t.canvas.with_alpha(0.70));
-        assert_eq!(t.grain_alpha, 0.15);
+        assert_eq!(t.color(Role::Card), Color(255, 255, 255, 17.0 / 255.0));
+        assert_eq!(t.glass_tint, hex("#1c1e25").with_alpha(0.80));
+        assert_eq!(t.grain_alpha, 0.0);
         assert_eq!(
             (t.motion.fast, t.motion.normal, t.motion.slow, t.motion.exit),
             (100, 200, 350, 150)

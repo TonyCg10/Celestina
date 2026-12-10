@@ -59,6 +59,7 @@ Item {
     CelestinaSurface {
         anchors.fill: parent
         role: CelestinaSurface.Elevated
+        overContent: true
         Accessible.ignored: true
         radiusOverride: CelestinaTheme.radiusPill
     }

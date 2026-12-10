@@ -156,7 +156,7 @@ Item {
 
                 anchors.fill: parent
                 radius: CelestinaTheme.radiusXs
-                color: !bar.enabled ? CelestinaTheme.textFaint
+                color: !bar.enabled ? CelestinaTheme.disabledShape
                      : pointer.pressed ? CelestinaTheme.accentLink
                      : pointer.containsMouse ? CelestinaTheme.accentHover
                      : CelestinaTheme.accent

@@ -25,8 +25,7 @@ mod tests {
     #[test]
     fn dark_keeps_the_shell_theme_bytes() {
         let opaque = |r, g, b| Rgba { r, g, b, a: 1.0 };
-        assert_eq!(DARK.canvas, opaque(5, 6, 8));
-        assert_eq!(DARK.card, opaque(11, 12, 16));
+        assert_eq!(DARK.canvas, opaque(16, 17, 21));
         assert_eq!(DARK.accent, opaque(62, 145, 255));
         assert_eq!(DARK.focus_ring, opaque(108, 171, 255));
         let white = |a: f32| Rgba {
@@ -35,18 +34,34 @@ mod tests {
             b: 255,
             a,
         };
+        assert_eq!(DARK.card, white(17.0 / 255.0));
         assert_eq!(DARK.divider, white(22.0 / 255.0));
-        assert_eq!(DARK.control_fill, white(26.0 / 255.0));
-        assert_eq!(DARK.control_hover, white(41.0 / 255.0));
-        assert_eq!(DARK.control_pressed, white(56.0 / 255.0));
+        assert_eq!(DARK.control_fill, white(33.0 / 255.0));
+        assert_eq!(DARK.control_hover, white(48.0 / 255.0));
+        assert_eq!(DARK.control_pressed, white(15.0 / 255.0));
+        assert_eq!(DARK.content_hover, white(17.0 / 255.0));
+        assert_eq!(DARK.piece_hover, white(26.0 / 255.0));
+        assert_eq!(DARK.piece_pressed, white(56.0 / 255.0));
+        assert_eq!(DARK.hairline_window, white(17.0 / 255.0));
+        assert_eq!(DARK.hairline_floating, white(46.0 / 255.0));
+        // Floating, level 3: graphite lifted, at 0.80 over the blur.
         assert_eq!(
             DARK.glass_tint,
             Rgba {
-                a: 0.70,
-                ..DARK.canvas
+                r: 28,
+                g: 30,
+                b: 37,
+                a: 0.80
             }
         );
-        assert_eq!(haze::GRAIN, 0.15);
+        assert_eq!(DARK.glass_tint_strong, DARK.glass_tint);
+        // One secondary text tone: the floating one is the same value.
+        assert_eq!(DARK.text_muted, opaque(191, 197, 206));
+        assert_eq!(DARK.text_faint, DARK.text_muted);
+        assert_eq!(DARK.text_muted_floating, DARK.text_muted);
+        assert_eq!(haze::GRAIN, 0.0);
+        assert_eq!(haze::TINT, 0.80);
+        assert_eq!(glass::CANVAS_NOISE_OPACITY, 0.0);
         assert_eq!(motion::PRESS_SCALE, 0.96);
     }
 

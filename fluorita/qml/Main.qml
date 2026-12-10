@@ -312,7 +312,7 @@ ApplicationWindow {
         width: dropNoticeText.implicitWidth + CelestinaTheme.spaceMd * 2
         height: dropNoticeText.implicitHeight + CelestinaTheme.spaceSm * 2
         radius: CelestinaTheme.radiusPill
-        color: CelestinaTheme.pillFill
+        color: CelestinaTheme.mediaScrim
 
         Text {
             id: dropNoticeText

@@ -1,7 +1,7 @@
 import QtQuick
 
 // ─── GlassCard ────────────────────────────────────────────────────────────────
-// A frosted-glass modal card: the GlassSurface look (blur + border) used by the
+// A frosted-glass modal card: the GlassSurface look (blur + hairline) used by the
 // context menus, applied to dialog cards. The consumer sets `backdropSource`
 // (usually the tab's content root) and puts the dialog content inside. The
 // capture re-arms on show, resize and move (event-driven; the per-frame

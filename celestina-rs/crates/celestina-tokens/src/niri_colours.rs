@@ -52,7 +52,7 @@ pub const SEALED: [Colour; 4] = [
     },
     Colour {
         token: "compositorGlassFallback",
-        value: "#f51a1e25",
+        value: "#f51c1e25",
     },
 ];
 

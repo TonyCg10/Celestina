@@ -112,7 +112,7 @@ Item {
             width: track.width * control.displayFraction
             height: track.height
             radius: track.radius
-            color: control.enabled ? CelestinaTheme.accent : CelestinaTheme.textFaint
+            color: control.enabled ? CelestinaTheme.accent : CelestinaTheme.disabledShape
         }
 
         // Dónde se pidió ir, mientras la petición sigue pendiente.
@@ -142,7 +142,7 @@ Item {
             height: control.handleSize
             radius: CelestinaTheme.radiusPill
             scale: control.dragging ? 1.15 : 1
-            color: !control.enabled ? CelestinaTheme.textFaint
+            color: !control.enabled ? CelestinaTheme.disabledShape
                  : control.dragging ? CelestinaTheme.accentLink
                  : control.hovered ? CelestinaTheme.accentHover
                  : CelestinaTheme.accent

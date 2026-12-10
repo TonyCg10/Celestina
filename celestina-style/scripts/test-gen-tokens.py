@@ -26,15 +26,15 @@ SPEC.loader.exec_module(gen)
 # derived role fails here instead of shipping two accents. A role missing from
 # this table is a literal of its own.
 RECIPES = {
-    "canvas": ("ref", "night"),
+    "canvas": ("ref", "graphite"),
     "canvasInk": ("ref", "textHi"),
-    "card": ("ref", "card"),
     "cardInk": ("ref", "textHi"),
     "elevated": ("ref", "elevated"),
     "elevatedInk": ("ref", "textHi"),
     "text": ("ref", "textHi"),
-    "textMuted": ("ref", "textLo"),
-    "textFaint": ("ref", "textFaint"),
+    "textMuted": ("ref", "textMid"),
+    "textFaint": ("ref", "textMid"),
+    "textMutedFloating": ("ref", "textMid"),
     "divider": ("ref", "divider"),
     "dividerStrong": ("ref", "d4"),
     "accent": ("ref", "accent"),
@@ -54,8 +54,6 @@ RECIPES = {
     "codeNumber": ("ref", "codeNumber"),
     "codeKeyword": ("ref", "codeKeyword"),
     "surfaceSelected": ("alpha", "accent", ("accent", "selectedOpacity")),
-    "contentHover": ("alpha", "accent", ("accent", "contentHoverOpacity")),
-    "pressedWash": ("alpha", "accent", ("accent", "pressedWashOpacity")),
     "selectionMarquee": ("alpha", "accent", ("accent", "marqueeOpacity")),
     "badgeAccentFill": ("alpha", "accent", ("accent", "badgeOpacity")),
     "accentSoft": ("alpha", "accent", ("accent", "softOpacity")),
@@ -71,7 +69,6 @@ RECIPES = {
     "mediaArtworkInk": ("ref", "textHi"),
     "glyphDirectory": ("mix", "accent", "accentLift", ("accent", "linkMix")),
     "favorite": ("ref", "favorite"),
-    "panelTint": ("alpha", "elevated", ("opacity", "panelTint")),
 }
 
 

@@ -1,7 +1,9 @@
 # CelestinaStyle — design contract
 
 - **Status:** accepted current visual contract
-- **Language:** Samsung One UI 8.5 adapted to a pointer-driven Niri desktop
+- **Language:** flat graphite in four levels, with a hairline that grows
+  stronger with the level, for a pointer-driven Niri desktop; no relief, no
+  light, no grain ([ADR 0014](../docs/decisions/0014-suite-identity.md))
 - **Runtime floor:** Qt 6.9; newer APIs mentioned below are observations, not a
   silent increase of the declared minimum
 - **History:** the S1-S6 migration, audits, measurements and dated evidence are
@@ -19,13 +21,16 @@ spelling of `onAccent`); the semantic pairing remains mandatory.
 
 ## 1. Direction
 
-Celestina uses calm near-black neutrals, one restrained interactive accent,
-generously rounded grouped cards, comfortable type under large page headers and
-frosted glass reserved for floating layers. Samsung's desktop posture in DeX —
-transparent floating taskbar, popup surfaces and flat borderless windows — is
-the reference for translating the language to a PC.
+Celestina uses flat graphite neutrals, one restrained interactive accent,
+generously rounded grouped cards and comfortable type under large page
+headers. Surfaces sit on four levels. A higher level has a lighter fill and a
+stronger hairline (§5.2). State is a move between levels. The language has no
+relief, no light and no grain, and a surface never carries a gradient edge or
+a lit rim. Frosted glass belongs to the floating level alone.
 
-The adaptation follows five rules:
+The suite took this direction from One UI 8.5 and left it on 2026-12-06
+([ADR 0014](../docs/decisions/0014-suite-identity.md)). The rules that carry
+Samsung's desktop posture to a PC stay:
 
 1. Reachability patterns do not transfer blindly. Dialogs are centred; bottom
    sheets, bottom search and floating back buttons are not desktop defaults.
@@ -42,9 +47,11 @@ The adaptation follows five rules:
 
 ## 2. Reference values
 
-The reference values come from Samsung's shipped SESL/One UI support libraries
-and official design guidance. Celestina adapts them through semantic tokens; an
-application never consumes this table as raw literals.
+The shape values and the reference palette below come from Samsung's shipped
+SESL/One UI support libraries and official design guidance. Celestina adapts
+them through semantic tokens; an application never consumes this table as raw
+literals. The shipped colours are the tokens of `tokens.toml` (§4, §5.2); where
+this table and the tokens differ, the tokens rule.
 
 ### Shape and structure
 
@@ -70,26 +77,23 @@ application never consumes this table as raw literals.
 | Accent | `#387aff` | `#387aff` |
 | Danger/success/warning | `#fc6c65` / `#58db9c` / `#fc864c` | `#d93e36` / `#11a85f` / `#e65b17` |
 
-Celestina currently ships one dark scheme with its own tuned values. The light
-column is reference material only; it is not a claim that a light scheme is
-implemented.
+Celestina ships one dark scheme with its own values, the graphite scheme of
+§4 and §5.2. The Samsung columns are reference material only. The light column
+does not claim that a light scheme is implemented.
 
 ### Typography, glass, depth and motion
 
 - Reference type: variable grotesque, weights 400 for body and 600 for titles;
   expanded header 34→21, row title 17, secondary 13, dialog title 17, body 14,
   buttons 15 and toast 14.
-- Glass: the phone's Haze recipe, exactly — a σ ≈ 12 px blur, Haze's grain at
-  0.15 under the tint, the canvas colour at 0.70 over it. No desaturation, no
-  outline, no lit edge. Frosted and matte, not a refractive lens. One surface
-  has a named exception (§5.3).
+- Glass: a σ ≈ 12 px blur with the floating tint over it (`#1c1e25` at 0.80)
+  and a 1 px hairline inside the edge (§5.3). No grain, no desaturation, no
+  lit edge. Frosted and matte, not a refractive lens. One surface has a named
+  exception (§5.3).
 - Samsung's current visual-depth guidance treats blur and dim as restrained
-  hierarchy tools rather than decoration to apply everywhere. Celestina follows
-  that boundary with two opt-in shell roles: dense matte material only for
-  information-bearing content cards and panel capsules, and a nearly
-  transparent veil for the contextual carrier. The numeric strengths are a
-  measured adaptation of the author's reference crop, not published Samsung
-  constants. See [Samsung visual depth](https://developer.samsung.com/one-ui/structure/visual-depth.html)
+  hierarchy tools rather than decoration to apply everywhere. Celestina keeps
+  that boundary: blur belongs to the window and the floating level. See
+  [Samsung visual depth](https://developer.samsung.com/one-ui/structure/visual-depth.html)
   and [Samsung basic layout](https://developer.samsung.com/one-ui/layout/basic.html).
 - Depth uses blur paired with dim, dim alone or a soft low-opacity shadow.
   Never combine modal dim and a depth shadow on the same surface.
@@ -107,7 +111,7 @@ floor.
 
 - A layer-shell host may request real compositor glass through
   `ext-background-effect-v1` and render `GlassSurface.ExternalBackdrop` above
-  that result. `GlassSurface` owns the shared tint, grain and fallback; the
+  that result. `GlassSurface` owns the shared tint, hairline and fallback; the
   host remains the sole owner of the compositor effect and its
   region.
 - Application windows cannot sample other clients. They use bounded in-scene
@@ -145,11 +149,15 @@ floor.
 Every semantic surface carries a matching ink role. Contrast is checked on the
 actual painted pair rather than inferred from names.
 
-The accepted dark mapping starts from `#050608` canvas, `#14171c` grouped card,
-`#1a1e25` strong tonal, `#222831` elevated, `#f7f8fc` primary text and
-`#9ba3af` secondary text. The sealed interactive accent is `#3e91ff`, with
-dark `accentInk = #050608`. `accentLift = #fcfcff` is derivation input and is
-never painted as body-size ink on the bright accent.
+The accepted dark mapping starts from the graphite `#101115` canvas, a grouped
+card of white at 6.7 % over it (`card`), `#222831` elevated, `#f7f8fc` primary
+text and one secondary tone, `#bfc5ce`. `textMuted`, `textFaint` and
+`textMutedFloating` all carry that value: the author chose a single tone on
+2026-12-06, on a board, after secondary text at `#9ba3af` measured under 4.5:1
+on a hovered row and in a field. Primary text is unchanged. The sealed
+interactive accent is `#3e91ff`, with dark `accentInk = #050608`.
+`accentLift = #fcfcff` is derivation input and is never painted as body-size
+ink on the bright accent.
 
 Accent is the only interactive hue seed. Link, hover, pressed, focus and accent
 washes derive inside `CelestinaTheme`, never in a consumer. `favorite` is the
@@ -169,7 +177,7 @@ The palette is pastel (2026-10-08): the six hues are blue `#8bb8ff`, violet
 Success, warning and favourite soften with them (`#8ee0b4`, `#f7b27f`,
 `#f3cf8e`), and so do the code colours (string `#9ee0b8`, number `#f3cf8e`,
 keyword `#c4b5fd`, comment `#95a3b3`). The sealed accent `#3e91ff` and danger
-`#ff746d`, the cards, the canvas and the glass are unchanged.
+`#ff746d`, the cards, the canvas and the glass did not change on that date.
 
 Wallpaper and artwork are hostile input, so the washes laid over them are
 roles with a measured floor rather than a generic dim. `mediaScrim` keeps
@@ -198,56 +206,114 @@ inset, and nothing crosses the panel edge. The radius guard
 `cornerInset`, a non-concentric nested radius, and a numeric margin literal
 inside a rounded surface.
 
-### 5.2 Elevation and surfaces
+The window corner is 14 (`radius.window`). It is niri's own corner, set in the
+author's compositor configuration outside this repository; the style only
+measures concentric radii inwards from it.
 
-| Level | Surface | Treatment |
+### 5.2 Levels and surfaces
+
+Surfaces sit on four levels. A higher level has a lighter fill and a stronger
+hairline. Levels differ by fill and edge. They carry no relief, no light and
+no grain.
+
+| Level | What | Fill | Hairline |
+|---|---|---|---|
+| 0 | Window | `compositorGlassTint`: `#101115` at 0.90 over the compositor's blur | `hairlineWindow`, white 6.5 % |
+| 1 | Card | `card`: white 6.7 % | `hairlineCard`, white 7.5 % |
+| 2 | Control at rest | `controlFill` white 13 %; `inputFill` white 10 % for a field; `pillFill` white 13 % for a pill (a pill is a control plate) | `hairlineControl`, white 12 % |
+| 2 | Control under the pointer | `controlHover`: white 19 % | `hairlineControlHover`, white 20 % |
+| 2 | Control pressed | `controlPressed`: white 6 % | none |
+| 3 | Floating: menu, dialog, any `GlassSurface` | `glassTint`: `#1c1e25` at 0.80 over blur | `hairlineFloating`, white 18 % |
+
+The hairline is a plain 1 px stroke inside the shape, all the way round, in
+white at the level's alpha. It has no gradient.
+
+Three things sit on a level without being one. The sidebar and the top bar are
+the window itself, with no fill and no hairline of their own. A row inside a
+card has no hairline; its states are in §7. A selected row or place takes the
+accent wash `surfaceSelected` and no hairline.
+
+State is a move between levels. The pointer raises a control one step, from
+`controlFill` to `controlHover`, and the hairline strengthens with it. A press
+drops the control below rest, to `controlPressed`, and the hairline goes.
+The Qt controls do not paint this yet: `CelestinaButton` has no hairline and
+presses to `pressedWash` (§7), and no Qt component reads `controlPressed` or
+`hairlineControlHover`. The shell reads `controlPressed`; the controls plan
+brings the hairlines.
+
+A surface that lies over something that is not the window (a document's page,
+a photograph) is opaque. `CelestinaSurface` with `overContent` paints the
+canvas colour under its fill, the tone the same level shows on a window; a bare pill
+over media takes `mediaScrim`, never `pillFill`.
+
+`hairlineWindow` is defined and nothing paints it yet: the edge of a window is
+the compositor's. How the card reads on the window, and the window's shadows,
+are open and belong to the shell unit that paints levels.
+
+`CelestinaSurface` owns the fill, ink, radius and hairline of levels 0 to 2.
+Consumers choose a semantic role and own only layout, size and content. Raw
+`Rectangle` remains valid for masks, thumbnails, progress and tiny indicators,
+not as a parallel public styling API. The roles map onto the levels so:
+
+| Role | Level | Fill | Hairline |
+|---|---|---|---|
+| `Canvas` | 0 | `canvas` | none |
+| `Panel`, `Grouped`, `Content`, `Tonal` | 1 | `card` | `hairlineCard` |
+| `Elevated` | 2 | `controlFill` | `hairlineControl` |
+| `Selected` | accent wash, not a level | `surfaceSelected` | none |
+
+`Elevated` keeps `elevatedInk`. `badgeFill` (white 5.5 %) is not mapped to a
+role; it is a quieter plate than level 2 for small count badges and stays as it
+was. `GlassSurface` and `GlassCard` are level 3. Their `StandardMaterial`
+paints the hairline; the two opt-in roles of §5.3 do not.
+
+Floating surfaces keep the shadow `GlassSurface` already draws when its
+`elevation` is above zero (menu, pill and toast); a dialog takes a scrim and
+no depth shadow. This unit changes neither. The identity direction's two
+floating shadows are tokens, for painted surfaces:
+
+| Tokens (`[shadow]`) | Surface | Offset, blur, colour |
 |---|---|---|
-| L0 | Window canvas | Compositor glass: the window is transparent, the compositor blurs what lies behind it, and `CelestinaBackdrop` paints the Haze material over that blur (`glassTint`, canvas at 0.70, grain at `glassCanvasNoiseOpacity`) |
-| L1 | Grouped/content card | Opaque `card`, the black a Haze-tinted bar shows over the canvas (`#0b0c10`), whitespace and one quiet outline; no shadow |
-| L2 | Menu, tab pills, toast | Regular glass (the Haze recipe) plus soft shadow; a pill is glass at rest as well, with `pillFill` as its Haze tint |
-| L3 | Dialog/modal | The same glass plus scrim; no simultaneous depth shadow |
-| Shell content card / panel capsule | Layer-shell surface | One host-owned compositor blur region, or one region shared by the complete menu, with dense shadowless `ContentSurface` material |
-| Contextual menu carrier | Layer-shell surface | The same single host-owned compositor blur region with a nearly transparent `ContextualVeil`; no shadow and no apparent edge halo, plus a readable fallback |
+| `capsuleOffsetY`, `capsuleBlur`, `capsule` | bar capsule | 10, 28, black 30 % |
+| `floatingOffsetY`, `floatingBlur`, `floating` | menu, notification, launcher, indicator | 24, 60, black 45 % |
 
-`CelestinaSurface` owns L0/L1 fill, ink, radius and quiet outline. Consumers
-choose a semantic role (`Canvas`, `Panel`, `Grouped`, `Content`, `Tonal`,
-`Elevated`, `Selected`) and own only layout, size and content. Raw `Rectangle`
-remains valid for masks, thumbnails, progress and tiny indicators, not as a
-parallel public styling API.
+No Qt component reads them. The window corner's shadow and the new controls are
+not built yet.
 
 Compositor glass has separate tint and fallback roles because the scene below
-it is hostile input. They are checked after compositing over black and white.
-One host region may support several `GlassSurface.ContentSurface` sections;
-those sections and panel capsules use the same dense matte material without
-multiplying compositor regions or capturing their own window. The menu's
-`ContextualVeil` attenuates tint and noise, including on an opt-in
-silhouette, so the outer field remains
-only an organizing trace without an apparent border or halo. Both shell roles
-have zero elevation; the general-purpose default material remains compatible
-for every other suite consumer. `ContextualVeil` applies its attenuation by
-semantic role without changing tint, noise or compositor
-ownership. Dense `ContentSurface` cards and panel capsules do not change
-silhouette or material when a contextual surface attaches. A real session is
+it is hostile input. `compositorGlassTint` is the window's tint over blur the
+compositor supplies; `compositorGlassFallback` (`#1c1e25` at 0.96) is the
+denser tint when the host cannot arm that blur. The contrast guard composites
+the real stack (the window over black and over white, a card over the window,
+a control over the card, a floating surface over the backdrop) and holds 4.5:1
+for text and 3:1 for meaningful shapes on each painted pair. A real session is
 still required to prove that blur itself is active.
+
+Known inconsistency: `inputFillFocus` (`#b31a1e25`) did not change, so a
+focused field is darker than a resting one, which is white 10 %.
 
 ### 5.3 Glass
 
-For `InSceneCapture`, the order is Haze's: bounded capture at full resolution,
-a blur calibrated to a Gaussian of σ ≈ 12 px (the 20 dp Haze default),
-Haze's grain texture at 0.15, then the canvas colour at 0.70. `ExternalBackdrop`
+For `InSceneCapture`, the order is: bounded capture at full resolution, a blur
+calibrated to a Gaussian of σ ≈ 12 px, the floating tint `glassTint` at 0.80,
+then a 1 px hairline in `hairlineFloating` over the tint. `ExternalBackdrop`
 omits only the capture and blur passes because the compositor supplies them;
-it retains grain and tint before a semantic role applies its strength. There
+it keeps the tint and the hairline. There is no grain and no lit edge. There
 is one density: `Strong` is a compatible name that paints the same material.
 Failure to capture or supply an external backdrop degrades to the opaque
-canvas, which is what Haze paints when it cannot blur.
+canvas.
 
-`StandardMaterial` is the full-strength recipe. `ContentSurface` applies
-`0.64` to grain and tint and pairs its neutral material polarity with the
-host's foreground polarity. `ContextualVeil` applies `0.12` to tint and noise
-only; because its normal highlight tint is
-itself translucent, the usual visible tint is approximately two percent. These
-values describe Celestina's adaptation of the supplied One UI 8.5 image, not a
-claim about Samsung's private implementation.
+`StandardMaterial` is the full recipe above. Two opt-in roles remain in
+`GlassSurface` for hosts that need them; no application or shell consumer uses
+them today, and they belong to the removed Qt shell. `ContentSurface` paints
+the canvas colour at `0.64` strength and pairs its neutral material polarity
+with the host's foreground polarity. `ContextualVeil` paints `glassHighlight`
+at `0.12` strength, about two percent of white. `glassHighlight` stays only as
+this veil's tint; it is no longer a lit edge. Neither role paints the
+hairline, and neither changes capture, compositor ownership or elevation. The
+membrane geometry the Qt shell drew with them (the drop falling from the bar)
+is no longer part of the contract. `silhouettePath` remains in the public API
+as a vector fill for an edge-attached surface, with no stroke.
 
 **Named exception: the shelf of minimized windows.** The shell's surface of
 minimized windows, along the left edge of every output (namespace
@@ -266,25 +332,6 @@ approved it on 2026-11-29 with version 2 of the visual organizer preview; it
 replaces the exception of 2026-11-28 for the corner's radial. The surface's
 design is
 `docs/superpowers/specs/2026-11-29-celestina-window-shelf-design.md`.
-
-An opt-in contextual membrane keeps its vertical travel proportional to the
-stable width of the menu it carries: ratio `0.06` within the inclusive range
-20..36. Style owns that shared spacing and the generic silhouette renderer,
-not the membrane's screen geometry. The host shapes the membrane as one drop
-falling out of the bar: its only seam contact is a narrow icon-proportional
-mouth centred on the exact clicked glyph and clamped inside the body's flat
-top span, a meniscus clings to the bar with horizontal tangents, the hanging
-neck thins with tension and the swell lands tangent on the body's top edge
-inside its ordinary rounded corners, so the connection
-reads as one soft drop rather than an hourglass. The matching
-compositor polygon comes from the same real panel, opener and output placement;
-menu height and model changes do not alter that geometry. All neck widths,
-curve controls and tension calculations remain shell-local geometry, not Style
-tokens or API. The clicked control independently remains the placement
-authority. Keeping that opener's ordinary hover feedback visible while its
-surface is open is shell-local lifecycle policy and adds no Style API. The
-membrane uses `ContextualVeil` alone: no dense material or density transition
-bridges the panel and menu windows.
 
 The surface recaptures on its own size change. A movable host explicitly rearms
 on show or position change. Wheel/pointer ownership and lifecycle remain the
@@ -356,7 +403,7 @@ compatibility policy changes that contract.
 | `CelestinaAppearance` | Binds `CelestinaTheme.reducedMotion` and `textScale` once per window from two plain values the host's appearance adapter queues; takes no controller and draws nothing |
 | `CelestinaIcons` | Stable semantic UI-icon lookup with a visible fallback |
 | `CelestinaIconShapes` | Stable filled content-shape catalogue; consumers do not call its path data directly |
-| `CelestinaSurface` | L0/L1 semantic container; role owns fill/ink/radius/outline |
+| `CelestinaSurface` | Level 0 to 2 semantic container; role owns fill/ink/radius/hairline (§5.2) |
 | `CelestinaBackdrop` | Canonical quiet window background; no product state |
 | `CelestinaButton` | Tonal, filled-accent, destructive, selected and ghost emphasis; compact/regular/prominent density; keyboard focus ring; press recoil on fill and content, never on the hit box; a checked `checkable` button paints as Selected; `helpText` is its accessible name and paints nothing |
 | `CelestinaIconButton` | Icon-only action with the same emphasis, name and focus requirements as a button; its fill is always a circle, the one hover shape behind every glyph |
@@ -377,7 +424,7 @@ compatibility policy changes that contract.
 | `CelestinaModalLayer` | Scrim, input shielding, focus containment/restoration and modal accessibility floor |
 | `CelestinaFolderIcon` | Filled in-tree folder shape with semantic tone and contrast-safe internal ink |
 | `CelestinaFileIcon` | Filled semantic file-type shape with stroke fallback |
-| `GlassSurface` | One Haze material over bounded in-scene capture or an explicit compositor-supplied backdrop, with an opaque canvas fallback |
+| `GlassSurface` | The floating material (level 3) over bounded in-scene capture or an explicit compositor-supplied backdrop, with an opaque canvas fallback |
 | `GlassCard` | Glass surface with shared card anatomy/elevation, no application state |
 | `GlassContextMenu` | Floating menu container with focus/input ownership and event-driven recapture |
 | `GlassMenuItem` | Keyboard/pointer-operable menu row with role/name/state and semantic ink; its colour swatch is `compMenuSwatchSize` with a `swatchOutline` ring, and an automatic swatch draws a `compMenuSwatchSlash` slash in `textMuted` |
@@ -409,24 +456,41 @@ and never answers the press is a defect. Disabled uses a dedicated semantic
 token, not arbitrary opacity. Selection uses an accent-derived treatment and
 keyboard focus uses the exterior focus ring.
 
-Interactive things fall in two families, and `CelestinaRowHighlight` names
-them. **Controls** — buttons, pills, sidebar rows, tabs, column titles — lift
-in the neutral `surfaceHover` under the pointer and sink on press; a tonal
-button rests on the `controlFill` plate and lifts to `controlHover`, one
-step above it, and `pillFill` is a floating pill's material, never a
-control's plate. The contrast guard refuses a plate darker than the card
-and a hover that does not lift above its rest. **Content**
-— the files, cards and choices in the middle of a window — never turns grey:
-its hover is the accent at `contentHover`, its press the accent at
-`pressedWash`, and its selection settles between the two, so hover, press and
-selected are three depths of one hue. A grey plate that turns blue on the
-click is the transition this rule exists to forbid.
+State is a move between levels (§5.2). Interactive things fall in two
+families, and `CelestinaRowHighlight` names them. **Controls** — buttons,
+pills, sidebar rows, tabs, column titles — rest on the level-2 plate, rise one
+step under the pointer and sink on press. A tonal button rests on `controlFill`
+and rises to `controlHover`; pressed, it drops to `pressedWash` (white 10 %),
+below its rest. Its hairlines are not painted yet (§5.2). A ghost control and
+a sidebar row have no plate at rest and show `surfaceHover` (white 10 %) under
+the pointer. A disabled slider or trim handle is `disabledShape`, the
+secondary tone at the disabled opacity.
+`pillFill` is a pill's plate. The contrast guard refuses a plate darker than
+the card and a hover that does not rise above its rest. **Content** — the
+files, cards and choices in the middle of a window — turns grey under the
+pointer: its hover is white at `contentHover` (6.7 %), its press white at
+`pressedWash` (10 %), and its selection is the accent wash `surfaceSelected`
+(accent at 20 %; a row's badge uses `badgeAccentFill`, accent at 15 %). The
+design asked for 5 % on hover; the guard's 1.2:1 floor for a ghost row,
+measured on the composited stack, needs 6.7 %.
+
+Blue means selected and nothing else. A hover or a press never takes the
+accent, so a grey plate never turns blue on the click.
+
+Known inconsistency: in the controls family the hover fill and the press fill
+are the same colour, white 10 % (`surfaceHover` and `pressedWash`), so a ghost
+control or a sidebar row shows its press by the recoil alone.
+
+Secondary text is one tone, `#bfc5ce` (`textMuted`; §4), on a hovered row, in
+a field and on a floating surface alike.
 
 Normal text meets at least 4.5:1 and large text 3:1 in every state. Meaningful
 non-text shapes meet 3:1 against their actual surface. Static contrast checks
-cover deterministic pairs, including the washes laid over hostile input,
-composited over black and white extremes: compositor glass and the media
-scrim. Real wallpapers, artwork and assistive technology remain author
+cover deterministic pairs on the composited stack, never on a translucent
+fill read as opaque: the window over black and white, a card over the window,
+a control over the card, a floating surface over the backdrop, and the washes
+laid over hostile input (compositor glass and the media scrim) over black and
+white extremes. Real wallpapers, artwork and assistive technology remain author
 validation.
 
 Actions expose an accessible role, name, state and action. Lists, tabs,

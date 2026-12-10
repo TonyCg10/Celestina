@@ -87,7 +87,7 @@ TestCase {
 
         item.automaticSwatch = true
         wait(0)
-        verify(Qt.colorEqual(swatch.border.color, CelestinaTheme.textMuted))
+        verify(Qt.colorEqual(swatch.border.color, CelestinaTheme.textMutedFloating))
         const slash = swatch.children[0]
         verify(slash.visible, "an automatic swatch draws no slash")
         compare(slash.width, CelestinaTheme.compMenuSwatchSlash)

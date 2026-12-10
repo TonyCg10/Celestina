@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Render the Haze reference the gallery shows beside the live GlassSurface.
 
-Haze (1.6.10, the phone's glass) composes: a Gaussian blur whose sigma for a
-20 dp radius is 0.57735 * 20 + 0.5 = 12.05 px, then its grain texture with
-alpha 0.15, then the background colour at alpha 0.70. This script does exactly
-that with Pillow over a backdrop that carries the gallery's own three colours
+The floating material (DESIGN §5.2) is: a Gaussian blur whose sigma for a
+20 dp radius is 0.57735 * 20 + 0.5 = 12.05 px, then the floating tint (graphite
+lifted) at alpha 0.80. There is no grain. This script does exactly that with
+Pillow over a backdrop that carries the gallery's own three colours
 (accent, success, warning) as a horizontal gradient, so a person can hold the
 live surface against the reference and see whether MultiEffect's blurMax is
 calibrated. Run by hand; the PNGs are committed; no runtime reads them.
@@ -27,8 +27,7 @@ THEME = STYLE / "CelestinaDesignTokens.qml"
 OUT = STYLE / "gallery" / "reference"
 SIZE = (300, 130)
 SIGMA = 0.57735 * 20 + 0.5
-NOISE_ALPHA = 0.15
-TINT_ALPHA = 0.70
+TINT_ALPHA = 0.80
 
 
 def literal(name: str) -> tuple[int, int, int]:
@@ -65,18 +64,9 @@ def main() -> int:
 
     blurred = backdrop.filter(ImageFilter.GaussianBlur(radius=SIGMA)).convert("RGBA")
 
-    noise = Image.open(STYLE / "icons" / "haze-noise.png").convert("RGBA")
-    tiled = Image.new("RGBA", SIZE)
-    for x in range(0, SIZE[0], noise.width):
-        for y in range(0, SIZE[1], noise.height):
-            tiled.paste(noise, (x, y))
-    alpha = tiled.getchannel("A").point(lambda value: round(value * NOISE_ALPHA))
-    tiled.putalpha(alpha)
-    grained = Image.alpha_composite(blurred, tiled)
-
-    canvas = literal("night")
-    tint = Image.new("RGBA", SIZE, canvas + (round(255 * TINT_ALPHA),))
-    tinted = Image.alpha_composite(grained, tint).convert("RGB")
+    floating = literal("graphiteLift")
+    tint = Image.new("RGBA", SIZE, floating + (round(255 * TINT_ALPHA),))
+    tinted = Image.alpha_composite(blurred, tint).convert("RGB")
     tinted.save(OUT / "haze.png", optimize=True)
     print(f"wrote {OUT / 'backdrop.png'} and {OUT / 'haze.png'} (sigma {SIGMA:.2f})")
     return 0

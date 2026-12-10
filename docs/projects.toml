@@ -157,7 +157,7 @@ status_script = "celestina-style/scripts/status-production.sh"
 artifact_manifest = "celestina-style/build/production-artifact.toml"
 artifact_paths = ["celestina-style/build/libcelestina-style.so", "celestina-style/build/CelestinaStyle"]
 production_inputs = ["celestina-style/CMakeLists.txt", "celestina-style/*.qml", "celestina-style/qmldir", "celestina-style/fonts", "celestina-style/icons", "celestina-style/fonts.qrc", "celestina-style/icons.qrc", "celestina-style/tokens.toml", "celestina-style/scripts/gen-tokens.py"]
-verification_inputs = ["celestina-style/tests", "celestina-style/gallery", "celestina-style/scripts/check-style-contract.sh", "celestina-style/scripts/check-contrast-contract.py", "celestina-style/scripts/smoke-production.sh", "celestina-style/scripts/test-gen-tokens.py"]
+verification_inputs = ["celestina-style/tests", "celestina-style/gallery", "celestina-style/scripts/check-style-contract.sh", "celestina-style/scripts/check-contrast-contract.py", "celestina-style/scripts/test-contrast-contract.py", "celestina-style/scripts/smoke-production.sh", "celestina-style/scripts/test-gen-tokens.py"]
 
 [[projects]]
 id = "celestina-rs"

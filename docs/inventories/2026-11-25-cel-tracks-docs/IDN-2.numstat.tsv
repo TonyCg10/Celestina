@@ -1,0 +1,107 @@
+# IDN-2 exact change inventory
+
+Base revision	322605974276588164b2831f84ccae383333f405
+Pathspec	calcita/qml/DocumentWindow.qml
+Pathspec	calcita/qml/OutlinePanel.qml
+Pathspec	calcita/qml/SearchCard.qml
+Pathspec	calcita/qml/components/DocumentBar.qml
+Pathspec	calcita/qml/components/LinkPill.qml
+Pathspec	calcita/qml/components/NoticePill.qml
+Pathspec	calcita/qml/edit/EditToolbar.qml
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/niri_colours.rs
+Pathspec	celestina-style/CelestinaBackdrop.qml
+Pathspec	celestina-style/CelestinaButton.qml
+Pathspec	celestina-style/CelestinaDesignTokens.qml
+Pathspec	celestina-style/CelestinaRowHighlight.qml
+Pathspec	celestina-style/CelestinaSlider.qml
+Pathspec	celestina-style/CelestinaSurface.qml
+Pathspec	celestina-style/CelestinaTheme.qml
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/GlassCard.qml
+Pathspec	celestina-style/GlassMenuItem.qml
+Pathspec	celestina-style/GlassSurface.qml
+Pathspec	celestina-style/README.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/VALIDATION.md
+Pathspec	celestina-style/gallery/Gallery.qml
+Pathspec	celestina-style/gallery/reference/haze.png
+Pathspec	celestina-style/scripts/check-contrast-contract.py
+Pathspec	celestina-style/scripts/glass-reference.py
+Pathspec	celestina-style/scripts/test-contrast-contract.py
+Pathspec	celestina-style/scripts/test-gen-tokens.py
+Pathspec	celestina-style/scripts/verify-production.sh
+Pathspec	celestina-style/tests/tst_glasssurface.qml
+Pathspec	celestina-style/tests/tst_menuitem.qml
+Pathspec	celestina-style/tests/tst_surface.qml
+Pathspec	celestina-style/tests/tst_tokendata.qml
+Pathspec	celestina-style/tokens.toml
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/haze.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/src/shelf/pictures.rs
+Pathspec	docs/decisions/0014-suite-identity.md
+Pathspec	docs/evidence/2026-12-06-idn-2-cuprita-nest.png
+Pathspec	docs/evidence/2026-12-06-idn-2-gallery-nest.png
+Pathspec	docs/evidence/2026-12-06-idn-2-token-base.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	fluorita/qml/Main.qml
+Pathspec	fluorita/qml/components/TrimBar.qml
+Pathspec	selenita/qml/PreviewWindow.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	d275c94fa4555f5bf674e57118740e6888088ca32d11e331f5543a90d9ecd5a7	calcita/qml/DocumentWindow.qml
+1	0	2fdfd6c48002690308ed9f4a83a9b58a963cb0d043738fafb801b0b4cbf18a42	calcita/qml/OutlinePanel.qml
+1	0	71d36bbda421681cb72699633e9c411988cfb49298a9cc0ac0ec157d2d343c80	calcita/qml/SearchCard.qml
+1	0	62b35f7b77701fb5bb7e0c57c8f5b7923de3558f3edd2dda2ef4e9aa60167739	calcita/qml/components/DocumentBar.qml
+1	0	acf3b83c844b352a4d54f1ca4c192bc97f650a8689412a9e415b691a4345daa2	calcita/qml/components/LinkPill.qml
+1	0	a730b2c64e0feb1731c2fc2407bc00d17b5341b3cefc1976fc430930f5c6349c	calcita/qml/components/NoticePill.qml
+1	0	af51455449bd04f8448ee73bf7b55bb0b6adc09f9f31f6c8ea967de1bf06b6c4	calcita/qml/edit/EditToolbar.qml
+189	82	d3537b37d77f9e83dcf6d4e1fad2b796df7d129151e9be8dd742842426ef3776	celestina-rs/crates/celestina-tokens/src/generated.rs
+23	8	10c8b4ca79ab0bce4bb06f2a227a015116a2eef8952f2852a45b7a2ef197b32a	celestina-rs/crates/celestina-tokens/src/lib.rs
+1	1	ec0b6654f07dc12a0aede53c489990ba428e0b1ca86326874cf390913746ce48	celestina-rs/crates/celestina-tokens/src/niri_colours.rs
+6	5	7ad83455fc13d47af97463cfefeae2b7c37e869d9a5a314e148c80b442a0f6eb	celestina-style/CelestinaBackdrop.qml
+3	3	2e724854ab59832f058ef25d07704562d58036c07537e0a5f0c2ec734c01697c	celestina-style/CelestinaButton.qml
+85	49	255413f793a9a422a9b0e1c21ca2bdef0ba02fd117fcb36822ee55288dfa8aa2	celestina-style/CelestinaDesignTokens.qml
+4	6	d0e3ac0f08d3e631d7e78af832596c793a9061352d32d0cd8f0dcc3b07741a44	celestina-style/CelestinaRowHighlight.qml
+2	2	cb480f6ff1d54686c0e67b40593d139a15b4001839031baad39f1577e38fe1a3	celestina-style/CelestinaSlider.qml
+32	9	a953dc606c27a29ae5d2384696340062b3cee74dfca8a2db95dc6d58312130e8	celestina-style/CelestinaSurface.qml
+49	25	a1d29358f6799dd8be6ab60a1b20b9130e5dcf7931dceaea7a04e729c35d6bd9	celestina-style/CelestinaTheme.qml
+170	106	40223eee8c62eeee38f26ec0f512c1c2f8e4af52f187c320dc7386b959dca365	celestina-style/DESIGN.md
+1	1	290facafe24e36a7b746760c0468987d6398c3906c49d6eb74086f214243b995	celestina-style/GlassCard.qml
+3	3	6d37596265a8fe7418c4f1f5d27ab5f468577072652d4248ab711e837a74e93e	celestina-style/GlassMenuItem.qml
+30	49	e10c48780a8ad4a4273fe8082df7f4bfa29b6bfcf4e6045bc654cad5cf654d4e	celestina-style/GlassSurface.qml
+7	5	d2ed2501e35ad16b6c88982be3d516f718c905eb808f75ba13652ea7f120654a	celestina-style/README.md
+10	1	e85843206b37626d07cd042ff6d4bd1119be4c92eea597d150986e9675b5fb2a	celestina-style/STATUS.md
+20	0	31eff5d6ec9d79ce470c20d9fe27dc0806409af4e94fde66f256cbb0391fbdc4	celestina-style/VALIDATION.md
+8	7	81dbcdded8efc9e9ee96cb0398acfb42535649f6356d1d1cc0c30380d7820199	celestina-style/gallery/Gallery.qml
+-	-	82a218bb3523f6bec34f18ed91e19d35da0fd1d5b5024d4eee322e5b3a0c1c14	celestina-style/gallery/reference/haze.png
+165	97	aafb10d82fb48ca5e3219debeeba12dbf5d85752900ef8fc89e34ef168800d1b	celestina-style/scripts/check-contrast-contract.py
+8	18	32553c84ef28ad098ae437cabcfb9dbe07752bc2dca5cfc79a58d9dc24b4a044	celestina-style/scripts/glass-reference.py
+99	0	e67b0428c41bf7484fd3b37516ebffad1fa2fc9551ace5a388187a8227b9bda2	celestina-style/scripts/test-contrast-contract.py
+4	7	351b6242c4084dc1ccb202f7b655bf4dab940682d7ae0b3709bf94cd0d2af4d9	celestina-style/scripts/test-gen-tokens.py
+1	0	db17358224cc3488c1385de24f140003e73ccc4c0f48b9095812b058a4bcca5f	celestina-style/scripts/verify-production.sh
+33	38	35371cc1b58251aa9377b0e9673bb810208796fab5e54c4c84d1bd0a2bc36c62	celestina-style/tests/tst_glasssurface.qml
+1	1	f2c9ac9b9c79ceaac3d201136545b580a5760bb5f62e610284ce38e87ac937a0	celestina-style/tests/tst_menuitem.qml
+81	0	42664a9c326ffc53b5e31faab025d4ab0eb2e054fc2060ea31fd17cf6efaf2f7	celestina-style/tests/tst_surface.qml
+21	4	481330f1d03dffc65c96f4b2d3dd6e7d205c7bba6e18f80020180ff372f6f57b	celestina-style/tests/tst_tokendata.qml
+77	49	0d3daa6c29c492469c7466d3f22b2ff0883171219d0ef54227e8b0659d9b2fda	celestina-style/tokens.toml
+6	2	16e5ca48b1679a55f72de159d309e9fd59d4475c134957c1681daad168b89f80	celestina/crates/celestina-paint/src/backend.rs
+1	1	0f4b7731c40a5ddcc7258326b4c010dd3ac5eaf500f99b5a6f1dd0d5016bca38	celestina/crates/celestina-paint/src/haze.rs
+17	11	8418ef3c2e5a3b77686c9a8973f43ff7292ddad835ec00086df5236ebabfa33b	celestina/crates/celestina-paint/src/theme.rs
+18	4	cc9bf92311976423741aa0f37621ce09313a4924572a7f1ac86e987ee9fce7d9	celestina/src/shelf/pictures.rs
+3	1	cc765be6e27dc0cbd99bbf49b2080376dfb1cbac4eebd73533b2bba688c048aa	docs/decisions/0014-suite-identity.md
+-	-	30791005fc8ad6187a6cddeed915406409bd1167d573f07dd00f46b38c559dd2	docs/evidence/2026-12-06-idn-2-cuprita-nest.png
+-	-	9d792c58f0ee87af2a06b9331c827d28a6d5500a53c6ee60d19a06f43318ef22	docs/evidence/2026-12-06-idn-2-gallery-nest.png
+65	0	9c4811edf165cfa4bcd40fdf2bf8dfbb056cb7212cc75defbdd1fa70748bdc0d	docs/evidence/2026-12-06-idn-2-token-base.md
+107	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-2.numstat.tsv
+1	0	30f5e61e76caec18e5c1058638dca1a918a01a96c62c31f0c6f0a3946f16fe8d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	0f6e1a6a65b668afd2b80fb8aedb1d5d4799e95469e29adc47100693b996f6e9	docs/projects.toml
+1	1	86a6fc60347f7162fd8726cc217c48347379e5b48d7e79660e89cc2424ad0b02	fluorita/qml/Main.qml
+1	1	b357ca16bbbff5f9d91d408b43e3c5520626e58cb48cdf1fed4e40f86e211af0	fluorita/qml/components/TrimBar.qml
+2	2	998a9f4a23044ca699ba40e5d5e6f3a8c9a7dc56d2ac7e7f8474293d8802bc21	selenita/qml/PreviewWindow.qml

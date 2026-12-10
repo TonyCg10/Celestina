@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Tests for check-contrast-contract.py, the guard of composited contrast floors.
+
+The colours are literals, not reads of tokens.toml: these tests pin the
+compositing and the declared surface stack, and must hold whatever values the
+tokens carry.
+
+Run: python3 celestina-style/scripts/test-contrast-contract.py
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location(
+    "check_contrast_contract", HERE / "check-contrast-contract.py"
+)
+assert SPEC is not None and SPEC.loader is not None
+guard = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(guard)
+
+BLACK = (0.0, 0.0, 0.0, 1.0)
+WHITE = (1.0, 1.0, 1.0, 1.0)
+GRAPHITE = guard.hex_rgba("#101115")
+CARD = guard.hex_rgba("#11ffffff")
+CONTROL = guard.hex_rgba("#21ffffff")
+FLOATING = guard.hex_rgba("#cc1c1e25")
+WINDOW_090 = guard.hex_rgba("#e6101115")
+WINDOW_072 = guard.hex_rgba("#b8101115")
+TEXT_MID = guard.hex_rgba("#bfc5ce")
+TEXT_LO = guard.hex_rgba("#9ba3af")
+
+
+def stack(backdrop, window=WINDOW_090):
+    return guard.surface_stack(
+        backdrop, window=window, card=CARD, control=CONTROL, floating=FLOATING
+    )
+
+
+class ContrastContractTest(unittest.TestCase):
+    def assertColour(self, actual, expected: str) -> None:
+        wanted = guard.hex_rgba(expected)
+        for channel in range(3):
+            self.assertLessEqual(
+                abs(actual[channel] * 255 - wanted[channel] * 255), 1.0,
+                f"channel {channel} of {actual} against {expected}",
+            )
+
+    def test_hex_spellings_parse_to_rgba(self) -> None:
+        self.assertEqual(guard.hex_rgba("#ffffff"), (1.0, 1.0, 1.0, 1.0))
+        self.assertEqual(guard.hex_rgba("#00ff0000"), (1.0, 0.0, 0.0, 0.0))
+
+    def test_card_over_canvas_composites_to_the_painted_grey(self) -> None:
+        self.assertColour(guard.composite(CARD, GRAPHITE), "#202125")
+
+    def test_the_stack_layers_card_on_window_and_control_on_card(self) -> None:
+        levels = stack(WHITE)
+        window = guard.composite(WINDOW_090, WHITE)
+        card = guard.composite(CARD, window)
+        self.assertEqual(levels["window"], window)
+        self.assertEqual(levels["card"], card)
+        self.assertEqual(levels["control"], guard.composite(CONTROL, card))
+        self.assertEqual(levels["floating"], guard.composite(FLOATING, WHITE))
+        for level in levels.values():
+            self.assertAlmostEqual(level[3], 1.0)
+
+    def test_an_opaque_card_hides_the_window(self) -> None:
+        opaque = guard.hex_rgba("#0b0c10")
+        for backdrop in (BLACK, WHITE):
+            levels = guard.surface_stack(
+                backdrop, window=WINDOW_072, card=opaque, control=CONTROL,
+                floating=FLOATING,
+            )
+            self.assertEqual(levels["card"], opaque)
+
+    def test_secondary_text_on_a_card_needs_the_window_at_090(self) -> None:
+        on_090 = stack(WHITE, WINDOW_090)["card"]
+        on_072 = stack(WHITE, WINDOW_072)["card"]
+        self.assertGreaterEqual(guard.contrast(TEXT_MID, on_090), 4.5)
+        self.assertLess(guard.contrast(TEXT_MID, on_072), 4.5)
+
+    def test_floating_secondary_text_needs_the_lighter_tone(self) -> None:
+        floating = stack(WHITE)["floating"]
+        self.assertGreaterEqual(guard.contrast(TEXT_MID, floating), 4.5)
+        self.assertLess(guard.contrast(TEXT_LO, floating), 4.5)
+
+    def test_shortfall_names_the_pair_below_its_floor(self) -> None:
+        self.assertIsNone(guard.shortfall("pass", WHITE, BLACK, 4.5))
+        self.assertEqual(
+            guard.shortfall("fail", TEXT_LO, WHITE, 4.5),
+            f"fail: {guard.contrast(TEXT_LO, WHITE):.2f}:1; minimum 4.5:1",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
