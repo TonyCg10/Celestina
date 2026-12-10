@@ -141,7 +141,7 @@ fn a_page_rows_menu_unfolds_a_card_under_the_row_and_blurs_the_others() {
     step(&mut island, t + ms(10));
     let row = tray_page::row_key(1);
     let id = island.page.node_by_key(row).expect("row");
-    assert_eq!(island.page.box_roles(id).0, Some(Role::ControlHover));
+    assert_eq!(island.page.box_roles(id).0, Some(Role::RowPressed));
     assert_eq!(island.tray_menus_held(), std::slice::from_ref(&item));
     assert!(!island.tray_menu_shown(&item));
     let size = island.state.page_size();
@@ -170,7 +170,7 @@ fn a_page_rows_menu_unfolds_a_card_under_the_row_and_blurs_the_others() {
         assert!((o - opacity).abs() < 0.01, "row {i}: {o}");
     }
     let id = island.page.node_by_key(row).expect("row");
-    assert_eq!(island.page.box_roles(id).0, Some(Role::ControlHover));
+    assert_eq!(island.page.box_roles(id).0, Some(Role::RowPressed));
     // Nothing is asked for at rest.
     assert!(!island.tray_card_animating(done + ms(10)));
     assert!(!island.state.wants_frame(done + ms(10)));
@@ -578,7 +578,7 @@ fn rows_blur_only_once_the_page_card_is_open() {
         .expect("the row");
     assert_eq!(
         island.page.box_roles(id).0,
-        Some(Role::ControlHover),
+        Some(Role::RowPressed),
         "the press fill stays while it waits"
     );
 }

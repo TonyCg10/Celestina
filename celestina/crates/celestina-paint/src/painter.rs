@@ -14,7 +14,7 @@ use celestina_wayland::Rect;
 use crate::atlas::{Atlas, GlyphKey, PAGE};
 use crate::backend::{Backend, BackendInit, GlyphQuad, GpuError, ImageHandle, ImageKind};
 use crate::color::{unit, Color};
-use crate::haze::{grain_texels, GrainError, HazePlan, GRAIN_SIZE};
+use crate::haze::{hairline_edge, HazePlan, HAIRLINE_WIDTH};
 use crate::icon::{
     default_icon_dirs, device_size, file_path, rasterise_file, semantic_path, theme_path,
     IconCache, IconKey, PixmapId,
@@ -55,8 +55,6 @@ pub enum PaintError {
         #[source]
         source: GpuError,
     },
-    #[error(transparent)]
-    Grain(#[from] GrainError),
     #[error("a {width}×{height} ARGB pixmap cannot be {len} bytes (sides 1..={MAX_PIXMAP_SIDE})")]
     Pixmap { width: u32, height: u32, len: usize },
     #[error("a {width}×{height} wallpaper exceeds the GL texture side of {max_side} px")]
@@ -67,31 +65,6 @@ pub enum PaintError {
     },
     #[error("a {width}×{height} RGBA wallpaper cannot be {len} bytes")]
     WallpaperTexels { width: u32, height: u32, len: usize },
-}
-
-/// One layer of the Haze, bottom first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum HazeLayer {
-    /// The grain tile at this alpha, over the placement. The tile is
-    /// anchored at the surface origin, so the grain stays still while the
-    /// shape moves; one texel per logical px.
-    Grain(f32, Rect),
-    Tint(Color),
-}
-
-/// The layers of `plan`: grain then tint, or the fallback alone.
-fn haze_layers(plan: &HazePlan) -> [Option<HazeLayer>; 2] {
-    let tile = GRAIN_SIZE as f32;
-    let placement = Rect {
-        x: 0.0,
-        y: 0.0,
-        w: tile,
-        h: tile,
-    };
-    [
-        plan.grain.map(|alpha| HazeLayer::Grain(alpha, placement)),
-        Some(HazeLayer::Tint(plan.fill)),
-    ]
 }
 
 fn gpu(what: &'static str) -> impl FnOnce(GpuError) -> PaintError {
@@ -335,7 +308,6 @@ pub struct Painter {
     next_pixmap: u32,
     /// The longest texture side the GL context accepts (wallpapers).
     max_texture_side: u32,
-    grain: ImageHandle,
     alpha: AlphaStack,
     dpr: f32,
     blur_available: bool,
@@ -393,10 +365,6 @@ impl Painter {
             );
             FALLBACK_WALLPAPER_SIDE
         });
-        let grain = grain_texels()?;
-        let grain = backend
-            .create_image(grain.width, grain.height, &grain.rgba, ImageKind::Tile)
-            .map_err(gpu("upload the Haze grain"))?;
         let atlas_page = backend
             .create_atlas(PAGE)
             .map_err(gpu("create the glyph atlas"))?;
@@ -415,7 +383,6 @@ impl Painter {
             pixmaps: HashMap::new(),
             next_pixmap: 0,
             max_texture_side,
-            grain,
             alpha: AlphaStack::new(),
             dpr: 1.0,
             blur_available: false,
@@ -524,48 +491,42 @@ impl Painter {
         self.backend.erase_rounded(rect, radius);
     }
 
+    /// [`Painter::erase_rounded`] under `path`, filled non-zero: a joined
+    /// glass's whole union.
+    pub fn erase_path(&mut self, path: &ShapePath) {
+        self.backend.erase_path(path);
+    }
+
     /// A rounded outline of `width` centred on the rect edge.
     pub fn stroke_rounded(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
         self.backend.stroke_rounded(rect, radius, width, color);
     }
 
-    /// The Haze material over the rounded rect: with the compositor blur,
-    /// the grain then the glass tint over it; without it, the opaque
-    /// fallback. Nothing else: no outline, no edge, no shadow.
+    /// The Haze material over the rounded rect: the glass tint over the
+    /// compositor blur, or the opaque fallback without it; then the floating
+    /// hairline, 1 px inside the edge (DESIGN.md §5.3). Nothing else: no
+    /// grain, no shadow, and nothing drawn outside the rect.
     pub fn haze(&mut self, rect: Rect, radius: f32) {
-        let layers = haze_layers(&HazePlan::for_(&self.theme, self.blur_available));
-        for layer in layers.into_iter().flatten() {
-            match layer {
-                HazeLayer::Grain(alpha, placement) => self.backend.fill_image(
-                    rect,
-                    radius,
-                    self.grain,
-                    placement,
-                    WHITE.with_alpha(alpha),
-                ),
-                HazeLayer::Tint(color) => self.backend.fill_rounded(rect, radius, color),
-            }
+        let plan = HazePlan::for_(&self.theme, self.blur_available);
+        self.backend.fill_rounded(rect, radius, plan.fill);
+        if let Some((edge, radius)) = hairline_edge(rect, radius) {
+            self.backend
+                .stroke_rounded(edge, radius, HAIRLINE_WIDTH, plan.edge);
         }
     }
 
     /// The Haze material over `path` (CEL-D-013), filled once non-zero: the
-    /// same grain then tint (or fallback alone) as [`Painter::haze`].
+    /// same tint (or fallback) as [`Painter::haze`], with no hairline. The
+    /// path is the union of contours that overlap (a capsule, the windows
+    /// and drops hanging from it), and a stroke follows each contour, inside
+    /// the union too; the hairline would have to follow the union's outline
+    /// alone and stay inside it, which femtovg cannot clip to.
     pub fn haze_path(&mut self, path: &ShapePath) {
-        let layers = haze_layers(&HazePlan::for_(&self.theme, self.blur_available));
-        for layer in layers.into_iter().flatten() {
-            match layer {
-                HazeLayer::Grain(alpha, placement) => self.backend.fill_image_path(
-                    path,
-                    self.grain,
-                    placement,
-                    WHITE.with_alpha(alpha),
-                ),
-                HazeLayer::Tint(color) => self.backend.fill_path(path, color),
-            }
-        }
+        let plan = HazePlan::for_(&self.theme, self.blur_available);
+        self.backend.fill_path(path, plan.fill);
     }
 
-    /// Fills `path` non-zero with `color`, with no grain and no haze.
+    /// Fills `path` non-zero with `color`, with no haze.
     pub fn fill_path(&mut self, path: &ShapePath, color: Color) {
         self.backend.fill_path(path, color);
     }
@@ -1180,7 +1141,6 @@ pub(crate) fn cover_placement(rect: Rect, size: (u32, u32)) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Role;
 
     /// The login screen's painter must not ask the system for an icon theme:
     /// the lookup (GTK settings files, `gsettings`) is a closure here, so the
@@ -1241,34 +1201,6 @@ mod tests {
         let slot = rect(10.0, 20.0, 80.0, 64.0);
         assert_eq!(cover_placement(slot, (0, 5)), slot);
         assert_eq!(cover_placement(slot, (5, 0)), slot);
-    }
-
-    #[test]
-    fn haze_path_uses_the_same_plan_as_haze() {
-        let theme = Theme::dark();
-        let tile = GRAIN_SIZE as f32;
-        let placement = Rect {
-            x: 0.0,
-            y: 0.0,
-            w: tile,
-            h: tile,
-        };
-        let with = HazePlan::for_(&theme, true);
-        assert_eq!(
-            haze_layers(&with),
-            [
-                Some(HazeLayer::Grain(theme.grain_alpha, placement)),
-                Some(HazeLayer::Tint(theme.color(Role::GlassTint))),
-            ]
-        );
-        let without = HazePlan::for_(&theme, false);
-        assert_eq!(
-            haze_layers(&without),
-            [
-                None,
-                Some(HazeLayer::Tint(theme.color(Role::GlassFallback)))
-            ]
-        );
     }
 
     #[test]

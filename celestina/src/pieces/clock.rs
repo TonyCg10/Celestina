@@ -4,7 +4,7 @@
 //! absent.
 
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
@@ -47,6 +47,7 @@ impl Piece for Clock {
                 .padding(HIT_PAD)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .child(view::text(
                     Key::named("clock-date-text"),

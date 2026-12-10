@@ -4,7 +4,7 @@
 //! Without a fresh reading the piece is absent.
 
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use celestina_shell::weather::UNKNOWN_CODE;
 
@@ -65,6 +65,7 @@ impl Piece for Weather {
                 .gap(cx.theme.spacing.xs)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .children(icon)
                 .child(view::text(

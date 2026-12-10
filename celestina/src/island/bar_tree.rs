@@ -36,7 +36,8 @@ use std::time::{Duration, Instant};
 use celestina_paint::{Painter, Rect, Role, Theme};
 use celestina_shell::settings::BarLayout;
 use celestina_ui::{
-    view, Easing, Held, Highlight, Interaction, Key, Motion, Plate, Tree, TreeError, UiEvent, View,
+    view, Easing, Held, HeldPlate, Highlight, Interaction, Key, Motion, Tree, TreeError, UiEvent,
+    View,
 };
 use celestina_wayland::InputEvent;
 
@@ -502,10 +503,11 @@ impl BarTree {
         let (tree, views) = (&self.tree, &self.views);
         let pills = self.open.pills(now, &|key| pill_in(tree, views, key, now));
         for (zone, key) in zone_keys().into_iter().enumerate() {
-            let plate = pills.iter().find(|p| p.zone == zone).map(|p| Plate {
+            let plate = pills.iter().find(|p| p.zone == zone).map(|p| HeldPlate {
                 rect: p.rect,
                 radius: self.pill_radius,
-                role: Role::ControlHover,
+                // The piece held open on its sheet: a press, held.
+                role: Role::PiecePressed,
                 alpha: p.alpha,
             });
             self.tree.set_plate(key, plate);
@@ -676,7 +678,7 @@ impl BarTree {
         zone: usize,
         key: Key,
         now: Instant,
-    ) -> (Option<Plate>, Option<Held>) {
+    ) -> (Option<HeldPlate>, Option<Held>) {
         self.sync_extents(now);
         self.sync_open(now);
         (
@@ -738,14 +740,25 @@ impl BarTree {
     /// the haze's corner `radius`: what the blur and input regions cover.
     #[must_use]
     pub fn shapes(&self, now: Instant, radius: f32) -> Vec<Shape> {
+        self.painted_capsules(now)
+            .into_iter()
+            .map(|(r, _)| (r, radius))
+            .collect()
+    }
+
+    /// The capsules as they are painted at `now`, each with the opacity its
+    /// glass is painted at (above 0): what [`BarTree::shapes`] covers.
+    #[must_use]
+    pub fn painted_capsules(&self, now: Instant) -> Vec<(Rect, f32)> {
         (0..zone_keys().len())
-            .filter(|&zone| {
-                self.zone_node(zone)
-                    .is_some_and(|id| self.tree.effective_opacity(id, now) > 0.0)
+            .filter_map(|zone| {
+                let opacity = self
+                    .zone_node(zone)
+                    .map(|id| self.tree.effective_opacity(id, now))
+                    .filter(|o| *o > 0.0)?;
+                let r = self.capsule_extent(zone, now)?;
+                (r.w > 0.0 && r.h > 0.0).then_some((r, opacity))
             })
-            .filter_map(|zone| self.capsule_extent(zone, now))
-            .filter(|r| r.w > 0.0 && r.h > 0.0)
-            .map(|r| (r, radius))
             .collect()
     }
 
@@ -1536,7 +1549,7 @@ mod tests {
             let pill = rect_of(&bar, "session");
             let at = (pill.x - 2.0, pill.y + 1.0);
             assert_eq!(motion(&mut bar, cx, at, t).1, Some(session));
-            assert_eq!(bar.box_roles(session), (Some(Role::ControlHover), None));
+            assert_eq!(bar.box_roles(session), (Some(Role::PieceHover), None));
             assert_eq!(bar.node_rect(session).map(|r| r.w), Some(28.0));
         });
     }

@@ -21,7 +21,7 @@ fn look(
     island: &mut Island,
     piece: Key,
     now: Instant,
-) -> (Option<celestina_ui::Plate>, Option<celestina_ui::Held>) {
+) -> (Option<celestina_ui::HeldPlate>, Option<celestina_ui::Held>) {
     let bar = island.bar.as_mut().expect("a bar");
     let zone = bar.zone_of(piece).expect("a zone");
     bar.synced_look(zone, piece, now)
@@ -129,7 +129,7 @@ fn the_pill_lights_under_the_piece_and_its_content_goes_to_80_percent() {
     assert_eq!(Some(plate.rect), bar(&island).pill_of(volume(), t));
     assert_eq!(plate.radius, island.theme.radius_md);
     assert_eq!(plate.radius, 12.0);
-    assert_eq!(plate.role, Role::ControlHover);
+    assert_eq!(plate.role, Role::PiecePressed);
     assert!(near(plate.alpha, 1.0), "{}", plate.alpha);
     let t = t0 + ms(200);
     step(&mut island, t);
@@ -152,7 +152,7 @@ fn the_open_piece_shows_no_hover_or_press_fill() {
     );
     // Premise: before the open the pointer lifts the piece.
     let _ = look(&mut island, volume(), t0);
-    assert_eq!(bar(&island).box_roles(volume()).0, Some(Role::ControlHover));
+    assert_eq!(bar(&island).box_roles(volume()).0, Some(Role::PieceHover));
     assert!(open_on(&mut island, volume(), t0));
     let t = t0 + ms(500);
     step(&mut island, t);
@@ -181,7 +181,7 @@ fn the_open_piece_shows_no_hover_or_press_fill() {
     let _ = look(&mut island, brightness_key(), t);
     assert_eq!(
         bar(&island).box_roles(brightness_key()),
-        (Some(Role::ControlHover), None)
+        (Some(Role::PieceHover), None)
     );
 }
 
@@ -527,7 +527,7 @@ fn closing_with_the_pointer_on_the_piece_shows_one_fill_only() {
         step(&mut island, now);
         let (plate, _) = look(&mut island, volume(), now);
         let plate_on = plate.is_some_and(|p| p.alpha > 0.0);
-        let hover = bar(&island).box_roles(volume()).0 == Some(Role::ControlHover);
+        let hover = bar(&island).box_roles(volume()).0 == Some(Role::PieceHover);
         assert!(!(plate_on && hover), "+{dt} ms: plate and hover stack");
     }
     // Without the pointer on it the pill still fades over 150 ms.

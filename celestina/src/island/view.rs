@@ -6,7 +6,7 @@
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::settings::{BarLayout, MAX_ZONE_IDS};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
@@ -185,6 +185,7 @@ pub fn capsule_with(
         .gap(theme.spacing.md)
         .radius(theme.radius_lg)
         .interactive()
+        .plate(Plate::Piece)
         .child(view::text(Key::named("clock"), clock, clock_style))
         .children(date)
         .children(weather)

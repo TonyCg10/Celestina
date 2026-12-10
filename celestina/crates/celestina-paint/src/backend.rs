@@ -66,8 +66,6 @@ pub(crate) struct ImageHandle(ImageId);
 /// How a texture is sampled and what its texels hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ImageKind {
-    /// A premultiplied tile repeated across a shape, sampled nearest.
-    Tile,
     /// Premultiplied texels (rasterised icons).
     Premultiplied,
     /// Straight-alpha texels (ARGB pixmaps converted to RGBA).
@@ -77,12 +75,6 @@ pub(crate) enum ImageKind {
 impl ImageKind {
     fn flags(self) -> ImageFlags {
         match self {
-            ImageKind::Tile => {
-                ImageFlags::REPEAT_X
-                    | ImageFlags::REPEAT_Y
-                    | ImageFlags::NEAREST
-                    | ImageFlags::PREMULTIPLIED
-            }
             ImageKind::Premultiplied => ImageFlags::PREMULTIPLIED,
             ImageKind::Straight => ImageFlags::empty(),
         }
@@ -589,33 +581,21 @@ impl Backend {
         self.canvas.restore();
     }
 
+    /// Multiplies what is under `path` (filled non-zero) by what its fill
+    /// does not cover (destination out).
+    pub(crate) fn erase_path(&mut self, path: &ShapePath) {
+        self.canvas.save();
+        self.canvas
+            .global_composite_operation(CompositeOperation::DestinationOut);
+        self.fill_path(path, Color(0, 0, 0, 1.0));
+        self.canvas.restore();
+    }
+
     /// Fills `path` non-zero. Every sub-path is solid whichever way it runs
     /// (see [`fv_path`]): overlapping ones are their union and none cuts a
     /// hole.
     pub(crate) fn fill_path(&mut self, path: &ShapePath, color: Color) {
         let paint = Paint::color(fv_color(color)).with_fill_rule(FillRule::NonZero);
-        self.canvas.fill_path(&fv_path(path), &paint);
-    }
-
-    /// Fills `path` non-zero with `image` mapped onto `placement`, multiplied
-    /// by `tint`.
-    pub(crate) fn fill_image_path(
-        &mut self,
-        path: &ShapePath,
-        image: ImageHandle,
-        placement: Rect,
-        tint: Color,
-    ) {
-        let paint = Paint::image_tint(
-            image.0,
-            placement.x,
-            placement.y,
-            placement.w,
-            placement.h,
-            0.0,
-            fv_color(tint),
-        )
-        .with_fill_rule(FillRule::NonZero);
         self.canvas.fill_path(&fv_path(path), &paint);
     }
 
@@ -660,8 +640,8 @@ impl Backend {
         self.canvas.stroke_path(&rounded(rect, radius), &paint);
     }
 
-    /// Fills a rounded rect with `image` mapped onto `placement` (repeated
-    /// beyond it for a tile), multiplied by `tint`.
+    /// Fills a rounded rect with `image` mapped onto `placement`, multiplied
+    /// by `tint`.
     pub(crate) fn fill_image(
         &mut self,
         rect: Rect,

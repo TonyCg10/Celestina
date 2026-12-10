@@ -8,7 +8,7 @@
 //! previews; the widget never draws a preview or a count of entries.
 
 use celestina_paint::Role;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{BarCx, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
@@ -69,6 +69,7 @@ impl Piece for Clipboard {
                 .padding(HIT_PAD)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .child(icon)
                 .children(mark),

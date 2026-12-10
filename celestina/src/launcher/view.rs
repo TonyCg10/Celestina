@@ -8,7 +8,7 @@
 //! row has the control fill the Island's pages give their current row.
 
 use celestina_paint::{IconKey, Rect, Role, TextStyle, Theme, Weight};
-use celestina_ui::{view, FieldId, Key, View, ViewKind};
+use celestina_ui::{view, FieldId, Key, Plate, View, ViewKind};
 use std::ops::Range;
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
@@ -768,7 +768,8 @@ fn cell(
         .padding_xy(CELL_PAD_X, 0.0)
         .gap(CELL_GAP)
         .radius(theme.radius_md)
-        .interactive();
+        .interactive()
+        .plate(Plate::Row);
     v.style.justify_content = JustifyContent::CENTER;
     if selected {
         v = v.fill(Role::ControlFill);
@@ -938,7 +939,8 @@ fn row(theme: &Theme, state: &LauncherState, index: usize, row: &Row, selected: 
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
-        .interactive();
+        .interactive()
+        .plate(Plate::Row);
     if selected {
         v = v.fill(Role::ControlFill);
     }
@@ -1067,7 +1069,8 @@ fn calc_row(theme: &Theme, result: &str, selected: bool, copied: bool) -> View {
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
-        .interactive();
+        .interactive()
+        .plate(Plate::Row);
     if selected {
         v = v.fill(Role::ControlFill);
     }

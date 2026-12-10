@@ -8,7 +8,7 @@
 //! switch stays disabled: nothing here would be served.
 
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{note_list, HistoryRow, NameOwner, PageCx, PageView};
@@ -272,7 +272,7 @@ fn dnd_switch(theme: &Theme, on: bool, enabled: bool) -> View {
         )
         .child(track);
     if enabled {
-        row = row.interactive().focusable();
+        row = row.interactive().plate(Plate::Row).focusable();
     }
     row
 }

@@ -43,7 +43,7 @@ pub use curve::{
 };
 pub use ellipsis::{fit_end, fit_middle, ELLIPSIS};
 pub use field::{EditOp, Field, FieldId, MAX_CHARS};
-pub use highlight::{focus_ring, Highlight, FOCUS_WIDTH};
+pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
 pub use input::{Interaction, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use scroll::Scroll;
@@ -52,5 +52,5 @@ pub use secret::{
     MAX_SECRET_DOTS,
 };
 pub use slider::Slider;
-pub use tree::{Held, NodeId, Plate, Tree, TreeError};
+pub use tree::{Held, HeldPlate, NodeId, Tree, TreeError};
 pub use view::{ShadeAxis, View, ViewKind, WaveShape};

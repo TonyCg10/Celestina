@@ -8,7 +8,7 @@ use taffy::{
     Position,
 };
 
-use crate::{field::FieldId, key::Key, slider::Slider};
+use crate::{field::FieldId, highlight::Plate, key::Key, slider::Slider};
 
 /// What a node draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +143,9 @@ pub struct View {
     /// fade ([`View::at_once`]). A change of opacity while it stays still
     /// fades, and under a parent that fades it fades with it.
     pub at_once: bool,
+    /// What an interactive box is to the pointer, which picks the roles its
+    /// hover and press lift to ([`View::plate`]).
+    pub plate: Plate,
     pub children: Vec<View>,
 }
 
@@ -163,6 +166,7 @@ impl View {
             still: false,
             ring_outset: 0.0,
             at_once: false,
+            plate: Plate::Control,
             children: Vec::new(),
         }
     }
@@ -336,6 +340,14 @@ impl View {
         if outset.is_finite() && outset > 0.0 {
             self.ring_outset = outset;
         }
+        self
+    }
+
+    /// The kind of plate the node is ([`Plate`]): a bar piece or a list or
+    /// menu row lifts to its own hover and pressed roles instead of the
+    /// control's.
+    pub fn plate(mut self, plate: Plate) -> View {
+        self.plate = plate;
         self
     }
 

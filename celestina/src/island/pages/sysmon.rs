@@ -6,7 +6,7 @@
 
 use celestina_paint::{Role, Weight};
 use celestina_shell::glance::Load;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{note_list, PageCx, PageView};
@@ -192,6 +192,7 @@ fn open_row(cx: &PageCx<'_>) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(view::icon(Key::named("sysmon-open-icon"), "gauge", 20.0).tint(Role::TextHi))
         .child(

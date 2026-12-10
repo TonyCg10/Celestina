@@ -13,7 +13,7 @@ use std::{
 };
 
 use celestina_paint::{IconKey, PixmapId, Role, Theme, Weight};
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_ui::{view, Key, Plate, View, ViewKind};
 
 use super::{note_list, PageCx, PageView};
 use crate::{
@@ -484,7 +484,7 @@ pub(crate) fn title_weight(row: &TrayRow) -> Weight {
 /// (CEL-D-016).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RowLook {
-    /// The row is the card's: it shows its press fill (`Role::ControlHover`),
+    /// The row is the card's: it shows its press fill (`Role::RowPressed`),
     /// from the press until the card starts to fold.
     pub held: bool,
     /// The app has answered and the card is open: the title is semibold.
@@ -515,13 +515,14 @@ pub(crate) fn item_row_looking(
     let icon = icon_view(icon_key, &row.icon);
     let mut line = centred(view::row(row_key(index)));
     if look.held {
-        line = line.fill(Role::ControlHover);
+        line = line.fill(Role::RowPressed);
     }
     line.height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(icon)
         .child(

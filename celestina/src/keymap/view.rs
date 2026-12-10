@@ -10,7 +10,9 @@
 
 use std::time::Instant;
 
-use celestina_paint::{silhouette_slices, Color, Painter, Rect, Role, TextStyle, Theme, Weight};
+use celestina_paint::{
+    silhouette_slices, Caster, Color, Painter, Rect, Role, Shadow, TextStyle, Theme, Weight,
+};
 use celestina_ui::{fit_middle, view, Key, Tree, View, ELLIPSIS};
 use taffy::{prelude::length, JustifyContent};
 
@@ -73,9 +75,6 @@ const SHADOW_ALPHA: f32 = 0.40;
 const MARK_SHADOW_OFFSET: f32 = 4.0;
 const MARK_SHADOW_BLUR: f32 = 14.0;
 const MARK_SHADOW_ALPHA: f32 = 0.28;
-/// The mark's edge, which the open card does not have.
-const HAIRLINE: f32 = 1.0;
-
 /// A card below this opacity leaves the compositor's blur region, as a faint
 /// window of the Island does (`island::sheets`): the blur cannot fade, so
 /// under nearly clear glass it shows as a sharp blurred box.
@@ -483,8 +482,9 @@ fn chip_view(theme: &Theme, key: Key, text: &str, width: f32, ink: Role) -> View
 }
 
 /// Draws one frame of a dot at `look`, `scale` times its size about the
-/// mark's centre while it appears: the shadow, the glass, the mark's hairline
-/// and pill, which leave as it opens, and the card's content, cut to the shape.
+/// mark's centre while it appears: the shadow, the glass with its hairline,
+/// the mark's pill, which leaves as it opens, and the card's content, cut to
+/// the shape.
 pub fn paint(
     painter: &mut Painter,
     surface: (f32, f32),
@@ -508,30 +508,25 @@ pub fn paint(
     // paints under it is erased before the glass.
     painter.push_state();
     painter.opacity(look.presence);
-    let below = Rect {
-        y: shape.y + between(MARK_SHADOW_OFFSET, SHADOW_OFFSET),
-        ..shape
+    let shadow = Shadow {
+        offset_y: between(MARK_SHADOW_OFFSET, SHADOW_OFFSET),
+        blur: between(MARK_SHADOW_BLUR, SHADOW_BLUR),
+        color: Color(0, 0, 0, between(MARK_SHADOW_ALPHA, SHADOW_ALPHA)),
     };
-    let black = Color(0, 0, 0, between(MARK_SHADOW_ALPHA, SHADOW_ALPHA));
-    let blur = between(MARK_SHADOW_BLUR, SHADOW_BLUR);
-    soft(painter, surface, below, radius, blur, black);
+    let caster = Caster {
+        rect: shape,
+        radius,
+        weight: 1.0,
+    };
+    // The surface and the widest blur's reach around it: the scale about
+    // the mark may carry the shape's shadow past the surface's own edges.
+    let bounds = grown(Rect::whole(surface), 3.0 * SHADOW_BLUR / 2.0);
+    painter.shadow(&shadow, &[caster], bounds);
     painter.pop_state();
     painter.erase_rounded(shape, radius);
 
     painter.opacity(look.presence);
     painter.haze(shape, radius);
-    if open < 1.0 {
-        let edge = painter.theme().color(Role::DividerStrong);
-        painter.push_state();
-        painter.opacity(1.0 - open);
-        painter.stroke_rounded(
-            grown(shape, -HAIRLINE / 2.0),
-            radius - HAIRLINE / 2.0,
-            HAIRLINE,
-            edge,
-        );
-        painter.pop_state();
-    }
     // Gone by a third of the way, before the content is seen over it.
     let pill = (1.0 - 3.0 * open).max(0.0);
     if pill > 0.0 {
@@ -551,31 +546,6 @@ pub fn paint(
         painter.pop_clip();
     }
     painter.pop_state();
-}
-
-/// `rect` rounded by `radius`, filled with `color` and blurred by the CSS
-/// blur radius `blur`. The layer is the surface and the widest blur's reach
-/// around it, the same for every frame, so the painter keeps its images.
-fn soft(
-    painter: &mut Painter,
-    surface: (f32, f32),
-    rect: Rect,
-    radius: f32,
-    blur: f32,
-    color: Color,
-) {
-    // A CSS blur radius is twice the Gaussian's sigma.
-    let sigma = blur / 2.0;
-    let layer = grown(
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            w: surface.0,
-            h: surface.1,
-        },
-        3.0 * SHADOW_BLUR / 2.0,
-    );
-    painter.blurred(layer, sigma, &mut |p| p.fill_rounded(rect, radius, color));
 }
 
 /// `rect` grown by `by` on every side.

@@ -1,0 +1,135 @@
+# CEL-D-044 exact change inventory
+
+Base revision	7c709bf5c05144e6aaa169892d514b2154db37f0
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/haze.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/shadow.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/highlight.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/slider.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-044-bar-notice.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-044-launcher.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-044-shell-material.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-044.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/activity.rs
+Pathspec	celestina/src/island/pages/clipboard.rs
+Pathspec	celestina/src/island/pages/media.rs
+Pathspec	celestina/src/island/pages/notifications.rs
+Pathspec	celestina/src/island/pages/place.rs
+Pathspec	celestina/src/island/pages/rows.rs
+Pathspec	celestina/src/island/pages/sysmon.rs
+Pathspec	celestina/src/island/pages/tray.rs
+Pathspec	celestina/src/island/tests/open_piece.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/src/island/tests/shadow.rs
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/keymap/view.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/launcher/view.rs
+Pathspec	celestina/src/notifications/banners.rs
+Pathspec	celestina/src/osd/audio_rows.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/overview/view.rs
+Pathspec	celestina/src/pieces/clipboard.rs
+Pathspec	celestina/src/pieces/clock.rs
+Pathspec	celestina/src/pieces/conn_glyph.rs
+Pathspec	celestina/src/pieces/level.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/notifications.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/pieces/tray.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	celestina/src/screenshot/view.rs
+Pathspec	celestina/src/session_menu/view.rs
+Pathspec	celestina/src/sheet/workspaces.rs
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	celestina/src/tray/menu.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	2ebc685688cbb23023331caca1026fd993b8dd3fccf87821707a426bd6427f8d	celestina/Cargo.lock
+1	1	c1f5fefc98fd6386c3749d53e6537b792a830f38aff463883ef7ee0c30b9eb73	celestina/Cargo.toml
+21	0	a811867286c0df7e3ceb85c16a8a0512a9bca04e81a292ab9b9d1ccb5425440a	celestina/VALIDATION.md
+12	32	fe612a00384b7fb38c15027778b32be5fb60ef5ac5e2e4730f73a1e86a3de3e8	celestina/crates/celestina-paint/src/backend.rs
+63	57	fd82fe9c441051292d33547742da5531db3e7a0c563ff82a2998ab6cdffc70a9	celestina/crates/celestina-paint/src/haze.rs
+3	2	7fe6d07174acf6df8c1bb9d65589ccf9ecec5a25dc9ba76e5fd5cd8b9583b3d2	celestina/crates/celestina-paint/src/lib.rs
+24	92	a37991c6ae089148b12135d84ff566d1b322be9965ad202389449246256ed9a0	celestina/crates/celestina-paint/src/painter.rs
+188	0	88a6ddf8e0179510afa0b9f43d0fec5ff9790e05999c3d75907eb3b4817d2dc8	celestina/crates/celestina-paint/src/shadow.rs
+153	21	b80104d3ab2cf587f0ca474a237bb5d30116c7b8046102b047c504fdf78b80b1	celestina/crates/celestina-paint/src/theme.rs
+280	39	f0c37fcdb94dbab02a640007f642cd0c28e57689a233a93a56c650b15bd415ff	celestina/crates/celestina-ui/src/highlight.rs
+2	2	df27e19b9d3647458b0897e0e1ed41082bad70e035b20c814c1fe79b2582c969	celestina/crates/celestina-ui/src/lib.rs
+89	6	07fa3160e4ff2ecbcd10698785c42cd259a1fc6e04098cec4a89d5219b41a4c5	celestina/crates/celestina-ui/src/paint.rs
+4	0	f7f240d34ef72497a3f404ed61a8390fb61b187794e211d17d9ec393cbeec248	celestina/crates/celestina-ui/src/reconcile.rs
+13	3	b32db40fd5db2e62cc2de55774e90ca1d39784413e3edb3cd4739677b4aaa8c4	celestina/crates/celestina-ui/src/slider.rs
+9	6	8eb658ae66c66b62e5070e0b71cde9328d0dbbb22b3409169c96994f8ba72822	celestina/crates/celestina-ui/src/tree.rs
+13	1	401990342906a42074743b665d963450226f6861770f2a76cc524e858633ae42	celestina/crates/celestina-ui/src/view.rs
+-	-	7ddc6e2df4425a0534b172b8022c23eee10ab23fe883f8c58cd7637e747eec6d	celestina/docs/evidence/2026-12-10-cel-d-044-bar-notice.png
+-	-	2b6e62ac01bc4c0ee482f903791b2724cd0901189c9e7f1540970270f2c20708	celestina/docs/evidence/2026-12-10-cel-d-044-launcher.png
+122	0	b079af40b713469e933a7284582d21a2d871939e7999489d6205975ed34b4948	celestina/docs/evidence/2026-12-10-cel-d-044-shell-material.md
+135	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-044.numstat.tsv
+1	0	f88cbcdd26c11dab232f8cd24122decdbb0c370868eaef1692457bc31abac991	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+24	11	463e229fdb52be058cf026c0f9d0b45a7fbaaf9e5ed3ff552d64c6f683ed2ded	celestina/src/island/bar_tree.rs
+2	2	f7e097ea05e6e33eb13e814c5a2e52e317e3cf9bbf3010171b0c6c5d5048b765	celestina/src/island/menu.rs
+54	7	634e8f7fe6a792c78d08e5ad50df891bd04bc2d9d6944292719c3f2ab3a16b61	celestina/src/island/mod.rs
+3	1	9f299bdd836df4a6738543eebb61fed329a6fc7c5fc6643fd2e7ea9b28d9af68	celestina/src/island/pages/activity.rs
+2	1	3288b6a005b84f5aa8338d34cc29db0ec091e871818345e1355d2f169f957287	celestina/src/island/pages/clipboard.rs
+2	1	a70f625f443bb4ada74faba3791186f662bba0b6c75c888a3a78ecf5bf711408	celestina/src/island/pages/media.rs
+2	2	4ff261e0f7fe68e0024dd421866537ba8a93e58037954dc1dd59ea2eef560376	celestina/src/island/pages/notifications.rs
+2	1	839392d84a871552c0ca172ceb34739523a8ac44d9ec5707c2b7ec9237d83edd	celestina/src/island/pages/place.rs
+2	2	1a465842eacb384aefbe66f9c5f2b40416f74bb23a287f0d9e4924b35e594fcf	celestina/src/island/pages/rows.rs
+2	1	a002ee655fb874eb8a8bfb45636951c8702770b55f76f4e0dd88a6995be0f530	celestina/src/island/pages/sysmon.rs
+4	3	0ade44a0e6b111bd894825009a9325f721f9aa08b9db87609f58e1a7f71a0fb8	celestina/src/island/pages/tray.rs
+5	5	cd6bd1ab601c5bbf5104c208e874e6eec9574a86b5757bd7d8dcb06883a57975	celestina/src/island/tests/open_piece.rs
+2	2	a22cfa41710195a7aa3afd271659732829405b52716dcfd968b35cecd1fb8e4e	celestina/src/island/tests/page_sheets.rs
+101	0	5de63218854e8f2c8fb249d7065c78af331fc0f2f42c5fdbafbd6aa783e39c92	celestina/src/island/tests/shadow.rs
+2	2	831658b0f8efc5f5a7c49d1d8a8a7e49abb2bc786354693a337435506ad5d3c5	celestina/src/island/tests/tray_overflow.rs
+3	3	13b37c864d3fdcf6f4f7bb57d2de5fec6f10e84cd4323ce931cf6a2063866ee9	celestina/src/island/tests/tray_page_card.rs
+2	1	e3142d18304d1a39466ac4d07c4a4336f222b99b12d4e909bc5ce45f2b5d9baa	celestina/src/island/view.rs
+19	49	20589069ccc4b3a1b92cb83118fcb1a514c7cf7c308fa86ef25014b1c887562d	celestina/src/keymap/view.rs
+58	3	8c869437be8bbc2fb3d6b6d8e5d44d5739b55cfea329191773acc478a80d5928	celestina/src/launcher/mod.rs
+7	4	71e865470586d6ea55382724cd624caaa93668a8fbf59524a40ff74f44fe78b9	celestina/src/launcher/view.rs
+81	2	fbcbd973fdda69ec2ca37f82a40bad5b59b34447228e96e994223f37bdaf6942	celestina/src/notifications/banners.rs
+3	2	e0098fdacc2ce48ecd9c9746e46e4678bc93b1776cc4fb7191a8f5932c11fe59	celestina/src/osd/audio_rows.rs
+4	2	8ec70ffa71b6ec12955b174c900fd7b4a9d7bc46b5ead0f7724df71cd07ec3d2	celestina/src/osd/popup.rs
+2	1	1fde3b5b085b1cf49a75e53edc7faf9ef0442921acb512d10e1123f83578811a	celestina/src/overview/view.rs
+2	1	126b029f9aad0a9b6f1f81f0b71a74933820da192caebf5a3843e0354589bd87	celestina/src/pieces/clipboard.rs
+2	1	d40fc4b781cb8b66ec36477d95849815bb992e0ab0dd1c9975cd393466f622f8	celestina/src/pieces/clock.rs
+2	1	ec82f1407a9437327b11b365355204eebb4895512401062ba5e6fc04c0aca223	celestina/src/pieces/conn_glyph.rs
+2	1	068b3da1c170be4cb852b2b43c701c9ec0d7182d1868374167cf47f3c2a323d1	celestina/src/pieces/level.rs
+3	1	e2457cd5df7c0eb16202466373c1c783bf5367794161750291c0e0dcd2dc1f0b	celestina/src/pieces/media.rs
+2	1	7ea31731304bfec7d082d5507708b508625007bae157395d31b85c82507311aa	celestina/src/pieces/notifications.rs
+2	1	4f66f0773deb5e371bc66255f7801fb747c4066b3148f0c15c4797b369d2c6cb	celestina/src/pieces/phone.rs
+2	1	1c4a4f75416338765065545003ae01e9938a872233bf0eaed88d7a3cad76f8be	celestina/src/pieces/sysmon.rs
+5	3	661b263a7857a11aade4e8f8bf4145369d2019ae57a91bd0ea5f3a7159f7a580	celestina/src/pieces/tray.rs
+2	1	abdb4eab85216043703a4d09da85991785b6271afdd55f16024ce55af8af8c6f	celestina/src/pieces/weather.rs
+2	1	86da05c63947bdb4d75576fbe1cd055877b8db9610975f91f2e857b60dce68f0	celestina/src/pieces/workspaces.rs
+2	1	904367188288b3df3ab5b3957786556f667b355b1606c28179803d5ba6eeb590	celestina/src/screenshot/view.rs
+3	2	7d979b9da65e25e69533eca850ed5b967ca9f7c1c2522e2da645b162ca51aa07	celestina/src/session_menu/view.rs
+2	1	494da886c09f39092298c7bf3b4d3d132d948cc1e88b4f9db3f4e8e4ee9b9ac6	celestina/src/sheet/workspaces.rs
+1	1	3e138ec3471e6d6b5f0714b1286fd82f2a27b42dfe56a405bf530afdf12f13bc	celestina/src/shelf/mod.rs
+3	2	4f3a063f6154598155d776c27b2b0177121b3abaa0ddeeff00cfb1cea8980f40	celestina/src/storage/view.rs
+3	2	16aaf4df7e5c2b68ff0d4b95a8294d97831604121cbffa09d124950921dfd3d9	celestina/src/tray/menu.rs
+2	1	c2940e485392a8752cf09e6ed45b6ffce2ad8e96cd9ab8b9083555b7ef28526d	celestina/src/tray/pane.rs
+1	0	59f5a618c46618d5d713303ebe279b1ad61566343608d99a36757c0ffa834e08	docs/version-history.tsv

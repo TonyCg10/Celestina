@@ -64,7 +64,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
-use celestina_paint::{silhouette_slices, Painter, PixmapId, Rect, Role, Theme};
+use celestina_paint::{silhouette_slices, Caster, Painter, PixmapId, Rect, Role, Theme};
 use celestina_ui::{
     fit_end, focus_ring, Interaction, Scroll, Tree, UiEvent, AMBIENT_FRAME, FOCUS_WIDTH, ONE_UI,
 };
@@ -616,8 +616,32 @@ impl Launcher {
         self.stale
     }
 
-    /// Draws one frame: the card, the selected row's ring once the keyboard
-    /// moved it, the blur and input regions, the caret for the input method.
+    /// What casts the floating shadow at `now` (IDN-4): the card, as painted,
+    /// at its opacity; nothing before it is laid out.
+    fn shadow_caster(&self, now: Instant) -> Option<Caster> {
+        let id = self.tree.node_by_key(view::card_key())?;
+        Some(Caster {
+            rect: self.tree.painted_rect(id, now),
+            radius: self.theme.radius_lg,
+            weight: self.tree.effective_opacity(id, now),
+        })
+    }
+
+    /// The card's floating shadow, erased under the card: the surface's only
+    /// glass.
+    fn paint_shadow(&self, painter: &mut Painter, now: Instant) {
+        let Some(card) = self.shadow_caster(now) else {
+            return;
+        };
+        let shadow = self.theme.shadow.floating;
+        if painter.shadow(&shadow, &[card], Rect::whole(self.size)) {
+            painter.erase_rounded(card.rect, card.radius);
+        }
+    }
+
+    /// Draws one frame: the card's shadow, the card, the selected row's ring
+    /// once the keyboard moved it, the blur and input regions, the caret for
+    /// the input method.
     pub fn frame(&mut self, cx: &mut FrameCx<'_>, painter: &mut Painter, reduced: bool) {
         let now = cx.now;
         self.reduced = reduced;
@@ -636,6 +660,7 @@ impl Launcher {
         self.dpr = cx.scale as f32;
         self.layout(painter, now);
         painter.begin(self.size, self.dpr, cx.blur_available);
+        self.paint_shadow(painter, now);
         self.tree.paint(painter, now);
         if let Some((row, area)) = self.ring_parts(now) {
             // The whole row's ring, cut where the area ends.
@@ -2489,6 +2514,36 @@ mod tests {
         l.apply(now, &mut |s, _, _| s.to_owned());
         l.tree
             .layout_measured(l.size, |s, _, _| (7.0 * s.len() as f32, 16.0));
+    }
+
+    #[test]
+    fn the_card_alone_casts_the_floating_shadow_near_it() {
+        let index = tools(3);
+        // Before the first layout the card has no area and casts nothing.
+        let bare = launcher(&index);
+        let unlaid = bare.shadow_caster(Instant::now());
+        let floating = bare.theme.shadow.floating;
+        assert!(unlaid.is_none_or(|c| floating
+            .layer(&[c], Rect::whole((2560.0, 1440.0)))
+            .is_none()));
+        let l = listing(&index);
+        // Past any fade the new card has.
+        let now = Instant::now() + Duration::from_secs(1);
+        let caster = l.shadow_caster(now).expect("the card casts");
+        assert_eq!(caster.rect, rect_of(&l, view::card_key()));
+        assert_eq!(caster.radius, l.theme.radius_lg);
+        assert_eq!(caster.weight, 1.0);
+        let shadow = l.theme.shadow.floating;
+        assert_eq!(shadow, Theme::dark().shadow.floating, "not the capsule one");
+        let surface = Rect::whole(l.size);
+        let layer = shadow.layer(&[caster], surface).expect("on the surface");
+        assert!(layer.w < surface.w && layer.h < surface.h, "{layer:?}");
+        let reach = 3.0 * shadow.sigma() + 32.0;
+        assert!(layer.x >= caster.rect.x - reach, "{layer:?}");
+        assert!(
+            layer.y + layer.h <= caster.rect.y + caster.rect.h + shadow.offset_y + reach,
+            "{layer:?}"
+        );
     }
 
     fn rect_of(l: &Launcher, key: celestina_ui::Key) -> Rect {

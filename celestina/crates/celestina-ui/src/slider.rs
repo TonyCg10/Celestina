@@ -32,7 +32,7 @@ use celestina_paint::{Painter, Rect, Role, Theme};
 use celestina_wayland::Modifiers;
 
 use crate::{
-    highlight::{box_fill, FOCUS_INSET, FOCUS_WIDTH},
+    highlight::{box_fill, Plate, FOCUS_INSET, FOCUS_WIDTH},
     input::{
         XKB_KEY_DOWN, XKB_KEY_END, XKB_KEY_HOME, XKB_KEY_LEFT, XKB_KEY_PAGE_DOWN, XKB_KEY_PAGE_UP,
         XKB_KEY_RIGHT, XKB_KEY_UP,
@@ -199,6 +199,9 @@ impl SliderMetrics {
 pub(crate) struct SliderPaint {
     pub slider: Slider,
     pub rect: Rect,
+    /// The view's [`crate::View::plate`]: a slider is a control unless its
+    /// view says otherwise.
+    pub plate: Plate,
     pub hovered: bool,
     pub pressed: bool,
 }
@@ -208,6 +211,7 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
     let SliderPaint {
         slider,
         rect,
+        plate,
         hovered,
         pressed,
     } = *p;
@@ -218,8 +222,14 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
     let (x0, x1) = m.travel(rect);
     let cy = rect.y + rect.h / 2.0;
     let half = m.track / 2.0;
-    let track_role = box_fill(Some(Role::ControlFill), slider.enabled, hovered, pressed)
-        .unwrap_or(Role::ControlFill);
+    let track_role = box_fill(
+        Some(Role::ControlFill),
+        plate,
+        slider.enabled,
+        hovered,
+        pressed,
+    )
+    .unwrap_or(Role::ControlFill);
     let track = Rect {
         x: x0 - half,
         y: cy - half,

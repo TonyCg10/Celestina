@@ -92,6 +92,7 @@ impl Tree {
             still,
             ring_outset,
             at_once,
+            plate,
             children,
             ..
         } = view;
@@ -132,6 +133,7 @@ impl Tree {
         slot.still = still;
         slot.ring_outset = ring_outset;
         slot.at_once = at_once;
+        slot.plate = plate;
         slot.opacity
             .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
         slot.rotation.animate_to(rotation, slow, turn, now, spatial);
@@ -236,6 +238,7 @@ impl Tree {
             still,
             ring_outset,
             at_once,
+            plate,
             children,
         } = view;
         let field = matches!(kind, ViewKind::Field { .. }).then(Field::new);
@@ -263,6 +266,7 @@ impl Tree {
             still,
             ring_outset,
             at_once,
+            plate,
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
             leaving: false,

@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use celestina_paint::{IconKey, PixmapId, Rect, Role, TextStyle, Theme, Weight};
 use celestina_shell::workspace_map::Map;
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::AlignItems;
 
 use super::state::{Mode, OverviewState, ShortcutLine, WorkspaceView};
@@ -421,6 +421,7 @@ fn workspace(
         .gap(theme.spacing.sm)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .child(view::text(
             Key::indexed("overview-ws-label", ws.id),
             &ws.label,

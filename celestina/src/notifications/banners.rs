@@ -10,10 +10,10 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{
-    silhouette_slices, IconKey, Painter, Rect, Role, Theme, Weight, LINE_HEIGHT,
+    silhouette_slices, Caster, IconKey, Painter, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT,
 };
 use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
-use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View, ViewKind, BTN_LEFT};
+use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View, ViewKind, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId,
 };
@@ -535,6 +535,7 @@ fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32) -> View {
         .padding_xy(shape.pad.0, shape.pad.1)
         .gap(theme.spacing.md)
         .interactive()
+        .plate(Plate::Row)
         .child(icon)
         .child(content)
 }
@@ -1073,6 +1074,12 @@ impl NoticePainter {
 
     fn paint(&mut self, painter: &mut Painter, look: &NoticeLook, now: Instant) {
         let island_anchor = self.island_anchor();
+        let (shadow, casters) = shadow_plan(&self.theme, look);
+        if painter.shadow(&shadow, &casters, Rect::whole(self.size)) {
+            for c in &casters {
+                painter.erase_rounded(c.rect, c.radius);
+            }
+        }
         let Self {
             cards,
             clock,
@@ -1131,6 +1138,31 @@ impl NoticePainter {
         }
         painter.pop_clip();
     }
+}
+
+/// The shadow under `look`'s glass (IDN-4) and what casts it: the Island
+/// and every sheet with glass, each at its glass's opacity. A notice is a
+/// small floating surface stacked under the Island, so it casts the
+/// capsule's shadow, not the floating card's. The glass of every caster is
+/// all the glass the surface paints, so erasing the casters is enough.
+fn shadow_plan(theme: &Theme, look: &NoticeLook) -> (Shadow, Vec<Caster>) {
+    let (rect, radius) = look.island;
+    let mut casters = vec![Caster {
+        rect,
+        radius,
+        weight: 1.0,
+    }];
+    casters.extend(
+        look.sheets
+            .iter()
+            .filter(|s| s.glass > 0.0)
+            .map(|s| Caster {
+                rect: s.rect,
+                radius: s.radius,
+                weight: s.glass,
+            }),
+    );
+    (theme.shadow.capsule, casters)
 }
 
 /// `draw` at `opacity`, through a blur of `blur` px when that is above a
@@ -1273,6 +1305,40 @@ mod tests {
             "over the panel's zone, not under it"
         );
         assert_eq!(spec.keyboard, KeyboardInteractivity::None);
+    }
+
+    #[test]
+    fn the_notice_and_its_glassy_sheets_cast_the_capsule_shadow() {
+        let t0 = Instant::now();
+        let mut p = painter(false);
+        let snap = snapshot(&machine_with(3));
+        p.set_toasts(&snap.toasts, t0);
+        let theme = Theme::dark();
+        let look = p.model.look(ms(t0, 2000));
+        let (shadow, casters) = shadow_plan(&theme, &look);
+        assert_eq!(shadow, theme.shadow.capsule, "not the floating one");
+        let mut want = vec![Caster {
+            rect: look.island.0,
+            radius: look.island.1,
+            weight: 1.0,
+        }];
+        want.extend(look.sheets.iter().map(|s| Caster {
+            rect: s.rect,
+            radius: s.radius,
+            weight: s.glass,
+        }));
+        assert_eq!(look.sheets.len(), 2);
+        assert_eq!(casters, want);
+        // The layer holds the notice and its sheets, not the whole surface.
+        let surface = Rect::whole(p.size);
+        let layer = shadow.layer(&casters, surface).expect("it casts");
+        assert!(layer.w < surface.w / 2.0, "{layer:?}");
+        // A sheet without glass casts nothing.
+        let mut bare = look.clone();
+        for s in &mut bare.sheets {
+            s.glass = 0.0;
+        }
+        assert_eq!(shadow_plan(&theme, &bare).1.len(), 1);
     }
 
     #[test]
@@ -1555,6 +1621,19 @@ mod tests {
         );
         let got = click_at(&mut p, at, celestina_ui::BTN_LEFT, now);
         assert!(got.contains(&BannerAction::Send(NotificationsCommand::Close(1))));
+    }
+
+    #[test]
+    fn a_hovered_notice_takes_the_row_wash_and_no_hairline() {
+        let (mut p, _, now, at) = showing(2);
+        let motion = InputEvent::PointerMotion { x: at.0, y: at.1 };
+        p.pointer(&motion, now);
+        let Some(card) = p.cards.node_by_key(banner_key(2)) else {
+            panic!("no card");
+        };
+        assert_eq!(p.cards.highlight().hovered, Some(card));
+        assert_eq!(p.cards.box_roles(card), (Some(Role::RowHover), None));
+        assert_eq!(p.cards.box_hairline(card), None);
     }
 
     #[test]

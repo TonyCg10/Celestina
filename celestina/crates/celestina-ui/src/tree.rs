@@ -18,7 +18,7 @@ use crate::{
     anim::{Animated, Reduced},
     curve::{Easing, Motion},
     field::{Field, FieldId},
-    highlight::Highlight,
+    highlight::{Highlight, Plate},
     key::Key,
     slider::{Slider, SliderMetrics},
     view::ViewKind,
@@ -29,9 +29,10 @@ pub type NodeId = usize;
 
 /// A rounded plate painted inside a box, under its children
 /// ([`Tree::set_plate`]): the grey pill behind the open piece of a bar
-/// capsule.
+/// capsule. Not to be confused with [`crate::Plate`], the kind of plate a
+/// box lifts to under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Plate {
+pub struct HeldPlate {
     /// Where it is drawn, in painted surface coordinates; no slide is added.
     pub rect: Rect,
     pub radius: f32,
@@ -97,6 +98,8 @@ pub(crate) struct Slot {
     pub ring_outset: f32,
     /// The view's [`crate::View::at_once`]: no fade in or out of its own.
     pub at_once: bool,
+    /// The view's [`crate::View::plate`].
+    pub plate: Plate,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.
@@ -201,7 +204,7 @@ pub struct Tree {
     /// Boxes whose Haze is painted by someone else ([`Tree::set_glassless`]).
     pub(crate) glassless: Vec<Key>,
     /// Plates painted inside boxes ([`Tree::set_plate`]).
-    pub(crate) plates: Vec<(Key, Plate)>,
+    pub(crate) plates: Vec<(Key, HeldPlate)>,
     /// Nodes held open ([`Tree::set_held`]).
     pub(crate) helds: Vec<(Key, Held)>,
     /// The slide the next layout starts, when it is not the usual one.
@@ -312,7 +315,7 @@ impl Tree {
     /// A plate is painted inside the box keyed `key`: after its own fill and
     /// haze and after its clip is pushed, before its children, at `plate.rect`
     /// as given. `None` takes it away.
-    pub fn set_plate(&mut self, key: Key, plate: Option<Plate>) {
+    pub fn set_plate(&mut self, key: Key, plate: Option<HeldPlate>) {
         self.plates.retain(|(k, _)| *k != key);
         if let Some(plate) = plate {
             self.plates.push((key, plate));
@@ -321,7 +324,7 @@ impl Tree {
 
     /// The plate set for the box `key`, if one is.
     #[must_use]
-    pub fn plate_of(&self, key: Key) -> Option<Plate> {
+    pub fn plate_of(&self, key: Key) -> Option<HeldPlate> {
         self.plates.iter().find(|(k, _)| *k == key).map(|(_, p)| *p)
     }
 

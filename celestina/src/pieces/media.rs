@@ -6,7 +6,7 @@
 
 use celestina_paint::{PixmapId, Role, Weight};
 use celestina_shell::media::now_playing_line;
-use celestina_ui::{view, Key, View, WaveShape};
+use celestina_ui::{view, Key, Plate, View, WaveShape};
 use taffy::{JustifyContent, LengthPercentage};
 
 use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
@@ -187,6 +187,7 @@ impl Piece for Media {
             .gap(OPEN_GAP)
             .radius(OPEN_H / 2.0)
             .interactive()
+            .plate(Plate::Piece)
             .focusable()
             .child(art(now.cover))
             .child(title);
@@ -197,6 +198,7 @@ impl Piece for Media {
             .absolute(BUTTON_X, BUTTON_Y)
             .radius(BUTTON / 2.0)
             .interactive()
+            .plate(Plate::Piece)
             .focusable()
             .child(
                 view::icon(

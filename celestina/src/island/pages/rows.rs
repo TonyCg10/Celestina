@@ -8,7 +8,7 @@
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{Action, Failure, Refusal};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::NOTE_MAX_W;
@@ -401,7 +401,7 @@ fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
         .child(texts)
         .children(trailing);
     if live {
-        row = row.interactive().focusable();
+        row = row.interactive().plate(Plate::Row).focusable();
     }
     row
 }

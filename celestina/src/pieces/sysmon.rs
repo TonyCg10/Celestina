@@ -6,7 +6,7 @@
 
 use celestina_paint::Role;
 use celestina_shell::glance::Load;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{
     conn_glyph::ICON, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId,
@@ -105,6 +105,7 @@ impl Piece for Sysmon {
                 .padding(HIT_PAD)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .child(groups),
         )

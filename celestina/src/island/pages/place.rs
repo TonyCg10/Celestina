@@ -13,7 +13,7 @@ use celestina_shell::{
     places::{clean_query, Place, MAX_PLACES},
     settings::Location,
 };
-use celestina_ui::{view, FieldId, Key, View};
+use celestina_ui::{view, FieldId, Key, Plate, View};
 
 use super::PageCx;
 use crate::{
@@ -357,6 +357,7 @@ fn row(cx: &PageCx<'_>, index: usize, place: &Place, selected: bool) -> View {
         .padding_xy(theme.spacing.md, 0.0)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(view::text(
             Key::indexed("place-row-name", index as u64),

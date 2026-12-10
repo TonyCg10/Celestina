@@ -3548,3 +3548,24 @@ None has been run and none is closed by an agent.
 
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
+
+## VAL-CEL-D-044 — The shell's material: levels, hairlines and shadows
+
+- **Status:** pending
+- **Related implementation:** CEL-D-044 (bar pieces and rows take their own
+  hover and press fills; a 1 px hairline by level on glass, cards and
+  controls; no grain; shadows under the capsules, the notices and the
+  launcher)
+- **Requires:** the landing of `IDN-2` and CEL-D-044, and a restart of the
+  shell
+- **Procedure:** (1) over the current wallpaper and the whitest one, look at
+  the bar at rest, the Island open, a notice and the launcher. (2) Hover and
+  press a bar piece, a menu row and a button. (3) Open a capsule's sheet and
+  look at the capsule while it is joined to it
+- **Pass condition:** (1) every capsule, menu and card shows a thin edge
+  inside its shape and no grain; the capsules, notices and launcher cast a
+  soft shadow below, and nothing inside the glass darkens. (2) A piece and a
+  row read stronger pressed than hovered; a button reads below rest when
+  pressed. (3) Known gap: the joined glass shows no edge
+- **Result:** pending
+- **Evidence:** [CEL-D-044](docs/evidence/2026-12-10-cel-d-044-shell-material.md)

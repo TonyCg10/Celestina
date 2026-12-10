@@ -36,7 +36,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use celestina_paint::{slices_of_path, Painter, PixmapId, Rect, TextStyle, Theme};
+use celestina_paint::{slices_of_path, Caster, Painter, PixmapId, Rect, TextStyle, Theme};
 use celestina_shell::{
     connectivity::Action, glance::Today, notifications::Notification, phone::PhoneState,
     settings::BarLayout,
@@ -83,6 +83,7 @@ use pages::{
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
     HistoryRow, NameOwner, PageCx,
 };
+use sheets::GlassPath;
 use state::{IslandState, BASE_SURFACE_H, SILHOUETTE_STEP, STRIP_W};
 pub use step_state::CarriedJoin;
 use step_state::StepState;
@@ -1796,16 +1797,61 @@ impl Island {
         shapes
     }
 
-    /// The glass of the menu windows and of the capsules they hang from,
-    /// each path under its opacity; then the bar's capsules (without the
-    /// glass those paths hold), the Haze at the Island's rect, the capsule
-    /// and the page, each under its opacity and clipped to that rect; last
-    /// the windows' bodies.
+    /// What casts the capsule shadow on this surface at `now` (IDN-4): each
+    /// bar capsule at its glass's opacity, and the Island's rect while it is
+    /// a capsule, fading as it grows into a page (a page casts none). A
+    /// window or a drop never casts; its glass only hides the shadow.
+    fn shadow_casters(&self, now: Instant) -> Vec<Caster> {
+        let radius = self.theme.radius_lg;
+        let mut out: Vec<Caster> = self.bar.as_ref().map_or_else(Vec::new, |bar| {
+            bar.painted_capsules(now)
+                .into_iter()
+                .map(|(rect, weight)| Caster {
+                    rect,
+                    radius,
+                    weight,
+                })
+                .collect()
+        });
+        if self.paints_capsule(now) {
+            out.push(Caster {
+                rect: self.state.rect(now, self.size.0),
+                radius,
+                weight: 1.0 - self.state.progress(now).clamp(0.0, 1.0),
+            });
+        }
+        out
+    }
+
+    /// The capsule shadow of [`Island::shadow_casters`], then erased under
+    /// every glass this frame paints (the capsules, the Island's rect and
+    /// the `glass` paths with the windows and drops), so it lies outside all
+    /// of it and darkens none.
+    fn paint_shadow(&self, painter: &mut Painter, now: Instant, glass: &[GlassPath]) {
+        let casters = self.shadow_casters(now);
+        if !painter.shadow(&self.theme.shadow.capsule, &casters, Rect::whole(self.size)) {
+            return;
+        }
+        for (rect, radius) in self.shapes(now) {
+            painter.erase_rounded(rect, radius);
+        }
+        for g in glass {
+            painter.erase_path(&g.path);
+        }
+    }
+
+    /// The capsule shadow ([`Island::paint_shadow`]); the glass of the menu
+    /// windows and of the capsules they hang from, each path under its
+    /// opacity; then the bar's capsules (without the glass those paths
+    /// hold), the Haze at the Island's rect, the capsule and the page, each
+    /// under its opacity and clipped to that rect; last the windows' bodies.
     fn paint(&mut self, painter: &mut Painter, now: Instant, blur_available: bool) {
         let rect = self.state.rect(now, self.size.0);
         let radius = self.theme.radius_lg;
         painter.begin(self.size, self.dpr, blur_available);
-        for glass in self.prepare_glass(now) {
+        let glass = self.prepare_glass(now);
+        self.paint_shadow(painter, now, &glass);
+        for glass in glass {
             painter.push_state();
             painter.opacity(glass.opacity);
             painter.haze_path(&glass.path);
@@ -7455,6 +7501,7 @@ mod tests {
     mod open_piece;
     mod page_sheets;
     mod session_updates;
+    mod shadow;
     mod storage_sheet;
     mod tray_menu;
     mod tray_overflow;

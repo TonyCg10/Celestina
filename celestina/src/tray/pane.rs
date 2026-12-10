@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{
-    fit_middle, view, Interaction, Key, Motion, Scroll, Tree, UiEvent, View, ONE_UI,
+    fit_middle, view, Interaction, Key, Motion, Plate, Scroll, Tree, UiEvent, View, ONE_UI,
 };
 use celestina_wayland::{InputEvent, Modifiers};
 
@@ -175,6 +175,7 @@ fn back_row(theme: &Theme, label: &str) -> View {
             .grow(),
         )
         .interactive()
+        .plate(Plate::Row)
         .focusable()
 }
 

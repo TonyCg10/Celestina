@@ -13,7 +13,7 @@ use std::{
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::storage::{DriveId, EjectError, Kind, StorageState};
-use celestina_ui::{fit_end, view, Interaction, Key, Tree, UiEvent, View, AMBIENT_FRAME};
+use celestina_ui::{fit_end, view, Interaction, Key, Plate, Tree, UiEvent, View, AMBIENT_FRAME};
 use celestina_wayland::InputEvent;
 use taffy::{Dimension, JustifyContent, LengthPercentage};
 
@@ -399,7 +399,7 @@ fn device_row(theme: &Theme, n: usize, row: &Row, cuts: &Cuts, angle: f32) -> Vi
         .child(eject);
     // A drive on its way out opens nothing: its mount is going.
     if !row.ejecting {
-        device = device.interactive().focusable();
+        device = device.interactive().plate(Plate::Row).focusable();
     }
     device
 }
@@ -459,6 +459,7 @@ fn open_row(theme: &Theme) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(glyph_box(
             Key::named("storage-open-glyph"),

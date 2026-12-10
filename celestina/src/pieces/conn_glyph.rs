@@ -3,7 +3,7 @@
 //! notification bell is, and the accessible name their states give it.
 
 use celestina_paint::{Role, Theme};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use crate::island::view::centred;
 
@@ -24,6 +24,7 @@ pub fn tap(theme: &Theme, key: Key, children: impl IntoIterator<Item = View>) ->
         .gap(theme.spacing.xs)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Piece)
         .focusable()
         .children(children)
 }

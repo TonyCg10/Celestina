@@ -6,7 +6,7 @@
 //! (`("dot", workspace id)`).
 
 use celestina_paint::Role;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{
     Axis, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
@@ -131,6 +131,7 @@ impl Piece for Workspaces {
                 .padding(PIECE_PAD)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .children(rows.iter().map(dot)),
         )

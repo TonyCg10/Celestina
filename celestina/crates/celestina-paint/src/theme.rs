@@ -2,14 +2,17 @@
 //! role plus the shape, density, type and motion scalars.
 //!
 //! The theme is built from `celestina_tokens::DARK` and the crate's scalar
-//! modules (`radius`, `spacing`, `type_scale`, `motion`, `haze`, `control`,
-//! `opacity`), which are generated from `celestina-style/tokens.toml`; no
+//! modules (`radius`, `spacing`, `type_scale`, `motion`, `control`,
+//! `opacity`, `shadow`), which are generated from `celestina-style/tokens.toml`; no
 //! value lives here.
 #![forbid(unsafe_code)]
 
-use celestina_tokens::{control, haze, motion, opacity, radius, spacing, type_scale, Rgba, Scheme};
+use celestina_tokens::{
+    control, motion, opacity, radius, shadow, spacing, type_scale, Rgba, Scheme,
+};
 
 use crate::color::Color;
+use crate::shadow::Shadow;
 
 /// A semantic colour role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,11 +78,33 @@ pub enum Role {
     MediaArtworkEnd,
     /// The warning tone (the scheme's `warning`).
     Warning,
+    /// A bar piece under the pointer (the scheme's `piece_hover`).
+    PieceHover,
+    /// A bar piece pressed or held open on its sheet (the scheme's
+    /// `piece_pressed`): stronger than its hover.
+    PiecePressed,
+    /// A list or menu row under the pointer, or the row a selection rests on
+    /// (the scheme's `content_hover`).
+    RowHover,
+    /// A list or menu row pressed (the scheme's `pressed_wash`): stronger
+    /// than its hover.
+    RowPressed,
+    /// A card's hairline, level 1 (the scheme's `hairline_card`).
+    HairlineCard,
+    /// A control's hairline at rest, level 2 (the scheme's
+    /// `hairline_control`).
+    HairlineControl,
+    /// A control's hairline under the pointer (the scheme's
+    /// `hairline_control_hover`).
+    HairlineControlHover,
+    /// A floating surface's hairline, level 3 (the scheme's
+    /// `hairline_floating`).
+    HairlineFloating,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 33] = [
+    pub const ALL: [Role; 41] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -113,6 +138,14 @@ impl Role {
         Role::MediaArtworkMid,
         Role::MediaArtworkEnd,
         Role::Warning,
+        Role::PieceHover,
+        Role::PiecePressed,
+        Role::RowHover,
+        Role::RowPressed,
+        Role::HairlineCard,
+        Role::HairlineControl,
+        Role::HairlineControlHover,
+        Role::HairlineFloating,
     ];
 }
 
@@ -172,6 +205,15 @@ pub struct MotionMs {
     pub ceiling: u32,
 }
 
+/// The shadows glass casts, by surface (direction §5.1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadows {
+    /// Under a bar capsule, and under a notice banner.
+    pub capsule: Shadow,
+    /// Under a floating card (the launcher).
+    pub floating: Shadow,
+}
+
 /// Colours per role and the shape, density, type and motion scalars.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -224,10 +266,24 @@ pub struct Theme {
     pub media_artwork_end: Color,
     /// The warning tone.
     pub warning: Color,
+    /// A bar piece under the pointer.
+    pub piece_hover: Color,
+    /// A bar piece pressed or held open.
+    pub piece_pressed: Color,
+    /// A row under the pointer.
+    pub row_hover: Color,
+    /// A row pressed.
+    pub row_pressed: Color,
+    /// A card's hairline.
+    pub hairline_card: Color,
+    /// A control's hairline at rest.
+    pub hairline_control: Color,
+    /// A control's hairline under the pointer.
+    pub hairline_control_hover: Color,
+    /// A floating surface's hairline.
+    pub hairline_floating: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
-    /// Haze's grain alpha, drawn under the tint.
-    pub grain_alpha: f32,
     pub radius_lg: f32,
     pub radius_md: f32,
     pub radius_sm: f32,
@@ -255,6 +311,7 @@ pub struct Theme {
     /// The alpha of a control's content while it is held open, as the open
     /// piece in the bar.
     pub muted_content_opacity: f32,
+    pub shadow: Shadows,
     /// The type ladder at text scale 1, so `scaled` never compounds.
     type_base: TypeScale,
 }
@@ -283,8 +340,11 @@ impl From<&Scheme> for Theme {
             canvas: color_of(scheme.canvas),
             card: color_of(scheme.card),
             text_hi: color_of(scheme.text),
-            text_lo: color_of(scheme.text_muted),
-            text_faint: color_of(scheme.text_faint),
+            // The shell is all floating surface (level 3): its quiet text is
+            // the floating tone, which today equals `text_muted` and
+            // `text_faint`; a card inside a floating menu uses it too.
+            text_lo: color_of(scheme.text_muted_floating),
+            text_faint: color_of(scheme.text_muted_floating),
             accent: color_of(scheme.accent),
             accent_ink: color_of(scheme.accent_ink),
             divider: color_of(scheme.divider),
@@ -315,8 +375,15 @@ impl From<&Scheme> for Theme {
             media_artwork_mid: color_of(scheme.media_artwork_mid),
             media_artwork_end: color_of(scheme.media_artwork_end),
             warning: color_of(scheme.warning),
+            piece_hover: color_of(scheme.piece_hover),
+            piece_pressed: color_of(scheme.piece_pressed),
+            row_hover: color_of(scheme.content_hover),
+            row_pressed: color_of(scheme.pressed_wash),
+            hairline_card: color_of(scheme.hairline_card),
+            hairline_control: color_of(scheme.hairline_control),
+            hairline_control_hover: color_of(scheme.hairline_control_hover),
+            hairline_floating: color_of(scheme.hairline_floating),
             scrim: color_of(scheme.scrim),
-            grain_alpha: haze::GRAIN,
             radius_lg: radius::LG,
             radius_md: radius::MD,
             radius_sm: radius::SM,
@@ -348,6 +415,18 @@ impl From<&Scheme> for Theme {
             slider_handle_size: control::SLIDER_HANDLE_SIZE,
             disabled_opacity: opacity::DISABLED,
             muted_content_opacity: opacity::MUTED_CONTENT,
+            shadow: Shadows {
+                capsule: Shadow {
+                    offset_y: shadow::CAPSULE_OFFSET_Y,
+                    blur: shadow::CAPSULE_BLUR,
+                    color: color_of(shadow::CAPSULE),
+                },
+                floating: Shadow {
+                    offset_y: shadow::FLOATING_OFFSET_Y,
+                    blur: shadow::FLOATING_BLUR,
+                    color: color_of(shadow::FLOATING),
+                },
+            },
             type_base,
         }
     }
@@ -396,6 +475,14 @@ impl Theme {
             Role::MediaArtworkMid => self.media_artwork_mid,
             Role::MediaArtworkEnd => self.media_artwork_end,
             Role::Warning => self.warning,
+            Role::PieceHover => self.piece_hover,
+            Role::PiecePressed => self.piece_pressed,
+            Role::RowHover => self.row_hover,
+            Role::RowPressed => self.row_pressed,
+            Role::HairlineCard => self.hairline_card,
+            Role::HairlineControl => self.hairline_control,
+            Role::HairlineControlHover => self.hairline_control_hover,
+            Role::HairlineFloating => self.hairline_floating,
         }
     }
 
@@ -427,6 +514,19 @@ mod tests {
     }
 
     #[test]
+    fn the_shadows_are_the_directions() {
+        let s = Theme::dark().shadow;
+        let black = |c: Color, alpha: f32| {
+            assert_eq!((c.0, c.1, c.2), (0, 0, 0));
+            assert!((c.3 - alpha).abs() < 0.5 / 255.0, "{} vs {alpha}", c.3);
+        };
+        assert_eq!((s.capsule.offset_y, s.capsule.blur), (10.0, 28.0));
+        black(s.capsule.color, 0.30);
+        assert_eq!((s.floating.offset_y, s.floating.blur), (24.0, 60.0));
+        black(s.floating.color, 0.45);
+    }
+
+    #[test]
     fn the_overshoot_is_the_tokens() {
         assert_eq!(Theme::dark().overshoot, 1.15);
     }
@@ -440,16 +540,12 @@ mod tests {
         assert_eq!(t.color(Role::Card), card);
         // Level 3: graphite lifted at 0.80, over the blur.
         assert_eq!(t.glass_tint, hex("#1c1e25").with_alpha(0.80));
-        assert_eq!(
-            t.color(Role::GlassTint),
-            hex("#1c1e25").with_alpha(0.80)
-        );
+        assert_eq!(t.color(Role::GlassTint), hex("#1c1e25").with_alpha(0.80));
         assert_eq!(
             t.color(Role::GlassFallback),
             hex("#101115"),
             "opaque canvas"
         );
-        assert_eq!(t.grain_alpha, 0.0, "no visible grain");
         assert_eq!(t.color(Role::Accent), hex("#3e91ff"));
         assert_eq!(t.color(Role::Canvas), hex("#101115"));
         assert_eq!(t.color(Role::AccentInk), hex("#050608"));
@@ -484,7 +580,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 33);
+        assert_eq!(Role::ALL.len(), 41);
     }
 
     #[test]
@@ -494,7 +590,6 @@ mod tests {
         assert_eq!(t.color(Role::Accent), hex("#3e91ff"));
         assert_eq!(t.color(Role::Card), Color(255, 255, 255, 17.0 / 255.0));
         assert_eq!(t.glass_tint, hex("#1c1e25").with_alpha(0.80));
-        assert_eq!(t.grain_alpha, 0.0);
         assert_eq!(
             (t.motion.fast, t.motion.normal, t.motion.slow, t.motion.exit),
             (100, 200, 350, 150)
@@ -511,8 +606,9 @@ mod tests {
                 Role::Canvas => DARK.canvas,
                 Role::Card => DARK.card,
                 Role::TextHi => DARK.text,
-                Role::TextLo => DARK.text_muted,
-                Role::TextFaint => DARK.text_faint,
+                // The shell is level 3: its quiet text is the floating tone.
+                Role::TextLo => DARK.text_muted_floating,
+                Role::TextFaint => DARK.text_muted_floating,
                 Role::Accent => DARK.accent,
                 Role::AccentInk => DARK.accent_ink,
                 Role::Divider => DARK.divider,
@@ -542,6 +638,14 @@ mod tests {
                 Role::MediaArtworkMid => DARK.media_artwork_mid,
                 Role::MediaArtworkEnd => DARK.media_artwork_end,
                 Role::Warning => DARK.warning,
+                Role::PieceHover => DARK.piece_hover,
+                Role::PiecePressed => DARK.piece_pressed,
+                Role::RowHover => DARK.content_hover,
+                Role::RowPressed => DARK.pressed_wash,
+                Role::HairlineCard => DARK.hairline_card,
+                Role::HairlineControl => DARK.hairline_control,
+                Role::HairlineControlHover => DARK.hairline_control_hover,
+                Role::HairlineFloating => DARK.hairline_floating,
             };
             assert_eq!(
                 t.color(role),
@@ -617,7 +721,35 @@ mod tests {
         let t = Theme::dark();
         assert_eq!(t.color(Role::Warning), hex("#f7b27f"));
         assert_eq!(t.warning, t.color(Role::Warning));
-        assert_eq!(Role::ALL.last(), Some(&Role::Warning));
+        let warning = Role::ALL.iter().position(|r| *r == Role::Warning);
+        assert_eq!(warning, Some(32), "the material roles follow it");
+    }
+
+    #[test]
+    fn the_material_roles_are_appended_after_warning_and_are_the_tokens() {
+        let t = Theme::dark();
+        let white = |alpha: u8| Color(0xff, 0xff, 0xff, f32::from(alpha) / 255.0);
+        // Pieces keep today's 10 % and 22 %; a press reads stronger than a
+        // hover on pieces and rows alike.
+        assert_eq!(t.color(Role::PieceHover), white(0x1a));
+        assert_eq!(t.color(Role::PiecePressed), white(0x38));
+        assert_eq!(t.color(Role::RowHover), white(0x11));
+        assert_eq!(t.color(Role::RowPressed), white(0x1a));
+        let material = [
+            Role::PieceHover,
+            Role::PiecePressed,
+            Role::RowHover,
+            Role::RowPressed,
+            Role::HairlineCard,
+            Role::HairlineControl,
+            Role::HairlineControlHover,
+            Role::HairlineFloating,
+        ];
+        assert_eq!(Role::ALL[33..], material);
+        assert_eq!(Role::ALL.last(), Some(&Role::HairlineFloating));
+        // The shell's quiet text is the floating tone.
+        assert_eq!(t.color(Role::TextLo), t.color(Role::TextFaint));
+        assert_eq!(t.color(Role::TextLo), hex("#bfc5ce"));
     }
 
     #[test]
@@ -670,7 +802,7 @@ mod tests {
         // The warning role was appended after the media roles.
         let mut expected: Vec<Role> = media.map(|(role, ..)| role).to_vec();
         expected.push(Role::Warning);
-        assert_eq!(after, expected);
+        assert_eq!(after[..expected.len()], expected);
     }
 
     #[test]
@@ -680,7 +812,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 33);
+        assert_eq!(Role::ALL.len(), 41);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

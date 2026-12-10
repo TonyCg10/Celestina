@@ -20,7 +20,10 @@ use celestina_paint::{Color, Painter, Rect, Role, Theme};
 
 use crate::{
     ambient::{paint_marquee, paint_waves},
-    highlight::{box_fill, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH},
+    highlight::{
+        box_fill, box_hairline, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH,
+        HAIRLINE_WIDTH,
+    },
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
     view::{ShadeAxis, ViewKind},
@@ -94,9 +97,22 @@ impl Tree {
             !quiet && h.pressed == Some(id),
         );
         (
-            box_fill(*fill, slot.interactive, hovered, pressed),
-            box_wash(*fill, slot.interactive, hovered, pressed),
+            box_fill(*fill, slot.plate, slot.interactive, hovered, pressed),
+            box_wash(*fill, slot.plate, slot.interactive, hovered, pressed),
         )
+    }
+
+    /// The hairline the walk strokes inside the box `id` now
+    /// ([`box_hairline`]): its level's, from the fill [`Tree::box_roles`]
+    /// shows. `None` for a stale id or a node that is not a box.
+    #[must_use]
+    pub fn box_hairline(&self, id: NodeId) -> Option<Role> {
+        let slot = self.slot(id)?;
+        let ViewKind::Box { stroke, .. } = &slot.kind else {
+            return None;
+        };
+        let (shown, _) = self.box_roles(id);
+        box_hairline(shown, slot.plate, slot.interactive, stroke.is_some())
     }
 
     /// Whether the walk paints a Haze for the box `id`: it has one and
@@ -309,6 +325,9 @@ impl Tree {
                 if let Some(role) = stroke {
                     let (edge, radius) = stroke_edge(rect, *radius, *stroke_width);
                     painter.stroke_rounded(edge, radius, *stroke_width, theme.color(*role));
+                } else if let Some(role) = self.box_hairline(id) {
+                    let (edge, radius) = stroke_edge(rect, *radius, HAIRLINE_WIDTH);
+                    painter.stroke_rounded(edge, radius, HAIRLINE_WIDTH, theme.color(role));
                 }
             }
             ViewKind::Text { style, .. } => {
@@ -344,6 +363,7 @@ impl Tree {
                 let p = SliderPaint {
                     slider: *s,
                     rect,
+                    plate: slot.plate,
                     hovered: h.hovered == Some(id),
                     pressed: h.pressed == Some(id),
                 };
@@ -786,7 +806,7 @@ mod tests {
     fn a_plate_is_kept_per_key_until_cleared() {
         let (mut tree, _, rows) = crate::testing::card_with_rows();
         let _ = rows;
-        let plate = crate::Plate {
+        let plate = crate::HeldPlate {
             rect: R,
             radius: 12.0,
             role: Role::ControlHover,
@@ -797,7 +817,7 @@ mod tests {
         tree.set_plate(a, Some(plate));
         tree.set_plate(
             b,
-            Some(crate::Plate {
+            Some(crate::HeldPlate {
                 alpha: 1.0,
                 ..plate
             }),
@@ -806,7 +826,7 @@ mod tests {
         // Setting again replaces; clearing one leaves the other.
         tree.set_plate(
             a,
-            Some(crate::Plate {
+            Some(crate::HeldPlate {
                 alpha: 0.25,
                 ..plate
             }),
@@ -883,6 +903,69 @@ mod tests {
             }),
         );
         assert_eq!(tree.box_roles(go), (Some(Role::Accent), None));
+    }
+
+    #[test]
+    fn a_box_lifts_to_the_roles_of_the_plate_its_view_names() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        let key = Key::named("piece");
+        let view = |plate| {
+            crate::view::row(key)
+                .size(60.0, 30.0)
+                .interactive()
+                .plate(plate)
+        };
+        tree.apply(view(crate::Plate::Piece), t0);
+        tree.layout_measured(crate::testing::AVAILABLE, crate::testing::fake_measure);
+        let piece = crate::testing::id(&tree, key);
+        tree.highlight.hovered = Some(piece);
+        assert_eq!(tree.box_roles(piece), (Some(Role::PieceHover), None));
+        tree.highlight.pressed = Some(piece);
+        assert_eq!(tree.box_roles(piece), (Some(Role::PiecePressed), None));
+        // An update carries a new plate to the live node.
+        tree.apply(view(crate::Plate::Row), t0);
+        assert_eq!(tree.box_roles(piece), (Some(Role::RowPressed), None));
+        tree.highlight.pressed = None;
+        assert_eq!(tree.box_roles(piece), (Some(Role::RowHover), None));
+        tree.apply(view(crate::Plate::Control), t0);
+        assert_eq!(tree.box_roles(piece), (Some(Role::ControlHover), None));
+    }
+
+    #[test]
+    fn a_box_strokes_the_hairline_of_the_level_it_is_drawn_at() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        let key = Key::named("button");
+        let view = |plate, stroke: Option<Role>| {
+            let v = crate::view::row(key)
+                .size(60.0, 30.0)
+                .fill(Role::ControlFill)
+                .interactive()
+                .plate(plate);
+            match stroke {
+                Some(role) => v.stroke(role),
+                None => v,
+            }
+        };
+        tree.apply(view(crate::Plate::Control, None), t0);
+        tree.layout_measured(crate::testing::AVAILABLE, crate::testing::fake_measure);
+        let button = crate::testing::id(&tree, key);
+        assert_eq!(tree.box_hairline(button), Some(Role::HairlineControl));
+        tree.highlight.hovered = Some(button);
+        assert_eq!(tree.box_hairline(button), Some(Role::HairlineControlHover));
+        tree.highlight.pressed = Some(button);
+        assert_eq!(tree.box_hairline(button), None, "a press drops it");
+        tree.highlight.pressed = None;
+        // Its own stroke is its only edge.
+        tree.apply(view(crate::Plate::Control, Some(Role::Divider)), t0);
+        assert_eq!(tree.box_hairline(button), None);
+        // A row or a piece never has one.
+        tree.apply(view(crate::Plate::Row, None), t0);
+        assert_eq!(tree.box_hairline(button), None);
+        tree.apply(view(crate::Plate::Piece, None), t0);
+        assert_eq!(tree.box_hairline(button), None);
+        assert_eq!(tree.box_hairline(usize::MAX), None, "a stale id");
     }
 
     #[test]

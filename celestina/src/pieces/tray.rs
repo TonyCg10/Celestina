@@ -9,7 +9,7 @@
 //! left end opens the overflow window that lists them (CEL-I-012).
 
 use celestina_paint::Role;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{
     conn_glyph::LONE_W, notifications::attention_dot, Axis, BarCx, Face, Gesture, PageEntry,
@@ -124,11 +124,12 @@ fn chevron(cx: &BarCx<'_>) -> View {
     // The glyph leaves while the icon comes.
     let glyph = glyph.zoom(zoom).opacity(opacity);
     if peeking {
-        row = row.fill(Role::ControlHover);
+        row = row.fill(Role::PieceHover);
     }
     row.size(LONE_W, CHEVRON_H)
         .radius(cx.theme.radius_md)
         .interactive()
+        .plate(Plate::Piece)
         .focusable()
         .child(glyph)
         .children(peek(cx, peeking))
@@ -238,6 +239,7 @@ impl Piece for Tray {
                     .padding(HIT_PAD)
                     .radius(cx.theme.radius_md)
                     .interactive()
+                    .plate(Plate::Piece)
                     .focusable()
                     .child(icon(index, row));
                 if row.status == Status::Passive {
@@ -765,7 +767,7 @@ mod tests {
         assert!(matches!(
             chevron.kind,
             ViewKind::Box {
-                fill: Some(Role::ControlHover),
+                fill: Some(Role::PieceHover),
                 ..
             }
         ));

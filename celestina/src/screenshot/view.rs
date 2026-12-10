@@ -2,7 +2,7 @@
 //! divider between two, and the size it takes.
 
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{CaptureAction, MENU_W};
 use crate::{
@@ -99,6 +99,7 @@ fn row(theme: &Theme, action: CaptureAction, recording: bool) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_button)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(view::icon(Key::named("capture-icon"), action.icon(recording), ICON).tint(ink))
         .child(

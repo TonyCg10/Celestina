@@ -5,7 +5,7 @@
 //! draws no window, takes no input and talks to no host.
 
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::MenuTree;
@@ -225,7 +225,7 @@ pub(crate) fn entry_row_labelled(
         );
     }
     if entry.enabled {
-        row = row.interactive().focusable();
+        row = row.interactive().plate(Plate::Row).focusable();
     }
     row
 }
@@ -250,6 +250,7 @@ pub(crate) fn shell_row(theme: &Theme, index: usize, entry: ShellEntry) -> View 
             .grow(),
         )
         .interactive()
+        .plate(Plate::Row)
         .focusable()
 }
 

@@ -583,7 +583,7 @@ fn a_right_click_on_a_row_presses_it_and_asks_for_the_menu() {
         t,
     );
     step(&mut island, t + ms(10));
-    assert_eq!(body(&island).row_fill(2), Some(Role::ControlHover));
+    assert_eq!(body(&island).row_fill(2), Some(Role::RowPressed));
     assert_eq!(body(&island).row_fill(0), None);
     // Nothing else changes until the app answers.
     assert_eq!(island.tray_menus_held(), std::slice::from_ref(&item));
@@ -686,7 +686,7 @@ fn the_open_row_is_grey_and_semibold() {
         },
         t + ms(20),
     );
-    assert_eq!(body(&island).row_fill(2), Some(Role::ControlHover));
+    assert_eq!(body(&island).row_fill(2), Some(Role::RowPressed));
     assert_eq!(body(&island).title_weight_of(2), Some(Weight::Semibold));
     assert_eq!(body(&island).title_weight_of(0), Some(Weight::Regular));
 }

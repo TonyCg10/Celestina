@@ -1,65 +1,62 @@
-//! Haze: the material plan (tint over grain, or the opaque fallback when the
-//! compositor cannot blur), the grain texture, and the silhouette slices that
-//! keep the compositor blur and input regions equal to the painted shape.
-//! `silhouette_slices` comes from the spike's `src/paint/haze.rs`.
+//! Haze: the material plan (the glass tint, or the opaque fallback when the
+//! compositor cannot blur, with the floating hairline inside its edge), and
+//! the silhouette slices that keep the compositor blur and input regions
+//! equal to the painted shape. `silhouette_slices` comes from the spike's
+//! `src/paint/haze.rs`.
 #![forbid(unsafe_code)]
-
-use resvg::tiny_skia;
 
 use crate::color::Color;
 use crate::theme::{Role, Theme};
-use crate::RgbaImage;
 use celestina_wayland::Rect;
 
-/// Side of the grain tile in texels; one texel per logical px.
-pub(crate) const GRAIN_SIZE: u32 = 64;
+/// The width of the floating hairline, px (DESIGN.md §5.2: a plain 1 px
+/// stroke inside the shape).
+pub(crate) const HAIRLINE_WIDTH: f32 = 1.0;
 
-/// Haze's noise texture, the PNG the style vendors for `GlassSurface`.
-const GRAIN_PNG: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../celestina-style/icons/haze-noise.png"
-));
-
-/// What a Haze rect paints: with the compositor blur behind it, the grain at
-/// `grain` under the `fill` tint (DESIGN.md §5.3: blur, grain, then tint);
-/// without it, the opaque fallback alone (Review Focus 4).
+/// What a Haze rect paints (DESIGN.md §5.3): the `fill` tint over the
+/// compositor blur, or the opaque fallback without it (Review Focus 4); then,
+/// either way, a 1 px hairline in `edge` inside the shape's edge. There is
+/// no grain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HazePlan {
     pub fill: Color,
-    pub grain: Option<f32>,
+    pub edge: Color,
 }
 
 impl HazePlan {
     /// The plan for a surface whose compositor blur is (or is not) armed.
     pub fn for_(theme: &Theme, blur_available: bool) -> HazePlan {
-        if blur_available {
-            HazePlan {
-                fill: theme.color(Role::GlassTint),
-                grain: Some(theme.grain_alpha),
-            }
+        let fill = if blur_available {
+            Role::GlassTint
         } else {
-            HazePlan {
-                fill: theme.color(Role::GlassFallback),
-                grain: None,
-            }
+            Role::GlassFallback
+        };
+        HazePlan {
+            fill: theme.color(fill),
+            edge: theme.color(Role::HairlineFloating),
         }
     }
 }
 
-/// The grain could not be decoded (the PNG is compiled in, so this only
-/// fails if the style's asset is corrupt).
-#[derive(Debug, thiserror::Error)]
-#[error("cannot decode the Haze grain texture")]
-pub struct GrainError(#[source] Box<dyn std::error::Error + Send + Sync + 'static>);
-
-/// The grain tile as premultiplied RGBA texels.
-pub(crate) fn grain_texels() -> Result<RgbaImage, GrainError> {
-    let pixmap = tiny_skia::Pixmap::decode_png(GRAIN_PNG).map_err(|e| GrainError(Box::new(e)))?;
-    Ok(RgbaImage {
-        width: pixmap.width(),
-        height: pixmap.height(),
-        rgba: pixmap.take(),
-    })
+/// The rect and radius the floating hairline of the rounded rect is stroked
+/// on: inset by half the hairline, so a centred stroke covers the shape's
+/// outermost px and adds none outside it. `None` for a shape with a side of
+/// a hairline or less, or one that is not finite.
+pub(crate) fn hairline_edge(rect: Rect, radius: f32) -> Option<(Rect, f32)> {
+    let finite = [rect.x, rect.y, rect.w, rect.h, radius]
+        .iter()
+        .all(|v| v.is_finite());
+    if !finite || rect.w <= HAIRLINE_WIDTH || rect.h <= HAIRLINE_WIDTH {
+        return None;
+    }
+    let inset = HAIRLINE_WIDTH / 2.0;
+    let edge = Rect {
+        x: rect.x + inset,
+        y: rect.y + inset,
+        w: rect.w - HAIRLINE_WIDTH,
+        h: rect.h - HAIRLINE_WIDTH,
+    };
+    Some((edge, (radius - inset).max(0.0)))
 }
 
 /// Horizontal slices of a rounded rect, each at most `step` tall, that cover
@@ -328,24 +325,14 @@ mod tests {
     }
 
     #[test]
-    fn grain_is_deterministic_noise() {
-        let a = grain_texels().unwrap();
-        assert_eq!(a, grain_texels().unwrap());
-        assert_eq!((a.width, a.height), (GRAIN_SIZE, GRAIN_SIZE));
-        assert_eq!(a.rgba.len(), (GRAIN_SIZE * GRAIN_SIZE * 4) as usize);
-        let distinct: std::collections::HashSet<u8> =
-            a.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
-        assert!(distinct.len() > 150, "{} alpha levels", distinct.len());
-    }
-
-    #[test]
-    fn haze_without_blur_paints_the_opaque_fallback() {
+    fn haze_with_or_without_blur_has_the_floating_hairline() {
         let theme = Theme::dark();
+        let edge = theme.color(Role::HairlineFloating);
         assert_eq!(
             HazePlan::for_(&theme, true),
             HazePlan {
                 fill: theme.color(Role::GlassTint),
-                grain: Some(0.0),
+                edge,
             }
         );
         let fallback = HazePlan::for_(&theme, false);
@@ -353,10 +340,29 @@ mod tests {
             fallback,
             HazePlan {
                 fill: theme.color(Role::GlassFallback),
-                grain: None,
-            }
+                edge,
+            },
+            "the opaque fallback is still level 3"
         );
         assert_eq!(fallback.fill.3, 1.0, "the fallback is opaque");
+    }
+
+    #[test]
+    fn the_floating_hairline_lies_half_a_px_inside_the_shape() {
+        let (edge, radius) =
+            hairline_edge(r(10.0, 20.0, 280.0, 40.0), 20.0).expect("a capsule has an edge");
+        // A 1 px stroke centred here covers the outermost px of the shape.
+        assert_eq!(edge, r(10.5, 20.5, 279.0, 39.0));
+        assert_eq!(radius, 19.5);
+        let (_, square) = hairline_edge(r(0.0, 0.0, 40.0, 40.0), 0.0).expect("a square");
+        assert_eq!(square, 0.0, "the radius never goes below zero");
+    }
+
+    #[test]
+    fn a_shape_too_thin_for_a_hairline_has_none() {
+        assert_eq!(hairline_edge(r(0.0, 0.0, 1.0, 40.0), 0.5), None);
+        assert_eq!(hairline_edge(r(0.0, 0.0, 40.0, 0.5), 0.0), None);
+        assert_eq!(hairline_edge(r(0.0, 0.0, f32::NAN, 40.0), 4.0), None);
     }
 
     #[test]

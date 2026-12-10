@@ -6,7 +6,7 @@
 
 use celestina_paint::{Role, Weight};
 use celestina_shell::phone::PhoneState;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
 use crate::{
@@ -89,6 +89,7 @@ impl Piece for Phone {
                 .gap(cx.theme.spacing.xs)
                 .radius(cx.theme.radius_md)
                 .interactive()
+                .plate(Plate::Piece)
                 .focusable()
                 .child(view::icon(Key::named("phone-icon"), name, GLYPH).tint(role))
                 .children(level),

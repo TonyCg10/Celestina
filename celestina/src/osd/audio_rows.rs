@@ -16,7 +16,7 @@ use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::audio::{
     AudioGraph, AudioLevel, GraphDevice, GraphStream, MAX_GRAPH_DEVICES, MAX_GRAPH_STREAMS,
 };
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::popup::{level_slider, mute_key, slider_h, slider_key, Control, Kind, AUDIO_W, ICON};
 use crate::{
@@ -287,6 +287,7 @@ fn section_header(theme: &Theme, section: Section, label: &str, open: bool) -> V
             ),
         ))
         .interactive()
+        .plate(Plate::Row)
         .focusable()
 }
 
@@ -326,7 +327,7 @@ fn device_row(theme: &Theme, name: &str, id: u32, live: Option<&GraphDevice>) ->
         row = row.fill(Role::ControlFill);
     }
     if present {
-        row.interactive().focusable()
+        row.interactive().plate(Plate::Row).focusable()
     } else {
         row
     }

@@ -5,7 +5,7 @@
 //! changes only when the compositor's event says it did.
 
 use celestina_paint::{IconKey, Role, Theme, Weight};
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_ui::{view, Key, Plate, View, ViewKind};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{PageCx, PageView};
@@ -190,6 +190,7 @@ fn workspace_row(theme: &Theme, row: &Row) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable();
     if row.active {
         v = v.fill(Role::ControlFill);
@@ -244,6 +245,7 @@ fn window_row(theme: &Theme, window: &Window) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable();
     if window.is_focused {
         v = v.fill(Role::ControlFill);

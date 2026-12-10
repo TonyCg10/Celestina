@@ -10,7 +10,7 @@
 //! [`action_for`].
 
 use celestina_paint::{PixmapId, Role, Theme, Weight};
-use celestina_ui::{view, Key, ShadeAxis, View, WaveShape};
+use celestina_ui::{view, Key, Plate, ShadeAxis, View, WaveShape};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -596,6 +596,7 @@ fn chooser(theme: &Theme, state: &MediaState, rows: usize) -> View {
                 .gap(theme.spacing.md)
                 .radius(theme.radius_md)
                 .interactive()
+                .plate(Plate::Row)
                 .focusable();
             if active == Some(p.bus_name.as_str()) {
                 row = row.fill(Role::ControlFill);

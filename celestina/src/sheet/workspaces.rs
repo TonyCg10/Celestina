@@ -3,7 +3,7 @@
 //! [`crate::island::workspaces::rows_for`] and the model's windows.
 
 use celestina_paint::{IconKey, Role, Theme, Weight};
-use celestina_ui::{view, Key, View, ViewKind};
+use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
 use crate::{
@@ -411,6 +411,7 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
         .gap(ROW_INNER_GAP)
         .radius(theme.radius_button)
         .interactive()
+        .plate(Plate::Row)
         .focusable();
     if row.active {
         v = v.fill(Role::AccentSoft).stroke(Role::AccentSoftBorder);

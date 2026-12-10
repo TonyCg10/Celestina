@@ -35,7 +35,9 @@ use std::{
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::audio::AudioGraph;
-use celestina_ui::{fit_middle, slider, view, Interaction, Key, Slider, Tree, UiEvent, View};
+use celestina_ui::{
+    fit_middle, slider, view, Interaction, Key, Plate, Slider, Tree, UiEvent, View,
+};
 use celestina_wayland::InputEvent;
 
 use super::audio_rows::{
@@ -333,7 +335,7 @@ fn mute_row(theme: &Theme, control: Control, label: &str, muted: bool, enabled: 
         )
         .child(switch(Key::named("level-mute-switch"), muted, enabled));
     if enabled {
-        row.interactive().focusable()
+        row.interactive().plate(Plate::Row).focusable()
     } else {
         row
     }

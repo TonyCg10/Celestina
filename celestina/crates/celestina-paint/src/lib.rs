@@ -10,6 +10,7 @@ mod haze;
 mod icon;
 pub mod marquee;
 mod painter;
+mod shadow;
 mod shape;
 pub mod soft_edge;
 mod text;
@@ -20,14 +21,14 @@ pub mod wave;
 pub use backend::GpuError;
 pub use celestina_wayland::Rect;
 pub use color::{Color, ColorError};
-pub use haze::GrainError;
 pub use haze::{silhouette_slices, silhouette_slices_within, HazePlan};
 pub use icon::{broad_icon_dir, default_icon_dirs, icon_in_dir, peer_icon_file, IconKey, PixmapId};
 pub use painter::{AtlasUsage, CutRow, IconThemes, PaintError, Painter};
+pub use shadow::{Caster, Shadow};
 pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
 pub use soft_edge::Cuts;
 pub use text::{default_font_dirs, TextError, TextRun, TextStyle, TextSystem, Weight, LINE_HEIGHT};
-pub use theme::{MotionMs, Role, Spacing, Theme, TypeScale};
+pub use theme::{MotionMs, Role, Shadows, Spacing, Theme, TypeScale};
 pub use tilt::{strip_px, tilt_strips, Strip, Tilt};
 
 /// The directories a style asset `kind` (`fonts`, `icons`) is looked for in,

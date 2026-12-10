@@ -6,7 +6,7 @@ use std::{collections::HashMap, ops::Range};
 
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::updates::{self, Origin, Package, Snapshot, Split};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{Mode, SessionAction, MENU_W, UPDATES_W};
@@ -559,6 +559,7 @@ fn row(theme: &Theme, action: SessionAction) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_button)
         .interactive()
+        .plate(Plate::Row)
         .focusable()
         .child(view::icon(Key::named("session-icon"), action.icon(), ICON).tint(Role::TextHi))
         .child(
@@ -650,7 +651,7 @@ fn updates_row(theme: &Theme, kind: RowKind, active: bool) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_button);
     if active {
-        row = row.interactive().focusable();
+        row = row.interactive().plate(Plate::Row).focusable();
     }
     row.child(view::icon(Key::named("session-updates-icon"), icon, ICON).tint(tint))
         .child(

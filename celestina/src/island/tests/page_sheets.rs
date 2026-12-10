@@ -884,7 +884,7 @@ fn the_open_piece_stays_in_its_row_and_the_others_keep_their_hover() {
     assert_eq!(bar.map(|b| b.content_opacity(bluetooth, t)), Some(1.0));
     assert_eq!(
         bar.map(|b| b.box_roles(bluetooth).0),
-        Some(Some(celestina_paint::Role::ControlHover))
+        Some(Some(celestina_paint::Role::PieceHover))
     );
 }
 
@@ -957,7 +957,7 @@ fn after_close_the_piece_lets_go_of_its_pill_and_shows_its_hover_again() {
     assert_eq!(bar.and_then(|b| b.hovered_key()), Some(network));
     assert_eq!(
         bar.map(|b| b.box_roles(network).0),
-        Some(Some(celestina_paint::Role::ControlHover))
+        Some(Some(celestina_paint::Role::PieceHover))
     );
 }
 

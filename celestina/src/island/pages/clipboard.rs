@@ -17,7 +17,7 @@ use std::fmt;
 
 use celestina_paint::{PixmapId, Role, Theme, Weight};
 use celestina_shell::clipboard::{MAX_PUBLISHED_ROWS, PREVIEW_UNITS};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 use taffy::JustifyContent;
 
 use super::{note_list, tray::Pixmaps, PageCx, PageView};
@@ -495,6 +495,7 @@ fn entry(theme: &Theme, row: &ClipboardRow) -> View {
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
+        .plate(Plate::Row)
         .focusable();
     match &row.body {
         RowBody::Text(text) => {

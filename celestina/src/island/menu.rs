@@ -19,7 +19,7 @@ use std::{
 };
 
 use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme, Weight};
-use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View};
+use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupShell, SurfaceCtl,
 };
@@ -192,7 +192,7 @@ fn row(theme: &Theme, key: Key, label: &str, role: Role) -> View {
 
 /// A row that takes the pointer and the keyboard.
 fn control(row: View) -> View {
-    row.interactive().focusable()
+    row.interactive().plate(Plate::Row).focusable()
 }
 
 /// What the menu does with an input event.

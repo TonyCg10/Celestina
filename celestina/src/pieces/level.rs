@@ -3,7 +3,7 @@
 //! in what they read and what their gestures ask for, not in how they look.
 
 use celestina_paint::{Role, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Plate, View};
 
 use super::BarCx;
 use crate::{
@@ -42,6 +42,7 @@ pub(super) fn widget(
         .gap(GAP)
         .radius(cx.theme.radius_md)
         .interactive()
+        .plate(Plate::Piece)
         .focusable()
         .child(view::icon(Key::named(&format!("{id}-icon")), icon, ICON).tint(role))
         .child(view::text(
