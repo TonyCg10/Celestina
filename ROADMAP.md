@@ -421,6 +421,17 @@ code units of the app base start.
 The plan, opened and closed in the same commit, is
 [the archived plan](docs/plans/archive/2026-12-06-app-base-docs.md).
 
+## SHC-1 — Documents of the shell's controls (closed 2026-12-11)
+
+ADR 0016 lets the shell use the suite's controls from `celestina-app` through one seam, and the
+plan moves its switches, level sliders, buttons, password fields and bar glyphs onto them, before
+the code units start.
+
+- [x] ADR 0016, the destination rows and the shell controls plan and preview (`SHC-1-A`).
+
+The plan, opened and closed in the same commit, is
+[the archived plan](docs/plans/archive/2026-12-11-shell-controls-docs.md).
+
 ## DEV-4 — Land at the cost of the change (closed 2026-12-03)
 
 The landing picks a tier from the unit's diff (documents, small, medium,

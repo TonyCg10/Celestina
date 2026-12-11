@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Shell: controles nuevos de §5.5, antes y después</title>
+<style>
+/* Valores de celestina-style/tokens.toml, esquema oscuro (leídos 2026-12-11). */
+:root{
+  --canvas:#101115; --text:#f7f8fc; --mid:#bfc5ce;
+  --card:rgba(255,255,255,.067); --elevated:#222831;
+  --accent:#3e91ff; --accent-ink:#050608; --accent-link:#6cabff; --accent-hover:#4d9aff; --accent-press:#367edc;
+  --danger:#ff746d; --danger-ink:#050608;
+  --ctl:rgba(255,255,255,.13); --ctl-hover:rgba(255,255,255,.19); --ctl-press:rgba(255,255,255,.06);
+  --hl-ctl:rgba(255,255,255,.12); --hl-ctl-h:rgba(255,255,255,.20); --hl-strong:rgba(255,255,255,.32); --hl-strong-h:rgba(255,255,255,.44);
+  --hl-float:rgba(255,255,255,.18); --hl-card:rgba(255,255,255,.075);
+  --input:rgba(255,255,255,.10); --input-focus:rgba(26,30,37,.70);
+  --surface-hover:rgba(255,255,255,.10); --row-hover:rgba(255,255,255,.067); --row-press:rgba(255,255,255,.10);
+  --piece-hover:rgba(255,255,255,.10); --piece-press:rgba(255,255,255,.22);
+  --focus:#6cabff; --disabled:.4;
+  --std:cubic-bezier(.22,.25,0,1);
+  --fast:100ms; --normal:200ms; --slow:350ms;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0c10;color:var(--text);font:13px/1.35 Geist,Inter,system-ui,sans-serif}
+main{max-width:1500px;margin:0 auto;padding:28px 32px 80px}
+h1{font-size:22px;margin:0 0 6px}
+h2{font-size:17px;margin:44px 0 4px}
+h3{font-size:13px;margin:0 0 8px;color:var(--mid);font-weight:600}
+p.note{color:var(--mid);max-width:900px;margin:4px 0 14px}
+.warn{border:1px solid #f7b27f55;background:#f7b27f14;color:#f7b27f;padding:8px 12px;border-radius:10px;max-width:900px;margin:10px 0}
+.cols{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:8px}
+.col>.tag{font-size:12px;font-weight:600;color:var(--mid)}
+.col>.tag b{color:var(--text)}
+.col.rec>.tag b{color:var(--accent-link)}
+/* Fondo de pared: aproximación. El vidrio real (desenfoque del compositor, tinte) no se reproduce en HTML. */
+.col>.wall{align-self:flex-start}
+.wall{position:relative;padding:16px;border-radius:16px;overflow:hidden;
+  background:radial-gradient(500px 300px at 80% 10%,#f2a56c88,transparent 62%),radial-gradient(600px 420px at 10% 40%,#3f74d6,transparent 62%),radial-gradient(500px 400px at 60% 100%,#8a4599,transparent 64%),linear-gradient(160deg,#1b2c54,#2b1b3c 60%,#130e1d)}
+.sheet{width:330px;border-radius:20px;padding:8px;background:rgba(24,28,34,.78);backdrop-filter:blur(22px);border:1px solid var(--hl-float);display:flex;flex-direction:column;gap:2px}
+.sheet .title{display:flex;align-items:center;height:32px;padding:0 8px;font-size:15px;font-weight:600}
+.sheet .title .sp{flex:1}
+.lbl{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mid);padding:8px 8px 4px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+
+/* ---------- fila del shell: alto 40 (rowHeight), radio 12, padding 12 ---------- */
+.row{height:40px;border-radius:12px;display:flex;align-items:center;gap:12px;padding:0 12px;cursor:pointer;transition:background var(--fast) linear}
+.row:hover{background:var(--row-hover)} .row:active{background:var(--row-press)}
+.row .g{width:24px;height:24px;display:grid;place-items:center;color:var(--text)}
+.row .g svg{width:20px;height:20px}
+.row .t{flex:1}
+.row .s{color:var(--mid);font-size:12px}
+.row.offrow .g,.row.offrow .t{color:var(--mid)}
+.row.v2{padding-left:2px}
+
+/* ---------- interruptor ACTUAL (island/view.rs:209): pista 36×20, bola 16 ---------- */
+.osw{width:36px;height:20px;border-radius:10px;background:var(--ctl);padding:0 2px;display:flex;align-items:center;flex:none;transition:background var(--normal) linear}
+.osw i{width:16px;height:16px;border-radius:50%;background:var(--text);transition:transform var(--normal) var(--std)}
+.osw.on{background:var(--accent)} .osw.on i{background:var(--accent-ink);transform:translateX(16px)}
+.osw.dis{opacity:var(--disabled)}
+
+/* ---------- cápsula con check NUEVA: 44×28 ---------- */
+.cc{width:44px;height:28px;border-radius:14px;flex:none;position:relative;display:grid;place-items:center;
+  background:var(--ctl);box-shadow:inset 0 0 0 1px var(--hl-strong);transition:background var(--normal) linear,box-shadow var(--normal) linear,transform var(--fast) linear}
+.cc svg{width:16px;height:16px;stroke:var(--accent-ink);stroke-width:3;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset var(--normal) linear}
+.cc.on{background:var(--accent);box-shadow:inset 0 0 0 1px transparent}
+.cc.on svg{stroke-dashoffset:0;transition:stroke-dashoffset 320ms var(--std)}
+.cc:hover,.cc.hov{background:var(--ctl-hover);box-shadow:inset 0 0 0 1px var(--hl-strong-h)}
+.cc.on:hover,.cc.on.hov{background:var(--accent-hover)}
+.cc:active,.cc.prs{transform:scale(.96);background:var(--ctl-press)}
+.cc.on:active,.cc.on.prs{background:var(--accent-press)}
+.cc.foc,.focus-ring{outline:2px solid var(--focus);outline-offset:2px}
+.cc.dis{opacity:var(--disabled);pointer-events:none}
+
+/* ---------- interruptor de icono NUEVO: 34×34, placa solo bajo el puntero ---------- */
+.it{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;color:var(--text);transition:background var(--fast) linear,transform var(--fast) var(--std)}
+.it svg{width:20px;height:20px}
+.it:hover,.it.hov{background:var(--surface-hover)}
+.it:active,.it.prs{transform:scale(.96);background:rgba(255,255,255,.06)}
+.it.on{color:var(--accent-link)}
+.it.foc{outline:2px solid var(--focus);outline-offset:2px}
+.it.dis{opacity:var(--disabled);pointer-events:none}
+/* movimiento de glifos (keyframes de desk.css, ajustados a la escalera: 200/300/350 ms) */
+.gl .dr{stroke-dasharray:26;stroke-dashoffset:26;transition:stroke-dashoffset 300ms var(--std)}
+.gl .ar{transition:opacity 180ms linear,transform 300ms var(--std)}
+.gl .bd{transition:opacity 200ms linear,transform 300ms var(--std)}
+.gl .wv{transition:opacity 180ms linear,transform 300ms var(--std)}
+.gl .x{stroke-dasharray:9;stroke-dashoffset:9;transition:stroke-dashoffset 220ms var(--std)}
+/* Wi-Fi: arcos suben de dentro afuera; apagado 20 % y 2 px abajo */
+.k-wifi:not(.on) .ar{opacity:.2;transform:translateY(2px)}
+.k-wifi.on .a1{transition-delay:0s}.k-wifi.on .a2{transition-delay:.1s}.k-wifi.on .a3{transition-delay:.2s}
+.k-wifi:not(.on) .a3{transition-delay:0s}.k-wifi:not(.on) .a2{transition-delay:.07s}.k-wifi:not(.on) .a1{transition-delay:.14s}
+/* Bluetooth: runa al 50 % y tachado */
+.k-bt:not(.on) .bd{opacity:.5}.k-bt:not(.on) .dr{stroke-dashoffset:0}
+/* Campana (DND encendido): inclina 10°, 50 %, tachada */
+.k-bell .bd{transform-origin:12px 3px}
+.k-bell.on .bd{opacity:.5;transform:rotate(-10deg)}.k-bell.on .dr{stroke-dashoffset:0;transition-delay:.1s}
+/* Altavoz (silenciado = .on): ondas se pliegan, cruz se dibuja */
+.k-vol.on .wv{opacity:0;transform:translateX(-5px)}
+.k-vol.on .w1{transition-delay:.07s}
+.k-vol.on .x{stroke-dashoffset:0}.k-vol.on .x2{transition-delay:.1s}
+.k-vol:not(.on) .w2{transition-delay:.08s}
+/* Micro (silenciado = .on) */
+.k-mic.on .bd{opacity:.5}.k-mic.on .dr{stroke-dashoffset:0}
+/* Avión: sin glifo diseñado, no se anima (se queda con cápsula) */
+@media (prefers-reduced-motion:reduce){.gl *,.cc svg,.osw i,.sx *{transition:none!important}}
+body.reduced .gl *,body.reduced .cc svg,body.reduced .cc,body.reduced .osw i{transition:none!important}
+
+/* ---------- botones ---------- */
+.ob{height:28px;padding:0 12px;border-radius:10px;background:var(--ctl);display:inline-flex;align-items:center;gap:6px}  /* actual: BUTTON_H 28, radius_button 10 */
+.ob:hover{background:var(--ctl-hover)}.ob:active{background:var(--ctl-press)}
+.ob.acc{background:var(--accent);color:var(--accent-ink)}.ob.acc:hover{background:var(--accent-hover)}
+.ob.ghost{background:none}.ob.ghost:hover{background:var(--row-hover)}
+.ob.dis{background:var(--ctl);color:var(--mid)}
+.nb{height:32px;padding:0 14px;border-radius:16px;background:var(--ctl);box-shadow:inset 0 0 0 1px var(--hl-ctl);display:inline-flex;align-items:center;gap:6px;font-weight:600;transition:background var(--fast) linear,transform var(--fast) var(--std)}
+.nb:hover,.nb.hov{background:var(--ctl-hover);box-shadow:inset 0 0 0 1px var(--hl-ctl-h)}
+.nb:active,.nb.prs{background:var(--ctl-press);transform:scale(.96)}
+.nb.main{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+.nb.main:hover,.nb.main.hov{background:var(--accent-hover)}.nb.main:active,.nb.main.prs{background:var(--accent-press)}
+.nb.main.dis{background:rgba(62,145,255,.3);color:rgba(5,6,8,.75)}
+.nb.cancel{background:none;box-shadow:none;font-weight:400}.nb.cancel:hover,.nb.cancel.hov{background:var(--surface-hover)}
+.nb.danger{color:var(--danger)}
+.nb.dis{opacity:var(--disabled);pointer-events:none}.nb.main.dis{opacity:1}
+.nb.foc{outline:2px solid var(--focus);outline-offset:2px}
+.ib{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;transition:background var(--fast) linear,transform var(--fast) var(--std)}
+.ib svg{width:18px;height:18px}.ib:hover,.ib.hov{background:var(--surface-hover)}.ib:active,.ib.prs{background:rgba(255,255,255,.06);transform:scale(.96)}
+.ib.foc{outline:2px solid var(--focus);outline-offset:2px}.ib.dis{opacity:var(--disabled)}
+.oib{width:32px;height:32px;border-radius:10px;display:grid;place-items:center}.oib svg{width:18px;height:18px}.oib:hover{background:var(--ctl-hover)}
+
+/* ---------- deslizador ACTUAL (celestina_ui::Slider): asa 15 + margen 4 = 23 px; pista 4 ---------- */
+.osl{position:relative;height:23px;flex:1;cursor:pointer}
+.osl .tr{position:absolute;left:4px;right:4px;top:9.5px;height:4px;border-radius:2px;background:var(--ctl)}
+.osl .fi{position:absolute;left:4px;top:9.5px;height:4px;border-radius:2px;background:var(--accent)}
+.osl .th{position:absolute;top:4px;width:15px;height:15px;border-radius:50%;background:var(--text);margin-left:-3.5px}
+.osl.mut .fi{background:var(--mid)}.osl.dis{opacity:var(--disabled)}
+.obtn{width:30px;height:30px;border-radius:50%;background:var(--ctl);display:grid;place-items:center;flex:none;color:var(--mid)}
+.obtn svg{width:16px;height:16px}
+
+/* ---------- deslizador NUEVO: cápsula 28, 34 bajo el puntero, relleno mínimo 30 ---------- */
+.sx{position:relative;height:34px;flex:1;display:flex;align-items:center;cursor:pointer;user-select:none}
+.sx .ch{position:absolute;left:0;right:0;top:50%;height:28px;margin-top:-14px;border-radius:14px;background:var(--input);box-shadow:inset 0 0 0 1px var(--hl-strong);transition:height var(--normal) var(--std),margin-top var(--normal) var(--std),border-radius var(--normal) var(--std)}
+.sx .f{position:absolute;left:0;top:50%;height:28px;margin-top:-14px;min-width:30px;border-radius:14px;background:var(--accent);transition:height var(--normal) var(--std),margin-top var(--normal) var(--std),border-radius var(--normal) var(--std),background var(--normal) linear}
+.sx .kn{position:absolute;top:50%;width:28px;height:28px;margin:-14px 0 0 -28px;border-radius:50%;background:#fff;opacity:0;transition:opacity var(--normal) linear,width var(--normal) var(--std),height var(--normal) var(--std),margin var(--normal) var(--std)}
+.sx:hover .ch,.sx:hover .f,.sx.hov .ch,.sx.hov .f{height:34px;margin-top:-17px;border-radius:17px}
+.sx:hover .kn,.sx.hov .kn{opacity:1;width:34px;height:34px;margin:-17px 0 0 -34px}
+.sx.mut .f{background:var(--mid)}
+.sx.dis{opacity:var(--disabled);pointer-events:none}
+.sx.foc{outline:2px solid var(--focus);outline-offset:1px;border-radius:17px}
+.sx .mk{position:absolute;top:50%;width:2px;height:14px;margin-top:-7px;border-radius:1px;background:rgba(255,255,255,.55)}
+.sx .gb{position:absolute;left:1px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:13px;display:grid;place-items:center;color:var(--accent-ink);z-index:2}
+.sx .gb:hover{background:rgba(0,0,0,.14)}
+.sx .gb svg{width:16px;height:16px}
+.sx.mut .gb{color:var(--accent-ink)}
+
+/* ---------- campos ---------- */
+.opill{height:48px;border-radius:24px;background:var(--ctl);display:flex;align-items:center;gap:6px;padding:0 20px}   /* actual: top_bar 48, pastilla */
+.opill.foc{box-shadow:inset 0 0 0 2px var(--focus)}
+.dots{display:flex;gap:5px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--text)}
+.nf{position:relative;height:34px;border-radius:10px;background:var(--input);box-shadow:inset 0 0 0 1px var(--hl-ctl);padding:0 12px;display:flex;align-items:center;overflow:hidden;transition:background var(--normal) linear}
+.nf::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform var(--normal) var(--std)}
+.nf.foc{background:var(--input-focus)}.nf.foc::after{transform:scaleX(1)}
+.nf.err::after{background:var(--danger);transform:scaleX(1)}
+.nf.dis{opacity:var(--disabled)}
+.nf .ph{color:var(--mid)}
+.errline{color:var(--danger);font-size:12px;padding:4px 2px 0}
+.caret{width:1px;height:16px;background:var(--text);margin-left:1px;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+
+/* ---------- barra ---------- */
+.bar{height:40px;border-radius:20px;padding:0 6px;display:inline-flex;align-items:center;gap:2px;background:rgba(24,28,34,.72);backdrop-filter:blur(22px);border:1px solid var(--hl-float)}
+.piece{height:28px;border-radius:14px;padding:0 8px;display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;transition:background var(--fast) linear}
+.piece:hover{background:var(--piece-hover)}.piece:active{background:var(--piece-press)}
+.piece svg{width:18px;height:18px}.piece .m{color:var(--mid);font-weight:400}
+.piece.offp{color:var(--mid)}
+.piece .dotn{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+
+/* ---------- matriz ---------- */
+table.mx{border-collapse:separate;border-spacing:0;background:rgba(255,255,255,.04);border-radius:14px;padding:6px}
+.mx th{font-size:11px;color:var(--mid);font-weight:600;text-align:left;padding:8px 14px}
+.mx td{padding:10px 14px;border-top:1px solid var(--hl-card);vertical-align:middle}
+.mx td.n{color:var(--mid);font-size:12px;white-space:nowrap}
+.mx .cell{display:flex;align-items:center;min-width:130px;min-height:36px}
+.card{background:var(--card);border:1px solid var(--hl-card);border-radius:14px;padding:12px}
+.dur{font-size:12px;color:var(--mid)}
+table.dt td,table.dt th{padding:4px 14px 4px 0;text-align:left;font-size:12px}table.dt th{color:var(--mid)}
+.btnx{padding:6px 12px;border-radius:14px;background:var(--ctl);font-size:12px}.btnx.on{background:var(--accent);color:var(--accent-ink)}
+.bar2{display:flex;gap:10px;margin:8px 0 14px}
+code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px;font-size:12px}
+.ok{color:#8ee0b4}
+.gap{color:#f7b27f}
+</style>
+</head>
+<body>
+<main>
+<h1>Shell · controles nuevos de §5.5, antes y después</h1>
+<p class="note">Todo es interactivo: clic en una fila o control para cambiar su estado y ver el movimiento. Colores, radios, alturas y tiempos son los de <code>celestina-style/tokens.toml</code> (esquema oscuro) y de <code>celestina-app/src/controls/</code>. Las medidas «actual» salen del código del shell (<code>island/view.rs</code>, <code>osd/popup.rs</code>, <code>island/pages/</code>).</p>
+<div class="warn"><b>Qué no es fiel aquí:</b> el vidrio. El desenfoque del compositor, el tinte de pared (IDN-6) y el grano no se reproducen en HTML; el fondo es una aproximación. Los controles, medidas y movimiento sí son fieles. Si quieres ver el vidrio real, hago un prototipo desechable en niri anidado después de elegir variante.</div>
+<div class="bar2"><button class="btnx" id="rm">Simular «reducir movimiento»</button><button class="btnx" id="replay">Repetir todos los movimientos</button></div>
+
+<!-- ============ 1 · Panel de red / notificaciones ============ -->
+<h2>1 · Panel de la Isla: interruptores de Wi-Fi, Bluetooth, avión, VPN y No molestar</h2>
+<p class="note">Hoy cada fila lleva un interruptor 36×20 con bola al final; el control es la fila entera. El §5.5 reemplaza el interruptor: o el <b>glifo es el interruptor</b> (Wi-Fi, Bluetooth, campana: movimiento definido) o, sin glifo propio, una <b>cápsula 44×28 con check</b>. Hay tres formas razonables de aplicarlo a las filas:</p>
+<div class="cols" id="panels"></div>
+
+<!-- ============ 2 · Volumen ============ -->
+<h2>2 · Panel de nivel (volumen, micro, brillo, aplicaciones)</h2>
+<p class="note">Hoy: deslizador de línea con asa (23 px de alto), una fila «Silenciar» con interruptor debajo, y por aplicación un botón redondo de silenciar al lado del deslizador. Nuevo: cápsula de 28/34 px con el glifo dentro del relleno, que <b>es</b> el botón de silenciar; la fila «Silenciar» y el botón redondo desaparecen. Pasa el puntero por los deslizadores (crece a 34 px y sale la bola blanca). Clic en el glifo = silenciar.</p>
+<div class="cols" id="levels"></div>
+
+<!-- ============ 3 · Pasos de conexión ============ -->
+<h2>3 · Botones y campos (paso de contraseña de Wi-Fi, polkit)</h2>
+<p class="note">Botones 28 px con radio 10 → cápsulas de 32 px con borde de un píxel; <i>Conectar</i> pasa a «principal» (único relleno de acento), <i>Cancelar</i> a solo texto. El campo de contraseña pasa de pastilla de 48 px a caja de 34 px con radio 10 y línea de foco de 2 px que entra de izquierda a derecha. <span class="gap">Decisión para ti:</span> el §5.5 dice que el campo de <i>búsqueda</i> sigue siendo pastilla; no habla de contraseñas. Propongo caja para contraseñas y nombres, y dejar las búsquedas (lanzador, sitios) como están.</p>
+<div class="cols" id="steps"></div>
+
+<!-- ============ 4 · Barra ============ -->
+<h2>4 · Barra: piezas con glifo que cambia</h2>
+<p class="note">Las piezas de la barra son indicadores, no controles del §5.5: no hay control nuevo que les corresponda, y propongo <b>no tocar su forma</b> (cápsula, placa de pieza, 18 px). Lo único nuevo es el <b>movimiento del glifo</b> cuando cambia el estado (arcos que suben, runa tachada, campana que se inclina, altavoz que pliega ondas). Clic en una pieza para disparar el cambio. Hoy el icono cambia a golpe.</p>
+<div class="cols" id="bars"></div>
+
+<!-- ============ 5 · Matriz ============ -->
+<h2>5 · Estados de cada control nuevo</h2>
+<p class="note">Reposo, puntero encima, pulsado, foco de teclado (anillo de 2 px fuera), desactivado. «Actual» donde el shell ya tiene algo equivalente.</p>
+<div class="wall" style="padding:20px"><div style="overflow-x:auto;background:rgba(24,28,34,.82);border-radius:18px;border:1px solid var(--hl-float);padding:10px"><table class="mx" id="matrix"></table></div></div>
+
+<!-- ============ 6 · Movimiento ============ -->
+<h2>6 · Movimiento de glifos (en bucle)</h2>
+<p class="note">Cada glifo alterna solo cada 2,6 s. Duraciones: la escalera de movimiento del shell (fast 100, normal 200, slow 350 ms) y la curva estándar <code>(.22, .25, 0, 1)</code>; las del preview de identidad (~300 ms) se ajustan a esa escalera, como dice §5.7.</p>
+<div class="wall"><div class="card" id="loops" style="display:flex;gap:34px;align-items:center;background:rgba(24,28,34,.8)"></div></div>
+<table class="dt" style="margin-top:12px">
+<tr><th>Glifo</th><th>Cambio</th><th>Duración</th></tr>
+<tr><td>Wi-Fi</td><td>arcos 20 % → 100 % y 2 px → 0, de dentro afuera, 100 ms entre ellos</td><td>fundido 180 ms lineal, subida 300 ms estándar</td></tr>
+<tr><td>Bluetooth</td><td>runa al 50 %, tachado se dibuja</td><td>200 ms lineal, trazo 300 ms estándar</td></tr>
+<tr><td>Campana</td><td>se inclina −10°, 50 %, tachado se dibuja con 100 ms de retraso</td><td>300 ms estándar</td></tr>
+<tr><td>Altavoz</td><td>ondas se pliegan 5 px a la izquierda y se apagan, luego la cruz se dibuja</td><td>ondas 300 ms, cruz 220 ms</td></tr>
+<tr><td>Micro</td><td>cuerpo al 50 % y tachado</td><td>200 ms / 300 ms</td></tr>
+<tr><td>Check de la cápsula</td><td>se dibuja de punta a punta; al apagar se borra a velocidad constante</td><td>320 ms estándar / 200 ms lineal</td></tr>
+<tr><td>Todos, con «reducir movimiento»</td><td>cambio instantáneo, sin movimiento (la regla vigente)</td><td>0</td></tr>
+</table>
+
+<!-- ============ 7 · Alcance ============ -->
+<h2>7 · Qué cambia, qué queda y qué falta</h2>
+<div class="cols">
+<div class="card" style="width:460px"><h3>Cambia (propuesto)</h3>
+<p style="margin:0">• Interruptores (<code>switch</code> en 5 sitios) → glifo-interruptor o cápsula con check<br>
+• Deslizadores del panel de nivel → cápsula con glifo; desaparecen la fila «Silenciar» y el botón redondo de las apps<br>
+• Botones de texto (28 → 32 px, pastilla, principal/cancelar/peligro)<br>
+• Botones de icono (atrás, expulsar, cerrar, transporte): 32 px redondo, placa solo al pasar el puntero<br>
+• Campos de contraseña y nombre (pastilla 48 → caja 34)<br>
+• Movimiento de glifos en filas y piezas de barra</p></div>
+<div class="card" style="width:460px"><h3>Queda como está (sin control nuevo equivalente)</h3>
+<p style="margin:0">• Pestañas de página (icono, 36 px, acento), pestañas del lanzador y de la vista general<br>
+• Búsqueda del lanzador y de sitios (pastilla, §5.5 la mantiene)<br>
+• Chips (filtros de actualizaciones, modo del lanzador, reproductor)<br>
+• Casilla del llavero (cuadrada 18 px), marcas de check de menús<br>
+• Filas de lista/menú con su placa de fila<br>
+• Piezas de la barra (forma) y la flecha de la bandeja</p></div>
+<div class="card" style="width:460px"><h3 class="gap">Huecos que el plan tendrá que cerrar</h3>
+<p style="margin:0">• Los controles de <code>celestina-app</code> piden <code>ViewCx</code> (host de ventana); el shell no lo tiene<br>
+• <code>ToggleGlyph</code> solo trae Wi-Fi y Bluetooth: faltan campana, y altavoz/micro como interruptor suelto<br>
+• <code>SliderGlyph</code> solo trae altavoz y micro: el brillo se queda sin glifo (o se añade el sol)<br>
+• Los botones con icono + texto (actualizar con terminal) no existen en el set nuevo<br>
+• Roles nuevos que el shell aún no lee: <code>HairlineControl*</code>, <code>InputFill</code>, <code>AccentHover/Pressed</code>, <code>DangerHover/Pressed</code>, <code>AccentLink</code><br>
+• Cambios de altura (botón 28→32, deslizador 23→28/34, interruptor 20→28) mueven el diseño de las páginas de la Isla</p></div>
+</div>
+</main>
+
+<script>
+/* ---------- glifos (Lucide, trazo 2) ---------- */
+const G={
+ wifi:'<svg class="gl k-wifi" viewBox="0 0 24 24"><path class="ar a3" d="M2 8.82a15 15 0 0 1 20 0"/><path class="ar a2" d="M5 12.859a10 10 0 0 1 14 0"/><path class="ar a1" d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M12 20h.01"/></svg>',
+ bt:'<svg class="gl k-bt" viewBox="0 0 24 24"><path class="bd" d="m7 7 10 10-5 5V2l5 5L7 17"/><path class="dr" d="M3 3l18 18"/></svg>',
+ bell:'<svg class="gl k-bell" viewBox="0 0 24 24"><g class="bd"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g><path class="dr" d="M3 3l18 18"/></svg>',
+ vol:'<svg class="gl k-vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path class="wv w1" d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path class="wv w2" d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path class="x x1" d="M16 9l5 5"/><path class="x x2" d="M21 9l-5 5"/></svg>',
+ mic:'<svg class="gl k-mic" viewBox="0 0 24 24"><g class="bd"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></g><path class="dr" d="M3 3l18 18"/></svg>',
+ plane:'<svg viewBox="0 0 24 24"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.2.4c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.4-.2c.4-.3.6-.7.5-1.2z"/></svg>',
+ shield:'<svg viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
+ sun:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+ check:'<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+ back:'<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
+ x:'<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+ eject:'<svg viewBox="0 0 24 24"><path d="m5 15 7-8 7 8z"/><path d="M5 20h14"/></svg>',
+ batt:'<svg viewBox="0 0 24 24"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/></svg>'
+};
+const $=(s,r=document)=>r.querySelector(s);
+const el=(h)=>{const t=document.createElement('div');t.innerHTML=h.trim();return t.firstChild};
+
+/* ---------- estado compartido de las filas de red ---------- */
+const rowsDef=[
+ {id:'wifi',label:'Wi-Fi',sub:'Casa-5G',glyph:'wifi',on:true,motion:true},
+ {id:'bt',label:'Bluetooth',sub:'2 dispositivos',glyph:'bt',on:true,motion:true},
+ {id:'plane',label:'Modo avión',sub:'',glyph:'plane',on:false,motion:false},
+ {id:'vpn',label:'VPN trabajo',sub:'',glyph:'shield',on:false,motion:false},
+ {id:'dnd',label:'No molestar',sub:'',glyph:'bell',on:false,motion:true,inv:true}
+];
+/* state[id] = true when the thing is ON (DND: on = quiet). For glyph classes: wifi/bt on = .on; bell on = .on; */
+const st={wifi:true,bt:true,plane:false,vpn:false,dnd:false};
+function sync(id){document.querySelectorAll('[data-s="'+id+'"]').forEach(e=>{
+  e.classList.toggle('on',st[id]);
+  const sv=e.querySelector('svg.gl'); if(sv) sv.classList.toggle('on',st[id]);
+  const row=e.closest('.row'); if(row)row.classList.toggle('offrow',!st[id]&&id!=='dnd');
+});}
+function toggle(id){st[id]=!st[id];sync(id);}
+
+const variants=[
+ {k:'cur',name:'<b>Actual</b> · interruptor 36×20 al final',rec:false},
+ {k:'v1',name:'<b>V1</b> · cápsula 44×28 con check al final, glifo fijo',rec:false},
+ {k:'v2',name:'<b>V2</b> · el glifo es el interruptor (Wi-Fi, Bluetooth, campana); cápsula para avión y VPN',rec:true},
+ {k:'v3',name:'<b>V3</b> · cápsula al final y glifo que también se mueve (solo muestra)',rec:false}
+];
+function rowHTML(v,r){
+  const g=G[r.glyph];
+  const gs=g.replace(/class="gl k-\w+"/,'');
+  const gl=(cls)=>`<span class="${cls}" data-s="${r.id}">${g}</span>`;
+  const sw=(cls)=>`<span class="${cls}" data-s="${r.id}"></span>`;
+  const capsule=`<span class="cc" data-s="${r.id}">${G.check}</span>`;
+  const old=`<span class="osw" data-s="${r.id}"><i></i></span>`;
+  const sub=r.sub?`<div class="s">${r.sub}</div>`:'';
+  let lead,trail,extra='';
+  if(v==='cur'){lead=`<span class="g">${gs}</span>`;trail=old;}
+  else if(v==='v1'){lead=`<span class="g">${gs}</span>`;trail=capsule;}
+  else if(v==='v2'){
+    if(r.motion){lead=`<span class="it ${r.id==='dnd'?'':''}" data-s="${r.id}">${g}</span>`;trail='';extra=' v2';}
+    else{lead=`<span class="g">${gs}</span>`;trail=capsule;}
+  } else {
+    lead=`<span class="g" data-s="${r.id}">${g}</span>`;trail=capsule;
+  }
+  return `<div class="row${extra}" data-id="${r.id}"><div style="display:flex;align-items:center;gap:12px;flex:1">${lead}<div class="t">${r.label}${sub}</div></div>${trail}</div>`;
+}
+function buildPanels(){
+  const host=$('#panels');
+  variants.forEach(v=>{
+    const col=el(`<div class="col ${v.rec?'rec':''}"><div class="tag">${v.name}${v.rec?' <span class="ok">· recomiendo</span>':''}</div><div class="wall"><div class="sheet"><div class="title">Red y avisos</div><div class="lbl">Radios</div>${rowsDef.slice(0,3).map(r=>rowHTML(v.k,r)).join('')}<div class="lbl">Redes privadas</div>${rowsDef.slice(3,4).map(r=>rowHTML(v.k,r)).join('')}<div class="lbl">Avisos</div>${rowsDef.slice(4).map(r=>rowHTML(v.k,r)).join('')}</div></div></div>`);
+    col.querySelectorAll('.row').forEach(row=>row.addEventListener('click',()=>toggle(row.dataset.id)));
+    host.appendChild(col);
+  });
+  Object.keys(st).forEach(sync);
+}
+
+/* ---------- panel de nivel ---------- */
+function oldSlider(pct,mut){return `<div class="osl ${mut?'mut':''}" data-pct="${pct}"><div class="tr"></div><div class="fi" style="width:calc((100% - 8px)*${pct/100})"></div><div class="th" style="left:calc(4px + (100% - 8px)*${pct/100})"></div></div>`}
+function newSlider(pct,glyph,state,opt={}){
+  const g=glyph?`<button class="gb" data-mute>${G[glyph]}</button>`:'';
+  return `<div class="sx ${state||''}" data-pct="${pct}" data-glyph="${glyph||''}"><div class="ch"></div><div class="f" style="width:${pct}%"></div>${g}<div class="kn" style="left:${pct}%"></div>${opt.mark?`<div class="mk" style="left:${opt.mark}%"></div>`:''}</div>`}
+function buildLevels(){
+  const host=$('#levels');
+  const cur=`<div class="col"><div class="tag"><b>Actual</b></div><div class="wall"><div class="sheet" style="width:330px">
+   <div class="lbl">Salida</div>
+   <div class="row" style="cursor:default"><span class="g">${G.vol.replace('class="gl k-vol"','')}</span><div class="t">Altavoces</div><span class="s">60 %</span></div>
+   <div style="padding:0 12px">${oldSlider(60)}</div>
+   <div class="row" data-mute><div class="t" style="padding-left:2px">Silenciar</div><span class="osw" data-m><i></i></span></div>
+   <div class="lbl">Entrada</div>
+   <div style="padding:0 12px">${oldSlider(35)}</div>
+   <div class="lbl">Brillo</div>
+   <div style="padding:0 12px">${oldSlider(80)}</div>
+   <div class="lbl">Aplicaciones</div>
+   <div class="row" style="cursor:default;gap:8px"><div class="t" style="flex:none;width:90px">Firefox</div>${oldSlider(70)}<span class="obtn" data-ob>${G.vol.replace('class="gl k-vol"','')}</span></div>
+   <div class="row" style="cursor:default;gap:8px"><div class="t" style="flex:none;width:90px">Spotify</div>${oldSlider(40,true)}<span class="obtn" data-ob style="color:var(--text)">${G.vol.replace('class="gl k-vol"','')}</span></div>
+  </div></div></div>`;
+  const nw=`<div class="col rec"><div class="tag"><b>Nuevo</b> <span class="ok">· recomiendo</span></div><div class="wall"><div class="sheet" style="width:330px">
+   <div class="lbl">Salida</div>
+   <div style="padding:0 8px">${newSlider(60,'vol','',{mark:null})}</div>
+   <div class="lbl">Entrada</div>
+   <div style="padding:0 8px">${newSlider(35,'mic')}</div>
+   <div class="lbl">Brillo <span style="text-transform:none;letter-spacing:0;color:var(--mid)">· sin glifo (falta el sol en <code>SliderGlyph</code>)</span></div>
+   <div style="padding:0 8px">${newSlider(80,null)}</div>
+   <div class="lbl">Aplicaciones</div>
+   <div class="row" style="cursor:default;gap:8px;padding:0 8px"><div class="t" style="flex:none;width:90px;padding-left:4px">Firefox</div>${newSlider(70,'vol')}</div>
+   <div class="row" style="cursor:default;gap:8px;padding:0 8px"><div class="t" style="flex:none;width:90px;padding-left:4px">Spotify</div>${newSlider(40,'vol','mut')}</div>
+  </div></div></div>`;
+  const hint=`<div class="col"><div class="tag"><b>Detalles</b></div><div class="card" style="width:300px"><p class="note" style="margin:0 0 8px">Deslizador nuevo, tal como queda según el estado de abajo.</p>
+   <div style="display:flex;flex-direction:column;gap:8px" class="wall">
+   ${[['reposo','',60],['puntero encima (bola blanca)','hov',60],['silenciado (relleno gris, nivel guardado)','mut',60],['relleno mínimo 30 px (nivel 2 %)','',2],['desactivado','dis',60]].map(a=>`<div><div class="s" style="color:var(--mid);font-size:11px;margin-bottom:2px">${a[0]}</div><div style="display:flex">${newSlider(a[2],'vol',a[1])}</div></div>`).join('')}
+   </div></div></div>`;
+  host.innerHTML=cur+nw+hint;
+  host.querySelectorAll('.osl').forEach(s=>s.addEventListener('pointerdown',e=>dragOld(s,e)));
+  host.querySelectorAll('.sx').forEach(s=>{s.addEventListener('pointerdown',e=>{if(e.target.closest('[data-mute]'))return;dragNew(s,e)});
+    const b=s.querySelector('[data-mute]');if(b)b.addEventListener('click',e=>{e.stopPropagation();const gl=s.querySelector('.gl');const m=s.classList.toggle('mut');gl&&gl.classList.toggle('on',m);});
+    if(s.classList.contains('mut')){const gl=s.querySelector('.gl');gl&&gl.classList.add('on');}
+  });
+  host.querySelectorAll('[data-mute]').forEach(r=>{if(r.classList.contains('row'))r.addEventListener('click',()=>{const w=r.querySelector('[data-m]');w.classList.toggle('on');});});
+  host.querySelectorAll('[data-ob]').forEach(b=>b.addEventListener('click',()=>{b.style.color=b.style.color?'':'var(--text)'}));
+}
+function dragNew(s,e){const mv=ev=>{const r=s.getBoundingClientRect();const p=Math.max(2,Math.min(100,(ev.clientX-r.left)/r.width*100));s.querySelector('.f').style.width=p+'%';s.querySelector('.kn').style.left=p+'%';};mv(e);const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up);}
+function dragOld(s,e){const mv=ev=>{const r=s.getBoundingClientRect();const p=Math.max(0,Math.min(1,(ev.clientX-r.left-4)/(r.width-8)));s.querySelector('.fi').style.width=`calc((100% - 8px)*${p})`;s.querySelector('.th').style.left=`calc(4px + (100% - 8px)*${p})`;};mv(e);const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up);}
+
+/* ---------- pasos ---------- */
+function buildSteps(){
+  const host=$('#steps');
+  const oldS=`<div class="col"><div class="tag"><b>Actual</b></div><div class="wall"><div class="sheet" style="width:360px;padding:12px;gap:10px">
+    <div class="title" style="padding:0"><span class="oib" style="margin-left:-8px">${G.back}</span>Casa-5G</div>
+    <div class="s" style="color:var(--mid)">Contraseña de la red</div>
+    <div class="opill foc"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ob ghost">Cancelar</button><button class="ob acc">Conectar</button></div>
+    <div class="s" style="color:var(--mid);margin-top:6px">Con error de contraseña:</div>
+    <div class="opill"><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="s" style="color:var(--danger)">Contraseña incorrecta</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ob ghost">Cancelar</button><button class="ob dis">Conectar</button></div>
+    <div class="s" style="color:var(--mid)">Otros botones:</div>
+    <div style="display:flex;gap:8px"><button class="ob">Borrar todo</button><button class="ob" style="color:var(--danger)">Quitar sitio</button></div>
+  </div></div></div>`;
+  const newS=`<div class="col rec"><div class="tag"><b>Nuevo</b> <span class="ok">· recomiendo</span></div><div class="wall"><div class="sheet" style="width:360px;padding:12px;gap:10px">
+    <div class="title" style="padding:0"><span class="ib" style="margin-left:-8px">${G.back}</span>Casa-5G</div>
+    <div class="s" style="color:var(--mid)">Contraseña de la red</div>
+    <div class="nf foc" data-f><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="caret"></span></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="nb cancel">Cancelar</button><button class="nb main">Conectar</button></div>
+    <div class="s" style="color:var(--mid);margin-top:6px">Con error de contraseña:</div>
+    <div><div class="nf err"><div class="dots"><i></i><i></i><i></i></div></div><div class="errline">Contraseña incorrecta</div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="nb cancel">Cancelar</button><button class="nb main dis">Conectar</button></div>
+    <div class="s" style="color:var(--mid)">Otros botones:</div>
+    <div style="display:flex;gap:8px"><button class="nb">Borrar todo</button><button class="nb danger">Quitar sitio</button></div>
+  </div></div></div>`;
+  const nf=`<div class="col"><div class="tag"><b>Línea de foco</b> · clic dentro del campo</div><div class="card" style="width:300px"><div class="nf" id="demofield" tabindex="0" style="cursor:text"><span class="ph">Nombre de la red</span></div><p class="note" style="margin:8px 0 0">La línea de 2 px entra de izquierda a derecha en 200 ms con la curva estándar.</p></div></div>`;
+  host.innerHTML=oldS+newS+nf;
+  const f=$('#demofield');f.addEventListener('focus',()=>f.classList.add('foc'));f.addEventListener('blur',()=>f.classList.remove('foc'));
+}
+
+/* ---------- barra ---------- */
+function barHTML(newer){
+  const gl=(k,on)=>G[k].replace(/class="gl k-\w+"/, m=>m);
+  return `<div class="bar" data-bar>
+   <div class="piece" data-p="vol">${newer?G.vol:G.vol.replace('class="gl k-vol"','')}<span class="m">60 %</span></div>
+   <div class="piece" data-p="wifi">${newer?G.wifi:G.wifi.replace('class="gl k-wifi"','')}</div>
+   <div class="piece" data-p="bt">${newer?G.bt:G.bt.replace('class="gl k-bt"','')}</div>
+   <div class="piece" data-p="bell">${newer?G.bell:G.bell.replace('class="gl k-bell"','')}</div>
+   <div class="piece" data-p="batt">${G.batt}<span class="m">82 %</span></div>
+  </div>`;
+}
+function buildBars(){
+  const host=$('#bars');
+  const mk=(name,newer,rec)=>`<div class="col ${rec?'rec':''}"><div class="tag">${name}</div><div class="wall" style="padding:16px 22px">${barHTML(newer)}<div class="s" style="color:var(--mid);font-size:11px;margin-top:8px">clic en volumen, Wi-Fi, Bluetooth o campana</div></div></div>`;
+  host.innerHTML=mk('<b>Actual</b> · el glifo cambia de golpe',false,false)+mk('<b>Nuevo</b> · mismo cuerpo, el glifo se mueve <span class="ok">· recomiendo</span>',true,true);
+  host.querySelectorAll('.col').forEach((c,i)=>{
+    c.querySelectorAll('.piece').forEach(p=>p.addEventListener('click',()=>{
+      const k=p.dataset.p;const svg=p.querySelector('svg');const on=!p.classList.contains('offp');
+      if(!['vol','wifi','bt','bell'].includes(k))return;
+      const nowOff=!p.dataset.off||p.dataset.off==='0';p.dataset.off=nowOff?'1':'0';
+      // wifi/bt: apagado = sin .on ; vol/bell: .on = silenciado/DND
+      const off=nowOff;
+      if(k==='wifi'||k==='bt'){ if(i===1)svg.classList.toggle('on',!off); else {svg.style.opacity=off?.4:1;} p.classList.toggle('offp',off);}
+      else{ if(i===1)svg.classList.toggle('on',off); else svg.style.opacity=off?.5:1; p.classList.toggle('offp',off);}
+      if(k==='vol'){p.querySelector('.m').textContent=off?'silenciado':'60 %';}
+    }));
+    if(i===1){c.querySelectorAll('[data-p="wifi"] svg,[data-p="bt"] svg').forEach(s=>s.classList.add('on'));}
+  });
+}
+
+/* ---------- matriz ---------- */
+function buildMatrix(){
+  const states=['reposo','hover','pulsado','foco','desactivado'];
+  const cls=['','hov','prs','foc','dis'];
+  const rows=[
+   ['button · normal',(c)=>`<button class="nb ${c}">Cerrar</button>`],
+   ['button · principal',(c)=>`<button class="nb main ${c}">Conectar</button>`],
+   ['button · cancelar',(c)=>`<button class="nb cancel ${c}">Cancelar</button>`],
+   ['button · destructivo',(c)=>`<button class="nb danger ${c}">Quitar</button>`],
+   ['icon_button',(c)=>`<button class="ib ${c}">${G.x}</button>`],
+   ['icon_toggle · Wi-Fi encendido',(c)=>`<button class="it on ${c}">${G.wifi.replace('k-wifi','k-wifi on')}</button>`],
+   ['icon_toggle · Wi-Fi apagado',(c)=>`<button class="it ${c}">${G.wifi}</button>`],
+   ['icon_toggle · Bluetooth apagado',(c)=>`<button class="it ${c}">${G.bt}</button>`],
+   ['check_capsule · apagada',(c)=>`<span class="cc ${c}">${G.check}</span>`],
+   ['check_capsule · encendida',(c)=>`<span class="cc on ${c}">${G.check}</span>`],
+   ['slider · con glifo',(c)=>`<div style="width:150px">${newSlider(55,'vol',c)}</div>`],
+   ['text_field · vacío',(c)=>`<div class="nf ${c==='hov'?'':c} " style="width:150px"><span class="ph">Buscar</span></div>`],
+   ['text_field · con error',(c)=>`<div style="width:150px"><div class="nf err ${c==='dis'?'dis':''}"><span class="ph">Nombre</span></div></div>`]
+  ];
+  const t=$('#matrix');
+  t.innerHTML='<tr><th></th>'+states.map(s=>`<th>${s}</th>`).join('')+'</tr>'+rows.map(r=>`<tr><td class="n">${r[0]}</td>`+cls.map(c=>`<td><div class="cell">${r[1](c)}</div></td>`).join('')+'</tr>').join('');
+  t.querySelectorAll('.sx.hov .gl').forEach(()=>{});
+  // la matriz de campos usa foco real en la columna de foco
+  t.querySelectorAll('.nf.foc').forEach(n=>n.classList.add('foc'));
+}
+
+/* ---------- bucles ---------- */
+function buildLoops(){
+  const host=$('#loops');
+  const items=[['wifi','Wi-Fi','it'],['bt','Bluetooth','it'],['bell','Campana (DND)','it'],['vol','Altavoz (silenciar)','it'],['mic','Micro (silenciar)','it']];
+  host.innerHTML=items.map(i=>`<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><span class="it" data-loop="${i[0]}" style="width:44px;height:44px"><span style="width:28px;height:28px;display:block">${G[i[0]]}</span></span><span class="dur">${i[1]}</span></div>`).join('')+
+  `<div style="display:flex;flex-direction:column;align-items:center;gap:8px"><span class="cc" data-loopcc>${G.check}</span><span class="dur">Check de la cápsula</span></div>`;
+  host.querySelectorAll('[data-loop]').forEach(h=>{const svg=h.querySelector('svg');svg.style.width='28px';svg.style.height='28px';});
+  let on=false;
+  const flip=()=>{on=!on;host.querySelectorAll('[data-loop]').forEach(h=>{const k=h.dataset.loop;const svg=h.querySelector('svg');
+    const lit=(k==='wifi'||k==='bt')?on:!on; svg.classList.toggle('on',(k==='wifi'||k==='bt')?on:!on);h.classList.toggle('on',(k==='wifi'||k==='bt')&&on);});
+    host.querySelector('[data-loopcc]').classList.toggle('on',on);};
+  flip();setInterval(flip,2600);window.__flip=flip;
+}
+
+/* ---------- controles globales ---------- */
+$('#rm').addEventListener('click',e=>{document.body.classList.toggle('reduced');e.target.classList.toggle('on')});
+$('#replay').addEventListener('click',()=>{['wifi','bt','dnd'].forEach(id=>toggle(id));setTimeout(()=>['wifi','bt','dnd'].forEach(id=>toggle(id)),1400);});
+
+buildPanels();buildLevels();buildSteps();buildBars();buildMatrix();buildLoops();
+// el altavoz silenciado de la tarjeta de aplicaciones arranca con la cruz dibujada
+document.querySelectorAll('.sx.mut .gl').forEach(g=>g.classList.add('on'));
+// V2: la campana está apagada al inicio, estados iniciales
+</script>
+</body>
+</html>

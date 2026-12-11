@@ -1,0 +1,29 @@
+# SHC-1-A exact change inventory
+
+Base revision	c345ef37b15c1b9195611b45302c53eca9ac81d9
+Pathspec	AGENTS.md
+Pathspec	ROADMAP.md
+Pathspec	docs/decisions/0016-the-shell-uses-the-suite-controls.md
+Pathspec	docs/decisions/README.md
+Pathspec	docs/evidence/2026-12-11-shell-controls-docs.md
+Pathspec	docs/inventories/2026-12-11-shell-controls-docs/SHC-1-A.numstat.tsv
+Pathspec	docs/plans/active/README.md
+Pathspec	docs/plans/archive/2026-12-11-shell-controls-docs.md
+Pathspec	docs/standards/architecture.md
+Pathspec	docs/superpowers/plans/2026-12-11-shell-controls-plan.md
+Pathspec	docs/superpowers/specs/2026-12-11-shell-controls-preview/index.html
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	d2316a728166ac08f479758a51bf55e3e611b46d12e2d2a5a085c3b3214af3ee	AGENTS.md
+11	0	51eee5fd22a323d02358f3e582e166ecd11d566e64066345b958c6ea1c46e6b0	ROADMAP.md
+54	0	9df02307b09ebe0e934f2d32eb6c1763db3922cb12e9e45d6047743c65e9c572	docs/decisions/0016-the-shell-uses-the-suite-controls.md
+1	0	f6be51b9bf9977864ecf90628b281298dddc8952c4bf989f79b42afcae637a4f	docs/decisions/README.md
+36	0	a5fab9eeee9a5c7a7912a2283faf86fa0cee2ad4d9befc121c65adc94b716033	docs/evidence/2026-12-11-shell-controls-docs.md
+29	0	self	docs/inventories/2026-12-11-shell-controls-docs/SHC-1-A.numstat.tsv
+1	1	02d393cfabb01aa32c921aec992375160d521f5436964ecb6e8106e346031bff	docs/plans/active/README.md
+55	0	70ba1705d76ccd082d6d9569e8ee0be75269b59139e247f200a3c1a479fc7d63	docs/plans/archive/2026-12-11-shell-controls-docs.md
+1	1	ea60a4b5ab4dc5cabc73b30c25f81eaca3ec1651aff7aff3e627bc6dd11a4d44	docs/standards/architecture.md
+279	0	25d6eebc306e6aaec4bd1b63ac88fb0f1588ac5b94574c53f7390c39d8ce3163	docs/superpowers/plans/2026-12-11-shell-controls-plan.md
+498	0	844053a26ae72be8b6d2472def35595149c4a4e94bdbb589974d0eaa3479b103	docs/superpowers/specs/2026-12-11-shell-controls-preview/index.html
