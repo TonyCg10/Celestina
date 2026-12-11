@@ -105,6 +105,10 @@ hairlineCard = "#13ffffff"
 hairlineControl = "#1fffffff"
 # A control's hairline under the pointer: white at 20 %.
 hairlineControlHover = "#33ffffff"
+# The hairline of a control whose edge is its only boundary (a check capsule when off, a slider's channel, a field): white at 32 %, 3:1 against a card.
+hairlineControlStrong = "#52ffffff"
+# The strong control hairline under the pointer: white at 44 %.
+hairlineControlStrongHover = "#70ffffff"
 # A floating surface's hairline (level 3): white at 18 %.
 hairlineFloating = "#2effffff"
 # The accent: ref.accent.
@@ -123,6 +127,10 @@ focusRing = "#6cabff"
 danger = "#ff746d"
 # Ink on danger: ref.night.
 dangerInk = "#050608"
+# A hovered danger fill: ref.danger mixed 0.14 towards white.
+dangerHover = "#ff8781"
+# A pressed danger fill: ref.danger mixed 0.14 towards ref.night.
+dangerPressed = "#dc655f"
 # The success tone: ref.success.
 success = "#8ee0b4"
 # Ink on success: ref.night.
@@ -374,6 +382,8 @@ overshoot = 1.15
 springDelay = 800
 # The time constant wheel scrolling closes on its destination with, in ms.
 wheelFollow = 25
+# How long a notice stays, in ms.
+noticeDuration = 4000
 # The official One UI curve (fast start, long settle): bezier control points.
 curveStandard = [0.22, 0.25, 0.0, 1.0]
 # The One UI sine in-out 80 curve: bezier control points.
@@ -613,6 +623,42 @@ edgeAttachmentGapMin = 20
 edgeAttachmentGapMax = 36
 # The segmented control in the top bar's leading slot.
 segmentHeight = 32
+# A capsule button's height in a window.
+capsuleButtonHeight = 32
+# A round icon button's diameter.
+iconButtonSize = 32
+# A square icon toggle's side.
+iconToggleSize = 34
+# The check capsule's width.
+checkCapsuleWidth = 44
+# The check capsule's height.
+checkCapsuleHeight = 28
+# A capsule slider's height at rest.
+sliderHeight = 28
+# A capsule slider's height under the pointer.
+sliderHeightHover = 34
+# A capsule slider's narrowest fill.
+sliderFillMin = 30
+# A field's height.
+fieldHeight = 34
+# A field's corner radius.
+fieldRadius = 10
+# A focused field's line thickness.
+fieldFocusLine = 2
+# A menu row's corner radius, concentric with the menu: radius.lg minus menuPadding.
+menuRowRadius = 14
+# A dialog's width.
+dialogWidth = 360
+# The Gaussian sigma of the blur under a modal dialog's scrim.
+modalBlurSigma = 6
+# The sidebar's width; Cuprita consumes it.
+sidebarWidth = 208
+# The sidebar's width as an icon rail; Cuprita consumes it.
+sidebarRailWidth = 56
+# The window width under which the sidebar becomes a rail; Cuprita consumes it.
+sidebarCollapseBelow = 720
+# The content column's widest measure; Cuprita consumes it.
+contentColumnMax = 720
 
 [tint]
 # The tone's HSL lightness: fixed for every wallpaper (spec 5.1).

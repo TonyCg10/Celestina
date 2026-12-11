@@ -228,6 +228,17 @@ no grain.
 The hairline is a plain 1 px stroke inside the shape, all the way round, in
 white at the level's alpha. It has no gradient.
 
+One level-2 hairline is stronger. `hairlineControlStrong` (white 32 %, and
+`hairlineControlStrongHover`, white 44 %, under the pointer) draws the controls
+whose edge is their only boundary: the check capsule when it is off, the
+slider's channel and the field. Buttons keep `hairlineControl`: their label
+identifies them. Nothing paints the strong hairline yet.
+
+Open: what the strong hairline does on press. A press removes a control's
+hairline (below), which would leave an unchecked capsule with no edge; kept
+over `controlPressed` it measures 2.99:1 on the card over a white backdrop,
+under the 3:1 floor. The unit that paints these controls settles it first.
+
 Three things sit on a level without being one. The sidebar and the top bar are
 the window itself, with no fill and no hairline of their own. A row inside a
 card has no hairline; its states are in §7. A selected row or place takes the
@@ -445,9 +456,29 @@ consumer evidence in the same checkpoint.
 | Component | Accepted specification |
 |---|---|
 | `CollapsingHeader` | Page-owned 34→21 hierarchy; compact windows start collapsed and scroll owns the transition |
-| `CelestinaDialog` | Centred, approximately 360 px wide, `radiusLg`, modal scrim, contained/restored focus and explicit primary/cancel semantics |
-| `Toast` | Brief non-modal status, readable without focus theft and announced when semantically important |
+| `CelestinaDialog` | Centred, `dialogWidth` (360) wide, `radiusLg`, modal scrim, contained/restored focus and explicit primary/cancel semantics. In the app base the window under it is blurred at `modalBlurSigma` (6) beneath the scrim |
+| `Toast` | Brief non-modal status that stays `motion.noticeDuration` (4 s), readable without focus theft and announced when semantically important |
 | `Tooltip` | Not part of the language. A label that floats over the window after the pointer lands covers the control it describes; a glyph carries its name through `helpText` for assistive technology and through the shape itself for everyone else. Removed by the author from every surface that had one |
+
+The app base's controls take their anatomy from `[control]`. No Qt component
+reads these keys.
+
+| Piece | Keys | Size |
+|---|---|---|
+| Capsule button | `capsuleButtonHeight` | 32 high |
+| Icon button | `iconButtonSize` | 32 across |
+| Icon toggle | `iconToggleSize` | 34 square |
+| Check capsule | `checkCapsuleWidth`, `checkCapsuleHeight` | 44 × 28 |
+| Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
+| Field | `fieldHeight`, `fieldRadius`, `fieldFocusLine` | 34 high, radius 10, focus line 2 |
+| Menu row | `menuRowRadius` | 14, `radius.lg` minus `menuPadding` |
+| Cuprita's sidebar and column | `sidebarWidth`, `sidebarRailWidth`, `sidebarCollapseBelow`, `contentColumnMax` | 208, rail 56 in windows under 720, column at most 720 |
+
+A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
+token of its own. In the app base a destructive button is filled with `danger`
+and written in `dangerInk`, as the main button is filled with the accent; the
+fill is `dangerHover` under the pointer and `dangerPressed` on press. The Qt
+`CelestinaButton` keeps its own destructive fills and reads neither new role.
 
 ## 7. States and accessibility
 
@@ -507,6 +538,11 @@ a control over the card, a floating surface over the backdrop, and the washes
 laid over hostile input (compositor glass and the media scrim) over black and
 white extremes. Real wallpapers, artwork and assistive technology remain author
 validation.
+
+Two floors guard the app base's colours. `hairlineControlStrong`, composited
+over a control plate and over `inputFill` on a card, holds 3:1 against that
+card over black and over white. `dangerInk` holds 4.5:1 on `danger`,
+`dangerHover` and `dangerPressed`.
 
 Actions expose an accessible role, name, state and action. Lists, tabs,
 selection, progress, errors, switches and sliders expose semantic state rather

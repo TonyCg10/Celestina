@@ -312,6 +312,8 @@ QtObject {
         required property color hairlineCard
         required property color hairlineControl
         required property color hairlineControlHover
+        required property color hairlineControlStrong
+        required property color hairlineControlStrongHover
         required property color hairlineFloating
         required property color accent
         required property color accentInk
@@ -321,6 +323,8 @@ QtObject {
         required property color focusRing
         required property color danger
         required property color dangerInk
+        required property color dangerHover
+        required property color dangerPressed
         required property color success
         required property color successInk
         required property color warning
@@ -432,6 +436,8 @@ QtObject {
         hairlineCard: CelestinaDesignTokens.schemeDark.hairlineCard
         hairlineControl: CelestinaDesignTokens.schemeDark.hairlineControl
         hairlineControlHover: CelestinaDesignTokens.schemeDark.hairlineControlHover
+        hairlineControlStrong: CelestinaDesignTokens.schemeDark.hairlineControlStrong
+        hairlineControlStrongHover: CelestinaDesignTokens.schemeDark.hairlineControlStrongHover
         hairlineFloating: CelestinaDesignTokens.schemeDark.hairlineFloating
         accent: CelestinaDesignTokens.schemeDark.accent
         accentInk: CelestinaDesignTokens.schemeDark.accentInk
@@ -442,6 +448,8 @@ QtObject {
         focusRing: CelestinaDesignTokens.schemeDark.focusRing
         danger: CelestinaDesignTokens.schemeDark.danger
         dangerInk: CelestinaDesignTokens.schemeDark.dangerInk
+        dangerHover: CelestinaDesignTokens.schemeDark.dangerHover
+        dangerPressed: CelestinaDesignTokens.schemeDark.dangerPressed
         success: CelestinaDesignTokens.schemeDark.success
         successInk: CelestinaDesignTokens.schemeDark.successInk
         warning: CelestinaDesignTokens.schemeDark.warning
@@ -565,6 +573,8 @@ QtObject {
     readonly property color hairlineCard: scheme.hairlineCard
     readonly property color hairlineControl: scheme.hairlineControl
     readonly property color hairlineControlHover: scheme.hairlineControlHover
+    readonly property color hairlineControlStrong: scheme.hairlineControlStrong
+    readonly property color hairlineControlStrongHover: scheme.hairlineControlStrongHover
     readonly property color hairlineFloating: scheme.hairlineFloating
     readonly property color accent: scheme.accent
     readonly property color accentInk: scheme.accentInk
@@ -574,6 +584,8 @@ QtObject {
     readonly property color focusRing: scheme.focusRing
     readonly property color danger: scheme.danger
     readonly property color dangerInk: scheme.dangerInk
+    readonly property color dangerHover: scheme.dangerHover
+    readonly property color dangerPressed: scheme.dangerPressed
     readonly property color success: scheme.success
     readonly property color successInk: scheme.successInk
     readonly property color warning: scheme.warning

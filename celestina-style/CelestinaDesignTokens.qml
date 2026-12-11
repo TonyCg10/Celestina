@@ -96,6 +96,10 @@ QtObject {
         readonly property color hairlineControl: "#1fffffff"
         // A control's hairline under the pointer: white at 20 %.
         readonly property color hairlineControlHover: "#33ffffff"
+        // The hairline of a control whose edge is its only boundary (a check capsule when off, a slider's channel, a field): white at 32 %, 3:1 against a card.
+        readonly property color hairlineControlStrong: "#52ffffff"
+        // The strong control hairline under the pointer: white at 44 %.
+        readonly property color hairlineControlStrongHover: "#70ffffff"
         // A floating surface's hairline (level 3): white at 18 %.
         readonly property color hairlineFloating: "#2effffff"
         // The accent: ref.accent.
@@ -114,6 +118,10 @@ QtObject {
         readonly property color danger: "#ff746d"
         // Ink on danger: ref.night.
         readonly property color dangerInk: "#050608"
+        // A hovered danger fill: ref.danger mixed 0.14 towards white.
+        readonly property color dangerHover: "#ff8781"
+        // A pressed danger fill: ref.danger mixed 0.14 towards ref.night.
+        readonly property color dangerPressed: "#dc655f"
         // The success tone: ref.success.
         readonly property color success: "#8ee0b4"
         // Ink on success: ref.night.
@@ -276,6 +284,8 @@ QtObject {
         "hairlineCard",
         "hairlineControl",
         "hairlineControlHover",
+        "hairlineControlStrong",
+        "hairlineControlStrongHover",
         "hairlineFloating",
         "accent",
         "accentInk",
@@ -285,6 +295,8 @@ QtObject {
         "focusRing",
         "danger",
         "dangerInk",
+        "dangerHover",
+        "dangerPressed",
         "success",
         "successInk",
         "warning",
@@ -461,6 +473,8 @@ QtObject {
     readonly property int motionSpringDelay: 800
     // The time constant wheel scrolling closes on its destination with, in ms.
     readonly property int motionWheelFollow: 25
+    // How long a notice stays, in ms.
+    readonly property int motionNoticeDuration: 4000
     // The official One UI curve (fast start, long settle): bezier control points.
     readonly property var motionCurveStandard: [0.22, 0.25, 0.0, 1.0, 1, 1]
     // The One UI sine in-out 80 curve: bezier control points.
@@ -688,6 +702,42 @@ QtObject {
     readonly property int controlEdgeAttachmentGapMax: 36
     // The segmented control in the top bar's leading slot.
     readonly property int controlSegmentHeight: 32
+    // A capsule button's height in a window.
+    readonly property int controlCapsuleButtonHeight: 32
+    // A round icon button's diameter.
+    readonly property int controlIconButtonSize: 32
+    // A square icon toggle's side.
+    readonly property int controlIconToggleSize: 34
+    // The check capsule's width.
+    readonly property int controlCheckCapsuleWidth: 44
+    // The check capsule's height.
+    readonly property int controlCheckCapsuleHeight: 28
+    // A capsule slider's height at rest.
+    readonly property int controlSliderHeight: 28
+    // A capsule slider's height under the pointer.
+    readonly property int controlSliderHeightHover: 34
+    // A capsule slider's narrowest fill.
+    readonly property int controlSliderFillMin: 30
+    // A field's height.
+    readonly property int controlFieldHeight: 34
+    // A field's corner radius.
+    readonly property int controlFieldRadius: 10
+    // A focused field's line thickness.
+    readonly property int controlFieldFocusLine: 2
+    // A menu row's corner radius, concentric with the menu: radius.lg minus menuPadding.
+    readonly property int controlMenuRowRadius: 14
+    // A dialog's width.
+    readonly property int controlDialogWidth: 360
+    // The Gaussian sigma of the blur under a modal dialog's scrim.
+    readonly property int controlModalBlurSigma: 6
+    // The sidebar's width; Cuprita consumes it.
+    readonly property int controlSidebarWidth: 208
+    // The sidebar's width as an icon rail; Cuprita consumes it.
+    readonly property int controlSidebarRailWidth: 56
+    // The window width under which the sidebar becomes a rail; Cuprita consumes it.
+    readonly property int controlSidebarCollapseBelow: 720
+    // The content column's widest measure; Cuprita consumes it.
+    readonly property int controlContentColumnMax: 720
 
     // The tone's HSL lightness: fixed for every wallpaper (spec 5.1).
     readonly property real tintLightness: 0.72

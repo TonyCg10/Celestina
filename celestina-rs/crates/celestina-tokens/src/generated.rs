@@ -47,6 +47,10 @@ pub struct Scheme {
     pub hairline_control: Rgba,
     /// A control's hairline under the pointer: white at 20 %.
     pub hairline_control_hover: Rgba,
+    /// The hairline of a control whose edge is its only boundary (a check capsule when off, a slider's channel, a field): white at 32 %, 3:1 against a card.
+    pub hairline_control_strong: Rgba,
+    /// The strong control hairline under the pointer: white at 44 %.
+    pub hairline_control_strong_hover: Rgba,
     /// A floating surface's hairline (level 3): white at 18 %.
     pub hairline_floating: Rgba,
     /// The accent: ref.accent.
@@ -65,6 +69,10 @@ pub struct Scheme {
     pub danger: Rgba,
     /// Ink on danger: ref.night.
     pub danger_ink: Rgba,
+    /// A hovered danger fill: ref.danger mixed 0.14 towards white.
+    pub danger_hover: Rgba,
+    /// A pressed danger fill: ref.danger mixed 0.14 towards ref.night.
+    pub danger_pressed: Rgba,
     /// The success tone: ref.success.
     pub success: Rgba,
     /// Ink on success: ref.night.
@@ -309,6 +317,18 @@ pub const DARK: Scheme = Scheme {
         b: 255,
         a: 51.0 / 255.0,
     },
+    hairline_control_strong: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 82.0 / 255.0,
+    },
+    hairline_control_strong_hover: Rgba {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 112.0 / 255.0,
+    },
     hairline_floating: Rgba {
         r: 255,
         g: 255,
@@ -361,6 +381,18 @@ pub const DARK: Scheme = Scheme {
         r: 5,
         g: 6,
         b: 8,
+        a: 1.0,
+    },
+    danger_hover: Rgba {
+        r: 255,
+        g: 135,
+        b: 129,
+        a: 1.0,
+    },
+    danger_pressed: Rgba {
+        r: 220,
+        g: 101,
+        b: 95,
         a: 1.0,
     },
     success: Rgba {
@@ -1153,6 +1185,9 @@ pub mod motion {
     /// The time constant wheel scrolling closes on its destination with, in ms.
     pub const WHEEL_FOLLOW_MS: u32 = 25;
 
+    /// How long a notice stays, in ms.
+    pub const NOTICE_DURATION_MS: u32 = 4000;
+
     /// The official One UI curve (fast start, long settle): bezier control points.
     pub const CURVE_STANDARD: [f32; 4] = [0.22, 0.25, 0.0, 1.0];
 
@@ -1540,6 +1575,60 @@ pub mod control {
 
     /// The segmented control in the top bar's leading slot.
     pub const SEGMENT_HEIGHT: f32 = 32.0;
+
+    /// A capsule button's height in a window.
+    pub const CAPSULE_BUTTON_HEIGHT: f32 = 32.0;
+
+    /// A round icon button's diameter.
+    pub const ICON_BUTTON_SIZE: f32 = 32.0;
+
+    /// A square icon toggle's side.
+    pub const ICON_TOGGLE_SIZE: f32 = 34.0;
+
+    /// The check capsule's width.
+    pub const CHECK_CAPSULE_WIDTH: f32 = 44.0;
+
+    /// The check capsule's height.
+    pub const CHECK_CAPSULE_HEIGHT: f32 = 28.0;
+
+    /// A capsule slider's height at rest.
+    pub const SLIDER_HEIGHT: f32 = 28.0;
+
+    /// A capsule slider's height under the pointer.
+    pub const SLIDER_HEIGHT_HOVER: f32 = 34.0;
+
+    /// A capsule slider's narrowest fill.
+    pub const SLIDER_FILL_MIN: f32 = 30.0;
+
+    /// A field's height.
+    pub const FIELD_HEIGHT: f32 = 34.0;
+
+    /// A field's corner radius.
+    pub const FIELD_RADIUS: f32 = 10.0;
+
+    /// A focused field's line thickness.
+    pub const FIELD_FOCUS_LINE: f32 = 2.0;
+
+    /// A menu row's corner radius, concentric with the menu: radius.lg minus menuPadding.
+    pub const MENU_ROW_RADIUS: f32 = 14.0;
+
+    /// A dialog's width.
+    pub const DIALOG_WIDTH: f32 = 360.0;
+
+    /// The Gaussian sigma of the blur under a modal dialog's scrim.
+    pub const MODAL_BLUR_SIGMA: f32 = 6.0;
+
+    /// The sidebar's width; Cuprita consumes it.
+    pub const SIDEBAR_WIDTH: f32 = 208.0;
+
+    /// The sidebar's width as an icon rail; Cuprita consumes it.
+    pub const SIDEBAR_RAIL_WIDTH: f32 = 56.0;
+
+    /// The window width under which the sidebar becomes a rail; Cuprita consumes it.
+    pub const SIDEBAR_COLLAPSE_BELOW: f32 = 720.0;
+
+    /// The content column's widest measure; Cuprita consumes it.
+    pub const CONTENT_COLUMN_MAX: f32 = 720.0;
 }
 
 pub mod tint {

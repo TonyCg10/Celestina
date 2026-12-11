@@ -1,0 +1,33 @@
+# IDN-9 exact change inventory
+
+Base revision	0d6328b5e97028254d4ac86e58e9519d33917904
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-style/CelestinaDesignTokens.qml
+Pathspec	celestina-style/CelestinaTheme.qml
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/scripts/check-contrast-contract.py
+Pathspec	celestina-style/scripts/test-contrast-contract.py
+Pathspec	celestina-style/tests/tst_tokendata.qml
+Pathspec	celestina-style/tokens.toml
+Pathspec	docs/evidence/2026-12-10-idn-9-app-base-tokens.md
+Pathspec	docs/evidence/2026-12-10-idn-9-app-base-tokens/sigma-x1.5.png
+Pathspec	docs/evidence/2026-12-10-idn-9-app-base-tokens/sigma-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-9.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+89	0	aa30cb59f9a3d69fe63a132d620d5e3925a621a1a510c556fb43c71ae962780b	celestina-rs/crates/celestina-tokens/src/generated.rs
+50	0	eef176efc84005c5d2e031888e4034afbf7b2e0dc32530a528347269f45e396b	celestina-style/CelestinaDesignTokens.qml
+12	0	53ad31e56b0a79683094508c6307f22d6c71ec76f8b793158df378f1911fb2a9	celestina-style/CelestinaTheme.qml
+38	2	24aa73ab2666d9fc42516663b4a09eb8b5c53e6e23ce8cd65bb0f2357ac5547c	celestina-style/DESIGN.md
+22	0	283ea7fcaf22de0a3469b3985a8fc999c8175388b5fd9d9038e352ddb18c1ada	celestina-style/scripts/check-contrast-contract.py
+53	0	49c00f90e05730baf0f5b45f87ecdd9537f9c9154890d77212e030ef5314896e	celestina-style/scripts/test-contrast-contract.py
+5	0	b6dffdd350172d271a380a45e4a22bf6bbd5c82d91f94f22a620750e7f90eb5d	celestina-style/tests/tst_tokendata.qml
+46	0	0ef3886cdd335621f4e49dfd67f37d388964a345cb957365ad8b2d68200c5783	celestina-style/tokens.toml
+97	0	d2c7b5fb6de752085e4056c9daa34c304a8529005ca14d8b4d3aa0bbfe60da5b	docs/evidence/2026-12-10-idn-9-app-base-tokens.md
+-	-	eb51472786225db7b85fe5490f4ddd8f0e5d940bc2d3eaba32618352baf5c922	docs/evidence/2026-12-10-idn-9-app-base-tokens/sigma-x1.5.png
+-	-	486ef576a810dfd744d054f0c2d14c59d5fea0d4bb1c92839be9d00e7e2df18a	docs/evidence/2026-12-10-idn-9-app-base-tokens/sigma-x1.png
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-9.numstat.tsv
+1	0	be178865324cb705da4d552861d5279164be8c391bd4ba0347043324ea624b6a	docs/plans/active/2026-11-25-cel-tracks-docs.md

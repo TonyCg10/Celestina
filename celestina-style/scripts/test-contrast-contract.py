@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import re
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -32,6 +33,32 @@ WINDOW_090 = guard.hex_rgba("#e6101115")
 WINDOW_072 = guard.hex_rgba("#b8101115")
 TEXT_MID = guard.hex_rgba("#bfc5ce")
 TEXT_LO = guard.hex_rgba("#9ba3af")
+
+
+# The strong control hairline and the danger button the author approved on
+# 2026-12-10.
+STRONG = "#52ffffff"
+DANGER_ROLES = {
+    "danger": "#ff746d",
+    "dangerInk": "#050608",
+    "dangerHover": "#ff8781",
+    "dangerPressed": "#dc655f",
+}
+
+
+def failures_with(**roles: str) -> list[str]:
+    """check() over the generated file with these dark-scheme roles replaced."""
+    tokens = guard.Tokens(guard.TOKENS.read_text(encoding="utf-8"))
+    for name, value in roles.items():
+        tokens.scheme, count = re.subn(
+            rf'(\b{name}: )"#[0-9a-fA-F]+"', rf'\g<1>"{value}"', tokens.scheme
+        )
+        assert count == 1, f"no scheme role {name}"
+    return guard.check(tokens)
+
+
+def labelled(failures: list[str], prefix: str) -> list[str]:
+    return [line.split(":")[0] for line in failures if line.startswith(prefix)]
 
 
 def stack(backdrop, window=WINDOW_090):
@@ -92,6 +119,32 @@ class ContrastContractTest(unittest.TestCase):
         self.assertEqual(
             guard.shortfall("fail", TEXT_LO, WHITE, 4.5),
             f"fail: {guard.contrast(TEXT_LO, WHITE):.2f}:1; minimum 4.5:1",
+        )
+
+    def test_the_strong_hairline_holds_on_a_control_and_on_a_field(self) -> None:
+        failures = failures_with(hairlineControlStrong=STRONG)
+        self.assertEqual(labelled(failures, "strong hairline/"), [])
+
+    def test_the_resting_control_hairline_is_too_faint_to_be_the_edge(self) -> None:
+        failures = failures_with(hairlineControlStrong="#1fffffff")
+        self.assertEqual(
+            labelled(failures, "strong hairline/"),
+            [
+                "strong hairline/black/control",
+                "strong hairline/black/field",
+                "strong hairline/white/control",
+                "strong hairline/white/field",
+            ],
+        )
+
+    def test_danger_ink_reads_on_every_state_of_the_danger_fill(self) -> None:
+        failures = failures_with(**DANGER_ROLES)
+        self.assertEqual(labelled(failures, "danger button/"), [])
+
+    def test_a_darkened_pressed_danger_fill_fails_its_floor(self) -> None:
+        failures = failures_with(dangerPressed="#6b2f2c")
+        self.assertEqual(
+            labelled(failures, "danger button/"), ["danger button/pressed"]
         )
 
 

@@ -45,6 +45,11 @@ TestCase {
         compare(bytes(CelestinaTheme.hairlineCard), [19, 255, 255, 255])
         compare(bytes(CelestinaTheme.hairlineControl), [31, 255, 255, 255])
         compare(bytes(CelestinaTheme.hairlineControlHover), [51, 255, 255, 255])
+        compare(bytes(CelestinaTheme.hairlineControlStrong), [82, 255, 255, 255])
+        compare(bytes(CelestinaTheme.hairlineControlStrongHover), [112, 255, 255, 255])
+        compare(bytes(CelestinaTheme.dangerHover), [255, 255, 135, 129])
+        compare(bytes(CelestinaTheme.dangerPressed), [255, 220, 101, 95])
+        compare(CelestinaDesignTokens.motionNoticeDuration, 4000)
         compare(bytes(CelestinaTheme.hairlineFloating), [46, 255, 255, 255])
         // A row under the pointer and under a press: grey, not the accent.
         compare(bytes(CelestinaTheme.contentHover), [17, 255, 255, 255])

@@ -390,6 +390,28 @@ def check(tokens: Tokens) -> list[str]:
         require(f"sheet/{tone_name}", paper, backdrop, 3.0)
 
     require("destructive button/pressed", night, danger, 4.5)
+    danger_states = {
+        "normal": danger,
+        "hover": literal("dangerHover"),
+        "pressed": literal("dangerPressed"),
+    }
+    for state, fill in danger_states.items():
+        require(f"danger button/{state}", literal("dangerInk"), fill, 4.5)
+
+    # The strong control hairline is the whole boundary of a check capsule when
+    # off, a slider's channel and a field, so the edge itself must read against
+    # the card at the 3:1 non-text floor, over a control plate and over a field.
+    strong_hairline = literal("hairlineControlStrong")
+    input_fill = literal("inputFill")
+    for backdrop_name, levels in stacks.items():
+        painted_card = levels["card"]
+        plates = {
+            "control": levels["control"],
+            "field": composite(input_fill, painted_card),
+        }
+        for plate_name, plate in plates.items():
+            require(f"strong hairline/{backdrop_name}/{plate_name}",
+                    composite(strong_hairline, plate), painted_card, 3.0)
     # The neutral control ladder has to be seen: the plate a tonal button rests
     # on lifts above the card, the hover lifts above the plate, and a ghost's
     # hover lifts above the card. A plate darker than the card, or a hover equal
