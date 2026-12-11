@@ -80,7 +80,7 @@ usage() {
 }
 # The phases; each is scripts/smoke/ID.sh. `--list` prints them in this order,
 # which also settles the last tie in `choose_next`.
-phases="notify launcher bar wallpaper energy glance clipboard connectivity osd keymap phone media overview keyring polkit cutover"
+phases="notify launcher bar wallpaper energy glance clipboard connectivity osd keymap phone media overview keyring polkit appwindow cutover"
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 if [ "$#" -eq 1 ] && [ "$1" = "--list" ]; then
     printf '%s\n' $phases

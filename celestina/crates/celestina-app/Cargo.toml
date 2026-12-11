@@ -1,0 +1,42 @@
+[package]
+name = "celestina-app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The window host of the suite's Rust applications: one xdg_toplevel window, its view tree, input and appearance (app base, unit A1)"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The runtime: the window role (`create_window`, `WindowSpec`), its input,
+# close request and state, the clipboard offer, activation, the blur region
+# and the loop's `Sender`, which the app's workers publish through.
+celestina-wayland = { path = "../celestina-wayland" }
+# The one painter of the process, the theme an app's view reads and the
+# fonts the window's text is measured and drawn with.
+celestina-paint = { path = "../celestina-paint" }
+# The keyed view tree an app describes its window in, its layout, paint,
+# focus and the `Interaction` that turns input into `UiEvent`s.
+celestina-ui = { path = "../celestina-ui" }
+# The suite's appearance file and its follower (text scale and reduced
+# motion), which every first-party window honours.
+celestina-settings = { path = "../../../celestina-rs/crates/celestina-settings" }
+# `atomic_file::read_bounded`, the suite's one recipe for reading a small file
+# that may be a FIFO: the follower checks that the appearance file it was
+# given defaults for can be read as text, so an unreadable file keeps the
+# window's last values. Already in the graph through `celestina-settings`.
+celestina-core = { path = "../../../celestina-rs/crates/celestina-core" }
+# The generated style tokens the window's backdrop reads where `Theme` has no
+# field (the window radius and the hairline width).
+celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
+# A tick's `TickCx::rect_of` reads whether the last view hid a node
+# (`View::style` is a `taffy::Style`); the version `celestina-ui` lays out
+# with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Diagnostics (a layout fault); the app's binary installs the subscriber, as
+# the toolkit crates log. Already in the lockfile.
+tracing = "0.1"
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"

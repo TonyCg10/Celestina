@@ -100,11 +100,17 @@ pub enum Role {
     /// A floating surface's hairline, level 3 (the scheme's
     /// `hairline_floating`).
     HairlineFloating,
+    /// An application window's tint over the compositor's blur, level 0
+    /// (the scheme's `compositor_glass_tint`).
+    CompositorGlassTint,
+    /// An application window's hairline, level 0 (the scheme's
+    /// `hairline_window`).
+    HairlineWindow,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 41] = [
+    pub const ALL: [Role; 43] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -146,6 +152,8 @@ impl Role {
         Role::HairlineControl,
         Role::HairlineControlHover,
         Role::HairlineFloating,
+        Role::CompositorGlassTint,
+        Role::HairlineWindow,
     ];
 }
 
@@ -282,6 +290,10 @@ pub struct Theme {
     pub hairline_control_hover: Color,
     /// A floating surface's hairline.
     pub hairline_floating: Color,
+    /// An application window's tint over the compositor's blur.
+    pub compositor_glass_tint: Color,
+    /// An application window's hairline.
+    pub hairline_window: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -383,6 +395,8 @@ impl From<&Scheme> for Theme {
             hairline_control: color_of(scheme.hairline_control),
             hairline_control_hover: color_of(scheme.hairline_control_hover),
             hairline_floating: color_of(scheme.hairline_floating),
+            compositor_glass_tint: color_of(scheme.compositor_glass_tint),
+            hairline_window: color_of(scheme.hairline_window),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -483,6 +497,8 @@ impl Theme {
             Role::HairlineControl => self.hairline_control,
             Role::HairlineControlHover => self.hairline_control_hover,
             Role::HairlineFloating => self.hairline_floating,
+            Role::CompositorGlassTint => self.compositor_glass_tint,
+            Role::HairlineWindow => self.hairline_window,
         }
     }
 
@@ -649,7 +665,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 41);
+        assert_eq!(Role::ALL.len(), 43);
     }
 
     #[test]
@@ -715,6 +731,8 @@ mod tests {
                 Role::HairlineControl => DARK.hairline_control,
                 Role::HairlineControlHover => DARK.hairline_control_hover,
                 Role::HairlineFloating => DARK.hairline_floating,
+                Role::CompositorGlassTint => DARK.compositor_glass_tint,
+                Role::HairlineWindow => DARK.hairline_window,
             };
             assert_eq!(
                 t.color(role),
@@ -814,8 +832,7 @@ mod tests {
             Role::HairlineControlHover,
             Role::HairlineFloating,
         ];
-        assert_eq!(Role::ALL[33..], material);
-        assert_eq!(Role::ALL.last(), Some(&Role::HairlineFloating));
+        assert_eq!(Role::ALL[33..41], material);
         // The shell's quiet text is the floating tone.
         assert_eq!(t.color(Role::TextLo), t.color(Role::TextFaint));
         assert_eq!(t.color(Role::TextLo), hex("#bfc5ce"));
@@ -875,13 +892,41 @@ mod tests {
     }
 
     #[test]
+    fn the_window_roles_are_appended_after_the_material_roles_and_are_the_tokens() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let c = |r: celestina_tokens::Rgba| Color(r.r, r.g, r.b, r.a);
+        let window = [
+            (
+                Role::CompositorGlassTint,
+                t.compositor_glass_tint,
+                DARK.compositor_glass_tint,
+            ),
+            (
+                Role::HairlineWindow,
+                t.hairline_window,
+                DARK.hairline_window,
+            ),
+        ];
+        for (role, field, token) in window {
+            assert_eq!(t.color(role), c(token), "{role:?}");
+            assert_eq!(field, t.color(role), "{role:?}");
+        }
+        // A near-solid tint over the blur, and a faint white hairline.
+        assert_eq!(t.compositor_glass_tint, Color(16, 17, 21, 230.0 / 255.0));
+        assert_eq!(t.hairline_window, Color(255, 255, 255, 17.0 / 255.0));
+        assert_eq!(Role::ALL[41..], window.map(|(role, ..)| role));
+        assert_eq!(Role::ALL.last(), Some(&Role::HairlineWindow));
+    }
+
+    #[test]
     fn the_strong_divider_is_the_tokens_hairline() {
         let t = Theme::dark();
         assert_eq!(
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 41);
+        assert_eq!(Role::ALL.len(), 43);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

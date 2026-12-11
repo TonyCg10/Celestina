@@ -346,6 +346,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "celestina-app"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "celestina-paint",
+ "celestina-settings",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-wayland",
+ "taffy",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "celestina-core"
 version = "0.1.0"
 

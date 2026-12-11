@@ -1,0 +1,67 @@
+# CEL-I-060 exact change inventory
+
+Base revision	433d5d6ab0d212b2a7ab4cbe7a0f9d4c042cbee8
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/appearance.rs
+Pathspec	celestina/crates/celestina-app/src/error.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host.md
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-light.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-today.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-white.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-light.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-today.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-white.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-light.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-today.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-white.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-light.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-today.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-white.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-060.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/appwindow.sh
+Pathspec	celestina/tests/nest_run.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+15	0	a6d9b00271a923eba597e1694ad41eae4660b2a6452f856e7a4ed53e8b3e2c55	celestina/Cargo.lock
+42	0	1935cbe88d0d275e222ac8e14b7e7034dfc11087e189111706822fd667a4989c	celestina/crates/celestina-app/Cargo.toml
+201	0	8f9c13ca9c5cebf5b3ddda017143487c5baaea6ec69774b9797366b7292b65c0	celestina/crates/celestina-app/examples/gallery.rs
+357	0	78bf63e072dec6d2b0d682219e69704c03eb52d5e7bcb7d3ed5e4d39b04cb5b5	celestina/crates/celestina-app/src/app.rs
+66	0	9823b35ceaddacf144482a1e71828601e13cd30825268e41eac8f415bad3ce9f	celestina/crates/celestina-app/src/appearance.rs
+20	0	9ecad5974563bbb70498a295438f50cd30d7dab730a722633bca0313064c8bf3	celestina/crates/celestina-app/src/error.rs
+570	0	4e4d92ddce5d0d8bc064d0a62f3565a83c455429ece575494d47330b4b0ac395	celestina/crates/celestina-app/src/host.rs
+627	0	945984a87187653a91b0b77a164317a68fa64a7401f4558eabe38ae90277a876	celestina/crates/celestina-app/src/host/tests.rs
+24	0	797ae71eed84482c48862dbb19ebe13fb0a2e68cf6204ec235f42b53a8ff7658	celestina/crates/celestina-app/src/lib.rs
+270	0	9921e075959c98d43fdee1d05fc18a8d482e606b93d1233003b03b334bf5e174	celestina/crates/celestina-app/src/scroll.rs
+298	0	3f0e21167b06d259f481010abfe496f6325481d562478630f74b785274040f14	celestina/crates/celestina-app/src/scroll/tests.rs
+50	5	f8067f67cab042d7df20c0e32399a9bbe18b1136fa422772c21ac3908d81a727	celestina/crates/celestina-paint/src/theme.rs
+81	0	f5402affabe05a0fcfbca087efd89679b6747880070f1bc1013decd4da4a4c5b	celestina/docs/evidence/2026-12-10-cel-i-060-app-host.md
+-	-	5ab486313e97421e6edc5e4248cc40904733ca2a95e8eb821c5ec776a9e0d209	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-light.png
+-	-	0722b089394eb650641b8ae9f3fb62dd242325b376475896798764de0503d7dd	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-today.png
+-	-	ef4295f5bc52de276fe5a7bea830bd521aebbf21a5f8386383ed74009ef79346	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1-white.png
+-	-	cd4e58a7ff5bc39567906dd3b0f27c6f115fbad9468e85aa48f5e5992acdd9d5	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-light.png
+-	-	96a1a84470ed221c51a2e25b6f9cc855a34c5f4870bd2aea3faa89455e5af496	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-today.png
+-	-	b2ee81535590cd1f588ac4d94dc54f94f710e8c64a66d61bace1caa6c0a46bce	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/corner-1.5-white.png
+-	-	4385714b1631f64216381a65b54bad7ae9d198730f2c80eb4ac95aeb7152c96b	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-light.png
+-	-	c3da71703f74094768f39aebf69a837f01a107f1ba63e41d3894f023ee0a88be	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-today.png
+-	-	b85867eda27eb57d50c616532f2d124157aa603f7251ec8ebb0562420afd96a7	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1-white.png
+-	-	06d27917d7a015ad2191faf47c5d53bb936233587be2b5e996784608c69bec2a	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-light.png
+-	-	dc335d2890a36cb8539a402954704be9cab4a2d05829e65cfce5bbadf655a507	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-today.png
+-	-	99ad17c90617c7c5d17249f5732c4cf6bb03258ac6a0afe9d5839ac5400cf037	celestina/docs/evidence/2026-12-10-cel-i-060-app-host/pair-1.5-white.png
+67	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-060.numstat.tsv
+1	0	5834db97117b10b20082c3311942ee51095e4bcfe51f015f7cb0615c434ff449	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	1	903317acaa332f2f13f0ed8b07920b63631dae49178ff85a203bd10e264e51d5	celestina/scripts/smoke.sh
+95	0	54965023268847a9bdc973283192abd6ac7437bdb9b386dd16197083ae3adc5d	celestina/scripts/smoke/appwindow.sh
+2	1	10d4b22b1c323f494e709279f7a963a44ace812f194a29d0a9c6ab127cf05518	celestina/tests/nest_run.rs
