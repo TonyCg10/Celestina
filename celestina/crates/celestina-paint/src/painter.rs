@@ -564,6 +564,14 @@ impl Painter {
         self.backend.fill_path(path, color);
     }
 
+    /// Strokes `path` `width` logical px wide, centred on it, with round
+    /// caps and round joins: a drawn glyph's lines. An open sub-path stays
+    /// open, and a stroke that crosses itself is drawn once, so a translucent
+    /// colour does not darken where it does.
+    pub fn stroke_path(&mut self, path: &ShapePath, width: f32, color: Color) {
+        self.backend.stroke_path(path, width, color);
+    }
+
     /// Draws `run` with its top-left corner at (`x`, `y`) in `color`.
     pub fn glyphs(&mut self, run: &TextRun, x: f32, y: f32, color: Color) {
         let (coverage, colored) = self.glyph_quads(run, x, y);

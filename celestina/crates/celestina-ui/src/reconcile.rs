@@ -362,6 +362,8 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
         // Waves and a marquee are as large as the view makes them.
         (ViewKind::Waves { .. }, ViewKind::Waves { .. }) => false,
         (ViewKind::Marquee { .. }, ViewKind::Marquee { .. }) => false,
+        // A drawing is as large as the view makes it, whatever it draws.
+        (ViewKind::Draw { .. }, ViewKind::Draw { .. }) => false,
         (ViewKind::Icon { size: a, .. }, ViewKind::Icon { size: b, .. }) => a != b,
         (
             ViewKind::Text {

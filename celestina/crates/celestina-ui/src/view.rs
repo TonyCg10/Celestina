@@ -2,7 +2,7 @@
 //! change and matched against the live nodes by key.
 #![forbid(unsafe_code)]
 
-use celestina_paint::{IconKey, PixmapId, Role, TextStyle};
+use celestina_paint::{IconKey, PixmapId, Rect, Role, ShapePath, TextStyle};
 use taffy::{
     prelude::length, Dimension, Display, FlexDirection, LengthPercentage, LengthPercentageAuto,
     Position,
@@ -84,6 +84,89 @@ pub enum ViewKind {
         style: TextStyle,
         playing: bool,
     },
+    /// A list of shapes painted in order over the node's rect, each in its
+    /// own ink: what a view draws itself, such as a glyph whose lines move or
+    /// a control whose states are its own. The tree adds nothing: an
+    /// interactive one gets no pointer lift and no hairline, and nothing in
+    /// it animates (the view is rebuilt with the shapes of each frame).
+    /// `radius` rounds its focus ring. It measures nothing: the view sizes
+    /// the node.
+    Draw { parts: Vec<DrawPart>, radius: f32 },
+}
+
+/// One shape of a [`ViewKind::Draw`] and the ink it is painted in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawPart {
+    pub shape: DrawShape,
+    pub ink: Ink,
+}
+
+/// What a [`DrawPart`] paints, in logical px from the node's top left
+/// corner.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawShape {
+    /// A filled rounded rect.
+    Fill { rect: Rect, radius: f32 },
+    /// A rounded outline `width` wide, wholly inside `rect`.
+    Edge { rect: Rect, radius: f32, width: f32 },
+    /// `path` stroked `width` wide, centred on it, with round caps and round
+    /// joins (`Painter::stroke_path`).
+    Line { path: ShapePath, width: f32 },
+    /// The whole node filled, its corners rounded by `radius`: the plate of
+    /// a control as wide as its content.
+    Plate { radius: f32 },
+    /// A rounded outline `width` wide just inside the whole node.
+    Rim { radius: f32, width: f32 },
+}
+
+/// The colour of a [`DrawPart`]: `role`, mixed `mix` of the way (0..=1)
+/// towards `toward`, at `alpha` (0..=1) of the alpha that mix has. Roles are
+/// resolved when the part is painted, so they follow the theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ink {
+    pub role: Role,
+    pub toward: Role,
+    pub mix: f32,
+    pub alpha: f32,
+}
+
+impl Ink {
+    /// `role` as it is.
+    pub fn of(role: Role) -> Ink {
+        Ink {
+            role,
+            toward: role,
+            mix: 0.0,
+            alpha: 1.0,
+        }
+    }
+
+    /// `from` mixed `mix` of the way towards `to`; clamped to 0..=1, NaN
+    /// being none of the way.
+    pub fn mixed(from: Role, to: Role, mix: f32) -> Ink {
+        Ink {
+            role: from,
+            toward: to,
+            mix: unit(mix),
+            alpha: 1.0,
+        }
+    }
+
+    /// The same ink at `alpha` of its own alpha; clamped to 0..=1, NaN being
+    /// fully transparent.
+    pub fn alpha(mut self, alpha: f32) -> Ink {
+        self.alpha = unit(alpha);
+        self
+    }
+}
+
+/// Clamps to 0..=1, NaN being 0.
+pub(crate) fn unit(v: f32) -> f32 {
+    if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(0.0, 1.0)
+    }
 }
 
 /// The line a [`ViewKind::Shade`] runs along.
@@ -212,9 +295,10 @@ impl View {
         self
     }
 
-    /// A `Box`'s corner radius (fill, clip and focus ring).
+    /// A `Box`'s corner radius (fill, clip and focus ring), or a `Draw`'s
+    /// (its focus ring).
     pub fn radius(mut self, radius: f32) -> View {
-        if let ViewKind::Box { radius: r, .. } = &mut self.kind {
+        if let ViewKind::Box { radius: r, .. } | ViewKind::Draw { radius: r, .. } = &mut self.kind {
             *r = radius;
         }
         self
@@ -508,6 +592,13 @@ pub fn shade(key: Key, axis: ShadeAxis, stops: Vec<(f32, Role, f32)>, radius: f3
     )
 }
 
+/// `parts` painted in order over the node ([`ViewKind::Draw`]); size the
+/// node with `.size(w, h)`, and round its focus ring with `.radius(r)`.
+/// A drawing does not clip what it holds: `.clip()` works on a box.
+pub fn draw(key: Key, parts: Vec<DrawPart>) -> View {
+    View::new(key, ViewKind::Draw { parts, radius: 0.0 })
+}
+
 /// An uploaded picture of `size` px covering the node, its corners rounded
 /// by `radius`; size the node with `.size(w, h)`.
 pub fn picture(key: Key, id: PixmapId, size: (u32, u32), radius: f32) -> View {
@@ -658,6 +749,50 @@ mod tests {
             row(Key::named("r")).hidden(false).style.display,
             Display::Flex
         );
+    }
+
+    #[test]
+    fn a_draw_node_keeps_its_parts_and_takes_a_radius() {
+        let part = DrawPart {
+            shape: DrawShape::Fill {
+                rect: celestina_paint::Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 4.0,
+                    h: 4.0,
+                },
+                radius: 2.0,
+            },
+            ink: Ink::of(Role::Accent),
+        };
+        let v = draw(Key::named("d"), vec![part.clone()]).radius(6.0);
+        assert_eq!(
+            v.kind,
+            ViewKind::Draw {
+                parts: vec![part],
+                radius: 6.0
+            }
+        );
+        assert!(!v.interactive && !v.focusable);
+        // Box-only builders leave it alone.
+        assert_eq!(
+            v.clone().fill(Role::Card).stroke(Role::Divider).kind,
+            v.kind
+        );
+    }
+
+    #[test]
+    fn an_ink_is_a_role_a_mix_and_an_alpha_within_bounds() {
+        let plain = Ink::of(Role::TextHi);
+        assert_eq!((plain.role, plain.toward), (Role::TextHi, Role::TextHi));
+        assert_eq!((plain.mix, plain.alpha), (0.0, 1.0));
+        let mixed = Ink::mixed(Role::TextHi, Role::AccentLink, 0.25).alpha(0.5);
+        assert_eq!((mixed.role, mixed.toward), (Role::TextHi, Role::AccentLink));
+        assert_eq!((mixed.mix, mixed.alpha), (0.25, 0.5));
+        assert_eq!(Ink::mixed(Role::TextHi, Role::Accent, 3.0).mix, 1.0);
+        assert_eq!(Ink::mixed(Role::TextHi, Role::Accent, f32::NAN).mix, 0.0);
+        assert_eq!(plain.alpha(-1.0).alpha, 0.0);
+        assert_eq!(plain.alpha(f32::NAN).alpha, 0.0);
     }
 
     #[test]

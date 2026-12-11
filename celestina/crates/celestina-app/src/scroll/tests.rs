@@ -235,6 +235,10 @@ impl Effects for Recorder {
     fn copy(&mut self, _text: String) -> bool {
         true
     }
+    fn paste(&mut self) {}
+    fn set_text_input(&mut self, _enabled: bool) {}
+    fn set_text_input_rect(&mut self, _rect: celestina_paint::Rect) {}
+    fn set_cursor(&mut self, _shape: celestina_wayland::CursorShape) {}
 }
 
 /// 7 px per char, 16 px tall.

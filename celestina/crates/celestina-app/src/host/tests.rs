@@ -6,19 +6,23 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use celestina_paint::{Rect, Role, TextStyle, Weight};
 use celestina_settings::{Appearance, TextScale};
-use celestina_ui::{view, FieldId, Key, UiEvent, View, BTN_LEFT};
-use celestina_wayland::{InputEvent, Modifiers};
+use celestina_ui::{view, FieldId, Key, SecretFieldState, UiEvent, View, BTN_LEFT};
+use celestina_wayland::{CursorShape, InputEvent, Modifiers};
 
 use super::*;
 use crate::app::{AppCx, Shortcut, TickCx, ViewCx, WindowOptions};
 use crate::appearance::{reading, Reading};
 use crate::scroll::{scroll_area, ScrollState};
+use crate::secret::{secret_field, SecretInput};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 const FIELD: FieldId = FieldId(1);
 const XKB_KEY_TAB: u32 = 0xff09;
 const XKB_KEY_RETURN: u32 = 0xff0d;
 const XKB_KEY_LEFT: u32 = 0xff51;
+const XKB_KEY_KP_ENTER: u32 = 0xff8d;
+const XKB_KEY_ESCAPE: u32 = 0xff1b;
+const XKB_KEY_LOWER_V: u32 = 0x76;
 /// The shortcut the probe registers: Return, which the tree would turn into
 /// an activation of the focused button.
 const RETURN_SHORTCUT: u16 = 7;
@@ -27,8 +31,8 @@ fn button() -> Key {
     Key::named("button")
 }
 
-/// A focusable box standing in for a password field: an app draws a
-/// `SecretField`'s dots itself, so the tree never holds its text.
+/// The probe's password field: the app holds its secret, the tree only a
+/// focusable box.
 fn secret() -> Key {
     Key::named("secret")
 }
@@ -49,6 +53,8 @@ struct Log {
     late_focus: bool,
     /// The view shows [`late`].
     show_late: bool,
+    /// Each `App::secret_changed`, by key.
+    secret_changes: Vec<Key>,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -66,6 +72,7 @@ struct Ticked {
 
 struct Probe {
     log: Rc<RefCell<Log>>,
+    secret: SecretInput,
 }
 
 impl App for Probe {
@@ -91,7 +98,7 @@ impl App for Probe {
                     .focusable(),
             )
             .child(view::field(Key::named("field"), FIELD, "", style).width(200.0))
-            .child(view::row(secret()).size(100.0, 40.0).focusable())
+            .child(secret_field(&self.secret).size(100.0, 40.0))
             .children(late_row)
     }
 
@@ -108,6 +115,15 @@ impl App for Probe {
         if log.late_focus {
             cx.focus(late());
         }
+        cx.redraw();
+    }
+
+    fn secret(&mut self, key: Key) -> Option<&mut SecretInput> {
+        (key == self.secret.key()).then_some(&mut self.secret)
+    }
+
+    fn secret_changed(&mut self, key: Key, cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().secret_changes.push(key);
         cx.redraw();
     }
 
@@ -131,6 +147,10 @@ struct Recorder {
     redraws: usize,
     quits: usize,
     copies: Vec<String>,
+    pastes: usize,
+    text_inputs: Vec<bool>,
+    carets: Vec<Rect>,
+    cursors: Vec<CursorShape>,
 }
 
 impl Effects for Recorder {
@@ -145,6 +165,18 @@ impl Effects for Recorder {
     fn copy(&mut self, text: String) -> bool {
         self.copies.push(text);
         true
+    }
+    fn paste(&mut self) {
+        self.pastes += 1;
+    }
+    fn set_text_input(&mut self, enabled: bool) {
+        self.text_inputs.push(enabled);
+    }
+    fn set_text_input_rect(&mut self, rect: Rect) {
+        self.carets.push(rect);
+    }
+    fn set_cursor(&mut self, shape: CursorShape) {
+        self.cursors.push(shape);
     }
 }
 
@@ -175,6 +207,7 @@ fn host() -> (Host<Probe>, Rc<RefCell<Log>>) {
     let options = options();
     let probe = Probe {
         log: Rc::clone(&log),
+        secret: SecretInput::new(secret()),
     };
     let mut host = Host::new(probe, &options, Appearance::default(), None, Rc::default());
     lay_out(&mut host);
@@ -241,6 +274,36 @@ fn select_world(host: &mut Host<Probe>, fx: &mut Recorder) {
     for _ in 0..5 {
         send(host, fx, shift(XKB_KEY_LEFT));
     }
+}
+
+/// Types `text` key by key into whatever has the focus.
+fn type_text(host: &mut Host<Probe>, fx: &mut Recorder, text: &str) {
+    for c in text.chars() {
+        let typed = c.to_string();
+        send(
+            host,
+            fx,
+            key(u32::from(c), Some(&typed), Modifiers::default()),
+        );
+    }
+}
+
+/// The dots the probe's secret field shows.
+fn secret_dots(host: &Host<Probe>) -> usize {
+    host.app.secret.state().dots()
+}
+
+fn focused_key(host: &Host<Probe>) -> Option<Key> {
+    host.tree.highlight().focused.map(|id| host.tree.key_of(id))
+}
+
+/// The centre of the node keyed `key` in the last layout.
+fn centre_of(host: &Host<Probe>, key: Key) -> (f32, f32) {
+    let rect = host
+        .tree
+        .node_by_key(key)
+        .map_or(Rect::whole((0.0, 0.0)), |id| host.tree.rect(id));
+    (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
 }
 
 fn field_text(host: &Host<Probe>) -> String {
@@ -320,9 +383,225 @@ fn ctrl_c_on_a_secret_field_copies_nothing() {
     let (mut host, _log) = host();
     let mut fx = Recorder::default();
     tab(&mut host, &mut fx, 3);
+    assert_eq!(focused_key(&host), Some(secret()));
+    type_text(&mut host, &mut fx, "pw");
+    // Ctrl+A first: a select-all would not reach the secret either.
+    send(&mut host, &mut fx, ctrl(u32::from('a')));
     send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_C));
     send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_X));
     assert!(fx.copies.is_empty());
+    assert_eq!(secret_dots(&host), 2, "a cut deletes nothing either");
+}
+
+#[test]
+fn ctrl_v_on_the_focused_field_asks_for_the_clipboard() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 1);
+    send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_V));
+    assert_eq!(fx.pastes, 0, "the button takes no paste");
+    tab(&mut host, &mut fx, 1);
+    send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_V));
+    assert_eq!(fx.pastes, 1);
+    let with_shift = Modifiers {
+        ctrl: true,
+        shift: true,
+        ..Modifiers::default()
+    };
+    send(&mut host, &mut fx, key(u32::from('V'), None, with_shift));
+    assert_eq!(fx.pastes, 1, "the modifiers must match exactly");
+    assert_eq!(field_text(&host), "", "the key typed nothing");
+}
+
+#[test]
+fn pasted_text_reaches_the_focused_field_and_the_app() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 2);
+    log.borrow_mut().events.clear();
+    send(&mut host, &mut fx, InputEvent::Paste("pasted".to_owned()));
+    assert_eq!(field_text(&host), "pasted");
+    assert_eq!(log.borrow().events, vec![UiEvent::FieldChanged(FIELD)]);
+}
+
+#[test]
+fn typing_into_a_secret_field_fills_the_apps_secret() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    log.borrow_mut().events.clear();
+    let redraws = fx.redraws;
+    type_text(&mut host, &mut fx, "p w");
+    assert_eq!(secret_dots(&host), 3, "a space is typed, not an activation");
+    assert_eq!(log.borrow().secret_changes, vec![secret(); 3]);
+    assert!(log.borrow().events.is_empty(), "no event names the secret");
+    assert!(fx.redraws > redraws);
+    send(&mut host, &mut fx, plain(0xff08));
+    assert_eq!(secret_dots(&host), 2, "Backspace removes one");
+    assert_eq!(field_text(&host), "", "the text field saw nothing");
+}
+
+#[test]
+fn enter_on_a_secret_field_activates_it_and_the_app_takes_the_secret() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    send(&mut host, &mut fx, plain(XKB_KEY_KP_ENTER));
+    assert!(
+        !log.borrow().events.contains(&UiEvent::Activate(secret())),
+        "an empty secret submits nothing"
+    );
+    type_text(&mut host, &mut fx, "pw");
+    send(&mut host, &mut fx, plain(XKB_KEY_KP_ENTER));
+    assert!(log.borrow().events.contains(&UiEvent::Activate(secret())));
+    let taken = host.app.secret.take();
+    let mut out = Vec::new();
+    assert!(taken.write_to(&mut out).is_ok());
+    assert_eq!(out, b"pw");
+    assert_eq!(host.app.secret.state(), SecretFieldState::Empty);
+}
+
+#[test]
+fn escape_on_a_secret_field_reaches_the_app() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    send(&mut host, &mut fx, plain(XKB_KEY_ESCAPE));
+    assert_eq!(log.borrow().events.last(), Some(&UiEvent::Escape));
+}
+
+#[test]
+fn a_secret_field_takes_no_paste_and_no_input_method_text() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_V));
+    assert_eq!(fx.pastes, 0, "no paste is asked for");
+    for ev in [
+        InputEvent::Paste("pasted".to_owned()),
+        InputEvent::CommitText("committed".to_owned()),
+        InputEvent::Preedit {
+            text: "composing".to_owned(),
+            cursor: 0,
+        },
+    ] {
+        send(&mut host, &mut fx, ev);
+    }
+    assert_eq!(secret_dots(&host), 0);
+    assert!(log.borrow().secret_changes.is_empty());
+    assert_eq!(field_text(&host), "");
+}
+
+#[test]
+fn tab_leaves_a_secret_field_and_keeps_its_secret() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    type_text(&mut host, &mut fx, "pw");
+    tab(&mut host, &mut fx, 1);
+    assert_eq!(focused_key(&host), Some(button()), "the order wraps");
+    assert_eq!(secret_dots(&host), 2);
+}
+
+#[test]
+fn losing_the_keyboard_wipes_a_focused_secret() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 3);
+    type_text(&mut host, &mut fx, "pw");
+    log.borrow_mut().secret_changes.clear();
+    send(&mut host, &mut fx, InputEvent::FocusLost);
+    assert_eq!(secret_dots(&host), 0);
+    assert_eq!(log.borrow().secret_changes, vec![secret()]);
+    assert_eq!(focused_key(&host), None);
+}
+
+#[test]
+fn a_click_focuses_a_secret_field() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    let (x, y) = centre_of(&host, secret());
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::PointerPress {
+            x,
+            y,
+            button: BTN_LEFT,
+            serial: 1,
+        },
+    );
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button: BTN_LEFT,
+            serial: 2,
+        },
+    );
+    assert!(log.borrow().events.contains(&UiEvent::Click(secret())));
+    assert_eq!(focused_key(&host), Some(secret()));
+    type_text(&mut host, &mut fx, "p");
+    assert_eq!(secret_dots(&host), 1);
+}
+
+#[test]
+fn the_input_method_is_on_only_while_a_text_field_has_the_focus() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    tab(&mut host, &mut fx, 1);
+    assert!(
+        fx.text_inputs.is_empty(),
+        "off from the start: nothing sent"
+    );
+    tab(&mut host, &mut fx, 1);
+    assert_eq!(fx.text_inputs, vec![true]);
+    tab(&mut host, &mut fx, 1);
+    assert_eq!(fx.text_inputs, vec![true, false], "a secret field: off");
+    tab(&mut host, &mut fx, 2);
+    send(&mut host, &mut fx, InputEvent::FocusLost);
+    assert_eq!(fx.text_inputs, vec![true, false, true, false]);
+}
+
+#[test]
+fn the_caret_goes_to_the_input_method_while_a_text_field_has_the_focus() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    host.place_caret(&mut fx);
+    assert!(fx.carets.is_empty(), "no field has the focus");
+    tab(&mut host, &mut fx, 2);
+    lay_out(&mut host);
+    host.place_caret(&mut fx);
+    let field = host
+        .tree
+        .node_by_key(Key::named("field"))
+        .map(|id| host.tree.rect(id));
+    assert_eq!(fx.carets.len(), 1);
+    let caret = fx.carets.first().copied();
+    assert_eq!(
+        caret.map(|c| (c.x, c.y, c.h)),
+        field.map(|f| (f.x, f.y, f.h))
+    );
+    assert_eq!(caret.map(|c| c.w), Some(0.0), "a line, no width");
+}
+
+#[test]
+fn the_pointer_is_a_text_cursor_over_a_field() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    let mut over = |host: &mut Host<Probe>, key: Key| {
+        let (x, y) = centre_of(host, key);
+        host.handle_input(InputEvent::PointerMotion { x, y }, &mut fx, Instant::now());
+        fx.cursors.last().copied()
+    };
+    assert_eq!(
+        over(&mut host, Key::named("field")),
+        Some(CursorShape::Text)
+    );
+    assert_eq!(over(&mut host, button()), Some(CursorShape::Default));
+    assert_eq!(over(&mut host, secret()), Some(CursorShape::Text));
 }
 
 #[test]
@@ -380,7 +659,7 @@ fn an_unreadable_appearance_file_keeps_the_last_values() {
 fn the_backdrop_is_the_fallback_tint_without_blur() {
     let theme = Theme::dark();
     let plain = Backdrop::of(&theme, false, (800.0, 600.0));
-    assert_eq!(plain.fill, theme.glass_fallback);
+    assert_eq!(plain.fill, theme.compositor_glass_fallback);
     assert_eq!(plain.edge, theme.hairline_window);
     assert_eq!(plain.width, 1.0);
     assert_eq!(plain.radius, 13.5);
@@ -470,6 +749,7 @@ fn the_first_frame_asks_for_one_more_so_a_tick_sees_its_layout() {
     let log = Rc::new(RefCell::new(Log::default()));
     let probe = Probe {
         log: Rc::clone(&log),
+        secret: SecretInput::new(secret()),
     };
     let mut host = Host::new(
         probe,

@@ -15,7 +15,8 @@ use femtovg::renderer::OpenGl;
 use femtovg::rgb::FromSlice;
 use femtovg::{
     Canvas, CompositeOperation, DrawCommand, FillRule, GlyphDrawCommands, ImageFilter, ImageFlags,
-    ImageId, ImageSource, Paint, Path, PixelFormat, Quad, RenderTarget, Solidity,
+    ImageId, ImageSource, LineCap, LineJoin, Paint, Path, PixelFormat, Quad, RenderTarget,
+    Solidity,
 };
 
 use crate::color::Color;
@@ -183,6 +184,21 @@ fn fv_path(path: &ShapePath) -> Path {
                 out.move_to(x, y);
                 out.solidity(Solidity::Solid);
             }
+            PathOp::Line(x, y) => out.line_to(x, y),
+            PathOp::Bezier(a, b, c, d, x, y) => out.bezier_to(a, b, c, d, x, y),
+            PathOp::Close => out.close(),
+        }
+    }
+    out
+}
+
+/// A femtovg path of `path` to stroke: its sub-paths as they are written,
+/// with no solidity set, so an open one keeps its direction and its ends.
+fn fv_line(path: &ShapePath) -> Path {
+    let mut out = Path::new();
+    for op in ops(path) {
+        match op {
+            PathOp::Move(x, y) => out.move_to(x, y),
             PathOp::Line(x, y) => out.line_to(x, y),
             PathOp::Bezier(a, b, c, d, x, y) => out.bezier_to(a, b, c, d, x, y),
             PathOp::Close => out.close(),
@@ -634,6 +650,17 @@ impl Backend {
         self.canvas.fill_path(&rounded(rect, radius), &paint);
     }
 
+    /// Strokes `path` `width` wide, centred on it, with round caps and
+    /// round joins; an open sub-path stays open. femtovg stencils a stroke,
+    /// so one that crosses itself is still drawn once.
+    pub(crate) fn stroke_path(&mut self, path: &ShapePath, width: f32, color: Color) {
+        let paint = Paint::color(fv_color(color))
+            .with_line_width(width)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+        self.canvas.stroke_path(&fv_line(path), &paint);
+    }
+
     /// A rounded outline of `width` centred on the rect edge.
     pub(crate) fn stroke_rounded(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
         let paint = Paint::color(fv_color(color)).with_line_width(width);
@@ -851,6 +878,24 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn a_path_to_stroke_keeps_its_open_ends_and_sets_no_solidity() {
+        let mut path = ShapePath::new();
+        path.move_to(1.0, 2.0);
+        path.line_to(3.0, 4.0);
+        path.cubic_to((5.0, 6.0), (7.0, 8.0), (9.0, 10.0));
+        path.move_to(11.0, 12.0);
+        path.line_to(13.0, 14.0);
+        path.close();
+        let (drawn, solid) = verbs(&fv_line(&path));
+        assert_eq!(drawn, ops(&path));
+        // A solid sub-path may be turned round to fix its winding: a stroke
+        // that is drawn from its start must not be.
+        assert!(!solid);
+        let (_, solid) = verbs(&fv_path(&path));
+        assert!(solid);
     }
 
     #[test]

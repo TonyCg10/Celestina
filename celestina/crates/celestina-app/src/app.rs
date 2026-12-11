@@ -10,14 +10,16 @@ use std::{
 };
 
 use celestina_paint::{default_font_dirs, Rect, TextSystem, Theme};
-use celestina_ui::{Key, Tree, UiEvent, View};
-use celestina_wayland::{Config, RuntimeGone, WindowSpec};
+use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
+use celestina_wayland::{Config, CursorShape, RuntimeGone, WindowSpec};
 use taffy::Display;
 
 use crate::{
     appearance::{self, Reading},
     error::AppError,
     host::Host,
+    motion::{Glide, Lit, LitKeys, Motions, Pose, Slide},
+    secret::SecretInput,
 };
 
 /// An application: its state, the view of its one window and its handlers.
@@ -39,6 +41,19 @@ pub trait App: 'static {
     /// Before each frame's view is built: advance what moves with time.
     /// The default does nothing.
     fn tick(&mut self, _cx: &mut TickCx<'_>) {}
+    /// The password field the node keyed `key` shows, if it shows one (see
+    /// [`crate::secret_field`]). While that node has the focus every key
+    /// goes to the field: Enter on a non-empty secret reaches
+    /// [`App::event`] as `UiEvent::Activate(key)`, Escape as
+    /// `UiEvent::Escape`, Tab moves the focus, and an edit calls
+    /// [`App::secret_changed`]. The default shows none.
+    fn secret(&mut self, _key: Key) -> Option<&mut SecretInput> {
+        None
+    }
+    /// The secret of the field keyed `key` changed: a key edited it, or the
+    /// keyboard left the window and wiped it. The window is redrawn after
+    /// it. The default does nothing.
+    fn secret_changed(&mut self, _key: Key, _cx: &mut AppCx<'_>) {}
 }
 
 /// What a tick sees: the frame's time, reduced motion and the last layout
@@ -142,6 +157,66 @@ pub struct ViewCx<'a> {
     pub reduced_motion: bool,
     /// The window holds the keyboard focus.
     pub activated: bool,
+    /// The time of the frame the view is built for.
+    pub(crate) now: Instant,
+    /// The keys the tree's highlight names.
+    pub(crate) lit: LitKeys,
+    /// The window's gliding values and this view's poses.
+    pub(crate) motions: &'a Motions,
+}
+
+impl ViewCx<'_> {
+    /// The pointer and keyboard state of the control keyed `key`, which a
+    /// control that draws its own states reads; a pose of this view lies
+    /// over it. Keys are the app's to keep unique across the window.
+    pub fn lit(&self, key: Key) -> Lit {
+        self.lit.lit(key, self.motions.posed(key))
+    }
+
+    /// The value of `slot` of the control keyed `key` in this frame, on its
+    /// way to `target` as `glide` says: the first time a view asks for it,
+    /// it rests at `target`; a new target starts a travel from where it is,
+    /// and the window keeps drawing frames until it lands. Under reduced
+    /// motion it is always `target`. A view that stops asking forgets it.
+    pub fn glide(&self, key: Key, slot: u8, target: f32, glide: Glide) -> f32 {
+        self.motions
+            .glide((key, slot), target, glide, self.now, self.reduced_motion)
+    }
+
+    /// How far through a turn of `period` the window's clock is, 0..1, for
+    /// what moves on its own (a spinner); the window keeps drawing frames
+    /// while a view reads it. Under reduced motion it stands at 0.
+    pub fn phase(&self, period: Duration) -> f32 {
+        self.motions.phase(period, self.now, self.reduced_motion)
+    }
+
+    /// Puts the focusable node keyed `key` in a group the arrow keys walk:
+    /// while it has the focus, Left moves the focus to `before` and Right
+    /// to `after`, and the app is told `UiEvent::Activate` of the node the
+    /// focus moved to, as the arrows choose in a group of options. `None`
+    /// is an end of the group: the key does nothing there.
+    pub fn neighbours(&self, key: Key, before: Option<Key>, after: Option<Key>) {
+        self.motions.set_neighbours(key, before, after);
+    }
+
+    /// Makes the interactive, focusable node keyed `key` a slider at `level`
+    /// of `max`: a press on it and a drag from it ask for the level under
+    /// the pointer (the node's whole width is the whole range), and while it
+    /// has the focus Left and Down step it down, Right and Up step it up,
+    /// Page Up and Page Down move it a tenth of the range, and Home and End
+    /// take it to its ends. Each change reaches the app as
+    /// `UiEvent::SliderChanged(key, level)`; the app owns the level. The
+    /// node's click is not reported.
+    pub fn slides(&self, key: Key, level: u8, max: u8) {
+        self.motions.set_slide(key, Slide { level, max });
+    }
+
+    /// Shows the control keyed `key` in `pose` in this view, whatever the
+    /// pointer does: for a gallery's board of states. Called before the
+    /// control is built.
+    pub fn pose(&self, key: Key, pose: Pose) {
+        self.motions.pose(key, pose);
+    }
 }
 
 /// What the window does for the app, applied right after the app's handler
@@ -158,18 +233,33 @@ pub(crate) trait Effects {
     fn activate(&mut self);
     /// Offers `text` to the clipboard; whether the offer was taken.
     fn copy(&mut self, text: String) -> bool;
+    /// Reads the clipboard's text, which arrives later as
+    /// `InputEvent::Paste` (or never).
+    fn paste(&mut self);
+    /// Turns the input method on or off for the window.
+    fn set_text_input(&mut self, enabled: bool);
+    /// Tells the input method where the caret is, in logical px.
+    fn set_text_input_rect(&mut self, rect: Rect);
+    /// The pointer's shape while it is over the window.
+    fn set_cursor(&mut self, shape: CursorShape);
 }
 
 /// What an app's handler may ask of its window.
 pub struct AppCx<'a> {
     fx: &'a mut dyn Effects,
     focus: &'a mut Option<Key>,
+    tree: &'a mut Tree,
 }
 
 impl<'a> AppCx<'a> {
-    /// A context over `fx`, recording a focus request in `focus`.
-    pub(crate) fn new(fx: &'a mut dyn Effects, focus: &'a mut Option<Key>) -> AppCx<'a> {
-        AppCx { fx, focus }
+    /// A context over `fx` and the window's `tree`, recording a focus
+    /// request in `focus`.
+    pub(crate) fn new(
+        fx: &'a mut dyn Effects,
+        focus: &'a mut Option<Key>,
+        tree: &'a mut Tree,
+    ) -> AppCx<'a> {
+        AppCx { fx, focus, tree }
     }
 }
 
@@ -200,6 +290,24 @@ impl AppCx<'_> {
     /// (over the paste bound, or no data device).
     pub fn copy(&mut self, text: String) -> bool {
         self.fx.copy(text)
+    }
+
+    /// The text of the text field `id`, as typed so far (without what the
+    /// input method is still composing); `None` when no view showed the
+    /// field yet. `UiEvent::FieldChanged(id)` says when to read it.
+    pub fn field_text(&self, id: FieldId) -> Option<&str> {
+        self.tree.field(id).map(Field::text)
+    }
+
+    /// Replaces the text of the text field `id` and redraws; `false` when
+    /// no view showed the field yet.
+    pub fn set_field_text(&mut self, id: FieldId, text: &str) -> bool {
+        let Some(field) = self.tree.field_mut(id) else {
+            return false;
+        };
+        field.set_text(text);
+        self.fx.redraw();
+        true
     }
 
     /// Moves the keyboard focus to the focusable node keyed `key`, now when

@@ -1,0 +1,111 @@
+# CEL-I-061 exact change inventory
+
+Base revision	185cf7dab1dff0f48a39b2afead3761826462583
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/segmented.rs
+Pathspec	celestina/crates/celestina-app/src/controls/segmented/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/slider.rs
+Pathspec	celestina/crates/celestina-app/src/controls/slider/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/spinner.rs
+Pathspec	celestina/crates/celestina-app/src/controls/spinner/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/testing.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+Pathspec	celestina/crates/celestina-app/src/glyph.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/motion.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-app/src/secret.rs
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-ui/tests/draw.rs
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/focus-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/focus-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/gallery-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/gallery-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-check-capsule-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-check-capsule-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-icon-toggles-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-icon-toggles-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-slider-mute-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-slider-mute-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/pointer-button-and-field-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/pointer-slider-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/segmented-x1-zoom-3.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/slider-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/slider-x1.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-061.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/pages/mod.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+479	34	bb224f126dc4e4641d64ce4fd19f528f1f6d05421f2aa895ea03df582ef90ac1	celestina/crates/celestina-app/examples/gallery.rs
+113	5	7b3db2888896079d7c81cc4f24499ec1f9fc2d2e7d28c9691d407962cd6944a0	celestina/crates/celestina-app/src/app.rs
+207	0	88fcac1b94ac324c9424deb66a9b76669631f291e6db030eb538cc77e539dd57	celestina/crates/celestina-app/src/controls/button.rs
+382	0	30218314d2ddd6f79846a2b25ef4ecdda6b7b902d235c380227c75f13df1e479	celestina/crates/celestina-app/src/controls/button/tests.rs
+236	0	2445629f48166cdd4bee4f1f27c60a1d41198d75b146bf8cedd56a13cd8c5b3e	celestina/crates/celestina-app/src/controls/field.rs
+381	0	57f3c31494571b7939a2f88c2cb448a5b33a41e418460312efd7cafcc0fbf565	celestina/crates/celestina-app/src/controls/field/tests.rs
+72	0	ba65354a0a864440938be35546f5f56b3689ba93b2c6fd788fcb569c3c8ce07a	celestina/crates/celestina-app/src/controls/layout.rs
+185	0	64f5d6935139c2f4a4a1bdc17bd63618c1534eb927922d8274754cce5b8c8384	celestina/crates/celestina-app/src/controls/layout/tests.rs
+273	0	2cb1aaa884fa7dc02bb9d935ecf456eaaed9ab4940660de7f9cd3d50fa95b4b9	celestina/crates/celestina-app/src/controls/mod.rs
+65	0	ea1d6f913d98f6f4f569bc59f073b7957f388eef8e386818a942d1608584b5c0	celestina/crates/celestina-app/src/controls/segmented.rs
+166	0	693393bbeba2a80333f13f64500c0204791140c35d647e76d519f5c0a27b5cdf	celestina/crates/celestina-app/src/controls/segmented/tests.rs
+370	0	6df4b57a09d944334ec8397e2b1499ca48601c44decf2da683212497b9bfda2c	celestina/crates/celestina-app/src/controls/slider.rs
+673	0	2b0f32f62ca5b4efdff02d2143005f11e7014de3e6aaa29642316d6f87432410	celestina/crates/celestina-app/src/controls/slider/tests.rs
+74	0	907eec3bafbb075baebd53d61e4f80cdcc0db43d854546efb8dd58c5de454317	celestina/crates/celestina-app/src/controls/spinner.rs
+96	0	4f21aec91b4f8e4d977c4852013fc212e0f4b5e8875b409b9af8f90898546ff2	celestina/crates/celestina-app/src/controls/spinner/tests.rs
+323	0	5708d9b366c70ba9e24f9ffbb529a827dce30efc8ca4b1467ec419df07591c07	celestina/crates/celestina-app/src/controls/testing.rs
+241	0	1a10a7e3a9775a6b46bc1d5ab2fb40a9ccc1f0011e1b906093cacf28c6252c36	celestina/crates/celestina-app/src/controls/toggle.rs
+541	0	c2535e35f5d9e63109eaa5c0eecd3f30a45a0a9c6a1d50c5e9eb698c3a88b451	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+479	0	661e8f37afd8b94ecec18cf0551e213b4c58c200b4227cc04274022be4890cb8	celestina/crates/celestina-app/src/glyph.rs
+425	40	ad75714af1e0bac28961ac57b9b73eade62f5970b7b26f9a6a5cb509cc3775d5	celestina/crates/celestina-app/src/host.rs
+286	6	1b7ad82d88f0190529ab7d54cc78ae255c83347b3eb6ea75d2683cd7eafd36df	celestina/crates/celestina-app/src/host/tests.rs
+11	3	59981d8c7080a3e6479d85bf28ec95149b598c1b932fb01beb21dc51918c0b8f	celestina/crates/celestina-app/src/lib.rs
+425	0	2d2512d1f5eaf7176ee7cd66c9b100e1dc66a4225864185e6cda94071ac02543	celestina/crates/celestina-app/src/motion.rs
+4	0	dc39083187ff6842ef865ccf4d693f46cb0475b879edc5a6f3b9b7ea5b5e3ec5	celestina/crates/celestina-app/src/scroll/tests.rs
+84	0	4b7286735d38d87df146ea89cc11d1463561c7a4131cb845537c08108cf21516	celestina/crates/celestina-app/src/secret.rs
+46	1	e6ffc9c2f64a8e9a4d45061629aefbf2ab58c8fed3d8f0e9d107633bbf4a85dc	celestina/crates/celestina-paint/src/backend.rs
+8	0	4698ea34ba2416e1df7c0b61afeeed197db50cade8f9df6762e446903675aaeb	celestina/crates/celestina-paint/src/painter.rs
+170	5	4d138fb3c01220075987c939083765a641452bba5a125a4bd2083d243b75421e	celestina/crates/celestina-paint/src/theme.rs
+1	1	7f05612aa2e7ac6693d5992aeab563f7ecd4c9106a6d3d08f5e981762fb14f22	celestina/crates/celestina-ui/src/lib.rs
+149	3	2371025a99bdfd787ff67fa115948a4d1e50d2eb964383e8b1cda7913d088a96	celestina/crates/celestina-ui/src/paint.rs
+2	0	17777f36c54add32365d02dbf494a83afac3e96f362d0a6528b7ab55207a2603	celestina/crates/celestina-ui/src/reconcile.rs
+138	3	90f216fb0885e5bdf1a18389ba14bc15aab5041279e78c38a7d4cc5359cde2d7	celestina/crates/celestina-ui/src/view.rs
+147	0	367b03e492c3f17d9d210bfc78d02479cd31a6402c63519a00cf2407dcd6e453	celestina/crates/celestina-ui/tests/draw.rs
+110	0	b656e7c5282c14feb6af3ec11e52d30028cf537b81f787b873f8be27a833950b	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls.md
+-	-	18a6342bee8c46e102d0a2f91a9148fbf8e819d8cd9d4289683f10d6db5c7663	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/focus-x1.5.png
+-	-	f423e1407eae4ecb8c4ea37b27242eef6f86c5f6fd1beee6da184a93e1fdda28	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/focus-x1.png
+-	-	4b982a8363baba253aa2f8ccc885892f816853b48782f3253953bb7a26ed8435	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/gallery-x1.5.png
+-	-	10b17bf5c705b086e83a9e48c39b437797ecb13ae6117c349615c9c5a081456a	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/gallery-x1.png
+-	-	6404e026f070d124663e4195f62248f76f915c08ea19636942d9f192243aabe6	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-check-capsule-x1.5.png
+-	-	5d3b58d6e99ae0d127fdb8066e1c63afc0f08147e8e5a620b3e6d07312a227a4	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-check-capsule-x1.png
+-	-	f5e8f00f0185be50ce7f91bf93f589a1433c11e3aa62a0d89e216a07cf3c6d6e	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-icon-toggles-x1.5.png
+-	-	119b02a28a86d6ea6b3afd1735ffcca57692a87814287614691b726c93534b36	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-icon-toggles-x1.png
+-	-	c937fc8029571053843f5e9fd4851a76dc9f638f0512e0d83bde3ada51d50891	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-slider-mute-x1.5.png
+-	-	3882b3367964a265fee3c0c0754c2313188f0b7553887681d50520bc4427bb4f	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/motion-slider-mute-x1.png
+-	-	e2e88aaea0b1908e1eed29f66c9c3e63cf533a7b053f8ebde9fa23839bf04eb6	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/pointer-button-and-field-x1.png
+-	-	ad3650387077199d5639cd30223a149fdbcb12bdf74daee020817a13ad50de12	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/pointer-slider-x1.png
+-	-	3af7e0dac53fc26535dce2ab887e0d68cae533cda9abee6cfcbf2f6f499beadd	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/segmented-x1-zoom-3.png
+-	-	febb2cba4d0c09681cea7772d7824c3ba12c39dd745f071b8be6378384288597	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/slider-x1.5.png
+-	-	1f423cb7aa3d9405c07c28fa34d0bb93ab68e0305da999ee9aa1cc5652fc12a8	celestina/docs/evidence/2026-12-11-cel-i-061-app-controls/slider-x1.png
+111	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-061.numstat.tsv
+1	0	6cf9d38904aea18dec0a8749f0e6af9b7ce82b34e33ac2134cee2faeb12fac2f	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	0	7337330759d88894c6877f8cde31c0f6edc017eab18ab8a4412272355fafa982	celestina/src/island/pages/mod.rs

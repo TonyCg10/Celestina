@@ -561,6 +561,7 @@ mod tests {
                 celestina_ui::ViewKind::Slider(_) => "slider".to_owned(),
                 celestina_ui::ViewKind::Waves { .. } => "waves".to_owned(),
                 celestina_ui::ViewKind::Marquee { text, .. } => format!("marquee {text:?}"),
+                celestina_ui::ViewKind::Draw { .. } => "drawing".to_owned(),
             }
         }
         fn walk(v: &View, depth: usize, out: &mut Vec<String>) {

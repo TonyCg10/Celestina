@@ -16,7 +16,7 @@
 
 use std::time::Instant;
 
-use celestina_paint::{Color, Painter, Rect, Role, Theme};
+use celestina_paint::{Color, Painter, Rect, Role, Seg, ShapePath, Theme};
 
 use crate::{
     ambient::{paint_marquee, paint_waves},
@@ -26,7 +26,7 @@ use crate::{
     },
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
-    view::{ShadeAxis, ViewKind},
+    view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, ViewKind},
     Key,
 };
 
@@ -390,6 +390,7 @@ impl Tree {
                 self.reduced_motion,
                 slot.ambient.clock.run_at(now),
             ),
+            ViewKind::Draw { parts, .. } => paint_parts(painter, rect, parts),
         }
         if let Some((clip, radius)) = clip_of(&slot.kind, slot.clip, rect) {
             painter.push_clip(clip, radius);
@@ -418,7 +419,7 @@ impl Tree {
             let field = matches!(slot.kind, ViewKind::Field { .. });
             if self.highlight.focused == Some(id) && !field {
                 let radius = match slot.kind {
-                    ViewKind::Box { radius, .. } => radius,
+                    ViewKind::Box { radius, .. } | ViewKind::Draw { radius, .. } => radius,
                     // A slider's ring is a pill around the whole control.
                     ViewKind::Slider(_) => rect.h / 2.0,
                     _ => theme.radius_sm,
@@ -483,6 +484,83 @@ fn shade_line(rect: Rect, axis: ShadeAxis) -> ((f32, f32), (f32, f32)) {
             ((x - reach, y - reach), (x + reach, y + reach))
         }
     }
+}
+
+/// The parts of a drawing over the node at `rect`, in order. A part whose
+/// ink is fully transparent paints nothing.
+fn paint_parts(painter: &mut Painter, rect: Rect, parts: &[DrawPart]) {
+    let origin = (rect.x, rect.y);
+    for part in parts {
+        let color = ink_color(|role| painter.color(role), part.ink);
+        if color.3 <= 0.0 {
+            continue;
+        }
+        match &part.shape {
+            DrawShape::Fill { rect, radius } => {
+                painter.fill_rounded(translated(*rect, origin), *radius, color);
+            }
+            DrawShape::Edge {
+                rect,
+                radius,
+                width,
+            } => {
+                let (edge, radius) = stroke_edge(translated(*rect, origin), *radius, *width);
+                painter.stroke_rounded(edge, radius, *width, color);
+            }
+            DrawShape::Line { path, width } => {
+                painter.stroke_path(&shifted(path, origin), *width, color);
+            }
+            DrawShape::Plate { radius } => painter.fill_rounded(rect, *radius, color),
+            DrawShape::Rim { radius, width } => {
+                let (edge, radius) = stroke_edge(rect, *radius, *width);
+                painter.stroke_rounded(edge, radius, *width, color);
+            }
+        }
+    }
+}
+
+/// The colour of `ink`: its two roles mixed premultiplied, as CSS mixes two
+/// colours in a transition, at the ink's share of the mix's alpha.
+fn ink_color(resolve: impl Fn(Role) -> Color, ink: Ink) -> Color {
+    // The fields are public: what was set past the builders is bounded here.
+    let (t, own) = (unit(ink.mix), unit(ink.alpha));
+    let from = resolve(ink.role);
+    if t <= 0.0 || ink.toward == ink.role {
+        return from.with_alpha(from.3 * own);
+    }
+    let to = resolve(ink.toward);
+    let alpha = from.3 + (to.3 - from.3) * t;
+    if alpha <= 0.0 {
+        return from.with_alpha(0.0);
+    }
+    let channel = |a: u8, b: u8| {
+        let mixed = f32::from(a) * from.3 * (1.0 - t) + f32::from(b) * to.3 * t;
+        (mixed / alpha).round().clamp(0.0, 255.0) as u8
+    };
+    Color(
+        channel(from.0, to.0),
+        channel(from.1, to.1),
+        channel(from.2, to.2),
+        alpha * own,
+    )
+}
+
+/// `path` moved by (`dx`, `dy`).
+fn shifted(path: &ShapePath, (dx, dy): (f32, f32)) -> ShapePath {
+    let mut out = ShapePath::new();
+    for seg in path.segs() {
+        match *seg {
+            Seg::Move(x, y) => out.move_to(x + dx, y + dy),
+            Seg::Line(x, y) => out.line_to(x + dx, y + dy),
+            Seg::Cubic { c1, c2, to } => out.cubic_to(
+                (c1.0 + dx, c1.1 + dy),
+                (c2.0 + dx, c2.1 + dy),
+                (to.0 + dx, to.1 + dy),
+            ),
+            Seg::Close => out.close(),
+        }
+    }
+    out
 }
 
 /// A field inside `rect`, clipped to it: the selection wash, the text (or
@@ -582,6 +660,74 @@ mod tests {
     use celestina_paint::{IconKey, Role};
 
     use super::*;
+
+    #[test]
+    fn an_ink_mixes_its_roles_premultiplied_and_scales_the_alpha() {
+        let resolve = |role: Role| match role {
+            Role::ControlFill => Color(255, 255, 255, 0.2),
+            Role::Accent => Color(0, 100, 200, 1.0),
+            _ => Color(10, 20, 30, 1.0),
+        };
+        // A role as it is, and at half its own alpha.
+        assert_eq!(
+            ink_color(resolve, Ink::of(Role::ControlFill)),
+            Color(255, 255, 255, 0.2)
+        );
+        assert_eq!(
+            ink_color(resolve, Ink::of(Role::ControlFill).alpha(0.5)),
+            Color(255, 255, 255, 0.1)
+        );
+        // The ends of a mix are its two roles.
+        assert_eq!(
+            ink_color(resolve, Ink::mixed(Role::ControlFill, Role::Accent, 0.0)),
+            Color(255, 255, 255, 0.2)
+        );
+        assert_eq!(
+            ink_color(resolve, Ink::mixed(Role::ControlFill, Role::Accent, 1.0)),
+            Color(0, 100, 200, 1.0)
+        );
+        // Half way: alpha 0.6, and each channel weighted by its side's alpha
+        // (0.1 of white against 0.5 of the accent), not a straight average.
+        let half = ink_color(resolve, Ink::mixed(Role::ControlFill, Role::Accent, 0.5));
+        assert!((half.3 - 0.6).abs() < 1e-6, "{half:?}");
+        assert_eq!((half.0, half.1, half.2), (43, 126, 209));
+        // An alpha set past the builder paints nothing rather than a NaN.
+        let raw = Ink {
+            alpha: f32::NAN,
+            ..Ink::of(Role::Accent)
+        };
+        assert_eq!(ink_color(resolve, raw).3, 0.0);
+        // A mix of two transparent colours paints nothing.
+        let clear = |_: Role| Color(9, 9, 9, 0.0);
+        assert_eq!(
+            ink_color(clear, Ink::mixed(Role::Card, Role::Accent, 0.5)).3,
+            0.0
+        );
+    }
+
+    #[test]
+    fn a_path_is_shifted_segment_for_segment() {
+        let mut path = ShapePath::new();
+        path.move_to(1.0, 2.0);
+        path.line_to(3.0, 4.0);
+        path.cubic_to((5.0, 6.0), (7.0, 8.0), (9.0, 10.0));
+        path.close();
+        let moved = shifted(&path, (10.0, 100.0));
+        assert_eq!(
+            moved.segs(),
+            [
+                Seg::Move(11.0, 102.0),
+                Seg::Line(13.0, 104.0),
+                Seg::Cubic {
+                    c1: (15.0, 106.0),
+                    c2: (17.0, 108.0),
+                    to: (19.0, 110.0)
+                },
+                Seg::Close,
+            ]
+        );
+        assert_eq!(shifted(&path, (0.0, 0.0)), path);
+    }
 
     #[test]
     fn a_wash_takes_the_tone_only_over_a_neutral_fill() {

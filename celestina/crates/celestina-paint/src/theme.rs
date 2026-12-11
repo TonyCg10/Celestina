@@ -106,11 +106,42 @@ pub enum Role {
     /// An application window's hairline, level 0 (the scheme's
     /// `hairline_window`).
     HairlineWindow,
+    /// The hairline of a control whose edge is its only boundary: a check
+    /// capsule when off, a slider's channel, a field (the scheme's
+    /// `hairline_control_strong`).
+    HairlineControlStrong,
+    /// That hairline under the pointer, and while the control is pressed (the
+    /// scheme's `hairline_control_strong_hover`).
+    HairlineControlStrongHover,
+    /// A danger fill under the pointer (the scheme's `danger_hover`).
+    DangerHover,
+    /// A danger fill pressed (the scheme's `danger_pressed`).
+    DangerPressed,
+    /// An accent fill under the pointer (the scheme's `accent_hover`).
+    AccentHover,
+    /// An accent fill pressed (the scheme's `accent_pressed`).
+    AccentPressed,
+    /// A disabled primary action's fill (the scheme's
+    /// `accent_disabled_fill`).
+    AccentDisabledFill,
+    /// A disabled primary action's ink (the scheme's `accent_disabled_ink`).
+    AccentDisabledInk,
+    /// A text field's fill (the scheme's `input_fill`).
+    InputFill,
+    /// A plate with no fill of its own under the pointer: a text-only or icon
+    /// button, a segment, a navigation row (the scheme's `surface_hover`).
+    SurfaceHover,
+    /// The chosen one of a set: a segment, a navigation row (the scheme's
+    /// `surface_selected`).
+    SurfaceSelected,
+    /// An application window's fill when the compositor cannot blur behind
+    /// it (the scheme's `compositor_glass_fallback`).
+    CompositorGlassFallback,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 43] = [
+    pub const ALL: [Role; 55] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -154,6 +185,18 @@ impl Role {
         Role::HairlineFloating,
         Role::CompositorGlassTint,
         Role::HairlineWindow,
+        Role::HairlineControlStrong,
+        Role::HairlineControlStrongHover,
+        Role::DangerHover,
+        Role::DangerPressed,
+        Role::AccentHover,
+        Role::AccentPressed,
+        Role::AccentDisabledFill,
+        Role::AccentDisabledInk,
+        Role::InputFill,
+        Role::SurfaceHover,
+        Role::SurfaceSelected,
+        Role::CompositorGlassFallback,
     ];
 }
 
@@ -294,6 +337,37 @@ pub struct Theme {
     pub compositor_glass_tint: Color,
     /// An application window's hairline.
     pub hairline_window: Color,
+    /// The hairline of a control whose edge is its only boundary: a check
+    /// capsule when off, a slider's channel, a field (the scheme's
+    /// `hairline_control_strong`).
+    pub hairline_control_strong: Color,
+    /// That hairline under the pointer, and while the control is pressed (the
+    /// scheme's `hairline_control_strong_hover`).
+    pub hairline_control_strong_hover: Color,
+    /// A danger fill under the pointer (the scheme's `danger_hover`).
+    pub danger_hover: Color,
+    /// A danger fill pressed (the scheme's `danger_pressed`).
+    pub danger_pressed: Color,
+    /// An accent fill under the pointer (the scheme's `accent_hover`).
+    pub accent_hover: Color,
+    /// An accent fill pressed (the scheme's `accent_pressed`).
+    pub accent_pressed: Color,
+    /// A disabled primary action's fill (the scheme's
+    /// `accent_disabled_fill`).
+    pub accent_disabled_fill: Color,
+    /// A disabled primary action's ink (the scheme's `accent_disabled_ink`).
+    pub accent_disabled_ink: Color,
+    /// A text field's fill (the scheme's `input_fill`).
+    pub input_fill: Color,
+    /// A plate with no fill of its own under the pointer: a text-only or icon
+    /// button, a segment, a navigation row (the scheme's `surface_hover`).
+    pub surface_hover: Color,
+    /// The chosen one of a set: a segment, a navigation row (the scheme's
+    /// `surface_selected`).
+    pub surface_selected: Color,
+    /// An application window's fill when the compositor cannot blur behind
+    /// it (the scheme's `compositor_glass_fallback`).
+    pub compositor_glass_fallback: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -397,6 +471,18 @@ impl From<&Scheme> for Theme {
             hairline_floating: color_of(scheme.hairline_floating),
             compositor_glass_tint: color_of(scheme.compositor_glass_tint),
             hairline_window: color_of(scheme.hairline_window),
+            hairline_control_strong: color_of(scheme.hairline_control_strong),
+            hairline_control_strong_hover: color_of(scheme.hairline_control_strong_hover),
+            danger_hover: color_of(scheme.danger_hover),
+            danger_pressed: color_of(scheme.danger_pressed),
+            accent_hover: color_of(scheme.accent_hover),
+            accent_pressed: color_of(scheme.accent_pressed),
+            accent_disabled_fill: color_of(scheme.accent_disabled_fill),
+            accent_disabled_ink: color_of(scheme.accent_disabled_ink),
+            input_fill: color_of(scheme.input_fill),
+            surface_hover: color_of(scheme.surface_hover),
+            surface_selected: color_of(scheme.surface_selected),
+            compositor_glass_fallback: color_of(scheme.compositor_glass_fallback),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -499,6 +585,18 @@ impl Theme {
             Role::HairlineFloating => self.hairline_floating,
             Role::CompositorGlassTint => self.compositor_glass_tint,
             Role::HairlineWindow => self.hairline_window,
+            Role::HairlineControlStrong => self.hairline_control_strong,
+            Role::HairlineControlStrongHover => self.hairline_control_strong_hover,
+            Role::DangerHover => self.danger_hover,
+            Role::DangerPressed => self.danger_pressed,
+            Role::AccentHover => self.accent_hover,
+            Role::AccentPressed => self.accent_pressed,
+            Role::AccentDisabledFill => self.accent_disabled_fill,
+            Role::AccentDisabledInk => self.accent_disabled_ink,
+            Role::InputFill => self.input_fill,
+            Role::SurfaceHover => self.surface_hover,
+            Role::SurfaceSelected => self.surface_selected,
+            Role::CompositorGlassFallback => self.compositor_glass_fallback,
         }
     }
 
@@ -665,7 +763,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 43);
+        assert_eq!(Role::ALL.len(), 55);
     }
 
     #[test]
@@ -733,6 +831,18 @@ mod tests {
                 Role::HairlineFloating => DARK.hairline_floating,
                 Role::CompositorGlassTint => DARK.compositor_glass_tint,
                 Role::HairlineWindow => DARK.hairline_window,
+                Role::HairlineControlStrong => DARK.hairline_control_strong,
+                Role::HairlineControlStrongHover => DARK.hairline_control_strong_hover,
+                Role::DangerHover => DARK.danger_hover,
+                Role::DangerPressed => DARK.danger_pressed,
+                Role::AccentHover => DARK.accent_hover,
+                Role::AccentPressed => DARK.accent_pressed,
+                Role::AccentDisabledFill => DARK.accent_disabled_fill,
+                Role::AccentDisabledInk => DARK.accent_disabled_ink,
+                Role::InputFill => DARK.input_fill,
+                Role::SurfaceHover => DARK.surface_hover,
+                Role::SurfaceSelected => DARK.surface_selected,
+                Role::CompositorGlassFallback => DARK.compositor_glass_fallback,
             };
             assert_eq!(
                 t.color(role),
@@ -915,8 +1025,63 @@ mod tests {
         // A near-solid tint over the blur, and a faint white hairline.
         assert_eq!(t.compositor_glass_tint, Color(16, 17, 21, 230.0 / 255.0));
         assert_eq!(t.hairline_window, Color(255, 255, 255, 17.0 / 255.0));
-        assert_eq!(Role::ALL[41..], window.map(|(role, ..)| role));
-        assert_eq!(Role::ALL.last(), Some(&Role::HairlineWindow));
+        assert_eq!(Role::ALL[41..43], window.map(|(role, ..)| role));
+    }
+
+    #[test]
+    fn the_control_roles_of_an_app_window_are_appended_last_and_are_the_tokens() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let c = |r: celestina_tokens::Rgba| Color(r.r, r.g, r.b, r.a);
+        let controls = [
+            (
+                Role::HairlineControlStrong,
+                t.hairline_control_strong,
+                DARK.hairline_control_strong,
+            ),
+            (
+                Role::HairlineControlStrongHover,
+                t.hairline_control_strong_hover,
+                DARK.hairline_control_strong_hover,
+            ),
+            (Role::DangerHover, t.danger_hover, DARK.danger_hover),
+            (Role::DangerPressed, t.danger_pressed, DARK.danger_pressed),
+            (Role::AccentHover, t.accent_hover, DARK.accent_hover),
+            (Role::AccentPressed, t.accent_pressed, DARK.accent_pressed),
+            (
+                Role::AccentDisabledFill,
+                t.accent_disabled_fill,
+                DARK.accent_disabled_fill,
+            ),
+            (
+                Role::AccentDisabledInk,
+                t.accent_disabled_ink,
+                DARK.accent_disabled_ink,
+            ),
+            (Role::InputFill, t.input_fill, DARK.input_fill),
+            (Role::SurfaceHover, t.surface_hover, DARK.surface_hover),
+            (
+                Role::SurfaceSelected,
+                t.surface_selected,
+                DARK.surface_selected,
+            ),
+            (
+                Role::CompositorGlassFallback,
+                t.compositor_glass_fallback,
+                DARK.compositor_glass_fallback,
+            ),
+        ];
+        for (role, field, token) in controls {
+            assert_eq!(t.color(role), c(token), "{role:?}");
+            assert_eq!(field, t.color(role), "{role:?}");
+            // None of them takes the wallpaper tone.
+            assert_eq!(t.tinted(role, Some([201, 186, 166])), field, "{role:?}");
+        }
+        assert_eq!(Role::ALL[43..], controls.map(|(role, ..)| role));
+        // The strong hairline reads 3:1 on a card; under the pointer it is
+        // stronger still.
+        assert!(t.hairline_control_strong.3 > t.hairline_control_hover.3);
+        assert!(t.hairline_control_strong_hover.3 > t.hairline_control_strong.3);
     }
 
     #[test]
@@ -926,7 +1091,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 43);
+        assert_eq!(Role::ALL.len(), 55);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

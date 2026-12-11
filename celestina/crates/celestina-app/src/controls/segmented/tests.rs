@@ -1,0 +1,166 @@
+use celestina_paint::{Role, Weight};
+use celestina_tokens::control;
+use celestina_ui::{Ink, Key, UiEvent, ViewKind};
+
+use super::{segment_key, segmented};
+use crate::controls::field::part;
+use crate::controls::testing::{
+    Bench, Stage, XKB_KEY_LEFT, XKB_KEY_RETURN, XKB_KEY_RIGHT, XKB_KEY_SPACE,
+};
+
+const OPTIONS: [&str; 3] = ["Small", "Normal", "Large"];
+
+fn key() -> Key {
+    Key::named("scale")
+}
+
+fn stage(selected: usize) -> Stage {
+    Stage::new(move |cx| segmented(key(), &OPTIONS, selected, cx))
+}
+
+fn fill_ink(bench: &Bench<Stage>, index: usize) -> Ink {
+    match &bench
+        .view_of(segment_key(&key(), index))
+        .expect("a segment draws its plate")
+        .kind
+    {
+        ViewKind::Draw { parts, .. } => parts[0].ink,
+        other => panic!("not a drawing: {other:?}"),
+    }
+}
+
+fn label_style(bench: &Bench<Stage>, index: usize) -> celestina_paint::TextStyle {
+    match &bench
+        .view_of(part(segment_key(&key(), index), "label"))
+        .expect("a segment has its label")
+        .kind
+    {
+        ViewKind::Text { style, .. } => *style,
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+#[test]
+fn segment_keys_are_stable_and_apart() {
+    assert_eq!(segment_key(&key(), 1), segment_key(&key(), 1));
+    assert_ne!(segment_key(&key(), 0), segment_key(&key(), 1));
+    assert_ne!(segment_key(&key(), 0), key());
+    assert_ne!(segment_key(&Key::named("other"), 0), segment_key(&key(), 0));
+}
+
+#[test]
+fn segmented_has_the_token_size() {
+    for bench in [Bench::new(stage(0)), Bench::larger(stage(0))] {
+        assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+        // The segments sit inside the control, side by side, in order.
+        let rects: Vec<_> = (0..3).map(|i| bench.rect(segment_key(&key(), i))).collect();
+        for pair in rects.windows(2) {
+            assert!(pair[0].x + pair[0].w <= pair[1].x, "{pair:?}");
+        }
+        let whole = bench.rect(key());
+        assert!(rects[0].x > whole.x);
+        assert!(rects[2].x + rects[2].w < whole.x + whole.w);
+        assert!(rects.iter().all(|r| r.h < whole.h && r.h > 0.0));
+    }
+}
+
+#[test]
+fn segmented_reports_hover_and_press() {
+    let mut bench = Bench::new(stage(0));
+    let third = segment_key(&key(), 2);
+    bench.hover(third);
+    assert!(bench.events().contains(&UiEvent::HoverChanged(third, true)));
+    bench.advance(120);
+    assert_eq!(
+        fill_ink(&bench, 2),
+        Ink::mixed(Role::SurfaceHover, Role::SurfaceHover, 1.0)
+    );
+    bench.press(third);
+    bench.advance(120);
+    assert_eq!(
+        fill_ink(&bench, 2),
+        Ink::mixed(Role::SurfaceHover, Role::RowPressed, 1.0)
+    );
+    bench.release(third);
+    assert!(bench.events().contains(&UiEvent::Click(third)));
+    assert!(!bench
+        .events()
+        .iter()
+        .any(|e| matches!(e, UiEvent::Click(k) if *k != third)));
+}
+
+#[test]
+fn the_selected_segment_keeps_its_fill_under_the_pointer() {
+    let mut bench = Bench::new(stage(1));
+    assert_eq!(fill_ink(&bench, 1), Ink::of(Role::SurfaceSelected));
+    assert_eq!(label_style(&bench, 1).role, Role::TextHi);
+    assert_eq!(label_style(&bench, 1).weight, Weight::Semibold);
+    assert_eq!(label_style(&bench, 0).role, Role::TextLo);
+    assert_eq!(label_style(&bench, 0).weight, Weight::Regular);
+    bench.hover(segment_key(&key(), 1));
+    bench.press(segment_key(&key(), 1));
+    bench.advance(120);
+    assert_eq!(fill_ink(&bench, 1), Ink::of(Role::SurfaceSelected));
+}
+
+#[test]
+fn segmented_is_reachable_and_activated_from_the_keyboard() {
+    let mut bench = Bench::new(stage(0));
+    bench.tab();
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 0)));
+    bench.tab();
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 1)));
+    bench.key(XKB_KEY_RETURN);
+    bench.key(XKB_KEY_SPACE);
+    assert_eq!(
+        bench.events(),
+        vec![UiEvent::Activate(segment_key(&key(), 1)); 2]
+    );
+    let node = bench.view_of(segment_key(&key(), 1)).unwrap();
+    assert!(node.ring_outset > 0.0, "the ring goes around the segment");
+}
+
+#[test]
+fn segmented_does_not_animate_under_reduced_motion() {
+    let mut bench = Bench::reduced(stage(0));
+    bench.hover(segment_key(&key(), 2));
+    assert!(!bench.is_animating());
+    assert_eq!(
+        fill_ink(&bench, 2),
+        Ink::mixed(Role::SurfaceHover, Role::SurfaceHover, 1.0)
+    );
+    bench.press(segment_key(&key(), 2));
+    assert!(!bench.is_animating());
+}
+
+#[test]
+fn an_empty_segmented_control_keeps_its_height() {
+    let bench = Bench::new(Stage::new(|cx| segmented(key(), &[], 0, cx)));
+    assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+}
+
+#[test]
+fn segmented_arrow_keys_move_the_selection_and_wrap_is_off() {
+    let mut bench = Bench::new(stage(0));
+    bench.tab();
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 0)));
+    // Left at the first segment goes nowhere.
+    bench.key(XKB_KEY_LEFT);
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 0)));
+    assert_eq!(bench.events(), vec![]);
+    bench.key(XKB_KEY_RIGHT);
+    bench.key(XKB_KEY_RIGHT);
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 2)));
+    // Right at the last one goes nowhere either.
+    bench.key(XKB_KEY_RIGHT);
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 2)));
+    bench.key(XKB_KEY_LEFT);
+    assert_eq!(
+        bench.events(),
+        vec![
+            UiEvent::Activate(segment_key(&key(), 1)),
+            UiEvent::Activate(segment_key(&key(), 2)),
+            UiEvent::Activate(segment_key(&key(), 1)),
+        ]
+    );
+}

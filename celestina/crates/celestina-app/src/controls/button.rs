@@ -1,0 +1,207 @@
+//! The capsule button and the icon button (identity direction §5.5, the
+//! preview's `.bt` and `.ib`). Each draws its own plate, so its colours
+//! travel between states as the reference's do and a gallery can pose it.
+#![forbid(unsafe_code)]
+
+use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::generated::{border, control, icon, opacity};
+use celestina_ui::{view, DrawPart, DrawShape, Key, View};
+use taffy::{AlignItems, JustifyContent};
+
+use super::{state_amounts, StateRoles};
+use crate::{Lit, ViewCx};
+
+/// What a button asks of the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// An ordinary action.
+    Normal,
+    /// The one action of a surface that is the point of it: the only solid
+    /// accent fill.
+    Main,
+    /// A way out: no plate until the pointer comes.
+    Cancel,
+    /// An action that destroys something: a danger fill.
+    Destructive,
+}
+
+/// The roles of a button's plate, its label and its edge.
+struct Look {
+    /// The plate at rest; none for a button with no plate until the pointer
+    /// comes.
+    rest: Option<Role>,
+    hover: Role,
+    pressed: Role,
+    ink: Role,
+    /// A hairline at rest and under the pointer (an ordinary control's: it
+    /// goes while the button is pressed).
+    edge: Option<(Role, Role)>,
+    /// The share of the button that shows: a dimmed button is see-through.
+    opacity: f32,
+}
+
+fn look(kind: ButtonKind, enabled: bool) -> Look {
+    if !enabled {
+        return match kind {
+            ButtonKind::Main => Look {
+                rest: Some(Role::AccentDisabledFill),
+                hover: Role::AccentDisabledFill,
+                pressed: Role::AccentDisabledFill,
+                ink: Role::AccentDisabledInk,
+                edge: None,
+                opacity: 1.0,
+            },
+            _ => Look {
+                rest: Some(Role::ControlFill),
+                hover: Role::ControlFill,
+                pressed: Role::ControlFill,
+                ink: Role::TextLo,
+                edge: None,
+                opacity: opacity::DISABLED,
+            },
+        };
+    }
+    match kind {
+        ButtonKind::Normal => Look {
+            rest: Some(Role::ControlFill),
+            hover: Role::ControlHover,
+            pressed: Role::ControlPressed,
+            ink: Role::TextHi,
+            edge: Some((Role::HairlineControl, Role::HairlineControlHover)),
+            opacity: 1.0,
+        },
+        ButtonKind::Main => Look {
+            rest: Some(Role::Accent),
+            hover: Role::AccentHover,
+            pressed: Role::AccentPressed,
+            ink: Role::AccentInk,
+            edge: None,
+            opacity: 1.0,
+        },
+        ButtonKind::Cancel => Look {
+            rest: None,
+            hover: Role::SurfaceHover,
+            pressed: Role::ControlPressed,
+            ink: Role::TextHi,
+            edge: None,
+            opacity: 1.0,
+        },
+        ButtonKind::Destructive => Look {
+            rest: Some(Role::Danger),
+            hover: Role::DangerHover,
+            pressed: Role::DangerPressed,
+            ink: Role::DangerInk,
+            edge: None,
+            opacity: 1.0,
+        },
+    }
+}
+
+/// A flex container that centres what it holds on both axes.
+fn centred(mut node: View) -> View {
+    node.style.align_items = AlignItems::CENTER;
+    node.style.justify_content = JustifyContent::CENTER;
+    node
+}
+
+/// A 32 px capsule.
+///
+/// A label too long for the window is cut with an ellipsis: a view has no
+/// text measure, so the cut keeps what fits if each glyph were as wide as
+/// the type is tall, which is more than any glyph is.
+pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let look = look(kind, enabled);
+    let lit = if enabled { cx.lit(key) } else { Lit::default() };
+    let height = control::CAPSULE_BUTTON_HEIGHT;
+    let round = height / 2.0;
+    let (hover, press) = state_amounts(cx, key, 0, lit);
+    // A button with no plate at rest shows its hover plate as the pointer
+    // comes.
+    let plate = match look.rest {
+        Some(rest) => StateRoles {
+            rest,
+            hover: look.hover,
+            pressed: look.pressed,
+        }
+        .ink((hover, press)),
+        None => StateRoles {
+            rest: look.hover,
+            hover: look.hover,
+            pressed: look.pressed,
+        }
+        .ink((hover, press))
+        .alpha(hover.max(press)),
+    };
+    let mut parts = vec![DrawPart {
+        shape: DrawShape::Plate { radius: round },
+        ink: plate,
+    }];
+    // An ordinary control's hairline goes while it is held down.
+    if let Some((rest, hovered)) = look.edge {
+        parts.push(DrawPart {
+            shape: DrawShape::Rim {
+                radius: round,
+                width: border::HAIRLINE,
+            },
+            ink: celestina_ui::Ink::mixed(rest, hovered, hover).alpha(1.0 - press),
+        });
+    }
+    let size = cx.theme.type_scale.row_secondary;
+    let pad = control::BUTTON_PADDING_HORIZONTAL;
+    let shown = celestina_ui::fit_end(label, cx.size.0 - 2.0 * pad, |text| {
+        text.chars().count() as f32 * size
+    });
+    let text = view::text(
+        Key::named("label"),
+        &shown,
+        TextStyle {
+            size,
+            weight: Weight::Semibold,
+            tabular: false,
+            role: look.ink,
+        },
+    );
+    // The padding is the capsule's: a text paints from its node's edge.
+    let node = centred(view::draw(key, parts))
+        .padding_xy(pad, 0.0)
+        .radius(round)
+        .height(height)
+        .ring_outside(border::FOCUS)
+        .opacity(look.opacity)
+        .child(text);
+    if enabled {
+        node.interactive().focusable()
+    } else {
+        node
+    }
+}
+
+/// A 32 px circle with a plate only under the pointer.
+pub fn icon_button(key: Key, icon: &'static str, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let lit = if enabled { cx.lit(key) } else { Lit::default() };
+    let size = control::ICON_BUTTON_SIZE;
+    let (hover, press) = state_amounts(cx, key, 0, lit);
+    let roles = StateRoles {
+        rest: Role::SurfaceHover,
+        hover: Role::SurfaceHover,
+        pressed: Role::ControlPressed,
+    };
+    let plate = DrawPart {
+        shape: DrawShape::Plate { radius: size / 2.0 },
+        ink: roles.ink((hover, press)).alpha(hover.max(press)),
+    };
+    let node = centred(view::draw(key, vec![plate]))
+        .radius(size / 2.0)
+        .size(size, size)
+        .ring_outside(border::FOCUS)
+        .opacity(if enabled { 1.0 } else { opacity::DISABLED })
+        .child(view::icon(Key::named("icon"), icon, icon::SM).tint(Role::TextHi));
+    if enabled {
+        node.interactive().focusable()
+    } else {
+        node
+    }
+}
+
+#[cfg(test)]
+mod tests;
