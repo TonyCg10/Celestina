@@ -11,14 +11,18 @@ use std::{
 
 use celestina_paint::{default_font_dirs, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
-use celestina_wayland::{Config, CursorShape, RuntimeGone, WindowSpec};
+use celestina_wayland::{
+    Config, CursorShape, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
+};
 use taffy::Display;
 
 use crate::{
     appearance::{self, Reading},
     error::AppError,
     host::Host,
+    menu::MenuItem,
     motion::{Glide, Lit, LitKeys, Motions, Pose, Slide},
+    notice::Notice,
     secret::SecretInput,
 };
 
@@ -54,6 +58,25 @@ pub trait App: 'static {
     /// keyboard left the window and wiped it. The window is redrawn after
     /// it. The default does nothing.
     fn secret_changed(&mut self, _key: Key, _cx: &mut AppCx<'_>) {}
+    /// Item `index` of the menu opened on `anchor` ([`AppCx::open_menu`])
+    /// was chosen. The menu is already closed and the focus is back on
+    /// `anchor`. The default does nothing.
+    fn menu_picked(&mut self, _anchor: Key, _index: usize, _cx: &mut AppCx<'_>) {}
+    /// The dialog to show over the window, if any: asked on every frame,
+    /// after [`App::view`]. While it returns a view the window's content is
+    /// drawn blurred under a scrim and the view sits centred in a floating
+    /// card over it; the keys and the pointer reach only the dialog, Tab
+    /// cycles inside it, and its first focusable node takes the focus as it
+    /// opens. Once it returns `None` the node that had the focus before
+    /// gets it back. The app's shortcuts do not fire while it is open, and a
+    /// menu open on the window when it opens closes with no choice. The
+    /// default shows none.
+    fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+    /// Escape was pressed with a modal open; the app usually stops showing
+    /// it. The default does nothing.
+    fn modal_dismissed(&mut self, _cx: &mut AppCx<'_>) {}
 }
 
 /// What a tick sees: the frame's time, reduced motion and the last layout
@@ -137,7 +160,7 @@ impl TickCx<'_> {
 
 /// Whether `view` shows a node keyed `key`: one outside every subtree whose
 /// display is none.
-fn shows(view: &View, key: Key) -> bool {
+pub(crate) fn shows(view: &View, key: Key) -> bool {
     if view.style.display == Display::None {
         return false;
     }
@@ -242,24 +265,60 @@ pub(crate) trait Effects {
     fn set_text_input_rect(&mut self, rect: Rect);
     /// The pointer's shape while it is over the window.
     fn set_cursor(&mut self, shape: CursorShape);
+    /// Opens a popup of the window at `placement` (logical px of the
+    /// window), `size` logical px, drawn and fed by `shell`; its id, or
+    /// `None` when there is no window to hold it. However it ends, the
+    /// window gets `InputEvent::PopupClosed` with that id, unless the window
+    /// goes first.
+    fn open_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId>;
+    /// Closes the popup `id` (a no-op when it is gone).
+    fn close_popup(&mut self, id: PopupId);
+}
+
+/// What an app's handler asked of the window that waits for the host: a
+/// focus the tree may not show yet, a menu to open once the handler returns
+/// and a notice to show from the next frame.
+#[derive(Debug, Default)]
+pub(crate) struct Asks {
+    /// The key to focus, now or once a view shows it.
+    pub focus: Option<Key>,
+    /// The menu to open: its anchor and its items.
+    pub menu: Option<(Key, Vec<MenuItem>)>,
+    /// The notice to show.
+    pub notice: Option<Notice>,
 }
 
 /// What an app's handler may ask of its window.
 pub struct AppCx<'a> {
     fx: &'a mut dyn Effects,
-    focus: &'a mut Option<Key>,
+    asks: &'a mut Asks,
+    /// The tree the keys reach: the window's, or the open dialog's.
     tree: &'a mut Tree,
+    /// The window's tree under an open dialog.
+    beneath: Option<&'a mut Tree>,
 }
 
 impl<'a> AppCx<'a> {
-    /// A context over `fx` and the window's `tree`, recording a focus
-    /// request in `focus`.
+    /// A context over `fx` and the window's `tree` (the open dialog's, with
+    /// the window's `beneath` it), recording a focus or menu request in
+    /// `asks`.
     pub(crate) fn new(
         fx: &'a mut dyn Effects,
-        focus: &'a mut Option<Key>,
+        asks: &'a mut Asks,
         tree: &'a mut Tree,
+        beneath: Option<&'a mut Tree>,
     ) -> AppCx<'a> {
-        AppCx { fx, focus, tree }
+        AppCx {
+            fx,
+            asks,
+            tree,
+            beneath,
+        }
     }
 }
 
@@ -294,15 +353,27 @@ impl AppCx<'_> {
 
     /// The text of the text field `id`, as typed so far (without what the
     /// input method is still composing); `None` when no view showed the
-    /// field yet. `UiEvent::FieldChanged(id)` says when to read it.
+    /// field yet. A field of an open dialog is found first: field ids are the
+    /// app's to keep unique across the window and its dialog.
+    /// `UiEvent::FieldChanged(id)` says when to read it.
     pub fn field_text(&self, id: FieldId) -> Option<&str> {
-        self.tree.field(id).map(Field::text)
+        self.tree
+            .field(id)
+            .or_else(|| self.beneath.as_deref()?.field(id))
+            .map(Field::text)
     }
 
-    /// Replaces the text of the text field `id` and redraws; `false` when
-    /// no view showed the field yet.
+    /// Replaces the text of the text field `id` (as [`AppCx::field_text`]
+    /// finds it) and redraws; `false` when no view showed the field yet.
     pub fn set_field_text(&mut self, id: FieldId, text: &str) -> bool {
-        let Some(field) = self.tree.field_mut(id) else {
+        let field = match self.tree.field_mut(id) {
+            Some(field) => Some(field),
+            None => self
+                .beneath
+                .as_deref_mut()
+                .and_then(|tree| tree.field_mut(id)),
+        };
+        let Some(field) = field else {
             return false;
         };
         field.set_text(text);
@@ -313,7 +384,32 @@ impl AppCx<'_> {
     /// Moves the keyboard focus to the focusable node keyed `key`, now when
     /// it is shown, else once the next view shows it.
     pub fn focus(&mut self, key: Key) {
-        *self.focus = Some(key);
+        self.asks.focus = Some(key);
+    }
+
+    /// Opens a menu of `items` under the node keyed `anchor`, its right edge
+    /// on the anchor's; one menu at a time, so a menu already open closes
+    /// without a choice. It opens once the handler returns, in a popup of its
+    /// own the compositor may flip or slide and that may leave the window.
+    /// Up and Down move over the enabled items, Enter, Space and a click
+    /// choose ([`App::menu_picked`]), Escape and a click outside close it
+    /// with no choice; either way the focus goes back to `anchor`. Nothing
+    /// opens when the window does not show `anchor` or `items` is empty;
+    /// while a dialog is open ([`App::modal`]) only the dialog's nodes anchor
+    /// a menu.
+    pub fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>) {
+        self.asks.menu = Some((anchor, items));
+    }
+
+    /// Shows a notice over the window's lower edge; a new one replaces the
+    /// one showing. It appears with the next frame, stays for the
+    /// `noticeDuration` token and goes by itself. It takes no focus and no
+    /// pointer input, and it is drawn over a dialog too, so an app that
+    /// reports an error keeps it written where it happened as well: a notice
+    /// is gone in a few seconds. Under reduced motion it appears and goes
+    /// without motion.
+    pub fn show_notice(&mut self, notice: Notice) {
+        self.asks.notice = Some(notice);
     }
 }
 
@@ -344,6 +440,9 @@ pub struct WindowOptions {
     pub shortcuts: Vec<Shortcut>,
     /// Stops the loop after this long; for examples and smoke runs.
     pub exit_after: Option<Duration>,
+    /// Counts frame times, late frames and rest frames as the shell's
+    /// `--metrics` does; [`run`] returns the summary.
+    pub metrics: bool,
 }
 
 impl WindowOptions {
@@ -401,6 +500,7 @@ pub(crate) enum HostMessage<M> {
 }
 
 /// Runs one window until the app quits. `setup` starts the app's workers.
+/// Returns the runtime's metrics summary when `options.metrics` asked for it.
 ///
 /// # Errors
 ///
@@ -411,7 +511,7 @@ pub fn run<A: App>(
     app: A,
     options: WindowOptions,
     setup: impl FnOnce(Sender<A::Message>),
-) -> Result<(), AppError> {
+) -> Result<Option<String>, AppError> {
     let fonts = TextSystem::new(&default_font_dirs())?;
     let failure = Rc::new(Cell::new(None));
     // The window's first frame already shows the file's values; the
@@ -425,10 +525,11 @@ pub fn run<A: App>(
     );
     let config = Config {
         exit_after: options.exit_after,
+        metrics: options.metrics,
         ..Config::default()
     };
     let mut follower = None;
-    celestina_wayland::run(config, host, |sender, _| {
+    let report = celestina_wayland::run(config, host, |sender, _| {
         // A loop that is gone has nobody to start.
         let _ = sender.send(HostMessage::Start);
         follower = Some(appearance::follow(sender.clone()));
@@ -437,7 +538,7 @@ pub fn run<A: App>(
     drop(follower);
     match failure.take() {
         Some(error) => Err(error),
-        None => Ok(()),
+        None => Ok(report.metrics),
     }
 }
 
@@ -454,6 +555,7 @@ mod tests {
             min_size: Some((560, 420)),
             shortcuts: Vec::new(),
             exit_after: None,
+            metrics: false,
         };
         let spec = options.window_spec();
         assert_eq!(spec.app_id, "org.celestina.Test");

@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]
+//!         [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]
 //! ```
 //!
 //! `--exit-after SECONDS` closes the window after that long (the smoke phase
@@ -13,14 +14,33 @@
 //! `--focus NAME` gives the keyboard focus to the live control of the section
 //! NAME, so a capture shows its focus ring; `--flip MILLISECONDS` turns every
 //! toggle, check and mute on and off at that pace, so a capture shows their
-//! motion.
+//! motion. `--open-menu` opens the select's menu once the window is laid
+//! out and `--open-dialog` opens the window with the dialog shown, so a
+//! capture needs no keyboard; `--open-notice info|error` shows a notice of
+//! that kind as the window opens (it stays four seconds); `--metrics` counts frame times and late
+//! frames as the shell's `--metrics` does and prints the summary to
+//! standard output as the window closes.
 //!
 //! In each section the first control of a row is live: it takes the pointer
 //! and the keyboard. The ones after it are posed in the state their caption
 //! names and take nothing.
+//!
+//! The live select opens a context menu of outputs (a current choice, a
+//! disabled one and a destructive action), on a click, Enter or Space, and so
+//! does Ctrl+M from anywhere in the window. The gallery writes a line to
+//! standard error when the shortcut opens the menu and when an item is
+//! chosen, which the smoke phase `appwindow` counts.
+//!
+//! The dialog section's button opens a dialog (a text field, Cancel and a
+//! main button) over the window, and so does Ctrl+D. Cancel and Escape close
+//! it, and so does the main button or Enter in its field; the gallery writes
+//! a line to standard error when it opens and when it closes.
+//!
+//! The notice section's two buttons show a notice, an informative one and an
+//! error, over the window's lower edge.
 #![forbid(unsafe_code)]
 
-use std::{process::ExitCode, time::Duration};
+use std::{cell::OnceCell, process::ExitCode, rc::Rc, time::Duration};
 
 use celestina_app::{
     controls::{
@@ -28,13 +48,13 @@ use celestina_app::{
         section_label, segment_key, segmented, select, slider, slider_mute_key, spinner,
         text_field, ButtonKind, SliderGlyph, SliderSpec, ToggleGlyph,
     },
-    run, scroll_area, App, AppCx, FieldId, Key, Pose, ScrollState, SecretInput, TickCx, UiEvent,
-    View, ViewCx, WindowOptions,
+    run, scroll_area, App, AppCx, FieldId, Key, MenuItem, MenuItemKind, Notice, NoticeKind, Pose,
+    ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
 use celestina_ui::view;
-use taffy::AlignItems;
+use taffy::{AlignItems, JustifyContent};
 
 /// The application id the compositor matches window rules and the smoke
 /// phase's check with.
@@ -47,7 +67,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 12] = [
+const SECTIONS: [(&str, &str); 14] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -60,6 +80,8 @@ const SECTIONS: [(&str, &str); 12] = [
     ("card", "Card"),
     ("row", "Row"),
     ("spinner", "Spinner"),
+    ("dialog", "Dialog"),
+    ("notice", "Notice"),
 ];
 
 /// The segment chosen as the gallery opens.
@@ -72,8 +94,26 @@ const BOARD_WIDTH: f32 = 260.0;
 /// The options of the segmented control.
 const SIZES: [&str; 3] = ["Small", "Normal", "Large"];
 
+/// The options of the select's menu; the last one cannot be chosen.
+const OUTPUTS: [&str; 4] = ["Automatic", "Speakers", "Headphones", "HDMI (unplugged)"];
+
+/// The menu's last item, an action that destroys something.
+const FORGET: &str = "Forget device";
+
+/// The shortcut that opens the select's menu: Ctrl+M (`XKB_KEY_m`).
+const MENU_SHORTCUT: u16 = 1;
+const XKB_KEY_LOWER_M: u32 = 0x6d;
+
+/// The shortcut that opens the dialog: Ctrl+D (`XKB_KEY_d`).
+const DIALOG_SHORTCUT: u16 = 2;
+const XKB_KEY_LOWER_D: u32 = 0x64;
+
 /// The text field of the field section.
 const NAME_FIELD: FieldId = FieldId(1);
+
+/// The text field of the dialog.
+const DIALOG_FIELD: FieldId = FieldId(3);
+const DISABLED_FIELD: FieldId = FieldId(4);
 
 /// The levels of the sliders: a volume that goes past its mark, as the
 /// mixer's does.
@@ -102,12 +142,47 @@ fn board_key(name: &str, n: u64) -> Key {
     Key::indexed(&format!("gallery-board/{name}"), n)
 }
 
+/// The dialog's field, its Cancel and its main button.
+fn dialog_field_key() -> Key {
+    Key::named("gallery-dialog/field")
+}
+
+fn dialog_cancel_key() -> Key {
+    Key::named("gallery-dialog/cancel")
+}
+
+fn dialog_main_key() -> Key {
+    Key::named("gallery-dialog/main")
+}
+
 /// What a worker asks of the gallery.
 enum Ask {
     /// Give the focus to this control.
     Focus(Key),
     /// Turn every toggle, check and mute over.
     Flip,
+    /// Open the select's menu (`--open-menu`, once the window is laid out).
+    OpenMenu,
+    /// Show a notice of this kind (`--open-notice`).
+    Notice(NoticeKind),
+}
+
+/// The notice of `kind`: its icon and its text.
+fn notice_of(kind: NoticeKind) -> Notice {
+    match kind {
+        NoticeKind::Info => Notice {
+            icon: "info",
+            text: "Airplane mode is on".to_owned(),
+            kind,
+        },
+        NoticeKind::Error => Notice {
+            icon: "circle-alert",
+            text:
+                "Could not connect to \"Guest 5G\": wrong password or the network is out of reach"
+                    .to_owned(),
+            kind,
+        },
+    }
 }
 
 struct Gallery {
@@ -124,7 +199,16 @@ struct Gallery {
     microphone_muted: bool,
     plain: u8,
     size: usize,
+    /// The output the select shows, an index of `OUTPUTS`.
+    output: usize,
     password: SecretInput,
+    /// The dialog is shown.
+    dialog: bool,
+    /// `--open-menu` waits for the first layout to show the select.
+    open_menu: bool,
+    /// Where the gallery asks itself for what only a handler can do, once
+    /// `run` has started the loop.
+    wake: Rc<OnceCell<Sender<Ask>>>,
 }
 
 /// A small caption under or beside a posed control.
@@ -326,7 +410,7 @@ impl Gallery {
                             wide(
                                 0,
                                 "live",
-                                text_field(key(0), NAME_FIELD, "Device name", None, cx),
+                                text_field(key(0), NAME_FIELD, "Device name", None, true, cx),
                             ),
                             wide(
                                 1,
@@ -336,8 +420,14 @@ impl Gallery {
                                     FieldId(2),
                                     "Device name",
                                     Some("A name cannot be empty"),
+                                    true,
                                     cx,
                                 ),
+                            ),
+                            wide(
+                                3,
+                                "disabled",
+                                text_field(key(3), DISABLED_FIELD, "Device name", None, false, cx),
                             ),
                         ],
                     ),
@@ -352,7 +442,7 @@ impl Gallery {
                 ]
             }
             "select" => vec![states(name, 0, cx, |key, enabled| {
-                select(key, "Automatic", enabled, cx)
+                select(key, OUTPUTS[self.output], enabled, cx)
             })],
             "segmented" => vec![line(
                 board_key(name, 0),
@@ -364,7 +454,10 @@ impl Gallery {
                     cx,
                 )],
             )],
-            "section-label" => vec![section_label("Networks", cx)],
+            "section-label" => vec![
+                section_label(control_key(name, 0), "Networks", cx),
+                section_label(control_key(name, 1), "Networks", cx),
+            ],
             "card" => vec![card(
                 control_key(name, 0),
                 vec![caption(
@@ -401,7 +494,65 @@ impl Gallery {
                 )]
             }
             "spinner" => vec![spinner(control_key(name, 0), cx)],
+            "dialog" => vec![button(
+                control_key(name, 0),
+                "Open dialog",
+                ButtonKind::Normal,
+                true,
+                cx,
+            )],
+            "notice" => vec![line(
+                board_key(name, 0),
+                vec![
+                    button(
+                        control_key(name, 0),
+                        "Show info",
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    ),
+                    button(
+                        control_key(name, 1),
+                        "Show error",
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    ),
+                ],
+            )],
             _ => Vec::new(),
+        }
+    }
+
+    /// The menu of the live select: the outputs, the one shown current and
+    /// the last disabled, then the destructive action.
+    fn menu(&self) -> Vec<MenuItem> {
+        let last = OUTPUTS.len() - 1;
+        OUTPUTS
+            .iter()
+            .enumerate()
+            .map(|(index, label)| MenuItem {
+                label: (*label).to_owned(),
+                kind: MenuItemKind::Choice {
+                    current: index == self.output,
+                },
+                enabled: index != last,
+            })
+            .chain([MenuItem {
+                label: FORGET.to_owned(),
+                kind: MenuItemKind::Destructive,
+                enabled: true,
+            }])
+            .collect()
+    }
+
+    /// Shows or hides the dialog, saying why on standard error.
+    fn show_dialog(&mut self, shown: bool, why: &str, cx: &mut AppCx<'_>) {
+        if self.dialog != shown {
+            self.dialog = shown;
+            let what = if shown { "opened" } else { "closed" };
+            eprintln!("gallery: the dialog {what} ({why})");
+            cx.redraw();
         }
     }
 
@@ -462,6 +613,32 @@ impl App for Gallery {
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         let changed = match ev {
             UiEvent::Scroll(_, _, dy) => self.scroll.wheel(dy),
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("select", 0) => {
+                cx.open_menu(key, self.menu());
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("dialog", 0) => {
+                self.show_dialog(true, "button", cx);
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("notice", 0) => {
+                cx.show_notice(notice_of(NoticeKind::Info));
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("notice", 1) => {
+                cx.show_notice(notice_of(NoticeKind::Error));
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == dialog_cancel_key() => {
+                self.show_dialog(false, "cancel", cx);
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key)
+                if key == dialog_main_key() || key == dialog_field_key() =>
+            {
+                self.show_dialog(false, "main", cx);
+                false
+            }
             UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(key),
             UiEvent::SliderChanged(key, level) => {
                 let slot = [&mut self.volume, &mut self.microphone, &mut self.plain]
@@ -483,6 +660,8 @@ impl App for Gallery {
     fn message(&mut self, msg: Ask, cx: &mut AppCx<'_>) {
         match msg {
             Ask::Focus(key) => cx.focus(key),
+            Ask::OpenMenu => cx.open_menu(control_key("select", 0), self.menu()),
+            Ask::Notice(kind) => cx.show_notice(notice_of(kind)),
             Ask::Flip => {
                 self.wifi = !self.wifi;
                 self.bluetooth = !self.bluetooth;
@@ -494,7 +673,73 @@ impl App for Gallery {
         cx.redraw();
     }
 
-    fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+    fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        if id == MENU_SHORTCUT {
+            eprintln!("gallery: the shortcut opened the menu");
+            cx.open_menu(control_key("select", 0), self.menu());
+        } else if id == DIALOG_SHORTCUT {
+            self.show_dialog(true, "shortcut", cx);
+        }
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if !self.dialog {
+            return None;
+        }
+        let title = TextStyle {
+            size: cx.theme.type_scale.title,
+            weight: Weight::Semibold,
+            tabular: false,
+            role: Role::TextHi,
+        };
+        let mut buttons = view::row(Key::named("gallery-dialog/buttons"))
+            .gap(spacing::SM)
+            .child(button(
+                dialog_cancel_key(),
+                "Cancel",
+                ButtonKind::Cancel,
+                true,
+                cx,
+            ))
+            .child(button(
+                dialog_main_key(),
+                "Rename",
+                ButtonKind::Main,
+                true,
+                cx,
+            ));
+        buttons.style.justify_content = JustifyContent::END;
+        Some(
+            view::col(Key::named("gallery-dialog"))
+                .gap(spacing::LG)
+                .child(view::text(
+                    Key::named("gallery-dialog/title"),
+                    "Rename device",
+                    title,
+                ))
+                .child(text_field(
+                    dialog_field_key(),
+                    DIALOG_FIELD,
+                    "Device name",
+                    None,
+                    true,
+                    cx,
+                ))
+                .child(buttons),
+        )
+    }
+
+    fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        self.show_dialog(false, "escape", cx);
+    }
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, cx: &mut AppCx<'_>) {
+        eprintln!("gallery: menu item {index} chosen");
+        if index < OUTPUTS.len() {
+            self.output = index;
+            cx.redraw();
+        }
+    }
 
     fn secret(&mut self, key: Key) -> Option<&mut SecretInput> {
         (key == self.password.key()).then_some(&mut self.password)
@@ -502,6 +747,15 @@ impl App for Gallery {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(scroll_key(), cx);
+        // A menu opens on an anchor the window shows: ask for it once the
+        // select has been laid out.
+        if self.open_menu && cx.rect_of(control_key("select", 0)).is_some() {
+            if let Some(sender) = self.wake.get() {
+                self.open_menu = false;
+                // A loop that is gone has no menu to open.
+                let _ = sender.send(Ask::OpenMenu);
+            }
+        }
         let Some(index) = self.page else {
             return;
         };
@@ -529,12 +783,16 @@ struct Args {
     page: Option<usize>,
     focus: Option<usize>,
     flip: Option<Duration>,
+    open_menu: bool,
+    open_dialog: bool,
+    open_notice: Option<NoticeKind>,
+    metrics: bool,
 }
 
 fn usage() -> String {
     let names: Vec<&str> = SECTIONS.iter().map(|(name, _)| *name).collect();
     format!(
-        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n  NAME is one of: {}",
+        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n  NAME is one of: {}",
         names.join(", ")
     )
 }
@@ -545,6 +803,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         page: None,
         focus: None,
         flip: None,
+        open_menu: false,
+        open_dialog: false,
+        open_notice: None,
+        metrics: false,
     };
     let section = |flag: &str, name: Option<String>| {
         let name = name.ok_or(format!("{flag} wants a section name"))?;
@@ -574,6 +836,19 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 parsed.flip = Some(Duration::from_millis(pace));
             }
+            "--open-menu" => parsed.open_menu = true,
+            "--open-dialog" => parsed.open_dialog = true,
+            "--open-notice" => {
+                parsed.open_notice = Some(match args.next().as_deref() {
+                    Some("info") => NoticeKind::Info,
+                    Some("error") => NoticeKind::Error,
+                    Some(other) => {
+                        return Err(format!("--open-notice '{other}' is not info or error"))
+                    }
+                    None => return Err("--open-notice wants info or error".to_owned()),
+                });
+            }
+            "--metrics" => parsed.metrics = true,
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
@@ -593,9 +868,26 @@ fn main() -> ExitCode {
         title: "Celestina gallery".to_owned(),
         size: OPEN_SIZE,
         min_size: None,
-        shortcuts: Vec::new(),
+        shortcuts: vec![
+            Shortcut {
+                id: MENU_SHORTCUT,
+                keysym: XKB_KEY_LOWER_M,
+                ctrl: true,
+                shift: false,
+                alt: false,
+            },
+            Shortcut {
+                id: DIALOG_SHORTCUT,
+                keysym: XKB_KEY_LOWER_D,
+                ctrl: true,
+                shift: false,
+                alt: false,
+            },
+        ],
         exit_after: args.exit_after,
+        metrics: args.metrics,
     };
+    let wake = Rc::new(OnceCell::new());
     let gallery = Gallery {
         scroll: ScrollState::new(),
         page: args.page,
@@ -608,7 +900,11 @@ fn main() -> ExitCode {
         microphone_muted: false,
         plain: 40,
         size: SIZE_AT_START,
+        output: 0,
         password: SecretInput::new(control_key("field", 2)),
+        dialog: args.open_dialog,
+        open_menu: args.open_menu,
+        wake: Rc::clone(&wake),
     };
     let focus = args.focus.map(|index| {
         let name = SECTIONS[index].0;
@@ -621,10 +917,17 @@ fn main() -> ExitCode {
         }
     });
     let flip = args.flip;
+    let open_notice = args.open_notice;
     let outcome = run(gallery, options, move |sender| {
+        // Set once, here: it cannot be set already.
+        let _ = wake.set(sender.clone());
         if let Some(key) = focus {
             // A loop that is gone has nobody to focus.
             let _ = sender.send(Ask::Focus(key));
+        }
+        if let Some(kind) = open_notice {
+            // A loop that is gone has nobody to show it to.
+            let _ = sender.send(Ask::Notice(kind));
         }
         if let Some(pace) = flip {
             // The thread ends with the loop: its next send fails.
@@ -637,7 +940,12 @@ fn main() -> ExitCode {
         }
     });
     match outcome {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(metrics) => {
+            if let Some(summary) = metrics {
+                println!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("gallery: {error}");
             ExitCode::FAILURE

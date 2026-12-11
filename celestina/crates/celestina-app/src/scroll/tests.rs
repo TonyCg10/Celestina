@@ -239,6 +239,15 @@ impl Effects for Recorder {
     fn set_text_input(&mut self, _enabled: bool) {}
     fn set_text_input_rect(&mut self, _rect: celestina_paint::Rect) {}
     fn set_cursor(&mut self, _shape: celestina_wayland::CursorShape) {}
+    fn open_popup(
+        &mut self,
+        _placement: celestina_wayland::Placement,
+        _size: (f32, f32),
+        _shell: Box<dyn celestina_wayland::PopupShell>,
+    ) -> Option<celestina_wayland::PopupId> {
+        None
+    }
+    fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
 }
 
 /// 7 px per char, 16 px tall.
@@ -247,7 +256,7 @@ fn measure(s: &str, _: &celestina_paint::TextStyle, _: Option<f32>) -> (f32, f32
 }
 
 fn frame(host: &mut Host<Probe>) -> bool {
-    host.lay_out_measured((400.0, 300.0), Instant::now(), measure)
+    host.lay_out_measured((400.0, 300.0), Instant::now(), &mut Recorder, measure)
 }
 
 fn tab(host: &mut Host<Probe>) {
@@ -278,6 +287,7 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
         min_size: None,
         shortcuts: Vec::new(),
         exit_after: None,
+        metrics: false,
     };
     let mut host = Host::new(probe, &options, appearance, None, Rc::default());
     // The first frame has no layout to read; the second learns the extent.

@@ -178,6 +178,15 @@ impl Effects for Recorder {
     fn set_cursor(&mut self, shape: CursorShape) {
         self.cursors.push(shape);
     }
+    fn open_popup(
+        &mut self,
+        _placement: celestina_wayland::Placement,
+        _size: (f32, f32),
+        _shell: Box<dyn celestina_wayland::PopupShell>,
+    ) -> Option<celestina_wayland::PopupId> {
+        None
+    }
+    fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
 }
 
 /// 7 px per char, 16 px tall.
@@ -199,6 +208,7 @@ fn options() -> WindowOptions {
             alt: false,
         }],
         exit_after: None,
+        metrics: false,
     }
 }
 
@@ -216,7 +226,7 @@ fn host() -> (Host<Probe>, Rc<RefCell<Log>>) {
 
 /// One frame without painting; whether the tick asked for another.
 fn lay_out(host: &mut Host<Probe>) -> bool {
-    host.lay_out_measured(SIZE, Instant::now(), measure)
+    host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure)
 }
 
 fn key(keysym: u32, utf8: Option<&str>, modifiers: Modifiers) -> InputEvent {
@@ -294,20 +304,26 @@ fn secret_dots(host: &Host<Probe>) -> usize {
 }
 
 fn focused_key(host: &Host<Probe>) -> Option<Key> {
-    host.tree.highlight().focused.map(|id| host.tree.key_of(id))
+    host.layer
+        .tree
+        .highlight()
+        .focused
+        .map(|id| host.layer.tree.key_of(id))
 }
 
 /// The centre of the node keyed `key` in the last layout.
 fn centre_of(host: &Host<Probe>, key: Key) -> (f32, f32) {
     let rect = host
+        .layer
         .tree
         .node_by_key(key)
-        .map_or(Rect::whole((0.0, 0.0)), |id| host.tree.rect(id));
+        .map_or(Rect::whole((0.0, 0.0)), |id| host.layer.tree.rect(id));
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
 }
 
 fn field_text(host: &Host<Probe>) -> String {
-    host.tree
+    host.layer
+        .tree
         .field(FIELD)
         .map(|field| field.text().to_owned())
         .unwrap_or_default()
@@ -575,9 +591,10 @@ fn the_caret_goes_to_the_input_method_while_a_text_field_has_the_focus() {
     lay_out(&mut host);
     host.place_caret(&mut fx);
     let field = host
+        .layer
         .tree
         .node_by_key(Key::named("field"))
-        .map(|id| host.tree.rect(id));
+        .map(|id| host.layer.tree.rect(id));
     assert_eq!(fx.carets.len(), 1);
     let caret = fx.carets.first().copied();
     assert_eq!(
@@ -626,7 +643,7 @@ fn an_appearance_change_updates_the_view_context_and_redraws() {
     lay_out(&mut host);
     // 13 × 1.3 = 16.9 rounds to 17, as the shell's theme scales.
     assert_eq!(log.borrow().viewed, Some((1.3, true, 17.0)));
-    assert!(host.tree.reduced_motion());
+    assert!(host.layer.tree.reduced_motion());
 }
 
 #[test]
@@ -698,9 +715,10 @@ fn tick_sees_the_last_layout_and_the_focused_descendant() {
         h: 40.0,
     };
     let field_rect = host
+        .layer
         .tree
         .node_by_key(Key::named("field"))
-        .map(|id| host.tree.rect(id));
+        .map(|id| host.layer.tree.rect(id));
     let log = log.borrow();
     let seen = log.ticks.last();
     assert_eq!(seen.and_then(|t| t.button), Some(button_rect));
@@ -736,8 +754,13 @@ fn a_pending_focus_request_survives_until_a_view_shows_its_node() {
     send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
     lay_out(&mut host);
     lay_out(&mut host);
-    let focused_key =
-        |host: &Host<Probe>| host.tree.highlight().focused.map(|id| host.tree.key_of(id));
+    let focused_key = |host: &Host<Probe>| {
+        host.layer
+            .tree
+            .highlight()
+            .focused
+            .map(|id| host.layer.tree.key_of(id))
+    };
     assert_eq!(focused_key(&host), None, "no view shows it yet");
     log.borrow_mut().show_late = true;
     lay_out(&mut host);
@@ -776,15 +799,35 @@ fn a_frame_with_the_same_view_and_size_asks_for_no_more() {
     assert!(fx.redraws > 0);
     assert!(!lay_out(&mut host));
     // A new size, or a new text scale, asks for one more.
-    assert!(host.lay_out_measured((500.0, 300.0), Instant::now(), measure));
-    assert!(!host.lay_out_measured((500.0, 300.0), Instant::now(), measure));
+    assert!(host.lay_out_measured(
+        (500.0, 300.0),
+        Instant::now(),
+        &mut Recorder::default(),
+        measure
+    ));
+    assert!(!host.lay_out_measured(
+        (500.0, 300.0),
+        Instant::now(),
+        &mut Recorder::default(),
+        measure
+    ));
     let large = Appearance {
         text_scale: TextScale::Large,
         ..Appearance::default()
     };
     host.appearance(Reading::Read(large), &mut fx);
-    assert!(host.lay_out_measured((500.0, 300.0), Instant::now(), measure));
-    assert!(!host.lay_out_measured((500.0, 300.0), Instant::now(), measure));
+    assert!(host.lay_out_measured(
+        (500.0, 300.0),
+        Instant::now(),
+        &mut Recorder::default(),
+        measure
+    ));
+    assert!(!host.lay_out_measured(
+        (500.0, 300.0),
+        Instant::now(),
+        &mut Recorder::default(),
+        measure
+    ));
     drop(log);
 }
 
@@ -850,10 +893,10 @@ fn scrolling(content: f32) -> ScrollProbe {
 #[test]
 fn a_followed_scroll_state_has_its_extent_after_the_second_frame() {
     let (mut host, state, _events) = scrolling(600.0);
-    let more = host.lay_out_measured(SIZE, Instant::now(), measure);
+    let more = host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure);
     assert!(more, "the first frame asks for the one its tick reads");
     assert!(!state.borrow().clone().wheel(50.0), "no extent yet");
-    host.lay_out_measured(SIZE, Instant::now(), measure);
+    host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure);
     assert!(state.borrow().clone().wheel(50.0), "the extent is known");
 }
 
@@ -861,20 +904,20 @@ fn a_followed_scroll_state_has_its_extent_after_the_second_frame() {
 fn the_scroll_area_lights_nothing_under_the_pointer_and_takes_the_wheel() {
     let (mut host, _state, events) = scrolling(50.0);
     let mut fx = Recorder::default();
-    host.lay_out_measured(SIZE, Instant::now(), measure);
+    host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure);
     // Below the 50 px of content, inside the 200 px viewport.
     let (x, y) = (100.0, 150.0);
     host.handle_input(InputEvent::PointerMotion { x, y }, &mut fx, Instant::now());
-    let hovered = host.tree.highlight().hovered;
+    let hovered = host.layer.tree.highlight().hovered;
     assert_eq!(
-        hovered.map(|id| host.tree.key_of(id)),
+        hovered.map(|id| host.layer.tree.key_of(id)),
         Some(crate::scroll::wheel_key(area())),
         "the wheel catcher is under the pointer"
     );
-    let area_node = host.tree.node_by_key(area());
+    let area_node = host.layer.tree.node_by_key(area());
     assert!(area_node.is_some());
     for node in [area_node, hovered].into_iter().flatten() {
-        assert_eq!(host.tree.box_roles(node), (None, None));
+        assert_eq!(host.layer.tree.box_roles(node), (None, None));
     }
     host.handle_input(
         InputEvent::PointerPress {
@@ -887,7 +930,7 @@ fn the_scroll_area_lights_nothing_under_the_pointer_and_takes_the_wheel() {
         Instant::now(),
     );
     for node in [area_node, hovered].into_iter().flatten() {
-        assert_eq!(host.tree.box_roles(node), (None, None), "pressed");
+        assert_eq!(host.layer.tree.box_roles(node), (None, None), "pressed");
     }
     events.borrow_mut().clear();
     host.handle_input(

@@ -28,7 +28,7 @@ fn row_stage(enabled: bool) -> Stage {
 
 #[test]
 fn section_label_is_the_faint_upper_case_mini_text() {
-    let stage = || Stage::new(|cx| section_label("Network", cx));
+    let stage = || Stage::new(|cx| section_label(Key::named("label"), "Network", cx));
     // The mini size at text scale 1 and at 1.3.
     for (mut bench, size) in [(Bench::new(stage()), 10.0), (Bench::larger(stage()), 13.0)] {
         bench.frame();
@@ -53,8 +53,8 @@ fn section_label_is_the_faint_upper_case_mini_text() {
 fn two_section_labels_and_two_cards_keep_distinct_keys() {
     let bench = Bench::new(Stage::new(|cx| {
         view::col(Key::named("root"))
-            .child(section_label("One", cx))
-            .child(section_label("Two", cx))
+            .child(section_label(Key::named("label-one"), "One", cx))
+            .child(section_label(Key::named("label-two"), "Two", cx))
             .child(card(
                 Key::named("card-a"),
                 vec![label("a").into_keyed("a")],
@@ -72,6 +72,20 @@ fn two_section_labels_and_two_cards_keep_distinct_keys() {
             assert_ne!(a, b);
         }
     }
+}
+
+#[test]
+fn two_section_labels_with_one_text_and_distinct_keys_do_not_collide() {
+    let bench = Bench::new(Stage::new(|cx| {
+        view::col(Key::named("root"))
+            .child(section_label(Key::named("first"), "Networks", cx))
+            .child(section_label(Key::named("second"), "Networks", cx))
+    }));
+    let labels = &bench.view().children;
+    assert_eq!(labels.len(), 2);
+    assert_ne!(labels[0].key, labels[1].key);
+    assert_ne!(labels[0].children[0].key, labels[1].children[0].key);
+    assert_ne!(bench.rect(labels[0].key), bench.rect(labels[1].key));
 }
 
 trait Keyed {

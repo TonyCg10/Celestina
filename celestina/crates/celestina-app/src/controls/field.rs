@@ -24,7 +24,7 @@ mod tests;
 
 /// The key of the part `name` of the control keyed `key`: the nodes a
 /// control is made of are keyed from the key its app gave it.
-pub(super) fn part(key: Key, name: &str) -> Key {
+pub(crate) fn part(key: Key, name: &str) -> Key {
     Key::named(&format!("{key:?}/{name}"))
 }
 
@@ -34,7 +34,7 @@ fn error_key(key: Key) -> Key {
 }
 
 /// A line of text in `role`.
-pub(super) fn text_style(size: f32, weight: Weight, role: Role) -> TextStyle {
+pub(crate) fn text_style(size: f32, weight: Weight, role: Role) -> TextStyle {
     TextStyle {
         size,
         weight,
@@ -63,7 +63,7 @@ fn holding(mut view: View) -> View {
 }
 
 /// `view` with its children centred across its row.
-pub(super) fn centred(mut view: View) -> View {
+pub(crate) fn centred(mut view: View) -> View {
     view.style.align_items = AlignItems::CENTER;
     view
 }
@@ -71,7 +71,7 @@ pub(super) fn centred(mut view: View) -> View {
 /// The ink of a plate that is nothing at rest: `SurfaceHover` that fades in
 /// under the pointer and goes on to `pressed` while held, as the
 /// preview's ghost plates do.
-pub(super) fn ghost_ink(cx: &ViewCx<'_>, key: Key, lit: Lit, pressed: Role) -> Ink {
+pub(crate) fn ghost_ink(cx: &ViewCx<'_>, key: Key, lit: Lit, pressed: Role) -> Ink {
     let (hover, press) = state_amounts(cx, key, 0, lit);
     StateRoles {
         rest: Role::SurfaceHover,
@@ -83,7 +83,7 @@ pub(super) fn ghost_ink(cx: &ViewCx<'_>, key: Key, lit: Lit, pressed: Role) -> I
 }
 
 /// The plate of a control as wide as its content: the whole node in `ink`.
-pub(super) fn plate(radius: f32, ink: Ink) -> Vec<DrawPart> {
+pub(crate) fn plate(radius: f32, ink: Ink) -> Vec<DrawPart> {
     vec![DrawPart {
         shape: DrawShape::Plate { radius },
         ink,
@@ -98,17 +98,45 @@ pub(super) fn plate(radius: f32, ink: Ink) -> Vec<DrawPart> {
 /// `error`, which shows as a line of text below the box and keeps the
 /// focus line under it in the danger tone. Typing reaches the app as
 /// `UiEvent::FieldChanged(field)`; Enter as `UiEvent::Activate(key)`.
+///
+/// Disabled (`enabled` false) the box takes no pointer, no focus and no
+/// keys, so the pointer over it stays an arrow, and it shows at the
+/// disabled content opacity with no focus line, as the preview's board of
+/// states draws it.
 pub fn text_field(
     key: Key,
     field: FieldId,
     placeholder: &str,
     error: Option<&str>,
+    enabled: bool,
     cx: &ViewCx<'_>,
 ) -> View {
     let style = text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextHi);
     let mut input = view::field(key, field, placeholder, style).grow();
     input.style.min_size.width = LengthPercentageAuto::length(0.0);
-    framed(key, vec![input], cx.lit(key).focused, error, cx)
+    if !enabled {
+        input.interactive = false;
+        input.focusable = false;
+    }
+    let focused = enabled && cx.lit(key).focused;
+    let frame = framed(key, vec![input], focused, error, cx);
+    if enabled {
+        frame
+    } else {
+        dimmed(frame, key)
+    }
+}
+
+/// `frame` with its plate at the disabled content opacity: the error line
+/// under it, if any, keeps its own.
+fn dimmed(mut frame: View, key: Key) -> View {
+    let plate = part(key, "plate");
+    for child in &mut frame.children {
+        if child.key == plate {
+            child.opacity = opacity::DISABLED_CONTENT;
+        }
+    }
+    frame
 }
 
 /// The same box around a password field: its dots, never its text.

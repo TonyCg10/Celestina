@@ -1,0 +1,89 @@
+# CEL-I-062 exact change inventory
+
+Base revision	a3dd63ba229b18846cf726161d3283ef83ff06af
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/testing.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/menu.rs
+Pathspec	celestina/crates/celestina-app/src/menu/tests.rs
+Pathspec	celestina/crates/celestina-app/src/modal.rs
+Pathspec	celestina/crates/celestina-app/src/modal/tests.rs
+Pathspec	celestina/crates/celestina-app/src/notice.rs
+Pathspec	celestina/crates/celestina-app/src/notice/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-blanco-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-blanco-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-claro-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-claro-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-hoy-x1-pair.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-hoy-x1.5-pair.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-press-in-window-after-click-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-press-in-window-before-click-x1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-x1-pair.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-x1.5-pair.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1-dialog.txt
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1-plain.txt
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1.5-dialog.txt
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1.5-plain.txt
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-error-x1-pair.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-error-x1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-info-x1.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-062.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/scripts/smoke/appwindow.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+321	13	d6fd157c4f194faf063e55bee911b39bbbdfbfcc8160af13d84247653dbd4655	celestina/crates/celestina-app/examples/gallery.rs
+118	16	f20cd8e0a64598da3fc2fe081404cb477275007dfd0b4098b3dc567e8d5b8d40	celestina/crates/celestina-app/src/app.rs
+1	3	6e24784ad1f7733e4afbdd6cc156bdd3600f5bd1dd960ee460833fec2c79ee73	celestina/crates/celestina-app/src/controls/button.rs
+34	6	0ab41774bf74124dc3709d279739bcc208308b5ab3679c370ca69928ed89e011	celestina/crates/celestina-app/src/controls/field.rs
+32	1	fa777b8b8df43e32f41d3564fe9b13b2273d4606074371ceba21cffefe144c17	celestina/crates/celestina-app/src/controls/field/tests.rs
+12	15	7888cc2c27735c93a07c02d802f9131af6a80c6989a72e5600b0ea1e9a945693	celestina/crates/celestina-app/src/controls/layout.rs
+17	3	497de77e52d01bb3aa418fe7098ca9cec5c59eb81dfa9bb393050ed3aed84034	celestina/crates/celestina-app/src/controls/layout/tests.rs
+2	1	bf2d3735b2cca103c27bd33600b91e59ca3cc2b13890a6eefec11519e13e488d	celestina/crates/celestina-app/src/controls/mod.rs
+143	4	0f4e1b16707258fe6f975d1c8b62065110348c71697b16dfc326c37e62630aca	celestina/crates/celestina-app/src/controls/testing.rs
+723	142	9ea7b487e7036c3fcd1c61ca22ca06abd19d11acff026382b255cc592467c2c4	celestina/crates/celestina-app/src/host.rs
+64	21	aec2f2962318c78c4ca87bc620cf2dc22708abcd0d6e43fce0b24303774fbfc1	celestina/crates/celestina-app/src/host/tests.rs
+11	1	6affcf615213568e7c952beaaf182aa218e3d8e110ae576fa3db6cb7a0290d16	celestina/crates/celestina-app/src/lib.rs
+507	0	1f898d9ce0d3ac60ca81c0daa8b8a7266e581dae91c69773031824010f015bf0	celestina/crates/celestina-app/src/menu.rs
+378	0	5862bbce5c7c414221d14e27728cda3edc6f019a5159981dced9deaa2eaedaaa	celestina/crates/celestina-app/src/menu/tests.rs
+144	0	eb5833af7778c0cda63c872251843dbf508419618bd84c5a64110a5ae5ba6d82	celestina/crates/celestina-app/src/modal.rs
+333	0	7a0ca6f7fc9c35aa370b535f7344b605c9cb5c837a61d2b76ae6d29daf5d0120	celestina/crates/celestina-app/src/modal/tests.rs
+319	0	cd6d2629fdbddf2f2ec7a525d513c724e409a91502ca025f18097770315304aa	celestina/crates/celestina-app/src/notice.rs
+343	0	049c4f9c1b182a4221a4b9cde21b167ca45cc989ddfd9878f922c4551167e54a	celestina/crates/celestina-app/src/notice/tests.rs
+11	1	77735c23632c0998f33ff6d27e513b4d278ad7670eabafea227527ea8dd66ac1	celestina/crates/celestina-app/src/scroll/tests.rs
+30	4	07656771dd73f70f275805c59afb5fae34ed744fd28925b1d8be2a23d7c66680	celestina/crates/celestina-paint/src/theme.rs
+88	0	75a41de794895f91772a65285dd83ba70c4c0bd0a6e6362806d1b78f8396bd5b	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice.md
+-	-	2eac1cbfe697a89000db3e82ad2707441ea9f31a810bb4d9819c3dd6c98fda36	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-blanco-x1.5.png
+-	-	36d75f3d8036d895feac8b94e8e8b34ad74bd9d55e9da3624c4b4b8328e28d7e	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-blanco-x1.png
+-	-	37b1db9808e014a6c42216726e652b593fe9bb2f40a5ad12d6f52e645cd433ee	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-claro-x1.5.png
+-	-	444cf64a6e68faa08acec8e8c80c8776316473454abae2e0bb85a0b89d1e7ab5	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-claro-x1.png
+-	-	db826702a6a410f6d977739b6fedfa651418d2e81a4578f0645ba4ab61cebefb	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-hoy-x1-pair.png
+-	-	304da52e264a00bfc13afba9c723cf02dc6e1707727f9c4ffe057b3d6840cdeb	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/dialog-hoy-x1.5-pair.png
+-	-	fbd0739b892c64d04480c63415585d480d784885c7ae6b5e191d297f4ed515b8	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-press-in-window-after-click-x1.png
+-	-	72d66bc0d2275d062c1b7d1181f72b88cda5f5c2b29c7659936fe7b69bb4d4cc	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-press-in-window-before-click-x1.png
+-	-	fdad70aac995951226d9b9fcf4556d0ec9053e8b05743b1ad0cb104152f1d321	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-x1-pair.png
+-	-	142298a9a4b14f2c249cf6fc759906085cad65cdcd73650868923368843e4a59	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/menu-x1.5-pair.png
+2	0	0dcba5c332c193a5b9e2bed3a71267e05dabd90f3c0d2a8b9c6a7c5105cfca4c	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1-dialog.txt
+2	0	dbb9ce867fceddd179cc9dab28e972b90d9790602d34dfc18b04dfa0b7824312	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1-plain.txt
+2	0	0dd98c72867e4a914c6d1c3b303647523964876ac28bc1988315401e3ab45229	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1.5-dialog.txt
+2	0	e9cfd52d9434f306ad7babff7c3bc633e47a119948163a1b2932b49d7fd2e358	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/metrics-x1.5-plain.txt
+-	-	6f67678fb59a8ce0d1154f2ecc535ed1edf8760a0ef6712210ca78e8d5931679	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-error-x1-pair.png
+-	-	adff2c9f1a9a9249c988c2a91e5e9ddadd82d76f74a5ba3f5eeaefe4f18fec90	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-error-x1.5.png
+-	-	65e24434c67f491cca8b0ac861c8066d18303b8d0770eb79eb6fa0e7fb8941fc	celestina/docs/evidence/2026-12-11-cel-i-062-app-menu-modal-notice/notice-info-x1.png
+89	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-062.numstat.tsv
+1	0	76b3bdc119d3718e62813dcfabd962bfc42d47b97a4570dd03c7f00a54229d2e	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+34	9	d2a30feb047a7481e8a99d27f4698f4bca82338e36f2c45e548a06ddeda73adb	celestina/scripts/smoke/appwindow.sh

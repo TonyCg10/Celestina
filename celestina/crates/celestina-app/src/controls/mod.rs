@@ -19,7 +19,7 @@ use crate::{Glide, Lit, ViewCx};
 pub(crate) mod testing;
 
 mod button;
-mod field;
+pub(crate) mod field;
 mod layout;
 mod segmented;
 mod slider;
@@ -28,6 +28,7 @@ mod toggle;
 
 pub use button::{button, icon_button, ButtonKind};
 pub use field::{secret_text_field, select, text_field};
+pub(crate) use layout::cut_to_fit;
 pub use layout::{card, row, section_label};
 pub use segmented::{segment_key, segmented};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};

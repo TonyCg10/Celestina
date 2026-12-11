@@ -148,9 +148,7 @@ pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewC
     }
     let size = cx.theme.type_scale.row_secondary;
     let pad = control::BUTTON_PADDING_HORIZONTAL;
-    let shown = celestina_ui::fit_end(label, cx.size.0 - 2.0 * pad, |text| {
-        text.chars().count() as f32 * size
-    });
+    let shown = super::cut_to_fit(label, cx.size.0 - 2.0 * pad, size);
     let text = view::text(
         Key::named("label"),
         &shown,

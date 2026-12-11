@@ -18,7 +18,11 @@ fn field_key() -> Key {
 }
 
 fn field_stage(error: Option<&'static str>) -> Stage {
-    Stage::new(move |cx| wide(text_field(field_key(), FIELD, "Name", error, cx)))
+    Stage::new(move |cx| wide(text_field(field_key(), FIELD, "Name", error, true, cx)))
+}
+
+fn disabled_field_stage() -> Stage {
+    Stage::new(move |cx| wide(text_field(field_key(), FIELD, "Name", None, false, cx)))
 }
 
 fn select_key() -> Key {
@@ -178,6 +182,33 @@ fn text_field_does_not_animate_under_reduced_motion() {
     bench.tab();
     assert!(!bench.is_animating());
     assert_eq!(line_share(&bench, field_key()), 1.0);
+}
+
+#[test]
+fn text_field_disabled_takes_no_input_and_no_focus() {
+    let mut bench = Bench::new(disabled_field_stage());
+    bench.hover(field_key());
+    bench.click(field_key());
+    bench.tab();
+    bench.type_text("Ada");
+    bench.key(XKB_KEY_RETURN);
+    assert_eq!(bench.focused(), None);
+    assert!(bench.events().is_empty());
+    assert_eq!(bench.tree().field(FIELD).map(|f| f.text()), Some(""));
+    let plate = bench.view_of(part(field_key(), "plate")).unwrap();
+    assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
+    let node = bench.view_of(field_key()).unwrap();
+    assert!(!node.interactive && !node.focusable);
+    assert_eq!(line_share(&bench, field_key()), 0.0);
+}
+
+#[test]
+fn text_field_disabled_does_not_animate_under_reduced_motion() {
+    let mut bench = Bench::reduced(disabled_field_stage());
+    bench.tab();
+    bench.click(field_key());
+    assert!(!bench.is_animating());
+    assert_eq!(line_share(&bench, field_key()), 0.0);
 }
 
 #[test]

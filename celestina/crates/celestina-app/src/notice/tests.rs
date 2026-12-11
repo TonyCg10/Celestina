@@ -1,0 +1,343 @@
+use std::time::Duration;
+
+use celestina_paint::{Rect, Role, Theme};
+use celestina_tokens::{icon, motion::NOTICE_DURATION_MS, size};
+use celestina_ui::{view, Key, UiEvent, View, ViewKind};
+
+use super::{capsule_key, icon_key, notice_root, text_key, Look, Notice, NoticeKind, RISE};
+use crate::controls::testing::{Bench, SIZE};
+use crate::{App, AppCx, ViewCx};
+
+/// The button that shows an informative notice, top left.
+const SHOW_INFO: Rect = Rect {
+    x: 20.0,
+    y: 20.0,
+    w: 100.0,
+    h: 32.0,
+};
+
+/// The button that shows an error, beside it.
+const SHOW_ERROR: Rect = Rect {
+    x: 140.0,
+    y: 20.0,
+    w: 100.0,
+    h: 32.0,
+};
+
+/// A bar along the window's lower edge: the notice lies over it.
+const UNDER: Rect = Rect {
+    x: 100.0,
+    y: 330.0,
+    w: 400.0,
+    h: 70.0,
+};
+
+fn show_info() -> Key {
+    Key::named("show-info")
+}
+
+fn show_error() -> Key {
+    Key::named("show-error")
+}
+
+fn under() -> Key {
+    Key::named("under")
+}
+
+fn button(key: Key, rect: Rect) -> View {
+    view::row(key)
+        .size(rect.w, rect.h)
+        .absolute(rect.x, rect.y)
+        .interactive()
+        .focusable()
+}
+
+fn info() -> Notice {
+    Notice {
+        icon: "info",
+        text: "Saved".to_owned(),
+        kind: NoticeKind::Info,
+    }
+}
+
+fn error() -> Notice {
+    Notice {
+        icon: "circle-alert",
+        text: "Failed".to_owned(),
+        kind: NoticeKind::Error,
+    }
+}
+
+/// A window with two buttons that show a notice and a bar under where the
+/// notice sits; what the app was told.
+#[derive(Default)]
+struct Toaster {
+    events: Vec<UiEvent>,
+}
+
+impl App for Toaster {
+    type Message = ();
+
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        view::col(Key::named("root"))
+            .size(cx.size.0, cx.size.1)
+            .child(button(show_info(), SHOW_INFO))
+            .child(button(show_error(), SHOW_ERROR))
+            .child(button(under(), UNDER))
+    }
+
+    fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        match ev {
+            UiEvent::Click(key) if key == show_info() => cx.show_notice(info()),
+            UiEvent::Click(key) if key == show_error() => cx.show_notice(error()),
+            _ => {}
+        }
+        self.events.push(ev);
+        cx.redraw();
+    }
+
+    fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
+
+    fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+}
+
+fn stay() -> u64 {
+    u64::from(NOTICE_DURATION_MS)
+}
+
+fn exit() -> u64 {
+    u64::from(Theme::dark().motion.exit)
+}
+
+fn normal() -> u64 {
+    u64::from(Theme::dark().motion.normal)
+}
+
+fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
+
+#[test]
+fn a_notice_goes_by_itself_after_its_time() {
+    let mut bench = Bench::new(Toaster::default());
+    assert_eq!(bench.notice(), None);
+    bench.click(show_info());
+    assert_eq!(bench.notice(), Some(&info()));
+    // Past its rise it rests, and a resting notice asks for no frame: the
+    // host's one request is the time it has left.
+    bench.advance(500);
+    assert_eq!(bench.notice_look(), Some(Look::REST));
+    assert!(!bench.is_animating());
+    assert!(!bench.frame_due());
+    assert_eq!(bench.notice_wait(), Some(ms(stay() - 500)));
+    bench.advance(stay() - 501);
+    assert_eq!(bench.notice(), Some(&info()), "one millisecond to go");
+    assert_eq!(bench.notice_wait(), Some(ms(1)));
+    // Its time is up: it fades out over the exit step, then it is gone.
+    bench.advance(1);
+    assert!(bench.is_animating());
+    assert_eq!(bench.notice_wait(), None);
+    bench.advance(exit() / 2);
+    let half = bench.notice_look().expect("still fading").opacity;
+    assert!(half > 0.0 && half < 1.0, "{half}");
+    bench.advance(exit());
+    assert_eq!(bench.notice(), None);
+    assert_eq!(bench.notice_look(), None);
+    assert_eq!(bench.notice_wait(), None);
+    assert!(!bench.is_animating());
+    assert!(!bench.frame_due(), "nothing more once it has gone");
+}
+
+#[test]
+fn a_notice_under_reduced_motion_goes_when_its_time_is_up() {
+    let mut bench = Bench::reduced(Toaster::default());
+    bench.click(show_info());
+    bench.advance(stay() - 1);
+    assert_eq!(bench.notice(), Some(&info()));
+    assert_eq!(bench.notice_wait(), Some(ms(1)));
+    bench.advance(1);
+    assert_eq!(bench.notice(), None, "no fade: it is gone at once");
+    assert!(!bench.frame_due());
+}
+
+#[test]
+fn a_new_notice_replaces_the_one_showing() {
+    let mut bench = Bench::new(Toaster::default());
+    bench.click(show_info());
+    bench.advance(3000);
+    assert_eq!(bench.notice(), Some(&info()));
+    bench.click(show_error());
+    assert_eq!(bench.notice(), Some(&error()));
+    // The new one starts its own time and its own rise.
+    assert_eq!(bench.notice_look().map(|look| look.opacity), Some(0.0));
+    let tree = bench.notice_tree().expect("the notice's tree");
+    assert!(tree.node_by_key(text_key()).is_some());
+    bench.advance(3000);
+    assert_eq!(bench.notice(), Some(&error()), "past the first one's time");
+    assert_eq!(bench.notice_wait(), Some(ms(stay() - 3000)));
+    bench.advance(stay() - 3000 + exit());
+    assert_eq!(bench.notice(), None);
+}
+
+/// Whether any node of `view` takes the pointer or the focus.
+fn takes_input(view: &View) -> bool {
+    view.interactive || view.focusable || view.children.iter().any(takes_input)
+}
+
+#[test]
+fn a_notice_takes_no_focus_and_no_click() {
+    let theme = Theme::dark();
+    for notice in [info(), error()] {
+        assert!(!takes_input(&notice_root(&notice, SIZE, &theme, None)));
+    }
+
+    let mut bench = Bench::new(Toaster::default());
+    bench.click(show_info());
+    bench.advance(500);
+    let tree = bench.notice_tree().expect("the notice's tree");
+    let node = tree.node_by_key(capsule_key()).expect("the capsule");
+    let capsule = tree.rect(node);
+    // The notice lies over the bar.
+    assert!(capsule.y > UNDER.y && capsule.y + capsule.h <= UNDER.y + UNDER.h);
+
+    // Tab walks the app's own nodes and never reaches the notice.
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        bench.tab();
+        seen.push(bench.focused());
+    }
+    let own = [Some(show_info()), Some(show_error()), Some(under())];
+    assert_eq!(seen, [own, own].concat());
+    let tree = bench.notice_tree().expect("the notice's tree");
+    assert_eq!(tree.highlight().focused, None);
+
+    // A click on the capsule reaches what lies under it.
+    let before = bench.app().events.len();
+    let (x, y) = (capsule.x + capsule.w / 2.0, capsule.y + capsule.h / 2.0);
+    bench.press_at(x, y);
+    bench.release_at(x, y);
+    assert!(
+        bench.app().events[before..].contains(&UiEvent::Click(under())),
+        "the bar under the notice was clicked"
+    );
+    let tree = bench.notice_tree().expect("the notice's tree");
+    assert_eq!(tree.highlight().hovered, None);
+    assert_eq!(tree.highlight().pressed, None);
+}
+
+#[test]
+fn a_notice_appears_without_motion_under_reduced_motion() {
+    let mut bench = Bench::reduced(Toaster::default());
+    bench.click(show_info());
+    assert_eq!(bench.notice_look(), Some(Look::REST));
+    assert!(!bench.is_animating());
+
+    // With motion it rises from below and fades in over the normal step.
+    let mut bench = Bench::new(Toaster::default());
+    bench.click(show_info());
+    assert_eq!(
+        bench.notice_look(),
+        Some(Look {
+            opacity: 0.0,
+            rise: RISE
+        })
+    );
+    assert!(bench.is_animating());
+    bench.advance(normal() / 2);
+    let look = bench.notice_look().expect("showing");
+    assert!(look.opacity > 0.0 && look.opacity < 1.0, "{look:?}");
+    assert!(look.rise > 0.0 && look.rise < RISE, "{look:?}");
+    bench.advance(normal());
+    assert_eq!(bench.notice_look(), Some(Look::REST));
+    assert!(!bench.is_animating());
+}
+
+#[test]
+fn the_notice_floats_centred_over_the_lower_edge() {
+    let mut bench = Bench::new(Toaster::default());
+    bench.click(show_info());
+    let tree = bench.notice_tree().expect("the notice's tree");
+    let capsule = tree.rect(tree.node_by_key(capsule_key()).expect("the capsule"));
+    assert_eq!(capsule.h, size::CONTROL_HEIGHT);
+    assert_eq!(capsule.y + capsule.h, SIZE.1 - size::WINDOW_MARGIN);
+    assert!(
+        (capsule.x + capsule.w / 2.0 - SIZE.0 / 2.0).abs() <= 1.0,
+        "{capsule:?}"
+    );
+    let glyph = tree.rect(tree.node_by_key(icon_key()).expect("the icon"));
+    assert_eq!(glyph.w, icon::SM);
+}
+
+#[test]
+fn an_error_is_told_by_its_icon_and_not_by_colour_alone() {
+    let theme = Theme::dark();
+    let tint = |notice: &Notice| {
+        let root = notice_root(notice, SIZE, &theme, None);
+        match &root.children[0].children[0].kind {
+            ViewKind::Icon { key, tint, .. } => (format!("{key:?}"), *tint),
+            other => panic!("not an icon: {other:?}"),
+        }
+    };
+    let (info_glyph, info_tint) = tint(&info());
+    let (error_glyph, error_tint) = tint(&error());
+    assert_ne!(info_glyph, error_glyph, "each kind has a glyph of its own");
+    assert_eq!(error_tint, Some(Role::Danger));
+    assert_ne!(info_tint, error_tint);
+}
+
+#[test]
+fn a_long_notice_is_cut_to_the_window() {
+    let narrow = (240.0, 300.0);
+    let long = Notice {
+        icon: "info",
+        text: "A message much longer than a window this narrow can show".to_owned(),
+        kind: NoticeKind::Info,
+    };
+    let theme = Theme::dark();
+    let root = notice_root(&long, narrow, &theme, Some(theme.type_scale.body));
+    let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
+        panic!("the capsule's second child is its text");
+    };
+    assert!(text.ends_with('\u{2026}'), "{text}");
+    assert!(text.chars().count() < long.text.chars().count());
+}
+
+/// A notice whose text a layout measured is cut by the measured width of
+/// its glyphs, not by a guess: a text that fits stays whole, a wider one is
+/// cut where the measure says.
+#[test]
+fn a_notice_is_cut_by_what_its_layout_measured() {
+    use super::NoticeLayer;
+    use crate::controls::testing::CHAR;
+    let theme = Theme::dark();
+    let text = "x".repeat(60);
+    let shown = |window: (f32, f32)| {
+        let notice = Notice {
+            icon: "info",
+            text: text.clone(),
+            kind: NoticeKind::Info,
+        };
+        let mut layer = NoticeLayer::new(notice, std::time::Instant::now(), true, &theme);
+        let now = std::time::Instant::now();
+        layer.apply(window, &theme, now);
+        layer
+            .tree
+            .layout_measured(window, |s, _, _| (CHAR * s.chars().count() as f32, 16.0));
+        assert!(layer.calibrate(), "the first layout calibrates");
+        layer.apply(window, &theme, now);
+        assert!(!layer.calibrate(), "once");
+        let root = notice_root(&layer.notice, window, &theme, layer.per_glyph);
+        let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
+            panic!("the capsule's second child is its text");
+        };
+        text.clone()
+    };
+    // 60 glyphs of 7 px are 420 px: they fit a 600 px window whole, and the
+    // old guess (13 px a glyph) would have cut them.
+    assert_eq!(shown((600.0, 300.0)), text);
+    let cut = shown((300.0, 300.0));
+    assert!(
+        cut.ends_with('\u{2026}') && cut.chars().count() < 60,
+        "{cut}"
+    );
+}

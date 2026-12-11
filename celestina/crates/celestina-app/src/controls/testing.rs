@@ -11,10 +11,13 @@ use std::{
 use celestina_paint::{Rect, TextStyle};
 use celestina_settings::{Appearance, TextScale};
 use celestina_ui::{Key, Tree, UiEvent, View, BTN_LEFT};
-use celestina_wayland::{CursorShape, InputEvent, Modifiers};
+use celestina_wayland::{
+    CloseReason, CursorShape, InputEvent, Modifiers, Placement, PopupId, PopupShell,
+};
 
 use crate::app::{App, AppCx, Effects, ViewCx, WindowOptions};
 use crate::host::Host;
+use crate::menu::MenuOutcome;
 
 /// `XKB_KEY_Tab`.
 pub(crate) const XKB_KEY_TAB: u32 = 0xff09;
@@ -45,6 +48,11 @@ pub(crate) struct Recorder {
     pub redraws: usize,
     pub copies: Vec<String>,
     pub pastes: usize,
+    /// The popups opened, with their placement and size; the id of each
+    /// is its place in this list.
+    pub popups: Vec<(Placement, (f32, f32))>,
+    /// The popups the host asked to close.
+    pub closed: Vec<PopupId>,
 }
 
 impl Effects for Recorder {
@@ -64,6 +72,18 @@ impl Effects for Recorder {
     fn set_text_input(&mut self, _enabled: bool) {}
     fn set_text_input_rect(&mut self, _rect: Rect) {}
     fn set_cursor(&mut self, _shape: CursorShape) {}
+    fn open_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        _shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        self.popups.push((placement, size));
+        u32::try_from(self.popups.len() - 1).ok().map(PopupId)
+    }
+    fn close_popup(&mut self, id: PopupId) {
+        self.closed.push(id);
+    }
 }
 
 /// An app whose whole window is what `build` returns and that keeps the
@@ -104,6 +124,8 @@ impl App for Stage {
 pub(crate) struct Bench<A: App> {
     host: Host<A>,
     now: Instant,
+    /// The window's logical size.
+    size: (f32, f32),
     pub fx: Recorder,
 }
 
@@ -137,26 +159,137 @@ impl<A: App> Bench<A> {
 
     /// A window of `app` under `appearance`, after its first frame.
     pub(crate) fn with(app: A, appearance: Appearance) -> Bench<A> {
+        Bench::sized(app, appearance, SIZE)
+    }
+
+    /// A window of `app` under `appearance`, `size` logical px, after its
+    /// first frame.
+    pub(crate) fn sized(app: A, appearance: Appearance, size: (f32, f32)) -> Bench<A> {
         let options = WindowOptions {
             app_id: "org.celestina.Bench",
             title: String::new(),
-            size: (SIZE.0 as u32, SIZE.1 as u32),
+            size: (size.0 as u32, size.1 as u32),
             min_size: None,
             shortcuts: Vec::new(),
             exit_after: None,
+            metrics: false,
         };
         let mut bench = Bench {
             host: Host::new(app, &options, appearance, None, Rc::default()),
             now: Instant::now(),
+            size,
             fx: Recorder::default(),
         };
         bench.frame();
         bench
     }
 
-    /// One frame at the bench's time, without painting.
+    /// One frame at the bench's time, without painting; an open menu's
+    /// popup draws one too.
     pub(crate) fn frame(&mut self) {
-        self.host.lay_out_measured(SIZE, self.now, measure);
+        self.host
+            .lay_out_measured(self.size, self.now, &mut self.fx, measure);
+        if let Some((_, core)) = self.host.menu() {
+            core.borrow_mut().lay_out_measured(self.now, measure);
+        }
+    }
+
+    /// One frame at the bench's time, as [`Bench::frame`]; whether another
+    /// frame is due after it: the frame asked for one, or something moves.
+    pub(crate) fn frame_due(&mut self) -> bool {
+        let again = self
+            .host
+            .lay_out_measured(self.size, self.now, &mut self.fx, measure);
+        again || self.is_animating()
+    }
+
+    /// Whether a dialog is open on the window.
+    pub(crate) fn modal_open(&self) -> bool {
+        self.host.beneath().is_some()
+    }
+
+    /// The window's own tree under an open dialog.
+    pub(crate) fn beneath(&self) -> Option<&Tree> {
+        self.host.beneath()
+    }
+
+    /// Where the open dialog's entrance is at the bench's time.
+    pub(crate) fn modal_fade(&self) -> Option<crate::modal::Fade> {
+        self.host.modal_fade(self.now)
+    }
+
+    /// What the notice paints at the bench's time; `None` with none showing.
+    pub(crate) fn notice_look(&self) -> Option<crate::notice::Look> {
+        self.host.notice_look(self.now)
+    }
+
+    /// How long the notice has left in place; `None` while it moves and
+    /// with none showing.
+    pub(crate) fn notice_wait(&self) -> Option<Duration> {
+        self.host.notice_wait(self.now)
+    }
+
+    /// The notice showing, if any.
+    pub(crate) fn notice(&self) -> Option<&crate::notice::Notice> {
+        self.host.notice().map(|layer| layer.notice())
+    }
+
+    /// The notice's own tree, if one shows.
+    pub(crate) fn notice_tree(&self) -> Option<&Tree> {
+        self.host.notice().map(|layer| &layer.tree)
+    }
+
+    /// Whether a menu is open on the window.
+    pub(crate) fn menu_open(&self) -> bool {
+        self.host.menu().is_some()
+    }
+
+    /// The key of the focused row of the open menu.
+    pub(crate) fn menu_focused(&self) -> Option<Key> {
+        let (_, core) = self.host.menu()?;
+        let focused = core.borrow().focused_key();
+        focused
+    }
+
+    /// One input event on the open menu's popup, then a frame; when the
+    /// menu closes itself the window gets its `PopupClosed`, as the runtime
+    /// sends it. Nothing without a menu.
+    pub(crate) fn menu_input(&mut self, ev: InputEvent) {
+        let Some((id, core)) = self.host.menu() else {
+            return;
+        };
+        let outcome = core.borrow_mut().input(&ev, self.now);
+        if outcome == MenuOutcome::Close {
+            self.popup_closed(id, CloseReason::Shell);
+        } else {
+            self.frame();
+        }
+    }
+
+    /// A key press with no modifier on the open menu.
+    pub(crate) fn menu_key(&mut self, keysym: u32) {
+        self.menu_input(InputEvent::Key {
+            keysym,
+            utf8: None,
+            modifiers: Modifiers::default(),
+            pressed: true,
+            serial: 1,
+        });
+    }
+
+    /// The window learns the popup `id` is gone for `reason`.
+    pub(crate) fn popup_closed(&mut self, id: PopupId, reason: CloseReason) {
+        self.input(InputEvent::PopupClosed { id, reason });
+    }
+
+    /// The host's open menu: its popup and its core.
+    pub(crate) fn menu(
+        &self,
+    ) -> Option<(
+        PopupId,
+        std::rc::Rc<std::cell::RefCell<crate::menu::MenuCore>>,
+    )> {
+        self.host.menu()
     }
 
     /// Moves the clock `ms` on and draws a frame.
@@ -173,6 +306,12 @@ impl<A: App> Bench<A> {
 
     pub(crate) fn app(&self) -> &A {
         self.host.app()
+    }
+
+    /// The app, to change its state as a worker's message would; the next
+    /// frame shows it.
+    pub(crate) fn app_mut(&mut self) -> &mut A {
+        self.host.app_mut()
     }
 
     pub(crate) fn tree(&self) -> &Tree {

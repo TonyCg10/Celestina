@@ -137,11 +137,14 @@ pub enum Role {
     /// An application window's fill when the compositor cannot blur behind
     /// it (the scheme's `compositor_glass_fallback`).
     CompositorGlassFallback,
+    /// The current row of a menu, under its accent text (the scheme's
+    /// `badge_accent_fill`).
+    BadgeAccentFill,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 55] = [
+    pub const ALL: [Role; 56] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -197,6 +200,7 @@ impl Role {
         Role::SurfaceHover,
         Role::SurfaceSelected,
         Role::CompositorGlassFallback,
+        Role::BadgeAccentFill,
     ];
 }
 
@@ -368,6 +372,9 @@ pub struct Theme {
     /// An application window's fill when the compositor cannot blur behind
     /// it (the scheme's `compositor_glass_fallback`).
     pub compositor_glass_fallback: Color,
+    /// The current row of a menu, under its accent text (the scheme's
+    /// `badge_accent_fill`).
+    pub badge_accent_fill: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -483,6 +490,7 @@ impl From<&Scheme> for Theme {
             surface_hover: color_of(scheme.surface_hover),
             surface_selected: color_of(scheme.surface_selected),
             compositor_glass_fallback: color_of(scheme.compositor_glass_fallback),
+            badge_accent_fill: color_of(scheme.badge_accent_fill),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -597,6 +605,7 @@ impl Theme {
             Role::SurfaceHover => self.surface_hover,
             Role::SurfaceSelected => self.surface_selected,
             Role::CompositorGlassFallback => self.compositor_glass_fallback,
+            Role::BadgeAccentFill => self.badge_accent_fill,
         }
     }
 
@@ -763,7 +772,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 55);
+        assert_eq!(Role::ALL.len(), 56);
     }
 
     #[test]
@@ -843,6 +852,7 @@ mod tests {
                 Role::SurfaceHover => DARK.surface_hover,
                 Role::SurfaceSelected => DARK.surface_selected,
                 Role::CompositorGlassFallback => DARK.compositor_glass_fallback,
+                Role::BadgeAccentFill => DARK.badge_accent_fill,
             };
             assert_eq!(
                 t.color(role),
@@ -1077,11 +1087,27 @@ mod tests {
             // None of them takes the wallpaper tone.
             assert_eq!(t.tinted(role, Some([201, 186, 166])), field, "{role:?}");
         }
-        assert_eq!(Role::ALL[43..], controls.map(|(role, ..)| role));
+        assert_eq!(Role::ALL[43..55], controls.map(|(role, ..)| role));
         // The strong hairline reads 3:1 on a card; under the pointer it is
         // stronger still.
         assert!(t.hairline_control_strong.3 > t.hairline_control_hover.3);
         assert!(t.hairline_control_strong_hover.3 > t.hairline_control_strong.3);
+    }
+
+    #[test]
+    fn the_menu_role_of_an_app_window_is_appended_last_and_is_the_token() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let token = DARK.badge_accent_fill;
+        let colour = Color(token.r, token.g, token.b, token.a);
+        assert_eq!(t.color(Role::BadgeAccentFill), colour);
+        assert_eq!(t.badge_accent_fill, colour);
+        // It does not take the wallpaper tone.
+        assert_eq!(
+            t.tinted(Role::BadgeAccentFill, Some([201, 186, 166])),
+            colour
+        );
+        assert_eq!(Role::ALL[55..], [Role::BadgeAccentFill]);
     }
 
     #[test]
@@ -1091,7 +1117,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 55);
+        assert_eq!(Role::ALL.len(), 56);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

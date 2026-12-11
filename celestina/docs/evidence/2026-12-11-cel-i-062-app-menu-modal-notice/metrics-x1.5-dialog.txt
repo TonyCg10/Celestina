@@ -1,0 +1,2 @@
+window org.celestina.Gallery frames=7397 rest_frames=0 n=4096 late=n/a comp_late=n/a cpu_p50_ms=0.764 cpu_p99_ms=2.490 cpu_max_ms=28.113
+rss_mib=89.9

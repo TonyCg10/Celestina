@@ -2,30 +2,21 @@
 //! and `.row`).
 #![forbid(unsafe_code)]
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{border, opacity, radius, spacing};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{fit_end, view, Key, Plate, View};
 use taffy::{AlignItems, LengthPercentage, LengthPercentageAuto};
 
 use super::field::part;
 use crate::ViewCx;
 
-/// A key for a node the app does not name, derived from what it holds.
-fn derived(part: &'static str, held: impl Hash) -> Key {
-    let mut hasher = DefaultHasher::new();
-    held.hash(&mut hasher);
-    Key::indexed(part, hasher.finish())
-}
-
-/// A small upper-case label over a group, in the faintest text. Its key
-/// comes from `text`: two labels in one parent with the same text would
-/// share it.
+/// A small upper-case label over a group, in the faintest text, keyed
+/// `key` by the app: two labels with the same text and distinct keys do
+/// not collide.
 ///
 /// The reference spaces the letters (`SECTION_LETTER_SPACING`); the text
 /// style has no letter spacing, so they are set tight.
-pub fn section_label(text: &str, cx: &ViewCx<'_>) -> View {
+pub fn section_label(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
     let style = TextStyle {
         size: cx.theme.type_scale.mini,
         weight: Weight::Semibold,
@@ -33,7 +24,6 @@ pub fn section_label(text: &str, cx: &ViewCx<'_>) -> View {
         role: Role::TextFaint,
     };
     // The inset is a box's: a text paints from its node's edge.
-    let key = derived("section-label", text);
     let mut label =
         view::row(key).child(view::text(part(key, "text"), &text.to_uppercase(), style));
     label.style.padding.left = LengthPercentage::length(spacing::LG);
@@ -66,6 +56,13 @@ pub fn row(key: Key, children: Vec<View>, enabled: bool, _cx: &ViewCx<'_>) -> Vi
     } else {
         row.opacity(opacity::DISABLED_CONTENT)
     }
+}
+
+/// `text` cut with an ellipsis to fit `room` logical px at type size `size`.
+/// A view has no text measure: the cut assumes each glyph as wide as the
+/// type is tall, which is more than any glyph is.
+pub(crate) fn cut_to_fit(text: &str, room: f32, size: f32) -> String {
+    fit_end(text, room, |shown| shown.chars().count() as f32 * size)
 }
 
 #[cfg(test)]
