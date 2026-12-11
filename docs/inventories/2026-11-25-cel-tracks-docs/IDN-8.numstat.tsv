@@ -1,0 +1,25 @@
+# IDN-8 exact change inventory
+
+Base revision	d48ed3205eda43aaf8ebc467acdf988c78064c31
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/tint.rs
+Pathspec	celestina-style/CelestinaDesignTokens.qml
+Pathspec	celestina-style/tokens.toml
+Pathspec	docs/decisions/0014-suite-identity.md
+Pathspec	docs/evidence/2026-12-10-idn-8-grey-tone.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-8.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-06-suite-identity-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	2	6cb26b2d2087fc920c1e9487745caaad264302d44960dfcace3cc70f0b615f3b	celestina-rs/crates/celestina-tokens/src/generated.rs
+22	8	de04cc8da8c757b5547509dbc576052321cf0e791366f74b2a2580432353d39e	celestina-rs/crates/celestina-tokens/src/tint.rs
+4	2	6b84ebe8f2dee1e00a516d95e138e49e08ddea427bd37462226038b3ef610345	celestina-style/CelestinaDesignTokens.qml
+4	2	a1f68a67840c003e93de04cf58d926021ba512c3dfa46c6e563a1d2ab852f15a	celestina-style/tokens.toml
+27	1	02137873a5518328d8973126ce224c58d792f591d6e3ed9f565da10a088ae58c	docs/decisions/0014-suite-identity.md
+65	0	776b04ab9d560728ec409317f8a29c5dec166fda49858e5255e9d60dd92c2491	docs/evidence/2026-12-10-idn-8-grey-tone.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-8.numstat.tsv
+1	0	2642fd9b0bc6791220996ab60ee437430541f9a7c15bd253042bffb74bad163b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+9	4	463438b4a7c73b1410fe7db15f9e6ab9f29706f1915d7b0b920e8d56e965d088	docs/superpowers/specs/2026-12-06-suite-identity-design.md

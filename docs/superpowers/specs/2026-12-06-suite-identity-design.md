@@ -87,19 +87,24 @@ From the mean sRGB colour of the wallpaper as shown on the output:
 
 - hue kept;
 - saturation multiplied by 1.3, then clamped to 0.25..0.70 (HSL);
-- lightness fixed at 0.72.
+- lightness fixed at 0.72;
+- saturation then scaled by a weight, the mean's sRGB chroma (`max - min` of the channels, 0..1)
+  over `chromaFull`, at most 1. Below `chromaFull` the tone fades linearly to grey, because the
+  hue of a nearly grey mean is noise. Above it nothing changes.
 
-A grey wallpaper therefore gives a muted warm tone close to today's white wash, which is expected.
-The numbers are tokens, a new `[tint]` table:
+A grey, black or white wallpaper therefore gives the neutral grey `#b8b8b8`. (Changed 2026-12-10, unit `IDN-8`; the first version kept the hue of a grey
+wallpaper and gave a muted warm tone. See the amendment of
+[ADR 0014](../../decisions/0014-suite-identity.md).) The numbers are tokens, a new `[tint]` table:
 
 | Key | Value | Replaces the white wash of |
 |---|---|---|
 | `lightness` | 0.72 | |
 | `saturationGain` | 1.3 | |
 | `saturationMin`, `saturationMax` | 0.25, 0.70 | |
+| `chromaFull` | 0.06 | |
 | `pieceHover`, `piecePressed` | 0.16, 0.30 | bar piece under the pointer 10 %, pressed or open 22 % |
 | `controlHover` | 0.28 | control under the pointer 19 % |
-| `rowHover`, `rowPressed` | 0.08, 0.15 | row under the pointer 5 %, pressed 10 % |
+| `rowHover`, `rowPressed` | 0.08, 0.15 | row under the pointer 6.7 %, pressed 10 % |
 
 A pressed control is not tinted: it drops to white at 6 %, below rest, as the direction says. In
 the present Qt applications a pressed row is not tinted either, because their buttons share that

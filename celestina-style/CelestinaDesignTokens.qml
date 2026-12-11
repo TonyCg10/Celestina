@@ -693,17 +693,19 @@ QtObject {
     readonly property real tintLightness: 0.72
     // The wallpaper mean's saturation is multiplied by this before clamping.
     readonly property real tintSaturationGain: 1.3
-    // The tone's smallest HSL saturation, so a grey wallpaper keeps a muted tone.
+    // The tone's smallest HSL saturation before the chroma fade, so a faintly coloured wallpaper keeps a muted tone.
     readonly property real tintSaturationMin: 0.25
     // The tone's largest HSL saturation, so a vivid wallpaper stays calm.
     readonly property real tintSaturationMax: 0.7
+    // The wallpaper mean's sRGB chroma at which the tone reaches its full saturation; below it the saturation fades linearly to grey.
+    readonly property real tintChromaFull: 0.06
     // A bar piece's tinted fill under the pointer (replaces white at 10 %).
     readonly property real tintPieceHover: 0.16
     // A bar piece's tinted fill pressed or open (replaces white at 22 %).
     readonly property real tintPiecePressed: 0.3
     // A control's tinted fill under the pointer (replaces white at 19 %).
     readonly property real tintControlHover: 0.28
-    // A row's tinted fill under the pointer (replaces white at 5 %).
+    // A row's tinted fill under the pointer (replaces white at 6.7 %).
     readonly property real tintRowHover: 0.08
     // A row's tinted fill pressed (replaces white at 10 %).
     readonly property real tintRowPressed: 0.15

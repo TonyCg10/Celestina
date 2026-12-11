@@ -1549,11 +1549,14 @@ pub mod tint {
     /// The wallpaper mean's saturation is multiplied by this before clamping.
     pub const SATURATION_GAIN: f32 = 1.3;
 
-    /// The tone's smallest HSL saturation, so a grey wallpaper keeps a muted tone.
+    /// The tone's smallest HSL saturation before the chroma fade, so a faintly coloured wallpaper keeps a muted tone.
     pub const SATURATION_MIN: f32 = 0.25;
 
     /// The tone's largest HSL saturation, so a vivid wallpaper stays calm.
     pub const SATURATION_MAX: f32 = 0.7;
+
+    /// The wallpaper mean's sRGB chroma at which the tone reaches its full saturation; below it the saturation fades linearly to grey.
+    pub const CHROMA_FULL: f32 = 0.06;
 
     /// A bar piece's tinted fill under the pointer (replaces white at 10 %).
     pub const PIECE_HOVER: f32 = 0.16;
@@ -1564,7 +1567,7 @@ pub mod tint {
     /// A control's tinted fill under the pointer (replaces white at 19 %).
     pub const CONTROL_HOVER: f32 = 0.28;
 
-    /// A row's tinted fill under the pointer (replaces white at 5 %).
+    /// A row's tinted fill under the pointer (replaces white at 6.7 %).
     pub const ROW_HOVER: f32 = 0.08;
 
     /// A row's tinted fill pressed (replaces white at 10 %).

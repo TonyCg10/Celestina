@@ -6,8 +6,11 @@ pub use crate::generated::tint::*;
 
 /// The tone for a wallpaper whose mean sRGB colour is `mean`: hue kept,
 /// saturation `(s * SATURATION_GAIN)` clamped to `SATURATION_MIN..=SATURATION_MAX`,
-/// lightness fixed at `LIGHTNESS`. A colour without chroma (grey, black,
-/// white) has hue 0, so every input has a defined tone.
+/// lightness fixed at `LIGHTNESS`. The saturation is then scaled by the mean's
+/// sRGB chroma over `CHROMA_FULL` (at most 1), so a nearly grey mean, whose hue
+/// is noise, fades to a neutral grey; above `CHROMA_FULL` nothing changes. A
+/// colour without chroma (grey, black, white) has hue 0 and weight 0, so every
+/// input has a defined tone.
 pub fn wallpaper_tone(mean: [u8; 3]) -> [u8; 3] {
     let [r, g, b] = mean.map(|c| f32::from(c) / 255.0);
     let max = r.max(g).max(b);
@@ -28,7 +31,8 @@ pub fn wallpaper_tone(mean: [u8; 3]) -> [u8; 3] {
     } else {
         (r - g) / chroma + 4.0
     };
-    let s = (s * SATURATION_GAIN).clamp(SATURATION_MIN, SATURATION_MAX);
+    let weight = (chroma / CHROMA_FULL).min(1.0);
+    let s = (s * SATURATION_GAIN).clamp(SATURATION_MIN, SATURATION_MAX) * weight;
     let c = (1.0 - (2.0 * LIGHTNESS - 1.0).abs()) * s;
     let x = c * (1.0 - (hue % 2.0 - 1.0).abs());
     let (r1, g1, b1) = match hue {
@@ -48,8 +52,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_grey_wallpaper_gives_the_muted_tone() {
-        assert_eq!(wallpaper_tone([128, 128, 128]), [201, 166, 166]);
+    fn a_grey_wallpaper_gives_a_neutral_grey_tone() {
+        assert_eq!(wallpaper_tone([128, 128, 128]), [184, 184, 184]);
     }
 
     #[test]
@@ -58,8 +62,18 @@ mod tests {
     }
 
     #[test]
-    fn black_and_white_are_defined() {
-        assert_eq!(wallpaper_tone([0, 0, 0]), [201, 166, 166]);
-        assert_eq!(wallpaper_tone([255, 255, 255]), [201, 166, 166]);
+    fn black_and_white_give_the_neutral_grey_tone() {
+        assert_eq!(wallpaper_tone([0, 0, 0]), [184, 184, 184]);
+        assert_eq!(wallpaper_tone([255, 255, 255]), [184, 184, 184]);
+    }
+
+    #[test]
+    fn the_authors_wallpaper_is_unchanged() {
+        assert_eq!(wallpaper_tone([110, 97, 79]), [201, 186, 166]);
+    }
+
+    #[test]
+    fn a_nearly_grey_wallpaper_fades_towards_grey() {
+        assert_eq!(wallpaper_tone([102, 100, 101]), [186, 181, 184]);
     }
 }

@@ -1,5 +1,8 @@
 # ADR 0014: Suite identity: Geist, level tokens and a wallpaper tone for neutral fills
 
+> Amended on 2026-12-10 for the tone of a nearly grey wallpaper, which fades to neutral grey: see
+> [the amendment](#amendment-2026-12-10-a-nearly-grey-wallpaper-gives-a-neutral-tone-idn-8).
+
 - **Date:** 2026-12-06
 - **Status:** accepted
 
@@ -30,7 +33,8 @@ spans several ledgers. This record states the decisions once and says where each
    removed. If the variable file lacks tabular figures, the unit that ships it stops and asks the author.
 3. **One tone per output.** The tone is computed from the mean colour of that output's wallpaper as
    shown: hue kept, saturation raised and clamped, lightness fixed. A grey wallpaper gives a muted
-   tone close to today's white wash. The numbers are tokens in a new `[tint]` table of `tokens.toml`.
+   tone close to today's white wash, and since 2026-12-10 a nearly grey one fades to neutral grey
+   (see the amendment). The numbers are tokens in a new `[tint]` table of `tokens.toml`.
    The formula lives once, in Rust in `celestina-tokens`. Clients receive a finished tone and apply an alpha to it.
 4. **The tone reaches applications through a state file.** The shell publishes
    `$XDG_STATE_HOME/celestina/palette.toml`, owned and parsed by `celestina-settings`. Readers treat a
@@ -103,3 +107,25 @@ spans several ledgers. This record states the decisions once and says where each
 
 The Geist file lacks tabular figures, a tinted fill drops a text pair under its contrast floor on a
 real wallpaper, or an application needs a tone other than the file's default.
+
+## Amendment 2026-12-10: a nearly grey wallpaper gives a neutral tone (IDN-8)
+
+Decision 3 kept the hue of the wallpaper's mean and raised its saturation to at least 0.25. For a
+nearly grey mean the hue is noise, and the floor made it show: a mean of 128, 128, 128 gave a pinkish
+tone. HSL saturation also inflates that noise on dark means, so the measure that decides whether a
+mean has a hue is its sRGB chroma (`max - min` of the channels, 0..1), not its HSL saturation.
+
+On 2026-12-10 the author was shown a board with three variants on real nearly grey wallpapers: the
+tone as it was; no tone below a chroma cut of 0.03; and a continuous fade to grey up to chroma 0.06.
+The author chose the continuous fade.
+
+**The decision.** The tone's saturation is scaled by `min(chroma / chromaFull, 1)`, with the new
+`[tint]` token `chromaFull = 0.06`. A grey, black or white wallpaper gives the neutral grey `#b8b8b8`.
+Above chroma 0.06 nothing changes. Everything else in decision 3 stands.
+
+**Why this variant.** It leaves no step between two similar wallpapers, which a cut would. Of the
+author's 87 wallpapers, 27 have a mean below chroma 0.06 and 17 below 0.03. The author's current
+wallpaper (chroma 0.122) and the whitest one (0.071) keep their tone unchanged.
+
+Design §5.1 states the rule and the token. Evidence:
+[IDN-8](../evidence/2026-12-10-idn-8-grey-tone.md).
