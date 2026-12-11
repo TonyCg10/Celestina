@@ -587,7 +587,9 @@ QtObject {
     readonly property color surface: scheme.surface
     readonly property color surfaceStrong: scheme.surfaceStrong
     readonly property color surfaceHover: scheme.surfaceHover
-    readonly property color contentHover: scheme.contentHover
+    readonly property color contentHover: wallpaperTone.a > 0
+        ? Qt.alpha(wallpaperTone, CelestinaDesignTokens.tintRowHover)
+        : scheme.contentHover
     readonly property color pressedWash: scheme.pressedWash
     readonly property color pieceHover: scheme.pieceHover
     readonly property color piecePressed: scheme.piecePressed
@@ -597,7 +599,9 @@ QtObject {
     readonly property color inputFillFocus: scheme.inputFillFocus
     readonly property color inputBorder: scheme.inputBorder
     readonly property color controlFill: scheme.controlFill
-    readonly property color controlHover: scheme.controlHover
+    readonly property color controlHover: wallpaperTone.a > 0
+        ? Qt.alpha(wallpaperTone, CelestinaDesignTokens.tintControlHover)
+        : scheme.controlHover
     readonly property color controlPressed: scheme.controlPressed
     readonly property color pillFill: scheme.pillFill
     readonly property color badgeFill: scheme.badgeFill
@@ -724,6 +728,12 @@ QtObject {
     // not jitter as values change (sizes, transfer counts). Bind into
     // Text.font.features on the numeric labels that need it.
     readonly property var fontFeaturesTabular: ({ "tnum": 1 })
+
+    // The wallpaper's tone, a host input like `reducedMotion`; `clear` is
+    // no tone. It tints a row and a tonal control under the pointer
+    // (`contentHover`, `controlHover`) and no other fill: pressed fills stay
+    // grey because buttons and rows share `pressedWash`.
+    property color wallpaperTone: clear
 
     // Type roles (One UI: large, comfortable, semibold titles over heavy bolds).
     // Starting px; tuned per surface with screenshots in the visual phases.

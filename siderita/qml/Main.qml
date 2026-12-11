@@ -26,7 +26,7 @@ ApplicationWindow {
     readonly property bool designTokensRegistered: CelestinaDesignTokens !== undefined
     title: "Siderita"
 
-    // The suite's appearance file (reduced motion, text scale), followed on
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed on
     // the adapter's worker and bound into the theme once for this window.
     SideritaAppearance {
         id: appearanceAdapter
@@ -35,6 +35,7 @@ ApplicationWindow {
     CelestinaAppearance {
         reducedMotion: appearanceAdapter.appearanceReducedMotion
         textScale: appearanceAdapter.appearanceTextScale
+        wallpaperTone: appearanceAdapter.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     // ── Session ──────────────────────────────────────────────────────────

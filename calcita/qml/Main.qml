@@ -124,11 +124,12 @@ ApplicationWindow {
         anchors.fill: parent
     }
 
-    // The suite's appearance file (reduced motion, text scale), followed by
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed by
     // the controller and bound into the theme once for every window.
     CelestinaAppearance {
         reducedMotion: CalcitaController.appearanceReducedMotion
         textScale: CalcitaController.appearanceTextScale
+        wallpaperTone: CalcitaController.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     // A second launch brings the front window forward or opens documents.

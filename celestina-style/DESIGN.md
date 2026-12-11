@@ -403,7 +403,7 @@ compatibility policy changes that contract.
 | Component | Contract |
 |---|---|
 | `CelestinaTheme` | Semantic colour, metric, type, motion and reduced-motion source of truth |
-| `CelestinaAppearance` | Binds `CelestinaTheme.reducedMotion` and `textScale` once per window from two plain values the host's appearance adapter queues; takes no controller and draws nothing |
+| `CelestinaAppearance` | Binds `CelestinaTheme.reducedMotion`, `textScale` and `wallpaperTone` once per window from three plain values the host's appearance adapter queues; takes no controller and draws nothing |
 | `CelestinaIcons` | Stable semantic UI-icon lookup with a visible fallback |
 | `CelestinaIconShapes` | Stable filled content-shape catalogue; consumers do not call its path data directly |
 | `CelestinaSurface` | Level 0 to 2 semantic container; role owns fill/ink/radius/hairline (§5.2) |
@@ -476,6 +476,18 @@ pointer: its hover is white at `contentHover` (6.7 %), its press white at
 (accent at 20 %; a row's badge uses `badgeAccentFill`, accent at 15 %). The
 design asked for 5 % on hover; the guard's 1.2:1 floor for a ghost row,
 measured on the composited stack, needs 6.7 %.
+
+**Wallpaper tint.** While the host passes a wallpaper tone to
+`CelestinaAppearance`, two hover fills take its colour: `contentHover` at
+`tintRowHover` (8 %) and `controlHover` at `tintControlHover` (28 %). Without a
+tone, or with `wallpaper_tint = false`, both are the white values above. Press
+fills take no tone because buttons and rows share `pressedWash`, and neither
+does what shows `surfaceHover` (ghost controls, tabs, menus, sidebar rows).
+
+Known gap: the tinted fills do not keep the 1.2:1 step for every tone. A blue,
+red or magenta tone leaves a hovered tonal button at 1.00 to 1.11:1 against its
+rest, and a hovered row as low as 1.11:1, so the pointer shows by hue alone.
+The contrast guard checks the white values only.
 
 Blue means selected and nothing else. A hover or a press never takes the
 accent, so a grey plate never turns blue on the click.

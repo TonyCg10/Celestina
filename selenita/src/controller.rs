@@ -65,6 +65,13 @@ pub mod qobject {
             READ,
             NOTIFY
         )]
+        #[qproperty(
+            QString,
+            appearance_wallpaper_tone,
+            cxx_name = "appearanceWallpaperTone",
+            READ,
+            NOTIFY
+        )]
         #[qproperty(bool, smoke_report, cxx_name = "smokeReport", READ, CONSTANT)]
         // `SELENITA_SMOKE_CLOSE` set: the smoke closes the window while the
         // preview shows and expects the process to end.
@@ -269,6 +276,7 @@ pub mod qobject {
 pub struct SelenitaControllerRust {
     appearance_reduced_motion: bool,
     appearance_text_scale: f64,
+    appearance_wallpaper_tone: QString,
     smoke_report: bool,
     smoke_close: bool,
     smoke_discard: bool,
@@ -314,6 +322,7 @@ impl Default for SelenitaControllerRust {
         Self {
             appearance_reduced_motion: initial.reduced_motion,
             appearance_text_scale: initial.text_scale,
+            appearance_wallpaper_tone: QString::default(),
             smoke_report: std::env::var_os("SELENITA_SMOKE_REPORT").is_some(),
             smoke_close: std::env::var_os("SELENITA_SMOKE_CLOSE").is_some(),
             smoke_discard: std::env::var_os("SELENITA_SMOKE_DISCARD").is_some(),
@@ -391,6 +400,11 @@ impl qobject::SelenitaController {
         if self.rust().appearance_text_scale != values.text_scale {
             self.as_mut().rust_mut().appearance_text_scale = values.text_scale;
             self.as_mut().appearance_text_scale_changed();
+        }
+        let tone = QString::from(values.wallpaper_tone.as_str());
+        if self.rust().appearance_wallpaper_tone != tone {
+            self.as_mut().rust_mut().appearance_wallpaper_tone = tone;
+            self.as_mut().appearance_wallpaper_tone_changed();
         }
     }
 

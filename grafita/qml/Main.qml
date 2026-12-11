@@ -48,7 +48,7 @@ ApplicationWindow {
         return holder ? holder.tabView : null
     }
 
-    // The suite's appearance file (reduced motion, text scale), followed on
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed on
     // the adapter's worker and bound into the theme once for this window.
     GrafitaAppearance {
         id: appearanceAdapter
@@ -57,6 +57,7 @@ ApplicationWindow {
     CelestinaAppearance {
         reducedMotion: appearanceAdapter.appearanceReducedMotion
         textScale: appearanceAdapter.appearanceTextScale
+        wallpaperTone: appearanceAdapter.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     ListModel { id: tabsModel }

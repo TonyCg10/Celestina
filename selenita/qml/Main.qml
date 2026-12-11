@@ -63,11 +63,12 @@ ApplicationWindow {
         anchors.fill: parent
     }
 
-    // The suite's appearance file (reduced motion, text scale), followed by
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed by
     // the controller and bound into the theme once for this window.
     CelestinaAppearance {
         reducedMotion: SelenitaController.appearanceReducedMotion
         textScale: SelenitaController.appearanceTextScale
+        wallpaperTone: SelenitaController.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     // Product copy the controller needs for the files it writes.

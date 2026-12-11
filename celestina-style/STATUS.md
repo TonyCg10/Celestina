@@ -20,6 +20,11 @@
 
 ## Current checkout truth
 
+- `IDN-7` tints the hover fills of the Qt applications with the wallpaper tone:
+  `CelestinaAppearance` takes `wallpaperTone`, and `contentHover` and
+  `controlHover` derive from it. The eight applications follow
+  `appearance.toml` and the palette together. Press fills and `surfaceHover`
+  stay white. Seen in a nested niri in Cuprita only.
 - `IDN-2` moves the tokens and components to the suite identity (ADR 0014):
   window `#101115` at 0.90, card white 6.7 %, control plates 13 % / 19 % /
   6 %, floating `#1c1e25` at 0.80, a hairline per level, no grain, grey content

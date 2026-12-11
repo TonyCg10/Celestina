@@ -24,6 +24,15 @@ pub struct Look {
     pub tone: Option<[u8; 3]>,
 }
 
+impl Look {
+    /// The tone as a window's adapter hands it to QML: `#rrggbb`, or empty
+    /// for no tone.
+    #[must_use]
+    pub fn tone_hex(&self) -> String {
+        self.tone.map(palette::hex).unwrap_or_default()
+    }
+}
+
 /// Reads both files. Without a state directory there is no palette to read.
 fn read(appearance: &Path, palette_file: Option<&Path>) -> Look {
     let appearance = load_from(appearance);
@@ -94,4 +103,21 @@ pub fn follow_look(deliver: impl Fn(Look) + Clone + Send + 'static) -> Follower 
             },
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Look;
+    use crate::Appearance;
+
+    #[test]
+    fn the_tone_crosses_to_a_window_as_text_and_no_tone_as_nothing() {
+        let mut look = Look {
+            appearance: Appearance::default(),
+            tone: Some([201, 186, 166]),
+        };
+        assert_eq!(look.tone_hex(), "#c9baa6");
+        look.tone = None;
+        assert_eq!(look.tone_hex(), "");
+    }
 }

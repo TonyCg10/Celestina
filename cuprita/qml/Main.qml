@@ -34,11 +34,12 @@ ApplicationWindow {
         anchors.fill: parent
     }
 
-    // The suite's appearance file (reduced motion, text scale), followed on
-    // the controller's worker and bound into the theme once for this window.
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed
+    // on the controller's worker and bound into the theme once for this window.
     CelestinaAppearance {
         reducedMotion: CupritaController.appearanceReducedMotion
         textScale: CupritaController.appearanceTextScale
+        wallpaperTone: CupritaController.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     // A second launch asks the running window to come to the front.

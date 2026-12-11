@@ -56,6 +56,13 @@ pub mod qobject {
             READ,
             NOTIFY
         )]
+        #[qproperty(
+            QString,
+            appearance_wallpaper_tone,
+            cxx_name = "appearanceWallpaperTone",
+            READ,
+            NOTIFY
+        )]
         #[qproperty(bool, smoke_report, cxx_name = "smokeReport", READ, CONSTANT)]
         #[qproperty(QString, smoke_grab, cxx_name = "smokeGrab", READ, CONSTANT)]
         #[qproperty(bool, smoke_edit, cxx_name = "smokeEdit", READ, CONSTANT)]
@@ -156,6 +163,7 @@ pub mod qobject {
 pub struct CalcitaControllerRust {
     appearance_reduced_motion: bool,
     appearance_text_scale: f64,
+    appearance_wallpaper_tone: QString,
     smoke_report: bool,
     smoke_grab: QString,
     smoke_edit: bool,
@@ -179,6 +187,7 @@ impl Default for CalcitaControllerRust {
         Self {
             appearance_reduced_motion: initial.reduced_motion,
             appearance_text_scale: initial.text_scale,
+            appearance_wallpaper_tone: QString::default(),
             smoke_report: std::env::var_os("CALCITA_SMOKE_REPORT").is_some(),
             smoke_grab: std::env::var("CALCITA_SMOKE_GRAB")
                 .map(|path| QString::from(path.as_str()))
@@ -340,6 +349,11 @@ impl qobject::CalcitaController {
         if self.rust().appearance_text_scale != values.text_scale {
             self.as_mut().rust_mut().appearance_text_scale = values.text_scale;
             self.as_mut().appearance_text_scale_changed();
+        }
+        let tone = QString::from(values.wallpaper_tone.as_str());
+        if self.rust().appearance_wallpaper_tone != tone {
+            self.as_mut().rust_mut().appearance_wallpaper_tone = tone;
+            self.as_mut().appearance_wallpaper_tone_changed();
         }
     }
 

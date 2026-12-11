@@ -4,6 +4,24 @@ This queue contains only checks that need the author's real compositor,
 perception, input devices or assistive-technology stack. It does not block
 [ROADMAP.md](ROADMAP.md).
 
+## VAL-STYLE-13 — The wallpaper tint in the applications
+
+- **Status:** pending
+- **Related implementation:** the suite unit `IDN-7`, recorded in
+  [the evidence](../docs/evidence/2026-12-10-idn-7-qt-tint.md)
+- **Requires:** the deployed shell and applications on the real session
+- **Procedure:** open Cuprita and Siderita; put the pointer on a tonal button
+  and on a list row; change the wallpaper to a blue one with the window open;
+  set `wallpaper_tint = false` in `~/.config/celestina/appearance.toml`, then
+  remove the line
+- **Pass condition:** the button and the row take the wallpaper's colour, the
+  change arrives without reopening the window, the hovered button is still
+  told from a resting one on the blue wallpaper, a selected row stays blue, a
+  pressed row and a ghost button take no tone, and with the tint off all
+  hovers are grey
+- **Result:** not run by hand
+- **Evidence:** what the author sees
+
 ## VAL-STYLE-12 — Geist on the real session
 
 - **Status:** pending

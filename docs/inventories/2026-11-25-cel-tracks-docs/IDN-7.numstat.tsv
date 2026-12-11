@@ -1,0 +1,67 @@
+# IDN-7 exact change inventory
+
+Base revision	506ee66c018b125cd6b509a640c0ae453065f528
+Pathspec	calcita/qml/Main.qml
+Pathspec	calcita/src/appearance.rs
+Pathspec	calcita/src/controller.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/look.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/palette.rs
+Pathspec	celestina-style/CelestinaAppearance.qml
+Pathspec	celestina-style/CelestinaTheme.qml
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/VALIDATION.md
+Pathspec	celestina-style/tests/tst_wallpapertone.qml
+Pathspec	cuprita/qml/Main.qml
+Pathspec	cuprita/src/controller/app.rs
+Pathspec	docs/evidence/2026-12-10-idn-7-cuprita-nest.png
+Pathspec	docs/evidence/2026-12-10-idn-7-qt-tint.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/IDN-7.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/qml/Main.qml
+Pathspec	fluorita/src/appearance.rs
+Pathspec	grafita/qml/Main.qml
+Pathspec	grafita/src/appearance.rs
+Pathspec	hematita/qml/Main.qml
+Pathspec	hematita/src/appearance.rs
+Pathspec	magnetita/qml/Main.qml
+Pathspec	magnetita/src/appearance.rs
+Pathspec	selenita/qml/Main.qml
+Pathspec	selenita/src/appearance.rs
+Pathspec	selenita/src/controller.rs
+Pathspec	siderita/qml/Main.qml
+Pathspec	siderita/src/appearance.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	1	9f4992112e885c43b309b30cf8a70600948e1bbcece8b0c28e6b39590077f98b	calcita/qml/Main.qml
+33	18	a8a6697a8536346ec5e77db7c3b2b9ae704245cb7eeae2ed4dd6010c8bfba81f	calcita/src/appearance.rs
+14	0	aafe98ee4fe93c93f847254eda69d12489cd6262669d37407044f01987a924a0	calcita/src/controller.rs
+26	0	50dc403ec3e65f8e0284e376e9f51041ad74abff7343252cf089e4afa260d545	celestina-rs/crates/celestina-settings/src/look.rs
+1	1	73c13ff3a0320a8e96c13e5c5e1cd9ed4b9a99204da79f6c19e2c6d00887dad8	celestina-rs/crates/celestina-settings/src/palette.rs
+15	6	a9a399340f4aa8100e4d1bc8276e95b1cd89ba9825a527d68f4364536aac2e28	celestina-style/CelestinaAppearance.qml
+12	2	eed3e691147df856ae3ac009d9a4432674d6cb5ddb1675a4a413bf9a980c2801	celestina-style/CelestinaTheme.qml
+13	1	8d029ea7fccbd2cd4a17d0fdc118293ee18f10a69310724b8654f74448d13a93	celestina-style/DESIGN.md
+5	0	f272acfba294df301da78c798cbea7213ebf6d47c3ceda6068f7698f36b25ab8	celestina-style/STATUS.md
+18	0	08173a775980246ec1746dcdb219895bbf240154f2f3ac3ef64b535c5e76be30	celestina-style/VALIDATION.md
+79	0	a683472ad26f13828e6c4e5ca52f87f5165748262a7cb584d6692f5f87e0a20c	celestina-style/tests/tst_wallpapertone.qml
+3	2	cf2a91f967a6bc56735cd685989ea91b866f9896b4b3dcfc5f8bc21d7ba1591e	cuprita/qml/Main.qml
+41	12	6ca8a72edf3cd76d4ac17477a26261620db1e7594f62c4ff22353eaeea8a4bf4	cuprita/src/controller/app.rs
+-	-	5a336f0212bb840b83c6e3696fbaf0d570b9056a0659c93a0bf0cdc08e8b7f30	docs/evidence/2026-12-10-idn-7-cuprita-nest.png
+91	0	f2883c71b68708f08f7d346d4446bc905080f1de2142078d3aa976c56c8de866	docs/evidence/2026-12-10-idn-7-qt-tint.md
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/IDN-7.numstat.tsv
+1	0	5746047cd907318b7524feb3f0a530d7fba3698e561b18d41813583771fa9eb0	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	1	9b1f205b5a21039f2a414fc601c6e6c8fe5dac9d7cf81af1643bc5459bf37cca	fluorita/qml/Main.qml
+38	10	55491dbbeb337ae5c54cca2b4343f126f6fbc9f1db89cbfc7247bc2208783cbe	fluorita/src/appearance.rs
+2	1	afe3e469e5b9d2077b1d42ce074a86883e10047fac002c904f2d93ef1914e448	grafita/qml/Main.qml
+38	10	647c575616b21b593c8b70d5273cfe3d65b9d14ab6d793eabbfca1b726dc0e44	grafita/src/appearance.rs
+2	1	40e7a83672d1542384034ca70cb8b75ecafc558a7bc5bec6b8755a2357683117	hematita/qml/Main.qml
+38	10	a2c1b8b00aec6789c89d70ca3a4aad1f6861a7ec472efb9f2367fb55e2398791	hematita/src/appearance.rs
+2	1	e15b5c6bc7a16ffad3b94db1586a4c90bfe93d245d1d229d9dbc33ce830ced4d	magnetita/qml/Main.qml
+38	10	abdb6cd3c9d2e5c5435dd727ffe32b7a72257bf5e8a6dc2d2c5c3f3ea3ee6c2e	magnetita/src/appearance.rs
+2	1	44aba1684a54c6ab054bcd44fe6413666c9fb5f6c2fd3daeaeaf0d841016fa95	selenita/qml/Main.qml
+33	18	3ccc01afbd4575c59473431a35c952f9b392a559c0e4088149439b5a675bc534	selenita/src/appearance.rs
+14	0	a8f4997319227a2c57df55ebe03dc07cd8d67bb53e1bf060d4951ef0d9b32077	selenita/src/controller.rs
+2	1	2de247e5fb9845f97aa6cb6e5014e610d0e10b8dffb76bda79038143055ec250	siderita/qml/Main.qml
+38	10	77c2eca83220ef13ed778f5e6687050ce1fab25cfedba89d3c536ec4a06c2c15	siderita/src/appearance.rs

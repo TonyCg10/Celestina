@@ -181,7 +181,7 @@ fn render(value: &Palette) -> String {
     text
 }
 
-fn hex(tone: [u8; 3]) -> String {
+pub(crate) fn hex(tone: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", tone[0], tone[1], tone[2])
 }
 

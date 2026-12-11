@@ -37,7 +37,7 @@ ApplicationWindow {
         close.accepted = !sendChooser.busy
     }
 
-    // The suite's appearance file (reduced motion, text scale), followed on
+    // The suite's look (reduced motion, text scale, wallpaper tone), followed on
     // the adapter's worker and bound into the theme once for this window.
     MagnetitaAppearance {
         id: appearanceAdapter
@@ -46,6 +46,7 @@ ApplicationWindow {
     CelestinaAppearance {
         reducedMotion: appearanceAdapter.appearanceReducedMotion
         textScale: appearanceAdapter.appearanceTextScale
+        wallpaperTone: appearanceAdapter.appearanceWallpaperTone || CelestinaTheme.clear
     }
 
     DevicesModel {
