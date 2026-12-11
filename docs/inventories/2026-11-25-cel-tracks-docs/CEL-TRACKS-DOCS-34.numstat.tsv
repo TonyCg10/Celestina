@@ -1,0 +1,73 @@
+# CEL-TRACKS-DOCS-34 exact change inventory
+
+Base revision	5ba026c37eba33d6a9c3e155e8e1bfe220f2c585
+Pathspec	docs/evidence/2026-12-10-cuprita-preview.md
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/01-live-window.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/02-navigation-side-narrow.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/02-navigation-side.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-on-dark.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-on-white.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-zoom-1.5.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-no-blur-fallback.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-appearance-lower.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-appearance.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-audio.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-bluetooth.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-network-error-notice.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/04-screen-network.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/05-menu-destructive.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/05-menu-leaves-window.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/05-menu-row-states.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/05-menu-under-anchor.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/06-dialog-pairing-code.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/06-dialog-scrim-and-blur.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/07-controls-and-states.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/08-size-half-output-720-column.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/08-size-minimum-text-1.3.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/08-size-minimum.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/nest-detail-hairline-x1-x1.5-none.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/nest-detail-menu-outside-white-light-x1.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/nest-detail-modal-blur-vs-scrim-only-x1.png
+Pathspec	docs/evidence/2026-12-10-cuprita-preview/nest-detail-popup-with-and-without-region-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-34.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-06-app-base-plan.md
+Pathspec	docs/superpowers/specs/2026-12-06-app-base-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+95	0	59f13f1b135793d4b8d370cc81f750a747d3df99d880a46fae6f62788109013e	docs/evidence/2026-12-10-cuprita-preview.md
+-	-	be068398a60419cc898615be23a84e3f96febc4c13bd9f109b0d12b723df0640	docs/evidence/2026-12-10-cuprita-preview/01-live-window.png
+-	-	975b001832c88cf90dd18dd8074c30416b59bf44982dde57c9e7c9f6dd19cc00	docs/evidence/2026-12-10-cuprita-preview/02-navigation-side-narrow.png
+-	-	4e1d3d453571e91279a2d4f773f28b1567fe556958d966ec72970a8327f159e0	docs/evidence/2026-12-10-cuprita-preview/02-navigation-side.png
+-	-	52bb87b944dc93bcf829181c4d996034e631b944a723a2d13936f59e21c86dbc	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-on-dark.png
+-	-	8fe650d05938da58e95959ec2104bb242a7ccdebb1d3e6eb7905d292da2da37a	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-on-white.png
+-	-	70049ca612cb3bc72623b188166941e0315e2f3aa1d8ddc60ebfb2f6173ed0fa	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline-zoom-1.5.png
+-	-	0ceb7f2120a718a9ba43dfb1df687435e686e213dd863a61b2b74fd7a265f9b1	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-hairline.png
+-	-	7d98e55fe6a994a69f185a3305e6c73b24cb5d60e07696a1c62dcb5e2e580fc6	docs/evidence/2026-12-10-cuprita-preview/03-backdrop-no-blur-fallback.png
+-	-	f4de2ce23ca92c74a5eb1760d23400d7df07d555372b0dfa434f92f8cc7a4b8e	docs/evidence/2026-12-10-cuprita-preview/04-screen-appearance-lower.png
+-	-	c4faee2bfbe7db2c51f4c0ed7e2e1e0ead9c595bfbbce531c3c7da4e44c01d4b	docs/evidence/2026-12-10-cuprita-preview/04-screen-appearance.png
+-	-	320a0a1fa900e2907c4f3d4a460d525a7078d24f0d386b8bf79cff150b87761c	docs/evidence/2026-12-10-cuprita-preview/04-screen-audio.png
+-	-	42987f4fca83f2b5175a21859bbe29df004571652001794ffc12317e2e0d929a	docs/evidence/2026-12-10-cuprita-preview/04-screen-bluetooth.png
+-	-	16cfc5fedc3ac436ade312f994d3725b95323707cd81a4a15e9724238970b68f	docs/evidence/2026-12-10-cuprita-preview/04-screen-network-error-notice.png
+-	-	2e735f3e6865dc1769f83de05d54581b2858369cffb86250261fd490e4bd2bb2	docs/evidence/2026-12-10-cuprita-preview/04-screen-network.png
+-	-	78232abb437340dabd7cb2567d01f8df4e50a2857a8f95f94df2a302e5ec875b	docs/evidence/2026-12-10-cuprita-preview/05-menu-destructive.png
+-	-	56bce7a13dbac6e72ca4c099e9389617e8c7885523046ebed45d20dc9a012209	docs/evidence/2026-12-10-cuprita-preview/05-menu-leaves-window.png
+-	-	75d5e3b27754cf97691b975033e613a5f6bff76110832344a0d89bb6cb8804fb	docs/evidence/2026-12-10-cuprita-preview/05-menu-row-states.png
+-	-	c5a2315a251d7556f8ce74c7f0e53dbcf8eed6d75a226c45cfc15156b373332e	docs/evidence/2026-12-10-cuprita-preview/05-menu-under-anchor.png
+-	-	2688a47a6fde7ff5dbec2b9af979457abd9aae404897b102ac228fc06f31af2e	docs/evidence/2026-12-10-cuprita-preview/06-dialog-pairing-code.png
+-	-	05a3a5a99be8e74baa14c498340cef8d06df2ee6a6c8c919e231d14d11615acb	docs/evidence/2026-12-10-cuprita-preview/06-dialog-scrim-and-blur.png
+-	-	52017d4208146c9771d6bf9c45be1fd968d89d771a17240fd847659bbe730b5a	docs/evidence/2026-12-10-cuprita-preview/07-controls-and-states.png
+-	-	b802919b8aae344775863ece6a46ed14ad3d1ee509c337e97840a0ffdcec401d	docs/evidence/2026-12-10-cuprita-preview/08-size-half-output-720-column.png
+-	-	37c53d0b3408409c389fbf1e722f2f21dedb69ad07eb4ef2107248a93334b1a7	docs/evidence/2026-12-10-cuprita-preview/08-size-minimum-text-1.3.png
+-	-	597f71f3b0314dc1b44ad0b6e4b75ddce1a13c2d2bdc59a4f3aa31101ed5ec3f	docs/evidence/2026-12-10-cuprita-preview/08-size-minimum.png
+-	-	d60ff1c16ca6ba75c116898a24839a980a34f820c11fedf7ea4b38cb54086a73	docs/evidence/2026-12-10-cuprita-preview/nest-detail-hairline-x1-x1.5-none.png
+-	-	c78d9d3531c5915f191efb5b84e9ff71200479edb5a3794f984712615e4eb1d2	docs/evidence/2026-12-10-cuprita-preview/nest-detail-menu-outside-white-light-x1.png
+-	-	64dee95b1a5f4097065994b8779772d2daf9eb82f7a54d6c2cda423751262e36	docs/evidence/2026-12-10-cuprita-preview/nest-detail-modal-blur-vs-scrim-only-x1.png
+-	-	a229fa50c5f81b71b741d02621555998cbf8c537685288c2d4baf086854c6e34	docs/evidence/2026-12-10-cuprita-preview/nest-detail-popup-with-and-without-region-x1.png
+73	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-34.numstat.tsv
+1	0	71333b1c87f2cc216c99a7e227588fc241b2f1fa7c7914dd1f2623c208b74834	docs/plans/active/2026-11-25-cel-tracks-docs.md
+181	57	59251053ccf399c8b632af5170bae642af94d012b3180462eb062a21862b9bbe	docs/superpowers/plans/2026-12-06-app-base-plan.md
+77	0	5edfc667c62a37c6f893b824811481aeb234416274a40f52597f7463c8cd1932	docs/superpowers/specs/2026-12-06-app-base-design.md

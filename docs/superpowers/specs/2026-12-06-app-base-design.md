@@ -396,3 +396,80 @@ installed until the Rust one passes `VAL-C` to `VAL-F`.
 - The exact shape of `AppWindow`'s trait and of each control's state.
 - Whether scroll needs a node kind in `celestina-ui` or composes.
 - Test layout inside the new crate.
+
+## Amendment 1 (2026-12-10)
+
+The author approved Cuprita's preview on 2026-12-10, with its seven
+decisions. A throwaway prototype in a nested niri then checked the glass, the
+popup and the modal blur. The sections above stay as approved on 2026-12-06;
+where this amendment disagrees with them, it rules. The screenshots and their
+record are in
+[the preview's evidence](../../evidence/2026-12-10-cuprita-preview.md), and
+[the plan](../plans/2026-12-06-app-base-plan.md), revision 1, carries the
+units.
+
+### The seven decisions
+
+1. Cuprita navigates from a side list 208 px wide, which becomes a 56 px
+   column of icons when the window is narrower than 720 px. A fixed top bar
+   carries the section's name and its status line.
+2. The controls are the new ones of the identity direction's §5.5, as the
+   preview draws them. The Qt look is dropped.
+3. The window paints the `hairlineWindow` edge over its backdrop.
+4. A menu opens under its anchor with the right edges aligned.
+5. A dialog is 360 px wide over a scrim and a blur that cover the whole
+   window, the navigation included.
+6. Content sits in a centred column at most 720 px wide.
+7. A throwaway prototype in a nested niri comes before A1. The author's
+   workspace keeps its captures and notes; four detail captures are in the
+   evidence.
+
+### What changes in this design
+
+- **§6.3, controls.** The table of ports from `celestina-style` no longer
+  applies. Unit A2 builds the controls of the identity direction's §5.5:
+  capsule button, icon button, icon toggle, check capsule, filled slider with
+  its mute glyph, field with a focus line, select trigger, segmented control,
+  section label, card, row and spinner. The preview's controls board is their
+  reference. The identity program named these controls a non-goal and left
+  them to this base.
+- **§6.3, tokens.** The new controls, the menu, the dialog and the notice need
+  tokens that `tokens.toml` lacks. The identity program adds them in a unit of
+  its own, which the plan calls T; A2 and A3 wait for it.
+- **§6.3, `Theme`.** `celestina-paint` has no role for `compositorGlassTint`
+  or `hairlineWindow`. Unit A1 adds those two roles to
+  `celestina-paint/src/theme.rs` and changes nothing else in that file. This
+  replaces the sentence that kept the base out of `theme.rs`, and the matching
+  call in §10.
+- **§6.3, backdrop.** The window fills itself with `compositorGlassTint` over
+  the compositor's blur and strokes a 1 px `hairlineWindow` edge, inset
+  0.5 px at radius 13.5. The app paints a rectangle and niri clips the corner.
+- **§6.3, menu.** The menu hangs under its anchor, right-aligned, and may
+  leave the window. Its popup is the size of the menu and has no drop shadow.
+- **§6.3, modal layer.** The scrim and the blur cover the whole window. The
+  backdrop stays outside the blurred layer, so the window's rim keeps its
+  tone.
+- **§6.3, notice.** Unit A3 adds a notice: a floating capsule with an icon
+  over the window's lower edge.
+- **§6.4, proof.** The comparison with the Qt gallery of `celestina-style` is
+  replaced by a comparison with the preview: gallery captures from a nested
+  niri beside the matching boards, at output scales 1 and 1.5. The last call
+  of §10, which gave the ported controls no preview, lapses with the port.
+
+### What stays in Cuprita
+
+Three pieces have one consumer, so Cuprita's own plan builds them from this
+base's row, card and scroll area: the side navigation with its icon mode, the
+top bar with a title and a status line, and the centred content column. They
+move here when a second app proves the same semantics.
+
+### What the prototype measured
+
+- The window is nearly solid: a 90 % tint leaves faint blotches of the
+  wallpaper.
+- niri blurs behind an `xdg_popup` of a window when the popup sends its blur
+  region. No window rule is needed.
+- niri applies its edge adjustment to the popup's whole surface.
+- `Painter::blurred` at sigma 12 blurs more than the preview's dialog and
+  costs 0.5 to 0.6 ms of CPU per frame. Nobody measured the GPU cost.
+- The 1 px hairline holds at output scales 1 and 1.5.
