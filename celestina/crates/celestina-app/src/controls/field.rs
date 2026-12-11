@@ -13,11 +13,13 @@
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{border, control, icon, opacity};
-use celestina_ui::{view, DrawPart, DrawShape, FieldId, Ink, Key, Motion, View, ViewKind};
+use celestina_ui::{
+    view, DrawPart, DrawShape, FieldId, Ink, Key, Motion, SecretFieldState, View, ViewKind,
+};
 use taffy::{AlignItems, Dimension, LengthPercentageAuto, Position};
 
 use super::{state_amounts, StateRoles, SLOT_OWN};
-use crate::{secret_field, Glide, Lit, SecretInput, ViewCx};
+use crate::{Glide, Lit, SecretInput, ViewCx};
 
 #[cfg(test)]
 mod tests;
@@ -153,8 +155,21 @@ pub fn secret_text_field(
     error: Option<&str>,
     cx: &ViewCx<'_>,
 ) -> View {
-    let key = input.key();
-    let dots = input.state().dots();
+    secret_text_field_of(input.key(), input.state(), placeholder, error, cx)
+}
+
+/// [`secret_text_field`] over what it reads of the input: the node's `key`
+/// and the `state` (how many dots). The node is [`crate::secret_field`]'s: a
+/// focusable, interactive row keyed `key`. A tree owner that holds its
+/// secret elsewhere builds it from the key and the state alone.
+pub fn secret_text_field_of(
+    key: Key,
+    state: SecretFieldState,
+    placeholder: &str,
+    error: Option<&str>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let dots = state.dots();
     let shown = if dots == 0 {
         view::text(
             part(key, "text"),
@@ -168,7 +183,7 @@ pub fn secret_text_field(
             text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextHi),
         )
     };
-    let mut node = secret_field(input);
+    let mut node = view::row(key).interactive().focusable();
     node.kind = ViewKind::Draw {
         parts: Vec::new(),
         radius: control::FIELD_RADIUS,

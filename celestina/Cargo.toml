@@ -59,6 +59,10 @@ celestina-paint = { path = "crates/celestina-paint" }
 # The keyed view tree the Island's capsule and page are described in, its
 # layout, animation and interaction (design §5.4).
 celestina-ui = { path = "crates/celestina-ui" }
+# Controls and glyph motion of the suite's identity direction; ADR 0016. The
+# switches, sliders, buttons and fields of the Island and the shell's
+# surfaces are drawn with them (plan `2026-12-11-shell-controls-plan.md`).
+celestina-app = { path = "crates/celestina-app" }
 # CEL-I-024 (ADR 0029): the network lane writes a Wi-Fi password into a
 # `Zeroizing` buffer for the one client call that joins the network, so the
 # copy is wiped when the call ends. The version `celestina-ui` wipes its

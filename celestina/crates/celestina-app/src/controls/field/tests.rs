@@ -1,8 +1,8 @@
 use celestina_paint::Role;
 use celestina_tokens::{control, icon, opacity};
-use celestina_ui::{view, FieldId, Ink, Key, UiEvent, View, ViewKind};
+use celestina_ui::{view, FieldId, Ink, Key, SecretFieldState, UiEvent, View, ViewKind};
 
-use super::{error_key, part, secret_text_field, select, text_field};
+use super::{error_key, part, secret_text_field, secret_text_field_of, select, text_field};
 use crate::controls::testing::{Bench, Stage, XKB_KEY_RETURN};
 use crate::{App, AppCx, Pose, SecretInput};
 
@@ -409,4 +409,52 @@ fn the_secret_node_covers_its_box() {
     let plate = bench.rect(part(password(), "plate"));
     assert_eq!(bench.rect(password()), plate);
     assert_eq!((plate.w, plate.h), (240.0, control::FIELD_HEIGHT));
+}
+
+#[test]
+fn secret_text_field_of_shows_the_dots_of_a_state_and_the_placeholder_when_empty() {
+    let show = |state: SecretFieldState| {
+        let mut bench = Bench::new(Stage::new(move |cx| {
+            wide(secret_text_field_of(
+                password(),
+                state,
+                "Password",
+                None,
+                cx,
+            ))
+        }));
+        let mut seen = Vec::new();
+        strings(bench.view(), &mut seen);
+        // The node is the one `secret_field` makes: focusable and keyed.
+        let node = bench.view_of(password()).expect("the node is keyed");
+        assert!(node.interactive && node.focusable);
+        assert_eq!(bench.rect(password()).h, control::FIELD_HEIGHT);
+        bench.tab();
+        assert_eq!(bench.focused(), Some(password()));
+        seen
+    };
+    assert_eq!(show(SecretFieldState::Empty), ["Password"]);
+    assert_eq!(
+        show(SecretFieldState::HasContent { dots: 5 }),
+        ["\u{2022}".repeat(5)]
+    );
+    // The state's own bound holds: no more dots than it allows.
+    let many = show(SecretFieldState::HasContent { dots: 10_000 });
+    assert_eq!(many.len(), 1);
+    assert_eq!(
+        many[0].chars().count(),
+        SecretFieldState::HasContent { dots: 10_000 }.dots()
+    );
+    // The error keeps the line in danger below the box.
+    let bench = Bench::new(Stage::new(|cx| {
+        wide(secret_text_field_of(
+            password(),
+            SecretFieldState::Empty,
+            "Password",
+            Some("Wrong password"),
+            cx,
+        ))
+    }));
+    assert!(bench.view_of(error_key(password())).is_some());
+    assert_eq!(line_role(&bench, password()), Some(Role::Danger));
 }

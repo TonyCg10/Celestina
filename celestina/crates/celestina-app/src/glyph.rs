@@ -1,6 +1,6 @@
 //! The geometry of the glyphs whose parts move: the Wi-Fi arcs, the
 //! Bluetooth rune and its stroke, the speaker with its waves and cross, the
-//! microphone and the check.
+//! microphone, the bell and the check.
 //!
 //! Each part is the path data of the suite's icon (Lucide, on a 24 unit
 //! grid), kept apart so a control can fade, shift and draw it on its own
@@ -8,7 +8,7 @@
 //! result. Nothing here paints or animates.
 #![forbid(unsafe_code)]
 
-use celestina_paint::ShapePath;
+use celestina_paint::{Seg, ShapePath};
 
 /// The side of the grid the path data is written on.
 pub(crate) const GRID: f32 = 24.0;
@@ -49,6 +49,15 @@ pub(crate) const MICROPHONE: [&str; 3] = [
     "M19 10v2a7 7 0 0 1-14 0v-2",
     "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z",
 ];
+/// The bell: its body and its clapper, both of which tilt together (the
+/// approved preview's `.k-bell .bd`).
+pub(crate) const BELL: [&str; 2] = [
+    "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9",
+    "M10.3 21a1.94 1.94 0 0 0 3.4 0",
+];
+/// The point the bell tilts about, grid units (the preview's
+/// `transform-origin: 12px 3px`).
+pub(crate) const BELL_PIVOT: (f32, f32) = (12.0, 3.0);
 /// The check, drawn from its first point.
 pub(crate) const CHECK: [(f32, f32); 3] = [(20.0, 6.0), (9.0, 17.0), (4.0, 12.0)];
 /// The length of [`CHECK`]'s dash.
@@ -89,7 +98,7 @@ impl Placing {
 }
 
 /// The path of `data` placed by `placing`. `data` is SVG path data limited
-/// to what the suite's icons use here: `M L H V A Z` in both cases, with
+/// to what the suite's icons use here: `M L H V C S A Z` in both cases, with
 /// circular arcs. What follows a command this does not read is left out
 /// (the tests hold every table whole).
 pub(crate) fn outline(data: &str, placing: Placing) -> ShapePath {
@@ -103,12 +112,15 @@ fn trace(data: &str, placing: Placing) -> (ShapePath, bool) {
     let mut at = (0.0, 0.0);
     let mut start = at;
     let mut command = None;
+    // The second control point of the cubic just read, for a smooth one.
+    let mut control = None;
     let whole = loop {
         if let Some(letter) = reader.letter() {
             command = Some(letter);
             if matches!(letter, 'Z' | 'z') {
                 path.close();
                 at = start;
+                control = None;
                 continue;
             }
         } else if reader.done() {
@@ -117,6 +129,9 @@ fn trace(data: &str, placing: Placing) -> (ShapePath, bool) {
         let Some(letter) = command else { break false };
         let relative = letter.is_ascii_lowercase();
         let base = if relative { at } else { (0.0, 0.0) };
+        let reflected = control
+            .take()
+            .map_or(at, |(x, y)| (2.0 * at.0 - x, 2.0 * at.1 - y));
         match letter.to_ascii_uppercase() {
             'M' | 'L' => {
                 let Some((x, y)) = reader.pair() else {
@@ -166,10 +181,61 @@ fn trace(data: &str, placing: Placing) -> (ShapePath, bool) {
                 arc(&mut path, at, to, r, large, sweep, placing);
                 at = to;
             }
+            'C' | 'S' => {
+                let smooth = letter.eq_ignore_ascii_case(&'S');
+                let first = if smooth {
+                    Some(reflected)
+                } else {
+                    reader.pair().map(|(x, y)| (base.0 + x, base.1 + y))
+                };
+                let (Some(c1), Some(c2), Some(to)) = (
+                    first,
+                    reader.pair().map(|(x, y)| (base.0 + x, base.1 + y)),
+                    reader.pair().map(|(x, y)| (base.0 + x, base.1 + y)),
+                ) else {
+                    break false;
+                };
+                path.cubic_to(placing.at(c1), placing.at(c2), placing.at(to));
+                control = Some(c2);
+                at = to;
+            }
             _ => break false,
         }
     };
     (path, whole)
+}
+
+/// `path` (already placed by `placing`) turned by `radians` about the grid
+/// point `about`, clockwise on screen for a positive angle as CSS's
+/// `rotate` turns.
+pub(crate) fn rotated(
+    path: &ShapePath,
+    placing: Placing,
+    about: (f32, f32),
+    radians: f32,
+) -> ShapePath {
+    let (sin, cos) = radians.sin_cos();
+    let (cx, cy) = placing.at(about);
+    let turn = |(x, y): (f32, f32)| {
+        let (dx, dy) = (x - cx, y - cy);
+        (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+    };
+    let mut turned = ShapePath::new();
+    for seg in path.segs() {
+        match *seg {
+            Seg::Move(x, y) => {
+                let (x, y) = turn((x, y));
+                turned.move_to(x, y);
+            }
+            Seg::Line(x, y) => {
+                let (x, y) = turn((x, y));
+                turned.line_to(x, y);
+            }
+            Seg::Cubic { c1, c2, to } => turned.cubic_to(turn(c1), turn(c2), turn(to)),
+            Seg::Close => turned.close(),
+        }
+    }
+    turned
 }
 
 /// The first `progress` (0..=1) of a stroke through `points` whose dash is
@@ -396,6 +462,7 @@ mod tests {
             .iter()
             .chain(&SPEAKER_WAVES)
             .chain(&MICROPHONE)
+            .chain(&BELL)
             .chain([&WIFI_DOT, &BLUETOOTH, &SPEAKER]);
         for data in tables {
             let (path, whole) = trace(data, UNIT);
@@ -426,6 +493,38 @@ mod tests {
         // A chord 20 wide on a circle of radius 15 rises 3.82 above it.
         assert!(close(b.y, 8.82 - 3.82), "{b:?}");
         assert!(close(b.y + b.h, 8.82), "{b:?}");
+    }
+
+    #[test]
+    fn the_bell_body_is_a_dome_on_a_flat_lip_and_its_clapper_hangs_below() {
+        let body = bounds(&outline(BELL[0], UNIT));
+        assert!(
+            close(body.x, 3.0) && close(body.x + body.w, 21.0),
+            "{body:?}"
+        );
+        assert!(
+            close(body.y, 2.0) && close(body.y + body.h, 17.0),
+            "{body:?}"
+        );
+        let clapper = bounds(&outline(BELL[1], UNIT));
+        assert!(
+            clapper.y >= 21.0 && clapper.y + clapper.h < 23.0,
+            "{clapper:?}"
+        );
+    }
+
+    #[test]
+    fn a_path_turned_about_a_point_keeps_it_and_swings_the_rest() {
+        let mut line = ShapePath::new();
+        line.move_to(12.0, 3.0);
+        line.line_to(12.0, 13.0);
+        // A quarter turn clockwise on screen takes "down" to "left".
+        let turned = rotated(&line, UNIT, (12.0, 3.0), std::f32::consts::FRAC_PI_2);
+        let [Seg::Move(x0, y0), Seg::Line(x1, y1)] = turned.segs() else {
+            panic!("{:?}", turned.segs());
+        };
+        assert!(close(*x0, 12.0) && close(*y0, 3.0));
+        assert!(close(*x1, 2.0) && close(*y1, 3.0), "{x1} {y1}");
     }
 
     #[test]
@@ -471,7 +570,7 @@ mod tests {
 
     #[test]
     fn data_this_does_not_read_ends_the_path_there() {
-        let (path, whole) = trace("M1 1L2 2C3 3 4 4 5 5L9 9", UNIT);
+        let (path, whole) = trace("M1 1L2 2Q3 3 4 4L9 9", UNIT);
         assert_eq!((path.segs().len(), whole), (2, false));
         assert!(outline("", UNIT).is_empty());
         assert!(outline("L", UNIT).is_empty());

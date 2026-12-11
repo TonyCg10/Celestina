@@ -1,0 +1,39 @@
+# CEL-I-063 exact change inventory
+
+Base revision	6e37089fc5019d7ddfa69cdff5863c4200016ea3
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-app/src/controls/field.rs
+Pathspec	celestina/crates/celestina-app/src/controls/field/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+Pathspec	celestina/crates/celestina-app/src/glyph.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/surface.rs
+Pathspec	celestina/crates/celestina-app/src/surface/tests.rs
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-063-control-surface.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-063.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/dependency.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	4fc14e3cac9f66a465014652c098f504076e3c31c01fc95818e82c111473a97f	celestina/Cargo.lock
+4	0	d927bbdb90a19d01c67505dbf48d1f7c0da2e4677605a2ff7b90d090aa11f031	celestina/Cargo.toml
+20	5	9016cc20e5b6e0fb039df3ccc4e09991b56998c0c32b06ae9bbf389ba4d7146d	celestina/crates/celestina-app/src/controls/field.rs
+50	2	001c0b06422616c5b3c4f0142b9808f2a7183609ce3b7cccc8247b2408ed5c46	celestina/crates/celestina-app/src/controls/field/tests.rs
+2	2	b247b0ae9814f535bdc741c66e720fee3c9e523909e77b567803c373a5ed0c7a	celestina/crates/celestina-app/src/controls/mod.rs
+133	19	78cd11adb0fa1776ed35d400dc183f503beda8db132abd7e92881083bc94ce01	celestina/crates/celestina-app/src/controls/toggle.rs
+242	5	63b91177ca8b5a43bf380db6a050c3845670620e32d82a853a728f315857fb52	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+103	4	7bc23dc280c44df922bb52079382ef81aacbd2c3a1d0aa878935acbd5b139b46	celestina/crates/celestina-app/src/glyph.rs
+45	224	e8799502f04190cfc348b01b08c815526f7271bef8aee55668933a767885131a	celestina/crates/celestina-app/src/host.rs
+2	0	3051096896d037d3fa88d380e7aefecdd041fe41885a5a5e87f0d393a8770f7d	celestina/crates/celestina-app/src/lib.rs
+241	0	9e446d80f72c3d66ca5180b88a9139bbad91713b805b8ad7142772b5c13a7915	celestina/crates/celestina-app/src/surface.rs
+327	0	1a0786be6f476d3aeecb75d5e77af983f2d8e42ebe4a14ae1c3351def5f4b72a	celestina/crates/celestina-app/src/surface/tests.rs
+54	0	fd0955a03a1761bae8747042655f202b815390d970fc86721f7fe46482cfe5d3	celestina/docs/evidence/2026-12-11-cel-i-063-control-surface.md
+39	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-063.numstat.tsv
+1	0	4b212651239e6fd73b5b0989807d1e96fb477826e9df108a7ee3b26c97bf8d89	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+35	0	58bb4db4e209848f05269b8f204b4c024d879e8a0b1cb005bd0973a43821c71d	celestina/tests/dependency.rs

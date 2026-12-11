@@ -1,8 +1,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use celestina_paint::{Role, Seg, ShapePath};
-use celestina_tokens::generated::{control, opacity};
-use celestina_ui::{DrawPart, DrawShape, Ink, Key, UiEvent, View, ViewKind};
+use celestina_tokens::generated::{control, icon, opacity};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, UiEvent, View, ViewKind};
 
 use super::*;
 use crate::controls::testing::{Bench, Stage, XKB_KEY_RETURN, XKB_KEY_SPACE};
@@ -11,7 +11,7 @@ fn key() -> Key {
     Key::named("toggle")
 }
 
-const GLYPHS: [ToggleGlyph; 2] = [ToggleGlyph::Wifi, ToggleGlyph::Bluetooth];
+const GLYPHS: [ToggleGlyph; 3] = [ToggleGlyph::Wifi, ToggleGlyph::Bluetooth, ToggleGlyph::Bell];
 
 /// A stage showing an icon toggle whose state the test holds in `on`.
 fn icon_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, enabled: bool) -> Stage {
@@ -238,7 +238,8 @@ fn icon_toggle_does_not_animate_under_reduced_motion() {
         let mut bench = Bench::reduced(icon_stage(glyph, &on, true));
         set(&mut bench, &on, true);
         assert!(!bench.is_animating(), "{glyph:?} turned on");
-        let glyph_ink = lines(&bench)[0].1;
+        // The bell also dims while on; its colour is what is read here.
+        let glyph_ink = lines(&bench)[0].1.alpha(1.0);
         assert_eq!(share_of(glyph_ink, Role::AccentLink), 1.0, "{glyph:?}");
         set(&mut bench, &on, false);
         assert!(!bench.is_animating(), "{glyph:?} turned off");
@@ -262,7 +263,7 @@ fn the_icon_toggle_glyph_turns_from_text_to_the_link_accent() {
         let half = lines(&bench)[0].1;
         assert!((half.mix - 0.5).abs() < 0.05, "{glyph:?}: {half:?}");
         bench.advance(110);
-        let lit = lines(&bench)[0].1;
+        let lit = lines(&bench)[0].1.alpha(1.0);
         assert_eq!(share_of(lit, Role::AccentLink), 1.0, "{glyph:?}");
     }
 }
@@ -538,4 +539,240 @@ fn the_check_is_taken_back_at_constant_speed_when_it_turns_off() {
         Some(Role::HairlineControlStrong)
     );
     assert!(!bench.is_animating());
+}
+
+// --- the glyph and the capsule mark alone -----------------------------------
+
+fn row_key() -> Key {
+    Key::named("row")
+}
+
+fn other_key() -> Key {
+    Key::named("other")
+}
+
+/// A stage showing the bare glyph of `on`, mirroring `lit_of`.
+fn glyph_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, lit_of: Key) -> Stage {
+    let on = Rc::clone(on);
+    Stage::new(move |cx| icon_toggle_glyph(lit_of, key(), glyph, on.get(), icon::MD, cx))
+}
+
+/// A column with two rows that take the pointer and `bare` beside them.
+fn beside_rows(bare: View) -> View {
+    let row = |key| view::row(key).size(80.0, 40.0).interactive();
+    view::col(Key::named("form"))
+        .child(row(row_key()))
+        .child(row(other_key()))
+        .child(bare)
+}
+
+/// The inks of the plates of the view keyed `key`.
+fn plate_inks(bench: &Bench<Stage>, key: Key) -> Vec<Ink> {
+    match &bench.view_of(key).expect("the control is drawn").kind {
+        ViewKind::Draw { parts, .. } => parts
+            .iter()
+            .filter(|part| matches!(part.shape, DrawShape::Plate { .. }))
+            .map(|part| part.ink)
+            .collect(),
+        other => panic!("not a drawing: {other:?}"),
+    }
+}
+
+/// The share of `role` in the plates of the view keyed `key`, the upper over
+/// the lower.
+fn plate_of(bench: &Bench<Stage>, key: Key, role: Role) -> f32 {
+    plate_inks(bench, key).iter().fold(0.0, |under, ink| {
+        under * (1.0 - ink.alpha) + share_of(*ink, role)
+    })
+}
+
+#[test]
+fn the_glyph_has_no_plate_no_node_input_and_no_focus() {
+    for glyph in GLYPHS {
+        let mut bench = Bench::new(glyph_stage(glyph, &state(true), key()));
+        assert!(plates(&bench).is_empty(), "{glyph:?}");
+        assert!(!lines(&bench).is_empty(), "{glyph:?}");
+        let view = bench.view();
+        assert!(!view.interactive && !view.focusable, "{glyph:?}");
+        assert_eq!(view.ring_outset, 0.0, "{glyph:?}");
+        assert_eq!(view.opacity, 1.0, "{glyph:?}");
+        let rect = bench.rect(key());
+        assert_eq!((rect.w, rect.h), (icon::MD, icon::MD), "{glyph:?}");
+        bench.hover(key());
+        bench.click(key());
+        bench.tab();
+        bench.key(XKB_KEY_RETURN);
+        bench.key(XKB_KEY_SPACE);
+        assert!(bench.events().is_empty(), "{glyph:?}");
+        assert_eq!(bench.focused(), None, "{glyph:?}");
+    }
+    // The size is the caller's: a bar piece's glyph is 18 px.
+    let bench = Bench::new(Stage::new(|cx| {
+        icon_toggle_glyph(key(), key(), ToggleGlyph::Wifi, true, icon::SM, cx)
+    }));
+    assert_eq!(bench.rect(key()).w, icon::SM);
+}
+
+#[test]
+fn the_glyph_follows_the_hover_of_the_key_it_mirrors() {
+    for glyph in GLYPHS {
+        let on = state(true);
+        let mut bench = Bench::new(Stage::new({
+            let on = Rc::clone(&on);
+            move |cx| {
+                beside_rows(icon_toggle_glyph(
+                    row_key(),
+                    key(),
+                    glyph,
+                    on.get(),
+                    icon::MD,
+                    cx,
+                ))
+            }
+        }));
+        assert!(!bench.is_animating(), "{glyph:?} at rest");
+        // The pointer over a row the glyph does not mirror moves nothing.
+        bench.hover(other_key());
+        assert!(!bench.is_animating(), "{glyph:?} other row");
+        // Over the row it mirrors, its hover amount glides.
+        bench.hover(row_key());
+        assert!(bench.is_animating(), "{glyph:?} mirrored row");
+        bench.advance(150);
+        assert!(!bench.is_animating(), "{glyph:?} landed");
+        bench.leave();
+        assert!(bench.is_animating(), "{glyph:?} leaving");
+        bench.advance(150);
+        // The bare glyph still draws no plate and takes no input.
+        assert!(plate_inks(&bench, key()).is_empty(), "{glyph:?}");
+        assert_eq!(clicks(&bench), 0, "{glyph:?}");
+    }
+}
+
+/// The lowest y the first stroke of the bell reaches: its body's lip, which
+/// swings down on the side it tips towards.
+fn lip(bench: &Bench<Stage>) -> f32 {
+    let (path, _, _) = &lines(bench)[0];
+    path.segs()
+        .iter()
+        .filter_map(|seg| match *seg {
+            Seg::Move(_, y) | Seg::Line(_, y) => Some(y),
+            Seg::Cubic { to, .. } => Some(to.1),
+            Seg::Close => None,
+        })
+        .fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn the_bell_tips_dims_and_is_struck_when_on() {
+    let whole = 18.0 * 2.0_f32.sqrt() * 20.0 / 24.0;
+    let on = state(false);
+    let mut bench = Bench::new(glyph_stage(ToggleGlyph::Bell, &on, key()));
+    let all = lines(&bench);
+    assert_eq!(all.len(), 2, "off: the body and the clapper, no strike");
+    assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
+    let rest = lip(&bench);
+    set(&mut bench, &on, true);
+    // The strike waits 100 ms; the body is already tipping and dimming.
+    bench.advance(50);
+    assert_eq!(lines(&bench).len(), 2, "no strike yet");
+    assert!(lip(&bench) > rest, "the lip swings down on the left");
+    assert!(lines(&bench)[0].1.alpha < 1.0, "the body dims");
+    bench.advance(100);
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3, "the strike is on its way");
+    assert!(length(&all[2].0) > 0.0 && length(&all[2].0) < whole - 1.0);
+    // The opacity is linear over 200 ms: 150 ms in, three quarters of the
+    // way from 1 to .5.
+    assert!((all[0].1.alpha - 0.625).abs() < 0.02, "{}", all[0].1.alpha);
+    assert_eq!(all[0].1.alpha, all[1].1.alpha, "the clapper goes with it");
+    bench.advance(400);
+    assert!(!bench.is_animating());
+    let all = lines(&bench);
+    assert!((all[0].1.alpha - 0.5).abs() < 1e-4);
+    assert!((length(&all[2].0) - whole).abs() < 0.01, "struck through");
+    // 10 degrees about (12, 3): the lip's lower corner (3, 17) lands at 18.35.
+    let tipped = 3.0 + (14.0 * 10.0_f32.to_radians().cos() + 9.0 * 10.0_f32.to_radians().sin());
+    assert!(
+        (lip(&bench) - tipped * 20.0 / 24.0).abs() < 0.05,
+        "{}",
+        lip(&bench)
+    );
+    // Turned off, the strike goes at once and the bell rights itself.
+    set(&mut bench, &on, false);
+    bench.advance(60);
+    assert!(
+        length(&lines(&bench)[2].0) < whole - 1.0,
+        "taken back from now"
+    );
+    bench.advance(400);
+    assert_eq!(lines(&bench).len(), 2);
+    assert!((lip(&bench) - rest).abs() < 1e-3);
+    assert!(!bench.is_animating());
+}
+
+#[test]
+fn the_bell_does_not_animate_under_reduced_motion() {
+    let whole = 18.0 * 2.0_f32.sqrt() * 20.0 / 24.0;
+    let on = state(false);
+    let mut bench = Bench::reduced(glyph_stage(ToggleGlyph::Bell, &on, key()));
+    let rest = lip(&bench);
+    set(&mut bench, &on, true);
+    assert!(!bench.is_animating());
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3);
+    assert!((all[0].1.alpha - 0.5).abs() < 1e-4);
+    assert!((length(&all[2].0) - whole).abs() < 0.01);
+    assert!(lip(&bench) > rest + 0.5, "tipped at once");
+    set(&mut bench, &on, false);
+    assert!(!bench.is_animating());
+    assert_eq!(lines(&bench).len(), 2);
+    assert!((lip(&bench) - rest).abs() < 1e-3);
+}
+
+#[test]
+fn the_check_capsule_mark_takes_no_input() {
+    for value in [false, true] {
+        let on = state(value);
+        let mut bench = Bench::new(Stage::new({
+            let on = Rc::clone(&on);
+            move |cx| beside_rows(check_capsule_mark(row_key(), key(), on.get(), true, cx))
+        }));
+        let view = bench.view_of(key()).expect("the mark is drawn");
+        assert!(!view.interactive && !view.focusable, "on {value}");
+        assert_eq!(view.ring_outset, 0.0, "on {value}");
+        assert_eq!(view.opacity, 1.0, "on {value}");
+        let rect = bench.rect(key());
+        assert_eq!(
+            (rect.w, rect.h),
+            (control::CHECK_CAPSULE_WIDTH, control::CHECK_CAPSULE_HEIGHT)
+        );
+        // The mark takes no focus and no click of its own.
+        bench.click(key());
+        bench.tab();
+        assert_ne!(bench.focused(), Some(key()), "on {value}");
+        // It takes the hover of the row it mirrors.
+        let (rest, hover) = if value {
+            (Role::Accent, Role::AccentHover)
+        } else {
+            (Role::ControlFill, Role::ControlHover)
+        };
+        bench.hover(other_key());
+        bench.advance(250);
+        assert_eq!(plate_of(&bench, key(), hover), 0.0, "on {value}: other row");
+        bench.hover(row_key());
+        bench.advance(250);
+        assert_eq!(plate_of(&bench, key(), hover), 1.0, "on {value}");
+        assert_eq!(plate_of(&bench, key(), rest), 0.0, "on {value}");
+    }
+    // Held, it shows at the disabled opacity and ignores the row's hover.
+    let mut bench = Bench::new(Stage::new(|cx| {
+        beside_rows(check_capsule_mark(row_key(), key(), false, false, cx))
+    }));
+    assert_eq!(
+        bench.view_of(key()).map(|view| view.opacity),
+        Some(opacity::DISABLED)
+    );
+    bench.hover(row_key());
+    bench.advance(250);
+    assert_eq!(plate_of(&bench, key(), Role::ControlHover), 0.0);
 }

@@ -27,13 +27,13 @@ mod spinner;
 mod toggle;
 
 pub use button::{button, icon_button, ButtonKind};
-pub use field::{secret_text_field, select, text_field};
+pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub(crate) use layout::cut_to_fit;
 pub use layout::{card, row, section_label};
 pub use segmented::{segment_key, segmented};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::spinner;
-pub use toggle::{check_capsule, icon_toggle, ToggleGlyph};
+pub use toggle::{check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, ToggleGlyph};
 
 /// The slots of a control's gliding values that [`state_amounts`] takes; a
 /// control's own values start at [`SLOT_OWN`].

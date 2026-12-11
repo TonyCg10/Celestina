@@ -29,6 +29,7 @@ mod motion;
 mod notice;
 mod scroll;
 mod secret;
+mod surface;
 
 pub use app::{run, App, AppCx, Sender, Shortcut, TickCx, ViewCx, WindowOptions};
 pub use celestina_paint::{Rect, Theme};
@@ -40,3 +41,4 @@ pub use motion::{Glide, Lit, Pose};
 pub use notice::{Notice, NoticeKind};
 pub use scroll::{scroll_area, ScrollState};
 pub use secret::{secret_field, SecretInput};
+pub use surface::{ControlSurface, SurfaceLook};

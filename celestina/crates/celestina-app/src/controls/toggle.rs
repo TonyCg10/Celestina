@@ -1,8 +1,11 @@
 //! The icon toggle and the check capsule (identity direction §5.5, the
 //! preview's `.ig` and `.tk`). Both draw their own plate and glyph, so the
 //! parts of the glyph move as the preview's do: the Wi-Fi arcs rise from
-//! the inside out, the Bluetooth rune dims and is struck through, and the
-//! check draws itself.
+//! the inside out, the Bluetooth rune dims and is struck through, the bell
+//! tips, dims and is struck, and the check draws itself. The glyph and the
+//! capsule's mark are also offered alone ([`icon_toggle_glyph`],
+//! [`check_capsule_mark`]), with no plate, input or focus, for a row or a
+//! bar piece that owns those.
 //!
 //! The choreography's values that have no token are named here, copied
 //! from the approved preview (`2026-12-10-cuprita-preview-artefactos`,
@@ -45,6 +48,17 @@ const RUNE_FADE: Duration = Duration::from_millis(200);
 /// The Bluetooth rune's opacity while it is off (the preview's
 /// `.k-bt[aria-checked=false] .bd`).
 const RUNE_OFF_OPACITY: f32 = 0.5;
+/// How far the bell tips as it turns on, degrees, counter-clockwise on
+/// screen (the preview's `.k-bell.on .bd` `rotate(-10deg)`).
+const BELL_TILT_DEGREES: f32 = 10.0;
+/// How long the bell takes to tip, on the standard curve (the preview's
+/// `.bd` transform transition).
+const BELL_TILT: Duration = Duration::from_millis(300);
+/// The bell's opacity while it is on (the preview's `.k-bell.on .bd`).
+const BELL_ON_OPACITY: f32 = 0.5;
+/// How long the bell's strike waits after it starts to tip, as it turns
+/// on (the preview's `.k-bell.on .dr` `transition-delay`).
+const BELL_STRIKE_DELAY: Duration = Duration::from_millis(100);
 /// How long the slash takes to be drawn or taken back, on the standard
 /// curve (the preview's `.dr` dash-offset transition).
 const SLASH_DRAW: Duration = Duration::from_millis(300);
@@ -65,6 +79,7 @@ const SLOT_SLASH: u8 = SLOT_OWN + 2;
 /// Three slots each, from the inside out.
 const SLOT_ARC_FADE: u8 = SLOT_OWN + 3;
 const SLOT_ARC_SHIFT: u8 = SLOT_OWN + 6;
+const SLOT_TILT: u8 = SLOT_OWN + 9;
 
 /// The gliding values of the check capsule, after the state's.
 const SLOT_FILL: u8 = SLOT_OWN;
@@ -79,6 +94,8 @@ pub enum ToggleGlyph {
     Wifi,
     /// The rune; off dims it and strikes it through.
     Bluetooth,
+    /// The bell; on (quiet) tips it, dims it and strikes it through.
+    Bell,
 }
 
 /// The control's state, none while it is disabled.
@@ -104,29 +121,29 @@ fn finish(node: View, radius: f32, enabled: bool) -> View {
     }
 }
 
-/// A bare 34 px icon whose glyph changes with motion; off is read from the glyph.
-pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
-    let side = control::ICON_TOGGLE_SIZE;
-    let (hover, press) = state_amounts(cx, key, 0, lit(key, enabled, cx));
+/// The strokes of `glyph` at `size` px whose top left corner is `origin`
+/// in its node, and how far the pointer is over `lit` and holds it down.
+/// The one body of [`icon_toggle`] and [`icon_toggle_glyph`].
+fn glyph_parts(
+    lit: Lit,
+    key: Key,
+    glyph: ToggleGlyph,
+    on: bool,
+    size: f32,
+    origin: (f32, f32),
+    cx: &ViewCx<'_>,
+) -> (Vec<DrawPart>, (f32, f32)) {
+    let amounts = state_amounts(cx, key, 0, lit);
     let normal = Motion::Normal.duration(&cx.theme.motion);
     let colour = cx.glide(key, SLOT_COLOUR, amount(on), Glide::linear(normal));
     let ink = Ink::mixed(Role::TextHi, Role::AccentLink, colour);
-    let size = icon::MD;
-    let inset = (side - size) / 2.0;
-    let placing = Placing::fitted(size, (inset, inset));
+    let placing = Placing::fitted(size, origin);
     let width = glyph::STROKE * placing.scale;
     let line = |path, ink| DrawPart {
         shape: DrawShape::Line { path, width },
         ink,
     };
-    // No plate at rest: the hover plate comes with the pointer and stays
-    // while the toggle is held down, as the preview's does.
-    let mut parts = vec![DrawPart {
-        shape: DrawShape::Plate {
-            radius: ICON_TOGGLE_RADIUS,
-        },
-        ink: Ink::of(Role::SurfaceHover).alpha(hover.max(press)),
-    }];
+    let mut parts = Vec::new();
     match glyph {
         ToggleGlyph::Wifi => {
             parts.push(line(glyph::outline(glyph::WIFI_DOT, placing), ink));
@@ -169,7 +186,64 @@ pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &V
                 parts.push(line(path, ink));
             }
         }
+        ToggleGlyph::Bell => {
+            let dim = cx.glide(
+                key,
+                SLOT_RUNE,
+                if on { BELL_ON_OPACITY } else { 1.0 },
+                Glide::linear(RUNE_FADE),
+            );
+            let tilt = cx.glide(key, SLOT_TILT, amount(on), Glide::standard(BELL_TILT));
+            let turn = -BELL_TILT_DEGREES.to_radians() * tilt;
+            for data in glyph::BELL {
+                let body = glyph::outline(data, placing);
+                let body = glyph::rotated(&body, placing, glyph::BELL_PIVOT, turn);
+                parts.push(line(body, ink.alpha(dim)));
+            }
+            // The strike waits for the tip as it is drawn; taken back it
+            // goes at once.
+            let delay = if on {
+                BELL_STRIKE_DELAY
+            } else {
+                Duration::ZERO
+            };
+            let strike = cx.glide(
+                key,
+                SLOT_SLASH,
+                amount(on),
+                Glide::standard(SLASH_DRAW).after(delay),
+            );
+            if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, strike, placing) {
+                parts.push(line(path, ink));
+            }
+        }
     }
+    (parts, amounts)
+}
+
+/// A bare 34 px icon whose glyph changes with motion; off is read from the glyph.
+pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let side = control::ICON_TOGGLE_SIZE;
+    let size = icon::MD;
+    let inset = (side - size) / 2.0;
+    let (strokes, (hover, press)) = glyph_parts(
+        lit(key, enabled, cx),
+        key,
+        glyph,
+        on,
+        size,
+        (inset, inset),
+        cx,
+    );
+    // No plate at rest: the hover plate comes with the pointer and stays
+    // while the toggle is held down, as the preview's does.
+    let mut parts = vec![DrawPart {
+        shape: DrawShape::Plate {
+            radius: ICON_TOGGLE_RADIUS,
+        },
+        ink: Ink::of(Role::SurfaceHover).alpha(hover.max(press)),
+    }];
+    parts.extend(strokes);
     finish(
         view::draw(key, parts).size(side, side),
         ICON_TOGGLE_RADIUS,
@@ -177,11 +251,51 @@ pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &V
     )
 }
 
+/// The glyph of an icon toggle and its motion alone: `size` px square (20,
+/// `icon::MD`, in a row; 18, `icon::SM`, in a bar piece), with no plate, no
+/// input and no focus, for a row or a piece that owns them. `key` is the
+/// glyph's own node and holds its gliding values; the pointer's hover and
+/// press are read from `lit_of`, the key of the control it mirrors.
+pub fn icon_toggle_glyph(
+    lit_of: Key,
+    key: Key,
+    glyph: ToggleGlyph,
+    on: bool,
+    size: f32,
+    cx: &ViewCx<'_>,
+) -> View {
+    let (parts, _) = glyph_parts(cx.lit(lit_of), key, glyph, on, size, (0.0, 0.0), cx);
+    view::draw(key, parts).size(size, size)
+}
+
 /// The toggle with no icon of its own: a 44 × 28 capsule that fills and draws a check.
 pub fn check_capsule(key: Key, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let round = control::CHECK_CAPSULE_HEIGHT / 2.0;
+    finish(
+        capsule_view(lit(key, enabled, cx), key, on, cx),
+        round,
+        enabled,
+    )
+}
+
+/// The capsule and its check alone: no input and no focus, for a row that
+/// owns them. Disabled it shows at the disabled opacity with no hover. `key`
+/// holds its gliding values; hover and press are read from `lit_of`.
+pub fn check_capsule_mark(lit_of: Key, key: Key, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let round = control::CHECK_CAPSULE_HEIGHT / 2.0;
+    let capsule = capsule_view(lit(lit_of, enabled, cx), key, on, cx).radius(round);
+    if enabled {
+        capsule
+    } else {
+        capsule.opacity(opacity::DISABLED)
+    }
+}
+
+/// The capsule `lit` shows: the one body of [`check_capsule`] and
+/// [`check_capsule_mark`].
+fn capsule_view(lit: Lit, key: Key, on: bool, cx: &ViewCx<'_>) -> View {
     let (w, h) = (control::CHECK_CAPSULE_WIDTH, control::CHECK_CAPSULE_HEIGHT);
     let round = h / 2.0;
-    let lit = lit(key, enabled, cx);
     let fast = Glide::linear(Motion::Fast.duration(&cx.theme.motion));
     let normal = Glide::linear(Motion::Normal.duration(&cx.theme.motion));
     // The fill changes over the normal step, the hairline over the fast
@@ -234,7 +348,7 @@ pub fn check_capsule(key: Key, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View
             ink: Ink::of(Role::AccentInk),
         });
     }
-    finish(view::draw(key, parts).size(w, h), round, enabled)
+    view::draw(key, parts).size(w, h)
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ use celestina_paint::{Color, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_tokens::{border, control, radius};
 use celestina_ui::{
-    EditOp, FieldId, Interaction, Key, NodeId, SecretKey, Tree, UiEvent, View, ViewKind, BTN_LEFT,
+    EditOp, FieldId, Interaction, Key, NodeId, SecretKey, Tree, UiEvent, View, ViewKind,
 };
 use celestina_wayland::{
     CursorShape, FrameCx, InputEvent, OutputEvent, Placement, PopupId, PopupShell, RuntimeCtl,
@@ -57,9 +57,10 @@ use crate::appearance::Reading;
 use crate::error::AppError;
 use crate::menu::{self, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Fade};
-use crate::motion::{LitKeys, Motions, Slide};
+use crate::motion::LitKeys;
 use crate::notice::NoticeLayer;
 use crate::secret::discard;
+use crate::surface::{ControlSurface, SurfaceLook};
 
 /// `XKB_KEY_c` and `XKB_KEY_C`: with Ctrl, copy.
 const XKB_KEY_LOWER_C: u32 = 0x63;
@@ -70,22 +71,6 @@ const XKB_KEY_UPPER_X: u32 = 0x58;
 /// `XKB_KEY_v` and `XKB_KEY_V`: with Ctrl, paste.
 const XKB_KEY_LOWER_V: u32 = 0x76;
 const XKB_KEY_UPPER_V: u32 = 0x56;
-/// `XKB_KEY_Left` and `XKB_KEY_Right`: they walk a group of options.
-const XKB_KEY_LEFT: u32 = 0xff51;
-const XKB_KEY_RIGHT: u32 = 0xff53;
-/// The other keys of a slider: `XKB_KEY_Up`, `XKB_KEY_Down`, `XKB_KEY_Home`,
-/// `XKB_KEY_End`, `XKB_KEY_Page_Up` and `XKB_KEY_Page_Down`.
-const XKB_KEY_UP: u32 = 0xff52;
-const XKB_KEY_DOWN: u32 = 0xff54;
-const XKB_KEY_HOME: u32 = 0xff50;
-const XKB_KEY_END: u32 = 0xff57;
-const XKB_KEY_PAGE_UP: u32 = 0xff55;
-const XKB_KEY_PAGE_DOWN: u32 = 0xff56;
-/// `XKB_KEY_Return`, `XKB_KEY_KP_Enter` and `XKB_KEY_space`: the keys that
-/// activate a focused node.
-const XKB_KEY_RETURN: u32 = 0xff0d;
-const XKB_KEY_KP_ENTER: u32 = 0xff8d;
-const XKB_KEY_SPACE: u32 = 0x20;
 /// Tab, and Shift+Tab's `ISO_Left_Tab`: they leave a password field.
 const XKB_KEY_TAB: u32 = 0xff09;
 const XKB_KEY_ISO_LEFT_TAB: u32 = 0xfe20;
@@ -260,14 +245,14 @@ impl Effects for RuntimeFx<'_, '_> {
     }
 }
 
-/// A tree, the input that reaches it, the gliding values of its controls
-/// and the view it was last built from: the window's content, or an open
-/// dialog.
+/// A tree, the input that reaches it, the surface of its controls and the
+/// view it was last built from: the window's content, or an open dialog.
 struct Layer {
     tree: Tree,
     interaction: Interaction,
-    /// What the controls of the view glide with, between frames.
-    motions: Motions,
+    /// What the controls of the view glide with between frames, and the
+    /// input of its sliders and groups.
+    surface: ControlSurface,
     /// The view last applied, which the tree was last laid out from: the
     /// focused node's kind is read from it, and a tick reads its layout.
     /// `None` before the first frame.
@@ -279,7 +264,7 @@ impl Layer {
         Layer {
             tree: Tree::new(reduced_motion, theme),
             interaction: Interaction::new(),
-            motions: Motions::default(),
+            surface: ControlSurface::new(),
             view: None,
         }
     }
@@ -293,7 +278,8 @@ impl Layer {
         build: impl FnOnce(&ViewCx<'_>) -> Option<View>,
     ) -> Option<View> {
         let lit = LitKeys::of(&self.tree, self.tree.highlight());
-        look.build(now, lit, &self.motions, build)
+        self.surface
+            .build_lit(&look.surface, look.activated, lit, now, build)
     }
 
     /// Applies `view` at `now`; whether it differs from the one before.
@@ -305,53 +291,28 @@ impl Layer {
     }
 
     fn is_animating(&self, now: Instant) -> bool {
-        self.tree.is_animating(now) || self.motions.is_animating(now)
+        self.tree.is_animating(now) || self.surface.is_animating(now)
     }
 }
 
-/// What every view of a frame is built with, but the layer's own state.
+/// What every view of a frame is built with, but the layer's own state:
+/// a surface's look, and whether the window holds the keyboard focus.
 struct Look<'a> {
-    theme: &'a Theme,
-    size: (f32, f32),
-    text_scale: f32,
-    reduced_motion: bool,
+    surface: SurfaceLook<'a>,
     activated: bool,
 }
 
 impl Look<'_> {
-    /// The view `build` makes with `lit` and `motions`, which are told when
-    /// a view starts and ends.
-    fn build(
-        &self,
-        now: Instant,
-        lit: LitKeys,
-        motions: &Motions,
-        build: impl FnOnce(&ViewCx<'_>) -> Option<View>,
-    ) -> Option<View> {
-        let cx = ViewCx {
-            theme: self.theme,
-            size: self.size,
-            text_scale: self.text_scale,
-            reduced_motion: self.reduced_motion,
-            activated: self.activated,
-            now,
-            lit,
-            motions,
-        };
-        motions.begin();
-        let view = build(&cx);
-        motions.end();
-        view
-    }
-
     /// A frame at logical `size` in `theme`, under `appearance`, the window
     /// `activated` or not.
     fn of(theme: &Theme, appearance: Appearance, activated: bool, size: (f32, f32)) -> Look<'_> {
         Look {
-            theme,
-            size,
-            text_scale: appearance.text_scale.factor() as f32,
-            reduced_motion: appearance.reduced_motion,
+            surface: SurfaceLook {
+                theme,
+                size,
+                text_scale: appearance.text_scale.factor() as f32,
+                reduced_motion: appearance.reduced_motion,
+            },
             activated,
         }
     }
@@ -423,8 +384,6 @@ pub(crate) struct Host<A: App> {
     rescaled: bool,
     /// The input method was last turned on (it starts off).
     text_input: bool,
-    /// The slider the pointer drags and the level it last asked for.
-    sliding: Option<(Key, u8)>,
     window: Option<SurfaceId>,
     /// The fonts until the painter takes them.
     fonts: Option<TextSystem>,
@@ -461,7 +420,6 @@ impl<A: App> Host<A> {
             geometry: None,
             rescaled: false,
             text_input: false,
-            sliding: None,
             window: None,
             fonts,
             painter: Rc::new(RefCell::new(None)),
@@ -495,9 +453,13 @@ impl<A: App> Host<A> {
         // with no highlight and gliding values that are nobody's.
         let dialog = match &self.modal {
             Some(_) => self.layer.build(&look, now, |cx| app.modal(cx)),
-            None => look.build(now, LitKeys::default(), &Motions::default(), |cx| {
-                app.modal(cx)
-            }),
+            None => ControlSurface::new().build_lit(
+                &look.surface,
+                look.activated,
+                LitKeys::default(),
+                now,
+                |cx| app.modal(cx),
+            ),
         };
         match (dialog, self.modal.is_some()) {
             (Some(_), false) => {
@@ -508,7 +470,8 @@ impl<A: App> Host<A> {
                 let app = &self.app;
                 if let Some(dialog) = self.layer.build(&look, now, |cx| app.modal(cx)) {
                     let first = first_focusable(&dialog);
-                    self.layer.apply(modal_root(dialog, size, look.theme), now);
+                    self.layer
+                        .apply(modal_root(dialog, size, look.surface.theme), now);
                     if let Some(key) = first {
                         self.layer.interaction.focus_key(&mut self.layer.tree, key);
                     }
@@ -516,7 +479,9 @@ impl<A: App> Host<A> {
                 changed = true;
             }
             (Some(dialog), true) => {
-                changed |= self.layer.apply(modal_root(dialog, size, look.theme), now);
+                changed |= self
+                    .layer
+                    .apply(modal_root(dialog, size, look.surface.theme), now);
             }
             (None, true) => {
                 self.close_modal(fx);
@@ -583,10 +548,10 @@ impl<A: App> Host<A> {
         beneath
             .interaction
             .key(&mut beneath.tree, &InputEvent::FocusLost);
-        beneath
-            .interaction
-            .pointer(&mut beneath.tree, &InputEvent::PointerLeave, now);
-        self.sliding = None;
+        let leave = InputEvent::PointerLeave;
+        beneath.interaction.pointer(&mut beneath.tree, &leave, now);
+        // A drag on the content ends: the dialog takes the pointer.
+        beneath.surface.pointer(&leave, &beneath.tree, Vec::new());
         self.modal = Some(OpenModal {
             beneath,
             opener,
@@ -604,7 +569,6 @@ impl<A: App> Host<A> {
         // A menu anchored on the dialog goes with it.
         self.dismiss_menu(fx);
         self.layer = open.beneath;
-        self.sliding = None;
         if let Some(key) = open.opener {
             self.layer.interaction.focus_key(&mut self.layer.tree, key);
         }
@@ -806,7 +770,7 @@ impl<A: App> Host<A> {
                     .layer
                     .interaction
                     .pointer(&mut self.layer.tree, &ev, now);
-                let events = self.slide_pointer(&ev, events);
+                let events = self.layer.surface.pointer(&ev, &self.layer.tree, events);
                 self.focus_clicked_secret(&events);
                 self.deliver(events, before, fx);
                 let shape = self.cursor();
@@ -843,10 +807,16 @@ impl<A: App> Host<A> {
             self.secret_key(key, ev, fx);
             return;
         }
-        if self.clipboard_key(&ev, fx) || self.group_key(&ev, fx) || self.slide_key(&ev, fx) {
+        if self.clipboard_key(&ev, fx) {
             return;
         }
         let before = self.layer.tree.highlight();
+        if let Some(events) = self.layer.surface.key(&ev, &mut self.layer.tree) {
+            if !events.is_empty() {
+                self.deliver(events, before, fx);
+            }
+            return;
+        }
         let events = self.layer.interaction.key(&mut self.layer.tree, &ev);
         self.deliver(events, before, fx);
     }
@@ -892,155 +862,6 @@ impl<A: App> Host<A> {
             fx.redraw();
         }
         self.deliver(events, before, fx);
-    }
-
-    /// The pointer on a slider (`ViewCx::slides`): a left press on one
-    /// starts a drag, which asks for the level under the pointer then and at
-    /// every motion until the release, wherever the pointer goes. `events`
-    /// are the tree's for the same input; the slider's own click is taken
-    /// out of them and its level changes are added.
-    fn slide_pointer(&mut self, ev: &InputEvent, mut events: Vec<UiEvent>) -> Vec<UiEvent> {
-        let x = match *ev {
-            InputEvent::PointerPress {
-                x,
-                button: BTN_LEFT,
-                ..
-            } => {
-                let pressed = self
-                    .layer
-                    .tree
-                    .highlight()
-                    .pressed
-                    .map(|id| self.layer.tree.key_of(id));
-                self.sliding = pressed.and_then(|key| {
-                    self.layer
-                        .motions
-                        .slide(key)
-                        .map(|slide| (key, slide.level))
-                });
-                x
-            }
-            InputEvent::PointerMotion { x, .. } => x,
-            // The button that started the drag ends it.
-            InputEvent::PointerRelease {
-                button: BTN_LEFT, ..
-            }
-            | InputEvent::PointerLeave => {
-                if let Some((key, _)) = self.sliding.take() {
-                    events.retain(|event| *event != UiEvent::Click(key));
-                }
-                return events;
-            }
-            _ => return events,
-        };
-        let Some((key, last)) = self.sliding else {
-            return events;
-        };
-        let (Some(slide), Some(node)) = (
-            self.layer.motions.slide(key),
-            self.layer.tree.node_by_key(key),
-        ) else {
-            self.sliding = None;
-            return events;
-        };
-        let rect = self.layer.tree.rect(node);
-        let level = slide.level_at(x, rect.x, rect.w);
-        if level != last {
-            self.sliding = Some((key, level));
-            events.push(UiEvent::SliderChanged(key, level));
-        }
-        events
-    }
-
-    /// The keys of a focused slider (`ViewCx::slides`), with no modifier:
-    /// the arrows step its level, Page Up and Page Down move it a tenth of
-    /// its range, Home and End take it to its ends; Enter and Space are
-    /// taken and do nothing. Whether the key was taken here.
-    fn slide_key(&mut self, ev: &InputEvent, fx: &mut dyn Effects) -> bool {
-        let (InputEvent::Key {
-            keysym,
-            modifiers,
-            pressed: true,
-            ..
-        }
-        | InputEvent::KeyRepeat {
-            keysym, modifiers, ..
-        }) = ev
-        else {
-            return false;
-        };
-        if modifiers.ctrl || modifiers.shift || modifiers.alt || modifiers.logo {
-            return false;
-        }
-        let Some(focused) = self.layer.tree.highlight().focused else {
-            return false;
-        };
-        let key = self.layer.tree.key_of(focused);
-        let Some(slide) = self.layer.motions.slide(key) else {
-            return false;
-        };
-        let page = (slide.max / 10).max(1);
-        let at = slide.level.min(slide.max);
-        let level = match *keysym {
-            XKB_KEY_LEFT | XKB_KEY_DOWN => at.saturating_sub(1),
-            XKB_KEY_RIGHT | XKB_KEY_UP => at.saturating_add(1),
-            XKB_KEY_PAGE_DOWN => at.saturating_sub(page),
-            XKB_KEY_PAGE_UP => at.saturating_add(page),
-            XKB_KEY_HOME => 0,
-            XKB_KEY_END => slide.max,
-            // A slider has nothing to activate: the keys end here.
-            XKB_KEY_RETURN | XKB_KEY_KP_ENTER | XKB_KEY_SPACE => at,
-            _ => return false,
-        }
-        .min(slide.max);
-        if level != at {
-            // The next key may come before the next view: it steps from here.
-            self.layer.motions.set_slide(key, Slide { level, ..slide });
-            let was = self.layer.tree.highlight();
-            self.deliver(vec![UiEvent::SliderChanged(key, level)], was, fx);
-        }
-        true
-    }
-
-    /// Left and Right, with no modifier, on a focused node the last view put
-    /// in a group (`ViewCx::neighbours`): the focus moves to the node beside
-    /// it and the app is told that node was activated; at an end of the
-    /// group nothing moves. Whether the key was taken here.
-    fn group_key(&mut self, ev: &InputEvent, fx: &mut dyn Effects) -> bool {
-        let InputEvent::Key {
-            keysym,
-            modifiers,
-            pressed: true,
-            ..
-        } = ev
-        else {
-            return false;
-        };
-        if modifiers.ctrl || modifiers.shift || modifiers.alt || modifiers.logo {
-            return false;
-        }
-        let Some(focused) = self.layer.tree.highlight().focused else {
-            return false;
-        };
-        let Some((before, after)) = self
-            .layer
-            .motions
-            .neighbours(self.layer.tree.key_of(focused))
-        else {
-            return false;
-        };
-        let beside = match *keysym {
-            XKB_KEY_LEFT => before,
-            XKB_KEY_RIGHT => after,
-            _ => return false,
-        };
-        if let Some(key) = beside {
-            let was = self.layer.tree.highlight();
-            if self.layer.interaction.focus_key(&mut self.layer.tree, key) {
-                self.deliver(vec![UiEvent::Activate(key)], was, fx);
-            }
-        }
-        true
     }
 
     /// The key of the focused node when the app shows a password field
