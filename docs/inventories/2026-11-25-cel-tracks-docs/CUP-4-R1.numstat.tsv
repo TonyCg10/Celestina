@@ -1,0 +1,65 @@
+# CUP-4-R1 exact change inventory
+
+Base revision	0c8b4edd85134b8ca3ff5669008f71dbdb1aa2e4
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/cuprita.sh
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	cuprita/rust/Cargo.toml
+Pathspec	cuprita/rust/rust-toolchain.toml
+Pathspec	cuprita/rust/src/activation.rs
+Pathspec	cuprita/rust/src/app.rs
+Pathspec	cuprita/rust/src/args.rs
+Pathspec	cuprita/rust/src/column.rs
+Pathspec	cuprita/rust/src/copy.rs
+Pathspec	cuprita/rust/src/fake.rs
+Pathspec	cuprita/rust/src/lib.rs
+Pathspec	cuprita/rust/src/main.rs
+Pathspec	cuprita/rust/src/nav.rs
+Pathspec	cuprita/rust/src/section.rs
+Pathspec	cuprita/rust/src/tests.rs
+Pathspec	cuprita/rust/src/topbar.rs
+Pathspec	cuprita/rust/src/worker.rs
+Pathspec	docs/evidence/2026-12-11-cup-4-r1.md
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/appearance-x1.5.png
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/bluetooth-x1.png
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/rail-x1-beside-preview.png
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/rail-x1.5.png
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/wide-x1-beside-preview.png
+Pathspec	docs/evidence/2026-12-11-cup-4-r1/wide-x1.5.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/activation_contract.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	6a723fdfe4c965005d3548a283d6dbbcd54f57391086c37a0867e2ae955a9234	celestina/scripts/smoke.sh
+131	0	144b683e8519248aad2de5d453cae75340db644d0d054acf424768a596c11f57	celestina/scripts/smoke/cuprita.sh
+2	1	432d95ab54651fcb1f12313c50a13dcb117e882054b37dfaaf72eb1a84e411b0	celestina/tests/nest_run.rs
+2317	0	6cd17e5d7b7378aac015035e6aad0c96e815e798ead77b22f8d774447a0e38d0	cuprita/rust/Cargo.lock
+66	0	f14f670349dae95c358cfe753fca0bc4f232547b8a2ca8f27e1adfeced30db81	cuprita/rust/Cargo.toml
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	cuprita/rust/rust-toolchain.toml
+61	0	1007c9305d59a0e83854be12e6740e28e689902436cb03c1a541b9f73a31a3a0	cuprita/rust/src/activation.rs
+191	0	91b9eebe9759ac0ba369cee921fcd830ec369242a6bbae164eebaedf9f07f925	cuprita/rust/src/app.rs
+53	0	263d99c99206aa025417cd305654755e48fb0e6c08f1c6b26523de37589ea638	cuprita/rust/src/args.rs
+36	0	08bc3090829166a2731b16ca3e4c5c88fb17a39769d71570f3225a5b623b7330	cuprita/rust/src/column.rs
+19	0	f8040656cd56c1a678d55b50add50cc6491ce84dcf9a028b388448c045974dec	cuprita/rust/src/copy.rs
+34	0	075eaa8266ccffbd0d43e4cf89a808d7b8ca71da01b4657c8373024f7fd5af7c	cuprita/rust/src/fake.rs
+22	0	6929790c0ad69da037425d4afde92837768509fe92514ccbc708882e85bbb5b3	cuprita/rust/src/lib.rs
+69	0	2ed975af3cb14e7475adcc318505d739819780d23643b227bb88ad053e92b985	cuprita/rust/src/main.rs
+115	0	cb2f9b5774e99abe91040ae9e1ade02de08efcc23b177d95438c32fd52281365	cuprita/rust/src/nav.rs
+139	0	ae9a792b0b016113109f9cea4ea532b19501c3c7d6007f73e51209c0baaefaff	cuprita/rust/src/section.rs
+229	0	9f9f2eee8c17030b0b1661147b7f9e95f061cada1eb366d41938ba019c937c36	cuprita/rust/src/tests.rs
+75	0	e60af7f38621820dd67ead1d4e6b39b3c54db9cfed103366d6f057afdb7da57c	cuprita/rust/src/topbar.rs
+83	0	63a029b782d8fb3cbecb1fdfe596ee5e933d937f1b8963e00d51872d94d9e695	cuprita/rust/src/worker.rs
+96	0	399d0284c0d30765b776ab562acc1d2adbcd0b939ba289e438a617ef2fe93055	docs/evidence/2026-12-11-cup-4-r1.md
+-	-	beb7d1647d3029d4e5b0a5ac85fdeb39873957241f3380317009ee9ca9110279	docs/evidence/2026-12-11-cup-4-r1/appearance-x1.5.png
+-	-	ce64acbee4c92269c99170d0d99c390d6cd0a5a8eaa9b732308141a0292e94c0	docs/evidence/2026-12-11-cup-4-r1/bluetooth-x1.png
+-	-	18a75dfa08420d952a8edce9e4c99c467f0247f48532b0cadd707e93d7e325eb	docs/evidence/2026-12-11-cup-4-r1/rail-x1-beside-preview.png
+-	-	bb2d2467d166311de60c5f84392fb6a32a52801fdc20dd3c7a6e5b1a955aef1c	docs/evidence/2026-12-11-cup-4-r1/rail-x1.5.png
+-	-	0a6651950139eb6870bd4ca073ece0d5d69c962be6df61d7ba9c986b799749bb	docs/evidence/2026-12-11-cup-4-r1/wide-x1-beside-preview.png
+-	-	7720b60723e76a69f5072bfb647ff604e6f5584d4b004a8f477eb9a0571de375	docs/evidence/2026-12-11-cup-4-r1/wide-x1.5.png
+65	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R1.numstat.tsv
+1	0	63577484b345c6a70f0fea1ecc9e384cf89e56ec0fe8dd392f8bb828d44dd127	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	0	5e1693bc5c8d6163aae6d1150fd6b8e574be36d60c91de8acd16a69afb4a8888	scripts/activation_contract.py

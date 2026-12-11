@@ -48,6 +48,10 @@ ALLOWED_CLAIMS = {
 
 # (file, literal) -> why that file may spell a suite bus name.
 ALLOWED_LITERALS = {
+    ("cuprita/rust/src/activation.rs", "org.celestina.CupritaRust"):
+        "the Rust build's own name while it is validated beside the Qt build, "
+        "which owns `CUPRITA`; the switch unit replaces it with the shared "
+        "constant and deletes this entry",
     ("siderita/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, which magnetitad owns",
     ("siderita/src/devices.rs", "org.celestina.Devices1"):

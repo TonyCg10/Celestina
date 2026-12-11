@@ -1,0 +1,66 @@
+# Cuprita in Rust, beside the Qt build (plan CUP-4, unit R1). This package is
+# its own workspace root with its own lockfile: the Qt package one level up
+# has no `[workspace]`, so the two never share a graph. At the switch unit
+# these files move to the project root.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "cuprita-rust"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Cuprita, the suite's settings and personalization window, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise
+# and the sections of the later units extend; the binary only reads its
+# arguments and runs.
+[lib]
+name = "cuprita_rust"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cuprita-rust"
+path = "src/main.rs"
+
+[dependencies]
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, menu, modal and notice.
+celestina-app = { path = "../../celestina/crates/celestina-app" }
+# Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
+# cuprita-core = { path = "../../celestina-rs/crates/cuprita-core" }
+# The suite's appearance file: its one owner.
+# celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
+# The single-instance hand-off (`activation`).
+celestina-core = { path = "../../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
