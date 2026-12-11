@@ -173,3 +173,18 @@ the lockfile and the architecture guards); where the shared decoding lives; the 
 - A half-typed Wi-Fi password is wiped when the keyboard leaves the window, as the base's secret field does.
 - The first version has no disabled-state text field except where the preview draws one.
 - The activation token is a follow-up, not part of this work.
+
+## 8. The base's open items (the author, 2026-12-11)
+
+The author accepted a recommendation for each of the seven items A1 left open, and for one more:
+
+- The role for `compositor_glass_fallback` is closed: A2 added it.
+- Cuprita registers only shortcuts with Ctrl or Alt, because a shortcut fires before a focused text field sees the key.
+- The appearance file is read with `load_stored`, so a malformed file reads as the defaults. A save then replaces it with the defaults plus the changed value; the evidence of R5 records that risk.
+- Copy, cut and paste match Latin keysyms only. The Wi-Fi dialog is tested with a real input method (R4).
+- The scroll bar keeps its thin resting width in the first version; the author looks at it in R1.
+- A wheel glide that starts two frames late is not fixed unless the author notices it.
+- Cuprita's opening window size is a constant beside its code, listed as a token candidate.
+- R2 checks with the keyboard that a focus ring at the viewport's edge is not clipped.
+
+Point 2 of section 7 is stale: A3 gave `text_field` its disabled state. The plan's units and steps for these decisions are in the plan's section "Decisions on the base's open items".

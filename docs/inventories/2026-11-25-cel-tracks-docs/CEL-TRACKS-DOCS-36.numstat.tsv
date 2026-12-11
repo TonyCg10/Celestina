@@ -1,0 +1,17 @@
+# CEL-TRACKS-DOCS-36 exact change inventory
+
+Base revision	86d2af56c339f9e641ecb8f2ebb1a004f22cfebf
+Pathspec	docs/evidence/2026-12-11-cel-tracks-docs-36.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-36.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-11-cuprita-rust-plan.md
+Pathspec	docs/superpowers/specs/2026-12-11-cuprita-rust-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+47	0	4b096936acc0f5bac77f04edc9a0c114cec017e04ff47f2ccee222a1dc9bd691	docs/evidence/2026-12-11-cel-tracks-docs-36.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-36.numstat.tsv
+1	0	b69e4903b73c4e608f64258bd2afad546902519aff251d1a35bbba382f5e180f	docs/plans/active/2026-11-25-cel-tracks-docs.md
+24	1	8fad4563fc8e80dd0ea1bf67c81e6cc5a5bffd207d9a571072bf540321a50d5e	docs/superpowers/plans/2026-12-11-cuprita-rust-plan.md
+15	0	6d216b1f33a3e57e4ea515c8f4c280bbdf4277eabde07541431a606463efa5f8	docs/superpowers/specs/2026-12-11-cuprita-rust-design.md

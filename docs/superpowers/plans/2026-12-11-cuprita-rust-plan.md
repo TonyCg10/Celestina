@@ -34,6 +34,24 @@
 
 ---
 
+## Decisions on the base's open items
+
+The base's first unit (A1) left seven items for the author. On 2026-12-11 he accepted the recommendation for each. They bind these units; code and values do not change in this plan.
+
+| Item | Decision | Unit |
+|---|---|---|
+| 1. A role for `compositor_glass_fallback` | Closed: A2 added the role and the window's no-blur backdrop uses it | none |
+| 2. A shortcut fires before a focused text field sees the key | Cuprita registers only shortcuts with Ctrl or Alt; no bare letter, Delete or Return | R1 |
+| 3. A malformed `appearance.toml` applies the defaults | Cuprita keeps `load_stored`; a load that can fail is a later change to `celestina-settings`. The risk is a `save` that replaces a hand-damaged file with defaults plus the one changed value | R5 |
+| 4. Copy, cut and paste match Latin keysyms only; no input-method check | Accepted for a Spanish-only suite. The input method gets a test with the real one | R4 |
+| 5. The scroll bar has only its thin resting width | Accepted for the first version; the author looks at it in R1 and says if he wants the wider hover state | R1 |
+| 6. A wheel glide starts two frames late | Not fixed; fixed in `celestina-app` only if the author notices it | none |
+| 7. No window-size token (the gallery opens at 880 by 640) | Cuprita's opening size is a constant beside its code, listed as a token candidate | R1 |
+
+One more item of A1's list, a focus ring at the viewport's edge that the scroll area may clip, is checked with the keyboard in R2.
+
+---
+
 ## Unit overview and order
 
 | Unit | Delivers | Project / row kind | Waits for |
@@ -143,6 +161,7 @@ The session models are the author's to confirm before launch; changing a running
 - [ ] **Step 4: Smoke phase** `cuprita` in `celestina/scripts/smoke/cuprita.sh`, modelled on `appwindow.sh`: starts `cuprita-rust` with `CUPRITA_FAKE=1` in the nest the way the shell would (found on `PATH` by the name given), checks the window is listed, Ctrl+2 moves the section (observed through the process exit code or a `--metrics` hook, as `appwindow.sh` does), exits 0 after `--exit-after N`. A second launch while it runs raises it and exits 0 (single instance).
 - [ ] **Step 5:** nested-niri screenshots at scales 1 and 1.5 (wide, rail, with the backdrop and `hairlineWindow`) beside the preview's frames. Run the package's `fmt`, `clippy -D warnings`, `test`; `session-checks.py celestina` if any shell-workspace file changed; smoke `--only cuprita`.
 - [ ] **Step 6:** `/simplify`, review, evidence (what is not seen: real session), commit `cuprita-maintenance: Add the Rust window of Cuprita with navigation and hand-off`; hand the author the landing command (critical tier).
+- [ ] **Step 7: Decisions on the base's open items** (see the section above). Register only shortcuts that use Ctrl or Alt. Keep the opening window size as one named constant in `main.rs` or `app.rs`, with a comment that it is a token candidate. Put a screenshot of a long list showing the scroll bar at its resting width in the evidence and ask the author whether he wants the hover state.
 
 ---
 
@@ -157,6 +176,7 @@ The session models are the author's to confirm before launch; changing a running
 - [ ] **Step 1: Failing tests** against the fake backend: `loads_two_endpoints_and_two_streams`, `slider_change_sets_the_volume_through_the_worker`, `volume_is_capped_as_the_domain_caps_it`, `mute_toggle_flips_the_stream`, `backend_error_shows_the_error_card_and_a_retry_recovers`, `selecting_a_default_sink_calls_the_backend_once`. Keyboard: `left_right_move_the_slider_by_1_percent_and_shift_by_5`.
 - [ ] **Step 2: Implement** state, view (built only from base controls; the 100 % mark and glyphs come from the preview), worker (one thread; coalesce slider bursts so a drag sends the last value only).
 - [ ] **Step 3:** screenshots (fake mode) beside the preview; checks; `/simplify`; review; evidence; commit `cuprita-maintenance: Add the Audio section of the Rust Cuprita`.
+- [ ] **Step 4: Decision on the base's open items.** Tab through the streams list with the keyboard at the end of the viewport; the focus ring of a row at the edge may be clipped by the scroll area. Record what you see in the evidence, with a screenshot at scale 1 and 1.5. If it is clipped, report it to the author and do not change the toolkit in this unit.
 
 ---
 
@@ -185,6 +205,7 @@ The session models are the author's to confirm before launch; changing a running
 - [ ] **Step 1: Failing tests:** `joining_an_open_network_needs_no_dialog`, `joining_a_secured_network_opens_the_password_dialog`, `connect_is_disabled_until_8_to_63_characters`, `enter_on_a_valid_secret_joins_and_closes_the_dialog`, `the_secret_is_wiped_when_the_keyboard_leaves_the_window`, `the_secret_never_appears_in_a_message_a_log_or_a_debug_print` (assert `Debug` of every message type with a secret redacts it), `a_wrong_password_shows_the_error_in_the_card_and_a_notice`, `forget_removes_the_saved_network`, `vpn_row_has_its_own_switch`, `scan_results_update_in_place_without_losing_the_focused_row`.
 - [ ] **Step 2: Implement.** The secret is zeroed after the join call returns or on cancel; the worker receives it by value and never stores it.
 - [ ] **Step 3:** screenshots (fake mode) of list, dialog (valid and too-short) beside the preview; checks; `/simplify`; review (cap 3, secret handling); evidence; commit `cuprita-maintenance: Add the Red section and Wi-Fi dialog of the Rust Cuprita`.
+- [ ] **Step 4: Decision on the base's open items.** Copy, cut and paste work for Latin keys only; accept that and say so in the evidence. Type and paste into the password field with a real input method in a nested niri if one can run there; if not, list it as unseen for the author's validation row.
 
 ---
 
@@ -200,6 +221,7 @@ The session models are the author's to confirm before launch; changing a running
 - [ ] **Step 2: Failing tests:** `a_text_size_change_saves_appearance_toml_as_stored` (a forced reduced motion is never saved), `the_switch_is_disabled_when_the_environment_forces_motion`, `the_tint_choice_saves_wallpaper_tint`, `a_valid_folder_lists_thumbnails_loading_then_ready`, `an_empty_folder_shows_the_empty_state`, `an_unreadable_image_shows_the_failed_state_and_does_not_stop_the_rest`, `choosing_an_image_for_an_output_stages_only_that_output`, `the_fit_choice_stages_mode`, `a_relative_or_oversized_folder_is_refused_with_a_notice`, `fake_mode_never_writes_a_file`.
 - [ ] **Step 3: Implement.** Writes go through the workers; decoding runs on a worker with a bound on concurrent decodes; thumbnails already shown are kept on re-render.
 - [ ] **Step 4:** screenshots (fake mode) beside the preview's Apariencia frames, including the three states; checks; `/simplify`; review; evidence; commit `cuprita-maintenance: Add the Apariencia section of the Rust Cuprita`.
+- [ ] **Step 5: Decision on the base's open items.** Read the appearance with `load_stored`, which answers the defaults for a malformed file. Write the risk in the evidence: a save then replaces the damaged file with the defaults and the one changed value. Add a test, `a_malformed_file_is_read_as_defaults_and_saved_as_a_valid_file`.
 
 ---
 
@@ -227,4 +249,5 @@ Delete the Qt sources, `build.rs`, CXX-Qt dependencies, `qml/`, QML tests and th
 
 - Coverage: design §5.1 → R1; §5.2 sections → R2–R5; §5.3.1 → SET; §5.3.2 → IMG; §5.3.3 hand-off → R1 (name constant, token follow-up recorded in design); §5.3.4 outputs → R5 Step 1; §5.4 table → overview; §5.5 → V; layout guards → R1 Step 1; the author's block-all rule → V and S.
 - Open for the sessions, not guessed here: the exact nav order and icon names (read from the preview artefact, which lives outside the repository), the image part in `celestina-ui` (IMG), the outputs reader (R5), the `flock` API on the pinned toolchain (SET).
-- Follow-ups kept out of this plan: activation token from the launcher, a file picker (`DIALOG` unit), AT-SPI (`A11Y`), the menu shadow unit, tokens for the constants each unit lists.
+- The base's seven open items and their decisions are in "Decisions on the base's open items"; each unit it binds has a step for it.
+- Follow-ups kept out of this plan: activation token from the launcher, a file picker (`DIALOG` unit), AT-SPI (`A11Y`), the menu shadow unit, tokens for the constants each unit lists (R1's opening window size included), a `celestina-settings` load that can fail, the hover width of the scroll bar and the late start of a wheel glide, both only if the author asks.
