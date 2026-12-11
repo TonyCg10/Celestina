@@ -19,6 +19,8 @@
 - **Author validation:** `VAL-C`, `VAL-D`, `VAL-E` and `VAL-F` pending: the
   live network, Bluetooth, audio and appearance checks in [VALIDATION.md](VALIDATION.md)
 
+- **Planned:** Cuprita in Rust, designed and planned on 2026-12-11 and not started; the Qt build stays installed until the author validates the Rust one: [plan](../docs/superpowers/plans/2026-12-11-cuprita-rust-plan.md)
+
 ## Current checkout truth
 
 - Suite conventions ([ADR 0012](../docs/decisions/0012-suite-conventions.md),

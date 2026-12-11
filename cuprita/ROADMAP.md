@@ -4,6 +4,7 @@
 - **Active implementation checkpoint:** CUP-3
 - **Related author validation:** `VAL-C`, `VAL-D` and `VAL-E` in
   [VALIDATION.md](VALIDATION.md) (do not block)
+- **Planned rewrite:** Cuprita in Rust, approved 2026-12-11 and not started; the Qt build stays installed: [plan](../docs/superpowers/plans/2026-12-11-cuprita-rust-plan.md)
 
 ## Hypothesis and tangible outcome
 
