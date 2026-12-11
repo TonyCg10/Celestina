@@ -23,7 +23,7 @@ use crate::marquee::by_alpha;
 use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
 use crate::text::{TextRun, TextSystem};
-use crate::theme::Theme;
+use crate::theme::{Role, Theme};
 use crate::tilt::{tilt_strips, Tilt};
 
 /// The longest side of an uploaded pixmap, in px.
@@ -295,6 +295,12 @@ impl IconThemes {
 pub struct Painter {
     backend: Backend,
     theme: Theme,
+    /// The wallpaper tone of each output, by name; empty while tinting is
+    /// off.
+    tones: Vec<(String, [u8; 3])>,
+    /// The tone of the surface being painted ([`Painter::use_output`]).
+    /// Trees and layout never see it; only paint-time colour lookups do.
+    tone: Option<[u8; 3]>,
     text: TextSystem,
     atlas: Atlas<GlyphKey, GlyphMeta>,
     atlas_page: ImageHandle,
@@ -371,6 +377,8 @@ impl Painter {
         Ok(Painter {
             backend,
             theme,
+            tones: Vec::new(),
+            tone: None,
             text: fonts,
             atlas: Atlas::new(),
             atlas_page,
@@ -448,6 +456,31 @@ impl Painter {
 
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
+    }
+
+    /// Replaces the outputs' wallpaper tones, by output name; empty paints
+    /// every surface untinted. Returns whether they changed. The surface
+    /// being painted picks its own with [`Painter::use_output`].
+    pub fn set_tones(&mut self, tones: Vec<(String, [u8; 3])>) -> bool {
+        let changed = self.tones != tones;
+        self.tones = tones;
+        changed
+    }
+
+    /// Tints the next paints with the tone of `output` (none for an output
+    /// without one). Every surface's frame calls it before painting.
+    pub fn use_output(&mut self, output: &str) {
+        self.tone = self
+            .tones
+            .iter()
+            .find(|(name, _)| name == output)
+            .map(|&(_, tone)| tone);
+    }
+
+    /// The paint-time colour of `role` under the current tone
+    /// ([`Theme::tinted`]). Resolve roles here, not through `theme()`.
+    pub fn color(&self, role: Role) -> Color {
+        self.theme.tinted(role, self.tone)
     }
 
     pub fn text(&mut self) -> &mut TextSystem {

@@ -854,10 +854,10 @@ impl Shelves {
         if !picture.is_empty() {
             let theme = painter.theme();
             let ink = Ink {
-                fill: theme.color(Role::ControlFill),
-                notch: theme.color(Role::ControlHover),
-                notch_near: theme.color(Role::PiecePressed),
-                text: theme.color(Role::TextHi),
+                fill: painter.color(Role::ControlFill),
+                notch: painter.color(Role::ControlHover),
+                notch_near: painter.color(Role::PiecePressed),
+                text: painter.color(Role::TextHi),
                 body: theme.type_scale.body,
                 radius: theme.radius_sm,
                 dpr,

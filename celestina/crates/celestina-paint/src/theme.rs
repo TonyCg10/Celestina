@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_tokens::{
-    control, motion, opacity, radius, shadow, spacing, type_scale, Rgba, Scheme,
+    control, motion, opacity, radius, shadow, spacing, tint, type_scale, Rgba, Scheme,
 };
 
 use crate::color::Color;
@@ -486,6 +486,27 @@ impl Theme {
         }
     }
 
+    /// The colour of `role` over a surface whose wallpaper tone is `tone`.
+    ///
+    /// With no tone this is [`Theme::color`]. With one, the five hover and
+    /// pressed fills (`PieceHover`, `PiecePressed`, `ControlHover`, `RowHover`,
+    /// `RowPressed`) become the tone at the token alpha; every other role is
+    /// unchanged. Trees and layout never see the tone, only paint does.
+    pub fn tinted(&self, role: Role, tone: Option<[u8; 3]>) -> Color {
+        let Some([r, g, b]) = tone else {
+            return self.color(role);
+        };
+        let alpha = match role {
+            Role::PieceHover => tint::PIECE_HOVER,
+            Role::PiecePressed => tint::PIECE_PRESSED,
+            Role::ControlHover => tint::CONTROL_HOVER,
+            Role::RowHover => tint::ROW_HOVER,
+            Role::RowPressed => tint::ROW_PRESSED,
+            _ => return self.color(role),
+        };
+        Color(r, g, b, alpha)
+    }
+
     /// This theme at host text scale `text_scale` (DESIGN.md §5.4): every
     /// type role is `round(base × text_scale)` and nothing else changes. A
     /// factor that is not a finite positive number keeps the base ladder.
@@ -510,6 +531,54 @@ mod tests {
         match Color::hex(s) {
             Ok(c) => c,
             Err(err) => panic!("{s}: {err}"),
+        }
+    }
+
+    const TONE: [u8; 3] = [161, 176, 206];
+
+    #[test]
+    fn tinted_without_a_tone_is_the_plain_colour() {
+        let t = Theme::dark();
+        for role in Role::ALL {
+            assert_eq!(t.tinted(role, None), t.color(role), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn tinted_hover_and_pressed_roles_take_the_tone_at_their_alpha() {
+        let t = Theme::dark();
+        let [r, g, b] = TONE;
+        for (role, alpha) in [
+            (Role::PieceHover, tint::PIECE_HOVER),
+            (Role::PiecePressed, tint::PIECE_PRESSED),
+            (Role::ControlHover, tint::CONTROL_HOVER),
+            (Role::RowHover, tint::ROW_HOVER),
+            (Role::RowPressed, tint::ROW_PRESSED),
+        ] {
+            assert_eq!(
+                t.tinted(role, Some(TONE)),
+                Color(r, g, b, alpha),
+                "{role:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tinted_leaves_every_other_role_alone() {
+        // Every role but the five: ControlPressed, ControlFill, Accent,
+        // AccentSoft, GlassTint and the text roles among them.
+        let t = Theme::dark();
+        let tinted = [
+            Role::PieceHover,
+            Role::PiecePressed,
+            Role::ControlHover,
+            Role::RowHover,
+            Role::RowPressed,
+        ];
+        for role in Role::ALL {
+            if !tinted.contains(&role) {
+                assert_eq!(t.tinted(role, Some(TONE)), t.color(role), "{role:?}");
+            }
         }
     }
 

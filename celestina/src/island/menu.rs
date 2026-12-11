@@ -373,6 +373,7 @@ impl PopupShell for Menu {
             cx.ctl.request_redraw();
             return;
         };
+        painter.use_output(cx.output);
         let now = cx.now;
         // Cloned only when the painter's theme changed.
         self.core.set_theme(painter.theme(), now);

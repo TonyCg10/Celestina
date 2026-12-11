@@ -266,6 +266,16 @@ impl Wallpapers {
         self.farewell(&mut |command| provider.request(command).is_ok());
     }
 
+    /// The wallpaper tone of every output that shows a picture, by output
+    /// name, in output order.
+    #[must_use]
+    pub fn tones(&self) -> Vec<(String, [u8; 3])> {
+        self.outputs
+            .iter()
+            .filter_map(|o| o.tone.map(|tone| (o.name.clone(), tone)))
+            .collect()
+    }
+
     /// Whether `surface` is a wallpaper surface.
     #[must_use]
     pub fn owns(&self, surface: SurfaceId) -> bool {
@@ -1068,11 +1078,7 @@ impl Wallpapers {
     /// the worker took; a refusal is tried again by the next decision, of
     /// which the worker's `Ready` is one.
     fn publish(&mut self, host: &mut impl Host) {
-        let tones: BTreeMap<String, [u8; 3]> = self
-            .outputs
-            .iter()
-            .filter_map(|o| o.tone.map(|tone| (o.name.clone(), tone)))
-            .collect();
+        let tones: BTreeMap<String, [u8; 3]> = self.tones().into_iter().collect();
         if self.published.as_ref() == Some(&tones) {
             return;
         }
@@ -1591,6 +1597,27 @@ mod tests {
             &mut host,
         );
         assert_eq!(last_palette(&host), Some(&Palette::default()));
+    }
+
+    #[test]
+    fn the_tones_are_the_shown_pictures_by_connector_name() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        let both = vec![("DP-1".to_owned(), [1; 3]), ("HDMI-A-1".to_owned(), [2; 3])];
+        assert_eq!(w.tones(), both);
+        // A fallback drops the tone of that output only.
+        w.resolve(0, &settings, &mut host);
+        let generation = w.generation;
+        w.event(
+            WallpaperEvent::Fallback {
+                output: "DP-1".into(),
+                generation,
+            },
+            &settings,
+            &mut host,
+        );
+        assert_eq!(w.tones(), vec![("HDMI-A-1".to_owned(), [2; 3])]);
     }
 
     #[test]

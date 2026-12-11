@@ -1136,7 +1136,7 @@ impl MenuPane {
         }
         paint_level(painter, self.top_mut(), x, offset, now);
         if let Some(thumb) = self.thumb_rect(now) {
-            let color = painter.theme().color(Role::ControlHover);
+            let color = painter.color(Role::ControlHover);
             painter.fill_rounded(thumb, THUMB_RADIUS, color);
         }
         painter.pop_clip();

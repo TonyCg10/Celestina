@@ -236,7 +236,7 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
         w: x1 - x0 + m.track,
         h: m.track,
     };
-    painter.fill_rounded(track, half, theme.color(track_role));
+    painter.fill_rounded(track, half, painter.color(track_role));
     let hx = m.x_of(rect, slider.value);
     let fill_role = if slider.muted {
         Role::TextLo
@@ -247,7 +247,7 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
         w: hx - x0 + half,
         ..track
     };
-    painter.fill_rounded(fill, half, theme.color(fill_role));
+    painter.fill_rounded(fill, half, painter.color(fill_role));
     let d = if pressed {
         m.handle * theme.press_scale
     } else {
@@ -259,7 +259,7 @@ pub(crate) fn paint(painter: &mut Painter, theme: &Theme, m: &SliderMetrics, p: 
         w: d,
         h: d,
     };
-    painter.fill_rounded(handle, d / 2.0, theme.color(Role::TextHi));
+    painter.fill_rounded(handle, d / 2.0, painter.color(Role::TextHi));
     painter.pop_state();
 }
 

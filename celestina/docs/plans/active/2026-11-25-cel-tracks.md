@@ -197,6 +197,7 @@ row closes on its own landing with its inventory and evidence.
 | CEL-I-057 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-057.numstat.tsv) | 15 files, +1523/-128 | Add the window role to the Wayland runtime: `RuntimeCtl::create_window` opens an `xdg_toplevel` with a title, an application id and size limits, the shell gets `CloseRequested` and `WindowState`, and the layer shell becomes an optional global; the shell, the greeter and the lock profile keep their behaviour (unit W1 of [the app-base plan](../../../../docs/superpowers/plans/2026-12-06-app-base-plan.md), [ADR 0015](../../../../docs/decisions/0015-app-windows-on-the-shell-toolkit.md)) | [evidence](../../evidence/2026-12-05-cel-i-057-window-role.md) | none |
 | CEL-I-058 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-058.numstat.tsv) | 14 files, +1022/-92 | Add popups on windows, window activation and clipboard write to the Wayland runtime: a popup may be parented on a window, `SurfaceCtl::request_activation` asks the compositor for focus through `xdg-activation`, and `SurfaceCtl::set_clipboard_text` offers bounded text served off the loop; the shell, the greeter and the lock profile keep their behaviour (unit W2 of [the app-base plan](../../../../docs/superpowers/plans/2026-12-06-app-base-plan.md); needs `CEL-I-057`) | [evidence](../../evidence/2026-12-09-cel-i-058-popups-activation-clipboard.md) | none |
 | CEL-I-059 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-I-059.numstat.tsv) | 4 files, +85/-10 | Fix the flaky `the_runner_never_runs_anything_but_the_two_programs`: a child another test thread forked while a stub was still open for writing kept that file until its `exec`, so starting the `nice` stub failed with `ETXTBSY` and the run came back with no exit; stubs are now written under a lock that every run holds while it starts its child | [evidence](../../evidence/2026-12-10-cel-i-059-updates-runner-flake.md) | none |
+| CEL-D-045 | `celestina:` | done | [inventory](../../inventories/2026-11-25-cel-tracks/CEL-D-045.numstat.tsv) | 19 files, +432/-57 | Tint the shell's neutral state fills with the wallpaper tone of each surface's output: a bar piece under the pointer or held, a row under the pointer or pressed, and a control under the pointer take the tone at the `[tint]` alphas; the accent, a pressed control and the text are unchanged; `wallpaper_tint = false`, an output without a tone or no wallpaper keep the white washes; stacked on `IDN-8` and landed after it; this is the plan's `IDN-6` (plan `docs/superpowers/plans/2026-12-06-suite-identity.md` approved 2026-12-06; tint board approved by the author on 2026-12-10) | [evidence](../../evidence/2026-12-10-cel-d-045-wallpaper-tint.md) | None |
 
 ## Backlog
 
@@ -205,8 +206,8 @@ ledger.
 
 - **Design (`CEL-D`):**
   - Tint the hover and press fills of the bar's pieces with the wallpaper's
-    colours: the author's idea of 2026-11-25, to be a `CEL-D` entry after the
-    capsule sheets (`CEL-D-002` to `CEL-D-005`).
+    colours: the author's idea of 2026-11-25, now built as `CEL-D-045` (one
+    tone per output, for pieces, rows and controls).
 - **Improvements (`CEL-I`):**
   - `CEL-I-001`: the lock and polkit default flip, landed as
     `CEL-2-M-LOCK-POLKIT` (1.15.0) in the

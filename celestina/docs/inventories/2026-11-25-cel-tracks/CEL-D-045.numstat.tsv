@@ -1,0 +1,45 @@
+# CEL-D-045 exact change inventory
+
+Base revision	e22e8928249cc9cc3b052fa4ec4f7530754a153e
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/ambient.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/slider.rs
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-045-grey-wallpaper.png
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-045-wallpaper-tint.md
+Pathspec	celestina/docs/evidence/2026-12-10-cel-d-045-white-wallpaper.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-045.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	celestina/src/wallpaper/surface.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	c7ac80e9861b7b3ef348fcb386432998ac9870f8afa50e067094bfac84b7040e	celestina/Cargo.lock
+1	1	9c54571247d908da6ff6045a50e67f4edd27a4cd2f48d37c7512bcb710f2095e	celestina/Cargo.toml
+34	1	fe884e7f4305a141a68ed5e41dc54a6ad5fb2d5adaa159210f9aac0ec3d92285	celestina/crates/celestina-paint/src/painter.rs
+70	1	0185aaed7be3d31a5815be5075022d10d5cc2a8d7da97aed5c0359c4a621f499	celestina/crates/celestina-paint/src/theme.rs
+3	4	5989b20604e16cf3ff6ec62d01b6a305dd32b3bddf98bfbb526d5d442858dd83	celestina/crates/celestina-ui/src/ambient.rs
+75	31	79e369214f4993473f1b677d6969d9802f722abcbf9498b371909f40c9957198	celestina/crates/celestina-ui/src/paint.rs
+3	3	0dda9f104a3034d45573e8ee25b446b66ca3962e2918069f5c53bda6a3763486	celestina/crates/celestina-ui/src/slider.rs
+-	-	e5d8359f7ec68596f87b449d2d4204cbe7a565eec03f16754cce55a7726fb090	celestina/docs/evidence/2026-12-10-cel-d-045-grey-wallpaper.png
+110	0	8a025c80a3772799b7ec34d67e73a55627cef9545f751c62d573af80218b314f	celestina/docs/evidence/2026-12-10-cel-d-045-wallpaper-tint.md
+-	-	fbe8e3f9ceed8b117cc2c3adc741625d3cb292ee2b6f6e786c78b3058f1af5b0	celestina/docs/evidence/2026-12-10-cel-d-045-white-wallpaper.png
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-D-045.numstat.tsv
+3	2	9f9ba131b2bad9ab309ef19171fb6003a1b8e1a2a312e1c76e8da1b8db217e02	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+47	2	4f2af9f13f79cdd11f6ab0a79b2843723b8455f03c2303d6842c54b600da0875	celestina/src/app.rs
+1	0	c35f1fbb72399a2999c0327f4980fa468fc2d8ec72eeb50f7df701ad51d3c32d	celestina/src/island/menu.rs
+1	1	ccfc00df8773a3890fad993f49316fe20e091485be49f7b74f1c6c5a0c5ea57b	celestina/src/sheet/mod.rs
+4	4	72006966f2d777ba605d17407565c749c589d2856abe1920240631f9fd874bb5	celestina/src/shelf/mod.rs
+1	1	099eadc1534a55cf2271c0e8f4de5f723ccfa16f15c443d4b85e36d9cd17ab82	celestina/src/tray/pane.rs
+32	5	8ece6f47c20af045b78c5f6279b39a7aaa5935124b70cabf8e4c961d211e5efe	celestina/src/wallpaper/surface.rs
+1	0	43448b5559690497c8457028717912c2a0a64f81eaae5f337f17495fbee3929e	docs/version-history.tsv

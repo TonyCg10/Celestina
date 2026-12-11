@@ -2607,6 +2607,37 @@ impl App {
         }
     }
 
+    /// The outputs' wallpaper tones the fills take: none while
+    /// `wallpaper_tint` is off.
+    fn tones(&self) -> Vec<(String, [u8; 3])> {
+        if self.appearance.wallpaper_tint {
+            self.wallpapers.tones()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Hands the painter the outputs' wallpaper tones (none while
+    /// `wallpaper_tint` is off) and, when they changed, redraws what paints
+    /// tinted fills: Islands, shelves and keymaps. Popups and the rest show
+    /// the change on their next frame.
+    fn sync_tones(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        let tones = self.tones();
+        let changed = match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+            Some(Ok(mut painter)) => painter.set_tones(tones),
+            Some(Err(_)) => {
+                tracing::warn!("the painter is in use; the tones wait for the next change");
+                false
+            }
+            None => false,
+        };
+        if changed {
+            self.redraw_all(ctl);
+            self.shelves_follow(ctl);
+            Self::redraw_surfaces(ctl, &self.keymaps.surfaces());
+        }
+    }
+
     fn redraw_all(&self, ctl: &mut RuntimeCtl<'_>) {
         for slot in self.islands.iter() {
             if let Some(mut surface) = ctl.surface(slot.surface) {
@@ -5089,6 +5120,7 @@ impl Shell for App {
                 self.sync_banners(ctl);
             }
         }
+        self.sync_tones(ctl);
     }
 
     fn frame(&mut self, cx: &mut FrameCx<'_>) {
@@ -5099,7 +5131,9 @@ impl Shell for App {
                 return;
             };
             match Painter::new(cx.proc_address, self.theme(), fonts) {
-                Ok(painter) => {
+                Ok(mut painter) => {
+                    // Tones published before the painter existed.
+                    painter.set_tones(self.tones());
                     self.painter = Some(Rc::new(RefCell::new(painter)));
                     // Media published before the painter existed.
                     self.media_sync();
@@ -5114,6 +5148,11 @@ impl Shell for App {
                     return;
                 }
             }
+        }
+        // The surface's wallpaper tone, before anything paints: the tinted
+        // fills follow the surface's output.
+        if let Some(Ok(mut painter)) = self.painter.as_ref().map(|p| p.try_borrow_mut()) {
+            painter.use_output(cx.output);
         }
         self.expire_pending_menu(cx.now);
         let (mut prompt_surface, mut settle) = (false, false);
@@ -5546,6 +5585,7 @@ impl Shell for App {
                     Some(Err(_)) => tracing::warn!("the painter is in use; the theme waits"),
                     None => {}
                 }
+                self.sync_tones(ctl);
                 self.redraw_all(ctl);
                 // A new theme or text size draws every shelf that shows
                 // something.
@@ -5555,6 +5595,7 @@ impl Shell for App {
             Message::NiriRequestRefused(request) => self.refused(request),
             Message::Command(verb) => {
                 self.command(verb, ctl);
+                self.sync_tones(ctl);
                 self.mark_read_if_viewed();
                 // A verb that opened or closed a page: the notices follow.
                 self.watch_pages();
@@ -5651,8 +5692,12 @@ impl Shell for App {
             Message::Wallpaper(event) => {
                 self.wallpapers
                     .message(event, &mut self.settings, ctl, self.painter.as_ref());
+                self.sync_tones(ctl);
             }
-            Message::ShellSettings(read) => self.shell_settings_read(*read, ctl),
+            Message::ShellSettings(read) => {
+                self.shell_settings_read(*read, ctl);
+                self.sync_tones(ctl);
+            }
             Message::Energy(event) => {
                 event.log();
                 if let energy::EnergyEvent::Logind(energy::logind::LogindEvent::Power(

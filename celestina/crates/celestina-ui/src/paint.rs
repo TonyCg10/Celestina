@@ -317,36 +317,35 @@ impl Tree {
                 }
                 let (shown, wash) = self.box_roles(id);
                 if let Some(role) = shown {
-                    painter.fill_rounded(rect, *radius, theme.color(role));
+                    painter.fill_rounded(rect, *radius, painter.color(role));
                 }
                 if let Some(role) = wash {
-                    painter.fill_rounded(rect, *radius, theme.color(role));
+                    let color = if wash_takes_tone(shown) {
+                        painter.color(role)
+                    } else {
+                        painter.theme().color(role)
+                    };
+                    painter.fill_rounded(rect, *radius, color);
                 }
                 if let Some(role) = stroke {
                     let (edge, radius) = stroke_edge(rect, *radius, *stroke_width);
-                    painter.stroke_rounded(edge, radius, *stroke_width, theme.color(*role));
+                    painter.stroke_rounded(edge, radius, *stroke_width, painter.color(*role));
                 } else if let Some(role) = self.box_hairline(id) {
                     let (edge, radius) = stroke_edge(rect, *radius, HAIRLINE_WIDTH);
-                    painter.stroke_rounded(edge, radius, HAIRLINE_WIDTH, theme.color(role));
+                    painter.stroke_rounded(edge, radius, HAIRLINE_WIDTH, painter.color(role));
                 }
             }
             ViewKind::Text { style, .. } => {
                 if let Some(run) = &slot.run {
                     let (x, y) = text_origin(rect, run.size());
-                    painter.glyphs(run, x, y, theme.color(style.role));
+                    painter.glyphs(run, x, y, painter.color(style.role));
                 }
             }
             ViewKind::Field { .. } => {
-                paint_field(
-                    slot,
-                    painter,
-                    theme,
-                    rect,
-                    self.highlight.focused == Some(id),
-                );
+                paint_field(slot, painter, rect, self.highlight.focused == Some(id));
             }
             ViewKind::Icon { key, tint, .. } => {
-                painter.icon(key, rect, tint.map(|r| theme.color(r)));
+                painter.icon(key, rect, tint.map(|r| painter.color(r)));
             }
             ViewKind::Image { id, alpha } => painter.image(*id, rect, *alpha),
             ViewKind::Picture { id, size, radius } => painter.picture(*id, rect, *radius, *size),
@@ -356,7 +355,13 @@ impl Tree {
                 radius,
             } => {
                 let (from, to) = shade_line(rect, *axis);
-                painter.fill_gradient(rect, *radius, from, to, &shade_stops(theme, stops));
+                painter.fill_gradient(
+                    rect,
+                    *radius,
+                    from,
+                    to,
+                    &shade_stops(|r| painter.color(r), stops),
+                );
             }
             ViewKind::Slider(s) => {
                 let h = self.highlight;
@@ -371,7 +376,6 @@ impl Tree {
             }
             ViewKind::Waves { playing, shape } => paint_waves(
                 painter,
-                theme,
                 rect,
                 *shape,
                 *playing,
@@ -382,7 +386,7 @@ impl Tree {
                 painter,
                 slot,
                 rect,
-                theme.color(style.role),
+                painter.color(style.role),
                 self.reduced_motion,
                 slot.ambient.clock.run_at(now),
             ),
@@ -391,7 +395,7 @@ impl Tree {
             painter.push_clip(clip, radius);
         }
         if let Some(plate) = self.plate_of(slot.key).filter(|p| p.alpha > 0.0) {
-            let colour = theme.color(plate.role);
+            let colour = painter.color(plate.role);
             painter.fill_rounded(
                 plate.rect,
                 plate.radius,
@@ -424,17 +428,38 @@ impl Tree {
                 } else {
                     focus_ring(rect, radius)
                 };
-                painter.stroke_rounded(ring, radius, FOCUS_WIDTH, theme.color(Role::FocusRing));
+                painter.stroke_rounded(ring, radius, FOCUS_WIDTH, painter.color(Role::FocusRing));
             }
         }
         painter.pop_state();
     }
 }
 
+/// Whether a hover or press wash over the box fill `shown` takes the
+/// wallpaper tone: over no fill, a neutral one or a state fill it does; over a fill that
+/// carries meaning (the accent, danger) it stays white, so the tone never
+/// shifts that colour.
+fn wash_takes_tone(shown: Option<Role>) -> bool {
+    matches!(
+        shown,
+        None | Some(
+            Role::ControlFill
+                | Role::Card
+                | Role::Canvas
+                | Role::ControlHover
+                | Role::ControlPressed
+                | Role::PieceHover
+                | Role::PiecePressed
+                | Role::RowHover
+                | Role::RowPressed
+        )
+    )
+}
+
 /// The colours of a shade's `stops` in `theme`: each role's, its alpha
 /// scaled by the stop's share. The first [`SHADE_STOPS`] count; fewer than
 /// two give none, which fills nothing.
-fn shade_stops(theme: &Theme, stops: &[(f32, Role, f32)]) -> Vec<(f32, Color)> {
+fn shade_stops(resolve: impl Fn(Role) -> Color, stops: &[(f32, Role, f32)]) -> Vec<(f32, Color)> {
     if stops.len() < 2 {
         return Vec::new();
     }
@@ -442,7 +467,7 @@ fn shade_stops(theme: &Theme, stops: &[(f32, Role, f32)]) -> Vec<(f32, Color)> {
         .iter()
         .take(SHADE_STOPS)
         .map(|&(offset, role, share)| {
-            let color = theme.color(role);
+            let color = resolve(role);
             (offset, color.with_alpha(color.3 * share))
         })
         .collect()
@@ -463,7 +488,7 @@ fn shade_line(rect: Rect, axis: ShadeAxis) -> ((f32, f32), (f32, f32)) {
 /// A field inside `rect`, clipped to it: the selection wash, the text (or
 /// the placeholder in the faint role while it is empty), the underline of
 /// the composition in progress, and the caret while the field has the focus.
-fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, focused: bool) {
+fn paint_field(slot: &Slot, painter: &mut Painter, rect: Rect, focused: bool) {
     let (ViewKind::Field { style, .. }, Some(field)) = (&slot.kind, &slot.field) else {
         return;
     };
@@ -473,7 +498,7 @@ fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, fo
         let h = run.size().1;
         let x = rect.x - field.scroll_x();
         if let Some((lo, hi)) = field.selection_span().filter(|_| focused) {
-            let wash = theme.color(Role::Accent).with_alpha(SELECTION_ALPHA);
+            let wash = painter.color(Role::Accent).with_alpha(SELECTION_ALPHA);
             painter.fill_rounded(
                 Rect {
                     x: x + lo,
@@ -485,7 +510,7 @@ fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, fo
                 wash,
             );
         }
-        painter.glyphs(run, x, y, theme.color(style.role));
+        painter.glyphs(run, x, y, painter.color(style.role));
         if let Some((lo, hi)) = field.preedit_span() {
             let line = Rect {
                 x: x + lo,
@@ -493,7 +518,7 @@ fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, fo
                 w: hi - lo,
                 h: UNDERLINE_WIDTH,
             };
-            painter.fill_rounded(line, 0.0, theme.color(style.role));
+            painter.fill_rounded(line, 0.0, painter.color(style.role));
         }
         if focused {
             let caret = Rect {
@@ -502,13 +527,13 @@ fn paint_field(slot: &Slot, painter: &mut Painter, theme: &Theme, rect: Rect, fo
                 w: CARET_WIDTH,
                 h,
             };
-            painter.fill_rounded(caret, 0.0, theme.color(style.role));
+            painter.fill_rounded(caret, 0.0, painter.color(style.role));
         }
     }
     if field.text().is_empty() && field.preedit().is_none() {
         if let Some(run) = &slot.run {
             let (x, y) = text_origin(rect, run.size());
-            painter.glyphs(run, x, y, theme.color(Role::TextFaint));
+            painter.glyphs(run, x, y, painter.color(Role::TextFaint));
         }
     }
     painter.pop_clip();
@@ -557,6 +582,25 @@ mod tests {
     use celestina_paint::{IconKey, Role};
 
     use super::*;
+
+    #[test]
+    fn a_wash_takes_the_tone_only_over_a_neutral_fill() {
+        assert!(wash_takes_tone(None));
+        assert!(wash_takes_tone(Some(Role::ControlFill)));
+        assert!(wash_takes_tone(Some(Role::Card)));
+        assert!(wash_takes_tone(Some(Role::Canvas)));
+        // A state fill at rest (the media play button, a held tray row).
+        assert!(wash_takes_tone(Some(Role::ControlHover)));
+        assert!(wash_takes_tone(Some(Role::RowPressed)));
+        for meaning in [
+            Role::Accent,
+            Role::Danger,
+            Role::DangerFill,
+            Role::AccentSoft,
+        ] {
+            assert!(!wash_takes_tone(Some(meaning)), "{meaning:?}");
+        }
+    }
     use crate::view::{ShadeAxis, ViewKind};
 
     const R: Rect = Rect {
@@ -579,7 +623,7 @@ mod tests {
             (0.54, Role::MediaScrim, 0.9),
             (1.0, Role::MediaScrim, 1.0),
         ];
-        let stops = shade_stops(&theme, &veil);
+        let stops = shade_stops(|r| theme.color(r), &veil);
         let offsets: Vec<f32> = stops.iter().map(|s| s.0).collect();
         assert_eq!(offsets, [0.0, 0.24, 0.36, 0.54, 1.0]);
         for ((_, color), want) in stops.iter().zip([0.45, 0.10, 0.15, 0.72, 0.80]) {
@@ -594,10 +638,10 @@ mod tests {
         let stops: Vec<(f32, Role, f32)> = (0..12u8)
             .map(|i| (f32::from(i) / 11.0, Role::Accent, 1.0))
             .collect();
-        assert!(shade_stops(&theme, &[]).is_empty());
-        assert!(shade_stops(&theme, &stops[..1]).is_empty());
-        assert_eq!(shade_stops(&theme, &stops[..2]).len(), 2);
-        let many = shade_stops(&theme, &stops);
+        assert!(shade_stops(|r| theme.color(r), &[]).is_empty());
+        assert!(shade_stops(|r| theme.color(r), &stops[..1]).is_empty());
+        assert_eq!(shade_stops(|r| theme.color(r), &stops[..2]).len(), 2);
+        let many = shade_stops(|r| theme.color(r), &stops);
         assert_eq!(many.len(), 8);
         assert_eq!(many[7].0, stops[7].0, "the first eight");
     }

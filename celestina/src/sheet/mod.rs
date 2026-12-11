@@ -1632,7 +1632,7 @@ impl Sheets {
             painter.push_clip(frame.rect, frame.radius);
             painter.push_state();
             painter.opacity(frame.content);
-            let color = painter.theme().color(Role::ControlHover);
+            let color = painter.color(Role::ControlHover);
             painter.fill_rounded(thumb, THUMB_RADIUS, color);
             painter.pop_state();
             painter.pop_clip();

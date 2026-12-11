@@ -11,7 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{marquee, wave, Color, Painter, Rect, Role, TextSystem, Theme};
+use celestina_paint::{marquee, wave, Color, Painter, Rect, Role, TextSystem};
 
 use crate::{
     anim::{Animated, Reduced},
@@ -336,7 +336,6 @@ fn faded(color: Color, alpha: f32) -> Color {
 /// [`WavePlan`]. Nothing for a rect with no area. It clips nothing of its own.
 pub(crate) fn paint_waves(
     painter: &mut Painter,
-    theme: &Theme,
     rect: Rect,
     shape: WaveShape,
     playing: bool,
@@ -349,7 +348,7 @@ pub(crate) fn paint_waves(
     let plan = wave_plan(shape, rect, playing);
     let bar = |painter: &mut Painter, bar: Bar| {
         if bar.rect.w > 0.0 {
-            let color = faded(theme.color(bar.role), bar.alpha);
+            let color = faded(painter.color(bar.role), bar.alpha);
             painter.fill_rounded(bar.rect, bar.radius, color);
         }
     };
@@ -367,7 +366,7 @@ pub(crate) fn paint_waves(
             wave::phase_time(moved),
         );
         if !path.is_empty() {
-            painter.fill_path(&path, faded(theme.color(layer.role), layer.alpha));
+            painter.fill_path(&path, faded(painter.color(layer.role), layer.alpha));
         }
     }
     for over in plan.over.into_iter().flatten() {
