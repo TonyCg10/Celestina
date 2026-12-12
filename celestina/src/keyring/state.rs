@@ -27,6 +27,7 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_app::SurfaceLook;
 use celestina_paint::{Painter, Theme};
 use celestina_shell::keyring::prompter::{Event, PromptKind, PromptText, SessionId};
 use celestina_shell::polkit::{Moment, PromptClock, REGRAB_GAP};
@@ -813,10 +814,25 @@ impl KeyringState {
         let Some(index) = card.surfaces.iter().position(|s| s.id == surface) else {
             return false;
         };
-        let stale = card.surfaces[index].needs_view(size, theme);
+        let surf = &card.surfaces[index];
+        let stale = surf.needs_view(size, theme);
+        // The keyboard is the card's, not its tree's: the field's line is
+        // lit from the card's focus while the card has the keyboard.
+        let focused = (matches!(card.focus, Focus::Field1 | Focus::Field2)
+            && card.clock.has_keyboard())
+        .then(|| view::focus_key(card.focus));
         let view = stale.then(|| {
             if index == 0 {
-                view::card_surface(theme, size, &card.model())
+                let look = SurfaceLook {
+                    theme,
+                    size,
+                    text_scale: crate::island::text_scale_of(theme),
+                    reduced_motion: reduced,
+                };
+                surf.controls
+                    .build_focused(&look, &surf.tree, now, focused, |cx| {
+                        view::card_surface_in(theme, size, &card.model(), cx)
+                    })
             } else {
                 view::dim(size)
             }
@@ -849,18 +865,17 @@ impl KeyringState {
         let has_keyboard = card.clock.has_keyboard();
         let focus = card.focus;
         let card_id = card.card().map(|c| c.id);
+        let model = card.model();
+        let field_ring = model.phase != Phase::Asking || view::field_has_error(&model, focus);
         let Some(surf) = card.surfaces.iter_mut().find(|s| s.id == cx.surface) else {
             return true;
         };
         let is_card = card_id == Some(surf.id);
-        let ring = (is_card && has_keyboard).then(|| {
-            let radius = match focus {
-                Focus::Field1 | Focus::Field2 => theme.top_bar / 2.0,
-                Focus::Choice => theme.radius_xs,
-                Focus::Continue | Focus::Cancel => theme.radius_button,
-            };
-            (view::focus_key(focus), radius)
-        });
+        // The field's own line marks its focus while it asks without an
+        // error; with an error or while the card checks the ring marks it.
+        let ring = (is_card && has_keyboard)
+            .then(|| ring_of(focus, &theme, field_ring))
+            .flatten();
         surf.paint(
             cx,
             painter,
@@ -871,6 +886,21 @@ impl KeyringState {
         );
         true
     }
+}
+
+/// The focus ring the card paints for `focus` in `theme`: the focused
+/// node's key and the ring's radius. A field has one only when its own line
+/// cannot mark its focus (`field_ring`).
+fn ring_of(focus: Focus, theme: &Theme, field_ring: bool) -> Option<(celestina_ui::Key, f32)> {
+    let radius = match focus {
+        Focus::Field1 | Focus::Field2 if field_ring => {
+            celestina_tokens::generated::control::FIELD_RADIUS
+        }
+        Focus::Field1 | Focus::Field2 => return None,
+        Focus::Choice => theme.radius_xs,
+        Focus::Continue | Focus::Cancel => theme.radius_button,
+    };
+    Some((view::focus_key(focus), radius))
 }
 
 #[cfg(test)]

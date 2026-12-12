@@ -169,21 +169,83 @@ pub fn secret_text_field_of(
     error: Option<&str>,
     cx: &ViewCx<'_>,
 ) -> View {
-    let dots = state.dots();
-    let shown = if dots == 0 {
-        view::text(
-            part(key, "text"),
-            placeholder,
-            text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextFaint),
-        )
+    secret_text_field_of_enabled(key, state, placeholder, error, true, cx)
+}
+
+/// [`secret_text_field_of`] that can be disabled: with `enabled` false the
+/// node takes no pointer, no focus and no keys, and the box shows at the
+/// disabled content opacity with no focus line, as [`text_field`] does.
+///
+/// It reads nothing of the secret but `state.dots()`: the node never holds
+/// a character of it.
+pub fn secret_text_field_of_enabled(
+    key: Key,
+    state: SecretFieldState,
+    placeholder: &str,
+    error: Option<&str>,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let dots = "\u{2022}".repeat(state.dots());
+    let shown = if dots.is_empty() {
+        Shown::Placeholder(placeholder)
     } else {
-        view::text(
-            part(key, "text"),
-            &"\u{2022}".repeat(dots),
-            text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextHi),
-        )
+        Shown::Value(&dots)
     };
-    let mut node = view::row(key).interactive().focusable();
+    covered_field(key, shown, error, enabled, cx)
+}
+
+/// The same box around a plain value its owner keeps (a name, a host): the
+/// `text`, or the placeholder while `text` is empty, with no caret. The node
+/// is a focusable, interactive row keyed `key`, like the password field's:
+/// the owner holds the value, moves the focus and edits the value on its
+/// keys. Disabled (`enabled` false) it is the disabled [`text_field`].
+pub fn text_field_of(
+    key: Key,
+    text: &str,
+    placeholder: &str,
+    error: Option<&str>,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let shown = if text.is_empty() {
+        Shown::Placeholder(placeholder)
+    } else {
+        Shown::Value(text)
+    };
+    covered_field(key, shown, error, enabled, cx)
+}
+
+/// What a field covered by its own node shows.
+enum Shown<'a> {
+    /// Nothing is in it: the placeholder, faint.
+    Placeholder(&'a str),
+    /// Its value, or the dots that stand for it.
+    Value(&'a str),
+}
+
+/// A field whose node keyed `key` covers its box and shows `shown` on one
+/// line; disabled it takes nothing and shows dimmed.
+fn covered_field(
+    key: Key,
+    shown: Shown<'_>,
+    error: Option<&str>,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let (line, role) = match shown {
+        Shown::Placeholder(text) => (text, Role::TextFaint),
+        Shown::Value(text) => (text, Role::TextHi),
+    };
+    let shown = view::text(
+        part(key, "text"),
+        line,
+        text_style(cx.theme.type_scale.body, Weight::Regular, role),
+    );
+    let mut node = view::row(key);
+    if enabled {
+        node = node.interactive().focusable();
+    }
     node.kind = ViewKind::Draw {
         parts: Vec::new(),
         radius: control::FIELD_RADIUS,
@@ -192,7 +254,13 @@ pub fn secret_text_field_of(
         .padding_xy(control::TEXT_FIELD_PADDING_HORIZONTAL, 0.0)
         .ring_outside(border::FOCUS)
         .child(shown);
-    framed(key, vec![node], cx.lit(key).focused, error, cx)
+    let focused = enabled && cx.lit(key).focused;
+    let frame = framed(key, vec![node], focused, error, cx);
+    if enabled {
+        frame
+    } else {
+        dimmed(frame, key)
+    }
 }
 
 /// The box of a field: `content` over the fill and the hairline, the

@@ -89,10 +89,25 @@ impl Island {
     /// not ask for in `f` are forgotten: it builds the page's view, once a
     /// frame.
     pub(super) fn with_page_cx<R>(&self, now: Instant, f: impl FnOnce(&PageCx<'_>) -> R) -> R {
-        self.page_controls
-            .build(&self.control_look(), &self.page, now, |controls| {
-                f(&self.page_cx(controls))
-            })
+        let look = self.control_look();
+        let build = |controls: &ViewCx<'_>| f(&self.page_cx(controls));
+        match self.step_focus_key() {
+            Some(field) => {
+                self.page_controls
+                    .build_focused(&look, &self.page, now, Some(field), build)
+            }
+            None => self.page_controls.build(&look, &self.page, now, build),
+        }
+    }
+
+    /// The node of the shown step that has the keyboard, if a step is shown:
+    /// the tree's focus is taken off every node while a field has it
+    /// ([`Island::take_pending_focus`]) and put on a button only after the
+    /// view is built, so the controls are lit from the step's focus, not the
+    /// tree's: a field's line lights and leaves in the frame the keyboard
+    /// does.
+    fn step_focus_key(&self) -> Option<Key> {
+        Some(steps::focus_key(self.shown_step()?.focus()))
     }
 
     /// `f` with the controls at rest, for what measures or counts a page and
@@ -287,7 +302,8 @@ impl Island {
         // A page that opens starts fresh, as a page opened on the Island.
         self.forget_page_state();
         let mut body = PageBody::new(page, &self.theme, self.reduced);
-        let (view, size) = body.build(&self.control_look(), now, |controls| {
+        let focused = self.step_focus_key();
+        let (view, size) = body.build(&self.control_look(), now, focused, |controls| {
             self.page_sheet_view(piece, page, content, controls)
         });
         body.apply(view, size, content, now);
@@ -326,8 +342,9 @@ impl Island {
             Some(open) if !stale => open.content(),
             _ => self.page_content_size(page, now, measure),
         };
+        let focused = self.step_focus_key();
         let built = self.sheets.page_body().map(|open| {
-            open.build(&self.control_look(), now, |controls| {
+            open.build(&self.control_look(), now, focused, |controls| {
                 self.page_sheet_view(piece, page, content, controls)
             })
         });

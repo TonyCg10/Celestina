@@ -3640,3 +3640,29 @@ None has been run and none is closed by an agent.
 
 - **Result:** pending
 - **Evidence:** [CEL-I-066](docs/evidence/2026-12-11-cel-i-066-shell-buttons.md)
+
+## VAL-CEL-I-068 — The shell's password and name fields
+
+- **Status:** pending
+- **Related implementation:** CEL-I-068 (the connection step's password and
+  name fields, the polkit answer field and the keyring password fields with the
+  suite's 34 px box, its dots and its focus line)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author; a Wi-Fi network that asks a password, a hidden-network
+  step, a polkit prompt (`pkexec true`) and a keyring prompt
+- **Procedure:** (1) Join a Wi-Fi network that asks a password; type, delete,
+  press Tab to the buttons and back. (2) Type a wrong password and press
+  Enter. (3) Open the hidden-network step and type a name and a password. (4)
+  Run `pkexec true`; type a wrong answer; type the right one. (5) Open a
+  keyring prompt (new password: type two that differ). (6) Try Ctrl+V, Ctrl+C
+  and Ctrl+A in each password field. (7) Switch with reduced motion on
+- **Pass condition:** each field is a 34 px box; the 2 px line grows along its
+  lower edge while it has the keyboard and goes when a button takes it; typing
+  shows one dot per character and never a letter; a wrong answer keeps the line
+  in the danger tone with its message under the box; in a password field paste, copy, cut and
+  select-all do nothing and a field that loses the keyboard is empty when it
+  comes back; while a prompt checks, its fields are dim and take nothing; under
+  reduced motion every change is instant
+
+- **Result:** pending
+- **Evidence:** [CEL-I-068](docs/evidence/2026-12-12-cel-i-068-shell-fields.md)

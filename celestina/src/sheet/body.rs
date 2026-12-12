@@ -91,14 +91,23 @@ impl PageBody {
     }
 
     /// `f` with a `ViewCx` over the body's tree at `now`, which builds its
-    /// view: the values its controls do not ask for are forgotten.
+    /// view: the values its controls do not ask for are forgotten. With
+    /// `focused` the controls see the focus on that key rather than on the
+    /// tree's focused node (an open step's field, which holds the keyboard
+    /// outside the tree).
     pub fn build<R>(
         &self,
         look: &SurfaceLook<'_>,
         now: Instant,
+        focused: Option<Key>,
         f: impl FnOnce(&ViewCx<'_>) -> R,
     ) -> R {
-        self.controls.build(look, &self.tree, now, f)
+        match focused {
+            Some(key) => self
+                .controls
+                .build_focused(look, &self.tree, now, Some(key), f),
+            None => self.controls.build(look, &self.tree, now, f),
+        }
     }
 
     /// The view is built again at `now`: a control of it glides (each frame

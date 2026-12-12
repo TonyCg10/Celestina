@@ -1056,6 +1056,10 @@ impl PolkitState {
         };
         let surf = &active.surfaces[index];
         let stale = surf.needs_view(size, theme);
+        // The keyboard is the card's, not its tree's: the field's line is
+        // lit from the card's focus while the card has the keyboard.
+        let focused =
+            (active.focus == Focus::Field && active.clock.has_keyboard()).then(view::field_key);
         let view = stale.then(|| {
             if index == 0 {
                 let look = SurfaceLook {
@@ -1064,9 +1068,10 @@ impl PolkitState {
                     text_scale: crate::island::text_scale_of(theme),
                     reduced_motion: reduced,
                 };
-                surf.controls.build(&look, &surf.tree, now, |cx| {
-                    view::card_surface_in(theme, size, &active.model(), cx)
-                })
+                surf.controls
+                    .build_focused(&look, &surf.tree, now, focused, |cx| {
+                        view::card_surface_in(theme, size, &active.model(), cx)
+                    })
             } else {
                 view::dim(size)
             }
@@ -1099,20 +1104,17 @@ impl PolkitState {
         let has_keyboard = active.clock.has_keyboard();
         let focus = active.focus;
         let card_id = active.card().map(|c| c.id);
+        let field_ring = active.phase != Phase::Asking || active.model().failure.is_some();
         let Some(surf) = active.surfaces.iter_mut().find(|s| s.id == cx.surface) else {
             return true;
         };
         let is_card = card_id == Some(surf.id);
-        let ring = (is_card && has_keyboard).then(|| {
-            let radius = match focus {
-                Focus::Field => theme.top_bar / 2.0,
-                // The buttons are capsules.
-                Focus::Authenticate | Focus::Cancel => {
-                    celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT / 2.0
-                }
-            };
-            (view::focus_key(focus), radius)
-        });
+        // The field's own line marks its focus while it asks without an
+        // error; with an error (the line is danger either way) or while the
+        // card checks (the line is off) the ring marks it.
+        let ring = (is_card && has_keyboard)
+            .then(|| ring_of(focus, field_ring))
+            .flatten();
         surf.paint(
             cx,
             painter,
@@ -1138,6 +1140,24 @@ impl PolkitState {
     #[must_use]
     pub fn field_state(&self) -> Option<SecretFieldState> {
         self.active.as_ref().map(|a| a.field.state())
+    }
+}
+
+/// The focus ring the card paints for `focus`: the focused node's key and
+/// the ring's radius. The buttons are capsules; the field has one only when
+/// its own line cannot mark its focus (`field_ring`).
+fn ring_of(focus: Focus, field_ring: bool) -> Option<(Key, f32)> {
+    match focus {
+        Focus::Field => field_ring.then(|| {
+            (
+                view::focus_key(focus),
+                celestina_tokens::generated::control::FIELD_RADIUS,
+            )
+        }),
+        Focus::Authenticate | Focus::Cancel => Some((
+            view::focus_key(focus),
+            celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT / 2.0,
+        )),
     }
 }
 

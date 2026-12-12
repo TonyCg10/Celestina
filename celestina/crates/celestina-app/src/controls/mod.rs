@@ -28,6 +28,7 @@ mod toggle;
 
 pub use button::{button, icon_button, ButtonKind};
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
+pub use field::{secret_text_field_of_enabled, text_field_of};
 pub(crate) use layout::cut_to_fit;
 pub use layout::{card, row, section_label};
 pub use segmented::{segment_key, segmented};

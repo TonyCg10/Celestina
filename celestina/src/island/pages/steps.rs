@@ -38,7 +38,7 @@
 //! device is gone from the list is not drawn.
 
 use celestina_app::{
-    controls::{button, ButtonKind},
+    controls::{button, secret_text_field_of, text_field_of, ButtonKind},
     ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
@@ -62,13 +62,10 @@ use crate::{
     },
     copy,
     island::view::{centred, text_style},
-    polkit::view::SECRET_DOT,
 };
 
 /// A line of the detail step: label left, value right.
 const KV_H: f32 = 28.0;
-/// The width of the ring around the field that has the keyboard.
-const RING: f32 = 2.0;
 
 /// A step of a connectivity sheet (not the domain's checked
 /// `celestina_shell::connectivity::Step`).
@@ -710,59 +707,17 @@ fn prompt(theme: &Theme, key: &str, text: &str) -> View {
     )
 }
 
-/// A pill of the polkit field's metrics: the top-bar height, half of it as
-/// radius, the control fill. The field that has the keyboard has a ring.
-fn pill(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
-    let mut pill = centred(view::row(field_key(n)))
-        .height(theme.top_bar)
-        .radius(theme.top_bar / 2.0)
-        .fill(Role::ControlFill)
-        .padding_xy(theme.spacing.lg, 0.0)
-        .interactive();
-    if model.focus == StepFocus::Field(n) {
-        pill = pill.stroke(Role::FocusRing).stroke_width(RING);
-    }
-    pill
+/// The secret field: the suite's password box keyed [`field_key`]`(n)`,
+/// one dot per typed character up to the cap and never a character of the
+/// secret; `error` shows under the box and keeps its line in the danger
+/// tone.
+fn secret_field(controls: &ViewCx<'_>, model: &StepModel<'_>, n: u8, error: Option<&str>) -> View {
+    secret_text_field_of(field_key(n), model.secret, "", error, controls)
 }
 
-/// The secret field: one dot per typed character, up to the cap.
-fn secret_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
-    let field = pill(theme, model, n);
-    if model.secret == SecretFieldState::Empty {
-        return field;
-    }
-    field.child(
-        centred(view::row(Key::named("step-dots")))
-            .gap(theme.spacing.xs)
-            .children((0..model.secret.dots()).map(|i| {
-                view::row(Key::indexed("step-dot", i as u64))
-                    .size(SECRET_DOT, SECRET_DOT)
-                    .radius(SECRET_DOT / 2.0)
-                    .fill(Role::TextHi)
-            })),
-    )
-}
-
-/// The field of a plain value, shown as typed.
-fn name_field(theme: &Theme, model: &StepModel<'_>, n: u8) -> View {
-    pill(theme, model, n).child(view::text(
-        Key::named("step-name"),
-        model.name,
-        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-    ))
-}
-
-fn failure(theme: &Theme, text: &str) -> View {
-    view::text(
-        Key::named("step-failure"),
-        text,
-        text_style(
-            theme.type_scale.caption,
-            Weight::Regular,
-            false,
-            Role::Danger,
-        ),
-    )
+/// The field of a plain value, shown as typed, in the same box.
+fn name_field(controls: &ViewCx<'_>, model: &StepModel<'_>, n: u8) -> View {
+    text_field_of(field_key(n), model.name, "", None, true, controls)
 }
 
 /// The buttons, right-aligned; `first` sits at the left edge.
@@ -831,8 +786,12 @@ fn password(
 ) -> View {
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt", copy::STEP_SECRET_PROMPT))
-        .child(secret_field(theme, model, 0))
-        .children(wrong.then(|| failure(theme, copy::STEP_WRONG_SECRET)))
+        .child(secret_field(
+            controls,
+            model,
+            0,
+            wrong.then_some(copy::STEP_WRONG_SECRET),
+        ))
         .child(buttons(
             theme,
             None,
@@ -846,9 +805,9 @@ fn password(
 fn hidden(theme: &Theme, controls: &ViewCx<'_>, model: &StepModel<'_>) -> View {
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt-name", copy::STEP_HIDDEN_NAME))
-        .child(name_field(theme, model, 0))
+        .child(name_field(controls, model, 0))
         .child(prompt(theme, "step-prompt", copy::STEP_HIDDEN_SECRET))
-        .child(secret_field(theme, model, 1))
+        .child(secret_field(controls, model, 1, None))
         .child(buttons(
             theme,
             None,
@@ -1043,7 +1002,7 @@ fn pin(theme: &Theme, controls: &ViewCx<'_>, model: &StepModel<'_>) -> View {
     );
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt", copy::STEP_PIN_PROMPT))
-        .child(name_field(theme, model, 0))
+        .child(name_field(controls, model, 0))
         .child(buttons(theme, None, vec![cancel(controls), send]));
     view::col(Key::named("step")).child(ask)
 }

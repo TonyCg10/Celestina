@@ -1425,6 +1425,8 @@ fn the_card_text_comes_only_from_the_sanitised_request() {
         message,
         action,
         "toni".to_owned(),
+        // The empty field's placeholder: nothing.
+        String::new(),
     ];
     allowed.sort();
     let mut shown = fx.texts();
@@ -1985,4 +1987,361 @@ fn the_ring_shrinks_with_its_pressed_control_about_its_centre() {
     assert!((pressed.x + pressed.w / 2.0 - 60.0).abs() < 1e-4);
     assert!((pressed.y + pressed.h / 2.0 - 40.0).abs() < 1e-4);
     assert_eq!(super::scaled_about_centre(field, 1.0), field);
+}
+
+// ---- the field (SC5) ---------------------------------------------------------------------------
+
+/// The canary typed by the test that looks for a leak of the answer.
+const CANARY: &str = "hunter2-leak-canary";
+
+fn field_part(name: &str) -> celestina_ui::Key {
+    view::field_probe::part(view::field_key(), name)
+}
+
+/// The card's node `key` as laid out last.
+fn rect_of(fx: &Fx, key: celestina_ui::Key) -> Option<Rect> {
+    let active = fx.state.active.as_ref()?;
+    let tree = &active.surfaces[0].tree;
+    tree.node_by_key(key).map(|id| tree.rect(id))
+}
+
+/// The card built again at `ms` and once more when its controls have landed;
+/// how much of the field's box its line covers then, 0 to 1.
+fn settled_line_share(fx: &mut Fx, ms: u64) -> f32 {
+    for at in [ms, ms + 1_000] {
+        if let Some(active) = fx.state.active.as_mut() {
+            active.mark_stale();
+        }
+        fx.lay_out_card(at);
+    }
+    let plate = rect_of(fx, field_part("plate")).expect("the box");
+    let line = rect_of(fx, field_part("line")).expect("the line");
+    line.w / plate.w
+}
+
+/// A key pressed with Ctrl, its text as the keyboard sends it.
+fn ctrl_key(serial: u32, c: char) -> InputEvent {
+    InputEvent::Key {
+        keysym: u32::from(c),
+        utf8: Some(char::from(c as u8 & 0x1f).to_string()),
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+        pressed: true,
+        serial,
+    }
+}
+
+#[test]
+fn the_password_field_is_a_34_px_box_with_dots_and_a_focus_line() {
+    use celestina_tokens::generated::control;
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.typed(11, "abc", 700);
+    assert!(
+        (settled_line_share(&mut fx, 800) - 1.0).abs() < 1e-3,
+        "lit with the keyboard"
+    );
+    let plate = rect_of(&fx, field_part("plate")).expect("the box");
+    assert_eq!(plate.h, control::FIELD_HEIGHT);
+    let line = rect_of(&fx, field_part("line")).expect("the line");
+    assert_eq!(line.h, control::FIELD_FOCUS_LINE);
+    assert_eq!(
+        view::field_probe::dots(&fx.card_view(), view::field_key()),
+        3
+    );
+    assert_eq!(
+        view::field_probe::line_role(&fx.card_view(), view::field_key()),
+        Some(celestina_paint::Role::Accent)
+    );
+    // The field's line is its focus mark: the card paints no ring on it,
+    // and the buttons keep theirs.
+    assert_eq!(super::ring_of(Focus::Field, false), None);
+    for focus in [Focus::Authenticate, Focus::Cancel] {
+        assert_eq!(
+            super::ring_of(focus, false),
+            Some((
+                view::focus_key(focus),
+                celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT / 2.0
+            ))
+        );
+    }
+    // Tab to a button: the line goes.
+    fx.key(14, TAB, None, 900);
+    assert!(settled_line_share(&mut fx, 1_000) < 1e-3);
+    // Back to the field: it comes back; the keyboard away: it goes.
+    fx.key(15, TAB, None, 1_100);
+    fx.key(16, TAB, None, 1_100);
+    assert!((settled_line_share(&mut fx, 1_200) - 1.0).abs() < 1e-3);
+    fx.leave(1_300);
+    assert!(
+        settled_line_share(&mut fx, 1_400) < 1e-3,
+        "no keyboard, no line"
+    );
+}
+
+#[test]
+fn an_error_keeps_the_line_in_danger_and_shows_its_message_below() {
+    let mut fx = Fx::new();
+    let id = fx.ready();
+    fx.typed(11, "bad", 700);
+    fx.key(14, RETURN, None, 710);
+    fx.helper(id, HelperEvent::Failure, 800);
+    let failure = copy::polkit_attempts_left(1);
+    let card = fx.card_view();
+    assert_eq!(
+        view::field_probe::error(&card, view::field_key()),
+        Some(failure.clone())
+    );
+    assert_eq!(
+        view::field_probe::line_role(&card, view::field_key()),
+        Some(celestina_paint::Role::Danger)
+    );
+    assert_eq!(fx.texts().iter().filter(|t| **t == failure).count(), 1);
+    // Focused and in error at once: one line, in full, in danger, and the
+    // message under the box.
+    assert!((settled_line_share(&mut fx, 900) - 1.0).abs() < 1e-3);
+    let plate = rect_of(&fx, field_part("plate")).expect("the box");
+    let error = rect_of(&fx, field_part("error")).expect("the error");
+    assert!(error.y >= plate.y + plate.h);
+    fx.key(20, TAB, None, 1_000);
+    assert!(
+        (settled_line_share(&mut fx, 1_100) - 1.0).abs() < 1e-3,
+        "kept without focus"
+    );
+}
+
+#[test]
+fn focus_loss_wipes_the_secret_and_the_dots_vanish() {
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.typed(11, "abc", 700);
+    assert_eq!(
+        view::field_probe::dots(&fx.card_view(), view::field_key()),
+        3
+    );
+    fx.leave(1_000);
+    assert_eq!(fx.state.field_state(), Some(SecretFieldState::Empty));
+    let card = fx.card_view();
+    assert_eq!(view::field_probe::dots(&card, view::field_key()), 0);
+    assert_eq!(
+        view::field_probe::shown(&card, view::field_key()).as_deref(),
+        Some("")
+    );
+}
+
+#[test]
+fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.typed(11, "abc", 700);
+    let card = fx.card();
+    let mut serial = 20;
+    for ev in [
+        InputEvent::Paste("pasted".to_owned()),
+        InputEvent::CommitText("committed".to_owned()),
+        InputEvent::Preedit {
+            text: "pre".to_owned(),
+            cursor: 0,
+        },
+        ctrl_key(21, 'c'),
+        ctrl_key(22, 'x'),
+        ctrl_key(23, 'a'),
+        ctrl_key(24, 'v'),
+    ] {
+        serial += 1;
+        let outcome = fx.state.input(card, ev, fx.at(700 + serial));
+        assert!(!outcome.settle, "nothing ends");
+    }
+    // Nothing was added or taken: the answer is what was typed.
+    assert_eq!(fx.state.field_state().map(SecretFieldState::dots), Some(3));
+    assert!(fx.answers().is_empty(), "nothing was sent");
+    fx.key(40, RETURN, None, 800);
+    assert_eq!(fx.answers(), vec![b"abc\n".to_vec()]);
+}
+
+#[test]
+fn enter_on_an_empty_secret_submits_nothing() {
+    let mut fx = Fx::new();
+    fx.ready();
+    // `ready` opened the one conversation the card needs.
+    let opened = fx.spawned();
+    fx.key(11, RETURN, None, 700);
+    fx.key(12, 0xff8d, None, 710);
+    assert!(fx.answers().is_empty());
+    assert_eq!(fx.spawned(), opened, "no conversation opens");
+    assert!(fx.is_up());
+    assert_eq!(
+        fx.state.active.as_ref().map(|a| a.phase),
+        Some(Phase::Asking)
+    );
+}
+
+#[test]
+fn the_polkit_and_keyring_prompts_keep_their_field_keys() {
+    assert_eq!(view::field_key(), celestina_ui::Key::named("polkit-field"));
+    assert_eq!(view::focus_key(Focus::Field), view::field_key());
+    use crate::keyring::view as keyring;
+    assert_eq!(
+        keyring::field1_key(),
+        celestina_ui::Key::named("keyring-field-1")
+    );
+    assert_eq!(
+        keyring::field2_key(),
+        celestina_ui::Key::named("keyring-field-2")
+    );
+    assert_eq!(
+        keyring::focus_key(keyring::Focus::Field1),
+        keyring::field1_key()
+    );
+    assert_eq!(
+        keyring::focus_key(keyring::Focus::Field2),
+        keyring::field2_key()
+    );
+    // The field is still the node a click finds: it takes the keyboard back
+    // from a button.
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.key(11, TAB, None, 700);
+    assert_eq!(
+        fx.state.active.as_ref().map(|a| a.focus),
+        Some(Focus::Authenticate)
+    );
+    fx.lay_out_card(710);
+    let card = fx.card();
+    let (x, y) = center_of(&mut fx, view::field_key());
+    for ev in [
+        InputEvent::PointerPress {
+            x,
+            y,
+            button: 0x110,
+            serial: 70,
+        },
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button: 0x110,
+            serial: 71,
+        },
+    ] {
+        fx.state.input(card, ev, fx.at(800));
+    }
+    assert_eq!(
+        fx.state.active.as_ref().map(|a| a.focus),
+        Some(Focus::Field)
+    );
+}
+
+#[test]
+fn the_field_is_disabled_while_the_answer_is_checked() {
+    use celestina_tokens::generated::opacity;
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.typed(11, "pw", 700);
+    fx.key(13, RETURN, None, 710);
+    assert_eq!(
+        fx.state.active.as_ref().map(|a| a.phase),
+        Some(Phase::Checking)
+    );
+    let card = fx.card_view();
+    let node = view::field_probe::find(&card, view::field_key()).expect("field");
+    assert!(!node.interactive && !node.focusable);
+    let plate = view::field_probe::find(&card, field_part("plate")).expect("box");
+    assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
+    assert!(settled_line_share(&mut fx, 800) < 1e-3, "no focus line");
+    // A click on it does nothing while it is disabled.
+    let surface = fx.card();
+    let (x, y) = center_of(&mut fx, view::field_key());
+    if let Some(active) = fx.state.active.as_mut() {
+        active.focus = Focus::Cancel;
+    }
+    for ev in [
+        InputEvent::PointerPress {
+            x,
+            y,
+            button: 0x110,
+            serial: 70,
+        },
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button: 0x110,
+            serial: 71,
+        },
+    ] {
+        fx.state.input(surface, ev, fx.at(900));
+    }
+    assert_eq!(
+        fx.state.active.as_ref().map(|a| a.focus),
+        Some(Focus::Cancel)
+    );
+}
+
+#[test]
+fn no_secret_is_printed_by_the_views_debug_output() {
+    let logging = crate::providers::polkit::testing::capture_logs();
+    let mut fx = Fx::new();
+    fx.ready();
+    fx.typed(11, CANARY, 700);
+    assert_eq!(
+        fx.state.field_state().map(SecretFieldState::dots),
+        Some(CANARY.chars().count())
+    );
+    fx.lay_out_card(800);
+    let active = fx.state.active.as_ref().expect("a prompt");
+    let model = active.model();
+    let (name, state) = view::field_accessible(model.field);
+    let printed = [
+        format!("{:?}", fx.state),
+        format!("{model:?}"),
+        format!("{:?}", fx.card_view()),
+        fx.texts().join("\n"),
+        format!("{name} {state}"),
+    ];
+    for text in printed {
+        assert!(!text.contains(CANARY), "{text}");
+        assert!(!text.contains("hunter2"), "no part of it either");
+    }
+    if logging {
+        assert!(!crate::providers::polkit::testing::logged_line(&[CANARY]));
+    }
+}
+
+#[test]
+fn the_field_box_keeps_its_height_inside_the_card_at_text_scale_1_and_1_3() {
+    use celestina_tokens::generated::control;
+    for scale in [1.0, 1.3] {
+        let mut fx = Fx::new();
+        fx.ready();
+        fx.typed(11, "abc", 700);
+        let theme = Theme::dark().scaled(scale);
+        let card = fx.card();
+        assert!(fx
+            .state
+            .lay_out(card, SIZE, &theme, fx.at(800), |s, style, max| {
+                let line = style.size * 1.3;
+                let width = 0.6 * style.size * s.chars().count() as f32;
+                match max {
+                    Some(max) if width > max => (max, line * (width / max).ceil()),
+                    _ => (width, line),
+                }
+            }));
+        let plate = rect_of(&fx, field_part("plate")).expect("the box");
+        let text = rect_of(&fx, field_part("text")).expect("the dots");
+        let card = rect_of(&fx, view::card_key()).expect("the card");
+        assert_eq!(plate.h, control::FIELD_HEIGHT, "at {scale}");
+        assert!(plate.y >= card.y && plate.y + plate.h <= card.y + card.h);
+        assert!(text.y >= plate.y && text.y + text.h <= plate.y + plate.h);
+    }
+}
+
+#[test]
+fn the_field_has_a_ring_only_when_its_line_cannot_mark_the_focus() {
+    use super::ring_of;
+    assert_eq!(ring_of(Focus::Field, false), None, "its line marks it");
+    let (key, radius) = ring_of(Focus::Field, true).expect("a ring");
+    assert_eq!(key, view::field_key());
+    assert_eq!(radius, celestina_tokens::generated::control::FIELD_RADIUS);
+    assert!(ring_of(Focus::Authenticate, false).is_some());
 }

@@ -1239,7 +1239,8 @@ mod tests {
     }
 
     #[test]
-    fn the_password_field_has_the_polkit_fields_metrics_and_one_dot_per_character() {
+    fn the_password_field_is_the_polkit_fields_box_and_one_dot_per_character() {
+        use crate::polkit::view::field_probe::{self, part};
         let state = preview();
         let theme = Theme::dark();
         let step = SheetStep::Password {
@@ -1256,6 +1257,7 @@ mod tests {
         };
         let ours = steps::view(&theme, &state, &typed).expect("view");
         let field = find(&ours, steps::field_key(0)).expect("field");
+        assert!(field.interactive && field.focusable);
         let card = polkit::card_surface(
             &theme,
             (1280.0, 800.0),
@@ -1271,32 +1273,40 @@ mod tests {
                 phase: Phase::Asking,
             },
         );
-        let theirs = find(&card, polkit::field_key()).expect("polkit field");
-        assert_eq!(field.kind, theirs.kind);
-        assert_eq!(field.style.size, theirs.style.size);
-        assert_eq!(field.style.padding, theirs.style.padding);
-        assert_eq!(field.style.size.height, Dimension::length(theme.top_bar));
-        match field.kind {
+        let plate = find(&ours, part(steps::field_key(0), "plate")).expect("box");
+        let theirs = find(&card, part(polkit::field_key(), "plate")).expect("polkit box");
+        assert_eq!(plate.kind, theirs.kind);
+        assert_eq!(plate.style, theirs.style);
+        assert_eq!(
+            plate.style.size.height,
+            Dimension::length(celestina_tokens::generated::control::FIELD_HEIGHT)
+        );
+        match plate.kind {
             ViewKind::Box { fill, radius, .. } => {
-                assert_eq!(fill, Some(Role::ControlFill));
-                assert_eq!(radius, theme.top_bar / 2.0);
+                assert_eq!(fill, Some(Role::InputFill));
+                assert_eq!(radius, celestina_tokens::generated::control::FIELD_RADIUS);
             }
             ref other => panic!("{other:?}"),
         }
-        let dots: Vec<&View> = (0..21)
-            .filter_map(|i| find(field, Key::indexed("step-dot", i)))
-            .collect();
-        assert_eq!(dots.len(), 5, "one dot per typed character");
-        assert!(dots.iter().all(|dot| {
-            dot.style.size.width == Dimension::length(8.0)
-                && dot.style.size.height == Dimension::length(8.0)
-        }));
+        assert_eq!(
+            field_probe::dots(&ours, steps::field_key(0)),
+            5,
+            "one dot per typed character"
+        );
+        assert_eq!(
+            field_probe::shown(&ours, steps::field_key(0)),
+            field_probe::shown(&card, polkit::field_key())
+        );
         let empty = steps::StepModel {
             secret: celestina_ui::SecretFieldState::Empty,
             ..typed
         };
         let bare = steps::view(&theme, &state, &empty).expect("view");
-        assert!(find(&bare, steps::field_key(0)).is_some_and(|f| f.children.is_empty()));
+        assert_eq!(
+            field_probe::shown(&bare, steps::field_key(0)).as_deref(),
+            Some(""),
+            "nothing typed: no dot"
+        );
     }
 
     #[test]

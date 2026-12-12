@@ -17,7 +17,7 @@
 //! Colours, radii and spacing are the theme's tokens.
 
 use celestina_app::{
-    controls::{button, ButtonKind},
+    controls::{button, secret_text_field_of_enabled, ButtonKind},
     ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
@@ -37,8 +37,6 @@ pub const LOCK_GLYPH: &str = "key";
 pub const CARD_W: f32 = 440.0;
 /// The glyph's size, logical px: the keyring card shares it.
 pub const GLYPH_SIZE: f32 = 28.0;
-/// One dot of a secret field, logical px: the Island's secret fields share it.
-pub const SECRET_DOT: f32 = 8.0;
 
 /// Which part of the card the keyboard acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,28 +226,74 @@ fn wrapped(theme: &Theme, key: &'static str, text: &str, size: f32, role: Role) 
     .max_width(CARD_W - 2.0 * theme.spacing.lg)
 }
 
-fn dots(theme: &Theme, count: usize) -> View {
-    centred(view::row(Key::named("polkit-dots")))
-        .gap(theme.spacing.xs)
-        .children((0..count).map(|i| {
-            view::row(Key::indexed("polkit-dot", i as u64))
-                .size(SECRET_DOT, SECRET_DOT)
-                .radius(SECRET_DOT / 2.0)
-                .fill(Role::TextHi)
-        }))
+/// The answer field: the suite's password box keyed [`field_key`], its dots
+/// and never a glyph of the answer. It takes the pointer and shows its focus
+/// line only while the card asks (`enabled`); polkit's failure line is its
+/// error, under the box.
+fn field(model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
+    // No placeholder: the prompt line above names the field. (The card
+    // holds no string literal but its view keys.)
+    secret_text_field_of_enabled(
+        field_key(),
+        model.field,
+        <&str>::default(),
+        model.failure,
+        model.phase == Phase::Asking,
+        cx,
+    )
 }
 
-fn field(theme: &Theme, state: SecretFieldState) -> View {
-    let mut field = centred(view::row(field_key()))
-        .height(theme.top_bar)
-        .radius(theme.top_bar / 2.0)
-        .fill(Role::ControlFill)
-        .padding_xy(theme.spacing.lg, 0.0)
-        .interactive();
-    if state.dots() > 0 {
-        field = field.child(dots(theme, state.dots()));
+/// What the tests read of a suite field in a view, by the names the suite
+/// gives its parts: the polkit card's, the keyring card's and the Island's
+/// steps' tests share it.
+#[cfg(test)]
+pub(crate) mod field_probe {
+    use celestina_paint::Role;
+    use celestina_ui::{Key, View, ViewKind};
+
+    /// The key of the part `name` of the field keyed `key`.
+    pub(crate) fn part(key: Key, name: &str) -> Key {
+        Key::named(&format!("{key:?}/{name}"))
     }
-    field
+
+    /// The node keyed `key` in `view`.
+    pub(crate) fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|c| find(c, key))
+    }
+
+    fn text_of(view: &View, key: Key) -> Option<String> {
+        match &find(view, key)?.kind {
+            ViewKind::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the field keyed `key` shows on its line: its dots, its value or
+    /// its placeholder.
+    pub(crate) fn shown(view: &View, key: Key) -> Option<String> {
+        text_of(view, part(key, "text"))
+    }
+
+    /// How many dots the field keyed `key` shows.
+    pub(crate) fn dots(view: &View, key: Key) -> usize {
+        shown(view, key).map_or(0, |t| t.chars().filter(|&c| c == '\u{2022}').count())
+    }
+
+    /// The error under the field keyed `key`.
+    pub(crate) fn error(view: &View, key: Key) -> Option<String> {
+        text_of(view, part(key, "error"))
+    }
+
+    /// The role the field's focus line is drawn in.
+    pub(crate) fn line_role(view: &View, key: Key) -> Option<Role> {
+        match find(view, part(key, "line"))?.kind {
+            ViewKind::Box { fill, .. } => fill,
+            _ => None,
+        }
+    }
 }
 
 /// The card for `model` in `theme`, its buttons built with `cx`.
@@ -323,7 +367,7 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
             theme.type_scale.body,
             Role::TextLo,
         ))
-        .child(field(theme, model.field));
+        .child(field(model, cx));
     if let Some(line) = model.pam_line {
         column = column.child(wrapped(
             theme,
@@ -331,15 +375,6 @@ pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
             line,
             theme.type_scale.row_secondary,
             Role::TextLo,
-        ));
-    }
-    if let Some(line) = model.failure {
-        column = column.child(wrapped(
-            theme,
-            "polkit-failure",
-            line,
-            theme.type_scale.row_secondary,
-            Role::Danger,
         ));
     }
     let mut buttons = centred(view::row(Key::named("polkit-buttons"))).gap(spacing.sm);
@@ -374,7 +409,7 @@ mod tests {
 
     use celestina_app::{ControlSurface, SurfaceLook};
     use celestina_paint::TextStyle;
-    use celestina_tokens::generated::control;
+    use celestina_tokens::generated::{control, opacity};
     use celestina_ui::{Tree, ViewKind};
 
     use super::*;
@@ -428,6 +463,8 @@ mod tests {
             copy::POLKIT_ACCOUNT_LABEL,
             "toni",
             "Password:",
+            // The empty field's placeholder: nothing.
+            "",
             copy::POLKIT_CANCEL,
             copy::POLKIT_AUTHENTICATE,
         ];
@@ -441,11 +478,7 @@ mod tests {
     fn the_card_shows_one_dot_per_character_and_no_glyph() {
         let theme = Theme::dark();
         let empty = card_surface(&theme, (1280.0, 800.0), &model(SecretFieldState::Empty));
-        let dots_of = |view: &View| {
-            let mut count = 0;
-            count_dots(view, &mut count);
-            count
-        };
+        let dots_of = |view: &View| field_probe::dots(view, field_key());
         assert_eq!(dots_of(&empty), 0, "nothing typed: no dots");
         for dots in [1, 7, celestina_ui::MAX_SECRET_DOTS] {
             let typed = card_surface(
@@ -456,17 +489,6 @@ mod tests {
             assert_eq!(dots_of(&typed), dots, "one dot per character");
             // Dots only: typing adds no text to the card.
             assert_eq!(texts(&empty).len(), texts(&typed).len());
-        }
-    }
-
-    fn count_dots(view: &View, count: &mut usize) {
-        if (0..=celestina_ui::MAX_SECRET_DOTS as u64)
-            .any(|i| view.key == Key::indexed("polkit-dot", i))
-        {
-            *count += 1;
-        }
-        for child in &view.children {
-            count_dots(child, count);
         }
     }
 
@@ -638,9 +660,143 @@ mod tests {
         assert!(!texts(&card_of(&theme, &m)).iter().any(|t| t == "Try again"));
         m.failure = Some("Try again");
         m.pam_line = Some("Account locked soon");
-        let shown = texts(&card_of(&theme, &m));
+        let card = card_of(&theme, &m);
+        let shown = texts(&card);
         assert!(shown.iter().any(|t| t == "Try again"));
         assert!(shown.iter().any(|t| t == "Account locked soon"));
+        // The failure is the field's error, once, under its box.
+        assert_eq!(
+            field_probe::error(&card, field_key()).as_deref(),
+            Some("Try again")
+        );
+        assert_eq!(shown.iter().filter(|t| *t == "Try again").count(), 1);
+    }
+
+    /// The card built with the keyboard on `focused`, as the state builds it.
+    fn card_focused(theme: &Theme, m: &CardModel<'_>, focused: Option<Key>) -> View {
+        let look = SurfaceLook {
+            theme,
+            size: (1280.0, 800.0),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let tree = Tree::new(true, theme);
+        ControlSurface::new().build_focused(&look, &tree, Instant::now(), focused, |cx| {
+            card(theme, m, cx)
+        })
+    }
+
+    #[test]
+    fn the_answer_field_is_the_suites_34_px_box_with_its_dots_and_its_line() {
+        let theme = Theme::dark();
+        let m = model(SecretFieldState::HasContent { dots: 4 });
+        let view = card_focused(&theme, &m, Some(field_key()));
+        let node = field_probe::find(&view, field_key()).expect("field");
+        assert!(node.interactive && node.focusable);
+        let plate =
+            field_probe::find(&view, field_probe::part(field_key(), "plate")).expect("the box");
+        assert_eq!(
+            plate.style.size.height,
+            taffy::Dimension::length(control::FIELD_HEIGHT)
+        );
+        assert!(matches!(
+            plate.kind,
+            ViewKind::Box { radius, fill: Some(Role::InputFill), .. }
+                if radius == control::FIELD_RADIUS
+        ));
+        assert_eq!(field_probe::dots(&view, field_key()), 4);
+        assert_eq!(
+            field_probe::line_role(&view, field_key()),
+            Some(Role::Accent)
+        );
+        let line =
+            field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
+        assert_eq!(line.style.size.width, taffy::Dimension::percent(1.0));
+        // Without the keyboard the line is gone.
+        let away = card_focused(&theme, &m, None);
+        let line =
+            field_probe::find(&away, field_probe::part(field_key(), "line")).expect("the line");
+        assert_eq!(line.style.size.width, taffy::Dimension::percent(0.0));
+    }
+
+    #[test]
+    fn a_failure_keeps_the_line_in_danger_with_or_without_the_focus() {
+        let theme = Theme::dark();
+        let mut m = model(SecretFieldState::Empty);
+        m.failure = Some("Try again");
+        for focused in [Some(field_key()), None] {
+            let view = card_focused(&theme, &m, focused);
+            assert_eq!(
+                field_probe::line_role(&view, field_key()),
+                Some(Role::Danger)
+            );
+            let line =
+                field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
+            assert_eq!(line.style.size.width, taffy::Dimension::percent(1.0));
+            assert_eq!(texts(&view).iter().filter(|t| *t == "Try again").count(), 1);
+        }
+    }
+
+    #[test]
+    fn the_field_takes_nothing_and_is_dimmed_until_the_card_asks() {
+        let theme = Theme::dark();
+        for phase in [Phase::Preparing, Phase::Checking] {
+            let mut m = model(SecretFieldState::HasContent { dots: 2 });
+            m.phase = phase;
+            let view = card_focused(&theme, &m, Some(field_key()));
+            let node = field_probe::find(&view, field_key()).expect("field");
+            assert!(!node.interactive && !node.focusable, "{phase:?}");
+            let plate =
+                field_probe::find(&view, field_probe::part(field_key(), "plate")).expect("the box");
+            assert_eq!(plate.opacity, opacity::DISABLED_CONTENT, "{phase:?}");
+            let line =
+                field_probe::find(&view, field_probe::part(field_key(), "line")).expect("the line");
+            assert_eq!(line.style.size.width, taffy::Dimension::percent(0.0));
+        }
+        let view = card_focused(&theme, &model(SecretFieldState::Empty), None);
+        let node = field_probe::find(&view, field_key()).expect("field");
+        assert!(node.interactive, "asking: the field takes the click");
+        assert_eq!(field_probe::shown(&view, field_key()).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn the_field_box_keeps_its_height_inside_the_card_at_text_scale_1_and_1_3() {
+        let size = (1280.0, 800.0);
+        let mut m = model(SecretFieldState::HasContent { dots: 9 });
+        m.failure = Some("Try again");
+        for scale in [1.0, 1.3] {
+            let theme = Theme::dark().scaled(scale);
+            let mut tree = Tree::new(false, &theme);
+            tree.apply(surface_of(&theme, size, &m), Instant::now());
+            tree.layout_measured(size, scaled_measure);
+            let rect = |key| tree.node_by_key(key).map(|id| tree.rect(id)).expect("node");
+            let card = rect(card_key());
+            let plate = rect(field_probe::part(field_key(), "plate"));
+            let text = rect(field_probe::part(field_key(), "text"));
+            let error = rect(field_probe::part(field_key(), "error"));
+            assert_eq!(plate.h, control::FIELD_HEIGHT, "at {scale}");
+            for inner in [plate, error] {
+                assert!(
+                    inner.y >= card.y && inner.y + inner.h <= card.y + card.h,
+                    "inside the card at {scale}: {inner:?} in {card:?}"
+                );
+            }
+            assert!(
+                text.y >= plate.y && text.y + text.h <= plate.y + plate.h,
+                "the dots fit the box at {scale}: {text:?} in {plate:?}"
+            );
+            assert!(error.y >= plate.y + plate.h, "the error is under the box");
+        }
+    }
+
+    /// A measure whose line follows the style's size, as the real one does.
+    fn scaled_measure(s: &str, style: &TextStyle, max: Option<f32>) -> (f32, f32) {
+        let line = style.size * 1.3;
+        let width = 0.6 * style.size * s.chars().count() as f32;
+        match max {
+            Some(max) if width > max => (max, line * (width / max).ceil()),
+            _ => (width, line),
+        }
     }
 
     #[test]

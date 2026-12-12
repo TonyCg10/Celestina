@@ -93,6 +93,11 @@ impl LitKeys {
         }
     }
 
+    /// These keys with the focus on `focused`, whatever the tree's is.
+    pub(crate) fn focused_on(self, focused: Option<Key>) -> LitKeys {
+        LitKeys { focused, ..self }
+    }
+
     /// The state of the control keyed `key`, with `pose` laid over it.
     pub(crate) fn lit(&self, key: Key, pose: Option<Pose>) -> Lit {
         let pressed = self.pressed == Some(key) || pose == Some(Pose::Pressed);

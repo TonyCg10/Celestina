@@ -3,6 +3,7 @@
 //! nowhere else, a submit moves the secret out, and leaving the step by any
 //! path clears what was typed.
 
+use celestina_paint::Role;
 use celestina_shell::connectivity::{
     Connectivity, Expected, Failure, NetKind, NetSection, NetSecurity, NetState, Resolution,
     Section, Service,
@@ -907,4 +908,331 @@ fn commit_text_and_paste_fill_the_hidden_name_and_never_the_secret() {
     open.key(InputEvent::Paste("pasted".to_owned()), &state);
     assert_eq!(open.field_state(), SecretFieldState::Empty);
     assert_eq!(open.typed(), "Attic");
+}
+
+// ---- the fields (SC5) ----------------------------------------------------------------------
+
+/// The canary typed by the tests that look for a leak of the secret.
+const CANARY: &str = "hunter2-leak-canary";
+
+fn plate_key(n: u8) -> Key {
+    crate::polkit::view::field_probe::part(steps::field_key(n), "plate")
+}
+
+fn line_key(n: u8) -> Key {
+    crate::polkit::view::field_probe::part(steps::field_key(n), "line")
+}
+
+/// The rect of the node `key` of whatever shows the page: the Island's page
+/// or the open sheet's body.
+fn shown_node(island: &Island, key: Key) -> Option<Rect> {
+    if island.state.is_open() {
+        island.page.node_by_key(key).map(|id| island.page.rect(id))
+    } else {
+        island.sheets.body_node_rect(key)
+    }
+}
+
+/// How much of the box of field `n` its focus line covers now, 0 to 1.
+fn line_share(island: &Island, n: u8) -> f32 {
+    let plate = shown_node(island, plate_key(n)).expect("the box");
+    let line = shown_node(island, line_key(n)).expect("the line");
+    line.w / plate.w
+}
+
+/// The page view as the Island builds it now (its controls lit as drawn).
+fn built_view(island: &Island, t: Instant) -> View {
+    let page = island.page_shown().unwrap_or(PageId::NETWORK);
+    island.with_page_cx(t, |cx| page_view(page).view(cx))
+}
+
+#[test]
+fn the_password_field_is_a_34_px_box_with_dots_and_a_focus_line() {
+    use celestina_tokens::generated::control;
+    for (mut island, t) in [page_island(), sheet_island()] {
+        click(&mut island, network_page::row_key("neigh"), t);
+        assert_eq!(focus_of(&island), Some(StepFocus::Field(0)));
+        type_text(&mut island, "abc", t);
+        let t = t + ms(5_000);
+        step(&mut island, t);
+        step(&mut island, t + ms(1_000));
+        let plate = shown_node(&island, plate_key(0)).expect("the box");
+        assert_eq!(plate.h, control::FIELD_HEIGHT);
+        let line = shown_node(&island, line_key(0)).expect("the line");
+        assert_eq!(line.h, control::FIELD_FOCUS_LINE);
+        assert!(
+            line.y + line.h <= plate.y + plate.h + 0.01,
+            "along its lower edge"
+        );
+        assert!(
+            (line_share(&island, 0) - 1.0).abs() < 1e-3,
+            "the field has the keyboard"
+        );
+        let view = island.page_cx_at_rest(|cx| page_view(PageId::NETWORK).view(cx));
+        assert_eq!(
+            crate::polkit::view::field_probe::dots(&view, steps::field_key(0)),
+            3
+        );
+        // Tab to the button: the line goes, and the toolkit's ring is the
+        // button's alone.
+        feed(&mut island, key_event(TAB), t);
+        assert_eq!(focus_of(&island), Some(StepFocus::Primary));
+        // Frames at the pace of a display: a glide is sampled at each one.
+        for k in 0..30 {
+            step(&mut island, t + ms(2_000 + k * 50));
+        }
+        assert!(
+            line_share(&island, 0) < 1e-3,
+            "the line left with the keyboard"
+        );
+        // Back to the field by Tab: the line comes back.
+        feed(&mut island, key_event(TAB), t);
+        feed(&mut island, key_event(TAB), t);
+        assert_eq!(focus_of(&island), Some(StepFocus::Field(0)));
+        for k in 0..30 {
+            step(&mut island, t + ms(4_000 + k * 50));
+        }
+        assert!((line_share(&island, 0) - 1.0).abs() < 1e-3);
+        // The tree has no focused node while the field has the keyboard: no
+        // second mark of the focus.
+        let focused = island
+            .shown_page_input()
+            .and_then(|(tree, _)| tree.highlight().focused);
+        assert_eq!(focused, None);
+    }
+}
+
+#[test]
+fn an_error_keeps_the_line_in_danger_and_shows_its_message_below() {
+    use crate::polkit::view::field_probe;
+    let (mut island, t) = page_island();
+    click(&mut island, network_page::row_key("neigh"), t);
+    // Reopened after a refused password.
+    island.step = Some(StepState::new(
+        PageId::NETWORK,
+        password("neigh", true),
+        StepFocus::Field(0),
+    ));
+    island.stale = true;
+    let t = t + ms(5_000);
+    step(&mut island, t);
+    let view = built_view(&island, t);
+    let key = steps::field_key(0);
+    assert_eq!(field_probe::line_role(&view, key), Some(Role::Danger));
+    assert_eq!(
+        field_probe::error(&view, key).as_deref(),
+        Some(crate::copy::STEP_WRONG_SECRET)
+    );
+    let shown = texts(&island);
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|t| *t == crate::copy::STEP_WRONG_SECRET)
+            .count(),
+        1,
+        "one message"
+    );
+    // Under the box, and lit in full with the focus or without it.
+    let plate = page_rect(&island, plate_key(0));
+    let error = page_rect(&island, field_probe::part(key, "error"));
+    assert!(error.y >= plate.y + plate.h);
+    assert!((line_share(&island, 0) - 1.0).abs() < 1e-3);
+    feed(&mut island, key_event(TAB), t);
+    step(&mut island, t + ms(1_000));
+    let view = built_view(&island, t + ms(1_000));
+    assert_eq!(field_probe::line_role(&view, key), Some(Role::Danger));
+    assert!((line_share(&island, 0) - 1.0).abs() < 1e-3);
+}
+
+#[test]
+fn focus_loss_wipes_the_secret_and_the_dots_vanish() {
+    use crate::polkit::view::field_probe;
+    for island in [page_island(), sheet_island()] {
+        let (mut island, t) = typing(island);
+        let before = island.page_cx_at_rest(|cx| page_view(PageId::NETWORK).view(cx));
+        assert!(field_probe::dots(&before, steps::field_key(0)) > 0);
+        feed(&mut island, InputEvent::FocusLost, t);
+        assert!(island.step.is_none(), "the step and its secret are gone");
+        step(&mut island, t + ms(5_000));
+        let after = island.page_cx_at_rest(|cx| page_view(PageId::NETWORK).view(cx));
+        assert_eq!(field_probe::dots(&after, steps::field_key(0)), 0);
+        assert!(shown_node(&island, steps::field_key(0)).is_none());
+    }
+}
+
+/// A key pressed with Ctrl, its text as the keyboard sends it.
+fn ctrl(c: char) -> InputEvent {
+    InputEvent::Key {
+        keysym: u32::from(c),
+        utf8: Some(char::from(c as u8 & 0x1f).to_string()),
+        modifiers: celestina_wayland::Modifiers {
+            ctrl: true,
+            ..celestina_wayland::Modifiers::default()
+        },
+        pressed: true,
+        serial: 0,
+    }
+}
+
+#[test]
+fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
+    let state = state_of(section());
+    for (step, n) in [(password("neigh", false), 0), (SheetStep::Hidden, 1)] {
+        let mut open = StepState::new(PageId::NETWORK, step, StepFocus::Field(n));
+        for c in "abc".chars() {
+            open.key(typed(c), &state);
+        }
+        let dots = open.field_state();
+        for ev in [
+            InputEvent::Paste("pasted".to_owned()),
+            InputEvent::CommitText("committed".to_owned()),
+            InputEvent::Preedit {
+                text: "pre".to_owned(),
+                cursor: 0,
+            },
+            ctrl('c'),
+            ctrl('x'),
+            ctrl('a'),
+            ctrl('v'),
+        ] {
+            assert!(matches!(
+                open.key(ev, &state),
+                crate::island::step_state::StepKey::Nothing
+            ));
+        }
+        // Nothing was added, nothing taken, and the plain value took none of
+        // it either.
+        assert_eq!(open.field_state(), dots);
+        assert_eq!(open.typed(), "");
+        if n == 0 {
+            let Some((_, Some(secret))) = open.take_join() else {
+                panic!("the password step sends its secret");
+            };
+            assert_eq!(content(&secret), "abc\n", "the secret is what was typed");
+        }
+    }
+}
+
+#[test]
+fn enter_on_an_empty_secret_submits_nothing() {
+    for (mut island, t) in [page_island(), sheet_island()] {
+        click(&mut island, network_page::row_key("neigh"), t);
+        assert_eq!(field_of(&island), Some(SecretFieldState::Empty));
+        assert!(feed(&mut island, key_event(ENTER), t).is_empty());
+        assert!(
+            feed(&mut island, key_event(0xff8d), t).is_empty(),
+            "keypad Enter"
+        );
+        assert_eq!(open_step(&island), Some(password("neigh", false)));
+        assert_eq!(focus_of(&island), Some(StepFocus::Field(0)));
+    }
+    let mut open = StepState::new(
+        PageId::NETWORK,
+        password("neigh", false),
+        StepFocus::Field(0),
+    );
+    assert!(matches!(
+        open.key(key_event(ENTER), &state_of(section())),
+        crate::island::step_state::StepKey::Nothing
+    ));
+    assert!(open.take_join().is_none());
+}
+
+#[test]
+fn no_secret_is_printed_by_the_views_debug_output() {
+    let logging = crate::providers::polkit::testing::capture_logs();
+    for island in [page_island(), sheet_island()] {
+        let (mut island, t) = island;
+        click(&mut island, network_page::row_key("neigh"), t);
+        type_text(&mut island, CANARY, t);
+        step(&mut island, t + ms(5_000));
+        assert!(matches!(
+            field_of(&island),
+            Some(SecretFieldState::HasContent { .. })
+        ));
+        let state = island.connectivity.clone();
+        let open = island.step.as_ref().expect("the step");
+        let model = open.model(&state);
+        let printed = [
+            format!("{open:?}"),
+            format!("{model:?}"),
+            format!("{:?}", built_view(&island, t + ms(5_000))),
+            format!(
+                "{:?}",
+                island.page_cx_at_rest(|cx| page_view(PageId::NETWORK).view(cx))
+            ),
+            texts(&island).join("\n"),
+        ];
+        for text in printed {
+            assert!(!text.contains(CANARY), "{text}");
+            assert!(!text.contains("hunter2"), "no part of it either");
+        }
+    }
+    if logging {
+        assert!(!crate::providers::polkit::testing::logged_line(&[CANARY]));
+    }
+}
+
+#[test]
+fn the_step_fields_keep_their_box_at_text_scale_1_and_1_3() {
+    use celestina_tokens::generated::control;
+    let state = state_of(section());
+    for step in [password("neigh", true), SheetStep::Hidden] {
+        for scale in [1.0, 1.3] {
+            let theme = Theme::dark().scaled(scale);
+            let model = steps::StepModel {
+                step: &step,
+                focus: StepFocus::Field(0),
+                secret: SecretFieldState::HasContent { dots: 12 },
+                name: "Attic",
+                detail: steps::DetailParts::default(),
+                device: steps::DeviceParts::default(),
+            };
+            let view = steps::view(&theme, &state, &model).expect("view");
+            let root = view.key;
+            let mut tree = Tree::new(true, &theme);
+            tree.apply(view, Instant::now());
+            tree.layout_measured((360.0, 1.0e5), |s, style, max| {
+                let line = style.size * 1.3;
+                let width = 0.6 * style.size * s.chars().count() as f32;
+                match max {
+                    Some(max) if width > max => (max, line * (width / max).ceil()),
+                    _ => (width, line),
+                }
+            });
+            let rect = |key| tree.node_by_key(key).map(|id| tree.rect(id));
+            let sheet = rect(root).expect("the step");
+            let fields: &[u8] = if step == SheetStep::Hidden {
+                &[0, 1]
+            } else {
+                &[0]
+            };
+            for &n in fields {
+                let plate = rect(plate_key(n)).expect("the box");
+                let text = rect(crate::polkit::view::field_probe::part(
+                    steps::field_key(n),
+                    "text",
+                ))
+                .expect("the text");
+                assert_eq!(plate.h, control::FIELD_HEIGHT, "{step:?} at {scale}");
+                assert!(
+                    plate.y >= sheet.y && plate.y + plate.h <= sheet.y + sheet.h,
+                    "the box is inside the step at {scale}"
+                );
+                assert!(
+                    text.y >= plate.y && text.y + text.h <= plate.y + plate.h,
+                    "the text fits the box at {scale}: {text:?} in {plate:?}"
+                );
+            }
+            if let Some(error) = rect(crate::polkit::view::field_probe::part(
+                steps::field_key(0),
+                "error",
+            )) {
+                assert!(
+                    error.y + error.h <= sheet.y + sheet.h,
+                    "the error is inside"
+                );
+            }
+        }
+    }
 }

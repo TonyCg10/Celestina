@@ -1,8 +1,15 @@
 use celestina_paint::Role;
 use celestina_tokens::{control, icon, opacity};
-use celestina_ui::{view, FieldId, Ink, Key, SecretFieldState, UiEvent, View, ViewKind};
+use celestina_ui::{
+    view, FieldId, Ink, Key, Secret, SecretField, SecretFieldState, SecretKey, UiEvent, View,
+    ViewKind,
+};
+use celestina_wayland::{InputEvent, Modifiers};
 
-use super::{error_key, part, secret_text_field, secret_text_field_of, select, text_field};
+use super::{
+    error_key, part, secret_text_field, secret_text_field_of, secret_text_field_of_enabled, select,
+    text_field, text_field_of,
+};
 use crate::controls::testing::{Bench, Stage, XKB_KEY_RETURN};
 use crate::{App, AppCx, Pose, SecretInput};
 
@@ -457,4 +464,275 @@ fn secret_text_field_of_shows_the_dots_of_a_state_and_the_placeholder_when_empty
     }));
     assert!(bench.view_of(error_key(password())).is_some());
     assert_eq!(line_role(&bench, password()), Some(Role::Danger));
+}
+
+fn plain_key() -> Key {
+    Key::named("host")
+}
+
+fn plain_stage(text: &'static str, error: Option<&'static str>, enabled: bool) -> Stage {
+    Stage::new(move |cx| wide(text_field_of(plain_key(), text, "Name", error, enabled, cx)))
+}
+
+fn secret_stage(state: SecretFieldState, error: Option<&'static str>, enabled: bool) -> Stage {
+    Stage::new(move |cx| {
+        wide(secret_text_field_of_enabled(
+            password(),
+            state,
+            "Password",
+            error,
+            enabled,
+            cx,
+        ))
+    })
+}
+
+/// The texts under `view` with the role each is drawn in.
+fn styled(view: &View, out: &mut Vec<(String, Role)>) {
+    if let ViewKind::Text { text, style, .. } = &view.kind {
+        out.push((text.clone(), style.role));
+    }
+    for child in &view.children {
+        styled(child, out);
+    }
+}
+
+/// How many nodes under `view` are keyed `key`.
+fn count_keyed(view: &View, key: Key) -> usize {
+    usize::from(view.key == key)
+        + view
+            .children
+            .iter()
+            .map(|c| count_keyed(c, key))
+            .sum::<usize>()
+}
+
+/// No node under `view` is the toolkit's editable field: no caret.
+fn has_field(view: &View) -> bool {
+    matches!(view.kind, ViewKind::Field { .. }) || view.children.iter().any(has_field)
+}
+
+#[test]
+fn text_field_of_is_a_34_px_box_with_or_without_an_error() {
+    for error in [None, Some("Already taken")] {
+        for bench in [
+            Bench::new(plain_stage("", error, true)),
+            Bench::larger(plain_stage("Ada", error, true)),
+            Bench::new(plain_stage("Ada", error, false)),
+        ] {
+            assert_eq!(bench.rect(plain_key()).h, control::FIELD_HEIGHT);
+            assert_eq!(
+                bench.rect(part(plain_key(), "plate")).h,
+                control::FIELD_HEIGHT
+            );
+            assert_eq!(
+                bench.rect(plain_key()),
+                bench.rect(part(plain_key(), "plate"))
+            );
+        }
+    }
+}
+
+#[test]
+fn a_secret_field_of_enabled_is_a_34_px_box_with_or_without_an_error() {
+    for error in [None, Some("Wrong password")] {
+        for bench in [
+            Bench::new(secret_stage(SecretFieldState::Empty, error, true)),
+            Bench::larger(secret_stage(
+                SecretFieldState::HasContent { dots: 3 },
+                error,
+                true,
+            )),
+            Bench::new(secret_stage(SecretFieldState::Empty, error, false)),
+        ] {
+            assert_eq!(bench.rect(password()).h, control::FIELD_HEIGHT);
+            assert_eq!(
+                bench.rect(part(password(), "plate")).h,
+                control::FIELD_HEIGHT
+            );
+        }
+    }
+}
+
+#[test]
+fn text_field_of_shows_the_placeholder_faint_when_empty_and_its_text_otherwise() {
+    let empty = Bench::new(plain_stage("", None, true));
+    let mut seen = Vec::new();
+    styled(empty.view(), &mut seen);
+    assert_eq!(seen, [("Name".to_owned(), Role::TextFaint)]);
+
+    let full = Bench::new(plain_stage("Ada", None, true));
+    let mut seen = Vec::new();
+    styled(full.view(), &mut seen);
+    assert_eq!(seen, [("Ada".to_owned(), Role::TextHi)]);
+    // A value the shell keeps itself: no toolkit field, so no caret.
+    assert!(!has_field(full.view()));
+    let node = full.view_of(plain_key()).unwrap();
+    assert!(node.interactive && node.focusable);
+}
+
+#[test]
+fn a_secret_field_of_enabled_shows_the_placeholder_faint_when_empty_and_dots_otherwise() {
+    let empty = Bench::new(secret_stage(SecretFieldState::Empty, None, true));
+    let mut seen = Vec::new();
+    styled(empty.view(), &mut seen);
+    assert_eq!(seen, [("Password".to_owned(), Role::TextFaint)]);
+
+    let full = Bench::new(secret_stage(
+        SecretFieldState::HasContent { dots: 4 },
+        None,
+        true,
+    ));
+    let mut seen = Vec::new();
+    styled(full.view(), &mut seen);
+    assert_eq!(seen, [("\u{2022}".repeat(4), Role::TextHi)]);
+}
+
+#[test]
+fn text_field_of_grows_its_focus_line_to_the_full_width_under_the_focus() {
+    let mut bench = Bench::new(plain_stage("Ada", None, true));
+    assert_eq!(line_share(&bench, plain_key()), 0.0);
+    bench.tab();
+    assert_eq!(bench.focused(), Some(plain_key()));
+    bench.advance(300);
+    assert_eq!(line_share(&bench, plain_key()), 1.0);
+    assert_eq!(line_role(&bench, plain_key()), Some(Role::Accent));
+    let plate = bench.rect(part(plain_key(), "plate"));
+    let line = bench.rect(part(plain_key(), "line"));
+    assert_eq!((line.w, line.h), (plate.w, control::FIELD_FOCUS_LINE));
+}
+
+#[test]
+fn text_field_of_focus_line_is_instant_under_reduced_motion() {
+    let mut bench = Bench::reduced(plain_stage("", None, true));
+    bench.tab();
+    assert!(!bench.is_animating());
+    assert_eq!(line_share(&bench, plain_key()), 1.0);
+}
+
+#[test]
+fn a_secret_field_of_enabled_focus_line_is_instant_under_reduced_motion() {
+    let mut bench = Bench::reduced(secret_stage(SecretFieldState::Empty, None, true));
+    bench.tab();
+    assert!(!bench.is_animating());
+    assert_eq!(line_share(&bench, password()), 1.0);
+}
+
+#[test]
+fn an_error_keeps_the_line_in_danger_with_or_without_the_focus_and_one_message_below() {
+    let check = |bench: &mut Bench<Stage>, key: Key| {
+        // Without the focus: the whole line, in danger.
+        assert_eq!(line_share(bench, key), 1.0);
+        assert_eq!(line_role(bench, key), Some(Role::Danger));
+        // With it: still danger, still one message, below the box.
+        bench.tab();
+        assert_eq!(bench.focused(), Some(key));
+        bench.advance(300);
+        assert_eq!(line_share(bench, key), 1.0);
+        assert_eq!(line_role(bench, key), Some(Role::Danger));
+        assert_eq!(count_keyed(bench.view(), error_key(key)), 1);
+        let plate = bench.rect(part(key, "plate"));
+        let below = bench.rect(error_key(key));
+        assert!(below.y >= plate.y + plate.h, "{below:?} {plate:?}");
+    };
+    check(
+        &mut Bench::new(plain_stage("Ada", Some("No"), true)),
+        plain_key(),
+    );
+    check(
+        &mut Bench::new(secret_stage(SecretFieldState::Empty, Some("No"), true)),
+        password(),
+    );
+}
+
+#[test]
+fn text_field_of_disabled_takes_no_input_no_focus_and_shows_dimmed() {
+    let mut bench = Bench::new(plain_stage("", None, false));
+    bench.hover(plain_key());
+    bench.click(plain_key());
+    bench.tab();
+    bench.type_text("Ada");
+    bench.key(XKB_KEY_RETURN);
+    assert_eq!(bench.focused(), None);
+    assert!(bench.events().is_empty());
+    let plate = bench.view_of(part(plain_key(), "plate")).unwrap();
+    assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
+    let node = bench.view_of(plain_key()).unwrap();
+    assert!(!node.interactive && !node.focusable);
+    assert_eq!(line_share(&bench, plain_key()), 0.0);
+}
+
+#[test]
+fn a_secret_field_of_enabled_disabled_takes_no_input_no_focus_and_shows_dimmed() {
+    let mut bench = Bench::new(secret_stage(SecretFieldState::Empty, None, false));
+    bench.hover(password());
+    bench.click(password());
+    bench.tab();
+    bench.type_text("hunter2");
+    bench.key(XKB_KEY_RETURN);
+    assert_eq!(bench.focused(), None);
+    assert!(bench.events().is_empty());
+    let plate = bench.view_of(part(password(), "plate")).unwrap();
+    assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
+    let node = bench.view_of(password()).unwrap();
+    assert!(!node.interactive && !node.focusable);
+    assert_eq!(line_share(&bench, password()), 0.0);
+}
+
+#[test]
+fn secret_text_field_of_is_its_enabled_variant() {
+    let state = SecretFieldState::HasContent { dots: 6 };
+    let old = Bench::new(Stage::new(move |cx| {
+        wide(secret_text_field_of(
+            password(),
+            state,
+            "Password",
+            Some("No"),
+            cx,
+        ))
+    }));
+    let new = Bench::new(secret_stage(state, Some("No"), true));
+    assert_eq!(format!("{:?}", old.view()), format!("{:?}", new.view()));
+}
+
+#[test]
+fn no_typed_secret_reaches_the_view_or_any_debug_output() {
+    const CANARY: &str = "hunter2-leak-canary";
+    let mut secret = Secret::new();
+    let mut field = SecretField::new();
+    for c in CANARY.chars() {
+        let typed = field.handle(
+            &mut secret,
+            InputEvent::Key {
+                keysym: u32::from(c),
+                utf8: Some(c.to_string()),
+                modifiers: Modifiers::default(),
+                pressed: true,
+                serial: 1,
+            },
+        );
+        assert_eq!(typed, SecretKey::Edited);
+    }
+    let state = field.state();
+    assert_eq!(state.dots(), CANARY.chars().count());
+    assert!(!format!("{state:?}").contains("hunter"));
+    assert!(!format!("{field:?}").contains("hunter"));
+
+    for enabled in [true, false] {
+        for error in [None, Some("Wrong password")] {
+            let mut bench = Bench::new(secret_stage(state, error, enabled));
+            bench.tab();
+            bench.advance(300);
+            assert!(!format!("{:?}", bench.view()).contains("hunter"));
+            assert!(!format!("{:?}", bench.tree().highlight()).contains("hunter"));
+            let mut seen = Vec::new();
+            strings(bench.view(), &mut seen);
+            assert!(seen.iter().all(|s| !s.contains("hunter")), "{seen:?}");
+            // The field's own node shows dots and nothing else.
+            let node = bench.view_of(password()).expect("the node is keyed");
+            let mut inside = Vec::new();
+            strings(node, &mut inside);
+            assert_eq!(inside, ["\u{2022}".repeat(CANARY.chars().count())]);
+        }
+    }
 }

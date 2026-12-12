@@ -76,6 +76,22 @@ impl ControlSurface {
         self.build_lit(look, true, lit, now, f)
     }
 
+    /// [`ControlSurface::build`] with the focus on `focused` rather than on
+    /// the tree's focused node: for an owner that moves the keyboard focus
+    /// itself, outside the tree (a prompt's password field). The pointer's
+    /// hover and press still come from the tree.
+    pub fn build_focused<R>(
+        &self,
+        look: &SurfaceLook<'_>,
+        tree: &Tree,
+        now: Instant,
+        focused: Option<Key>,
+        f: impl FnOnce(&ViewCx<'_>) -> R,
+    ) -> R {
+        let lit = LitKeys::of(tree, tree.highlight()).focused_on(focused);
+        self.build_lit(look, true, lit, now, f)
+    }
+
     /// [`ControlSurface::build`] with the window's `activated` and the
     /// highlight's keys given.
     pub(crate) fn build_lit<R>(

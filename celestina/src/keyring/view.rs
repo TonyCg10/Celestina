@@ -8,6 +8,7 @@
 //! `copy.rs`. A password field shows no glyph of the password: one dot per
 //! character up to [`celestina_ui::MAX_SECRET_DOTS`], as polkit's does.
 
+use celestina_app::{controls::secret_text_field_of_enabled, ViewCx};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::keyring::prompter::{PromptKind, PromptText};
 use celestina_ui::{view, Key, SecretFieldState, View};
@@ -15,7 +16,7 @@ use taffy::{AlignItems, JustifyContent};
 
 use crate::copy;
 use crate::island::view::{button_filled, centred, text_style};
-use crate::polkit::view::{CARD_W, GLYPH_SIZE, LOCK_GLYPH, SECRET_DOT};
+use crate::polkit::view::{CARD_W, GLYPH_SIZE, LOCK_GLYPH};
 
 /// The size of the tick inside a ticked checkbox, logical px.
 const CHECK_SIZE: f32 = 14.0;
@@ -264,10 +265,33 @@ pub fn dim(size: (f32, f32)) -> View {
     root
 }
 
-/// The card's surface: the dim with the card centred on it.
+/// The card's surface: the dim with the card centred on it, its fields
+/// built with `cx`.
+#[must_use]
+pub fn card_surface_in(
+    theme: &Theme,
+    size: (f32, f32),
+    model: &CardModel<'_>,
+    cx: &ViewCx<'_>,
+) -> View {
+    dim(size).child(card(theme, model, cx))
+}
+
+/// [`card_surface_in`] with its fields at rest, for the tests of views that
+/// match the card's look.
+#[cfg(test)]
 #[must_use]
 pub fn card_surface(theme: &Theme, size: (f32, f32), model: &CardModel<'_>) -> View {
-    dim(size).child(card(theme, model))
+    let look = celestina_app::SurfaceLook {
+        theme,
+        size,
+        text_scale: crate::island::text_scale_of(theme),
+        reduced_motion: true,
+    };
+    let tree = celestina_ui::Tree::new(true, theme);
+    celestina_app::ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+        card_surface_in(theme, size, model, cx)
+    })
 }
 
 fn wrapped(theme: &Theme, key: &'static str, text: &str, size: f32, role: Role) -> View {
@@ -279,26 +303,59 @@ fn wrapped(theme: &Theme, key: &'static str, text: &str, size: f32, role: Role) 
     .max_width(CARD_W - 2.0 * theme.spacing.lg)
 }
 
-fn field(theme: &Theme, key: Key, dot: &'static str, state: SecretFieldState) -> View {
-    let mut field = centred(view::row(key))
-        .height(theme.top_bar)
-        .radius(theme.top_bar / 2.0)
-        .fill(Role::ControlFill)
-        .padding_xy(theme.spacing.lg, 0.0)
-        .interactive();
-    if state.dots() > 0 {
-        field = field.child(
-            centred(view::row(Key::named(dot)))
-                .gap(theme.spacing.xs)
-                .children((0..state.dots()).map(|i| {
-                    view::row(Key::indexed(dot, i as u64))
-                        .size(SECRET_DOT, SECRET_DOT)
-                        .radius(SECRET_DOT / 2.0)
-                        .fill(Role::TextHi)
-                })),
-        );
+/// A password field: the suite's password box keyed `key`, its dots and
+/// never a glyph of the password, with `error` under it. It takes the
+/// pointer and shows its focus line only while the card asks.
+fn field(
+    model: &CardModel<'_>,
+    key: Key,
+    state: SecretFieldState,
+    error: Option<&str>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let enabled = model.phase == Phase::Asking;
+    secret_text_field_of_enabled(key, state, "", error, enabled, cx)
+}
+
+/// Whether the field `focus` names shows an error under it.
+#[must_use]
+pub fn field_has_error(model: &CardModel<'_>, focus: Focus) -> bool {
+    let lines = Lines::of(model);
+    match focus {
+        Focus::Field1 => lines.field1.is_some(),
+        Focus::Field2 => lines.field2.is_some(),
+        _ => false,
     }
-    field
+}
+
+/// Where the line under the fields shows: a wrong password is the first
+/// field's error, two new passwords that differ the second's, and any other
+/// line (a warning, a confirmation's words) stands alone under the fields.
+struct Lines<'a> {
+    field1: Option<&'a str>,
+    field2: Option<&'a str>,
+    loose: Option<(&'a str, Role)>,
+}
+
+impl<'a> Lines<'a> {
+    fn of(model: &'a CardModel<'a>) -> Lines<'a> {
+        let none = Lines {
+            field1: None,
+            field2: None,
+            loose: None,
+        };
+        match model.line() {
+            Some((line, _)) if model.is_new() && line == copy::KEYRING_MISMATCH => Lines {
+                field2: Some(line),
+                ..none
+            },
+            Some((line, _)) if model.is_password() && line == copy::KEYRING_WRONG => Lines {
+                field1: Some(line),
+                ..none
+            },
+            loose => Lines { loose, ..none },
+        }
+    }
 }
 
 fn choice(theme: &Theme, chosen: bool) -> View {
@@ -325,9 +382,10 @@ fn choice(theme: &Theme, chosen: bool) -> View {
         ))
 }
 
-/// The card for `model` in `theme`.
+/// The card for `model` in `theme`, its fields built with `cx`.
 #[must_use]
-pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
+pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
+    let lines = Lines::of(model);
     let spacing = theme.spacing;
     let mut column = view::col(card_key())
         .haze(theme.radius_lg)
@@ -383,7 +441,7 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
                 theme.type_scale.body,
                 Role::TextLo,
             ))
-            .child(field(theme, field1_key(), "keyring-dot-1", model.field1));
+            .child(field(model, field1_key(), model.field1, lines.field1, cx));
     }
     if model.is_new() {
         column = column
@@ -394,9 +452,9 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
                 theme.type_scale.body,
                 Role::TextLo,
             ))
-            .child(field(theme, field2_key(), "keyring-dot-2", model.field2));
+            .child(field(model, field2_key(), model.field2, lines.field2, cx));
     }
-    if let Some((line, role)) = model.line() {
+    if let Some((line, role)) = lines.loose {
         column = column.child(wrapped(
             theme,
             "keyring-line",
@@ -442,9 +500,34 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
 
 #[cfg(test)]
 mod tests {
-    use celestina_ui::{ViewKind, MAX_SECRET_DOTS};
+    use std::time::Instant;
+
+    use celestina_app::{ControlSurface, SurfaceLook};
+    use celestina_tokens::generated::{control, opacity};
+    use celestina_ui::{Tree, ViewKind, MAX_SECRET_DOTS};
 
     use super::*;
+    use crate::polkit::view::field_probe;
+
+    /// The card built at rest with the keyboard on `focused`, as the state
+    /// builds it.
+    fn card_focused(theme: &Theme, m: &CardModel<'_>, focused: Option<Key>) -> View {
+        let look = SurfaceLook {
+            theme,
+            size: (1280.0, 800.0),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let tree = Tree::new(true, theme);
+        ControlSurface::new().build_focused(&look, &tree, Instant::now(), focused, |cx| {
+            card(theme, m, cx)
+        })
+    }
+
+    /// The card at rest, nothing focused.
+    fn card_of(theme: &Theme, m: &CardModel<'_>) -> View {
+        card_focused(theme, m, None)
+    }
 
     fn text() -> PromptText {
         PromptText {
@@ -520,6 +603,8 @@ mod tests {
                 "Authentication required",
                 "An application wants access to the keyring.",
                 copy::KEYRING_PASSWORD_LABEL,
+                // The empty field's placeholder: nothing.
+                "",
                 copy::KEYRING_CANCEL,
                 copy::KEYRING_UNLOCK,
             ])
@@ -533,7 +618,7 @@ mod tests {
             cancel_label: "Leave".to_owned(),
             ..text()
         };
-        let shown = texts(&card(&theme, &model(PromptKind::Password, &t)));
+        let shown = texts(&card_of(&theme, &model(PromptKind::Password, &t)));
         assert_eq!(
             shown,
             sorted(&[
@@ -542,6 +627,8 @@ mod tests {
                 "An application wants access to the keyring.",
                 copy::KEYRING_PASSWORD_LABEL,
                 copy::KEYRING_CONFIRM_LABEL,
+                "",
+                "",
                 copy::KEYRING_UNENCRYPTED,
                 copy::KEYRING_CHOICE,
                 "Leave",
@@ -550,7 +637,7 @@ mod tests {
         );
         // A confirmation without a title, a message or a description.
         let t = PromptText::default();
-        let shown = texts(&card(&theme, &model(PromptKind::Confirm, &t)));
+        let shown = texts(&card_of(&theme, &model(PromptKind::Confirm, &t)));
         assert_eq!(
             shown,
             sorted(&[copy::KEYRING_CANCEL, copy::KEYRING_CONTINUE])
@@ -564,33 +651,135 @@ mod tests {
             password_new: true,
             ..text()
         };
-        let dots = |view: &View, name: &str| {
-            let mut count = 0;
-            collect(view, &mut |v| {
-                if (0..=MAX_SECRET_DOTS as u64).any(|i| v.key == Key::indexed(name, i)) {
-                    count += 1;
-                }
-            });
-            count
-        };
+        let dots = field_probe::dots;
         let mut m = model(PromptKind::Password, &t);
-        let empty = card(&theme, &m);
-        assert_eq!(dots(&empty, "keyring-dot-1"), 0);
-        assert_eq!(dots(&empty, "keyring-dot-2"), 0);
+        let empty = card_of(&theme, &m);
+        assert_eq!(dots(&empty, field1_key()), 0);
+        assert_eq!(dots(&empty, field2_key()), 0);
         for n in [1, 7, MAX_SECRET_DOTS] {
             m.field1 = SecretFieldState::HasContent { dots: n };
             m.field2 = SecretFieldState::HasContent { dots: 3 };
             m.same = false;
-            let typed = card(&theme, &m);
-            assert_eq!(dots(&typed, "keyring-dot-1"), n, "one dot per character");
-            assert_eq!(dots(&typed, "keyring-dot-2"), 3);
-            // Only the line under the fields changes the text: no glyph.
+            let typed = card_of(&theme, &m);
+            assert_eq!(dots(&typed, field1_key()), n, "one dot per character");
+            assert_eq!(dots(&typed, field2_key()), 3);
+            // Only the dots and the line under the fields change the text:
+            // no glyph.
             let mut without_line = texts(&typed);
-            without_line.retain(|s| s != copy::KEYRING_MISMATCH);
+            without_line.retain(|s| s != copy::KEYRING_MISMATCH && !s.starts_with('\u{2022}'));
             let mut empty_text = texts(&empty);
-            empty_text.retain(|s| s != copy::KEYRING_UNENCRYPTED);
+            empty_text.retain(|s| s != copy::KEYRING_UNENCRYPTED && !s.is_empty());
             assert_eq!(without_line, empty_text);
         }
+    }
+
+    #[test]
+    fn a_wrong_password_is_the_first_fields_error_and_a_mismatch_the_seconds() {
+        let theme = Theme::dark();
+        let new = PromptText {
+            password_new: true,
+            warning: "Bad".to_owned(),
+            ..text()
+        };
+        let mut m = model(PromptKind::Password, &new);
+        m.field1 = SecretFieldState::HasContent { dots: 2 };
+        m.field2 = SecretFieldState::HasContent { dots: 1 };
+        m.same = false;
+        let view = card_focused(&theme, &m, Some(field2_key()));
+        assert_eq!(field_probe::error(&view, field1_key()), None);
+        assert_eq!(
+            field_probe::error(&view, field2_key()).as_deref(),
+            Some(copy::KEYRING_MISMATCH)
+        );
+        assert_eq!(
+            field_probe::line_role(&view, field2_key()),
+            Some(Role::Danger)
+        );
+        assert_eq!(
+            texts(&view)
+                .iter()
+                .filter(|t| *t == copy::KEYRING_MISMATCH)
+                .count(),
+            1,
+            "one message"
+        );
+        // Equal and typed: the daemon's warning is the first field's error.
+        m.field2 = SecretFieldState::HasContent { dots: 2 };
+        m.same = true;
+        let view = card_focused(&theme, &m, Some(field1_key()));
+        assert_eq!(
+            field_probe::error(&view, field1_key()).as_deref(),
+            Some(copy::KEYRING_WRONG)
+        );
+        assert_eq!(field_probe::error(&view, field2_key()), None);
+        assert_eq!(
+            field_probe::line_role(&view, field1_key()),
+            Some(Role::Danger)
+        );
+        // The warning of a new password stands alone under the fields.
+        m.field1 = SecretFieldState::Empty;
+        m.field2 = SecretFieldState::Empty;
+        let view = card_of(&theme, &m);
+        assert_eq!(field_probe::error(&view, field1_key()), None);
+        assert_eq!(field_probe::error(&view, field2_key()), None);
+        assert!(find(&view, Key::named("keyring-line")).is_some());
+        // So does a confirmation's.
+        let confirm = PromptText {
+            warning: "Careful".to_owned(),
+            ..text()
+        };
+        let view = card_of(&theme, &model(PromptKind::Confirm, &confirm));
+        assert!(find(&view, Key::named("keyring-line")).is_some());
+    }
+
+    fn find(view: &View, key: Key) -> Option<&View> {
+        field_probe::find(view, key)
+    }
+
+    #[test]
+    fn the_fields_are_the_suites_34_px_boxes_and_take_nothing_while_checking() {
+        let theme = Theme::dark();
+        let t = PromptText {
+            password_new: true,
+            ..text()
+        };
+        let mut m = model(PromptKind::Password, &t);
+        m.field1 = SecretFieldState::HasContent { dots: 3 };
+        let view = card_focused(&theme, &m, Some(field1_key()));
+        for key in [field1_key(), field2_key()] {
+            let node = find(&view, key).expect("field");
+            assert!(node.interactive && node.focusable, "asking: {key:?}");
+            let plate = find(&view, field_probe::part(key, "plate")).expect("box");
+            assert_eq!(
+                plate.style.size.height,
+                taffy::Dimension::length(control::FIELD_HEIGHT)
+            );
+        }
+        assert_eq!(
+            field_probe::line_role(&view, field1_key()),
+            Some(Role::Accent)
+        );
+        let lit = |view: &View, key| {
+            find(view, field_probe::part(key, "line")).map(|l| l.style.size.width)
+        };
+        assert_eq!(
+            lit(&view, field1_key()),
+            Some(taffy::Dimension::percent(1.0))
+        );
+        assert_eq!(
+            lit(&view, field2_key()),
+            Some(taffy::Dimension::percent(0.0))
+        );
+        m.phase = Phase::Checking;
+        let view = card_focused(&theme, &m, Some(field1_key()));
+        for key in [field1_key(), field2_key()] {
+            let node = find(&view, key).expect("field");
+            assert!(!node.interactive && !node.focusable, "checking: {key:?}");
+            let plate = find(&view, field_probe::part(key, "plate")).expect("box");
+            assert_eq!(plate.opacity, opacity::DISABLED_CONTENT);
+            assert_eq!(lit(&view, key), Some(taffy::Dimension::percent(0.0)));
+        }
+        assert_eq!(field_probe::dots(&view, field1_key()), 3);
     }
 
     #[test]
@@ -602,7 +791,7 @@ mod tests {
             ..text()
         };
         let mut m = model(PromptKind::Password, &new);
-        let view = card(&theme, &m);
+        let view = card_of(&theme, &m);
         assert_eq!(
             role_of(&view, copy::KEYRING_UNENCRYPTED),
             Some(Role::Warning)
@@ -610,13 +799,13 @@ mod tests {
         m.field1 = SecretFieldState::HasContent { dots: 2 };
         m.field2 = SecretFieldState::HasContent { dots: 1 };
         m.same = false;
-        let view = card(&theme, &m);
+        let view = card_of(&theme, &m);
         assert_eq!(role_of(&view, copy::KEYRING_MISMATCH), Some(Role::Danger));
         assert_eq!(role_of(&view, copy::KEYRING_UNENCRYPTED), None);
         // Equal and typed: the daemon's warning, as the shell's phrase.
         m.field2 = SecretFieldState::HasContent { dots: 2 };
         m.same = true;
-        let view = card(&theme, &m);
+        let view = card_of(&theme, &m);
         assert_eq!(role_of(&view, copy::KEYRING_WRONG), Some(Role::Danger));
         assert_eq!(role_of(&view, "Bad"), None);
         // A confirmation shows the daemon's words.
@@ -624,7 +813,7 @@ mod tests {
             warning: "Careful".to_owned(),
             ..text()
         };
-        let view = card(&theme, &model(PromptKind::Confirm, &confirm));
+        let view = card_of(&theme, &model(PromptKind::Confirm, &confirm));
         assert_eq!(role_of(&view, "Careful"), Some(Role::Danger));
     }
 
@@ -645,7 +834,7 @@ mod tests {
             });
             found
         };
-        let off = boxed(&card(&theme, &m));
+        let off = boxed(&card_of(&theme, &m));
         assert!(off.is_some_and(|v| matches!(
             v.kind,
             ViewKind::Box {
@@ -655,7 +844,7 @@ mod tests {
             }
         ) && v.children.is_empty()));
         m.chosen = true;
-        let on = boxed(&card(&theme, &m));
+        let on = boxed(&card_of(&theme, &m));
         assert!(on.is_some_and(|v| matches!(
             v.kind,
             ViewKind::Box {
