@@ -108,8 +108,12 @@ impl Drop for Permit {
 /// How a worker tells the window something: from its own thread.
 pub type Post = Box<dyn Fn(Message) + Send>;
 
-/// Makes a [`Post`] for each worker.
-type PostFactory = Rc<dyn Fn() -> Post>;
+/// How a worker tells the window something and learns whether the loop is
+/// still there (`false` once it is gone).
+pub type Delivery = Box<dyn Fn(Message) -> bool + Send>;
+
+/// Makes a [`Delivery`] for each worker.
+type DeliveryFactory = Rc<dyn Fn() -> Delivery>;
 
 /// What starting a worker came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +136,7 @@ pub enum Start {
 /// current. A worker that panics publishes nothing and frees its place.
 #[derive(Clone)]
 pub struct Workers {
-    posts: Rc<OnceCell<PostFactory>>,
+    posts: Rc<OnceCell<DeliveryFactory>>,
     gate: Gate,
 }
 
@@ -161,17 +165,26 @@ impl Workers {
 
     /// Called once by the setup of `run`.
     pub fn connect(&self, sender: Sender<Message>) {
-        self.connect_with(move || {
+        self.connect_checked_with(move || {
             let sender = sender.clone();
-            Box::new(move |message| {
-                // A loop that is gone has nobody to tell.
-                let _ = sender.send(message);
-            })
+            Box::new(move |message| sender.send(message).is_ok())
         });
     }
 
     /// [`Workers::connect`] over any way of posting (the tests').
     pub fn connect_with(&self, factory: impl Fn() -> Post + 'static) {
+        self.connect_checked_with(move || {
+            let post = factory();
+            Box::new(move |message| {
+                post(message);
+                true
+            })
+        });
+    }
+
+    /// [`Workers::connect_with`] over a way of posting that says whether the
+    /// loop took the message.
+    pub fn connect_checked_with(&self, factory: impl Fn() -> Delivery + 'static) {
         // Set once, here: it cannot be set already.
         let _ = self.posts.set(Rc::new(factory));
     }
@@ -201,6 +214,22 @@ impl Workers {
     ///
     /// The operating system refused the thread.
     pub fn serve(&self, body: impl FnOnce(Post) + Send + 'static) -> io::Result<Start> {
+        self.serve_checked(move |delivery| {
+            body(Box::new(move |message| {
+                // A loop that is gone has nobody to tell.
+                let _ = delivery(message);
+            }));
+        })
+    }
+
+    /// [`Workers::serve`] with a way to post that says whether the loop is
+    /// still there: a worker that asks the person something must not wait
+    /// for an answer nobody can give.
+    ///
+    /// # Errors
+    ///
+    /// The operating system refused the thread.
+    pub fn serve_checked(&self, body: impl FnOnce(Delivery) + Send + 'static) -> io::Result<Start> {
         let Some(factory) = self.posts.get() else {
             return Ok(Start::NoLoop);
         };

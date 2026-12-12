@@ -1,0 +1,67 @@
+# CUP-4-R3 exact change inventory
+
+Base revision	d19ca44cd90129c60eefe1a050b4f020c46debf6
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3.md
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-dismissed-x1.5.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-dismissed-x1.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1-beside-preview.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1.5.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/focus-pixel-x1.5.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/focus-pixel-x1.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1-beside-preview.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1.5.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1-beside-preview.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1.5.png
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1.png
+Pathspec	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-4-R3.numstat.tsv
+Pathspec	cuprita/docs/plans/active/2026-12-01-nm-shell.md
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	cuprita/rust/Cargo.toml
+Pathspec	cuprita/rust/src/app.rs
+Pathspec	cuprita/rust/src/audio/mod.rs
+Pathspec	cuprita/rust/src/bluetooth/mod.rs
+Pathspec	cuprita/rust/src/bluetooth/pairing.rs
+Pathspec	cuprita/rust/src/bluetooth/tests.rs
+Pathspec	cuprita/rust/src/bluetooth/view.rs
+Pathspec	cuprita/rust/src/bluetooth/worker.rs
+Pathspec	cuprita/rust/src/copy.rs
+Pathspec	cuprita/rust/src/lib.rs
+Pathspec	cuprita/rust/src/section.rs
+Pathspec	cuprita/rust/src/tests.rs
+Pathspec	cuprita/rust/src/worker.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+88	0	5f05c831138d675c471ab350b0db5549fbd08c8d120874876a74622c07f44d14	cuprita/docs/evidence/2026-12-12-cup-4-r3.md
+-	-	a18325b1e9b59688dacda20b27edf34664902ab18d2bc96ef784171c92dfe359	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-dismissed-x1.5.png
+-	-	0d9cb7500feb167a8e89b755227f1f76966c797944ea630652ca4eda709e68c1	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-dismissed-x1.png
+-	-	344a388f1c14baa5d15d50723b568a92890a8a9bbb3ea695929b55c91610bd78	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1-beside-preview.png
+-	-	86f0a7f4f9dd9a33c7fba6f651a383632d2dfb20f9a09c5023666d4401ec8adb	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1.5.png
+-	-	f969aa167b6153f3b2655c9bd6b28a8e6ccf80a4d0478b76add38a320200c562	cuprita/docs/evidence/2026-12-12-cup-4-r3/dialog-x1.png
+-	-	a18325b1e9b59688dacda20b27edf34664902ab18d2bc96ef784171c92dfe359	cuprita/docs/evidence/2026-12-12-cup-4-r3/focus-pixel-x1.5.png
+-	-	0d9cb7500feb167a8e89b755227f1f76966c797944ea630652ca4eda709e68c1	cuprita/docs/evidence/2026-12-12-cup-4-r3/focus-pixel-x1.png
+-	-	891db7db3e49c9060e2a13f93215a099b204ed34d3be81f062d07a154a804ec3	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1-beside-preview.png
+-	-	58c53b0e08edd81c3cb591395900d817375e8b5e23fe1ded31732eebf30c07b5	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1.5.png
+-	-	1416dc7162442918cad3a9ae31cfaf20e1e1f5d24451b986771ffadfa753e487	cuprita/docs/evidence/2026-12-12-cup-4-r3/list-x1.png
+-	-	e372dc7e12f0266c31c3bbab875f1fecf719d05cc379a95fc789eb5262b3f19b	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1-beside-preview.png
+-	-	2f8a9fb304eabc1f01d2a88a9d7d55b2468620c5c6ea3d18875911806df6b602	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1.5.png
+-	-	01ccdcc4a69d930b40b4542a9eabe1f2a45dd0f94ebc4a94d8582b51be606999	cuprita/docs/evidence/2026-12-12-cup-4-r3/menu-x1.png
+67	0	self	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-4-R3.numstat.tsv
+3	0	5af326b2424ca8e198050cf44321a9892f0ed33d55e52e6a6e65eb217c2edfd2	cuprita/docs/plans/active/2026-12-01-nm-shell.md
+3	0	28baf2d967c065192d5d5dab08d8c62b6cdc84327c88da26f373ab1e210a6bf4	cuprita/rust/Cargo.lock
+3	3	dc563e8993810415e187eb1c23de9613fcbc8aab330edca85f85a79e6af20a18	cuprita/rust/Cargo.toml
+99	5	8488f7f1cdcff347fa5011621a401f48984c72c25e3b3f68e4a24e55d3dc84bb	cuprita/rust/src/app.rs
+3	1	626779cea819ece0c199fff2274c7c1158a3ad5920eb9db54229fe47e46b3891	cuprita/rust/src/audio/mod.rs
+1009	0	f165f2ca4167fd9984352f4b97dc4057cb71e7f08270bb09e5b3b491c004e86a	cuprita/rust/src/bluetooth/mod.rs
+297	0	e97c79bb632c1df4a568cdf1f3e30cd607b17a58ee817bdd8a7c8f4b728d50bb	cuprita/rust/src/bluetooth/pairing.rs
+1553	0	00ed02188331e9fe3eeabe6195fe2f04e81773ccb3fd6ecfd3ca4ee0714309f1	cuprita/rust/src/bluetooth/tests.rs
+309	0	feefeef074eeeda5be419ee4f03105e1d686efcb3881e130e9436ef622d687f9	cuprita/rust/src/bluetooth/view.rs
+616	0	3a0173000f8ad29db8fefd794575cd57115d5a4df098260827ae97d8dee36901	cuprita/rust/src/bluetooth/worker.rs
+68	1	685784c8a072375656dd2563d3c326a309a07d6b46b408e916531eb5c1a3717e	cuprita/rust/src/copy.rs
+1	0	a9f1c56d59d0302559af041692b8585dfb65f34873b10865e42f0abd6289b658	cuprita/rust/src/lib.rs
+49	1	6e85c0768079d922072ae8c255ab8eabbe9e7a5f1a6c923e028804aff01af54e	cuprita/rust/src/section.rs
+4	1	bcb803e5acdd0650e60098b666284293af14ea9ce60b3fae53f65f6fa0e0d844	cuprita/rust/src/tests.rs
+37	8	964ae6165d22cab6db110d7bcdad8b156c71216933bdc6b64d6bf2fca9d695eb	cuprita/rust/src/worker.rs

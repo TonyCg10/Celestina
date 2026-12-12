@@ -11,6 +11,7 @@ pub mod activation;
 pub mod app;
 pub mod args;
 pub mod audio;
+pub mod bluetooth;
 pub mod column;
 pub mod copy;
 pub mod fake;

@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use celestina_app::{MenuItem, Notice, UiEvent, View, ViewCx};
+use celestina_app::{MenuItem, Notice, SecretInput, UiEvent, View, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 
@@ -85,6 +85,7 @@ impl Section {
 #[derive(Debug)]
 pub enum SectionMessage {
     Audio(crate::audio::Msg),
+    Bluetooth(crate::bluetooth::Msg),
 }
 
 impl SectionMessage {
@@ -92,6 +93,7 @@ impl SectionMessage {
     pub fn section(&self) -> Section {
         match self {
             SectionMessage::Audio(_) => Section::Audio,
+            SectionMessage::Bluetooth(_) => Section::Bluetooth,
         }
     }
 }
@@ -124,6 +126,52 @@ pub trait SectionView {
     /// The section was selected (also when it is already loaded): start its
     /// worker the first time, read again after. Nothing by default.
     fn shown(&mut self) {}
+
+    /// The section was left for another: stop what only a shown page needs
+    /// (a search). Nothing by default.
+    fn hidden(&mut self) {}
+
+    /// The dialog this page asks the window to show, if any: asked of every
+    /// page on every frame, whichever section is selected, since a device
+    /// may ask for a pairing at any time. Nothing by default.
+    fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// This page's dialog is open: the events of the window while it is
+    /// are the dialog's, whichever section is selected. False by default.
+    fn modal_open(&self) -> bool {
+        false
+    }
+
+    /// Escape was pressed with a dialog open: the page answers or closes it
+    /// (`Reaction::No` when none of its dialogs is open). Nothing by
+    /// default.
+    fn dismiss_modal(&mut self) -> Reaction {
+        Reaction::No
+    }
+
+    /// The password field the node keyed `key` shows, if this page's dialog
+    /// shows one. Nothing by default.
+    fn secret(&mut self, _key: Key) -> Option<&mut SecretInput> {
+        None
+    }
+
+    /// The node whose descendants the window looks for the keyboard focus
+    /// in, for [`SectionView::focused`]. Nothing by default.
+    fn focus_scope(&self) -> Option<Key> {
+        None
+    }
+
+    /// The node under [`SectionView::focus_scope`] that holds the keyboard
+    /// focus as of the last frame, if one does.
+    fn focused(&mut self, _key: Option<Key>) {}
+
+    /// Menu or Shift+F10 was pressed: the menu of what has the focus.
+    /// Nothing by default.
+    fn context_menu(&mut self) -> Reaction {
+        Reaction::No
+    }
 
     /// Item `index` of the menu the page opened on `anchor` was chosen.
     /// Nothing by default.

@@ -2,14 +2,15 @@
 //! the selected section.
 
 use celestina_app::{
-    scroll_area, App, AppCx, Key, Notice, ScrollState, Shortcut, TickCx, UiEvent, View, ViewCx,
+    scroll_area, App, AppCx, Key, Notice, ScrollState, SecretInput, Shortcut, TickCx, UiEvent,
+    View, ViewCx,
 };
 use celestina_paint::Theme;
 use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 
 use crate::{
-    audio, column,
+    audio, bluetooth, column,
     fake::Mode,
     nav,
     section::{Placeholder, Reaction, Section, SectionMessage, SectionView},
@@ -29,9 +30,18 @@ pub enum Message {
 /// The xkb keysym of the digit `n` (1 to 4): the keys are their ASCII codes.
 const KEYSYM_DIGIT_ZERO: u32 = 0x30;
 
-/// Ctrl+1 to Ctrl+4, one per section.
+/// The id of the Menu key and of Shift+F10: the context menu of what has the
+/// focus. Neither types text, so neither is taken from a field the way a
+/// bare letter would be.
+pub const CONTEXT_MENU_KEY: u16 = 10;
+pub const CONTEXT_MENU_SHIFT_F10: u16 = 11;
+/// The xkb keysyms of the Menu key and of F10.
+const KEYSYM_MENU: u32 = 0xff67;
+const KEYSYM_F10: u32 = 0xffc7;
+
+/// Ctrl+1 to Ctrl+4, one per section, and the context menu keys.
 pub fn shortcuts() -> Vec<Shortcut> {
-    Section::ALL
+    let mut all: Vec<Shortcut> = Section::ALL
         .into_iter()
         .map(|section| Shortcut {
             id: section.shortcut_id(),
@@ -40,7 +50,22 @@ pub fn shortcuts() -> Vec<Shortcut> {
             shift: false,
             alt: false,
         })
-        .collect()
+        .collect();
+    all.push(Shortcut {
+        id: CONTEXT_MENU_KEY,
+        keysym: KEYSYM_MENU,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    });
+    all.push(Shortcut {
+        id: CONTEXT_MENU_SHIFT_F10,
+        keysym: KEYSYM_F10,
+        ctrl: false,
+        shift: true,
+        alt: false,
+    });
+    all
 }
 
 /// Whether a wheel turn over the node keyed `key` scrolls the page. The wheel
@@ -92,6 +117,9 @@ impl Cuprita {
             Section::Audio => {
                 Box::new(audio::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
+            Section::Bluetooth => {
+                Box::new(bluetooth::Page::new(mode, workers.clone())) as Box<dyn SectionView>
+            }
             other => Box::new(Placeholder { section: other }) as Box<dyn SectionView>,
         });
         Cuprita {
@@ -128,6 +156,7 @@ impl Cuprita {
         if section == self.section {
             return false;
         }
+        self.pages[self.section.index()].hidden();
         self.section = section;
         self.entered = true;
         self.scroll = ScrollState::new();
@@ -188,11 +217,48 @@ impl Cuprita {
     /// An event reached the window: its own (a section picked, the wheel),
     /// else the selected page's.
     pub fn on_event(&mut self, ev: UiEvent) -> Reaction {
+        // While a dialog is open the window's tree is not the one the events
+        // come from: they are the dialog's, and its page's, whichever section
+        // is selected.
+        if let Some(index) = self.pages.iter().position(|page| page.modal_open()) {
+            return self.pages[index].event(ev);
+        }
         if self.handle(ev.clone()) {
             self.enter();
             return Reaction::Yes;
         }
         self.pages[self.section.index()].event(ev)
+    }
+
+    /// The dialog of whichever page asks for one, if any.
+    pub fn modal_view(&self, cx: &ViewCx<'_>) -> Option<View> {
+        self.pages.iter().find_map(|page| page.modal(cx))
+    }
+
+    /// Escape with a dialog open: the page that owns it answers.
+    pub fn on_modal_dismissed(&mut self) -> bool {
+        self.pages
+            .iter_mut()
+            .any(|page| page.dismiss_modal() != Reaction::No)
+    }
+
+    /// The password field the node keyed `key` shows, in the dialog of
+    /// whichever page owns it.
+    pub fn secret_of(&mut self, key: Key) -> Option<&mut SecretInput> {
+        let index = (0..self.pages.len()).find(|&i| self.pages[i].secret(key).is_some())?;
+        self.pages[index].secret(key)
+    }
+
+    /// Menu or Shift+F10: the menu of what has the focus on the selected
+    /// page.
+    pub fn on_context_menu(&mut self) -> Reaction {
+        self.pages[self.section.index()].context_menu()
+    }
+
+    /// The keyboard focus, as the last frame saw it, under the selected
+    /// page's focus scope.
+    pub fn on_focus(&mut self, key: Option<Key>) {
+        self.pages[self.section.index()].focused(key);
     }
 
     /// A worker's message reached the window; a notice to show, if any.
@@ -269,9 +335,34 @@ impl App for Cuprita {
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        if matches!(id, CONTEXT_MENU_KEY | CONTEXT_MENU_SHIFT_F10) {
+            if let Reaction::Menu(anchor, items) = self.on_context_menu() {
+                cx.open_menu(anchor, items);
+                cx.redraw();
+            }
+            return;
+        }
         if self.on_shortcut(id) {
             cx.redraw();
         }
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        self.modal_view(cx)
+    }
+
+    fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        if self.on_modal_dismissed() {
+            cx.redraw();
+        }
+    }
+
+    fn secret(&mut self, key: Key) -> Option<&mut SecretInput> {
+        self.secret_of(key)
+    }
+
+    fn secret_changed(&mut self, _key: Key, cx: &mut AppCx<'_>) {
+        cx.redraw();
     }
 
     fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut AppCx<'_>) {
@@ -281,6 +372,9 @@ impl App for Cuprita {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(scroll_key(), cx);
+        let scope = self.page().focus_scope();
+        let focus = scope.and_then(|scope| cx.focused_within(scope));
+        self.on_focus(focus.map(|(key, _)| key));
         if self.on_tick(cx.now()) {
             cx.redraw();
         }

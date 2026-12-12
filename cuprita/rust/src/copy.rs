@@ -3,7 +3,7 @@
 //! (Spanish). Every other file is English; sections add their own copy here
 //! in their units.
 
-use cuprita_core::error::AudioError;
+use cuprita_core::error::{AudioError, BluetoothError};
 
 use crate::section::Section;
 
@@ -53,3 +53,70 @@ pub fn audio_failure(error: &AudioError) -> (String, String) {
         other => ("No se pudo leer el audio".to_owned(), other.message_es()),
     }
 }
+
+// The Bluetooth section (R3).
+
+pub const BLUETOOTH: &str = "Bluetooth";
+pub const DEVICES: &str = "Dispositivos";
+pub const NEARBY_DEVICES: &str = "Dispositivos cercanos";
+pub const SEARCHING: &str = "Buscando dispositivos…";
+pub const SEARCH: &str = "Buscar";
+pub const STOP_SEARCH: &str = "Detener búsqueda";
+pub const NO_DEVICES: &str = "Ningún dispositivo";
+pub const PAIRING: &str = "Emparejando…";
+pub const CONNECTED: &str = "Conectado";
+pub const PAIRED: &str = "Emparejado";
+pub const NOT_PAIRED: &str = "No emparejado";
+pub const PAIR: &str = "Emparejar";
+pub const CONNECT: &str = "Conectar";
+pub const DISCONNECT: &str = "Desconectar";
+pub const FORGET: &str = "Olvidar";
+pub const MORE_OPTIONS: &str = "Más opciones";
+/// The top bar's words after the title.
+pub const BLUETOOTH_UNAVAILABLE_STATUS: &str = "No disponible";
+pub const BLUETOOTH_OFF_STATUS: &str = "Apagado";
+pub const BLUETOOTH_ON_STATUS: &str = "Encendido";
+
+/// The top bar's words when `count` devices are connected.
+pub fn connected_status(count: usize) -> String {
+    if count == 1 {
+        "1 dispositivo conectado".to_owned()
+    } else {
+        format!("{count} dispositivos conectados")
+    }
+}
+
+/// The title and the detail the error state shows for `error`.
+pub fn bluetooth_failure(error: &BluetoothError) -> (String, String) {
+    match error {
+        BluetoothError::Unavailable => (
+            "El Bluetooth no está disponible".to_owned(),
+            "BlueZ no responde en el bus del sistema.".to_owned(),
+        ),
+        other => (
+            "No se pudo leer el Bluetooth".to_owned(),
+            other.message_es(),
+        ),
+    }
+}
+
+/// The notice after a device was forgotten.
+pub fn forgotten(name: &str) -> String {
+    format!("«{name}» olvidado")
+}
+
+// The pairing dialog.
+
+/// The dialog's title for the device called `device`.
+pub fn pair_with(device: &str) -> String {
+    format!("Emparejar con «{device}»")
+}
+
+pub const PAIR_TYPE_PIN: &str = "Escribe el código que pide el dispositivo.";
+pub const PAIR_CHECK_CODE: &str = "Comprueba que el dispositivo muestra este código.";
+pub const PAIR_TYPE_CODE_THERE: &str = "Escribe este código en el dispositivo.";
+pub const PIN_PLACEHOLDER: &str = "Código";
+pub const MATCHES: &str = "Coincide";
+pub const DOES_NOT_MATCH: &str = "No coincide";
+pub const ACCEPT: &str = "Aceptar";
+pub const CANCEL: &str = "Cancelar";

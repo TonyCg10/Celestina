@@ -49,9 +49,9 @@ path = "src/main.rs"
 celestina-app = { path = "../../celestina/crates/celestina-app" }
 # Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
 # The audio client drives `wpctl` as a process and needs no crate; the
-# D-Bus clients (`nm`, `bluez`, which pull zbus) wait for the units that use
-# them (R3, R4).
-cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl"] }
+# Bluetooth client (`bluez`, which pulls zbus) is the one R3 uses; the
+# NetworkManager client (`nm`) waits for R4.
+cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl", "bluez"] }
 # The suite's appearance file: its one owner.
 # celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
 # The single-instance hand-off (`activation`).

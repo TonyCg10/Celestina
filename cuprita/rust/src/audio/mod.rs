@@ -590,7 +590,9 @@ impl SectionView for Page {
     }
 
     fn message(&mut self, msg: SectionMessage) -> Option<Notice> {
-        let SectionMessage::Audio(msg) = msg;
+        let SectionMessage::Audio(msg) = msg else {
+            return None;
+        };
         let watching = self.state.watch.clone();
         let error = self.state.apply(msg);
         if self.state.watch != watching {

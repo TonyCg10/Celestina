@@ -100,7 +100,10 @@ fn ctrl_1_to_4_select_sections() {
     }
     assert_eq!(Section::from_shortcut(0), None);
     assert_eq!(Section::from_shortcut(5), None);
-    assert_eq!(crate::app::shortcuts().len(), 4);
+    // Four section keys, then the two context menu keys (R3).
+    let table = crate::app::shortcuts();
+    assert_eq!(table.len(), 6);
+    assert!(table[..4].iter().all(|s| s.ctrl));
 }
 
 #[test]
