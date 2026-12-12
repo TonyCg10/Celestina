@@ -168,7 +168,7 @@ pub enum Tab {
 }
 
 /// How the rows are laid out (design §5.5): the choice `shell.json` keeps.
-pub use celestina_shell::settings::LauncherView as ListView;
+pub use celestina_settings::shell_file::LauncherView as ListView;
 
 /// The most applications the Recent tab lists.
 pub const RECENT_LIMIT: usize = 50;

@@ -1,0 +1,147 @@
+# CUP-4-SET exact change inventory
+
+Base revision	c55990e1f13e78a5fc4a273a9a7821c52d71d138
+Pathspec	calcita/Cargo.lock
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-settings/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-settings/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/shell_file.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/shell_file.rs
+Pathspec	celestina-rs/crates/celestina-shell/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-shell/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/nightlight.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/osd.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/places.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/settings.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/wallpaper.rs
+Pathspec	celestina-rs/crates/celestina-shell/src/weather.rs
+Pathspec	celestina-rs/crates/celestina-shell/tests/salvage.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/bubbles/mod.rs
+Pathspec	celestina/src/clipboard/mod.rs
+Pathspec	celestina/src/command.rs
+Pathspec	celestina/src/energy/mod.rs
+Pathspec	celestina/src/energy/verbs.rs
+Pathspec	celestina/src/glance.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/clock.rs
+Pathspec	celestina/src/island/pages/place.rs
+Pathspec	celestina/src/island/tests/drop.rs
+Pathspec	celestina/src/island/tests/open_piece.rs
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/window.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/keyring/duty.rs
+Pathspec	celestina/src/keyring/duty/tests.rs
+Pathspec	celestina/src/launcher/state.rs
+Pathspec	celestina/src/lock/mod.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/media/control.rs
+Pathspec	celestina/src/media/cover.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/osd/control.rs
+Pathspec	celestina/src/osd/mod.rs
+Pathspec	celestina/src/osd/surface.rs
+Pathspec	celestina/src/osd/verbs.rs
+Pathspec	celestina/src/phone/mod.rs
+Pathspec	celestina/src/polkit/duty.rs
+Pathspec	celestina/src/polkit/duty/tests.rs
+Pathspec	celestina/src/providers/settings.rs
+Pathspec	celestina/src/providers/wallpaper.rs
+Pathspec	celestina/src/providers/weather.rs
+Pathspec	celestina/src/storage/mod.rs
+Pathspec	celestina/src/test_support.rs
+Pathspec	celestina/src/wallpaper/decode.rs
+Pathspec	celestina/src/wallpaper/surface.rs
+Pathspec	celestina/tests/duty_files.rs
+Pathspec	celestina/tests/lock_sleep.rs
+Pathspec	celestina/tests/wallpaper_decode.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	docs/evidence/2026-12-11-cup-4-set.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-SET.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/Cargo.lock
+Pathspec	grafita/Cargo.lock
+Pathspec	hematita/Cargo.lock
+Pathspec	magnetita/Cargo.lock
+Pathspec	selenita/Cargo.lock
+Pathspec	siderita/Cargo.lock
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	6139ab3b832aa43370cc6788da670d5a329149ea9a99d6005ccee28b7902c0bf	calcita/Cargo.lock
+4	0	625ba00855d1d1c3ed0804a4edf8700b73f9d573c7fb22078eb21b54671c8fc1	celestina-rs/Cargo.lock
+1	0	c0184e673450b5beb0a97a0aa7fcdca2206030685549b3af2f35287180201f37	celestina-rs/Cargo.toml
+11	0	eed299169c2da713cccf9bab6bba7ec1bdf1c95461c9dbeeb1f367cb57c527e2	celestina-rs/crates/celestina-settings/Cargo.toml
+9	1	427655cabfc0a613a8be230004cd8ed71e807f6007039ceda03af0ef0d60318e	celestina-rs/crates/celestina-settings/src/lib.rs
+3099	0	05b5d4d04facbdc91369cfa7d00837fea9522eacb133ad7ff780f19fcb50b7a0	celestina-rs/crates/celestina-settings/src/shell_file.rs
+390	0	56cae6d28c6f0aad6212349112700ef26e2ee3f7872ce58afca63ad595a2e0d4	celestina-rs/crates/celestina-settings/tests/shell_file.rs
+8	4	21bdb1832eac9ac3fc4d90534e7bd68227f175bcc797f81b11478649f93db0ea	celestina-rs/crates/celestina-shell/Cargo.toml
+0	3	638b72b62fb07df6538de3dd31d2ea342ebf0f85157ee0aecb49c32ebd4a2084	celestina-rs/crates/celestina-shell/src/lib.rs
+3	3	d132971fe486f45c117960df77f3258263a225fb38a1c59d94addd1f6c786c94	celestina-rs/crates/celestina-shell/src/nightlight.rs
+3	1	50486f5516153f21dab6578466fe8216167a3d2a175240fec7bda3acdb4f861c	celestina-rs/crates/celestina-shell/src/osd.rs
+1	1	eb86764f8ce3a8a19ee8f1ec64ad469d2d0a0e908f6f91ee1dc493a6cc2f7a47	celestina-rs/crates/celestina-shell/src/places.rs
+0	2695	deleted	celestina-rs/crates/celestina-shell/src/settings.rs
+1	44	f2ea4e4312ec53406162cd2fe75409830f25f61504f8d108122deacfe1ab82fe	celestina-rs/crates/celestina-shell/src/wallpaper.rs
+1	1	22cbd9e8ad596b38e26bc7c5c57b96866df3ea72a154f304cbdf6452d2f3c3b7	celestina-rs/crates/celestina-shell/src/weather.rs
+1	1	7ffa2ed08ea4436e37691284625cfb941ea19f0dcfb0f7dbd629543662501a57	celestina-rs/crates/celestina-shell/tests/salvage.rs
+4	0	11f223ff83e501a7f18b10f4998f64af62fa2def333f70b01f05d9e770ef6664	celestina/Cargo.lock
+1	1	cc9f68262117b557fe0f46c7653545efe5abbcd464b050cc3f2f71e6598b03f9	celestina/src/app.rs
+1	1	429d97e51889a2959e17528875d0635fbd5aeac7fa29bfbf2d8375988a4700c7	celestina/src/bar/view.rs
+1	1	1a4de386d88e1224f336dad7e92af07aa09937f6795281ea0340e36ab2be2eac	celestina/src/bubbles/mod.rs
+1	1	4d0e88377dddf4ad30fe299813ddc5be67f69e869453d6f22a6a5a9e7a704561	celestina/src/clipboard/mod.rs
+6	5	e51d26762b704c898201f0a7ad7a2e006fb6bb034f780aa0d1e7251da24e3086	celestina/src/command.rs
+2	2	ca6bc658496714159fa5ff9075a931a30b43c8bc99be7d84190fdc96b041699b	celestina/src/energy/mod.rs
+6	6	f3db3ed9d49c424bac26e7aec1f54bd0c09210e920dee1f8da21c0353f277e39	celestina/src/energy/verbs.rs
+2	2	da521950e5a7f86a34345bc2f36dcef1cbd5204d43e195dc883317c3c398dd89	celestina/src/glance.rs
+1	1	c029a37d77521ee391acff21f45c8ec6e37f3d841872e61b738e7074464fab34	celestina/src/island/bar_tree.rs
+3	3	cddb4c49e50fe8df0f996468198d958b96a0d40053b94dd2e916d8b6f4e3c011	celestina/src/island/mod.rs
+2	1	f16513fcaa3c4fb51e029efb26c1b4ad19201b7e64af97924c4a271ad067feb8	celestina/src/island/pages/clock.rs
+2	4	1f74b65095d90f09b847fb0b9b465212a02e30c5bba3d1a0b4c4252ad904cef3	celestina/src/island/pages/place.rs
+1	1	c345cb057cb05eb711a77bd77431724ce046c2eba28c38af988e406219c7e2c5	celestina/src/island/tests/drop.rs
+1	1	5c12d6e6f80fdc7dcc901a066f3617504a3513cd6c73efc219fca774ac610421	celestina/src/island/tests/open_piece.rs
+1	1	fb81f886bbae2dfe40e360f9fdf74d8ff38c85779e60927ea9b287eca72123da	celestina/src/island/tests/tray_overflow.rs
+1	1	d01abe9932cca00601792bcb2a8e73ae7d9c0b8d129bc842798a8ed5b6332323	celestina/src/island/tests/window.rs
+1	1	337863105535f553a8025143247709c5744c1e84a53290514bdf18000d4a59af	celestina/src/island/view.rs
+1	1	b240efa8871ebfc8bea3cdfc0264b8b6b7b71580c2ef5b04535f5d9bea4f5abe	celestina/src/keyring/duty.rs
+1	1	e3fe36c68f88b845cd5db0c53032b7ed74e10eb62c15d52f0bccd02221032409	celestina/src/keyring/duty/tests.rs
+1	1	ba8a1e21b195f3a3fb60e351fec1bef52744772d032dffa19a826054e1eed7a0	celestina/src/launcher/state.rs
+1	1	682f5fd4d331e4504ba92ecadc2b131ba4e419b74aef6be1386979e84bb2cdeb	celestina/src/lock/mod.rs
+1	1	27385db4a62f8cfe3ba584c5cdb39f95f801a613edad492342d59c39187a9a70	celestina/src/main.rs
+1	1	422ca2f825bbd1a8e19fe2a0272d789616c67dfef99a0b6f3200f047d3ca2639	celestina/src/media/control.rs
+1	1	520944792f090fd17df9d348866468b5308d3debe43791859ce089c6607cec75	celestina/src/media/cover.rs
+1	1	b7768d880d29574379b3b092ce14d6356eef7376195ae68f18cb9e1a5d357b59	celestina/src/message.rs
+3	3	36c9d8d56390cf501a2e91f4978ec0ddb3b7c5d28387ccf8c82427575b0049eb	celestina/src/osd/control.rs
+2	2	31d1bb68da030e10e485706e6e51185e56413d1e59c14bf7e769b5a8f531f0cc	celestina/src/osd/mod.rs
+2	2	ca2781109329d29bc060d0ccc10e39ac7c3e601af3d1254ac334f5b41c5d5af5	celestina/src/osd/surface.rs
+1	1	3a77f7910b7ade65eefc5f1f70e8cb313cceacc1e76ae8def2f3d45d60878df8	celestina/src/osd/verbs.rs
+1	1	3bdd5879d26e7d6df48e167f3d1e0006c052454c52faffc4804134d8d98c0eee	celestina/src/phone/mod.rs
+1	1	34ff4178ee47f4fe283f3b065bb0bd6b622590d603e98370cd9cffe83eae9b6d	celestina/src/polkit/duty.rs
+1	1	5a3c6b1ee4bad0dcd9822857572968cb27926ff2ac29c7de80fcd7a8014b2155	celestina/src/polkit/duty/tests.rs
+94	89	da7094dee64442bc675ad48d1dbb23ad02bdfb51b2167ea8ddea2430072e3e71	celestina/src/providers/settings.rs
+3	2	c652109cc86856334d66226e58dee957edc44c38b72eba71001690a73cc5c49c	celestina/src/providers/wallpaper.rs
+1	1	dfd32674391eec8acf0c87d488b13662a75f90a53bf0793d13663a6f8baa665e	celestina/src/providers/weather.rs
+1	1	e23633eb855bcdb3bc3b3041cb7b15226d93a4266de822d1df4fa4cd9d1d1faa	celestina/src/storage/mod.rs
+1	1	92f75355f5b07bc52f5bd72b84db8a47e362fbf55e8309860708bad29be02c20	celestina/src/test_support.rs
+2	1	087f63a079d21c516cbb0efb4d27a1bd5312812273a250aa77e74afab4241597	celestina/src/wallpaper/decode.rs
+7	7	4dc2d5efbd6c58a3e53a821e60d90ac77b023696722f51afb546e6aae1edbea2	celestina/src/wallpaper/surface.rs
+1	1	9bd81623aa0128ca9323bb84325e57f443c0b88dca1a7fa86e3f2ca31e40bdf3	celestina/tests/duty_files.rs
+1	1	d46f6174077cbee19001da0b3ce3730d85e342c5a791b82b668a6396d7748497	celestina/tests/lock_sleep.rs
+1	1	135c3091f0833933c094bba09eda78544694705df9cf7d176e9de351a82b5811	celestina/tests/wallpaper_decode.rs
+3	0	df3b524e4599e5010f2efc37fc1058b1cda4e4b66fedfeaece5c07e8e43da863	cuprita/Cargo.lock
+28	0	3ce81050363942c6fd562117552704100b30d2394047733543e1dffeaa527c56	cuprita/rust/Cargo.lock
+89	0	d2f78e4318d9db0be3d62320d865537c61af943f81a00fe6b378f3eeee049988	docs/evidence/2026-12-11-cup-4-set.md
+147	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-SET.numstat.tsv
+1	0	604da22ac27f3ac4fe0687769228a548dc547fdffd819381372b6979855bc1de	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	e17f3515b603def6112bc396c9306f9e6ce4c8523948421b40d00b038cb6cd25	fluorita/Cargo.lock
+3	0	8bd81c0f44e5818098cc25a58f65cbe7320b358d21f527bfc275e51d503901fe	grafita/Cargo.lock
+3	0	65e0eb730b3ac5299eaf2227a447f2628e4110e8b3d46da7c1010600f10c5e0a	hematita/Cargo.lock
+3	0	38f852970412582a8f0e72a0139ef163e834f1437b8e87a65107b880919031a3	magnetita/Cargo.lock
+3	0	2ae1d5fb88337c05b50c2939aecf4b91deb03c8dfaaa7513157c32c32e55cefb	selenita/Cargo.lock
+3	0	08a07d15269f4327fe6a1c071ebc45040a4f7b6d544822e028fc83989700d83c	siderita/Cargo.lock

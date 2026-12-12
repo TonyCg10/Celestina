@@ -21,7 +21,7 @@
 use serde::Deserialize;
 
 use crate::calendar;
-use crate::settings::Location;
+use celestina_settings::shell_file::Location;
 
 /// The service. Free, no key, and no account to tie a request to a person.
 const HOST: &str = "https://api.open-meteo.com/v1/forecast";

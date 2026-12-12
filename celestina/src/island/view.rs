@@ -6,7 +6,7 @@
 
 use celestina_app::controls::icon_button;
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_shell::settings::{BarLayout, MAX_ZONE_IDS};
+use celestina_settings::shell_file::{BarLayout, MAX_ZONE_IDS};
 use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};

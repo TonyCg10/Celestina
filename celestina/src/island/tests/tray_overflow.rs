@@ -3,7 +3,7 @@
 //! hides; its rows answer like bar icons; the window follows the hidden list
 //! and the registered apps.
 
-use celestina_shell::settings::BarLayout;
+use celestina_settings::shell_file::BarLayout;
 
 use celestina_paint::Role;
 

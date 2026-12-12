@@ -21,11 +21,11 @@ use std::{
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_lock_proto::StatusLine;
 use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
+use celestina_settings::shell_file::{BarLayout, Duties, Duty, Location, Settings};
 use celestina_settings::Appearance;
 use celestina_shell::notifications::{NoticeSource, Notification};
 use celestina_shell::phone::PhoneState;
 use celestina_shell::session::PowerAction;
-use celestina_shell::settings::{BarLayout, Duties, Duty, Location, Settings};
 use celestina_ui::Reduced;
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputEvent, OutputId,

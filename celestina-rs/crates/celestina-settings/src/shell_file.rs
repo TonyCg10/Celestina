@@ -41,20 +41,28 @@
 //! cannot adopt anything but a confirmed write, because it takes the outcome
 //! back from whoever performed it.
 //!
-//! Nothing in this module touches a filesystem. It owns the schema, the text
-//! that goes to disk and the text that comes back — so the rules are testable
-//! without a temporary directory, and the durable write itself stays with the
-//! provider that can actually fsync.
+//! [`Settings`], [`Store`] and [`Pending`] touch no filesystem: they own the
+//! schema, the text that goes to disk and the text that comes back, so the
+//! rules are testable without a temporary directory. The file itself has two
+//! writers, the shell and Cuprita, and one door: [`update`]. It takes an
+//! advisory lock on a sibling `shell.json.lock`, reads the file again, applies
+//! only its own change to what it read, writes only the keys that change moved
+//! and replaces the file atomically. The last write wins per key, and a key
+//! this schema does not know survives.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use celestina_core::atomic_file::{self, Published, ReadError, WriteError};
+use rustix::fs::{flock, FlockOperation, Mode as FileMode, OFlags};
+use rustix::io::Errno;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-
-use crate::nightlight::Whitepoint;
-use crate::wallpaper::{lenient_mode, Mode};
 
 /// Reads any field of a settings file without ever failing the file: a value of
 /// the wrong type or shape is the field's default, so one hand-edit typo cannot
@@ -174,6 +182,15 @@ fn lenient_location<'de, D: Deserializer<'de>>(
     };
     Ok(Location::new(wire.latitude, wire.longitude, &wire.label))
 }
+
+/// The warmest night-light temperature the file may hold, in kelvin. The
+/// shell's `Whitepoint` takes its range from here, so the file and the light
+/// never disagree.
+pub const NIGHT_LIGHT_MIN_KELVIN: u32 = 2000;
+/// The coolest. Above this the effect is indistinguishable from neutral.
+pub const NIGHT_LIGHT_MAX_KELVIN: u32 = 6500;
+/// What a session with no recorded preference gets.
+pub const NIGHT_LIGHT_DEFAULT_KELVIN: u32 = 2700;
 
 /// The schema version written into the file. A file from the future is not
 /// read: an older shell guessing at a newer schema would be inventing the
@@ -695,6 +712,35 @@ impl Serialize for Location {
     }
 }
 
+/// How an image is laid onto an output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Cover the output, keeping the aspect ratio and cropping the overflow.
+    #[default]
+    Fill,
+    /// Contain the whole image, keeping the aspect ratio; the rest is bars.
+    Fit,
+    /// Fill the output exactly, ignoring the aspect ratio.
+    Stretch,
+    /// Show at 1:1, centred, clipped by the output.
+    Center,
+}
+
+/// Reads a mode from a settings file without ever failing the file: a name this
+/// shell does not know, or a value of another type, is the default ([`Mode::Fill`]).
+///
+/// # Errors
+///
+/// Only the deserializer's own error while reading the raw value.
+pub fn lenient_mode<'de, D>(deserializer: D) -> Result<Mode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(raw).unwrap_or_default())
+}
+
 /// What the person chose for the wallpaper.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -962,7 +1008,7 @@ impl Default for Energy {
         Self {
             caffeine: false,
             night_light: false,
-            night_light_kelvin: Whitepoint::DEFAULT_KELVIN,
+            night_light_kelvin: NIGHT_LIGHT_DEFAULT_KELVIN,
         }
     }
 }
@@ -984,7 +1030,7 @@ impl Settings {
         self.energy.night_light_kelvin = self
             .energy
             .night_light_kelvin
-            .clamp(Whitepoint::MINIMUM_KELVIN, Whitepoint::MAXIMUM_KELVIN);
+            .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN);
         self
     }
 
@@ -1014,8 +1060,8 @@ impl Settings {
     /// large, unreadable text, invalid JSON, or a schema from a version that
     /// knew things this one does not. The caller then keeps the defaults rather
     /// than a half-understood file — and, importantly, must not overwrite the
-    /// file it could not read. Keys this schema does not know are ignored, and
-    /// the next write drops them.
+    /// file it could not read. Keys this schema does not know are ignored here;
+    /// [`update`] keeps them in the file, [`Settings::to_bytes`] does not.
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > MAX_FILE_BYTES {
@@ -1148,9 +1194,367 @@ impl Store {
     }
 }
 
+/// The top-level keys of this schema. Every other key of the file belongs to a
+/// newer shell or to the person, and [`update`] leaves it alone.
+const KNOWN_KEYS: [&str; 10] = [
+    "schema_version",
+    "do_not_disturb",
+    "bar",
+    "duties",
+    "energy",
+    "wallpaper",
+    "weather",
+    "osd",
+    "launcher",
+    "session",
+];
+
+/// How long [`update`] waits for the lock before it gives up: long enough for
+/// the other writer's read-and-rename, short enough that a stuck holder cannot
+/// freeze the window that is waiting.
+pub const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+const LOCK_POLL: Duration = Duration::from_millis(5);
+
+/// The lock file beside `file`: its name with `.lock` appended.
+#[must_use]
+pub fn lock_path(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(".lock");
+    PathBuf::from(name)
+}
+
+/// Why the lock could not be taken.
+#[derive(Debug)]
+pub enum LockError {
+    /// The lock file or its directory could not be created or opened.
+    Open { path: PathBuf, source: io::Error },
+    /// Another writer held the lock for the whole wait.
+    Timeout { path: PathBuf, waited: Duration },
+    /// The system refused the lock for a reason other than a holder.
+    Lock { path: PathBuf, source: io::Error },
+}
+
+impl fmt::Display for LockError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { path, source } => {
+                write!(formatter, "opening {}: {source}", path.display())
+            }
+            Self::Timeout { path, waited } => write!(
+                formatter,
+                "{} was held by another writer for {waited:?}",
+                path.display()
+            ),
+            Self::Lock { path, source } => {
+                write!(formatter, "locking {}: {source}", path.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for LockError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Open { source, .. } | Self::Lock { source, .. } => Some(source),
+            Self::Timeout { .. } => None,
+        }
+    }
+}
+
+/// The exclusive lock on a settings file's writers. Dropping it lets the next
+/// writer in; the kernel also drops it if this process dies.
+#[derive(Debug)]
+pub struct FileLock {
+    file: File,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // Closing the file releases the lock as well; this only makes the
+        // release prompt when the handle is kept alive by a clone.
+        let _released = flock(&self.file, FlockOperation::Unlock);
+    }
+}
+
+/// Takes the writers' lock for `file`, waiting up to [`LOCK_WAIT`].
+///
+/// # Errors
+///
+/// [`LockError`] when the lock file cannot be opened, the wait runs out or the
+/// system refuses the lock.
+pub fn lock(file: &Path) -> Result<FileLock, LockError> {
+    lock_within(file, LOCK_WAIT)
+}
+
+/// [`lock`] with a wait of the caller's choosing.
+///
+/// The lock file is created `0600` beside `file` (with its directory, `0700`,
+/// when that is missing) and is never removed: a lock is on the file, so
+/// removing it while another writer waits would give two writers two locks.
+///
+/// # Errors
+///
+/// As [`lock`].
+pub fn lock_within(file: &Path, wait: Duration) -> Result<FileLock, LockError> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let path = lock_path(file);
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)
+            .map_err(|source| LockError::Open {
+                path: path.clone(),
+                source,
+            })?;
+    }
+    // `O_NOFOLLOW`: a symlink planted as the lock file is refused, not opened
+    // (and created through) as the writers' lock. `O_NONBLOCK`: a FIFO planted
+    // there fails the open (`ENXIO`) instead of blocking it forever; anything
+    // that is not a regular file is refused below.
+    let handle = rustix::fs::open(
+        &path,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        FileMode::from_raw_mode(0o600),
+    )
+    .map(File::from)
+    .map_err(|errno| LockError::Open {
+        path: path.clone(),
+        source: errno.into(),
+    })?;
+    let regular = handle.metadata().map(|meta| meta.is_file());
+    if !matches!(regular, Ok(true)) {
+        return Err(LockError::Open {
+            path,
+            source: io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"),
+        });
+    }
+    let started = Instant::now();
+    loop {
+        match flock(&handle, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => return Ok(FileLock { file: handle }),
+            Err(Errno::WOULDBLOCK) => {
+                if started.elapsed() >= wait {
+                    return Err(LockError::Timeout { path, waited: wait });
+                }
+                std::thread::sleep(LOCK_POLL);
+            }
+            Err(errno) => {
+                return Err(LockError::Lock {
+                    path,
+                    source: errno.into(),
+                });
+            }
+        }
+    }
+}
+
+/// Why [`update`] did not write.
+#[derive(Debug)]
+pub enum UpdateError {
+    /// The writers' lock could not be taken.
+    Lock(LockError),
+    /// The file could not be read: not a regular file, over the size cap or an
+    /// I/O error. It is left as it is.
+    Read(ReadError),
+    /// The file exists but is not one this shell reads (not JSON, not an
+    /// object, or from a later schema). It is left as it is for the person to
+    /// inspect.
+    Unreadable { path: PathBuf },
+    /// The result would be larger than [`MAX_FILE_BYTES`], so the next read
+    /// would refuse it.
+    TooLarge { path: PathBuf, bytes: usize },
+    /// The settings could not be encoded.
+    Encode(serde_json::Error),
+    /// The new bytes could not be published; the file is unchanged.
+    Write(WriteError),
+}
+
+impl fmt::Display for UpdateError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lock(error) => write!(formatter, "{error}"),
+            Self::Read(error) => write!(formatter, "{error}"),
+            Self::Unreadable { path } => write!(
+                formatter,
+                "{} is not a settings file this shell can read, so it is not overwritten",
+                path.display()
+            ),
+            Self::TooLarge { path, bytes } => write!(
+                formatter,
+                "{} would hold {bytes} bytes, over the {MAX_FILE_BYTES} the shell reads",
+                path.display()
+            ),
+            Self::Encode(error) => write!(formatter, "the settings could not be encoded: {error}"),
+            Self::Write(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Lock(error) => Some(error),
+            Self::Read(error) => Some(error),
+            Self::Encode(error) => Some(error),
+            Self::Write(error) => Some(error),
+            Self::Unreadable { .. } | Self::TooLarge { .. } => None,
+        }
+    }
+}
+
+/// What [`update`] wrote.
+#[derive(Debug)]
+pub struct Updated {
+    /// The settings the file now holds (as the shell reads them).
+    pub settings: Settings,
+    /// Whether the replacement reached the disk with its directory entry.
+    pub published: Published,
+}
+
+/// Changes `file` as one of its writers: under the lock, over the file as it is
+/// now.
+///
+/// 1. Takes the writers' lock ([`lock`]).
+/// 2. Reads the file again. A missing file starts from `fallback` (what the
+///    caller has in force, or the defaults); a file that cannot be read, is
+///    not this shell's JSON or is too large is never replaced.
+/// 3. Applies `change` to what it read, within the schema's caps ([`Store`]).
+/// 4. Writes into the file's own text only the keys `change` moved; every other
+///    key, known or not, keeps the form it had. A missing file is written whole.
+/// 5. Replaces the file atomically and lets the lock go.
+///
+/// Two writers that change different keys both keep their changes; for one key
+/// the last write wins. Only top-level keys are merged: a key unknown to this
+/// schema survives at the top level, but inside a section this schema knows
+/// (`wallpaper`, `osd`, ...) a change that moves the section writes the whole
+/// section as this schema reads it. Someone editing the file by hand does not take the
+/// lock, so an edit made between step 2 and step 5 is lost.
+///
+/// # Errors
+///
+/// [`UpdateError`]; the file is unchanged in every case.
+pub fn update(
+    file: &Path,
+    fallback: &Settings,
+    change: &dyn Fn(&mut Settings),
+) -> Result<Updated, UpdateError> {
+    let _lock = lock(file).map_err(UpdateError::Lock)?;
+    let limit = u64::try_from(MAX_FILE_BYTES).unwrap_or(u64::MAX);
+    let text = atomic_file::read_bounded(file, limit).map_err(UpdateError::Read)?;
+    let unreadable = || UpdateError::Unreadable {
+        path: file.to_path_buf(),
+    };
+    let base = match &text {
+        Some(bytes) => Settings::from_bytes(bytes).ok_or_else(unreadable)?,
+        None => fallback.clone(),
+    };
+    let wanted = Store::new(base.clone())
+        .stage(|settings| change(settings))
+        .wanted()
+        .clone();
+    let bytes = match &text {
+        Some(text) => merged(text, &base, &wanted)
+            .map_err(UpdateError::Encode)?
+            .ok_or_else(unreadable)?,
+        None => wanted.to_bytes().map_err(UpdateError::Encode)?,
+    };
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(UpdateError::TooLarge {
+            path: file.to_path_buf(),
+            bytes: bytes.len(),
+        });
+    }
+    let published = atomic_file::replace_private(file, &bytes).map_err(UpdateError::Write)?;
+    Ok(Updated {
+        settings: wanted,
+        published,
+    })
+}
+
+/// `text` with the keys that differ between `base` and `wanted` set to
+/// `wanted`'s (or removed, where `wanted` omits them). `None` when `text` is
+/// not a JSON object.
+fn merged(
+    text: &[u8],
+    base: &Settings,
+    wanted: &Settings,
+) -> Result<Option<Vec<u8>>, serde_json::Error> {
+    let Ok(mut document) = serde_json::from_slice::<serde_json::Map<String, Value>>(text) else {
+        return Ok(None);
+    };
+    let before = fields(base)?;
+    let after = fields(wanted)?;
+    for key in KNOWN_KEYS {
+        if before.get(key) == after.get(key) {
+            continue;
+        }
+        match after.get(key) {
+            Some(value) => {
+                document.insert(key.to_owned(), value.clone());
+            }
+            None => {
+                document.remove(key);
+            }
+        }
+    }
+    let mut bytes = serde_json::to_vec_pretty(&document)?;
+    bytes.push(b'\n');
+    Ok(Some(bytes))
+}
+
+/// The top-level keys `settings` writes, with their values.
+fn fields(settings: &Settings) -> Result<serde_json::Map<String, Value>, serde_json::Error> {
+    match serde_json::to_value(settings.clone().clamped())? {
+        Value::Object(map) => Ok(map),
+        _ => Ok(serde_json::Map::new()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_key_the_schema_writes_is_a_known_key() {
+        let mut settings = Settings::default();
+        settings.bar.centre = Some(vec!["clock".to_owned()]);
+        settings.weather = Location::new(40.416_775, -3.703_79, "Madrid");
+        settings.launcher.view = LauncherView::Grid;
+        settings.session.restore = false;
+        let written = fields(&settings).expect("fields");
+        for key in written.keys() {
+            assert!(
+                KNOWN_KEYS.contains(&key.as_str()),
+                "{key} is not in KNOWN_KEYS"
+            );
+        }
+        for key in KNOWN_KEYS {
+            assert!(
+                written.contains_key(key),
+                "{key} is not written by a full settings"
+            );
+        }
+    }
+
+    #[test]
+    fn mode_uses_lowercase_names_and_defaults_to_fill() {
+        assert_eq!(Mode::default(), Mode::Fill);
+        for (mode, name) in [
+            (Mode::Fill, "\"fill\""),
+            (Mode::Fit, "\"fit\""),
+            (Mode::Stretch, "\"stretch\""),
+            (Mode::Center, "\"center\""),
+        ] {
+            assert_eq!(serde_json::to_string(&mode).ok().as_deref(), Some(name));
+            assert_eq!(serde_json::from_str::<Mode>(name).ok(), Some(mode));
+        }
+    }
 
     #[test]
     fn session_restore_defaults_on() {

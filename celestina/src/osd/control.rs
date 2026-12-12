@@ -34,9 +34,9 @@ use std::{
     time::Instant,
 };
 
+use celestina_settings::shell_file::{BarLayout, Duty, Settings};
 use celestina_shell::audio::AudioGraph;
 use celestina_shell::osd::Kind as OsdKind;
-use celestina_shell::settings::{BarLayout, Duty, Settings};
 use celestina_ui::Key;
 use celestina_wayland::{SurfaceCtl, SurfaceId};
 
@@ -574,7 +574,7 @@ impl Controls {
 /// the tests of whoever reads [`brightness_consumer`].
 #[cfg(test)]
 pub(crate) fn test_settings(osd: Duty, end: &[&str]) -> Settings {
-    use celestina_shell::settings::{BarChoice, Duties};
+    use celestina_settings::shell_file::{BarChoice, Duties};
     Settings {
         duties: Duties {
             osd,
@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn a_refused_open_releases_nothing_and_leaves_no_orphan() {
         use crate::island::Island;
-        use celestina_shell::settings::BarLayout;
+        use celestina_settings::shell_file::BarLayout;
         let mut controls = Controls::new();
         let held = opened(&mut controls, Kind::Volume, SurfaceId(1));
         let _ = held;

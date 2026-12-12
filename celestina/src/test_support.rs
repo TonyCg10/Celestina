@@ -5,7 +5,7 @@
 //! CEL-2-M-LOCK-POLKIT, so a test that wants nothing to start says so
 //! explicitly through these instead of leaning on the defaults.
 
-use celestina_shell::settings::{Duties, Duty, Settings};
+use celestina_settings::shell_file::{Duties, Duty, Settings};
 
 /// The duties with every switch off ([`Duties::all_off`]): the state a test
 /// builds when it wants to start exactly the duties it names and nothing

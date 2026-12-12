@@ -15,8 +15,8 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::phone::PhoneState;
-use celestina_shell::settings::{Duty, Settings};
 use celestina_wayland::Sender;
 
 use crate::message::Message;

@@ -4,7 +4,7 @@
 //! the bar's content.
 
 use celestina_paint::{Seg, ShapePath};
-use celestina_shell::settings::BarLayout;
+use celestina_settings::shell_file::BarLayout;
 
 use super::*;
 use crate::{

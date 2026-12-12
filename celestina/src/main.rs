@@ -54,7 +54,7 @@ use celestina::{
     },
 };
 use celestina_paint::{default_font_dirs, TextSystem, Theme};
-use celestina_shell::settings::Duty;
+use celestina_settings::shell_file::Duty;
 use celestina_wayland::Config;
 use niri_ipc::socket::SOCKET_PATH_ENV;
 use tracing_subscriber::EnvFilter;

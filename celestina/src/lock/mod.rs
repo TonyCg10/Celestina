@@ -50,11 +50,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::lock::{
     Action, Event, GenerationReader, InhibitorFailure, Level, LockPolicy, LockedProof, LogReason,
     Notice, Origin, State,
 };
-use celestina_shell::settings::{Duty, Settings};
 use celestina_wayland::Sender;
 
 use crate::command::Verb;

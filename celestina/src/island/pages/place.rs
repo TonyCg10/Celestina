@@ -10,10 +10,8 @@
 
 use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
-use celestina_shell::{
-    places::{clean_query, Place, MAX_PLACES},
-    settings::Location,
-};
+use celestina_settings::shell_file::Location;
+use celestina_shell::places::{clean_query, Place, MAX_PLACES};
 use celestina_tokens::generated::control;
 use celestina_ui::{view, FieldId, Key, Plate, View};
 

@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use celestina_app::{ControlSurface, SurfaceLook};
 use celestina_paint::{Painter, Rect, Role, Theme};
-use celestina_shell::settings::BarLayout;
+use celestina_settings::shell_file::BarLayout;
 use celestina_ui::{
     view, Easing, Held, HeldPlate, Highlight, Interaction, Key, Motion, Tree, TreeError, UiEvent,
     View,

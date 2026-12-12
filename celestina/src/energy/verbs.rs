@@ -9,8 +9,8 @@
 //! queued). `session` verbs finish later, in logind or the compositor, and
 //! their end arrives as an [`crate::energy::EnergyEvent`].
 
+use celestina_settings::shell_file::Duty;
 use celestina_shell::session::{PowerAction, Switch};
-use celestina_shell::settings::Duty;
 
 use crate::command::Verb;
 use crate::energy::EnergyHandle;
@@ -187,7 +187,7 @@ fn flip(
 mod tests {
     use super::*;
     use crate::energy::tests::{said, Fake};
-    use celestina_shell::settings::{self, Settings};
+    use celestina_settings::shell_file::{self, Settings};
     use std::path::PathBuf;
 
     struct Scratch(PathBuf);
@@ -203,14 +203,14 @@ mod tests {
 
         /// A settings file holding `json`.
         fn shell(&self, json: &str) -> ShellSettings {
-            let file = settings::path_in(&self.0);
+            let file = shell_file::path_in(&self.0);
             std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
             std::fs::write(&file, json).expect("file");
             ShellSettings::load_from(Some(file))
         }
 
         fn reread(&self) -> Settings {
-            let bytes = std::fs::read(settings::path_in(&self.0)).expect("the file");
+            let bytes = std::fs::read(shell_file::path_in(&self.0)).expect("the file");
             Settings::from_bytes(&bytes).expect("a settings file")
         }
     }
@@ -244,7 +244,7 @@ mod tests {
         // Since the cutover (CEL-2-M) a duty is off only when the file says so.
         let mut shell = scratch.shell(r#"{"duties":{"caffeine":"off","nightlight":"off"}}"#);
         let (energy, log) = Fake::handle();
-        let before = std::fs::read(settings::path_in(&scratch.0)).expect("file");
+        let before = std::fs::read(shell_file::path_in(&scratch.0)).expect("file");
         for (verb, flag) in [
             (Verb::Caffeine(Switch::Toggle), Flag::Caffeine),
             (Verb::NightLight(Switch::On), Flag::NightLight),
@@ -252,7 +252,7 @@ mod tests {
             assert_eq!(run(verb, &mut shell, &energy), Some(Outcome::DutyOff(flag)));
         }
         assert_eq!(
-            std::fs::read(settings::path_in(&scratch.0)).expect("file"),
+            std::fs::read(shell_file::path_in(&scratch.0)).expect("file"),
             before
         );
         assert!(said(&log).is_empty());

@@ -1020,7 +1020,8 @@ mod tests {
 
     #[test]
     fn the_picker_shows_each_state_in_the_same_room_and_nothing_overflows() {
-        use celestina_shell::{places::Place, settings::Location};
+        use celestina_settings::shell_file::Location;
+        use celestina_shell::places::Place;
         let place_found = Place {
             location: Location::new(40.4, -3.7, "Madrid").expect("a place"),
             detail: "Community of Madrid, Spain".to_owned(),

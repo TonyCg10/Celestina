@@ -42,13 +42,13 @@ impl Whitepoint {
     };
 
     /// The warmest temperature the switch offers, in kelvin.
-    pub const MINIMUM_KELVIN: u32 = 2000;
+    pub const MINIMUM_KELVIN: u32 = celestina_settings::shell_file::NIGHT_LIGHT_MIN_KELVIN;
     /// The coolest. Above this the effect is indistinguishable from neutral,
     /// so offering more would be offering nothing.
-    pub const MAXIMUM_KELVIN: u32 = 6500;
+    pub const MAXIMUM_KELVIN: u32 = celestina_settings::shell_file::NIGHT_LIGHT_MAX_KELVIN;
     /// What the switch used before it was adjustable, and what a session with
     /// no recorded preference still gets.
-    pub const DEFAULT_KELVIN: u32 = 2700;
+    pub const DEFAULT_KELVIN: u32 = celestina_settings::shell_file::NIGHT_LIGHT_DEFAULT_KELVIN;
 
     /// The 2700 K endpoint Celestina's night-light switch used before its
     /// temperature could be chosen.

@@ -24,8 +24,6 @@
 //! - [`workspace_groups`] — which monitor a workspace belongs to once that
 //!   monitor is gone.
 //! - [`workspace_map`] — what a workspace holds, as shares of its columns.
-//! - [`settings`] — the shell's own durable choice (do-not-disturb) and the
-//!   rule that a choice is published only once it is written.
 //! - [`storage`] — which removable drives count, what is mounted when one is
 //!   plugged in, and the order of an eject: every unmount before the power
 //!   off.
@@ -94,7 +92,6 @@ pub mod places;
 pub mod polkit;
 pub mod session;
 pub mod session_restore;
-pub mod settings;
 pub mod storage;
 pub mod thumbnail;
 pub mod unresponsive;

@@ -38,9 +38,9 @@ use std::{
 
 use celestina_app::ControlSurface;
 use celestina_paint::{slices_of_path, Caster, Painter, PixmapId, Rect, TextStyle, Theme};
+use celestina_settings::shell_file::BarLayout;
 use celestina_shell::{
     connectivity::Action, glance::Today, notifications::Notification, phone::PhoneState,
-    settings::BarLayout,
 };
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{CloseReason, FrameCx, InputEvent, PopupId, PopupShell, SurfaceCtl};
@@ -107,7 +107,7 @@ pub enum IslandAction {
     },
     /// A place was picked on the Clock page (or `None`: the place was
     /// removed): the app writes it to `shell.json`.
-    ChoosePlace(Option<celestina_shell::settings::Location>),
+    ChoosePlace(Option<celestina_settings::shell_file::Location>),
     /// Something the tray host does: activate, secondary activate, scroll.
     Tray(TrayCommand),
     /// The menu of tray item `item` was asked for (a bar icon, a window row
@@ -5451,8 +5451,8 @@ mod tests {
     #[test]
     fn the_place_picker_searches_answers_keeps_a_place_and_goes_back() {
         use crate::providers::places::Answer;
+        use celestina_settings::shell_file::Location;
         use celestina_shell::places::Place;
-        use celestina_shell::settings::Location;
 
         let place = |name: &str, lat: f64| Place {
             location: Location::new(lat, 1.0, name).expect("a place"),

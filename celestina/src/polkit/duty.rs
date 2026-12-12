@@ -46,8 +46,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use celestina_paint::Theme;
+use celestina_settings::shell_file::Duty;
 use celestina_shell::polkit::{Ended, Ending, Promotion, RegistrationState, RequestId};
-use celestina_shell::settings::Duty;
 use celestina_wayland::{OutputId, OutputInfo, Sender};
 
 use super::dumpable::DumpableWindow;

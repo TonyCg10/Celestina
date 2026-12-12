@@ -12,7 +12,7 @@
 
 use serde::Deserialize;
 
-use crate::settings::{Location, MAX_PLACE_CHARS};
+use celestina_settings::shell_file::{Location, MAX_PLACE_CHARS};
 
 /// The geocoding service: the same provider as the weather, no key, no
 /// account.

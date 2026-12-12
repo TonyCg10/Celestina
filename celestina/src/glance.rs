@@ -29,7 +29,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use celestina_shell::settings::{BarLayout, Location, Settings};
+use celestina_settings::shell_file::{BarLayout, Location, Settings};
 use celestina_wayland::Sender;
 
 use crate::message::Message;
@@ -356,7 +356,7 @@ fn new_flag() -> Arc<AtomicBool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use celestina_shell::settings::BarChoice;
+    use celestina_settings::shell_file::BarChoice;
     use std::sync::atomic::Ordering;
     use std::sync::Mutex;
 

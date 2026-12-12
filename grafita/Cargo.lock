@@ -213,6 +213,9 @@ version = "0.1.0"
 dependencies = [
  "celestina-core",
  "notify-debouncer-full",
+ "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

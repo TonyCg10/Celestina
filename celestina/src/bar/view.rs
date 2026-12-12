@@ -14,7 +14,7 @@
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
 use celestina_paint::Theme;
-use celestina_shell::settings::{BarLayout, MAX_ZONE_IDS};
+use celestina_settings::shell_file::{BarLayout, MAX_ZONE_IDS};
 use celestina_ui::{view, Key, View};
 
 use crate::{

@@ -5,7 +5,7 @@
 //! the old one closes, and a piece that vanishes takes its window into its last
 //! pill.
 
-use celestina_shell::settings::BarLayout;
+use celestina_settings::shell_file::BarLayout;
 
 use super::*;
 

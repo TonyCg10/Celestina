@@ -43,8 +43,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use celestina_paint::Theme;
+use celestina_settings::shell_file::{Duty, OsdPosition, Settings};
 use celestina_shell::osd::{Effect, Kind, Osd, Reading, Shown, BRIGHTNESS_SETTLE};
-use celestina_shell::settings::{Duty, OsdPosition, Settings};
 use celestina_wayland::{
     Anchoring, FrameCx, KeyboardInteractivity, Layer, LayerSpec, OutputId, OutputInfo, RuntimeCtl,
     SurfaceId,
@@ -674,8 +674,8 @@ impl Host for AppHost<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use celestina_settings::shell_file::{Duties, OsdKinds, OsdSettings};
     use celestina_shell::audio::AudioLevel;
-    use celestina_shell::settings::{Duties, OsdKinds, OsdSettings};
 
     use super::*;
     use crate::providers::brightness::BrightnessSource;

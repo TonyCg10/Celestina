@@ -60,7 +60,7 @@ use std::time::Duration;
 
 use celestina_paint::{Color, Painter, PixmapId, Rect};
 use celestina_settings::palette::Palette;
-use celestina_shell::settings::{Duty, Settings, WallpaperSettings};
+use celestina_settings::shell_file::{Duty, Settings, WallpaperSettings};
 use celestina_shell::wallpaper::{choose, next, Choice};
 use celestina_wayland::surface::buffer_size;
 use celestina_wayland::{
@@ -740,8 +740,8 @@ impl Wallpapers {
                     return;
                 }
                 settings.update_wallpaper(|w| {
-                    for name in names {
-                        w.outputs.insert(name, file.clone());
+                    for name in &names {
+                        w.outputs.insert(name.clone(), file.clone());
                     }
                 })
             }
@@ -819,8 +819,8 @@ impl Wallpapers {
             return;
         }
         let written = settings.update_wallpaper(|w| {
-            for (name, file) in picks {
-                w.outputs.insert(name, file);
+            for (name, file) in &picks {
+                w.outputs.insert(name.clone(), file.clone());
             }
         });
         self.written(step, &before, written, settings, host);
@@ -1307,7 +1307,7 @@ impl Host for AppHost<'_, '_> {
 mod tests {
     use super::*;
     use crate::test_support::quiet_settings;
-    use celestina_shell::wallpaper::Mode;
+    use celestina_settings::shell_file::Mode;
     use std::path::PathBuf;
 
     fn rect(y: f32, h: f32) -> Rect {
@@ -2202,7 +2202,7 @@ mod tests {
         }
 
         fn file(&self) -> PathBuf {
-            celestina_shell::settings::path_in(&self.0)
+            celestina_settings::shell_file::path_in(&self.0)
         }
     }
 

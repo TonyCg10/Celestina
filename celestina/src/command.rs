@@ -9,11 +9,12 @@
 
 use std::time::Duration;
 
-use celestina_shell::session::{PowerAction, Switch};
-use celestina_shell::settings::plain_name;
+use celestina_settings::shell_file::plain_name;
+use celestina_settings::shell_file::Mode as FitMode;
 #[cfg(test)]
-use celestina_shell::settings::MAX_NAME_BYTES;
-use celestina_shell::wallpaper::{is_showable, Mode as FitMode};
+use celestina_settings::shell_file::MAX_NAME_BYTES;
+use celestina_shell::session::{PowerAction, Switch};
+use celestina_shell::wallpaper::is_showable;
 use celestina_wayland::Config;
 
 use crate::clipboard::verbs::ClipboardVerb;
@@ -740,7 +741,7 @@ mod tests {
 
     #[test]
     fn every_accepted_name_survives_the_settings_clamp() {
-        use celestina_shell::settings::{Settings, Store};
+        use celestina_settings::shell_file::{Settings, Store};
         let names = [
             "a.png",
             "a b.png",

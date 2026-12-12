@@ -9,8 +9,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use celestina_paint::Theme;
+use celestina_settings::shell_file::Duty;
 use celestina_shell::polkit::RegistrationState;
-use celestina_shell::settings::Duty;
 use celestina_wayland::{LayerSpec, OutputId, OutputInfo, RuntimeError, SurfaceId};
 
 use super::*;

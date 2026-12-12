@@ -50,8 +50,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use celestina_core::image::{is_artwork_size, is_supported_image_header, IMAGE_HEADER_BYTES};
+use celestina_settings::shell_file::Mode;
 use celestina_shell::media::{clamp_text, cover_url_path};
-use celestina_shell::wallpaper::Mode;
 
 use crate::wallpaper::decode::{decode, open_regular, DecodeError};
 

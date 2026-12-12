@@ -12,7 +12,9 @@
 
 use std::time::Duration;
 
-use crate::settings::{OsdKinds, OsdSettings, MAX_OSD_TIMEOUT_MS, MIN_OSD_TIMEOUT_MS};
+use celestina_settings::shell_file::{
+    OsdKinds, OsdSettings, MAX_OSD_TIMEOUT_MS, MIN_OSD_TIMEOUT_MS,
+};
 
 /// What the display can be showing the level of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

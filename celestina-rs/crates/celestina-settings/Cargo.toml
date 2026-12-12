@@ -17,5 +17,16 @@ celestina-core.workspace = true
 # with coalescing is what an atomic replace needs, and std offers neither.
 notify-debouncer-full = "0.5"
 
+# `shell_file`'s writers' lock is `flock(2)` on a sibling file: `rustix` is its
+# safe binding (std's `File::lock` is newer than this workspace's MSRV, 1.85).
+# Already in the graph through zbus and notify; only its `fs` feature is
+# named here, so no new package joins any lockfile.
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+# `shell_file` (the shell's `shell.json`) persists JSON: serde derives its
+# schema and serde_json is the one reader and writer of that file, as in the
+# module before it moved here from `celestina-shell`.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
 [lints]
 workspace = true

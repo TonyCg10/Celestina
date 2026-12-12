@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use celestina_shell::settings::Location;
+use celestina_settings::shell_file::Location;
 use celestina_shell::weather::{
     next_step, read, request_url, still_worth_showing, Cached, Day, Next, FORECAST_DAYS,
     MAX_RESPONSE_BYTES,

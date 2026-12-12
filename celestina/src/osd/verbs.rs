@@ -15,8 +15,8 @@
 //! ceiling 100, both the audio worker's and the brightness workers' own (the
 //! keys' `-l 1.0`).
 
+use celestina_settings::shell_file::plain_name;
 use celestina_shell::audio::Direction;
-use celestina_shell::settings::plain_name;
 
 use super::readings::{Readings, Target};
 use super::OsdRuntime;

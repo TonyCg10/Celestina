@@ -1,4 +1,5 @@
-//! The suite's shared settings: the appearance file and the wallpaper palette.
+//! The suite's shared settings: the appearance file, the wallpaper palette and
+//! the shell's `shell.json`.
 //!
 //! `~/.config/celestina/appearance.toml` holds the appearance choices every
 //! first-party window honours: reduced motion, the text scale and whether the
@@ -10,12 +11,19 @@
 //! no Qt: each application runs [`watch`] or [`look::follow_look`] on a worker
 //! and queues the values to its window, which binds `CelestinaTheme.reducedMotion`
 //! and `CelestinaTheme.textScale` to them.
+//!
+//! [`shell_file`] owns `shell.json`, the shell's own file: its schema, its caps
+//! and the one way to write it, [`shell_file::update`], which the shell and
+//! Cuprita both use. It takes a lock on a sibling file, re-reads the file and
+//! changes only the keys its change moved, so two writers do not undo each
+//! other and a key this schema does not know survives.
 
 #![forbid(unsafe_code)]
 
 mod appearance;
 pub mod look;
 pub mod palette;
+pub mod shell_file;
 mod watch;
 
 pub use appearance::{

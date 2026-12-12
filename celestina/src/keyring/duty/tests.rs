@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use celestina_paint::Theme;
+use celestina_settings::shell_file::Duty;
 use celestina_shell::keyring::prompter::SessionId;
-use celestina_shell::settings::Duty;
 use celestina_wayland::{LayerSpec, RuntimeError, SurfaceId};
 
 use super::*;

@@ -3,7 +3,7 @@
 //! and gives the pointer's lift to the pill, and its gestures are its own.
 
 use celestina_paint::Role;
-use celestina_shell::settings::BarLayout;
+use celestina_settings::shell_file::BarLayout;
 
 use super::*;
 use crate::{

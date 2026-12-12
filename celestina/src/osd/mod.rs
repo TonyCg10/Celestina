@@ -32,8 +32,8 @@ use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{LoopHandle, RegistrationToken};
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::osd::Kind;
-use celestina_shell::settings::{Duty, Settings};
 use celestina_wayland::Sender;
 
 use crate::message::Message;
@@ -562,7 +562,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
 
-    use celestina_shell::settings::Duties;
+    use celestina_settings::shell_file::Duties;
 
     use super::*;
     use crate::test_support::quiet_settings;

@@ -23,7 +23,7 @@
 //! decides what they mean, so the rules are testable without a filesystem.
 
 use crate::bounded::bounded;
-use serde::{Deserialize, Serialize};
+use celestina_settings::shell_file::Mode;
 
 /// The longest file name this shell will carry. A wallpaper directory is the
 /// author's own, but a name is still text from outside the program.
@@ -148,35 +148,6 @@ pub fn next(names: &[String], current: Option<&str>, step: i32) -> Option<String
     showable
         .get(index)
         .map(|name| bounded(name, MAX_NAME_CHARS))
-}
-
-/// How an image is laid onto an output.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    /// Cover the output, keeping the aspect ratio and cropping the overflow.
-    #[default]
-    Fill,
-    /// Contain the whole image, keeping the aspect ratio; the rest is bars.
-    Fit,
-    /// Fill the output exactly, ignoring the aspect ratio.
-    Stretch,
-    /// Show at 1:1, centred, clipped by the output.
-    Center,
-}
-
-/// Reads a mode from a settings file without ever failing the file: a name this
-/// shell does not know, or a value of another type, is the default ([`Mode::Fill`]).
-///
-/// # Errors
-///
-/// Only the deserializer's own error while reading the raw value.
-pub fn lenient_mode<'de, D>(deserializer: D) -> Result<Mode, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let raw = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(raw).unwrap_or_default())
 }
 
 /// A rectangle in device pixels. Local on purpose: this crate does not depend
@@ -347,20 +318,6 @@ mod tests {
             choose("HDMI-A-1", Some("gone.png"), &names(&[])),
             Choice::Fallback
         );
-    }
-
-    #[test]
-    fn mode_uses_lowercase_names_and_defaults_to_fill() {
-        assert_eq!(Mode::default(), Mode::Fill);
-        for (mode, name) in [
-            (Mode::Fill, "\"fill\""),
-            (Mode::Fit, "\"fit\""),
-            (Mode::Stretch, "\"stretch\""),
-            (Mode::Center, "\"center\""),
-        ] {
-            assert_eq!(serde_json::to_string(&mode).ok().as_deref(), Some(name));
-            assert_eq!(serde_json::from_str::<Mode>(name).ok(), Some(mode));
-        }
     }
 
     const MODES: [Mode; 4] = [Mode::Fill, Mode::Fit, Mode::Stretch, Mode::Center];

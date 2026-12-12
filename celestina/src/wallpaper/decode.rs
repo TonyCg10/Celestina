@@ -87,7 +87,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use celestina_shell::wallpaper::{placement, Mode};
+use celestina_settings::shell_file::Mode;
+use celestina_shell::wallpaper::placement;
 use image::codecs::jpeg::JpegDecoder;
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;

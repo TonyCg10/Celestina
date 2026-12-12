@@ -455,6 +455,9 @@ version = "0.1.0"
 dependencies = [
  "celestina-core",
  "notify-debouncer-full",
+ "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -466,6 +469,7 @@ dependencies = [
  "cbc",
  "celestina-core",
  "celestina-lock-proto",
+ "celestina-settings",
  "crypto-bigint",
  "getrandom 0.4.3",
  "hkdf",

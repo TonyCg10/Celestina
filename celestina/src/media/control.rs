@@ -17,7 +17,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use celestina_shell::settings::{Duty, Settings};
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_wayland::Sender;
 
 use super::cover::Cover;

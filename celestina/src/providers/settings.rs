@@ -5,11 +5,12 @@
 //!   published as [`Message::Appearance`].
 //! - The shell's own `shell.json` (do-not-disturb, the bar's layout, the
 //!   duties, the energy switches, the wallpaper): read at start through
-//!   `celestina_shell::settings`, followed live by [`follow_shell`] (each new
-//!   value published as [`Message::ShellSettings`]), and rewritten whole and
-//!   atomically (`celestina_core::atomic_file::replace_private`) when the
-//!   person changes it. A file that exists but cannot be read is never
-//!   overwritten.
+//!   `celestina_settings::shell_file`, followed live by [`follow_shell`] (each new
+//!   value published as [`Message::ShellSettings`]), and changed through
+//!   `celestina_settings::shell_file::update` when the person changes it: under
+//!   the lock Cuprita takes too, over the file as it is then, only the keys
+//!   the change moved, replaced atomically. A file that exists but cannot be
+//!   read is never overwritten.
 //!
 //! [`follow_shell`] is the one watcher of `shell.json`; every duty shares
 //! it (ADR 0011). No bus name is involved: the bar has no observable owner
@@ -20,12 +21,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use celestina_core::atomic_file::{self, Published, WriteError};
-use celestina_settings::Follower;
-use celestina_shell::settings::{
-    self, Duties, Energy, LauncherView, Location, Pending, Settings, Store, WallpaperSettings,
+use celestina_core::atomic_file::{self, Published};
+use celestina_settings::shell_file::{
+    self, Duties, Energy, LauncherView, Location, Settings, Store, UpdateError, WallpaperSettings,
     WriteOutcome, MAX_FILE_BYTES,
 };
+use celestina_settings::Follower;
 use celestina_wayland::Sender;
 use notify_debouncer_full::notify::{self, EventKind, RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
@@ -284,10 +285,10 @@ pub enum ShellSettingsError {
     /// is for the person to inspect rather than replaced with defaults.
     #[error("{} could not be read at start, so it is not overwritten", .path.display())]
     Protected { path: PathBuf },
-    #[error("the shell settings could not be encoded")]
-    Encode(#[source] serde_json::Error),
+    /// The lock, the read, the encoding or the replacement failed; the file is
+    /// unchanged.
     #[error("the shell settings could not be written")]
-    Write(#[source] WriteError),
+    Update(#[source] UpdateError),
 }
 
 /// The shell's own durable settings and the file they live in.
@@ -306,7 +307,7 @@ impl ShellSettings {
     /// `~/.config/celestina/shell.json`).
     #[must_use]
     pub fn load() -> Self {
-        Self::load_from(celestina_core::xdg::config_home().map(|home| settings::path_in(&home)))
+        Self::load_from(celestina_core::xdg::config_home().map(|home| shell_file::path_in(&home)))
     }
 
     /// Reads the settings at `path`; `None` is a session without a
@@ -444,22 +445,55 @@ impl ShellSettings {
     }
 
     /// Stages `change` over the values in force and writes it over the file
-    /// as it is now (see [`ShellSettings::set_do_not_disturb`]).
+    /// as it is now (see [`ShellSettings::set_do_not_disturb`]), under the
+    /// lock the file's other writer takes too ([`shell_file::update`]): the
+    /// file is read again inside the lock, `change` is applied to what it
+    /// holds, and only the keys it moved are written, so an edit the follower
+    /// has not delivered yet, a key Cuprita wrote a moment ago and a key this
+    /// shell does not know all stay.
     fn set_merged(&mut self, change: impl Fn(&mut Settings)) -> Result<bool, ShellSettingsError> {
         let pending = self.store.stage(&change);
-        if pending.wanted() == self.store.current() || self.protected {
-            return self.commit(pending);
+        if pending.wanted() == self.store.current() {
+            return Ok(false);
         }
-        let written = match self.path.as_deref().map(reread) {
-            Some(Reread::Value(on_disk)) => Store::new(*on_disk).stage(&change),
-            Some(Reread::Unusable) => {
-                // Broken since the last read: kept for the person, as at start.
-                self.protected = true;
-                return self.commit(pending);
+        let path = self
+            .path
+            .as_deref()
+            .ok_or(ShellSettingsError::NoConfigHome)?;
+        if self.protected {
+            return Err(ShellSettingsError::Protected {
+                path: path.to_path_buf(),
+            });
+        }
+        match shell_file::update(path, self.store.current(), &change) {
+            Ok(updated) => {
+                if let Published::DirectoryNotSynced(error) = &updated.published {
+                    // The bytes are in place; only their survival across a
+                    // power cut before the next filesystem commit is not
+                    // guaranteed. Every later read sees them, so they are the
+                    // value in force.
+                    tracing::warn!(
+                        "{} written but its directory not synced: {error}",
+                        path.display()
+                    );
+                }
+                // Counted once on disk: a read that began before is older.
+                self.writes.fetch_add(1, Ordering::AcqRel);
+                Ok(self.store.apply(pending, WriteOutcome::Durable))
             }
-            Some(Reread::Missing) | None => pending.clone(),
-        };
-        self.commit_writing(pending, &written)
+            Err(error @ (UpdateError::Unreadable { .. } | UpdateError::Read(_))) => {
+                // Broken since the last read: kept for the person, as at start.
+                tracing::warn!("the shell settings: {error}; the settings in force stay");
+                self.protected = true;
+                Err(ShellSettingsError::Protected {
+                    path: path.to_path_buf(),
+                })
+            }
+            Err(error) => {
+                self.store.apply(pending, WriteOutcome::Failed);
+                Err(ShellSettingsError::Update(error))
+            }
+        }
     }
 
     /// Keeps the weather's place (or none) durably, over the file as it is
@@ -480,12 +514,8 @@ impl ShellSettings {
     /// # Errors
     ///
     /// As [`ShellSettings::set_do_not_disturb`].
-    pub fn set_energy(
-        &mut self,
-        change: impl FnOnce(&mut Energy),
-    ) -> Result<bool, ShellSettingsError> {
-        let pending = self.store.stage_energy(change);
-        self.commit(pending)
+    pub fn set_energy(&mut self, change: impl Fn(&mut Energy)) -> Result<bool, ShellSettingsError> {
+        self.set_merged(|settings| change(&mut settings.energy))
     }
 
     /// Changes the wallpaper choices durably (the folder's files per output,
@@ -497,10 +527,9 @@ impl ShellSettings {
     /// As [`ShellSettings::set_do_not_disturb`].
     pub fn update_wallpaper(
         &mut self,
-        change: impl FnOnce(&mut WallpaperSettings),
+        change: impl Fn(&mut WallpaperSettings),
     ) -> Result<bool, ShellSettingsError> {
-        let pending = self.store.stage(|settings| change(&mut settings.wallpaper));
-        self.commit(pending)
+        self.set_merged(|settings| change(&mut settings.wallpaper))
     }
 
     /// Whether the file exists but could not be read, so the values in force
@@ -551,60 +580,11 @@ impl ShellSettings {
         }
         self.adopt(read.settings)
     }
-
-    /// Writes `pending` and makes it current only once it is on disk.
-    fn commit(&mut self, pending: Pending) -> Result<bool, ShellSettingsError> {
-        let written = pending.clone();
-        self.commit_writing(pending, &written)
-    }
-
-    /// Writes `written` and makes `pending` current only once it is on disk:
-    /// the two differ by what the file held that is not in force yet.
-    fn commit_writing(
-        &mut self,
-        pending: Pending,
-        written: &Pending,
-    ) -> Result<bool, ShellSettingsError> {
-        if pending.wanted() == self.store.current() {
-            return Ok(false);
-        }
-        let path = self
-            .path
-            .as_deref()
-            .ok_or(ShellSettingsError::NoConfigHome)?;
-        if self.protected {
-            return Err(ShellSettingsError::Protected {
-                path: path.to_path_buf(),
-            });
-        }
-        let bytes = written.bytes().map_err(ShellSettingsError::Encode)?;
-        match atomic_file::replace_private(path, &bytes) {
-            Ok(published) => {
-                if let Published::DirectoryNotSynced(error) = &published {
-                    // The bytes are in place; only their survival across a
-                    // power cut before the next filesystem commit is not
-                    // guaranteed. Every later read sees them, so they are the
-                    // value in force.
-                    tracing::warn!(
-                        "{} written but its directory not synced: {error}",
-                        path.display()
-                    );
-                }
-                // Counted once on disk: a read that began before is older.
-                self.writes.fetch_add(1, Ordering::AcqRel);
-                Ok(self.store.apply(pending, WriteOutcome::Durable))
-            }
-            Err(error) => {
-                self.store.apply(pending, WriteOutcome::Failed);
-                Err(ShellSettingsError::Write(error))
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use celestina_shell::settings::Duty;
+    use celestina_settings::shell_file::Duty;
 
     use super::*;
 
@@ -621,7 +601,7 @@ mod tests {
         }
 
         fn file(&self) -> PathBuf {
-            settings::path_in(&self.0)
+            shell_file::path_in(&self.0)
         }
     }
 
@@ -646,6 +626,30 @@ mod tests {
         assert!(again.current().do_not_disturb);
         let text = std::fs::read_to_string(scratch.file()).expect("the file exists");
         assert!(text.contains("\"do_not_disturb\": true"));
+    }
+
+    #[test]
+    fn a_shell_write_keeps_an_unknown_key_and_a_wallpaper_another_writer_made() {
+        let scratch = Scratch::new("second-writer");
+        let mut shell = ShellSettings::load_from(Some(scratch.file()));
+        // Another writer (Cuprita) and a newer shell add keys after the start.
+        let other = celestina_settings::shell_file::update(
+            &scratch.file(),
+            &Settings::default(),
+            &|settings| settings.wallpaper.mode = celestina_settings::shell_file::Mode::Fit,
+        );
+        other.expect("the other writer's change");
+        let text = std::fs::read_to_string(scratch.file()).expect("the file");
+        let with_unknown = text.replacen('{', "{\n  \"from_a_later_shell\": [1, 2],", 1);
+        std::fs::write(scratch.file(), with_unknown).expect("the unknown key");
+
+        assert!(shell.set_do_not_disturb(true).expect("written"));
+
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scratch.file()).expect("file")).expect("JSON");
+        assert_eq!(on_disk["do_not_disturb"], serde_json::json!(true));
+        assert_eq!(on_disk["wallpaper"]["mode"], serde_json::json!("fit"));
+        assert_eq!(on_disk["from_a_later_shell"], serde_json::json!([1, 2]));
     }
 
     #[test]
@@ -825,23 +829,24 @@ mod tests {
         let outcome = shell.set_do_not_disturb(true);
         std::fs::set_permissions(&directory, mode(0o700)).expect("writable again");
         assert!(
-            matches!(outcome, Err(ShellSettingsError::Write(_))),
+            matches!(outcome, Err(ShellSettingsError::Update(_))),
             "{outcome:?}"
         );
         assert!(!shell.current().do_not_disturb);
-        // The settings directory becomes a file: an energy write cannot
-        // create the file inside it, and do-not-disturb, which reads the
-        // file first, finds it unreadable and does not write.
+        // The settings directory becomes a file: no write can take the lock
+        // inside it, so every write fails before it reads or writes anything,
+        // and none of them marks the file protected (it was never read).
         std::fs::remove_dir(&directory).expect("removed");
         std::fs::write(&directory, b"in the way").expect("the obstacle");
         assert!(matches!(
             shell.set_energy(|energy| energy.caffeine = true),
-            Err(ShellSettingsError::Write(_))
+            Err(ShellSettingsError::Update(_))
         ));
         assert!(matches!(
             shell.set_do_not_disturb(true),
-            Err(ShellSettingsError::Protected { .. })
+            Err(ShellSettingsError::Update(_))
         ));
+        assert!(!shell.is_protected());
         assert!(!shell.current().do_not_disturb);
     }
 

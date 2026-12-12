@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use celestina::wallpaper::decode::{
     decode, DecodeError, Decoded, MAX_FILE_BYTES, MAX_SOURCE_PIXELS, PNG_METADATA_BYTES,
 };
-use celestina_shell::wallpaper::Mode;
+use celestina_settings::shell_file::Mode;
 use image::{ImageBuffer, ImageFormat, Rgb, Rgba, RgbaImage};
 
 /// Generous on purpose: the bound is "does not hang", not a benchmark.

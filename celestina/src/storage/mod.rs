@@ -17,9 +17,9 @@ use std::{
     },
 };
 
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::{
     notifications::{Incoming, ShellOrigin},
-    settings::{Duty, Settings},
     storage::{power_allowed, Change, Device, DriveId, EjectError, MountError, StorageState},
 };
 use celestina_wayland::Sender;

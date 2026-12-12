@@ -36,9 +36,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use celestina_settings::palette::{self, Palette};
+use celestina_settings::shell_file::Mode;
+use celestina_settings::shell_file::WallpaperSettings;
 use celestina_shell::bounded::{bounded, MAX_TEXT_UNITS};
-use celestina_shell::settings::WallpaperSettings;
-use celestina_shell::wallpaper::{choose, is_showable, Choice, Mode};
+use celestina_shell::wallpaper::{choose, is_showable, Choice};
 use celestina_tokens::tint::wallpaper_tone;
 use celestina_wayland::Sender;
 use niri_ipc::socket::SOCKET_PATH_ENV;

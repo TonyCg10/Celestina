@@ -34,10 +34,10 @@ use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::idle::{IdleAction, IdleConfig};
 use celestina_shell::lock::{Event as LockEvent, Origin};
 use celestina_shell::session::PowerAction;
-use celestina_shell::settings::{Duty, Settings};
 use celestina_shell::veil::VeilWait;
 use celestina_wayland::Sender;
 
@@ -900,7 +900,7 @@ fn new_flag() -> Arc<AtomicBool> {
 pub(crate) mod tests {
     use super::*;
     use crate::test_support::{quiet_duties, quiet_settings};
-    use celestina_shell::settings::{Duties, Energy};
+    use celestina_settings::shell_file::{Duties, Energy};
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::sync_channel;
     use std::sync::Mutex;

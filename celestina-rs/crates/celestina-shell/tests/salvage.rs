@@ -3,10 +3,10 @@
 //! energy switches and the wallpaper, and the notifications history keeps
 //! fifty while its page shows twenty.
 
+use celestina_settings::shell_file::{Settings, Store, WriteOutcome, SCHEMA_VERSION};
 use celestina_shell::notifications::{
     CloseReason, Incoming, Notifications, MAX_HISTORY, PAGE_HISTORY,
 };
-use celestina_shell::settings::{Settings, Store, WriteOutcome, SCHEMA_VERSION};
 
 #[test]
 fn settings_round_trips_only_the_shells_own_choices() {
