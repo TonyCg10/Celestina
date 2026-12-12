@@ -7,12 +7,14 @@
 //! drew for it.
 
 use celestina_app::{
-    controls::{check_capsule_mark, icon_toggle_glyph, ToggleGlyph},
+    controls::{
+        button, check_capsule_mark, icon_button, icon_toggle_glyph, ButtonKind, ToggleGlyph,
+    },
     ViewCx,
 };
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{Action, Failure, Refusal};
-use celestina_tokens::generated::{icon, opacity};
+use celestina_tokens::generated::{control, icon, opacity};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -20,7 +22,7 @@ use super::NOTE_MAX_W;
 use crate::{
     connectivity::state::RowStatus,
     copy,
-    island::view::{button_filled, centred, chrome_height, text_style, BUTTON_H},
+    island::view::{centred, chrome_height, text_style},
 };
 
 /// A row's icon box, logical px.
@@ -125,6 +127,18 @@ impl Tall for Line {
 /// bottom edge).
 pub const LABEL_H: f32 = 28.0;
 
+/// The height of `label`: [`LABEL_H`], or the room for an icon button over
+/// the bottom padding when it has a control at its edge, or the word that
+/// replaces it while a scan runs (the label does not jump).
+fn label_height(theme: &Theme, label: &Label) -> f32 {
+    match label.aside {
+        Aside::Control { .. } | Aside::Text(_) => {
+            LABEL_H.max(control::ICON_BUTTON_SIZE + theme.spacing.xs)
+        }
+        _ => LABEL_H,
+    }
+}
+
 /// What a section label shows at its trailing edge.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Aside {
@@ -193,7 +207,7 @@ impl Tall for Item {
     fn height(&self, theme: &Theme) -> f32 {
         match self {
             Item::Row(line) => line.height(theme),
-            Item::Label(_) => LABEL_H,
+            Item::Label(label) => label_height(theme, label),
             Item::Notice(_) => notice_height(theme),
         }
     }
@@ -201,7 +215,7 @@ impl Tall for Item {
 
 /// The notice's height: its control, its padding and the margin around it.
 fn notice_height(theme: &Theme) -> f32 {
-    BUTTON_H + 2.0 * theme.spacing.sm + 2.0 * theme.spacing.xs
+    control::CAPSULE_BUTTON_HEIGHT + 2.0 * theme.spacing.sm + 2.0 * theme.spacing.xs
 }
 
 /// How the request state of a row shows: a word at the trailing edge while
@@ -543,15 +557,15 @@ pub fn items_list_opening(
     view::col(key).children(items.iter().flat_map(|item| -> Vec<View> {
         match item {
             Item::Row(line) => line_views(theme, line, opens, Some(cx)).collect(),
-            Item::Label(label) => vec![label_view(theme, label)],
-            Item::Notice(notice) => vec![notice_view(theme, notice)],
+            Item::Label(label) => vec![label_view(theme, cx, label)],
+            Item::Notice(notice) => vec![notice_view(theme, cx, notice)],
         }
     }))
 }
 
-fn label_view(theme: &Theme, label: &Label) -> View {
+fn label_view(theme: &Theme, cx: &ViewCx<'_>, label: &Label) -> View {
     let mut row = view::row(sub(&label.tag, "label"))
-        .height(LABEL_H)
+        .height(label_height(theme, label))
         .padding_sides(0.0, theme.spacing.md, theme.spacing.xs);
     row.style.align_items = AlignItems::FLEX_END;
     let aside = match &label.aside {
@@ -566,20 +580,7 @@ fn label_view(theme: &Theme, label: &Label) -> View {
                 Role::TextLo,
             ),
         )),
-        Aside::Control { key, icon, action } => {
-            let mut control = centred(view::row(*key))
-                .size(GLYPH, GLYPH)
-                .radius(theme.radius_sm)
-                .child(
-                    view::icon(sub(&label.tag, "aside-icon"), icon, GLYPH * 0.75)
-                        .tint(Role::TextLo),
-                );
-            control.style.justify_content = JustifyContent::CENTER;
-            if action.is_some() {
-                control = control.interactive().focusable();
-            }
-            Some(control)
-        }
+        Aside::Control { key, icon, action } => Some(icon_button(*key, icon, action.is_some(), cx)),
     };
     row.child(
         view::text(
@@ -597,7 +598,7 @@ fn label_view(theme: &Theme, label: &Label) -> View {
     .children(aside)
 }
 
-fn notice_view(theme: &Theme, notice: &Notice) -> View {
+fn notice_view(theme: &Theme, cx: &ViewCx<'_>, notice: &Notice) -> View {
     let tag = notice.tag.as_str();
     let texts = view::col(sub(tag, "texts"))
         .grow()
@@ -617,7 +618,7 @@ fn notice_view(theme: &Theme, notice: &Notice) -> View {
             ),
         ));
     let panel = centred(view::row(sub(tag, "panel")))
-        .height(BUTTON_H + 2.0 * theme.spacing.sm)
+        .height(control::CAPSULE_BUTTON_HEIGHT + 2.0 * theme.spacing.sm)
         .padding_sides(0.0, theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
@@ -625,13 +626,12 @@ fn notice_view(theme: &Theme, notice: &Notice) -> View {
         .stroke(Role::AccentSoftBorder)
         .child(view::icon(sub(tag, "icon"), notice.icon, GLYPH * 0.75).tint(Role::Accent))
         .child(texts)
-        .child(button_filled(
-            theme,
+        .child(button(
             notice.key,
-            &format!("{tag}:button"),
             &notice.button,
-            Role::Accent,
-            Role::AccentInk,
+            ButtonKind::Main,
+            true,
+            cx,
         ));
     view::col(sub(tag, "margin"))
         .padding_sides(theme.spacing.xs, 0.0, theme.spacing.xs)

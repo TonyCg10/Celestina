@@ -37,6 +37,10 @@
 //! Island withdraws the request when it leaves such a step. A step whose
 //! device is gone from the list is not drawn.
 
+use celestina_app::{
+    controls::{button, ButtonKind},
+    ViewCx,
+};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{
     validate, Action, BtAddress, BtIcon, BtRow, NetKind, NetRow, NetSection, NetSecurity, NetState,
@@ -57,7 +61,7 @@ use crate::{
         HiddenName,
     },
     copy,
-    island::view::{button_filled, centred, text_style, BUTTON_H},
+    island::view::{centred, text_style},
     polkit::view::SECRET_DOT,
 };
 
@@ -401,30 +405,41 @@ pub fn focus_key(focus: StepFocus) -> Key {
 }
 
 impl StepModel<'_> {
-    /// The parts Tab walks, in order: only what the step draws. The back
-    /// control is reached by Escape.
+    /// The parts Tab walks, in order: only what the step draws and takes.
+    /// The back control is reached by Escape; the button that sends is left
+    /// out while it is dim (it takes nothing).
     fn order(&self) -> Vec<StepFocus> {
+        let sends = |ready: bool| ready.then_some(StepFocus::Primary);
         match self.step {
-            SheetStep::Password { .. } => vec![
-                StepFocus::Field(0),
-                StepFocus::Primary,
-                StepFocus::Secondary,
-            ],
-            SheetStep::Hidden => vec![
-                StepFocus::Field(0),
-                StepFocus::Field(1),
-                StepFocus::Primary,
-                StepFocus::Secondary,
-            ],
+            SheetStep::Password { .. } => [
+                Some(StepFocus::Field(0)),
+                sends(self.ready()),
+                Some(StepFocus::Secondary),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            SheetStep::Hidden => [
+                Some(StepFocus::Field(0)),
+                Some(StepFocus::Field(1)),
+                sends(self.ready()),
+                Some(StepFocus::Secondary),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             SheetStep::NetDetail(_) => self.detail.order(),
             SheetStep::DeviceDetail(_) => self.device.order(),
             SheetStep::Confirm { .. } => vec![StepFocus::Primary, StepFocus::Secondary],
             SheetStep::Passkey { .. } => vec![StepFocus::Secondary],
-            SheetStep::Pin(_) => vec![
-                StepFocus::Field(0),
-                StepFocus::Primary,
-                StepFocus::Secondary,
-            ],
+            SheetStep::Pin(_) => [
+                Some(StepFocus::Field(0)),
+                sends(self.ready()),
+                Some(StepFocus::Secondary),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         }
     }
 
@@ -613,41 +628,75 @@ pub(super) fn step_of_row(state: &ConnectivityState, row: &NetRow) -> Option<She
 /// The step's content; `None` when the row or device it is about vanished
 /// (the sheet goes back to its list).
 #[must_use]
-pub fn view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
+pub fn view_with(
+    theme: &Theme,
+    controls: &ViewCx<'_>,
+    state: &ConnectivityState,
+    model: &StepModel<'_>,
+) -> Option<View> {
     match model.step {
         SheetStep::Confirm { device, passkey } => {
             let row = device_row(state, device)?;
-            Some(confirm(theme, row, *passkey))
+            Some(confirm(theme, controls, row, *passkey))
         }
         SheetStep::Passkey { device, passkey } => {
             device_row(state, device)?;
-            Some(passkey_step(theme, *passkey))
+            Some(passkey_step(theme, controls, *passkey))
         }
         SheetStep::Pin(device) => {
             device_row(state, device)?;
-            Some(pin(theme, model))
+            Some(pin(theme, controls, model))
         }
         SheetStep::DeviceDetail(device) => {
             let row = device_row(state, device)?;
-            Some(device_card(theme, row, DeviceParts::of(state, model.step)))
+            Some(device_card(
+                theme,
+                controls,
+                row,
+                DeviceParts::of(state, model.step),
+            ))
         }
         SheetStep::Password { .. } | SheetStep::Hidden | SheetStep::NetDetail(_) => {
-            network_view(theme, state, model)
+            network_view(theme, controls, state, model)
         }
     }
 }
 
-fn network_view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
+/// [`view_with`] over controls at rest, for what only asks whether the step
+/// still has something to show (the Island's own check that its row or
+/// device did not vanish).
+#[must_use]
+pub fn view(theme: &Theme, state: &ConnectivityState, model: &StepModel<'_>) -> Option<View> {
+    let tree = celestina_ui::Tree::new(true, theme);
+    let look = celestina_app::SurfaceLook {
+        theme,
+        size: crate::island::state::PAGE_SIZE,
+        text_scale: crate::island::text_scale_of(theme),
+        reduced_motion: true,
+    };
+    celestina_app::ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |c| {
+        view_with(theme, c, state, model)
+    })
+}
+
+fn network_view(
+    theme: &Theme,
+    controls: &ViewCx<'_>,
+    state: &ConnectivityState,
+    model: &StepModel<'_>,
+) -> Option<View> {
     let section = state.network().ready().copied()?;
     match model.step {
         SheetStep::Password { row, wrong } => {
             let row = section.row(row).filter(|row| row.kind() == NetKind::Wifi)?;
-            Some(password(theme, state, section, row, *wrong, model))
+            Some(password(
+                theme, controls, state, section, row, *wrong, model,
+            ))
         }
-        SheetStep::Hidden => Some(hidden(theme, model)),
+        SheetStep::Hidden => Some(hidden(theme, controls, model)),
         SheetStep::NetDetail(row) => {
             let row = section.row(row)?;
-            Some(detail(theme, row, model.detail))
+            Some(detail(theme, controls, row, model.detail))
         }
         _ => None,
     }
@@ -728,30 +777,25 @@ fn buttons(theme: &Theme, first: Option<View>, rest: Vec<View>) -> View {
     row.children(rest)
 }
 
-fn cancel(theme: &Theme) -> View {
-    button_filled(
-        theme,
+/// The way out of a step: text until the pointer comes.
+fn cancel(cx: &ViewCx<'_>) -> View {
+    button(
         secondary_key(),
-        "step-cancel-label",
         copy::POLKIT_CANCEL,
-        Role::ControlFill,
-        Role::TextHi,
+        ButtonKind::Cancel,
+        true,
+        cx,
     )
 }
 
-fn connect(theme: &Theme, model: &StepModel<'_>) -> View {
-    let (fill, ink) = if model.ready() {
-        (Role::Accent, Role::AccentInk)
-    } else {
-        (Role::ControlFill, Role::TextFaint)
-    };
-    button_filled(
-        theme,
+/// The step's one action: the accent, dim until the step may send.
+fn connect(model: &StepModel<'_>, cx: &ViewCx<'_>) -> View {
+    button(
         primary_key(),
-        "step-connect-label",
         copy::STEP_CONNECT,
-        fill,
-        ink,
+        ButtonKind::Main,
+        model.ready(),
+        cx,
     )
 }
 
@@ -778,6 +822,7 @@ fn head(theme: &Theme, state: &ConnectivityState, section: &NetSection, row: &Ne
 
 fn password(
     theme: &Theme,
+    controls: &ViewCx<'_>,
     state: &ConnectivityState,
     section: &NetSection,
     row: &NetRow,
@@ -791,14 +836,14 @@ fn password(
         .child(buttons(
             theme,
             None,
-            vec![cancel(theme), connect(theme, model)],
+            vec![cancel(controls), connect(model, controls)],
         ));
     view::col(Key::named("step"))
         .child(head(theme, state, section, row))
         .child(ask)
 }
 
-fn hidden(theme: &Theme, model: &StepModel<'_>) -> View {
+fn hidden(theme: &Theme, controls: &ViewCx<'_>, model: &StepModel<'_>) -> View {
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt-name", copy::STEP_HIDDEN_NAME))
         .child(name_field(theme, model, 0))
@@ -807,7 +852,7 @@ fn hidden(theme: &Theme, model: &StepModel<'_>) -> View {
         .child(buttons(
             theme,
             None,
-            vec![cancel(theme), connect(theme, model)],
+            vec![cancel(controls), connect(model, controls)],
         ));
     view::col(Key::named("step")).child(ask)
 }
@@ -850,23 +895,8 @@ fn state_word(row: &NetRow) -> (&'static str, Role) {
     }
 }
 
-/// A text button of the page's height with no fill: the secondary button.
-fn button_text(theme: &Theme, key: Key, label_key: &str, label: &str, ink: Role) -> View {
-    centred(view::row(key))
-        .height(BUTTON_H)
-        .padding_xy(theme.spacing.md, 0.0)
-        .radius(theme.radius_button)
-        .interactive()
-        .focusable()
-        .child(view::text(
-            Key::named(label_key),
-            label,
-            text_style(theme.type_scale.body, Weight::Regular, false, ink),
-        ))
-}
-
 /// The card of `row`: its facts, then the buttons `parts` has.
-fn detail(theme: &Theme, row: &NetRow, parts: DetailParts) -> View {
+fn detail(theme: &Theme, controls: &ViewCx<'_>, row: &NetRow, parts: DetailParts) -> View {
     let (word, role) = state_word(row);
     let address = row.address().map(|a| a.to_string());
     let mut lines = view::col(Key::named("step-head")).child(kv(
@@ -925,12 +955,12 @@ fn detail(theme: &Theme, row: &NetRow, parts: DetailParts) -> View {
         } else {
             copy::STEP_FORGET
         };
-        button_text(
-            theme,
+        button(
             secondary_key(),
-            "step-forget-label",
             label,
-            Role::Danger,
+            ButtonKind::Destructive,
+            true,
+            controls,
         )
     });
     let label = match (parts.leave, parts.join, parts.vpn) {
@@ -938,16 +968,7 @@ fn detail(theme: &Theme, row: &NetRow, parts: DetailParts) -> View {
         (_, true, _) | (_, _, Some(false)) => Some(copy::STEP_CONNECT),
         _ => None,
     };
-    let primary = label.map(|label| {
-        button_filled(
-            theme,
-            primary_key(),
-            "step-primary-label",
-            label,
-            Role::Accent,
-            Role::AccentInk,
-        )
-    });
+    let primary = label.map(|label| button(primary_key(), label, ButtonKind::Main, true, controls));
     view::col(Key::named("step"))
         .child(lines)
         .child(ask(theme).child(buttons(theme, forget, primary.into_iter().collect())))
@@ -978,22 +999,20 @@ fn code(theme: &Theme, passkey: u32) -> View {
     line
 }
 
-fn confirm(theme: &Theme, row: &BtRow, passkey: u32) -> View {
-    let no = button_filled(
-        theme,
+fn confirm(theme: &Theme, controls: &ViewCx<'_>, row: &BtRow, passkey: u32) -> View {
+    let no = button(
         secondary_key(),
-        "step-no-label",
         copy::STEP_CODE_NO,
-        Role::ControlFill,
-        Role::TextHi,
+        ButtonKind::Cancel,
+        true,
+        controls,
     );
-    let yes = button_filled(
-        theme,
+    let yes = button(
         primary_key(),
-        "step-yes-label",
         copy::STEP_CODE_YES,
-        Role::Accent,
-        Role::AccentInk,
+        ButtonKind::Main,
+        true,
+        controls,
     );
     let ask = ask(theme)
         .child(prompt(
@@ -1006,32 +1025,26 @@ fn confirm(theme: &Theme, row: &BtRow, passkey: u32) -> View {
     view::col(Key::named("step")).child(ask)
 }
 
-fn passkey_step(theme: &Theme, passkey: u32) -> View {
+fn passkey_step(theme: &Theme, controls: &ViewCx<'_>, passkey: u32) -> View {
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt", copy::STEP_PASSKEY_PROMPT))
         .child(code(theme, passkey))
-        .child(buttons(theme, None, vec![cancel(theme)]));
+        .child(buttons(theme, None, vec![cancel(controls)]));
     view::col(Key::named("step")).child(ask)
 }
 
-fn pin(theme: &Theme, model: &StepModel<'_>) -> View {
-    let (fill, ink) = if model.ready() {
-        (Role::Accent, Role::AccentInk)
-    } else {
-        (Role::ControlFill, Role::TextFaint)
-    };
-    let send = button_filled(
-        theme,
+fn pin(theme: &Theme, controls: &ViewCx<'_>, model: &StepModel<'_>) -> View {
+    let send = button(
         primary_key(),
-        "step-pair-label",
         copy::STEP_PAIR,
-        fill,
-        ink,
+        ButtonKind::Main,
+        model.ready(),
+        controls,
     );
     let ask = ask(theme)
         .child(prompt(theme, "step-prompt", copy::STEP_PIN_PROMPT))
         .child(name_field(theme, model, 0))
-        .child(buttons(theme, None, vec![cancel(theme), send]));
+        .child(buttons(theme, None, vec![cancel(controls), send]));
     view::col(Key::named("step")).child(ask)
 }
 
@@ -1048,7 +1061,7 @@ fn kind_word(icon: BtIcon) -> Option<&'static str> {
 }
 
 /// The card of a device: its facts and the buttons `parts` allows.
-fn device_card(theme: &Theme, row: &BtRow, parts: DeviceParts) -> View {
+fn device_card(theme: &Theme, controls: &ViewCx<'_>, row: &BtRow, parts: DeviceParts) -> View {
     let (word, role) = match (row.connected(), row.paired()) {
         (true, _) => (copy::BT_CONNECTED, Role::Accent),
         (false, true) => (copy::BT_PAIRED, Role::TextHi),
@@ -1076,23 +1089,21 @@ fn device_card(theme: &Theme, row: &BtRow, parts: DeviceParts) -> View {
                 .map(|kind| kv(theme, "kind", copy::STEP_DETAIL_KIND, kind, Role::TextHi)),
         );
     let forget = parts.forget.then(|| {
-        button_filled(
-            theme,
+        button(
             secondary_key(),
-            "step-forget-label",
             copy::STEP_FORGET_DEVICE,
-            Role::ControlFill,
-            Role::Danger,
+            ButtonKind::Destructive,
+            true,
+            controls,
         )
     });
     let primary = parts.primary.map(|verb| {
-        button_filled(
-            theme,
+        button(
             primary_key(),
-            "step-primary-label",
             verb.label(),
-            Role::Accent,
-            Role::AccentInk,
+            ButtonKind::Main,
+            true,
+            controls,
         )
     });
     view::col(Key::named("step"))

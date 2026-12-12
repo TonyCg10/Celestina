@@ -11,8 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use celestina_app::{controls::icon_button, ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::storage::{DriveId, EjectError, Kind, StorageState};
+use celestina_tokens::generated::control;
 use celestina_ui::{fit_end, view, Interaction, Key, Plate, Tree, UiEvent, View, AMBIENT_FRAME};
 use celestina_wayland::InputEvent;
 use taffy::{Dimension, JustifyContent, LengthPercentage};
@@ -21,7 +23,8 @@ use crate::{
     copy,
     island::{
         menu::menu_events,
-        view::{centred, text_style, BACK_SIDE},
+        text_scale_of,
+        view::{centred, text_style},
     },
     launcher::lookup::turned,
     sheet::subtitle::{subtitle, SUBTITLE_H},
@@ -38,8 +41,6 @@ const ROW_HEIGHT_LG: f32 = 52.0;
 /// quarters of it.
 const GLYPH: f32 = 24.0;
 const GLYPH_ICON: f32 = GLYPH * 0.75;
-/// The eject button's icon, as a row's glyph.
-const EJECT_ICON: f32 = GLYPH_ICON;
 /// The spinner's size, beside the eject button (preview `.row .st svg.i`).
 const SPINNER: f32 = 14.0;
 /// The divider's thickness, logical px (`session_menu/view.rs` `DIVIDER_H`).
@@ -248,7 +249,7 @@ fn title_room(theme: &Theme, ejecting: bool) -> f32 {
         - 2.0 * theme.spacing.md
         - GLYPH
         - 2.0 * theme.spacing.md
-        - BACK_SIDE
+        - control::ICON_BUTTON_SIZE
         - spin
 }
 
@@ -279,12 +280,12 @@ impl Cuts {
 
 /// The sheet.
 #[must_use]
-fn view(theme: &Theme, rows: &[Row], cuts: &Cuts, angle: f32) -> View {
+fn view(theme: &Theme, rows: &[Row], cuts: &Cuts, angle: f32, cx: &ViewCx<'_>) -> View {
     let notes = rows.iter().filter(|r| r.failed.is_some()).count();
     let (w, h) = list_size(theme, rows.len(), notes);
     let mut list = view::col(Key::named("storage-list"));
     for (n, row) in rows.iter().enumerate() {
-        list = list.child(device_row(theme, n, row, cuts, angle));
+        list = list.child(device_row(theme, n, row, cuts, angle, cx));
         if let Some(text) = row.note() {
             list = list.child(note_row(theme, n, cuts.note(&text)));
         }
@@ -310,7 +311,14 @@ fn glyph_box(key: Key, icon_key: Key, name: &'static str, tint: Role) -> View {
     box_.child(view::icon(icon_key, name, GLYPH_ICON).tint(tint))
 }
 
-fn device_row(theme: &Theme, n: usize, row: &Row, cuts: &Cuts, angle: f32) -> View {
+fn device_row(
+    theme: &Theme,
+    n: usize,
+    row: &Row,
+    cuts: &Cuts,
+    angle: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     let body = |tint| text_style(theme.type_scale.body, Weight::Regular, false, tint);
     let caption = |tint| text_style(theme.type_scale.caption, Weight::Regular, false, tint);
     let title = centred(view::row(Key::indexed("storage-title", n as u64)))
@@ -354,27 +362,10 @@ fn device_row(theme: &Theme, n: usize, row: &Row, cuts: &Cuts, angle: f32) -> Vi
     };
     texts =
         texts.children(line.map(|text| view::text(caption_key(n), &text, caption(Role::TextLo))));
-    let mut eject = centred(view::row(eject_key(n)))
-        .size(BACK_SIDE, BACK_SIDE)
-        .radius(theme.radius_button);
-    eject.style.justify_content = JustifyContent::CENTER;
+    // A drive on its way out cannot be ejected again: its button is dimmed
+    // and its spinner turns beside it.
+    let mut eject = icon_button(eject_key(n), "eject", !row.ejecting, cx);
     eject.style.flex_shrink = 0.0;
-    if !row.ejecting {
-        eject = eject.interactive().focusable();
-    }
-    let eject_tint = if row.ejecting {
-        Role::TextFaint
-    } else {
-        Role::TextHi
-    };
-    let eject = eject.child(
-        view::icon(
-            Key::indexed("storage-eject-icon", n as u64),
-            "eject",
-            EJECT_ICON,
-        )
-        .tint(eject_tint),
-    );
     let spinner = row.ejecting.then(|| {
         let mut spinner = view::icon(spinner_key(n), "loader-circle", SPINNER)
             .tint(Role::TextLo)
@@ -486,6 +477,10 @@ pub struct StorageCore {
     angle: f32,
     tree: Tree,
     input: Interaction,
+    /// The eject buttons' gliding values, beside the tree.
+    controls: ControlSurface,
+    /// The view is built once more after the buttons land.
+    settling: bool,
 }
 
 impl std::fmt::Debug for StorageCore {
@@ -507,19 +502,20 @@ impl StorageCore {
         now: Instant,
     ) -> StorageCore {
         let rows = rows_of(state, usage);
-        let mut tree = Tree::new(reduced, theme);
-        let cuts = Cuts::default();
-        tree.apply(view(theme, &rows, &cuts, 0.0), now);
-        StorageCore {
+        let mut core = StorageCore {
             theme: theme.clone(),
             reduced,
             spinning_since: rows.iter().any(|r| r.ejecting).then_some(now),
             rows,
-            cuts,
+            cuts: Cuts::default(),
             angle: 0.0,
-            tree,
+            tree: Tree::new(reduced, theme),
             input: Interaction::new(),
-        }
+            controls: ControlSurface::new(),
+            settling: false,
+        };
+        core.rebuild(now);
+        core
     }
 
     /// The size the sheet has now, logical px.
@@ -535,9 +531,33 @@ impl StorageCore {
         self.rows.len()
     }
 
+    /// The sheet's view at `now`, its buttons built over the tree's
+    /// highlight.
+    fn view(&self, now: Instant) -> View {
+        let look = SurfaceLook {
+            theme: &self.theme,
+            size: self.size(),
+            text_scale: text_scale_of(&self.theme),
+            reduced_motion: self.reduced,
+        };
+        self.controls.build(&look, &self.tree, now, |cx| {
+            view(&self.theme, &self.rows, &self.cuts, self.angle, cx)
+        })
+    }
+
     fn rebuild(&mut self, now: Instant) {
-        self.tree
-            .apply(view(&self.theme, &self.rows, &self.cuts, self.angle), now);
+        let view = self.view(now);
+        self.tree.apply(view, now);
+    }
+
+    /// Whether the view is built again at `now` for its buttons: one glides
+    /// (each frame until it lands, and once more at the frame it lands on).
+    /// Asking takes the answer: call it once a frame.
+    fn follow(&mut self, now: Instant) -> bool {
+        let moving = self.controls.is_animating(now);
+        let due = moving || self.settling;
+        self.settling = moving;
+        due
     }
 
     /// Takes in the newest state and usage; whether the look changed. The
@@ -646,13 +666,17 @@ impl StorageCore {
         grew
     }
 
-    /// What the body does each frame: a new theme, the spinner's step and the
-    /// cuts of its text. Whether the look changed.
+    /// What the body does each frame: a new theme, the spinner's step, the
+    /// cuts of its text and the buttons' glide. Whether the look changed.
     pub fn sync(&mut self, theme: &Theme, now: Instant, measure: &mut Measure<'_>) -> bool {
         let themed = self.set_theme(theme, now);
         let turned = self.tick(now);
         let cut = self.fit(measure, now);
-        themed || turned || cut
+        let gliding = self.follow(now);
+        if gliding {
+            self.rebuild(now);
+        }
+        themed || turned || cut || gliding
     }
 
     fn action_of(&self, key: Key) -> Option<StorageAction> {
@@ -677,6 +701,13 @@ impl StorageCore {
         let before = self.tree.highlight();
         let events = menu_events(&mut self.input, &mut self.tree, ev, now);
         let changed = !events.is_empty();
+        // The buttons read the highlight: one under the pointer lifts its
+        // plate.
+        let lit = self.tree.highlight() != before;
+        if lit {
+            self.rebuild(now);
+            self.settling = self.controls.is_animating(now);
+        }
         for event in &events {
             match event {
                 UiEvent::Escape => return Outcome::Close,
@@ -692,7 +723,7 @@ impl StorageCore {
             }
         }
         Outcome::Keep {
-            changed: changed || self.tree.highlight() != before,
+            changed: changed || lit,
         }
     }
 
@@ -720,7 +751,7 @@ impl StorageCore {
     /// still run.
     #[must_use]
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.tree.is_animating(now)
+        self.tree.is_animating(now) || self.controls.is_animating(now)
     }
 
     /// The rect of the body's node `key` (tests).
@@ -740,6 +771,7 @@ mod tests {
 
     use super::*;
     use crate::pieces::tests_support::storage_device;
+    use celestina_tokens::generated::control;
 
     const ESCAPE: u32 = 0xff1b;
 
@@ -795,7 +827,7 @@ mod tests {
     }
 
     fn built(core: &StorageCore) -> View {
-        view(&core.theme, &core.rows, &core.cuts, core.angle)
+        core.view(Instant::now())
     }
 
     fn find(v: &View, key: Key) -> Option<&View> {
@@ -1018,8 +1050,28 @@ mod tests {
         assert_eq!(rect_of(&core, row_key(0)).h, 52.0);
     }
 
+    /// The plate of the drawn control `key` in `v`: its first part's ink.
+    fn plate_of(v: &View, key: Key) -> celestina_ui::Ink {
+        match &find(v, key).expect("the control").kind {
+            ViewKind::Draw { parts, .. } => parts[0].ink,
+            other => panic!("not a drawn control: {other:?}"),
+        }
+    }
+
+    fn motion(core: &mut StorageCore, key: Key) {
+        let r = rect_of(core, key);
+        core.input(
+            &InputEvent::PointerMotion {
+                x: r.x + r.w / 2.0,
+                y: r.y + r.h / 2.0,
+            },
+            Instant::now(),
+        );
+        lay(core);
+    }
+
     #[test]
-    fn an_ejecting_row_shows_the_spinner_and_a_disabled_button() {
+    fn an_ejecting_device_shows_a_disabled_eject_and_a_spinner() {
         let (mut state, usage) = state(&["KINGSTON", "WD Elements"]);
         state.ejecting.insert(drive_of("KINGSTON"));
         let mut core = StorageCore::new(&Theme::dark(), false, &state, &usage, Instant::now());
@@ -1042,17 +1094,24 @@ mod tests {
             panic!("text");
         };
         assert_eq!(text, copy::STORAGE_EJECTING);
+        // The suite's icon button, disabled: dimmed, no input, no focus.
         let button = find(&v, eject_key(0)).expect("button");
+        assert!(
+            matches!(button.kind, ViewKind::Draw { .. }),
+            "the suite's icon button"
+        );
         assert!(!button.interactive && !button.focusable, "disabled");
-        let icon = find(&v, Key::indexed("storage-eject-icon", 0)).expect("icon");
-        let ViewKind::Icon { tint, .. } = &icon.kind else {
-            panic!("an icon");
-        };
-        assert_eq!(*tint, Some(Role::TextFaint));
-        // The spinner sits left of the button, the button is 32 square.
+        assert_eq!(
+            button.opacity,
+            celestina_tokens::generated::opacity::DISABLED
+        );
+        let working = find(&v, eject_key(1)).expect("button");
+        assert!(working.interactive && working.focusable && working.opacity == 1.0);
+        // The spinner sits left of the button, a token-sized circle.
+        let side = control::ICON_BUTTON_SIZE;
         let (sp, bt) = (rect_of(&core, spinner_key(0)), rect_of(&core, eject_key(0)));
         assert!(sp.x + sp.w <= bt.x);
-        assert_eq!((bt.w, bt.h), (32.0, 32.0));
+        assert_eq!((bt.w, bt.h), (side, side));
         // A click on the disabled button, or on the row, asks for nothing.
         assert!(matches!(
             click(&mut core, eject_key(0)),
@@ -1064,6 +1123,33 @@ mod tests {
             click(&mut core, eject_key(1)),
             Outcome::Action(StorageAction::Eject(drive_of("WDElements")))
         );
+    }
+
+    #[test]
+    fn back_eject_and_rescan_are_32_px_circles_with_a_plate_only_under_the_pointer() {
+        // The eject (back and rescan are the Island's, tested there).
+        let (state, usage) = state(&["KINGSTON"]);
+        let mut core = StorageCore::new(&Theme::dark(), true, &state, &usage, Instant::now());
+        lay(&mut core);
+        let eject = rect_of(&core, eject_key(0));
+        assert_eq!((eject.w, eject.h), (32.0, 32.0));
+        let v = built(&core);
+        let ViewKind::Draw { parts, radius } = &find(&v, eject_key(0)).expect("eject").kind else {
+            panic!("a drawn control");
+        };
+        assert_eq!(*radius, 16.0, "a circle");
+        assert!(
+            matches!(parts[0].shape, celestina_ui::DrawShape::Plate { radius } if radius == 16.0)
+        );
+        assert_eq!(plate_of(&v, eject_key(0)).alpha, 0.0, "no plate at rest");
+        motion(&mut core, eject_key(0));
+        assert!(
+            plate_of(&built(&core), eject_key(0)).alpha > 0.0,
+            "a plate under the pointer"
+        );
+        // The row's own text leaves the circle its room.
+        let texts = rect_of(&core, Key::indexed("storage-texts", 0));
+        assert!(texts.x + texts.w <= eject.x);
     }
 
     #[test]

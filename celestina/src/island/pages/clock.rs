@@ -8,8 +8,10 @@
 //! offset from the current month, reset when the page closes); a click or
 //! Enter on a button is turned into a [`Step`] by [`month_step`].
 
+use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
 use celestina_shell::{calendar::Month, glance::Today, weather::Day};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View};
 use taffy::JustifyContent;
 
@@ -19,7 +21,7 @@ use crate::{
     island::{
         clock as wall_clock,
         state::PAGE_SIZE,
-        view::{button, centred, chrome_height, text_style},
+        view::{centred, chrome_height, text_style},
     },
     pieces::weather::condition_icon,
     providers::weather::{Conditions, WeatherReading},
@@ -189,7 +191,7 @@ impl PageView for Clock {
 }
 
 /// The navigation row's height: the buttons'.
-const BUTTON_ROW: f32 = crate::island::view::BUTTON_H;
+const BUTTON_ROW: f32 = control::CAPSULE_BUTTON_HEIGHT;
 
 /// The day to highlight: today's, when the shown month is the current one.
 fn today_in(cx: &PageCx<'_>, month: &Month) -> Option<u8> {
@@ -218,22 +220,25 @@ fn nav(cx: &PageCx<'_>, month: &Month) -> View {
             .grow(),
         )
         .child(button(
-            theme,
             previous_key(),
-            "clock-previous-label",
             copy::CALENDAR_PREVIOUS,
+            ButtonKind::Normal,
+            true,
+            cx.controls,
         ))
         .child(button(
-            theme,
             today_key(),
-            "clock-today-label",
             copy::CALENDAR_TODAY,
+            ButtonKind::Normal,
+            true,
+            cx.controls,
         ))
         .child(button(
-            theme,
             next_key(),
-            "clock-next-label",
             copy::CALENDAR_NEXT,
+            ButtonKind::Normal,
+            true,
+            cx.controls,
         ))
 }
 
@@ -376,10 +381,11 @@ fn weather(cx: &PageCx<'_>) -> View {
         ghost_button(cx, copy::WEATHER_CHANGE)
     } else {
         button(
-            theme,
             place::open_key(),
-            "clock-weather-pick-label",
             copy::WEATHER_PICK,
+            ButtonKind::Normal,
+            true,
+            cx.controls,
         )
     };
     centred(view::row(Key::named("clock-weather")))
@@ -394,7 +400,7 @@ fn weather(cx: &PageCx<'_>) -> View {
 fn ghost_button(cx: &PageCx<'_>, label: &str) -> View {
     let theme = cx.theme;
     centred(view::row(place::open_key()))
-        .height(crate::island::view::BUTTON_H)
+        .height(control::CAPSULE_BUTTON_HEIGHT)
         .padding_xy(theme.spacing.md, 0.0)
         .radius(theme.radius_button)
         .interactive()
@@ -990,8 +996,12 @@ mod tests {
         ] {
             with(Some(t), weather, 0, |cx| {
                 let v = Clock.view(cx);
+                // The quiet button keeps its own label node; the ordinary
+                // button's label is the control's.
+                let pick = find(&v, place::open_key()).expect("the button");
                 assert_eq!(
-                    text_of(&v, Key::named("clock-weather-pick-label")),
+                    text_of(pick, Key::named("clock-weather-pick-label"))
+                        .or_else(|| text_of(pick, Key::named("label"))),
                     Some(label.to_owned())
                 );
                 let tree = laid_out_in_sheet(v);

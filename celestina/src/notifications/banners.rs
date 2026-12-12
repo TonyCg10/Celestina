@@ -9,10 +9,15 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_app::{
+    controls::{button, ButtonKind},
+    ControlSurface, SurfaceLook, ViewCx,
+};
 use celestina_paint::{
     silhouette_slices, Caster, IconKey, Painter, Rect, Role, Shadow, Theme, Weight, LINE_HEIGHT,
 };
 use celestina_shell::notifications::{ActionStyle, IconRole, Image, Notification, Origin};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View, ViewKind, BTN_LEFT};
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId,
@@ -31,7 +36,8 @@ use crate::{
     island::clock::{ClockTick, TICK_MARGIN},
     island::{
         state::SILHOUETTE_STEP,
-        view::{centred, text_style, BUTTON_H},
+        text_scale_of,
+        view::{centred, text_style},
         BTN_MIDDLE, BTN_RIGHT,
     },
     providers::notifications::NotificationsCommand,
@@ -90,14 +96,14 @@ pub fn banner_spinner_key(id: u32) -> Key {
     Key::indexed("banner-spinner", u64::from(id))
 }
 
-/// The fill and ink of an action's button: the danger roles when its
-/// notice asked for them, the control's otherwise.
+/// The kind of an action's button: a destructive one when its notice asked
+/// for the danger style, an ordinary one otherwise. No style asks for the
+/// accent: a notice has no main action besides its body's.
 #[must_use]
-pub(crate) fn action_roles(danger: bool) -> (Role, Role) {
-    if danger {
-        (Role::Danger, Role::DangerInk)
-    } else {
-        (Role::ControlFill, Role::TextHi)
+pub(crate) fn action_kind(style: ActionStyle) -> ButtonKind {
+    match style {
+        ActionStyle::Danger => ButtonKind::Destructive,
+        ActionStyle::Neutral => ButtonKind::Normal,
     }
 }
 
@@ -332,7 +338,7 @@ fn notice_icon(n: &Notification) -> (IconKey, Option<Role>) {
 
 /// The cards of `shown`, one under the other at their own places (the
 /// painter moves each to where its face or sheet is).
-fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32) -> View {
+fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32, cx: &ViewCx<'_>) -> View {
     view::col(Key::named("notice-cards"))
         .absolute(0.0, 0.0)
         .width(BANNER_W)
@@ -347,6 +353,7 @@ fn cards_view(theme: &Theme, shown: &[&Notification], spinner: f32) -> View {
                     height: banner_height(buttons(n).next().is_some()),
                 },
                 spinner,
+                cx,
             )
         }))
 }
@@ -388,7 +395,13 @@ pub fn page_card_room(n: &Notification) -> f32 {
 /// control fill, placed at its corner of the page. The same keys as the
 /// Island's notice, so a click means what it means there.
 #[must_use]
-pub fn page_card(theme: &Theme, n: &Notification, page_w: f32, spinner: f32) -> View {
+pub fn page_card(
+    theme: &Theme,
+    n: &Notification,
+    page_w: f32,
+    spinner: f32,
+    cx: &ViewCx<'_>,
+) -> View {
     card(
         theme,
         n,
@@ -398,6 +411,7 @@ pub fn page_card(theme: &Theme, n: &Notification, page_w: f32, spinner: f32) -> 
             height: page_card_height(n),
         },
         spinner,
+        cx,
     )
     .fill(Role::ControlFill)
     .radius(theme.radius_md)
@@ -418,8 +432,8 @@ struct Shape {
 /// dismiss button, the body clipped to two lines and the buttons (a busy
 /// notice's body follows a spinner turned `spinner` degrees, and it has no
 /// buttons). No glass of its own: the Island or a sheet is the glass behind
-/// it.
-fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32) -> View {
+/// it. With `cx` the buttons are the suite's; without, the page card's own.
+fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32, cx: &ViewCx<'_>) -> View {
     let id = u64::from(n.id);
     let text_w = shape.width - 2.0 * shape.pad.0 - ICON_SIZE - theme.spacing.md;
     let summary_w = text_w - DISMISS_SIZE - theme.spacing.sm;
@@ -502,26 +516,24 @@ fn card(theme: &Theme, n: &Notification, shape: Shape, spinner: f32) -> View {
         .map(|(i, key)| {
             let action = n.actions.iter().find(|a| a.key == key);
             let label = action.map_or(key, |a| a.label.as_str());
-            let (fill, ink) = action_roles(action.is_some_and(|a| a.style == ActionStyle::Danger));
-            centred(view::row(action_key(n.id, i)))
-                .height(BUTTON_H)
-                .padding_xy(theme.spacing.md, 0.0)
-                .radius(theme.radius_button)
-                .fill(fill)
-                .interactive()
-                .child(view::text(
-                    Key::indexed("banner-action-label", (id << 8) | (i as u64 & 0xff)),
-                    label,
-                    text_style(body_size, Weight::Regular, false, ink),
-                ))
+            let style = action.map_or(ActionStyle::Neutral, |a| a.style);
+            // The notice routes the click only: the button is no tab stop.
+            let mut b = button(action_key(n.id, i), label, action_kind(style), true, cx);
+            b.focusable = false;
+            b
         })
         .collect();
     let with_buttons = !buttons.is_empty();
+    // The row is as tall as its buttons and never gives up height to the
+    // text above it.
+    let row_h = control::CAPSULE_BUTTON_HEIGHT;
     let row = with_buttons.then(|| {
-        view::row(Key::indexed("banner-buttons", id))
+        let mut row = view::row(Key::indexed("banner-buttons", id))
+            .height(row_h)
             .gap(theme.spacing.sm)
-            .clip()
-            .children(buttons)
+            .children(buttons);
+        row.style.flex_shrink = 0.0;
+        row
     });
     let mut content = view::col(Key::indexed("banner-content", id))
         .grow()
@@ -662,6 +674,10 @@ pub struct NoticePainter {
     born: Instant,
     /// The angle the cards were last built with.
     spun: f32,
+    /// The action buttons' gliding values, beside the cards' tree.
+    controls: ControlSurface,
+    /// The cards are built once more after the buttons land.
+    settling: bool,
 }
 
 impl NoticePainter {
@@ -693,6 +709,8 @@ impl NoticePainter {
             reduced,
             born: Instant::now(),
             spun: 0.0,
+            controls: ControlSurface::new(),
+            settling: false,
         }
     }
 
@@ -830,8 +848,16 @@ impl NoticePainter {
                 .iter()
                 .filter_map(|id| self.known.iter().find(|n| n.id == *id))
                 .collect();
-            self.cards
-                .apply(cards_view(&self.theme, &cards, self.spun), now);
+            let look = SurfaceLook {
+                theme: &self.theme,
+                size: self.size,
+                text_scale: text_scale_of(&self.theme),
+                reduced_motion: self.reduced,
+            };
+            let view = self.controls.build(&look, &self.cards, now, |cx| {
+                cards_view(&self.theme, &cards, self.spun, cx)
+            });
+            self.cards.apply(view, now);
             self.stale = false;
         }
         if let Some(level) = self.model.level() {
@@ -1026,10 +1052,11 @@ impl NoticePainter {
                 actions.extend(self.model.gesture(s.id, gesture));
             }
         }
+        // The buttons read the highlight: the cards are built again for it.
+        let lit = self.cards.highlight() != before;
+        self.stale |= lit;
         NoticeInput {
-            redraw: self.cards.highlight() != before
-                || was != self.model.holds_timeouts()
-                || self.model.is_animating(now),
+            redraw: lit || was != self.model.holds_timeouts() || self.model.is_animating(now),
             actions,
         }
     }
@@ -1056,9 +1083,18 @@ impl NoticePainter {
         }
         self.size = cx.size;
         self.dpr = cx.scale as f32;
+        // A button glides: the cards are built again each frame until it
+        // lands, and once more at the frame it lands on.
+        if self.controls.is_animating(now) || self.settling {
+            self.stale = true;
+        }
         self.set_rest(rest, now);
         self.clock.apply(capsule, now);
         self.prepare(painter, now);
+        // Sampled once the cards are built: a glide that starts with this
+        // frame's build is still in flight.
+        let gliding = self.controls.is_animating(now);
+        self.settling = gliding;
         let look = self.model.look(now);
         painter.begin(self.size, self.dpr, cx.blur_available);
         self.paint(painter, &look, now);
@@ -1066,7 +1102,11 @@ impl NoticePainter {
         let region = regions(&look);
         cx.ctl.set_blur_region(&region);
         cx.ctl.set_input_region(&input_regions(&look));
-        if self.model.is_animating(now) || self.cards.is_animating(now) || self.spinning() {
+        if self.model.is_animating(now)
+            || self.cards.is_animating(now)
+            || gliding
+            || self.spinning()
+        {
             cx.ctl.request_redraw();
         }
         self.wants_surface(now)
@@ -1235,6 +1275,7 @@ mod tests {
 
     use super::*;
     use crate::providers::notifications::snapshot;
+    use celestina_app::controls;
 
     /// 7 px per char, 16 px tall.
     fn fake_measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
@@ -2127,58 +2168,123 @@ mod tests {
         v.children.iter().find_map(|c| view_find(c, key))
     }
 
-    fn fill_of(v: &View) -> Option<Role> {
-        match &v.kind {
-            ViewKind::Box { fill, .. } => *fill,
-            _ => None,
-        }
-    }
-
-    fn ink_of(v: &View) -> Option<Role> {
-        match &v.kind {
-            ViewKind::Text { style, .. } => Some(style.role),
-            _ => v.children.iter().find_map(ink_of),
-        }
-    }
-
     fn island_card(n: &Notification) -> View {
-        cards_view(&Theme::dark(), &[n], 0.0)
+        let theme = Theme::dark();
+        with_cx(&theme, |cx| cards_view(&theme, &[n], 0.0, cx))
+    }
+
+    /// The page card of `n`, built at rest.
+    fn page_in(n: &Notification, w: f32, spin: f32) -> View {
+        let theme = Theme::dark();
+        with_cx(&theme, |cx| page_card(&theme, n, w, spin, cx))
+    }
+
+    /// `f` with a `ViewCx` at rest over an empty tree, in `theme`.
+    fn with_cx<R>(theme: &Theme, f: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+        let look = SurfaceLook {
+            theme,
+            size: (1920.0, SURFACE_H as f32),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, &Tree::new(true, theme), Instant::now(), f)
+    }
+
+    /// The suite's button for the `i`th action of `n` as the banner names it.
+    fn suite_button(n: &Notification, i: usize, label: &str, kind: ButtonKind) -> View {
+        let mut b = with_cx(&Theme::dark(), |cx| {
+            controls::button(action_key(n.id, i), label, kind, true, cx)
+        });
+        // The banner routes the click only: no tab stop.
+        b.focusable = false;
+        b
     }
 
     #[test]
-    fn a_danger_action_is_filled_with_the_danger_role() {
+    fn a_dangerous_action_uses_the_destructive_kind() {
         let n = with_style(one(&["go", "Go"]), ActionStyle::Danger);
         let tree = island_card(&n);
         let b = view_find(&tree, action_key(n.id, 0)).expect("button");
-        assert_eq!(fill_of(b), Some(Role::Danger));
-        assert_eq!(ink_of(b), Some(Role::DangerInk));
+        assert_eq!(*b, suite_button(&n, 0, "Go", ButtonKind::Destructive));
     }
 
     #[test]
-    fn a_neutral_action_keeps_the_control_fill() {
-        let n = one(&["go", "Go"]);
+    fn banner_actions_map_roles_to_kinds_and_keep_their_keys() {
+        // No action style asks for the accent: a banner has no main button.
+        assert_eq!(action_kind(ActionStyle::Danger), ButtonKind::Destructive);
+        assert_eq!(action_kind(ActionStyle::Neutral), ButtonKind::Normal);
+        let mut n = one(&["default", "Open", "reply", "Reply", "del", "Delete"]);
+        for a in &mut n.actions {
+            if a.key == "del" {
+                a.style = ActionStyle::Danger;
+            }
+        }
         let tree = island_card(&n);
-        let b = view_find(&tree, action_key(n.id, 0)).expect("button");
-        assert_eq!(fill_of(b), Some(Role::ControlFill));
-        assert_eq!(ink_of(b), Some(Role::TextHi));
+        for (i, key, label, kind) in [
+            (0, "reply", "Reply", ButtonKind::Normal),
+            (1, "del", "Delete", ButtonKind::Destructive),
+        ] {
+            let b = view_find(&tree, action_key(n.id, i)).expect("button");
+            assert_eq!(*b, suite_button(&n, i, label, kind), "action {key}");
+            assert_eq!(
+                actions_for(std::slice::from_ref(&n), action_key(n.id, i)),
+                vec![BannerAction::Send(NotificationsCommand::Invoke(
+                    n.id,
+                    key.to_owned()
+                ))]
+            );
+        }
+        assert!(
+            view_find(&tree, action_key(n.id, 2)).is_none(),
+            "the default is the body's"
+        );
     }
 
     #[test]
-    fn the_page_card_fills_a_danger_action_with_the_danger_role() {
-        let n = with_style(one(&["go", "Go"]), ActionStyle::Danger);
-        let card = page_card(&Theme::dark(), &n, 400.0, 0.0);
-        let b = view_find(&card, action_key(n.id, 0)).expect("button");
-        assert_eq!(fill_of(b), Some(Role::Danger));
-        assert_eq!(ink_of(b), Some(Role::DangerInk));
+    fn a_banners_buttons_fit_at_text_scales_1_0_and_1_3() {
+        for scale in [1.0, 1.3] {
+            let theme = Theme::dark().scaled(scale);
+            let t0 = Instant::now();
+            let mut p = NoticePainter::new(&theme, rest(), false);
+            p.size = (1920.0, SURFACE_H as f32);
+            let mut machine = Notifications::new();
+            machine.post(&incoming("with", Urgency::Normal, &["reply", "Reply"]), 0);
+            let snap = snapshot(&machine);
+            p.set_toasts(&snap.toasts, t0);
+            prepare(&mut p, ms(t0, 2000));
+            let n = &snap.toasts[0];
+            let rect = |key| {
+                p.cards
+                    .node_by_key(key)
+                    .map(|node| p.cards.rect(node))
+                    .unwrap_or_else(|| panic!("no node for {key:?}"))
+            };
+            let (card, b) = (rect(banner_key(n.id)), rect(action_key(n.id, 0)));
+            assert_eq!(
+                b.h,
+                celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT,
+                "at {scale}"
+            );
+            assert!(
+                b.y >= card.y && b.y + b.h <= card.y + card.h,
+                "the button is inside its banner at {scale}: {b:?} in {card:?}"
+            );
+            let row = rect(Key::indexed("banner-buttons", u64::from(n.id)));
+            assert!(row.h >= b.h, "the row does not cut the button at {scale}");
+        }
     }
 
     #[test]
-    fn the_page_card_keeps_the_control_fill_of_a_neutral_action() {
-        let n = one(&["go", "Go"]);
-        let card = page_card(&Theme::dark(), &n, 400.0, 0.0);
-        let b = view_find(&card, action_key(n.id, 0)).expect("button");
-        assert_eq!(fill_of(b), Some(Role::ControlFill));
-        assert_eq!(ink_of(b), Some(Role::TextHi));
+    fn the_page_card_draws_its_actions_with_the_suites_buttons() {
+        for (style, kind) in [
+            (ActionStyle::Danger, ButtonKind::Destructive),
+            (ActionStyle::Neutral, ButtonKind::Normal),
+        ] {
+            let n = with_style(one(&["go", "Go"]), style);
+            let card = page_in(&n, 400.0, 0.0);
+            let b = view_find(&card, action_key(n.id, 0)).expect("button");
+            assert_eq!(*b, suite_button(&n, 0, "Go", kind), "{style:?}");
+        }
     }
 
     #[test]
@@ -2199,7 +2305,7 @@ mod tests {
         ] {
             let n = shell(role);
             let key = Key::indexed("banner-icon", u64::from(n.id));
-            for tree in [island_card(&n), page_card(&Theme::dark(), &n, 400.0, 0.0)] {
+            for tree in [island_card(&n), page_in(&n, 400.0, 0.0)] {
                 let icon = view_find(&tree, key).expect("icon");
                 assert!(matches!(
                     &icon.kind,
@@ -2221,7 +2327,7 @@ mod tests {
     #[test]
     fn a_busy_notice_shows_a_spinner_and_no_buttons() {
         let n = busy(one(&["go", "Go"]));
-        for tree in [island_card(&n), page_card(&Theme::dark(), &n, 400.0, 0.0)] {
+        for tree in [island_card(&n), page_in(&n, 400.0, 0.0)] {
             assert!(view_find(&tree, action_key(n.id, 0)).is_none());
             assert!(view_find(&tree, Key::indexed("banner-buttons", u64::from(n.id))).is_none());
             let spinner = view_find(&tree, banner_spinner_key(n.id)).expect("spinner");
@@ -2294,7 +2400,7 @@ mod tests {
     #[test]
     fn the_page_card_turns_the_spinner_by_the_angle_it_is_given() {
         let n = busy(one(&["go", "Go"]));
-        let card = page_card(&Theme::dark(), &n, 400.0, 90.0);
+        let card = page_in(&n, 400.0, 90.0);
         let spinner = view_find(&card, banner_spinner_key(n.id)).expect("spinner");
         assert_eq!(spinner.rotation, 90.0);
     }

@@ -15,8 +15,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use celestina_app::{
+    controls::{button, ButtonKind},
+    ViewCx,
+};
 use celestina_paint::{PixmapId, Role, Theme, Weight};
 use celestina_shell::clipboard::{MAX_PUBLISHED_ROWS, PREVIEW_UNITS};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, Plate, View};
 use taffy::JustifyContent;
 
@@ -31,7 +36,7 @@ use crate::{
     copy,
     island::{
         state::PAGE_SIZE,
-        view::{centred, chrome_height, text_style, BUTTON_H},
+        view::{centred, chrome_height, text_style},
     },
     notifications::banners::line,
 };
@@ -208,7 +213,7 @@ fn row_height(theme: &Theme, row: &ClipboardRow) -> f32 {
 
 /// The toolbar's height and the gap under it.
 fn toolbar_block(theme: &Theme) -> f32 {
-    BUTTON_H + theme.spacing.sm
+    control::CAPSULE_BUTTON_HEIGHT + theme.spacing.sm
 }
 
 /// The line that says how many entries the page does not show, and the gap
@@ -365,7 +370,7 @@ impl PageView for Clipboard {
         };
         view::col(Key::named("clipboard"))
             .gap(theme.spacing.sm)
-            .child(toolbar(theme, panel))
+            .child(toolbar(theme, cx.controls, panel))
             .child(list)
     }
 
@@ -402,25 +407,9 @@ fn more_note(theme: &Theme, left_out: usize) -> View {
     )
 }
 
-/// A text button of the page.
-fn button(theme: &Theme, key: Key, label_key: Key, label: &str) -> View {
-    centred(view::row(key))
-        .height(BUTTON_H)
-        .padding_xy(theme.spacing.md, 0.0)
-        .radius(theme.radius_button)
-        .fill(Role::ControlFill)
-        .interactive()
-        .focusable()
-        .child(view::text(
-            label_key,
-            label,
-            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-        ))
-}
-
 /// The pause toggle and the clear action (or its confirmation), with the
 /// paused word at the start.
-fn toolbar(theme: &Theme, panel: &ClipboardPanel) -> View {
+fn toolbar(theme: &Theme, cx: &ViewCx<'_>, panel: &ClipboardPanel) -> View {
     let state = panel.paused.then(|| {
         view::text(
             Key::named("clip-paused"),
@@ -433,22 +422,23 @@ fn toolbar(theme: &Theme, panel: &ClipboardPanel) -> View {
             ),
         )
     });
-    let (pause_label, pause_name) = if panel.paused {
-        (copy::CLIPBOARD_RESUME, "clip-resume-label")
+    let pause_label = if panel.paused {
+        copy::CLIPBOARD_RESUME
     } else {
-        (copy::CLIPBOARD_PAUSE, "clip-pause-label")
+        copy::CLIPBOARD_PAUSE
     };
     let mut bar = centred(view::row(Key::named("clip-bar")))
-        .height(BUTTON_H)
+        .height(control::CAPSULE_BUTTON_HEIGHT)
         .gap(theme.spacing.sm)
         .children(state)
         .child(view::row(Key::named("clip-bar-gap")).grow());
     bar.style.justify_content = JustifyContent::FLEX_END;
     bar = bar.child(button(
-        theme,
         pause_key(),
-        Key::named(pause_name),
         pause_label,
+        ButtonKind::Normal,
+        true,
+        cx,
     ));
     if panel.confirming_clear {
         bar.child(view::text(
@@ -457,25 +447,28 @@ fn toolbar(theme: &Theme, panel: &ClipboardPanel) -> View {
             text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
         ))
         .child(button(
-            theme,
             confirm_key(),
-            Key::named("clip-confirm-label"),
             copy::CLIPBOARD_CLEAR_CONFIRM,
+            ButtonKind::Main,
+            true,
+            cx,
         ))
         .child(button(
-            theme,
             cancel_key(),
-            Key::named("clip-cancel-label"),
             copy::CLIPBOARD_CLEAR_CANCEL,
+            ButtonKind::Cancel,
+            true,
+            cx,
         ))
     } else if panel.rows.is_empty() {
         bar
     } else {
         bar.child(button(
-            theme,
             clear_key(),
-            Key::named("clip-clear-label"),
             copy::CLIPBOARD_CLEAR,
+            ButtonKind::Normal,
+            true,
+            cx,
         ))
     }
 }

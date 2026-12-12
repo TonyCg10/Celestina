@@ -16,13 +16,17 @@
 //! author's choice of 2026-12-03, which replaced the fixed row of twelve).
 //! Colours, radii and spacing are the theme's tokens.
 
+use celestina_app::{
+    controls::{button, ButtonKind},
+    ViewCx,
+};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, SecretFieldState, View};
 use taffy::{AlignItems, JustifyContent};
 
 use crate::{
     copy,
-    island::view::{button_filled, centred, text_style},
+    island::view::{centred, text_style},
 };
 
 /// The glyph on the card: the shell's own semantic icon, the closest the
@@ -173,10 +177,33 @@ pub fn dim(size: (f32, f32)) -> View {
     surface(size)
 }
 
-/// The card's surface: the dim with the card centred on it.
+/// The card's surface: the dim with the card centred on it, its buttons
+/// built with `cx`.
+#[must_use]
+pub fn card_surface_in(
+    theme: &Theme,
+    size: (f32, f32),
+    model: &CardModel<'_>,
+    cx: &ViewCx<'_>,
+) -> View {
+    surface(size).child(card(theme, model, cx))
+}
+
+/// [`card_surface_in`] with its buttons at rest, for the tests of views that
+/// match the card's look.
+#[cfg(test)]
 #[must_use]
 pub fn card_surface(theme: &Theme, size: (f32, f32), model: &CardModel<'_>) -> View {
-    surface(size).child(card(theme, model))
+    let look = celestina_app::SurfaceLook {
+        theme,
+        size,
+        text_scale: crate::island::text_scale_of(theme),
+        reduced_motion: true,
+    };
+    let tree = celestina_ui::Tree::new(true, theme);
+    celestina_app::ControlSurface::new().build(&look, &tree, std::time::Instant::now(), |cx| {
+        card_surface_in(theme, size, model, cx)
+    })
 }
 
 fn label(theme: &Theme, key: &'static str, text: &str) -> View {
@@ -225,9 +252,9 @@ fn field(theme: &Theme, state: SecretFieldState) -> View {
     field
 }
 
-/// The card for `model` in `theme`.
+/// The card for `model` in `theme`, its buttons built with `cx`.
 #[must_use]
-pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
+pub fn card(theme: &Theme, model: &CardModel<'_>, cx: &ViewCx<'_>) -> View {
     let spacing = theme.spacing;
     let mut column = view::col(card_key())
         .haze(theme.radius_lg)
@@ -318,29 +345,26 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
     let mut buttons = centred(view::row(Key::named("polkit-buttons"))).gap(spacing.sm);
     buttons.style.justify_content = JustifyContent::FLEX_END;
     let ready = model.phase == Phase::Asking && model.field != SecretFieldState::Empty;
-    let (fill, ink) = if ready {
-        (Role::Accent, Role::AccentInk)
-    } else {
-        (Role::ControlFill, Role::TextFaint)
-    };
+    let mut authenticate = button(
+        authenticate_key(),
+        copy::POLKIT_AUTHENTICATE,
+        ButtonKind::Main,
+        ready,
+        cx,
+    );
+    // Not ready, it only looks disabled: it takes the click and the focus it
+    // always took, and the state sends nothing until something is typed.
+    authenticate = authenticate.interactive().focusable();
     column.child(
         buttons
-            .child(button_filled(
-                theme,
+            .child(button(
                 cancel_key(),
-                "polkit-cancel-label",
                 copy::POLKIT_CANCEL,
-                Role::ControlFill,
-                Role::TextHi,
+                ButtonKind::Cancel,
+                true,
+                cx,
             ))
-            .child(button_filled(
-                theme,
-                authenticate_key(),
-                "polkit-authenticate-label",
-                copy::POLKIT_AUTHENTICATE,
-                fill,
-                ink,
-            )),
+            .child(authenticate),
     )
 }
 
@@ -348,7 +372,9 @@ pub fn card(theme: &Theme, model: &CardModel<'_>) -> View {
 mod tests {
     use std::time::Instant;
 
+    use celestina_app::{ControlSurface, SurfaceLook};
     use celestina_paint::TextStyle;
+    use celestina_tokens::generated::control;
     use celestina_ui::{Tree, ViewKind};
 
     use super::*;
@@ -459,7 +485,7 @@ mod tests {
     #[test]
     fn the_icon_is_the_shells_own_glyph() {
         let theme = Theme::dark();
-        let view = card(&theme, &model(SecretFieldState::Empty));
+        let view = card_of(&theme, &model(SecretFieldState::Empty));
         fn glyph(view: &View) -> Option<&View> {
             if let ViewKind::Icon { .. } = view.kind {
                 return Some(view);
@@ -506,6 +532,92 @@ mod tests {
         assert!(tree.node_by_key(surface_key()).is_some());
     }
 
+    /// `f` with a `ViewCx` at rest over an empty tree, in `theme`.
+    fn with_cx<R>(theme: &Theme, f: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+        let look = SurfaceLook {
+            theme,
+            size: (1280.0, 800.0),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, &Tree::new(true, theme), Instant::now(), f)
+    }
+
+    fn card_of(theme: &Theme, m: &CardModel<'_>) -> View {
+        with_cx(theme, |cx| card(theme, m, cx))
+    }
+
+    fn surface_of(theme: &Theme, size: (f32, f32), m: &CardModel<'_>) -> View {
+        card_surface(theme, size, m)
+    }
+
+    fn find(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|c| find(c, key))
+    }
+
+    #[test]
+    fn the_polkit_buttons_are_a_cancel_and_a_main_32_px_capsule_and_keep_their_keys() {
+        let theme = Theme::dark();
+        let size = (1280.0, 800.0);
+        let ready = model(SecretFieldState::HasContent { dots: 3 });
+        let view = surface_of(&theme, size, &ready);
+        let (cancel, authenticate) = with_cx(&theme, |cx| {
+            (
+                button(
+                    cancel_key(),
+                    copy::POLKIT_CANCEL,
+                    ButtonKind::Cancel,
+                    true,
+                    cx,
+                ),
+                button(
+                    authenticate_key(),
+                    copy::POLKIT_AUTHENTICATE,
+                    ButtonKind::Main,
+                    true,
+                    cx,
+                ),
+            )
+        });
+        assert_eq!(find(&view, cancel_key()), Some(&cancel));
+        assert_eq!(find(&view, authenticate_key()), Some(&authenticate));
+        // Nothing typed: the main button wears its disabled colours and
+        // still takes the click it always took (the state ignores it).
+        let empty = surface_of(&theme, size, &model(SecretFieldState::Empty));
+        let idle = find(&empty, authenticate_key()).expect("authenticate");
+        let disabled = with_cx(&theme, |cx| {
+            button(
+                authenticate_key(),
+                copy::POLKIT_AUTHENTICATE,
+                ButtonKind::Main,
+                false,
+                cx,
+            )
+        });
+        assert_eq!(idle.kind, disabled.kind);
+        assert_eq!(idle.children, disabled.children);
+        assert!(idle.interactive && idle.focusable);
+        for scale in [1.0, 1.3] {
+            let theme = Theme::dark().scaled(scale);
+            let mut tree = Tree::new(false, &theme);
+            tree.apply(surface_of(&theme, size, &ready), Instant::now());
+            tree.layout_measured(size, fake_measure);
+            let rect = |key| tree.node_by_key(key).map(|id| tree.rect(id)).expect("node");
+            let card = rect(card_key());
+            for key in [cancel_key(), authenticate_key()] {
+                let b = rect(key);
+                assert_eq!(b.h, control::CAPSULE_BUTTON_HEIGHT, "at {scale}");
+                assert!(
+                    b.y >= card.y && b.y + b.h <= card.y + card.h,
+                    "inside the card at {scale}: {b:?} in {card:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn tab_order_wraps_both_ways() {
         let mut focus = Focus::Field;
@@ -523,10 +635,10 @@ mod tests {
     fn the_failure_and_pam_lines_appear_only_when_there_are_some() {
         let theme = Theme::dark();
         let mut m = model(SecretFieldState::Empty);
-        assert!(!texts(&card(&theme, &m)).iter().any(|t| t == "Try again"));
+        assert!(!texts(&card_of(&theme, &m)).iter().any(|t| t == "Try again"));
         m.failure = Some("Try again");
         m.pam_line = Some("Account locked soon");
-        let shown = texts(&card(&theme, &m));
+        let shown = texts(&card_of(&theme, &m));
         assert!(shown.iter().any(|t| t == "Try again"));
         assert!(shown.iter().any(|t| t == "Account locked soon"));
     }
@@ -536,9 +648,9 @@ mod tests {
         let theme = Theme::dark();
         let mut m = model(SecretFieldState::Empty);
         m.phase = Phase::Preparing;
-        assert!(texts(&card(&theme, &m)).contains(&copy::POLKIT_PREPARING.to_owned()));
+        assert!(texts(&card_of(&theme, &m)).contains(&copy::POLKIT_PREPARING.to_owned()));
         m.phase = Phase::Checking;
-        let shown = texts(&card(&theme, &m));
+        let shown = texts(&card_of(&theme, &m));
         assert!(shown.contains(&copy::POLKIT_CHECKING.to_owned()));
         assert!(!shown.contains(&"Password:".to_owned()));
     }
@@ -549,11 +661,11 @@ mod tests {
         let mut m = model(SecretFieldState::Empty);
         m.phase = Phase::Asking;
         m.pam_prompt = None;
-        let shown = texts(&card(&theme, &m));
+        let shown = texts(&card_of(&theme, &m));
         assert!(shown.contains(&copy::POLKIT_PASSWORD_PROMPT.to_owned()));
         assert!(!shown.contains(&copy::POLKIT_PREPARING.to_owned()));
         m.pam_prompt = Some("Verification code: ");
-        let shown = texts(&card(&theme, &m));
+        let shown = texts(&card_of(&theme, &m));
         assert!(shown.contains(&"Verification code: ".to_owned()));
         assert!(!shown.contains(&copy::POLKIT_PASSWORD_PROMPT.to_owned()));
     }

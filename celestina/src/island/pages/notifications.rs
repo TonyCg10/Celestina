@@ -7,8 +7,12 @@
 //! notifications name the page shows only that program's line and the
 //! switch stays disabled: nothing here would be served.
 
-use celestina_app::{controls::ToggleGlyph, ViewCx};
+use celestina_app::{
+    controls::{button, ButtonKind, ToggleGlyph},
+    ViewCx,
+};
 use celestina_paint::{Role, Theme, Weight};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
@@ -17,11 +21,11 @@ use crate::{
     copy,
     island::{
         state::PAGE_SIZE,
-        view::{centred, chrome_height, text_style, BUTTON_H},
+        view::{centred, chrome_height, text_style},
         IslandAction,
     },
     notifications::{
-        banners::{action_roles, icon_of, line, DISMISS_SIZE, ICON_SIZE, SPINNER_SIZE},
+        banners::{icon_of, line, DISMISS_SIZE, ICON_SIZE, SPINNER_SIZE},
         excerpt,
     },
     providers::notifications::NotificationsCommand,
@@ -90,7 +94,7 @@ impl PageView for Notifications {
                 Key::named("notifications-rows"),
                 copy::NOTIFICATIONS_EMPTY,
             ),
-            None => entries(theme, shown(cx.history, theme, cx.max_size)),
+            None => entries(theme, cx.controls, shown(cx.history, theme, cx.max_size)),
         };
         view::col(Key::named("notifications"))
             .gap(theme.spacing.sm)
@@ -213,7 +217,7 @@ fn entry_height(theme: &Theme, row: &HistoryRow) -> f32 {
         h += theme.spacing.xs + 2.0 * line(theme.type_scale.body);
     }
     if !row.actions.is_empty() {
-        h += theme.spacing.xs + BUTTON_H;
+        h += theme.spacing.xs + control::CAPSULE_BUTTON_HEIGHT;
     }
     (h + 2.0 * theme.spacing.sm).max(theme.row_height)
 }
@@ -226,7 +230,7 @@ fn has_bar(rows: &[HistoryRow]) -> bool {
 
 /// The clear-all button's row and the gap under it.
 fn clear_all_block(theme: &Theme) -> f32 {
-    BUTTON_H + theme.spacing.xs
+    control::CAPSULE_BUTTON_HEIGHT + theme.spacing.xs
 }
 
 /// The height of the list of `rows`: the clear-all button when there is
@@ -291,52 +295,27 @@ fn dnd_switch(theme: &Theme, cx: &ViewCx<'_>, on: bool, enabled: bool) -> View {
 }
 
 /// The clear-all button over the list of `rows`, then the rows.
-fn entries(theme: &Theme, rows: &[HistoryRow]) -> View {
+fn entries(theme: &Theme, cx: &ViewCx<'_>, rows: &[HistoryRow]) -> View {
     let all = has_bar(rows).then(|| {
-        let mut bar = centred(view::row(Key::named("notes-bar"))).height(BUTTON_H);
+        let mut bar =
+            centred(view::row(Key::named("notes-bar"))).height(control::CAPSULE_BUTTON_HEIGHT);
         bar.style.justify_content = JustifyContent::FLEX_END;
         bar.child(button(
-            theme,
             clear_all_key(),
-            Key::named("notes-clear-all-label"),
             copy::NOTIFICATIONS_CLEAR_ALL,
+            ButtonKind::Normal,
+            true,
+            cx,
         ))
     });
     view::col(Key::named("notifications-rows"))
         .gap(theme.spacing.xs)
         .children(all)
-        .children(rows.iter().map(|r| entry(theme, r)))
-}
-
-/// A text button of the page.
-fn button(theme: &Theme, key: Key, label_key: Key, label: &str) -> View {
-    button_with(theme, key, label_key, label, action_roles(false))
-}
-
-/// A text button of the page filled with `fill` and its text in `ink`.
-fn button_with(
-    theme: &Theme,
-    key: Key,
-    label_key: Key,
-    label: &str,
-    (fill, ink): (Role, Role),
-) -> View {
-    centred(view::row(key))
-        .height(BUTTON_H)
-        .padding_xy(theme.spacing.md, 0.0)
-        .radius(theme.radius_button)
-        .fill(fill)
-        .interactive()
-        .focusable()
-        .child(view::text(
-            label_key,
-            label,
-            text_style(theme.type_scale.body, Weight::Regular, false, ink),
-        ))
+        .children(rows.iter().map(|r| entry(theme, cx, r)))
 }
 
 /// One notification's row.
-fn entry(theme: &Theme, n: &HistoryRow) -> View {
+fn entry(theme: &Theme, cx: &ViewCx<'_>, n: &HistoryRow) -> View {
     let id = u64::from(n.id);
     let text_w = text_width(theme);
     let (icon_key, tint) = icon_of(n.image.as_ref());
@@ -437,15 +416,14 @@ fn entry(theme: &Theme, n: &HistoryRow) -> View {
     let buttons = (!n.actions.is_empty()).then(|| {
         view::row(Key::indexed("note-buttons", id))
             .gap(theme.spacing.sm)
-            .clip()
             .children(n.actions.iter().enumerate().map(|(i, a)| {
-                button_with(
-                    theme,
-                    action_key(n.id, i),
-                    Key::indexed("note-action-label", (id << 8) | (i as u64 & 0xff)),
-                    &a.label,
-                    action_roles(a.danger),
-                )
+                // An action the notice calls dangerous is the danger kind.
+                let kind = if a.danger {
+                    ButtonKind::Destructive
+                } else {
+                    ButtonKind::Normal
+                };
+                button(action_key(n.id, i), &a.label, kind, true, cx)
             }))
     });
     let mut content = view::col(Key::indexed("note-content", id))
@@ -730,7 +708,9 @@ mod tests {
         assert!(button(action_key(2, 0)).is_some() && button(action_key(2, 1)).is_some());
         assert!(button(action_key(2, 2)).is_none());
         assert!(find(&v, action_key(1, 0)).is_none());
-        let label = find(&v, Key::indexed("note-action-label", (2 << 8) | 1)).and_then(text_of);
+        let label = find(&v, action_key(2, 1))
+            .and_then(|b| find(b, Key::named("label")))
+            .and_then(text_of);
         assert_eq!(label, Some("MUTE"));
         assert!(!find(&v, row_key(1)).is_some_and(|r| r.interactive || r.focusable));
         let theme = celestina_paint::Theme::dark();
@@ -755,7 +735,9 @@ mod tests {
                 find(&v, clear_all_key()).is_some_and(|b| b.interactive && b.focusable),
                 "{history:?}"
             );
-            let label = find(&v, Key::named("notes-clear-all-label")).and_then(text_of);
+            let label = find(&v, clear_all_key())
+                .and_then(|b| find(b, Key::named("label")))
+                .and_then(text_of);
             assert_eq!(label, Some(copy::NOTIFICATIONS_CLEAR_ALL));
         }
         let v = page_with(&NameOwner::default(), &[], MAX);
@@ -993,17 +975,20 @@ mod tests {
     }
 
     #[test]
-    fn a_danger_row_action_is_filled_with_the_danger_role() {
+    fn a_danger_row_action_is_the_destructive_kind() {
         let mut row = live(1, &["go", "stay"]);
         row.actions[0].danger = true;
         let v = page_with(&NameOwner::default(), &[row], MAX);
         let danger = find(&v, action_key(1, 0)).expect("danger button");
         let neutral = find(&v, action_key(1, 1)).expect("neutral button");
-        let fill = |b: &View| match &b.kind {
-            ViewKind::Box { fill, .. } => *fill,
+        let plate = |b: &View| match &b.kind {
+            ViewKind::Draw { parts, .. } => parts
+                .iter()
+                .find(|part| matches!(part.shape, celestina_ui::DrawShape::Plate { .. }))
+                .map(|part| part.ink.role),
             _ => None,
         };
-        assert_eq!(fill(danger), Some(Role::Danger));
-        assert_eq!(fill(neutral), Some(Role::ControlFill));
+        assert_eq!(plate(danger), Some(Role::Danger));
+        assert_eq!(plate(neutral), Some(Role::ControlFill));
     }
 }

@@ -442,7 +442,7 @@ impl PageView for Network {
         if let Some(model) = &cx.step {
             // A step whose row vanished draws the list: the Island leaves
             // it at the same change of state.
-            if let Some(content) = steps::view(cx.theme, cx.connectivity, model) {
+            if let Some(content) = steps::view_with(cx.theme, cx.controls, cx.connectivity, model) {
                 return view::col(Key::named("network")).child(content);
             }
         }
@@ -861,12 +861,8 @@ mod tests {
         }
         assert!(!shows(&v, copy::STEP_WRONG_SECRET));
         assert!(find(&v, row_key("cafe")).is_none(), "the list is not drawn");
-        let want: HashSet<Key> = [
-            steps::field_key(0),
-            steps::primary_key(),
-            steps::secondary_key(),
-        ]
-        .into();
+        // Nothing typed: the button that sends is dim and takes nothing.
+        let want: HashSet<Key> = [steps::field_key(0), steps::secondary_key()].into();
         assert_eq!(live(&v), want);
         let wrong = SheetStep::Password {
             row: id("neigh"),
@@ -927,10 +923,10 @@ mod tests {
         ] {
             assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
         }
+        // No name typed: the button that sends is dim and takes nothing.
         let want: HashSet<Key> = [
             steps::field_key(0),
             steps::field_key(1),
-            steps::primary_key(),
             steps::secondary_key(),
         ]
         .into();
@@ -1212,7 +1208,7 @@ mod tests {
     }
 
     #[test]
-    fn section_labels_are_28_high_mini_upper_case_and_faint() {
+    fn section_labels_are_28_high_or_the_scan_controls_mini_upper_case_and_faint() {
         let state = preview();
         let v = page(&state, BIG);
         let theme = Theme::dark();
@@ -1221,7 +1217,15 @@ mod tests {
             ("net-label-free", copy::NET_SECTION_AVAILABLE),
         ] {
             let row = find(&v, Key::named(&format!("{tag}:label"))).expect("label row");
-            assert_eq!(row.style.size.height, Dimension::length(28.0));
+            // The label with the scan control makes room for its 32 px icon
+            // button over the bottom padding.
+            let high = if tag == "net-label-free" {
+                28.0_f32
+                    .max(celestina_tokens::generated::control::ICON_BUTTON_SIZE + theme.spacing.xs)
+            } else {
+                28.0
+            };
+            assert_eq!(row.style.size.height, Dimension::length(high), "{tag}");
             let text = find(&v, Key::named(&format!("{tag}:text"))).expect("label text");
             match &text.kind {
                 ViewKind::Text { text, style, .. } => {

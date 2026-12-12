@@ -452,6 +452,9 @@ fn the_hidden_step_on_the_island_sends_one_join_and_returns_to_the_list() {
 fn tab_walks_the_field_the_primary_and_the_secondary() {
     let (mut island, t) = page_island();
     click(&mut island, network_page::row_key("neigh"), t);
+    // Something typed, so the button that sends takes the focus too: a dim
+    // one is left out of the walk (see `buttons.rs`).
+    type_text(&mut island, "hunter2", t);
     let mut walked = Vec::new();
     for _ in 0..3 {
         assert!(feed(&mut island, key_event(TAB), t).is_empty());
@@ -471,8 +474,9 @@ fn tab_walks_the_field_the_primary_and_the_secondary() {
     step(&mut island, t);
     assert_eq!(focused_key(&island), Some(steps::secondary_key()));
     // Enter on Cancel goes back; a key typed on a button edits nothing.
+    let before = field_of(&island);
     assert!(feed(&mut island, typed('x'), t).is_empty());
-    assert_eq!(field_of(&island), Some(SecretFieldState::Empty));
+    assert_eq!(field_of(&island), before);
     assert!(feed(&mut island, key_event(ENTER), t).is_empty());
     assert_eq!(open_step(&island), None);
     assert!(island.state.is_open());

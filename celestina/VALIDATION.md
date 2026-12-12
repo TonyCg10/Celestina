@@ -3617,3 +3617,26 @@ None has been run and none is closed by an agent.
 
 - **Result:** pending
 - **Evidence:** [CEL-I-065](docs/evidence/2026-12-11-cel-i-065-level-sliders.md)
+
+## VAL-CEL-I-066 — The shell's capsule and icon buttons
+
+- **Status:** pending
+- **Related implementation:** CEL-I-066 (text buttons of the Island's steps,
+  clipboard, notifications, place and clock pages, of the notification banners
+  and of the polkit card are 32 px capsules; back, rescan and eject are 32 px
+  circles)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author
+- **Procedure:** (1) Open the Wi-Fi password step: Cancel is text only, Connect
+  is the one accent button and looks off until a password is typed. (2) Hover
+  and press each button. (3) Open a saved device and press "Forget": it is the
+  danger button. (4) Receive a notification with a normal and a dangerous
+  action. (5) Open the storage page, eject a drive: the eject circle dims and a
+  spinner shows. (6) Press rescan on the network page. (7) Trigger a polkit
+  prompt. (8) Repeat the steps at text scale 1.3.
+- **Pass condition:** every button is 32 px high (circles 32 px wide), no label
+  or focus ring is cut, hover shows a plate only under the pointer, and each
+  button does what it did before
+
+- **Result:** pending
+- **Evidence:** [CEL-I-066](docs/evidence/2026-12-11-cel-i-066-shell-buttons.md)

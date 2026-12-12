@@ -8,17 +8,19 @@
 //! into what to do next by the methods here, so they are tested without a
 //! surface.
 
+use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
 use celestina_shell::{
     places::{clean_query, Place, MAX_PLACES},
     settings::Location,
 };
+use celestina_tokens::generated::control;
 use celestina_ui::{view, FieldId, Key, Plate, View};
 
 use super::PageCx;
 use crate::{
     copy,
-    island::view::{button, button_filled, centred, text_style, BUTTON_H},
+    island::view::{centred, text_style},
     providers::places::Answer,
 };
 
@@ -221,7 +223,11 @@ impl PlacePicker {
 #[must_use]
 pub fn content_height(cx: &PageCx<'_>) -> f32 {
     let theme = cx.theme;
-    BUTTON_H + FIELD_H + ROWS as f32 * theme.row_height + BUTTON_H + 3.0 * theme.spacing.sm
+    control::CAPSULE_BUTTON_HEIGHT
+        + FIELD_H
+        + ROWS as f32 * theme.row_height
+        + control::CAPSULE_BUTTON_HEIGHT
+        + 3.0 * theme.spacing.sm
 }
 
 /// The picker's page content.
@@ -230,7 +236,7 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
     let theme = cx.theme;
     let has_place = cx.weather.is_some();
     let nav = centred(view::row(Key::named("place-nav")))
-        .height(BUTTON_H)
+        .height(control::CAPSULE_BUTTON_HEIGHT)
         .gap(theme.spacing.sm)
         .child(
             view::text(
@@ -246,10 +252,11 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
             .grow(),
         )
         .child(button(
-            theme,
             back_key(),
-            "place-back-label",
             copy::PLACE_BACK,
+            ButtonKind::Normal,
+            true,
+            cx.controls,
         ));
     let field = centred(view::row(Key::named("place-field-pill")))
         .height(FIELD_H)
@@ -270,17 +277,16 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
             .grow(),
         );
     let footer = centred(view::row(Key::named("place-footer")))
-        .height(BUTTON_H)
+        .height(control::CAPSULE_BUTTON_HEIGHT)
         .gap(theme.spacing.sm)
         .child(view::row(Key::named("place-footer-space")).grow())
         .children(has_place.then(|| {
-            button_filled(
-                theme,
+            button(
                 remove_key(),
-                "place-remove-label",
                 copy::PLACE_REMOVE,
-                Role::ControlFill,
-                Role::Danger,
+                ButtonKind::Destructive,
+                true,
+                cx.controls,
             )
         }));
     view::col(Key::named("place-picker"))

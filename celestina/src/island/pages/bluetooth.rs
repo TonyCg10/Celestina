@@ -232,7 +232,8 @@ impl PageView for Bluetooth {
 
     fn view(&self, cx: &PageCx<'_>) -> View {
         if let Some(model) = step_of(cx) {
-            if let Some(content) = steps::view(cx.theme, cx.connectivity, &model) {
+            if let Some(content) = steps::view_with(cx.theme, cx.controls, cx.connectivity, &model)
+            {
                 return view::col(Key::named("bluetooth")).child(content);
             }
         }
@@ -417,6 +418,17 @@ mod tests {
 
     fn shows(v: &View, text: &str) -> bool {
         texts(v).iter().any(|t| t == text)
+    }
+
+    /// The role of the plate the button keyed `key` draws.
+    fn plate_role(v: &View, key: Key) -> Option<Role> {
+        match find(v, key).map(|n| &n.kind) {
+            Some(ViewKind::Draw { parts, .. }) => parts
+                .iter()
+                .find(|part| matches!(part.shape, celestina_ui::DrawShape::Plate { .. }))
+                .map(|part| part.ink.role),
+            _ => None,
+        }
     }
 
     fn live(v: &View) -> HashSet<Key> {
@@ -719,14 +731,10 @@ mod tests {
             [steps::primary_key(), steps::secondary_key()].into()
         );
         assert_eq!(steps::title(&state, &step).as_deref(), Some("WH-1000XM5"));
-        // The primary is the filled accent button, the secondary the danger
-        // text on the control fill.
-        let fill = |key| match find(&v, key).map(|n| &n.kind) {
-            Some(ViewKind::Box { fill, .. }) => *fill,
-            _ => None,
-        };
-        assert_eq!(fill(steps::primary_key()), Some(Role::Accent));
-        assert_eq!(fill(steps::secondary_key()), Some(Role::ControlFill));
+        // The primary is the accent button, the secondary the destructive
+        // one.
+        assert_eq!(plate_role(&v, steps::primary_key()), Some(Role::Accent));
+        assert_eq!(plate_role(&v, steps::secondary_key()), Some(Role::Danger));
         assert_eq!(wants_with(&state, BIG, Some(&step)), PAGE_SIZE);
     }
 
@@ -1116,14 +1124,10 @@ mod tests {
         for expected in [copy::STEP_PIN_PROMPT, copy::POLKIT_CANCEL, copy::STEP_PAIR] {
             assert!(shows(&v, expected), "{expected}: {:?}", texts(&v));
         }
+        // With no PIN typed the button that sends is dim and takes nothing.
         assert_eq!(
             live(&v),
-            [
-                steps::field_key(0),
-                steps::primary_key(),
-                steps::secondary_key()
-            ]
-            .into()
+            [steps::field_key(0), steps::secondary_key()].into()
         );
         let primary = steps::primary_key();
         assert_eq!(ask(&state, &step, primary, ""), None);
@@ -1138,11 +1142,12 @@ mod tests {
         );
         assert_eq!(
             tabs(&state, &step, StepFocus::Field(0)),
+            // No PIN typed: the button that sends is dim and left out.
             [
-                StepFocus::Primary,
                 StepFocus::Secondary,
                 StepFocus::Field(0),
-                StepFocus::Primary
+                StepFocus::Secondary,
+                StepFocus::Field(0)
             ]
         );
         // The PIN is drawn as typed (it is not a secret) in the plain field.
@@ -1158,14 +1163,11 @@ mod tests {
         let step = SheetStep::Pin(at(PIXEL));
         let theme = Theme::dark();
         let primary = steps::primary_key();
-        // The fill of the button that sends, with `pin` typed.
+        // The plate of the button that sends, with `pin` typed.
         let fill = |pin: &str| {
             let typed = model(&state, &step, StepFocus::Field(0), pin);
             let v = steps::view(&theme, &state, &typed).expect("view");
-            match find(&v, primary).map(|n| &n.kind) {
-                Some(ViewKind::Box { fill, .. }) => *fill,
-                _ => None,
-            }
+            plate_role(&v, primary)
         };
         for sound in ["0", "0000", "Abc1234567890xyZ"] {
             assert_eq!(
@@ -1179,7 +1181,7 @@ mod tests {
         // and digits.
         for unsound in ["", "12345678901234567", "12 34", "12-34"] {
             assert_eq!(ask(&state, &step, primary, unsound), None, "{unsound}");
-            assert_eq!(fill(unsound), Some(Role::ControlFill), "{unsound}");
+            assert_eq!(fill(unsound), Some(Role::AccentDisabledFill), "{unsound}");
         }
     }
 
@@ -1231,7 +1233,11 @@ mod tests {
             SheetStep::Pin(at(PIXEL)),
         ] {
             let v = page_with(&state, BIG, Some(&step));
-            let all = nodes(&v);
+            // Each button holds a label of the same fixed key.
+            let all: Vec<&View> = nodes(&v)
+                .into_iter()
+                .filter(|n| n.key != Key::named("label"))
+                .collect();
             let keys: HashSet<Key> = all.iter().map(|n| n.key).collect();
             assert_eq!(keys.len(), all.len(), "{step:?}");
         }

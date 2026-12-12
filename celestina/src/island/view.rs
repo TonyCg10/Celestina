@@ -4,8 +4,10 @@
 //! [`super::state::IslandState`], not laid out here (the tree slides moved
 //! nodes and never animates a size).
 
+use celestina_app::controls::icon_button;
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::settings::{BarLayout, MAX_ZONE_IDS};
+use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -32,7 +34,10 @@ pub const DOT_GAP: f32 = 4.0;
 pub const WEATHER_ICON: f32 = 16.0;
 /// The page's title row.
 pub const TITLE_ROW_H: f32 = 32.0;
-/// The title row's buttons.
+/// The height of a legacy text button: the title row's and the sites SC4
+/// leaves alone (the session menu, the keyring prompt, a page sheet's
+/// overflow button). The Island's own buttons are
+/// `control::CAPSULE_BUTTON_HEIGHT`.
 pub const BUTTON_H: f32 = 28.0;
 
 /// The capsule: its click opens the page.
@@ -197,7 +202,8 @@ pub fn capsule_with(
     root.child(body)
 }
 
-pub(in crate::island) fn button(theme: &Theme, key: Key, label_key: &str, label: &str) -> View {
+/// A legacy ordinary button: the control fill behind the high ink.
+fn plain_button(theme: &Theme, key: Key, label_key: &str, label: &str) -> View {
     button_filled(
         theme,
         key,
@@ -208,9 +214,9 @@ pub(in crate::island) fn button(theme: &Theme, key: Key, label_key: &str, label:
     )
 }
 
-/// A text button of the page's height, `fill` behind `ink`: the control fill
-/// for an ordinary button, the accent for the one that acts (the polkit
-/// prompt's authenticate control).
+/// A legacy text button of [`BUTTON_H`], `fill` behind `ink`: for the sites
+/// SC4 does not move to `controls::button` (the session menu, the keyring prompt, a page sheet's overflow button,
+/// the title row's buttons).
 pub(crate) fn button_filled(
     theme: &Theme,
     key: Key,
@@ -235,9 +241,10 @@ pub(crate) fn button_filled(
 
 /// The back control of an open step: a square of this side, logical px (the
 /// approved preview's icon button).
-pub const BACK_SIDE: f32 = 32.0;
-/// The back control a step puts where the piece's icon was: a chevron in a
-/// square button, keyed [`steps::back_key`].
+pub const BACK_SIDE: f32 = control::ICON_BUTTON_SIZE;
+/// The back control a step puts where a page sheet's icon was: a chevron in
+/// a square button, keyed [`steps::back_key`] (legacy: the Island's page
+/// uses [`back_icon`]).
 fn back_button(theme: &Theme) -> View {
     back_control(theme, steps::back_key())
 }
@@ -253,6 +260,12 @@ pub(crate) fn back_control(theme: &Theme, key: Key) -> View {
     back.child(
         view::icon(Key::named("step-back-icon"), "chevron-left", subtitle::ICON).tint(Role::TextHi),
     )
+}
+
+/// The back control of an open step: the suite's icon button, built over the
+/// page's controls.
+pub(crate) fn back_icon(cx: &celestina_app::ViewCx<'_>) -> View {
+    icon_button(steps::back_key(), "chevron-left", true, cx)
 }
 
 /// What a page's title row says.
@@ -300,14 +313,15 @@ pub fn page(
         surface_w,
         size,
         slide,
-        (0.0, None),
+        (0.0, None, None),
     )
 }
 
 /// [`page`] with room kept at its top: `lead` px that push the title row,
 /// the content and the tabs down, and `card` (a view placed at its own
 /// corner of the page) drawn in it. `head` is the title, or an open step's
-/// with its back control before it.
+/// with `back` (the last of the tuple: built over the page's controls,
+/// [`back_icon`]) before it.
 #[must_use]
 pub fn page_with_card(
     theme: &Theme,
@@ -318,11 +332,11 @@ pub fn page_with_card(
     surface_w: f32,
     size: (f32, f32),
     slide: f32,
-    (lead, card): (f32, Option<View>),
+    (lead, card, back): (f32, Option<View>, Option<View>),
 ) -> View {
     let (back, title) = match head {
         PageHead::Page(title) => (None, title),
-        PageHead::Step(title) => (Some(back_button(theme)), title),
+        PageHead::Step(title) => (back, title),
     };
     let title = view::text(
         Key::named("title"),
@@ -351,8 +365,8 @@ pub fn page_with_card(
         .children(back)
         .child(title)
         .child(seconds)
-        .child(button(theme, more_key(), "more-label", copy::MORE))
-        .child(button(theme, close_key(), "close-label", copy::CLOSE));
+        .child(plain_button(theme, more_key(), "more-label", copy::MORE))
+        .child(plain_button(theme, close_key(), "close-label", copy::CLOSE));
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
     let body_h = (size.1
         - 2.0 * theme.spacing.lg
@@ -415,7 +429,7 @@ pub fn page_sheet(
     content: View,
     natural: (f32, f32),
 ) -> View {
-    let more = button(theme, sheet_more_key(), "sheet-more-label", copy::MORE);
+    let more = plain_button(theme, sheet_more_key(), "sheet-more-label", copy::MORE);
     let header = subtitle(theme, face, title, Some(more));
     sheet_under(theme, header, content, natural)
 }

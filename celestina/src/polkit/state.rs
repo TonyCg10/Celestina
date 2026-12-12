@@ -36,6 +36,7 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_app::{ControlSurface, SurfaceLook};
 use celestina_paint::{silhouette_slices_within, Painter, Rect, Role, Theme};
 use celestina_shell::polkit::{
     Ended, Ending, Moment, Promotion, PromptClock, RequestId, MAX_ATTEMPTS, REGRAB_GAP,
@@ -106,6 +107,11 @@ pub(crate) struct Surf {
     /// The view must be built again before the next layout.
     pub(crate) stale: bool,
     pub(crate) theme: Theme,
+    /// The gliding values of the controls a view of this surface built
+    /// (the polkit card's buttons), beside its tree.
+    pub(crate) controls: ControlSurface,
+    /// The view is built once more after the controls land.
+    settling: bool,
 }
 
 impl Surf {
@@ -118,6 +124,8 @@ impl Surf {
             size: (0.0, 0.0),
             stale: true,
             theme: theme.clone(),
+            controls: ControlSurface::new(),
+            settling: false,
         }
     }
 
@@ -190,7 +198,14 @@ impl Surf {
             .unwrap_or_default();
         cx.ctl.set_blur_region(&blur);
         cx.ctl.set_input_region(&[Rect::whole(cx.size)]);
-        if self.tree.is_animating(now) {
+        // A control glides: the view is built again each frame until it
+        // lands, and once more at the frame it lands on.
+        let gliding = self.controls.is_animating(now);
+        if gliding || self.settling {
+            self.stale = true;
+        }
+        self.settling = gliding;
+        if self.tree.is_animating(now) || gliding {
             cx.ctl.request_redraw();
         }
         if let Some(wait) = wake {
@@ -978,7 +993,10 @@ impl PolkitState {
         };
         let before = card.tree.highlight();
         let events = card.input.pointer(&mut card.tree, ev, now);
-        outcome.redraw |= !events.is_empty() || card.tree.highlight() != before;
+        // The buttons read the highlight: the card is built again for it.
+        let lit = card.tree.highlight() != before;
+        card.stale |= lit;
+        outcome.redraw |= !events.is_empty() || lit;
         let mut act = Act::None;
         for event in events {
             let UiEvent::Click(key) = event else {
@@ -1036,10 +1054,19 @@ impl PolkitState {
         let Some(index) = active.surfaces.iter().position(|s| s.id == surface) else {
             return false;
         };
-        let stale = active.surfaces[index].needs_view(size, theme);
+        let surf = &active.surfaces[index];
+        let stale = surf.needs_view(size, theme);
         let view = stale.then(|| {
             if index == 0 {
-                view::card_surface(theme, size, &active.model())
+                let look = SurfaceLook {
+                    theme,
+                    size,
+                    text_scale: crate::island::text_scale_of(theme),
+                    reduced_motion: reduced,
+                };
+                surf.controls.build(&look, &surf.tree, now, |cx| {
+                    view::card_surface_in(theme, size, &active.model(), cx)
+                })
             } else {
                 view::dim(size)
             }
@@ -1079,7 +1106,10 @@ impl PolkitState {
         let ring = (is_card && has_keyboard).then(|| {
             let radius = match focus {
                 Focus::Field => theme.top_bar / 2.0,
-                Focus::Authenticate | Focus::Cancel => theme.radius_button,
+                // The buttons are capsules.
+                Focus::Authenticate | Focus::Cancel => {
+                    celestina_tokens::generated::control::CAPSULE_BUTTON_HEIGHT / 2.0
+                }
             };
             (view::focus_key(focus), radius)
         });
@@ -1100,7 +1130,7 @@ impl PolkitState {
         self.active
             .as_ref()
             .and_then(Active::card)
-            .is_some_and(|card| card.tree.is_animating(now))
+            .is_some_and(|card| card.tree.is_animating(now) || card.controls.is_animating(now))
     }
 
     /// Whether anything typed is in the field, for the tests and the app's

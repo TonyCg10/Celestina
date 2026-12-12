@@ -1756,7 +1756,23 @@ impl Island {
         {
             self.page.cut_exits();
         }
-        let content = self.with_page_cx(now, |cx| self.page_content(page, cx));
+        // The back control of an open step belongs to the same tree as the
+        // page: it is built over the same controls.
+        let (content, back, card_view) = self.with_page_cx(now, |cx| {
+            (
+                self.page_content(page, cx),
+                step_title.is_some().then(|| view::back_icon(cx.controls)),
+                card.as_ref().map(|n| {
+                    banners::page_card(
+                        &self.theme,
+                        n,
+                        self.state.page_size().0,
+                        self.card_spun,
+                        cx.controls,
+                    )
+                }),
+            )
+        });
         self.page.apply(
             view::page_with_card(
                 &self.theme,
@@ -1767,12 +1783,7 @@ impl Island {
                 w,
                 self.state.page_size(),
                 slide,
-                (
-                    self.lead,
-                    card.as_ref().map(|n| {
-                        banners::page_card(&self.theme, n, self.state.page_size().0, self.card_spun)
-                    }),
-                ),
+                (self.lead, card_view, back),
             ),
             now,
         );
@@ -7600,6 +7611,7 @@ mod tests {
     }
 
     mod bluetooth_steps;
+    mod buttons;
     mod control_surface;
     mod drop;
     mod lent;
