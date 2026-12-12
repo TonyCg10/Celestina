@@ -1340,13 +1340,6 @@ pub fn monitor_with_connector(name: &str, connector: &str) -> String {
 /// The sheet's heading for the microphone's row ("Microphone").
 pub const MICROPHONE: &str = "Micrófono";
 
-/// The label of the output's mute switch in the volume sheet ("Mute").
-pub const MUTE: &str = "Silenciar";
-
-/// The label of the microphone's mute switch in the volume sheet
-/// ("Mute microphone").
-pub const MUTE_MICROPHONE: &str = "Silenciar micrófono";
-
 /// The volume sheet's heading of the output devices ("Output").
 pub const AUDIO_OUTPUT_DEVICE: &str = "Salida";
 

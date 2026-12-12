@@ -12,20 +12,24 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_app::{controls::SliderGlyph, ViewCx};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::audio::{
     AudioGraph, AudioLevel, GraphDevice, GraphStream, MAX_GRAPH_DEVICES, MAX_GRAPH_STREAMS,
 };
 use celestina_ui::{view, Key, Plate, View};
 
-use super::popup::{level_slider, mute_key, slider_h, slider_key, Control, Kind, AUDIO_W, ICON};
+use super::popup::{level_slider, mute_key, slider_key, Control, Kind, AUDIO_W, ICON, SLIDER_H};
 use crate::{
     copy,
-    island::view::{centred, text_style, SWITCH_TRACK},
+    island::view::{centred, text_style},
 };
 
-/// The width of an application's slider, logical px.
-pub(super) const STREAM_SLIDER_W: f32 = 100.0;
+/// The width of an application's name column, logical px (the approved
+/// preview's application rows, `2026-12-11-shell-controls-preview`,
+/// section 2). Every row has the same, so every slider starts at the same
+/// x and takes the rest of the row.
+pub(super) const STREAM_NAME_W: f32 = 90.0;
 
 /// How long a default mark the popup set itself stands before it gives way to
 /// the worker's graph, if the worker's graph has not caught up by then (the
@@ -186,11 +190,11 @@ impl Lists {
     }
 }
 
-/// A device's or an application's row height, and a header's: compact, so
-/// that eight of each, unfolded, with their three headers still leave the
-/// popup on a 1080 px output.
+/// A device's or an application's row height, and a header's: compact, as
+/// short as the slider's token height allows. Eight of each, unfolded, make
+/// the sheet taller than a 1080 px output and it scrolls.
 pub(super) fn compact_h(theme: &Theme) -> f32 {
-    (theme.row_height * 0.65).max(slider_h(theme))
+    (theme.row_height * 0.65).max(SLIDER_H)
 }
 
 /// A section header's height: a compact row, so that it is as easy to hit as
@@ -234,12 +238,6 @@ impl Audio<'_> {
 /// so every name starts at the same x.
 pub(super) fn device_name_w(theme: &Theme) -> f32 {
     AUDIO_W - 2.0 * theme.spacing.md - 3.0 * theme.spacing.sm - ICON
-}
-
-/// The width of an application's name column: what is left of the row beside
-/// the slider and the mute button's column, with a gap between each.
-pub(super) fn stream_name_w(theme: &Theme) -> f32 {
-    AUDIO_W - 2.0 * theme.spacing.md - 4.0 * theme.spacing.sm - STREAM_SLIDER_W - SWITCH_TRACK.0
 }
 
 /// The id and name of each device of `list`.
@@ -389,50 +387,23 @@ pub(super) fn device_list(
 }
 
 /// One application's row in fixed columns, the same on every row: its name,
-/// its slider and, at the right edge where the popup's other mute switches
-/// are, its mute button: a speaker, struck through while muted, with the name
-/// dimmed. An application the worker no longer lists, or has no level for, is
-/// greyed out and takes no input.
-fn stream_row(theme: &Theme, name: &str, id: u32, live: Option<&GraphStream>) -> View {
+/// dimmed while muted, and its slider, whose speaker glyph is its mute. An
+/// application the worker no longer lists, or has no level for, is greyed
+/// out and takes no input.
+fn stream_row(
+    theme: &Theme,
+    name: &str,
+    id: u32,
+    live: Option<&GraphStream>,
+    cx: &ViewCx<'_>,
+) -> View {
     let level: Option<AudioLevel> = live.and_then(|s| s.level);
-    let enabled = level.is_some();
     let muted = level.is_some_and(|l| l.muted);
-    let role = if enabled && !muted {
+    let role = if level.is_some() && !muted {
         Role::TextHi
     } else {
         Role::TextFaint
     };
-    let control = Control::Stream(id);
-    let side = compact_h(theme);
-    let (fill, ink, glyph) = if muted {
-        (Role::ControlPressed, Role::TextHi, "media-volume-muted")
-    } else {
-        (Role::ControlFill, Role::TextLo, "media-volume")
-    };
-    let button = centred(view::row(mute_key(control)))
-        .size(side, side)
-        .radius(side / 2.0)
-        .fill(fill)
-        .child(
-            view::icon(
-                Key::named("level-stream-mute-glyph"),
-                glyph,
-                ICON.min(side - 2.0 * theme.spacing.xs),
-            )
-            .tint(if enabled { ink } else { Role::TextFaint }),
-        );
-    let mut button = if enabled {
-        button.interactive().focusable()
-    } else {
-        button
-    };
-    button.style.justify_content = taffy::JustifyContent::CENTER;
-    // The button sits at the right edge of the column the popup's other mute
-    // switches use, so every row's control lines up.
-    let mut mute = view::row(Key::indexed("level-stream-mute-slot", u64::from(id)))
-        .size(SWITCH_TRACK.0, side)
-        .child(button);
-    mute.style.justify_content = taffy::JustifyContent::FLEX_END;
     centred(view::row(Key::indexed("level-stream-row", u64::from(id))))
         .height(compact_h(theme))
         .padding_xy(theme.spacing.sm, 0.0)
@@ -443,23 +414,21 @@ fn stream_row(theme: &Theme, name: &str, id: u32, live: Option<&GraphStream>) ->
                 name,
                 text_style(theme.type_scale.body, Weight::Regular, false, role),
             )
-            .width(stream_name_w(theme)),
+            .width(STREAM_NAME_W),
         ))
-        .child(fixed(
-            level_slider(
-                control,
-                level.map(|l| l.percent),
-                level.is_some_and(|l| l.muted),
-            )
-            .width(STREAM_SLIDER_W),
+        .child(level_slider(
+            Control::Stream(id),
+            level.map(|l| l.percent),
+            level.map(|l| l.muted),
+            Some(SliderGlyph::Volume),
+            cx,
         ))
-        .child(fixed(mute))
 }
 
 /// The applications' list under its header: a row for each stream its fold
 /// shows (folded, those that played when the list was last read; unfolded,
 /// every one listed), or the one quiet line when there are none.
-pub(super) fn apps_list(theme: &Theme, audio: Audio<'_>, rows: usize) -> View {
+pub(super) fn apps_list(theme: &Theme, audio: Audio<'_>, rows: usize, cx: &ViewCx<'_>) -> View {
     let open = audio.folds.is_open(Section::Apps);
     let list = view::col(Key::named("level-apps")).child(section_header(
         theme,
@@ -497,6 +466,7 @@ pub(super) fn apps_list(theme: &Theme, audio: Audio<'_>, rows: usize) -> View {
             audio.label(listed.id, &listed.name),
             listed.id,
             audio.live.streams.iter().find(|s| s.id == listed.id),
+            cx,
         )
     }))
 }
@@ -552,13 +522,13 @@ impl GraphMirror {
     /// the worker holds that no row listed.
     pub fn recut(&mut self, theme: &Theme, mut fit: impl FnMut(&str, f32) -> String) {
         let device_w = device_name_w(theme);
-        let stream_w = stream_name_w(theme);
         self.labels.clear();
         for device in self.opened.outputs.iter().chain(&self.opened.inputs) {
             self.labels.push((device.id, fit(&device.name, device_w)));
         }
         for stream in &self.opened.streams {
-            self.labels.push((stream.id, fit(&stream.name, stream_w)));
+            self.labels
+                .push((stream.id, fit(&stream.name, STREAM_NAME_W)));
         }
         self.cut_defaults(theme, &mut fit);
     }
@@ -604,7 +574,7 @@ impl GraphMirror {
                 self.opened.streams = fresh.streams;
                 let streams = self.opened.streams.iter();
                 (
-                    stream_name_w(theme),
+                    STREAM_NAME_W,
                     streams.map(|s| (s.id, s.name.clone())).collect(),
                 )
             }
@@ -810,19 +780,6 @@ mod tests {
         out
     }
 
-    fn icons_under(v: &View) -> Vec<&'static str> {
-        all(v)
-            .into_iter()
-            .filter_map(|n| match n.kind {
-                celestina_ui::view::ViewKind::Icon {
-                    key: celestina_paint::IconKey::Semantic(name),
-                    ..
-                } => Some(name),
-                _ => None,
-            })
-            .collect()
-    }
-
     fn stream(muted: bool) -> GraphStream {
         GraphStream {
             id: 20,
@@ -832,60 +789,71 @@ mod tests {
         }
     }
 
+    /// The row of `live` as the card builds it, at rest.
+    fn row_of(theme: &Theme, live: &GraphStream) -> View {
+        let tree = celestina_ui::Tree::new(true, theme);
+        let look = celestina_app::SurfaceLook {
+            theme,
+            size: (AUDIO_W, AUDIO_W),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        celestina_app::ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+            stream_row(theme, "Firefox", 20, Some(live), cx)
+        })
+    }
+
+    fn node(row: &View, key: Key) -> Option<&View> {
+        all(row).into_iter().find(|n| n.key == key)
+    }
+
     #[test]
-    fn a_stream_mutes_with_a_speaker_button_not_a_switch() {
+    fn a_stream_mutes_with_its_sliders_glyph_and_has_no_button() {
         let theme = Theme::dark();
-        for (muted, glyph) in [(false, "media-volume"), (true, "media-volume-muted")] {
-            let live = stream(muted);
-            let row = stream_row(&theme, "Firefox", 20, Some(&live));
-            let button = all(&row)
-                .into_iter()
-                .find(|n| n.key == mute_key(Control::Stream(20)))
-                .expect("the stream's mute control");
-            assert!(button.interactive, "muted={muted}: the button takes clicks");
-            assert_eq!(icons_under(button), vec![glyph], "muted={muted}");
+        for muted in [false, true] {
+            let row = row_of(&theme, &stream(muted));
+            let glyph = node(&row, mute_key(Control::Stream(20))).expect("the slider's glyph");
+            assert!(glyph.interactive && glyph.focusable, "muted={muted}");
+            assert!(node(&row, slider_key(Control::Stream(20))).is_some());
+            for gone in ["level-stream-mute-glyph", "level-mute-switch"] {
+                assert!(node(&row, Key::named(gone)).is_none(), "{gone}");
+            }
+            assert!(node(&row, Key::indexed("level-stream-mute-slot", 20)).is_none());
             assert!(
                 all(&row)
                     .iter()
-                    .all(|n| n.key != Key::named("level-mute-switch")),
-                "no switch is left in the row"
+                    .all(|n| !matches!(n.kind, celestina_ui::view::ViewKind::Icon { .. })),
+                "no round button's icon is left in the row"
             );
         }
     }
 
     #[test]
-    fn a_stream_without_a_level_has_a_faint_button_that_takes_no_input() {
+    fn a_stream_without_a_level_has_a_slider_and_glyph_that_take_no_input() {
         let theme = Theme::dark();
         let live = GraphStream {
             level: None,
             ..stream(false)
         };
-        let row = stream_row(&theme, "Firefox", 20, Some(&live));
-        let button = all(&row)
-            .into_iter()
-            .find(|n| n.key == mute_key(Control::Stream(20)))
-            .expect("the stream's mute control");
-        assert!(!button.interactive && !button.focusable);
-        let tint = all(button).into_iter().find_map(|n| match n.kind {
-            celestina_ui::view::ViewKind::Icon { tint, .. } => Some(tint),
-            _ => None,
-        });
-        assert_eq!(tint, Some(Some(Role::TextFaint)));
+        let row = row_of(&theme, &live);
+        for key in [
+            mute_key(Control::Stream(20)),
+            slider_key(Control::Stream(20)),
+        ] {
+            let n = node(&row, key).expect("the slider's part");
+            assert!(!n.interactive && !n.focusable, "{key:?}");
+        }
     }
 
     #[test]
     fn a_muted_stream_dims_its_name() {
         let theme = Theme::dark();
         let role_of_name = |muted| {
-            let live = stream(muted);
-            let row = stream_row(&theme, "Firefox", 20, Some(&live));
-            all(&row)
-                .into_iter()
-                .find(|n| n.key == Key::named("level-stream-name"))
-                .and_then(|n| match &n.kind {
-                    celestina_ui::view::ViewKind::Text { style, .. } => Some(style.role),
-                    _ => None,
-                })
+            let row = row_of(&theme, &stream(muted));
+            node(&row, Key::named("level-stream-name")).and_then(|n| match &n.kind {
+                celestina_ui::view::ViewKind::Text { style, .. } => Some(style.role),
+                _ => None,
+            })
         };
         assert_eq!(role_of_name(false), Some(Role::TextHi));
         assert_eq!(role_of_name(true), Some(Role::TextFaint));

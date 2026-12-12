@@ -17,12 +17,13 @@ use std::{
 
 use celestina_shell::osd::BRIGHTNESS_SETTLE;
 
+use celestina_app::ViewCx;
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, View};
 
 use super::audio_rows::{compact_h, fixed};
 use super::popup::{
-    card_key, level_slider, level_subtitle, slider_h, slider_key, Control, Kind, SHEET_W,
+    card_key, level_slider, level_subtitle, slider_key, Control, Kind, SHEET_W, SLIDER_H,
 };
 use crate::sheet::subtitle::SUBTITLE_H;
 use crate::{
@@ -76,7 +77,7 @@ pub fn monitors_size(theme: &Theme, rows: usize) -> (f32, f32) {
         theme.spacing.xs
             + theme.spacing.md
             + SUBTITLE_H
-            + slider_h(theme)
+            + SLIDER_H
             + DIVIDER_H
             + rows as f32 * compact_h(theme)
             + 3.0 * theme.spacing.sm,
@@ -249,7 +250,14 @@ fn name_weight(row: &MonitorRow) -> Weight {
 }
 
 /// One monitor's row: its name, its slider, which grows, and its percent.
-fn monitor_row(theme: &Theme, at: usize, row: &MonitorRow, label: &str, level: Option<u8>) -> View {
+fn monitor_row(
+    theme: &Theme,
+    at: usize,
+    row: &MonitorRow,
+    label: &str,
+    level: Option<u8>,
+    cx: &ViewCx<'_>,
+) -> View {
     let index = at as u64;
     let role = if level.is_some() {
         Role::TextHi
@@ -280,26 +288,31 @@ fn monitor_row(theme: &Theme, at: usize, row: &MonitorRow, label: &str, level: O
             )
             .width(MONITOR_NAME_W),
         ))
-        .child(level_slider(control, level, false).grow())
+        .child(level_slider(control, level, None, None, cx))
         .child(fixed(percent))
 }
 
 /// The body of a sheet that lists several monitors.
 #[must_use]
-pub fn monitors_card(theme: &Theme, mirror: &MonitorMirror, levels: Levels) -> View {
+pub fn monitors_card(
+    theme: &Theme,
+    mirror: &MonitorMirror,
+    levels: Levels,
+    cx: &ViewCx<'_>,
+) -> View {
     let (w, h) = monitors_size(theme, mirror.rows.len());
     let mean = mirror.mean();
     let rows = mirror
         .rows
         .iter()
         .enumerate()
-        .map(|(at, row)| monitor_row(theme, at, row, &mirror.labels[at], mirror.shown[at]));
+        .map(|(at, row)| monitor_row(theme, at, row, &mirror.labels[at], mirror.shown[at], cx));
     view::col(card_key())
         .size(w, h)
         .padding_sides(theme.spacing.xs, theme.spacing.md, theme.spacing.md)
         .gap(theme.spacing.sm)
         .child(level_subtitle(theme, Kind::Brightness, levels))
-        .child(level_slider(Control::AllMonitors, mean, false))
+        .child(level_slider(Control::AllMonitors, mean, None, None, cx))
         .child(
             view::row(Key::named("level-monitors-divider"))
                 .height(DIVIDER_H)

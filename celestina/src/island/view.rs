@@ -197,43 +197,6 @@ pub fn capsule_with(
     root.child(body)
 }
 
-// Used only by the level panel until unit SC3: the Island's pages and menu
-// draw their toggles with the suite's controls.
-/// A switch's track, logical px.
-pub const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
-/// A switch's knob diameter, logical px.
-pub const SWITCH_KNOB: f32 = 16.0;
-
-/// A switch keyed `key`: the knob at the right on an accent track when
-/// `on`, at the left on the control fill when off; a switch that is not
-/// `enabled` keeps the control fill and a faint knob. The switch only
-/// shows the state: the row holding it is the control.
-pub(crate) fn switch(key: Key, on: bool, enabled: bool) -> View {
-    let knob_role = match (enabled, on) {
-        (false, _) => Role::TextFaint,
-        (true, true) => Role::AccentInk,
-        (true, false) => Role::TextHi,
-    };
-    let track_role = if enabled && on {
-        Role::Accent
-    } else {
-        Role::ControlFill
-    };
-    let knob = view::row(Key::named("switch-knob"))
-        .fill(knob_role)
-        .radius(SWITCH_KNOB / 2.0)
-        .size(SWITCH_KNOB, SWITCH_KNOB);
-    let mut track = centred(view::row(key))
-        .fill(track_role)
-        .radius(SWITCH_TRACK.1 / 2.0)
-        .size(SWITCH_TRACK.0, SWITCH_TRACK.1)
-        .padding_xy((SWITCH_TRACK.1 - SWITCH_KNOB) / 2.0, 0.0);
-    if on {
-        track.style.justify_content = JustifyContent::FLEX_END;
-    }
-    track.child(knob)
-}
-
 pub(in crate::island) fn button(theme: &Theme, key: Key, label_key: &str, label: &str) -> View {
     button_filled(
         theme,

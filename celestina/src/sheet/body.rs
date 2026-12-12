@@ -1539,9 +1539,9 @@ impl SheetBody {
     /// Whether the wheel at (`x`, `y`) of the body belongs to the body (a
     /// slider under the pointer) rather than to the sheet's scroll.
     #[must_use]
-    pub fn takes_wheel(&self, x: f32, y: f32, now: Instant) -> bool {
+    pub fn takes_wheel(&self, x: f32, y: f32) -> bool {
         match self {
-            SheetBody::Level(core) => core.slider_at(x, y, now).is_some(),
+            SheetBody::Level(core) => core.slider_at(x, y).is_some(),
             SheetBody::TrayMenu(body) => body.takes_wheel(),
             SheetBody::Session(core) => core.takes_wheel(x, y),
             SheetBody::TrayOverflow(_)

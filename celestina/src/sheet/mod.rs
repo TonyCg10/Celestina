@@ -1252,7 +1252,7 @@ impl Sheets {
             self.hovering = !matches!(ev, InputEvent::PointerLeave);
         }
         if let InputEvent::Axis { x, y, vertical, .. } = *ev {
-            if !o.body.takes_wheel(x - dx, y - dy, now) {
+            if !o.body.takes_wheel(x - dx, y - dy) {
                 let before = self.scroll.offset();
                 let mut moved = self.scroll_by(vertical, now);
                 // A sideways gesture does not take the window.

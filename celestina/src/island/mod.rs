@@ -578,7 +578,7 @@ fn output_point((x, y): (f32, f32)) -> (i32, i32) {
 /// The factor `theme`'s type ladder is scaled by from the base one
 /// (`Theme::scaled`): its body size over the base's, 1 when that cannot be
 /// read. Each size is rounded, so this is the factor to within a rounding.
-fn text_scale_of(theme: &Theme) -> f32 {
+pub(crate) fn text_scale_of(theme: &Theme) -> f32 {
     let base = Theme::dark().type_scale.body;
     let factor = theme.type_scale.body / base;
     if factor.is_finite() && factor > 0.0 {
@@ -7409,7 +7409,8 @@ mod tests {
             None => panic!("no output slider"),
         };
         let y = sheet.y + slider.y + slider.h / 2.0;
-        let x0 = sheet.x + slider.x + 20.0;
+        // Right of the glyph, which is the mute toggle and moves no level.
+        let x0 = sheet.x + slider.x + 40.0;
         // A drag: the first level goes out, the next two wait on the throttle.
         feed(&mut island, InputEvent::PointerMotion { x: x0, y }, t);
         feed(&mut island, press(x0, y, BTN_LEFT), t);
@@ -7508,7 +7509,8 @@ mod tests {
             None => panic!("no output slider"),
         };
         let y = sheet.y + slider.y + slider.h / 2.0;
-        let x0 = sheet.x + slider.x + 20.0;
+        // Right of the glyph, which is the mute toggle and moves no level.
+        let x0 = sheet.x + slider.x + 40.0;
         // A drag: the first level goes out, the next two wait on the throttle.
         feed(&mut island, InputEvent::PointerMotion { x: x0, y }, t);
         feed(&mut island, press(x0, y, BTN_LEFT), t);

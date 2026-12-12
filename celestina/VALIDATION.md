@@ -3594,3 +3594,26 @@ None has been run and none is closed by an agent.
 
 - **Result:** pending
 - **Evidence:** [CEL-I-064](docs/evidence/2026-12-11-cel-i-064-island-switches.md)
+
+## VAL-CEL-I-065 — The level panel's capsule sliders
+
+- **Status:** pending
+- **Related implementation:** CEL-I-065 (the volume and brightness sheets with
+  the suite's capsule sliders; the glyph is the mute button; no "Mute" rows and
+  no round mute buttons in the applications list)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author
+- **Procedure:** (1) Open the volume sheet; drag the output slider across and
+  past both ends. (2) Click the speaker glyph and the microphone glyph. (3)
+  Fold out the applications and mute one by its glyph. (4) Open the brightness
+  sheet and drag its slider. (5) Press the arrow keys on a focused slider and
+  turn the wheel over one, glyph included. (6) Switch with reduced motion on
+- **Pass condition:** each slider is 28 px high and grows to 34 px with a white
+  knob under the pointer, without moving the rows below; the glyph sits inside
+  the fill and mutes by a click, the fill turns grey and the level stays;
+  brightness has no glyph; the fill is never narrower than the glyph; the
+  sheet has no "Mute" row and the applications have no round button; under
+  reduced motion every change is instant
+
+- **Result:** pending
+- **Evidence:** [CEL-I-065](docs/evidence/2026-12-11-cel-i-065-level-sliders.md)

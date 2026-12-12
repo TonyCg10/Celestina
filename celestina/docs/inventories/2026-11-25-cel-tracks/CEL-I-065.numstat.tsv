@@ -1,0 +1,45 @@
+# CEL-I-065 exact change inventory
+
+Base revision	6655347e469d126a994c9e772c0e4e10dce7778a
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-apps-scale-1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-apps-scale-1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-scale-1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-scale-1.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-065.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/osd/audio_rows.rs
+Pathspec	celestina/src/osd/monitor_rows.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	b7db8c2311a1f803b183f12b0b3223785bee8fae6310c0c453b09137c7a61d82	celestina/Cargo.lock
+1	1	709adb285721f8c48b79168b3f2de9b6facc26187d6d76d4e6ec61aa68132c33	celestina/Cargo.toml
+23	0	a03f0280a0aa8b638496565697d9be3de679d1098c395d5792f5dc47c950c1c2	celestina/VALIDATION.md
+64	0	0706540354fa54399914328bc8efeb1e8614ed9def7d7f019c8c17e633be39db	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders.md
+-	-	bb6cf2d96c65213d95a2195867815abdfeab9f20c19948cbcd89321b6ab54718	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-apps-scale-1.5.png
+-	-	72d94dd6bd9a1184be67fb384468852428a4d50b1e460ef40646eb9dd41f21b1	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-apps-scale-1.png
+-	-	27fe5fd8a1c08296710f58810e7780ca5749e52dd2e65cab16b1f991b0877999	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-scale-1.5.png
+-	-	29aaeee58ede6e24a8c5322a185f2eb0282e197029e6716aed3aad05812f93ee	celestina/docs/evidence/2026-12-11-cel-i-065-level-sliders/volume-scale-1.png
+45	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-065.numstat.tsv
+1	0	56cfcdd9642279240043627fed7f574084806805c3f34e09c888e44917e18ec4	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+0	7	c330381e08894a3feea0153908f088c7e56b4526b8d67ba34f4f8130d296a529	celestina/src/copy.rs
+5	3	9399a7658a4e53df82f5903070edb7adc458cc4303eb17d8aa3d19591215fd4c	celestina/src/island/mod.rs
+0	37	dc3f18983a07980a4cce80bbf3b488a0533d938e415861f90a35b54cb1ebdb5d	celestina/src/island/view.rs
+79	111	18bb92851bf837f138d24b53134cada7377d944479ce3dfd9a045dd4d45a801e	celestina/src/osd/audio_rows.rs
+20	7	d2235ff26a8cb9fb385890bc271321a20b18b46797e5268ebf77193fe595b190	celestina/src/osd/monitor_rows.rs
+732	275	09ca14b4f24c070e558e8290308481db595f4530cc308202166ccc4a4dd15371	celestina/src/osd/popup.rs
+2	2	627c7bc72d308565a0a70a84c145eb37269de243d3f39453eb459cae93152ec9	celestina/src/sheet/body.rs
+1	1	c87f1962337beb9b83eae7d39079eb1e39842d3e025ddd39d46217c1eaf0c499	celestina/src/sheet/mod.rs
+1	0	0763c15f279c72b3a5523f79369cbd43f03d09063fe364b9d36ed3958646b239	docs/version-history.tsv

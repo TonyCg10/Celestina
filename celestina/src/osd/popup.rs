@@ -1,21 +1,22 @@
 //! The level controls of the Volume and Brightness pieces: the body of a
-//! capsule sheet (CEL-D-002, CEL-D-003), the level as a slider and, for the
-//! volume, the mute switch and the microphone's own slider and mute switch.
-//! The body is 320 wide and draws no card: the sheet is the glass.
+//! capsule sheet (CEL-D-002, CEL-D-003), the level as the suite's capsule
+//! slider (ADR 0016) and, for the volume, the output's and the microphone's
+//! sliders, each with its glyph as the mute toggle. The body is 320 wide and
+//! draws no card: the sheet is the glass.
 //!
 //! The volume body also lists what the audio worker's graph holds (CEL-I-004):
 //! under the output the sinks, as rows of which a click makes one the default;
 //! under the microphone the sources, the same way; and last the applications
-//! that play sound, each with its own mute and slider. Each list sits under a
-//! header that folds it, and all start folded: a folded list shows the default
-//! device, or the applications that play now. The rows, and with them the
+//! that play sound, each with its own slider, whose glyph is its mute. Each
+//! list sits under a header that folds it, and all start folded: a folded list
+//! shows the default device, or the applications that play now. The rows, and with them the
 //! body's size, change only when a header folds or unfolds ([`Shape`]), and
 //! the sheet then follows the new size: a row updates in place (the default
 //! mark, a level), a stream that ends greys out and takes no input, and one
 //! that starts waits for the next fold or unfold.
 //!
-//! The body acts while it is open: a slider that moves, or a switch that
-//! flips, sends a [`Request`] to the app's sink at once (not on close), and
+//! The body acts while it is open: a slider that moves, or a glyph that
+//! mutes, sends a [`Request`] to the app's sink at once (not on close), and
 //! the app turns it into worker commands ([`commands`]). What the body
 //! shows is the app's reading, shared through a cell the app writes and the
 //! body reads each frame; a slider also shows its own change before the
@@ -33,11 +34,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+use celestina_app::{
+    controls::{self, slider_mute_key, SliderGlyph, SliderSpec},
+    ControlSurface, SurfaceLook, ViewCx,
+};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::audio::AudioGraph;
-use celestina_ui::{
-    fit_middle, slider, view, Interaction, Key, Plate, Slider, Tree, UiEvent, View,
-};
+use celestina_tokens::generated::control as control_tokens;
+use celestina_ui::{fit_middle, view, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
 use super::audio_rows::{
@@ -51,7 +55,10 @@ use crate::island::menu::SharedPainter;
 use crate::sheet::subtitle::{subtitle, SUBTITLE_H};
 use crate::{
     copy,
-    island::view::{centred, switch, text_style},
+    island::{
+        text_scale_of,
+        view::{centred, text_style},
+    },
     pieces::{brightness::Brightness, volume::Volume, Levels},
     providers::{
         audio::{AudioCommand, Device},
@@ -65,7 +72,7 @@ use crate::{
 const WHEEL_BURST: Duration = Duration::from_millis(1500);
 
 /// The card's width when it lists devices and applications: room for an
-/// application's name beside its switch and slider.
+/// application's name beside its slider.
 pub const AUDIO_W: f32 = 320.0;
 /// The width of a level body in a capsule sheet (CEL-D-002).
 pub const SHEET_W: f32 = 320.0;
@@ -73,6 +80,18 @@ pub const SHEET_W: f32 = 320.0;
 pub const SEND_INTERVAL: Duration = Duration::from_millis(80);
 /// The arrow keys' step, as the verbs' and the wheel's.
 const STEP: u8 = celestina_shell::audio::STEP_PERCENT;
+/// A slider's whole range, percent.
+const LEVEL_MAX: u8 = 100;
+/// The room a level slider takes in its column: the capsule's height under
+/// the pointer, which the slider keeps from rest so the rows never move as it
+/// grows (`controls::slider`).
+pub(super) const SLIDER_H: f32 = control_tokens::SLIDER_HEIGHT_HOVER;
+/// `XKB_KEY_Left`, `XKB_KEY_Up`, `XKB_KEY_Right` and `XKB_KEY_Down`: on a
+/// focused slider they step it by [`STEP`].
+const XKB_KEY_LEFT: u32 = 0xff51;
+const XKB_KEY_UP: u32 = 0xff52;
+const XKB_KEY_RIGHT: u32 = 0xff53;
+const XKB_KEY_DOWN: u32 = 0xff54;
 /// The icon beside a heading, logical px.
 pub(super) const ICON: f32 = 18.0;
 
@@ -85,7 +104,7 @@ pub enum Kind {
     Brightness,
 }
 
-/// A slider or switch of the popup, by what it controls.
+/// A slider of the popup, by what it controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
     Output,
@@ -195,17 +214,10 @@ pub fn slider_key(control: Control) -> Key {
     }
 }
 
-/// The mute row of `control`.
+/// The glyph of `control`'s slider: its mute toggle.
 #[must_use]
 pub fn mute_key(control: Control) -> Key {
-    match control {
-        Control::Output => Key::named("level-mute-output"),
-        Control::Input => Key::named("level-mute-input"),
-        Control::Brightness => Key::named("level-mute-brightness"),
-        Control::Stream(id) => Key::indexed("level-stream-mute", u64::from(id)),
-        Control::Monitor(at) => Key::indexed("level-monitor-mute", u64::from(at)),
-        Control::AllMonitors => Key::named("level-monitors-all-mute"),
-    }
+    slider_mute_key(&slider_key(control))
 }
 
 /// The slider control of `key`: the popup's own, a listed stream's or a
@@ -226,7 +238,7 @@ fn control_of_mute(key: Key, mirror: &GraphMirror) -> Option<Control> {
         .or_else(|| mirror.stream_mute(key))
 }
 
-/// A heading row's height, a mute row's height and the slider's.
+/// A heading row's height.
 pub(super) fn heading_h(theme: &Theme) -> f32 {
     theme.row_height
 }
@@ -242,23 +254,18 @@ pub(super) fn level_subtitle(theme: &Theme, kind: Kind, levels: Levels) -> View 
     subtitle(theme, &face, name, None)
 }
 
-pub(super) fn slider_h(theme: &Theme) -> f32 {
-    theme.slider_handle_size + 2.0 * slider::MARGIN
-}
-
-/// The heights of the card's children, top to bottom: for audio a heading, a
-/// slider and a mute row, then the list of devices if any; the microphone's
-/// section the same way; then the applications' list.
+/// The heights of the card's children, top to bottom: the subtitle and the
+/// slider, then for audio the list of devices if any; the microphone's
+/// section the same way under its heading; then the applications' list.
 fn children_h(theme: &Theme, kind: Kind, microphone: bool, shape: Shape) -> Vec<f32> {
     let lists = Lists::of(kind, microphone, shape);
-    let mut heights = vec![SUBTITLE_H, slider_h(theme)];
+    let mut heights = vec![SUBTITLE_H, SLIDER_H];
     if kind == Kind::Volume {
-        heights.push(theme.row_height);
         if lists.outputs > 0 {
             heights.push(list_h(theme, lists.outputs));
         }
         if microphone {
-            heights.extend([heading_h(theme), slider_h(theme), theme.row_height]);
+            heights.extend([heading_h(theme), SLIDER_H]);
             if lists.inputs > 0 {
                 heights.push(list_h(theme, lists.inputs));
             }
@@ -314,42 +321,25 @@ pub(super) fn heading(
         ))
 }
 
-fn mute_row(theme: &Theme, control: Control, label: &str, muted: bool, enabled: bool) -> View {
-    let role = if enabled {
-        Role::TextHi
-    } else {
-        Role::TextFaint
+/// The slider of `control` at `percent`, the suite's capsule (ADR 0016):
+/// with no reading it is disabled and takes no input. `glyph` sits inside
+/// the fill's left end and, with `muted` given, is the mute toggle
+/// ([`mute_key`]); a muted slider keeps its level and turns grey.
+pub(super) fn level_slider(
+    control: Control,
+    percent: Option<u8>,
+    muted: Option<bool>,
+    glyph: Option<SliderGlyph>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let spec = SliderSpec {
+        level: percent.unwrap_or(0).min(LEVEL_MAX),
+        max: LEVEL_MAX,
+        mark: None,
+        glyph,
+        muted,
     };
-    let row = centred(view::row(mute_key(control)))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.sm, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.radius_sm)
-        .child(
-            view::text(
-                Key::named("level-mute-label"),
-                label,
-                text_style(theme.type_scale.body, Weight::Regular, false, role),
-            )
-            .grow(),
-        )
-        .child(switch(Key::named("level-mute-switch"), muted, enabled));
-    if enabled {
-        row.interactive().plate(Plate::Row).focusable()
-    } else {
-        row
-    }
-}
-
-pub(super) fn level_slider(control: Control, percent: Option<u8>, muted: bool) -> View {
-    let value = percent.unwrap_or(0);
-    view::slider(
-        slider_key(control),
-        Slider::new(value)
-            .with_step(STEP)
-            .with_muted(muted)
-            .with_enabled(percent.is_some()),
-    )
+    controls::slider(slider_key(control), &spec, percent.is_some(), cx)
 }
 
 /// The card for `levels` and `audio`: the body of a capsule sheet, which is
@@ -357,7 +347,7 @@ pub(super) fn level_slider(control: Control, percent: Option<u8>, muted: bool) -
 /// capsule sits over it). `microphone` says whether the
 /// microphone's section is part of this popup and `shape` how many device and
 /// application rows it shows (the microphone decided when it opened, the rows
-/// when a section last folded or unfolded).
+/// when a section last folded or unfolded). Its sliders are built with `cx`.
 #[must_use]
 pub fn card(
     theme: &Theme,
@@ -366,6 +356,7 @@ pub fn card(
     levels: Levels,
     audio: Audio<'_>,
     shape: Shape,
+    cx: &ViewCx<'_>,
 ) -> View {
     let lists = Lists::of(kind, microphone, shape);
     let (w, h) = body_size(theme, kind, microphone, shape);
@@ -381,14 +372,9 @@ pub fn card(
                 .child(level_slider(
                     Control::Output,
                     out.map(|l| l.percent),
-                    out.is_some_and(|l| l.muted),
-                ))
-                .child(mute_row(
-                    theme,
-                    Control::Output,
-                    copy::MUTE,
-                    out.is_some_and(|l| l.muted),
-                    out.is_some(),
+                    out.map(|l| l.muted),
+                    Some(SliderGlyph::Volume),
+                    cx,
                 ));
             if lists.outputs > 0 {
                 card = card.child(device_list(
@@ -418,14 +404,9 @@ pub fn card(
                     .child(level_slider(
                         Control::Input,
                         input.map(|l| l.percent),
-                        input.is_some_and(|l| l.muted),
-                    ))
-                    .child(mute_row(
-                        theme,
-                        Control::Input,
-                        copy::MUTE_MICROPHONE,
-                        input.is_some_and(|l| l.muted),
-                        input.is_some(),
+                        input.map(|l| l.muted),
+                        Some(SliderGlyph::Microphone),
+                        cx,
                     ));
                 if lists.inputs > 0 {
                     card = card.child(device_list(
@@ -440,13 +421,19 @@ pub fn card(
                 }
             }
             if lists.apps {
-                card = card.child(apps_list(theme, audio, lists.streams));
+                card = card.child(apps_list(theme, audio, lists.streams, cx));
             }
         }
         Kind::Brightness => {
             card = card
                 .child(level_subtitle(theme, kind, levels))
-                .child(level_slider(Control::Brightness, levels.brightness, false));
+                .child(level_slider(
+                    Control::Brightness,
+                    levels.brightness,
+                    None,
+                    None,
+                    cx,
+                ));
         }
     }
     card
@@ -531,6 +518,11 @@ pub struct LevelCore {
     theme: Theme,
     tree: Tree,
     input: Interaction,
+    /// The sliders of the card's view (ADR 0016), built over `tree`: what
+    /// they glide with and their drag and keys.
+    controls: ControlSurface,
+    /// A slider moved at the last build: the view is built once more.
+    settling: bool,
     /// What the popup shows: the app's reading, with the popup's own changes
     /// on top until the worker confirms them.
     shown: Levels,
@@ -603,29 +595,15 @@ impl LevelCore {
             Kind::Brightness => MonitorMirror::open(&monitors),
             Kind::Volume => MonitorMirror::default(),
         };
-        let mut tree = Tree::new(reduced, theme);
-        tree.apply(
-            if monitors.is_multi() {
-                monitors_card(theme, &monitors, shown)
-            } else {
-                card(
-                    theme,
-                    kind,
-                    microphone,
-                    shown,
-                    mirror.audio(),
-                    mirror.shape(),
-                )
-            },
-            now,
-        );
-        LevelCore {
+        let mut core = LevelCore {
             kind,
             microphone,
             mirror,
             theme: theme.clone(),
-            tree,
+            tree: Tree::new(reduced, theme),
             input: Interaction::new(),
+            controls: ControlSurface::new(),
+            settling: false,
             shown,
             seen: shown,
             throttle: Throttle::default(),
@@ -638,7 +616,9 @@ impl LevelCore {
             monitors,
             monitor_cell,
             cut_for: None,
-        }
+        };
+        core.rebuild(now);
+        core
     }
 
     /// What the card controls.
@@ -696,20 +676,45 @@ impl LevelCore {
         self.tree.highlight().pressed.is_some()
     }
 
-    fn rebuild(&mut self, now: Instant) {
-        let view = if self.monitors.is_multi() {
-            monitors_card(&self.theme, &self.monitors, self.shown)
-        } else {
-            card(
-                &self.theme,
-                self.kind,
-                self.microphone,
-                self.shown,
-                self.mirror.audio(),
-                self.shape(),
-            )
+    /// The card's view at `now`, its sliders built over the tree's
+    /// highlight.
+    fn view(&self, now: Instant) -> View {
+        let look = SurfaceLook {
+            theme: &self.theme,
+            size: self.size(),
+            text_scale: text_scale_of(&self.theme),
+            reduced_motion: self.tree.reduced_motion(),
         };
+        self.controls.build(&look, &self.tree, now, |cx| {
+            if self.monitors.is_multi() {
+                monitors_card(&self.theme, &self.monitors, self.shown, cx)
+            } else {
+                card(
+                    &self.theme,
+                    self.kind,
+                    self.microphone,
+                    self.shown,
+                    self.mirror.audio(),
+                    self.shape(),
+                    cx,
+                )
+            }
+        })
+    }
+
+    fn rebuild(&mut self, now: Instant) {
+        let view = self.view(now);
         self.tree.apply(view, now);
+    }
+
+    /// Whether the view is built again at `now` for its sliders: one glides
+    /// (each frame until it lands, and once more at the frame it lands on).
+    /// Asking takes the answer: call it once a frame.
+    fn follow(&mut self, now: Instant) -> bool {
+        let moving = self.controls.is_animating(now);
+        let due = moving || self.settling;
+        self.settling = moving;
+        due
     }
 
     /// Cuts the monitors' names to their column, at the weight each row draws
@@ -768,6 +773,7 @@ impl LevelCore {
             self.mirror.cut_defaults(&self.theme, &mut fit);
             changed = true;
         }
+        changed |= self.follow(now);
         if changed {
             self.rebuild(now);
         }
@@ -828,10 +834,11 @@ impl LevelCore {
         &self.tree
     }
 
-    /// Whether the card's own animations (hover, a handle) still run.
+    /// Whether the card's own animations (hover, a slider that grows, a
+    /// glyph that mutes) still run.
     #[must_use]
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.tree.is_animating(now)
+        self.tree.is_animating(now) || self.controls.is_animating(now)
     }
 
     /// The rect of the card's node `key` (tests).
@@ -841,10 +848,18 @@ impl LevelCore {
         self.tree.node_by_key(key).map(|id| self.tree.rect(id))
     }
 
-    /// The key of the slider under (`x`, `y`) of the card, if one is.
+    /// The key of the slider under (`x`, `y`) of the card, if one is that
+    /// takes input (it has a reading).
     #[must_use]
-    pub fn slider_at(&self, x: f32, y: f32, now: Instant) -> Option<Key> {
-        self.tree.slider_at(x, y, now)
+    pub fn slider_at(&self, x: f32, y: f32) -> Option<Key> {
+        self.tree.paint_order().into_iter().find_map(|id| {
+            let key = self.tree.key_of(id);
+            let r = self.tree.rect(id);
+            let inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+            control_of_slider(key, &self.mirror, &self.monitors)
+                .filter(|control| inside && self.shown_level(*control).is_some())
+                .map(|_| key)
+        })
     }
 
     fn set_shown(&mut self, control: Control, percent: u8, now: Instant) {
@@ -972,10 +987,48 @@ impl LevelCore {
         }
     }
 
+    /// The arrows, with no modifier, on a focused slider that has a reading:
+    /// its level steps by [`STEP`], as the verbs do (the suite's slider steps
+    /// by one). `None` for any other key.
+    fn step_key(&self, ev: &InputEvent) -> Option<Vec<UiEvent>> {
+        let (InputEvent::Key {
+            keysym,
+            modifiers,
+            pressed: true,
+            ..
+        }
+        | InputEvent::KeyRepeat {
+            keysym, modifiers, ..
+        }) = ev
+        else {
+            return None;
+        };
+        if modifiers.ctrl || modifiers.shift || modifiers.alt || modifiers.logo {
+            return None;
+        }
+        let key = self.tree.key_of(self.tree.highlight().focused?);
+        let control = control_of_slider(key, &self.mirror, &self.monitors)?;
+        let level = self.shown_level(control)?;
+        let stepped = match *keysym {
+            XKB_KEY_LEFT | XKB_KEY_DOWN => level.saturating_sub(STEP),
+            // A level above the range (set elsewhere) is never lowered by a raise.
+            XKB_KEY_RIGHT | XKB_KEY_UP => level.max(level.saturating_add(STEP).min(LEVEL_MAX)),
+            _ => return None,
+        };
+        Some(
+            (stepped != level)
+                .then_some(UiEvent::SliderChanged(key, stepped))
+                .into_iter()
+                .collect(),
+        )
+    }
+
     /// Handles one event: Escape closes; a slider moved sends its level; a
-    /// click or Enter on a mute row flips it, on a device row makes it the
-    /// default, on a section's header folds or unfolds the section (`fit`
-    /// cuts the names of the rows it lists, during this call only).
+    /// click or Enter on a slider's glyph flips its mute, on a device row
+    /// makes it the default, on a section's header folds or unfolds the
+    /// section (`fit` cuts the names of the rows it lists, during this call
+    /// only). The sliders take their keys and the pointer's drag first, as
+    /// in a window.
     pub fn input(
         &mut self,
         ev: &InputEvent,
@@ -984,11 +1037,15 @@ impl LevelCore {
     ) -> Outcome {
         let before = self.tree.highlight();
         let events = match ev {
-            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } | InputEvent::FocusLost => {
-                self.input.key(&mut self.tree, ev)
-            }
+            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } | InputEvent::FocusLost => self
+                .step_key(ev)
+                .or_else(|| self.controls.key(ev, &mut self.tree))
+                .unwrap_or_else(|| self.input.key(&mut self.tree, ev)),
             InputEvent::PopupClosed { .. } | InputEvent::FocusEnter { .. } => Vec::new(),
-            _ => self.input.pointer(&mut self.tree, ev, now),
+            _ => {
+                let events = self.input.pointer(&mut self.tree, ev, now);
+                self.controls.pointer(ev, &self.tree, events)
+            }
         };
         let mut moved = false;
         for event in &events {
@@ -1001,8 +1058,10 @@ impl LevelCore {
                     }
                 }
                 UiEvent::Scroll(key, _, vertical) => {
-                    if let Some(control) = control_of_slider(*key, &self.mirror, &self.monitors) {
-                        moved |= self.wheel(*key, control, *vertical, now);
+                    // Over a slider's glyph the wheel turns that slider.
+                    let key = control_of_mute(*key, &self.mirror).map_or(*key, slider_key);
+                    if let Some(control) = control_of_slider(key, &self.mirror, &self.monitors) {
+                        moved |= self.wheel(key, control, *vertical, now);
                     }
                 }
                 UiEvent::Click(key) | UiEvent::Activate(key) => {
@@ -1025,14 +1084,17 @@ impl LevelCore {
                 UiEvent::HoverChanged(..) | UiEvent::FieldChanged(_) => {}
             }
         }
-        if moved {
+        // The sliders read the highlight: one under the pointer grows.
+        let lit = self.tree.highlight() != before;
+        if moved || lit {
             self.rebuild(now);
+            self.settling = self.controls.is_animating(now);
         }
         // The release ends a drag: its final level goes out now.
         let force = matches!(ev, InputEvent::PointerRelease { .. });
         self.flush(now, force);
         Outcome::Keep {
-            changed: moved || !events.is_empty() || self.tree.highlight() != before,
+            changed: moved || !events.is_empty() || lit,
         }
     }
 }
@@ -1255,6 +1317,47 @@ mod tests {
         }
     }
 
+    /// The node `key` of `view`, if it holds one.
+    fn node_in(view: &View, key: Key) -> Option<&View> {
+        if view.key == key {
+            return Some(view);
+        }
+        view.children.iter().find_map(|c| node_in(c, key))
+    }
+
+    /// The key of the part `name` of the slider `key` (the suite's slider
+    /// names its parts so).
+    fn slider_part(key: Key, name: &str) -> Key {
+        Key::named(&format!("{key:?}/{name}"))
+    }
+
+    /// The level the slider `key` shows in the card's view now: its fill's
+    /// share of the capsule. `None` with no such slider.
+    fn slider_value(core: &LevelCore, key: Key) -> Option<u8> {
+        let view = core.view(Instant::now());
+        let fill = node_in(&view, slider_part(key, "fill"))?;
+        (0..=LEVEL_MAX).find(|level| {
+            fill.style.size.width
+                == taffy::Dimension::percent(f32::from(*level) / f32::from(LEVEL_MAX))
+        })
+    }
+
+    /// Whether the slider `key` takes input in the card's view now.
+    fn slider_enabled(core: &LevelCore, key: Key) -> Option<bool> {
+        node_in(&core.view(Instant::now()), key).map(|node| node.interactive)
+    }
+
+    /// `f` with a `ViewCx` over `tree` in `theme`, at rest.
+    fn with_cx<R>(theme: &Theme, tree: &Tree, f: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+        let look = SurfaceLook {
+            theme,
+            size: (SHEET_W, SHEET_W),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        ControlSurface::new().build(&look, tree, Instant::now(), f)
+    }
+
     fn press(x: f32, y: f32) -> InputEvent {
         InputEvent::PointerPress {
             x,
@@ -1409,9 +1512,11 @@ mod tests {
             body_size(&theme, Kind::Volume, true, shape).1
                 > body_size(&theme, Kind::Volume, false, shape).1
         );
-        assert!(
-            body_size(&theme, Kind::Volume, false, shape).1
-                > body_size(&theme, Kind::Brightness, false, shape).1
+        // With no microphone and no lists the volume body is the
+        // brightness one: no mute row is left under the slider.
+        assert_eq!(
+            body_size(&theme, Kind::Volume, false, shape).1,
+            body_size(&theme, Kind::Brightness, false, shape).1
         );
         // The brightness body is as wide as the volume's.
         assert_eq!(body_size(&theme, Kind::Brightness, false, shape).0, SHEET_W);
@@ -1477,7 +1582,8 @@ mod tests {
             let first = rect_of(&rig.core, crate::sheet::subtitle::row_key());
             assert_eq!(first.y, theme.spacing.xs);
             assert_eq!(first.x, theme.spacing.md);
-            let last = [Key::named("level-mute-output"), mute_key(Control::Input)]
+            let last = [Control::Output, Control::Input]
+                .map(|control| slider_part(slider_key(control), "slider"))
                 .into_iter()
                 .rev()
                 .filter_map(|k| {
@@ -1539,7 +1645,7 @@ mod tests {
         assert_eq!(heights[0], SUBTITLE_H);
         assert_eq!(
             single.core.size().1,
-            theme.spacing.xs + SUBTITLE_H + theme.spacing.sm + slider_h(&theme) + theme.spacing.md
+            theme.spacing.xs + SUBTITLE_H + theme.spacing.sm + SLIDER_H + theme.spacing.md
         );
         assert_eq!(
             text_in(&shown_card(&single.core), text_key()).as_deref(),
@@ -1587,7 +1693,7 @@ mod tests {
         let track = rect_of(&rig.core, slider_key(Control::Brightness));
         let now = Instant::now();
         let out = rig.core.input(
-            &press(track.x + track.w - 1.0, track.y + track.h / 2.0),
+            &press(track.x + track.w - 0.5, track.y + track.h / 2.0),
             now,
             &mut cut,
         );
@@ -1595,10 +1701,7 @@ mod tests {
         assert_eq!(*rig.sent.borrow(), [Request::Set(Control::Brightness, 100)]);
         assert_eq!(rig.core.shown.brightness, Some(100));
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Brightness))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Brightness)),
             Some(100)
         );
     }
@@ -1645,12 +1748,14 @@ mod tests {
         let y = track.y + track.h / 2.0;
         let now = Instant::now();
         rig.core
-            .input(&press(track.x + track.w - 1.0, y), now, &mut cut);
+            .input(&press(track.x + track.w - 0.5, y), now, &mut cut);
         rig.cell.set(brightness(Some(33)));
-        assert!(!rig.core.sync(&Theme::dark(), now, cut), "held: no change");
+        // Held: the reading is not taken (the slider under the pointer may
+        // still be growing, so a frame can be due).
+        rig.core.sync(&Theme::dark(), now, cut);
         assert_eq!(rig.core.shown.brightness, Some(100));
         rig.core
-            .input(&release(track.x + track.w - 1.0, y), now, &mut cut);
+            .input(&release(track.x + track.w - 0.5, y), now, &mut cut);
         // After the release the monitor has not read 100 back yet: the
         // slider keeps it until the hold passes (CEL-I-009), then follows.
         rig.core.sync(&Theme::dark(), now, cut);
@@ -1658,10 +1763,7 @@ mod tests {
         assert!(rig.core.sync(&Theme::dark(), now + ASK_HOLD, cut));
         assert_eq!(rig.core.shown.brightness, Some(33));
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Brightness))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Brightness)),
             Some(33)
         );
         // The same reading again changes nothing.
@@ -1669,26 +1771,60 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_mute_row_flips_it_at_once_and_asks_for_it() {
+    fn a_click_on_the_glyph_asks_to_mute_and_moves_no_level() {
         let mut rig = rig(Kind::Volume, audio(Some((30, false)), Some((5, true))));
-        let now = Instant::now();
-        let row = rect_of(&rig.core, mute_key(Control::Output));
-        let (x, y) = (row.x + 10.0, row.y + row.h / 2.0);
-        rig.core.input(&press(x, y), now, &mut cut);
-        rig.core.input(&release(x, y), now, &mut cut);
+        click(&mut rig, mute_key(Control::Output));
         assert_eq!(*rig.sent.borrow(), [Request::ToggleMute(Control::Output)]);
         assert_eq!(rig.core.shown.audio.output.map(|l| l.muted), Some(true));
         assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(30));
-        // The microphone's row is its own.
-        let row = rect_of(&rig.core, mute_key(Control::Input));
-        let (x, y) = (row.x + 10.0, row.y + row.h / 2.0);
-        rig.core.input(&press(x, y), now, &mut cut);
-        rig.core.input(&release(x, y), now, &mut cut);
+        assert_eq!(
+            slider_value(&rig.core, slider_key(Control::Output)),
+            Some(30)
+        );
+        // The microphone's glyph is its own.
+        click(&mut rig, mute_key(Control::Input));
         assert_eq!(
             rig.sent.borrow().last(),
             Some(&Request::ToggleMute(Control::Input))
         );
         assert_eq!(rig.core.shown.audio.input.map(|l| l.muted), Some(false));
+        assert_eq!(rig.core.shown.audio.input.map(|l| l.percent), Some(5));
+        assert!(
+            rig.sent
+                .borrow()
+                .iter()
+                .all(|r| matches!(r, Request::ToggleMute(_))),
+            "no level was asked: {:?}",
+            rig.sent.borrow()
+        );
+        // The worker commands are the ones the old switch's request was.
+        assert_eq!(
+            commands(Request::ToggleMute(Control::Output), &[]),
+            [Command::Audio(AudioCommand::ToggleMute {
+                device: Device::Output
+            })]
+        );
+        assert_eq!(
+            commands(Request::ToggleMute(Control::Input), &[]),
+            [Command::Audio(AudioCommand::ToggleMute {
+                device: Device::Input
+            })]
+        );
+        // Enter on the focused glyph does the same.
+        let mut keys = rig_mute();
+        let now = Instant::now();
+        keys.core.input(&key(TAB), now, &mut cut);
+        keys.core.input(&key(TAB), now, &mut cut);
+        assert_eq!(
+            keys.core
+                .tree
+                .highlight()
+                .focused
+                .map(|id| keys.core.tree.key_of(id)),
+            Some(mute_key(Control::Output))
+        );
+        keys.core.input(&key(ENTER), now, &mut cut);
+        assert_eq!(*keys.sent.borrow(), [Request::ToggleMute(Control::Output)]);
     }
 
     #[test]
@@ -1724,9 +1860,9 @@ mod tests {
         let track = rect_of(&rig.core, slider_key(Control::Brightness));
         let y = track.y + track.h / 2.0;
         rig.core
-            .input(&press(track.x + track.w - 1.0, y), now, &mut cut);
+            .input(&press(track.x + track.w - 0.5, y), now, &mut cut);
         rig.core
-            .input(&release(track.x + track.w - 1.0, y), now, &mut cut);
+            .input(&release(track.x + track.w - 0.5, y), now, &mut cut);
         rig.core.sync(&Theme::dark(), now, cut);
         assert_eq!(rig.core.shown.brightness, Some(100));
 
@@ -1749,18 +1885,40 @@ mod tests {
     }
 
     #[test]
-    fn a_control_with_no_reading_takes_no_input() {
+    fn a_slider_with_no_reading_is_disabled_and_takes_no_input() {
         let mut rig = rig(Kind::Volume, audio(None, None));
         let now = Instant::now();
-        let row = rect_of(&rig.core, mute_key(Control::Output));
+        let glyph = rect_of(&rig.core, mute_key(Control::Output));
         let slider = rect_of(&rig.core, slider_key(Control::Output));
-        for r in [row, slider] {
+        for r in [glyph, slider] {
             let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
             rig.core.input(&press(x, y), now, &mut cut);
             rig.core.input(&release(x, y), now, &mut cut);
+            assert_eq!(rig.core.slider_at(x, y), None, "no wheel either");
         }
+        // Neither the slider nor its glyph takes the focus or a key.
+        for keysym in [TAB, RIGHT, ENTER] {
+            rig.core.input(&key(keysym), now, &mut cut);
+        }
+        assert_eq!(rig.core.tree.highlight().focused, None);
         assert!(rig.sent.borrow().is_empty());
         assert_eq!(rig.core.shown, audio(None, None));
+        let view = rig.core.view(now);
+        assert_eq!(
+            slider_enabled(&rig.core, slider_key(Control::Output)),
+            Some(false)
+        );
+        let glyph = node_in(&view, mute_key(Control::Output));
+        assert_eq!(
+            glyph.map(|n| (n.interactive, n.focusable)),
+            Some((false, false))
+        );
+        // Brightness with no reading is the same.
+        let dark = rig_with(Kind::Brightness, brightness(None), AudioGraph::default());
+        assert_eq!(
+            slider_enabled(&dark.core, slider_key(Control::Brightness)),
+            Some(false)
+        );
     }
 
     /// Whether `view` or anything under it is keyed `key`.
@@ -1771,14 +1929,7 @@ mod tests {
     /// The card the popup shows now, as a view: what the rows say, free of
     /// the nodes still fading out of the tree.
     fn shown_card(core: &LevelCore) -> View {
-        card(
-            &Theme::dark(),
-            core.kind,
-            core.microphone,
-            core.shown,
-            core.mirror.audio(),
-            core.shape(),
-        )
+        core.view(Instant::now())
     }
 
     /// Whether the row of device `id` wears the default's check.
@@ -1809,17 +1960,15 @@ mod tests {
                 listed: true,
             }
         );
-        // Design section 3, top to bottom: the output's slider and mute,
-        // its devices, the microphone's slider and mute, its devices, then
-        // the applications; each list under its header.
+        // Design section 3, top to bottom: the output's slider, its devices,
+        // the microphone's slider, its devices, then the applications; each
+        // list under its header.
         let order = [
             slider_key(Control::Output),
-            mute_key(Control::Output),
             section_key(Section::Output),
             device_key(5),
             device_key(6),
             slider_key(Control::Input),
-            mute_key(Control::Input),
             section_key(Section::Input),
             device_key(9),
             device_key(10),
@@ -2173,7 +2322,7 @@ mod tests {
         let now = Instant::now();
         let folded = rig.core.size();
         assert!(!has_node(&rig, device_key(6)));
-        // Tab stops: the output's slider and mute row, then its header.
+        // Tab stops: the output's slider and its glyph, then its header.
         for _ in 0..3 {
             rig.core.input(&key(TAB), now, &mut cut);
         }
@@ -2246,10 +2395,7 @@ mod tests {
         assert!(!marked(&rig, 5) && marked(&rig, 6));
         assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(45));
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Output))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Output)),
             Some(45)
         );
         assert!(rig.sent.borrow().is_empty());
@@ -2282,7 +2428,7 @@ mod tests {
         let before = rig.sent.borrow().len();
         click(&mut rig, device_key(10));
         assert_eq!(rig.sent.borrow().len(), before);
-        // The keyboard: the output's slider, its mute row, its header, then
+        // The keyboard: the output's slider, its glyph, its header, then
         // the two device rows are the first five stops; Enter on the fifth
         // asks for it.
         let mut keyed = rig_with(Kind::Volume, audio(Some((30, false)), None), full_graph());
@@ -2339,29 +2485,23 @@ mod tests {
         let track = rect_of(&rig.core, slider_key(Control::Stream(21)));
         let now = Instant::now();
         rig.core.input(
-            &press(track.x + track.w - 1.0, track.y + track.h / 2.0),
+            &press(track.x + track.w - 0.5, track.y + track.h / 2.0),
             now,
             &mut cut,
         );
         assert_eq!(*rig.sent.borrow(), [Request::Set(Control::Stream(21), 100)]);
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Stream(21)))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Stream(21))),
             Some(100)
         );
         // The other stream and the default devices keep their levels.
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Stream(20)))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Stream(20))),
             Some(60)
         );
         assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(30));
         rig.core.input(
-            &release(track.x + track.w - 1.0, track.y + track.h / 2.0),
+            &release(track.x + track.w - 0.5, track.y + track.h / 2.0),
             now,
             &mut cut,
         );
@@ -2392,23 +2532,26 @@ mod tests {
         let track = rect_of(&rig.core, slider_key(Control::Stream(20)));
         let y = track.y + track.h / 2.0;
         let t0 = Instant::now();
-        // A drag: the first value goes at once, the next ones wait.
-        rig.core.input(&press(track.x + 10.0, y), t0, &mut cut);
-        rig.core.input(&motion(track.x + 40.0, y), t0, &mut cut);
-        rig.core.input(&motion(track.x + 60.0, y), t0, &mut cut);
+        // A drag right of the glyph: the first value goes at once, the next
+        // ones wait.
+        rig.core.input(&press(track.x + 40.0, y), t0, &mut cut);
+        rig.core.input(&motion(track.x + 80.0, y), t0, &mut cut);
+        rig.core.input(&motion(track.x + 120.0, y), t0, &mut cut);
         assert_eq!(rig.sent.borrow().len(), 1);
         assert!(rig.core.throttle.wait(t0).is_some(), "a value waits");
         // The stream ends while the slider is held.
         rig.graph.borrow_mut().streams.remove(0);
         // Nothing panics; the release would send the last value, but its id
         // is gone: dropped, and nothing is left waiting.
-        rig.core.input(&release(track.x + 60.0, y), t0, &mut cut);
+        rig.core.input(&release(track.x + 120.0, y), t0, &mut cut);
         assert_eq!(rig.sent.borrow().len(), 1, "{:?}", rig.sent.borrow());
         assert!(rig.core.throttle.wait(t0).is_none());
         // The row greys out after the release, and takes no input.
         assert!(rig.core.sync(&Theme::dark(), t0, cut));
-        let slider = rig.core.tree.slider(slider_key(Control::Stream(20)));
-        assert_eq!(slider.map(|s| s.enabled()), Some(false));
+        assert_eq!(
+            slider_enabled(&rig.core, slider_key(Control::Stream(20))),
+            Some(false)
+        );
         relayout(&mut rig);
         click(&mut rig, mute_key(Control::Stream(20)));
         let (x, y) = centre_of(&rig.core, slider_key(Control::Stream(20)));
@@ -2417,10 +2560,7 @@ mod tests {
         assert_eq!(rig.sent.borrow().len(), 1, "a gone row sends nothing");
         // The other stream is untouched, and the row is still there.
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Stream(21)))
-                .map(|s| s.enabled()),
+            slider_enabled(&rig.core, slider_key(Control::Stream(21))),
             Some(true)
         );
         // A vanished device row is greyed out the same way.
@@ -2501,8 +2641,8 @@ mod tests {
         assert_eq!(out_h - folded_h, 7.0 * compact_h(&theme));
         // The compact rows keep the touch target of the slider's own height,
         // and so does a header.
-        assert!(compact_h(&theme) >= slider_h(&theme));
-        assert!(header_h(&theme) >= slider_h(&theme));
+        assert!(compact_h(&theme) >= SLIDER_H);
+        assert!(header_h(&theme) >= SLIDER_H);
         // Brightness ignores the shape.
         assert_eq!(
             body_size(&theme, Kind::Brightness, false, full),
@@ -2553,10 +2693,7 @@ mod tests {
             opened_slider
         );
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::Stream(21)))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::Stream(21))),
             Some(77)
         );
     }
@@ -2648,7 +2785,7 @@ mod tests {
         // The application names are cut to their own column.
         let long = label(20);
         assert!(long.contains('\u{2026}'));
-        assert!(7.0 * long.chars().count() as f32 <= audio_rows::stream_name_w(&theme));
+        assert!(7.0 * long.chars().count() as f32 <= audio_rows::STREAM_NAME_W);
         assert_eq!(label(21), "Zen");
     }
 
@@ -2660,15 +2797,19 @@ mod tests {
         let mute = |id| rect_of(&rig.core, mute_key(Control::Stream(id)));
         let (s20, s21) = (slider(20), slider(21));
         assert_eq!((s20.x, s20.w), (s21.x, s21.w));
-        assert_eq!(s20.w, audio_rows::STREAM_SLIDER_W);
         assert_eq!((mute(20).x, mute(20).w), (mute(21).x, mute(21).w));
-        // The switch sits right of the slider, at the edge of the mute rows'.
-        assert!(mute(20).x >= s20.x + s20.w);
-        let out_switch = rect_of(&rig.core, mute_key(Control::Output));
-        let card = rect_of(&rig.core, card_key());
-        let md = Theme::dark().spacing.md;
-        assert_eq!(out_switch.x + out_switch.w, card.w - md);
-        assert!((mute(20).x + mute(20).w - (card.w - md - Theme::dark().spacing.sm)).abs() < 0.5);
+        // The name's column, then the slider to the row's end, where the
+        // output's slider ends too; the glyph sits inside the slider's left.
+        let theme = Theme::dark();
+        let name = rect_of(&rig.core, Key::indexed("level-stream-row", 20));
+        assert_eq!(
+            s20.x,
+            name.x + theme.spacing.sm + audio_rows::STREAM_NAME_W + theme.spacing.sm
+        );
+        let out = slider(20);
+        let output = rect_of(&rig.core, slider_key(Control::Output));
+        assert_eq!(out.x + out.w, output.x + output.w - theme.spacing.sm);
+        assert!(mute(20).x >= s20.x && mute(20).x + mute(20).w <= s20.x + s20.w);
     }
 
     #[test]
@@ -2681,9 +2822,9 @@ mod tests {
         assert!(rig.core.graph_wait(past).is_some(), "due once it is over");
         let track = rect_of(&rig.core, slider_key(Control::Stream(20)));
         let y = track.y + track.h / 2.0;
-        rig.core.input(&press(track.x + 10.0, y), past, &mut cut);
+        rig.core.input(&press(track.x + 40.0, y), past, &mut cut);
         assert!(rig.core.graph_wait(past).is_none(), "held: nothing to ask");
-        rig.core.input(&release(track.x + 10.0, y), past, &mut cut);
+        rig.core.input(&release(track.x + 40.0, y), past, &mut cut);
         assert!(rig.core.graph_wait(past).is_some());
         assert!(rig.core.sync(&Theme::dark(), past, cut));
         assert!(rig.core.graph_wait(past).is_none());
@@ -2702,10 +2843,18 @@ mod tests {
         let levels = audio(Some((30, false)), Some((80, false)));
         let shape = mirror.shape();
         let mut tree = Tree::new(false, &theme);
-        tree.apply(
-            card(&theme, Kind::Volume, true, levels, mirror.audio(), shape),
-            Instant::now(),
-        );
+        let view = with_cx(&theme, &tree, |cx| {
+            card(
+                &theme,
+                Kind::Volume,
+                true,
+                levels,
+                mirror.audio(),
+                shape,
+                cx,
+            )
+        });
+        tree.apply(view, Instant::now());
         tree.layout_measured(body_size(&theme, Kind::Volume, true, shape), fake_measure);
         let x = |key| match tree.node_by_key(key) {
             Some(id) => tree.rect(id).x,
@@ -2814,10 +2963,7 @@ mod tests {
         assert_eq!(x0, x_of(&rig.core, monitor_slider(1)));
         // The mean of the known levels heads the card.
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::AllMonitors))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::AllMonitors)),
             Some(45)
         );
         // A monitor with no reading shows no percent.
@@ -2895,6 +3041,20 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_over_a_sliders_glyph_turns_that_slider() {
+        let mut rig = rig_mute();
+        let now = Instant::now();
+        let glyph = rect_of(&rig.core, mute_key(Control::Output));
+        assert_eq!(
+            rig.core
+                .slider_at(glyph.x + glyph.w / 2.0, glyph.y + glyph.h / 2.0),
+            Some(slider_key(Control::Output))
+        );
+        wheel_over(&mut rig, mute_key(Control::Output), -15.0, now);
+        assert_eq!(rig.core.shown_level(Control::Output), Some(31));
+    }
+
+    #[test]
     fn a_late_read_back_does_not_lose_a_wheel_notch() {
         let mut rig = rig(Kind::Brightness, brightness(Some(50)));
         let now = Instant::now();
@@ -2934,7 +3094,7 @@ mod tests {
         let mut rig = rig(Kind::Brightness, brightness(Some(50)));
         let t0 = Instant::now();
         let track = rect_of(&rig.core, slider_key(Control::Brightness));
-        let (x, y) = (track.x + track.w - 1.0, track.y + track.h / 2.0);
+        let (x, y) = (track.x + track.w - 0.5, track.y + track.h / 2.0);
         rig.core.input(&press(x, y), t0, &mut cut);
         rig.core.input(&release(x, y), t0, &mut cut);
         assert_eq!(rig.core.shown_level(Control::Brightness), Some(100));
@@ -2999,7 +3159,7 @@ mod tests {
         let track = rect_of(&rig.core, slider_key(Control::AllMonitors));
         let now = Instant::now();
         rig.core.input(
-            &press(track.x + track.w - 1.0, track.y + track.h / 2.0),
+            &press(track.x + track.w - 0.5, track.y + track.h / 2.0),
             now,
             &mut cut,
         );
@@ -3012,14 +3172,8 @@ mod tests {
         );
         // The rows follow at once; the one with no reading stays as it is.
         assert_eq!(rig.core.monitors.known(), [0, 1]);
-        assert_eq!(
-            rig.core.tree.slider(monitor_slider(1)).map(Slider::value),
-            Some(100)
-        );
-        assert_eq!(
-            rig.core.tree.slider(monitor_slider(2)).map(Slider::value),
-            Some(0)
-        );
+        assert_eq!(slider_value(&rig.core, monitor_slider(1)), Some(100));
+        assert_eq!(slider_value(&rig.core, monitor_slider(2)), Some(0));
         assert_eq!(rig.core.monitors.mean(), Some(100));
     }
 
@@ -3027,22 +3181,14 @@ mod tests {
     fn a_monitor_without_reading_is_greyed_and_takes_no_input() {
         let mut rig = rig_monitors(&three());
         let slider = rect_of(&rig.core, monitor_slider(2));
-        let (x, y) = (slider.x + slider.w - 1.0, slider.y + slider.h / 2.0);
+        let (x, y) = (slider.x + slider.w - 0.5, slider.y + slider.h / 2.0);
         let now = Instant::now();
         rig.core.input(&press(x, y), now, &mut cut);
         rig.core.input(&release(x, y), now, &mut cut);
         assert!(rig.sent.borrow().is_empty());
         assert_eq!(rig.core.monitors.known(), [0, 1]);
-        assert!(!rig
-            .core
-            .tree
-            .slider(monitor_slider(2))
-            .is_some_and(|s| s.enabled()));
-        assert!(rig
-            .core
-            .tree
-            .slider(monitor_slider(0))
-            .is_some_and(|s| s.enabled()));
+        assert_eq!(slider_enabled(&rig.core, monitor_slider(2)), Some(false));
+        assert_eq!(slider_enabled(&rig.core, monitor_slider(0)), Some(true));
     }
 
     #[test]
@@ -3057,7 +3203,7 @@ mod tests {
         rig.sent.borrow_mut().clear();
         // Then the second row alone.
         let row = rect_of(&rig.core, monitor_slider(1));
-        let (x, y) = (row.x + row.w - 1.0, row.y + row.h / 2.0);
+        let (x, y) = (row.x + row.w - 0.5, row.y + row.h / 2.0);
         rig.core.input(&press(x, y), t0, &mut cut);
         rig.core.input(&release(x, y), t0, &mut cut);
         assert_eq!(*rig.sent.borrow(), [Request::Set(Control::Monitor(1), 100)]);
@@ -3095,21 +3241,11 @@ mod tests {
         assert_eq!(rig.core.size(), size);
         assert_eq!(rect_of(&rig.core, card_key()), card);
         assert_eq!(rect_of(&rig.core, monitor_slider(1)), row);
-        assert_eq!(
-            rig.core.tree.slider(monitor_slider(1)).map(Slider::value),
-            Some(80)
-        );
+        assert_eq!(slider_value(&rig.core, monitor_slider(1)), Some(80));
         // The monitor that had no reading has one, and takes input now.
-        assert!(rig
-            .core
-            .tree
-            .slider(monitor_slider(2))
-            .is_some_and(|s| s.enabled()));
+        assert_eq!(slider_enabled(&rig.core, monitor_slider(2)), Some(true));
         assert_eq!(
-            rig.core
-                .tree
-                .slider(slider_key(Control::AllMonitors))
-                .map(Slider::value),
+            slider_value(&rig.core, slider_key(Control::AllMonitors)),
             Some(48)
         );
         // The same reading again changes nothing.
@@ -3121,12 +3257,11 @@ mod tests {
             .input(&press(track.x + 20.0, y), Instant::now(), &mut cut);
         *rig.monitor_cell.borrow_mut() = vec![Some(99), Some(80), Some(55)];
         let shown = rig.core.monitors.known();
-        assert!(!rig.core.sync(&Theme::dark(), Instant::now(), cut));
+        // Held: the reading is not taken (the row under the pointer may still
+        // be growing, so a frame can be due).
+        rig.core.sync(&Theme::dark(), Instant::now(), cut);
         assert_eq!(shown, [0, 1, 2]);
-        assert_ne!(
-            rig.core.tree.slider(monitor_slider(0)).map(Slider::value),
-            Some(99)
-        );
+        assert_ne!(slider_value(&rig.core, monitor_slider(0)), Some(99));
     }
 
     #[test]
@@ -3169,11 +3304,11 @@ mod tests {
         ]);
         // A drag of All sets both rows; the worker has read neither yet.
         let all = rect_of(&rig.core, slider_key(Control::AllMonitors));
-        let (x, y) = (all.x + all.w - 1.0, all.y + all.h / 2.0);
+        let (x, y) = (all.x + all.w - 0.5, all.y + all.h / 2.0);
         let now = Instant::now();
         rig.core.input(&press(x, y), now, &mut cut);
         rig.core.input(&release(x, y), now, &mut cut);
-        let value = |rig: &Rig, at| rig.core.tree.slider(monitor_slider(at)).map(Slider::value);
+        let value = |rig: &Rig, at| slider_value(&rig.core, monitor_slider(at));
         assert_eq!((value(&rig, 0), value(&rig, 1)), (Some(100), Some(100)));
         // A read-back of an earlier write of the drag arrives for the second
         // monitor: neither row moves, both keep what the popup set.
@@ -3192,5 +3327,327 @@ mod tests {
             cut,
         );
         assert_eq!((value(&rig, 0), value(&rig, 1)), (Some(30), Some(100)));
+    }
+
+    /// The time every slider's glide has landed by.
+    const SETTLED: Duration = Duration::from_secs(1);
+
+    /// The fill's ink of the slider `key` in the card's view now.
+    fn fill_role(core: &LevelCore, key: Key) -> Option<Role> {
+        let view = core.view(Instant::now());
+        match &node_in(&view, slider_part(key, "fill"))?.kind {
+            celestina_ui::ViewKind::Draw { parts, .. } => parts.first().map(|p| p.ink.role),
+            _ => None,
+        }
+    }
+
+    /// A pointer motion to the middle of the slider of `control`, right of
+    /// any glyph.
+    fn hover_slider(rig: &mut Rig, control: Control, now: Instant) {
+        let track = rect_of(&rig.core, slider_key(control));
+        let (x, y) = (track.x + track.w * 0.6, track.y + track.h / 2.0);
+        rig.core.input(&motion(x, y), now, &mut cut);
+    }
+
+    #[test]
+    fn a_level_sheet_view_is_built_over_a_view_cx() {
+        let mut rig = rig(Kind::Brightness, brightness(Some(40)));
+        let key = slider_key(Control::Brightness);
+        assert_eq!(rect_of(&rig.core, key).h, control_tokens::SLIDER_HEIGHT);
+        // The view reads the tree's highlight through its `ViewCx`: under
+        // the pointer the capsule grows to its hover height.
+        let t0 = Instant::now();
+        hover_slider(&mut rig, Control::Brightness, t0);
+        rig.core.sync(&Theme::dark(), t0 + SETTLED, cut);
+        relayout(&mut rig);
+        assert_eq!(
+            rect_of(&rig.core, key).h,
+            control_tokens::SLIDER_HEIGHT_HOVER
+        );
+    }
+
+    #[test]
+    fn the_sheet_asks_for_frames_while_the_slider_grows_under_the_pointer() {
+        let mut rig = rig(Kind::Volume, audio(Some((30, false)), None));
+        let t0 = Instant::now();
+        assert!(!rig.core.is_animating(t0), "at rest");
+        hover_slider(&mut rig, Control::Output, t0);
+        assert!(rig.core.is_animating(t0), "the slider grows");
+        // Each frame on the way builds the view again, and so does the one
+        // it lands on; then nothing is due.
+        let half = Duration::from_millis(u64::from(Theme::dark().motion.fast) / 2);
+        assert!(rig.core.sync(&Theme::dark(), t0 + half, cut));
+        assert!(rig.core.is_animating(t0 + half));
+        assert!(!rig.core.is_animating(t0 + SETTLED));
+        assert!(rig.core.sync(&Theme::dark(), t0 + SETTLED, cut));
+        assert!(!rig.core.sync(&Theme::dark(), t0 + SETTLED, cut));
+        assert!(!rig.core.is_animating(t0 + SETTLED));
+    }
+
+    #[test]
+    fn the_output_slider_has_the_volume_glyph_and_the_input_slider_the_microphone() {
+        let theme = Theme::dark();
+        let rig = rig(Kind::Volume, audio(Some((30, false)), Some((40, false))));
+        let view = rig.core.view(Instant::now());
+        let glyph_of = |control: Control, glyph: SliderGlyph| {
+            let spec = SliderSpec {
+                level: 30,
+                max: LEVEL_MAX,
+                mark: None,
+                glyph: Some(glyph),
+                muted: Some(false),
+            };
+            let reference = with_cx(&theme, &rig.core.tree, |cx| {
+                controls::slider(slider_key(control), &spec, true, cx)
+            });
+            node_in(&reference, mute_key(control)).map(|n| n.kind.clone())
+        };
+        let shown = |control| node_in(&view, mute_key(control)).map(|n| n.kind.clone());
+        assert!(shown(Control::Output).is_some() && shown(Control::Input).is_some());
+        assert_eq!(
+            shown(Control::Output),
+            glyph_of(Control::Output, SliderGlyph::Volume)
+        );
+        assert_ne!(
+            shown(Control::Output),
+            glyph_of(Control::Output, SliderGlyph::Microphone)
+        );
+        assert_eq!(
+            shown(Control::Input),
+            glyph_of(Control::Input, SliderGlyph::Microphone)
+        );
+        assert_ne!(
+            shown(Control::Input),
+            glyph_of(Control::Input, SliderGlyph::Volume)
+        );
+        // Both glyphs are their slider's mute toggle.
+        for control in [Control::Output, Control::Input] {
+            let glyph = node_in(&view, mute_key(control)).map(|n| (n.interactive, n.focusable));
+            assert_eq!(glyph, Some((true, true)), "{control:?}");
+        }
+    }
+
+    #[test]
+    fn brightness_has_a_slider_with_no_glyph() {
+        let single = rig(Kind::Brightness, brightness(Some(60)));
+        let view = single.core.view(Instant::now());
+        assert!(node_in(&view, slider_key(Control::Brightness)).is_some());
+        assert!(node_in(&view, mute_key(Control::Brightness)).is_none());
+        // Listed monitors and "All" have none either.
+        let listed = rig_monitors(&three());
+        let view = listed.core.view(Instant::now());
+        for control in [
+            Control::AllMonitors,
+            Control::Monitor(0),
+            Control::Monitor(1),
+        ] {
+            assert!(node_in(&view, slider_key(control)).is_some(), "{control:?}");
+            assert!(node_in(&view, mute_key(control)).is_none(), "{control:?}");
+        }
+    }
+
+    #[test]
+    fn a_drag_past_either_end_pins_zero_or_max() {
+        let mut rig = rig_mute();
+        let track = rect_of(&rig.core, slider_key(Control::Output));
+        let y = track.y + track.h / 2.0;
+        let t0 = Instant::now();
+        rig.core
+            .input(&press(track.x + track.w / 2.0, y), t0, &mut cut);
+        rig.core
+            .input(&motion(track.x + track.w + 80.0, y), t0, &mut cut);
+        rig.core.flush(t0, true);
+        assert_eq!(
+            rig.sent.borrow().last(),
+            Some(&Request::Set(Control::Output, LEVEL_MAX))
+        );
+        assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(100));
+        // Past the left end, over the glyph and beyond: none.
+        rig.core.input(&motion(track.x - 80.0, y), t0, &mut cut);
+        rig.core.input(&release(track.x - 80.0, y), t0, &mut cut);
+        assert_eq!(
+            rig.sent.borrow().last(),
+            Some(&Request::Set(Control::Output, 0))
+        );
+        assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(0));
+        assert!(rig
+            .sent
+            .borrow()
+            .iter()
+            .all(|r| matches!(r, Request::Set(Control::Output, _))));
+        // A drag that starts on the glyph moves no level.
+        let mut rig = rig_mute();
+        let glyph = rect_of(&rig.core, mute_key(Control::Output));
+        let gy = glyph.y + glyph.h / 2.0;
+        rig.core
+            .input(&press(glyph.x + glyph.w / 2.0, gy), t0, &mut cut);
+        rig.core
+            .input(&motion(track.x + track.w + 80.0, gy), t0, &mut cut);
+        rig.core
+            .input(&release(track.x + track.w + 80.0, gy), t0, &mut cut);
+        assert!(rig.sent.borrow().is_empty(), "{:?}", rig.sent.borrow());
+        assert_eq!(rig.core.shown.audio.output.map(|l| l.percent), Some(30));
+    }
+
+    #[test]
+    fn arrow_keys_step_by_the_popups_step() {
+        const LEFT: u32 = 0xff51;
+        const UP: u32 = 0xff52;
+        const DOWN: u32 = 0xff54;
+        let mut rig = rig(Kind::Brightness, brightness(Some(50)));
+        let now = Instant::now();
+        rig.core.input(&key(TAB), now, &mut cut);
+        for (keysym, level) in [(RIGHT, 55), (UP, 60), (LEFT, 55), (DOWN, 50)] {
+            rig.core.input(&key(keysym), now, &mut cut);
+            rig.core.flush(now, true);
+            assert_eq!(
+                rig.sent.borrow().last(),
+                Some(&Request::Set(Control::Brightness, level)),
+                "{keysym:#x}"
+            );
+            assert_eq!(rig.core.shown.brightness, Some(level));
+        }
+        assert_eq!(STEP, 5, "the popup's step is the verbs' and the wheel's");
+        // At an end the step stops there.
+        let mut top = rig_with(
+            Kind::Brightness,
+            brightness(Some(98)),
+            AudioGraph::default(),
+        );
+        top.core.input(&key(TAB), now, &mut cut);
+        top.core.input(&key(RIGHT), now, &mut cut);
+        assert_eq!(*top.sent.borrow(), [Request::Set(Control::Brightness, 100)]);
+        top.core.input(&key(RIGHT), now, &mut cut);
+        top.core.flush(now, true);
+        assert_eq!(top.sent.borrow().len(), 1, "nothing past the end");
+        // A level above the range is never lowered by a raise.
+        let mut over = rig_with(
+            Kind::Brightness,
+            brightness(Some(120)),
+            AudioGraph::default(),
+        );
+        over.core.input(&key(TAB), now, &mut cut);
+        over.core.input(&key(RIGHT), now, &mut cut);
+        over.core.flush(now, true);
+        assert!(over.sent.borrow().is_empty(), "{:?}", over.sent.borrow());
+    }
+
+    #[test]
+    fn a_muted_slider_keeps_its_level_and_turns_grey() {
+        let muted = rig(Kind::Volume, audio(Some((30, true)), Some((40, true))));
+        let heard = rig(Kind::Volume, audio(Some((30, false)), Some((40, false))));
+        for (control, level) in [(Control::Output, 30), (Control::Input, 40)] {
+            let key = slider_key(control);
+            assert_eq!(slider_value(&muted.core, key), Some(level));
+            assert_eq!(slider_value(&heard.core, key), Some(level));
+            assert_eq!(fill_role(&muted.core, key), Some(Role::TextLo));
+            assert_eq!(fill_role(&heard.core, key), Some(Role::Accent));
+            assert_eq!(slider_enabled(&muted.core, key), Some(true));
+        }
+    }
+
+    #[test]
+    fn the_mute_row_and_the_stream_mute_button_are_gone() {
+        let theme = Theme::dark();
+        let mut rig = rig_with(
+            Kind::Volume,
+            audio(Some((30, false)), Some((80, false))),
+            full_graph(),
+        );
+        unfold_all(&mut rig);
+        let view = rig.core.view(Instant::now());
+        for gone in [
+            Key::named("level-mute-output"),
+            Key::named("level-mute-input"),
+            Key::named("level-mute-label"),
+            Key::named("level-mute-switch"),
+            Key::named("level-stream-mute-glyph"),
+            Key::indexed("level-stream-mute", 20),
+            Key::indexed("level-stream-mute-slot", 20),
+            Key::indexed("level-stream-mute-slot", 21),
+        ] {
+            assert!(node_in(&view, gone).is_none(), "{gone:?}");
+        }
+        // The heights hold no mute row: the subtitle, the slider, the
+        // outputs, the microphone's heading and slider, its sources, the
+        // applications.
+        let shape = rig.core.shape();
+        assert_eq!(
+            children_h(&theme, Kind::Volume, true, shape),
+            [
+                SUBTITLE_H,
+                SLIDER_H,
+                list_h(&theme, shape.outputs),
+                heading_h(&theme),
+                SLIDER_H,
+                list_h(&theme, shape.inputs),
+                list_h(&theme, shape.streams),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stream_slider_keeps_its_fill_at_least_the_glyph_wide() {
+        for percent in [0, 2] {
+            let mut graph = full_graph();
+            graph.streams[0].level = Some(AudioLevel {
+                percent,
+                muted: false,
+            });
+            let mut rig = rig_with(Kind::Volume, audio(Some((30, false)), None), graph);
+            toggle(&mut rig, Section::Apps);
+            let key = slider_key(Control::Stream(20));
+            let fill = rect_of(&rig.core, slider_part(key, "fill"));
+            let glyph = rect_of(&rig.core, mute_key(Control::Stream(20)));
+            assert_eq!(fill.w, control_tokens::SLIDER_FILL_MIN, "{percent} %");
+            assert!(fill.x <= glyph.x && glyph.x + glyph.w <= fill.x + fill.w);
+        }
+    }
+
+    #[test]
+    fn the_sheet_height_comes_from_the_slider_tokens_and_holds_under_the_pointer() {
+        let theme = Theme::dark();
+        let mut rig = rig_with(
+            Kind::Volume,
+            audio(Some((30, false)), Some((80, false))),
+            full_graph(),
+        );
+        unfold_all(&mut rig);
+        // Each slider's box is laid out at the token's hover height, from
+        // rest: the capsule grows inside it.
+        let boxes = [Control::Output, Control::Input, Control::Stream(20)]
+            .map(|control| slider_part(slider_key(control), "slider"));
+        for key in boxes {
+            assert_eq!(
+                rect_of(&rig.core, key).h,
+                control_tokens::SLIDER_HEIGHT_HOVER,
+                "{key:?}"
+            );
+        }
+        // The card's laid-out rows fill the size the sheet asks for.
+        let size = rig.core.size();
+        let apps = rect_of(&rig.core, Key::named("level-apps"));
+        assert_eq!(apps.y + apps.h + theme.spacing.md, size.1);
+        let first = rect_of(&rig.core, crate::sheet::subtitle::row_key());
+        let output = rect_of(&rig.core, boxes[0]);
+        assert_eq!(output.y, first.y + first.h + theme.spacing.sm);
+        // Under the pointer the capsule grows and nothing below it moves.
+        let below = [
+            section_key(Section::Output),
+            slider_key(Control::Input),
+            section_key(Section::Apps),
+        ];
+        let before: Vec<Rect> = below.iter().map(|k| rect_of(&rig.core, *k)).collect();
+        let t0 = Instant::now();
+        hover_slider(&mut rig, Control::Output, t0);
+        rig.core.sync(&theme, t0 + SETTLED, cut);
+        relayout(&mut rig);
+        assert_eq!(
+            rect_of(&rig.core, slider_key(Control::Output)).h,
+            control_tokens::SLIDER_HEIGHT_HOVER
+        );
+        let after: Vec<Rect> = below.iter().map(|k| rect_of(&rig.core, *k)).collect();
+        assert_eq!(before, after);
+        assert_eq!(rig.core.size(), size);
     }
 }
