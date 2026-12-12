@@ -1,0 +1,15 @@
+# CUP-4-V exact change inventory
+
+Base revision	69e800124fa9829e93f41e16effbe7f5e3195ad5
+Pathspec	cuprita/VALIDATION.md
+Pathspec	cuprita/docs/evidence/2026-12-12-cup-4-v.md
+Pathspec	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-4-V.numstat.tsv
+Pathspec	cuprita/docs/plans/active/2026-12-01-nm-shell.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+414	0	4895dd5aae448452da88ce838274bcd2758ff88b87176bf544d8cb5405b439b4	cuprita/VALIDATION.md
+35	0	632afb300725668e934ce30fce9bdd1b00b2883a35098c2c9428c796aa51778c	cuprita/docs/evidence/2026-12-12-cup-4-v.md
+15	0	self	cuprita/docs/inventories/2026-12-01-nm-shell/CUP-4-V.numstat.tsv
+4	0	8d2270e5eaff7daf6030b02505f34dbd88e1ae56563a12604d064c21bcbc79cd	cuprita/docs/plans/active/2026-12-01-nm-shell.md
