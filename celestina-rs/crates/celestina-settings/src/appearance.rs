@@ -134,6 +134,33 @@ pub fn load_stored() -> Appearance {
     located().map_or_else(Appearance::default, |path| read_file(&path))
 }
 
+/// [`load_stored`] that says when it cannot trust the file instead of reading
+/// the defaults: a read-modify-save starts from it, so a damaged file is not
+/// rewritten with the defaults in place of the values it may still hold. A
+/// missing file is the defaults.
+///
+/// # Errors
+///
+/// [`SettingsError::NoConfigHome`] without a configuration directory,
+/// [`SettingsError::Read`] or [`SettingsError::NotText`] when the file cannot
+/// be read as text, [`SettingsError::Malformed`] when it is text the reader
+/// does not accept.
+pub fn load_stored_strict() -> Result<Appearance, SettingsError> {
+    let path = located().ok_or(SettingsError::NoConfigHome)?;
+    let bytes = match atomic_file::read_bounded(&path, READ_LIMIT) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(Appearance::default()),
+        Err(source) => return Err(SettingsError::Read { path, source }),
+    };
+    let text =
+        String::from_utf8(bytes).map_err(|_| SettingsError::NotText { path: path.clone() })?;
+    parse(&text).map_err(|problem| SettingsError::Malformed {
+        path,
+        line: problem.line,
+        reason: problem.reason,
+    })
+}
+
 /// [`load`] for a path already located: the watcher's re-read.
 pub(crate) fn load_from(path: &Path) -> Appearance {
     with_override(read_file(path))

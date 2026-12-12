@@ -52,8 +52,15 @@ celestina-app = { path = "../../celestina/crates/celestina-app" }
 # D-Bus clients (`nm`, `bluez`, which pull zbus) come with the units that use
 # them: `nm` for Red (R4), `bluez` for Bluetooth (R3).
 cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl", "bluez", "nm"] }
-# The suite's appearance file: its one owner.
-# celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
+# The suite's appearance file and `shell.json`: their one owner, and the one
+# way to write either (`save`, `shell_file::update`).
+celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
+# The bounded decoding of a wallpaper folder's pictures into tiles
+# (`decode_cover_file`); `celestina-app` does not carry it.
+celestina-image = { path = "../../celestina/crates/celestina-image" }
+# niri's reply to `Outputs` is one JSON line (the Apariencia section reads the
+# output names from it); the suite's one JSON reader, as in `celestina-settings`.
+serde_json = "1"
 # The single-instance hand-off (`activation`).
 celestina-core = { path = "../../celestina-rs/crates/celestina-core", features = ["activation"] }
 # The painter's theme and semantic roles a view is described with.

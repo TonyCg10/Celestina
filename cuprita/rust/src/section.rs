@@ -2,7 +2,9 @@
 
 use std::time::Instant;
 
-use celestina_app::{MenuItem, Notice, SecretInput, UiEvent, View, ViewCx};
+use celestina_app::{
+    AppCx, FieldId, ImageCx, MenuItem, Notice, SecretInput, UiEvent, View, ViewCx,
+};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 
@@ -85,6 +87,7 @@ impl Section {
 #[derive(Debug)]
 pub enum SectionMessage {
     Audio(crate::audio::Msg),
+    Appearance(crate::appearance::Msg),
     Bluetooth(crate::bluetooth::Msg),
     Network(crate::network::Msg),
 }
@@ -94,6 +97,7 @@ impl SectionMessage {
     pub fn section(&self) -> Section {
         match self {
             SectionMessage::Audio(_) => Section::Audio,
+            SectionMessage::Appearance(_) => Section::Appearance,
             SectionMessage::Bluetooth(_) => Section::Bluetooth,
             SectionMessage::Network(_) => Section::Network,
         }
@@ -109,6 +113,30 @@ pub enum Reaction {
     Yes,
     /// It was; open a menu on the anchor.
     Menu(Key, Vec<MenuItem>),
+    /// It was, and the window says something in a notice.
+    Notice(Notice),
+}
+
+/// The window's text fields, as far as a page reads and fills them: the text
+/// lives in the toolkit's tree, which only the window's handlers can reach.
+pub trait Fields {
+    /// The text of the field `id`, as typed so far; `None` while no frame
+    /// has shown the field.
+    fn text(&self, id: FieldId) -> Option<String>;
+
+    /// Replaces the text of the field `id`; false while no frame has shown
+    /// it.
+    fn set_text(&mut self, id: FieldId, text: &str) -> bool;
+}
+
+impl Fields for AppCx<'_> {
+    fn text(&self, id: FieldId) -> Option<String> {
+        self.field_text(id).map(str::to_owned)
+    }
+
+    fn set_text(&mut self, id: FieldId, text: &str) -> bool {
+        self.set_field_text(id, text)
+    }
 }
 
 /// A page of the window. The section of each later unit implements this;
@@ -184,6 +212,18 @@ pub trait SectionView {
     fn tick(&mut self, _now: Instant) -> bool {
         false
     }
+
+    /// The window's handlers ran: the page reads what its fields hold and
+    /// may fill one. True when the page changed and needs a frame. Nothing by
+    /// default.
+    fn fields(&mut self, _fields: &mut dyn Fields) -> bool {
+        false
+    }
+
+    /// The start of a frame, with the window's painter at hand: upload the
+    /// pictures decoded since the last one and free those no longer shown.
+    /// Nothing by default.
+    fn images(&mut self, _cx: &mut ImageCx<'_>) {}
 
     /// The status line the top bar shows after the title (what the section is
     /// doing, or an error); nothing by default.

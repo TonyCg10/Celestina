@@ -27,7 +27,8 @@ pub mod shell_file;
 mod watch;
 
 pub use appearance::{
-    env_forces_reduced_motion, load, load_stored, path, save, Appearance, TextScale,
+    env_forces_reduced_motion, load, load_stored, load_stored_strict, path, save, Appearance,
+    TextScale,
 };
 pub use watch::{follow, watch, Follower, WatchHandle};
 
@@ -52,6 +53,13 @@ pub enum SettingsError {
     },
     /// The existing file is not UTF-8, so its other lines cannot be kept.
     NotText { path: PathBuf },
+    /// The file is UTF-8 but not an appearance file the reader accepts
+    /// (`line` is 1-based): a caller that would rewrite it must not.
+    Malformed {
+        path: PathBuf,
+        line: usize,
+        reason: &'static str,
+    },
     /// The file or its directory could not be written.
     Write { path: PathBuf, source: io::Error },
     /// The directory could not be watched.
@@ -71,6 +79,9 @@ impl fmt::Display for SettingsError {
                 .write_str("no state directory: neither XDG_STATE_HOME nor HOME is absolute"),
             Self::Read { path, .. } => write!(formatter, "cannot read {}", path.display()),
             Self::NotText { path } => write!(formatter, "{} is not UTF-8", path.display()),
+            Self::Malformed { path, line, reason } => {
+                write!(formatter, "{} line {line}: {reason}", path.display())
+            }
             Self::Write { path, .. } => write!(formatter, "cannot write {}", path.display()),
             Self::Watch { path, .. } => write!(formatter, "cannot watch {}", path.display()),
         }
@@ -80,7 +91,10 @@ impl fmt::Display for SettingsError {
 impl Error for SettingsError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::NoConfigHome | Self::NoStateHome | Self::NotText { .. } => None,
+            Self::NoConfigHome
+            | Self::NoStateHome
+            | Self::NotText { .. }
+            | Self::Malformed { .. } => None,
             Self::Read { source, .. } => Some(source),
             Self::Write { source, .. } => Some(source),
             Self::Watch { source, .. } => Some(source),

@@ -9,6 +9,7 @@
 
 pub mod activation;
 pub mod app;
+pub mod appearance;
 pub mod args;
 pub mod audio;
 pub mod bluetooth;

@@ -1,0 +1,87 @@
+# CUP-4-R5 exact change inventory
+
+Base revision	aa7713ccbc1e34f0476f83762fae5d483d0f0941
+Pathspec	celestina-rs/crates/celestina-settings/src/appearance.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/appearance.rs
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	cuprita/rust/Cargo.toml
+Pathspec	cuprita/rust/fixtures/wallpapers-empty/.gitkeep
+Pathspec	cuprita/rust/fixtures/wallpapers/broken.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-01.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-02.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-03.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-04.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-05.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-06.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-07.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-08.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-09.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-10.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-11.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-12.png
+Pathspec	cuprita/rust/src/app.rs
+Pathspec	cuprita/rust/src/appearance/mod.rs
+Pathspec	cuprita/rust/src/appearance/outputs.rs
+Pathspec	cuprita/rust/src/appearance/tests.rs
+Pathspec	cuprita/rust/src/appearance/view.rs
+Pathspec	cuprita/rust/src/appearance/wallpaper.rs
+Pathspec	cuprita/rust/src/appearance/worker.rs
+Pathspec	cuprita/rust/src/copy.rs
+Pathspec	cuprita/rust/src/fake.rs
+Pathspec	cuprita/rust/src/lib.rs
+Pathspec	cuprita/rust/src/section.rs
+Pathspec	docs/evidence/2026-12-12-cup-4-r5.md
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/appearance-x1-beside-preview.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/empty-folder-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/empty-folder-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/loading-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/loading-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/ready-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r5/ready-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+27	0	2a2ff2ea9512c3de18ed90d1ca4e220925b04351bb707f5f2ee690de02b74369	celestina-rs/crates/celestina-settings/src/appearance.rs
+16	2	f43ddfd9b5e8a25a44568a0fb31ee8b578c18acbd95a10a10666ddf1bc18c700	celestina-rs/crates/celestina-settings/src/lib.rs
+37	1	c294c03152d0bbb8287777166684ee3b67bc5b26bda944c68134ff71d1663e8a	celestina-rs/crates/celestina-settings/tests/appearance.rs
+102	19	0bc7714515f83cbf7c62afb70c6b6fa26cdee51896706dbac76a66acec02aba4	cuprita/rust/Cargo.lock
+9	2	d30c6efa7948ab9cdca1cbf88c81488ef3017eff942a25b5397ce5c258b8d5fa	cuprita/rust/Cargo.toml
+0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	cuprita/rust/fixtures/wallpapers-empty/.gitkeep
+1	0	3226934c0da33466fa8bcbc1c0af522c86481d0641956bd3b29d3763b670e3da	cuprita/rust/fixtures/wallpapers/broken.png
+-	-	1f48d49f13deaead6a900112346e7854fd938a5093f8523ffc77ffb36cf2fc98	cuprita/rust/fixtures/wallpapers/picture-01.png
+-	-	be0b1f3ab2ec8706661631a31d27395dd85b9f95d29818a31f5a75f101b892f6	cuprita/rust/fixtures/wallpapers/picture-02.png
+-	-	08e79d5e488e68aaebb26c7f9d7aa41776d3ca64408245bc0d3982e3346d49c3	cuprita/rust/fixtures/wallpapers/picture-03.png
+-	-	8a0bca54dfa35903b14bf8f82d2290f08410d1a0511bfb98e111aafd3df63013	cuprita/rust/fixtures/wallpapers/picture-04.png
+-	-	99aa2d8602bcad40ece759daeb46d433b5a94c325d9b3f644044a7fde2fb7266	cuprita/rust/fixtures/wallpapers/picture-05.png
+-	-	c039be4d8b23c9f75bc3991f99e5978737a97f010922d530a330cb5dd2d0cb31	cuprita/rust/fixtures/wallpapers/picture-06.png
+-	-	15c452cb086572caa0de34b78ec8f119d9572a397dcab0a3b300eb2eeef5d7dd	cuprita/rust/fixtures/wallpapers/picture-07.png
+-	-	b1f86ce63498e5b45d3853736a09c9d5c359aa8ad2a8821ba693014a535e8142	cuprita/rust/fixtures/wallpapers/picture-08.png
+-	-	a1517b6d1229af0fb6b05d6898f10ec0bf60a32a43dbf0d7a9403c7dff2b5b0e	cuprita/rust/fixtures/wallpapers/picture-09.png
+-	-	9991cd4019a3114eef6f6dacafc2039e16ca5d67f07d20a84d4f358733836361	cuprita/rust/fixtures/wallpapers/picture-10.png
+-	-	39d5dee0f9ccc18792eeba3fb82a38ea536ad62f2478532b29612514002cd1da	cuprita/rust/fixtures/wallpapers/picture-11.png
+-	-	d108ad66d817bb6bfe2181885824624b48f9a099591b99a3bd34f37f73ae5d8e	cuprita/rust/fixtures/wallpapers/picture-12.png
+33	7	bb40712feb7bc8ba1da0c28190417b4745a14c307f179ad8b1cd2eba27125a04	cuprita/rust/src/app.rs
+778	0	947af2666115c75e4d588b245aed764841da79323055f28d413e09eeff484b3c	cuprita/rust/src/appearance/mod.rs
+125	0	6b7f29f9b26094cc052e523368fa606de245f2954b123c452b10d1f673b0b564	cuprita/rust/src/appearance/outputs.rs
+1850	0	ad5a4c5066bac7cc1bc07c1d449bb5c33f76d2edc8eef34c58b9a429f851d255	cuprita/rust/src/appearance/tests.rs
+659	0	36b55f4be7018f953a21e8324312bbfa614a7336020b1887e30fdd7a7ca298ec	cuprita/rust/src/appearance/view.rs
+599	0	8fbd959132010cb0a91227cdd63861cee74962af3a0b1dae32ba9dfc3cd30cb1	cuprita/rust/src/appearance/wallpaper.rs
+428	0	7855440b8eee6e80086702b500d42250a3ecd52d1018ba943278bff1e759e4b6	cuprita/rust/src/appearance/worker.rs
+71	1	09c042dd2e5237c6739310e7011e1c34a1d989f5f6239be0499ebc768f2572b6	cuprita/rust/src/copy.rs
+14	0	e6644cd7611e545152482e405301bdb3711a1393cbfbd5d627ac786e8aaa5524	cuprita/rust/src/fake.rs
+1	0	9f1910b033c663093961e177e723f177d85cb754fbccc6552120bf0959740e3f	cuprita/rust/src/lib.rs
+41	1	94ec17e624477648a9e83f9dda8d32e6800da2f4d2967580bbdaca855987375e	cuprita/rust/src/section.rs
+88	0	ef022ebd41f9803658b233cb84daf2f570fcf790eff0d4c138aefe54c77522ea	docs/evidence/2026-12-12-cup-4-r5.md
+-	-	6af72a5e3e46d8c25be6ebf7ff56d15dfc858321197ef15be4e92c6502d324f9	docs/evidence/2026-12-12-cup-4-r5/appearance-x1-beside-preview.png
+-	-	a873820ccd02f7986dcd56eb5c4d3aa3b133ec9abd90ae152a4cf665aed70a97	docs/evidence/2026-12-12-cup-4-r5/empty-folder-x1.5.png
+-	-	b5274e49ffb771dccb3117c2bf8776ffa1f7cdde4f2a82ce1eb18363bfb9e0b7	docs/evidence/2026-12-12-cup-4-r5/empty-folder-x1.png
+-	-	0259e0da326f7511c973e8bbab8175f5998119a18bbfc3b799b4db9c16950b6c	docs/evidence/2026-12-12-cup-4-r5/loading-x1.5.png
+-	-	d93d84d011f35f892f2cdeaf5dc00bbb75a63d656ddd7d819f3eb5c7e5eaebfb	docs/evidence/2026-12-12-cup-4-r5/loading-x1.png
+-	-	3631af96c440c717a47b999cc4fb5a2484d0ec23b7a03219195579aa917e171e	docs/evidence/2026-12-12-cup-4-r5/ready-x1.5.png
+-	-	319bd8aee66539a93919715142ae242abc25aa3bca10314e9cb1a8cd2d9087f0	docs/evidence/2026-12-12-cup-4-r5/ready-x1.png
+87	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R5.numstat.tsv
+1	0	3ba6465c84ff8656fabc2b511c917817befea49f039275239aaec60f16f03107	docs/plans/active/2026-11-25-cel-tracks-docs.md

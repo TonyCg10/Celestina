@@ -2,18 +2,18 @@
 //! the selected section.
 
 use celestina_app::{
-    scroll_area, App, AppCx, Key, Notice, ScrollState, SecretInput, Shortcut, TickCx, UiEvent,
-    View, ViewCx,
+    scroll_area, App, AppCx, ImageCx, Key, Notice, ScrollState, SecretInput, Shortcut, TickCx,
+    UiEvent, View, ViewCx,
 };
 use celestina_paint::Theme;
 use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 
 use crate::{
-    audio, bluetooth, column,
+    appearance, audio, bluetooth, column,
     fake::Mode,
     nav, network,
-    section::{Placeholder, Reaction, Section, SectionMessage, SectionView},
+    section::{Fields, Reaction, Section, SectionMessage, SectionView},
     topbar,
     worker::Workers,
 };
@@ -106,8 +106,7 @@ impl Cuprita {
         Cuprita::with_mode(Mode::from_env())
     }
 
-    /// A window on the first section over the backends of `mode`. The
-    /// sections of units not landed yet are placeholders.
+    /// A window on the first section over the backends of `mode`.
     pub fn with_mode(mode: Mode) -> Cuprita {
         Cuprita::with_workers(mode, Workers::new())
     }
@@ -124,7 +123,9 @@ impl Cuprita {
             Section::Bluetooth => {
                 Box::new(bluetooth::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
-            other => Box::new(Placeholder { section: other }) as Box<dyn SectionView>,
+            Section::Appearance => {
+                Box::new(appearance::Page::new(mode, workers.clone())) as Box<dyn SectionView>
+            }
         });
         Cuprita {
             section: Section::Network,
@@ -265,6 +266,14 @@ impl Cuprita {
         self.pages[self.section.index()].focused(key);
     }
 
+    /// The window's handlers ran: every page reads what its fields hold and
+    /// may fill one; true when a page changed.
+    pub fn on_fields(&mut self, fields: &mut dyn Fields) -> bool {
+        self.pages
+            .iter_mut()
+            .fold(false, |changed, page| page.fields(fields) | changed)
+    }
+
     /// A worker's message reached the window; a notice to show, if any.
     pub fn on_section_message(&mut self, msg: SectionMessage) -> Option<Notice> {
         let index = msg.section().index();
@@ -326,6 +335,14 @@ impl App for Cuprita {
                 cx.open_menu(anchor, items);
                 cx.redraw();
             }
+            Reaction::Notice(notice) => {
+                cx.show_notice(notice);
+                cx.redraw();
+            }
+        }
+        // A key may have edited a field.
+        if self.on_fields(cx) {
+            cx.redraw();
         }
     }
 
@@ -336,6 +353,7 @@ impl App for Cuprita {
                 if let Some(notice) = self.on_section_message(msg) {
                     cx.show_notice(notice);
                 }
+                self.on_fields(cx);
                 cx.redraw();
             }
         }
@@ -352,6 +370,7 @@ impl App for Cuprita {
         if self.on_shortcut(id) {
             cx.redraw();
         }
+        self.on_fields(cx);
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
@@ -374,7 +393,14 @@ impl App for Cuprita {
 
     fn menu_picked(&mut self, anchor: Key, index: usize, cx: &mut AppCx<'_>) {
         self.on_menu_picked(anchor, index);
+        self.on_fields(cx);
         cx.redraw();
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        for page in &mut self.pages {
+            page.images(cx);
+        }
     }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {

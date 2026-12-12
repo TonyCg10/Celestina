@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use celestina_settings::{load, load_stored, path, save, Appearance, TextScale};
+use celestina_settings::{
+    load, load_stored, load_stored_strict, path, save, Appearance, SettingsError, TextScale,
+};
 
 static ENVIRONMENT: Mutex<()> = Mutex::new(());
 
@@ -202,4 +204,38 @@ fn the_wallpaper_tint_defaults_on_and_round_trips_off() {
         "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\n"
     );
     assert!(!load_stored().wallpaper_tint);
+}
+
+#[test]
+fn the_strict_load_reads_a_good_or_missing_file_and_names_a_damaged_one() {
+    let home = Home::new("strict");
+    // Missing: the defaults.
+    assert_eq!(load_stored_strict().ok(), Some(Appearance::default()));
+    home.write("reduced_motion = true\ntext_scale = \"large\"\n");
+    assert_eq!(
+        load_stored_strict().ok(),
+        Some(Appearance {
+            reduced_motion: true,
+            text_scale: TextScale::Large,
+            wallpaper_tint: true,
+        })
+    );
+    // Damaged: an error that says where, where `load_stored` says nothing.
+    home.write("reduced_motion = true\ntext_scale = = \"large\n");
+    assert!(matches!(
+        load_stored_strict(),
+        Err(SettingsError::Malformed { line: 2, .. })
+    ));
+    assert_eq!(load_stored(), Appearance::default());
+    home.write("reduced_motion = true\nreduced_motion = false\n");
+    assert!(matches!(
+        load_stored_strict(),
+        Err(SettingsError::Malformed { .. })
+    ));
+    std::fs::create_dir_all(home.root.join("celestina")).expect("dir");
+    std::fs::write(home.file(), b"\xff\xfe").expect("bytes");
+    assert!(matches!(
+        load_stored_strict(),
+        Err(SettingsError::NotText { .. })
+    ));
 }

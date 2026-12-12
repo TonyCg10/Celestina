@@ -8,7 +8,10 @@ use cuprita_core::{
     model::{NetworkState, Security},
 };
 
-use crate::section::Section;
+use crate::{
+    appearance::{wallpaper::FolderError, Failure},
+    section::Section,
+};
 
 /// The application's name, in the window's title and the top bar.
 pub const APP_NAME: &str = "Cuprita";
@@ -186,4 +189,71 @@ pub const PASSWORD_HINT: &str = "Entre 8 y 63 bytes (la ñ y las tildes cuentan 
 /// The dialog's title.
 pub fn password_title(name: &str) -> String {
     format!("Contraseña de «{name}»")
+}
+
+// The Apariencia section (R5).
+
+pub const WALLPAPER: &str = "Fondo de pantalla";
+pub const COLOR: &str = "Color";
+pub const TEXT_AND_MOTION: &str = "Texto y movimiento";
+pub const APPEARANCE: &str = "Apariencia";
+pub const READING_APPEARANCE: &str = "Leyendo la apariencia…";
+pub const FIT: &str = "Ajuste";
+/// The four ways a picture is laid onto an output, in the order of
+/// `shell_file::Mode`: fill, fit, stretch, center.
+pub const FIT_OPTIONS: [&str; 4] = ["Rellenar", "Ajustar", "Estirar", "Centrar"];
+pub const FOLDER: &str = "Carpeta";
+pub const FOLDER_PLACEHOLDER: &str = "/ruta/de/tu/carpeta";
+pub const TINT_TITLE: &str = "Color del fondo en la interfaz";
+pub const TINT_DETAIL: &str = "Tiñe botones y filas al pasar el cursor";
+pub const TEXT_SIZE: &str = "Tamaño del texto";
+/// The four text sizes, in the order of `TextScale`.
+pub const TEXT_SIZE_OPTIONS: [&str; 4] = ["Compacto", "Normal", "Grande", "Muy grande"];
+pub const REDUCE_MOTION: &str = "Reducir el movimiento";
+pub const MOTION_FORCED: &str = "Forzado por el entorno";
+pub const EMPTY_FOLDER: &str = "La carpeta no tiene imágenes";
+pub const NO_FOLDER: &str = "Escribe la ruta de una carpeta con imágenes";
+pub const FOLDER_UNREADABLE: &str = "No se puede leer la carpeta";
+pub const NO_OUTPUTS: &str = "No se detectan las pantallas";
+/// The top bar's words after the title when the section cannot work.
+pub const APPEARANCE_UNAVAILABLE_STATUS: &str = "No disponible";
+
+/// The line under the grid when the folder holds more pictures than it offers.
+pub fn first_pictures(shown: usize) -> String {
+    format!("Se muestran las primeras {shown} imágenes")
+}
+
+/// What is wrong with a typed folder path.
+pub fn folder_error(error: FolderError) -> &'static str {
+    match error {
+        FolderError::Empty => "Escribe la ruta de la carpeta",
+        FolderError::NotAbsolute => "La ruta debe empezar por /",
+        FolderError::TooLong => "La ruta es demasiado larga",
+        FolderError::BadCharacter => "La ruta tiene caracteres no válidos",
+    }
+}
+
+/// What a failure of the section says in a notice, in the card that cannot
+/// work and in the title of the page's error state.
+pub fn appearance_failure(failure: &Failure) -> &'static str {
+    match failure {
+        Failure::AppearanceWrite => "No se pudo guardar la apariencia",
+        Failure::AppearanceUnreadable => "El archivo de apariencia está dañado, así que no se toca",
+        Failure::ShellUnreadable => {
+            "La configuración del shell no se puede leer, así que no se toca"
+        }
+        Failure::ShellBusy => "El shell está guardando su configuración; inténtalo otra vez",
+        Failure::ShellTooLarge => "La configuración del shell sería demasiado grande",
+        Failure::ShellWrite => "No se pudo guardar la configuración del shell",
+        Failure::FolderUnreadable => FOLDER_UNREADABLE,
+        Failure::PictureUnreadable => "No se puede leer la imagen",
+        Failure::OutputsUnavailable => NO_OUTPUTS,
+        Failure::Busy => "Cuprita está ocupada; inténtalo de nuevo",
+        Failure::Worker => "Cuprita no pudo seguir con esta tarea",
+    }
+}
+
+/// The title and the detail the page's error state shows.
+pub fn appearance_page_failure(failure: &Failure) -> (&'static str, &'static str) {
+    ("No se pudo leer la apariencia", appearance_failure(failure))
 }
