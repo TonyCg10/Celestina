@@ -110,6 +110,7 @@ See [docs/standards/rust-cpp-qt-qml.md](docs/standards/rust-cpp-qt-qml.md).
 | Concrete CXX-Qt gap | application `cpp/` |
 | Inter-process contract | stable, backward-compatible API |
 | Wayland, painting and UI tree for the shell and Rust applications | `celestina/crates/celestina-wayland`, `celestina-paint`, `celestina-ui` |
+| Bounded decoding and scaling of untrusted image files (png, jpeg, webp) for the shell and Rust applications | `celestina/crates/celestina-image` (no painting, no application state) |
 | Window host and shared controls of Rust applications | `celestina/crates/celestina-app` (the shell uses only `controls` and `ControlSurface`, ADR 0016) |
 | A Rust application's state and views | application `src/` |
 

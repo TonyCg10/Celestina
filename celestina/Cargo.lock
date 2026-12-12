@@ -318,6 +318,7 @@ dependencies = [
  "celestina-app",
  "celestina-core",
  "celestina-fake-system",
+ "celestina-image",
  "celestina-lock-proto",
  "celestina-paint",
  "celestina-settings",
@@ -398,6 +399,15 @@ dependencies = [
  "tracing-subscriber",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "celestina-image"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "rustix",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

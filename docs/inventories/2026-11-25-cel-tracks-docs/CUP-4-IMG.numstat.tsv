@@ -1,0 +1,65 @@
+# CUP-4-IMG exact change inventory
+
+Base revision	f8fd15c3e5f71c43b7836d3bc2f88feec1f53f3e
+Pathspec	AGENTS.md
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/thumbnail.rs
+Pathspec	celestina/crates/celestina-app/src/controls/thumbnail/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-image/Cargo.toml
+Pathspec	celestina/crates/celestina-image/src/lib.rs
+Pathspec	celestina/crates/celestina-image/tests/files.rs
+Pathspec	celestina/scripts/smoke/clipboard.sh
+Pathspec	celestina/scripts/smoke/media.sh
+Pathspec	celestina/scripts/smoke/wallpaper.sh
+Pathspec	celestina/src/wallpaper/decode.rs
+Pathspec	docs/evidence/2026-12-12-cup-4-img.md
+Pathspec	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-focus-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-focus-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/preview-grid.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/thumbnail-x1-beside-preview.png
+Pathspec	docs/evidence/2026-12-12-cup-4-img/thumbnail-x1.5-beside-preview.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-IMG.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/architecture.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	d1a4f9f7420d9f863a1ea56df997cf62ca962363e65049338695674dfee29cfd	AGENTS.md
+3	1	b4878c1e7cec9ce440db808c96086b421e41b21ceaba24b86a1a570a80cab46d	celestina/AGENTS.md
+10	0	2e362bb407cc1358175be2ba8b64e0881dc959ecc19239dfea42632a047c076c	celestina/Cargo.lock
+23	12	978779aea98aa6dcc67442e09f70b2717c12cd989d34ebf7bf6d586eafff4ded	celestina/Cargo.toml
+109	4	5f38b6f505df89c07cc327f5574d559559523a8eb1d12a9bfda491958122a162	celestina/crates/celestina-app/examples/gallery.rs
+49	1	a5f76ee33021c18f6c95fa13f2aa98c57ce34220cf51e52e3d079743701c7285	celestina/crates/celestina-app/src/app.rs
+2	0	817d4fe580b9eb885c3794da5d30b856e26dcc95857f95451e31045bbd1fda10	celestina/crates/celestina-app/src/controls/mod.rs
+204	0	d60f74787bc44d6d66d96e1f2602f070980ad1586401209b278f46df9a5a3ed9	celestina/crates/celestina-app/src/controls/thumbnail.rs
+241	0	348cdfcc5b9d843b500f3f2089e0892ce643c94bd5b380a51605ac3f2df28d8a	celestina/crates/celestina-app/src/controls/thumbnail/tests.rs
+4	1	9fbbea3da7ccfba806203baf65bab07fcc06126ce8dee1565640be492544de7b	celestina/crates/celestina-app/src/host.rs
+1	1	ee42848177db3b7045d7fa470d3bd01b6c24703abc7aff9c7981f459d64851bf	celestina/crates/celestina-app/src/lib.rs
+21	0	471e2980291457dacff2886bfccfaf1442c5dc045a28ddaa449769997201f946	celestina/crates/celestina-image/Cargo.toml
+1824	0	7ff34ee95e1077cc2ff9f620ad80f6c2940e26a2eb9c4d91248a7724e7df1c98	celestina/crates/celestina-image/src/lib.rs
+285	0	7536b311115b44e03c7636df24c90f87292bfcb2274243281f2573c7c5167993	celestina/crates/celestina-image/tests/files.rs
+1	1	d87b39cad8522e0adca657a54c14cf457dbaf863690d7c85a6bf700e90b8923d	celestina/scripts/smoke/clipboard.sh
+1	1	fc71ed40fed188cec39338da24198e3aaf4720b7b1260f48e1848c8fdf570325	celestina/scripts/smoke/media.sh
+1	1	08808c5c70f8d74aee652e0d113637293b2946e33997f3f4462a0c76278f5b9a	celestina/scripts/smoke/wallpaper.sh
+23	1573	39c42155f4882f969da1aca8938a62ce51eb1e514c514d726c705ccabb3aa7c2	celestina/src/wallpaper/decode.rs
+67	0	1efba9ddde904762b6659a90ae612c168281bf89ab49e77fcb6598615c6c0d2c	docs/evidence/2026-12-12-cup-4-img.md
+-	-	a5b5b5393ae97e55e734a4d400764289b061004db63ff022b5e7fec3d2a6745c	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-focus-x1.5.png
+-	-	e1a579b5777a1bd02b73cb6648e9d792a7369da7818658e1493a8b13e1ac1bdf	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-focus-x1.png
+-	-	27071f3f9416fdb70c49345206cccf8759399f38da60829472665a005c3522ed	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-x1.5.png
+-	-	d9c553e736ed0b6f88362898a3c51fa044eb564e0fa9c1d2b653634560f95604	docs/evidence/2026-12-12-cup-4-img/gallery-thumbnail-x1.png
+-	-	0ccad105b572dff56625c3f6dc95665bcf2e50f5481115dd1eeebed0799737b9	docs/evidence/2026-12-12-cup-4-img/preview-grid.png
+-	-	c231142d3f79f7030197a65aaf7946d81890b8f0bcbd8b23161d1308a6a2aa92	docs/evidence/2026-12-12-cup-4-img/thumbnail-x1-beside-preview.png
+-	-	bb55bf133938e183afc975959f7b91611a3cea99f416d7e74b83180579790e8e	docs/evidence/2026-12-12-cup-4-img/thumbnail-x1.5-beside-preview.png
+65	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-IMG.numstat.tsv
+1	0	95b78fdf39adfa1e186b286b2d69fe27dc1c2efb9ff31615c9979517d81466e8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	0	dac290bf3868770de849d5ceea6380212b6df349479262d4af628e6a01fd0691	docs/standards/architecture.md

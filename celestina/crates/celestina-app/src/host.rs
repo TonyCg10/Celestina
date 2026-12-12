@@ -51,7 +51,7 @@ use celestina_wayland::{
 };
 
 use crate::app::{
-    shows, App, AppCx, Asks, Effects, HostMessage, Shortcut, TickCx, ViewCx, WindowOptions,
+    shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, Shortcut, TickCx, ViewCx, WindowOptions,
 };
 use crate::appearance::Reading;
 use crate::error::AppError;
@@ -1285,6 +1285,9 @@ impl<A: App> Shell for Host<A> {
             return;
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
+        // The pictures the app decoded go up first, so this frame's view
+        // can show them.
+        self.app.images(&mut ImageCx::new(painter));
         // The tick runs before the view: the tree still holds the last
         // layout.
         let again = self.prepare(size, dpr, now, &mut cx.ctl, |tree| {

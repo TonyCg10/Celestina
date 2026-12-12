@@ -1,0 +1,21 @@
+[package]
+name = "celestina-image"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Bounded decoding and scaling of untrusted image files (PNG, JPEG, WebP): the one decoder of the shell's wallpaper and of the Rust applications' thumbnails"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Decoding of hostile input; the version and features are the workspace's one
+# pin (see the root manifest).
+image.workspace = true
+# The file is opened with `O_NONBLOCK` so a FIFO named like an image cannot
+# block the worker before `fstat` rejects it; std has no flag constant and the
+# workspace forbids the unsafe a raw libc call needs.
+rustix = { workspace = true, features = ["fs"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"

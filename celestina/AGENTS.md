@@ -17,7 +17,9 @@ the shell's constraints; it cannot relax the root or grant authority.
 
 - The crate layout is the design's §6.1: `crates/celestina-wayland`,
   `crates/celestina-paint` and `crates/celestina-ui` are the toolkit and know
-  nothing about the Island or notifications; `src/` is the product; the pure
+  nothing about the Island or notifications; `crates/celestina-image` is the
+  bounded decoder of untrusted image files both the shell and the Rust
+  applications use (it knows nothing about painting); `src/` is the product; the pure
   domain is `celestina-rs/crates/celestina-shell`, which knows nothing about
   Wayland, GL or D-Bus. Dependencies point from the product down, never back.
 - `unsafe` lives only in `crates/celestina-wayland/src/egl.rs` and, since the

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use celestina_paint::{default_font_dirs, Rect, TextSystem, Theme};
+use celestina_paint::{default_font_dirs, Painter, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
     Config, CursorShape, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
@@ -18,6 +18,7 @@ use taffy::Display;
 
 use crate::{
     appearance::{self, Reading},
+    controls::ImageHandle,
     error::AppError,
     host::Host,
     menu::MenuItem,
@@ -45,6 +46,11 @@ pub trait App: 'static {
     /// Before each frame's view is built: advance what moves with time.
     /// The default does nothing.
     fn tick(&mut self, _cx: &mut TickCx<'_>) {}
+    /// Before each frame, with the window's painter at hand: upload the
+    /// pictures the app decoded since the last frame and release the ones it
+    /// no longer shows ([`ImageCx`]). The view of the same frame can show
+    /// what was uploaded. The default does nothing.
+    fn images(&mut self, _cx: &mut ImageCx<'_>) {}
     /// The password field the node keyed `key` shows, if it shows one (see
     /// [`crate::secret_field`]). While that node has the focus every key
     /// goes to the field: Enter on a non-empty secret reaches
@@ -77,6 +83,48 @@ pub trait App: 'static {
     /// Escape was pressed with a modal open; the app usually stops showing
     /// it. The default does nothing.
     fn modal_dismissed(&mut self, _cx: &mut AppCx<'_>) {}
+}
+
+/// What an app may do with the window's painter at the start of a frame
+/// ([`App::images`]): put a decoded picture where a [`thumbnail`] can show
+/// it. The painter holds the picture until the app releases it: nothing frees
+/// it on its own, so an app that drops a handle without calling
+/// [`ImageCx::release`] leaks the texture until its window is gone. A window
+/// makes its painter once and keeps it, so a handle stays valid for the whole
+/// life of the window.
+///
+/// [`thumbnail`]: crate::controls::thumbnail
+pub struct ImageCx<'a> {
+    painter: &'a mut Painter,
+}
+
+impl<'a> ImageCx<'a> {
+    pub(crate) fn new(painter: &'a mut Painter) -> ImageCx<'a> {
+        ImageCx { painter }
+    }
+
+    /// Uploads a straight (not premultiplied) RGBA8 picture of `size`
+    /// (width, height) pixels, each side up to 2048 (the bound
+    /// `celestina_image` gives a decoded tile, so a decoded picture always
+    /// fits). `None`, and a line in the log, when it cannot be uploaded: the
+    /// app shows that tile as unreadable (`ThumbState::Failed`), not as
+    /// still loading.
+    pub fn upload(&mut self, rgba: &[u8], size: (u32, u32)) -> Option<ImageHandle> {
+        match self.painter.upload_rgba(rgba, size.0, size.1) {
+            Ok(id) => Some(ImageHandle { id, size }),
+            Err(error) => {
+                tracing::warn!(%error, "cannot upload a picture");
+                None
+            }
+        }
+    }
+
+    /// Frees an uploaded picture; a tile that still shows it draws nothing.
+    /// Releasing the same handle twice is harmless: the second call finds
+    /// nothing to free.
+    pub fn release(&mut self, image: ImageHandle) {
+        self.painter.release_pixmap(image.id);
+    }
 }
 
 /// What a tick sees: the frame's time, reduced motion and the last layout

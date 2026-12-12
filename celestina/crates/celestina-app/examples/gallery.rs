@@ -46,10 +46,12 @@ use celestina_app::{
     controls::{
         button, card, check_capsule, icon_button, icon_toggle, row, secret_text_field,
         section_label, segment_key, segmented, select, slider, slider_mute_key, spinner,
-        text_field, ButtonKind, SliderGlyph, SliderSpec, ToggleGlyph,
+        text_field, thumbnail, thumbnail_height, ButtonKind, ImageHandle, SliderGlyph, SliderSpec,
+        ThumbState, ToggleGlyph,
     },
-    run, scroll_area, App, AppCx, FieldId, Key, MenuItem, MenuItemKind, Notice, NoticeKind, Pose,
-    ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
+    run, scroll_area, App, AppCx, FieldId, ImageCx, Key, MenuItem, MenuItemKind, Notice,
+    NoticeKind, Pose, ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx,
+    WindowOptions,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
@@ -67,7 +69,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 14] = [
+const SECTIONS: [(&str, &str); 15] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -80,6 +82,7 @@ const SECTIONS: [(&str, &str); 14] = [
     ("card", "Card"),
     ("row", "Row"),
     ("spinner", "Spinner"),
+    ("thumbnail", "Thumbnail"),
     ("dialog", "Dialog"),
     ("notice", "Notice"),
 ];
@@ -90,6 +93,15 @@ const SIZE_AT_START: usize = 1;
 /// The width the gallery gives a control that takes the width it is given
 /// (a slider, a field), so its boards line up. No token names it.
 const BOARD_WIDTH: f32 = 260.0;
+
+/// The width of a thumbnail tile: the preview's grid never goes under 132 px;
+/// the gallery's boards use a wider one so the picture reads. No token names
+/// it.
+const TILE_WIDTH: f32 = 160.0;
+
+/// The sides, in pixels, of the picture the thumbnail section shows: the
+/// tile's own aspect, as an app that decodes with `decode_cover_file` gets.
+const PICTURE: (u32, u32) = (320, 180);
 
 /// The options of the segmented control.
 const SIZES: [&str; 3] = ["Small", "Normal", "Large"];
@@ -204,11 +216,47 @@ struct Gallery {
     password: SecretInput,
     /// The dialog is shown.
     dialog: bool,
+    /// The live thumbnail tile is the chosen one.
+    chosen: bool,
+    /// The picture of the thumbnail section, once uploaded: `None` until the
+    /// first frame, `Some(None)` if the upload failed.
+    picture: Option<Option<ImageHandle>>,
     /// `--open-menu` waits for the first layout to show the select.
     open_menu: bool,
     /// Where the gallery asks itself for what only a handler can do, once
     /// `run` has started the loop.
     wake: Rc<OnceCell<Sender<Ask>>>,
+}
+
+/// A test picture of `w` by `h` pixels, straight RGBA: a warm gradient with
+/// a lighter frame inset by a tenth of the short side and a dark disc in the
+/// middle, so a crop or a stretch shows.
+fn picture(w: u32, h: u32) -> Vec<u8> {
+    let inset = w.min(h) / 10;
+    let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+    let radius = w.min(h) as f32 / 4.0;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let t = (x + y) as f32 / (w + h) as f32;
+            let mut px = [
+                (200.0 - 90.0 * t) as u8,
+                (120.0 + 40.0 * t) as u8,
+                (70.0 + 130.0 * t) as u8,
+            ];
+            let on_frame = (x >= inset && x < w - inset && y >= inset && y < h - inset)
+                && !(x >= inset + 3 && x < w - inset - 3 && y >= inset + 3 && y < h - inset - 3);
+            if on_frame {
+                px = [240, 235, 225];
+            }
+            let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+            if dx * dx + dy * dy < radius * radius {
+                px = [30, 32, 40];
+            }
+            rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+    }
+    rgba
 }
 
 /// A small caption under or beside a posed control.
@@ -494,6 +542,7 @@ impl Gallery {
                 )]
             }
             "spinner" => vec![spinner(control_key(name, 0), cx)],
+            "thumbnail" => vec![self.thumbnails(name, cx)],
             "dialog" => vec![button(
                 control_key(name, 0),
                 "Open dialog",
@@ -522,6 +571,51 @@ impl Gallery {
             )],
             _ => Vec::new(),
         }
+    }
+
+    /// The board of the thumbnail control: the pulse, the unreadable mark, a
+    /// live ready tile (a click chooses it) and the same posed under the
+    /// pointer and held down, and the chosen ones.
+    fn thumbnails(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let size = (TILE_WIDTH, thumbnail_height(TILE_WIDTH));
+        let ready = self
+            .picture
+            .flatten()
+            .map_or(ThumbState::Failed, ThumbState::Ready);
+        let key = |n: u64| control_key(name, n);
+        cx.pose(key(2), Pose::Hovered);
+        cx.pose(key(3), Pose::Pressed);
+        let tile = |n: u64, image: ThumbState, chosen: bool, text: &str| {
+            shown(
+                name,
+                n,
+                text,
+                thumbnail(key(n), image, chosen, size, cx),
+                cx,
+            )
+        };
+        let mut board = line(
+            board_key(name, 0),
+            vec![
+                tile(0, ready, self.chosen, "live: click to choose"),
+                tile(1, ThumbState::Loading, false, "loading"),
+                tile(2, ready, false, "hover"),
+                tile(3, ready, false, "pressed"),
+            ],
+        );
+        board.style.flex_wrap = taffy::FlexWrap::Wrap;
+        let second = line(
+            board_key(name, 1),
+            vec![
+                tile(4, ready, true, "chosen"),
+                tile(5, ThumbState::Failed, false, "unreadable"),
+                tile(6, ThumbState::Loading, true, "chosen, loading"),
+            ],
+        );
+        view::col(board_key(name, 2))
+            .gap(spacing::LG)
+            .child(board)
+            .child(second)
     }
 
     /// The menu of the live select: the outputs, the one shown current and
@@ -564,6 +658,8 @@ impl Gallery {
             self.wifi = !self.wifi;
         } else if key == control_key("icon-toggle", 8) {
             self.bluetooth = !self.bluetooth;
+        } else if key == live("thumbnail") {
+            self.chosen = !self.chosen;
         } else if key == live("check-capsule") {
             self.checked = !self.checked;
         } else if key == slider_mute_key(&live("slider")) {
@@ -608,6 +704,13 @@ impl App for Gallery {
         view::col(Key::named("gallery-root"))
             .size(cx.size.0, cx.size.1)
             .child(scroll_area(scroll_key(), &self.scroll, cx.size.1, content))
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        if self.picture.is_none() {
+            let (w, h) = PICTURE;
+            self.picture = Some(cx.upload(&picture(w, h), PICTURE));
+        }
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -903,6 +1006,8 @@ fn main() -> ExitCode {
         output: 0,
         password: SecretInput::new(control_key("field", 2)),
         dialog: args.open_dialog,
+        chosen: false,
+        picture: None,
         open_menu: args.open_menu,
         wake: Rc::clone(&wake),
     };

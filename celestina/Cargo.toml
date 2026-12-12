@@ -2,6 +2,15 @@
 members = ["crates/*", "."]
 resolver = "2"
 
+# The one pin of the `image` crate. It decodes hostile files (the wallpaper, a
+# folder of pictures), so it is audited at one release: default features off
+# so only the three accepted formats are compiled (png, jpeg, webp; no AVIF,
+# which would pull a C decoder into the process). `celestina-image` decodes
+# with it; the shell's tests encode fixtures with it.
+[workspace.dependencies]
+image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp"] }
+rustix = { version = "1", default-features = false, features = ["std"] }
+
 [workspace.package]
 edition = "2021"
 rust-version = "1.89"
@@ -59,6 +68,13 @@ celestina-paint = { path = "crates/celestina-paint" }
 # The keyed view tree the Island's capsule and page are described in, its
 # layout, animation and interaction (design §5.4).
 celestina-ui = { path = "crates/celestina-ui" }
+# The media cover reads a picture's header with it and the tests encode their
+# fixtures; every pixel the shell decodes goes through `celestina-image`. The
+# version is the workspace's one pin.
+image.workspace = true
+# Bounded decoding and scaling of an image file: the wallpaper's decoder, shared
+# with the Rust applications' thumbnails.
+celestina-image = { path = "crates/celestina-image" }
 # Controls and glyph motion of the suite's identity direction; ADR 0016. The
 # switches, sliders, buttons and fields of the Island and the shell's
 # surfaces are drawn with them (plan `2026-12-11-shell-controls-plan.md`).
@@ -114,17 +130,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 unicode-segmentation = "1"
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
-# Wallpaper decoding (CEL-2-E): the still image of each output is read from a
-# file the author chose, so it is hostile input. Pinned to the release the
-# halted shell already audited; default features off so only the three
-# accepted formats are compiled (png, jpeg, webp — no AVIF, which would pull
-# a C decoder into the process), with `Limits` bounding dimensions and
-# allocation. Decoding and Lanczos scaling run on the wallpaper worker.
-image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp"] }
-# The wallpaper file is opened with `O_NONBLOCK` so a FIFO named like an
-# image cannot block the worker before `fstat` rejects it; std has no flag
-# constant and the workspace forbids the unsafe a raw libc call needs. Already
-# in the lockfile through the Wayland stack. CEL-2-B: the gamma ramp travels in
+# One pin for the shell and `celestina-image` (the version and the features
+# the shell uses; the crate asks for `fs` only). Already in the lockfile
+# through the Wayland stack. Image files are opened with `O_NONBLOCK` in
+# `celestina-image` so a FIFO named like an image cannot block the worker
+# before `fstat` rejects it; std has no flag constant and the workspace
+# forbids the unsafe a raw libc call needs. CEL-2-B: the gamma ramp travels in
 # an anonymous memory file (`memfd_create`), and the energy workers wait on
 # their own Wayland connection (`event`). CEL-2-I: `net` is `SO_PEERCRED`
 # (`socket_peercred`), through which the polkit helper conversation checks that
@@ -141,7 +152,7 @@ image = { version = "=0.25.6", default-features = false, features = ["png", "jpe
 # bindings probe child lowers its own core-dump, address-space and CPU limits
 # before it parses a hostile file (the safe `setrlimit`, under the same
 # `process` feature).
-rustix = { version = "1", features = ["fs", "event", "net", "process"] }
+rustix = { workspace = true, features = ["fs", "event", "net", "process"] }
 # The shell follows its own `shell.json` live (CEL-2-E: the wallpaper duty
 # turns on and off without a restart), with the same debounced directory
 # watch `celestina-settings` uses for the appearance file; the version is the

@@ -31,7 +31,7 @@ mod scroll;
 mod secret;
 mod surface;
 
-pub use app::{run, App, AppCx, Sender, Shortcut, TickCx, ViewCx, WindowOptions};
+pub use app::{run, App, AppCx, ImageCx, Sender, Shortcut, TickCx, ViewCx, WindowOptions};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
 pub use celestina_wayland::RuntimeGone;
