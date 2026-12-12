@@ -3,24 +3,24 @@
 //! slider and its percentage, and one row per application.
 
 use celestina_app::{
-    controls::{
-        button, card, row, section_label, select, slider, slider_mute_key, spinner, ButtonKind,
-        SliderGlyph, SliderSpec,
-    },
+    controls::{row, select, slider, slider_mute_key, SliderGlyph, SliderSpec},
     Key, View, ViewCx,
 };
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, radius, spacing};
-use celestina_ui::{view, DrawPart, DrawShape, Ink};
+use celestina_paint::Role;
+use celestina_tokens::generated::{icon, spacing};
+use celestina_ui::view;
 use cuprita_core::{
     error::AudioError,
     model::{AudioStream, EndpointKind},
     volume::percent,
 };
-use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto, Position};
+use taffy::{Dimension, JustifyContent, Position};
 
 use super::{endpoint_label, profile_key, retry_key, select_key, State};
-use crate::copy;
+use crate::{
+    cards::{divider, failure_card, hash_of, line, plain_row, section, text_style, title_style},
+    copy,
+};
 
 /// The slider's range in percent (the domain's `VOLUME_MAX`, 1.5, as the
 /// person reads it) and the mark at 100 %.
@@ -58,101 +58,6 @@ impl Slot {
     pub fn mute_key(self) -> Key {
         slider_mute_key(&self.key())
     }
-}
-
-fn text_style(size: f32, role: Role, tabular: bool) -> TextStyle {
-    TextStyle {
-        size,
-        weight: Weight::Regular,
-        tabular,
-        role,
-    }
-}
-
-fn title_style(cx: &ViewCx<'_>) -> TextStyle {
-    text_style(cx.theme.type_scale.row_title, Role::TextHi, false)
-}
-
-/// A row that holds controls and takes no pointer itself (the preview's
-/// `hv:false` row), at least a list row tall; `separated` draws the divider
-/// over it.
-fn plain_row(key: Key, separated: bool, children: Vec<View>) -> View {
-    let mut node = view::row(key)
-        .radius(radius::MD)
-        .padding_xy(spacing::SM, 0.0)
-        .gap(spacing::MD)
-        .children(children);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    if separated {
-        // The divider is placed against this row's edges.
-        node.style.position = Position::Relative;
-        node = node.child(divider(key));
-    }
-    node
-}
-
-/// The hairline over a row's top edge, inside its side padding.
-fn divider(of: Key) -> View {
-    let mut line = view::draw(
-        Key::indexed("cuprita-audio-divider", hash_of(of)),
-        vec![DrawPart {
-            shape: DrawShape::Plate { radius: 0.0 },
-            ink: Ink::of(Role::Divider),
-        }],
-    )
-    .height(border::HAIRLINE)
-    .still();
-    line.style.position = Position::Absolute;
-    line.style.inset.left = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.right = LengthPercentageAuto::length(spacing::SM);
-    line.style.inset.top = LengthPercentageAuto::length(0.0);
-    line
-}
-
-fn hash_of(key: Key) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut hasher = DefaultHasher::new();
-    key.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// A label over a card: the preview's `.sect`.
-fn section(index: u64, title: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::indexed("cuprita-audio-section", index))
-        .gap(spacing::SM)
-        .child(section_label(
-            Key::indexed("cuprita-audio-label", index),
-            title,
-            cx,
-        ))
-        .child(card(Key::indexed("cuprita-audio-card", index), rows, cx))
-}
-
-/// A line inside a card: a spinner and its words, or just words.
-fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
-    let mut node = view::row(key).gap(spacing::SM);
-    node.style.align_items = AlignItems::CENTER;
-    node.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    node.style.justify_content = if spin {
-        JustifyContent::CENTER
-    } else {
-        JustifyContent::FLEX_START
-    };
-    if !spin {
-        node = node.padding_xy(spacing::SM, 0.0);
-    }
-    if spin {
-        node = node.child(spinner(
-            Key::indexed("cuprita-audio-spinner", hash_of(key)),
-            cx,
-        ));
-    }
-    node.child(view::text(
-        Key::indexed("cuprita-audio-line-text", hash_of(key)),
-        text,
-        text_style(cx.theme.type_scale.row_title, Role::TextLo, false),
-    ))
 }
 
 /// The percentage beside a slider, right-aligned in its own room.
@@ -356,34 +261,13 @@ fn loading_page(cx: &ViewCx<'_>) -> Vec<View> {
 /// try again.
 fn error_page(error: &AudioError, cx: &ViewCx<'_>) -> Vec<View> {
     let (title, detail) = copy::audio_failure(error);
-    let mut text = view::col(Key::named("cuprita-audio-error-text")).grow();
-    text = text
-        .child(view::text(
-            Key::named("cuprita-audio-error-title"),
-            &title,
-            title_style(cx),
-        ))
-        .child(view::text(
-            Key::named("cuprita-audio-error-detail"),
-            &detail,
-            text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
-        ));
-    let mut line = view::row(Key::named("cuprita-audio-error"))
-        .gap(spacing::MD)
-        .padding_xy(spacing::SM, 0.0)
-        .children(vec![
-            view::icon(
-                Key::named("cuprita-audio-error-icon"),
-                "circle-alert",
-                icon::MD,
-            )
-            .tint(Role::Danger),
-            text,
-            button(retry_key(), copy::RETRY, ButtonKind::Normal, true, cx),
-        ]);
-    line.style.align_items = AlignItems::CENTER;
-    line.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
-    vec![section(0, copy::AUDIO, vec![line], cx)]
+    vec![failure_card(
+        &title,
+        &detail,
+        copy::AUDIO,
+        (retry_key(), copy::RETRY),
+        cx,
+    )]
 }
 
 /// The whole page for `state`.

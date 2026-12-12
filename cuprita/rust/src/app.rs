@@ -12,7 +12,7 @@ use celestina_ui::view;
 use crate::{
     audio, bluetooth, column,
     fake::Mode,
-    nav,
+    nav, network,
     section::{Placeholder, Reaction, Section, SectionMessage, SectionView},
     topbar,
     worker::Workers,
@@ -88,7 +88,8 @@ pub struct Cuprita {
     scroll: ScrollState,
     workers: Workers,
     log_sections: bool,
-    /// The section was selected and its page has not been told yet.
+    /// The section was selected and its page has not been told yet. The first
+    /// section is told on the first frame.
     entered: bool,
 }
 
@@ -117,6 +118,9 @@ impl Cuprita {
             Section::Audio => {
                 Box::new(audio::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
+            Section::Network => {
+                Box::new(network::Page::new(mode, workers.clone())) as Box<dyn SectionView>
+            }
             Section::Bluetooth => {
                 Box::new(bluetooth::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
@@ -128,7 +132,7 @@ impl Cuprita {
             scroll: ScrollState::new(),
             workers,
             log_sections: false,
-            entered: false,
+            entered: true,
         }
     }
 
@@ -283,6 +287,9 @@ impl Cuprita {
 
     /// A frame at `now`; true when another one is due.
     pub fn on_tick(&mut self, now: std::time::Instant) -> bool {
+        // The window the person opens on starts its worker here, once the
+        // loop that receives its answers runs.
+        self.enter();
         self.pages[self.section.index()].tick(now)
     }
 

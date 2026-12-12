@@ -102,6 +102,23 @@ impl Secret {
         self.len == 0
     }
 
+    /// How many bytes the secret holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether every byte is an ASCII hexadecimal digit (true when empty):
+    /// the check of a raw Wi-Fi key, which needs no copy of the content.
+    #[must_use]
+    pub fn is_ascii_hex(&self) -> bool {
+        self.buf
+            .get(..self.len)
+            .unwrap_or_default()
+            .iter()
+            .all(u8::is_ascii_hexdigit)
+    }
+
     /// How many characters (not bytes) the secret holds: one for every byte
     /// that starts a character, which the content's UTF-8 makes exact.
     fn chars(&self) -> usize {
@@ -353,6 +370,17 @@ mod tests {
         fn bytes(&self) -> &[u8] {
             &self.buf
         }
+    }
+
+    #[test]
+    fn len_counts_bytes_and_hex_is_checked_in_place() {
+        let mut secret = typed("a\u{f1}");
+        assert_eq!(secret.len(), 3);
+        assert!(!secret.is_ascii_hex());
+        secret.clear();
+        assert_eq!(secret.len(), 0);
+        assert!(typed("09afAF").is_ascii_hex());
+        assert!(!typed("09afg").is_ascii_hex());
     }
 
     fn typed(text: &str) -> Secret {

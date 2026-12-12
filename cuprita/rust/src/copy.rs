@@ -3,7 +3,10 @@
 //! (Spanish). Every other file is English; sections add their own copy here
 //! in their units.
 
-use cuprita_core::error::{AudioError, BluetoothError};
+use cuprita_core::{
+    error::{AudioError, BluetoothError, NetworkError},
+    model::{NetworkState, Security},
+};
 
 use crate::section::Section;
 
@@ -86,6 +89,49 @@ pub fn connected_status(count: usize) -> String {
     }
 }
 
+// The Red section (R4).
+
+pub const NETWORK: &str = "Red";
+pub const CONNECTION: &str = "Conexión";
+pub const WIFI: &str = "Wi-Fi";
+pub const AIRPLANE: &str = "Modo avión";
+pub const NETWORKS: &str = "Redes";
+pub const VPN: &str = "VPN";
+pub const KIND_WIFI: &str = "Wi-Fi";
+pub const KIND_WIRED: &str = "Ethernet";
+pub const NO_CONNECTION: &str = "Sin conexión";
+pub const NO_NETWORKS: &str = "Ninguna red disponible";
+pub const READING_NETWORKS: &str = "Buscando redes…";
+/// The top bar's words after the title when the service cannot be reached.
+pub const NETWORK_UNAVAILABLE_STATUS: &str = "No disponible";
+/// The top bar's words after the title in airplane mode.
+pub const AIRPLANE_STATUS: &str = "Modo avión";
+
+/// The top bar's words when a link is in use.
+pub fn connected_to(name: &str) -> String {
+    format!("Conectado a {name}")
+}
+
+/// What a network's protection reads as in its row.
+pub const fn security_label(security: Security) -> &'static str {
+    match security {
+        Security::Psk => "Protegida",
+        Security::Enterprise => "Empresarial",
+        Security::Wep => "WEP (no admitida)",
+        Security::Open => "Abierta",
+    }
+}
+
+/// What a network's state reads as in its row.
+pub const fn state_label(state: NetworkState) -> &'static str {
+    match state {
+        NetworkState::Connected => "Conectado",
+        NetworkState::Connecting => "Conectando…",
+        NetworkState::Failed => "Error al conectar",
+        NetworkState::Disconnected => "Desconectado",
+    }
+}
+
 /// The title and the detail the error state shows for `error`.
 pub fn bluetooth_failure(error: &BluetoothError) -> (String, String) {
     match error {
@@ -120,3 +166,24 @@ pub const MATCHES: &str = "Coincide";
 pub const DOES_NOT_MATCH: &str = "No coincide";
 pub const ACCEPT: &str = "Aceptar";
 pub const CANCEL: &str = "Cancelar";
+
+/// The title and the detail the error state shows for `error`.
+pub fn network_failure(error: &NetworkError) -> (String, String) {
+    match error {
+        NetworkError::Unavailable => (
+            "La red no está disponible".to_owned(),
+            "NetworkManager no responde en el bus del sistema.".to_owned(),
+        ),
+        other => ("No se pudo leer la red".to_owned(), other.message_es()),
+    }
+}
+
+// The Wi-Fi password dialog.
+
+pub const PASSWORD_PLACEHOLDER: &str = "Contraseña";
+pub const PASSWORD_HINT: &str = "Entre 8 y 63 bytes (la ñ y las tildes cuentan 2)";
+
+/// The dialog's title.
+pub fn password_title(name: &str) -> String {
+    format!("Contraseña de «{name}»")
+}

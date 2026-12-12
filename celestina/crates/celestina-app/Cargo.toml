@@ -9,6 +9,11 @@ description = "The window host of the suite's Rust applications: one xdg_topleve
 [lints]
 workspace = true
 
+[features]
+# `SecretInput::type_key`, which lets an app's own tests type real keys into
+# its password field. The host is the only caller in a build without it.
+test-support = []
+
 [dependencies]
 # The runtime: the window role (`create_window`, `WindowSpec`), its input,
 # close request and state, the clipboard offer, activation, the blur region

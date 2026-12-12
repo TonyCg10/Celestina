@@ -1,0 +1,77 @@
+# CUP-4-R4 exact change inventory
+
+Base revision	9cd5568dbb1b4dd69fc6fd5f91bf14a56bb32552
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/src/secret.rs
+Pathspec	celestina/crates/celestina-ui/src/secret.rs
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	cuprita/rust/Cargo.toml
+Pathspec	cuprita/rust/src/app.rs
+Pathspec	cuprita/rust/src/audio/view.rs
+Pathspec	cuprita/rust/src/cards.rs
+Pathspec	cuprita/rust/src/copy.rs
+Pathspec	cuprita/rust/src/lib.rs
+Pathspec	cuprita/rust/src/network/mod.rs
+Pathspec	cuprita/rust/src/network/password.rs
+Pathspec	cuprita/rust/src/network/tests.rs
+Pathspec	cuprita/rust/src/network/view.rs
+Pathspec	cuprita/rust/src/network/worker.rs
+Pathspec	cuprita/rust/src/section.rs
+Pathspec	docs/evidence/2026-12-12-cup-4-r4.md
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/after-cancel-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/after-cancel-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-too-short-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-too-short-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-valid-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-valid-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-list-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/beside-preview-list-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-empty-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-empty-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-too-short-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-too-short-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-valid-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/dialog-valid-x1.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/list-x1.5.png
+Pathspec	docs/evidence/2026-12-12-cup-4-r4/list-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	0	5e762fc07717f9327225ae789b55c24e4bfc70b0158bd848f8671a78072f697c	celestina/crates/celestina-app/Cargo.toml
+54	0	b7d48e8a3b0d6c9a805a2dead94e63995da4cc7475bd35379fef50ce12a1b6e7	celestina/crates/celestina-app/src/secret.rs
+28	0	7dcdc6f27b81d44ffb6f90debc52ad1543e5e6656567b2bc1d7cddc1eda0cf2f	celestina/crates/celestina-ui/src/secret.rs
+1	0	7958cdcd5fe3c0324c6cb4397eb6785ffc07fd7d771b883fa197b2e41a374f86	cuprita/rust/Cargo.lock
+11	3	3b4cce009ff9e8f41225164496462b47f752806e6a63bbacec2b1343a1af1762	cuprita/rust/Cargo.toml
+10	3	6519069b4c5721e997027722fcdbc44d0db5a87edb9663a4a258ff798094f5c4	cuprita/rust/src/app.rs
+16	132	9c5ba91dda478af013a7a344ad9b4902144ad80adaad5cb9be5e654858d1b523	cuprita/rust/src/audio/view.rs
+148	0	b1f57098dcf83479b07a3895d39967744968aafdf24fb6a7f74b83252fc47d94	cuprita/rust/src/cards.rs
+68	1	3b9cd201dd322a6a3ded0c396fda52602ba2a248f42bb7edc493333a71096fc2	cuprita/rust/src/copy.rs
+2	0	f5d9c58a5fda705f288eb8770322e4b1fa6b5db8aa3a503a6d86df3250b049cc	cuprita/rust/src/lib.rs
+735	0	c3f3666049b9f75f9a04b91b79896dc2c4e181891def9ed583fdaeb58ac0ea42	cuprita/rust/src/network/mod.rs
+225	0	2cfd0188ec9baa02f90344c027bb0a258293d24467ca1939883cd0a4a020fa23	cuprita/rust/src/network/password.rs
+1200	0	914ef7131174d7c6ae558450cc0cc1b91214cae0e4df3d4d9ed620e5836cc4a6	cuprita/rust/src/network/tests.rs
+339	0	843b4da581c1202e454ceff5a3264bbacd0534b5be51a2db958556369c714bc6	cuprita/rust/src/network/view.rs
+384	0	09bdfcb37fbcb746b1d80bfa3165ee34e6311e9affd7373e6ccf95b316e75776	cuprita/rust/src/network/worker.rs
+2	0	bd1e4d1104bd36a9ddee682edf8b8ba388683158e05e42c1bef14ac07e91d6d1	cuprita/rust/src/section.rs
+62	0	6ebdb112eb9befaa5afb4c04b16f049f099e5d8c72287e4d9c68ac73232d1920	docs/evidence/2026-12-12-cup-4-r4.md
+-	-	f549d6f8be64dd5d43690f62b2fee8aa6086815d0318829404137847c9e99018	docs/evidence/2026-12-12-cup-4-r4/after-cancel-x1.5.png
+-	-	f4178dbf7f6a72b29b6184fce46dfec5a2769bce088b0abfd946844719d45587	docs/evidence/2026-12-12-cup-4-r4/after-cancel-x1.png
+-	-	f60972674610b9d0d692e1fcc36fb4e09dd8f830bd858f36d4381b68d8e77023	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-too-short-x1.5.png
+-	-	4053d0a327fb38359feebcae32fb17ed493072ad42f296a7987e6937763bd9e8	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-too-short-x1.png
+-	-	62ad94ffd2b3515d6a1c2e5123530119fdc6ded953191245a94c2f7a3e19e0c9	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-valid-x1.5.png
+-	-	54fe51a49fa62a3acf94ad2f2af54d1378a47e4008b0089518a92a00a039e493	docs/evidence/2026-12-12-cup-4-r4/beside-preview-dialog-valid-x1.png
+-	-	c25747a2381dc10f88e7695972264de9daccd4bd8cf1a3c7ce63578e0b4c63a1	docs/evidence/2026-12-12-cup-4-r4/beside-preview-list-x1.5.png
+-	-	3343bef0c8cc31c7de9a8fc2a1189f218094613b1c19e104c5136e36d7827316	docs/evidence/2026-12-12-cup-4-r4/beside-preview-list-x1.png
+-	-	b66e99a9517c7010da9859f1bdfd7f0c48382ff32f287c5296a17f97dad9f1e7	docs/evidence/2026-12-12-cup-4-r4/dialog-empty-x1.5.png
+-	-	1686e01c95fe4fe1856dd7f42c41e5b303fbfcbda507f0fe5aaf782acf8056d8	docs/evidence/2026-12-12-cup-4-r4/dialog-empty-x1.png
+-	-	b6f659fb5a3383fb065bc231aeb3346228b329c28848cdf65008bf0c6d6070c2	docs/evidence/2026-12-12-cup-4-r4/dialog-too-short-x1.5.png
+-	-	865253cfbfae2733d62a25eba0b3d86ab1a0f23ea9943a9ffbb1553e10f6fa3b	docs/evidence/2026-12-12-cup-4-r4/dialog-too-short-x1.png
+-	-	0ef0191cf1ed6a5bee24fafe34ad751cdf9d216b6e3cc90a45796590b5b87cf6	docs/evidence/2026-12-12-cup-4-r4/dialog-valid-x1.5.png
+-	-	f47ba14c970f9083c35975553e52d8d2bd8d9a4ed3cd9bf27e3051f0bcca0c67	docs/evidence/2026-12-12-cup-4-r4/dialog-valid-x1.png
+-	-	a0d190b7a80690fa27aab94c62b0e872292951224653c740a17c1979646788fc	docs/evidence/2026-12-12-cup-4-r4/list-x1.5.png
+-	-	af8c789f6a12a76c4730049b8a37f4bc44bcb007c5b92c0d2c932d2e0f1a191c	docs/evidence/2026-12-12-cup-4-r4/list-x1.png
+77	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-R4.numstat.tsv
+1	0	0d37a3067124fcc717946060a9718b004f767d95638b1980c41297c2e6748a0c	docs/plans/active/2026-11-25-cel-tracks-docs.md

@@ -49,6 +49,21 @@ impl SecretInput {
         self.secret.is_empty()
     }
 
+    /// How many bytes the secret holds (not characters, not dots). It is the
+    /// length, never the content: the field already shows how many dots it
+    /// has, and an app that needs to accept only what its backend accepts
+    /// (a Wi-Fi passphrase's 8 to 63 bytes) cannot know that from the
+    /// toolkit's count, which stops at 20. A length is what a dialog's
+    /// "Connect" must follow, so it is not behind the test feature.
+    pub fn len(&self) -> usize {
+        self.secret.len()
+    }
+
+    /// Whether every byte is an ASCII hexadecimal digit.
+    pub fn is_ascii_hex(&self) -> bool {
+        self.secret.is_ascii_hex()
+    }
+
     /// Moves the secret out and leaves the field empty, as the prompts move
     /// their answer: the one copy goes to the caller.
     pub fn take(&mut self) -> Secret {
@@ -66,6 +81,13 @@ impl SecretInput {
     pub(crate) fn handle(&mut self, ev: InputEvent) -> SecretKey {
         self.field.handle(&mut self.secret, ev)
     }
+
+    /// `handle` for an app's own tests, which type real keys into the field
+    /// and send it `FocusLost` (feature `test-support`, never in a release).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn type_key(&mut self, ev: InputEvent) -> SecretKey {
+        self.handle(ev)
+    }
 }
 
 /// The bare node of the password field `input`: a focusable, interactive
@@ -81,4 +103,36 @@ pub fn secret_field(input: &SecretInput) -> View {
 /// discard theirs.
 pub(crate) fn discard(ev: InputEvent) {
     let _ = SecretInput::new(Key::STALE).handle(ev);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use celestina_wayland::Modifiers;
+
+    fn key(c: char) -> InputEvent {
+        InputEvent::Key {
+            keysym: u32::from(c),
+            utf8: Some(c.to_string()),
+            modifiers: Modifiers::default(),
+            pressed: true,
+            serial: 0,
+        }
+    }
+
+    #[test]
+    fn len_counts_bytes_and_hex_is_checked_and_focus_loss_empties_it() {
+        let mut input = SecretInput::new(Key::named("secret-test"));
+        for c in "a\u{f1}".chars() {
+            input.type_key(key(c));
+        }
+        assert_eq!((input.len(), input.is_ascii_hex()), (3, false));
+        input.clear();
+        for c in "09aF".chars() {
+            input.type_key(key(c));
+        }
+        assert_eq!((input.len(), input.is_ascii_hex()), (4, true));
+        input.type_key(InputEvent::FocusLost);
+        assert!(input.is_empty());
+    }
 }

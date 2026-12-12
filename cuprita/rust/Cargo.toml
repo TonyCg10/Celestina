@@ -49,9 +49,9 @@ path = "src/main.rs"
 celestina-app = { path = "../../celestina/crates/celestina-app" }
 # Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
 # The audio client drives `wpctl` as a process and needs no crate; the
-# Bluetooth client (`bluez`, which pulls zbus) is the one R3 uses; the
-# NetworkManager client (`nm`) waits for R4.
-cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl", "bluez"] }
+# D-Bus clients (`nm`, `bluez`, which pull zbus) come with the units that use
+# them: `nm` for Red (R4), `bluez` for Bluetooth (R3).
+cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl", "bluez", "nm"] }
 # The suite's appearance file: its one owner.
 # celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
 # The single-instance hand-off (`activation`).
@@ -67,8 +67,16 @@ celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+# The Wi-Fi password travels to the worker in a buffer that is zeroed when it
+# drops (`network::password::JoinSecret`); the same crate and major version
+# `celestina-ui` wipes its `Secret` with.
+zeroize = "1"
 
 [dev-dependencies]
+# Types real keys into the password field (`SecretInput::type_key`); the
+# feature is on for tests only (resolver 2 keeps dev-dependency features out
+# of the normal build).
+celestina-app = { path = "../../celestina/crates/celestina-app", features = ["test-support"] }
 # The keyboard tests press real keys through the toolkit's control surface:
 # they need the runtime's `InputEvent` and `Modifiers`, which `celestina-app`
 # does not re-export.

@@ -86,6 +86,7 @@ impl Section {
 pub enum SectionMessage {
     Audio(crate::audio::Msg),
     Bluetooth(crate::bluetooth::Msg),
+    Network(crate::network::Msg),
 }
 
 impl SectionMessage {
@@ -94,6 +95,7 @@ impl SectionMessage {
         match self {
             SectionMessage::Audio(_) => Section::Audio,
             SectionMessage::Bluetooth(_) => Section::Bluetooth,
+            SectionMessage::Network(_) => Section::Network,
         }
     }
 }
