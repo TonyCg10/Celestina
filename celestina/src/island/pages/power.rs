@@ -99,6 +99,7 @@ fn battery_line(battery: &BatterySection) -> Line {
         key: battery_key(),
         tag: "power-battery".to_owned(),
         glyph: Glyph::Icon(icon),
+        toggle: None,
         tint: if low { Role::Danger } else { Role::TextHi },
         title: copy::battery_percent(battery.percentage()),
         title_role: Role::TextHi,
@@ -117,6 +118,7 @@ fn profile_line(state: &ConnectivityState, section: &ProfileSection, name: &Prof
         key: profile_key(name.as_str()),
         tag: format!("power-profile:{}", name.as_str()),
         glyph: Glyph::Icon(profile_icon(name.as_str())),
+        toggle: None,
         tint: if active { Role::Accent } else { Role::TextHi },
         title: profile_title(name.as_str()),
         title_role: Role::TextHi,
@@ -190,7 +192,7 @@ impl PageView for Power {
 
     fn view(&self, cx: &PageCx<'_>) -> View {
         let content = match shown(cx.connectivity, cx.theme, cx.max_size) {
-            Some(lines) => rows::list(cx.theme, Key::named("power-rows"), &lines),
+            Some(lines) => rows::list(cx.theme, Key::named("power-rows"), cx.controls, &lines),
             None => note_list(cx.theme, Key::named("power-rows"), copy::POWER_UNAVAILABLE),
         };
         view::col(Key::named("power")).child(content)
@@ -225,8 +227,10 @@ mod tests {
         owners: &'a NameOwner,
         max: (f32, f32),
         theme: &'a Theme,
+        controls: &'a celestina_app::ViewCx<'a>,
     ) -> PageCx<'a> {
         PageCx {
+            controls,
             content_w: None,
             theme,
             max_size: max,
@@ -254,12 +258,16 @@ mod tests {
 
     fn page(state: &ConnectivityState) -> View {
         let (owners, theme) = (NameOwner::default(), Theme::dark());
-        Power.view(&cx(state, &owners, BIG, &theme))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Power.view(&cx(state, &owners, BIG, &theme, controls))
+        })
     }
 
     fn wants(state: &ConnectivityState, max: (f32, f32)) -> (f32, f32) {
         let (owners, theme) = (NameOwner::default(), Theme::dark());
-        Power.wants(&cx(state, &owners, max, &theme))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Power.wants(&cx(state, &owners, max, &theme, controls))
+        })
     }
 
     fn nodes(v: &View) -> Vec<&View> {

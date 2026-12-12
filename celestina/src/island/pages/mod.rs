@@ -20,6 +20,7 @@ pub mod sysmon;
 pub mod tabs;
 pub mod tray;
 
+use celestina_app::ViewCx;
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::glance::Today;
 use celestina_ui::{view, Key, View};
@@ -108,8 +109,12 @@ pub struct RowAction {
 pub use tray::TrayRow;
 
 /// Everything a page may read while it builds its view.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct PageCx<'a> {
+    /// What the suite's controls are built with (ADR 0016): a `ViewCx` over
+    /// the highlight of the tree the page is shown in, which keeps what the
+    /// controls glide with between frames.
+    pub controls: &'a ViewCx<'a>,
     /// The Island's theme: every colour, size and radius a page draws with.
     pub theme: &'a Theme,
     /// The largest page the surface allows, logical px.
@@ -160,6 +165,35 @@ pub struct PageCx<'a> {
     /// holds it (which step, the part that has the keyboard, what its
     /// fields show; never the secret); `None` shows the list.
     pub step: Option<steps::StepModel<'a>>,
+}
+
+impl std::fmt::Debug for PageCx<'_> {
+    /// Every field but `controls`, which prints nothing of a page.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PageCx")
+            .field("theme", &self.theme)
+            .field("max_size", &self.max_size)
+            .field("content_w", &self.content_w)
+            .field("model", &self.model)
+            .field("output", &self.output)
+            .field("owners", &self.owners)
+            .field("do_not_disturb", &self.do_not_disturb)
+            .field("history", &self.history)
+            .field("items", &self.items)
+            .field("tray_card", &self.tray_card)
+            .field("sysmon", &self.sysmon)
+            .field("weather", &self.weather)
+            .field("today", &self.today)
+            .field("month_offset", &self.month_offset)
+            .field("places", &self.places)
+            .field("utc_offset", &self.utc_offset)
+            .field("clipboard", &self.clipboard)
+            .field("connectivity", &self.connectivity)
+            .field("phone", &self.phone)
+            .field("media", &self.media)
+            .field("step", &self.step)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One of the Island's pages.
@@ -263,34 +297,52 @@ pub(crate) fn measure_real(
     system.measure(text, style, max_width, 1.0)
 }
 
+/// `f` with a `ViewCx` at rest, for the pages' tests: over a tree with no
+/// highlight, under reduced motion, with nothing gliding.
+#[cfg(test)]
+pub(crate) fn at_rest<R>(theme: &Theme, f: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+    let tree = celestina_ui::Tree::new(true, theme);
+    let look = celestina_app::SurfaceLook {
+        theme,
+        size: PAGE_SIZE,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    celestina_app::ControlSurface::new().build(&look, &tree, std::time::Instant::now(), f)
+}
+
 #[cfg(test)]
 pub(crate) fn wants_of(
     page: &dyn PageView,
     model: Option<&NiriModel>,
     max_size: (f32, f32),
 ) -> (f32, f32) {
-    page.wants(&PageCx {
-        content_w: None,
-        clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-        theme: &Theme::dark(),
-        max_size,
-        model,
-        output: "DP-1",
-        owners: &NameOwner::default(),
-        do_not_disturb: false,
-        history: &[],
-        items: &[],
-        tray_card: None,
-        sysmon: None,
-        weather: None,
-        today: None,
-        month_offset: 0,
-        places: None,
-        utc_offset: 0,
-        connectivity: &ConnectivityState::default(),
-        phone: &celestina_shell::phone::PhoneState::Absent,
-        media: &crate::island::pages::media::NO_MEDIA,
-        step: None,
+    let theme = Theme::dark();
+    at_rest(&theme, |controls| {
+        page.wants(&PageCx {
+            controls,
+            content_w: None,
+            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+            theme: &theme,
+            max_size,
+            model,
+            output: "DP-1",
+            owners: &NameOwner::default(),
+            do_not_disturb: false,
+            history: &[],
+            items: &[],
+            tray_card: None,
+            sysmon: None,
+            weather: None,
+            today: None,
+            month_offset: 0,
+            places: None,
+            utc_offset: 0,
+            connectivity: &ConnectivityState::default(),
+            phone: &celestina_shell::phone::PhoneState::Absent,
+            media: &crate::island::pages::media::NO_MEDIA,
+            step: None,
+        })
     })
 }
 
@@ -335,33 +387,36 @@ mod tests {
         };
         let history = [HistoryRow::default()];
         let items = [TrayRow::default(), TrayRow::default()];
-        let cx = PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &celestina_paint::Theme::dark(),
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &history,
-            items: &items,
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
-        };
+        let theme = celestina_paint::Theme::dark();
+        let v = at_rest(&theme, |controls| {
+            Counts.view(&PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &history,
+                items: &items,
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
+        });
         let page = Counts;
         assert_eq!(page.title(), "counts");
         assert_eq!(wants_of(&page, None, (760.0, 560.0)), PAGE_SIZE);
-        let v = page.view(&cx);
         assert_eq!(v.key, Key::named("DP-1"));
         let counts: Vec<Key> = v.children.iter().map(|c| c.key).collect();
         let want: Vec<Key> = [1, 2, 1, 0].map(|n| Key::indexed("n", n)).to_vec();
@@ -578,34 +633,37 @@ mod tests {
     fn snapshot(page: PageId, fixture: &Fixture) -> (String, (f32, f32), Vec<String>) {
         let theme = Theme::dark();
         let pv = page_view(page);
-        let cx = PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: fixture.model.as_ref(),
-            output: "DP-1",
-            owners: &fixture.owners,
-            do_not_disturb: false,
-            history: &fixture.history,
-            items: &fixture.items,
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &fixture.media,
-            step: None,
-        };
-        (
-            pv.title().to_owned(),
-            pv.wants(&cx),
-            structure(&pv.view(&cx)),
-        )
+        at_rest(&theme, |controls| {
+            let cx = PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: fixture.model.as_ref(),
+                output: "DP-1",
+                owners: &fixture.owners,
+                do_not_disturb: false,
+                history: &fixture.history,
+                items: &fixture.items,
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &fixture.media,
+                step: None,
+            };
+            (
+                pv.title().to_owned(),
+                pv.wants(&cx),
+                structure(&pv.view(&cx)),
+            )
+        })
     }
 
     /// One pinned snapshot: what a page said for a fixture at 1.0.0 (Media's
@@ -685,9 +743,9 @@ mod tests {
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(10974953685449066664) box",
+                "  Key(8896934878583967402) box",
+                "   Key(11660445263681636402) drawing",
                 "  Key(5425448682025521546) text \"No molestar\"",
-                "  Key(14554566484198523827) box",
-                "   Key(14428596922856908928) box",
                 " Key(2551833107654166475) box",
                 "  Key(4321480622256717021) box",
                 "   Key(12128004882728413383) text \"Sin notificaciones\"",
@@ -701,9 +759,9 @@ mod tests {
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(10974953685449066664) box",
+                "  Key(8896934878583967402) box",
+                "   Key(11660445263681636402) drawing",
                 "  Key(5425448682025521546) text \"No molestar\"",
-                "  Key(14554566484198523827) box",
-                "   Key(14428596922856908928) box",
                 " Key(2551833107654166475) box",
                 "  Key(15487842299666878042) box",
                 "   Key(12985064790912276236) box",
@@ -743,9 +801,9 @@ mod tests {
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(10974953685449066664) box",
+                "  Key(8896934878583967402) box",
+                "   Key(11660445263681636402) drawing",
                 "  Key(5425448682025521546) text \"No molestar\"",
-                "  Key(14554566484198523827) box",
-                "   Key(14428596922856908928) box",
                 " Key(2551833107654166475) box",
                 "  Key(4321480622256717021) box",
                 "   Key(12128004882728413383) text \"Otro programa atiende las notificaciones: noctalia\"",

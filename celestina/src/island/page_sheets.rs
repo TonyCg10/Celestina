@@ -9,6 +9,7 @@
 
 use std::time::Instant;
 
+use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::Role;
 use celestina_shell::connectivity::{validate, Action, Failure, Section};
 use celestina_ui::{Interaction, Key, Tree, View};
@@ -41,11 +42,13 @@ const XKB_KEY_UP: u32 = 0xff52;
 const XKB_KEY_DOWN: u32 = 0xff54;
 
 impl Island {
-    /// What the pages read, from what the Island knows. The Island's page
-    /// and a page sheet are built from the same one, so the `action_for`
-    /// helpers find the same keys in both.
-    pub(super) fn page_cx(&self) -> PageCx<'_> {
+    /// What the pages read, from what the Island knows, with `controls` for
+    /// the suite's controls. The Island's page and a page sheet are built
+    /// from the same one, so the `action_for` helpers find the same keys in
+    /// both.
+    pub(super) fn page_cx<'a>(&'a self, controls: &'a ViewCx<'a>) -> PageCx<'a> {
         PageCx {
+            controls,
             content_w: None,
             clipboard: &self.clip_panel,
             theme: &self.theme,
@@ -68,6 +71,41 @@ impl Island {
             media: &self.media,
             step: self.shown_step().map(|open| open.model(&self.connectivity)),
         }
+    }
+
+    /// What the controls of the Island's trees are built with: the Island's
+    /// theme, surface and motion setting.
+    pub(super) fn control_look(&self) -> SurfaceLook<'_> {
+        SurfaceLook {
+            theme: &self.theme,
+            size: self.size,
+            text_scale: self.text_scale,
+            reduced_motion: self.reduced,
+        }
+    }
+
+    /// `f` of what the Island's page reads, over the page's tree as its view
+    /// is built at `now`. The values the page's controls glide with and do
+    /// not ask for in `f` are forgotten: it builds the page's view, once a
+    /// frame.
+    pub(super) fn with_page_cx<R>(&self, now: Instant, f: impl FnOnce(&PageCx<'_>) -> R) -> R {
+        self.page_controls
+            .build(&self.control_look(), &self.page, now, |controls| {
+                f(&self.page_cx(controls))
+            })
+    }
+
+    /// `f` with the controls at rest, for what measures or counts a page and
+    /// draws nothing: over a surface of its own, so the gliding values of
+    /// the Island's trees are left alone. Nothing it builds is drawn, so its
+    /// clock is never seen.
+    pub(super) fn at_rest<R>(&self, f: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+        ControlSurface::new().build(&self.control_look(), &self.page, Instant::now(), f)
+    }
+
+    /// [`Island::at_rest`] for what the Island's page reads.
+    pub(super) fn page_cx_at_rest<R>(&self, f: impl FnOnce(&PageCx<'_>) -> R) -> R {
+        self.at_rest(|controls| f(&self.page_cx(controls)))
     }
 
     /// The open step, while the page it belongs to is the one shown.
@@ -128,7 +166,7 @@ impl Island {
     /// The media page's own window (CEL-D-036), which has no subtitle row:
     /// the view and size while `page` is the media page and a player is
     /// shown; `None` for every other page and state.
-    fn own_sheet(&self, page: PageId) -> Option<(View, (f32, f32))> {
+    fn own_sheet(&self, page: PageId, controls: &ViewCx<'_>) -> Option<(View, (f32, f32))> {
         if page != PageId::MEDIA {
             return None;
         }
@@ -140,7 +178,7 @@ impl Island {
             Role::Scrim,
             Role::TextHi,
         );
-        media_page::sheet(&self.theme, &self.sheet_cx(page), more)
+        media_page::sheet(&self.theme, &self.sheet_cx(page, controls), more)
     }
 
     /// The natural size of the content of `page` as a sheet: its view laid
@@ -154,11 +192,14 @@ impl Island {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> (f32, f32) {
-        if let Some((_, size)) = self.own_sheet(page) {
-            return size;
-        }
-        let shown = page_view(page);
-        let content = shown.view(&self.sheet_cx(page));
+        let content = self.at_rest(|controls| match self.own_sheet(page, controls) {
+            Some((_, size)) => Err(size),
+            None => Ok(page_view(page).view(&self.sheet_cx(page, controls))),
+        });
+        let content = match content {
+            Ok(content) => content,
+            Err(size) => return size,
+        };
         let key = content.key;
         let mut tree = Tree::new(true, &self.theme);
         tree.apply(content, now);
@@ -176,12 +217,12 @@ impl Island {
 
     /// What the pages read as a sheet: the Island's, with the content width
     /// of the sheet a page declares ([`PageView::sheet_width`]).
-    fn sheet_cx(&self, page: PageId) -> PageCx<'_> {
+    fn sheet_cx<'a>(&'a self, page: PageId, controls: &'a ViewCx<'a>) -> PageCx<'a> {
         PageCx {
             content_w: self.declared_content_w(page),
             // The card is the Island page's own.
             tray_card: None,
-            ..self.page_cx()
+            ..self.page_cx(controls)
         }
     }
 
@@ -196,18 +237,19 @@ impl Island {
     /// The body view and size of `page` as a sheet of `piece`: the page's
     /// own window if it has one now, else, for a page content of natural size
     /// `content`, the piece's subtitle over the content in a box as big as the
-    /// content.
+    /// content; built with `controls`, the sheet's.
     pub(super) fn page_sheet_view(
         &self,
         piece: Key,
         page: PageId,
         content: (f32, f32),
+        controls: &ViewCx<'_>,
     ) -> (View, (f32, f32)) {
-        if let Some(own) = self.own_sheet(page) {
+        if let Some(own) = self.own_sheet(page, controls) {
             return own;
         }
         let shown = page_view(page);
-        let content_view = shown.view(&self.sheet_cx(page));
+        let content_view = shown.view(&self.sheet_cx(page, controls));
         let body = match self.step_title(page) {
             // A step: the back control and the step's title, as the
             // approved preview draws it (no face, no overflow button).
@@ -244,8 +286,11 @@ impl Island {
     ) -> bool {
         // A page that opens starts fresh, as a page opened on the Island.
         self.forget_page_state();
-        let (body, size) = self.page_sheet_view(piece, page, content);
-        let body = PageBody::new(page, &self.theme, self.reduced, body, size, content, now);
+        let mut body = PageBody::new(page, &self.theme, self.reduced);
+        let (view, size) = body.build(&self.control_look(), now, |controls| {
+            self.page_sheet_view(piece, page, content, controls)
+        });
+        body.apply(view, size, content, now);
         self.open_sheet_at(
             piece,
             SheetKind::Page(page),
@@ -262,17 +307,31 @@ impl Island {
 
     /// Builds the open page sheet's body again when what the page reads
     /// changed: the focus and hover stay, and the sheet follows the size the
-    /// new content measures (a device appearing makes it taller).
+    /// new content measures (a device appearing makes it taller). While a
+    /// control on it moves, it is built again each frame.
     pub(super) fn refit_page_sheet(&mut self, now: Instant, measure: &mut Measure<'_>) {
-        if !std::mem::take(&mut self.page_sheet_stale) {
+        let needs_build = self
+            .sheets
+            .page_body_mut()
+            .is_some_and(|body| body.needs_build(now));
+        let stale = std::mem::take(&mut self.page_sheet_stale);
+        if !stale && !needs_build {
             return;
         }
         let (Some(page), Some((_, piece))) = (self.sheets.page(), self.sheets.anchor_ids()) else {
             return;
         };
-        let content = self.page_content_size(page, now, measure);
-        let (body, size) = self.page_sheet_view(piece, page, content);
-        if let Some(open) = self.sheets.page_body_mut() {
+        // What a control's motion changes is not the content's size.
+        let content = match self.sheets.page_body() {
+            Some(open) if !stale => open.content(),
+            _ => self.page_content_size(page, now, measure),
+        };
+        let built = self.sheets.page_body().map(|open| {
+            open.build(&self.control_look(), now, |controls| {
+                self.page_sheet_view(piece, page, content, controls)
+            })
+        });
+        if let (Some((body, size)), Some(open)) = (built, self.sheets.page_body_mut()) {
             open.apply(body, size, content, now);
         }
         self.take_pending_focus();

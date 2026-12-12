@@ -13,6 +13,7 @@
 //! running. Opening it asks the app for one scan (not when a pairing
 //! question opened it), which the shell stops after its limit.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_paint::{Role, Theme};
 use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, Failure};
 use celestina_ui::{view, Key, View};
@@ -91,6 +92,7 @@ fn device_line(state: &ConnectivityState, row: &BtRow) -> Line {
         key: row_key(row.address().as_str()),
         tag: format!("bt:{}", row.address().as_str()),
         glyph: Glyph::Icon(icon(row)),
+        toggle: None,
         tint: if row.connected() {
             Role::Accent
         } else {
@@ -122,14 +124,12 @@ fn power_line(state: &ConnectivityState, section: &BtSection) -> Line {
         key: power_key(),
         tag: "bt-power".to_owned(),
         glyph: Glyph::Icon("bluetooth"),
+        toggle: Some((ToggleGlyph::Bluetooth, on)),
         tint: if on { Role::Accent } else { Role::TextLo },
         title: copy::BT_SWITCH.to_owned(),
         title_role: Role::TextHi,
         detail: None,
-        trailing: Trailing::Switch {
-            on,
-            enabled: allowed,
-        },
+        trailing: Trailing::Nothing,
         action: allowed.then_some(asked),
         note: None,
     };
@@ -237,11 +237,13 @@ impl PageView for Bluetooth {
             }
         }
         let content = match shown(cx.connectivity, cx.theme, cx.max_size) {
-            Some(items) => {
-                rows::items_list_opening(cx.theme, Key::named("bluetooth-rows"), &items, &|line| {
-                    steps::opens(cx.connectivity, line.key).is_some()
-                })
-            }
+            Some(items) => rows::items_list_opening(
+                cx.theme,
+                Key::named("bluetooth-rows"),
+                cx.controls,
+                &items,
+                &|line| steps::opens(cx.connectivity, line.key).is_some(),
+            ),
             None => note_list(cx.theme, Key::named("bluetooth-rows"), copy::BT_UNAVAILABLE),
         };
         view::col(Key::named("bluetooth")).child(content)
@@ -331,8 +333,10 @@ mod tests {
         max: (f32, f32),
         theme: &'a Theme,
         step: Option<&'a SheetStep>,
+        controls: &'a celestina_app::ViewCx<'a>,
     ) -> PageCx<'a> {
         PageCx {
+            controls,
             content_w: None,
             theme,
             max_size: max,
@@ -367,7 +371,9 @@ mod tests {
 
     fn page_with(state: &ConnectivityState, max: (f32, f32), step: Option<&SheetStep>) -> View {
         let (owners, theme) = (NameOwner::default(), Theme::dark());
-        Bluetooth.view(&cx(state, &owners, max, &theme, step))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Bluetooth.view(&cx(state, &owners, max, &theme, step, controls))
+        })
     }
 
     fn page(state: &ConnectivityState, max: (f32, f32)) -> View {
@@ -380,7 +386,9 @@ mod tests {
         step: Option<&SheetStep>,
     ) -> (f32, f32) {
         let (owners, theme) = (NameOwner::default(), Theme::dark());
-        Bluetooth.wants(&cx(state, &owners, max, &theme, step))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Bluetooth.wants(&cx(state, &owners, max, &theme, step, controls))
+        })
     }
 
     fn wants(state: &ConnectivityState, max: (f32, f32)) -> (f32, f32) {
@@ -649,6 +657,16 @@ mod tests {
         let said = texts(&page(&state, BIG));
         assert!(said.iter().any(|t| t == copy::FAIL_NOT_FOUND), "{said:?}");
         assert!(live(&page(&state, BIG)).contains(&row_key(PIXEL)));
+    }
+
+    #[test]
+    fn the_adapter_row_leads_with_its_moving_glyph_and_has_no_switch() {
+        for powered in [false, true] {
+            let v = page(&with(powered, false, devices()), BIG);
+            assert!(find(&v, Key::named("bt-power:glyph")).is_some());
+            assert!(find(&v, Key::named("bt-power:switch")).is_none());
+            assert!(find(&v, Key::named("switch-knob")).is_none());
+        }
     }
 
     #[test]

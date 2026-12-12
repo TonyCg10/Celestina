@@ -773,7 +773,7 @@ fn head(theme: &Theme, state: &ConnectivityState, section: &NetSection, row: &Ne
     line.action = None;
     line.trailing = Trailing::Nothing;
     line.note = None;
-    rows::list(theme, Key::named("step-head"), &[line])
+    rows::static_list(theme, Key::named("step-head"), &[line])
 }
 
 fn password(

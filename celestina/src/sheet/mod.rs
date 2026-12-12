@@ -370,6 +370,15 @@ impl Sheets {
     }
 
     /// The open sheet's page body (not closing), when it is one.
+    #[must_use]
+    pub fn page_body(&self) -> Option<&PageBody> {
+        self.open
+            .as_ref()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| o.body.page_body())
+    }
+
+    /// The open sheet's page body (not closing), when it is one.
     pub fn page_body_mut(&mut self) -> Option<&mut PageBody> {
         self.open
             .as_mut()

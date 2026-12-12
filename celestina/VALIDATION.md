@@ -3569,3 +3569,28 @@ None has been run and none is closed by an agent.
   pressed. (3) Known gap: the joined glass shows no edge
 - **Result:** pending
 - **Evidence:** [CEL-D-044](docs/evidence/2026-12-10-cel-d-044-shell-material.md)
+
+## VAL-CEL-I-064 — The Island's glyph switches and check capsules
+
+- **Status:** pending
+- **Related implementation:** CEL-I-064 (Wi-Fi, Bluetooth and Do-Not-Disturb
+  rows with a moving glyph and no switch; airplane mode with the check
+  capsule; the Island menu's bell)
+- **Requires:** the deployed shell after the landing and a restart of the
+  shell by the author
+- **Procedure:** (1) Open the Network page; turn Wi-Fi off and on by clicking
+  its row. (2) Turn airplane mode on and off by clicking its row. (3) Open the
+  Bluetooth page and turn Bluetooth off and on. (4) Open the Notifications
+  page and turn Do-Not-Disturb on and off; open the Island menu and do the
+  same. (5) Move the pointer over each row and press it. (6) Switch with
+  reduced motion on
+- **Pass condition:** the glyph of Wi-Fi, Bluetooth and the bell moves as in
+  the approved preview and no switch is drawn at the end of those rows; the
+  airplane row ends with the 44 by 28 capsule that fills and draws its check;
+  the row's wash follows the pointer and the capsule takes the hover with it;
+  a row that is applying keeps its glyph at full strength; under reduced
+  motion every change is instant; the menu's three labels line up and its
+  held Do-Not-Disturb row fits
+
+- **Result:** pending
+- **Evidence:** [CEL-I-064](docs/evidence/2026-12-11-cel-i-064-island-switches.md)

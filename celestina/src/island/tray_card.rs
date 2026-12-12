@@ -29,7 +29,7 @@ use crate::{
 impl Island {
     /// The rows the Tray page draws now.
     pub(super) fn tray_drawn(&self) -> usize {
-        drawn_len(&self.page_cx())
+        self.page_cx_at_rest(drawn_len)
     }
 
     /// The room the rows and a card share on the page, under the lead of a
@@ -118,7 +118,7 @@ impl Island {
         // The app's row is looked for among every row the page could draw,
         // not the ones the card's own box leaves: an app that moved past
         // them keeps its card, which then goes only by the room rule.
-        let (rows, fitting) = (&self.tray_rows, fitting_len(&self.page_cx()));
+        let (rows, fitting) = (&self.tray_rows, self.page_cx_at_rest(fitting_len));
         let had = self.tray_card.card().is_some();
         if !self
             .tray_card

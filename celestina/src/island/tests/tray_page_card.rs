@@ -747,7 +747,7 @@ fn the_page_keeps_its_height_while_a_card_unfolds_and_rows_leave_as_the_box_reac
         assert!(last > start, "the page grew to the room");
         // The unfold over, the page takes the height its rows and box want.
         run_frames(&mut island, t + ms(350), t + ms(1200));
-        let wants = page_view(island.state.shown_page()).wants(&island.page_cx());
+        let wants = island.page_cx_at_rest(|cx| page_view(island.state.shown_page()).wants(cx));
         assert_eq!(
             island.state.page_size().1,
             wants.1.min(island.state.max_page_size().1)

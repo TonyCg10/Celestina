@@ -131,7 +131,8 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
         }
         // The title is the page's own.
         let natural = island.page_content_size(page, t0, &mut fake_measure);
-        let (body, _) = island.page_sheet_view(bell(), page, natural);
+        let (body, _) =
+            island.at_rest(|controls| island.page_sheet_view(bell(), page, natural, controls));
         let ViewKind::Text { text, .. } = &body.children[0].children[1].kind else {
             panic!("{page:?}: the subtitle's second node is not its text");
         };
@@ -152,7 +153,8 @@ fn the_page_sheets_body_is_the_pages_content_at_its_natural_size() {
         island.set_reduced_motion(true);
         let t = open_page_sheet(&mut island, page, t0);
         let natural = island.page_content_size(page, t0, &mut fake_measure);
-        let (body, size) = island.page_sheet_view(bell(), page, natural);
+        let (body, size) =
+            island.at_rest(|controls| island.page_sheet_view(bell(), page, natural, controls));
         assert_eq!(island.sheets.body_size(), Some(size), "{page:?}");
         assert_eq!(size, page_sheet_size(&island.theme, natural), "{page:?}");
         // The content box is as tall as the content, and holds the same view.
@@ -163,7 +165,7 @@ fn the_page_sheets_body_is_the_pages_content_at_its_natural_size() {
         assert_eq!(content.h, natural.1, "{page:?}");
         assert_eq!(
             body.children[1].children[0],
-            page_view(page).view(&island.page_cx())
+            island.page_cx_at_rest(|cx| page_view(page).view(cx))
         );
         let _ = t;
     }
@@ -993,7 +995,9 @@ fn the_energy_window_has_no_empty_area_under_its_rows() {
             + theme.spacing.lg
     );
     // The Island's page asks for a taller content box than that.
-    let island_h = page_view(PageId::POWER).wants(&island.page_cx()).1;
+    let island_h = island
+        .page_cx_at_rest(|cx| page_view(PageId::POWER).wants(cx))
+        .1;
     let old_content_h = island_h - view::chrome_height(theme);
     assert!(content.h < old_content_h, "{} < {old_content_h}", content.h);
     assert_eq!(shown_rect(&island, t).h, h);

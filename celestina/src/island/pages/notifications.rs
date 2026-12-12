@@ -7,16 +7,17 @@
 //! notifications name the page shows only that program's line and the
 //! switch stays disabled: nothing here would be served.
 
+use celestina_app::{controls::ToggleGlyph, ViewCx};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{note_list, HistoryRow, NameOwner, PageCx, PageView};
+use super::{note_list, rows::glyph_slot, HistoryRow, NameOwner, PageCx, PageView};
 use crate::{
     copy,
     island::{
         state::PAGE_SIZE,
-        view::{centred, chrome_height, switch, text_style, BUTTON_H},
+        view::{centred, chrome_height, text_style, BUTTON_H},
         IslandAction,
     },
     notifications::{
@@ -93,7 +94,12 @@ impl PageView for Notifications {
         };
         view::col(Key::named("notifications"))
             .gap(theme.spacing.sm)
-            .child(dnd_switch(theme, cx.do_not_disturb, held.is_none()))
+            .child(dnd_switch(
+                theme,
+                cx.controls,
+                cx.do_not_disturb,
+                held.is_none(),
+            ))
             .child(rows)
     }
 
@@ -246,12 +252,19 @@ pub fn shown<'a>(rows: &'a [HistoryRow], theme: &Theme, max_size: (f32, f32)) ->
     &rows[..fit]
 }
 
-/// The do-not-disturb switch in the state `on` in force; `enabled` while
-/// the shell serves the notifications (a control: focusable, Enter and
-/// Space act), else out of the focus order and hit testing, in the faint
+/// The do-not-disturb row in the state `on` in force, led by the bell that
+/// tips and is struck while it is on; `enabled` while the shell serves the
+/// notifications (a control: focusable, Enter and Space act), else out of
+/// the focus order and hit testing, with the bell dimmed and the faint
 /// roles.
-fn dnd_switch(theme: &Theme, on: bool, enabled: bool) -> View {
-    let track = switch(Key::named("dnd-track"), on, enabled);
+fn dnd_switch(theme: &Theme, cx: &ViewCx<'_>, on: bool, enabled: bool) -> View {
+    let bell = glyph_slot(
+        Key::named("dnd-glyph-box"),
+        Key::named("dnd-glyph"),
+        (ToggleGlyph::Bell, on),
+        enabled,
+        cx,
+    );
     let label_role = if enabled {
         Role::TextHi
     } else {
@@ -262,6 +275,7 @@ fn dnd_switch(theme: &Theme, on: bool, enabled: bool) -> View {
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
+        .child(bell)
         .child(
             view::text(
                 Key::named("dnd-label"),
@@ -269,8 +283,7 @@ fn dnd_switch(theme: &Theme, on: bool, enabled: bool) -> View {
                 text_style(theme.type_scale.body, Weight::Regular, false, label_role),
             )
             .grow(),
-        )
-        .child(track);
+        );
     if enabled {
         row = row.interactive().plate(Plate::Row).focusable();
     }
@@ -472,28 +485,31 @@ mod tests {
     }
 
     fn page_with(owners: &NameOwner, history: &[HistoryRow], max_size: (f32, f32)) -> View {
-        Notifications.view(&PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &celestina_paint::Theme::dark(),
-            max_size,
-            model: None,
-            output: "DP-1",
-            owners,
-            do_not_disturb: false,
-            history,
-            items: &[],
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&celestina_paint::Theme::dark(), |controls| {
+            Notifications.view(&PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &celestina_paint::Theme::dark(),
+                max_size,
+                model: None,
+                output: "DP-1",
+                owners,
+                do_not_disturb: false,
+                history,
+                items: &[],
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 
@@ -588,7 +604,7 @@ mod tests {
         let sw = &v.children[0];
         assert_eq!(sw.key, switch_key());
         assert!(!sw.interactive && !sw.focusable, "disabled");
-        assert_eq!(text_of(&sw.children[0]), Some(copy::DO_NOT_DISTURB));
+        assert_eq!(text_of(&sw.children[1]), Some(copy::DO_NOT_DISTURB));
     }
 
     #[test]
@@ -602,48 +618,62 @@ mod tests {
         assert_eq!(wants_in(&held(), &history, (760.0, 2000.0)), PAGE_SIZE);
     }
 
-    fn track_of(page: &View) -> &View {
-        &page.children[0].children[1]
+    /// The bell of the do-not-disturb row.
+    fn bell_of(page: &View) -> &View {
+        &page.children[0].children[0].children[0]
     }
 
     #[test]
-    fn the_switch_shows_the_do_not_disturb_setting_in_force_and_is_enabled_only_when_served() {
+    fn the_bell_shows_the_do_not_disturb_setting_in_force_and_is_enabled_only_when_served() {
         let theme = celestina_paint::Theme::dark();
+        let mut seen = Vec::new();
         for owners in [NameOwner::default(), held()] {
             let enabled = owners.notifications.is_none();
             for on in [false, true] {
-                let v = Notifications.view(&PageCx {
-                    content_w: None,
-                    clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-                    theme: &theme,
-                    max_size: MAX,
-                    model: None,
-                    output: "DP-1",
-                    owners: &owners,
-                    do_not_disturb: on,
-                    history: &[],
-                    items: &[],
-                    tray_card: None,
-                    sysmon: None,
-                    weather: None,
-                    today: None,
-                    month_offset: 0,
-                    places: None,
-                    utc_offset: 0,
-                    connectivity: &crate::connectivity::state::ConnectivityState::default(),
-                    phone: &celestina_shell::phone::PhoneState::Absent,
-                    media: &crate::island::pages::media::NO_MEDIA,
-                    step: None,
+                let v = crate::island::pages::at_rest(&theme, |controls| {
+                    Notifications.view(&PageCx {
+                        controls,
+                        content_w: None,
+                        clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                        theme: &theme,
+                        max_size: MAX,
+                        model: None,
+                        output: "DP-1",
+                        owners: &owners,
+                        do_not_disturb: on,
+                        history: &[],
+                        items: &[],
+                        tray_card: None,
+                        sysmon: None,
+                        weather: None,
+                        today: None,
+                        month_offset: 0,
+                        places: None,
+                        utc_offset: 0,
+                        connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                        phone: &celestina_shell::phone::PhoneState::Absent,
+                        media: &crate::island::pages::media::NO_MEDIA,
+                        step: None,
+                    })
                 });
-                assert_eq!(
-                    *track_of(&v),
-                    switch(Key::named("dnd-track"), on, enabled),
-                    "on {on}, owners {owners:?}"
+                let bell = bell_of(&v);
+                assert_eq!(bell.key, Key::named("dnd-glyph"));
+                let dimmed = bell.opacity < 1.0;
+                assert_eq!(dimmed, !enabled, "on {on}, owners {owners:?}");
+                assert_eq!(v.children[0].children.len(), 2, "a bell and a label");
+                assert!(
+                    find(&v, Key::named("switch-knob")).is_none(),
+                    "no switch is drawn"
                 );
                 let sw = &v.children[0];
                 assert_eq!((sw.interactive, sw.focusable), (enabled, enabled));
+                if enabled {
+                    seen.push(bell.kind.clone());
+                }
             }
         }
+        assert_eq!(seen.len(), 2);
+        assert_ne!(seen[0], seen[1], "the bell is drawn tipped when on");
     }
 
     #[test]
@@ -898,28 +928,31 @@ mod tests {
     }
 
     fn wants_in(owners: &NameOwner, history: &[HistoryRow], max_size: (f32, f32)) -> (f32, f32) {
-        Notifications.wants(&PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &celestina_paint::Theme::dark(),
-            max_size,
-            model: None,
-            output: "DP-1",
-            owners,
-            do_not_disturb: false,
-            history,
-            items: &[],
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&celestina_paint::Theme::dark(), |controls| {
+            Notifications.wants(&PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &celestina_paint::Theme::dark(),
+                max_size,
+                model: None,
+                output: "DP-1",
+                owners,
+                do_not_disturb: false,
+                history,
+                items: &[],
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 

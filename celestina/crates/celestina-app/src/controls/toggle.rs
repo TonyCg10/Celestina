@@ -254,17 +254,17 @@ pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &V
 /// The glyph of an icon toggle and its motion alone: `size` px square (20,
 /// `icon::MD`, in a row; 18, `icon::SM`, in a bar piece), with no plate, no
 /// input and no focus, for a row or a piece that owns them. `key` is the
-/// glyph's own node and holds its gliding values; the pointer's hover and
-/// press are read from `lit_of`, the key of the control it mirrors.
+/// glyph's own node and holds its gliding values. The glyph shows no hover or
+/// press of its own (the preview's plate under it is the owner's), so it reads
+/// no pointer state and a pointer over it moves no frame.
 pub fn icon_toggle_glyph(
-    lit_of: Key,
     key: Key,
     glyph: ToggleGlyph,
     on: bool,
     size: f32,
     cx: &ViewCx<'_>,
 ) -> View {
-    let (parts, _) = glyph_parts(cx.lit(lit_of), key, glyph, on, size, (0.0, 0.0), cx);
+    let (parts, _) = glyph_parts(Lit::default(), key, glyph, on, size, (0.0, 0.0), cx);
     view::draw(key, parts).size(size, size)
 }
 

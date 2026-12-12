@@ -164,7 +164,7 @@ fn card(row: &str) -> SheetStep {
 /// Every text the page shown draws.
 fn texts(island: &Island) -> Vec<String> {
     let page = island.page_shown().unwrap_or(PageId::NETWORK);
-    let view = page_view(page).view(&island.page_cx());
+    let view = island.page_cx_at_rest(|cx| page_view(page).view(cx));
     let mut out = Vec::new();
     let mut stack = vec![&view];
     while let Some(node) = stack.pop() {
@@ -591,7 +591,7 @@ fn a_step_never_outlives_the_page_it_belongs_to() {
     // page and takes none of its keys.
     let (mut island, t) = typing(page_island());
     island.state.switch(PageId::BLUETOOTH, t, true);
-    assert!(island.page_cx().step.is_none());
+    assert!(island.page_cx_at_rest(|cx| cx.step.is_none()));
     feed(&mut island, typed('x'), t);
     assert!(island.step.is_none());
 }
@@ -686,7 +686,8 @@ fn the_subtitle_shows_the_back_control_and_the_steps_title() {
     let (mut island, t) = sheet_island();
     let subtitle_text = |island: &Island| {
         let natural = island.page_content_size(PageId::NETWORK, t, &mut fake_measure);
-        let (body, _) = island.page_sheet_view(bell(), PageId::NETWORK, natural);
+        let (body, _) = island
+            .at_rest(|controls| island.page_sheet_view(bell(), PageId::NETWORK, natural, controls));
         body.children[0]
             .children
             .iter()
@@ -704,7 +705,8 @@ fn the_subtitle_shows_the_back_control_and_the_steps_title() {
     // draws it.
     assert!(island.sheets.body_node_rect(steps::back_key()).is_some());
     let natural = island.page_content_size(PageId::NETWORK, t, &mut fake_measure);
-    let (body, _) = island.page_sheet_view(bell(), PageId::NETWORK, natural);
+    let (body, _) = island
+        .at_rest(|controls| island.page_sheet_view(bell(), PageId::NETWORK, natural, controls));
     let head: Vec<Key> = body.children[0].children.iter().map(|n| n.key).collect();
     assert_eq!(head, [steps::back_key(), subtitle::text_key()]);
     assert_eq!(subtitle_text(&island).as_deref(), Some("Neighbours"));

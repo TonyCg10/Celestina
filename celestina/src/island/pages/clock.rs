@@ -530,28 +530,31 @@ mod tests {
     ) -> R {
         let theme = Theme::dark();
         let owners = NameOwner::default();
-        f(&PageCx {
-            content_w: None,
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            sysmon: None,
-            weather,
-            today,
-            month_offset: offset,
-            places: None,
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&theme, |controls| {
+            f(&PageCx {
+                controls,
+                content_w: None,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                sysmon: None,
+                weather,
+                today,
+                month_offset: offset,
+                places: None,
+                utc_offset: 0,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 
@@ -896,28 +899,31 @@ mod tests {
         };
         let theme = Theme::dark();
         let owners = NameOwner::default();
-        let v = Clock.view(&PageCx {
-            content_w: None,
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            sysmon: None,
-            weather: Some(&unnamed),
-            today: Some(t),
-            month_offset: 0,
-            places: None,
-            utc_offset: 7_200,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        let v = crate::island::pages::at_rest(&theme, |controls| {
+            Clock.view(&PageCx {
+                controls,
+                content_w: None,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                sysmon: None,
+                weather: Some(&unnamed),
+                today: Some(t),
+                month_offset: 0,
+                places: None,
+                utc_offset: 7_200,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         });
         assert_eq!(
             text_of(&v, Key::named("clock-weather-place")),
@@ -933,28 +939,31 @@ mod tests {
     ) -> R {
         let theme = Theme::dark();
         let owners = NameOwner::default();
-        f(&PageCx {
-            content_w: Some(328.0),
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            sysmon: None,
-            weather,
-            today: Some(today(2026, 10, 17)),
-            month_offset: 0,
-            places: Some(picker),
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            step: None,
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
+        crate::island::pages::at_rest(&theme, |controls| {
+            f(&PageCx {
+                controls,
+                content_w: Some(328.0),
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                sysmon: None,
+                weather,
+                today: Some(today(2026, 10, 17)),
+                month_offset: 0,
+                places: Some(picker),
+                utc_offset: 0,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                step: None,
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+            })
         })
     }
 

@@ -1,0 +1,85 @@
+# CEL-I-064 exact change inventory
+
+Base revision	9c78065a8d4a7ab070f49dc8e7dbb018dea71f81
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/crates/celestina-app/src/controls/toggle.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/network-scale-1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/network-scale-1.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/notifications-scale-1.5.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/notifications-scale-1.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-064.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/pages/activity.rs
+Pathspec	celestina/src/island/pages/bluetooth.rs
+Pathspec	celestina/src/island/pages/clipboard.rs
+Pathspec	celestina/src/island/pages/clock.rs
+Pathspec	celestina/src/island/pages/media.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/notifications.rs
+Pathspec	celestina/src/island/pages/phone.rs
+Pathspec	celestina/src/island/pages/power.rs
+Pathspec	celestina/src/island/pages/rows.rs
+Pathspec	celestina/src/island/pages/steps.rs
+Pathspec	celestina/src/island/pages/sysmon.rs
+Pathspec	celestina/src/island/pages/tray.rs
+Pathspec	celestina/src/island/tests/control_surface.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/island/tests/now_bar.rs
+Pathspec	celestina/src/island/tests/page_sheets.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	celestina/src/island/tray_card.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	b6deceec4e59378eb46748edbaf87a577a281e2fd74d656a736d86e78546f6bc	celestina/Cargo.lock
+1	1	eae2054864a2f220d5058f2050668d9d33d78554a6f2ebe4c77dcfcc131d274a	celestina/Cargo.toml
+25	0	abb8630f729a259aa8eb285998409484daf46ef7b763511b98942dae01492605	celestina/VALIDATION.md
+4	4	cf702a30e4631e2ec4d47e35a0559b5587fc39d6ecef1b9063989dc975e32f3b	celestina/crates/celestina-app/src/controls/toggle.rs
+16	29	5fa197a534f50d211366072cbfdcb70f22d05b49cd150499f221314e1d1d9d22	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+68	0	84c11a466f3761bf6dcc723619a8ee96d1c17eb3d428c69adcfd02136ffb2d94	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches.md
+-	-	1fefba586380a379fc0f716613f8a1c7cdd132df194e0e4162f52fb64ff9b2d3	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/network-scale-1.5.png
+-	-	14c8939189767af1a4496932b362aac106729caa1de672f9d37bf34d183860ee	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/network-scale-1.png
+-	-	44a18b4ceeef6bff8278506e1edb316963fe97e08bf5c5888f2484a2b3182b1f	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/notifications-scale-1.5.png
+-	-	70831b6b88b74d33c9c69001ef477873d94b1bc474ddb9cf9252c34b7ad30629	celestina/docs/evidence/2026-12-11-cel-i-064-island-switches/notifications-scale-1.png
+85	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-064.numstat.tsv
+1	0	17c4c98a8f9efa4e79c73ca6badd0c4e1774c356ea580c5a045b7b2efb1697ec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+115	31	5468148da5641a61498658515182ea6dfbffa4187580bd20955dbf40a4eb3db2	celestina/src/island/menu.rs
+168	60	82f4911cf13feca8e370bd079613057658f81f8330005a4a1083133bef04b1b5	celestina/src/island/mod.rs
+82	23	f41e7843c8253028b3ded2bcdb33dfdc8383ae0f338700cd7e20dfdc8b448128	celestina/src/island/page_sheets.rs
+75	66	d87d7626e04e7e27b536fee0e6a3da2af1703441d257f7cfab5233cd559dea3f	celestina/src/island/pages/activity.rs
+29	11	7bdd1ce8a4b4e61fb4b3415d6cd4a08b8dff5116b2e7f09724377fc1c9b7cee6	celestina/src/island/pages/bluetooth.rs
+37	7	6b99855778c68b9d7a1a4e1a6a10eef24fa144a4ecc51b67666005bcc031d742	celestina/src/island/pages/clipboard.rs
+75	66	c29bfc830e2b1c36d7f0d22ab72b8c25ae32ee3fa4ad3ef049ae04dd64cfcabe	celestina/src/island/pages/clock.rs
+25	22	0b01d280e883f31eb0e7129067a6cec7520a5e35771c100689df9ffcabc7e812	celestina/src/island/pages/media.rs
+139	81	c17df680662dc604d444d91c1760c706aaff38874cddf25313f391b89ffb4ca7	celestina/src/island/pages/mod.rs
+30	15	585e57c02a11aab06602d996d83caeb6f05f789fff15d234db928719c26b9a0b	celestina/src/island/pages/network.rs
+117	84	b180600569f167f9c8879625418758f7daea6dcc386eeef8305a50eb642afe42	celestina/src/island/pages/notifications.rs
+25	22	c1b1db2bb1c2a5cba2e36cedaa9ba4029b432dac8d6c0a83e6353c88fd09a0f8	celestina/src/island/pages/phone.rs
+11	3	6ce7b795a27724fae6dbf4f1f3c5186fdb64e9cbf14c5f43e0214dc76d4acc70	celestina/src/island/pages/power.rs
+318	13	ebeb68891884f7a0c7f3178f04e216e4280eea61b9c2ee88bfc548e375e11268	celestina/src/island/pages/rows.rs
+1	1	f891f5dfd2205fc7de750314bf7d73e56b1f830d071761e842ae7072e590c327	celestina/src/island/pages/steps.rs
+25	22	57c1b675cae9c5eaa58df96b9eaa80df163eac416d7fb344c26751ca5841deff	celestina/src/island/pages/sysmon.rs
+50	44	a5834eb0521c4f98be0f8b7a288064bbfc766e71a0dc8c0fb5dd4e08288a85e0	celestina/src/island/pages/tray.rs
+127	0	bd1190c70363bc414ba50c25d5b4d15b42791c5cacaf0287e9c0e4a57a5b9993	celestina/src/island/tests/control_surface.rs
+6	4	272e6bbaccb48c9caa08dd05fa2180f021b6d8ef99498a5f01a06a1cbb609e1c	celestina/src/island/tests/network_steps.rs
+2	9	b3c9f3372cd74ed2a5b1af44688b8897adf4f6ebc6bbf1122107fc46e2e3def7	celestina/src/island/tests/now_bar.rs
+8	4	4542b3709ab4b34b54773bc63dcf6f63b19bd4a1fcc9700bf4bd3ce7caaf7123	celestina/src/island/tests/page_sheets.rs
+1	1	4e0245b5dd0191eb35bf309f9994cd9861e85667c1471f793f227292b38ac92f	celestina/src/island/tests/tray_page_card.rs
+2	2	71db5b5b125c951b90333a3058d07b0255e2e368dc6fb49026cfdacc0078e4d5	celestina/src/island/tray_card.rs
+2	0	9f811fdf12287e85b58bcbeea61b3130966b87773b98c8ab5cec50b744892391	celestina/src/island/view.rs
+67	22	d8bad11f5d484f081c20ef849ad549f8feac773aabee3108ed71b697f18a1d41	celestina/src/sheet/body.rs
+9	0	1d373ede284900934f1ff2cd3ecfd6d0d765bf2a570203d0ea37bf9794347284	celestina/src/sheet/mod.rs
+1	0	feff8b4f34b9f64aab6556945cb53834c8b292c966d72075cdb741c0f51e5ead	docs/version-history.tsv

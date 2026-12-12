@@ -197,6 +197,8 @@ pub fn capsule_with(
     root.child(body)
 }
 
+// Used only by the level panel until unit SC3: the Island's pages and menu
+// draw their toggles with the suite's controls.
 /// A switch's track, logical px.
 pub const SWITCH_TRACK: (f32, f32) = (36.0, 20.0);
 /// A switch's knob diameter, logical px.

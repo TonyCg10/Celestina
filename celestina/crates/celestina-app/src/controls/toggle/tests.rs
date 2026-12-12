@@ -551,10 +551,10 @@ fn other_key() -> Key {
     Key::named("other")
 }
 
-/// A stage showing the bare glyph of `on`, mirroring `lit_of`.
-fn glyph_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, lit_of: Key) -> Stage {
+/// A stage showing the bare glyph of `on`.
+fn glyph_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>) -> Stage {
     let on = Rc::clone(on);
-    Stage::new(move |cx| icon_toggle_glyph(lit_of, key(), glyph, on.get(), icon::MD, cx))
+    Stage::new(move |cx| icon_toggle_glyph(key(), glyph, on.get(), icon::MD, cx))
 }
 
 /// A column with two rows that take the pointer and `bare` beside them.
@@ -589,7 +589,7 @@ fn plate_of(bench: &Bench<Stage>, key: Key, role: Role) -> f32 {
 #[test]
 fn the_glyph_has_no_plate_no_node_input_and_no_focus() {
     for glyph in GLYPHS {
-        let mut bench = Bench::new(glyph_stage(glyph, &state(true), key()));
+        let mut bench = Bench::new(glyph_stage(glyph, &state(true)));
         assert!(plates(&bench).is_empty(), "{glyph:?}");
         assert!(!lines(&bench).is_empty(), "{glyph:?}");
         let view = bench.view();
@@ -608,41 +608,28 @@ fn the_glyph_has_no_plate_no_node_input_and_no_focus() {
     }
     // The size is the caller's: a bar piece's glyph is 18 px.
     let bench = Bench::new(Stage::new(|cx| {
-        icon_toggle_glyph(key(), key(), ToggleGlyph::Wifi, true, icon::SM, cx)
+        icon_toggle_glyph(key(), ToggleGlyph::Wifi, true, icon::SM, cx)
     }));
     assert_eq!(bench.rect(key()).w, icon::SM);
 }
 
 #[test]
-fn the_glyph_follows_the_hover_of_the_key_it_mirrors() {
+fn the_glyph_shows_no_hover_of_its_own_or_of_a_row_beside_it() {
     for glyph in GLYPHS {
         let on = state(true);
         let mut bench = Bench::new(Stage::new({
             let on = Rc::clone(&on);
-            move |cx| {
-                beside_rows(icon_toggle_glyph(
-                    row_key(),
-                    key(),
-                    glyph,
-                    on.get(),
-                    icon::MD,
-                    cx,
-                ))
-            }
+            move |cx| beside_rows(icon_toggle_glyph(key(), glyph, on.get(), icon::MD, cx))
         }));
         assert!(!bench.is_animating(), "{glyph:?} at rest");
-        // The pointer over a row the glyph does not mirror moves nothing.
-        bench.hover(other_key());
-        assert!(!bench.is_animating(), "{glyph:?} other row");
-        // Over the row it mirrors, its hover amount glides.
-        bench.hover(row_key());
-        assert!(bench.is_animating(), "{glyph:?} mirrored row");
-        bench.advance(150);
-        assert!(!bench.is_animating(), "{glyph:?} landed");
+        // The pointer over a row, or over the glyph itself, moves no frame:
+        // the plate under a glyph is its owner's.
+        for over in [other_key(), row_key(), key()] {
+            bench.hover(over);
+            assert!(!bench.is_animating(), "{glyph:?} hovered");
+        }
         bench.leave();
-        assert!(bench.is_animating(), "{glyph:?} leaving");
-        bench.advance(150);
-        // The bare glyph still draws no plate and takes no input.
+        assert!(!bench.is_animating(), "{glyph:?} left");
         assert!(plate_inks(&bench, key()).is_empty(), "{glyph:?}");
         assert_eq!(clicks(&bench), 0, "{glyph:?}");
     }
@@ -666,7 +653,7 @@ fn lip(bench: &Bench<Stage>) -> f32 {
 fn the_bell_tips_dims_and_is_struck_when_on() {
     let whole = 18.0 * 2.0_f32.sqrt() * 20.0 / 24.0;
     let on = state(false);
-    let mut bench = Bench::new(glyph_stage(ToggleGlyph::Bell, &on, key()));
+    let mut bench = Bench::new(glyph_stage(ToggleGlyph::Bell, &on));
     let all = lines(&bench);
     assert_eq!(all.len(), 2, "off: the body and the clapper, no strike");
     assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
@@ -714,7 +701,7 @@ fn the_bell_tips_dims_and_is_struck_when_on() {
 fn the_bell_does_not_animate_under_reduced_motion() {
     let whole = 18.0 * 2.0_f32.sqrt() * 20.0 / 24.0;
     let on = state(false);
-    let mut bench = Bench::reduced(glyph_stage(ToggleGlyph::Bell, &on, key()));
+    let mut bench = Bench::reduced(glyph_stage(ToggleGlyph::Bell, &on));
     let rest = lip(&bench);
     set(&mut bench, &on, true);
     assert!(!bench.is_animating());

@@ -18,6 +18,7 @@ use std::{
     time::Instant,
 };
 
+use celestina_app::{controls::ToggleGlyph, ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::{silhouette_slices, Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{view, Interaction, Key, Plate, Tree, UiEvent, View};
 use celestina_wayland::{
@@ -25,8 +26,10 @@ use celestina_wayland::{
 };
 
 use super::{
+    pages::rows::{glyph_slot, GLYPH},
     state::SILHOUETTE_STEP,
-    view::{centred, switch, text_style},
+    text_scale_of,
+    view::{centred, text_style},
 };
 use crate::copy;
 
@@ -39,8 +42,9 @@ pub type SharedPainter = Rc<RefCell<Painter>>;
 pub type ChoiceSlot = Rc<Cell<Option<MenuChoice>>>;
 
 /// The menu's width, logical px: room for the longest row, the
-/// do-not-disturb label beside its explanation.
-pub const MENU_W: f32 = 280.0;
+/// do-not-disturb label beside its explanation, after the icon column that
+/// leads every row (the bell's box and the gap after it, 36 px).
+pub const MENU_W: f32 = 316.0;
 
 /// The gap between the overflow button and the menu, logical px.
 const GAP_BELOW_BUTTON: i32 = 8;
@@ -90,10 +94,10 @@ pub fn quit_key() -> Key {
     Key::named("menu-quit")
 }
 
-/// The do-not-disturb row's switch.
+/// The do-not-disturb row's bell, which tips and is struck while it is on.
 #[must_use]
-pub fn switch_key() -> Key {
-    Key::named("menu-dnd-switch")
+pub fn bell_key() -> Key {
+    Key::named("menu-dnd-bell")
 }
 
 /// The popup's logical size with `theme`: three rows and the small
@@ -134,10 +138,26 @@ pub fn choice_for(key: Key, state: MenuState) -> Option<MenuChoice> {
 /// The menu card for `state`: a Haze card with the medium radius and three
 /// rows of the row height, padded by the small spacing.
 #[must_use]
-pub fn view(theme: &Theme, state: MenuState) -> View {
+pub fn view(theme: &Theme, state: MenuState, cx: &ViewCx<'_>) -> View {
     let (w, h) = menu_size(theme);
+    let bell = |live: bool| {
+        glyph_slot(
+            Key::named("menu-dnd-bell-box"),
+            bell_key(),
+            (ToggleGlyph::Bell, state.do_not_disturb),
+            live,
+            cx,
+        )
+    };
     let dnd = if state.dnd_held {
-        row(theme, dnd_key(), copy::DO_NOT_DISTURB, Role::TextFaint).child(view::text(
+        row(
+            theme,
+            dnd_key(),
+            Some(bell(false)),
+            copy::DO_NOT_DISTURB,
+            Role::TextFaint,
+        )
+        .child(view::text(
             Key::named("menu-dnd-held"),
             copy::DO_NOT_DISTURB_HELD,
             text_style(
@@ -148,10 +168,12 @@ pub fn view(theme: &Theme, state: MenuState) -> View {
             ),
         ))
     } else {
-        control(row(theme, dnd_key(), copy::DO_NOT_DISTURB, Role::TextHi)).child(switch(
-            switch_key(),
-            state.do_not_disturb,
-            true,
+        control(row(
+            theme,
+            dnd_key(),
+            Some(bell(true)),
+            copy::DO_NOT_DISTURB,
+            Role::TextHi,
         ))
     };
     view::col(menu_key())
@@ -161,6 +183,7 @@ pub fn view(theme: &Theme, state: MenuState) -> View {
         .child(control(row(
             theme,
             reopen_key(),
+            Some(lead_blank(Key::named("menu-reopen-lead"))),
             copy::MENU_REOPEN_PAGE,
             Role::TextHi,
         )))
@@ -168,18 +191,27 @@ pub fn view(theme: &Theme, state: MenuState) -> View {
         .child(control(row(
             theme,
             quit_key(),
+            Some(lead_blank(Key::named("menu-quit-lead"))),
             copy::MENU_QUIT,
             Role::TextHi,
         )))
 }
 
-/// A row of the row height with its label; not yet a control.
-fn row(theme: &Theme, key: Key, label: &str, role: Role) -> View {
+/// The empty icon box of a row with no glyph, so the labels line up with the
+/// bell's row.
+fn lead_blank(key: Key) -> View {
+    view::row(key).size(GLYPH, GLYPH)
+}
+
+/// A row of the row height with its label, led by `lead` when there is one;
+/// not yet a control.
+fn row(theme: &Theme, key: Key, lead: Option<View>, label: &str, role: Role) -> View {
     centred(view::row(key))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_sm)
+        .children(lead)
         .child(
             view::text(
                 Key::named("menu-label"),
@@ -210,8 +242,13 @@ pub enum Outcome {
 pub struct MenuCore {
     state: MenuState,
     theme: Theme,
+    reduced: bool,
     tree: Tree,
     input: Interaction,
+    /// The controls of the menu's view (ADR 0016), built over `tree`.
+    controls: ControlSurface,
+    /// A control moved at the last frame: the view is built once more.
+    settling: bool,
 }
 
 const XKB_KEY_TAB: u32 = 0xff09;
@@ -267,14 +304,41 @@ impl MenuCore {
     /// The menu for `state` in `theme`, under `reduced` motion.
     #[must_use]
     pub fn new(theme: &Theme, state: MenuState, reduced: bool, now: Instant) -> MenuCore {
-        let mut tree = Tree::new(reduced, theme);
-        tree.apply(view(theme, state), now);
-        MenuCore {
+        let mut core = MenuCore {
             state,
             theme: theme.clone(),
-            tree,
+            reduced,
+            tree: Tree::new(reduced, theme),
             input: Interaction::new(),
+            controls: ControlSurface::new(),
+            settling: false,
+        };
+        core.rebuild(now);
+        core
+    }
+
+    /// Builds the view over the tree's highlight at `now` and applies it.
+    fn rebuild(&mut self, now: Instant) {
+        let look = SurfaceLook {
+            theme: &self.theme,
+            size: menu_size(&self.theme),
+            text_scale: text_scale_of(&self.theme),
+            reduced_motion: self.reduced,
+        };
+        let built = self.controls.build(&look, &self.tree, now, |cx| {
+            view(&self.theme, self.state, cx)
+        });
+        self.tree.apply(built, now);
+    }
+
+    /// Builds the view again while a control of the menu moves at `now` and
+    /// once more at the frame it lands on.
+    fn follow(&mut self, now: Instant) {
+        let moving = self.controls.is_animating(now);
+        if moving || self.settling {
+            self.rebuild(now);
         }
+        self.settling = moving;
     }
 
     /// Focuses the first row that takes the keyboard: a menu opened from
@@ -297,7 +361,7 @@ impl MenuCore {
         if *theme != self.theme {
             self.theme = theme.clone();
             self.tree.set_theme(theme);
-            self.tree.apply(view(theme, self.state), now);
+            self.rebuild(now);
         }
     }
 
@@ -305,7 +369,14 @@ impl MenuCore {
     /// rows; Escape closes; a click or Enter on a row chooses it.
     pub fn input(&mut self, ev: &InputEvent, now: Instant) -> Outcome {
         let before = self.tree.highlight();
-        let events = menu_events(&mut self.input, &mut self.tree, ev, now);
+        // The controls take their keys and the pointer's drag as in a window.
+        let events = match self.controls.key(ev, &mut self.tree) {
+            Some(events) => events,
+            None => {
+                let events = menu_events(&mut self.input, &mut self.tree, ev, now);
+                self.controls.pointer(ev, &self.tree, events)
+            }
+        };
         for event in &events {
             match event {
                 UiEvent::Escape => return Outcome::Close(None),
@@ -377,6 +448,7 @@ impl PopupShell for Menu {
         let now = cx.now;
         // Cloned only when the painter's theme changed.
         self.core.set_theme(painter.theme(), now);
+        self.core.follow(now);
         let radius = painter.theme().radius_md;
         let dpr = cx.scale as f32;
         let tree = &mut self.core.tree;
@@ -390,7 +462,7 @@ impl PopupShell for Menu {
         let silhouette = silhouette_slices(Rect::whole(cx.size), radius, SILHOUETTE_STEP);
         cx.ctl.set_blur_region(&silhouette);
         cx.ctl.set_input_region(&silhouette);
-        if tree.is_animating(now) {
+        if tree.is_animating(now) || self.core.controls.is_animating(now) {
             cx.ctl.request_redraw();
         }
     }
@@ -469,6 +541,11 @@ mod tests {
         }
     }
 
+    /// The menu's view, built over a surface at rest.
+    fn built(theme: &Theme, state: MenuState) -> View {
+        crate::island::pages::at_rest(theme, |cx| view(theme, state, cx))
+    }
+
     #[test]
     fn menu_rows_fill_the_menu() {
         let theme = Theme::dark();
@@ -497,7 +574,7 @@ mod tests {
                 "row {i}"
             );
         }
-        let v = view(&theme, MenuState::default());
+        let v = built(&theme, MenuState::default());
         assert!(
             matches!(v.kind, ViewKind::Box { haze: true, radius, .. } if radius == theme.radius_md),
             "a Haze card with the medium radius"
@@ -650,15 +727,21 @@ mod tests {
             do_not_disturb: false,
             dnd_held: true,
         };
-        let v = view(&Theme::dark(), held);
+        let v = built(&Theme::dark(), held);
         let row = &v.children[1];
         assert_eq!(row.key, dnd_key());
         assert!(!row.interactive && !row.focusable, "disabled");
-        assert_eq!(text_of(&row.children[0]), Some(copy::DO_NOT_DISTURB));
+        assert_eq!(row.children[0].key, Key::named("menu-dnd-bell-box"));
         assert_eq!(
-            text_of(&row.children[1]),
+            row.children[0].children[0].opacity,
+            celestina_tokens::generated::opacity::DISABLED,
+            "the bell is dimmed"
+        );
+        assert_eq!(text_of(&row.children[1]), Some(copy::DO_NOT_DISTURB));
+        assert_eq!(
+            text_of(&row.children[2]),
             Some(copy::DO_NOT_DISTURB_HELD),
-            "it says why instead of showing the switch"
+            "it says why instead of offering the bell"
         );
         assert_eq!(choice_for(dnd_key(), held), None);
 
@@ -668,21 +751,22 @@ mod tests {
         press(&mut core, DOWN);
         assert_eq!(focused(&core), Some(quit_key()));
 
-        // Free, the row is a control with the switch.
-        let v = view(&Theme::dark(), MenuState::default());
+        // Free, the row is a control led by the bell.
+        let v = built(&Theme::dark(), MenuState::default());
         let row = &v.children[1];
         assert!(row.interactive && row.focusable);
-        assert_eq!(row.children[1].key, switch_key());
+        assert_eq!(row.children[0].children[0].key, bell_key());
+        assert_eq!(row.children.len(), 2, "a bell and a label, no switch");
     }
 
     #[test]
     fn every_row_names_its_choice() {
         let free = MenuState::default();
-        let v = view(&Theme::dark(), free);
+        let v = built(&Theme::dark(), free);
         let labels: Vec<Option<&str>> = v
             .children
             .iter()
-            .map(|row| text_of(&row.children[0]))
+            .map(|row| row.children.iter().find_map(text_of))
             .collect();
         assert_eq!(
             labels,

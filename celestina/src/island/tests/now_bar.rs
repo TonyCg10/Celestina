@@ -56,15 +56,8 @@ fn moving_view() -> View {
 fn moving_sheet() -> (Island, Instant) {
     let (mut island, t0) = shown(false);
     let size = (200.0, 40.0);
-    let body = PageBody::new(
-        PageId::MEDIA,
-        &island.theme,
-        false,
-        moving_view(),
-        size,
-        size,
-        t0,
-    );
+    let mut body = PageBody::new(PageId::MEDIA, &island.theme, false);
+    body.apply(moving_view(), size, size, t0);
     assert!(island.open_sheet_at(
         media_key(),
         SheetKind::Page(PageId::MEDIA),

@@ -678,28 +678,31 @@ mod tests {
 
     fn with_cx<R>(media: &MediaState, max: (f32, f32), f: impl FnOnce(&PageCx<'_>) -> R) -> R {
         let owners = NameOwner::default();
-        f(&PageCx {
-            content_w: None,
-            theme: &Theme::dark(),
-            max_size: max,
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            media,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            step: None,
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            f(&PageCx {
+                controls,
+                content_w: None,
+                theme: &Theme::dark(),
+                max_size: max,
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                media,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                step: None,
+            })
         })
     }
 

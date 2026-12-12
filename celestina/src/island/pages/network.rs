@@ -18,6 +18,7 @@
 //! step too. While NetworkManager is absent the page shows only that, and
 //! nothing else is drawn or clickable.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_paint::{Role, Theme};
 use celestina_shell::connectivity::{
     validate, Action, Connectivity, Editor, Failure, NetKind, NetRow, NetSection, NetSecurity,
@@ -180,6 +181,7 @@ pub(super) fn net_line(state: &ConnectivityState, section: &NetSection, row: &Ne
         key,
         tag: format!("net:{}", row.id().as_str()),
         glyph: glyph(row),
+        toggle: None,
         tint: if row.state() == NetState::Disconnected {
             Role::TextHi
         } else {
@@ -221,14 +223,12 @@ fn wifi_line(state: &ConnectivityState, section: &NetSection) -> Line {
         key: wifi_key(),
         tag: "net-wifi".to_owned(),
         glyph: Glyph::Icon("wifi"),
+        toggle: Some((ToggleGlyph::Wifi, on)),
         tint: if on { Role::Accent } else { Role::TextLo },
         title: copy::NET_WIFI.to_owned(),
         title_role: Role::TextHi,
         detail: detail.map(str::to_owned),
-        trailing: Trailing::Switch {
-            on,
-            enabled: allowed,
-        },
+        trailing: Trailing::Nothing,
         action: allowed.then_some(asked),
         note: None,
     };
@@ -243,11 +243,12 @@ fn airplane_line(state: &ConnectivityState, section: &NetSection) -> Line {
         key: airplane_key(),
         tag: "net-airplane".to_owned(),
         glyph: Glyph::Icon("plane"),
+        toggle: None,
         tint: if on { Role::Accent } else { Role::TextLo },
         title: copy::NET_AIRPLANE.to_owned(),
         title_role: Role::TextHi,
         detail: None,
-        trailing: Trailing::Switch { on, enabled: true },
+        trailing: Trailing::Capsule { on, enabled: true },
         action: Some(asked),
         note: None,
     };
@@ -276,6 +277,7 @@ fn hidden_line(state: &ConnectivityState) -> Line {
         key: hidden_key(),
         tag: "net-hidden".to_owned(),
         glyph: Glyph::Icon("plus"),
+        toggle: None,
         tint: Role::TextHi,
         title: copy::NET_HIDDEN.to_owned(),
         title_role: Role::TextHi,
@@ -291,6 +293,7 @@ fn edit_line(state: &ConnectivityState) -> Line {
         key: edit_key(),
         tag: "net-edit".to_owned(),
         glyph: Glyph::Icon("settings"),
+        toggle: None,
         tint: Role::TextHi,
         title: copy::NET_ADVANCED.to_owned(),
         title_role: Role::TextHi,
@@ -444,7 +447,9 @@ impl PageView for Network {
             }
         }
         let content = match shown(cx.connectivity, cx.theme, cx.max_size) {
-            Some(items) => rows::items_list(cx.theme, Key::named("network-rows"), &items),
+            Some(items) => {
+                rows::items_list(cx.theme, Key::named("network-rows"), cx.controls, &items)
+            }
             None => note_list(cx.theme, Key::named("network-rows"), copy::NET_UNAVAILABLE),
         };
         view::col(Key::named("network")).child(content)
@@ -491,8 +496,10 @@ mod tests {
         owners: &'a NameOwner,
         max: (f32, f32),
         step: Option<&'a SheetStep>,
+        controls: &'a celestina_app::ViewCx<'a>,
     ) -> PageCx<'a> {
         PageCx {
+            controls,
             content_w: None,
             theme,
             max_size: max,
@@ -528,7 +535,9 @@ mod tests {
 
     fn page_with(state: &ConnectivityState, max: (f32, f32), step: Option<&SheetStep>) -> View {
         let owners = NameOwner::default();
-        Network.view(&cx(state, &Theme::dark(), &owners, max, step))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Network.view(&cx(state, &Theme::dark(), &owners, max, step, controls))
+        })
     }
 
     fn page(state: &ConnectivityState, max: (f32, f32)) -> View {
@@ -537,7 +546,9 @@ mod tests {
 
     fn wants(state: &ConnectivityState, max: (f32, f32)) -> (f32, f32) {
         let owners = NameOwner::default();
-        Network.wants(&cx(state, &Theme::dark(), &owners, max, None))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Network.wants(&cx(state, &Theme::dark(), &owners, max, None, controls))
+        })
     }
 
     fn nodes(v: &View) -> Vec<&View> {
@@ -713,6 +724,16 @@ mod tests {
         assert_eq!(w, PAGE_SIZE.0);
         let items = shown(&state, &Theme::dark(), BIG).expect("items");
         assert_eq!(h, PAGE_SIZE.1.max(rows::needed(&Theme::dark(), &items)));
+    }
+
+    #[test]
+    fn wifi_leads_with_its_glyph_and_airplane_ends_with_a_capsule() {
+        let v = page(&preview(), BIG);
+        assert!(find(&v, Key::named("net-wifi:glyph")).is_some());
+        assert!(find(&v, Key::named("net-wifi:switch")).is_none());
+        assert!(find(&v, Key::named("net-wifi:capsule")).is_none());
+        assert!(find(&v, Key::named("net-airplane:capsule")).is_some());
+        assert!(find(&v, Key::named("net-airplane:switch")).is_none());
     }
 
     #[test]
@@ -1573,14 +1594,8 @@ mod tests {
 
     #[test]
     fn keys_are_unique() {
-        // Every switch's knob shares one key under its own track.
-        let knob = Key::named("switch-knob");
         let v = page(&preview(), BIG);
-        let all: Vec<Key> = nodes(&v)
-            .iter()
-            .map(|n| n.key)
-            .filter(|key| *key != knob)
-            .collect();
+        let all: Vec<Key> = nodes(&v).iter().map(|n| n.key).collect();
         let unique: HashSet<Key> = all.iter().copied().collect();
         assert_eq!(unique.len(), all.len(), "one key per node");
     }

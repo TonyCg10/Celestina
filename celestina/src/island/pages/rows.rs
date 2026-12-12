@@ -6,8 +6,13 @@
 //! `action_for` read that one list, so a node can only ask for what the page
 //! drew for it.
 
+use celestina_app::{
+    controls::{check_capsule_mark, icon_toggle_glyph, ToggleGlyph},
+    ViewCx,
+};
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{Action, Failure, Refusal};
+use celestina_tokens::generated::{icon, opacity};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -15,7 +20,7 @@ use super::NOTE_MAX_W;
 use crate::{
     connectivity::state::RowStatus,
     copy,
-    island::view::{button_filled, centred, chrome_height, switch, text_style, BUTTON_H},
+    island::view::{button_filled, centred, chrome_height, text_style, BUTTON_H},
 };
 
 /// A row's icon box, logical px.
@@ -43,8 +48,9 @@ pub enum Trailing {
     Nothing,
     /// A state word.
     Text(String, Role),
-    /// A switch showing `on`, drawn live only when `enabled`.
-    Switch {
+    /// A check capsule showing `on`, dimmed when not `enabled`. It only
+    /// draws: the row holding it is the control.
+    Capsule {
         on: bool,
         enabled: bool,
     },
@@ -58,6 +64,10 @@ pub struct Line {
     /// What the parts' keys are derived from; unique per row of a page.
     pub tag: String,
     pub glyph: Glyph,
+    /// The glyph that moves with the row's state and that state; when set
+    /// it is drawn where `glyph` would be and replaces it. The row is the
+    /// control: the glyph only draws.
+    pub toggle: Option<(ToggleGlyph, bool)>,
     pub tint: Role,
     pub title: String,
     pub title_role: Role,
@@ -81,6 +91,7 @@ impl Line {
             key: Key::named(tag),
             tag: tag.to_owned(),
             glyph: Glyph::Blank,
+            toggle: None,
             tint: role,
             title: title.to_owned(),
             title_role: role,
@@ -200,7 +211,8 @@ pub fn apply_status(line: &mut Line, status: RowStatus) {
         RowStatus::Idle => {}
         RowStatus::Pending => {
             match line.trailing {
-                Trailing::Switch { .. } => line.detail = Some(copy::APPLYING.to_owned()),
+                Trailing::Capsule { .. } => line.detail = Some(copy::APPLYING.to_owned()),
+                _ if line.toggle.is_some() => line.detail = Some(copy::APPLYING.to_owned()),
                 _ => line.trailing = Trailing::Text(copy::APPLYING.to_owned(), Role::TextLo),
             }
             line.action = None;
@@ -358,7 +370,44 @@ fn glyph_view(line: &Line) -> View {
     }
 }
 
-fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
+/// The glyph of `line` that moves with its state, in the icon box so the
+/// titles line up. It sits dimmed while the row takes no input and waits for
+/// nothing (`live` is false and no request is pending): held by the system.
+/// Its own key derives from the row's.
+fn toggle_view(line: &Line, glyph: ToggleGlyph, on: bool, live: bool, cx: &ViewCx<'_>) -> View {
+    let pending = line.detail.as_deref() == Some(copy::APPLYING);
+    glyph_slot(
+        sub(&line.tag, "glyph-box"),
+        sub(&line.tag, "glyph"),
+        (glyph, on),
+        live || pending,
+        cx,
+    )
+}
+
+/// The icon box of a row whose glyph moves with its state: `key` is the
+/// glyph's node, `box_key` the box's. The glyph is dimmed when not `live`.
+pub fn glyph_slot(
+    box_key: Key,
+    key: Key,
+    (glyph, on): (ToggleGlyph, bool),
+    live: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let moving = icon_toggle_glyph(key, glyph, on, icon::MD, cx);
+    let moving = if live {
+        moving
+    } else {
+        moving.opacity(opacity::DISABLED)
+    };
+    let mut box_ = centred(view::row(box_key)).size(GLYPH, GLYPH);
+    box_.style.justify_content = JustifyContent::CENTER;
+    box_.child(moving)
+}
+
+/// `cx` is the controls' context; a list drawn without one (a step's head)
+/// has no moving glyph and no capsule, only what is static.
+fn row_view(theme: &Theme, line: &Line, live: bool, cx: Option<&ViewCx<'_>>) -> View {
     let texts = view::col(sub(&line.tag, "texts"))
         .grow()
         .child(view::text(
@@ -390,14 +439,20 @@ fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
             text,
             text_style(theme.type_scale.caption, Weight::Regular, false, *role),
         )),
-        Trailing::Switch { on, enabled } => Some(switch(sub(&line.tag, "switch"), *on, *enabled)),
+        Trailing::Capsule { on, enabled } => {
+            cx.map(|cx| check_capsule_mark(line.key, sub(&line.tag, "capsule"), *on, *enabled, cx))
+        }
+    };
+    let lead = match (line.toggle, cx) {
+        (Some((glyph, on)), Some(cx)) => toggle_view(line, glyph, on, live, cx),
+        _ => glyph_view(line),
     };
     let mut row = centred(view::row(line.key))
         .height(theme.row_height)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
-        .child(glyph_view(line))
+        .child(lead)
         .child(texts)
         .children(trailing);
     if live {
@@ -427,13 +482,14 @@ fn line_views(
     theme: &Theme,
     line: &Line,
     opens: &dyn Fn(&Line) -> bool,
+    cx: Option<&ViewCx<'_>>,
 ) -> impl Iterator<Item = View> {
     let note = line
         .note
         .as_ref()
         .map(|(text, role)| note_view(theme, line, text, *role));
     let live = line.action.is_some() || opens(line);
-    std::iter::once(row_view(theme, line, live)).chain(note)
+    std::iter::once(row_view(theme, line, live, cx)).chain(note)
 }
 
 /// A section label of a list: `text`, with `aside` on its right.
@@ -448,18 +504,29 @@ pub fn label(tag: &str, text: &str, aside: Aside) -> Item {
 
 /// The column of `lines`, each followed by its note.
 #[must_use]
-pub fn list(theme: &Theme, key: Key, lines: &[Line]) -> View {
+pub fn list(theme: &Theme, key: Key, cx: &ViewCx<'_>, lines: &[Line]) -> View {
     view::col(key).children(
         lines
             .iter()
-            .flat_map(|line| line_views(theme, line, &|_| false)),
+            .flat_map(|line| line_views(theme, line, &|_| false, Some(cx))),
+    )
+}
+
+/// [`list`] for rows that only show: no moving glyph and no capsule, so no
+/// controls' context.
+#[must_use]
+pub fn static_list(theme: &Theme, key: Key, lines: &[Line]) -> View {
+    view::col(key).children(
+        lines
+            .iter()
+            .flat_map(|line| line_views(theme, line, &|_| false, None)),
     )
 }
 
 /// The column of `items`: rows with their notes, labels and notices.
 #[must_use]
-pub fn items_list(theme: &Theme, key: Key, items: &[Item]) -> View {
-    items_list_opening(theme, key, items, &|_| false)
+pub fn items_list(theme: &Theme, key: Key, cx: &ViewCx<'_>, items: &[Item]) -> View {
+    items_list_opening(theme, key, cx, items, &|_| false)
 }
 
 /// [`items_list`] where a row without an action is still live when `opens`
@@ -469,12 +536,13 @@ pub fn items_list(theme: &Theme, key: Key, items: &[Item]) -> View {
 pub fn items_list_opening(
     theme: &Theme,
     key: Key,
+    cx: &ViewCx<'_>,
     items: &[Item],
     opens: &dyn Fn(&Line) -> bool,
 ) -> View {
     view::col(key).children(items.iter().flat_map(|item| -> Vec<View> {
         match item {
-            Item::Row(line) => line_views(theme, line, opens).collect(),
+            Item::Row(line) => line_views(theme, line, opens, Some(cx)).collect(),
             Item::Label(label) => vec![label_view(theme, label)],
             Item::Notice(notice) => vec![notice_view(theme, notice)],
         }
@@ -708,5 +776,242 @@ mod tests {
             .map(|r| failure_sentence(Failure::Refused(r)))
             .collect();
         assert_eq!(refused.len(), refusals.len());
+    }
+
+    use std::time::{Duration, Instant};
+
+    use celestina_app::{ControlSurface, SurfaceLook};
+    use celestina_ui::ViewKind;
+
+    /// A row whose glyph moves, with nothing at its trailing edge.
+    fn toggled(tag: &str, on: bool, action: Option<Action>) -> Line {
+        Line {
+            toggle: Some((ToggleGlyph::Wifi, on)),
+            glyph: Glyph::Icon("wifi"),
+            action,
+            ..Line::text(tag, tag, Role::TextHi)
+        }
+    }
+
+    /// A row that ends with a check capsule.
+    fn capsuled(tag: &str, on: bool, enabled: bool, action: Option<Action>) -> Line {
+        Line {
+            trailing: Trailing::Capsule { on, enabled },
+            action,
+            ..Line::text(tag, tag, Role::TextHi)
+        }
+    }
+
+    fn drawn(lines: &[Line]) -> View {
+        let theme = Theme::dark();
+        crate::island::pages::at_rest(&theme, |cx| list(&theme, Key::named("rows"), cx, lines))
+    }
+
+    fn all(v: &View) -> Vec<&View> {
+        let mut out = Vec::new();
+        let mut stack = vec![v];
+        while let Some(n) = stack.pop() {
+            out.push(n);
+            stack.extend(n.children.iter().rev());
+        }
+        out
+    }
+
+    fn find(v: &View, key: Key) -> Option<&View> {
+        all(v).into_iter().find(|n| n.key == key)
+    }
+
+    #[test]
+    fn wifi_bluetooth_and_dnd_rows_lead_with_a_moving_glyph_and_no_trailing_switch() {
+        let theme = Theme::dark();
+        let v = drawn(&[toggled("t", true, Some(Action::SetWifiEnabled(false)))]);
+        let row = &v.children[0];
+        assert_eq!(row.key, Key::named("t"));
+        let lead = &row.children[0];
+        assert_eq!(lead.key, sub("t", "glyph-box"));
+        assert_eq!(lead.children[0].key, sub("t", "glyph"));
+        assert!(matches!(lead.children[0].kind, ViewKind::Draw { .. }));
+        assert_eq!(
+            (
+                lead.children[0].style.size.width,
+                lead.children[0].style.size.height
+            ),
+            (
+                taffy::Dimension::length(icon::MD),
+                taffy::Dimension::length(icon::MD)
+            ),
+            "the glyph is 20 px"
+        );
+        assert_eq!(
+            row.children.len(),
+            2,
+            "a glyph and the texts, nothing at the end"
+        );
+        assert!(find(&v, sub("t", "switch")).is_none());
+        assert!(find(&v, sub("t", "capsule")).is_none());
+        assert!(
+            find(&v, sub("t", "icon")).is_none(),
+            "the static icon is replaced"
+        );
+        assert_eq!(
+            row.style.size.height,
+            taffy::Dimension::length(theme.row_height)
+        );
+    }
+
+    #[test]
+    fn airplane_and_vpn_rows_end_with_a_check_capsule() {
+        let theme = Theme::dark();
+        for tag in ["net-airplane", "net:vpn"] {
+            let v = drawn(&[capsuled(tag, true, true, Some(Action::SetAirplane(false)))]);
+            let row = &v.children[0];
+            let last = row.children.last().expect("a trailing capsule");
+            assert_eq!(last.key, sub(tag, "capsule"), "{tag}");
+            assert_eq!(
+                (last.style.size.width, last.style.size.height),
+                (
+                    taffy::Dimension::length(
+                        celestina_tokens::generated::control::CHECK_CAPSULE_WIDTH
+                    ),
+                    taffy::Dimension::length(
+                        celestina_tokens::generated::control::CHECK_CAPSULE_HEIGHT
+                    )
+                ),
+                "44 by 28"
+            );
+            assert!(!last.interactive && !last.focusable, "it only draws");
+            assert!(find(&v, sub(tag, "switch")).is_none());
+            assert_eq!(
+                row.style.size.height,
+                taffy::Dimension::length(theme.row_height)
+            );
+        }
+    }
+
+    #[test]
+    fn a_held_row_takes_no_click_and_no_focus_and_dims_its_glyph() {
+        let held = drawn(&[toggled("t", false, None), capsuled("c", true, false, None)]);
+        let (t, c) = (&held.children[0], &held.children[1]);
+        assert!(!t.interactive && !t.focusable && !c.interactive && !c.focusable);
+        let glyph = find(&held, sub("t", "glyph")).expect("glyph");
+        assert_eq!(glyph.opacity, opacity::DISABLED);
+        let capsule = find(&held, sub("c", "capsule")).expect("capsule");
+        assert_eq!(capsule.opacity, opacity::DISABLED);
+        let live = drawn(&[
+            toggled("t", false, Some(Action::SetWifiEnabled(true))),
+            capsuled("c", true, true, Some(Action::SetAirplane(false))),
+        ]);
+        assert_eq!(find(&live, sub("t", "glyph")).expect("glyph").opacity, 1.0);
+        assert_eq!(
+            find(&live, sub("c", "capsule")).expect("capsule").opacity,
+            1.0
+        );
+    }
+
+    #[test]
+    fn a_pending_row_keeps_its_glyph_and_capsule_undimmed() {
+        let mut glyph = toggled("t", true, Some(Action::SetWifiEnabled(false)));
+        let mut capsule = capsuled("c", true, true, Some(Action::SetAirplane(false)));
+        apply_status(&mut glyph, RowStatus::Pending);
+        apply_status(&mut capsule, RowStatus::Pending);
+        let v = drawn(&[glyph, capsule]);
+        assert!(!v.children[0].interactive, "it takes no second click");
+        assert_eq!(find(&v, sub("t", "glyph")).expect("glyph").opacity, 1.0);
+        assert_eq!(find(&v, sub("c", "capsule")).expect("capsule").opacity, 1.0);
+    }
+
+    /// Builds `lines` over `surface` at `now`.
+    fn build_on(
+        surface: &ControlSurface,
+        theme: &Theme,
+        reduced: bool,
+        lines: &[Line],
+        now: Instant,
+    ) -> View {
+        let tree = celestina_ui::Tree::new(reduced, theme);
+        let look = SurfaceLook {
+            theme,
+            size: crate::island::state::PAGE_SIZE,
+            text_scale: 1.0,
+            reduced_motion: reduced,
+        };
+        surface.build(&look, &tree, now, |cx| {
+            list(theme, Key::named("rows"), cx, lines)
+        })
+    }
+
+    #[test]
+    fn the_glyph_on_off_follows_the_state_and_animates_on_a_change() {
+        let theme = Theme::dark();
+        let off = [toggled("t", false, Some(Action::SetWifiEnabled(true)))];
+        let on = [toggled("t", true, Some(Action::SetWifiEnabled(false)))];
+        let shape = |v: &View| find(v, sub("t", "glyph")).expect("glyph").kind.clone();
+        for reduced in [true, false] {
+            let surface = ControlSurface::new();
+            let t0 = Instant::now();
+            let at_off = build_on(&surface, &theme, reduced, &off, t0);
+            let mut t = t0 + Duration::from_millis(16);
+            let first_on = build_on(&surface, &theme, reduced, &on, t);
+            if reduced {
+                assert_ne!(shape(&at_off), shape(&first_on), "on at once");
+            }
+            assert_eq!(
+                surface.is_animating(t),
+                !reduced,
+                "moving unless motion is reduced (reduced: {reduced})"
+            );
+            let mut landed = first_on;
+            while t < t0 + Duration::from_millis(2_000) {
+                t += Duration::from_millis(16);
+                landed = build_on(&surface, &theme, reduced, &on, t);
+            }
+            assert!(!surface.is_animating(t), "landed (reduced: {reduced})");
+            assert_ne!(shape(&at_off), shape(&landed), "the glyph follows on");
+            let back = build_on(&surface, &theme, reduced, &off, t);
+            assert_eq!(surface.is_animating(t), !reduced, "off again moves");
+            if reduced {
+                assert_ne!(shape(&landed), shape(&back), "and follows off again");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_row_toggles_as_before() {
+        let asked = Action::SetWifiEnabled(false);
+        let lines = [
+            toggled("t", true, Some(asked.clone())),
+            capsuled("c", false, true, Some(Action::SetAirplane(true))),
+        ];
+        let v = drawn(&lines);
+        for (row, line) in v.children.iter().zip(&lines) {
+            assert_eq!(row.key, line.key, "the row keeps its key");
+            assert!(row.interactive && row.focusable);
+            assert_eq!(row.plate, Plate::Row);
+            assert_eq!(action_of(&lines, row.key), line.action);
+        }
+        assert_eq!(action_of(&lines, Key::named("t")), Some(asked));
+    }
+
+    #[test]
+    fn the_old_switch_knob_key_is_gone() {
+        let knob = Key::named("switch-knob");
+        let v = drawn(&[
+            toggled("t", true, Some(Action::SetWifiEnabled(false))),
+            capsuled("c", true, true, Some(Action::SetAirplane(false))),
+        ]);
+        assert!(find(&v, knob).is_none());
+        let theme = Theme::dark();
+        for state in [
+            crate::island::menu::MenuState::default(),
+            crate::island::menu::MenuState {
+                do_not_disturb: true,
+                dnd_held: false,
+            },
+        ] {
+            let menu = crate::island::pages::at_rest(&theme, |cx| {
+                crate::island::menu::view(&theme, state, cx)
+            });
+            assert!(find(&menu, knob).is_none());
+        }
     }
 }

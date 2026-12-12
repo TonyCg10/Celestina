@@ -713,10 +713,17 @@ mod tests {
     }
 
     fn build(panel: &ClipboardPanel, max_size: (f32, f32)) -> View {
-        Clipboard.view(&cx(panel, max_size, &Theme::dark()))
+        crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Clipboard.view(&cx(panel, max_size, &Theme::dark(), controls))
+        })
     }
 
-    fn cx<'a>(panel: &'a ClipboardPanel, max_size: (f32, f32), theme: &'a Theme) -> PageCx<'a> {
+    fn cx<'a>(
+        panel: &'a ClipboardPanel,
+        max_size: (f32, f32),
+        theme: &'a Theme,
+        controls: &'a celestina_app::ViewCx<'a>,
+    ) -> PageCx<'a> {
         static OWNERS: NameOwner = NameOwner {
             notifications: None,
             tray: None,
@@ -724,6 +731,7 @@ mod tests {
         static CONNECTIVITY: std::sync::LazyLock<crate::connectivity::state::ConnectivityState> =
             std::sync::LazyLock::new(Default::default);
         PageCx {
+            controls,
             content_w: None,
             theme,
             max_size,
@@ -798,7 +806,15 @@ mod tests {
         assert_eq!(texts(&v), [copy::CLIPBOARD_UNAVAILABLE]);
         assert!(!walk(&v).iter().any(|n| n.focusable));
         for panel in [&off, &broken] {
-            assert_eq!(Clipboard.wants(&cx(panel, ROOM, &Theme::dark())), PAGE_SIZE);
+            assert_eq!(
+                crate::island::pages::at_rest(&Theme::dark(), |controls| Clipboard.wants(&cx(
+                    panel,
+                    ROOM,
+                    &Theme::dark(),
+                    controls
+                ))),
+                PAGE_SIZE
+            );
             assert_eq!(
                 action_for(panel, &Theme::dark(), ROOM, pause_key()),
                 None,
@@ -979,7 +995,9 @@ mod tests {
         assert_eq!(action_for(&p, &theme, ROOM, row_key(short)), None);
         assert_eq!(remove_index(&p, &theme, ROOM, row_key(short)), None);
         // The page asks for no more than the surface lets it have.
-        let (w, h) = Clipboard.wants(&cx(&p, ROOM, &theme));
+        let (w, h) = crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Clipboard.wants(&cx(&p, ROOM, &theme, controls))
+        });
         assert_eq!(w, PAGE_SIZE.0);
         assert!(h <= ROOM.1, "{h}");
         assert_eq!(drawn(&p, &theme, (760.0, 0.0)).len(), 0);
@@ -999,7 +1017,9 @@ mod tests {
             "total less rows drawn: {said:?}"
         );
         // The line is kept inside the surface: the page asks for no more.
-        let (_, h) = Clipboard.wants(&cx(&p, ROOM, &theme));
+        let (_, h) = crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            Clipboard.wants(&cx(&p, ROOM, &theme, controls))
+        });
         assert!(h <= ROOM.1, "{h}");
         // One more row would have fit without the line: it was given up.
         assert!(
@@ -1022,7 +1042,15 @@ mod tests {
     #[test]
     fn a_page_with_a_few_rows_keeps_the_default_size() {
         let p = panel(vec![text_row(0, "a")]);
-        assert_eq!(Clipboard.wants(&cx(&p, ROOM, &Theme::dark())), PAGE_SIZE);
+        assert_eq!(
+            crate::island::pages::at_rest(&Theme::dark(), |controls| Clipboard.wants(&cx(
+                &p,
+                ROOM,
+                &Theme::dark(),
+                controls
+            ))),
+            PAGE_SIZE
+        );
     }
 
     // ---- Accessible names and privacy.
@@ -1055,7 +1083,9 @@ mod tests {
         assert!(format!("{:?}", p.rows[0]).contains(&SECRET.len().to_string()));
         assert!(!format!("{:?}", p.rows[0].body).contains("hunter"));
         let theme = Theme::dark();
-        let printed = format!("{:?}", cx(&p, ROOM, &theme));
+        let printed = crate::island::pages::at_rest(&Theme::dark(), |controls| {
+            format!("{:?}", cx(&p, ROOM, &theme, controls))
+        });
         assert!(!printed.contains("hunter"), "{printed}");
     }
 

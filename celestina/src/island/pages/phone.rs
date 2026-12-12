@@ -296,28 +296,31 @@ mod tests {
     fn page_of(phone: &PhoneState) -> View {
         let theme = Theme::dark();
         let owners = NameOwner::default();
-        Phone.view(&PageCx {
-            content_w: None,
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            phone,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&theme, |controls| {
+            Phone.view(&PageCx {
+                controls,
+                content_w: None,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                phone,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 

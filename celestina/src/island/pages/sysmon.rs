@@ -231,28 +231,31 @@ mod tests {
     fn with<R>(sysmon: Option<&SysReading>, f: impl FnOnce(&PageCx<'_>) -> R) -> R {
         let theme = Theme::dark();
         let owners = NameOwner::default();
-        f(&PageCx {
-            content_w: None,
-            theme: &theme,
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &owners,
-            do_not_disturb: false,
-            history: &[],
-            items: &[],
-            tray_card: None,
-            sysmon,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&theme, |controls| {
+            f(&PageCx {
+                controls,
+                content_w: None,
+                theme: &theme,
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &owners,
+                do_not_disturb: false,
+                history: &[],
+                items: &[],
+                tray_card: None,
+                sysmon,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 

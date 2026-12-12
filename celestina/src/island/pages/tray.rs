@@ -554,28 +554,31 @@ mod tests {
     use crate::tray::NameHolder;
 
     fn page_with(owners: &NameOwner, items: &[TrayRow]) -> View {
-        Tray.view(&PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &celestina_paint::Theme::dark(),
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners,
-            do_not_disturb: false,
-            history: &[],
-            items,
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        crate::island::pages::at_rest(&celestina_paint::Theme::dark(), |controls| {
+            Tray.view(&PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &celestina_paint::Theme::dark(),
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners,
+                do_not_disturb: false,
+                history: &[],
+                items,
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         })
     }
 
@@ -741,28 +744,31 @@ mod tests {
         let v = page_with(&NameOwner::default(), &many);
         assert!(v.children[0].children.len() <= MAX_ROWS);
         assert!(!v.children[0].children.is_empty());
-        let wants = Tray.wants(&PageCx {
-            content_w: None,
-            clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-            theme: &celestina_paint::Theme::dark(),
-            max_size: (760.0, 560.0),
-            model: None,
-            output: "DP-1",
-            owners: &NameOwner::default(),
-            do_not_disturb: false,
-            history: &[],
-            items: &many,
-            tray_card: None,
-            sysmon: None,
-            weather: None,
-            today: None,
-            month_offset: 0,
-            places: None,
-            utc_offset: 0,
-            connectivity: &crate::connectivity::state::ConnectivityState::default(),
-            phone: &celestina_shell::phone::PhoneState::Absent,
-            media: &crate::island::pages::media::NO_MEDIA,
-            step: None,
+        let wants = crate::island::pages::at_rest(&celestina_paint::Theme::dark(), |controls| {
+            Tray.wants(&PageCx {
+                controls,
+                content_w: None,
+                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+                theme: &celestina_paint::Theme::dark(),
+                max_size: (760.0, 560.0),
+                model: None,
+                output: "DP-1",
+                owners: &NameOwner::default(),
+                do_not_disturb: false,
+                history: &[],
+                items: &many,
+                tray_card: None,
+                sysmon: None,
+                weather: None,
+                today: None,
+                month_offset: 0,
+                places: None,
+                utc_offset: 0,
+                connectivity: &crate::connectivity::state::ConnectivityState::default(),
+                phone: &celestina_shell::phone::PhoneState::Absent,
+                media: &crate::island::pages::media::NO_MEDIA,
+                step: None,
+            })
         });
         assert_eq!(wants.0, PAGE_SIZE.0);
         assert!(wants.1 >= PAGE_SIZE.1);

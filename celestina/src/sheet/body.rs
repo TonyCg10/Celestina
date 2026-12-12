@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_ui::{fit_end, fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
@@ -54,6 +55,12 @@ pub struct PageBody {
     content: (f32, f32),
     tree: Tree,
     input: Interaction,
+    /// The controls of the page's view (ADR 0016), built over `tree`.
+    controls: ControlSurface,
+    /// A control moved at the last check: the view is built once more.
+    settling: bool,
+    /// The highlight changed since the view was last built.
+    highlight_moved: bool,
 }
 
 impl std::fmt::Debug for PageBody {
@@ -66,28 +73,43 @@ impl std::fmt::Debug for PageBody {
 }
 
 impl PageBody {
-    /// The body of `page` showing `view`, `size` big for a page content of
-    /// natural size `content`.
+    /// The body of `page`, empty until it is given a view
+    /// ([`PageBody::apply`]), which [`PageBody::build`] builds.
     #[must_use]
-    pub fn new(
-        page: PageId,
-        theme: &Theme,
-        reduced: bool,
-        view: View,
-        size: (f32, f32),
-        content: (f32, f32),
-        now: Instant,
-    ) -> PageBody {
-        let mut tree = Tree::new(reduced, theme);
-        tree.apply(view, now);
+    pub fn new(page: PageId, theme: &Theme, reduced: bool) -> PageBody {
         PageBody {
             page,
             theme: theme.clone(),
-            size,
-            content,
-            tree,
+            size: (0.0, 0.0),
+            content: (0.0, 0.0),
+            tree: Tree::new(reduced, theme),
             input: Interaction::new(),
+            controls: ControlSurface::new(),
+            settling: false,
+            highlight_moved: false,
         }
+    }
+
+    /// `f` with a `ViewCx` over the body's tree at `now`, which builds its
+    /// view: the values its controls do not ask for are forgotten.
+    pub fn build<R>(
+        &self,
+        look: &SurfaceLook<'_>,
+        now: Instant,
+        f: impl FnOnce(&ViewCx<'_>) -> R,
+    ) -> R {
+        self.controls.build(look, &self.tree, now, f)
+    }
+
+    /// The view is built again at `now`: a control of it glides (each frame
+    /// until it lands, and once more at the frame it lands on), or the
+    /// highlight moved under a control that mirrors it. Asking takes the
+    /// answer: call it once a frame.
+    pub fn needs_build(&mut self, now: Instant) -> bool {
+        let moving = self.controls.is_animating(now);
+        let needs = moving || self.settling || std::mem::take(&mut self.highlight_moved);
+        self.settling = moving;
+        needs
     }
 
     /// The page content's natural size the body was sized for.
@@ -141,13 +163,20 @@ impl PageBody {
     fn input(&mut self, ev: &InputEvent, now: Instant) -> BodyOutcome {
         let before = self.tree.highlight();
         let events = match ev {
-            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } | InputEvent::FocusLost => {
-                self.input.key(&mut self.tree, ev)
-            }
+            // The controls take their keys first, as in a window.
+            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } | InputEvent::FocusLost => self
+                .controls
+                .key(ev, &mut self.tree)
+                .unwrap_or_else(|| self.input.key(&mut self.tree, ev)),
             InputEvent::PopupClosed { .. } | InputEvent::FocusEnter { .. } => Vec::new(),
-            _ => self.input.pointer(&mut self.tree, ev, now),
+            _ => {
+                let events = self.input.pointer(&mut self.tree, ev, now);
+                self.controls.pointer(ev, &self.tree, events)
+            }
         };
-        let changed = !events.is_empty() || self.tree.highlight() != before;
+        let moved = self.tree.highlight() != before;
+        self.highlight_moved |= moved;
+        let changed = !events.is_empty() || moved;
         for event in events {
             match event {
                 UiEvent::Escape => return BodyOutcome::Close,
@@ -1637,7 +1666,7 @@ impl SheetBody {
             SheetBody::Session(core) => core.is_animating(now),
             SheetBody::Screenshot(core) => core.is_animating(now),
             SheetBody::Storage(core) => core.is_animating(now),
-            SheetBody::Page(body) => body.tree.is_animating(now),
+            SheetBody::Page(body) => body.tree.is_animating(now) || body.controls.is_animating(now),
             SheetBody::Workspaces(body) => body.is_animating(now),
             SheetBody::TrayOverflow(body) => body.is_animating(now),
             SheetBody::TrayMenu(body) => body.is_animating(now),
@@ -1793,6 +1822,22 @@ impl SheetBody {
     pub fn page(&self) -> Option<PageId> {
         match self {
             SheetBody::Page(body) => Some(body.page),
+            SheetBody::Level(_)
+            | SheetBody::Session(_)
+            | SheetBody::Screenshot(_)
+            | SheetBody::Storage(_)
+            | SheetBody::Workspaces(_)
+            | SheetBody::Mission(_)
+            | SheetBody::TrayOverflow(_)
+            | SheetBody::TrayMenu(_) => None,
+        }
+    }
+
+    /// The page body, when it is one.
+    #[must_use]
+    pub fn page_body(&self) -> Option<&PageBody> {
+        match self {
+            SheetBody::Page(body) => Some(body),
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)

@@ -36,6 +36,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use celestina_app::ControlSurface;
 use celestina_paint::{slices_of_path, Caster, Painter, PixmapId, Rect, TextStyle, Theme};
 use celestina_shell::{
     connectivity::Action, glance::Today, notifications::Notification, phone::PhoneState,
@@ -81,7 +82,7 @@ use pages::{
     page_view, place as place_page,
     steps::{self, StepFocus},
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
-    HistoryRow, NameOwner, PageCx,
+    HistoryRow, NameOwner, PageCx, PageView,
 };
 use sheets::GlassPath;
 use state::{IslandState, BASE_SURFACE_H, SILHOUETTE_STEP, STRIP_W};
@@ -369,6 +370,21 @@ pub struct Island {
     page: Tree,
     capsule_input: Interaction,
     page_input: Interaction,
+    /// The controls of the capsule's and the page's views (ADR 0016): each
+    /// view is built over a `ViewCx` of its own tree, and what its controls
+    /// glide with stays here between frames.
+    capsule_controls: ControlSurface,
+    page_controls: ControlSurface,
+    /// A control moved at the last frame: the views are built once more, so
+    /// the frame it lands on shows it landed.
+    controls_settling: bool,
+    /// The factor the theme's type ladder is scaled by, as the controls
+    /// read it.
+    text_scale: f32,
+    /// A glyph that moves for the page's content instead of the page's own
+    /// (`Some(on)`), so the tests have a control to watch.
+    #[cfg(test)]
+    test_glyph: Option<bool>,
     /// The notices surface paints the capsule while this is set.
     lent: bool,
     /// The newest notice the app routed to this Island: it is a card at the
@@ -559,6 +575,19 @@ fn output_point((x, y): (f32, f32)) -> (i32, i32) {
     (whole(x), whole(y))
 }
 
+/// The factor `theme`'s type ladder is scaled by from the base one
+/// (`Theme::scaled`): its body size over the base's, 1 when that cannot be
+/// read. Each size is rounded, so this is the factor to within a rounding.
+fn text_scale_of(theme: &Theme) -> f32 {
+    let base = Theme::dark().type_scale.body;
+    let factor = theme.type_scale.body / base;
+    if factor.is_finite() && factor > 0.0 {
+        factor
+    } else {
+        1.0
+    }
+}
+
 /// The room the page is laid out in on a surface of `size`: never wider
 /// than the 1.0.0 strip, so a page keeps its size on the bar's wide surface,
 /// and never taller than the surface at rest, so the room the workspaces
@@ -583,6 +612,12 @@ impl Island {
             page: Tree::new(false, &theme),
             capsule_input: Interaction::new(),
             page_input: Interaction::new(),
+            capsule_controls: ControlSurface::new(),
+            page_controls: ControlSurface::new(),
+            controls_settling: false,
+            text_scale: text_scale_of(&theme),
+            #[cfg(test)]
+            test_glyph: None,
             lent: false,
             notice: None,
             lead: 0.0,
@@ -1091,6 +1126,7 @@ impl Island {
         self.set_reduced_motion(reduced);
         if painter.theme() != &self.theme {
             self.theme = painter.theme().clone();
+            self.text_scale = text_scale_of(&self.theme);
             self.capsule.set_theme(&self.theme);
             self.page.set_theme(&self.theme);
             if let Some(bar) = self.bar.as_mut() {
@@ -1195,9 +1231,7 @@ impl Island {
         if let Some(wait) = self.turn_card_spinner(now) {
             cx.ctl.redraw_after(wait);
         }
-        if self.stale || self.state.slide(now) != self.applied_slide {
-            self.apply_views(now);
-        }
+        self.refresh_views(now);
         self.refit_sheets(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
         });
@@ -1208,14 +1242,7 @@ impl Island {
         self.sync_ctl(&mut cx.ctl, now);
 
         let moving = self.state.wants_frame(now);
-        let bar_moving = self.bar.as_ref().is_some_and(|b| b.is_animating(now));
-        if moving
-            || self.capsule.is_animating(now)
-            || self.page.is_animating(now)
-            || self.tray_card_animating(now)
-            || bar_moving
-            || self.sheets.wants_frame(now)
-        {
+        if self.is_animating(now) {
             cx.ctl.request_redraw();
         }
         if let Some(wait) = self.sheets.wait(now) {
@@ -1234,6 +1261,40 @@ impl Island {
             tracing::debug!(output = %self.output, open = self.state.is_open(), "island: growth settled");
         }
         self.moving = moving;
+    }
+
+    /// Something on the surface moves at `now` and wants the next frame: the
+    /// Island's growth, a tree's own motion, a control on the capsule or the
+    /// page on its way to a new value, the tray card, the bar or a sheet.
+    fn is_animating(&self, now: Instant) -> bool {
+        self.state.wants_frame(now)
+            || self.capsule.is_animating(now)
+            || self.page.is_animating(now)
+            || self.controls_moving(now)
+            || self.tray_card_animating(now)
+            || self.bar.as_ref().is_some_and(|b| b.is_animating(now))
+            || self.sheets.wants_frame(now)
+    }
+
+    /// A control on the capsule or the page glides at `now`: their views are
+    /// built again each frame until it lands.
+    fn controls_moving(&self, now: Instant) -> bool {
+        self.capsule_controls.is_animating(now) || self.page_controls.is_animating(now)
+    }
+
+    /// Builds the views again when what they show changed, while the page
+    /// slides, while a control on them moves and once more at the frame it
+    /// lands on.
+    fn refresh_views(&mut self, now: Instant) {
+        let moving = self.controls_moving(now);
+        if self.stale
+            || self.state.slide(now) != self.applied_slide
+            || moving
+            || self.controls_settling
+        {
+            self.apply_views(now);
+        }
+        self.controls_settling = moving;
     }
 
     /// The rows the Notifications page draws at `now`: while a clear-all
@@ -1465,11 +1526,7 @@ impl Island {
         }
         if lent && !self.lent {
             // Its hover ends with it.
-            self.capsule_input.pointer(
-                &mut self.capsule,
-                &InputEvent::PointerLeave,
-                Instant::now(),
-            );
+            self.capsule_pointer(&InputEvent::PointerLeave, Instant::now());
         }
         self.lent = lent;
     }
@@ -1637,12 +1694,17 @@ impl Island {
     /// slide of moved nodes is off, so the offset is the only motion.
     fn apply_views(&mut self, now: Instant) {
         let w = self.size.0;
-        self.capsule.apply(self.capsule_view(), now);
+        let capsule = self
+            .capsule_controls
+            .build(&self.control_look(), &self.capsule, now, |_| {
+                self.capsule_view()
+            });
+        self.capsule.apply(capsule, now);
         let card_before = self.tray_card_shown;
         self.tray_card_shown = self.tray_card_view(now);
         let shown = self.state.shown_page();
         let page = page_view(shown);
-        let wants = page.wants(&self.page_cx());
+        let wants = self.page_cx_at_rest(|cx| page.wants(cx));
         let step_title = self.step_title(shown);
         let head = match &step_title {
             Some(title) => view::PageHead::Step(title),
@@ -1694,13 +1756,14 @@ impl Island {
         {
             self.page.cut_exits();
         }
+        let content = self.with_page_cx(now, |cx| self.page_content(page, cx));
         self.page.apply(
             view::page_with_card(
                 &self.theme,
                 shown,
                 head,
                 &self.clock_seconds,
-                page.view(&self.page_cx()),
+                content,
                 w,
                 self.state.page_size(),
                 slide,
@@ -1724,6 +1787,22 @@ impl Island {
         }
         self.applied_slide = slide;
         self.stale = false;
+    }
+
+    /// The content `page` shows for `cx`: its own view (the tests' moving
+    /// glyph instead, when one is set).
+    fn page_content(&self, page: &dyn PageView, cx: &PageCx<'_>) -> View {
+        #[cfg(test)]
+        if let Some(on) = self.test_glyph {
+            return celestina_app::controls::icon_toggle_glyph(
+                Key::named("test-glyph"),
+                celestina_app::controls::ToggleGlyph::Wifi,
+                on,
+                celestina_tokens::generated::icon::MD,
+                cx.controls,
+            );
+        }
+        page.view(cx)
     }
 
     /// Lays the trees out (a no-op when nothing changed) and takes the
@@ -1958,8 +2037,7 @@ impl Island {
         }
         self.stale = true;
         // The capsule's hover ends with it.
-        self.capsule_input
-            .pointer(&mut self.capsule, &InputEvent::PointerLeave, now);
+        self.capsule_pointer(&InputEvent::PointerLeave, now);
         self.state.open(page, now, self.reduced);
         // The page grows out of the panel's own capsule: a notices surface
         // that held it yields in this same turn.
@@ -1970,8 +2048,7 @@ impl Island {
         self.forget_page_state();
         self.drop_tray_card();
         if self.state.is_open() {
-            self.page_input
-                .pointer(&mut self.page, &InputEvent::PointerLeave, now);
+            self.page_pointer(&InputEvent::PointerLeave, now);
             self.page_input.key(&mut self.page, &InputEvent::FocusLost);
         }
         self.state.close(now, self.reduced);
@@ -2150,12 +2227,11 @@ impl Island {
         if on_bar {
             // The pointer is the bar's: the Island's tree under it ends its
             // hover and press.
-            let island = if open {
-                (&mut self.page_input, &mut self.page)
+            if open {
+                self.page_pointer(&InputEvent::PointerLeave, now);
             } else {
-                (&mut self.capsule_input, &mut self.capsule)
-            };
-            island.0.pointer(island.1, &InputEvent::PointerLeave, now);
+                self.capsule_pointer(&InputEvent::PointerLeave, now);
+            }
         } else if point.is_some() || matches!(ev, InputEvent::PointerLeave) {
             if let Some(bar) = self.bar.as_mut() {
                 bar.leave(now);
@@ -2217,7 +2293,7 @@ impl Island {
                 ..
             } if open && (*keysym == XKB_KEY_DELETE || *keysym == XKB_KEY_KP_DELETE) => {
                 self.delete_held = false;
-                self.page_input.key(&mut self.page, &ev)
+                self.page_key(&ev)
             }
             // The Clock page's place picker takes Escape (back to the
             // calendar) and the arrows before the page does.
@@ -2226,9 +2302,7 @@ impl Island {
             {
                 Vec::new()
             }
-            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } if open => {
-                self.page_input.key(&mut self.page, &ev)
-            }
+            InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } if open => self.page_key(&ev),
             // Outside the page: neither where it is painted nor where it is
             // headed (a press on a card that is still growing is its own).
             InputEvent::PointerPress { x, y, .. }
@@ -2269,10 +2343,10 @@ impl Island {
                 actions.extend(self.other_button(*x, *y, *button, now));
                 Vec::new()
             }
-            _ if open => self.page_input.pointer(&mut self.page, &ev, now),
+            _ if open => self.page_pointer(&ev, now),
             // Lent: the notices surface owns the capsule.
             _ if !self.paints_capsule(now) => Vec::new(),
-            _ => self.capsule_input.pointer(&mut self.capsule, &ev, now),
+            _ => self.capsule_pointer(&ev, now),
         };
         for event in events {
             if let UiEvent::Click(key) = event {
@@ -2289,6 +2363,36 @@ impl Island {
             }
         }
         actions
+    }
+
+    /// The pointer on the page's tree, then on its controls (a slider's drag),
+    /// as a window hands it on.
+    fn page_pointer(&mut self, ev: &InputEvent, now: Instant) -> Vec<UiEvent> {
+        let before = self.page.highlight();
+        let events = self.page_input.pointer(&mut self.page, ev, now);
+        // A control that mirrors the pointer's hover is built again with it.
+        self.stale |= self.page.highlight() != before;
+        self.page_controls.pointer(ev, &self.page, events)
+    }
+
+    /// [`Island::page_pointer`] for the capsule.
+    fn capsule_pointer(&mut self, ev: &InputEvent, now: Instant) -> Vec<UiEvent> {
+        let before = self.capsule.highlight();
+        let events = self.capsule_input.pointer(&mut self.capsule, ev, now);
+        self.stale |= self.capsule.highlight() != before;
+        self.capsule_controls.pointer(ev, &self.capsule, events)
+    }
+
+    /// A key on the page: its controls take theirs first (a group's arrows,
+    /// a slider's keys), the tree the rest.
+    fn page_key(&mut self, ev: &InputEvent) -> Vec<UiEvent> {
+        let before = self.page.highlight();
+        let events = match self.page_controls.key(ev, &mut self.page) {
+            Some(events) => events,
+            None => self.page_input.key(&mut self.page, ev),
+        };
+        self.stale |= self.page.highlight() != before;
+        events
     }
 
     /// A pointer event on the bar: what its pieces ask for, as the Island's
@@ -4802,31 +4906,34 @@ mod tests {
             island.open(page, t0);
             island.apply_views(t0);
             lay_fake(&mut island, t0);
-            let cx = PageCx {
-                content_w: None,
-                theme: &island.theme,
-                max_size: island.state.max_page_size(),
-                model: None,
-                output: "DP-1",
-                owners: &island.owners,
-                do_not_disturb: false,
-                history: &[],
-                items: &[],
-                tray_card: None,
-                sysmon: None,
-                weather: None,
-                today: None,
-                month_offset: 0,
-                places: None,
-                utc_offset: 0,
-                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
+            let texts = pages::at_rest(&island.theme, |controls| {
+                let cx = PageCx {
+                    controls,
+                    content_w: None,
+                    theme: &island.theme,
+                    max_size: island.state.max_page_size(),
+                    model: None,
+                    output: "DP-1",
+                    owners: &island.owners,
+                    do_not_disturb: false,
+                    history: &[],
+                    items: &[],
+                    tray_card: None,
+                    sysmon: None,
+                    weather: None,
+                    today: None,
+                    month_offset: 0,
+                    places: None,
+                    utc_offset: 0,
+                    clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 
-                connectivity: &island.connectivity,
-                phone: &celestina_shell::phone::PhoneState::Absent,
-                media: &crate::island::pages::media::NO_MEDIA,
-                step: None,
-            };
-            let texts = texts_of(&page_view(page).view(&cx));
+                    connectivity: &island.connectivity,
+                    phone: &celestina_shell::phone::PhoneState::Absent,
+                    media: &crate::island::pages::media::NO_MEDIA,
+                    step: None,
+                };
+                texts_of(&page_view(page).view(&cx))
+            });
             assert!(texts.iter().any(|t| t == why), "{page:?}: {texts:?}");
             assert!(island.page.node_by_key(Key::named("note-text")).is_some());
             // Tab goes round the page's own controls only (close, more, the
@@ -7491,6 +7598,7 @@ mod tests {
     }
 
     mod bluetooth_steps;
+    mod control_surface;
     mod drop;
     mod lent;
     mod media_card;
