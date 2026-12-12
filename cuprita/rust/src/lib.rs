@@ -4,12 +4,13 @@
 //! The window is a side list of sections, a top bar and a content column.
 //! [`app::Cuprita`] is the one `App` value; each section is a
 //! [`section::SectionView`] the later units (R2 to R5) fill, and its blocking
-//! work runs through [`worker::spawn_worker`].
+//! work runs through [`worker::Workers`].
 #![forbid(unsafe_code)]
 
 pub mod activation;
 pub mod app;
 pub mod args;
+pub mod audio;
 pub mod column;
 pub mod copy;
 pub mod fake;

@@ -48,7 +48,10 @@ path = "src/main.rs"
 # controls, menu, modal and notice.
 celestina-app = { path = "../../celestina/crates/celestina-app" }
 # Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
-# cuprita-core = { path = "../../celestina-rs/crates/cuprita-core" }
+# The audio client drives `wpctl` as a process and needs no crate; the
+# D-Bus clients (`nm`, `bluez`, which pull zbus) wait for the units that use
+# them (R3, R4).
+cuprita-core = { path = "../../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl"] }
 # The suite's appearance file: its one owner.
 # celestina-settings = { path = "../../celestina-rs/crates/celestina-settings" }
 # The single-instance hand-off (`activation`).
@@ -64,3 +67,9 @@ celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+
+[dev-dependencies]
+# The keyboard tests press real keys through the toolkit's control surface:
+# they need the runtime's `InputEvent` and `Modifiers`, which `celestina-app`
+# does not re-export.
+celestina-wayland = { path = "../../celestina/crates/celestina-wayland" }

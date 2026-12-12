@@ -1,6 +1,8 @@
 //! The sections of the window and what each one implements.
 
-use celestina_app::{AppCx, UiEvent, View, ViewCx};
+use std::time::Instant;
+
+use celestina_app::{MenuItem, Notice, UiEvent, View, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 
@@ -77,24 +79,61 @@ impl Section {
     }
 }
 
-/// What the workers of the sections send to their section. Each of R2 to R5
-/// adds its variant (`Audio(audio::Msg)` and so on) and routes it in
-/// [`crate::app::Cuprita`]'s `message`; none exists yet.
+/// What the workers of the sections send to their section. Each of R3 to R5
+/// adds its variant (`Bluetooth(bluetooth::Msg)` and so on) and routes it in
+/// [`crate::app::Cuprita`]'s `message`.
 #[derive(Debug)]
-pub enum SectionMessage {}
+pub enum SectionMessage {
+    Audio(crate::audio::Msg),
+}
+
+impl SectionMessage {
+    /// The section the message is for.
+    pub fn section(&self) -> Section {
+        match self {
+            SectionMessage::Audio(_) => Section::Audio,
+        }
+    }
+}
+
+/// What a page asks of the window after an event.
+#[derive(Debug, PartialEq)]
+pub enum Reaction {
+    /// The event was not the page's.
+    No,
+    /// It was, and the page changed.
+    Yes,
+    /// It was; open a menu on the anchor.
+    Menu(Key, Vec<MenuItem>),
+}
 
 /// A page of the window. The section of each later unit implements this;
-/// until then [`Placeholder`] stands in.
+/// until then [`Placeholder`] stands in. None of it needs the toolkit's
+/// context, so a window's wiring is testable without a compositor: the
+/// window turns what comes back into notices, menus and frames.
 pub trait SectionView {
     /// The page's content, built from the section's state.
     fn view(&self, cx: &ViewCx<'_>) -> View;
 
     /// A click, an activation, a field or slider change reached the page.
-    /// True when it was the page's: nothing else looks at it.
-    fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) -> bool;
+    fn event(&mut self, ev: UiEvent) -> Reaction;
 
-    /// A worker's message for this section.
-    fn message(&mut self, msg: SectionMessage, cx: &mut AppCx<'_>);
+    /// A worker's message for this section; a notice to show, if any.
+    fn message(&mut self, msg: SectionMessage) -> Option<Notice>;
+
+    /// The section was selected (also when it is already loaded): start its
+    /// worker the first time, read again after. Nothing by default.
+    fn shown(&mut self) {}
+
+    /// Item `index` of the menu the page opened on `anchor` was chosen.
+    /// Nothing by default.
+    fn menu_picked(&mut self, _anchor: Key, _index: usize) {}
+
+    /// A frame is being built at `now`; true when the page needs another one
+    /// (it is waiting against a deadline). Nothing by default.
+    fn tick(&mut self, _now: Instant) -> bool {
+        false
+    }
 
     /// The status line the top bar shows after the title (what the section is
     /// doing, or an error); nothing by default.
@@ -114,12 +153,12 @@ impl SectionView for Placeholder {
         placeholder_page(self.section, cx.theme)
     }
 
-    fn event(&mut self, _ev: UiEvent, _cx: &mut AppCx<'_>) -> bool {
-        false
+    fn event(&mut self, _ev: UiEvent) -> Reaction {
+        Reaction::No
     }
 
-    fn message(&mut self, msg: SectionMessage, _cx: &mut AppCx<'_>) {
-        match msg {}
+    fn message(&mut self, _msg: SectionMessage) -> Option<Notice> {
+        None
     }
 }
 
