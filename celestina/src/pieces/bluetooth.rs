@@ -2,6 +2,7 @@
 //! and accented while a device is connected. A click opens the Bluetooth
 //! page. Absent while BlueZ or its adapter is.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_paint::Role;
 use celestina_shell::connectivity::BtSection;
 use celestina_ui::{Key, View};
@@ -42,9 +43,11 @@ impl Piece for Bluetooth {
         Some(conn_glyph::tap(
             cx.theme,
             node_key(),
-            [conn_glyph::icon(
+            [conn_glyph::glyph(
+                cx,
                 Key::named("bluetooth-glyph"),
-                "bluetooth",
+                ToggleGlyph::Bluetooth,
+                section.powered(),
                 role,
             )],
         ))
@@ -89,8 +92,8 @@ mod tests {
     fn tint(v: &View) -> Option<Role> {
         let mut stack = vec![v];
         while let Some(n) = stack.pop() {
-            if let ViewKind::Icon { tint, .. } = &n.kind {
-                return *tint;
+            if let ViewKind::Draw { parts, .. } = &n.kind {
+                return parts.first().map(|p| p.ink.role);
             }
             stack.extend(n.children.iter());
         }

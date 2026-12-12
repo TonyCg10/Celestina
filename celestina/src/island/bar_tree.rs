@@ -33,6 +33,7 @@
 
 use std::time::{Duration, Instant};
 
+use celestina_app::{ControlSurface, SurfaceLook};
 use celestina_paint::{Painter, Rect, Role, Theme};
 use celestina_shell::settings::BarLayout;
 use celestina_ui::{
@@ -54,7 +55,7 @@ use crate::{
         silhouette::Shape,
         view::{zone_key, ZoneViews, Zones, ZONE_COUNT},
     },
-    pieces::{self, Axis, BarCx, Gesture, PieceAction, PieceInput},
+    pieces::{self, Axis, BarControls, BarCx, Gesture, PieceAction, PieceInput},
     tray::scroll_steps,
 };
 
@@ -117,6 +118,12 @@ pub struct BarTree {
     reduced: bool,
     /// The views must be built again before the next placement.
     stale: bool,
+    /// The controls of the pieces' views (ADR 0016): what a glyph that moves
+    /// glides with between builds.
+    controls: ControlSurface,
+    /// A glyph was left in flight by the last build: the views are built again
+    /// at the next update, whenever it comes.
+    settling: bool,
     /// The wheel's rest, per node (the struct's `row` is the node).
     scroll: ScrollRemainder,
     /// The pill and the content opacities of the piece a menu is open on.
@@ -196,6 +203,8 @@ impl BarTree {
             input: Interaction::new(),
             reduced,
             stale: true,
+            controls: ControlSurface::new(),
+            settling: false,
             scroll: ScrollRemainder::default(),
             open: OpenPiece::new(theme, reduced),
             held: Vec::new(),
@@ -312,21 +321,38 @@ impl BarTree {
         now: Instant,
         lay: &mut dyn FnMut(&mut Tree, (f32, f32)),
     ) {
-        let rebuilt = self.stale;
+        // A glyph that moves (ADR 0016) is drawn from the clock its controls
+        // are built at: the views are built again at each frame after one that
+        // left it in flight, so the frame that comes late (past its end) still
+        // lands it.
+        let rebuilt = self.stale || self.settling;
         let mut lift = std::mem::take(&mut self.lift_changed);
         let had_chevron = self.views.owner(pieces::tray::chevron_key()).is_some();
-        if self.stale {
-            let cx = BarCx {
-                tray_hidden: &self.layout.tray_hidden,
-                ..*base
+        if rebuilt {
+            // The theme already carries the text scale and no piece reads
+            // the factor, so the controls are told 1.0.
+            let look = SurfaceLook {
+                theme: base.theme,
+                size: (surface_w, BAR_H),
+                text_scale: 1.0,
+                reduced_motion: self.reduced,
             };
-            self.views = self.zones.build(&self.layout, &cx);
+            let (zones, layout) = (&mut self.zones, &self.layout);
+            self.views = self.controls.build(&look, &self.tree, now, |vcx| {
+                let cx = BarCx {
+                    tray_hidden: &layout.tray_hidden,
+                    controls: Some(BarControls(vcx)),
+                    ..*base
+                };
+                zones.build(layout, &cx)
+            });
             // The tray's chevron enters or leaves the bar (an app was hidden,
             // shown, registered or gone): it takes its slot on the open
             // spring.
             lift |= had_chevron != self.views.owner(pieces::tray::chevron_key()).is_some();
             self.measure_views(now, lay);
             self.stale = false;
+            self.settling = self.controls.is_animating(now);
             // A piece that vanished takes its pill and opacity with it.
             let views = &self.views;
             self.open.settle(now, &|key| views.owner(key).is_some());
@@ -700,6 +726,7 @@ impl BarTree {
     #[must_use]
     pub fn is_animating(&self, now: Instant) -> bool {
         self.tree.is_animating(now)
+            || self.controls.is_animating(now)
             || self.glides.iter().flatten().any(|g| self.gliding(g, now))
             || self.open.is_animating(now)
     }
@@ -896,6 +923,7 @@ mod tests {
         let owners = NameOwner::default();
         f(&BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             theme: &theme,
             output: "DP-1",
@@ -1619,6 +1647,157 @@ mod tests {
                     "{x}"
                 );
             }
+        });
+    }
+
+    /// Every node of `v`'s subtree.
+    fn walk(v: &View) -> Vec<&View> {
+        let mut out = Vec::new();
+        let mut stack = vec![v];
+        while let Some(n) = stack.pop() {
+            out.push(n);
+            stack.extend(n.children.iter());
+        }
+        out
+    }
+
+    /// The drawn parts of the node `key` in the start zone as it is built.
+    fn parts_of(bar: &BarTree, key: &str) -> Vec<celestina_ui::DrawPart> {
+        let start = bar.views.start.as_ref().expect("a start zone");
+        walk(start)
+            .into_iter()
+            .find(|n| n.key == Key::named(key))
+            .and_then(|n| match &n.kind {
+                celestina_ui::ViewKind::Draw { parts, .. } => Some(parts.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no drawing {key}"))
+    }
+
+    fn quiet_of<'a>(cx: &BarCx<'a>) -> BarCx<'a> {
+        BarCx {
+            do_not_disturb: true,
+            ..*cx
+        }
+    }
+
+    #[test]
+    fn a_piece_glyph_changes_with_motion_and_the_bar_stops_animating_after_it() {
+        with_cx(|cx| {
+            let ms = Duration::from_millis;
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&only(&["notifications"], &[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let rest = parts_of(&bar, "bell-icon");
+            assert!(!bar.is_animating(t0), "a glyph at rest asks for no frame");
+
+            // The setting flips: the glyph starts to move.
+            let quiet = quiet_of(cx);
+            bar.invalidate();
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(16), &mut lay());
+            assert!(bar.is_animating(t0 + ms(16)));
+
+            // A later frame with nothing invalidated still moves it.
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(150), &mut lay());
+            let mid = parts_of(&bar, "bell-icon");
+            assert_ne!(mid, rest, "the glyph is part-way");
+            assert!(bar.is_animating(t0 + ms(150)));
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(250), &mut lay());
+            assert_ne!(parts_of(&bar, "bell-icon"), mid, "and moves on");
+
+            // Past the end: it lands, and the bar stops asking for frames.
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(1000), &mut lay());
+            let landed = parts_of(&bar, "bell-icon");
+            assert_ne!(landed, mid);
+            assert!(!bar.is_animating(t0 + ms(1000)));
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(1100), &mut lay());
+            assert_eq!(parts_of(&bar, "bell-icon"), landed, "it stays landed");
+        });
+    }
+
+    #[test]
+    fn a_late_frame_lands_the_glyph_it_finds_in_flight() {
+        with_cx(|cx| {
+            let ms = Duration::from_millis;
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&only(&["notifications"], &[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let quiet = quiet_of(cx);
+            bar.invalidate();
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(16), &mut lay());
+            let start = parts_of(&bar, "bell-icon");
+            // The next frame comes long after the move ended.
+            bar.update(&quiet, 1920.0, 140.0, t0 + ms(5000), &mut lay());
+            assert_ne!(parts_of(&bar, "bell-icon"), start, "it landed");
+            assert!(!bar.is_animating(t0 + ms(5000)));
+        });
+    }
+
+    #[test]
+    fn reduced_motion_changes_the_glyph_at_once() {
+        with_cx(|cx| {
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&only(&["notifications"], &[]), cx.theme, true);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let rest = parts_of(&bar, "bell-icon");
+            let t1 = t0 + Duration::from_millis(16);
+            bar.invalidate();
+            bar.update(&quiet_of(cx), 1920.0, 140.0, t1, &mut lay());
+            assert_ne!(parts_of(&bar, "bell-icon"), rest);
+            assert!(!bar.is_animating(t1));
+            // Nor does the setting arriving later start a move.
+            let mut late = BarTree::new(&only(&["notifications"], &[]), cx.theme, false);
+            late.update(cx, 1920.0, 140.0, t0, &mut lay());
+            late.set_reduced_motion(true);
+            late.invalidate();
+            late.update(&quiet_of(cx), 1920.0, 140.0, t1, &mut lay());
+            assert!(!late.is_animating(t1));
+        });
+    }
+
+    #[test]
+    fn a_piece_whose_glyph_has_no_motion_is_untouched() {
+        use crate::{connectivity::state::sample, pieces::Level};
+
+        let state = sample::ready();
+        with_cx(|base| {
+            let t0 = Instant::now();
+            let layout = only(&["battery", "power-profile", "brightness"], &[]);
+            let mut bar = BarTree::new(&layout, base.theme, false);
+            let cx = BarCx {
+                connectivity: &state,
+                ..*base
+            };
+            bar.update(&cx, 1920.0, 140.0, t0, &mut lay());
+            let start = bar.views.start.as_ref().expect("a start zone");
+            let nodes = walk(start);
+            for key in ["battery", "power-profile", "brightness"] {
+                assert!(nodes.iter().any(|n| n.key == Key::named(key)), "{key}");
+            }
+            assert!(nodes
+                .iter()
+                .any(|n| matches!(n.kind, celestina_ui::ViewKind::Icon { .. })));
+            assert!(!nodes
+                .iter()
+                .any(|n| matches!(n.kind, celestina_ui::ViewKind::Draw { .. })));
+            // Their state changes: nothing moves, and the bar stays at rest.
+            let other = BarCx {
+                levels: crate::pieces::Levels {
+                    brightness: Some(20),
+                    audio: crate::pieces::AudioLevels {
+                        output: Some(Level {
+                            percent: 10,
+                            muted: true,
+                        }),
+                        input: None,
+                    },
+                },
+                ..cx
+            };
+            let t1 = t0 + Duration::from_millis(16);
+            bar.invalidate();
+            bar.update(&other, 1920.0, 140.0, t1, &mut lay());
+            assert!(!bar.is_animating(t1));
         });
     }
 }

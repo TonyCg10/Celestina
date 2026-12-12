@@ -70,6 +70,7 @@ pub mod volume;
 pub mod weather;
 pub mod workspaces;
 
+use celestina_app::ViewCx;
 use celestina_paint::Theme;
 use celestina_shell::audio::Direction;
 use celestina_shell::connectivity::Action;
@@ -210,6 +211,21 @@ pub struct BarCx<'a> {
     /// The removable devices (CEL-I-044); empty while the `storage` duty is
     /// off or nothing is plugged in.
     pub storage: &'a StorageState,
+    /// The controls of the surface the bar is built on (ADR 0016), for the
+    /// pieces whose glyph moves; `None` in a context that draws nothing (a
+    /// test), where a glyph is built at rest ([`conn_glyph::glyph`]).
+    pub controls: Option<BarControls<'a>>,
+}
+
+/// The [`ViewCx`] a bar's views are built with, held by [`BarCx`]: a newtype
+/// so the context keeps its `Debug` (a `ViewCx` has none).
+#[derive(Clone, Copy)]
+pub struct BarControls<'a>(pub &'a ViewCx<'a>);
+
+impl std::fmt::Debug for BarControls<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BarControls")
+    }
 }
 
 /// No updates are pending and none was checked: what a context holds before
@@ -663,6 +679,7 @@ mod tests {
         let owners = NameOwner::default();
         let cx = BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             theme: &theme,
             output: "DP-1",
             model,
@@ -1014,6 +1031,7 @@ pub(crate) mod tests_support {
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
             storage: &NO_STORAGE,
+            controls: None,
         })
     }
 

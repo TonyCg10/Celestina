@@ -1,10 +1,13 @@
 //! The Notifications piece: a bell with a mark while something is unread,
 //! and the Notifications page. A click opens the page.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_paint::Role;
 use celestina_ui::{view, Key, Plate, View};
 
-use super::{BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput};
+use super::{
+    conn_glyph, BarCx, Face, Gesture, PageEntry, PageId, Piece, PieceAction, PieceId, PieceInput,
+};
 use crate::{
     copy,
     island::{pages::notifications::Notifications as Page, state::PILL_TOP, view::centred},
@@ -70,8 +73,15 @@ impl Piece for Notifications {
     /// The bell (crossed out while do-not-disturb is on), with the accent
     /// mark at its corner while a notification is unread. Always present.
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
-        let name = bell_icon(cx);
-        let icon = view::icon(Key::named("bell-icon"), name, BELL).tint(Role::TextHi);
+        // The bell tips and strikes through as do-not-disturb flips; the
+        // name `bell_icon` gives is the subtitle's.
+        let icon = conn_glyph::glyph(
+            cx,
+            Key::named("bell-icon"),
+            ToggleGlyph::Bell,
+            cx.do_not_disturb,
+            Role::TextHi,
+        );
         let mark = unread(cx).then(|| {
             attention_dot(
                 Key::named("bell-unread"),
@@ -140,6 +150,7 @@ mod tests {
         let owners = NameOwner::default();
         f(&BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             theme: &theme,
             output: "DP-1",
@@ -190,18 +201,19 @@ mod tests {
 
     #[test]
     fn do_not_disturb_crosses_the_bell_out() {
-        let icon_name = |dnd| {
+        let parts = |dnd| {
             let v = with(&[], dnd, |cx| Notifications.bar(cx)).expect("bell");
             match &v.children[0].kind {
-                ViewKind::Icon {
-                    key: celestina_paint::IconKey::Semantic(name),
-                    ..
-                } => *name,
-                other => panic!("not an icon: {other:?}"),
+                ViewKind::Draw { parts, .. } => parts.clone(),
+                other => panic!("not a drawing: {other:?}"),
             }
         };
-        assert_eq!(icon_name(false), "bell");
-        assert_eq!(icon_name(true), "bell-off");
+        let (open, struck) = (parts(false), parts(true));
+        assert_ne!(open, struck, "the bell is struck through");
+        assert!(open
+            .iter()
+            .chain(&struck)
+            .all(|p| p.ink.role == Role::TextHi));
     }
 
     fn act(key: Key, gesture: Gesture) -> PieceAction {

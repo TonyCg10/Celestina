@@ -809,6 +809,7 @@ impl Island {
             media: &self.media,
             updates: &self.updates,
             storage: &self.storage,
+            controls: None,
         }
     }
 

@@ -11,8 +11,8 @@
 use celestina_ui::{Key, View};
 
 use super::{
-    level, wheel, Axis, BarCx, BrightnessAction, Face, Gesture, Levels, PageEntry, Piece,
-    PieceAction, PieceId, PieceInput, SheetKind,
+    conn_glyph, level, wheel, Axis, BarCx, BrightnessAction, Face, Gesture, Levels, PageEntry,
+    Piece, PieceAction, PieceId, PieceInput, SheetKind,
 };
 use crate::copy;
 
@@ -63,7 +63,8 @@ impl Piece for Brightness {
     /// The sun and the level; absent while the output's monitor is unknown.
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let percent = cx.levels.brightness?;
-        Some(level::widget(cx, ID, ICON, percent, false))
+        let glyph = conn_glyph::icon(level::icon_key(ID), ICON, level::role_of(false));
+        Some(level::widget(cx, ID, glyph, percent, false))
     }
 
     fn page(&self) -> Option<PageEntry> {
@@ -108,6 +109,7 @@ mod tests {
         let owners = NameOwner::default();
         f(&BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             theme: &theme,
             output: "DP-1",
             model: None,

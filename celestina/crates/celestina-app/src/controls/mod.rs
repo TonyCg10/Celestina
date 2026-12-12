@@ -33,7 +33,10 @@ pub use layout::{card, row, section_label};
 pub use segmented::{segment_key, segmented};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::spinner;
-pub use toggle::{check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, ToggleGlyph};
+pub use toggle::{
+    check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, icon_toggle_glyph_in,
+    ToggleGlyph,
+};
 
 /// The slots of a control's gliding values that [`state_amounts`] takes; a
 /// control's own values start at [`SLOT_OWN`].

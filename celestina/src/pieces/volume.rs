@@ -7,12 +7,13 @@
 //! The piece only describes and asks: the sheet is built and the worker
 //! commanded by the app.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_shell::osd::{Kind, Reading, Shown};
 use celestina_ui::{Key, View};
 
 use super::{
-    level, wheel, AudioAction, Axis, BarCx, Face, Gesture, Levels, PageEntry, Piece, PieceAction,
-    PieceId, PieceInput, SheetKind,
+    conn_glyph, level, wheel, AudioAction, Axis, BarCx, Face, Gesture, Levels, PageEntry, Piece,
+    PieceAction, PieceId, PieceInput, SheetKind,
 };
 use crate::{copy, osd::view::icon_of};
 
@@ -79,13 +80,16 @@ impl Piece for Volume {
     /// the output has no reading.
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let level = cx.levels.audio.output?;
-        Some(level::widget(
+        // The speaker moves as the mute flips; the name it is drawn for
+        // (`icon_for`) stays the subtitle's.
+        let glyph = conn_glyph::glyph(
             cx,
-            ID,
-            icon_for(level),
-            level.percent,
+            level::icon_key(ID),
+            ToggleGlyph::Speaker,
             level.muted,
-        ))
+            level::role_of(level.muted),
+        );
+        Some(level::widget(cx, ID, glyph, level.percent, level.muted))
     }
 
     fn face(&self, cx: &BarCx<'_>) -> Option<Face> {
@@ -128,6 +132,7 @@ mod tests {
         let owners = NameOwner::default();
         f(&BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             theme: &theme,
             output: "DP-1",
             model: None,

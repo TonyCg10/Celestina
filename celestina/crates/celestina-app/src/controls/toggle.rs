@@ -2,14 +2,17 @@
 //! preview's `.ig` and `.tk`). Both draw their own plate and glyph, so the
 //! parts of the glyph move as the preview's do: the Wi-Fi arcs rise from
 //! the inside out, the Bluetooth rune dims and is struck through, the bell
-//! tips, dims and is struck, and the check draws itself. The glyph and the
-//! capsule's mark are also offered alone ([`icon_toggle_glyph`],
-//! [`check_capsule_mark`]), with no plate, input or focus, for a row or a
-//! bar piece that owns those.
+//! tips, dims and is struck, the speaker folds its waves and is crossed
+//! out, the microphone dims and is struck, and the check draws itself. The
+//! glyph and the capsule's mark are also offered alone
+//! ([`icon_toggle_glyph`], [`icon_toggle_glyph_in`], [`check_capsule_mark`]),
+//! with no plate, input or focus, for a row or a bar piece that owns those.
 //!
 //! The choreography's values that have no token are named here, copied
 //! from the approved preview (`2026-12-10-cuprita-preview-artefactos`,
-//! `src/style.css`); each is a token candidate.
+//! `src/style.css`; the speaker's and the microphone's from the shell's,
+//! `docs/superpowers/specs/2026-12-11-shell-controls-preview/index.html`,
+//! `.k-vol` and `.k-mic`); each is a token candidate.
 #![forbid(unsafe_code)]
 
 use std::time::Duration;
@@ -62,6 +65,36 @@ const BELL_STRIKE_DELAY: Duration = Duration::from_millis(100);
 /// How long the slash takes to be drawn or taken back, on the standard
 /// curve (the preview's `.dr` dash-offset transition).
 const SLASH_DRAW: Duration = Duration::from_millis(300);
+/// How long a speaker wave takes to fade, linear (the shell preview's `.wv`
+/// opacity transition).
+const WAVE_FADE: Duration = Duration::from_millis(180);
+/// How long a speaker wave takes to move, on the standard curve (the shell
+/// preview's `.wv` transform transition).
+const WAVE_MOVE: Duration = Duration::from_millis(300);
+/// How far a speaker wave moves left as the speaker is muted, grid units
+/// (the shell preview's `.k-vol.on .wv` `translateX(-5px)` in the glyph's
+/// viewBox).
+const WAVE_SHIFT: f32 = 5.0;
+/// How long the near wave waits as the speaker is muted (the shell
+/// preview's `.k-vol.on .w1` delay, .07 s); the far one goes at once.
+const NEAR_WAVE_MUTE_DELAY: Duration = Duration::from_millis(70);
+/// How long the far wave waits as the speaker is unmuted (the shell
+/// preview's `.k-vol:not(.on) .w2` delay, .08 s); the near one goes at once.
+const FAR_WAVE_UNMUTE_DELAY: Duration = Duration::from_millis(80);
+/// How long a stroke of the speaker's cross takes to be drawn or taken
+/// back, on the standard curve (the shell preview's `.x` dash-offset
+/// transition).
+const CROSS_DRAW: Duration = Duration::from_millis(220);
+/// How long each stroke of the cross waits as the speaker is muted (the
+/// shell preview's `.k-vol.on .x2` delay, .1 s, and none for `.x1`); taken
+/// back, both go at once.
+const CROSS_MUTE_DELAYS: [Duration; 2] = [Duration::ZERO, Duration::from_millis(100)];
+/// How long the microphone takes to dim or light, linear (the shell
+/// preview's `.bd` opacity transition).
+const MIC_FADE: Duration = Duration::from_millis(200);
+/// The microphone's opacity while it is muted (the shell preview's
+/// `.k-mic.on .bd`).
+const MIC_MUTED_OPACITY: f32 = 0.5;
 /// The side of the check capsule's check, px (the preview's `.tk svg`).
 const CHECK_SIZE: f32 = 16.0;
 /// The width of the check's stroke, grid units (the preview's `.tk svg`
@@ -80,6 +113,10 @@ const SLOT_SLASH: u8 = SLOT_OWN + 2;
 const SLOT_ARC_FADE: u8 = SLOT_OWN + 3;
 const SLOT_ARC_SHIFT: u8 = SLOT_OWN + 6;
 const SLOT_TILT: u8 = SLOT_OWN + 9;
+/// Two slots each, the near wave first; then the cross's two strokes.
+const SLOT_WAVE_FADE: u8 = SLOT_OWN + 10;
+const SLOT_WAVE_SHIFT: u8 = SLOT_OWN + 12;
+const SLOT_CROSS: u8 = SLOT_OWN + 14;
 
 /// The gliding values of the check capsule, after the state's.
 const SLOT_FILL: u8 = SLOT_OWN;
@@ -96,6 +133,21 @@ pub enum ToggleGlyph {
     Bluetooth,
     /// The bell; on (quiet) tips it, dims it and strikes it through.
     Bell,
+    /// The speaker; on (muted) fades its waves as they move left and draws
+    /// a cross stroke by stroke.
+    Speaker,
+    /// The microphone; on (muted) dims it and strikes it through.
+    Microphone,
+}
+
+/// The colour a glyph's strokes take.
+#[derive(Clone, Copy)]
+enum Tint {
+    /// Text while off, the link accent while on, gliding between them: the
+    /// icon toggle's own.
+    Toggle,
+    /// One role whatever the state, for an owner that colours the glyph.
+    Fixed(Role),
 }
 
 /// The control's state, none while it is disabled.
@@ -121,23 +173,27 @@ fn finish(node: View, radius: f32, enabled: bool) -> View {
     }
 }
 
-/// The strokes of `glyph` at `size` px whose top left corner is `origin`
-/// in its node, and how far the pointer is over `lit` and holds it down.
-/// The one body of [`icon_toggle`] and [`icon_toggle_glyph`].
+/// The strokes of `glyph` where `placing` puts its grid in its node, in
+/// `tint`, and how far the pointer is over `lit` and holds it down. The one
+/// body of [`icon_toggle`], [`icon_toggle_glyph`] and [`icon_toggle_glyph_in`].
 fn glyph_parts(
     lit: Lit,
     key: Key,
     glyph: ToggleGlyph,
     on: bool,
-    size: f32,
-    origin: (f32, f32),
+    placing: Placing,
+    tint: Tint,
     cx: &ViewCx<'_>,
 ) -> (Vec<DrawPart>, (f32, f32)) {
     let amounts = state_amounts(cx, key, 0, lit);
-    let normal = Motion::Normal.duration(&cx.theme.motion);
-    let colour = cx.glide(key, SLOT_COLOUR, amount(on), Glide::linear(normal));
-    let ink = Ink::mixed(Role::TextHi, Role::AccentLink, colour);
-    let placing = Placing::fitted(size, origin);
+    let ink = match tint {
+        Tint::Toggle => {
+            let normal = Motion::Normal.duration(&cx.theme.motion);
+            let colour = cx.glide(key, SLOT_COLOUR, amount(on), Glide::linear(normal));
+            Ink::mixed(Role::TextHi, Role::AccentLink, colour)
+        }
+        Tint::Fixed(role) => Ink::of(role),
+    };
     let width = glyph::STROKE * placing.scale;
     let line = |path, ink| DrawPart {
         shape: DrawShape::Line { path, width },
@@ -217,6 +273,61 @@ fn glyph_parts(
                 parts.push(line(path, ink));
             }
         }
+        ToggleGlyph::Speaker => {
+            parts.push(line(glyph::outline(glyph::SPEAKER, placing), ink));
+            for (i, data) in (0u8..).zip(glyph::SPEAKER_WAVES) {
+                // Muting, the near wave waits; unmuting, the far one does.
+                let delay = match (on, i) {
+                    (true, 0) => NEAR_WAVE_MUTE_DELAY,
+                    (false, 1) => FAR_WAVE_UNMUTE_DELAY,
+                    _ => Duration::ZERO,
+                };
+                let fade = cx.glide(
+                    key,
+                    SLOT_WAVE_FADE + i,
+                    amount(!on),
+                    Glide::linear(WAVE_FADE).after(delay),
+                );
+                let shift = cx.glide(
+                    key,
+                    SLOT_WAVE_SHIFT + i,
+                    if on { -WAVE_SHIFT } else { 0.0 },
+                    Glide::standard(WAVE_MOVE).after(delay),
+                );
+                let path = glyph::outline(data, placing.shifted(shift, 0.0));
+                parts.push(line(path, ink.alpha(fade)));
+            }
+            for (i, (stroke, delay)) in
+                (0u8..).zip(glyph::SPEAKER_CROSS.iter().zip(CROSS_MUTE_DELAYS))
+            {
+                let delay = if on { delay } else { Duration::ZERO };
+                let drawn = cx.glide(
+                    key,
+                    SLOT_CROSS + i,
+                    amount(on),
+                    Glide::standard(CROSS_DRAW).after(delay),
+                );
+                if let Some(path) = glyph::drawn(stroke, glyph::SPEAKER_CROSS_DASH, drawn, placing)
+                {
+                    parts.push(line(path, ink));
+                }
+            }
+        }
+        ToggleGlyph::Microphone => {
+            let body = cx.glide(
+                key,
+                SLOT_RUNE,
+                if on { MIC_MUTED_OPACITY } else { 1.0 },
+                Glide::linear(MIC_FADE),
+            );
+            for data in glyph::MICROPHONE {
+                parts.push(line(glyph::outline(data, placing), ink.alpha(body)));
+            }
+            let slash = cx.glide(key, SLOT_SLASH, amount(on), Glide::standard(SLASH_DRAW));
+            if let Some(path) = glyph::drawn(&glyph::SLASH, glyph::SLASH_DASH, slash, placing) {
+                parts.push(line(path, ink));
+            }
+        }
     }
     (parts, amounts)
 }
@@ -231,8 +342,8 @@ pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &V
         key,
         glyph,
         on,
-        size,
-        (inset, inset),
+        Placing::fitted(size, (inset, inset)),
+        Tint::Toggle,
         cx,
     );
     // No plate at rest: the hover plate comes with the pointer and stays
@@ -264,7 +375,42 @@ pub fn icon_toggle_glyph(
     size: f32,
     cx: &ViewCx<'_>,
 ) -> View {
-    let (parts, _) = glyph_parts(Lit::default(), key, glyph, on, size, (0.0, 0.0), cx);
+    bare_glyph(key, glyph, on, size, Tint::Toggle, cx)
+}
+
+/// [`icon_toggle_glyph`] in one fixed ink, `role`, whatever its state: for an
+/// owner that colours the glyph itself (a bar piece in text, faint text or
+/// the accent). The parts move as the toggle's do; only the colour never
+/// glides between text and the link accent.
+pub fn icon_toggle_glyph_in(
+    key: Key,
+    glyph: ToggleGlyph,
+    on: bool,
+    size: f32,
+    role: Role,
+    cx: &ViewCx<'_>,
+) -> View {
+    bare_glyph(key, glyph, on, size, Tint::Fixed(role), cx)
+}
+
+/// The one body of [`icon_toggle_glyph`] and [`icon_toggle_glyph_in`].
+fn bare_glyph(
+    key: Key,
+    glyph: ToggleGlyph,
+    on: bool,
+    size: f32,
+    tint: Tint,
+    cx: &ViewCx<'_>,
+) -> View {
+    let (parts, _) = glyph_parts(
+        Lit::default(),
+        key,
+        glyph,
+        on,
+        Placing::fitted(size, (0.0, 0.0)),
+        tint,
+        cx,
+    );
     view::draw(key, parts).size(size, size)
 }
 

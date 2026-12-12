@@ -1,0 +1,3 @@
+{"schema_version":1,
+ "duties":{"bubbles":"off","caffeine":"off","clipboard":"off","idle":"off","keyring":"off","lock":"off","media":"off","nightlight":"off","osd":"off","phone":"off","polkit":"off","storage":"off","wallpaper":"off"},
+ "bar":{"end":["network","bluetooth","battery","power-profile"]}}

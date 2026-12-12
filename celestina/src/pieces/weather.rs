@@ -121,6 +121,7 @@ mod tests {
         let owners = NameOwner::default();
         f(&BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            controls: None,
             theme: &theme,
             output: "DP-1",
             model: None,

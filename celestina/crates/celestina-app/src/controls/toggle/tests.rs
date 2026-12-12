@@ -11,7 +11,17 @@ fn key() -> Key {
     Key::named("toggle")
 }
 
-const GLYPHS: [ToggleGlyph; 3] = [ToggleGlyph::Wifi, ToggleGlyph::Bluetooth, ToggleGlyph::Bell];
+const GLYPHS: [ToggleGlyph; 5] = [
+    ToggleGlyph::Wifi,
+    ToggleGlyph::Bluetooth,
+    ToggleGlyph::Bell,
+    ToggleGlyph::Speaker,
+    ToggleGlyph::Microphone,
+];
+
+/// The glyphs the icon toggle drew before the speaker and the microphone
+/// joined them (SC2), whose look the bare glyph keeps.
+const SC2_GLYPHS: [ToggleGlyph; 3] = [ToggleGlyph::Wifi, ToggleGlyph::Bluetooth, ToggleGlyph::Bell];
 
 /// A stage showing an icon toggle whose state the test holds in `on`.
 fn icon_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, enabled: bool) -> Stage {
@@ -762,4 +772,230 @@ fn the_check_capsule_mark_takes_no_input() {
     bench.hover(row_key());
     bench.advance(250);
     assert_eq!(plate_of(&bench, key(), Role::ControlHover), 0.0);
+}
+
+// --- the speaker and the microphone ----------------------------------------
+
+/// The scale of a 20 px glyph: px per grid unit.
+const MD_SCALE: f32 = 20.0 / 24.0;
+
+/// The least x a path reaches at its points.
+fn left(path: &ShapePath) -> f32 {
+    path.segs()
+        .iter()
+        .filter_map(|seg| match *seg {
+            Seg::Move(x, _) | Seg::Line(x, _) => Some(x),
+            Seg::Cubic { to, .. } => Some(to.0),
+            Seg::Close => None,
+        })
+        .fold(f32::MAX, f32::min)
+}
+
+#[test]
+fn the_speaker_folds_its_waves_then_draws_the_cross() {
+    // Each stroke of the cross is 6√2 grid units, under its 9 unit dash.
+    let stroke = 6.0 * 2.0_f32.sqrt() * MD_SCALE;
+    let on = state(false);
+    let mut bench = Bench::new(glyph_stage(ToggleGlyph::Speaker, &on));
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3, "unmuted: the body and two waves, no cross");
+    assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
+    let rest: Vec<f32> = all.iter().map(|(path, _, _)| left(path)).collect();
+    set(&mut bench, &on, true);
+    // 50 ms in: the far wave folds at once, the near one waits 70 ms; the
+    // first stroke of the cross is drawn at once, the second waits 100 ms.
+    bench.advance(50);
+    let all = lines(&bench);
+    assert_eq!(all.len(), 4, "the first stroke of the cross is on its way");
+    assert_eq!(all[0].1.alpha, 1.0, "the body stays whole");
+    assert_eq!(all[1].1.alpha, 1.0, "the near wave has not moved yet");
+    assert_eq!(left(&all[1].0), rest[1]);
+    let far = all[2].1.alpha;
+    // Linear over 180 ms: 50 ms in, 1 - 50/180.
+    assert!((far - (1.0 - 50.0 / 180.0)).abs() < 0.02, "{far}");
+    assert!(left(&all[2].0) < rest[2], "the far wave moves left");
+    let first = length(&all[3].0);
+    assert!(first > 0.0 && first < stroke - 0.5, "{first} of {stroke}");
+    bench.advance(100);
+    let all = lines(&bench);
+    assert_eq!(all.len(), 5, "the second stroke is on its way");
+    assert!(all[1].1.alpha < 1.0, "the near wave folds");
+    assert!(left(&all[1].0) < rest[1]);
+    assert!(length(&all[4].0) < length(&all[3].0), "the second follows");
+    // The near wave lands 70 + 300 ms after the change.
+    bench.advance(230);
+    assert!(!bench.is_animating());
+    let all = lines(&bench);
+    assert_eq!(all.len(), 5);
+    for (i, wave) in [1, 2].into_iter().enumerate() {
+        assert_eq!(all[wave].1.alpha, 0.0, "wave {i} faded out");
+        let moved = left(&all[wave].0) - rest[wave];
+        assert!((moved + 5.0 * MD_SCALE).abs() < 1e-3, "wave {i}: {moved}");
+    }
+    for cross in &all[3..] {
+        assert!((length(&cross.0) - stroke).abs() < 0.01, "drawn whole");
+    }
+    // Unmuted, the near wave comes back at once, the far one 80 ms later,
+    // and the cross is taken back at once.
+    set(&mut bench, &on, false);
+    bench.advance(50);
+    let all = lines(&bench);
+    assert!(all[1].1.alpha > 0.0, "the near wave comes back");
+    assert_eq!(all[2].1.alpha, 0.0, "the far wave waits");
+    assert!((left(&all[2].0) - rest[2] + 5.0 * MD_SCALE).abs() < 1e-3);
+    assert_eq!(all.len(), 5);
+    for cross in &all[3..] {
+        assert!(length(&cross.0) < stroke - 0.5, "taken back from now");
+    }
+    // The far wave lands 80 + 300 ms after the change.
+    bench.advance(340);
+    assert!(!bench.is_animating());
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3, "the cross is gone");
+    for (i, (path, ink, _)) in all.iter().enumerate() {
+        assert_eq!(ink.alpha, 1.0, "line {i}");
+        assert!((left(path) - rest[i]).abs() < 1e-3, "line {i}");
+    }
+}
+
+#[test]
+fn the_microphone_dims_and_is_struck() {
+    let whole = 18.0 * 2.0_f32.sqrt() * MD_SCALE;
+    let on = state(false);
+    let mut bench = Bench::new(glyph_stage(ToggleGlyph::Microphone, &on));
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3, "unmuted: stand, cradle and capsule, no slash");
+    assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
+    set(&mut bench, &on, true);
+    bench.advance(100);
+    let all = lines(&bench);
+    assert_eq!(all.len(), 4, "the slash is on its way at once");
+    for (i, (_, ink, _)) in all.iter().take(3).enumerate() {
+        // Linear over 200 ms: half way to .5.
+        assert!((ink.alpha - 0.75).abs() < 0.02, "part {i}: {}", ink.alpha);
+    }
+    assert_eq!(all[3].1.alpha, 1.0, "the slash is not dimmed");
+    let part = length(&all[3].0);
+    assert!(part > 0.0 && part < whole - 1.0, "{part} of {whole}");
+    bench.advance(110);
+    assert!((lines(&bench)[0].1.alpha - 0.5).abs() < 1e-4, "dimmed");
+    assert!(bench.is_animating(), "the slash is still being drawn");
+    bench.advance(100);
+    assert!(!bench.is_animating());
+    assert!((length(&lines(&bench)[3].0) - whole).abs() < 0.01);
+    // Unmuted, the slash is taken back at once and the body brightens.
+    set(&mut bench, &on, false);
+    bench.advance(100);
+    let all = lines(&bench);
+    assert_eq!(all.len(), 4);
+    assert!(length(&all[3].0) < whole - 1.0);
+    assert!(all[0].1.alpha > 0.5 && all[0].1.alpha < 1.0);
+    bench.advance(210);
+    assert!(!bench.is_animating());
+    let all = lines(&bench);
+    assert_eq!(all.len(), 3, "the slash is gone");
+    assert!(all.iter().all(|(_, ink, _)| ink.alpha == 1.0));
+}
+
+#[test]
+fn the_speaker_and_the_microphone_change_at_once_under_reduced_motion() {
+    for glyph in [ToggleGlyph::Speaker, ToggleGlyph::Microphone] {
+        let on = state(false);
+        let mut bench = Bench::reduced(glyph_stage(glyph, &on));
+        let rest = lines(&bench);
+        set(&mut bench, &on, true);
+        assert!(!bench.is_animating(), "{glyph:?} muted");
+        let all = lines(&bench);
+        let whole = |dash_units: f32| dash_units * 2.0_f32.sqrt() * MD_SCALE;
+        if glyph == ToggleGlyph::Speaker {
+            assert_eq!(all.len(), 5, "the cross whole at once");
+            assert!(all[1..3].iter().all(|(_, ink, _)| ink.alpha == 0.0));
+            for cross in &all[3..] {
+                assert!((length(&cross.0) - whole(6.0)).abs() < 0.01);
+            }
+        } else {
+            assert_eq!(all.len(), 4, "struck at once");
+            assert!(all[..3]
+                .iter()
+                .all(|(_, ink, _)| (ink.alpha - 0.5).abs() < 1e-4));
+            assert!((length(&all[3].0) - whole(18.0)).abs() < 0.01);
+        }
+        set(&mut bench, &on, false);
+        assert!(!bench.is_animating(), "{glyph:?} unmuted");
+        assert_eq!(lines(&bench), rest, "{glyph:?} back at rest at once");
+    }
+}
+
+/// A stage showing the bare glyph of `on` in the fixed ink `role`.
+fn fixed_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, role: Role) -> Stage {
+    let on = Rc::clone(on);
+    Stage::new(move |cx| icon_toggle_glyph_in(key(), glyph, on.get(), icon::SM, role, cx))
+}
+
+/// Every stroke the bench draws is wholly in `role`, whatever its alpha.
+fn all_in(bench: &Bench<Stage>, role: Role) -> bool {
+    lines(bench)
+        .iter()
+        .all(|(_, ink, _)| share_of(ink.alpha(1.0), role) == 1.0)
+}
+
+#[test]
+fn a_glyph_in_a_fixed_ink_never_mixes() {
+    for glyph in GLYPHS {
+        for role in [Role::TextHi, Role::TextFaint, Role::Accent] {
+            for start in [false, true] {
+                let on = state(start);
+                let mut bench = Bench::new(fixed_stage(glyph, &on, role));
+                assert_eq!(bench.rect(key()).w, icon::SM, "{glyph:?}");
+                assert!(all_in(&bench, role), "{glyph:?} {role:?} at rest");
+                set(&mut bench, &on, !start);
+                // Half way through the colour's normal step, and later.
+                for step in [100, 110, 400] {
+                    bench.advance(step);
+                    assert!(all_in(&bench, role), "{glyph:?} {role:?} +{step}");
+                }
+                assert!(!bench.is_animating(), "{glyph:?} {role:?}");
+            }
+        }
+    }
+}
+
+/// The strokes of `bench` with their colour taken out: path, alpha, width.
+fn shapes(bench: &Bench<Stage>) -> Vec<(ShapePath, f32, f32)> {
+    lines(bench)
+        .into_iter()
+        .map(|(path, ink, width)| (path, ink.alpha, width))
+        .collect()
+}
+
+#[test]
+fn the_bare_glyph_keeps_its_mixed_ink_and_its_motion() {
+    for glyph in SC2_GLYPHS {
+        let on = state(false);
+        let mut mixed = Bench::new(glyph_stage(glyph, &on));
+        let fixed_on = state(false);
+        let mut fixed = Bench::new(Stage::new({
+            let on = Rc::clone(&fixed_on);
+            move |cx| icon_toggle_glyph_in(key(), glyph, on.get(), icon::MD, Role::TextHi, cx)
+        }));
+        let ink = lines(&mixed)[0].1.alpha(1.0);
+        assert_eq!((ink.role, ink.toward), (Role::TextHi, Role::AccentLink));
+        assert_eq!(share_of(ink, Role::TextHi), 1.0, "{glyph:?} off");
+        set(&mut mixed, &on, true);
+        set(&mut fixed, &fixed_on, true);
+        for (step, mix) in [(50, 0.25), (50, 0.5), (110, 1.0), (300, 1.0)] {
+            mixed.advance(step);
+            fixed.advance(step);
+            let ink = lines(&mixed)[0].1;
+            assert_eq!((ink.role, ink.toward), (Role::TextHi, Role::AccentLink));
+            assert!((ink.mix - mix).abs() < 0.05, "{glyph:?}: {ink:?}");
+            // The ink is the only difference: the strokes move as one.
+            assert_eq!(shapes(&mixed), shapes(&fixed), "{glyph:?}");
+        }
+        assert!(!mixed.is_animating(), "{glyph:?}");
+        set(&mut mixed, &on, false);
+        mixed.advance(100);
+        let ink = lines(&mixed)[0].1;
+        assert!((ink.mix - 0.5).abs() < 0.05, "{glyph:?} back: {ink:?}");
+    }
 }

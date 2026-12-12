@@ -1,0 +1,87 @@
+# CEL-I-067 exact change inventory
+
+Base revision	b62214fa07f26f48aafefce3ddd2b391d7f00a74
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion.md
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-01.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-02.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-03.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-04.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-05.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-06.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-07.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-08.png
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/probe-timestamps.txt
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/probe.sh
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/shell.json
+Pathspec	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/strip-scale-1.png
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-067.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/pieces/bluetooth.rs
+Pathspec	celestina/src/pieces/brightness.rs
+Pathspec	celestina/src/pieces/clipboard.rs
+Pathspec	celestina/src/pieces/clock.rs
+Pathspec	celestina/src/pieces/conn_glyph.rs
+Pathspec	celestina/src/pieces/level.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/network.rs
+Pathspec	celestina/src/pieces/notifications.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/pieces/tray.rs
+Pathspec	celestina/src/pieces/volume.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	docs/version-history.tsv
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	827adec90b71d8c54c71ec6554320fc4393b25b34a9e00608e8a43e3d8ab440f	celestina/Cargo.lock
+1	1	acc3c448ea904e014797415bd2acb65447bdee4708391d548a826c74eeb01f9b	celestina/Cargo.toml
+4	1	0c3ceb0977cb711dabf3be3eb5e962a1e99b471d7f10d3a1ba71b7d7146bb131	celestina/crates/celestina-app/src/controls/mod.rs
+163	17	70f22e0bfb107e147d41a024edf5e2d48f34b3f07b33198db25afb42d409054f	celestina/crates/celestina-app/src/controls/toggle.rs
+237	1	9a2f21ff89f6fead166e02628786923d1c6f70d17bf2e6deb87b46df9a6a296c	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+69	0	cf5431a182a79a53db83f59314a06b9e07a365b061145903dc6e50016756ff95	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion.md
+-	-	3bf4950508a857387547d36c3a1adb2787e862b6ade9e831b499bc9d278960c7	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-01.png
+-	-	a9b4991a1a1313b126ab971bf2ea52a0fc13443e77164d7a7b708beaf623d059	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-02.png
+-	-	42ba0033d85700cf40440e1265a4151aad05cf4178adbe409f8c4de16b40999a	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-03.png
+-	-	d22381dd7eabe68c22b4b7f2a9fd7641a8af5d66122fee63412d8ff5f90ad66f	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-04.png
+-	-	5b5d079bd965b4c6319d3cdb624f493cda160813aa8002a74a3b300a1c29746c	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-05.png
+-	-	0a31fbcc49d2a145989a6f0a19e491a1d7975579a55f7ada983704e9b826608e	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-06.png
+-	-	94ca6039e0dadbc683c8318c7619f0062b1df65c0ef615dd941b1cff92dd78f6	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-07.png
+-	-	94ca6039e0dadbc683c8318c7619f0062b1df65c0ef615dd941b1cff92dd78f6	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/frame-08.png
+68	0	64ae3c1ea275ab6ce62b637ed92dc1f14a062643a9d4bf213f1a905977a19edd	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/probe-timestamps.txt
+26	0	18efdde900702375ec227a2505d4be6b447c5ff39eda82bf544aac58c20fadb4	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/probe.sh
+3	0	224a4ff18bdd4b16a5f819e32c8c56bb4dabc52d3d8dc58a3600ec2f3580affc	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/shell.json
+-	-	c4ee27ddeb898a5f7504b8477d917050d613acf5d7b4953f87ac82c386d723e9	celestina/docs/evidence/2026-12-11-cel-i-067-bar-glyph-motion/strip-scale-1.png
+87	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-067.numstat.tsv
+1	0	1333b741c3acff3aabe9ee9f04ffcc346051ea815da9b0d1c7c4cdab0a7a7778	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+1	0	ab1516d415a75a1c4a2844121319c74458f316282d683024c332bdfbeabf7814	celestina/src/bar/view.rs
+186	7	22f66adeac93f18a205f6cd327d74ad0377f112722273c4ae9f66b39a01b1137	celestina/src/island/bar_tree.rs
+1	0	a4166fb613d9ab947ffbad1f4932fb8c6e3000277979fc098e12c5f51c607daa	celestina/src/island/mod.rs
+7	4	004f06db370ea9aab3c132ddbb812e1df857679d7f300a480e8f5b801a7280ad	celestina/src/pieces/bluetooth.rs
+5	3	33a01c0d2ae5bc523e0e2fe2ccfe01296defabb9e8079aa52790a760101f9f65	celestina/src/pieces/brightness.rs
+1	0	57b0bbb49e2f2539ea662f7ffb13781213bf33a71ea407d9bee465e9b17e3b95	celestina/src/pieces/clipboard.rs
+1	0	57ccab4b703d527435246c5e046974214e1287f8c336bca2f53f887c54aa5ce4	celestina/src/pieces/clock.rs
+149	1	2e5b380f6af2ea3e34392304b02c53031b8cf9de10cf0181714e60b315a1b56f	celestina/src/pieces/conn_glyph.rs
+23	16	fa149c240f6d2b00ed1941f986ff974c4b9728dc303adc0857b2e437bce729d6	celestina/src/pieces/level.rs
+1	0	2f36d2750e4f91c1ec42225c0430273b192ce7ad31ebb3048f9b96a30308bbb1	celestina/src/pieces/media.rs
+18	0	de73a0a3d0359775b4267583dd9f80f2f9e87b41e2b8eeb62dec77017e833917	celestina/src/pieces/mod.rs
+25	23	faecef1335901595a628ee104039be1d4983a80d6c37caf685d7ccbadea48b8e	celestina/src/pieces/network.rs
+23	11	779ce5334965d6eb1805952e3d4f0cd5d4a0b5a838da652a1ae1a24a4bc857bc	celestina/src/pieces/notifications.rs
+1	0	1ec19dc45691b5145993fb14a9f762776fa209a2093db2aa4ad03c2f8556381e	celestina/src/pieces/phone.rs
+1	0	2b194a9a43b759e9fa1c19d435fb261b3ea7167219dd960cb2586cf64db85320	celestina/src/pieces/sysmon.rs
+1	0	17818aceb1bc3008f526aa996cc7c53a4482cdbc3205b2d89eb26d165d3edfba	celestina/src/pieces/tray.rs
+12	7	7ad48adf368c65bfcc7b3991273ee8a7d57ac9381a263e7e42607f75902d774c	celestina/src/pieces/volume.rs
+1	0	7f772f3745264477175185e053219c6bed408e48816e059228a2abc8ca3a896e	celestina/src/pieces/weather.rs
+1	0	1cbd130e0271545744dd993513b6368d4d70ce15b8f49eea1ebc95f6f6f37a99	celestina/src/pieces/workspaces.rs
+1	0	bdc03836573e7dfa358c314fa946985c05d0cd4dcd7d411af91b0d749c36ceba	docs/version-history.tsv

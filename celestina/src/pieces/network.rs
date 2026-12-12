@@ -2,6 +2,7 @@
 //! that is up, dimmed when nothing is. A click opens the Network page.
 //! Absent while NetworkManager is.
 
+use celestina_app::controls::ToggleGlyph;
 use celestina_paint::Role;
 use celestina_shell::connectivity::{Connectivity, NetKind, NetSection, NetState};
 use celestina_ui::{Key, View};
@@ -96,18 +97,19 @@ impl Piece for Network {
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
         let section = cx.connectivity.network().ready().copied()?;
         let glyph = Key::named("network-glyph");
+        // Wi-Fi's own glyph moves as the radio gains or loses its link; the
+        // others are the plain icons.
+        let wifi = |on, role| conn_glyph::glyph(cx, glyph, ToggleGlyph::Wifi, on, role);
         let child = match glance_of(section) {
             Glance::Plane => conn_glyph::icon(glyph, glance_icon(Glance::Plane), Role::TextHi),
             Glance::Globe => conn_glyph::icon(glyph, glance_icon(Glance::Globe), Role::Accent),
-            Glance::Wifi => conn_glyph::icon(glyph, glance_icon(Glance::Wifi), Role::TextHi),
+            Glance::Wifi => wifi(true, Role::TextHi),
             Glance::Ethernet => {
                 conn_glyph::icon(glyph, glance_icon(Glance::Ethernet), Role::TextHi)
             }
             Glance::Vpn => conn_glyph::icon(glyph, glance_icon(Glance::Vpn), Role::TextHi),
-            Glance::Connecting => {
-                conn_glyph::icon(glyph, glance_icon(Glance::Connecting), Role::Accent)
-            }
-            Glance::Idle => conn_glyph::icon(glyph, glance_icon(Glance::Idle), Role::TextFaint),
+            Glance::Connecting => wifi(true, Role::Accent),
+            Glance::Idle => wifi(false, Role::TextFaint),
             Glance::WifiOff => {
                 conn_glyph::icon(glyph, glance_icon(Glance::WifiOff), Role::TextFaint)
             }
@@ -154,7 +156,7 @@ mod tests {
             state::{sample, ConnectivityState},
             ConnectivityEvent,
         },
-        pieces::{tests_support::with_state, Axis},
+        pieces::{conn_glyph::tests_support::ink_of, tests_support::with_state, Axis},
     };
 
     fn state_with(section: NetSection) -> ConnectivityState {
@@ -277,7 +279,8 @@ mod tests {
                 shapes.push((icon_name(&v), keys(&v).len()));
             });
         }
-        assert_eq!(shapes[0].0, Some("wifi"));
+        // Wi-Fi is the drawn glyph, which moves; the others are icons.
+        assert_eq!(shapes[0].0, None);
         assert_eq!(shapes[1].0, Some("link"));
         assert_eq!(shapes[2].0, Some("cloud"));
         assert_eq!(shapes[5].0, Some("unplug"));
@@ -289,14 +292,8 @@ mod tests {
         with_state(&state, |cx| {
             let v = Network.bar(cx).expect("piece");
             let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
-            assert_eq!(
-                glyph.kind,
-                ViewKind::Icon {
-                    key: celestina_paint::IconKey::Semantic("wifi"),
-                    tint: Some(Role::TextHi),
-                    size: 18.0,
-                }
-            );
+            assert!(matches!(glyph.kind, ViewKind::Draw { .. }));
+            assert_eq!(ink_of(glyph), Some(Role::TextHi));
             assert!(glyph.children.is_empty());
         });
     }
@@ -352,14 +349,19 @@ mod tests {
             with_state(&state, |cx| {
                 let v = Network.bar(cx).expect("piece");
                 let glyph = find(&v, Key::named("network-glyph")).expect("glyph");
-                assert_eq!(
-                    glyph.kind,
-                    ViewKind::Icon {
-                        key: celestina_paint::IconKey::Semantic(name),
-                        tint: Some(role),
-                        size: 18.0,
-                    }
-                );
+                if name == "wifi" {
+                    assert!(matches!(glyph.kind, ViewKind::Draw { .. }));
+                    assert_eq!(ink_of(glyph), Some(role));
+                } else {
+                    assert_eq!(
+                        glyph.kind,
+                        ViewKind::Icon {
+                            key: celestina_paint::IconKey::Semantic(name),
+                            tint: Some(role),
+                            size: 18.0,
+                        }
+                    );
+                }
             });
         }
     }
