@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prune the debug builds from the production build trees once the landing deployed.
 
-    build_trees.py [--root DIR] [--registry PATH] prune [--dry-run]
+    build_trees.py [--root DIR] [--registry PATH] prune [--dry-run] [--test-target-cap-gib N]
     build_trees.py trim-session-target TARGET [--cap-gib N] [--dry-run]
 
 A registered project builds its release artifact into a Cargo `target/` or a
@@ -19,6 +19,11 @@ artifact or manifest inside a debug directory is kept too, so `check`,
 The build roots are derived from the registry: the first `target` or `build`
 component of each artifact path or manifest of a project that is not halted.
 A halted project's own tree is never touched (AGENTS.md "Halted projects").
+
+A project's `test_target` is where the landing's tests build, in the dev
+profile (BLD-1-E). The prune keeps it, so the next landing's tests rebuild
+only what changed, and trims it to TEST_TARGET_CAP_GIB the way
+`trim-session-target` trims the session target.
 
 `trim-session-target` keeps the shared session Cargo target under a size cap
 without a registry: it removes the workspace members' debug artifacts first,
@@ -49,6 +54,7 @@ PRUNED_PROFILE = "debug"
 # Written by scripts/worktree.sh at the root of every session worktree.
 WORKTREE_MARKER = ".celestina-worktree"
 SESSION_TARGET_CAP_GIB = 40
+TEST_TARGET_CAP_GIB = 12
 # Cargo's own lock file inside a profile directory.
 CARGO_LOCK = ".cargo-lock"
 TRIMMED_PROFILES = ("debug", "release")
@@ -111,6 +117,16 @@ def build_roots(registry: dict[str, Any]) -> tuple[str, ...]:
         root
         for root in ordered
         if not any(root != other and root.startswith(other + "/") for other in ordered)
+    )
+
+
+def test_targets(registry: dict[str, Any], *, halted: bool = False) -> tuple[str, ...]:
+    """The registered `test_target` of every project that is not halted, or of
+    every project with `halted`."""
+    return tuple(
+        relative_path(item["test_target"], f"{item.get('id')}: test_target").as_posix()
+        for item in projects(registry)
+        if "test_target" in item and (halted or "halted" not in item)
     )
 
 
@@ -199,13 +215,42 @@ def prune_directory(
         remove(path)
 
 
-def prune(root: Path, registry: dict[str, Any], *, dry_run: bool = False) -> PruneReport:
-    """Remove every Cargo debug profile under the build roots, keeping registered paths."""
+def refuse_symlinks(root: Path, relative: str) -> None:
+    """Refuse a test target reached through a symlink: its trim would leave the checkout."""
+    path = root
+    for part in PurePosixPath(relative).parts:
+        path = path / part
+        if path.is_symlink():
+            raise PruneError(f"test_target passes through a symlink: {relative}")
+
+
+def prune(
+    root: Path,
+    registry: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    test_target_cap: int = TEST_TARGET_CAP_GIB * 1024**3,
+) -> PruneReport:
+    """Remove every Cargo debug profile under the build roots, keeping registered
+    paths and test targets, then trim each test target to `test_target_cap` bytes."""
     report = PruneReport()
     kept = kept_paths(registry)
+    skipped = test_targets(registry, halted=True)
+    trimmed = test_targets(registry)
+    for relative in trimmed:
+        refuse_symlinks(root, relative)
+        held = sorted(path for path in kept if PurePosixPath(path).is_relative_to(relative))
+        if held:
+            raise PruneError(f"test_target {relative} holds a registered path: {held[0]}")
     for build in build_roots(registry):
         for directory in debug_directories(root, build):
-            prune_directory(root, directory, kept, report, dry_run)
+            if not any(PurePosixPath(directory).is_relative_to(target) for target in skipped):
+                prune_directory(root, directory, kept, report, dry_run)
+    for relative in trimmed:
+        trim = trim_session_target(root / relative, test_target_cap, dry_run=dry_run)
+        report.busy = report.busy or trim.busy
+        report.freed_bytes += trim.freed_bytes
+        report.removed += [f"{relative}/{path}" for path in trim.removed]
     return report
 
 
@@ -353,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     command = subparsers.add_parser("prune")
     command.add_argument("--dry-run", action="store_true")
+    command.add_argument("--test-target-cap-gib", type=int, default=TEST_TARGET_CAP_GIB)
     trim = subparsers.add_parser("trim-session-target")
     trim.add_argument("target", type=Path)
     trim.add_argument("--cap-gib", type=int, default=SESSION_TARGET_CAP_GIB)
@@ -371,12 +417,19 @@ def main(argv: list[str] | None = None) -> int:
             registry = load_registry(args.registry or root / "docs/projects.toml")
         except ValueError as error:
             raise PruneError(str(error)) from error
-        report = prune(root, registry, dry_run=args.dry_run)
+        report = prune(
+            root,
+            registry,
+            dry_run=args.dry_run,
+            test_target_cap=args.test_target_cap_gib * 1024**3,
+        )
     except (PruneError, OSError) as error:
         print(f"build-trees: {error}", file=sys.stderr)
         return 1
     for path in report.removed:
         print(f"{'would remove' if args.dry_run else 'removed'} {path}")
+    if report.busy:
+        print("build-trees: a test target is in use; not trimmed")
     verb = "would free" if args.dry_run else "freed"
     print(f"build-trees: {verb} {human_size(report.freed_bytes)}")
     return 0

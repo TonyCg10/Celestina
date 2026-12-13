@@ -19,7 +19,7 @@ fi
 # (CEL-2-H, design §4.14): with the shell in the same command, feature
 # unification would switch the toolkit's `gl` feature on for the one process
 # that can end the lock. `cargo test --workspace` unifies the same way, which
-# is why verify-production.sh rebuilds this pair after it.
+# is why verify-production.sh runs the tests in a target of their own.
 (cd "$project_root" && cargo build --release --locked -p celestina-lock -p celestina-lock-verify)
 # The greeter (CEL-I-020) is built on its own too: it is a different process
 # from the shell, and the lock pair's invocation above stays exactly the lock

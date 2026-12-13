@@ -24,6 +24,21 @@ completes each deployable one, and appends the result to the evidence record;
 see
 [the landing contract](../contracts/landing.md).
 
+A landing's tests prove behaviour; other steps prove the release bytes. Since
+BLD-1-E the shell's and Cuprita's `verify-production.sh` build their tests in the dev
+profile, in the project's `target/tests` (the registry's `test_target`, kept
+and capped at 12 GiB by the prune after a landing), with overflow checks and
+debug assertions on. The scripts set the sessions' profile on the command
+line (`--config`: line tables for the members, no debug information for
+dependencies, as `scripts/worktree.sh` writes it), so a session's check
+stamp and the landing's tests prove the same thing, and a test target holds
+about 5 GB (14 GB with full debug information). What the release
+artifact is rests on the other steps: the release build itself, clippy in
+release, the lock closure test (T-D1) and the artifact checks, and the
+smoke on the release binary. When BLD-1-E looked, no code in the shell, its
+toolkit or Cuprita sat under `cfg(debug_assertions)`, so no release-only path
+lost a unit test.
+
 `verify_script` never installs or activates. Registered `complete_script`
 chains the full exit and never activates the live shell. See
 [production-artifacts.md](../contracts/production-artifacts.md).
@@ -199,15 +214,15 @@ toolchain and the scripts that define the checks and the version slice
 `celestina` package's version, so the bump of a `bug` keeps the stamp; every
 other byte counts. At a small landing,
 `verify-production.sh` asks `production_artifact.py stamp celestina` for the
-tip's stamp; with it, clippy, the tests and the two rebuilds after them are
+tip's stamp; with it, clippy and the tests are
 skipped and the scope records `lint=stamp:<digest>`. A rebase over another
 shell landing changes the digest, so the stamp misses and they run. The
 script refuses outside a session worktree and in the canonical checkout, and
 deletes stamps older than 14 days.
 
-The stamp has limits. The session's checks run in the dev profile and the
-landing's in release, so code under `cfg(debug_assertions)` and the overflow
-checks are checked in one profile only. Tests that skip themselves when a host
+The stamp has limits. The session's clippy runs in the dev profile and the
+landing's in release, so a lint that only release code trips is seen by the
+landing alone; both run the tests in the dev profile. Tests that skip themselves when a host
 tool is missing (`dbus-daemon`, `/usr/bin/niri`) pass empty in a session
 without it and still stamp. An edit made and undone while the checks run is
 not seen. The checks drop the environment variables that change the
@@ -219,7 +234,7 @@ verification covers these limits after the fact: every landing that leaves
 the shell verified below critical asks for a full verification of the new
 `main` in the background (below). A stamped small landing's artifact also
 records `lint=stamp:<digest>`, so the next landing whose tier needs more
-(medium and above) verifies again with clippy and the tests in release, and
+(medium and above) verifies again with clippy in release and the tests, and
 the `celestina` CI workflow runs the three checks on `main`.
 
 Only the shell's verification reads the tier; every other affected project
@@ -238,7 +253,7 @@ and deployed, `land-unit.py` writes the landed commit to `requested` in
 `scripts/followup-verify.sh` with
 `systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle`. The script
 builds and verifies that commit at the critical tier (the full smoke, clippy
-and the tests in release, the artifact tool's tests) in its own persistent
+in release, the tests, the artifact tool's tests) in its own persistent
 worktree, `<parent>/CELESTINA.followup/`, and never deploys. It waits while
 a landing runs before its smoke; a landing that starts after that smoke began
 waits for the nest lock as for any other smoke. The nest opens as a window in

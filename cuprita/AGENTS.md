@@ -47,8 +47,9 @@ code is finished (root `AGENTS.md`, "Compile rules").
 - `cuprita/scripts/status-production.sh`
 
 Verification exercises the canonical release artifact without touching the
-installed binary. It runs `cargo fmt`, `clippy` and the tests of the package
-and of `cuprita-core`; the window's smoke is the `cuprita` phase of the shell's
+installed binary. It runs `cargo fmt`, `clippy` (in release) and the tests of
+the package (in the dev profile, in `cuprita/target/tests`) and of
+`cuprita-core`; the window's smoke is the `cuprita` phase of the shell's
 (`celestina/scripts/smoke/cuprita.sh`), which only a verification of the
 `celestina` project runs: a landing that touches only `cuprita/` does not run
 it. Before landing such a change, build the shell and its lock binaries in a

@@ -5,6 +5,7 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 suite_root=$(CDPATH= cd -- "$project_root/.." && pwd)
 artifact_tool=$suite_root/scripts/production_artifact.py
 binary=$project_root/target/release/celestina
+test_target=$project_root/target/tests
 
 # --- lock artifact checks (begin) ---------------------------------------------
 # Assertions about the lock's two shipped binaries (CEL-2-H, design §4.13,
@@ -123,8 +124,8 @@ scope_file=$project_root/target/release/verify-scope
 rm -f "$scope_file" "$project_root/target/release/smoke-scope"
 # At small, a session that passed clippy and the tests on these same inputs
 # (scripts/session-checks.py, in the dev profile) left a stamp named by their
-# digest; with it, clippy, the tests and the two rebuilds after them are
-# skipped. Every other tier runs them.
+# digest; with it, clippy and the tests are skipped. Every other tier runs
+# them.
 lint=ran
 if [ "$tier" = small ] && stamp=$(python3 "$artifact_tool" stamp celestina); then
     lint=$stamp
@@ -138,28 +139,26 @@ fi
 bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo fmt --all --check)
 if [ "$lint" = ran ]; then
-    # Release profile here so clippy and tests share the release artifact
-    # cache built above.
+    # Clippy stays in release, the profile the artifact is built in.
     (cd "$project_root" && cargo clippy --workspace --release --all-targets --locked -- -D warnings)
-    (cd "$project_root" && cargo test --workspace --release --locked)
-    # `cargo test --workspace` unifies features across the whole workspace, so
-    # it rebuilds the shell's binary and the lock's with the feature set of
-    # the whole workspace (the toolkit's `gl` feature on for the lock, every
-    # crate feature any member asks for on the shell) and puts those builds at
-    # their artifact paths. The artifacts are the ones the build step made:
-    # put each back with its production invocation (cached, so this is a
-    # relink at most) before anything below inspects the bytes. The shell is
-    # restored with the exact command of build-production.sh, then the lock
-    # pair.
-    (cd "$project_root" && cargo build --release --locked --bin celestina)
-    (cd "$project_root" && cargo build --release --locked -p celestina-lock -p celestina-lock-verify)
+    # The tests build in the sessions' dev profile (scripts/worktree.sh) in a
+    # target of their own (BLD-1-E): seconds instead of minutes, and the
+    # session's check stamp proves the same. `cargo test --workspace` unifies
+    # features across the workspace (`gl` on for the lock); in its own target
+    # it writes nothing at the artifacts' paths, so the binaries below are
+    # still the build step's. The release bytes are proved by the build,
+    # clippy, T-D1, the checks and the smoke.
+    (cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
+        --config 'profile.dev.debug="line-tables-only"' \
+        --config 'profile.dev.package."*".debug=false' \
+        test --workspace --locked)
 fi
 # The closure of exactly that command against the checked-in allowlist (T-D1),
 # by name, so a verification that skipped it would say so.
 (cd "$project_root" && cargo test --release --locked -p celestina-lock -p celestina-lock-verify --test closure)
 check_lock_artifacts "$project_root/target/release"
-# The greeter is put back with its production command for the same reason as
-# the lock pair, then checked.
+# The greeter's production command again, a no-op on the cached build, so the
+# check below reads the bytes that command makes.
 (cd "$project_root" && cargo build --release --locked -p celestina-greeter)
 check_greeter_artifact "$project_root/target/release"
 # The media phase of the smoke drives the shell with a fake MPRIS player, an

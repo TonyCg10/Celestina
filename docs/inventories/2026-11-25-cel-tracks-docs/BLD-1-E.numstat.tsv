@@ -1,0 +1,41 @@
+# BLD-1-E exact change inventory
+
+Base revision	43f0a08bf92dcc78f46492416d1f32a42c8f4e41
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/scripts/build-production.sh
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	celestina/tests/greeter_scripts.rs
+Pathspec	celestina/tests/lock_scripts.rs
+Pathspec	cuprita/AGENTS.md
+Pathspec	cuprita/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/contracts/production-artifacts.md
+Pathspec	docs/evidence/2026-12-12-bld-1-e-dev-tests.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-E.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	docs/superpowers/plans/2026-12-12-suite-build-structure-plan-2.md
+Pathspec	scripts/build_trees.py
+Pathspec	scripts/test-build-trees.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	1	90fbce59add4eb204580a97b5a3b302e2e0a6365e0c80ebe5daafe7f06a0e641	celestina/AGENTS.md
+1	1	82fa2ed34f3c61a735a72c37f56a01981c6769dacc2cc5b8dd7ed5e508ba434c	celestina/scripts/build-production.sh
+17	18	67bc67dc3d1695f38db10c2a8bb73ade44d50fc8ff0e4c1b2eca3b26b3f8337e	celestina/scripts/verify-production.sh
+2	2	3ba50ffc7dd9df404bc8ffc083f62f2014f7e773ee5d2022d593d2d9bb07c5e4	celestina/tests/greeter_scripts.rs
+30	16	5a7e7af2c849381da8e49a0cacf65f4a29ddb68e427bf21c0c11fc04be80ea15	celestina/tests/lock_scripts.rs
+3	2	decd614b1afc19ca8552a491e4a38b2a5ccbfb86b82c27244c16b3a47c93f20c	cuprita/AGENTS.md
+10	7	af9df798da09af59e855a2793fd3f57f0eed1a32f7d2292d64bd6225bd85a67f	cuprita/scripts/verify-production.sh
+4	2	ee5c9da788dfe77ac55086516347fca46b66c62bb57160894476374859124ee6	docs/contracts/landing.md
+7	0	d3936730a3ae4c74a91c9d68d7f791ee29012fbf00a80d9c5e71ac6d1b888eb8	docs/contracts/production-artifacts.md
+126	0	a23088713c3c66814955db0f3f3c8003a9ecbad4e68b4ecbcba0de92e5a75bbc	docs/evidence/2026-12-12-bld-1-e-dev-tests.md
+41	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-E.numstat.tsv
+1	1	eeb2e5e7b6afa35e395e56c56eb0a7cb3d5dba83a939381060e9aac4e2a51fa4	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	ca231063d0cfe200b0ff34e859eb1ac82406be4df400dc9219271fa8bba29a85	docs/projects.toml
+21	6	873d9dc6a607c7e7552f899791e60fd2fc47505920f0f2845d509120ec459124	docs/standards/verification.md
+169	0	eed1ed9208ac91b210dbd18f30aa95cbbcc85c5d158f4f034adc95ac98c14ad3	docs/superpowers/plans/2026-12-12-suite-build-structure-plan-2.md
+58	5	468782b58d110bee275a6fe3168b526e980be518cb2ece9039633669f931c713	scripts/build_trees.py
+136	0	2f43b6b581486404b23b17e0d7e76e5e2272b3bb581c8b2e10d88640dbbf3128	scripts/test-build-trees.py

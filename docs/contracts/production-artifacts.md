@@ -204,6 +204,13 @@ application crate and relinks instead of rebuilding every dependency.
   `deploy-production.sh` and `status-production.sh` keep judging the same
   bytes and a verification still finds the generated sources it reads, such
   as the release QML module `qmllint-cxxqt.sh` lints.
+- a project's `test_target`, where its verification builds the tests in the
+  dev profile, is not pruned but trimmed to 12 GiB, the members' artifacts
+  first and the profile whole only if that is not enough, so the next
+  landing's tests rebuild only what changed; the trim is skipped while a
+  build holds Cargo's lock, and a `test_target` outside the checkout,
+  reached through a symbolic link or holding a registered artifact or
+  manifest makes the prune refuse.
 
 `--dry-run` lists what would go and how much it frees without removing
 anything. The tool refuses to run in a session worktree, whose builds use the

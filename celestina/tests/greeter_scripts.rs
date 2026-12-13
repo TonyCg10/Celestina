@@ -1474,8 +1474,8 @@ fn the_production_build_names_the_greeter() {
 fn the_verification_checks_the_greeter_artifact() {
     let verify = script_code("scripts/verify-production.sh").join("\n");
     let tests = verify
-        .find("cargo test --workspace --release --locked")
-        .expect("the workspace tests run");
+        .find("test --workspace --locked)")
+        .expect("the workspace tests run in the test target");
     let rebuild = verify
         .find("cargo build --release --locked -p celestina-greeter")
         .expect("the greeter is built again with the production command");

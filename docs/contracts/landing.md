@@ -407,7 +407,7 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases).
    At small, when `production_artifact.py stamp celestina` finds the check
    stamp a session's `scripts/session-checks.py celestina` left for the tip's
-   digest, the entry skips clippy, the tests and the two rebuilds after them
+   digest, the entry skips clippy and the tests
    and records `lint=stamp:<digest>` (`docs/standards/verification.md`,
    "Landing tiers", with the stamp's limits). A
    current, verified shell artifact whose scope does not cover the landing's
@@ -501,7 +501,9 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
 12. **`prune`.** With every affected project deployed and checked, the tool
     runs `scripts/build_trees.py`'s prune over the canonical checkout with the
     sealed commit's registry: the Cargo debug profiles of every build tree of
-    a project that is not halted go, and the release caches stay (see
+    a project that is not halted go, each registered `test_target` (where the
+   verification builds the tests in the dev profile) is kept and trimmed to
+   12 GiB, and the release caches stay (see
     [Pruning after deploy](production-artifacts.md#pruning-after-deploy)). It
     prints `land-unit: pruned the debug builds from the build trees; freed <N> GiB`.
     A failure only warns, since the unit has landed. Then the tool removes the

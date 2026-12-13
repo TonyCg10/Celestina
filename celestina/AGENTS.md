@@ -104,5 +104,7 @@ toolchain, and the landing stops while that workflow's
 latest run on `main` is red (see `docs/contracts/landing.md`, "A red main").
 
 Verification exercises the canonical release artifact without touching the
-installed binary; completion updates it without starting or replacing the live
+installed binary: clippy runs in release, and the tests run in the dev profile
+in `celestina/target/tests`, as the session's checks run them, so they never
+rebuild the artifact. Completion updates it without starting or replacing the live
 shell. `activate-production.sh` runs only on the author's explicit request.

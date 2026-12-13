@@ -173,30 +173,44 @@ fn the_lock_pair_is_built_in_an_invocation_of_its_own() {
 }
 
 #[test]
-fn verification_restores_the_lock_pair_and_checks_the_three_binaries() {
-    // `cargo test --workspace` unifies features and rebuilds the shell and the
-    // lock with the feature set of the whole workspace at the artifacts'
-    // paths (the landing of CEL-2-H-a stopped on the shell's digest changing);
-    // the shell and then the pair are built again with their production
-    // commands before anything inspects them. Checked first by this test, so
-    // a verification that dropped a step would fail here.
+fn verification_tests_in_their_own_target_and_checks_the_three_binaries() {
+    // The workspace tests run in the dev profile in `target/tests` (BLD-1-E):
+    // `cargo test --workspace` unifies features across the whole workspace, so
+    // in the release target it rebuilt the shell and the lock at the
+    // artifacts' paths (the landing of CEL-2-H-a stopped on the shell's digest
+    // changing). In their own target they cannot touch the artifacts, so
+    // nothing is built again before T-D1 and the checks. Checked first by this
+    // test, so a verification that moved the tests back would fail here.
     let verify = code("scripts/verify-production.sh").join("\n");
+    assert!(verify.contains("test_target=$project_root/target/tests"));
     let tests = verify
-        .find("cargo test --workspace --release --locked")
-        .expect("the workspace tests run");
-    let shell = verify
-        .find("cargo build --release --locked --bin celestina")
-        .expect("the shell is built again with the production command");
-    let rebuild = verify
-        .find("cargo build --release --locked -p celestina-lock -p celestina-lock-verify")
-        .expect("the lock pair is built again");
+        .find("CARGO_TARGET_DIR=\"$test_target\" cargo \\")
+        .expect("the workspace tests run in the test target");
+    let profile = &verify[tests..];
+    for line in [
+        "--config 'profile.dev.debug=\"line-tables-only\"' \\",
+        "--config 'profile.dev.package.\"*\".debug=false' \\",
+        "test --workspace --locked)",
+    ] {
+        assert!(profile.contains(line), "the tests lost {line}");
+    }
+    assert!(!verify.contains("cargo test --workspace --release"));
+    for restore in [
+        "cargo build --release --locked --bin celestina",
+        "cargo build --release --locked -p celestina-lock -p celestina-lock-verify",
+    ] {
+        assert!(
+            !verify.contains(restore),
+            "verification still runs {restore}"
+        );
+    }
     let closure = verify
         .find("--test closure")
         .expect("T-D1 runs on the production command");
     let checks = verify
         .rfind("check_lock_artifacts \"$project_root/target/release\"")
         .expect("the artifact checks run");
-    assert!(tests < shell && shell < rebuild && rebuild < closure && closure < checks);
+    assert!(tests < closure && closure < checks);
     for mark in ["unlock_probe", "/usr/bin/true", "auto_type_after", "libpam"] {
         assert!(verify.contains(mark), "the artifact checks lost {mark}");
     }

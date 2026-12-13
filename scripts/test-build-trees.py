@@ -338,6 +338,142 @@ class TrimSessionTarget(unittest.TestCase):
         self.assertFalse(self.exists("debug/my-app"))
 
 
+TEST_REGISTRY = {
+    "schema_version": 1,
+    "projects": [
+        project(
+            "x",
+            ["x/target/release/x"],
+            "x/target/production-artifact.toml",
+            test_target="x/target/tests",
+        ),
+        project(
+            "h",
+            ["h/target/release/h"],
+            "h/target/production-artifact.toml",
+            test_target="h/target/tests",
+            halted="2026-09-27",
+        ),
+    ],
+}
+
+
+class TestTargetTests(unittest.TestCase):
+    """The landing's tests build in a registered test target (BLD-1-E)."""
+
+    MEMBER_FILES = (
+        "x/target/tests/debug/incremental/x-1abc/s",
+        "x/target/tests/debug/deps/libx-9f.rlib",
+        "x/target/tests/debug/deps/x-9f",
+    )
+    DEPENDENCY = "x/target/tests/debug/deps/libserde-77.rlib"
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        for relative in (
+            "x/target/release/x",
+            "x/target/production-artifact.toml",
+            "x/target/debug/x",
+            "h/target/tests/debug/incremental/h-1abc/s",
+            "h/target/tests/debug/deps/libserde-77.rlib",
+            *self.MEMBER_FILES,
+        ):
+            write(self.root, relative)
+        write(self.root, self.DEPENDENCY, "x" * 100)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def exists(self, relative: str) -> bool:
+        return os.path.lexists(self.root / relative)
+
+    def test_the_test_targets_are_those_of_projects_not_halted(self) -> None:
+        self.assertEqual(build_trees.test_targets(TEST_REGISTRY), ("x/target/tests",))
+
+    def test_prune_keeps_the_test_target_under_its_cap(self) -> None:
+        report = build_trees.prune(self.root, TEST_REGISTRY)
+        self.assertFalse(self.exists("x/target/debug"))
+        for relative in (*self.MEMBER_FILES, self.DEPENDENCY):
+            self.assertTrue(self.exists(relative), relative)
+        self.assertEqual(report.removed, ["x/target/debug"])
+
+    def test_over_its_cap_the_member_artifacts_go(self) -> None:
+        report = build_trees.prune(self.root, TEST_REGISTRY, test_target_cap=101)
+        for relative in self.MEMBER_FILES:
+            self.assertFalse(self.exists(relative), relative)
+        self.assertTrue(self.exists(self.DEPENDENCY))
+        self.assertTrue(self.exists("x/target/release/x"))
+        self.assertIn("x/target/tests/debug/incremental", report.removed)
+        self.assertFalse(report.busy)
+
+    def test_a_halted_project_keeps_its_test_target(self) -> None:
+        build_trees.prune(self.root, TEST_REGISTRY, test_target_cap=0)
+        self.assertTrue(self.exists("h/target/tests/debug/incremental/h-1abc/s"))
+        self.assertTrue(self.exists("h/target/tests/debug/deps/libserde-77.rlib"))
+
+    def test_a_busy_test_target_is_left_alone(self) -> None:
+        with open(self.root / "x/target/tests/debug/.cargo-lock", "w", encoding="utf-8") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            report = build_trees.prune(self.root, TEST_REGISTRY, test_target_cap=0)
+        self.assertTrue(report.busy)
+        self.assertEqual(report.removed, ["x/target/debug"])
+        for relative in (*self.MEMBER_FILES, self.DEPENDENCY):
+            self.assertTrue(self.exists(relative), relative)
+
+    def test_a_test_target_outside_the_checkout_is_refused(self) -> None:
+        registry = {
+            "schema_version": 1,
+            "projects": [project("x", ["x/target/release/x"], "x/target/m.toml",
+                                 test_target="../elsewhere/target/tests")],
+        }
+        with self.assertRaises(build_trees.PruneError):
+            build_trees.prune(self.root, registry)
+
+    def test_a_test_target_over_a_registered_artifact_is_refused(self) -> None:
+        registry = {
+            "schema_version": 1,
+            "projects": [project("x", ["x/target/release/x"], "x/target/production-artifact.toml",
+                                 test_target="x/target")],
+        }
+        with self.assertRaises(build_trees.PruneError):
+            build_trees.prune(self.root, registry, test_target_cap=0)
+        self.assertTrue(self.exists("x/target/release/x"))
+        self.assertTrue(self.exists("x/target/debug/x"))
+
+    def test_a_test_target_through_a_symlink_is_refused(self) -> None:
+        outside = write(self.root.parent / (self.root.name + "-outside"), "debug/deps/x-9f")
+        self.addCleanup(shutil.rmtree, outside.parent.parent.parent)
+        shutil.rmtree(self.root / "x/target/tests")
+        (self.root / "x/target/tests").symlink_to(outside.parent.parent)
+        with self.assertRaises(build_trees.PruneError):
+            build_trees.prune(self.root, TEST_REGISTRY, test_target_cap=0)
+        self.assertTrue(outside.exists())
+        self.assertTrue(self.exists("x/target/debug/x"))
+
+    def test_the_command_prints_a_busy_test_target(self) -> None:
+        write(
+            self.root,
+            "docs/projects.toml",
+            'schema_version = 1\n\n[[projects]]\nid = "x"\n'
+            'artifact_paths = ["x/target/release/x"]\n'
+            'artifact_manifest = "x/target/production-artifact.toml"\n'
+            'test_target = "x/target/tests"\n',
+        )
+        with open(self.root / "x/target/tests/debug/.cargo-lock", "w", encoding="utf-8") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            ran = subprocess.run(
+                [sys.executable, str(HERE / "build_trees.py"), "--root", str(self.root), "prune",
+                 "--test-target-cap-gib", "0"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("removed x/target/debug", ran.stdout)
+        self.assertIn("build-trees: a test target is in use; not trimmed", ran.stdout)
+
+
 class CommandTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
