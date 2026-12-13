@@ -700,7 +700,7 @@ impl StorageCore {
     pub fn input(&mut self, ev: &InputEvent, now: Instant) -> Outcome {
         let before = self.tree.highlight();
         let events = menu_events(&mut self.input, &mut self.tree, ev, now);
-        let changed = !events.is_empty();
+        let changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)));
         // The buttons read the highlight: one under the pointer lifts its
         // plate.
         let lit = self.tree.highlight() != before;
@@ -719,7 +719,8 @@ impl StorageCore {
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         Outcome::Keep {

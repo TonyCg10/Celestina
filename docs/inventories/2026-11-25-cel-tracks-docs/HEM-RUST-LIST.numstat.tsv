@@ -1,0 +1,67 @@
+# HEM-RUST-LIST exact change inventory
+
+Base revision	319568d49adc02c6e379709a8b2159e2c64dd81b
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/list.rs
+Pathspec	celestina/crates/celestina-app/src/list/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/scrolling.rs
+Pathspec	celestina/crates/celestina-ui/src/slider.rs
+Pathspec	celestina/crates/celestina-ui/tests/field.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/launcher/state.rs
+Pathspec	celestina/src/launcher/view.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/scrolling.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-list.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-LIST.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/landing-tiers.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+86	2	b8589edd011dd20fc794d315877f5eba5bd8e9c785535caa60d9963214ec6031	celestina/crates/celestina-app/examples/gallery.rs
+1	0	a91fae7e735b195f184250d83e7a2ff8196bef676a6ccbcb1a66fb49f45de88f	celestina/crates/celestina-app/src/lib.rs
+262	0	6cd4380ed0058c1338059d18d0ed6146bbfab6dae3ae21e9b681fc8532369de1	celestina/crates/celestina-app/src/list.rs
+279	0	747dbcc1582027c81a633febab3bcb05522118b18809432a3346ea49ba838413	celestina/crates/celestina-app/src/list/tests.rs
+6	10	c6a3c9bfacb3a80c48e498efaaf24ab1b018c6e0a505f1dfe5b51c1918cfe155	celestina/crates/celestina-app/src/scroll.rs
+250	5	1d86feb57d1ce78983ea32d86cfce81607fc92c8f9d726dbcf10539ce9078d93	celestina/crates/celestina-ui/src/input.rs
+2	1	24620de4c0ec848e989d98b89f8ff4f456e16bd5b0a3f46e18ffeb9ad6ead584	celestina/crates/celestina-ui/src/lib.rs
+208	0	4d354fd990842829d2e64804ccfcee738ed0102e97e8efac43fad72c5637b7e1	celestina/crates/celestina-ui/src/scrolling.rs
+9	1	0572e32773a3bdbc9368dc2e5199f0bb043f5e8b4c8868c1ca023b2942f37ca2	celestina/crates/celestina-ui/src/slider.rs
+10	3	0db9027ca0f2cb66b2fcbc5d953efd417c103baa3d0800bc6856fafc008db8e2	celestina/crates/celestina-ui/tests/field.rs
+2	1	e3f1839da9896d18e5a95202ea8c00d5929cd7acb9c2328751b3d6b1e5ecc2dd	celestina/src/island/bar_tree.rs
+4	2	08839fae0a9750601e63360edbba3238fe1ca5f8bdbdf1488231653b3933e82e	celestina/src/island/menu.rs
+4	2	a03e1cdc35dd2d31eac9474ab9ff9cd9fffaa452a4071720b89ec49eb1d59eb8	celestina/src/island/mod.rs
+5	3	dceeeeb4d7f16174346299a9694e428a0ce0f7736701c096c9a65e9105eef0d6	celestina/src/launcher/mod.rs
+1	1	1c9af9957c7883fd0e57c6eb47663f215973216440a5fad9d3969119c27196ed	celestina/src/launcher/state.rs
+2	5	32c0d2c25ba1bfdf242994cd7a36ae48d62ab91b4cb0a4e26d4ea6774c43633d	celestina/src/launcher/view.rs
+0	1	d261d3d540806a352919a711d3892072a6c94e109840bac3ea2aacfeb1346121	celestina/src/lib.rs
+2	2	6de52439fea027c8d4b2af3d272fec99c158d04744a9b954a382a7626cc24e23	celestina/src/osd/popup.rs
+3	2	06b7794ef289cac175fea73ac29784ea301616864d72d4846ff94338f90e85c8	celestina/src/screenshot/mod.rs
+0	150	deleted	celestina/src/scrolling.rs
+3	2	617ce56328454361d8f45fb2f02944573c4fc6f31519991d856c7754e90bf30d	celestina/src/session_menu/mod.rs
+11	6	6f05529b1a6d8f0975b89e345a35dbcadd326b72a1c9dfeb27c4138a079237e9	celestina/src/sheet/body.rs
+4	2	3c9ea46bc51814fccd9306d95d6abfb6152e16ae809f69c634b9e37fa4e9bb89	celestina/src/sheet/mission.rs
+2	1	4f6ec943f2ea547add754f9295086f06eefdc3b96ca7d02c5bd9eed0af7b3d1a	celestina/src/sheet/mod.rs
+3	2	b2b01b6fccc21cd687235edb953237c55575cb216e6bf9492fd2b81f0f53b724	celestina/src/storage/view.rs
+6	4	6e398175b711052d9f2614f7cb805f57fd25608e3e81dd422e8c8d1288832a66	celestina/src/tray/pane.rs
+67	0	a2e1cfaeb4f92e560b7e68711d3c672f679faa12fa7761ea1394216c4e8b6837	docs/evidence/2026-12-13-hem-rust-list.md
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-LIST.numstat.tsv
+1	0	c1f0c288df3dca9723f4e42c7839cabc1ea4f5c58ab4fca5ea0b7a2e1be703d0	docs/plans/active/2026-11-25-cel-tracks-docs.md
+0	1	76b15d3a110e1a3aab95f8f5477b749e628f91d7b784a14321ad3947c9079cd9	scripts/landing-tiers.toml

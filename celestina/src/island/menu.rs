@@ -388,11 +388,13 @@ impl MenuCore {
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         Outcome::Keep {
-            changed: !events.is_empty() || self.tree.highlight() != before,
+            changed: events.iter().any(|e| !matches!(e, UiEvent::Key(..)))
+                || self.tree.highlight() != before,
         }
     }
 }

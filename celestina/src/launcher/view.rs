@@ -18,11 +18,8 @@ use super::{
     state::{AppRow, LauncherState, ListView, Row, Source, Tab, GRID_COLUMNS},
 };
 
-use crate::{
-    copy,
-    island::pages::activity::truncate_title,
-    scrolling::{self, THUMB_INSET, THUMB_RADIUS, THUMB_W},
-};
+use crate::{copy, island::pages::activity::truncate_title};
+use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_RADIUS, THUMB_W};
 
 /// The card's width, logical px.
 pub const LAUNCHER_W: f32 = 560.0;

@@ -8,7 +8,7 @@
 //! first ([`super::usage`]). An empty query, or one of only separators,
 //! answers from the [`Tab`]: the recent applications, the whole index by
 //! name, or one group. Every answer is a row: the view scrolls the list
-//! ([`crate::scrolling`]) or lays it out as a grid.
+//! ([`celestina_ui::scrolling`]) or lays it out as a grid.
 //!
 //! The default search also answers open windows and the switches by name
 //! ([`super::search::windows`], [`super::search::actions`]), merged among

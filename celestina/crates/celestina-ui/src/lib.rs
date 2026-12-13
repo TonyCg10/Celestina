@@ -29,6 +29,7 @@ mod layout;
 mod paint;
 mod reconcile;
 mod scroll;
+pub mod scrolling;
 mod secret;
 pub mod slider;
 #[cfg(test)]
@@ -44,7 +45,7 @@ pub use curve::{
 pub use ellipsis::{fit_end, fit_middle, ELLIPSIS};
 pub use field::{EditOp, Field, FieldId, MAX_CHARS};
 pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
-pub use input::{Interaction, UiEvent, BTN_LEFT};
+pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use scroll::Scroll;
 pub use secret::{

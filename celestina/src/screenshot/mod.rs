@@ -252,7 +252,7 @@ impl CaptureCore {
     pub fn input(&mut self, ev: &InputEvent, now: Instant) -> Outcome {
         let before = self.tree.highlight();
         let events = menu_events(&mut self.input, &mut self.tree, ev, now);
-        let changed = !events.is_empty();
+        let changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)));
         for event in &events {
             match event {
                 UiEvent::Escape => return Outcome::Close(None),
@@ -264,7 +264,8 @@ impl CaptureCore {
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         Outcome::Keep {

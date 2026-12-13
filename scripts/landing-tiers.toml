@@ -112,7 +112,6 @@ shared = [
     "celestina/src/island/",
     "celestina/src/pieces/",
     "celestina/src/copy.rs",
-    "celestina/src/scrolling.rs",
     "celestina/src/catcher.rs",
     # Compiled for tests only.
     "celestina/src/test_support.rs",

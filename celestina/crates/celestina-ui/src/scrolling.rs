@@ -1,4 +1,4 @@
-//! The arithmetic of a scrolled list (the launcher's, the tray menu pane's):
+//! The arithmetic of a scrolled list (the launcher's, the tray menu pane's, the app toolkit's lists):
 //! which offset reveals a row, which rows to build and where the scroll bar
 //! sits. Pure, in logical pixels. Non-finite inputs count as zero and results are always finite
 //! and clamped.
@@ -7,11 +7,11 @@ use std::ops::Range;
 use std::time::Duration;
 
 /// The scroll bar's width.
-pub(crate) const THUMB_W: f32 = 4.0;
+pub const THUMB_W: f32 = 4.0;
 /// The scroll bar's distance from the area's right edge.
-pub(crate) const THUMB_INSET: f32 = 2.0;
+pub const THUMB_INSET: f32 = 2.0;
 /// The scroll bar's corner radius.
-pub(crate) const THUMB_RADIUS: f32 = 2.0;
+pub const THUMB_RADIUS: f32 = 2.0;
 /// The shortest the scroll bar's thumb gets.
 pub const THUMB_MIN: f32 = 24.0;
 /// How long the scroll bar stays after the offset last changed.
@@ -52,6 +52,22 @@ pub fn built(offset: f32, item: f32, viewport: f32, count: usize, margin: usize)
     first.saturating_sub(margin).min(count)..end.saturating_add(margin).min(count)
 }
 
+/// Like [`built`] for rows of different heights: `tops` are the prefix sums
+/// of the row heights (`tops[i]` is where row `i` starts, `tops[count]` the
+/// content's height, so `tops.len() == count + 1`). Same clamping and
+/// non-finite rules as [`built`].
+pub fn built_varied(offset: f32, tops: &[f32], viewport: f32, margin: usize) -> Range<usize> {
+    let count = tops.len().saturating_sub(1);
+    let starts = &tops[..count];
+    let (offset, viewport) = (len(offset), len(viewport));
+    // The last row that starts at or before the offset holds it; the rows
+    // that start before the viewport's end are the last ones in view.
+    let first = starts.partition_point(|&t| t <= offset).saturating_sub(1);
+    let end = starts.partition_point(|&t| t < offset + viewport);
+    // Rows of no height can put the viewport's end before its start.
+    first.min(end).saturating_sub(margin)..end.saturating_add(margin).min(count)
+}
+
 /// The bar's y and height, `None` when `content <= viewport`.
 pub fn thumb(offset: f32, content: f32, viewport: f32) -> Option<(f32, f32)> {
     let (offset, content, viewport) = (len(offset), len(content), len(viewport));
@@ -66,6 +82,48 @@ pub fn thumb(offset: f32, content: f32, viewport: f32) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prefix sums of `heights`: what `built_varied` takes.
+    fn tops(heights: &[f32]) -> Vec<f32> {
+        let mut out = vec![0.0];
+        for h in heights {
+            out.push(out.last().copied().unwrap_or(0.0) + h);
+        }
+        out
+    }
+
+    #[test]
+    fn built_varied_covers_the_viewport_plus_margin() {
+        // Rows of 52 and 34 alternate; the viewport 200..400 starts in row 5 (tops 215..).
+        let heights: Vec<f32> = (0..40)
+            .map(|i| if i % 2 == 0 { 52.0 } else { 34.0 })
+            .collect();
+        let t = tops(&heights);
+        let r = built_varied(200.0, &t, 200.0, 2);
+        assert!(t[r.start + 2] <= 200.0 && t[r.start + 3] > 200.0, "{r:?}");
+        assert!(t[r.end - 3] < 400.0 && t[r.end - 2] >= 400.0, "{r:?}");
+        assert_eq!(built_varied(0.0, &t, 200.0, 0).start, 0);
+        assert_eq!(built_varied(1.0e9, &t, 200.0, 4), 35..40);
+    }
+
+    #[test]
+    fn built_varied_never_returns_an_inverted_range() {
+        for (offset, tops, viewport) in [
+            (0.0, vec![0.0; 11], 0.0),
+            (30.0, vec![0.0, 30.0, 30.0, 60.0], 0.0),
+            (f32::NAN, vec![0.0, 10.0, f32::NAN, 30.0], f32::NAN),
+        ] {
+            let r = built_varied(offset, &tops, viewport, 0);
+            assert!(r.start <= r.end, "{r:?}");
+        }
+    }
+
+    #[test]
+    fn built_varied_with_no_rows_is_empty() {
+        assert_eq!(built_varied(0.0, &[0.0], 200.0, 4), 0..0);
+        assert_eq!(built_varied(0.0, &[], 200.0, 4), 0..0);
+        assert_eq!(built_varied(f32::NAN, &[0.0, 30.0], f32::NAN, 4), 0..1);
+    }
 
     #[test]
     fn reveal_scrolls_down_to_show_the_bottom() {

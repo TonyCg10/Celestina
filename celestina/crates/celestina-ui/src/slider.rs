@@ -641,7 +641,15 @@ mod tests {
             tree.highlight().focused,
             tree.node_by_key(Key::named("after"))
         );
-        assert!(ia.key(&mut tree, &key_of(XKB_KEY_END)).is_empty());
+        // End is not the slider's: it goes to the focused node's product.
+        assert_eq!(
+            ia.key(&mut tree, &key_of(XKB_KEY_END)),
+            vec![crate::UiEvent::Key(
+                Key::named("after"),
+                crate::ListKey::End,
+                crate::KeyMods::default()
+            )]
+        );
         let s = tree.slider(Key::named("level"));
         assert_eq!(s.map(|s| (s.value(), s.enabled())), Some((40, false)));
     }

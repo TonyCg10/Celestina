@@ -7,7 +7,9 @@ use std::{
 };
 
 use celestina_paint::{default_font_dirs, Role, TextStyle, TextSystem, Theme, Weight};
-use celestina_ui::{view, FieldId, Interaction, Key, Tree, UiEvent, View, BTN_LEFT};
+use celestina_ui::{
+    view, FieldId, Interaction, Key, KeyMods, ListKey, Tree, UiEvent, View, BTN_LEFT,
+};
 use celestina_wayland::{InputEvent, Modifiers};
 
 const AVAILABLE: (f32, f32) = (760.0, 560.0);
@@ -271,8 +273,13 @@ fn escape_enter_up_down_and_tab_pass_through_a_focused_field() {
         ia.key(&mut tree, &plain(XKB_KEY_RETURN)),
         vec![UiEvent::Activate(search_key())]
     );
-    assert!(ia.key(&mut tree, &plain(XKB_KEY_UP)).is_empty());
-    assert!(ia.key(&mut tree, &plain(XKB_KEY_DOWN)).is_empty());
+    // Up and Down are not the field's: they reach the product as list keys.
+    for (keysym, want) in [(XKB_KEY_UP, ListKey::Up), (XKB_KEY_DOWN, ListKey::Down)] {
+        assert_eq!(
+            ia.key(&mut tree, &plain(keysym)),
+            vec![UiEvent::Key(search_key(), want, KeyMods::default())]
+        );
+    }
     assert_eq!(text(&tree), "q");
     // Tab still moves the focus off the field.
     ia.key(&mut tree, &plain(XKB_KEY_TAB));

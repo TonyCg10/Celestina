@@ -35,8 +35,8 @@ use super::{
     MenuTree,
 };
 use crate::island::view::{centred, text_style};
-use crate::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
 use crate::sheet::{translated, Measure};
+use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
 
 /// The pane's width and the padding between it and its rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -854,7 +854,8 @@ impl MenuPane {
                 .pointer(&mut level.tree, &translated(ev, at.0, at.1), now),
         };
         let focus_moved = level.tree.highlight().focused != before.focused;
-        let changed = !events.is_empty() || level.tree.highlight() != before;
+        let changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)))
+            || level.tree.highlight() != before;
         let mut scrolled = false;
         if focus_moved && self.reveal_focus() {
             self.scrolled(now);
@@ -2054,9 +2055,10 @@ mod tests {
         let thumb = pane.thumb_rect(settled).expect("the bar");
         assert_eq!((thumb.w, thumb.x), (4.0, 300.0 - 6.0));
         assert_eq!(pane.thumb_rect(settled + ms(799)).map(|r| r.w), Some(4.0));
-        let (y, h) = crate::scrolling::thumb(30.0, pane.content_h(), 400.0).expect("scrolls");
+        let (y, h) =
+            celestina_ui::scrolling::thumb(30.0, pane.content_h(), 400.0).expect("scrolls");
         assert_eq!((thumb.y, thumb.h), (y, h));
-        assert!(h >= crate::scrolling::THUMB_MIN);
+        assert!(h >= celestina_ui::scrolling::THUMB_MIN);
         assert!(
             pane.is_animating(settled + ms(799)),
             "a frame is due while it shows"

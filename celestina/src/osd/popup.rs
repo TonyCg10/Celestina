@@ -1081,7 +1081,7 @@ impl LevelCore {
                         }
                     }
                 }
-                UiEvent::HoverChanged(..) | UiEvent::FieldChanged(_) => {}
+                UiEvent::HoverChanged(..) | UiEvent::FieldChanged(_) | UiEvent::Key(..) => {}
             }
         }
         // The sliders read the highlight: one under the pointer grows.
@@ -1094,7 +1094,7 @@ impl LevelCore {
         let force = matches!(ev, InputEvent::PointerRelease { .. });
         self.flush(now, force);
         Outcome::Keep {
-            changed: moved || !events.is_empty() || lit,
+            changed: moved || events.iter().any(|e| !matches!(e, UiEvent::Key(..))) || lit,
         }
     }
 }

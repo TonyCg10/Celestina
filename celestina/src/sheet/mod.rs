@@ -40,9 +40,10 @@ use motion::{SheetMotion, Shown};
 use shots::ShotHolder;
 pub use tray_menu::TrayMenuBody;
 
+use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
+
 use crate::{
     pieces::{PageId, SheetKind},
-    scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W},
     storage::view::StorageCore,
     tray::{menu::ShellEntry, ItemId, MenuTree},
 };

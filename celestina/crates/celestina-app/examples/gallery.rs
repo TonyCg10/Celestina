@@ -49,13 +49,14 @@ use celestina_app::{
         text_field, thumbnail, thumbnail_height, ButtonKind, ImageHandle, SliderGlyph, SliderSpec,
         ThumbState, ToggleGlyph,
     },
+    list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, App, AppCx, FieldId, ImageCx, Key, MenuItem, MenuItemKind, Notice,
     NoticeKind, Pose, ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx,
     WindowOptions,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
-use celestina_ui::view;
+use celestina_ui::{view, KeyMods, ListKey};
 use taffy::{AlignItems, JustifyContent};
 
 /// The application id the compositor matches window rules and the smoke
@@ -69,7 +70,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 15] = [
+const SECTIONS: [(&str, &str); 16] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -83,6 +84,7 @@ const SECTIONS: [(&str, &str); 15] = [
     ("row", "Row"),
     ("spinner", "Spinner"),
     ("thumbnail", "Thumbnail"),
+    ("list", "Virtual list"),
     ("dialog", "Dialog"),
     ("notice", "Notice"),
 ];
@@ -102,6 +104,12 @@ const TILE_WIDTH: f32 = 160.0;
 /// The sides, in pixels, of the picture the thumbnail section shows: the
 /// tile's own aspect, as an app that decodes with `decode_cover_file` gets.
 const PICTURE: (u32, u32) = (320, 180);
+
+/// The rows of the virtual list's board, their height and the height of the
+/// board's viewport. No token names them.
+const LIST_ROWS: usize = 10_000;
+const LIST_ROW: f32 = 30.0;
+const LIST_VIEWPORT: f32 = 210.0;
 
 /// The options of the segmented control.
 const SIZES: [&str; 3] = ["Small", "Normal", "Large"];
@@ -154,6 +162,16 @@ fn board_key(name: &str, n: u64) -> Key {
     Key::indexed(&format!("gallery-board/{name}"), n)
 }
 
+/// The key of row `i` of the virtual list.
+fn list_row_key(i: usize) -> Key {
+    Key::indexed("gallery-list-row", i as u64)
+}
+
+/// The row of the virtual list that `key` names, if it names one.
+fn list_row_of(key: Key) -> Option<usize> {
+    (0..LIST_ROWS).find(|&i| list_row_key(i) == key)
+}
+
 /// The dialog's field, its Cancel and its main button.
 fn dialog_field_key() -> Key {
     Key::named("gallery-dialog/field")
@@ -199,6 +217,8 @@ fn notice_of(kind: NoticeKind) -> Notice {
 
 struct Gallery {
     scroll: ScrollState,
+    /// The cursor and the scroll of the virtual list's board.
+    list: ListState,
     /// The section `--page` named, until the first layout lets the window
     /// scroll to it.
     page: Option<usize>,
@@ -543,6 +563,7 @@ impl Gallery {
             }
             "spinner" => vec![spinner(control_key(name, 0), cx)],
             "thumbnail" => vec![self.thumbnails(name, cx)],
+            "list" => vec![self.virtual_list(name, cx)],
             "dialog" => vec![button(
                 control_key(name, 0),
                 "Open dialog",
@@ -640,6 +661,55 @@ impl Gallery {
             .collect()
     }
 
+    /// The board of the virtual list: 10,000 rows, of which a frame builds
+    /// the few in view. Tab focuses it; Up, Down, Home, End, Page Up and
+    /// Page Down move the cursor.
+    fn virtual_list(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let rows = Rows::Uniform {
+            count: LIST_ROWS,
+            height: LIST_ROW,
+        };
+        let text = TextStyle {
+            size: cx.theme.type_scale.row_title,
+            weight: Weight::Regular,
+            tabular: true,
+            role: Role::TextHi,
+        };
+        let cursor = self.list.cursor();
+        let body = list(control_key(name, 0), &self.list, rows, LIST_VIEWPORT, |i| {
+            let mut row = view::row(list_row_key(i))
+                .height(LIST_ROW)
+                .padding_xy(spacing::MD, 0.0)
+                .interactive()
+                .child(view::text(
+                    Key::indexed("gallery-list-text", i as u64),
+                    &format!("Row {}", i + 1),
+                    text,
+                ));
+            row.style.align_items = AlignItems::CENTER;
+            if cursor == Some(i) {
+                row = row.fill(Role::HairlineControl).radius(spacing::SM);
+            }
+            row
+        });
+        let built = format!("{LIST_ROWS} rows; a frame builds only the ones in view");
+        let mut board = view::col(board_key(name, 0))
+            .gap(spacing::XS)
+            .child(body.width(BOARD_WIDTH))
+            .child(caption(board_key("list/caption", 0), &built, cx));
+        board.style.align_items = AlignItems::START;
+        board
+    }
+
+    /// A list key for the virtual list.
+    fn list_key(&mut self, key: ListKey, mods: KeyMods) -> bool {
+        let rows = Rows::Uniform {
+            count: LIST_ROWS,
+            height: LIST_ROW,
+        };
+        self.list.key(key, mods, rows, LIST_VIEWPORT) == ListOutcome::Moved
+    }
+
     /// Shows or hides the dialog, saying why on standard error.
     fn show_dialog(&mut self, shown: bool, why: &str, cx: &mut AppCx<'_>) {
         if self.dialog != shown {
@@ -715,7 +785,19 @@ impl App for Gallery {
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         let changed = match ev {
+            UiEvent::Scroll(key, _, dy) if list_row_of(key).is_some() => {
+                // Over the virtual list the wheel is the list's.
+                self.list.scroll_mut().wheel(dy)
+            }
             UiEvent::Scroll(_, _, dy) => self.scroll.wheel(dy),
+            UiEvent::Key(key, list_key, mods) if key == control_key("list", 0) => {
+                self.list_key(list_key, mods)
+            }
+            UiEvent::Click(key) if list_row_of(key).is_some() => {
+                self.list.set_cursor(list_row_of(key));
+                cx.focus(control_key("list", 0));
+                true
+            }
             UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("select", 0) => {
                 cx.open_menu(key, self.menu());
                 false
@@ -850,6 +932,7 @@ impl App for Gallery {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(scroll_key(), cx);
+        self.list.scroll_mut().follow(control_key("list", 0), cx);
         // A menu opens on an anchor the window shows: ask for it once the
         // select has been laid out.
         if self.open_menu && cx.rect_of(control_key("select", 0)).is_some() {
@@ -993,6 +1076,7 @@ fn main() -> ExitCode {
     let wake = Rc::new(OnceCell::new());
     let gallery = Gallery {
         scroll: ScrollState::new(),
+        list: ListState::new(),
         page: args.page,
         wifi: true,
         bluetooth: false,

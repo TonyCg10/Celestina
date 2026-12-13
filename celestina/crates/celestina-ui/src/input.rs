@@ -63,6 +63,63 @@ pub enum UiEvent {
     /// A press, a drag or a key moved the slider keyed so to this level;
     /// the tree already shows it.
     SliderChanged(Key, u8),
+    /// A list key the focused node (keyed so) did not use itself: no field
+    /// edit, slider move, Tab, Activate or Escape took it. The product's
+    /// list moves its cursor with it. Repeats of a held key arrive too.
+    Key(Key, ListKey, KeyMods),
+}
+
+/// The keys a product's list or table answers to when the focused node does
+/// not use them (see [`UiEvent::Key`]). Enter and Space stay
+/// [`UiEvent::Activate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Delete,
+    Backspace,
+}
+
+/// The modifiers held with a [`ListKey`]. Alt or Super held means no
+/// [`UiEvent::Key`] at all, so they are not here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyMods {
+    pub shift: bool,
+    pub ctrl: bool,
+}
+
+/// The list key a key event is, with its modifiers; `None` for any other
+/// key and when Alt or Super is held.
+fn list_key(keysym: u32, m: Modifiers) -> Option<(ListKey, KeyMods)> {
+    if m.alt || m.logo {
+        return None;
+    }
+    let key = match keysym {
+        XKB_KEY_UP => ListKey::Up,
+        XKB_KEY_DOWN => ListKey::Down,
+        XKB_KEY_LEFT => ListKey::Left,
+        XKB_KEY_RIGHT => ListKey::Right,
+        XKB_KEY_HOME => ListKey::Home,
+        XKB_KEY_END => ListKey::End,
+        XKB_KEY_PAGE_UP => ListKey::PageUp,
+        XKB_KEY_PAGE_DOWN => ListKey::PageDown,
+        XKB_KEY_DELETE => ListKey::Delete,
+        XKB_KEY_BACKSPACE => ListKey::Backspace,
+        _ => return None,
+    };
+    Some((
+        key,
+        KeyMods {
+            shift: m.shift,
+            ctrl: m.ctrl,
+        },
+    ))
 }
 
 /// The pointer and keyboard state of one surface.
@@ -180,10 +237,15 @@ impl Interaction {
     /// Home and End move its level, emitting `SliderChanged` when it
     /// changes.
     ///
-    /// A `KeyRepeat` is a held key repeating: only a focused field's edits and
-    /// a focused slider's moves take it, so a held Space types spaces in a
-    /// field. Tab, Enter, Escape and Space on anything else act on their press
-    /// only, so their repeats do nothing.
+    /// A key no rule above used reaches the product as [`UiEvent::Key`] when
+    /// it is an arrow, Home, End, Page Up, Page Down, Delete or BackSpace,
+    /// with the focused node's key (nothing focused, nothing emitted) and no
+    /// Alt or Super held.
+    ///
+    /// A `KeyRepeat` is a held key repeating: only a focused field's edits, a
+    /// focused slider's moves and [`UiEvent::Key`] take it, so a held Space
+    /// types spaces in a field. Tab, Enter, Escape and Space on anything else
+    /// act on their press only, so their repeats do nothing.
     pub fn key(&mut self, tree: &mut Tree, ev: &InputEvent) -> Vec<UiEvent> {
         self.sync(tree);
         let mut out = Vec::new();
@@ -217,13 +279,26 @@ impl Interaction {
                     }
                 }
                 XKB_KEY_ESCAPE => out.push(UiEvent::Escape),
-                _ => {}
+                _ => self.push_list_key(tree, *keysym, *modifiers, &mut out),
             },
+            InputEvent::KeyRepeat {
+                keysym, modifiers, ..
+            } => self.push_list_key(tree, *keysym, *modifiers, &mut out),
             InputEvent::FocusLost => self.focused = None,
             _ => {}
         }
         self.publish(tree);
         out
+    }
+
+    /// Emits [`UiEvent::Key`] for a list key the focused node did not use.
+    fn push_list_key(&self, tree: &Tree, keysym: u32, m: Modifiers, out: &mut Vec<UiEvent>) {
+        let Some(id) = self.focused.filter(|&f| tree.is_shown(f)) else {
+            return;
+        };
+        if let Some((key, mods)) = list_key(keysym, m) {
+            out.push(UiEvent::Key(tree.key_of(id), key, mods));
+        }
     }
 
     /// Focuses the shown focusable node keyed `key`, the way a surface
@@ -606,6 +681,176 @@ mod tests {
         );
         assert_eq!(key_to_edit(XKB_KEY_BACKSPACE, None, ctrl_alt), None);
         assert_eq!(key_to_edit(XKB_KEY_DELETE, None, ctrl_alt), None);
+    }
+
+    /// A card with a text field, a slider and a row, each focusable, applied
+    /// and laid out; the keys are `field`, `level` and row 0's.
+    fn field_slider_row() -> (Tree, Interaction) {
+        let mut tree = Tree::new(false, &Theme::dark());
+        let style = celestina_paint::TextStyle {
+            size: 14.0,
+            weight: celestina_paint::Weight::Regular,
+            tabular: false,
+            role: Role::TextHi,
+        };
+        let view = view::col(Key::named("card"))
+            .width(300.0)
+            .padding(20.0)
+            .child(
+                view::field(Key::named("field"), FieldId(1), "", style)
+                    .width(260.0)
+                    .height(30.0),
+            )
+            .child(
+                view::slider(Key::named("level"), crate::Slider::new(50))
+                    .width(260.0)
+                    .height(24.0),
+            )
+            .child(row_view(0));
+        tree.apply(view, Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        (tree, Interaction::new())
+    }
+
+    fn key_mods(keysym: u32, modifiers: Modifiers) -> InputEvent {
+        InputEvent::Key {
+            keysym,
+            utf8: None,
+            modifiers,
+            pressed: true,
+            serial: 3,
+        }
+    }
+
+    #[test]
+    fn arrows_reach_the_product_when_nothing_else_uses_them() {
+        let (mut tree, mut ia, rows) = setup();
+        assert!(ia.focus_key(&mut tree, row_key(0)));
+        let none = KeyMods::default();
+        for (sym, want) in [
+            (XKB_KEY_UP, ListKey::Up),
+            (XKB_KEY_DOWN, ListKey::Down),
+            (XKB_KEY_LEFT, ListKey::Left),
+            (XKB_KEY_RIGHT, ListKey::Right),
+            (XKB_KEY_HOME, ListKey::Home),
+            (XKB_KEY_END, ListKey::End),
+            (XKB_KEY_PAGE_UP, ListKey::PageUp),
+            (XKB_KEY_PAGE_DOWN, ListKey::PageDown),
+            (XKB_KEY_DELETE, ListKey::Delete),
+            (XKB_KEY_BACKSPACE, ListKey::Backspace),
+        ] {
+            assert_eq!(
+                ia.key(&mut tree, &key(sym)),
+                vec![UiEvent::Key(row_key(0), want, none)],
+                "{want:?}"
+            );
+        }
+        // Shift and Ctrl travel with the key; a held key repeats.
+        let both = Modifiers {
+            shift: true,
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            ia.key(&mut tree, &key_mods(XKB_KEY_DOWN, both)),
+            vec![UiEvent::Key(
+                row_key(0),
+                ListKey::Down,
+                KeyMods {
+                    shift: true,
+                    ctrl: true
+                }
+            )]
+        );
+        let repeat = InputEvent::KeyRepeat {
+            keysym: XKB_KEY_DOWN,
+            utf8: None,
+            modifiers: Modifiers::default(),
+            serial: 3,
+        };
+        assert_eq!(
+            ia.key(&mut tree, &repeat),
+            vec![UiEvent::Key(row_key(0), ListKey::Down, none)]
+        );
+        // A release, a plain letter and Enter are not list keys.
+        assert!(ia
+            .key(&mut tree, &key_with(XKB_KEY_DOWN, false, false))
+            .is_empty());
+        assert!(ia.key(&mut tree, &key(XKB_KEY_LOWER_A)).is_empty());
+        assert_eq!(
+            ia.key(&mut tree, &key(XKB_KEY_RETURN)),
+            vec![UiEvent::Activate(row_key(0))]
+        );
+        // Nothing focused, nothing emitted.
+        let _ = rows;
+        let (mut tree, mut ia, _) = setup();
+        assert!(ia.key(&mut tree, &key(XKB_KEY_DOWN)).is_empty());
+    }
+
+    #[test]
+    fn arrows_in_a_text_field_move_the_caret_and_do_not_reach_the_product() {
+        let (mut tree, mut ia) = field_slider_row();
+        assert!(ia.focus_key(&mut tree, Key::named("field")));
+        for sym in [
+            XKB_KEY_LEFT,
+            XKB_KEY_RIGHT,
+            XKB_KEY_HOME,
+            XKB_KEY_END,
+            XKB_KEY_DELETE,
+            XKB_KEY_BACKSPACE,
+        ] {
+            let out = ia.key(&mut tree, &key(sym));
+            assert!(
+                out.iter().all(|e| !matches!(e, UiEvent::Key(..))),
+                "{sym:#x} reached the product: {out:?}"
+            );
+        }
+        // Up and Down are not the field's: the product may take them.
+        assert_eq!(
+            ia.key(&mut tree, &key(XKB_KEY_DOWN)),
+            vec![UiEvent::Key(
+                Key::named("field"),
+                ListKey::Down,
+                KeyMods::default()
+            )]
+        );
+    }
+
+    #[test]
+    fn arrows_on_a_slider_stay_with_the_slider() {
+        let (mut tree, mut ia) = field_slider_row();
+        assert!(ia.focus_key(&mut tree, Key::named("level")));
+        let out = ia.key(&mut tree, &key(XKB_KEY_RIGHT));
+        assert_eq!(out, vec![UiEvent::SliderChanged(Key::named("level"), 51)]);
+        // A slider at its end still takes the key.
+        for sym in [XKB_KEY_LEFT, XKB_KEY_RIGHT, XKB_KEY_HOME, XKB_KEY_END] {
+            let out = ia.key(&mut tree, &key(sym));
+            assert!(
+                out.iter().all(|e| !matches!(e, UiEvent::Key(..))),
+                "{out:?}"
+            );
+        }
+        assert!(ia
+            .key(&mut tree, &key(XKB_KEY_END))
+            .iter()
+            .all(|e| !matches!(e, UiEvent::Key(..))));
+    }
+
+    #[test]
+    fn alt_arrow_is_not_a_list_key() {
+        let (mut tree, mut ia, _) = setup();
+        assert!(ia.focus_key(&mut tree, row_key(0)));
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        let logo = Modifiers {
+            logo: true,
+            ..Modifiers::default()
+        };
+        assert!(ia.key(&mut tree, &key_mods(XKB_KEY_DOWN, alt)).is_empty());
+        assert!(ia.key(&mut tree, &key_mods(XKB_KEY_DOWN, logo)).is_empty());
+        assert!(ia.key(&mut tree, &key_mods(XKB_KEY_DELETE, alt)).is_empty());
     }
 
     fn hover(i: u64, on: bool) -> UiEvent {

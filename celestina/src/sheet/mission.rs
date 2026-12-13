@@ -718,7 +718,8 @@ impl MissionBody {
             InputEvent::PopupClosed { .. } | InputEvent::FocusEnter { .. } => Vec::new(),
             _ => self.input.pointer(&mut self.tree, ev, now),
         };
-        let mut changed = !events.is_empty() || self.tree.highlight() != before;
+        let mut changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)))
+            || self.tree.highlight() != before;
         for event in events {
             match event {
                 UiEvent::Escape => return BodyOutcome::Close,
@@ -730,7 +731,8 @@ impl MissionBody {
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         let hovered = self

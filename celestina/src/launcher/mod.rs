@@ -73,7 +73,7 @@ use celestina_wayland::{FrameCx, InputEvent, Modifiers, OutputId, SurfaceCtl, Su
 pub use commands::{commands_for, Switch};
 pub use state::{AppRow, Context, LauncherState, ListView, Row, Source, Tab};
 
-use crate::scrolling::{self, THUMB_LINGER};
+use celestina_ui::scrolling::{self, THUMB_LINGER};
 
 use crate::bubbles::Bubbles;
 use crate::clipboard::thumb::Thumb;
@@ -1153,7 +1153,8 @@ impl Launcher {
             }
             _ => self.input.pointer(&mut self.tree, ev, now),
         };
-        outcome.changed = !events.is_empty() || self.tree.highlight() != before;
+        outcome.changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)))
+            || self.tree.highlight() != before;
         for event in events {
             match event {
                 UiEvent::FieldChanged(view::FIELD) => {
@@ -1226,7 +1227,8 @@ impl Launcher {
                 | UiEvent::Activate(_)
                 | UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         outcome.changed |= self.stale;

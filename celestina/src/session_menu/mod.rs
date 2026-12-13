@@ -565,7 +565,7 @@ impl SessionCore {
         }
         let before = self.tree.highlight();
         let events = menu_events(&mut self.input, &mut self.tree, ev, now);
-        let mut changed = !events.is_empty();
+        let mut changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)));
         for event in &events {
             match event {
                 UiEvent::Escape => match self.mode {
@@ -582,7 +582,8 @@ impl SessionCore {
                 UiEvent::HoverChanged(..)
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
-                | UiEvent::SliderChanged(..) => {}
+                | UiEvent::SliderChanged(..)
+                | UiEvent::Key(..) => {}
             }
         }
         changed |= self.tree.highlight() != before;

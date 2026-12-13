@@ -28,7 +28,7 @@ use std::{
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{motion::WHEEL_FOLLOW_MS, spacing, type_scale};
-use celestina_ui::{view, Key, Scroll, View};
+use celestina_ui::{scrolling::reveal, view, Key, Scroll, View};
 use taffy::LengthPercentageAuto;
 
 use crate::app::TickCx;
@@ -116,14 +116,10 @@ impl ScrollState {
             return;
         }
         let current = self.target.offset();
-        let wanted = if top < current {
-            top
-        } else if bottom > current + self.viewport {
-            (bottom - self.viewport).min(top)
-        } else {
-            return;
-        };
-        self.target.wheel(wanted - current);
+        let wanted = reveal(current, top, bottom - top, self.viewport);
+        if wanted != current {
+            self.target.wheel(wanted - current);
+        }
     }
 
     /// Sets the content and viewport heights; the destination and the offset
@@ -188,7 +184,7 @@ impl ScrollState {
 }
 
 /// A key derived from `key` for one part of the area.
-fn derived(key: Key, part: &'static str) -> Key {
+pub(crate) fn derived(key: Key, part: &'static str) -> Key {
     let mut hasher = DefaultHasher::new();
     key.hash(&mut hasher);
     Key::indexed(part, hasher.finish())
