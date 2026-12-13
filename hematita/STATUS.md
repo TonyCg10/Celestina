@@ -22,6 +22,8 @@
   position across refreshes, applications opened folded, no flicker on
   refresh
 
+- **Planned:** Hematita in Rust, designed and planned on 2026-12-13 and not started; the Qt build stays installed until the author validates the Rust one: [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md)
+
 ## Current checkout truth
 
 - Version 1.3.2 in the checkout (the last delivery, `HEM-H1-E`). The

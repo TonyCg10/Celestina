@@ -4,6 +4,7 @@
 - **Active implementation checkpoint:** none
 - **Related author validation:** `VAL-S3` in [VALIDATION.md](VALIDATION.md)
   (does not block)
+- **Planned rewrite:** Hematita in Rust, approved 2026-12-13 and not started; the Qt build stays installed: [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md)
 
 ## HEM-H1 — Hardening after the monorepo audit (closed 2026-11-25)
 

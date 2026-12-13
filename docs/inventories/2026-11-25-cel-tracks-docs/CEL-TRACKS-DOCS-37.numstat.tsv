@@ -1,0 +1,53 @@
+# CEL-TRACKS-DOCS-37 exact change inventory
+
+Base revision	40edeaa82690f56d23600f9742bc604a59ba9ac2
+Pathspec	docs/evidence/2026-12-13-cel-tracks-docs-37.md
+Pathspec	docs/evidence/2026-12-13-hematita-preview.md
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-1-ventana-viva.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-2-hoy-y-propuesta.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-3-navegacion.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-4-estados.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-5-tamanos-reales.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-6-movimiento.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-7-limites.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/preview-lamina-8-decisiones.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-1-rendimiento.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-2-procesos.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-3-aplicaciones.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-4-sensores.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-5-servicios.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-6-almacenamiento.png
+Pathspec	docs/evidence/2026-12-13-hematita-preview/qt-7-almacenamiento-carpeta.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-37.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-13-hematita-rust-plan.md
+Pathspec	docs/superpowers/specs/2026-12-13-hematita-rust-design.md
+Pathspec	hematita/ROADMAP.md
+Pathspec	hematita/STATUS.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+41	0	8796a4b4aedd989e33adeeaea9c1fd5bc18175796ab5d4dcfa7ddb25b79b9353	docs/evidence/2026-12-13-cel-tracks-docs-37.md
+43	0	241f6e05b832f1120fe5fe6975482629fc6b5309cf34b239203f55e93b57481c	docs/evidence/2026-12-13-hematita-preview.md
+-	-	985d6fad8ca7dd7c1d578b33a88980c8abb67a030089f94334db30e6c3a5b9f0	docs/evidence/2026-12-13-hematita-preview/preview-lamina-1-ventana-viva.png
+-	-	ec53ef14b72e6082507cd2425e3f681426196fb9a5c56ce8867430a12f88e878	docs/evidence/2026-12-13-hematita-preview/preview-lamina-2-hoy-y-propuesta.png
+-	-	7b0c030ded5ab3ff6871162437d953bf0858a6379692632ae4d98f7d65f67e04	docs/evidence/2026-12-13-hematita-preview/preview-lamina-3-navegacion.png
+-	-	cce031e9526cf326e0659208af4af8c52fbaa5083c3dc106518b1d53e7a881dd	docs/evidence/2026-12-13-hematita-preview/preview-lamina-4-estados.png
+-	-	39b84cef15a3f5a273d03f36ef7de350df2be8e65518183420ad99aa023ca150	docs/evidence/2026-12-13-hematita-preview/preview-lamina-5-tamanos-reales.png
+-	-	b252e15f631d364bdd39f18d74d68c706cd933b9a9cef843f47fcff2df1b8bee	docs/evidence/2026-12-13-hematita-preview/preview-lamina-6-movimiento.png
+-	-	f85885b01b56a38155497941a7072822dab81d0b679f469c3c57e30a8de4babf	docs/evidence/2026-12-13-hematita-preview/preview-lamina-7-limites.png
+-	-	6057ed5eb3f2a032c28f85f8cf34fe96e15c8104189c7eb07d910d8b18a271f1	docs/evidence/2026-12-13-hematita-preview/preview-lamina-8-decisiones.png
+-	-	df3caeefe7c72ea9453d13cc33f506782ef30ea21a0e0f4a8ea7dddfc5938262	docs/evidence/2026-12-13-hematita-preview/qt-1-rendimiento.png
+-	-	abbe59b280d3f6678ab2a265183f96904336e4826c58d31c4cc5eaff575cd535	docs/evidence/2026-12-13-hematita-preview/qt-2-procesos.png
+-	-	f93a8a298df79a32eb8a638ab02641b8884e099c3768ce8b010eeec352ca47bf	docs/evidence/2026-12-13-hematita-preview/qt-3-aplicaciones.png
+-	-	62dac36c922e7ed3fc209c2e2410830b6e22376466fefeb38f1e09df55fa1459	docs/evidence/2026-12-13-hematita-preview/qt-4-sensores.png
+-	-	d89d7ea8508a486b8c1a184ba16dec5a08e9b54f3ff68861f39cb366302e94c8	docs/evidence/2026-12-13-hematita-preview/qt-5-servicios.png
+-	-	5d9e7b344e12302b954a5f79ccad80c9934f5e195d00ab9b3ae415883cada89b	docs/evidence/2026-12-13-hematita-preview/qt-6-almacenamiento.png
+-	-	5d7dd29131af4e6f0e3388d458585eddf5cf7c4ffee8d70206809b1338bbc023	docs/evidence/2026-12-13-hematita-preview/qt-7-almacenamiento-carpeta.png
+53	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CEL-TRACKS-DOCS-37.numstat.tsv
+1	0	b20b37ae2d69bec4482a93c2e1a55045f01980838b48f861c9e4159ec8699c55	docs/plans/active/2026-11-25-cel-tracks-docs.md
+262	0	2b25accf31790bda561cdd9aca2fe0cf55bdd17584ccec83313ad6ba79fe7eeb	docs/superpowers/plans/2026-12-13-hematita-rust-plan.md
+251	0	56cab8d6d633c21761c23c0bbe52151e71757546566239fd9fddd0208ca80923	docs/superpowers/specs/2026-12-13-hematita-rust-design.md
+1	0	d80e306ce0cb0c9187799c31be0ad7574cc29b448adf0518b4f847b84ece3644	hematita/ROADMAP.md
+2	0	92f1b6fba44b04c5ae677ccb22b5cb35bfceb0923330bd1471a9c85d192fc67e	hematita/STATUS.md
