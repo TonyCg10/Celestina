@@ -1,54 +1,86 @@
+# Cuprita, the suite's settings window, written in Rust on `celestina-app`
+# (plan CUP-4). This package is its own workspace root with its own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
 [package]
 name = "cuprita"
 version = "1.1.0"
-edition = "2021"
-rust-version = "1.85"
-license = "GPL-3.0-or-later"
-build = "build.rs"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Cuprita, the suite's settings and personalization window, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise;
+# the binary only reads its arguments and runs.
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "cuprita"
 path = "src/main.rs"
 
 [dependencies]
-# The Rust/C++ bridge under CXX-Qt, the suite's way to write Qt objects in
-# Rust (architecture standard). Pinned exactly with `cxx-gen` below: the
-# generated C++ and the runtime must come from the same release.
-cxx = "=1.0.176"
-# The controllers and list models are QObjects written in Rust
-# (`#[cxx_qt::bridge]`), with `Threading` queues carrying the workers'
-# results to the Qt thread. Pinned with `cxx-qt-build` to one release.
-cxx-qt = "=0.9.1"
-# Qt's types on the Rust side (QString, QVariant, QModelIndex, the
-# application and QML engine); only the GUI, QML and Quick Controls parts the
-# window uses, nothing else by default.
-cxx-qt-lib = { version = "=0.9.1", default-features = false, features = [
-    "qt_gui",
-    "qt_qml",
-    "qt_quickcontrols",
-] }
-# Cuprita's domain: networks, Bluetooth devices and audio endpoints, tested
-# without Qt. This binary adds a window, worker threads and nothing else.
-cuprita-core = { path = "../celestina-rs/crates/cuprita-core" }
-# Single-instance activation: a second `cuprita` raises the running window
-# instead of mapping another one. The suite's one claim-first hand-off lives in
-# `celestina-core` (feature `activation`, which brings zbus 5 for the session
-# bus); nothing else of the crate is used here.
-celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
-# The suite's appearance file (reduced motion, text scale) and its watcher:
-# its one owner, so this window follows the same choice as every other.
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, menu, modal and notice.
+celestina-app = { path = "../celestina/crates/celestina-app" }
+# Cuprita's domain: the network, Bluetooth and audio traits and their fakes.
+# The audio client drives `wpctl` as a process and needs no crate; the
+# D-Bus clients (`nm`, `bluez`, which pull zbus) come with the units that use
+# them: `nm` for Red (R4), `bluez` for Bluetooth (R3).
+cuprita-core = { path = "../celestina-rs/crates/cuprita-core", default-features = false, features = ["wpctl", "bluez", "nm"] }
+# The suite's appearance file and `shell.json`: their one owner, and the one
+# way to write either (`save`, `shell_file::update`).
 celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
+# The bounded decoding of a wallpaper folder's pictures into tiles
+# (`decode_cover_file`); `celestina-app` does not carry it.
+celestina-image = { path = "../celestina/crates/celestina-image" }
+# niri's reply to `Outputs` is one JSON line (the Apariencia section reads the
+# output names from it); the suite's one JSON reader, as in `celestina-settings`.
+serde_json = "1"
+# The single-instance hand-off (`activation`).
+celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+# The Wi-Fi password travels to the worker in a buffer that is zeroed when it
+# drops (`network::password::JoinSecret`); the same crate and major version
+# `celestina-ui` wipes its `Secret` with.
+zeroize = "1"
 
-[build-dependencies]
-# Generates the C++ side of the bridges, compiles it and builds the QML
-# module (`org.celestina.cuprita`) with its resources at build time.
-cxx-qt-build = "=0.9.1"
-# The C++ generator `cxx-qt-build` drives, pinned to the release that
-# matches `cxx` above so the generated code and the runtime agree.
-cxx-gen = "=0.7.176"
-
-[profile.release]
-codegen-units = 1
-lto = "thin"
-panic = "abort"
-strip = "symbols"
+[dev-dependencies]
+# Types real keys into the password field (`SecretInput::type_key`); the
+# feature is on for tests only (resolver 2 keeps dev-dependency features out
+# of the normal build).
+celestina-app = { path = "../celestina/crates/celestina-app", features = ["test-support"] }
+# The keyboard tests press real keys through the toolkit's control surface:
+# they need the runtime's `InputEvent` and `Modifiers`, which `celestina-app`
+# does not re-export.
+celestina-wayland = { path = "../celestina/crates/celestina-wayland" }

@@ -798,13 +798,62 @@ def registry_qml_projects(
     return rows
 
 
-def print_registry_qml_projects(registry_raw: str) -> None:
-    path = pathlib.Path(registry_raw)
+def load_registry(registry_raw: str) -> dict[str, Any]:
     try:
-        with path.open("rb") as handle:
-            registry = tomllib.load(handle)
+        with pathlib.Path(registry_raw).open("rb") as handle:
+            return tomllib.load(handle)
     except tomllib.TOMLDecodeError as error:
         raise ScannerError(f"{registry_raw}: invalid registry: {error}") from error
+
+
+RUST_APPLICATION_KIND = "rust-application"
+# Kinds that own no QML and whose Rust sources no application guard reads. Any
+# other kind that is not a QML kind is unknown, and the guard fails on it
+# instead of skipping the project in silence.
+OTHER_KINDS = frozenset({"rust-shell", "rust-workspace", "android-application"})
+
+
+def registry_rust_applications(registry: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return (id, path) for every registered Rust application.
+
+    A Rust application owns no QML root, so ``registry_qml_projects`` skips it;
+    the guards that read an application's Rust sources (the activation
+    contract) take it from here. A project whose kind is neither a QML kind,
+    a Rust application nor a known other kind is an error, and so is an id
+    registered twice.
+    """
+
+    rows: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for index, project in enumerate(registry.get("projects", [])):
+        label = f"projects[{index}]"
+        if not isinstance(project, dict):
+            raise ScannerError(f"{label} must be a table")
+        kind = project.get("kind")
+        if not isinstance(kind, str) or not kind:
+            raise ScannerError(f"{label}.kind is missing or invalid")
+        if kind != RUST_APPLICATION_KIND:
+            if qml_role_for_kind(kind) is None and kind not in OTHER_KINDS:
+                raise ScannerError(f"{label}: kind '{kind}' is not known to the guards")
+            continue
+        identifier = project.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            raise ScannerError(f"{label}.id is missing or invalid")
+        if identifier in seen:
+            raise ScannerError(f"{label}.id is registered twice: {identifier}")
+        seen.add(identifier)
+        rows.append((identifier, _normalized_project_path(project.get("path"), f"{label}.path")))
+    return rows
+
+
+def print_registry_rust_applications(registry_raw: str) -> None:
+    registry = load_registry(registry_raw)
+    for row in registry_rust_applications(registry):
+        print("\t".join(row))
+
+
+def print_registry_qml_projects(registry_raw: str) -> None:
+    registry = load_registry(registry_raw)
     for row in registry_qml_projects(registry):
         print("\t".join(row))
 
@@ -847,6 +896,9 @@ def parse_arguments() -> argparse.Namespace:
     qml_projects = subparsers.add_parser("registry-qml-projects")
     qml_projects.add_argument("registry")
 
+    rust_applications = subparsers.add_parser("registry-rust-applications")
+    rust_applications.add_argument("registry")
+
     subparsers.add_parser("dependency-metadata")
     return parser.parse_args()
 
@@ -879,6 +931,8 @@ def main() -> int:
             )
         elif arguments.command == "registry-qml-projects":
             print_registry_qml_projects(arguments.registry)
+        elif arguments.command == "registry-rust-applications":
+            print_registry_rust_applications(arguments.registry)
         else:
             scan_dependency_metadata()
     except (OSError, UnicodeError, ScannerError) as error:

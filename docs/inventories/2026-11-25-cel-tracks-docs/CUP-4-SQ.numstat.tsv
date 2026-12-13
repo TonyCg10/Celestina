@@ -1,0 +1,437 @@
+# CUP-4-SQ exact change inventory
+
+Base revision	3758b9d1782eb722e7eecb17cc57287f079820fa
+Pathspec	README.md
+Pathspec	celestina/scripts/smoke/cuprita.sh
+Pathspec	cuprita/AGENTS.md
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/Cargo.toml
+Pathspec	cuprita/README.md
+Pathspec	cuprita/ROADMAP.md
+Pathspec	cuprita/STATUS.md
+Pathspec	cuprita/VALIDATION.md
+Pathspec	cuprita/build.rs
+Pathspec	cuprita/fixtures/wallpapers-empty/.gitkeep
+Pathspec	cuprita/fixtures/wallpapers/broken.png
+Pathspec	cuprita/fixtures/wallpapers/picture-01.png
+Pathspec	cuprita/fixtures/wallpapers/picture-02.png
+Pathspec	cuprita/fixtures/wallpapers/picture-03.png
+Pathspec	cuprita/fixtures/wallpapers/picture-04.png
+Pathspec	cuprita/fixtures/wallpapers/picture-05.png
+Pathspec	cuprita/fixtures/wallpapers/picture-06.png
+Pathspec	cuprita/fixtures/wallpapers/picture-07.png
+Pathspec	cuprita/fixtures/wallpapers/picture-08.png
+Pathspec	cuprita/fixtures/wallpapers/picture-09.png
+Pathspec	cuprita/fixtures/wallpapers/picture-10.png
+Pathspec	cuprita/fixtures/wallpapers/picture-11.png
+Pathspec	cuprita/fixtures/wallpapers/picture-12.png
+Pathspec	cuprita/org.celestina.Cuprita.desktop
+Pathspec	cuprita/qml/CelestinaAppearance.qml
+Pathspec	cuprita/qml/CelestinaBackdrop.qml
+Pathspec	cuprita/qml/CelestinaButton.qml
+Pathspec	cuprita/qml/CelestinaCapsule.qml
+Pathspec	cuprita/qml/CelestinaDesignTokens.qml
+Pathspec	cuprita/qml/CelestinaFocusRing.qml
+Pathspec	cuprita/qml/CelestinaIcon.qml
+Pathspec	cuprita/qml/CelestinaIconButton.qml
+Pathspec	cuprita/qml/CelestinaIcons.qml
+Pathspec	cuprita/qml/CelestinaInputShield.qml
+Pathspec	cuprita/qml/CelestinaModalLayer.qml
+Pathspec	cuprita/qml/CelestinaRowHighlight.qml
+Pathspec	cuprita/qml/CelestinaScrollBar.qml
+Pathspec	cuprita/qml/CelestinaSectionLabel.qml
+Pathspec	cuprita/qml/CelestinaShadow.qml
+Pathspec	cuprita/qml/CelestinaSlider.qml
+Pathspec	cuprita/qml/CelestinaSurface.qml
+Pathspec	cuprita/qml/CelestinaSwitch.qml
+Pathspec	cuprita/qml/CelestinaTextField.qml
+Pathspec	cuprita/qml/CelestinaTheme.qml
+Pathspec	cuprita/qml/CelestinaTreemap.qml
+Pathspec	cuprita/qml/CelestinaUsageList.qml
+Pathspec	cuprita/qml/CelestinaWheelScroll.qml
+Pathspec	cuprita/qml/GlassCard.qml
+Pathspec	cuprita/qml/GlassContextMenu.qml
+Pathspec	cuprita/qml/GlassMenuItem.qml
+Pathspec	cuprita/qml/GlassSurface.qml
+Pathspec	cuprita/qml/ListSection.qml
+Pathspec	cuprita/qml/Main.qml
+Pathspec	cuprita/qml/components/ActivationRoute.qml
+Pathspec	cuprita/qml/components/ConnectionRow.qml
+Pathspec	cuprita/qml/components/DeviceRow.qml
+Pathspec	cuprita/qml/components/EmptyLine.qml
+Pathspec	cuprita/qml/components/EndpointCard.qml
+Pathspec	cuprita/qml/components/LoadingLine.qml
+Pathspec	cuprita/qml/components/NavItem.qml
+Pathspec	cuprita/qml/components/NavStrip.qml
+Pathspec	cuprita/qml/components/NetworkRow.qml
+Pathspec	cuprita/qml/components/NoticePill.qml
+Pathspec	cuprita/qml/components/PageScroll.qml
+Pathspec	cuprita/qml/components/RowDivider.qml
+Pathspec	cuprita/qml/components/RowFilter.qml
+Pathspec	cuprita/qml/components/ScaleChoice.qml
+Pathspec	cuprita/qml/components/SectionCard.qml
+Pathspec	cuprita/qml/components/SectionShortcuts.qml
+Pathspec	cuprita/qml/components/Sections.qml
+Pathspec	cuprita/qml/components/SettingRow.qml
+Pathspec	cuprita/qml/components/SignalBars.qml
+Pathspec	cuprita/qml/components/Spinner.qml
+Pathspec	cuprita/qml/components/StreamRow.qml
+Pathspec	cuprita/qml/components/VolumeSlider.qml
+Pathspec	cuprita/qml/dialogs/PairingDialog.qml
+Pathspec	cuprita/qml/dialogs/WifiPasswordDialog.qml
+Pathspec	cuprita/qml/fonts
+Pathspec	cuprita/qml/fonts.qrc
+Pathspec	cuprita/qml/icons
+Pathspec	cuprita/qml/icons.qrc
+Pathspec	cuprita/qml/pages/AppearancePage.qml
+Pathspec	cuprita/qml/pages/AudioPage.qml
+Pathspec	cuprita/qml/pages/BluetoothPage.qml
+Pathspec	cuprita/qml/pages/NetworkPage.qml
+Pathspec	cuprita/rust-toolchain.toml
+Pathspec	cuprita/rust/Cargo.lock
+Pathspec	cuprita/rust/Cargo.toml
+Pathspec	cuprita/rust/fixtures/wallpapers-empty/.gitkeep
+Pathspec	cuprita/rust/fixtures/wallpapers/broken.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-01.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-02.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-03.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-04.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-05.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-06.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-07.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-08.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-09.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-10.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-11.png
+Pathspec	cuprita/rust/fixtures/wallpapers/picture-12.png
+Pathspec	cuprita/rust/rust-toolchain.toml
+Pathspec	cuprita/rust/src/activation.rs
+Pathspec	cuprita/rust/src/app.rs
+Pathspec	cuprita/rust/src/appearance/mod.rs
+Pathspec	cuprita/rust/src/appearance/outputs.rs
+Pathspec	cuprita/rust/src/appearance/tests.rs
+Pathspec	cuprita/rust/src/appearance/view.rs
+Pathspec	cuprita/rust/src/appearance/wallpaper.rs
+Pathspec	cuprita/rust/src/appearance/worker.rs
+Pathspec	cuprita/rust/src/args.rs
+Pathspec	cuprita/rust/src/audio/mod.rs
+Pathspec	cuprita/rust/src/audio/tests.rs
+Pathspec	cuprita/rust/src/audio/view.rs
+Pathspec	cuprita/rust/src/audio/worker.rs
+Pathspec	cuprita/rust/src/bluetooth/mod.rs
+Pathspec	cuprita/rust/src/bluetooth/pairing.rs
+Pathspec	cuprita/rust/src/bluetooth/tests.rs
+Pathspec	cuprita/rust/src/bluetooth/view.rs
+Pathspec	cuprita/rust/src/bluetooth/worker.rs
+Pathspec	cuprita/rust/src/cards.rs
+Pathspec	cuprita/rust/src/column.rs
+Pathspec	cuprita/rust/src/copy.rs
+Pathspec	cuprita/rust/src/fake.rs
+Pathspec	cuprita/rust/src/lib.rs
+Pathspec	cuprita/rust/src/main.rs
+Pathspec	cuprita/rust/src/nav.rs
+Pathspec	cuprita/rust/src/network/mod.rs
+Pathspec	cuprita/rust/src/network/password.rs
+Pathspec	cuprita/rust/src/network/tests.rs
+Pathspec	cuprita/rust/src/network/view.rs
+Pathspec	cuprita/rust/src/network/worker.rs
+Pathspec	cuprita/rust/src/section.rs
+Pathspec	cuprita/rust/src/tests.rs
+Pathspec	cuprita/rust/src/topbar.rs
+Pathspec	cuprita/rust/src/worker.rs
+Pathspec	cuprita/scripts/qml-tests.sh
+Pathspec	cuprita/scripts/smoke.sh
+Pathspec	cuprita/scripts/verify-production.sh
+Pathspec	cuprita/src/activation.rs
+Pathspec	cuprita/src/agent.rs
+Pathspec	cuprita/src/app.rs
+Pathspec	cuprita/src/appearance/mod.rs
+Pathspec	cuprita/src/appearance/outputs.rs
+Pathspec	cuprita/src/appearance/tests.rs
+Pathspec	cuprita/src/appearance/view.rs
+Pathspec	cuprita/src/appearance/wallpaper.rs
+Pathspec	cuprita/src/appearance/worker.rs
+Pathspec	cuprita/src/args.rs
+Pathspec	cuprita/src/audio/mod.rs
+Pathspec	cuprita/src/audio/tests.rs
+Pathspec	cuprita/src/audio/view.rs
+Pathspec	cuprita/src/audio/worker.rs
+Pathspec	cuprita/src/backend.rs
+Pathspec	cuprita/src/bluetooth/mod.rs
+Pathspec	cuprita/src/bluetooth/pairing.rs
+Pathspec	cuprita/src/bluetooth/tests.rs
+Pathspec	cuprita/src/bluetooth/view.rs
+Pathspec	cuprita/src/bluetooth/worker.rs
+Pathspec	cuprita/src/cards.rs
+Pathspec	cuprita/src/column.rs
+Pathspec	cuprita/src/controller/activation.rs
+Pathspec	cuprita/src/controller/app.rs
+Pathspec	cuprita/src/controller/appearance.rs
+Pathspec	cuprita/src/controller/audio.rs
+Pathspec	cuprita/src/controller/bluetooth.rs
+Pathspec	cuprita/src/controller/device_model.rs
+Pathspec	cuprita/src/controller/endpoint_model.rs
+Pathspec	cuprita/src/controller/mod.rs
+Pathspec	cuprita/src/controller/network.rs
+Pathspec	cuprita/src/controller/network_model.rs
+Pathspec	cuprita/src/controller/notice.rs
+Pathspec	cuprita/src/controller/stream_model.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	cuprita/src/fake.rs
+Pathspec	cuprita/src/lib.rs
+Pathspec	cuprita/src/main.rs
+Pathspec	cuprita/src/models.rs
+Pathspec	cuprita/src/nav.rs
+Pathspec	cuprita/src/network/mod.rs
+Pathspec	cuprita/src/network/password.rs
+Pathspec	cuprita/src/network/tests.rs
+Pathspec	cuprita/src/network/view.rs
+Pathspec	cuprita/src/network/worker.rs
+Pathspec	cuprita/src/section.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	cuprita/src/topbar.rs
+Pathspec	cuprita/src/worker.rs
+Pathspec	cuprita/tests/qml/fakes/FakeActivation.qml
+Pathspec	cuprita/tests/qml/fakes/FakeAppearanceController.qml
+Pathspec	cuprita/tests/qml/fakes/FakeAudioController.qml
+Pathspec	cuprita/tests/qml/fakes/FakeBluetoothController.qml
+Pathspec	cuprita/tests/qml/fakes/FakeNetworkController.qml
+Pathspec	cuprita/tests/qml/tst_activation.qml
+Pathspec	cuprita/tests/qml/tst_appearance.qml
+Pathspec	cuprita/tests/qml/tst_appearance_page.qml
+Pathspec	cuprita/tests/qml/tst_audio_page.qml
+Pathspec	cuprita/tests/qml/tst_bluetooth_page.qml
+Pathspec	cuprita/tests/qml/tst_keyboard.qml
+Pathspec	cuprita/tests/qml/tst_network_page.qml
+Pathspec	cuprita/tests/qml/tst_strip.qml
+Pathspec	docs/evidence/2026-12-12-cup-4-sq.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-SQ.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/architecture.md
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/architecture_scanners.py
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/test-architecture-scanners.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	32784da0b06fe7145a78104e0434684889cd8b08c82ebf1ffa302305d5552ce7	README.md
+22	22	5944731a9f5bb5f24c4feb3452e10a96a1045cc1446e2c692fd288f69f7647e6	celestina/scripts/smoke/cuprita.sh
+19	10	f7e135e147017ed70771e52bc1f6956eb6c0b91f379ff6804b68b5f951fdc671	cuprita/AGENTS.md
+1220	270	e24cdf8bfc87692211f0b00789fd502427829641e2267b9d948402b57e343325	cuprita/Cargo.lock
+75	43	c4f07c705497a790b896876ab5e72529b77557a5c36cf13109a5c75744ebb068	cuprita/Cargo.toml
+25	14	2369c4b2fbf0785dd933a9d37051f1abcb1947c8d75bee88c20391044e7af117	cuprita/README.md
+18	29	fd64e09e3549e487af8be8c4c0ebbfa1a0bb82ae993c8d3e896e453d71eb8d81	cuprita/ROADMAP.md
+46	133	00eb66322ad24a8e1ac1ad411f95d530ca0dc5c33ccf73ec1d3e786420f285d9	cuprita/STATUS.md
+54	65	24c1903e5003d01f2e092d89fba40d50fa9edffaf7cb4365a505457498443a8e	cuprita/VALIDATION.md
+0	127	deleted	cuprita/build.rs
+0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	cuprita/fixtures/wallpapers-empty/.gitkeep
+1	0	3226934c0da33466fa8bcbc1c0af522c86481d0641956bd3b29d3763b670e3da	cuprita/fixtures/wallpapers/broken.png
+-	-	1f48d49f13deaead6a900112346e7854fd938a5093f8523ffc77ffb36cf2fc98	cuprita/fixtures/wallpapers/picture-01.png
+-	-	be0b1f3ab2ec8706661631a31d27395dd85b9f95d29818a31f5a75f101b892f6	cuprita/fixtures/wallpapers/picture-02.png
+-	-	08e79d5e488e68aaebb26c7f9d7aa41776d3ca64408245bc0d3982e3346d49c3	cuprita/fixtures/wallpapers/picture-03.png
+-	-	8a0bca54dfa35903b14bf8f82d2290f08410d1a0511bfb98e111aafd3df63013	cuprita/fixtures/wallpapers/picture-04.png
+-	-	99aa2d8602bcad40ece759daeb46d433b5a94c325d9b3f644044a7fde2fb7266	cuprita/fixtures/wallpapers/picture-05.png
+-	-	c039be4d8b23c9f75bc3991f99e5978737a97f010922d530a330cb5dd2d0cb31	cuprita/fixtures/wallpapers/picture-06.png
+-	-	15c452cb086572caa0de34b78ec8f119d9572a397dcab0a3b300eb2eeef5d7dd	cuprita/fixtures/wallpapers/picture-07.png
+-	-	b1f86ce63498e5b45d3853736a09c9d5c359aa8ad2a8821ba693014a535e8142	cuprita/fixtures/wallpapers/picture-08.png
+-	-	a1517b6d1229af0fb6b05d6898f10ec0bf60a32a43dbf0d7a9403c7dff2b5b0e	cuprita/fixtures/wallpapers/picture-09.png
+-	-	9991cd4019a3114eef6f6dacafc2039e16ca5d67f07d20a84d4f358733836361	cuprita/fixtures/wallpapers/picture-10.png
+-	-	39d5dee0f9ccc18792eeba3fb82a38ea536ad62f2478532b29612514002cd1da	cuprita/fixtures/wallpapers/picture-11.png
+-	-	d108ad66d817bb6bfe2181885824624b48f9a099591b99a3bd34f37f73ae5d8e	cuprita/fixtures/wallpapers/picture-12.png
+2	2	089f04ec45eed65a9e3ec493fdc9e694824c414c54ac5768da86f8f2f95616e5	cuprita/org.celestina.Cuprita.desktop
+0	1	deleted	cuprita/qml/CelestinaAppearance.qml
+0	1	deleted	cuprita/qml/CelestinaBackdrop.qml
+0	1	deleted	cuprita/qml/CelestinaButton.qml
+0	1	deleted	cuprita/qml/CelestinaCapsule.qml
+0	1	deleted	cuprita/qml/CelestinaDesignTokens.qml
+0	1	deleted	cuprita/qml/CelestinaFocusRing.qml
+0	1	deleted	cuprita/qml/CelestinaIcon.qml
+0	1	deleted	cuprita/qml/CelestinaIconButton.qml
+0	1	deleted	cuprita/qml/CelestinaIcons.qml
+0	1	deleted	cuprita/qml/CelestinaInputShield.qml
+0	1	deleted	cuprita/qml/CelestinaModalLayer.qml
+0	1	deleted	cuprita/qml/CelestinaRowHighlight.qml
+0	1	deleted	cuprita/qml/CelestinaScrollBar.qml
+0	1	deleted	cuprita/qml/CelestinaSectionLabel.qml
+0	1	deleted	cuprita/qml/CelestinaShadow.qml
+0	1	deleted	cuprita/qml/CelestinaSlider.qml
+0	1	deleted	cuprita/qml/CelestinaSurface.qml
+0	1	deleted	cuprita/qml/CelestinaSwitch.qml
+0	1	deleted	cuprita/qml/CelestinaTextField.qml
+0	1	deleted	cuprita/qml/CelestinaTheme.qml
+0	1	deleted	cuprita/qml/CelestinaTreemap.qml
+0	1	deleted	cuprita/qml/CelestinaUsageList.qml
+0	1	deleted	cuprita/qml/CelestinaWheelScroll.qml
+0	1	deleted	cuprita/qml/GlassCard.qml
+0	1	deleted	cuprita/qml/GlassContextMenu.qml
+0	1	deleted	cuprita/qml/GlassMenuItem.qml
+0	1	deleted	cuprita/qml/GlassSurface.qml
+0	1	deleted	cuprita/qml/ListSection.qml
+0	159	deleted	cuprita/qml/Main.qml
+0	20	deleted	cuprita/qml/components/ActivationRoute.qml
+0	85	deleted	cuprita/qml/components/ConnectionRow.qml
+0	165	deleted	cuprita/qml/components/DeviceRow.qml
+0	27	deleted	cuprita/qml/components/EmptyLine.qml
+0	132	deleted	cuprita/qml/components/EndpointCard.qml
+0	33	deleted	cuprita/qml/components/LoadingLine.qml
+0	81	deleted	cuprita/qml/components/NavItem.qml
+0	62	deleted	cuprita/qml/components/NavStrip.qml
+0	151	deleted	cuprita/qml/components/NetworkRow.qml
+0	50	deleted	cuprita/qml/components/NoticePill.qml
+0	52	deleted	cuprita/qml/components/PageScroll.qml
+0	19	deleted	cuprita/qml/components/RowDivider.qml
+0	60	deleted	cuprita/qml/components/RowFilter.qml
+0	146	deleted	cuprita/qml/components/ScaleChoice.qml
+0	58	deleted	cuprita/qml/components/SectionCard.qml
+0	31	deleted	cuprita/qml/components/SectionShortcuts.qml
+0	13	deleted	cuprita/qml/components/Sections.qml
+0	79	deleted	cuprita/qml/components/SettingRow.qml
+0	46	deleted	cuprita/qml/components/SignalBars.qml
+0	23	deleted	cuprita/qml/components/Spinner.qml
+0	103	deleted	cuprita/qml/components/StreamRow.qml
+0	89	deleted	cuprita/qml/components/VolumeSlider.qml
+0	172	deleted	cuprita/qml/dialogs/PairingDialog.qml
+0	154	deleted	cuprita/qml/dialogs/WifiPasswordDialog.qml
+0	1	deleted	cuprita/qml/fonts
+0	1	deleted	cuprita/qml/fonts.qrc
+0	1	deleted	cuprita/qml/icons
+0	1	deleted	cuprita/qml/icons.qrc
+0	105	deleted	cuprita/qml/pages/AppearancePage.qml
+0	192	deleted	cuprita/qml/pages/AudioPage.qml
+0	195	deleted	cuprita/qml/pages/BluetoothPage.qml
+0	218	deleted	cuprita/qml/pages/NetworkPage.qml
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	cuprita/rust-toolchain.toml
+0	2438	deleted	cuprita/rust/Cargo.lock
+0	90	deleted	cuprita/rust/Cargo.toml
+0	0	deleted	cuprita/rust/fixtures/wallpapers-empty/.gitkeep
+0	1	deleted	cuprita/rust/fixtures/wallpapers/broken.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-01.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-02.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-03.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-04.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-05.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-06.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-07.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-08.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-09.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-10.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-11.png
+-	-	deleted	cuprita/rust/fixtures/wallpapers/picture-12.png
+0	5	deleted	cuprita/rust/rust-toolchain.toml
+0	61	deleted	cuprita/rust/src/activation.rs
+0	415	deleted	cuprita/rust/src/app.rs
+0	778	deleted	cuprita/rust/src/appearance/mod.rs
+0	125	deleted	cuprita/rust/src/appearance/outputs.rs
+0	1850	deleted	cuprita/rust/src/appearance/tests.rs
+0	659	deleted	cuprita/rust/src/appearance/view.rs
+0	599	deleted	cuprita/rust/src/appearance/wallpaper.rs
+0	428	deleted	cuprita/rust/src/appearance/worker.rs
+0	53	deleted	cuprita/rust/src/args.rs
+0	629	deleted	cuprita/rust/src/audio/mod.rs
+0	938	deleted	cuprita/rust/src/audio/tests.rs
+0	291	deleted	cuprita/rust/src/audio/view.rs
+0	303	deleted	cuprita/rust/src/audio/worker.rs
+0	1009	deleted	cuprita/rust/src/bluetooth/mod.rs
+0	297	deleted	cuprita/rust/src/bluetooth/pairing.rs
+0	1553	deleted	cuprita/rust/src/bluetooth/tests.rs
+0	309	deleted	cuprita/rust/src/bluetooth/view.rs
+0	616	deleted	cuprita/rust/src/bluetooth/worker.rs
+0	148	deleted	cuprita/rust/src/cards.rs
+0	36	deleted	cuprita/rust/src/column.rs
+0	259	deleted	cuprita/rust/src/copy.rs
+0	48	deleted	cuprita/rust/src/fake.rs
+0	27	deleted	cuprita/rust/src/lib.rs
+0	69	deleted	cuprita/rust/src/main.rs
+0	115	deleted	cuprita/rust/src/nav.rs
+0	735	deleted	cuprita/rust/src/network/mod.rs
+0	225	deleted	cuprita/rust/src/network/password.rs
+0	1200	deleted	cuprita/rust/src/network/tests.rs
+0	339	deleted	cuprita/rust/src/network/view.rs
+0	384	deleted	cuprita/rust/src/network/worker.rs
+0	268	deleted	cuprita/rust/src/section.rs
+0	232	deleted	cuprita/rust/src/tests.rs
+0	75	deleted	cuprita/rust/src/topbar.rs
+0	249	deleted	cuprita/rust/src/worker.rs
+0	62	deleted	cuprita/scripts/qml-tests.sh
+0	95	deleted	cuprita/scripts/smoke.sh
+9	6	db128abb579ff20ed97369d0ce8d53cc3e7c172ef07e0332d57dfd282442f7e0	cuprita/scripts/verify-production.sh
+59	0	1b2ccadc146be4b49db9822af017194fcf3f0cb46438d06999adfd0c66754fc7	cuprita/src/activation.rs
+0	44	deleted	cuprita/src/agent.rs
+415	0	a4ce75a10d8d62b15351593aeeb124627763fdbee8cb55fdaa63db95b4479ba5	cuprita/src/app.rs
+778	0	481af230a1a18d2e293e98fdc946bb5b4476dd0f8cb989d2770ef64434e4bd16	cuprita/src/appearance/mod.rs
+125	0	b67e883c8ab24dbebfcf375182b4c8c7110c96de7ce20f757822e7a026f998c7	cuprita/src/appearance/outputs.rs
+1850	0	ad5a4c5066bac7cc1bc07c1d449bb5c33f76d2edc8eef34c58b9a429f851d255	cuprita/src/appearance/tests.rs
+659	0	36b55f4be7018f953a21e8324312bbfa614a7336020b1887e30fdd7a7ca298ec	cuprita/src/appearance/view.rs
+596	0	a8f06d4297022e0b9bc049fab166e2ec16939cb891493d51ae3d66ef8ff1f8f2	cuprita/src/appearance/wallpaper.rs
+428	0	c2db8baf0e3a113d509859394949edc8afe2fc7dd99e9512ca9b50c1e0474e4b	cuprita/src/appearance/worker.rs
+53	0	263d99c99206aa025417cd305654755e48fb0e6c08f1c6b26523de37589ea638	cuprita/src/args.rs
+629	0	01794f9acac7732bcacb66e4f4448bc2b1e808ee16f16afb1314da35e73a95bd	cuprita/src/audio/mod.rs
+938	0	697372c6a642e4f9361783577997b4f184e4c17f4e53fd19e81e997fa74e0409	cuprita/src/audio/tests.rs
+291	0	9c5ba91dda478af013a7a344ad9b4902144ad80adaad5cb9be5e654858d1b523	cuprita/src/audio/view.rs
+303	0	92e3d3fec73c1b056e6f5209e66df3e7f918a3488c4ebb94f977b66ad281a688	cuprita/src/audio/worker.rs
+0	372	deleted	cuprita/src/backend.rs
+1009	0	573e62e482815d94e16ac7caf319f191cc60df8ec864558a6b313504eb6047bb	cuprita/src/bluetooth/mod.rs
+297	0	e97c79bb632c1df4a568cdf1f3e30cd607b17a58ee817bdd8a7c8f4b728d50bb	cuprita/src/bluetooth/pairing.rs
+1553	0	00ed02188331e9fe3eeabe6195fe2f04e81773ccb3fd6ecfd3ca4ee0714309f1	cuprita/src/bluetooth/tests.rs
+309	0	feefeef074eeeda5be419ee4f03105e1d686efcb3881e130e9436ef622d687f9	cuprita/src/bluetooth/view.rs
+616	0	3a0173000f8ad29db8fefd794575cd57115d5a4df098260827ae97d8dee36901	cuprita/src/bluetooth/worker.rs
+148	0	b1f57098dcf83479b07a3895d39967744968aafdf24fb6a7f74b83252fc47d94	cuprita/src/cards.rs
+36	0	08bc3090829166a2731b16ca3e4c5c88fb17a39769d71570f3225a5b623b7330	cuprita/src/column.rs
+0	122	deleted	cuprita/src/controller/activation.rs
+0	146	deleted	cuprita/src/controller/app.rs
+0	268	deleted	cuprita/src/controller/appearance.rs
+0	251	deleted	cuprita/src/controller/audio.rs
+0	451	deleted	cuprita/src/controller/bluetooth.rs
+0	228	deleted	cuprita/src/controller/device_model.rs
+0	303	deleted	cuprita/src/controller/endpoint_model.rs
+0	319	deleted	cuprita/src/controller/mod.rs
+0	229	deleted	cuprita/src/controller/network.rs
+0	241	deleted	cuprita/src/controller/network_model.rs
+0	31	deleted	cuprita/src/controller/notice.rs
+0	218	deleted	cuprita/src/controller/stream_model.rs
+259	0	09c042dd2e5237c6739310e7011e1c34a1d989f5f6239be0499ebc768f2572b6	cuprita/src/copy.rs
+48	0	c223d58858b4580c11cd1b31d665ba5d99ddbad88890bb7a9e638ee4a6d7a1e5	cuprita/src/fake.rs
+27	0	9f1910b033c663093961e177e723f177d85cb754fbccc6552120bf0959740e3f	cuprita/src/lib.rs
+60	51	86c6c86f9023a13f7f82e7d85aa2a7d66224028f83b4eebb0d095bef4fe3de47	cuprita/src/main.rs
+0	193	deleted	cuprita/src/models.rs
+115	0	cb2f9b5774e99abe91040ae9e1ade02de08efcc23b177d95438c32fd52281365	cuprita/src/nav.rs
+735	0	4ff7c55f5130c54c908c25b61ef60bcc362023cd9c634674ef5b38e4b0319ac0	cuprita/src/network/mod.rs
+225	0	2cfd0188ec9baa02f90344c027bb0a258293d24467ca1939883cd0a4a020fa23	cuprita/src/network/password.rs
+1200	0	914ef7131174d7c6ae558450cc0cc1b91214cae0e4df3d4d9ed620e5836cc4a6	cuprita/src/network/tests.rs
+339	0	843b4da581c1202e454ceff5a3264bbacd0534b5be51a2db958556369c714bc6	cuprita/src/network/view.rs
+384	0	09bdfcb37fbcb746b1d80bfa3165ee34e6311e9affd7373e6ccf95b316e75776	cuprita/src/network/worker.rs
+268	0	94ec17e624477648a9e83f9dda8d32e6800da2f4d2967580bbdaca855987375e	cuprita/src/section.rs
+232	0	61809101832b051c01c32d6df1f59aa62c843251380316502374ecc859007572	cuprita/src/tests.rs
+75	0	e60af7f38621820dd67ead1d4e6b39b3c54db9cfed103366d6f057afdb7da57c	cuprita/src/topbar.rs
+249	0	964ae6165d22cab6db110d7bcdad8b156c71216933bdc6b64d6bf2fca9d695eb	cuprita/src/worker.rs
+0	7	deleted	cuprita/tests/qml/fakes/FakeActivation.qml
+0	33	deleted	cuprita/tests/qml/fakes/FakeAppearanceController.qml
+0	96	deleted	cuprita/tests/qml/fakes/FakeAudioController.qml
+0	49	deleted	cuprita/tests/qml/fakes/FakeBluetoothController.qml
+0	58	deleted	cuprita/tests/qml/fakes/FakeNetworkController.qml
+0	38	deleted	cuprita/tests/qml/tst_activation.qml
+0	37	deleted	cuprita/tests/qml/tst_appearance.qml
+0	157	deleted	cuprita/tests/qml/tst_appearance_page.qml
+0	154	deleted	cuprita/tests/qml/tst_audio_page.qml
+0	182	deleted	cuprita/tests/qml/tst_bluetooth_page.qml
+0	139	deleted	cuprita/tests/qml/tst_keyboard.qml
+0	299	deleted	cuprita/tests/qml/tst_network_page.qml
+0	66	deleted	cuprita/tests/qml/tst_strip.qml
+75	0	d4a28eb6be892d57f19a4cad12de755c77b8095c3ae87c759b3434dae6d6570b	docs/evidence/2026-12-12-cup-4-sq.md
+437	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-SQ.numstat.tsv
+1	0	7eb67fe82433e96092b5d2e25cb5f5868ff2478317888a0c2609cf24606660b9	docs/plans/active/2026-11-25-cel-tracks-docs.md
+5	5	86754eb43021fa5ec7aa471bc309767ff640523a5b176b3a7327cb54149cbf4a	docs/projects.toml
+1	1	71f55122d84600cb591c274c3680f792ab8265848020430e4da47dece73cd2b4	docs/standards/architecture.md
+0	4	f325179d64e65746705de57b8010ac968674b594e80ca088e9284f586f966927	scripts/activation_contract.py
+58	4	79b77f6de59bd63bc9e91e1cbb0f0cb2770f7374958b8dcda30b0906dfe5357c	scripts/architecture_scanners.py
+5	0	49f31a36fa63ce194cb135a6c7ad4c4310a487a41f9b2410b474bb6848695ec3	scripts/check-architecture-contract.sh
+0	1	9f8012f5ad79ee501efeffa4b3a7e2f2cec62146bc62fdc7fce28116ab59b088	scripts/glass-canvas-baseline.tsv
+0	1	0c525bdc3e689b9effa01f3e7c78e2f4ad28a485a3b216838c7e22ba9bd8d3dc	scripts/qmllint-baseline.tsv
+0	1	d0bb0e7d984a0810427300ff7daef25333e4d4a924b58b96f3d357560aa4bce3	scripts/radius-baseline.tsv
+51	0	daadadb6ca12d54f6edc8996dbc597ea696474cdaa92749eea66fb9df8da5381	scripts/test-architecture-scanners.sh

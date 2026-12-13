@@ -1,60 +1,69 @@
-mod agent;
-mod backend;
-mod controller;
-mod models;
+//! `cuprita`: the suite's settings and personalization window, written in
+//! Rust on `celestina-app` (plan CUP-4). Never run it against the real
+//! session from a development session: use a nested niri.
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use std::process::ExitCode;
 
-/// The freedesktop application ID: the installed `.desktop` basename, the icon
-/// name, and, because Qt reports it as the Wayland `app_id`, what the
-/// compositor matches a window against. All three must be this one string.
-const APP_ID: &str = celestina_core::activation::CUPRITA.0;
+use celestina_app::{run, WindowOptions};
+use cuprita::{
+    activation::{self, Raise},
+    app::{shortcuts, Cuprita},
+    args::Args,
+    copy,
+    fake::Mode,
+};
 
-fn main() {
-    // Without a platform theme Qt has nobody to ask for dialogs and draws its
-    // own outside this session's portal route. An explicit choice still wins.
-    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    }
+/// The size the window opens at and the smallest it takes.
+const OPEN_SIZE: (u32, u32) = (880, 640);
+const MIN_SIZE: (u32, u32) = (560, 420);
 
-    // Claim the single-instance name before any window exists: the loser of
-    // a race hands its launch to the winner and leaves here, so two launches
-    // a moment apart never build two windows.
-    controller::activation::claim();
-
-    let mut app = QGuiApplication::new();
-
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut().set_application_name(&QString::from("Cuprita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Cuprita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        // Development only: scripts/qml-dev.sh lays the source QML out as an
-        // import tree, so a QML change needs a restart instead of a build.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "cuprita: {problem}\nusage: cuprita [--exit-after SECONDS] [--metrics] [--log-sections]"
+            );
+            return ExitCode::from(2);
         }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN")
-            .unwrap_or_else(|_| "qrc:/qt/qml/org/celestina/cuprita/qml/Main.qml".to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
-    }
+    };
+    // Claim the name before any window exists: a second launch hands over to
+    // the first and exits 0 here.
+    let raise = Raise::new();
+    let owner = activation::claim(&raise);
 
-    if let Some(app) = app.as_mut() {
-        app.exec();
+    if Mode::from_env() == Mode::Fake {
+        eprintln!("cuprita: CUPRITA_FAKE=1, scripted backends");
     }
-    backend::shutdown();
+    let app = Cuprita::new().logging_sections(args.log_sections);
+    let workers = app.workers();
+    let options = WindowOptions {
+        app_id: activation::NAME.0,
+        title: copy::APP_NAME.to_owned(),
+        size: OPEN_SIZE,
+        min_size: Some(MIN_SIZE),
+        shortcuts: shortcuts(),
+        exit_after: args.exit_after,
+        metrics: args.metrics,
+    };
+    let outcome = run(app, options, |sender| {
+        raise.connect(sender.clone());
+        workers.connect(sender);
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("cuprita: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

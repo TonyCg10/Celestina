@@ -2,11 +2,11 @@
 Type=Application
 Name=Cuprita
 GenericName=Centro de control
-Comment=Gestiona la red, el Bluetooth y el audio del equipo
+Comment=Gestiona la red, el Bluetooth, el audio y el aspecto del equipo
 Exec=cuprita
 Icon=org.celestina.Cuprita
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=red;wifi;bluetooth;audio;sonido;volumen;cuprita;celestina;
+Keywords=red;wifi;bluetooth;audio;sonido;volumen;apariencia;fondo;tema;cuprita;celestina;
 StartupNotify=true
 StartupWMClass=org.celestina.Cuprita

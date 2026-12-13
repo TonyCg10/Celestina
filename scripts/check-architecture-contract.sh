@@ -513,6 +513,11 @@ check_visual_contract() {
             activation_roots+=("$identifier=$app_path")
         fi
     done < <(python3 scripts/architecture_scanners.py registry-qml-projects "$registry_file")
+    # A Rust application owns no QML, so the rows above skip it; it claims its
+    # name through the same hand-off and is scanned all the same.
+    while IFS=$'\t' read -r identifier app_path; do
+        activation_roots+=("$identifier=$app_path")
+    done < <(python3 scripts/architecture_scanners.py registry-rust-applications "$registry_file")
     if ! python3 scripts/activation_contract.py "${activation_roots[@]}"; then
         fail "the activation contract failed"
     fi

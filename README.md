@@ -23,7 +23,7 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | [grafita](grafita/) | Text editor, standalone and embedded in Siderita | Rust · CXX-Qt · QML |
 | [fluorita](fluorita/) | Local media library/player, standalone and embedded in Siderita | Rust · C++ · CXX-Qt · QML |
 | [hematita](hematita/) | Resource monitor: performance, processes, sensors | Rust · CXX-Qt · QML |
-| [cuprita](cuprita/) | Control centre: network, Bluetooth and audio | Rust · CXX-Qt · QML |
+| [cuprita](cuprita/) | Control centre: network, Bluetooth, audio and appearance | Rust |
 | [calcita](calcita/) | PDF viewer | Rust · CXX-Qt · QML |
 | [selenita](selenita/) | Screen capture and recording | Rust · CXX-Qt · QML |
 

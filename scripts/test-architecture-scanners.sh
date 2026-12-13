@@ -416,6 +416,57 @@ then
     fail "the registry-derived QML project list was inconsistent"
 fi
 
+# A Rust application owns no QML root, so the QML list skips it; the activation
+# contract reads it from its own list, which must hold exactly the registered
+# projects of that kind (Cuprita's Rust window is one).
+rust_applications=$(python3 "$scanner" registry-rust-applications \
+    "$repo_root/docs/projects.toml" | cut -f1 | sort | paste -sd' ')
+expected_rust_applications=$(python3 - "$repo_root/docs/projects.toml" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as handle:
+    registry = tomllib.load(handle)
+print(" ".join(sorted(p["id"] for p in registry["projects"] if p["kind"] == "rust-application")))
+PY
+)
+[[ -n $rust_applications && $rust_applications == "$expected_rust_applications" ]] ||
+    fail "the Rust applications derived from the registry drifted: '$rust_applications' is not '$expected_rust_applications'"
+if python3 "$scanner" registry-qml-projects "$repo_root/docs/projects.toml" | cut -f2 \
+    | grep -qxF cuprita; then
+    fail "a Rust application was listed as owning QML"
+fi
+
+# The list fails closed: an unknown kind and a repeated id are errors.
+if ! python3 - "$scanner" <<'PY'
+import runpy
+import sys
+
+namespace = runpy.run_path(sys.argv[1], run_name="_architecture_rust_fixture")
+derive = namespace["registry_rust_applications"]
+error_type = namespace["ScannerError"]
+
+
+def project(identifier, kind):
+    return {"id": identifier, "kind": kind, "path": identifier}
+
+
+assert derive({"projects": [project("a", "rust-application"), project("b", "cxx-qt-application")]}) == [("a", "a")]
+for bad, why in (
+    ([project("a", "rust-appliction")], "a misspelled kind"),
+    ([project("a", "go-application")], "an unknown kind"),
+    ([project("a", "rust-application"), project("a", "rust-application")], "a repeated id"),
+):
+    try:
+        derive({"projects": bad})
+    except error_type:
+        continue
+    raise AssertionError(f"{why} was accepted")
+PY
+then
+    fail "the Rust application list accepted an unknown kind or a repeated id"
+fi
+
 # End to end: a sixth registered application cannot be left uninspected. The
 # guard must fail closed on it instead of printing OK.
 registry_fixture="$fixture_tmp/projects.toml"

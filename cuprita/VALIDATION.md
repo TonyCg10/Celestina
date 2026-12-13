@@ -4,7 +4,7 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
 
 ## VAL-C — Join and forget a Wi-Fi network
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CUP-1-C
 - **Requires:** the deployed Cuprita on the real session
 - **Procedure:** open Cuprita on Red; join a protected Wi-Fi network that has
@@ -15,12 +15,12 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
   al conectar» and nothing is saved; the right one is typed once and the row
   reads «Conectado»; after forgetting, the row loses «Olvidar»; the Wi-Fi rows
   leave with the switch and return with it
-- **Result:** not run
-- **Evidence:** none
+- **Result:** retired on 2026-12-12: the Qt build this row checked was removed, and the Rust build checked by `VAL-CR-C` to `VAL-CR-H` is the installed Cuprita
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-D — Pair and unpair a Bluetooth device
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CUP-1-D
 - **Requires:** the deployed Cuprita and a device to pair
 - **Procedure:** open Cuprita on Bluetooth with Blueman's applet closed;
@@ -30,12 +30,12 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
 - **Pass condition:** the pairing dialog is Cuprita's, the device pairs and
   reads «Conectado», and after «Olvidar» it leaves the list (or returns as
   «No emparejado» while searching)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** retired on 2026-12-12: the Qt build this row checked was removed, and the Rust build checked by `VAL-CR-C` to `VAL-CR-H` is the installed Cuprita
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-E — Switch audio output and mute an application
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CUP-1-E
 - **Requires:** the deployed Cuprita on the real session
 - **Procedure:** open Cuprita on Audio; choose the HDMI output in the
@@ -44,12 +44,12 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
   «Perfil» card choose another profile and then the first one
 - **Pass condition:** sound follows the selected output, only the muted
   application goes silent, and the card plays again on its first profile
-- **Result:** not run
-- **Evidence:** none
+- **Result:** retired on 2026-12-12: the Qt build this row checked was removed, and the Rust build checked by `VAL-CR-C` to `VAL-CR-H` is the installed Cuprita
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-F — Change the appearance and watch every window follow
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** CUP-1-I (`CONV-1-C`), `CONV-1-F`
 - **Requires:** the deployed Cuprita and at least two other suite windows
   open on the real session, without `CELESTINA_REDUCED_MOTION` set
@@ -65,62 +65,51 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
   choice; with the variable set the switch is on, disabled and reads
   «Forzado por el entorno», and the size change leaves the file's
   `reduced_motion` as it was (`CONV-1-F`)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** retired on 2026-12-12: the Qt build this row checked was removed, and the Rust build checked by `VAL-CR-C` to `VAL-CR-H` is the installed Cuprita
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## The Rust build of Cuprita (rows VAL-CR-C to VAL-CR-H)
 
-These rows validate `cuprita-rust`, the Rust build, beside the Qt `cuprita`
-that stays installed (plan `CUP-4`). `VAL-CR-C` to `VAL-CR-F` are `VAL-C` to
-`VAL-F` rewritten for it; `VAL-CR-G` and `VAL-CR-H` are new.
+These rows validated the Rust build of Cuprita (plan `CUP-4`) before it replaced
+the Qt build. `VAL-CR-C` to `VAL-CR-F` are `VAL-C` to `VAL-F` rewritten for it;
+`VAL-CR-G` and `VAL-CR-H` were new. The author ran them in his real session
+and said on 2026-12-12 that everything works; the steps in each row stay as
+they were written for that run. Since `CUP-4-SQ` the build is the installed
+`cuprita` and its app id is `org.celestina.Cuprita`: read `cuprita-rust` in the
+steps as `cuprita`, `org.celestina.CupritaRust` as `org.celestina.Cuprita`, and
+`cuprita/rust/src/copy.rs` as `cuprita/src/copy.rs`. To run a row again, use
+the installed binary, or `cargo build --release` in `cuprita/`, whose binary is
+`target/release/cuprita` (under `$CARGO_TARGET_DIR/release/` when that variable
+is set).
 
-Rule: one failed row blocks the switch (unit S) for the whole application, not
-for one section. There is one `cuprita` and one installed entry, so a Rust
-build that breaks Wi-Fi does not replace the Qt build because its audio works.
-The author may revise this rule. A step that cannot run (no device, no second
-output) is written in `Result` as «not run: why»; the author decides whether
-the gap blocks.
+The rule of the run was that one failed row blocks the switch for the whole
+application, and a step that could not run was written in `Result` as «not run:
+why».
 
 The language standard keeps accented Spanish out of this file, so the window's
 words appear here without accents and without the enye: where a word has one,
-the window shows it (the exact strings are in `cuprita/rust/src/copy.rs`).
+the window shows it (the exact strings are in `cuprita/src/copy.rs`).
 
-Setup shared by every row. Run it once, in the real session:
+Setup as written for the run:
 
-1. Build, from the repository's canonical checkout, once R2 to R5 are on
-   `main`. The package is its own Cargo workspace and is not registered in
-   `docs/projects.toml` until the switch, so the landing neither builds nor
-   installs it:
-   ```sh
-   cd ~/CODIGO/CELESTINA/cuprita/rust
-   CARGO_BUILD_JOBS=3 cargo build --release
-   ```
-   The binary is `cuprita/rust/target/release/cuprita-rust` (under
-   `$CARGO_TARGET_DIR/release/` when that variable is set). Every row calls it
-   `cuprita-rust`: use the full path or `export PATH` with its directory.
-2. Run it from a terminal of the session and keep that terminal visible: the
-   window says what it cannot do on stderr. `cuprita-rust --log-sections`
+1. Run the build from a terminal of the session and keep that terminal
+   visible: the window says what it cannot do on stderr. `--log-sections`
    prints one line each time the section changes. Never set `CUPRITA_FAKE=1`
    for these rows: that selects scripted backends, which only rehearse.
-3. The two builds live together. Their activation names differ
-   (`org.celestina.CupritaRust` and `org.celestina.Cuprita`), and both windows
-   are titled «Cuprita». Tell them apart with `niri msg windows` (the `App ID`
-   line) or by the side list, which only the Rust window has.
-4. The window opens on «Red». The sections, in the order of the side list and
+2. The window opens on «Red». The sections, in the order of the side list and
    of Ctrl+1 to Ctrl+4: «Red», «Bluetooth», «Audio», «Apariencia».
-5. Close every `cuprita-rust` window before a launch that sets options or
-   variables (`--log-sections`, `CELESTINA_REDUCED_MOTION`, `XDG_CONFIG_HOME`).
-   A second launch hands over to the open window, exits with status 0 and
-   loses those options. `niri msg windows` must not list
-   `org.celestina.CupritaRust` when you launch.
-6. The rows read and write the real session. They never need `shell.json` or
+3. Close every Cuprita window before a launch that sets options or variables
+   (`--log-sections`, `CELESTINA_REDUCED_MOTION`, `XDG_CONFIG_HOME`). A second
+   launch hands over to the open window, exits with status 0 and loses those
+   options.
+4. The rows read and write the real session. They never need `shell.json` or
    `appearance.toml` edited by hand, except the damaged-file check of
    `VAL-CR-F`, which uses a temporary directory and leaves both real files
    alone.
 
 ## VAL-CR-C — Join and forget a Wi-Fi network in the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R4
 - **Requires:** the setup above; a Wi-Fi adapter with NetworkManager; a
   protected network in range that has no saved profile, and its password
@@ -174,12 +163,12 @@ Setup shared by every row. Run it once, in the real session:
 - **Pass condition:** every «Expect» line held; the password never shows as
   text on screen; a wrong password leaves no profile; the right one is asked
   for once; «Conectar» follows the 8 to 63 byte rule, where the enye counts 2
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-CR-D — Pair and unpair a Bluetooth device in the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R3
 - **Requires:** the setup above; a Bluetooth adapter with BlueZ; Blueman's
   applet closed, so only Cuprita's agent answers; a device to pair, and for
@@ -233,12 +222,12 @@ Setup shared by every row. Run it once, in the real session:
 - **Pass condition:** every «Expect» line held for the kinds you could run;
   the dialog is always Cuprita's own; a refused or cancelled pairing leaves no
   paired entry; «Olvidar» removes the device
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-CR-E — Switch audio output and mute an application in the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R2
 - **Requires:** the setup above; PipeWire with `wpctl`; a second output (HDMI
   or a headset); two applications playing sound at once; a sound card with
@@ -276,12 +265,12 @@ Setup shared by every row. Run it once, in the real session:
 - **Pass condition:** every «Expect» line held; sound follows the selected
   output, only the muted application goes silent, and the window follows a
   change made outside it
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-CR-F — Appearance and wallpaper in the Rust build, and the shell following
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R5 (with CUP-4-SET and CUP-4-IMG)
 - **Requires:** the setup above; the deployed shell running, with other suite
   windows open; for the steps marked «shell», the shell's wallpaper duty on
@@ -381,12 +370,12 @@ Setup shared by every row. Run it once, in the real session:
   reduced motion without a restart; a damaged `appearance.toml` or `shell.json`
   is never rewritten and the window says so; with the variable set, the switch
   is on, dimmed, and a size change leaves `reduced_motion` as it was
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-CR-G — Single instance in the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R1
 - **Requires:** the setup above; the Qt `cuprita` installed. Known and
   expected: a second launch does not bring the open window to the front. The
@@ -412,12 +401,12 @@ Setup shared by every row. Run it once, in the real session:
 - **Pass condition:** the second launch exits with status 0 and opens no
   window, the Qt and Rust builds do not take each other's launch, and after
   closing the window a new launch opens one
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
 
 ## VAL-CR-H — Keyboard and focus in the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** CUP-4-R1 to CUP-4-R5
 - **Requires:** the setup above, started as `cuprita-rust --log-sections`; a
   device in the list for steps 7 and 8 (a paired one for the menu); an
@@ -479,5 +468,5 @@ Setup shared by every row. Run it once, in the real session:
   sections can be reached and activated without the pointer, except the
   Wi-Fi dialog's two buttons (known limit); the focus never leaves an open
   dialog or menu; focus rings are always whole
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-12; steps he could not run are not separately recorded
+- **Evidence:** [CUP-4-SQ evidence](../docs/evidence/2026-12-12-cup-4-sq.md)
