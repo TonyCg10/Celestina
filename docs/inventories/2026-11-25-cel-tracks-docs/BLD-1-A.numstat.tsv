@@ -1,0 +1,13 @@
+# BLD-1-A exact change inventory
+
+Base revision	9085550829bd84a3dd93b606cc7444f690729bd0
+Pathspec	docs/evidence/2026-12-12-bld-1-a-baseline.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+111	0	7a5905c02e35218c7dc04af8bf72a2de784275b06933ae8b79e19b977d70b5ff	docs/evidence/2026-12-12-bld-1-a-baseline.md
+13	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-A.numstat.tsv
+1	1	bcef92cdd9f7c79ddc39eb1324e91c8024dcc400975b44d9b2369e384765758e	docs/plans/active/2026-11-25-cel-tracks-docs.md
