@@ -1,0 +1,27 @@
+# HEM-RUST-AREA exact change inventory
+
+Base revision	3c7591ac02a09d04dd154a5e7fd58e518761c26a
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/shape.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-area.md
+Pathspec	docs/evidence/2026-12-13-hem-rust-area/gallery-graph-scale-1.5.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-AREA.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+176	8	59e815eba1e16970685a21ba350fe48f1363210baa284c3e65b32344c478c956	celestina/crates/celestina-app/examples/gallery.rs
+1	1	6256a3d9432bd891eaf3395007ba68a309b2a3ae638fd7aa5bb9bc712c6af946	celestina/crates/celestina-paint/src/lib.rs
+185	0	99c46f027178125abb8560b95f242231e0643cccd95f033cb2bddabc5e436cfb	celestina/crates/celestina-paint/src/shape.rs
+79	4	2f49fee7d984d0c572368cda30355d11adc8a309556d2644229f408d7a94db10	celestina/crates/celestina-paint/src/theme.rs
+51	0	ced59c0e06d67abce28d7512e5b3a84db3699d4e10b57a5f04f7121a41def4d3	celestina/crates/celestina-ui/src/paint.rs
+3	0	5cd9e84cc2fc3ba2eeb5071d3469100926b0bb93ac27d87955db9280b7afd4fe	celestina/crates/celestina-ui/src/view.rs
+84	0	21efb4f60af300946d16abd9bf69e844c06cbacc582fd8899191d54c6cdd1436	docs/evidence/2026-12-13-hem-rust-area.md
+-	-	662421118f8686cf677a0c963dd17a418272fe6714c62a8697f304d2abd21cc5	docs/evidence/2026-12-13-hem-rust-area/gallery-graph-scale-1.5.png
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-AREA.numstat.tsv
+1	0	cb12b221fc4667c95d75485ed3c87cbda6cc64a160ffc0c99b30ec6e660450f5	docs/plans/active/2026-11-25-cel-tracks-docs.md

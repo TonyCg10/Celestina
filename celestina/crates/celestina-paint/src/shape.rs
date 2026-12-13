@@ -349,6 +349,71 @@ fn extent_in_band(poly: &[(f32, f32)], ya: f32, yb: f32) -> Option<(f32, f32)> {
     ext
 }
 
+/// An open path through every one of `points`, in order: the monotone cubic
+/// of Fritsch and Carlson (tangents by the Fritsch–Butland mean), so a curve
+/// between two samples never leaves their range and invents no peak. One
+/// `move_to`, then one `cubic_to` per step, its control points a third of the
+/// step along x. Fewer than two points give the lone `move_to`, or nothing;
+/// a non-finite coordinate counts as 0; a step that does not advance in x is a
+/// straight chord, and a slope too steep to be finite counts as flat.
+pub fn monotone(points: &[(f32, f32)]) -> ShapePath {
+    let mut path = ShapePath::new();
+    let pts: Vec<(f32, f32)> = points
+        .iter()
+        .map(|&(x, y)| {
+            let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
+            (finite(x), finite(y))
+        })
+        .collect();
+    let Some(&(x0, y0)) = pts.first() else {
+        return path;
+    };
+    path.move_to(x0, y0);
+    if pts.len() < 2 {
+        return path;
+    }
+    // Steps in x and the secant slopes (0 where the step does not advance).
+    let h: Vec<f32> = pts.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    let d: Vec<f32> = pts
+        .windows(2)
+        .zip(&h)
+        .map(|(w, &h)| {
+            let slope = if h > 0.0 { (w[1].1 - w[0].1) / h } else { 0.0 };
+            if slope.is_finite() {
+                slope
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let last = d.len();
+    let m: Vec<f32> = (0..=last)
+        .map(|k| {
+            if k == 0 {
+                d[0]
+            } else if k == last {
+                d[last - 1]
+            } else if d[k - 1] * d[k] <= 0.0 {
+                0.0
+            } else {
+                // Weighted harmonic mean; for equal steps 2 / (1/d₀ + 1/d₁).
+                let (h0, h1) = (h[k - 1], h[k]);
+                3.0 * (h0 + h1) / ((2.0 * h1 + h0) / d[k - 1] + (h1 + 2.0 * h0) / d[k])
+            }
+        })
+        .collect();
+    for k in 0..last {
+        let ((xa, ya), (xb, yb)) = (pts[k], pts[k + 1]);
+        let third = h[k].max(0.0) / 3.0;
+        path.cubic_to(
+            (xa + third, ya + m[k] * third),
+            (xb - third, yb - m[k + 1] * third),
+            (xb, yb),
+        );
+    }
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,5 +629,125 @@ mod tests {
         assert!(slices_of_path(&good, 0.0).is_empty());
         assert!(slices_of_path(&good, -1.0).is_empty());
         assert!(slices_of_path(&good, f32::NAN).is_empty());
+    }
+
+    /// The (start, c1, c2, end) of every cubic of an open path.
+    fn cubics(path: &ShapePath) -> Vec<[(f32, f32); 4]> {
+        let mut from = (0.0, 0.0);
+        let mut out = Vec::new();
+        for seg in path.segs() {
+            match *seg {
+                Seg::Move(x, y) => from = (x, y),
+                Seg::Cubic { c1, c2, to } => {
+                    out.push([from, c1, c2, to]);
+                    from = to;
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn bezier_y(c: &[(f32, f32); 4], t: f32) -> f32 {
+        let u = 1.0 - t;
+        u * u * u * c[0].1
+            + 3.0 * u * u * t * c[1].1
+            + 3.0 * u * t * t * c[2].1
+            + t * t * t * c[3].1
+    }
+
+    const WAVE: [(f32, f32); 7] = [
+        (0.0, 5.0),
+        (1.0, 80.0),
+        (2.0, 12.0),
+        (3.0, 12.0),
+        (4.0, 60.0),
+        (5.0, 61.0),
+        (6.0, 0.0),
+    ];
+
+    #[test]
+    fn monotone_passes_through_every_sample() {
+        let path = monotone(&WAVE);
+        assert_eq!(path.segs()[0], Seg::Move(0.0, 5.0));
+        let ends: Vec<(f32, f32)> = cubics(&path).iter().map(|c| c[3]).collect();
+        assert_eq!(ends, WAVE[1..].to_vec());
+    }
+
+    #[test]
+    fn monotone_never_leaves_the_samples_range() {
+        for c in cubics(&monotone(&WAVE)) {
+            let (lo, hi) = (c[0].1.min(c[3].1), c[0].1.max(c[3].1));
+            for i in 0..=16 {
+                let y = bezier_y(&c, i as f32 / 16.0);
+                assert!(y >= lo - 1e-3 && y <= hi + 1e-3, "{y} outside {lo}..{hi}");
+            }
+        }
+    }
+
+    #[test]
+    fn flat_samples_give_a_flat_line() {
+        let flat = [(0.0, 7.0), (1.0, 7.0), (2.0, 7.0), (3.0, 7.0)];
+        for c in cubics(&monotone(&flat)) {
+            assert!([c[0], c[1], c[2], c[3]].iter().all(|p| p.1 == 7.0));
+        }
+        assert_eq!(cubics(&monotone(&flat)).len(), 3);
+    }
+
+    #[test]
+    fn two_points_give_one_straight_cubic() {
+        let path = monotone(&[(0.0, 0.0), (3.0, 6.0)]);
+        let all = cubics(&path);
+        assert_eq!(all.len(), 1);
+        // Controls on the chord, a third and two thirds along.
+        assert_eq!(all[0][1], (1.0, 2.0));
+        assert_eq!(all[0][2], (2.0, 4.0));
+        assert_eq!(all[0][3], (3.0, 6.0));
+    }
+
+    #[test]
+    fn non_finite_points_count_as_zero() {
+        let path = monotone(&[(f32::NAN, 4.0), (1.0, f32::INFINITY), (2.0, 4.0)]);
+        assert_eq!(path.segs()[0], Seg::Move(0.0, 4.0));
+        let all = cubics(&path);
+        assert_eq!(all[0][3], (1.0, 0.0));
+        assert!(path.segs().iter().all(|s| match *s {
+            Seg::Cubic { c1, c2, to } => [c1, c2, to]
+                .iter()
+                .all(|p| p.0.is_finite() && p.1.is_finite()),
+            _ => true,
+        }));
+    }
+
+    #[test]
+    fn unequal_steps_and_extreme_slopes_stay_finite_and_in_range() {
+        let pts = [
+            (0.0, 0.0),
+            (1.0, 10.0),
+            (4.0, 12.0),
+            (4.0, 3.0),
+            (5.0, -3e38),
+            (6.0, 3e38),
+        ];
+        let path = monotone(&pts);
+        assert!(path.segs().iter().all(|s| match *s {
+            Seg::Cubic { c1, c2, to } => [c1, c2, to]
+                .iter()
+                .all(|p| p.0.is_finite() && p.1.is_finite()),
+            _ => true,
+        }));
+        for c in cubics(&monotone(&pts[..3])) {
+            let (lo, hi) = (c[0].1.min(c[3].1), c[0].1.max(c[3].1));
+            for i in 0..=16 {
+                let y = bezier_y(&c, i as f32 / 16.0);
+                assert!(y >= lo - 1e-3 && y <= hi + 1e-3, "{y} outside {lo}..{hi}");
+            }
+        }
+    }
+
+    #[test]
+    fn fewer_than_two_points_are_a_move_or_nothing() {
+        assert!(monotone(&[]).is_empty());
+        assert_eq!(monotone(&[(2.0, 3.0)]).segs(), [Seg::Move(2.0, 3.0)]);
     }
 }

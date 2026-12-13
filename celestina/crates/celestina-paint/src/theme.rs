@@ -140,11 +140,29 @@ pub enum Role {
     /// The current row of a menu, under its accent text (the scheme's
     /// `badge_accent_fill`).
     BadgeAccentFill,
+    /// The blue icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_blue`).
+    GlyphAccentBlue,
+    /// The violet icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_violet`).
+    GlyphAccentViolet,
+    /// The cyan icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_cyan`).
+    GlyphAccentCyan,
+    /// The green icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_green`).
+    GlyphAccentGreen,
+    /// The amber icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_amber`).
+    GlyphAccentAmber,
+    /// The coral icon accent: a graph's kind colour, a usage tone (the
+    /// scheme's `glyph_accent_coral`).
+    GlyphAccentCoral,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 56] = [
+    pub const ALL: [Role; 62] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -201,6 +219,12 @@ impl Role {
         Role::SurfaceSelected,
         Role::CompositorGlassFallback,
         Role::BadgeAccentFill,
+        Role::GlyphAccentBlue,
+        Role::GlyphAccentViolet,
+        Role::GlyphAccentCyan,
+        Role::GlyphAccentGreen,
+        Role::GlyphAccentAmber,
+        Role::GlyphAccentCoral,
     ];
 }
 
@@ -375,6 +399,18 @@ pub struct Theme {
     /// The current row of a menu, under its accent text (the scheme's
     /// `badge_accent_fill`).
     pub badge_accent_fill: Color,
+    /// The blue icon accent.
+    pub glyph_accent_blue: Color,
+    /// The violet icon accent.
+    pub glyph_accent_violet: Color,
+    /// The cyan icon accent.
+    pub glyph_accent_cyan: Color,
+    /// The green icon accent.
+    pub glyph_accent_green: Color,
+    /// The amber icon accent.
+    pub glyph_accent_amber: Color,
+    /// The coral icon accent.
+    pub glyph_accent_coral: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -491,6 +527,12 @@ impl From<&Scheme> for Theme {
             surface_selected: color_of(scheme.surface_selected),
             compositor_glass_fallback: color_of(scheme.compositor_glass_fallback),
             badge_accent_fill: color_of(scheme.badge_accent_fill),
+            glyph_accent_blue: color_of(scheme.glyph_accent_blue),
+            glyph_accent_violet: color_of(scheme.glyph_accent_violet),
+            glyph_accent_cyan: color_of(scheme.glyph_accent_cyan),
+            glyph_accent_green: color_of(scheme.glyph_accent_green),
+            glyph_accent_amber: color_of(scheme.glyph_accent_amber),
+            glyph_accent_coral: color_of(scheme.glyph_accent_coral),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -606,6 +648,12 @@ impl Theme {
             Role::SurfaceSelected => self.surface_selected,
             Role::CompositorGlassFallback => self.compositor_glass_fallback,
             Role::BadgeAccentFill => self.badge_accent_fill,
+            Role::GlyphAccentBlue => self.glyph_accent_blue,
+            Role::GlyphAccentViolet => self.glyph_accent_violet,
+            Role::GlyphAccentCyan => self.glyph_accent_cyan,
+            Role::GlyphAccentGreen => self.glyph_accent_green,
+            Role::GlyphAccentAmber => self.glyph_accent_amber,
+            Role::GlyphAccentCoral => self.glyph_accent_coral,
         }
     }
 
@@ -772,7 +820,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 56);
+        assert_eq!(Role::ALL.len(), 62);
     }
 
     #[test]
@@ -853,6 +901,12 @@ mod tests {
                 Role::SurfaceSelected => DARK.surface_selected,
                 Role::CompositorGlassFallback => DARK.compositor_glass_fallback,
                 Role::BadgeAccentFill => DARK.badge_accent_fill,
+                Role::GlyphAccentBlue => DARK.glyph_accent_blue,
+                Role::GlyphAccentViolet => DARK.glyph_accent_violet,
+                Role::GlyphAccentCyan => DARK.glyph_accent_cyan,
+                Role::GlyphAccentGreen => DARK.glyph_accent_green,
+                Role::GlyphAccentAmber => DARK.glyph_accent_amber,
+                Role::GlyphAccentCoral => DARK.glyph_accent_coral,
             };
             assert_eq!(
                 t.color(role),
@@ -1107,7 +1161,28 @@ mod tests {
             t.tinted(Role::BadgeAccentFill, Some([201, 186, 166])),
             colour
         );
-        assert_eq!(Role::ALL[55..], [Role::BadgeAccentFill]);
+        assert_eq!(Role::ALL[55], Role::BadgeAccentFill);
+    }
+
+    #[test]
+    fn glyph_accent_roles_resolve_to_the_scheme() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let accents = [
+            (Role::GlyphAccentBlue, DARK.glyph_accent_blue),
+            (Role::GlyphAccentViolet, DARK.glyph_accent_violet),
+            (Role::GlyphAccentCyan, DARK.glyph_accent_cyan),
+            (Role::GlyphAccentGreen, DARK.glyph_accent_green),
+            (Role::GlyphAccentAmber, DARK.glyph_accent_amber),
+            (Role::GlyphAccentCoral, DARK.glyph_accent_coral),
+        ];
+        for (role, token) in accents {
+            let colour = Color(token.r, token.g, token.b, token.a);
+            assert_eq!(t.color(role), colour, "{role:?}");
+            // None of them takes the wallpaper tone.
+            assert_eq!(t.tinted(role, Some([201, 186, 166])), colour, "{role:?}");
+        }
+        assert_eq!(Role::ALL[56..], accents.map(|(role, _)| role));
     }
 
     #[test]
@@ -1117,7 +1192,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 56);
+        assert_eq!(Role::ALL.len(), 62);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

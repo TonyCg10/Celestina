@@ -11,7 +11,7 @@ mod icon;
 pub mod marquee;
 mod painter;
 mod shadow;
-mod shape;
+pub mod shape;
 pub mod soft_edge;
 mod text;
 mod theme;

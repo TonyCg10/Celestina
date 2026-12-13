@@ -112,6 +112,9 @@ pub enum DrawShape {
     /// `path` stroked `width` wide, centred on it, with round caps and round
     /// joins (`Painter::stroke_path`).
     Line { path: ShapePath, width: f32 },
+    /// `path` filled with the part's ink, non-zero; a sub-path left open is
+    /// closed by a straight line (`Painter::fill_path`): a graph's area.
+    Area { path: ShapePath },
     /// The whole node filled, its corners rounded by `radius`: the plate of
     /// a control as wide as its content.
     Plate { radius: f32 },

@@ -6,6 +6,7 @@
 //! ```text
 //! gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]
 //!         [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]
+//!         [--graph-glide on|off]
 //! ```
 //!
 //! `--exit-after SECONDS` closes the window after that long (the smoke phase
@@ -19,7 +20,10 @@
 //! capture needs no keyboard; `--open-notice info|error` shows a notice of
 //! that kind as the window opens (it stays four seconds); `--metrics` counts frame times and late
 //! frames as the shell's `--metrics` does and prints the summary to
-//! standard output as the window closes.
+//! standard output as the window closes. `--graph-glide on|off` feeds the graph
+//! section one sample a second, its curve gliding by one step after each
+//! sample (`on`) or jumping (`off`), and shows that section alone: the
+//! measure of the glide's cost.
 //!
 //! In each section the first control of a row is live: it takes the pointer
 //! and the keyboard. The ones after it are posed in the state their caption
@@ -40,7 +44,7 @@
 //! error, over the window's lower edge.
 #![forbid(unsafe_code)]
 
-use std::{cell::OnceCell, process::ExitCode, rc::Rc, time::Duration};
+use std::{cell::OnceCell, collections::VecDeque, process::ExitCode, rc::Rc, time::Duration};
 
 use celestina_app::{
     controls::{
@@ -50,13 +54,13 @@ use celestina_app::{
         ThumbState, ToggleGlyph,
     },
     list::{list, ListOutcome, ListState, Rows},
-    run, scroll_area, App, AppCx, FieldId, ImageCx, Key, MenuItem, MenuItemKind, Notice,
+    run, scroll_area, App, AppCx, FieldId, Glide, ImageCx, Key, MenuItem, MenuItemKind, Notice,
     NoticeKind, Pose, ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx,
     WindowOptions,
 };
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_paint::{shape::monotone, Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
-use celestina_ui::{view, KeyMods, ListKey};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, KeyMods, ListKey};
 use taffy::{AlignItems, JustifyContent};
 
 /// The application id the compositor matches window rules and the smoke
@@ -70,7 +74,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 16] = [
+const SECTIONS: [(&str, &str); 17] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -87,7 +91,22 @@ const SECTIONS: [(&str, &str); 16] = [
     ("list", "Virtual list"),
     ("dialog", "Dialog"),
     ("notice", "Notice"),
+    ("graph", "Graph"),
 ];
+
+/// The size of the graph's box, and how many samples it shows (one a second:
+/// the last minute). No token names them.
+const GRAPH_SIZE: (f32, f32) = (480.0, 120.0);
+const GRAPH_SAMPLES: usize = 60;
+
+/// The graph's fill under its curve: the share of the curve's alpha.
+const GRAPH_FILL_ALPHA: f32 = 0.14;
+
+/// The width of the graph's curve.
+const GRAPH_STROKE: f32 = 2.0;
+
+/// The seed of the graph's samples, so two runs draw the same curve.
+const GRAPH_SEED: u32 = 0x2545_f491;
 
 /// The segment chosen as the gallery opens.
 const SIZE_AT_START: usize = 1;
@@ -195,6 +214,49 @@ enum Ask {
     OpenMenu,
     /// Show a notice of this kind (`--open-notice`).
     Notice(NoticeKind),
+    /// The graph takes its next sample (`--graph-glide`).
+    Sample,
+}
+
+/// The samples of the graph section: a seeded random walk in 0..1, the
+/// newest last, and how many have come.
+struct Graph {
+    samples: VecDeque<f32>,
+    seed: u32,
+    /// The samples taken so far: what the glide travels to.
+    count: u64,
+}
+
+impl Graph {
+    /// A graph already full, so the first frame shows a curve.
+    fn new() -> Graph {
+        let mut graph = Graph {
+            samples: VecDeque::new(),
+            seed: GRAPH_SEED,
+            count: 0,
+        };
+        for _ in 0..=GRAPH_SAMPLES {
+            graph.next();
+        }
+        graph
+    }
+
+    /// Takes the next sample: the walk steps by up to 0.2 either way.
+    fn next(&mut self) {
+        // xorshift32: a fixed sequence, no clock.
+        let mut x = self.seed;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.seed = x;
+        let step = (x as f32 / u32::MAX as f32 - 0.5) * 0.4;
+        let last = self.samples.back().copied().unwrap_or(0.4);
+        if self.samples.len() > GRAPH_SAMPLES {
+            self.samples.pop_front();
+        }
+        self.samples.push_back((last + step).clamp(0.02, 0.98));
+        self.count += 1;
+    }
 }
 
 /// The notice of `kind`: its icon and its text.
@@ -243,6 +305,11 @@ struct Gallery {
     picture: Option<Option<ImageHandle>>,
     /// `--open-menu` waits for the first layout to show the select.
     open_menu: bool,
+    graph: Graph,
+    /// The graph glides by a step after each sample (`--graph-glide on`).
+    graph_glide: bool,
+    /// Only the graph section is shown (`--graph-glide` given).
+    graph_only: bool,
     /// Where the gallery asks itself for what only a handler can do, once
     /// `run` has started the loop.
     wake: Rc<OnceCell<Sender<Ask>>>,
@@ -329,6 +396,64 @@ fn states(name: &str, first: u64, cx: &ViewCx<'_>, build: impl Fn(Key, bool) -> 
 }
 
 impl Gallery {
+    /// The graph: the last minute's samples as a monotone curve with its
+    /// area under it, 100 % at the top. With the glide on, the curve is one
+    /// step to the right of its place when a sample comes and travels to it
+    /// in `--m-normal` on the standard curve; reduced motion makes it a jump.
+    fn graph_view(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let (w, h) = GRAPH_SIZE;
+        let step = w / (GRAPH_SAMPLES - 1) as f32;
+        let lag = if self.graph_glide {
+            let normal = Duration::from_millis(u64::from(cx.theme.motion.normal));
+            let travelled = cx.glide(
+                control_key(name, 0),
+                0,
+                self.graph.count as f32,
+                Glide::standard(normal),
+            );
+            (self.graph.count as f32 - travelled).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // One sample more than shown: the oldest leaves by the left edge and
+        // the newest enters by the right as the curve glides; the box's clip
+        // hides both the rest of the time.
+        let points: Vec<(f32, f32)> = self
+            .graph
+            .samples
+            .iter()
+            .enumerate()
+            .map(|(i, v)| ((i as f32 - 1.0 + lag) * step, h * (1.0 - v)))
+            .collect();
+        let curve = monotone(&points);
+        let mut area = curve.clone();
+        if let (Some(first), Some(last)) = (points.first(), points.last()) {
+            area.line_to(last.0, h);
+            area.line_to(first.0, h);
+            area.close();
+        }
+        let ink = Ink::of(Role::GlyphAccentBlue);
+        let parts = vec![
+            DrawPart {
+                shape: DrawShape::Area { path: area },
+                ink: ink.alpha(GRAPH_FILL_ALPHA),
+            },
+            DrawPart {
+                shape: DrawShape::Line {
+                    path: curve,
+                    width: GRAPH_STROKE,
+                },
+                ink,
+            },
+        ];
+        // The clip is the box's: a drawing is not cut at its edge.
+        view::col(board_key(name, 0))
+            .size(w, h)
+            .radius(cx.theme.radius_md)
+            .clip()
+            .child(view::draw(control_key(name, 0), parts).size(w, h))
+    }
+
     fn section(&self, name: &str, cx: &ViewCx<'_>) -> Vec<View> {
         match name {
             "button" => [
@@ -562,6 +687,7 @@ impl Gallery {
                 )]
             }
             "spinner" => vec![spinner(control_key(name, 0), cx)],
+            "graph" => vec![self.graph_view(name, cx)],
             "thumbnail" => vec![self.thumbnails(name, cx)],
             "list" => vec![self.virtual_list(name, cx)],
             "dialog" => vec![button(
@@ -757,7 +883,14 @@ impl App for Gallery {
             tabular: false,
             role: Role::TextHi,
         };
-        let sections = SECTIONS.iter().enumerate().map(|(index, (name, text))| {
+        // With the graph fed (`--graph-glide`) the window shows the graph alone:
+        // the spinner section asks for a frame every vsync, which would bury
+        // the graph's own cost.
+        let shown = SECTIONS
+            .iter()
+            .enumerate()
+            .filter(|(_, (name, _))| !self.graph_only || *name == "graph");
+        let sections = shown.map(|(index, (name, text))| {
             view::col(section_key(index))
                 .gap(spacing::MD)
                 .child(view::text(
@@ -847,6 +980,7 @@ impl App for Gallery {
             Ask::Focus(key) => cx.focus(key),
             Ask::OpenMenu => cx.open_menu(control_key("select", 0), self.menu()),
             Ask::Notice(kind) => cx.show_notice(notice_of(kind)),
+            Ask::Sample => self.graph.next(),
             Ask::Flip => {
                 self.wifi = !self.wifi;
                 self.bluetooth = !self.bluetooth;
@@ -973,12 +1107,14 @@ struct Args {
     open_dialog: bool,
     open_notice: Option<NoticeKind>,
     metrics: bool,
+    /// `--graph-glide`: feed the graph, gliding or not.
+    graph_glide: Option<bool>,
 }
 
 fn usage() -> String {
     let names: Vec<&str> = SECTIONS.iter().map(|(name, _)| *name).collect();
     format!(
-        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n  NAME is one of: {}",
+        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n               [--graph-glide on|off]\n  NAME is one of: {}",
         names.join(", ")
     )
 }
@@ -993,6 +1129,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         open_dialog: false,
         open_notice: None,
         metrics: false,
+        graph_glide: None,
     };
     let section = |flag: &str, name: Option<String>| {
         let name = name.ok_or(format!("{flag} wants a section name"))?;
@@ -1035,8 +1172,25 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 });
             }
             "--metrics" => parsed.metrics = true,
+            "--graph-glide" => {
+                parsed.graph_glide = Some(match args.next().as_deref() {
+                    Some("on") => true,
+                    Some("off") => false,
+                    Some(other) => return Err(format!("--graph-glide '{other}' is not on or off")),
+                    None => return Err("--graph-glide wants on or off".to_owned()),
+                });
+            }
             other => return Err(format!("unknown argument '{other}'")),
         }
+    }
+    // The graph alone is shown: what waits for another section never comes.
+    if parsed.graph_glide.is_some()
+        && (parsed.page.is_some()
+            || parsed.focus.is_some()
+            || parsed.open_menu
+            || parsed.open_dialog)
+    {
+        return Err("--graph-glide shows the graph alone: no --page, --focus, --open-menu or --open-dialog with it".to_owned());
     }
     Ok(parsed)
 }
@@ -1093,6 +1247,9 @@ fn main() -> ExitCode {
         chosen: false,
         picture: None,
         open_menu: args.open_menu,
+        graph: Graph::new(),
+        graph_glide: args.graph_glide == Some(true),
+        graph_only: args.graph_glide.is_some(),
         wake: Rc::clone(&wake),
     };
     let focus = args.focus.map(|index| {
@@ -1107,6 +1264,7 @@ fn main() -> ExitCode {
     });
     let flip = args.flip;
     let open_notice = args.open_notice;
+    let feed_graph = args.graph_glide.is_some();
     let outcome = run(gallery, options, move |sender| {
         // Set once, here: it cannot be set already.
         let _ = wake.set(sender.clone());
@@ -1117,6 +1275,16 @@ fn main() -> ExitCode {
         if let Some(kind) = open_notice {
             // A loop that is gone has nobody to show it to.
             let _ = sender.send(Ask::Notice(kind));
+        }
+        if feed_graph {
+            let sender = sender.clone();
+            // One sample a second; the thread ends with the loop.
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if sender.send(Ask::Sample).is_err() {
+                    break;
+                }
+            });
         }
         if let Some(pace) = flip {
             // The thread ends with the loop: its next send fails.

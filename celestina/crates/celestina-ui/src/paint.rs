@@ -510,6 +510,9 @@ fn paint_parts(painter: &mut Painter, rect: Rect, parts: &[DrawPart]) {
             DrawShape::Line { path, width } => {
                 painter.stroke_path(&shifted(path, origin), *width, color);
             }
+            DrawShape::Area { path } => {
+                painter.fill_path(&closed(&shifted(path, origin)), color);
+            }
             DrawShape::Plate { radius } => painter.fill_rounded(rect, *radius, color),
             DrawShape::Rim { radius, width } => {
                 let (edge, radius) = stroke_edge(rect, *radius, *width);
@@ -543,6 +546,34 @@ fn ink_color(resolve: impl Fn(Role) -> Color, ink: Ink) -> Color {
         channel(from.2, to.2),
         alpha * own,
     )
+}
+
+/// `path` with every open sub-path closed, so what is filled is what was
+/// drawn.
+fn closed(path: &ShapePath) -> ShapePath {
+    let mut out = ShapePath::new();
+    let mut open = false;
+    for seg in path.segs() {
+        match *seg {
+            Seg::Move(x, y) => {
+                if open {
+                    out.close();
+                }
+                out.move_to(x, y);
+                open = true;
+            }
+            Seg::Line(x, y) => out.line_to(x, y),
+            Seg::Cubic { c1, c2, to } => out.cubic_to(c1, c2, to),
+            Seg::Close => {
+                out.close();
+                open = false;
+            }
+        }
+    }
+    if open {
+        out.close();
+    }
+    out
 }
 
 /// `path` moved by (`dx`, `dy`).
@@ -727,6 +758,26 @@ mod tests {
             ]
         );
         assert_eq!(shifted(&path, (0.0, 0.0)), path);
+    }
+
+    #[test]
+    fn an_area_part_fills_its_closed_path() {
+        let mut path = ShapePath::new();
+        path.move_to(0.0, 10.0);
+        path.cubic_to((1.0, 2.0), (2.0, 2.0), (3.0, 10.0));
+        path.line_to(3.0, 12.0);
+        path.close();
+        path.move_to(5.0, 5.0);
+        path.line_to(6.0, 6.0);
+        let filled = closed(&shifted(&path, (10.0, 100.0)));
+        let segs = filled.segs();
+        // The closed sub-path stays as it was, shifted; the open one is closed.
+        assert_eq!(segs[0], Seg::Move(10.0, 110.0));
+        assert_eq!(segs[3], Seg::Close);
+        assert_eq!(segs.len(), 7);
+        assert_eq!(segs[6], Seg::Close);
+        assert_eq!(closed(&filled), filled);
+        assert!(closed(&ShapePath::new()).is_empty());
     }
 
     #[test]
