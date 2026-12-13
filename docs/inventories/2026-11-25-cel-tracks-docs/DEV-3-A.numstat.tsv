@@ -1,0 +1,37 @@
+# DEV-3-A exact change inventory
+
+Base revision	88355aea8742a886db57e1ec14ad599a11c41ff7
+Pathspec	.code-map.toml
+Pathspec	AGENTS.md
+Pathspec	CONTRIBUTING.md
+Pathspec	docs/evidence/2026-11-25-code-map.md
+Pathspec	docs/governance/change-policy.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/DEV-3-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-11-25-code-map-plan.md
+Pathspec	docs/superpowers/specs/2026-11-25-code-map-design.md
+Pathspec	scripts/check-code-headers.py
+Pathspec	scripts/code_map.py
+Pathspec	scripts/git_hooks.py
+Pathspec	scripts/install-code-map.sh
+Pathspec	scripts/test-code-map.py
+Pathspec	scripts/test-code-map.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	cd2f40574affd0b04bc1c216add71910a7934018854763ef7081e007492dc778	.code-map.toml
+1	1	28192c1fcb5cb58aea1954cdbf0aa2adad221ba11c5b77bc82a382d1b8071c6f	AGENTS.md
+3	1	2ab59364aaf0862556f8bae4e8fba2bb04a81827a3d109f561d83b7f670529cd	CONTRIBUTING.md
+60	0	8b5addfa39a5bb3cf7f361f8e24a4a3882487dbbbd04aa7d2d996e0421241a08	docs/evidence/2026-11-25-code-map.md
+2	1	7d790f28315f354c29c5e448d324d4766bca130762a07fea55fa65fcbe572296	docs/governance/change-policy.md
+37	0	self	docs/inventories/2026-11-25-cel-tracks-docs/DEV-3-A.numstat.tsv
+1	0	d85ac8d1058301c5fa205a9e8289470aa4bafad8ab9f6d76f908e546d45d00f5	docs/plans/active/2026-11-25-cel-tracks-docs.md
+173	0	facd77aa952c5dc897b1665e570608e7854ff1e8414e55ab976b7daf3b51966d	docs/superpowers/plans/2026-11-25-code-map-plan.md
+97	0	8f9f4dfcd96ec14f1a49f2ba8538026dcaec4381d46c152369724fbd3b8b4f07	docs/superpowers/specs/2026-11-25-code-map-design.md
+102	0	0cc29f326a9efcc5db1b1aee30ea48e1788ea81aa72bbeb7bda46a383c7936ad	scripts/check-code-headers.py
+451	0	642444766473bb168f9ff42a936145eafb02820b8ab5043893a0791973c1f5b1	scripts/code_map.py
+2	0	e5386d72d144b748fc0e3e5d799f55598c3d337ebaa74f517a4a8873e4045d4a	scripts/git_hooks.py
+35	0	78baddcf69fb27df32c979520453db5473e50335b10b1952616ee31e663111c1	scripts/install-code-map.sh
+378	0	b08a3c59106c7be094f13906b1b0514a7d581f7ef9bb167e54bb97b1bc1a089d	scripts/test-code-map.py
+6	0	e1274e254afdad86cf0c5b01133463c30c9431d0342b088899de65d7fcd271d8	scripts/test-code-map.sh

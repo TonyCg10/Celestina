@@ -111,7 +111,9 @@ exact workspace manifests. A component prefix includes only component roots and
 those manifests, never plans or evidence.
 
 Before commit, `scripts/check-staged-units.py` compares staged paths, numstat,
-and SHA-256 with the inventory union. After commit, the inventory's base must be
+and SHA-256 with the inventory union, and `scripts/check-code-headers.py`
+refuses an added source file without a header comment: the code map
+(`scripts/code_map.py`) describes every file by that header. After commit, the inventory's base must be
 the direct parent of the single commit containing code, plan, evidence, and
 inventory.
 

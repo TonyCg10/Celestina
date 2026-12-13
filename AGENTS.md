@@ -64,7 +64,7 @@ Before acting:
    you may edit.
 4. Inspect `git status`, the real checkout, consumers, manifests, and guards.
    Documentation may be stale.
-5. Search first with `rg` or `rg --files`.
+5. Map with `scripts/code_map.py PATH`, then `rg`.
 6. Declare or update the ledger unit before editing planned milestone work, in
    a session worktree opened with `scripts/worktree.sh`.
 

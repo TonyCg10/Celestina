@@ -1,0 +1,3 @@
+# The code map's options (scripts/code_map.py). Fixtures keep the exact bytes
+# their checks need, and generated or vendored files are not ours to describe.
+skip = ["**/fixtures/**", "**/gradlew", "**/generated.rs"]

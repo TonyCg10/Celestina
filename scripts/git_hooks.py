@@ -197,6 +197,8 @@ def contracts_over_index(root: Path, rules: Path) -> None:
 def pre_commit(root: Path, rules: Path) -> None:
     contracts_over_index(root, rules)
     run_guard([sys.executable, str(guard(root, rules, "check-staged-units.py")), "--root", str(root)], root)
+    # A source file added without a header would be a hole in the code map.
+    run_guard([sys.executable, str(guard(root, rules, "check-code-headers.py")), "--root", str(root)], root)
 
 
 def pre_merge_commit(root: Path, rules: Path) -> None:

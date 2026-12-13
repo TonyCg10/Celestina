@@ -204,7 +204,8 @@ lowers its baseline row in the same commit instead of publishing a revision
 whose relevant guard is red.
 
 `.githooks/pre-commit`, `.githooks/pre-merge-commit`, `.githooks/commit-msg`,
-`scripts/check-staged-units.py`, and `scripts/commit_scope.py` enforce these
+`scripts/check-staged-units.py`, `scripts/check-code-headers.py` and
+`scripts/commit_scope.py` enforce these
 rules locally and in CI where applicable; `.githooks/committed-rules.sh` and
 `scripts/git_hooks.py` run them with the rules committed in HEAD. New normal, revert and fixup subjects
 must begin their inner action with a recognized English imperative and pass a
