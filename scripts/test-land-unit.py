@@ -5574,6 +5574,53 @@ class LandUnitFixture(unittest.TestCase):
         said.assert_not_called()
         said.printed.assert_called_once_with("land-unit: closed the session worktree of FX-A")
 
+    def write_session_runs(self, text: str, unit: str = "FX-A") -> Path:
+        """The session-checks record of the worktree `unit/app/<unit>` would have."""
+        worktree = self.repo.parent / f"{self.repo.name}.worktrees" / f"app-{unit}"
+        record = worktree / "target" / "session-checks-runs.jsonl"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(text, encoding="utf-8")
+        return worktree
+
+    def test_session_check_runs_counts_the_valid_lines(self) -> None:
+        line = '{"project": "app", "tip": "", "exit": 0, "seconds": 1.0, "stamped": true}\n'
+        cases = {
+            "three": (line * 3, 3),
+            "a killed run left half a line": (line * 2 + '{"proj', 2),
+            "a blank line and a non-object": (line + "\n[1]\n" + line, 2),
+        }
+        for name, (text, expected) in cases.items():
+            with self.subTest(name):
+                worktree = self.write_session_runs(text)
+                self.assertEqual(LAND_UNIT.session_check_runs(worktree), expected)
+        self.assertIsNone(LAND_UNIT.session_check_runs(self.repo.parent / "absent"))
+        unreadable = self.write_session_runs("", "FX-B")
+        (unreadable / "target" / "session-checks-runs.jsonl").write_bytes(b"\xff\xfe")
+        self.assertIsNone(LAND_UNIT.session_check_runs(unreadable))
+
+    def test_a_close_prints_how_many_times_the_session_ran_its_checks(self) -> None:
+        stub = self.bin / "worktree-stub.sh"
+        self.write(self.top, "bin/worktree-stub.sh", "#!/bin/sh\nexit 0\n", 0o755)
+        self.git(self.repo, "branch", "unit/app/FX-A")
+        line = '{"project": "app", "tip": "", "exit": 0, "seconds": 1.0, "stamped": true}\n'
+        counted = "land-unit: session checks ran {} time(s) in this unit's worktree"
+        for runs, expected in (
+            (3, counted.format(3)),
+            (5, counted.format(5) + " (more than 3: the evidence should say why)"),
+        ):
+            with self.subTest(runs=runs):
+                self.write_session_runs(line * runs)
+                said = self.close_session_with("unit/app/FX-A", LAND_UNIT_WORKTREE=str(stub))
+                said.printed.assert_any_call(expected)
+                said.printed.assert_any_call("land-unit: closed the session worktree of FX-A")
+
+    def test_a_close_prints_no_count_without_a_record(self) -> None:
+        stub = self.bin / "worktree-stub.sh"
+        self.write(self.top, "bin/worktree-stub.sh", "#!/bin/sh\nexit 0\n", 0o755)
+        self.git(self.repo, "branch", "unit/app/FX-A")
+        said = self.close_session_with("unit/app/FX-A", LAND_UNIT_WORKTREE=str(stub))
+        said.printed.assert_called_once_with("land-unit: closed the session worktree of FX-A")
+
     def test_a_close_needs_the_recorded_branch_commit(self) -> None:
         marker = self.top / "closed"
         stub = self.bin / "worktree-stub.sh"

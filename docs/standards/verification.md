@@ -171,7 +171,18 @@ verification in `CELESTINA_SMOKE_ONLY`, with `none` for no phase.
 
 A session runs the shell's fast checks with
 `python3 scripts/session-checks.py celestina` (`celestina/AGENTS.md`, "Local
-verification"). It builds in `target/session-checks` under the worktree's
+verification") and Cuprita's with `python3 scripts/session-checks.py cuprita`
+(fmt, clippy and the tests of the package, from `cuprita/`). Each run, passed
+or failed, adds a line to `target/session-checks-runs.jsonl` of the worktree
+(project, tip, exit code, seconds, whether it stamped) and ends with
+`session-checks: run N in this worktree`; the record lives under `target/`, so
+it is no input of the stamp. A unit's evidence states the last N it saw before
+landing, because the landing writes the evidence before it closes the worktree.
+The landing counts the same valid lines when it closes the worktree and prints
+the count (see the [landing contract](../contracts/landing.md)); the count
+sums every project the unit checked, and a count above 3 is reported, not
+refused. Cuprita's stamp is written the same way and is not yet read by
+`cuprita/scripts/verify-production.sh`. `session-checks.py` builds in `target/session-checks` under the worktree's
 root, never in the shared session target: Cargo judges a crate fresh by file
 times, not content, so a worktree whose files are older than another
 worktree's build would check that worktree's crates. The first run in a

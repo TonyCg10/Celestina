@@ -1,0 +1,35 @@
+# BLD-1-B exact change inventory
+
+Base revision	5299dd8111833780501bad248f189afa29cce3cd
+Pathspec	AGENTS.md
+Pathspec	celestina/AGENTS.md
+Pathspec	cuprita/AGENTS.md
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-12-bld-1-b-compile-rules.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-B.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	docs/templates/evidence-light.md
+Pathspec	docs/templates/evidence.md
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-land-unit.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+30	21	f9865a7eb8c0b8ce7c518cd63579f66854dc8178ce3bfae5830a6247302f83cd	AGENTS.md
+2	0	72a355c7f57f102f187f52c34f5f4fb5df7d66d197e7cfe3598a91e38d8eec21	celestina/AGENTS.md
+5	0	2b8b085c264fa66734400b36be56a8294353aeaf8c120906c95e7dccc8b87fc0	cuprita/AGENTS.md
+9	3	d3fc648c4915086945769012d8afd00d032601841307b738336ec4c2dbae49ec	docs/contracts/landing.md
+57	0	d6cf6f593135476cad4179909ee1905c049bfdf73beb4ea61bcdc142b9982b5f	docs/evidence/2026-12-12-bld-1-b-compile-rules.md
+35	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-B.numstat.tsv
+1	1	61e00883abb3393ce2a498e60f8154dfff1cd0e7864c0481c27a13c1deda193d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+12	1	965ffec69d631f2b3a0d084b73238633cecd20f90fc51e0b90c4cfb5e05db854	docs/standards/verification.md
+1	0	580e554aa4852d3ae627db6bb317caec18530be8c0c5e78a3ac2e366145613c9	docs/templates/evidence-light.md
+1	0	4468907375388edb79566210afc78023944fca7af8a9ba01b7f82344c1553288	docs/templates/evidence.md
+32	0	9695e556e95945827abd3c5e04a5f977e50dee4946f94d7c14a1527752eb4762	scripts/land-unit.py
+75	19	838777c1617018ff12abcdd18e1eb0b254b2bd31f6358e01771273e6ee386a5a	scripts/session-checks.py
+47	0	90b9f5f40cc844b68111a858f6be7a55070b71a5cc2a56a39094ae24c324dc63	scripts/test-land-unit.py
+71	1	b9756cb3db8c5c899895ab62ad35f74a90f652c1498bd90a1bdca7700e880631	scripts/test-session-checks.py

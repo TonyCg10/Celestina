@@ -1731,6 +1731,30 @@ def prune(ctx: LandContext) -> None:
     close_session(ctx)
 
 
+SESSION_CHECKS_RUNS = "target/session-checks-runs.jsonl"
+SESSION_CHECKS_REPORT_ABOVE = 3
+
+
+def session_check_runs(worktree: Path) -> int | None:
+    """How many runs `session-checks.py` recorded in a session worktree.
+
+    A line counts when it parses as a JSON object; a half-written last line (a
+    killed run) is skipped. None when the record is missing or unreadable,
+    which is the normal case of a unit that never ran the checks.
+    """
+    try:
+        text = (worktree / SESSION_CHECKS_RUNS).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    count = 0
+    for line in text.splitlines():
+        try:
+            count += isinstance(json.loads(line), dict)
+        except json.JSONDecodeError:
+            continue
+    return count
+
+
 def close_session(ctx: LandContext) -> None:
     """Close the session worktree and branch of the unit that just landed.
 
@@ -1764,6 +1788,14 @@ def close_session(ctx: LandContext) -> None:
             f"({recorded[:12]} -> {current[:12]})"
         )
         return
+    runs = session_check_runs(ctx.root.parent / f"{ctx.root.name}.worktrees" / f"{project}-{unit}")
+    if runs is not None:
+        more = (
+            " (more than 3: the evidence should say why)"
+            if runs > SESSION_CHECKS_REPORT_ABOVE
+            else ""
+        )
+        print(f"land-unit: session checks ran {runs} time(s) in this unit's worktree{more}")
     script = program("LAND_UNIT_WORKTREE", str(Path(__file__).resolve().parent / "worktree.sh"))
     try:
         # close bounds its fetch by CELESTINA_NETWORK_TIMEOUT (300 s by

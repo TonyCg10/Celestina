@@ -37,6 +37,11 @@ Cuprita constraints; it cannot relax the root or grant authority.
 
 ## Local verification
 
+`python3 scripts/session-checks.py cuprita`, from a session worktree's root,
+runs `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D
+warnings` and `cargo test --locked` from `cuprita/`; run it once, when the
+code is finished (root `AGENTS.md`, "Compile rules").
+
 - `cuprita/scripts/build-production.sh`
 - `cuprita/scripts/verify-production.sh`
 - `cuprita/scripts/status-production.sh`

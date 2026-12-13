@@ -4,6 +4,7 @@
 - **Scope:** paths, unit or revision
 - **Environment:** relevant toolchain/session facts
 - **Artifact:** exact binary/manifest or `not applicable`
+- **Session checks runs:** N (the last `run N` line of `session-checks.py` before landing), or `not applicable`
 
 ## Procedure
 

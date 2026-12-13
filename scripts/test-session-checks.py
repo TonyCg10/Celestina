@@ -245,7 +245,77 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: celestina", result.stderr)
+        self.assertIn("session-checks: demo has no fast checks; known: celestina, cuprita", result.stderr)
+
+    def runs(self) -> list[dict]:
+        path = self.root / "target" / "session-checks-runs.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def test_session_checks_records_a_passing_run(self) -> None:
+        result = self.run_checks([self.record("fmt")], expect=0)
+
+        (line,) = self.runs()
+        self.assertEqual((line["project"], line["exit"], line["stamped"]), ("demo", 0, True))
+        self.assertIsInstance(line["seconds"], float)
+        self.assertIn("tip", line)
+        self.assertEqual(
+            result.stdout.splitlines()[-1], "session-checks: run 1 in this worktree"
+        )
+
+    def test_session_checks_records_a_failing_run(self) -> None:
+        self.run_checks([["sh", "-c", "exit 7"]], expect=7)
+        result = self.run_checks([["sh", "-c", "exit 7"]], expect=7)
+
+        first, second = self.runs()
+        self.assertEqual((first["exit"], first["stamped"]), (7, False))
+        self.assertEqual((second["exit"], second["stamped"]), (7, False))
+        self.assertEqual(
+            result.stdout.splitlines()[-1], "session-checks: run 2 in this worktree"
+        )
+
+    def test_session_checks_records_a_run_whose_inputs_moved(self) -> None:
+        self.run_checks(
+            [["sh", "-c", "printf '%s\\n' '// moved' >> src/main.rs"]], expect=1
+        )
+
+        (line,) = self.runs()
+        self.assertEqual((line["exit"], line["stamped"]), (1, False))
+
+    def test_session_checks_still_stamps_with_a_record_present(self) -> None:
+        # The record lives under target/, which is no input of the stamp.
+        self.run_checks([self.record("fmt")], expect=0)
+        first = self.stamp_names()
+        self.run_checks([self.record("fmt")], expect=0)
+
+        self.assertEqual(len(self.runs()), 2)
+        self.assertEqual(self.stamp_names(), first)
+        self.assertEqual(first, [self.digest()])
+
+    def test_session_checks_warns_and_keeps_its_exit_when_the_record_cannot_be_written(self) -> None:
+        (self.root / "target").mkdir()
+        (self.root / "target" / "session-checks-runs.jsonl").mkdir()
+
+        result = self.run_checks([["true"]], expect=0)
+
+        self.assertIn("session-checks: cannot record this run", result.stderr)
+
+    def test_session_checks_knows_cuprita(self) -> None:
+        tool = load_tool()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(tool.COMMANDS_ENV, None)
+            commands = tool.fast_checks("cuprita")
+
+        self.assertEqual(
+            commands,
+            [
+                ["cargo", "fmt", "--all", "--", "--check"],
+                ["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"],
+                ["cargo", "test", "--locked"],
+            ],
+        )
+        self.assertEqual(tool.RUNS_FILE, "target/session-checks-runs.jsonl")
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

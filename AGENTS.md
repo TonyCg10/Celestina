@@ -64,8 +64,7 @@ Before acting:
    you may edit.
 4. Inspect `git status`, the real checkout, consumers, manifests, and guards.
    Documentation may be stale.
-5. Search first with `rg` or `rg --files`; reuse existing contracts instead of
-   creating a parallel recipe.
+5. Search first with `rg` or `rg --files`.
 6. Declare or update the ledger unit before editing planned milestone work, in
    a session worktree opened with `scripts/worktree.sh`.
 
@@ -139,9 +138,8 @@ implementing it. Proximity to the open file does not determine ownership.
   reason to change, its own state/lifecycle, distinct dependencies, or an
   independently testable boundary. Keep its API minimal, typed, domain-oriented,
   free of internal caller IDs, and acyclic.
-- Do not fragment for appearance. Every extraction must improve ownership,
-  dependency direction, or testability. A short file does not rescue a confused
-  API, and a long file does not by itself prove a monolith.
+- Do not fragment for appearance: an extraction must improve ownership,
+  dependency direction, or testability.
 - Pure domain may be extracted with one consumer when it already has a stable,
   tested boundary. An unspecified visual control stays local until two
   consumers prove the same semantics.
@@ -150,10 +148,9 @@ implementing it. Proximity to the open file does not determine ownership.
 - A host coordinates; a coherent region owns a component, state, and lifecycle.
   A QObject or bridge does not accumulate independent domains. Run
   characterization tests before and boundary tests after a refactor.
-- Line count is only a review signal. There is no boundary where 799 lines are
-  correct and 801 are wrong. The baseline only prevents known legacy
-  coordinators from growing until their debt is resolved; never raise it to
-  silence CI or replace architectural judgment.
+- Line count is only a review signal. The baseline only stops known legacy
+  coordinators from growing; never raise it to silence CI or replace
+  architectural judgment.
 
 ## Implementation invariants
 
@@ -219,15 +216,12 @@ evidence says so.
 
 ## Documents and two delivery lanes
 
-- `README.md`: current product, use, and structure.
-- `STATUS.md`: volatile truth, focus, and blockers.
-- `ROADMAP.md`: implementation and agent-executable evidence only.
-- `VALIDATION.md`: author-only real-session, hardware, or perceptual tests.
-- `docs/plans/active/`: execution order and durable change ledger.
-- `docs/inventories/`: exact immutable inventories for closed units.
-- `docs/version-history.tsv`: append-only product version history.
-- `docs/decisions/`, `discussions/`, `evidence/`, and `history/`: decisions,
-  debate, proof, and history respectively.
+Each kind of truth has one home
+([docs/governance/documentation.md](docs/governance/documentation.md)):
+`README.md` product, `STATUS.md` volatile truth, `ROADMAP.md` implementation
+exits, `VALIDATION.md` author-only checks, `docs/plans/active/` the change
+ledger, `docs/inventories/`, `docs/version-history.tsv`, and `docs/decisions/`,
+`discussions/`, `evidence/`, `history/`.
 
 An implementation checkpoint closes when code, documentation, and automated
 evidence are complete. Pending manual validation does not keep it open. A
@@ -238,6 +232,22 @@ milestone's history. See
 Ledger rows, inventories, commit prefixes, hooks and ratchets:
 `docs/governance/documentation.md`, `docs/governance/change-policy.md` and
 `docs/contracts/landing.md`, before closing a unit or changing a guard.
+
+## Compile rules
+
+A session compiles little while it works and verifies once.
+
+1. While working: `cargo check -p <crate>` after an edit and
+   `cargo test -p <crate> <filter>` for the module touched. Nothing wider.
+2. When the unit's code is finished: `python3 scripts/session-checks.py
+   <project>` once, and again only after a fix from it or from the review.
+3. A subagent runs rule 1 only. Clippy, the full tests, the smoke and
+   `session-checks.py` belong to the session that owns the unit.
+4. No release build in a session unless the unit's proof needs the artifact
+   (a nest, a smoke phase).
+
+`session-checks.py` records each run and ends with `run N`; the evidence states
+the last N, and why when it is above 3.
 
 ## Production artifacts
 
@@ -297,6 +307,5 @@ documentation contracts over an automatic merge. `suite:` never wraps incompatib
 Merges cannot close inventoried delivery units: finish the merge, then deliver
 the unit in an ordinary prefixed commit. Normal, revert and fixup subjects must
 start their inner action with a recognized English imperative and pass a
-conservative non-English prose detector. This is an integrity heuristic, not a
-complete linguistic parser. Historical replay uses an explicit scope-only mode
-and does not retrofit grammar onto old subjects.
+conservative non-English prose detector. The detector is a heuristic;
+historical replay uses a scope-only mode and checks no grammar.

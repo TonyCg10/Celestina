@@ -506,9 +506,15 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
     prints `land-unit: pruned the debug builds from the build trees; freed <N> GiB`.
     A failure only warns, since the unit has landed. Then the tool removes the
     landing worktree, and last closes the landed unit's session worktree: for
-    a branch `unit/<project>/<unit>` it runs `scripts/worktree.sh close
-    <project> <unit>` from the canonical checkout, bounded by twice
-    `LAND_UNIT_NETWORK_TIMEOUT`, and prints `land-unit: closed the session
+    a branch `unit/<project>/<unit>` it first prints
+    `land-unit: session checks ran <N> time(s) in this unit's worktree`, with
+    ` (more than 3: the evidence should say why)` added when N is above 3, where
+    N counts the valid lines of the worktree's
+    `target/session-checks-runs.jsonl` (a half-written last line is skipped; a
+    missing or unreadable record prints nothing, and no count changes the exit
+    code). It then runs `scripts/worktree.sh close <project> <unit>` from the
+    canonical checkout, bounded by twice `LAND_UNIT_NETWORK_TIMEOUT`, and
+    prints `land-unit: closed the session
     worktree of <unit>`. `close` refuses while the session holds uncommitted
     work or a commit made after the landing; a refusal or a close that cannot
     run prints `land-unit: warning: the session worktree stays: <reason>`, the

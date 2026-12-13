@@ -94,6 +94,8 @@ that lets a small landing skip clippy and the tests
 (`docs/standards/verification.md`, "Landing tiers"). It builds in the
 worktree's own `target/session-checks`, not the shared session target, so its
 first run in a worktree builds cold. It refuses outside a session worktree.
+Run it once, when the unit's code is finished; the rules for working before
+that are in the root `AGENTS.md`, "Compile rules".
 
 Keep `--workspace`: a plain `cargo clippy --all-targets` in `celestina/` skips
 the member crates entirely (only the root `celestina` package is checked).
