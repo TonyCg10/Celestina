@@ -1210,3 +1210,57 @@ fn the_smoke_refuses_a_bad_order_or_choice() {
     fs::write(scratch.path("stop"), "").expect("stop file");
     wait_for_exit(&mut holder, 10, "the holder");
 }
+
+/// The text of `scripts/smoke.sh`, for the tests of what it prints after a
+/// phase and before the verdict.
+fn driver_text() -> String {
+    let path = scripts().join("smoke.sh");
+    fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+#[test]
+fn the_smoke_prints_each_phases_time_wait_and_attempts() {
+    let text = driver_text();
+    // One line per phase after it passes, in both the chosen and the given order.
+    assert!(
+        text.contains(
+            r#"echo "smoke: phase $1 passed in $tp_took s (window wait $tp_wait s, attempts $phase_attempts)""#
+        ),
+        "the driver does not print the `passed in` line"
+    );
+    // The attempt count comes from the loop that retries a phase.
+    assert!(
+        text.contains("phase_attempts=$attempt"),
+        "run_phase does not record its attempt"
+    );
+    // Both loops time a phase through the same function, never run_phase alone.
+    let calls = text.matches("timed_phase \"$id\"").count();
+    let bare = text.matches("        run_phase \"$id\"").count();
+    assert_eq!((calls, bare), (2, 0), "a loop runs a phase untimed");
+}
+
+#[test]
+fn the_smoke_prints_a_times_line_before_the_order_and_keeps_the_verdict_last() {
+    let text = driver_text();
+    let times = text
+        .find(r#"echo "smoke: times$times total=$total s""#)
+        .expect("the driver does not print the `times` line");
+    let order = text
+        .find(r#"echo "smoke: the phases ran in the order $ran"#)
+        .expect("the order line moved or went");
+    assert!(
+        times < order,
+        "the `times` line must come before the order line"
+    );
+    // Everything after the order line is the verdict: `smoke: OK` stays last.
+    let tail = &text[order..];
+    assert_eq!(tail.matches("echo \"smoke: ").count(), 4, "{tail}");
+    assert!(tail.trim_end().ends_with("fi"), "{tail}");
+    for verdict in [
+        r#"echo "smoke: OK (only: $ran)""#,
+        r#"echo "smoke: OK (order: $ran)""#,
+        r#"echo "smoke: OK""#,
+    ] {
+        assert!(tail.contains(verdict), "{verdict} is gone");
+    }
+}

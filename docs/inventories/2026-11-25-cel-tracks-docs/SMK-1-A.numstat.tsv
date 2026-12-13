@@ -1,0 +1,19 @@
+# SMK-1-A exact change inventory
+
+Base revision	77e7fdfce0154087446a29ad407cf0f06990c566
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	docs/evidence/2026-12-12-smk-1-a-smoke-times.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SMK-1-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-12-smoke-blocking-phases-plan.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+40	11	65eafefa4383a2c126559304d6a8fe1b2efffd45e816a6ce17171110152dd89a	celestina/scripts/smoke.sh
+54	0	649f08a507d67423d270e78e0ea01155266332038cd5c85cebe26b7e0d5dc349	celestina/tests/nest_run.rs
+76	0	dc0e08072ae420fc3c27ccaa0239ed85b17bdf9e85ffb4b66c7309e4c5be1887	docs/evidence/2026-12-12-smk-1-a-smoke-times.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SMK-1-A.numstat.tsv
+1	0	59ba75c1d186e8970cba0965990e5d50ffe1654f7de7b0a5a1b1ff06626efe2e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+120	0	8c0f224139bf5a731df3b9f13af4a2eb84b7a14a8af0ae55fa189b37edfce489	docs/superpowers/plans/2026-12-12-smoke-blocking-phases-plan.md

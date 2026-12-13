@@ -26,11 +26,15 @@ set -eu
 # phase that never waits (no window) only when no window is open. The order
 # therefore differs between runs; each phase prints `smoke: phase ID (second
 # S)` as it starts, and the line before the last gives the whole order and the
-# `--order` that repeats it. `--order` runs exactly the named phases in the
-# named order. `--only` runs the named phases in the chosen order, and the last
-# line is then `smoke: OK (only: ID,ID)` (or `smoke: OK (order: ID,ID)`)
-# instead of `smoke: OK`. `--next-phase SECOND IDS` prints the phase the driver
-# would run next at that second out of IDS, for the tests.
+# `--order` that repeats it. After each phase passes the driver prints `smoke:
+# phase ID passed in N s (window wait W s, attempts K)`, W being the wait for
+# its window at the second it started, and `smoke: times ID=N ... total=T s`
+# comes just before the order line; `smoke: OK` stays the last line. `--order`
+# runs exactly the named phases in the named order. `--only` runs the named
+# phases in the chosen order, and the last line is then `smoke: OK (only:
+# ID,ID)` (or `smoke: OK (order: ID,ID)`) instead of `smoke: OK`.
+# `--next-phase SECOND IDS` prints the phase the driver would run next at that
+# second out of IDS, for the tests.
 #
 # Any other argument, an unknown, empty or repeated id, `--only` with
 # `--order`, and a second outside 0..59 are usage errors (status 2);
@@ -355,7 +359,10 @@ run_phase() {
         nest_child env CELESTINA_SMOKE_ATTEMPT=$attempt SMOKE_PHASE=$1 SMOKE_PHASE_WORK="$work/$1.$attempt" \
             SMOKE_BIN="$bin" SMOKE_SCRIPTS="$here" SMOKE_NIRI="$niri_binary" sh "$here/smoke/$1.sh" ||
             phase_status=$?
-        [ "$phase_status" -ne 0 ] || return 0
+        if [ "$phase_status" -eq 0 ]; then
+            phase_attempts=$attempt
+            return 0
+        fi
         [ "$phase_status" -eq 75 ] || exit "$phase_status"
         if [ "$attempt" -ge 3 ]; then
             echo "smoke: $1: the nest was throttled by the host in 3 attempts; show its window" >&2
@@ -364,24 +371,44 @@ run_phase() {
         echo "smoke: $1: the rest-frame check was inconclusive; starting attempt $((attempt + 1))" >&2
     done
 }
+# now_second: the second of the minute, without a leading zero.
+now_second() {
+    ns_second=$(date +%S)
+    ns_second=${ns_second#0}
+    echo "${ns_second:-0}"
+}
+# timed_phase ID SECOND: run_phase, then one line with what the phase cost:
+# its seconds, the wait for its minute window counted from SECOND (the second
+# it started at; 0 for a phase without a window; only the first attempt's
+# wait) and the attempts it took. Adds ID=N to $times.
+timed_phase() {
+    tp_window=$(phase_window "$1")
+    tp_wait=0
+    [ -z "$tp_window" ] || tp_wait=$(window_wait "$2" "$tp_window")
+    tp_start=$(date +%s)
+    run_phase "$1"
+    tp_took=$(($(date +%s) - tp_start))
+    echo "smoke: phase $1 passed in $tp_took s (window wait $tp_wait s, attempts $phase_attempts)"
+    times="$times $1=$tp_took"
+}
 # The run: with --order, the named phases in that order; otherwise every
 # selected phase, the next one chosen at the second it is (`choose_next`).
 ran=
+times=
+run_start=$(date +%s)
 if [ "$order_given" = yes ]; then
     for id in $ordered; do
         echo "smoke: phase $id"
-        run_phase "$id"
+        timed_phase "$id" "$(now_second)"
         ran=$ran${ran:+,}$id
     done
 else
     remaining=${selected:-$phases}
     while [ -n "$(echo $remaining)" ]; do
-        second=$(date +%S)
-        second=${second#0}
-        second=${second:-0}
+        second=$(now_second)
         id=$(choose_next "$second" "$remaining")
         echo "smoke: phase $id (second $second)"
-        run_phase "$id"
+        timed_phase "$id" "$second"
         ran=$ran${ran:+,}$id
         rest=
         for left in $remaining; do
@@ -390,6 +417,8 @@ else
         remaining=$rest
     done
 fi
+total=$(($(date +%s) - run_start))
+echo "smoke: times$times total=$total s"
 echo "smoke: the phases ran in the order $ran (scripts/smoke.sh --order $ran repeats it)"
 if [ "$only_given" = yes ]; then
     echo "smoke: OK (only: $ran)"
