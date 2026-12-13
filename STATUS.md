@@ -43,9 +43,10 @@ ledger rules currently written in five documents.
 
 ## Active cross-project work
 
-No suite plan is active. New cross-project work starts only when an accepted
-decision promotes it, as the root roadmap's later suite-level section
-requires.
+BLD-1 (opened 2026-12-12; its units are rows of [TRK-1](docs/plans/active/2026-11-25-cel-tracks-docs.md)) measures the
+build and test cost of the shell and Cuprita, writes the compile rules for sessions, and then moves
+the shell and the Rust applications into one workspace under
+[ADR 0017](docs/decisions/0017-one-workspace-and-compile-rules.md).
 
 ## Completed cross-project work
 

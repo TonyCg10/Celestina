@@ -453,6 +453,19 @@ Each unit's plan is opened and closed in its commit:
 [DEV-4-D](docs/plans/archive/2026-12-02-landing-tiers-d.md),
 [DEV-4-E](docs/plans/archive/2026-12-02-landing-tiers-e.md).
 
+## BLD-1 — Build structure
+
+ADR 0017 puts the shell and the Rust applications in one workspace and gives sessions four compile
+rules; the plan measures the baseline first.
+
+- [ ] Baseline of the build and test cost of the shell and Cuprita (`BLD-1-A`).
+- [ ] The compile rules and the `session-checks.py` run record (`BLD-1-B`).
+- [ ] The root workspace (`BLD-1-C`).
+- [ ] The application template and the crate size guard (`BLD-1-D`).
+- [ ] One integration binary for the shell and a capped release target (`BLD-1-E`).
+
+The units are rows of [TRK-1](docs/plans/active/2026-11-25-cel-tracks-docs.md), the one active suite plan.
+
 ## Project implementation fronts
 
 | Project | Canonical implementation queue |

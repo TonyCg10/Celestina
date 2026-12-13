@@ -21,6 +21,7 @@ authority or replace operational rules.
 | [0014](0014-suite-identity.md) | accepted | Geist replaces Inter, level tokens, and a wallpaper tone that tints neutral fills only |
 | [0015](0015-app-windows-on-the-shell-toolkit.md) | accepted | The shell's toolkit also carries the suite's app windows, by consumer; its destination is a project of its own |
 | [0016](0016-the-shell-uses-the-suite-controls.md) | accepted | The shell uses the suite's controls from `celestina-app` through one seam, until the toolkit moves |
+| [0017](0017-one-workspace-and-compile-rules.md) | accepted | One root workspace for the shell and the Rust applications, compile rules for sessions, an application template with a size cap |
 
 An accepted decision is superseded by another ADR, never rewritten to hide its
 historical verdict. Every ADR retains at least Context, Decision, Consequences,
