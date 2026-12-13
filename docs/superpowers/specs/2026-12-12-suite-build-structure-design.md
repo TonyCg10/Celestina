@@ -1,13 +1,27 @@
 # One workspace, an app template and compile rules — design
 
 - **Date:** 2026-12-12
-- **Status:** approved by the author on 2026-12-12
+- **Status:** approved by the author on 2026-12-12; changed by plan 2 on the same day (see "Status note")
 - **Repository:** `/home/toni/CODIGO/CELESTINA`, `main` at `c79d1db9` (shell 1.85.0, Cuprita 1.1.0)
 - **Inputs:** [the archived shell split](2026-12-05-celestina-build-speed-archive.md),
   suite [ADR 0015](../../decisions/0015-app-windows-on-the-shell-toolkit.md) (app windows on the shell toolkit),
   [ADR 0013](../../decisions/0013-development-speed.md) (development speed),
   [the dev-speed design](2026-11-24-suite-dev-speed-design.md).
 - **Unit ids** (`BLD-1-A` …) are proposals; the plan takes the ids the ledger allows.
+
+## Status note (plan 2, 2026-12-12)
+
+[Plan 2](../plans/2026-12-12-suite-build-structure-plan-2.md), approved by the author after the
+[baseline](../../evidence/2026-12-12-bld-1-a-baseline.md), changes four things. Where the text below
+says otherwise, this note wins; [ADR 0017](../../decisions/0017-one-workspace-and-compile-rules.md)
+carries the same amendment.
+
+1. The root workspace (§1) waits for the unit that moves the toolkit to its own project; the shell and
+   Cuprita stay two workspaces.
+2. The production target is shared: Cuprita builds on `celestina/target`, and a guard keeps the two
+   lockfiles aligned.
+3. The shell's 21 integration tests stay 21 files; the one-binary rule is for new crates.
+4. The release profile gets no automatic cap; the landing's tests move to the dev profile (`BLD-1-E`).
 
 ## Why
 

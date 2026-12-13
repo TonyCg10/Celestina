@@ -8,5 +8,5 @@ prefix=${HOME}/.local
 if [ "${1:-}" = "--prefix" ]; then shift; prefix=${1:?--prefix requires a directory}; shift; fi
 [ "$#" -eq 0 ] || { echo "usage: scripts/status-production.sh [--prefix DIR]" >&2; exit 2; }
 production_status "$suite_root" cuprita \
-    --installed "cuprita/target/release/cuprita=$prefix/bin/cuprita"
+    --installed "celestina/target/release/cuprita=$prefix/bin/cuprita"
 

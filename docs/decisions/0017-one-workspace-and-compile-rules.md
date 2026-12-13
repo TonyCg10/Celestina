@@ -44,6 +44,27 @@ covers its baseline and its compile rules.
   workspace, which is a critical landing.
 - Each later unit repeats the measurement of the baseline it claims to improve.
 
+## Amendment (2026-12-12, plan 2)
+
+[Plan 2](../superpowers/plans/2026-12-12-suite-build-structure-plan-2.md), approved by the author on
+2026-12-12, changes four points of the decision after [the baseline](../evidence/2026-12-12-bld-1-a-baseline.md):
+
+1. **Point 1 is deferred.** The root workspace moves to the unit that moves the toolkit to a project
+   of its own (point 5). Until then the shell and Cuprita stay two workspaces with two lockfiles.
+   The baseline built Cuprita in 16.6 s on the shell's target against 66.6 s on its own, so a root
+   workspace adds nothing to that figure and would make one lockfile a production input of every
+   project and move artifact paths in about 25 scripts and tests.
+2. **The production target is shared, not the workspace.** Cuprita's build, clippy and tests use
+   `celestina/target`, and `scripts/check-lock-alignment.py` refuses a dependency version only
+   Cuprita's lockfile holds. The Consequences about a toolkit crate without a consumer feature and
+   about `celestina-app-test` move with the root workspace.
+3. **The shell's 21 integration tests stay 21 files.** In the dev profile they build in 3.2 s
+   together. Point 3's one-binary rule applies to new crates.
+4. **No automatic cap on the release profile.** `trim_session_target` ends by emptying profiles,
+   which would delete sealed artifacts. The landing's tests build in the dev profile in a test
+   target the prune keeps and caps (`BLD-1-E`), so the release target stops growing with test
+   executables; the one-time cleanup of the old ones is a command for the author.
+
 ## Alternatives rejected
 
 - **The archived split of the shell** (8 to 10 critical landings for about 20 s per landing).

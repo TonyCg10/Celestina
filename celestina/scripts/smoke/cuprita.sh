@@ -29,7 +29,10 @@ case "$bin" in
 esac
 command -v cargo >/dev/null 2>&1 || fail "cargo is absent: cuprita cannot be built"
 target_dir=$(dirname -- "$(dirname -- "$bin")")
-# Its own workspace and lockfile: the build never touches the shell's.
+# Its own workspace and lockfile, on the shell's target: in a release run the
+# binary lands at celestina/target/release/cuprita, Cuprita's registered artifact
+# (BLD-1-C). Cargo finds it fresh when Cuprita's inputs did not change; when they
+# did, the stale seal refuses it until Cuprita's own verification runs.
 # shellcheck disable=SC2086 # profile_flag is one word or none
 nest 3600 CARGO_TARGET_DIR="$target_dir" cargo build --locked --offline $profile_flag \
     --manifest-path "$here/../../cuprita/Cargo.toml" > "$work/cuprita-build.log" 2>&1 ||

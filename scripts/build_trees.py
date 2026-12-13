@@ -122,11 +122,14 @@ def build_roots(registry: dict[str, Any]) -> tuple[str, ...]:
 
 def test_targets(registry: dict[str, Any], *, halted: bool = False) -> tuple[str, ...]:
     """The registered `test_target` of every project that is not halted, or of
-    every project with `halted`."""
+    every project with `halted`. Projects may share one target (Cuprita builds
+    on the shell's), so each path is listed once."""
     return tuple(
-        relative_path(item["test_target"], f"{item.get('id')}: test_target").as_posix()
-        for item in projects(registry)
-        if "test_target" in item and (halted or "halted" not in item)
+        dict.fromkeys(
+            relative_path(item["test_target"], f"{item.get('id')}: test_target").as_posix()
+            for item in projects(registry)
+            if "test_target" in item and (halted or "halted" not in item)
+        )
     )
 
 

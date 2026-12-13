@@ -140,6 +140,11 @@ protocol decision, and shared control has one canonical owner.
 consumption path in the build, such as a relative link or source import, and
 guards verify it. Copying or renaming shared QML is forbidden.
 
+Cuprita's production build, clippy and tests use the shell's Cargo target
+(`celestina/target`), so the dependencies the shell compiled are reused. A
+dependency version only Cuprita's `Cargo.lock` holds is compiled twice, and
+`scripts/check-lock-alignment.py` refuses it.
+
 ## External contracts
 
 - Evolve D-Bus and persisted formats backward-compatibly.

@@ -4,7 +4,8 @@ set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 suite_root=$(CDPATH= cd -- "$project_root/.." && pwd)
 artifact_tool=$suite_root/scripts/production_artifact.py
-test_target=$project_root/target/tests
+shared_target=$suite_root/celestina/target
+test_target=$shared_target/tests
 
 if [ "$#" -eq 0 ]; then
     exec python3 "$artifact_tool" run-verification cuprita
@@ -18,9 +19,10 @@ fi
 "$suite_root/scripts/test-production-artifacts.sh"
 bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo fmt --all --check)
-# Clippy stays in release, the profile the artifact is built in.
-(cd "$project_root" && cargo clippy --release --all-targets --locked -- -D warnings)
-# The tests build in the dev profile in a target of their own (BLD-1-E), with
+# Clippy stays in release, the profile the artifact is built in, on the
+# shell's target like the build (BLD-1-C).
+(cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --all-targets --locked -- -D warnings)
+# The tests build in the dev profile in the shell's test target (BLD-1-E), with
 # the dev-dependencies' features (`celestina-app`'s `test-support`); nothing
 # they build lands at the artifact's path, which the runner seals as the
 # build step left it. The profile is the sessions' (scripts/worktree.sh).

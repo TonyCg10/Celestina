@@ -407,6 +407,30 @@ class TestTargetTests(unittest.TestCase):
         self.assertIn("x/target/tests/debug/incremental", report.removed)
         self.assertFalse(report.busy)
 
+    def test_two_projects_may_share_one_target_and_one_test_target(self) -> None:
+        # Cuprita's artifact is built on the shell's target (BLD-1-C).
+        registry = {
+            "schema_version": 1,
+            "projects": [
+                *TEST_REGISTRY["projects"][:1],
+                project(
+                    "y",
+                    ["x/target/release/y"],
+                    "y/target/production-artifact.toml",
+                    test_target="x/target/tests",
+                ),
+            ],
+        }
+        write(self.root, "x/target/release/y")
+        write(self.root, "y/target/debug/y")
+        self.assertEqual(build_trees.test_targets(registry), ("x/target/tests",))
+        report = build_trees.prune(self.root, registry, test_target_cap=101)
+        self.assertTrue(self.exists("x/target/release/y"))
+        self.assertTrue(self.exists("x/target/release/x"))
+        self.assertFalse(self.exists("x/target/debug"))
+        self.assertFalse(self.exists("y/target/debug"))
+        self.assertEqual(len(report.removed), len(set(report.removed)), report.removed)
+
     def test_a_halted_project_keeps_its_test_target(self) -> None:
         build_trees.prune(self.root, TEST_REGISTRY, test_target_cap=0)
         self.assertTrue(self.exists("h/target/tests/debug/incremental/h-1abc/s"))

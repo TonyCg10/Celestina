@@ -1,0 +1,47 @@
+# BLD-1-C exact change inventory
+
+Base revision	9dd92b0e637dddb8c53266b78b3216676322d879
+Pathspec	celestina/scripts/smoke/cuprita.sh
+Pathspec	cuprita/AGENTS.md
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/scripts/build-production.sh
+Pathspec	cuprita/scripts/deploy-production.sh
+Pathspec	cuprita/scripts/status-production.sh
+Pathspec	cuprita/scripts/verify-production.sh
+Pathspec	docs/decisions/0017-one-workspace-and-compile-rules.md
+Pathspec	docs/evidence/2026-12-12-bld-1-c-shared-target.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-C.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/architecture.md
+Pathspec	docs/superpowers/specs/2026-12-12-suite-build-structure-design.md
+Pathspec	scripts/build_trees.py
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/test-build-trees.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-production-artifacts.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	1	9610122063d6f2d10c0b0f6070c34f8efd4c832278ebd4cd167590390444bb05	celestina/scripts/smoke/cuprita.sh
+1	1	37e3308a1893667774bc042b9ad10cfee065c852deec28c01c731f02b88b8cc8	cuprita/AGENTS.md
+2	2	ddb88abebbce3a0bac9fa4ba944c758af7dc34fc277fc6d675a4c6b0f18124a4	cuprita/Cargo.lock
+4	1	6beaca5b6de201e3880cd07dac1cc54e1003b53978a17d4a0ebad8ade0912fa8	cuprita/scripts/build-production.sh
+1	1	610ff8fcf0f92d2023ddb04e9165f5aa1c8ea4e9696e7c0a24fb48adee3b4bbe	cuprita/scripts/deploy-production.sh
+1	1	4a4bd7ccb64b0c8434657ea2c548e8c497eb8f08f65e7adbb94de935a0b340d1	cuprita/scripts/status-production.sh
+6	4	145bbcaa727c4bd0e6ad3aced9032ffb7833f93c1c12321dd307cddad01b4a6e	cuprita/scripts/verify-production.sh
+21	0	1d4d83f3d70da6f1e5baf31ef16355914f9c90cbbbc65514d3b2b314da651790	docs/decisions/0017-one-workspace-and-compile-rules.md
+74	0	5ab1f3be37fd3a28fa86d84c9d3c50bc3a062ba06e684755bad4b981280f954c	docs/evidence/2026-12-12-bld-1-c-shared-target.md
+47	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-C.numstat.tsv
+1	1	2d41e5a235b0651c1b388492349c24c5c3c612fa6913284bf4ad156e68a8983c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	7e24fd05dd658066a55ceaac07143c2845acbf53e14cd56f0a838d665288db85	docs/projects.toml
+5	0	1d5f68dfa56fbfd35638f0be27df37bb0b04e1f496f1a80c2d2f3ab4210cca20	docs/standards/architecture.md
+15	1	5612be55e4867125ccff1a09c65eb41a39f68a4cf4c65ee36e8827853fc528ae	docs/superpowers/specs/2026-12-12-suite-build-structure-design.md
+7	4	9bb4b9df4d52326400f34bc2ea7e18434f73bb19bc18fe0414929969308ba600	scripts/build_trees.py
+13	0	1512042ddbb94b08722fa1c726e04b40553099aaaec9de002417e58d252edab3	scripts/check-architecture-contract.sh
+61	0	a0e1fbcba1aaf0d20400bda6b7cd1a225e6e1b38aac8ad672aa7f0b0fcbccbfb	scripts/check-lock-alignment.py
+24	0	e174bc33849eb26777df788bdfe2a14572987069372b8e5cc9fbc9c92d276ef2	scripts/test-build-trees.py
+92	0	70617ac75cfe2658504818fcbbf61b22f02a49da178e72f3f67710e0f46e89bc	scripts/test-lock-alignment.py
+41	0	590ec2ae3f47f655e44b4dea692e90d6a4ba6567ce6227dd64c6df5ee91f70e9	scripts/test-production-artifacts.py

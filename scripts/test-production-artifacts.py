@@ -1347,5 +1347,46 @@ dbg_macro = "warn"
         self.assertIn("artifact: demo current", process.stdout)
 
 
+class CupritaScriptText(unittest.TestCase):
+    """Cuprita builds, verifies and deploys on the shell's target (BLD-1-C)."""
+
+    SCRIPTS = Path(__file__).resolve().parent.parent / "cuprita" / "scripts"
+    REGISTRY = Path(__file__).resolve().parent.parent / "docs" / "projects.toml"
+
+    def script(self, name: str) -> str:
+        return (self.SCRIPTS / name).read_text(encoding="utf-8")
+
+    def test_the_build_and_the_clippy_run_use_the_shells_release_target(self) -> None:
+        shared = 'shared_target=$suite_root/celestina/target'
+        build = self.script("build-production.sh")
+        self.assertIn(shared, build)
+        self.assertIn('CARGO_TARGET_DIR="$shared_target" cargo build --release --locked', build)
+        verify = self.script("verify-production.sh")
+        self.assertIn(shared, verify)
+        self.assertIn('CARGO_TARGET_DIR="$shared_target" cargo clippy --release', verify)
+
+    def test_the_tests_run_in_dev_in_the_shells_test_target(self) -> None:
+        verify = self.script("verify-production.sh")
+        self.assertIn("test_target=$shared_target/tests", verify)
+        self.assertIn('CARGO_TARGET_DIR="$test_target" cargo', verify)
+        self.assertIn("profile.dev.debug=\"line-tables-only\"", verify)
+
+    def test_deploy_and_status_read_the_shared_artifact(self) -> None:
+        self.assertIn(
+            '"$suite_root/celestina/target/release/cuprita"',
+            self.script("deploy-production.sh"),
+        )
+        self.assertIn("celestina/target/release/cuprita=", self.script("status-production.sh"))
+        for name in ("deploy-production.sh", "status-production.sh", "build-production.sh"):
+            self.assertNotIn("cuprita/target/release", self.script(name), name)
+
+    def test_the_registry_names_the_shared_paths(self) -> None:
+        registry = tomllib.loads(self.REGISTRY.read_text(encoding="utf-8"))
+        cuprita = next(item for item in registry["projects"] if item["id"] == "cuprita")
+        self.assertEqual(cuprita["artifact_paths"], ["celestina/target/release/cuprita"])
+        self.assertEqual(cuprita["test_target"], "celestina/target/tests")
+        self.assertEqual(cuprita["artifact_manifest"], "cuprita/target/production-artifact.toml")
+
+
 if __name__ == "__main__":
     unittest.main()
