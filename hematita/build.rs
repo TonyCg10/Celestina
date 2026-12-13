@@ -102,18 +102,8 @@ fn main() {
     }
     // The bridge files are watched by cxx-qt-build; the plain Rust modules
     // it does not know about are named here.
-    println!("cargo::rerun-if-changed=src/analysis_session.rs");
-    println!("cargo::rerun-if-changed=src/analysis_view.rs");
     println!("cargo::rerun-if-changed=src/analysis_workers.rs");
-    println!("cargo::rerun-if-changed=src/browse.rs");
-    println!("cargo::rerun-if-changed=src/kernel_text.rs");
     println!("cargo::rerun-if-changed=src/lists.rs");
-    println!("cargo::rerun-if-changed=src/locations.rs");
-    println!("cargo::rerun-if-changed=src/privilege.rs");
-    println!("cargo::rerun-if-changed=src/publish.rs");
-    println!("cargo::rerun-if-changed=src/sampler.rs");
-    println!("cargo::rerun-if-changed=src/usage_worker.rs");
-    println!("cargo::rerun-if-changed=src/watchdog.rs");
 
     CxxQtBuilder::new_qml_module(module)
         // Shared icon and font resources, compiled in.

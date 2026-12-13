@@ -18,8 +18,8 @@ use cxx_qt_lib::{QString, QStringList, QVariant};
 use hematita_core::history::Ring;
 
 use crate::lists::{nested, strings, widen};
-use crate::publish::{self, Kind};
-use crate::sampler::{self, Reason, Section, Snapshot};
+use hematita_engine::publish::{self, Kind};
+use hematita_engine::sampler::{self, Reason, Section, Snapshot};
 
 #[cxx_qt::bridge]
 pub mod qobject {

@@ -15,8 +15,8 @@ use cxx_qt_lib::{QString, QStringList, QVariant};
 use hematita_core::sensors::ChannelKind;
 
 use crate::lists::{doubles, strings};
-use crate::publish;
-use crate::sampler::{self, Reason, Section, SensorSnapshot, Snapshot};
+use hematita_engine::publish;
+use hematita_engine::sampler::{self, Reason, Section, SensorSnapshot, Snapshot};
 
 #[cxx_qt::bridge]
 pub mod qobject {

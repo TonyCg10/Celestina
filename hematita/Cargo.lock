@@ -599,9 +599,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "hematita-core",
- "rustix",
- "siderita-ops",
- "zbus",
+ "hematita-engine",
 ]
 
 [[package]]
@@ -610,6 +608,17 @@ version = "0.1.0"
 dependencies = [
  "celestina-core",
  "rustix",
+]
+
+[[package]]
+name = "hematita-engine"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "hematita-core",
+ "rustix",
+ "siderita-ops",
+ "zbus",
 ]
 
 [[package]]

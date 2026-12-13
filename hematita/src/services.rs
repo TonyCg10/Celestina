@@ -1,49 +1,26 @@
-//! The Services page's state, as Qt properties, and the only place a unit is
-//! started, stopped or restarted.
+//! The Services page's state, as Qt properties.
 //!
-//! Units are listed on the sampler thread; an action is one call on one named
-//! worker thread, whose outcome is queued back to Qt. The user's own manager
-//! authorises nothing; the system manager lets polkit decide per call, and
-//! whatever polkit answers becomes one of the typed outcomes the page turns
-//! into Spanish. See ADR 0010.
+//! Units are listed on the sampler thread; an action is one call of the
+//! engine's [`units::act`] on one named worker thread, whose outcome is
+//! queued back to Qt. The user's own manager authorises nothing; the system
+//! manager lets polkit decide per call, and whatever polkit answers becomes
+//! one of the typed outcomes the page turns into Spanish. See ADR 0010.
 //!
 //! Nothing here is prose a person reads: scopes, kinds, reasons and outcomes
 //! are tokens; a unit's name and description are systemd's own data, shown raw.
 
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList, QVariant};
 
 use hematita_core::services::{self, is_actionable, Outcome, Scope, Unit, UnitKind};
+use hematita_engine::units::{self, Action};
 
 use crate::lists::{doubles, strings};
-use crate::publish;
-use crate::sampler::{self, Reason, Section, ServiceSnapshot, Snapshot};
-use crate::watchdog::{self, Waited};
-
-const SYSTEMD_SERVICE: &str = "org.freedesktop.systemd1";
-const SYSTEMD_OBJECT: &str = "/org/freedesktop/systemd1";
-const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
-/// systemd's job mode: whatever conflicts with this job is stopped. It is what
-/// `systemctl` itself asks for.
-const REPLACE: &str = "replace";
-
-/// How long an action waits for systemd's reply, connection included. The
-/// default 25 seconds is a bus timeout, not a human one: a system unit's call
-/// does not return until polkit has asked the person and the person has
-/// answered, which is a dialog somebody may reach for a password manager to
-/// answer. Five minutes is longer than any prompt anyone should be left with.
-///
-/// The call cannot bound itself — `Proxy::call_with_flags` ignores the
-/// connection's `method_timeout` — so [`watchdog::answer_within`] enforces
-/// this: when it passes, the action reads as `failed` and its connection is
-/// closed, which fails the call still waiting on it and ends its thread.
-const ACTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
-
-/// The thread one action's call runs on, under the worker's watchdog.
-const CALL_THREAD: &str = "hematita-systemd-call";
+use hematita_engine::publish;
+use hematita_engine::sampler::{self, Reason, Section, ServiceSnapshot, Snapshot};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -158,10 +135,10 @@ pub struct HematitaServicesRust {
     /// The token of the action being waited for. Every action takes the next
     /// one, so an outcome that comes back under an older token is dropped.
     action_token: u64,
-    /// The last listing of each bus, kept so a toggle re-projects without
-    /// waiting for the next service tick.
-    system_units: Vec<Unit>,
-    user_units: Vec<Unit>,
+    /// The last listing of both buses, kept so a toggle re-projects without
+    /// waiting for the next service tick, and so an action is checked
+    /// against what the page shows.
+    listing: Option<Arc<ServiceSnapshot>>,
 }
 
 impl Default for HematitaServicesRust {
@@ -197,8 +174,7 @@ impl Default for HematitaServicesRust {
             started: false,
             last_generation: 0,
             action_token: 0,
-            system_units: Vec::new(),
-            user_units: Vec::new(),
+            listing: None,
         }
     }
 }
@@ -212,139 +188,6 @@ fn scope_of_token(token: &str) -> Scope {
     } else {
         Scope::User
     }
-}
-
-/// What one `StartUnit`/`StopUnit`/`RestartUnit` call means to the person: a
-/// method error is read through its name, anything else is a failure.
-fn outcome_of_call(result: Result<(), zbus::Error>) -> Outcome {
-    match result {
-        Ok(()) => Outcome::Done,
-        Err(zbus::Error::MethodError(name, ..)) => services::outcome_of_dbus_error(name.as_str()),
-        Err(_) => Outcome::Failed,
-    }
-}
-
-/// What one call answered, including the reply that is not a reply: a `None`
-/// body is a call that was sent but whose answer never arrived as one, which
-/// is a failure like any other rather than a silent success.
-fn outcome_of_reply(
-    result: Result<Option<zbus::zvariant::OwnedObjectPath>, zbus::Error>,
-) -> Outcome {
-    match result {
-        Ok(Some(_job)) => Outcome::Done,
-        Ok(None) => Outcome::Failed,
-        Err(error) => outcome_of_call(Err(error)),
-    }
-}
-
-/// One unit action, start to finish, from this worker thread, waiting at
-/// most [`ACTION_TIMEOUT`] for it.
-///
-/// The connection and the call run on their own thread under the watchdog;
-/// the connection is left where the watchdog can reach it, so an expired
-/// wait closes it rather than leaving a call parked on it until the process
-/// exits.
-fn call_unit(scope: Scope, name: String, method: &'static str) -> Outcome {
-    let line: Arc<Mutex<CallLine<zbus::blocking::Connection>>> =
-        Arc::new(Mutex::new(CallLine::Opening));
-    let shared = Arc::clone(&line);
-    let waited = watchdog::answer_within(CALL_THREAD, ACTION_TIMEOUT, move || {
-        ask_manager(scope, &name, method, &shared)
-    });
-    outcome_of_wait(waited, || {
-        let connection = line.lock().ok().and_then(|mut line| line.expire());
-        if let Some(connection) = connection {
-            // Shutting the socket fails the call still waiting on it.
-            let _ = connection.close();
-        }
-    })
-}
-
-/// Where one action's connection stands, shared by its call and the
-/// watchdog that may give up on it.
-#[derive(Debug, PartialEq, Eq)]
-enum CallLine<C> {
-    /// The connection is being opened.
-    Opening,
-    /// The call is being made over it.
-    Open(C),
-    /// The watchdog gave up; a connection opened now must not be used.
-    Expired,
-}
-
-impl<C: Clone> CallLine<C> {
-    /// Records the opened connection; false when the watchdog already gave
-    /// up, so the call is not made after the page was told it failed.
-    fn open(&mut self, connection: &C) -> bool {
-        if matches!(self, Self::Expired) {
-            return false;
-        }
-        *self = Self::Open(connection.clone());
-        true
-    }
-
-    /// Gives up on the call: the open connection, if any, to close.
-    fn expire(&mut self) -> Option<C> {
-        match std::mem::replace(self, Self::Expired) {
-            Self::Open(connection) => Some(connection),
-            Self::Opening | Self::Expired => None,
-        }
-    }
-}
-
-/// What a bounded wait for one action means to the person; `release` runs
-/// only when the wait expired.
-fn outcome_of_wait(waited: std::io::Result<Waited<Outcome>>, release: impl FnOnce()) -> Outcome {
-    match waited {
-        Ok(Waited::Answered(outcome)) => outcome,
-        Ok(Waited::Expired) => {
-            release();
-            Outcome::Failed
-        }
-        Ok(Waited::Lost) | Err(_) => Outcome::Failed,
-    }
-}
-
-/// Opens this action's own connection, leaves a handle to it on `line` and
-/// makes the call, unless the watchdog gave up while it was opening.
-///
-/// The call carries `AllowInteractiveAuth`: systemd passes that message flag
-/// to polkit as `AllowUserInteraction`, and without it polkit never consults
-/// an authentication agent — it refuses with
-/// `InteractiveAuthorizationRequired` even on a session that has one (see
-/// ADR 0010). The returned object path is the job systemd queued; the page
-/// reports the call, not the job, so it is dropped.
-fn ask_manager(
-    scope: Scope,
-    name: &str,
-    method: &str,
-    line: &Mutex<CallLine<zbus::blocking::Connection>>,
-) -> Outcome {
-    let builder = match scope {
-        Scope::System => zbus::blocking::connection::Builder::system(),
-        Scope::User => zbus::blocking::connection::Builder::session(),
-    };
-    let Ok(connection) = builder.and_then(|builder| builder.build()) else {
-        return Outcome::Failed;
-    };
-    if !line.lock().is_ok_and(|mut line| line.open(&connection)) {
-        return Outcome::Failed;
-    }
-    let Ok(proxy) = zbus::blocking::Proxy::new(
-        &connection,
-        SYSTEMD_SERVICE,
-        SYSTEMD_OBJECT,
-        SYSTEMD_MANAGER,
-    ) else {
-        return Outcome::Failed;
-    };
-    outcome_of_reply(
-        proxy.call_with_flags::<_, _, zbus::zvariant::OwnedObjectPath>(
-            method,
-            zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
-            &(name, REPLACE),
-        ),
-    )
 }
 
 impl qobject::HematitaServices {
@@ -376,15 +219,13 @@ impl qobject::HematitaServices {
             return;
         }
         self.as_mut().rust_mut().last_generation = generation;
-        match snapshot.system {
-            Section::Available(units) => {
-                self.as_mut().rust_mut().system_units = units;
+        match &snapshot.system {
+            Section::Available(_) => {
                 self.as_mut().set_system_available(true);
                 self.as_mut().set_system_reason_kind(QString::default());
                 self.as_mut().set_system_reason_path(QString::default());
             }
             Section::Unavailable(Reason { kind, path }) => {
-                self.as_mut().rust_mut().system_units = Vec::new();
                 self.as_mut().set_system_available(false);
                 self.as_mut()
                     .set_system_reason_kind(QString::from(kind.as_str()));
@@ -392,15 +233,13 @@ impl qobject::HematitaServices {
                     .set_system_reason_path(QString::from(path.as_str()));
             }
         }
-        match snapshot.user {
-            Section::Available(units) => {
-                self.as_mut().rust_mut().user_units = units;
+        match &snapshot.user {
+            Section::Available(_) => {
                 self.as_mut().set_user_available(true);
                 self.as_mut().set_user_reason_kind(QString::default());
                 self.as_mut().set_user_reason_path(QString::default());
             }
             Section::Unavailable(Reason { kind, path }) => {
-                self.as_mut().rust_mut().user_units = Vec::new();
                 self.as_mut().set_user_available(false);
                 self.as_mut()
                     .set_user_reason_kind(QString::from(kind.as_str()));
@@ -408,6 +247,7 @@ impl qobject::HematitaServices {
                     .set_user_reason_path(QString::from(path.as_str()));
             }
         }
+        self.as_mut().rust_mut().listing = Some(Arc::new(snapshot));
         self.as_mut().refresh();
     }
 
@@ -474,28 +314,23 @@ impl qobject::HematitaServices {
     }
 
     pub fn start_unit(self: Pin<&mut Self>, name: QString, scope: QString) {
-        self.act(name, scope, "StartUnit", "start");
+        self.act(name, scope, Action::Start, "start");
     }
 
     pub fn stop_unit(self: Pin<&mut Self>, name: QString, scope: QString) {
-        self.act(name, scope, "StopUnit", "stop");
+        self.act(name, scope, Action::Stop, "stop");
     }
 
     pub fn restart_unit(self: Pin<&mut Self>, name: QString, scope: QString) {
-        self.act(name, scope, "RestartUnit", "restart");
+        self.act(name, scope, Action::Restart, "restart");
     }
 
-    /// The one action path. A kind that has nothing to start or stop is
-    /// refused here, without a thread and without a bus; everything else is
-    /// one call on one worker thread, whose outcome comes back through the Qt
-    /// thread.
-    fn act(
-        mut self: Pin<&mut Self>,
-        name: QString,
-        scope: QString,
-        method: &'static str,
-        kind: &'static str,
-    ) {
+    /// The one action path. A unit the engine does not admit (not in the
+    /// latest listing of that manager, or a kind that has nothing to start or
+    /// stop) is refused here, without a thread and without a bus; everything
+    /// else is one call on one worker thread, whose outcome comes back
+    /// through the Qt thread.
+    fn act(mut self: Pin<&mut Self>, name: QString, scope: QString, action: Action, kind: &str) {
         let unit = name.to_string();
         let scope = scope_of_token(&scope.to_string());
         // The four properties are written together, so the page never reads
@@ -504,16 +339,18 @@ impl qobject::HematitaServices {
         self.as_mut().set_action_kind(QString::from(kind));
         self.as_mut()
             .set_action_scope(QString::from(scope.as_str()));
-        // The hub is the authority on what exists: a name the latest listing
-        // of that manager does not carry is refused here, rather than sent to
-        // systemd to be answered with `NoSuchUnit`.
-        if !self.rust().lists(&unit, scope) || !is_actionable(UnitKind::of_name(&unit)) {
+        let listing = self
+            .rust()
+            .listing
+            .clone()
+            .filter(|listing| units::admits(listing, &unit, scope));
+        let Some(listing) = listing else {
             let token = self.rust().action_token.wrapping_add(1);
             self.as_mut().rust_mut().action_token = token;
             self.as_mut()
                 .set_action_outcome(QString::from(Outcome::Refused.as_str()));
             return;
-        }
+        };
         // "asked, waiting": the prompt may be up, and a page saying nothing
         // while polkit waits would read as a click that did not land.
         self.as_mut()
@@ -524,7 +361,7 @@ impl qobject::HematitaServices {
         let spawned = std::thread::Builder::new()
             .name("hematita-systemd".to_owned())
             .spawn(move || {
-                let outcome = call_unit(scope, unit, method);
+                let outcome = units::act(&listing, &unit, scope, action);
                 let _ = qt.queue(move |mut hub: Pin<&mut qobject::HematitaServices>| {
                     if publish::still_current(token, hub.rust().action_token) {
                         hub.as_mut()
@@ -540,20 +377,16 @@ impl qobject::HematitaServices {
 }
 
 impl HematitaServicesRust {
-    /// Whether the latest listing of that manager carries this unit.
-    fn lists(&self, name: &str, scope: Scope) -> bool {
-        let units = match scope {
-            Scope::System => &self.system_units,
-            Scope::User => &self.user_units,
-        };
-        units.iter().any(|unit| unit.name == name)
-    }
-
     /// Both buses' units in one list, user first, for `project` to order.
     fn all_units(&self) -> Vec<Unit> {
-        let mut units = Vec::with_capacity(self.user_units.len() + self.system_units.len());
-        units.extend(self.user_units.iter().cloned());
-        units.extend(self.system_units.iter().cloned());
+        let mut units = Vec::new();
+        if let Some(listing) = &self.listing {
+            for section in [&listing.user, &listing.system] {
+                if let Section::Available(listed) = section {
+                    units.extend(listed.iter().cloned());
+                }
+            }
+        }
         units
     }
 }
@@ -572,18 +405,6 @@ mod tests {
         }
     }
 
-    fn method_error(name: &str) -> zbus::Error {
-        let message = zbus::message::Message::method_call("/org/freedesktop/systemd1", "StopUnit")
-            .expect("a well-formed path and member")
-            .build(&())
-            .expect("a message with an empty body");
-        zbus::Error::MethodError(
-            zbus::names::OwnedErrorName::try_from(name).expect("a well-formed error name"),
-            None,
-            message,
-        )
-    }
-
     #[test]
     fn a_scope_token_names_a_bus_and_an_unknown_one_is_the_session() {
         assert_eq!(scope_of_token("system"), Scope::System);
@@ -593,106 +414,12 @@ mod tests {
     }
 
     #[test]
-    fn a_call_reads_as_the_outcome_its_error_name_means() {
-        assert_eq!(outcome_of_call(Ok(())), Outcome::Done);
-        assert_eq!(
-            outcome_of_call(Err(method_error(
-                "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
-            ))),
-            Outcome::NoAgent
-        );
-        assert_eq!(
-            outcome_of_call(Err(method_error("org.freedesktop.DBus.Error.AccessDenied"))),
-            Outcome::Denied
-        );
-        assert_eq!(
-            outcome_of_call(Err(method_error("org.freedesktop.systemd1.NoSuchUnit"))),
-            Outcome::Failed
-        );
-        // Anything that is not a method error is a failure, not a refusal.
-        assert_eq!(
-            outcome_of_call(Err(zbus::Error::InvalidReply)),
-            Outcome::Failed
-        );
-    }
-
-    #[test]
-    fn a_reply_without_a_job_path_is_a_failure_not_a_success() {
-        let job = zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/7")
-            .expect("a well-formed object path");
-        assert_eq!(outcome_of_reply(Ok(Some(job))), Outcome::Done);
-        assert_eq!(outcome_of_reply(Ok(None)), Outcome::Failed);
-        assert_eq!(
-            outcome_of_reply(Err(method_error(
-                "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
-            ))),
-            Outcome::NoAgent
-        );
-    }
-
-    #[test]
-    fn an_action_nobody_answers_in_time_fails_and_releases_its_call() {
-        let mut released = false;
-        assert_eq!(
-            outcome_of_wait(Ok(Waited::Expired), || released = true),
-            Outcome::Failed
-        );
-        assert!(released, "the expired call's connection is closed");
-        let mut released = false;
-        assert_eq!(
-            outcome_of_wait(Ok(Waited::Answered(Outcome::Denied)), || released = true),
-            Outcome::Denied
-        );
-        assert!(!released, "an answered call keeps nothing to release");
-        assert_eq!(outcome_of_wait(Ok(Waited::Lost), || {}), Outcome::Failed);
-        assert_eq!(
-            outcome_of_wait(Err(std::io::Error::other("no thread")), || {}),
-            Outcome::Failed
-        );
-    }
-
-    #[test]
-    fn a_call_line_the_watchdog_gave_up_on_is_never_used() {
-        let mut line = CallLine::Opening;
-        assert!(line.open(&7_u8));
-        assert_eq!(line.expire(), Some(7), "the open connection is closed");
-        assert!(!line.open(&8), "opened too late: no call is made");
-        let mut early: CallLine<u8> = CallLine::Opening;
-        assert_eq!(early.expire(), None, "nothing opened yet");
-        assert!(!early.open(&9));
-    }
-
-    #[test]
-    fn a_unit_the_latest_listing_does_not_carry_is_not_asked_for() {
-        let state = HematitaServicesRust {
-            system_units: vec![unit("sshd.service", Scope::System)],
-            user_units: vec![unit("at-spi-dbus-bus.service", Scope::User)],
-            ..HematitaServicesRust::default()
-        };
-        assert!(state.lists("sshd.service", Scope::System));
-        assert!(state.lists("at-spi-dbus-bus.service", Scope::User));
-        // The right name on the wrong manager is not this unit.
-        assert!(!state.lists("sshd.service", Scope::User));
-        assert!(!state.lists("nothing.service", Scope::System));
-    }
-
-    #[test]
-    fn only_a_service_or_a_socket_is_ever_asked_of_the_bus() {
-        // The refusal `act` applies before it spawns anything, expressed over
-        // the same predicate it calls.
-        for name in ["sshd.service", "cups.socket"] {
-            assert!(is_actionable(UnitKind::of_name(name)));
-        }
-        for name in ["user.slice", "boot.mount", "x.timer", "weird"] {
-            assert!(!is_actionable(UnitKind::of_name(name)));
-        }
-    }
-
-    #[test]
     fn both_buses_units_are_projected_together_with_the_user_first() {
         let state = HematitaServicesRust {
-            system_units: vec![unit("sshd.service", Scope::System)],
-            user_units: vec![unit("at-spi-dbus-bus.service", Scope::User)],
+            listing: Some(Arc::new(ServiceSnapshot {
+                system: Section::Available(vec![unit("sshd.service", Scope::System)]),
+                user: Section::Available(vec![unit("at-spi-dbus-bus.service", Scope::User)]),
+            })),
             ..HematitaServicesRust::default()
         };
         let units = state.all_units();

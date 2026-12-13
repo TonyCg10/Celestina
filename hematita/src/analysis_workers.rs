@@ -3,7 +3,7 @@
 //! actions and the graft scans of what a stopped deletion left behind.
 //!
 //! A child of the bridge module, so it reads the hub's fields directly; the
-//! rules about ids live in [`crate::analysis_session`], and every result is
+//! rules about ids live in [`hematita_engine::analysis_session`], and every result is
 //! checked against the generation (and the confirm or action epoch) it was
 //! asked under before it changes anything.
 
@@ -11,7 +11,7 @@ use std::io::ErrorKind;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
 use hematita_core::usage::tree::{NodeId, Tree};
@@ -19,14 +19,61 @@ use hematita_core::usage::verdicts::Verdict;
 use hematita_core::usage::walk::{Progress, ScanError};
 
 use super::{qobject, Mode, FAILED, REFUSED};
-use crate::actions::{self, ActionKind, ActionReport, Item};
-use crate::analysis_session::bytes;
-use crate::analysis_view::Findings;
 use crate::lists::doubles;
-use crate::publish;
-use crate::usage_worker::{self, WorkerHandle};
+use hematita_engine::analysis_session::bytes;
+use hematita_engine::analysis_view::Findings;
+use hematita_engine::publish;
+use hematita_engine::scan::{self, AnalysisEvent, WorkerHandle};
+use hematita_engine::storage_actions::{self, ActionKind, ActionReport, Item};
+
+/// The storage workers' sink: each event is queued onto the Qt thread, in
+/// the order the worker answered, and dropped once the hub is gone.
+fn sink(qt: CxxQtThread<qobject::HematitaAnalysis>) -> impl Fn(AnalysisEvent) + Send + 'static {
+    move |event| {
+        let _ = qt.queue(move |hub: Pin<&mut qobject::HematitaAnalysis>| {
+            hub.apply_event(event);
+        });
+    }
+}
 
 impl qobject::HematitaAnalysis {
+    /// Hands one worker event to the step that applies it.
+    fn apply_event(self: Pin<&mut Self>, event: AnalysisEvent) {
+        match event {
+            AnalysisEvent::Progress {
+                generation,
+                progress,
+            } => self.apply_progress(generation, &progress),
+            AnalysisEvent::Tree {
+                generation,
+                scanned,
+            } => self.apply_tree(generation, scanned),
+            AnalysisEvent::Graft {
+                generation,
+                id,
+                scanned,
+            } => self.apply_graft(generation, id, scanned),
+            AnalysisEvent::Verdicts {
+                generation,
+                epoch,
+                verdicts,
+            } => self.apply_verdicts(generation, epoch, verdicts),
+            AnalysisEvent::ConfirmFinished { generation, epoch } => {
+                self.confirm_finished(generation, epoch);
+            }
+            AnalysisEvent::ActionProgress {
+                generation,
+                epoch,
+                done,
+            } => self.apply_action_progress(generation, epoch, done),
+            AnalysisEvent::Action {
+                generation,
+                epoch,
+                report,
+            } => self.apply_action(generation, epoch, report),
+        }
+    }
+
     pub fn scan_here(mut self: Pin<&mut Self>) {
         if !matches!(self.rust().state, Mode::Browsing | Mode::Analysed) {
             return;
@@ -45,8 +92,8 @@ impl qobject::HematitaAnalysis {
             .set_progress_path(QString::from(root.to_string_lossy().as_ref()));
         self.as_mut().set_action_outcome(QString::default());
         self.as_mut().publish();
-        let qt = self.qt_thread();
-        match usage_worker::spawn_scan(root, generation, qt) {
+        let sink = sink(self.qt_thread());
+        match scan::spawn_scan(root, generation, sink) {
             Ok(handle) => self.as_mut().rust_mut().scan = Some(handle),
             Err(_) => {
                 self.as_mut().set_start_failed(true);
@@ -55,7 +102,7 @@ impl qobject::HematitaAnalysis {
         }
     }
 
-    pub(crate) fn apply_progress(mut self: Pin<&mut Self>, generation: u64, progress: &Progress) {
+    fn apply_progress(mut self: Pin<&mut Self>, generation: u64, progress: &Progress) {
         if !publish::still_current(generation, self.rust().generation)
             || self.rust().state != Mode::Scanning
         {
@@ -67,7 +114,7 @@ impl qobject::HematitaAnalysis {
             .set_progress_path(QString::from(progress.current.to_string_lossy().as_ref()));
     }
 
-    pub(crate) fn apply_tree(
+    fn apply_tree(
         mut self: Pin<&mut Self>,
         generation: u64,
         scanned: Result<(Tree, Findings), ScanError>,
@@ -133,8 +180,8 @@ impl qobject::HematitaAnalysis {
         let generation = self.rust().generation;
         self.as_mut().rust_mut().session.stop_confirm();
         let epoch = self.rust().session.confirm_epoch;
-        let qt = self.qt_thread();
-        match usage_worker::spawn_confirm(tree, pending, generation, epoch, qt) {
+        let sink = sink(self.qt_thread());
+        match scan::spawn_confirm(tree, pending, generation, epoch, sink) {
             Ok(handle) => {
                 self.as_mut().rust_mut().session.set_confirm(handle);
                 self.as_mut().refresh_busy();
@@ -145,7 +192,7 @@ impl qobject::HematitaAnalysis {
 
     /// A batch of the content check's verdicts: the marks of each group
     /// change, then the page is published once for the whole batch.
-    pub(crate) fn apply_verdicts(
+    fn apply_verdicts(
         mut self: Pin<&mut Self>,
         generation: u64,
         epoch: u64,
@@ -160,7 +207,7 @@ impl qobject::HematitaAnalysis {
         }
     }
 
-    pub(crate) fn confirm_finished(mut self: Pin<&mut Self>, generation: u64, epoch: u64) {
+    fn confirm_finished(mut self: Pin<&mut Self>, generation: u64, epoch: u64) {
         if !self.rust().confirm_current(generation, epoch) {
             return;
         }
@@ -231,8 +278,8 @@ impl qobject::HematitaAnalysis {
         };
         let epoch = self.as_mut().begin_action(1);
         let generation = self.rust().generation;
-        let qt = self.qt_thread();
-        if actions::spawn_open(item.path, generation, epoch, qt).is_err() {
+        let sink = sink(self.qt_thread());
+        if storage_actions::spawn_open(item.path, generation, epoch, sink).is_err() {
             self.as_mut().set_start_failed(true);
         }
     }
@@ -265,8 +312,8 @@ impl qobject::HematitaAnalysis {
         }
         let epoch = self.as_mut().begin_action(items.len());
         let generation = self.rust().generation;
-        let qt = self.qt_thread();
-        match actions::spawn_trash(items, generation, epoch, qt) {
+        let sink = sink(self.qt_thread());
+        match storage_actions::spawn_trash(items, generation, epoch, sink) {
             Ok(handle) => self.as_mut().started(handle),
             Err(_) => self.as_mut().set_start_failed(true),
         }
@@ -280,8 +327,8 @@ impl qobject::HematitaAnalysis {
         };
         let epoch = self.as_mut().begin_action(items.len());
         let generation = self.rust().generation;
-        let qt = self.qt_thread();
-        match actions::spawn_delete(items, within, generation, epoch, qt) {
+        let sink = sink(self.qt_thread());
+        match storage_actions::spawn_delete(items, within, generation, epoch, sink) {
             Ok(handle) => self.as_mut().started(handle),
             Err(_) => self.as_mut().set_start_failed(true),
         }
@@ -307,12 +354,7 @@ impl qobject::HematitaAnalysis {
     }
 
     /// One more item of the running action finished.
-    pub(crate) fn apply_action_progress(
-        mut self: Pin<&mut Self>,
-        generation: u64,
-        epoch: u64,
-        done: usize,
-    ) {
+    fn apply_action_progress(mut self: Pin<&mut Self>, generation: u64, epoch: u64, done: usize) {
         if self.action_current(generation, epoch) {
             self.as_mut()
                 .set_action_done(i32::try_from(done).unwrap_or(i32::MAX));
@@ -322,12 +364,7 @@ impl qobject::HematitaAnalysis {
     /// An action's report: its outcome, then — for what it removed — the
     /// pruned tree, republished, and for each item it removed only in part
     /// a graft scan of what is left.
-    pub(crate) fn apply_action(
-        mut self: Pin<&mut Self>,
-        generation: u64,
-        epoch: u64,
-        report: ActionReport,
-    ) {
+    fn apply_action(mut self: Pin<&mut Self>, generation: u64, epoch: u64, report: ActionReport) {
         if !self.action_current(generation, epoch) {
             return;
         }
@@ -372,8 +409,8 @@ impl qobject::HematitaAnalysis {
             return;
         };
         let generation = self.rust().generation;
-        let qt = self.qt_thread();
-        match usage_worker::spawn_graft(path, id, generation, qt) {
+        let sink = sink(self.qt_thread());
+        match scan::spawn_graft(path, id, generation, sink) {
             Ok(handle) => self.as_mut().rust_mut().session.start_graft(id, handle),
             Err(_) => self.as_mut().set_start_failed(true),
         }
@@ -382,7 +419,7 @@ impl qobject::HematitaAnalysis {
     /// A graft scan's answer: the fresh subtree takes the stale one's place,
     /// or, when the folder is gone, the stale one is pruned; any other
     /// failure leaves it as it was.
-    pub(crate) fn apply_graft(
+    fn apply_graft(
         mut self: Pin<&mut Self>,
         generation: u64,
         id: NodeId,

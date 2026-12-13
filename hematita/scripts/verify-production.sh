@@ -24,8 +24,8 @@ bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo test --release --all-targets --locked)
 (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
 (cd "$suite_root/celestina-rs" && \
-    cargo clippy --locked -p hematita-core --all-targets -- -D warnings)
-(cd "$suite_root/celestina-rs" && cargo test --locked -p hematita-core)
+    cargo clippy --locked -p hematita-core -p hematita-engine --all-targets -- -D warnings)
+(cd "$suite_root/celestina-rs" && cargo test --locked -p hematita-core -p hematita-engine)
 "$suite_root/scripts/qmllint-cxxqt.sh" "$project_root"
 "$project_root/scripts/smoke.sh" --binary "$binary"
 

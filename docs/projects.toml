@@ -404,8 +404,8 @@ roadmap = "hematita/ROADMAP.md"
 validation = "hematita/VALIDATION.md"
 active_plans = "hematita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md", "docs/superpowers/specs/2026-09-21-hematita-design.md"]
-source_roots = ["hematita/src", "hematita/qml", "celestina-rs/crates/hematita-core"]
-commit_roots = ["hematita/", "celestina-rs/crates/hematita-core/"]
+source_roots = ["hematita/src", "hematita/qml", "celestina-rs/crates/hematita-core", "celestina-rs/crates/hematita-engine"]
+commit_roots = ["hematita/", "celestina-rs/crates/hematita-core/", "celestina-rs/crates/hematita-engine/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
@@ -418,10 +418,11 @@ status_script = "hematita/scripts/status-production.sh"
 artifact_manifest = "hematita/target/production-artifact.toml"
 artifact_paths = ["hematita/target/release/hematita"]
 cargo_manifests = ["hematita/Cargo.toml"]
-production_inputs = ["hematita/Cargo.toml", "hematita/Cargo.lock", "hematita/build.rs", "hematita/src", "hematita/qml", "hematita/org.celestina.Hematita.desktop", "celestina-style/icons/apps/org.celestina.Hematita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/hematita-core", "celestina-rs/crates/siderita-ops"]
+production_inputs = ["hematita/Cargo.toml", "hematita/Cargo.lock", "hematita/build.rs", "hematita/src", "hematita/qml", "hematita/org.celestina.Hematita.desktop", "celestina-style/icons/apps/org.celestina.Hematita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/hematita-core", "celestina-rs/crates/hematita-engine", "celestina-rs/crates/siderita-ops"]
 verification_inputs = ["hematita/scripts/smoke.sh", "celestina-rs/crates/hematita-core/tests", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "hematita-core", roots = ["celestina-rs/crates/hematita-core/"], include_workspace_manifests = true },
+  { prefix = "hematita-engine", roots = ["celestina-rs/crates/hematita-engine/"], include_workspace_manifests = true },
 ]
 
 [[projects]]

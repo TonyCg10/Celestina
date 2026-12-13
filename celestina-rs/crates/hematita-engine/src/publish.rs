@@ -1,7 +1,7 @@
-//! What the adapter decides before it touches a Qt property.
+//! What a window decides before it shows a number.
 //!
 //! Everything here is a function over plain values, so it is tested without
-//! a QObject: which snapshot is stale, what a percentage looks like as a
+//! a window: which snapshot is stale, what a percentage looks like as a
 //! fraction, which numbers each kind of resource publishes and in what order
 //! (the kind contract the page reads by index), and the only two policy
 //! numbers Hematita has.

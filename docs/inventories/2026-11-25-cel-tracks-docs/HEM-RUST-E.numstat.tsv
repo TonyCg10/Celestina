@@ -1,0 +1,97 @@
+# HEM-RUST-E exact change inventory
+
+Base revision	bfe30bb4a11c895706d4374c2e2cc2ed91a81c78
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/README.md
+Pathspec	celestina-rs/crates/hematita-engine/Cargo.toml
+Pathspec	celestina-rs/crates/hematita-engine/src/analysis_session.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/analysis_view.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/browse.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/kernel_text.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/locations.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/privilege.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/publish.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/sampler.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/scan.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/signal.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/storage_actions.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/units.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/watchdog.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-e.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-E.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	hematita/AGENTS.md
+Pathspec	hematita/Cargo.lock
+Pathspec	hematita/Cargo.toml
+Pathspec	hematita/build.rs
+Pathspec	hematita/scripts/verify-production.sh
+Pathspec	hematita/src/actions.rs
+Pathspec	hematita/src/analysis.rs
+Pathspec	hematita/src/analysis_session.rs
+Pathspec	hematita/src/analysis_view.rs
+Pathspec	hematita/src/analysis_workers.rs
+Pathspec	hematita/src/browse.rs
+Pathspec	hematita/src/kernel_text.rs
+Pathspec	hematita/src/locations.rs
+Pathspec	hematita/src/main.rs
+Pathspec	hematita/src/privilege.rs
+Pathspec	hematita/src/processes.rs
+Pathspec	hematita/src/publish.rs
+Pathspec	hematita/src/resources.rs
+Pathspec	hematita/src/sampler.rs
+Pathspec	hematita/src/sensors.rs
+Pathspec	hematita/src/services.rs
+Pathspec	hematita/src/usage_worker.rs
+Pathspec	hematita/src/watchdog.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	ede421511ac504106d12ab6e99feca3d1dbbe1208ef70cf8cb6bf8d07cfd278e	celestina-rs/Cargo.lock
+1	0	bdbb8dca19fd8aa42140e937657c5a22f4eb2a57b05c323084dceab4c4d507c1	celestina-rs/Cargo.toml
+1	0	c931e7a0287ae6530a897332d284f5f795b5e0a3379dea0ebdf93b64fbe6c52a	celestina-rs/README.md
+35	0	78b01674c374a3bfa1990d5a6c512c1edb4964e1f5209ec8c90d425dfe354e68	celestina-rs/crates/hematita-engine/Cargo.toml
+1101	0	c81f433767f29278d70ffdbfd139977b937f35ae9e563e213a35697e3c5eb363	celestina-rs/crates/hematita-engine/src/analysis_session.rs
+372	0	5515c6dd240808f563ef34de9b1ae84f6a3c26ef72b38ea4034ce07f9c0fdb89	celestina-rs/crates/hematita-engine/src/analysis_view.rs
+138	0	8294c1cd5ac2f3489b5a38c053bb77fc98b2d853797851a47ffa18c85763bbd2	celestina-rs/crates/hematita-engine/src/browse.rs
+204	0	c3c0a06852859ea96d2290e29f43b9e8e867e7ee464704397ced854697a214fd	celestina-rs/crates/hematita-engine/src/kernel_text.rs
+28	0	3e877cee35420bdbad57048e63b5e1473b07db6a30b370bb42257179772a9fc5	celestina-rs/crates/hematita-engine/src/lib.rs
+258	0	83eb471b65d03ee17c16549fe4d182658a883c2866cd288472e414c0f9cf53ea	celestina-rs/crates/hematita-engine/src/locations.rs
+48	0	ff9468cb1c79f2f24021f1de48c192ef1a8795c56e6e738ab4e45735fa2edffc	celestina-rs/crates/hematita-engine/src/privilege.rs
+293	0	169fdd6b7c4beeff4fe225ba5b6f453d4cea5d6be6cac8012415e9e1ab22e622	celestina-rs/crates/hematita-engine/src/publish.rs
+1559	0	0018c6974e1e242c09d7c00fbd382ed6a4c25b3f9ac48c4097f403685e83f2c2	celestina-rs/crates/hematita-engine/src/sampler.rs
+307	0	ab67834f52938a90d68d7319da208677568ae4f655ca81f08abd70c4afd63240	celestina-rs/crates/hematita-engine/src/scan.rs
+326	0	875ed1b5c361b4d4ebaf49f342d6464236179415671b16a4bed974d16a232ad8	celestina-rs/crates/hematita-engine/src/signal.rs
+520	0	0347823e77185e277dd40c5cb16c358f03934b4c927ef22e466ea671a83f10de	celestina-rs/crates/hematita-engine/src/storage_actions.rs
+380	0	dd877681571510488a175e5d58ee27fa8829d71550425ce21dec0c1535e03b15	celestina-rs/crates/hematita-engine/src/units.rs
+94	0	5f1e180626f0c2bb378515ad9d4ef2588446bf4f0579267fdc27cae7141b7925	celestina-rs/crates/hematita-engine/src/watchdog.rs
+87	0	c8351ce314b5dfa634a481903c4e80490d13b1bb083a10b9c0d4434404b3dc32	docs/evidence/2026-12-13-hem-rust-e.md
+97	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-E.numstat.tsv
+1	0	9864fce115861ac4c5e1802f416be2d60d69ae374faee52609929a603e0cc59d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	3	c84cb4aae28b42ab7a82bbbfb788d6801e3a031e14d46e0900079c18f60a086e	docs/projects.toml
+21	13	b73db13497cf53ea88b5e2b51ad3f41d890c4c7a75a600ee9509c64932cd4261	hematita/AGENTS.md
+12	3	732c06ed3571c7190928e009e851624913e90a622e3519a9b8621b51e05c3707	hematita/Cargo.lock
+8	21	6f5f6ff046b3a0d590c51e24a5e0c7ec27cda8a8ff0ddacd62c5a8241865f8a9	hematita/Cargo.toml
+0	10	cede3abbd312e9fb81680883eee2ea5e6ca30f65403034b53e428189bf8ff4ee	hematita/build.rs
+2	2	21f5bdc377e73024c18adf398ab504065516f5ad9ee3eab05fb77fbb626c916d	hematita/scripts/verify-production.sh
+0	528	deleted	hematita/src/actions.rs
+7	7	b1d572b25fa773b773d048131944dab3797e9d27f470722949352456c46983c4	hematita/src/analysis.rs
+0	1100	deleted	hematita/src/analysis_session.rs
+0	372	deleted	hematita/src/analysis_view.rs
+73	36	af057fb440376786428241ecf76ac6244528e4643e83b7d4f8c41d39a26f5e46	hematita/src/analysis_workers.rs
+0	138	deleted	hematita/src/browse.rs
+0	204	deleted	hematita/src/kernel_text.rs
+0	258	deleted	hematita/src/locations.rs
+0	11	9143f7be3215ece0b259a5c33661f2fbeb9f6f9af5ffb255edf835d351ef1cf1	hematita/src/main.rs
+0	64	deleted	hematita/src/privilege.rs
+35	223	6249bd91a5ec5d9636840e704d5c6d36f723c648f81a92e8634d27da57275597	hematita/src/processes.rs
+0	293	deleted	hematita/src/publish.rs
+2	2	a471cb7f166be574c581924bb9d7022576ed139ab4e978d9511aa889445f4b22	hematita/src/resources.rs
+0	1559	deleted	hematita/src/sampler.rs
+2	2	d3428729004d767cb1605aa31bf2e12a3060b5ff80e59dfa2fc5c854ef391e37	hematita/src/sensors.rs
+49	322	97f59dc02aad8bcc01cb7dfd9e88d486b5c3b88fc6b121d53007210305ac334a	hematita/src/services.rs
+0	263	deleted	hematita/src/usage_worker.rs
+0	94	deleted	hematita/src/watchdog.rs

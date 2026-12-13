@@ -17,7 +17,7 @@
 //! deletion that stopped inside an item has that folder scanned again on a
 //! `hematita-graft` thread and the fresh subtree grafted in place of the
 //! stale one. The session state and every rule about ids live in
-//! [`crate::analysis_session`]; this file is the bridge, the locations and
+//! [`hematita_engine::analysis_session`]; this file is the bridge, the locations and
 //! browsing state, the workers' spawning and the publication.
 //!
 //! The path being browsed is a stack of byte-exact `PathBuf`s owned here.
@@ -32,12 +32,12 @@ use std::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList, QVariant};
 
-use crate::analysis_session::{bytes, flag, lossy, Analysed, Session};
-use crate::browse::{self, Entry, EntryKind};
 use crate::lists::{doubles, strings};
-use crate::locations::{self, Location};
-use crate::publish;
-use crate::usage_worker::WorkerHandle;
+use hematita_engine::analysis_session::{bytes, flag, lossy, Analysed, Session};
+use hematita_engine::browse::{self, Entry, EntryKind};
+use hematita_engine::locations::{self, Location};
+use hematita_engine::publish;
+use hematita_engine::scan::WorkerHandle;
 
 #[path = "analysis_workers.rs"]
 mod workers;
@@ -758,7 +758,7 @@ mod tests {
     use std::ffi::OsString;
 
     use super::*;
-    use crate::locations::LocationKind;
+    use hematita_engine::locations::LocationKind;
 
     fn location(path: &str, readable: bool) -> Location {
         Location {

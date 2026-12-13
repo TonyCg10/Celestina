@@ -8,14 +8,15 @@
 //! and so stops the old walk within a few hundred entries.
 //!
 //! The threads are detached by design, not joined. Joining would block the
-//! Qt thread for as long as the walk takes to reach its next cancellation
-//! check. A detached thread holds nothing the hub owns: the walks own their
-//! root path (which the core resolves there, on the worker, never on the Qt
-//! thread), the check a `Weak<Tree>` it upgrades just long enough to copy
-//! one group's paths, and each a `CxxQtThread`
-//! whose `queue` drops a result once the hub is gone. Every result carries
-//! the generation it was asked under; the hub drops one that is no longer
-//! current, so a cancelled worker finishing late changes nothing.
+//! window's thread for as long as the walk takes to reach its next
+//! cancellation check. A detached thread holds nothing the hub owns: the
+//! walks own their root path (which the core resolves there, on the worker,
+//! never on the window's thread), the check a `Weak<Tree>` it upgrades just long enough to copy
+//! one group's paths, and each the window's sink, which hands every
+//! [`AnalysisEvent`] to the window's own thread and drops it once the window
+//! is gone. Every result carries the generation it was asked under; the hub
+//! drops one that is no longer current, so a cancelled worker finishing late
+//! changes nothing.
 //!
 //! Blocking IO, `/proc/self/mountinfo` included, happens only on these
 //! threads and on the actions thread, which reads the mount table through
@@ -24,27 +25,66 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Weak;
 use std::time::{Duration, Instant};
 
 use celestina_core::CancellationToken;
-use cxx_qt::CxxQtThread;
 use hematita_core::usage::duplicates::{self, ConfirmError, Group};
 use hematita_core::usage::mounts::{mount_targets, parse_mountinfo};
 use hematita_core::usage::tree::{NodeId, Tree};
 use hematita_core::usage::verdicts::{Verdict, VerdictBatch};
-use hematita_core::usage::walk::{self, Progress};
+use hematita_core::usage::walk::{self, Progress, ScanError};
 
-use crate::analysis::qobject::HematitaAnalysis;
 use crate::analysis_view::{findings, Findings};
 use crate::kernel_text;
+use crate::storage_actions::ActionReport;
 
 /// The least time between two progress publications of one scan, and
 /// between two batches of the content check's verdicts.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 const MOUNTINFO: &str = "/proc/self/mountinfo";
+
+/// What the storage workers answer, in the order they answer it. A window
+/// gives each worker a sink that hands these to its own thread; there each
+/// is checked against the generation (and the confirm or action epoch) it
+/// carries before it changes anything.
+#[derive(Debug)]
+pub enum AnalysisEvent {
+    /// How far a scan has walked.
+    Progress { generation: u64, progress: Progress },
+    /// A finished scan: the tree with its findings, or why there is none.
+    Tree {
+        generation: u64,
+        scanned: Result<(Tree, Findings), ScanError>,
+    },
+    /// A graft scan of the folder `id` a deletion stopped inside.
+    Graft {
+        generation: u64,
+        id: NodeId,
+        scanned: Result<(Tree, Findings), ScanError>,
+    },
+    /// A batch of the content check's verdicts, each with its group's index.
+    Verdicts {
+        generation: u64,
+        epoch: u64,
+        verdicts: Vec<(usize, Verdict)>,
+    },
+    /// The content check is done.
+    ConfirmFinished { generation: u64, epoch: u64 },
+    /// One more item of a running action finished; `done` items are gone.
+    ActionProgress {
+        generation: u64,
+        epoch: u64,
+        done: usize,
+    },
+    /// What an action did.
+    Action {
+        generation: u64,
+        epoch: u64,
+        report: ActionReport,
+    },
+}
 
 /// A running worker; dropping it cancels the work.
 pub struct WorkerHandle {
@@ -97,7 +137,7 @@ fn due(last: Option<Instant>, now: Instant, interval: Duration) -> bool {
 pub fn spawn_scan(
     root: PathBuf,
     generation: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<WorkerHandle, io::Error> {
     let cancel = CancellationToken::new();
     let token = cancel.clone();
@@ -112,17 +152,19 @@ pub fn spawn_scan(
                     return;
                 }
                 last = Some(now);
-                let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-                    hub.apply_progress(generation, &progress);
+                sink(AnalysisEvent::Progress {
+                    generation,
+                    progress,
                 });
             };
-            // The findings walk the whole arena once; here, not on Qt's thread.
+            // The findings walk the whole arena once; here, not on the window's thread.
             let scanned = walk::scan(&root, &boundaries, &token, &mut report).map(|tree| {
                 let found = findings(&tree);
                 (tree, found)
             });
-            let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-                hub.apply_tree(generation, scanned);
+            sink(AnalysisEvent::Tree {
+                generation,
+                scanned,
             });
         })?;
     Ok(WorkerHandle { cancel })
@@ -139,7 +181,7 @@ pub fn spawn_graft(
     root: PathBuf,
     id: NodeId,
     generation: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<WorkerHandle, io::Error> {
     let (handle, token) = WorkerHandle::pair();
     std::thread::Builder::new()
@@ -151,8 +193,10 @@ pub fn spawn_graft(
                     let found = findings(&tree);
                     (tree, found)
                 });
-            let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-                hub.apply_graft(generation, id, scanned);
+            sink(AnalysisEvent::Graft {
+                generation,
+                id,
+                scanned,
             });
         })?;
     Ok(handle)
@@ -172,8 +216,8 @@ pub fn spawn_graft(
 ///
 /// The check holds the tree weakly and upgrades it once per group only to
 /// copy that group's paths and recorded identities, dropping the strong
-/// reference before it reads a byte, so a pruning or a graft on the Qt
-/// thread finds the hub's `Arc` unshared and changes it in place; when the
+/// reference before it reads a byte, so a pruning or a graft on the
+/// window's thread finds the hub's `Arc` unshared and changes it in place; when the
 /// upgrade fails (the analysis is gone) the check stops. A copy that is no
 /// longer the file the scan recorded (a link, a FIFO, another file) is
 /// never read, and its group is reported as unreadable.
@@ -186,7 +230,7 @@ pub fn spawn_confirm(
     groups: Vec<(usize, Group)>,
     generation: u64,
     epoch: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<WorkerHandle, io::Error> {
     let cancel = CancellationToken::new();
     let token = cancel.clone();
@@ -194,8 +238,10 @@ pub fn spawn_confirm(
         .name("hematita-confirm".to_owned())
         .spawn(move || {
             let send = |verdicts: Vec<(usize, Verdict)>| {
-                let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-                    hub.apply_verdicts(generation, epoch, verdicts);
+                sink(AnalysisEvent::Verdicts {
+                    generation,
+                    epoch,
+                    verdicts,
                 });
             };
             let mut batch = VerdictBatch::new(PROGRESS_INTERVAL);
@@ -226,9 +272,7 @@ pub fn spawn_confirm(
             if !rest.is_empty() {
                 send(rest);
             }
-            let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-                hub.confirm_finished(generation, epoch);
-            });
+            sink(AnalysisEvent::ConfirmFinished { generation, epoch });
         })?;
     Ok(WorkerHandle { cancel })
 }

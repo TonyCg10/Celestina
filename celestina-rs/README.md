@@ -21,6 +21,7 @@ the deliberately contained Magnetita transport/daemon and Fluorita render seam.
 | `crates/siderita-*` | Read models, loss-free file operations, archives, the pictures files carry inside themselves, and the opaque Qt-facing view contract |
 | `crates/grafita-core` | Text classification, document/edit history, safe save, workers and host-neutral session state |
 | `crates/hematita-core` | `/proc` and `/sys` readings as typed values, and the storage analyzer's walk, check and removal |
+| `crates/hematita-engine` | Hematita without a window: the sampling thread, publication rules, the signal gate, unit actions, the privilege path and the storage workers |
 | `crates/fluorita-core` | Media identity, catalogue projections, artwork requests and confirmed playback state |
 | `crates/fluorita-engine` | Bounded scanning, metadata, derived artwork, trailers and libmpv sessions |
 | `crates/fluorita-qt` | Shared C++ `QQuickFramebufferObject` render seam; no domain behaviour |

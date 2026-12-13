@@ -19,8 +19,8 @@ use hematita_core::usage::view::unreadable_below;
 /// most.
 pub const SHOWN_GROUPS: usize = 500;
 
-/// What the scan thread derives from a finished tree, so the Qt thread never
-/// walks the whole arena.
+/// What the scan thread derives from a finished tree, so the window's thread
+/// never walks the whole arena.
 #[derive(Clone, Debug, Default)]
 pub struct Findings {
     pub candidates: Vec<Group>,

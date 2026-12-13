@@ -1,22 +1,11 @@
-mod actions;
 mod activation;
 mod analysis;
-mod analysis_session;
-mod analysis_view;
 mod appearance;
-mod browse;
-mod kernel_text;
 mod lists;
-mod locations;
-mod privilege;
 mod processes;
-mod publish;
 mod resources;
-mod sampler;
 mod sensors;
 mod services;
-mod usage_worker;
-mod watchdog;
 
 use cxx_qt_lib::{
     QGuiApplication, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QQuickStyle, QString,

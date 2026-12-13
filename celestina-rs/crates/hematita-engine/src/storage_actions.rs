@@ -2,7 +2,7 @@
 //! move to the trash, delete permanently.
 //!
 //! Each runs on a named thread (`hematita-actions`) and answers one
-//! [`ActionReport`] through the hub's queue, stamped with the scan generation
+//! [`ActionReport`] through the window's sink, stamped with the scan generation
 //! and the action epoch it was asked under; the hub drops a report that is no
 //! longer current. Trash and deletion hold a `CancellationToken` whose other
 //! half lives in the `WorkerHandle` the hub keeps; they stop between items
@@ -25,26 +25,23 @@
 //! is `cancelled`, the item still listed as partial.
 //!
 //! The threads are detached like the scan's: a detached thread owns its
-//! paths and a `CxxQtThread` whose `queue` drops the report once the hub is
+//! paths and the window's sink, which drops the report once the window is
 //! gone. The Siderita thread waits for the child it started, so the process
 //! is reaped and never lingers as a zombie; the report is queued first.
 
 use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::process::Command;
 
 use celestina_core::CancellationToken;
-use cxx_qt::CxxQtThread;
 use hematita_core::usage::remove::{
     check_identity, delete_tree, Failure, RemoveError, Removed, Scanned,
 };
 use hematita_core::usage::tree::{Kind, NodeId};
 use siderita_ops::OpError;
 
-use crate::analysis::qobject::HematitaAnalysis;
-use crate::usage_worker::{mount_boundaries, WorkerHandle};
+use crate::scan::{mount_boundaries, AnalysisEvent, WorkerHandle};
 
 /// Which action a report answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,12 +129,6 @@ pub fn outcome_of(
     }
 }
 
-fn report(qt: &CxxQtThread<HematitaAnalysis>, generation: u64, epoch: u64, report: ActionReport) {
-    let _ = qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-        hub.apply_action(generation, epoch, report);
-    });
-}
-
 /// Starts `siderita <path>` on the `hematita-actions` thread; a missing
 /// binary is `failed`.
 ///
@@ -148,18 +139,17 @@ pub fn spawn_open(
     path: PathBuf,
     generation: u64,
     epoch: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<(), io::Error> {
     std::thread::Builder::new()
         .name("hematita-actions".to_owned())
         .spawn(move || {
             let child = Command::new("siderita").arg(&path).spawn();
             let done = usize::from(child.is_ok());
-            report(
-                &qt,
+            sink(AnalysisEvent::Action {
                 generation,
                 epoch,
-                ActionReport {
+                report: ActionReport {
                     kind: ActionKind::Open,
                     done,
                     total: 1,
@@ -168,7 +158,7 @@ pub fn spawn_open(
                     partial: Vec::new(),
                     partial_bytes: 0,
                 },
-            );
+            });
             if let Ok(mut child) = child {
                 let _ = child.wait();
             }
@@ -285,24 +275,26 @@ fn run(
 }
 
 /// Where a worker's progress and report go.
-struct Target {
-    qt: CxxQtThread<HematitaAnalysis>,
+struct Target<S> {
+    sink: S,
     generation: u64,
     epoch: u64,
 }
 
-impl Target {
+impl<S: Fn(AnalysisEvent)> Target<S> {
     fn progress(&self, done: usize) {
-        let (generation, epoch) = (self.generation, self.epoch);
-        let _ = self.qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-            hub.apply_action_progress(generation, epoch, done);
+        (self.sink)(AnalysisEvent::ActionProgress {
+            generation: self.generation,
+            epoch: self.epoch,
+            done,
         });
     }
 
     fn report(&self, report: ActionReport) {
-        let (generation, epoch) = (self.generation, self.epoch);
-        let _ = self.qt.queue(move |hub: Pin<&mut HematitaAnalysis>| {
-            hub.apply_action(generation, epoch, report);
+        (self.sink)(AnalysisEvent::Action {
+            generation: self.generation,
+            epoch: self.epoch,
+            report,
         });
     }
 }
@@ -317,11 +309,11 @@ pub fn spawn_trash(
     items: Vec<Item>,
     generation: u64,
     epoch: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<WorkerHandle, io::Error> {
     let (handle, token) = WorkerHandle::pair();
     let target = Target {
-        qt,
+        sink,
         generation,
         epoch,
     };
@@ -357,11 +349,11 @@ pub fn spawn_delete(
     within: PathBuf,
     generation: u64,
     epoch: u64,
-    qt: CxxQtThread<HematitaAnalysis>,
+    sink: impl Fn(AnalysisEvent) + Send + 'static,
 ) -> Result<WorkerHandle, io::Error> {
     let (handle, token) = WorkerHandle::pair();
     let target = Target {
-        qt,
+        sink,
         generation,
         epoch,
     };

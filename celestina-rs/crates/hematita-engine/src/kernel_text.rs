@@ -6,8 +6,8 @@
 //! [`TEXT_LIMIT`] bytes. A command line is the one file read in part: only
 //! its first argument is ever shown, so only its first [`ARGV0_LIMIT`] bytes
 //! are read, however long the whole command line is. Both block on the
-//! filesystem and belong on a worker thread, or on the Qt thread only for a
-//! single small read a person asked for.
+//! filesystem and belong on a worker thread, or on the window's thread only
+//! for a single small read a person asked for.
 
 use std::error::Error;
 use std::fmt;

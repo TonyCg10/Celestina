@@ -22,13 +22,15 @@ Hematita constraints; it cannot relax the root or grant authority.
   `usage` (the walk, the duplicate confirmation and the guarded deletion),
   never from the Qt thread.
 - Permanent deletion exists only in `hematita-core::usage::remove` and is
-  called only from `actions.rs`; it refuses the scanned root, anything
+  called only from `hematita-engine/src/storage_actions.rs`; it refuses the scanned root, anything
   outside it, any mount root and any symlinked component, re-validates
   device and inode, walks descriptors with `O_NOFOLLOW` and removes with
   `unlinkat`, refusing an inner mount before anything is removed.
-- `src/` owns the sampling thread, the snapshot it publishes, the load
-  thresholds and every Qt object; `qml/` presents. QML never reads a file,
-  spawns a process or decides what "high" means.
+- `celestina-rs/crates/hematita-engine` owns the sampling thread, the
+  snapshot it publishes, the load thresholds, the signal gate, the unit
+  actions, the privilege path and the storage workers; it has no toolkit.
+  `src/` holds every Qt object over it; `qml/` presents. QML never reads a
+  file, spawns a process or decides what "high" means.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the
   tree (AGENTS.md "Halted projects"); do not recover or reuse its code from
   the Git history, however similar.
@@ -39,20 +41,26 @@ Hematita constraints; it cannot relax the root or grant authority.
 - Per-process network throughput is out of scope for every phase (the kernel
   does not expose it without root or eBPF); per-process disk IO exists only
   for the user's own processes.
-- A signal is asked for in `processes.rs` and nowhere else, by one of two
-  paths: the user's own process is signalled directly through `rustix`;
-  somebody else's is asked for by `privilege.rs`, which runs
-  `pkexec /usr/bin/kill` with a fixed argument shape on a worker thread.
-  Both cross the same gate first — the PID must be one the latest snapshot
-  lists, and `/proc` must still show the start time and owner it showed
-  then — and neither ever touches PID 1 or this process.
+- A signal is sent only by `hematita_engine::signal::send`, after
+  `signal::gate`, by one of two paths: the user's own process is signalled
+  directly through `rustix`; somebody else's is asked for by
+  `hematita-engine/src/privilege.rs`, which runs `pkexec /usr/bin/kill` with a
+  fixed argument shape and blocks, so a window calls it on a worker thread.
+  The gate — the PID must be one the latest snapshot lists, and `/proc` must
+  still show the start time and owner it showed then — runs when the person
+  confirms, before any polkit prompt; a PID reused while that prompt stands
+  is not caught. Neither path ever touches PID 1 or this process.
+- A unit is started, stopped or restarted only by
+  `hematita_engine::units::act`: a `.service` or `.socket` the latest listing
+  of that manager carries, on its bus, under the watchdog, through polkit on
+  the system bus.
 - Sensor values and limits come from hwmon files alone; the chip's own
   `crit` decides the thermal load through the thresholds in `publish.rs`;
   no alert, no fan control.
 - Privilege follows [ADR
   0010](../docs/decisions/0010-one-shot-privilege-through-polkit.md):
-  one-shot, polkit-mediated, `pkexec` spelled only in `privilege.rs`, every
-  outcome typed; no agent is Hematita's to provide.
+  one-shot, polkit-mediated, `pkexec` spelled only in
+  `hematita-engine/src/privilege.rs`, every outcome typed; no agent is Hematita's to provide.
 
 ## Local verification
 

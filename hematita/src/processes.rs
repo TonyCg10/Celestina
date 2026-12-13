@@ -4,27 +4,26 @@
 //! projection — what survives the search, in which order, under which
 //! application — is decided in `hematita_core::process_view`; this object
 //! holds the state that projection reads, applies it to the latest process
-//! snapshot, and is the only place a signal is sent from.
+//! snapshot, and asks the engine's one signal path (`hematita_engine::signal`)
+//! for every signal a person sends.
 //!
 //! Nothing here is prose a person reads: sort fields, reasons and the outcome
 //! of an action are tokens the page turns into Spanish through `qsTr()`.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList, QVariant};
 
-use hematita_core::process;
 use hematita_core::process_view::{self, ProcessRow, SortField};
 use hematita_core::services::Outcome;
 
 use crate::lists::{doubles, strings};
-use crate::privilege;
-use crate::publish::{self, PENDING};
-use crate::sampler::{self, ProcessReading, ProcessSnapshot, Reason, Section, Snapshot};
+use hematita_engine::publish::{self, PENDING};
+use hematita_engine::sampler::{self, ProcessReading, ProcessSnapshot, Reason, Section, Snapshot};
+use hematita_engine::signal::{self, Signal};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -152,7 +151,6 @@ pub struct HematitaProcessesRust {
     /// one, so an outcome that comes back under an older token is dropped.
     action_token: u64,
     latest: Option<Arc<ProcessSnapshot>>,
-    own_uid: u32,
 }
 
 impl Default for HematitaProcessesRust {
@@ -194,7 +192,6 @@ impl Default for HematitaProcessesRust {
             last_generation: 0,
             action_token: 0,
             latest: None,
-            own_uid: 0,
         }
     }
 }
@@ -230,9 +227,7 @@ impl qobject::HematitaProcesses {
         self.as_mut().rust_mut().last_generation = generation;
         match section {
             Section::Available(snapshot) => {
-                let own_uid = snapshot.own_uid;
                 self.as_mut().rust_mut().latest = Some(Arc::new(snapshot));
-                self.as_mut().rust_mut().own_uid = own_uid;
                 self.as_mut().set_available(true);
                 self.as_mut().set_reason_kind(QString::default());
                 self.as_mut().set_reason_path(QString::default());
@@ -413,62 +408,47 @@ impl qobject::HematitaProcesses {
     }
 
     pub fn terminate(self: Pin<&mut Self>, pid: i32) {
-        self.send_signal(
-            pid,
-            rustix::process::Signal::TERM,
-            privilege::Signal::Terminate,
-            "terminate",
-        );
+        self.send_signal(pid, Signal::Terminate, "terminate");
     }
 
     pub fn kill(self: Pin<&mut Self>, pid: i32) {
-        self.send_signal(
-            pid,
-            rustix::process::Signal::KILL,
-            privilege::Signal::Kill,
-            "kill",
-        );
+        self.send_signal(pid, Signal::Kill, "kill");
     }
 
-    /// The one signal path. A PID that is neither a process the table showed
-    /// nor a process at all is refused here, before any syscall — and then
-    /// `/proc` is asked again, because the snapshot is up to two seconds old
-    /// and a PID that died in that gap may already belong to somebody else's
-    /// new process. Only a PID whose start time and owner still match the ones
-    /// the table showed is signalled.
+    /// Asks for one signal through the engine's gate, against the latest
+    /// snapshot and `/proc` as it is now (see [`signal::gate`]).
     ///
-    /// The user's own process is signalled directly. Somebody else's is asked
+    /// The gate reads two small files of `/proc` on the Qt thread, once per
+    /// signal a person asked for: the only way to close the gap between a
+    /// snapshot up to two seconds old and the syscall, accepted because it
+    /// happens on a human action, not on a tick.
+    ///
+    /// The user's own process is signalled at once. Somebody else's is asked
     /// for through `pkexec kill` on a worker thread, which is the whole of
     /// Hematita's privilege (ADR 0010): the outcome is `pending` until polkit
     /// and the person have answered, and whatever they answer is queued back
-    /// here. `init`, this process and a PID the table never showed stay
-    /// `refused`.
-    fn send_signal(
-        mut self: Pin<&mut Self>,
-        pid: i32,
-        signal: rustix::process::Signal,
-        as_root: privilege::Signal,
-        kind: &str,
-    ) {
-        let expected = self.rust().expected_identity(pid);
-        let target = self.rust().owned_pid(pid);
-        let validated =
-            expected.is_some_and(|expected| still_the_same(&expected, &read_identity_now(pid)));
+    /// here. `init`, this process, a PID the table never showed and one that
+    /// is no longer the process the table showed stay `refused`.
+    fn send_signal(mut self: Pin<&mut Self>, pid: i32, wanted: Signal, kind: &str) {
+        let gated = self
+            .rust()
+            .latest
+            .as_ref()
+            .ok_or(signal::Refusal::NotAllowed)
+            .and_then(|latest| signal::gate(latest, pid));
         // The three properties are written together, so the page never reads
         // this action's outcome beside the last one's pid.
         self.as_mut().set_action_pid(pid);
         self.as_mut().set_action_kind(QString::from(kind));
         let token = self.rust().action_token.wrapping_add(1);
         self.as_mut().rust_mut().action_token = token;
-        let outcome = match target {
-            Ok(target) if validated => match rustix::process::kill_process(target, signal) {
-                Ok(()) => Outcome::Done.as_str(),
-                Err(_) => Outcome::Failed.as_str(),
-            },
-            Err(Refusal::Foreign) if validated => {
+        let outcome = match gated {
+            Ok(gated) if gated.is_foreign() => {
                 let qt = self.as_mut().qt_thread();
-                let asked = u32::try_from(pid).ok().is_some_and(|pid| {
-                    privilege::signal_as_root(pid, as_root, move |outcome| {
+                let asked = std::thread::Builder::new()
+                    .name("hematita-signal".to_owned())
+                    .spawn(move || {
+                        let outcome = signal::send(gated, wanted);
                         let _ =
                             qt.queue(move |mut processes: Pin<&mut qobject::HematitaProcesses>| {
                                 // A prompt can stand for minutes; by the time
@@ -482,72 +462,17 @@ impl qobject::HematitaProcesses {
                                 }
                             });
                     })
-                    .is_ok()
-                });
+                    .is_ok();
                 if asked {
                     PENDING
                 } else {
                     Outcome::Failed.as_str()
                 }
             }
-            _ => Outcome::Refused.as_str(),
+            Ok(gated) => signal::send(gated, wanted).as_str(),
+            Err(_) => Outcome::Refused.as_str(),
         };
         self.as_mut().set_action_outcome(QString::from(outcome));
-    }
-}
-
-/// Why a PID is not a direct target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Refusal {
-    /// It is a listed process of another user: the kernel refuses the signal,
-    /// and `pkexec kill` is the sanctioned way to ask for it.
-    Foreign,
-    /// `init`, this very process, a PID no snapshot listed, or a number that
-    /// is not a PID at all. Hematita does not ask for any of these.
-    NotAllowed,
-}
-
-impl HematitaProcessesRust {
-    /// The PID as a direct target, or why it is not one: another user's
-    /// process is `Foreign` and can still be asked for through polkit, while
-    /// `init`, this process and a PID the table never showed are refused
-    /// outright.
-    fn owned_pid(&self, pid: i32) -> Result<rustix::process::Pid, Refusal> {
-        let Ok(pid_u32) = u32::try_from(pid) else {
-            return Err(Refusal::NotAllowed);
-        };
-        if pid_u32 <= 1 || pid_u32 == std::process::id() {
-            return Err(Refusal::NotAllowed);
-        }
-        let Some(latest) = self.latest.as_ref() else {
-            return Err(Refusal::NotAllowed);
-        };
-        let Some(reading) = latest
-            .readings
-            .iter()
-            .find(|reading| reading.pid == pid_u32)
-        else {
-            return Err(Refusal::NotAllowed);
-        };
-        if reading.uid != self.own_uid {
-            return Err(Refusal::Foreign);
-        }
-        rustix::process::Pid::from_raw(pid).ok_or(Refusal::NotAllowed)
-    }
-
-    /// What the latest snapshot says this PID is, for the signal path to
-    /// check `/proc` against.
-    fn expected_identity(&self, pid: i32) -> Option<ProcessIdentity> {
-        let pid_u32 = u32::try_from(pid).ok()?;
-        let latest = self.latest.as_ref()?;
-        latest
-            .readings
-            .iter()
-            .find(|reading| reading.pid == pid_u32)
-            .map(|reading| ProcessIdentity {
-                start_ticks: reading.start_ticks,
-                uid: reading.uid,
-            })
     }
 }
 
@@ -564,43 +489,6 @@ fn entry_for(snapshot: &ProcessSnapshot, desktop_id: &str) -> (String, String) {
 
 /// Kibibytes as the `double` QML reads. A `double` is exact to 2^53, which
 /// is more kibibytes than any machine has.
-/// Who a PID is: when it started, and whose it is. A PID number alone is not
-/// an identity, because the kernel reuses numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ProcessIdentity {
-    start_ticks: u64,
-    uid: u32,
-}
-
-/// Whether the PID `/proc` describes now is the one the snapshot described.
-/// `None` on the right means `/proc` could not answer — the process is gone,
-/// or unreadable — which is never the same process.
-fn still_the_same(expected: &ProcessIdentity, current: &Option<ProcessIdentity>) -> bool {
-    current.as_ref() == Some(expected)
-}
-
-/// Reads one PID's start time and owner from `/proc`, now.
-///
-/// This is blocking IO on the Qt thread: two small files, bounded like every
-/// kernel file the sampler reads, once per signal a person asked for. It is
-/// the only way to close the gap between a snapshot up to two seconds old
-/// and the syscall, and it is accepted because it happens on a human action,
-/// not on a tick.
-fn read_identity_now(pid: i32) -> Option<ProcessIdentity> {
-    let pid_u32 = u32::try_from(pid).ok()?;
-    let directory = Path::new("/proc").join(pid_u32.to_string());
-    let stat_text = sampler::read(&directory.join("stat")).ok()?;
-    let stat = process::parse_stat(&stat_text).ok()?;
-    let status_text = sampler::read(&directory.join("status")).ok()?;
-    let status = process::parse_status(&status_text).ok()?;
-    // `/proc/<pid>/stat` names the pid it describes; if it does not name the
-    // one that was asked for, this is not the file it was meant to be.
-    (stat.pid == pid_u32).then_some(ProcessIdentity {
-        start_ticks: stat.start_ticks,
-        uid: status.uid,
-    })
-}
-
 fn kib_as_f64(kib: u64) -> f64 {
     kib as f64
 }
@@ -632,10 +520,8 @@ fn row_of(reading: &ProcessReading, own_uid: u32) -> ProcessRow {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        entry_for, row_of, still_the_same, HematitaProcessesRust, ProcessIdentity, Refusal, NO_RATE,
-    };
-    use crate::sampler::{Application, ProcessReading, ProcessSnapshot};
+    use super::{entry_for, row_of, NO_RATE};
+    use hematita_engine::sampler::{Application, ProcessReading, ProcessSnapshot};
     use std::collections::HashMap;
     use std::sync::Arc;
 
@@ -649,19 +535,6 @@ mod tests {
             memory_kib: 4736,
             io_rate: Some([10.0, 20.0]),
             application: Some("kitty".to_owned()),
-        }
-    }
-
-    fn state(own_uid: u32, readings: Vec<ProcessReading>) -> HematitaProcessesRust {
-        HematitaProcessesRust {
-            own_uid,
-            latest: Some(Arc::new(ProcessSnapshot {
-                own_uid,
-                readings,
-                users: Arc::new(HashMap::new()),
-                applications: Arc::new(HashMap::new()),
-            })),
-            ..HematitaProcessesRust::default()
         }
     }
 
@@ -696,61 +569,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pid_is_classified_as_a_target_a_foreign_process_or_not_allowed() {
-        let own = std::process::id();
-        let readings = vec![
-            reading(0, 1000),
-            reading(1, 1000),
-            reading(own, 1000),
-            reading(4242, 0),
-            reading(4243, 1000),
-        ];
-        let state = state(1000, readings);
-        // `init`, the kernel's pid 0 and Hematita itself are never asked for.
-        assert_eq!(state.owned_pid(0), Err(Refusal::NotAllowed));
-        assert_eq!(state.owned_pid(1), Err(Refusal::NotAllowed));
-        assert_eq!(
-            state.owned_pid(i32::try_from(own).expect("a pid fits an i32")),
-            Err(Refusal::NotAllowed)
-        );
-        // A number that is not a PID, and a PID no snapshot listed.
-        assert_eq!(state.owned_pid(-7), Err(Refusal::NotAllowed));
-        assert_eq!(state.owned_pid(9_999_999), Err(Refusal::NotAllowed));
-        // Another user's listed process is the one refusal polkit can answer.
-        assert_eq!(state.owned_pid(4242), Err(Refusal::Foreign));
-        assert!(state.owned_pid(4243).is_ok());
-    }
-
-    #[test]
-    fn a_pid_is_the_same_process_only_with_the_same_start_time_and_owner() {
-        let expected = ProcessIdentity {
-            start_ticks: 67_467_262,
-            uid: 1000,
-        };
-        assert!(still_the_same(&expected, &Some(expected)));
-        // The PID was recycled between the snapshot and the signal.
-        assert!(!still_the_same(
-            &expected,
-            &Some(ProcessIdentity {
-                start_ticks: 99_000_000,
-                uid: 1000,
-            })
-        ));
-        // The same start time but another owner cannot happen through reuse;
-        // it is refused anyway, because it is not what the table showed.
-        assert!(!still_the_same(
-            &expected,
-            &Some(ProcessIdentity {
-                start_ticks: 67_467_262,
-                uid: 0,
-            })
-        ));
-        // `/proc` had no answer: the process is gone, which is never the
-        // same process.
-        assert!(!still_the_same(&expected, &None));
-    }
-
-    #[test]
     fn an_application_reads_as_the_entry_the_snapshot_carries() {
         let snapshot = ProcessSnapshot {
             own_uid: 1000,
@@ -773,11 +591,5 @@ mod tests {
             ("org.example.Unknown".to_owned(), String::new()),
             "no entry: the id as the name, no icon"
         );
-    }
-
-    #[test]
-    fn without_a_snapshot_nothing_is_a_target() {
-        let empty = HematitaProcessesRust::default();
-        assert_eq!(empty.owned_pid(4243), Err(Refusal::NotAllowed));
     }
 }

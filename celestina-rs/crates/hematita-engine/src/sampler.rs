@@ -1,8 +1,8 @@
 //! The thread that reads the machine, and what it hands the window.
 //!
 //! One thread, one second, one immutable [`Snapshot`]. Every source is read
-//! and parsed here, off the Qt thread; the snapshot crosses to Qt by value and
-//! is applied whole, so the window never shows one second's CPU beside another
+//! and parsed here, off the window's thread; the snapshot crosses to the
+//! window by value and is applied whole, so the window never shows one second's CPU beside another
 //! second's memory. A source that cannot be read leaves its section
 //! [`Section::Unavailable`] with the reason while the others keep publishing.
 //! Every kernel file is read bounded, through [`crate::kernel_text`].
@@ -496,7 +496,7 @@ pub fn subscribe(callback: impl Fn(&Snapshot) + Send + 'static) -> std::io::Resu
 /// are dropped, and a later [`subscribe`] spawns a new thread with a flag of
 /// its own. A second call is a no-op.
 ///
-/// This runs on the Qt thread when the window goes away, so it must not
+/// This runs on the window's thread when the window goes away, so it must not
 /// wait for a read that does not answer: the thread checks its flag between
 /// the sections of a tick and every hundred milliseconds while it sleeps,
 /// but one service listing can take its two-second timeout and opening a bus

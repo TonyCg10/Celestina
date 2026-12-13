@@ -1,0 +1,35 @@
+[package]
+name = "hematita-engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Hematita's logic without a window: the sampling thread, the publication
+# rules, the signal gate, the unit actions, the privilege path and the
+# storage section's workers. The Qt build and the Rust build both run on it.
+[dependencies]
+# Everything the kernel reports, parsed and tested without IO of its own
+# beyond the storage walk; this crate reads the files and runs the threads.
+hematita-core = { path = "../hematita-core" }
+# The suite's shared owners: the bounded `.desktop` lookup the sampler reads
+# an application's name and icon through, the bounded reader of every kernel
+# file, and the cancellation token of the storage workers. Not `activation`:
+# single instance belongs to each window.
+celestina-core.workspace = true
+# Sending SIGTERM/SIGKILL, reading the clock tick rate, a mount's capacity
+# and a command line opened without waiting (`statvfs` and `open`, the `fs`
+# feature) without `unsafe`: rustix wraps the syscalls in safe Rust and is
+# already in the workspace at this version.
+rustix = { version = "1.1.4", features = ["process", "param", "fs"] }
+# systemd on both buses: the sampler lists units through it and the unit
+# actions call the manager (through polkit on the system bus). systemd has no
+# other interface. Blocking API on zbus's own async-io executor, the features
+# `celestina-core`'s `activation` already uses.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The suite's one trash implementation; the storage trash action goes through
+# it, reversible from Siderita, instead of growing a second.
+siderita-ops = { path = "../siderita-ops" }
+
+[lints]
+workspace = true

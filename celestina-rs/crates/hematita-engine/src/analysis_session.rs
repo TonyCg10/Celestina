@@ -3,10 +3,11 @@
 //! folder, the id-keyed marks the page paints, the running workers' handles
 //! and the epochs that retire their late results.
 //!
-//! Nothing here touches Qt or the disk. The hub (`analysis.rs`) spawns the
-//! workers, keeps the scan generation and writes the properties; every rule
-//! about which ids are still meant, what a pruning or a graft changes and
-//! what the page lists is decided here, so each is tested without a QObject.
+//! Nothing here touches a window or the disk. The window's storage hub
+//! spawns the workers, keeps the scan generation and shows the result; every
+//! rule about which ids are still meant, what a pruning or a graft changes
+//! and what the page lists is decided here, so each is tested without a
+//! window.
 //!
 //! Ids never change meaning. A pruning empties and unlinks the removed
 //! subtrees; a graft unlinks the stale subtree a stopped deletion left and
@@ -25,9 +26,9 @@ use hematita_core::usage::tree::{Kind, NodeId, Tree};
 use hematita_core::usage::verdicts::Verdict;
 use hematita_core::usage::view::{children_rows, children_rows_where, flat_rects, Row, MAX_ROWS};
 
-use crate::actions::Item;
 use crate::analysis_view::{self, Findings, GroupRow, Kept};
-use crate::usage_worker::WorkerHandle;
+use crate::scan::WorkerHandle;
+use crate::storage_actions::Item;
 
 pub fn lossy(name: &OsString) -> String {
     name.to_string_lossy().into_owned()
