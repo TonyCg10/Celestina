@@ -146,8 +146,8 @@ class LandState:
     tier: str = ""
     tier_reason: str = ""
     # "yes" when build_if_stale left the shell (a project of SMOKE_PHASES)
-    # verified below the critical tier: once deployed, the landing requests
-    # the follow-up verification of main.
+    # without a critical verification with the full smoke: once deployed, the
+    # landing requests the follow-up verification of main.
     followup: str = ""
 
     def dump(self) -> str:
@@ -1050,6 +1050,10 @@ class TierRules:
     # Paths every smoke phase may exercise: a unit that changes one of them
     # runs the full smoke (design §4).
     shared: tuple[str, ...]
+    # The phase ids a critical landing always smokes (SMK-1-B).
+    blocking_phases: tuple[str, ...]
+    # The smoke's own files: a critical landing that changes one smokes fully.
+    full_smoke: tuple[str, ...]
 
 
 def tier_rules(root: Path) -> TierRules:
@@ -1238,20 +1242,32 @@ def smoke_phases_for(
 ) -> frozenset[str] | None:
     """The smoke phases a landing of `tier` runs for `changed`; None is the full smoke.
 
-    Critical, and any tier this does not know, runs the full smoke. Small runs
-    only `extra`, the phases `--smoke` added. Medium and large run the phases
-    whose globs a changed path matches (a claimed path selects its phases even
-    when it is no shell input, as a phase's own test double is), and `extra`;
-    large adds LARGE_PHASES. A changed shell input (`shell_inputs`) that is
-    shared or that no phase claims makes the smoke full: a path nobody maps may
-    reach anything. A path that is no shell input and no phase claims reaches
-    no phase.
+    A tier this does not know runs the full smoke. Small runs only `extra`, the
+    phases `--smoke` added. Medium, large and critical run the phases whose
+    globs a changed path matches (a claimed path selects its phases even when
+    it is no shell input, as a phase's own test double is), and `extra`; large
+    adds LARGE_PHASES and critical the rules' `blocking_phases`, each of which
+    must be a phase of `phase_map`. A changed shell input (`shell_inputs`)
+    that is shared or that no phase claims makes the smoke full: a path nobody
+    maps may reach anything. At critical, so does any path of the smoke itself
+    (the rules' `full_smoke`). A path that is no shell input and no phase
+    claims reaches no phase.
     """
-    if tier not in ("documents", "small", "medium", "large"):
+    if tier not in ("documents", "small", "medium", "large", "critical"):
         return None
     phases = set(extra)
-    if tier in ("medium", "large"):
+    if tier == "critical":
+        unknown = [phase for phase in rules.blocking_phases if phase not in phase_map]
+        if unknown:
+            raise LandingError(
+                f"{TIER_RULES_FILE}: `blocking_phases` names "
+                f"{', '.join(f'`{phase}`' for phase in unknown)}, which no phase file declares"
+            )
+        phases |= set(rules.blocking_phases)
+    if tier in ("medium", "large", "critical"):
         for path in sorted(changed):
+            if tier == "critical" and matches_any(path, rules.full_smoke):
+                return None
             claimed = {phase for phase, globs in phase_map.items() if matches_any(path, globs)}
             if shell_inputs(path) and (matches_any(path, rules.shared) or not claimed):
                 return None
@@ -1368,10 +1384,10 @@ def scope_covers(recorded: VerifyScope, tier: str, phases: frozenset[str] | None
     """Whether a verification that ran `recorded` is enough for a landing of `tier`.
 
     `phases` are the smoke phases the landing needs, None for the full smoke.
-    Critical needs a critical verification with the lint run and the full
-    smoke; large and medium the lint
-    run and every needed phase; small a run or stamped lint and every needed
-    phase; documents nothing. An unknown tier is critical.
+    Critical needs a critical verification with the lint run and every
+    needed phase; large and medium the lint run and every needed phase; small
+    a run or stamped lint and every needed phase; documents nothing. An
+    unknown tier is critical with the full smoke.
     """
     if tier == "documents":
         return True
@@ -1389,7 +1405,8 @@ def scope_covers(recorded: VerifyScope, tier: str, phases: frozenset[str] | None
         # Only a critical verification ran the artifact tool's own tests.
         if recorded.tier != "critical":
             return False
-        phases = None
+        if tier != "critical":
+            phases = None
     if smoked is None:
         return lint
     return lint and phases is not None and phases <= smoked
@@ -1415,8 +1432,8 @@ def verification_only(check_output: str) -> bool:
 
 
 # The follow-up verification (scripts/followup-verify.sh, design §6): the
-# full verification of main after a landing whose shell verification ran
-# below the critical tier, in the background. Its state directory holds
+# full verification of main after a landing whose shell verification was
+# not the full critical one, in the background. Its state directory holds
 # `requested` (one sha), `lock`, `<sha>.result`, `<sha>.log` and
 # `acknowledged` (one sha per line).
 

@@ -154,7 +154,7 @@ never lowers it. The first rule that holds decides:
 
 | Tier | When | The shell's verification |
 |---|---|---|
-| critical | any changed path is sensitive | everything, with the full smoke |
+| critical | any changed path is sensitive | everything; the smoke's blocking phases and the phases the paths reach, or the full smoke when the smoke itself or a shared or unclaimed shell input changed; the full verification of `main` follows in the background |
 | documents | only documents, and no registered project's production or verification input | no build, no verification, no deploy |
 | small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; clippy and the tests skipped when the session's check stamp matches the tip; no smoke |
 | large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests; the smoke phases the paths reach, plus `bar` and `overview`, or the full smoke when a shared or unclaimed shell input changed |
@@ -165,10 +165,10 @@ Lines are counted as for a light unit, every document left out. A zone is a modu
 the style's icons, fonts or tokens, or else a path's first two segments; tests,
 examples and ratchet baselines add none. A change to a `Cargo.lock` is a
 dependency change, so the unit is at least medium. `scripts/landing-tiers.toml`
-holds the lists. `--smoke ID[,ID...]` adds phases below critical, also to a small
-unit.
+holds the lists. `--smoke ID[,ID...]` adds phases at any tier but documents,
+also to a small unit.
 
-The phases a medium or large unit smokes come from a map of paths to phases.
+The phases a medium, large or critical unit smokes come from a map of paths to phases.
 Each `celestina/scripts/smoke/ID.sh` declares its paths in a `# smoke-paths:`
 line of its head, and `shared` in `scripts/landing-tiers.toml` lists the paths
 that every phase may exercise (the toolkit crates, `app.rs`, `main.rs`,
@@ -177,8 +177,19 @@ shell decide: a path a phase claims adds that phase, and a shared path or a path
 no phase claims makes the smoke full. A path a phase claims selects it even when it is no
 production input (a phase's own test double); any other path that is no
 production input, such as a document or a test, reaches no phase. Large adds `bar` and `overview`.
+Critical adds the blocking phases, `blocking_phases` in
+`scripts/landing-tiers.toml` (`polkit`, `keyring`, `clipboard`, `energy`,
+`cutover`, `notify`, `bar`: security and startup), and smokes fully when a
+path matches `full_smoke` there (the driver, its phase files and
+`common.sh`, and every file of `celestina/scripts` they name), whether or not it is a
+production input. The other phases stop holding a critical landing: the
+follow-up verification runs them minutes later, and the author watches them
+with `land-unit.py --followup`. A critical verification records its phases
+in its scope, so a later critical landing that needs a phase outside them
+verifies again.
 `scripts/check-smoke-paths.py`, part of `check-architecture-contract.sh`,
-requires every zone under `celestina/src` and `celestina/crates` to be claimed
+requires every id of `blocking_phases` to be a phase file, every file of
+`celestina/scripts` that a `full_smoke` file names to be in `full_smoke`, every zone under `celestina/src` and `celestina/crates` to be claimed
 by a phase or listed in `shared`, and every phase that runs a module to claim
 whole each module it uses (`crate::other`, grouped imports included, test code
 left out), so a change to a helper runs the phases of its users. The landing hands the phases to the shell's
@@ -247,8 +258,9 @@ the difference.
 
 ### The follow-up verification
 
-Once a landing whose shell verification ran below the critical tier is pushed
-and deployed, `land-unit.py` writes the landed commit to `requested` in
+Once a landing whose shell verification was not the full critical one (a
+lower tier, or the critical tier with its blocking phases and the phases its
+paths reach) is pushed and deployed, `land-unit.py` writes the landed commit to `requested` in
 `$XDG_STATE_HOME/celestina/followup/` and starts
 `scripts/followup-verify.sh` with
 `systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle`. The script

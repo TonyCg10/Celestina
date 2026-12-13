@@ -65,7 +65,12 @@ the shell's constraints; it cannot relax the root or grant authority.
 
 A session runs the smoke phases of the area it touched; the landing runs the
 smoke its tier needs, plus any `--smoke` phases
-(`docs/standards/verification.md`, "Landing tiers"). A
+(`docs/standards/verification.md`, "Landing tiers"). A critical landing waits
+for the blocking phases (`polkit`, `keyring`, `clipboard`, `energy`,
+`cutover`, `notify`, `bar`) and the phases its paths reach, or for the full
+smoke when the smoke itself or a shared or unclaimed shell input changed; the
+follow-up verification runs the full smoke afterwards, and
+`land-unit.py --followup` shows its result. A
 phase whose rest-frame check is inconclusive is retried
 alone, up to three attempts.
 

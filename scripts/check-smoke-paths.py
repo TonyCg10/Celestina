@@ -9,10 +9,15 @@ phase at all. This guard refuses:
 - a phase the driver lists whose file is missing, and a phase file the driver
   does not list;
 - a phase file without a `smoke-paths` line;
+- an id of `blocking_phases` in `scripts/landing-tiers.toml` that is no
+  phase file the driver lists;
 - a zone under `celestina/src` or `celestina/crates` that no phase claims and
   `shared` in `scripts/landing-tiers.toml` does not list (a shared path runs
   the full smoke);
 - a claimed or shared path that names nothing in the tree;
+- a file of `celestina/scripts` that a `full_smoke` file names (a helper the
+  smoke runs) and `full_smoke` does not list: a critical landing that changes
+  it would skip the phases that run it;
 - a module under `celestina/src` that uses another (`crate::other`, also in a
   grouped `use crate::{...}`, test code left out) while some phase that
   claims a file of the first does not claim the second whole, unless either
@@ -62,6 +67,30 @@ def zones(root: Path) -> list[str]:
         if base.is_dir():
             found.extend(f"{directory}/{entry.name}" for entry in sorted(base.iterdir()))
     return found
+
+
+SMOKE_SCRIPTS = "celestina/scripts"
+
+
+def helper_errors(root: Path, full_smoke: tuple[str, ...]) -> list[str]:
+    """Files of celestina/scripts that the smoke names but `full_smoke` leaves out."""
+    base = root / SMOKE_SCRIPTS
+    if not base.is_dir():
+        return []
+    smoke_texts = [
+        path.read_text(encoding="utf-8", errors="replace")
+        for path in sorted(base.rglob("*"))
+        if path.is_file() and landing.matches_any(str(path.relative_to(root)), full_smoke)
+    ]
+    return [
+        f"{SMOKE_SCRIPTS}/{entry.name} is run by the smoke but `full_smoke` in "
+        "scripts/landing-tiers.toml does not list it: a critical landing that changes "
+        "it would skip the phases that use it"
+        for entry in sorted(base.iterdir())
+        if entry.is_file()
+        and not landing.matches_any(f"{SMOKE_SCRIPTS}/{entry.name}", full_smoke)
+        and any(entry.name in text for text in smoke_texts)
+    ]
 
 
 SOURCE = "celestina/src"
@@ -163,6 +192,12 @@ def check(root: Path) -> list[str]:
             errors.append(
                 f"celestina/scripts/smoke/{phase}.sh has no `# smoke-paths:` line in its head"
             )
+    for phase in rules.blocking_phases:
+        if phase not in listed or phase not in claims:
+            errors.append(
+                f"`blocking_phases` in scripts/landing-tiers.toml names `{phase}`, "
+                f"which is no phase file of {DRIVER}"
+            )
     patterns: list[tuple[str, str]] = []
     for phase, claim in claims.items():
         if phase in listed and claim is not None:
@@ -180,6 +215,7 @@ def check(root: Path) -> list[str]:
                 "that starts it, or to `shared`"
             )
     errors.extend(use_errors(root, claims, rules.shared))
+    errors.extend(helper_errors(root, rules.full_smoke))
     return errors
 
 

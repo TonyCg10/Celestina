@@ -94,7 +94,7 @@ not_small = ["**/Cargo.lock"]
 
 # What every smoke phase may exercise (design §4, the path to phase map in the
 # `# smoke-paths:` head line of each celestina/scripts/smoke/ID.sh): a unit that
-# changes one of these runs the full smoke at any tier below critical. Each
+# changes one of these runs the full smoke at medium, large and critical. Each
 # zone under celestina/src and celestina/crates is claimed by a phase or listed
 # here (scripts/check-smoke-paths.py).
 shared = [
@@ -126,4 +126,28 @@ shared = [
     "celestina-rs/crates/celestina-shell/",
     "celestina/Cargo.toml",
     "celestina-style/",
+]
+
+# The smoke phases a critical landing always waits for: the ones that guard
+# security and startup. The other phases run at critical only when the unit's
+# paths reach them (`# smoke-paths:`) or `--smoke` names them; the follow-up
+# verification of the new main runs the full smoke in the background.
+# scripts/check-smoke-paths.py requires each id to be a phase file.
+blocking_phases = ["polkit", "keyring", "clipboard", "energy", "cutover", "notify", "bar"]
+
+# The smoke itself and every helper it runs: a critical landing that changes
+# one of these runs the full smoke, as one that changes a shared or unclaimed
+# shell input does. scripts/check-smoke-paths.py requires each file of
+# celestina/scripts that these files name to be listed here.
+full_smoke = [
+    "celestina/scripts/smoke*.sh",
+    "celestina/scripts/smoke/",
+    "celestina/scripts/nest-run.sh",
+    "celestina/scripts/dev-session.sh",
+    "celestina/scripts/dev-session.kdl",
+    "celestina/scripts/lock-rehearsal.sh",
+    "celestina/scripts/fake-melibea.py",
+    "celestina/scripts/cutover-config-probe.sh",
+    "celestina/scripts/wallpaper-backdrop-probe.sh",
+    "celestina/scripts/wallpaper-layers-probe.sh",
 ]

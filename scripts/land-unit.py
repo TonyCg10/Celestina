@@ -32,10 +32,12 @@ below the computed one stops at preflight. The tier is printed, kept in the
 landing state and passed to the verify entries; a project whose smoke runs in
 phases (landing.SMOKE_PHASES) records what it ran in its verify scope, and a
 current artifact whose scope does not cover the tier is verified again.
-`--smoke` adds phases below the critical tier; for small they are its smoke.
+`--smoke` adds phases; for small they are its smoke.
 
-Once deployed, a landing that left the shell verified below the critical tier
-requests the follow-up verification of main: it writes the sealed commit to
+Once deployed, a landing that left the shell verified without the full
+critical verification (below the critical tier, or at critical with the
+blocking phases and the phases its paths reach) requests the follow-up
+verification of main: it writes the sealed commit to
 `requested` in $CELESTINA_FOLLOWUP_DIR ($XDG_STATE_HOME/celestina/followup) and
 starts scripts/followup-verify.sh through systemd-run at low priority, or
 prints the command when that fails. CELESTINA_FOLLOWUP_LAUNCH replaces the
@@ -689,14 +691,17 @@ def smoke_selection(ctx: LandContext, project: dict, driver: str, tier: str) -> 
     """
     patterns = production_input_patterns(registry_at(ctx, ctx.state.tip), project)
     own, _numstat, _fork = unit_change(ctx, ctx.state.tip)
-    return smoke_phases_for(
-        own,
-        tier,
-        phase_paths(ctx.root, driver),
-        tier_rules(ctx.root),
-        lambda path: any(pattern_covers(path, pattern) for pattern in patterns),
-        frozenset(ctx.state.smoke.split(",")) if ctx.state.smoke else frozenset(),
-    )
+    try:
+        return smoke_phases_for(
+            own,
+            tier,
+            phase_paths(ctx.root, driver),
+            tier_rules(ctx.root),
+            lambda path: any(pattern_covers(path, pattern) for pattern in patterns),
+            frozenset(ctx.state.smoke.split(",")) if ctx.state.smoke else frozenset(),
+        )
+    except LandingError as error:
+        raise LandingStop("build_if_stale", str(error)) from error
 
 
 def raise_tier(state: LandState, tier: Tier) -> None:
@@ -1208,15 +1213,15 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     if deployable:
         registered_entries(project, ("deploy_script", "status_script"))
     tier = ctx.state.tier or "critical"
-    # Critical smokes fully (an empty CELESTINA_SMOKE_ONLY). Small smokes only
-    # --smoke's phases. Medium and large smoke the phases their paths reach
-    # (the path map): `none` when no phase is reached, which the verify entry
-    # takes as no smoke, and an empty value, the full smoke, when a shared or
-    # unclaimed shell input changed.
+    # Small smokes only --smoke's phases. Medium, large and critical smoke the
+    # phases their paths reach (the path map), critical with its blocking
+    # phases: `none` when no phase is reached, which the verify entry takes as
+    # no smoke, and an empty value, the full smoke, when a shared or unclaimed
+    # shell input changed, or at critical the smoke itself.
     smoke = ctx.state.smoke if tier == "small" else ""
     needed = frozenset(smoke.split(",")) if smoke else (frozenset() if tier == "small" else None)
     phased = smoke_phases().get(project_id)
-    if tier in ("medium", "large") and phased is not None:
+    if tier in ("medium", "large", "critical") and phased is not None:
         needed = smoke_selection(ctx, project, phased[0], tier)
         smoke = "" if needed is None else ",".join(sorted(needed)) or NO_SMOKE
     scope = verify_scope(ctx.root, project_id)
@@ -1337,7 +1342,9 @@ def build_if_stale(ctx: LandContext) -> None:
             builds.append(build)
         if deploy:
             deploys.append(str(project.get("id")))
-        # What the shell's artifact records now, verified here or before.
+        # What the shell's artifact records now, verified here or before:
+        # anything short of a critical one with the full smoke, a critical
+        # landing's blocking phases included, asks for the follow-up.
         scope = verify_scope(ctx.root, str(project.get("id")))
         if scope is not None and not scope_covers(scope, "critical", None):
             state.followup = "yes"
@@ -1995,7 +2002,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--smoke",
         metavar="ID[,ID...]",
-        help="add these smoke phases below the critical tier (for small, its whole smoke)",
+        help="add these smoke phases (for small, its whole smoke)",
     )
     parser.add_argument(
         "--tier",

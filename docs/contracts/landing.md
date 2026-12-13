@@ -247,26 +247,30 @@ Landing section. `--tier small|medium|large|critical` raises it; one below the
 `preflight` tier stops the landing there with the computed tier and its
 reason. A rebase can only raise it.
 
-`--smoke ID[,ID...]` adds smoke phases to the shell's verification below the
-critical tier, the small tier included, whose smoke is then those phases;
-the critical tier always runs the full smoke. The ids are those `smoke.sh --list` prints, on the
+`--smoke ID[,ID...]` adds smoke phases to the shell's verification at any
+tier but documents, the small tier included, whose smoke is then those
+phases. The ids are those `smoke.sh --list` prints, on the
 rebased tip, for each project whose smoke runs in phases (`SMOKE_PHASES` in
 `scripts/landing.py`; today the shell), so a unit may name a phase it adds.
 An unknown, repeated or empty id stops the landing at `build_if_stale` before
 any entry runs; `--smoke ""` is a usage error.
 
-The medium and large tiers smoke only the phases their paths reach. Each phase
+The medium, large and critical tiers smoke only the phases their paths reach. Each phase
 file `celestina/scripts/smoke/ID.sh` declares the paths it exercises in a
 `# smoke-paths:` line of its head, and `shared` in `scripts/landing-tiers.toml`
 lists the paths every phase may exercise. The paths read are the unit's own
 (those the tier reads): a path a phase claims selects that phase, and a production
 input of the shell that is shared or claimed by no phase makes the smoke full. The phases are
 the union of the phases that claim one of those paths and the `--smoke` ids; a
-large unit adds `bar` and `overview`. A changed shell input that is shared, or
-that no phase claims, makes the smoke full. A medium unit that changes no shell
-input and names no `--smoke` phase runs no smoke. The critical tier always
-runs the full smoke. `scripts/check-smoke-paths.py`, run by
-`check-architecture-contract.sh`, refuses a zone under `celestina/src` or
+large unit adds `bar` and `overview`, and a critical unit the ids of
+`blocking_phases` in `scripts/landing-tiers.toml`. A changed shell input that is shared, or
+that no phase claims, makes the smoke full; at critical, so does any path
+`full_smoke` there lists (the smoke's driver, phase files and helpers),
+input or not. A medium unit that changes no shell
+input and names no `--smoke` phase runs no smoke. `scripts/check-smoke-paths.py`, run by
+`check-architecture-contract.sh`, refuses a `blocking_phases` id that is no
+phase file, a file of `celestina/scripts` that the smoke names and
+`full_smoke` leaves out, a zone under `celestina/src` or
 `celestina/crates` that no phase claims and `shared` does not list, a phase
 file without a `smoke-paths` line, a phase the driver does not list, a
 claim that names no path, and a module some phase runs that uses another
@@ -399,9 +403,10 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    input. Otherwise every entry runs with `CELESTINA_VERIFY_TIER` set to the
    tier and `CELESTINA_SMOKE_ONLY` set to the phases the tier smokes: the small
    tier's `--smoke` ids (empty without them, no smoke), the phases the paths of a
-   medium or large unit reach, `none` when a medium unit reaches no phase (no
-   smoke), or empty for the full smoke (the critical tier, and a medium or
-   large unit with a shared or unclaimed shell input), so the shell's
+   medium, large or critical unit reach (critical with its blocking phases),
+   `none` when a medium unit reaches no phase (no smoke), or empty for the
+   full smoke (a unit with a shared or unclaimed shell input, and a critical
+   unit that changes the smoke itself), so the shell's
    `verify-production.sh` runs that tier's steps and, once they passed,
    writes what it ran to `celestina/target/release/verify-scope`: three lines,
    `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases).
@@ -413,12 +418,12 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    current, verified shell artifact whose scope does not cover the landing's
    tier is treated as unverified and runs the `verify_script` alone; the
    evidence's `Check` line says so. Critical needs `tier=critical`,
-   `lint=ran` and `smoke=full`; medium and large need `lint=ran` and the phases they run;
+   `lint=ran` and its phases (`smoke=full` covers every set); medium and large need `lint=ran` and the phases they run;
    small needs `lint=ran` or a stamp, and its `--smoke` phases. A missing scope file reads as a critical
    verification; the one-line `smoke-scope` of earlier verifications reads as
    critical with that smoke; an unreadable or incomplete file covers nothing.
    A missing or unknown `CELESTINA_VERIFY_TIER` is critical, so a run by hand
-   verifies fully.
+   without `CELESTINA_SMOKE_ONLY` verifies fully.
 8. **`seal`.** On the canonical checkout, the index holds the rebased tip and
    `HEAD` the base. It appends a `## Landing` section to the evidence record,
    closes the ledger row and writes the inventory, then stages the unit.
@@ -496,8 +501,8 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
     project leaves the pending list in the state file once both passed. A
     non-zero exit stops the landing at `deploy`: the unit is on `main`, and
     `--continue` deploys the projects still pending. Once every project is
-    deployed, a landing that left the shell verified below the critical tier
-    requests the follow-up verification of the sealed commit.
+    deployed, a landing that left the shell without the full critical
+    verification requests the follow-up verification of the sealed commit.
 12. **`prune`.** With every affected project deployed and checked, the tool
     runs `scripts/build_trees.py`'s prune over the canonical checkout with the
     sealed commit's registry: the Cargo debug profiles of every build tree of
@@ -535,10 +540,12 @@ will have.
 ### The follow-up verification
 
 A landing below the critical tier verifies the shell only as far as its tier
-needs, so after it `land-unit.py` asks for a full verification of the new
-`main` in the background. It asks only when the shell (a project of
+needs, and a critical landing smokes only its blocking phases and the phases
+its paths reach, so after it `land-unit.py` asks for a full verification of
+the new `main` in the background. It asks only when the shell (a project of
 `SMOKE_PHASES` in `scripts/landing.py`) was among the projects `build_if_stale`
-checked and its verify scope then records a tier below `critical`, and only
+checked and its verify scope then records less than `tier=critical`,
+`lint=ran` and `smoke=full`, and only
 after the `deploy` step passed: never before the push, never under the
 documents tier, never on `--abort`.
 

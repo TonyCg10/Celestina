@@ -1,6 +1,8 @@
 #!/bin/sh
-# The full verification of main after a landing below the critical tier
-# (docs/contracts/landing.md, "The follow-up verification").
+# The full verification of main after a landing that verified the shell
+# without the full critical verification: below the critical tier, or at
+# critical with its blocking smoke phases (docs/contracts/landing.md, "The
+# follow-up verification").
 #
 # scripts/land-unit.py writes the landed commit to `requested` in the state
 # directory, then starts this script at low priority:

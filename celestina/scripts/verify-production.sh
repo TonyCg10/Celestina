@@ -95,19 +95,20 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
 fi
 
 # The landing's tier (land-unit.py, CELESTINA_VERIFY_TIER) decides what runs;
-# a missing or unknown tier is critical, so a run by hand verifies fully. The
+# a missing or unknown tier is critical, so a run by hand without
+# CELESTINA_SMOKE_ONLY verifies fully. The
 # documents tier never runs this entry. CELESTINA_SMOKE_ONLY names the smoke
-# phases below critical, which always runs the full smoke: the landing sets it
-# to the phases its paths reach (the `smoke-paths` map), or to `none` when they
-# reach no phase, which runs no smoke (scope `smoke=none`). Empty means the full
-# smoke, except at small, which then runs no smoke.
+# phases: the landing sets it to the phases its paths reach (the `smoke-paths`
+# map), with the blocking phases at critical, or to `none` when they reach no
+# phase, which runs no smoke (scope `smoke=none`). Empty means the full smoke,
+# except at small, which then runs no smoke; the follow-up verification sets
+# critical and an empty list.
 tier=${CELESTINA_VERIFY_TIER:-critical}
 case $tier in
     small|medium|large|critical) ;;
     *) tier=critical ;;
 esac
 smoke_only=${CELESTINA_SMOKE_ONLY:-}
-[ "$tier" != critical ] || smoke_only=
 if [ -n "$smoke_only" ]; then
     smoke=$smoke_only
 elif [ "$tier" = small ]; then

@@ -1862,14 +1862,146 @@ class LandingFunctions(unittest.TestCase):
         self.assertIsNone(phases("celestina/src/copy.rs"))
         self.assertIn("overview", phases("celestina/src/capture/worker.rs"))
 
-    def test_smoke_phases_for_critical_is_full_and_small_runs_only_the_extras(self) -> None:
-        self.assertIsNone(self.smoke_for("critical", "celestina/src/osd/x.rs"))
+    def test_smoke_phases_for_an_unknown_tier_is_full_and_small_runs_only_the_extras(self) -> None:
         self.assertIsNone(self.smoke_for("nonsense", "celestina/src/osd/x.rs"))
         self.assertEqual(self.smoke_for("small", "celestina/src/osd/x.rs"), frozenset())
         self.assertEqual(
             self.smoke_for("small", "celestina/src/app.rs", extra=frozenset({"bar"})),
             frozenset({"bar"}),
         )
+
+    # The critical tier's blocking phases (SMK-1-B).
+
+    BLOCKING = frozenset({"polkit", "keyring", "clipboard", "energy", "cutover", "notify", "bar"})
+
+    def critical_smoke(self, *paths: str, extra=frozenset(), inputs=None):
+        """The real map and rules; the shell's inputs are its sources unless `inputs` says otherwise."""
+        rules = landing.tier_rules(SCRIPTS.parent)
+        real = landing.phase_paths(SCRIPTS.parent, "celestina/scripts/smoke.sh")
+        if inputs is None:
+            def inputs(path: str) -> bool:
+                return path.startswith(("celestina/src/", "celestina/crates/", "celestina-rs/"))
+        return landing.smoke_phases_for(set(paths), "critical", real, rules, inputs, extra)
+
+    def claimants(self, path: str) -> set[str]:
+        """The phases of the real map whose globs match `path`."""
+        real = landing.phase_paths(SCRIPTS.parent, "celestina/scripts/smoke.sh")
+        return {phase for phase, globs in real.items() if landing.matches_any(path, globs)}
+
+    def test_critical_runs_the_blocking_phases_and_the_phases_its_paths_reach(self) -> None:
+        polkit = "celestina/src/polkit/agent.rs"
+        self.assertIn("polkit", self.claimants(polkit))
+        self.assertEqual(self.critical_smoke(polkit), self.BLOCKING | self.claimants(polkit))
+        osd = "celestina/src/osd/x.rs"
+        self.assertIn("osd", self.claimants(osd))
+        self.assertEqual(
+            self.critical_smoke(osd, extra=frozenset({"media"})),
+            self.BLOCKING | self.claimants(osd) | {"media"},
+        )
+
+    def test_critical_with_only_landing_tools_runs_exactly_the_blocking_phases(self) -> None:
+        self.assertEqual(self.critical_smoke("scripts/land-unit.py"), self.BLOCKING)
+        self.assertEqual(
+            self.critical_smoke("scripts/landing.py", "docs/standards/verification.md"),
+            self.BLOCKING,
+        )
+
+    def test_critical_runs_the_full_smoke_when_the_smoke_itself_changes(self) -> None:
+        for path in (
+            "celestina/scripts/smoke/common.sh",
+            "celestina/scripts/smoke/osd.sh",
+            "celestina/scripts/smoke/vptr.py",
+            "celestina/scripts/smoke.sh",
+            "celestina/scripts/nest-run.sh",
+            "celestina/scripts/dev-session.sh",
+            # Helpers the phases run.
+            "celestina/scripts/dev-session.kdl",
+            "celestina/scripts/lock-rehearsal.sh",
+            "celestina/scripts/fake-melibea.py",
+            "celestina/scripts/cutover-config-probe.sh",
+            "celestina/scripts/wallpaper-backdrop-probe.sh",
+            "celestina/scripts/wallpaper-layers-probe.sh",
+        ):
+            with self.subTest(path=path):
+                # Whether or not the path is a production input of the shell.
+                self.assertIsNone(self.critical_smoke(path, inputs=lambda _path: False))
+                self.assertIsNone(self.critical_smoke("scripts/land-unit.py", path))
+        # Another project's smoke is not the shell's.
+        self.assertEqual(
+            self.critical_smoke("selenita/scripts/smoke.sh", inputs=lambda _path: False),
+            self.BLOCKING,
+        )
+
+    def test_critical_runs_the_full_smoke_for_a_shared_or_unclaimed_shell_input(self) -> None:
+        for path in (
+            "celestina/src/app.rs",
+            "celestina/crates/celestina-ui/src/lib.rs",
+            "celestina-rs/crates/celestina-core/src/x.rs",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(self.critical_smoke("celestina/src/polkit/agent.rs", path))
+        # The same paths, when they are no input of the shell, reach no phase.
+        self.assertEqual(
+            self.critical_smoke("celestina-rs/crates/celestina-core/src/x.rs", inputs=lambda _p: False),
+            self.BLOCKING,
+        )
+
+    def test_critical_refuses_a_blocking_phase_with_no_phase_file(self) -> None:
+        rules = landing.tier_rules(SCRIPTS.parent)
+        phase_map = {phase: ("x/",) for phase in self.BLOCKING - {"energy", "notify"}}
+        with self.assertRaises(landing.LandingError) as raised:
+            landing.smoke_phases_for(
+                {"scripts/land-unit.py"}, "critical", phase_map, rules, lambda _path: False
+            )
+        self.assertIn("`energy`", str(raised.exception))
+        self.assertIn("`notify`", str(raised.exception))
+        # Below critical the list is not read.
+        self.assertEqual(
+            landing.smoke_phases_for(
+                {"scripts/land-unit.py"}, "medium", phase_map, rules, lambda _path: False
+            ),
+            frozenset(),
+        )
+
+    def test_tier_rules_read_the_blocking_phases_and_the_full_smoke_paths(self) -> None:
+        rules = landing.tier_rules(SCRIPTS.parent)
+        self.assertEqual(frozenset(rules.blocking_phases), self.BLOCKING)
+        self.assertEqual(len(rules.blocking_phases), len(self.BLOCKING))
+        for path in (
+            "celestina/scripts/smoke*.sh",
+            "celestina/scripts/smoke/",
+            "celestina/scripts/nest-run.sh",
+            "celestina/scripts/dev-session.sh",
+        ):
+            self.assertIn(path, rules.full_smoke)
+        # Every blocking phase is a phase of the driver.
+        claims = landing.phase_claims(SCRIPTS.parent, "celestina/scripts/smoke.sh")
+        self.assertLessEqual(self.BLOCKING, set(claims))
+
+    def test_scope_covers_a_critical_landing_only_with_its_phases(self) -> None:
+        scope = landing.VerifyScope
+        partial = scope("critical", "ran", "bar,polkit")
+        self.assertTrue(landing.scope_covers(partial, "critical", frozenset({"polkit"})))
+        self.assertTrue(landing.scope_covers(partial, "critical", frozenset({"bar", "polkit"})))
+        self.assertFalse(
+            landing.scope_covers(partial, "critical", frozenset({"polkit", "overview"}))
+        )
+        # A landing that needs the full smoke needs a full one recorded.
+        self.assertFalse(landing.scope_covers(partial, "critical", None))
+        self.assertTrue(landing.scope_covers(scope("critical", "ran", "full"), "critical", None))
+        self.assertTrue(
+            landing.scope_covers(scope("critical", "ran", "full"), "critical", frozenset({"bar"}))
+        )
+        # Below critical, or a stamped lint, never covers a critical landing.
+        self.assertFalse(
+            landing.scope_covers(scope("large", "ran", "full"), "critical", frozenset({"bar"}))
+        )
+        self.assertFalse(
+            landing.scope_covers(scope("critical", "stamp:ab", "full"), "critical", frozenset({"bar"}))
+        )
+        self.assertFalse(landing.scope_covers(scope("critical", "ran", "none"), "critical", frozenset({"bar"})))
+        # An unknown tier still needs the full smoke, whatever phases are passed.
+        self.assertFalse(landing.scope_covers(partial, "unknown", frozenset({"polkit"})))
 
     def test_scope_covers_treats_none_as_no_phases(self) -> None:
         scope = landing.VerifyScope
@@ -2320,6 +2452,8 @@ zone_roots = ["app/src/*", "lib/src/*"]
 zoneless = ["app/tests/**"]
 not_small = ["**/Cargo.lock"]
 shared = ["app/src/shared/"]
+blocking_phases = ["bar"]
+full_smoke = ["**/smoke*.sh", "**/scripts/smoke/"]
 """
 
 
@@ -2494,8 +2628,8 @@ def production_entry(project: str, phase: str) -> str:
     """A build or verify entry in the real entries' shape over the artifact runner."""
     command = "run-build" if phase == "build" else "run-verification"
     # The verify double writes the verify scope as the shell's entry does:
-    # an unknown tier is critical, critical always smokes fully, small
-    # without phases runs no smoke, and small with the session's check stamp
+    # an unknown tier is critical, an empty phase list is the full smoke
+    # except at small, where it is no smoke, and small with the session's check stamp
     # for these inputs skips clippy and the tests (recorded when they run).
     work = (
         f"mkdir -p {project}/target/release\n"
@@ -2504,7 +2638,6 @@ def production_entry(project: str, phase: str) -> str:
         else f"""tier=${{CELESTINA_VERIFY_TIER:-critical}}
 case $tier in small|medium|large|critical) ;; *) tier=critical ;; esac
 smoke=${{CELESTINA_SMOKE_ONLY:-}}
-[ "$tier" != critical ] || smoke=
 if [ -z "$smoke" ]; then
     if [ "$tier" = small ]; then smoke=none; else smoke=full; fi
 fi
@@ -3979,6 +4112,62 @@ class LandUnitFixture(unittest.TestCase):
         self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
         self.assert_no_followup(result)
 
+    def test_a_critical_landing_smokes_its_blocking_phases_and_asks_for_the_followup(self) -> None:
+        worktree = self.open_branch("FX-A")
+        self.write(worktree, "app/src/osd/view.rs", "// FX-A\n")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", "--tier", "critical", **self.SMOKE_PHASES)
+
+        head = self.assert_landed(result, before)
+        # The fixture's blocking phase and the phase the path reaches.
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "bar,osd"))
+        evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
+        self.assertIn("tier critical, smoke phases bar,osd only", evidence)
+        self.assertEqual((self.followup / "requested").read_text(encoding="utf-8"), f"{head}\n")
+        self.assertIn(
+            f"land-unit: requested a full verification of main {head} in the background",
+            result.stdout,
+        )
+
+    def test_a_critical_landing_that_changes_a_phase_file_smokes_fully(self) -> None:
+        worktree = self.open_branch("FX-A")
+        with (worktree / "app/scripts/smoke/osd.sh").open("a", encoding="utf-8") as phase:
+            phase.write("# FX-A\n")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land("unit/app/FX-A", "--kind", "bug", "--tier", "critical", **self.SMOKE_PHASES)
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+        self.assert_no_followup(result)
+
+    def test_a_partial_critical_artifact_does_not_cover_a_landing_that_needs_another_phase(self) -> None:
+        # main's artifact was verified at critical with the blocking phase only.
+        self.environment.update(
+            {"CELESTINA_VERIFY_TIER": "critical", "CELESTINA_SMOKE_ONLY": "bar", **self.SMOKE_PHASES}
+        )
+        self.build_main()
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "bar"))
+        (self.records / ".app-entries-ran").unlink(missing_ok=True)
+        worktree = self.open_branch("FX-A")
+        # No production input changes, so the current artifact's scope decides.
+        self.write_note(worktree, "FX-A")
+        self.write_unit(worktree, "FX-A", touch_source=False)
+        before = self.origin_main()
+
+        result = self.land(
+            "unit/app/FX-A", "--kind", "maintenance", "--tier", "critical", "--smoke", "overview"
+        )
+
+        self.assert_landed(result, before)
+        self.assertEqual(self.records_of(".app-entries-ran")[0], "verify")
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "bar,overview"))
+        evidence = self.show_main("app/docs/evidence/2026-09-25-fx-a.md")
+        self.assertIn("verify-scope `critical/ran/bar` does not cover tier critical", evidence)
+
     def test_followup_not_requested_after_a_documents_landing(self) -> None:
         worktree = self.open_branch("FX-A")
         self.write_unit(worktree, "FX-A", touch_source=False)
@@ -4235,7 +4424,8 @@ class LandUnitFixture(unittest.TestCase):
 
         self.assert_landed(result, before)
         self.assertEqual(self.records_of(".app-entries-ran")[0], "verify")
-        self.assertEqual(self.verify_scope(), self.scope_of("critical", "full"))
+        # The note reaches no phase: the fixture's blocking phase alone.
+        self.assertEqual(self.verify_scope(), self.scope_of("critical", "bar"))
 
     def test_medium_tier_with_an_unclaimed_shell_input_runs_the_full_smoke(self) -> None:
         worktree = self.open_branch("FX-A")

@@ -21,6 +21,8 @@ zone_roots = ["celestina/src/*"]
 zoneless = ["celestina/tests/**"]
 not_small = ["**/Cargo.lock"]
 shared = {shared}
+blocking_phases = {blocking}
+full_smoke = ["celestina/scripts/smoke*.sh", "celestina/scripts/smoke/"]
 """
 
 
@@ -41,6 +43,7 @@ class Tree:
         zones: tuple[str, ...],
         shared: tuple[str, ...],
         listed: tuple[str, ...] | None = None,
+        blocking: tuple[str, ...] | None = None,
     ) -> None:
         """`phases` maps an id to its `smoke-paths` globs (None: no such line)."""
         names = " ".join(phases if listed is None else listed)
@@ -55,7 +58,12 @@ class Tree:
             else:
                 self.write(zone)
         quoted = ", ".join(f'"{item}"' for item in shared)
-        self.write("scripts/landing-tiers.toml", TIERS.format(shared=f"[{quoted}]"))
+        blocking_ids = tuple(phases)[:1] if blocking is None else blocking
+        listed_blocking = ", ".join(f'"{item}"' for item in blocking_ids)
+        self.write(
+            "scripts/landing-tiers.toml",
+            TIERS.format(shared=f"[{quoted}]", blocking=f"[{listed_blocking}]"),
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         environment = {k: v for k, v in os.environ.items() if k != "LAND_UNIT_TIERS"}
@@ -155,6 +163,29 @@ class CheckSmokePaths(unittest.TestCase):
         )
         result = self.tree.run()
         self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    def test_check_smoke_paths_refuses_a_blocking_phase_with_no_phase_file(self) -> None:
+        self.tree.build(
+            {"osd": "celestina/src/osd/"},
+            ("celestina/src/osd/",),
+            (),
+            blocking=("osd", "ghost"),
+        )
+        result = self.tree.run()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("`blocking_phases`", result.stderr)
+        self.assertIn("`ghost`", result.stderr)
+        self.assertNotIn("`osd`", result.stderr)
+
+    def test_check_smoke_paths_refuses_a_smoke_helper_left_out_of_full_smoke(self) -> None:
+        self.tree.build({"osd": "celestina/src/osd/"}, ("celestina/src/osd/",), ())
+        self.tree.write("celestina/scripts/smoke/common.sh", 'sh "$here/probe.sh"\n')
+        self.tree.write("celestina/scripts/probe.sh", "#!/bin/sh\n")
+        self.tree.write("celestina/scripts/deploy-production.sh", "#!/bin/sh\n")
+        result = self.tree.run()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("celestina/scripts/probe.sh is run by the smoke", result.stderr)
+        self.assertNotIn("deploy-production.sh", result.stderr)
 
     def test_check_smoke_paths_passes_on_this_repository(self) -> None:
         environment = {k: v for k, v in os.environ.items() if k != "LAND_UNIT_TIERS"}

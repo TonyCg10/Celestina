@@ -1,0 +1,37 @@
+# SMK-1-B exact change inventory
+
+Base revision	1b369dacc09f22a25c13db6e8bb53f20ded57604
+Pathspec	celestina/AGENTS.md
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	celestina/tests/lock_scripts.rs
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-12-smk-1-b-blocking-phases.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SMK-1-B.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/check-smoke-paths.py
+Pathspec	scripts/followup-verify.sh
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-check-smoke-paths.py
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	1	d950e57571a40bd69a997dc36206301e1d6dc9b04c54995997e707155ddc6e12	celestina/AGENTS.md
+7	6	83f29607599ffe388b4af5593fc6039db37dd8f55ce9b88fb6c4bc6bc1201748	celestina/scripts/verify-production.sh
+20	0	d75079c7b91665d0a6ca8687d2681c95c2ea2ac186bab63fe838313972233e9d	celestina/tests/lock_scripts.rs
+26	19	5596bd021ca7a20674e95c6481b8b2423fbc982a829fd8131a79250dc672bcc1	docs/contracts/landing.md
+94	0	86b431496527e8a7e20346d64e0f6f74b6e43a6c99617d603ec20f723b73cf20	docs/evidence/2026-12-12-smk-1-b-blocking-phases.md
+37	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SMK-1-B.numstat.tsv
+1	0	a663f0021d28850b6148239dcd68dbf5dee319a142df2c1a7ac9ec313c636952	docs/plans/active/2026-11-25-cel-tracks-docs.md
+19	7	f7ffc515d7fdb5e6405d5b1e2057e35dcabcaa40ef3800823cc4f9dd67295e81	docs/standards/verification.md
+36	0	0bae86449aaf0e2f80ec806f97b09e9207da14b070bb9fc3554f95a44f226f04	scripts/check-smoke-paths.py
+4	2	c5353835bba028f491332152cb66e67fdb179ee17c99b6c64f7a33e232a66b51	scripts/followup-verify.sh
+26	19	a20f75c311b9775bd1bd18a6eaccd8548b899f90256806565c810e0c7e39f771	scripts/land-unit.py
+25	1	552b38470dd5902c839663ee6a06cd0c5808b6e6ab52aacf0a1ad77d1cfa2bba	scripts/landing-tiers.toml
+36	19	87fa7aa32d0303a0625f34fb6f0b438fd5498367a883437a25fa035df72a3077	scripts/landing.py
+32	1	b0bda4557de5a3674df9f67e3578fa23eec02d26aa080f9b0a4e49570b8ef2e1	scripts/test-check-smoke-paths.py
+196	6	83f8a71c3cb24d5476a37faa38f9809ab68d11c7578d262404a9bdf81751ff52	scripts/test-land-unit.py

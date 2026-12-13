@@ -173,6 +173,26 @@ fn the_lock_pair_is_built_in_an_invocation_of_its_own() {
 }
 
 #[test]
+fn verification_smokes_the_phases_the_landing_names_at_every_tier() {
+    // SMK-1-B: a critical landing names its blocking phases and the phases its
+    // paths reach; an empty list, as the follow-up passes, is the full smoke.
+    let verify = code("scripts/verify-production.sh");
+    assert!(verify
+        .iter()
+        .any(|line| line == "smoke_only=${CELESTINA_SMOKE_ONLY:-}"));
+    assert!(
+        !verify
+            .iter()
+            .any(|line| line.contains("critical ] || smoke_only=")),
+        "critical still drops the landing's phases"
+    );
+    let text = verify.join("\n");
+    for line in ["    smoke=$smoke_only", "    smoke=none", "    smoke=full"] {
+        assert!(text.contains(line), "the smoke selection lost {line}");
+    }
+}
+
+#[test]
 fn verification_tests_in_their_own_target_and_checks_the_three_binaries() {
     // The workspace tests run in the dev profile in `target/tests` (BLD-1-E):
     // `cargo test --workspace` unifies features across the whole workspace, so
