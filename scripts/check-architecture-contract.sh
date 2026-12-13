@@ -682,6 +682,20 @@ check_lock_alignment() {
     fi
 }
 
+check_crate_size() {
+    # No Rust crate passes 20,000 lines unless the baseline lists it
+    # (BLD-1-D, ADR 0017). A tree without the guard has nothing to check; a
+    # missing baseline file means no crate is listed, so the guard still runs.
+    local output
+    [[ -f $script_dir/check-crate-size.py ]] || return 0
+    if ! output=$(python3 "$script_dir/check-crate-size.py" --root "$repo_root" 2>&1); then
+        printf '%s\n' "$output" >&2
+        fail "the crate size guard failed (scripts/check-crate-size.py)"
+    fi
+    # The growth of a listed crate is printed, never refused.
+    [[ -z $output ]] || printf '%s\n' "$output"
+}
+
 load_registry_projects
 check_baseline_history
 check_modularity_debt
@@ -695,6 +709,7 @@ check_dependency_direction
 check_production_inputs
 check_smoke_paths
 check_lock_alignment
+check_crate_size
 
 if ((failures)); then
     exit 1

@@ -47,6 +47,35 @@ Search the whole monorepo before creating an abstraction. A second appearance
 requires a semantic comparison: extract the real intersection or document why
 the concepts differ. Do not add application flags to simulate reuse.
 
+## Rust applications
+
+A new Rust application follows this template. Cuprita does, except test
+support: it still turns on `celestina-app`'s `test-support` feature, until the
+unit that moves the toolkit to its own project makes that a crate. The size guard is
+`scripts/check-crate-size.py`.
+
+- `<app>` is the binary and its window: views, state and copy, as a library
+  plus a thin `main.rs`.
+- `<app>-core` in `celestina-rs` holds the domain, with no toolkit dependency.
+- A second view crate exists only when `<app>` passes the cap of 20,000 lines
+  of Rust per crate, tests included. It splits along the application's own
+  sections. The shell, `grafita-core` and `celestina-shell` are listed in
+  `scripts/crate-size-baseline.tsv` at their size. The guard prints the growth
+  of a listed crate and refuses a crate over the cap without a row, or a row
+  whose crate is gone or under the cap, so the list only shrinks.
+- Copy lives per crate, never in one shared file.
+- A new crate has one integration test binary, `tests/it/main.rs`, with the
+  cases as modules. A source guard that reads files as text and needs no
+  library may stay apart. The shell's 21 test files stay as they are.
+- Test support is a crate, named only under `[dev-dependencies]`.
+- A new area of the shell is born as a crate under `celestina/crates/`,
+  publishing through a closure as the four providers do. No guard can tell a
+  new area from a change to an old one, so plans and reviews hold this rule.
+- Production builds share one target: Cuprita builds on `celestina/target`,
+  and its lockfile stays aligned with the shell's
+  (`scripts/check-lock-alignment.py`). The landing's tests build in the dev
+  profile in `celestina/target/tests`.
+
 ## Cohesion, extraction, and refactoring
 
 Size finds surfaces worth reviewing; it does not approve architecture. There is

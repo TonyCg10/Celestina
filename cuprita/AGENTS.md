@@ -16,6 +16,8 @@ Cuprita constraints; it cannot relax the root or grant authority.
 
 ## Local boundary
 
+Cuprita follows the template of [Rust applications](../docs/standards/architecture.md#rust-applications).
+
 - `celestina-rs/crates/cuprita-core` is the only owner of the domain: the
   models, the three backend traits (network, Bluetooth, audio), their fakes and
   the pure logic. It has no Qt and no D-Bus in the trait layer.

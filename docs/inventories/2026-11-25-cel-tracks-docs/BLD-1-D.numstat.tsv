@@ -1,0 +1,25 @@
+# BLD-1-D exact change inventory
+
+Base revision	a9e53223c7ffe07587de740648a72aae72146092
+Pathspec	cuprita/AGENTS.md
+Pathspec	docs/evidence/2026-12-12-bld-1-d-template.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-D.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/architecture.md
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-crate-size.py
+Pathspec	scripts/crate-size-baseline.tsv
+Pathspec	scripts/test-crate-size.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	8d0df57df6c2bf2a8a137b2d6b61713333db7e1054d56b9cfea217deecff7479	cuprita/AGENTS.md
+55	0	1f99be0fbd49ff2da08702aad47ef57fdb136d67dde48437660aa1e4856396fb	docs/evidence/2026-12-12-bld-1-d-template.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-1-D.numstat.tsv
+1	1	aeb4da0343ae7cc16c7ab6128d3db8ca6c480f6f8341d15d62a4dd27b05a534b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+29	0	f0cd9009bd767c95d811a7e1da34272691274b67040a8b96658f2258bb386b48	docs/standards/architecture.md
+15	0	a642838ec07a444b6b82b0a628d7808f68ee0873ce460804f6c1c05079395a1c	scripts/check-architecture-contract.sh
+141	0	5b192826141441ddec6fb911eb034dcdbb51e22c5a7d8c3df38615a7636ad23a	scripts/check-crate-size.py
+3	0	da1341be5d4d60d8ffa452c02f74196b2135e97f72a7020ab9841848da232cac	scripts/crate-size-baseline.tsv
+160	0	e7d9c3e452a473cd3f05a9ed43a0902a4e8fd06895ee6a7b152963383b25ad2f	scripts/test-crate-size.py
