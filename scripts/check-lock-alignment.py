@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Guards that two lockfiles that share one Cargo target pick the same versions.
 
-Cuprita builds on the shell's target (`BLD-1-C`). A dependency at two versions
+Cuprita builds on the shell's target (`BLD-1-C`), and so does the Rust build
+of Hematita (`hematita/rust/`, plan `2026-12-13-hematita-rust-plan.md`). A dependency at two versions
 still builds right on a shared target, only twice, so the cost is silent. This
 guard lists every registry or git package that both lockfiles hold where the
 other lockfile has a version the base lacks: that version is compiled on its
@@ -21,8 +22,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-# (base lockfile, other lockfile), relative to the suite root. One pair today.
-PAIRS = (("celestina/Cargo.lock", "cuprita/Cargo.lock"),)
+# (base lockfile, other lockfile), relative to the suite root. A pair whose
+# other lockfile does not exist (a tree from before that package) is skipped.
+PAIRS = (
+    ("celestina/Cargo.lock", "cuprita/Cargo.lock"),
+    ("celestina/Cargo.lock", "hematita/rust/Cargo.lock"),
+)
 
 
 def versions(lock: Path) -> dict[str, set[str]]:
@@ -51,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     status = 0
     for base, other in PAIRS:
+        if not (args.root / other).is_file():
+            continue
         for name, in_base, in_other in misaligned(args.root / base, args.root / other):
             print(f"{other} vs {base}: {name} {in_other} against {in_base}")
             status = 1

@@ -943,7 +943,7 @@ fn only_the_outer_drivers_take_the_lock() {
     );
 }
 
-const PHASES: [&str; 18] = [
+const PHASES: [&str; 19] = [
     "notify",
     "launcher",
     "bar",
@@ -961,6 +961,7 @@ const PHASES: [&str; 18] = [
     "polkit",
     "appwindow",
     "cuprita",
+    "hematita",
     "cutover",
 ];
 

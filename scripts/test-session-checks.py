@@ -245,7 +245,7 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: celestina, cuprita", result.stderr)
+        self.assertIn("session-checks: demo has no fast checks; known: celestina, cuprita, hematita", result.stderr)
 
     def runs(self) -> list[dict]:
         path = self.root / "target" / "session-checks-runs.jsonl"
@@ -316,6 +316,36 @@ class SessionChecksFixture(unittest.TestCase):
             ],
         )
         self.assertEqual(tool.RUNS_FILE, "target/session-checks-runs.jsonl")
+
+    def test_session_checks_knows_hematita_s_rust_package(self) -> None:
+        tool = load_tool()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(tool.COMMANDS_ENV, None)
+            commands = tool.fast_checks("hematita")
+
+        manifest = ["--manifest-path", "rust/Cargo.toml"]
+        self.assertEqual(
+            commands,
+            [
+                ["cargo", "fmt", *manifest, "--all", "--", "--check"],
+                ["cargo", "clippy", *manifest, "--all-targets", "--locked", "--", "-D", "warnings"],
+                ["cargo", "test", *manifest, "--locked"],
+            ],
+        )
+
+    def test_an_unstamped_project_passes_without_a_stamp(self) -> None:
+        tool = load_tool()
+        self.assertIn("hematita", tool.UNSTAMPED)
+        variables = {**self.environment, tool.COMMANDS_ENV: json.dumps([["true"]])}
+        with mock.patch.dict(os.environ, variables), mock.patch.object(
+            tool, "UNSTAMPED", frozenset({"demo"})
+        ):
+            code = tool.run("demo", self.root / "docs/projects.toml")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self.stamp_names(), [])
+        (line,) = self.runs()
+        self.assertEqual((line["exit"], line["stamped"]), (0, False))
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

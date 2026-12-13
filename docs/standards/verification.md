@@ -198,7 +198,11 @@ verification in `CELESTINA_SMOKE_ONLY`, with `none` for no phase.
 A session runs the shell's fast checks with
 `python3 scripts/session-checks.py celestina` (`celestina/AGENTS.md`, "Local
 verification") and Cuprita's with `python3 scripts/session-checks.py cuprita`
-(fmt, clippy and the tests of the package, from `cuprita/`). Each run, passed
+(fmt, clippy and the tests of the package, from `cuprita/`); Hematita's Rust
+build, beside the Qt one until its switch, with `python3 scripts/session-checks.py
+hematita` (the same three on `hematita/rust/Cargo.toml`, from `hematita/`; it records
+the run and writes no stamp, since the project's stamp covers the Qt inputs).
+Each run, passed
 or failed, adds a line to `target/session-checks-runs.jsonl` of the worktree
 (project, tip, exit code, seconds, whether it stamped) and ends with
 `session-checks: run N in this worktree`; the record lives under `target/`, so

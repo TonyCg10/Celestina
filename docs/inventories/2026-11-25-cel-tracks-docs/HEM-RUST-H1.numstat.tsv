@@ -1,0 +1,81 @@
+# HEM-RUST-H1 exact change inventory
+
+Base revision	43bfa0c913167a5c4ab5bb1d8824d11996ddd26b
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/hematita.sh
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1.md
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/min-storage-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/min-storage-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/rail-performance-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/rail-performance-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/rail-x1-beside-preview.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/wide-processes-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/wide-processes-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-h1/wide-x1-beside-preview.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-H1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	hematita/rust/Cargo.lock
+Pathspec	hematita/rust/Cargo.toml
+Pathspec	hematita/rust/rust-toolchain.toml
+Pathspec	hematita/rust/src/actions.rs
+Pathspec	hematita/rust/src/activation.rs
+Pathspec	hematita/rust/src/app.rs
+Pathspec	hematita/rust/src/args.rs
+Pathspec	hematita/rust/src/copy.rs
+Pathspec	hematita/rust/src/fake.rs
+Pathspec	hematita/rust/src/lib.rs
+Pathspec	hematita/rust/src/main.rs
+Pathspec	hematita/rust/src/nav.rs
+Pathspec	hematita/rust/src/section.rs
+Pathspec	hematita/rust/src/tests.rs
+Pathspec	hematita/rust/src/topbar.rs
+Pathspec	hematita/rust/src/worker.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	f823c974cd34f42189a11c60b6e590bd8c80c40f56c55990b5456b95411e61ab	celestina/scripts/smoke.sh
+133	0	ea3e4a0692af883735e046371a618457b2c86bb02f97d3067f5e71c1d67a427f	celestina/scripts/smoke/hematita.sh
+2	1	1947e70cc08059b85f95f292d47322ac8321460d1c97ac764bf027d164a50ac7	celestina/tests/nest_run.rs
+104	0	ad900d5e5a82fa7fcfa1ece0f0e82dbf2d3709bb31842be8187b1abca7925831	docs/evidence/2026-12-13-hem-rust-h1.md
+-	-	8fef610d5ebb2b1cd4de5cace12a55bee5d740e3be325b1f173cfd18c2f13886	docs/evidence/2026-12-13-hem-rust-h1/min-storage-x1.5.png
+-	-	7479b308ac1207ca853e749556fa7161d20fccd2be96655aa260a5a5cdfe2086	docs/evidence/2026-12-13-hem-rust-h1/min-storage-x1.png
+-	-	ec6297614bf933b8bec0216135b451fe8fc06eabef3b423640d0a85e9e1ecea8	docs/evidence/2026-12-13-hem-rust-h1/rail-performance-x1.5.png
+-	-	7b1ea8388dd31dc0f23168624bfbdbdbb7a1fcba5c61d21e2905eda79f37c193	docs/evidence/2026-12-13-hem-rust-h1/rail-performance-x1.png
+-	-	7d5d6fba6122f709863ad004a92165c791ce85a12dd35ffb4bfcf576a845343a	docs/evidence/2026-12-13-hem-rust-h1/rail-x1-beside-preview.png
+-	-	9990fbfb368a01d86c8611d7e91506a4c29debe16be37ad1f5ca079e8b771754	docs/evidence/2026-12-13-hem-rust-h1/wide-processes-x1.5.png
+-	-	4f935f2842948c7c4c2da3d3d68b523274912ad45796c1a89b92bbe50ae539da	docs/evidence/2026-12-13-hem-rust-h1/wide-processes-x1.png
+-	-	6ad069a04233e6e95585ca9ba321c9d161e06dfa83ebb3ed656102775be892c5	docs/evidence/2026-12-13-hem-rust-h1/wide-x1-beside-preview.png
+81	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-H1.numstat.tsv
+1	0	91af80c32dfdc5496352223acd3d42fb76b5f0d361015c30259c11f97ad40e36	docs/plans/active/2026-11-25-cel-tracks-docs.md
+5	1	b0ff227a2098da305b337956e12db7ff3fc11d942e31787e50f2cbeae620d7e6	docs/standards/verification.md
+2373	0	abd2434d649a5682c657ee4e3f48e51d4a0bd6abcc9117c116734aca24ff45e1	hematita/rust/Cargo.lock
+69	0	c795750d1808eb490f539c48d36eb8c630fa30d6ff4b04770ece96760a6099c5	hematita/rust/Cargo.toml
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	hematita/rust/rust-toolchain.toml
+270	0	3d0d3710cfff08d666bce554d7c3bb64a2089af242278e4970877a7bd38bacdb	hematita/rust/src/actions.rs
+62	0	73f49247e4c7645010e3df4e24f8f1aa9673fb0c69e674254ec45f29b7a25b6c	hematita/rust/src/activation.rs
+214	0	cf9951a2f5467d7c20f642e8ce54ffb96c62240631c2352527831b4c370fe0ee	hematita/rust/src/app.rs
+53	0	263d99c99206aa025417cd305654755e48fb0e6c08f1c6b26523de37589ea638	hematita/rust/src/args.rs
+22	0	1ca5af7b859a13b46cf9d35455d8caf4a210d6628b913d811e0cddd16cd9bab1	hematita/rust/src/copy.rs
+480	0	75b50b487341e577053272e92c20d196786d782f4bb4a9a75015c8aa3c6e917c	hematita/rust/src/fake.rs
+26	0	6b9e6e25e3c12836f4c490df2c0447e26cfb206e0120a44c3c7c73b87f439c79	hematita/rust/src/lib.rs
+80	0	8e6b5ef6f80dab3863c3e8e585eadde3bf99d8dcb3f9443b0a8aa14c0ab06ced	hematita/rust/src/main.rs
+115	0	94ee3763ae9ac285a56390f6ef46c089235909e2a3bfe1d553d1fa4bcfc790f6	hematita/rust/src/nav.rs
+159	0	ae29ae860f62cb3ad09c74164c89211289919daf4430320644254f7b5c0691d8	hematita/rust/src/section.rs
+480	0	5aba49efc554419c40fd5ac31aef06afcdeb2e0e0cb09866f51de1a10ce16184	hematita/rust/src/tests.rs
+75	0	7a364dd2880db177ea511a251fb7495937cb25cddc7b955f3e653894b2490ada	hematita/rust/src/topbar.rs
+117	0	71a7f480138ec1e6d35e408efdda5a9d20d490e8176d380d3c23b2391198d660	hematita/rust/src/worker.rs
+4	0	7c05ec809a1e4de235e397ee3b59d1c91f67e90677c1a6d67d06cac72e23c1cd	scripts/activation_contract.py
+6	5	5e77e37b7e0860f76b1a53267427eca895795c649320385e6baf324969b6b061	scripts/check-architecture-contract.sh
+10	3	100cc94f88c7cdaf2d90d5d69241d6485b78b9bad92dcf1ebaa43f93d4ef3fd1	scripts/check-lock-alignment.py
+22	2	1bdbb567069133a4ed497e687dff6835cdca87fa470963e6924bb162911b87ea	scripts/session-checks.py
+15	0	0f51d2411f85cda2dee6e2dad2d983b7f94b8527636d383927e505d84543c3c1	scripts/test-lock-alignment.py
+31	1	30e3fa78d9401a92e32c0840690c2c9bd58ea9491fe64ad9def9af42b53e1104	scripts/test-session-checks.py

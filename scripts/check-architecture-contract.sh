@@ -671,14 +671,15 @@ check_smoke_paths() {
 }
 
 check_lock_alignment() {
-    # Cuprita builds on the shell's Cargo target (BLD-1-C): a dependency version
-    # only Cuprita's lock holds is compiled twice. A tree without both locks
-    # has nothing to compare.
+    # Cuprita and the Rust build of Hematita build on the shell's Cargo target
+    # (BLD-1-C): a dependency version only their lock holds is compiled twice.
+    # A tree without the shell's lock has nothing to compare; the guard skips a
+    # package whose lock does not exist.
     local output
-    [[ -f $repo_root/celestina/Cargo.lock && -f $repo_root/cuprita/Cargo.lock ]] || return 0
+    [[ -f $repo_root/celestina/Cargo.lock ]] || return 0
     if ! output=$(python3 "$script_dir/check-lock-alignment.py" --root "$repo_root" 2>&1); then
         printf '%s\n' "$output" >&2
-        fail "Cuprita's lockfile holds a version the shell's lockfile lacks (scripts/check-lock-alignment.py)"
+        fail "a lockfile on the shell's target holds a version the shell's lockfile lacks (scripts/check-lock-alignment.py)"
     fi
 }
 
