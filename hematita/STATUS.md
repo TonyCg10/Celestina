@@ -22,7 +22,7 @@
   position across refreshes, applications opened folded, no flicker on
   refresh
 
-- **Planned:** Hematita in Rust, designed and planned on 2026-12-13 and not started; the Qt build stays installed until the author validates the Rust one: [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md)
+- **Rust build:** installed as `hematita` from unit S of the [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md), after the author passed `VAL-HR-1` to `VAL-HR-7` on 2026-12-13; the Qt build stays in `qt/`, unbuilt, until unit Q deletes it with the author's go-ahead
 
 ## Current checkout truth
 

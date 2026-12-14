@@ -90,16 +90,16 @@ class Alignment(unittest.TestCase):
     def test_the_hematita_lock_is_checked_when_it_exists(self) -> None:
         root = self.root
         (root / "celestina").mkdir()
-        (root / "hematita/rust").mkdir(parents=True)
+        (root / "hematita").mkdir()
         (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
-        (root / "hematita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        (root / "hematita/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
         ran = subprocess.run(
             [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(ran.returncode, 1, ran.stderr)
         self.assertEqual(ran.stdout.strip().splitlines(), [
-            "hematita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+            "hematita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 
 

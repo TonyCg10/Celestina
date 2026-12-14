@@ -288,9 +288,13 @@ the `A11Y` unit lands: mark them "not checkable until A11Y" and they do not
 block. Close the Qt Hematita before each row: both own their own window but
 share nothing else.
 
+Since unit S (2026-12-13) the Rust build is installed as `hematita` and the Qt
+one is no longer installed: to repeat a row, run `hematita` where it says
+`hematita-rust` and skip closing the Qt window.
+
 ## VAL-HR-1 — CPU, memory and graphs
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H2), AREA
 - **Requires:** `hematita-rust` from main `d4b9d5d5` or later
 - **Procedure:** run in order:
@@ -310,12 +314,12 @@ share nothing else.
   row stays selected across a hot-plug; an absent source reads as a Spanish
   sentence in its row, never NaN or a frozen number; idle CPU under 1 %
   (measured in a nest: 0.18 %); the sidebar collapses to its icons and back
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-2 — Processes
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H3), hematita-engine
 - **Requires:** `sleep 600` running in a terminal; one root process
   visible; the polkit authentication agent of the real session
@@ -339,12 +343,12 @@ share nothing else.
   reading as a Spanish sentence; the selection moves exactly one row per
   press and keeps its row across refreshes; holding the arrow scrolls
   smoothly
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-3 — Applications
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H3)
 - **Requires:** two or three graphical applications open, one of them with
   several windows or processes (a browser)
@@ -357,12 +361,12 @@ share nothing else.
   and icon (the icons were not seen in a nest: check them here); its
   processes are listed under it; closing asks first and the application
   goes within a second; every row is reachable by keyboard
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-4 — Sensors
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H4)
 - **Requires:** a CPU load to run (a compile)
 - **Procedure:** run in order:
@@ -375,12 +379,12 @@ share nothing else.
   values match `sensors` within a degree; lowest and highest follow the
   load; no value or label is cut at the window's default size; the arrows
   cross the list card by card
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-5 — Services on both buses
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H4)
 - **Requires:** the polkit authentication agent; a harmless user service
   (`at-spi-dbus-bus.service`) and a harmless system service
@@ -398,12 +402,12 @@ share nothing else.
   within a second; the system action goes through polkit and a cancel reads
   as a Spanish sentence; at 300 s an unanswered action reads as failed and
   a later one works; the scope badge is not cut
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-6 — Storage, trash and permanent deletion
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP (H5), USAGE
 - **Requires:** a temporary folder made for this row
   (`mkdir -p /tmp/hr6 && cp -r ~/Descargas/<something> /tmp/hr6/` plus a
@@ -432,12 +436,12 @@ share nothing else.
   the filter dims what does not match; closing never hangs. Record
   whether the usage bars look short next to their text (an open question
   from the nest captures)
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)
 
 ## VAL-HR-7 — Single instance, keyboard and focus
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** HEM-RUST-APP, H1, LIST
 - **Requires:** none beyond `hematita-rust`
 - **Procedure:** run in order:
@@ -453,5 +457,5 @@ share nothing else.
   open finding: the window changes section under the open dialog); focus
   is always visible and never lost; every control is reachable; nothing is
   cut or overlaps at 640×420 or at 1.5
-- **Result:** not run
-- **Evidence:** none
+- **Result:** passed by the author in his real session on 2026-12-13: he reported `VAL-HR-1` to `VAL-HR-7` passed and asked for unit S (his words are quoted in the evidence); steps he could not run are not separately recorded
+- **Evidence:** author's report in chat, 2026-12-13, recorded in the [HEM-RUST-S evidence](../docs/evidence/2026-12-13-hem-rust-s.md)

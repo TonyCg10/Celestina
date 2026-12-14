@@ -1,45 +1,74 @@
+# Hematita, the suite's resource monitor, written in Rust on `celestina-app`
+# (plan `2026-12-13-hematita-rust-plan.md`). This package is its own workspace
+# root with its own lockfile; the Qt build in `qt/` has its own until unit Q
+# deletes it.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
 [package]
 name = "hematita"
 version = "1.3.2"
-edition = "2021"
-rust-version = "1.85"
-license = "GPL-3.0-or-later"
-build = "build.rs"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Hematita, the suite's resource monitor, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise
+# and the sections of the later units extend; the binary only reads its
+# arguments and runs.
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "hematita"
 path = "src/main.rs"
 
 [dependencies]
-cxx = "=1.0.176"
-cxx-qt = "=0.9.1"
-cxx-qt-lib = { version = "=0.9.1", default-features = false, features = [
-    "qt_gui",
-    "qt_qml",
-    "qt_quickcontrols",
-] }
-# Everything the kernel reports, parsed and tested without Qt: the window's
-# projections (process view, unit kinds, storage tree) read its types.
-hematita-core = { path = "../celestina-rs/crates/hematita-core" }
-# Hematita's logic without a window: the sampling thread, the publication
-# rules, the signal gate, the unit actions, the privilege path and the
-# storage workers. This binary adds the Qt objects over it.
-hematita-engine = { path = "../celestina-rs/crates/hematita-engine" }
-# The suite's shared owners: the path keys a folder crosses to QML and to a
-# running instance in.
-# Feature `activation`: the shared single-instance hand-off on
-# `org.celestina.Hematita` (claim first, inbox until the window attaches).
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, lists, menu, modal and notice. Its `run` follows the appearance
+# file itself, so the window needs no `celestina-settings` of its own.
+celestina-app = { path = "../celestina/crates/celestina-app" }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# The single-instance hand-off (`activation`).
 celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
-# The suite's appearance file (reduced motion, text scale) and its watcher:
-# its one owner, so this window follows the same choice as every other.
-celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
+# Hematita's readings and their parsers: the fake mode builds its scripted
+# snapshots from the core's fixtures with them.
+hematita-core = { path = "../celestina-rs/crates/hematita-core" }
+# Hematita's engine: the sampler the window subscribes to, the publication
+# rules, the signal gate, the unit actions and the storage workers.
+hematita-engine = { path = "../celestina-rs/crates/hematita-engine" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
 
-[build-dependencies]
-cxx-qt-build = "=0.9.1"
-cxx-gen = "=0.7.176"
-
-[profile.release]
-codegen-units = 1
-lto = "thin"
-panic = "abort"
-strip = "symbols"
+[dev-dependencies]
+# The keyboard events the toolkit's `Interaction` reads: the storage tests
+# press Delete in a focused text field to prove the field, not the page,
+# takes it. Already in the graph through `celestina-app`.
+celestina-wayland = { path = "../celestina/crates/celestina-wayland" }

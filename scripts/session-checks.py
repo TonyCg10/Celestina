@@ -3,11 +3,8 @@
 
 `python3 scripts/session-checks.py celestina` runs the shell's three fast
 checks from `celestina/` (fmt, clippy, the tests, in the dev profile) and
-`... cuprita` Cuprita's three from `cuprita/`, and `... hematita` the three
-of Hematita's Rust package (`hematita/rust/`, run from `hematita/`; until the
-switch unit of the plan `2026-12-13-hematita-rust-plan.md` they check the Rust
-build only, not the Qt one, and write no stamp: the project's stamp digest
-covers the Qt inputs, not `hematita/rust/`), in the
+`... cuprita` and `... hematita` the same three from `cuprita/` and
+`hematita/`, in the
 worktree's own `target/session-checks` and without inherited Rust flags. When
 every one exits 0 and the inputs did not move while they ran, it writes an
 empty stamp named by the inputs' digest (`production_artifact.stamp_digest`)
@@ -47,6 +44,12 @@ from production_artifact import (
 
 
 PREFIX = "session-checks: "
+# The three checks of a Rust application that is one package.
+PACKAGE_CHECKS: tuple[tuple[str, ...], ...] = (
+    ("cargo", "fmt", "--all", "--", "--check"),
+    ("cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"),
+    ("cargo", "test", "--locked"),
+)
 # The fast checks each project's AGENTS.md names, run from its directory.
 FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "celestina": (
@@ -54,23 +57,9 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),
     ),
-    "cuprita": (
-        ("cargo", "fmt", "--all", "--", "--check"),
-        ("cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"),
-        ("cargo", "test", "--locked"),
-    ),
-    "hematita": (
-        ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
-        ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--all-targets", "--locked", "--", "-D", "warnings"),
-        ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--locked"),
-    ),
+    "cuprita": PACKAGE_CHECKS,
+    "hematita": PACKAGE_CHECKS,
 }
-# Projects whose fast checks do not cover the inputs their stamp digest names:
-# their runs are recorded but never stamped. Hematita's checks run the Rust
-# package while its registered inputs are the Qt build's, until the switch
-# unit of the plan `2026-12-13-hematita-rust-plan.md` makes the Rust package
-# the project.
-UNSTAMPED = frozenset({"hematita"})
 # Fixtures replace the commands with a JSON list of argument lists; honoured
 # only together with a fixture stamp store other than the real one, so a stray
 # variable never stamps the real store without the real checks.
@@ -173,7 +162,6 @@ def run(project_id: str, registry_path: Path) -> int:
     started = time.monotonic()
     code = 1
     stamped = False
-    passed = False
     try:
         for command in commands:
             shown = shlex.join(command)
@@ -189,10 +177,6 @@ def run(project_id: str, registry_path: Path) -> int:
             print(f"{PREFIX}the inputs changed during the checks; no stamp", file=sys.stderr)
             return 1
 
-        if project_id in UNSTAMPED:
-            passed = True
-            print(f"{PREFIX}passed; {project_id}'s checks do not cover its stamp's inputs, so no stamp")
-            return 0
         directory.mkdir(parents=True, exist_ok=True)
         stamp = directory / after
         stamp.write_bytes(b"")
@@ -200,7 +184,7 @@ def run(project_id: str, registry_path: Path) -> int:
         print(f"{PREFIX}stamp {stamp} ({time.monotonic() - started:.1f} s)")
         return 0
     finally:
-        record_run(root, project_id, 0 if stamped or passed else code or 1, time.monotonic() - started, stamped)
+        record_run(root, project_id, 0 if stamped else code or 1, time.monotonic() - started, stamped)
 
 
 def tip(root: Path) -> str:

@@ -1,0 +1,467 @@
+# HEM-RUST-S exact change inventory
+
+Base revision	5545cb89d937767570b4536920140d71c693765e
+Pathspec	README.md
+Pathspec	celestina/scripts/smoke/hematita.sh
+Pathspec	docs/evidence/2026-12-13-hem-rust-s.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-S.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	hematita/AGENTS.md
+Pathspec	hematita/Cargo.lock
+Pathspec	hematita/Cargo.toml
+Pathspec	hematita/README.md
+Pathspec	hematita/ROADMAP.md
+Pathspec	hematita/STATUS.md
+Pathspec	hematita/VALIDATION.md
+Pathspec	hematita/build.rs
+Pathspec	hematita/qml/CelestinaAppearance.qml
+Pathspec	hematita/qml/CelestinaBackdrop.qml
+Pathspec	hematita/qml/CelestinaButton.qml
+Pathspec	hematita/qml/CelestinaCapsule.qml
+Pathspec	hematita/qml/CelestinaDesignTokens.qml
+Pathspec	hematita/qml/CelestinaFocusRing.qml
+Pathspec	hematita/qml/CelestinaIcon.qml
+Pathspec	hematita/qml/CelestinaIconButton.qml
+Pathspec	hematita/qml/CelestinaIcons.qml
+Pathspec	hematita/qml/CelestinaInputShield.qml
+Pathspec	hematita/qml/CelestinaModalLayer.qml
+Pathspec	hematita/qml/CelestinaRowHighlight.qml
+Pathspec	hematita/qml/CelestinaScrollBar.qml
+Pathspec	hematita/qml/CelestinaSectionLabel.qml
+Pathspec	hematita/qml/CelestinaShadow.qml
+Pathspec	hematita/qml/CelestinaSurface.qml
+Pathspec	hematita/qml/CelestinaTextField.qml
+Pathspec	hematita/qml/CelestinaTheme.qml
+Pathspec	hematita/qml/CelestinaTreemap.qml
+Pathspec	hematita/qml/CelestinaUsageList.qml
+Pathspec	hematita/qml/CelestinaWheelScroll.qml
+Pathspec	hematita/qml/GlassCard.qml
+Pathspec	hematita/qml/GlassSurface.qml
+Pathspec	hematita/qml/ListSection.qml
+Pathspec	hematita/qml/Main.qml
+Pathspec	hematita/qml/components/ApplicationRow.qml
+Pathspec	hematita/qml/components/ApplicationsPage.qml
+Pathspec	hematita/qml/components/ByteUnits.qml
+Pathspec	hematita/qml/components/ConfirmDialog.qml
+Pathspec	hematita/qml/components/CoreGrid.qml
+Pathspec	hematita/qml/components/DetailsCard.qml
+Pathspec	hematita/qml/components/DuplicateList.qml
+Pathspec	hematita/qml/components/FolderList.qml
+Pathspec	hematita/qml/components/HistoryGraph.qml
+Pathspec	hematita/qml/components/LocationList.qml
+Pathspec	hematita/qml/components/NavItem.qml
+Pathspec	hematita/qml/components/NavStrip.qml
+Pathspec	hematita/qml/components/PathCrumbs.qml
+Pathspec	hematita/qml/components/PerformancePage.qml
+Pathspec	hematita/qml/components/ProcessHeader.qml
+Pathspec	hematita/qml/components/ProcessPage.qml
+Pathspec	hematita/qml/components/ProcessRow.qml
+Pathspec	hematita/qml/components/ProcessTable.qml
+Pathspec	hematita/qml/components/ResourceDetail.qml
+Pathspec	hematita/qml/components/ResourceRow.qml
+Pathspec	hematita/qml/components/ScanProgress.qml
+Pathspec	hematita/qml/components/SensorChipCard.qml
+Pathspec	hematita/qml/components/SensorRow.qml
+Pathspec	hematita/qml/components/SensorsPage.qml
+Pathspec	hematita/qml/components/ServiceRow.qml
+Pathspec	hematita/qml/components/ServicesPage.qml
+Pathspec	hematita/qml/components/StoragePage.qml
+Pathspec	hematita/qml/fonts
+Pathspec	hematita/qml/fonts.qrc
+Pathspec	hematita/qml/icons
+Pathspec	hematita/qml/icons.qrc
+Pathspec	hematita/qt/Cargo.lock
+Pathspec	hematita/qt/Cargo.toml
+Pathspec	hematita/qt/build.rs
+Pathspec	hematita/qt/qml/CelestinaAppearance.qml
+Pathspec	hematita/qt/qml/CelestinaBackdrop.qml
+Pathspec	hematita/qt/qml/CelestinaButton.qml
+Pathspec	hematita/qt/qml/CelestinaCapsule.qml
+Pathspec	hematita/qt/qml/CelestinaDesignTokens.qml
+Pathspec	hematita/qt/qml/CelestinaFocusRing.qml
+Pathspec	hematita/qt/qml/CelestinaIcon.qml
+Pathspec	hematita/qt/qml/CelestinaIconButton.qml
+Pathspec	hematita/qt/qml/CelestinaIcons.qml
+Pathspec	hematita/qt/qml/CelestinaInputShield.qml
+Pathspec	hematita/qt/qml/CelestinaModalLayer.qml
+Pathspec	hematita/qt/qml/CelestinaRowHighlight.qml
+Pathspec	hematita/qt/qml/CelestinaScrollBar.qml
+Pathspec	hematita/qt/qml/CelestinaSectionLabel.qml
+Pathspec	hematita/qt/qml/CelestinaShadow.qml
+Pathspec	hematita/qt/qml/CelestinaSurface.qml
+Pathspec	hematita/qt/qml/CelestinaTextField.qml
+Pathspec	hematita/qt/qml/CelestinaTheme.qml
+Pathspec	hematita/qt/qml/CelestinaTreemap.qml
+Pathspec	hematita/qt/qml/CelestinaUsageList.qml
+Pathspec	hematita/qt/qml/CelestinaWheelScroll.qml
+Pathspec	hematita/qt/qml/GlassCard.qml
+Pathspec	hematita/qt/qml/GlassSurface.qml
+Pathspec	hematita/qt/qml/ListSection.qml
+Pathspec	hematita/qt/qml/Main.qml
+Pathspec	hematita/qt/qml/components/ApplicationRow.qml
+Pathspec	hematita/qt/qml/components/ApplicationsPage.qml
+Pathspec	hematita/qt/qml/components/ByteUnits.qml
+Pathspec	hematita/qt/qml/components/ConfirmDialog.qml
+Pathspec	hematita/qt/qml/components/CoreGrid.qml
+Pathspec	hematita/qt/qml/components/DetailsCard.qml
+Pathspec	hematita/qt/qml/components/DuplicateList.qml
+Pathspec	hematita/qt/qml/components/FolderList.qml
+Pathspec	hematita/qt/qml/components/HistoryGraph.qml
+Pathspec	hematita/qt/qml/components/LocationList.qml
+Pathspec	hematita/qt/qml/components/NavItem.qml
+Pathspec	hematita/qt/qml/components/NavStrip.qml
+Pathspec	hematita/qt/qml/components/PathCrumbs.qml
+Pathspec	hematita/qt/qml/components/PerformancePage.qml
+Pathspec	hematita/qt/qml/components/ProcessHeader.qml
+Pathspec	hematita/qt/qml/components/ProcessPage.qml
+Pathspec	hematita/qt/qml/components/ProcessRow.qml
+Pathspec	hematita/qt/qml/components/ProcessTable.qml
+Pathspec	hematita/qt/qml/components/ResourceDetail.qml
+Pathspec	hematita/qt/qml/components/ResourceRow.qml
+Pathspec	hematita/qt/qml/components/ScanProgress.qml
+Pathspec	hematita/qt/qml/components/SensorChipCard.qml
+Pathspec	hematita/qt/qml/components/SensorRow.qml
+Pathspec	hematita/qt/qml/components/SensorsPage.qml
+Pathspec	hematita/qt/qml/components/ServiceRow.qml
+Pathspec	hematita/qt/qml/components/ServicesPage.qml
+Pathspec	hematita/qt/qml/components/StoragePage.qml
+Pathspec	hematita/qt/qml/fonts
+Pathspec	hematita/qt/qml/fonts.qrc
+Pathspec	hematita/qt/qml/icons
+Pathspec	hematita/qt/qml/icons.qrc
+Pathspec	hematita/qt/scripts/smoke.sh
+Pathspec	hematita/qt/src/activation.rs
+Pathspec	hematita/qt/src/analysis.rs
+Pathspec	hematita/qt/src/analysis_workers.rs
+Pathspec	hematita/qt/src/appearance.rs
+Pathspec	hematita/qt/src/lists.rs
+Pathspec	hematita/qt/src/main.rs
+Pathspec	hematita/qt/src/processes.rs
+Pathspec	hematita/qt/src/resources.rs
+Pathspec	hematita/qt/src/sensors.rs
+Pathspec	hematita/qt/src/services.rs
+Pathspec	hematita/rust-toolchain.toml
+Pathspec	hematita/rust/Cargo.lock
+Pathspec	hematita/rust/Cargo.toml
+Pathspec	hematita/rust/rust-toolchain.toml
+Pathspec	hematita/rust/src/actions.rs
+Pathspec	hematita/rust/src/activation.rs
+Pathspec	hematita/rust/src/app.rs
+Pathspec	hematita/rust/src/applications/mod.rs
+Pathspec	hematita/rust/src/applications/tests.rs
+Pathspec	hematita/rust/src/args.rs
+Pathspec	hematita/rust/src/copy.rs
+Pathspec	hematita/rust/src/fake.rs
+Pathspec	hematita/rust/src/lib.rs
+Pathspec	hematita/rust/src/main.rs
+Pathspec	hematita/rust/src/nav.rs
+Pathspec	hematita/rust/src/performance/cores.rs
+Pathspec	hematita/rust/src/performance/graph.rs
+Pathspec	hematita/rust/src/performance/mod.rs
+Pathspec	hematita/rust/src/performance/tests.rs
+Pathspec	hematita/rust/src/processes/mod.rs
+Pathspec	hematita/rust/src/processes/table.rs
+Pathspec	hematita/rust/src/processes/tests.rs
+Pathspec	hematita/rust/src/section.rs
+Pathspec	hematita/rust/src/sensors/mod.rs
+Pathspec	hematita/rust/src/sensors/tests.rs
+Pathspec	hematita/rust/src/services/mod.rs
+Pathspec	hematita/rust/src/services/tests.rs
+Pathspec	hematita/rust/src/storage/analysis.rs
+Pathspec	hematita/rust/src/storage/browse.rs
+Pathspec	hematita/rust/src/storage/locations.rs
+Pathspec	hematita/rust/src/storage/mod.rs
+Pathspec	hematita/rust/src/storage/tests.rs
+Pathspec	hematita/rust/src/storage/view.rs
+Pathspec	hematita/rust/src/tests.rs
+Pathspec	hematita/rust/src/topbar.rs
+Pathspec	hematita/rust/src/worker.rs
+Pathspec	hematita/scripts/build-production.sh
+Pathspec	hematita/scripts/deploy-production.sh
+Pathspec	hematita/scripts/smoke.sh
+Pathspec	hematita/scripts/status-production.sh
+Pathspec	hematita/scripts/verify-production.sh
+Pathspec	hematita/src/actions.rs
+Pathspec	hematita/src/activation.rs
+Pathspec	hematita/src/analysis.rs
+Pathspec	hematita/src/analysis_workers.rs
+Pathspec	hematita/src/app.rs
+Pathspec	hematita/src/appearance.rs
+Pathspec	hematita/src/applications/mod.rs
+Pathspec	hematita/src/applications/tests.rs
+Pathspec	hematita/src/args.rs
+Pathspec	hematita/src/copy.rs
+Pathspec	hematita/src/fake.rs
+Pathspec	hematita/src/lib.rs
+Pathspec	hematita/src/lists.rs
+Pathspec	hematita/src/main.rs
+Pathspec	hematita/src/nav.rs
+Pathspec	hematita/src/performance/cores.rs
+Pathspec	hematita/src/performance/graph.rs
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	hematita/src/performance/tests.rs
+Pathspec	hematita/src/processes.rs
+Pathspec	hematita/src/processes/mod.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/processes/tests.rs
+Pathspec	hematita/src/resources.rs
+Pathspec	hematita/src/section.rs
+Pathspec	hematita/src/sensors.rs
+Pathspec	hematita/src/sensors/mod.rs
+Pathspec	hematita/src/sensors/tests.rs
+Pathspec	hematita/src/services.rs
+Pathspec	hematita/src/services/mod.rs
+Pathspec	hematita/src/services/tests.rs
+Pathspec	hematita/src/storage/analysis.rs
+Pathspec	hematita/src/storage/browse.rs
+Pathspec	hematita/src/storage/locations.rs
+Pathspec	hematita/src/storage/mod.rs
+Pathspec	hematita/src/storage/tests.rs
+Pathspec	hematita/src/storage/view.rs
+Pathspec	hematita/src/tests.rs
+Pathspec	hematita/src/topbar.rs
+Pathspec	hematita/src/worker.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	f62e729e83e90846ebcf1f7b8ddf129eb0ac35345f0e80ad11f42244a9fea3bd	README.md
+21	22	acd02a404d7478427529faa13e1e05f9cb5476eb62c09b46d621dc79a997e047	celestina/scripts/smoke/hematita.sh
+99	0	482f5f7e61a9d5c574215d9df69ca01e364a73a06c3fa794de6023d5f385bc71	docs/evidence/2026-12-13-hem-rust-s.md
+467	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-S.numstat.tsv
+1	0	c7d73903adac2229910aae3b4f2e6e31d282f599be0135a57e57944d24a25bc0	docs/plans/active/2026-11-25-cel-tracks-docs.md
+7	6	ac16c9adbf4190d207fa11606d9005f9749aef61fde4c46ff19659afa8d3b8d6	docs/projects.toml
+2	4	2fa4dee140da0573b297be16bc313bd70b181a86f99d619da48a25c24c46626e	docs/standards/verification.md
+13	3	ae2380c66bfc7021e7535433d7e4dcf3484add14a05fe5713e3c8c43ee76aa4d	hematita/AGENTS.md
+1147	281	0da6fe4ba0fd2e770bb29bdce6b0fb4a1fc71bf291963e3970400c841f97f8cc	hematita/Cargo.lock
+63	34	b06007995b436fd09caf2dce6c0dc6e720b9406574f78620850de895ca628510	hematita/Cargo.toml
+4	5	811eaa43e86fb245e64325da7f7e791a737ac24d68cc38b9d7d4c02c682f7659	hematita/README.md
+1	1	cf7332270e154f4fc375d37fe009f3472232a66e446e7de155433f2507d80d70	hematita/ROADMAP.md
+1	1	4688376d51ca94876857e6e8fb66a91ab1be2d2ba752841a25d590d52cfdd02b	hematita/STATUS.md
+25	21	d013f4059ef683846fab59a0825b0c25c815083385b7913d90a53ec31d475cf0	hematita/VALIDATION.md
+0	122	deleted	hematita/build.rs
+0	1	deleted	hematita/qml/CelestinaAppearance.qml
+0	1	deleted	hematita/qml/CelestinaBackdrop.qml
+0	1	deleted	hematita/qml/CelestinaButton.qml
+0	1	deleted	hematita/qml/CelestinaCapsule.qml
+0	1	deleted	hematita/qml/CelestinaDesignTokens.qml
+0	1	deleted	hematita/qml/CelestinaFocusRing.qml
+0	1	deleted	hematita/qml/CelestinaIcon.qml
+0	1	deleted	hematita/qml/CelestinaIconButton.qml
+0	1	deleted	hematita/qml/CelestinaIcons.qml
+0	1	deleted	hematita/qml/CelestinaInputShield.qml
+0	1	deleted	hematita/qml/CelestinaModalLayer.qml
+0	1	deleted	hematita/qml/CelestinaRowHighlight.qml
+0	1	deleted	hematita/qml/CelestinaScrollBar.qml
+0	1	deleted	hematita/qml/CelestinaSectionLabel.qml
+0	1	deleted	hematita/qml/CelestinaShadow.qml
+0	1	deleted	hematita/qml/CelestinaSurface.qml
+0	1	deleted	hematita/qml/CelestinaTextField.qml
+0	1	deleted	hematita/qml/CelestinaTheme.qml
+0	1	deleted	hematita/qml/CelestinaTreemap.qml
+0	1	deleted	hematita/qml/CelestinaUsageList.qml
+0	1	deleted	hematita/qml/CelestinaWheelScroll.qml
+0	1	deleted	hematita/qml/GlassCard.qml
+0	1	deleted	hematita/qml/GlassSurface.qml
+0	1	deleted	hematita/qml/ListSection.qml
+0	286	deleted	hematita/qml/Main.qml
+0	125	deleted	hematita/qml/components/ApplicationRow.qml
+0	18	deleted	hematita/qml/components/ApplicationsPage.qml
+0	24	deleted	hematita/qml/components/ByteUnits.qml
+0	87	deleted	hematita/qml/components/ConfirmDialog.qml
+0	42	deleted	hematita/qml/components/CoreGrid.qml
+0	85	deleted	hematita/qml/components/DetailsCard.qml
+0	268	deleted	hematita/qml/components/DuplicateList.qml
+0	187	deleted	hematita/qml/components/FolderList.qml
+0	117	deleted	hematita/qml/components/HistoryGraph.qml
+0	200	deleted	hematita/qml/components/LocationList.qml
+0	80	deleted	hematita/qml/components/NavItem.qml
+0	62	deleted	hematita/qml/components/NavStrip.qml
+0	66	deleted	hematita/qml/components/PathCrumbs.qml
+0	267	deleted	hematita/qml/components/PerformancePage.qml
+0	107	deleted	hematita/qml/components/ProcessHeader.qml
+0	17	deleted	hematita/qml/components/ProcessPage.qml
+0	84	deleted	hematita/qml/components/ProcessRow.qml
+0	592	deleted	hematita/qml/components/ProcessTable.qml
+0	115	deleted	hematita/qml/components/ResourceDetail.qml
+0	89	deleted	hematita/qml/components/ResourceRow.qml
+0	54	deleted	hematita/qml/components/ScanProgress.qml
+0	51	deleted	hematita/qml/components/SensorChipCard.qml
+0	95	deleted	hematita/qml/components/SensorRow.qml
+0	220	deleted	hematita/qml/components/SensorsPage.qml
+0	124	deleted	hematita/qml/components/ServiceRow.qml
+0	477	deleted	hematita/qml/components/ServicesPage.qml
+0	638	deleted	hematita/qml/components/StoragePage.qml
+0	1	deleted	hematita/qml/fonts
+0	1	deleted	hematita/qml/fonts.qrc
+0	1	deleted	hematita/qml/icons
+0	1	deleted	hematita/qml/icons.qrc
+1508	0	732c06ed3571c7190928e009e851624913e90a622e3519a9b8621b51e05c3707	hematita/qt/Cargo.lock
+51	0	941e476a11942c6de186f35704ea545400d9977ff344267f50b909c99eafde96	hematita/qt/Cargo.toml
+122	0	cede3abbd312e9fb81680883eee2ea5e6ca30f65403034b53e428189bf8ff4ee	hematita/qt/build.rs
+1	0	20a3c2d38024a54f145db6c0fdcc24aba519bb0c63b2a870ea326e6b971fd167	hematita/qt/qml/CelestinaAppearance.qml
+1	0	0091840013959c0ec81d3c2edee0eb3ae1b83441aee4b040e9b94dc12e6ce14c	hematita/qt/qml/CelestinaBackdrop.qml
+1	0	fe0eabb830d90ff0edbfc587a4d3ae33cbc715ddac910995f62c13044f1d8c86	hematita/qt/qml/CelestinaButton.qml
+1	0	5d3361ea068ace0b764e2a972d5918767bb99feefe4bb90416fbc0f855d2e777	hematita/qt/qml/CelestinaCapsule.qml
+1	0	cffc1473306f8e835275a9228825380cf8e5f4b01a6694b57359eb761cd6a744	hematita/qt/qml/CelestinaDesignTokens.qml
+1	0	733f6f46e266925e5eab63b0bd9c97bd1d44646c5535e832717c170da46b50ed	hematita/qt/qml/CelestinaFocusRing.qml
+1	0	28f3a83e23165ced14ebe6889d17a18a34b48c3deec86a9a7a3a90651599e70b	hematita/qt/qml/CelestinaIcon.qml
+1	0	ac796ca29c4bae8abffff7cf58ed0e90f8b30c6902eb296175c3cb16d5a7b410	hematita/qt/qml/CelestinaIconButton.qml
+1	0	64b3ccdaf449f9dff706b6a127ad532c551910eab7f94cfa4846575edec8a1ec	hematita/qt/qml/CelestinaIcons.qml
+1	0	c11c37c0e646c48a78111870a757f906cc7375c25d4c82a282cd400f4c2100a0	hematita/qt/qml/CelestinaInputShield.qml
+1	0	85878d9caf13a9ba84ea663f530f4264749042925ec4eb1fb69f7e88614c4099	hematita/qt/qml/CelestinaModalLayer.qml
+1	0	1ae28b7664c637643f842a585e3a8a4d4276106bcbd71bce727a73b7a5aab79d	hematita/qt/qml/CelestinaRowHighlight.qml
+1	0	cb5ccb30079bdc1f7f97c927272d6112cc89b2ff7b53f19bf5dac14e0af27ba7	hematita/qt/qml/CelestinaScrollBar.qml
+1	0	ff00af881dff45a8e363c23f425119b5afa51eb7fc0324957a6dc9e33edfc7ff	hematita/qt/qml/CelestinaSectionLabel.qml
+1	0	f4b87a3258a398d11a4609e60e63a91caf29e9c9c122bf3ccd2bcd563463ed76	hematita/qt/qml/CelestinaShadow.qml
+1	0	83f90624808a231eb5fc0b103605e14be9f42c8a649e03b7f54f3d2a1e7acf5e	hematita/qt/qml/CelestinaSurface.qml
+1	0	746d5c186d0eb22d80be1a8df7a7d3f09b8350621d79ccd13a81142a0b901c17	hematita/qt/qml/CelestinaTextField.qml
+1	0	f9cedda12e2bd1781e68442c60c04117aa24dbd3a90ffae00ab0b1eb11406ac2	hematita/qt/qml/CelestinaTheme.qml
+1	0	804deaab85afaab2cb31aa82c88e42d0ded5369b91c1c3a413e610171020d6ab	hematita/qt/qml/CelestinaTreemap.qml
+1	0	d896b11e36dcaf5e8505eeb0ef0c949050c45a46d6cbae860c5385ec0c1b1aa3	hematita/qt/qml/CelestinaUsageList.qml
+1	0	9ec4fd800cca93a2a6ce1efe3387b2aa73590a80ac8829f903644aabd3850814	hematita/qt/qml/CelestinaWheelScroll.qml
+1	0	a97e0121c4581e0c4e556031f9e1c97b2ebc041d8925d701ac7c5e828a8007f6	hematita/qt/qml/GlassCard.qml
+1	0	1adf4ffbeda0024d0cda7c1d59ed57408af5167cef7da302105864a31ddee0f7	hematita/qt/qml/GlassSurface.qml
+1	0	94ba2000d88a4d6ff36244e27bde82cda8ec33f2ee89dfddaea2f98b4c5ed41b	hematita/qt/qml/ListSection.qml
+286	0	40e7a83672d1542384034ca70cb8b75ecafc558a7bc5bec6b8755a2357683117	hematita/qt/qml/Main.qml
+125	0	2504f080b6c2f94c125f63ebd4e3b0a320bb9587f673e8f9fe155c7929f625e7	hematita/qt/qml/components/ApplicationRow.qml
+18	0	f4a21d998d010f4b2b14ad848fee285231cf7c62f993e1d9926e82e7ec6ea0d6	hematita/qt/qml/components/ApplicationsPage.qml
+24	0	121110c1dd25010b2a64ff8fb2e5718267f4aabf3b2b94047975db623e67a494	hematita/qt/qml/components/ByteUnits.qml
+87	0	6eb071c6e8aa4fe29059aae2bbdefa3e82c311cac135db49a507ee37d66775b7	hematita/qt/qml/components/ConfirmDialog.qml
+42	0	2ec450b5b226d782ecbca1dd8dec9a833e7ed3e81fb01cc48c9d28032f2578fe	hematita/qt/qml/components/CoreGrid.qml
+85	0	4f48551918fe86c7f337bd8056040a628fa877590bbbeaf663443ca625dd4c64	hematita/qt/qml/components/DetailsCard.qml
+268	0	c33fea1835e360b73ce93006bd8fbac93feb45d2c26dfcb978ec985cad20b0df	hematita/qt/qml/components/DuplicateList.qml
+187	0	c28ff59ebb9df1a9bff2208841dc2d0ecc685ffb4b54e70a18c0db626fb5a315	hematita/qt/qml/components/FolderList.qml
+117	0	c3674ea9881a100d42e62bbf14c282f0bb340ac006a4adb04d3d0b39f4f0b7f0	hematita/qt/qml/components/HistoryGraph.qml
+200	0	d3e30f955c8211e312244c48d71de67c83e0cfb662f72fe72805b799c254f44c	hematita/qt/qml/components/LocationList.qml
+80	0	984ca1bcca4bb090ecc88de1b2a731b684a8d1667d75bc6f16e0a3abc3ed0e21	hematita/qt/qml/components/NavItem.qml
+62	0	2ba1535dc4704172fba87ba84663c85cae2c09c8d580d8f02ba3fb2869bc2224	hematita/qt/qml/components/NavStrip.qml
+66	0	d0d0260b9f1f70da9321617175fdc1f92644fe971589458fb6cfa6248a228b53	hematita/qt/qml/components/PathCrumbs.qml
+267	0	d5cbc8b10f7b950893da3ed612f9fd687596d0842e88bf3ff5d284c949af0be0	hematita/qt/qml/components/PerformancePage.qml
+107	0	3d06468af4265d60230dc310a77706c1403a08df44a21f8458b0c8cd1e47062b	hematita/qt/qml/components/ProcessHeader.qml
+17	0	f27ac12fe2c502f0888f0771aaee3594c4f3d27203b9a08eef07f0a569bac0d2	hematita/qt/qml/components/ProcessPage.qml
+84	0	4db72fa28c0a0d917fd2d9f2e95a97e6ede751e05bcd06d0386ad35796f9b091	hematita/qt/qml/components/ProcessRow.qml
+592	0	99cc7bcdcd652cf7777a8138ed8b78abc5ec82a282f515416f6ec8c162d560d8	hematita/qt/qml/components/ProcessTable.qml
+115	0	0f8b7c636b79de0def28caec2984f1f7fb5395652870f7b6c791d440fa80250b	hematita/qt/qml/components/ResourceDetail.qml
+89	0	8e105e1cf2a9f84a023319b9aa396ab943efd4ab30598fe10dae923114392b21	hematita/qt/qml/components/ResourceRow.qml
+54	0	5e025d48a1610823fbf88c71d415b1aa30932a50c81fdd52e40cadafb371411e	hematita/qt/qml/components/ScanProgress.qml
+51	0	161f0086d132fca36556cc056eb51ce3aba0e1b392417348b81b2751cdec65a1	hematita/qt/qml/components/SensorChipCard.qml
+95	0	35579b365d4030e9555c5ed65b89cc6b7476a2d3403d93a23fb02f68fa7c8c8c	hematita/qt/qml/components/SensorRow.qml
+220	0	7dd489094ba5efa8cc02e40ec4c1acde67b39e8c991ae18591a987e393897906	hematita/qt/qml/components/SensorsPage.qml
+124	0	38f6b20a0c383409db8c5903f7404057c426a3bb72406f94f005ba386dfa63b4	hematita/qt/qml/components/ServiceRow.qml
+477	0	5080bf0c3eb5cf6101f1e30273135a33ad214796004f86a1fd7e646e6e6b5778	hematita/qt/qml/components/ServicesPage.qml
+638	0	72394dff9d09da32f27ef11b306f3389524bf62bfe7005ab78f998014f1b539b	hematita/qt/qml/components/StoragePage.qml
+1	0	2c4a0fafb2bb1c67f55e6c156d189ba8613c1347ddf8892ddd33108425653d2a	hematita/qt/qml/fonts
+1	0	0d16dd82dac501face92205463df30194db0af016814ffcbf0241506e7d1afe5	hematita/qt/qml/fonts.qrc
+1	0	2ec8c12b36242478c36ff1fc6878c3f78e58e27b96b52d33151e628bec1bff06	hematita/qt/qml/icons
+1	0	34c88e19081135585e913a025d60bc11649b50534ed4b90384678d5d7384dccd	hematita/qt/qml/icons.qrc
+209	0	1d57a19f257b2ec3786e14f276ea7df0614326c36634698f318a65eeb67b1980	hematita/qt/scripts/smoke.sh
+159	0	7daf95195d9b57d795d60afa877b4fdc37295c464e205133d3ad5a505cebf423	hematita/qt/src/activation.rs
+834	0	b1d572b25fa773b773d048131944dab3797e9d27f470722949352456c46983c4	hematita/qt/src/analysis.rs
+448	0	af057fb440376786428241ecf76ac6244528e4643e83b7d4f8c41d39a26f5e46	hematita/qt/src/analysis_workers.rs
+114	0	a2c1b8b00aec6789c89d70ca3a4aad1f6861a7ec472efb9f2367fb55e2398791	hematita/qt/src/appearance.rs
+43	0	2ea5fb5220e869ee51f94ee0ddb65ae8d130071987bfcec58bac4ad9bc501b14	hematita/qt/src/lists.rs
+108	0	1145a4ccb18957c6bde0bacd1b9b86fe8ac93e96b8adcf27bde8a887e8c37ddd	hematita/qt/src/main.rs
+595	0	6249bd91a5ec5d9636840e704d5c6d36f723c648f81a92e8634d27da57275597	hematita/qt/src/processes.rs
+451	0	a471cb7f166be574c581924bb9d7022576ed139ab4e978d9511aa889445f4b22	hematita/qt/src/resources.rs
+353	0	d3428729004d767cb1605aa31bf2e12a3060b5ff80e59dfa2fc5c854ef391e37	hematita/qt/src/sensors.rs
+435	0	97f59dc02aad8bcc01cb7dfd9e88d486b5c3b88fc6b121d53007210305ac334a	hematita/qt/src/services.rs
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	hematita/rust-toolchain.toml
+0	2374	deleted	hematita/rust/Cargo.lock
+0	75	deleted	hematita/rust/Cargo.toml
+0	5	deleted	hematita/rust/rust-toolchain.toml
+0	270	deleted	hematita/rust/src/actions.rs
+0	80	deleted	hematita/rust/src/activation.rs
+0	296	deleted	hematita/rust/src/app.rs
+0	13	deleted	hematita/rust/src/applications/mod.rs
+0	122	deleted	hematita/rust/src/applications/tests.rs
+0	71	deleted	hematita/rust/src/args.rs
+0	445	deleted	hematita/rust/src/copy.rs
+0	480	deleted	hematita/rust/src/fake.rs
+0	32	deleted	hematita/rust/src/lib.rs
+0	81	deleted	hematita/rust/src/main.rs
+0	115	deleted	hematita/rust/src/nav.rs
+0	58	deleted	hematita/rust/src/performance/cores.rs
+0	116	deleted	hematita/rust/src/performance/graph.rs
+0	1042	deleted	hematita/rust/src/performance/mod.rs
+0	271	deleted	hematita/rust/src/performance/tests.rs
+0	16	deleted	hematita/rust/src/processes/mod.rs
+0	1407	deleted	hematita/rust/src/processes/table.rs
+0	430	deleted	hematita/rust/src/processes/tests.rs
+0	205	deleted	hematita/rust/src/section.rs
+0	482	deleted	hematita/rust/src/sensors/mod.rs
+0	305	deleted	hematita/rust/src/sensors/tests.rs
+0	963	deleted	hematita/rust/src/services/mod.rs
+0	377	deleted	hematita/rust/src/services/tests.rs
+0	688	deleted	hematita/rust/src/storage/analysis.rs
+0	212	deleted	hematita/rust/src/storage/browse.rs
+0	199	deleted	hematita/rust/src/storage/locations.rs
+0	1620	deleted	hematita/rust/src/storage/mod.rs
+0	711	deleted	hematita/rust/src/storage/tests.rs
+0	241	deleted	hematita/rust/src/storage/view.rs
+0	490	deleted	hematita/rust/src/tests.rs
+0	75	deleted	hematita/rust/src/topbar.rs
+0	123	deleted	hematita/rust/src/worker.rs
+4	1	253d14557ec49ee1f9649562dccd60f74d32a0ae63d76a0af09f6727470ed346	hematita/scripts/build-production.sh
+1	1	5482583b2eb2c031241246b26bdf358fc05b08efda5991cc789041d715a80083	hematita/scripts/deploy-production.sh
+0	209	deleted	hematita/scripts/smoke.sh
+1	1	ef3f77118c5bddaabb3e1031b97e73a42871ebe32e2a51fd9d9ab0c78cbcc78e	hematita/scripts/status-production.sh
+16	7	f3e677507f0052e26c7471e7ac36d36d044417fb9b6a16aa42238dc2b0723e86	hematita/scripts/verify-production.sh
+270	0	3d0d3710cfff08d666bce554d7c3bb64a2089af242278e4970877a7bd38bacdb	hematita/src/actions.rs
+45	129	529f5380f8f8163778c113e71c735a94204111cb8f8521b6893732bd192dba01	hematita/src/activation.rs
+0	834	deleted	hematita/src/analysis.rs
+0	448	deleted	hematita/src/analysis_workers.rs
+296	0	281f6a53d545ecc6f5c7a317695bb8402d53be7d7ee261bbd7d62cf31aa771b4	hematita/src/app.rs
+0	114	deleted	hematita/src/appearance.rs
+13	0	2018592b9cfc4b8dcf9ea0a2ac8d93f4b3b2f12298dd7d5e712185a1f62befb2	hematita/src/applications/mod.rs
+122	0	1781e080ac8c236d351a8448d3bb862ff14ebfffb72713d4361c8276122ca0fb	hematita/src/applications/tests.rs
+71	0	afeee5b3a0a667f70f50dfb18ff6db0a31541151d26e2ff6d33bbc1a8ca1ba43	hematita/src/args.rs
+445	0	9a1b566ede94ccc39020a5d5ac734400467505b3fe0f6d1a2526fee1c38ef7df	hematita/src/copy.rs
+480	0	585efb4c7830c59aab4a5fbbc3e86b07872658a1cf3ed57fa8991241f40962e0	hematita/src/fake.rs
+32	0	d4ab7ac633b0e8b9512054ed4b4e95688026a4e1340639d969457e3d06a2751e	hematita/src/lib.rs
+0	43	deleted	hematita/src/lists.rs
+73	97	8f05557aa3ad8ea2da57dbec25d6529cfdeb2601adb8a90854c39fcc0189644b	hematita/src/main.rs
+115	0	94ee3763ae9ac285a56390f6ef46c089235909e2a3bfe1d553d1fa4bcfc790f6	hematita/src/nav.rs
+58	0	beebcc17e89fb55353e70daa61f6869b89ab328527078e28d1700cd786319b3f	hematita/src/performance/cores.rs
+116	0	c07098bf8a91ebdcf0bc6af369f6e7a428d996a9282c24fdc4ceeadd1d14dcf7	hematita/src/performance/graph.rs
+1042	0	917c81c095613b6639cf28660a3485eddd26e026e808a73d2e7b3f35154d199f	hematita/src/performance/mod.rs
+271	0	0483e64f3189f2ec70de4866d3ef7183f4798a891e0dd057722a2133529fba59	hematita/src/performance/tests.rs
+0	595	deleted	hematita/src/processes.rs
+16	0	c0606107412b1a6107291fdfb66bda39c441e9f1486479dbb10bef94ff63559f	hematita/src/processes/mod.rs
+1407	0	408a23b63a060099d0f2a3a88b4b17c94991aeaa909210a5b798abb95c24498e	hematita/src/processes/table.rs
+430	0	20c588e031558d02b0707a527bb0b8b77b161f69c01522319236acc14525d92b	hematita/src/processes/tests.rs
+0	451	deleted	hematita/src/resources.rs
+205	0	8b3349d296b786bd120b714b61185e86fbc91b6c23c94485389a45fdf8322d4e	hematita/src/section.rs
+0	353	deleted	hematita/src/sensors.rs
+482	0	f6558318472e5432a833131d4d43fbe21c654b4d093e32c4c63ccfda74042ca8	hematita/src/sensors/mod.rs
+305	0	cb4a3b8fd6d8bc8cdc7a5a63b178ae8215ca4bfd1342ce3c0a56a2533314971b	hematita/src/sensors/tests.rs
+0	435	deleted	hematita/src/services.rs
+963	0	5e0f988827ffb8be383ee7ae598f7154ae7b61b3dd6bcade3833e614e22fd412	hematita/src/services/mod.rs
+377	0	898e01394c5b110c78740198a507ec34ae2c66a7b3bdbfd28689ec6802349cdc	hematita/src/services/tests.rs
+688	0	7ab3495c181e1ffb06fb670308c38f68adf58352efff04bfa922ffa2c0de03d5	hematita/src/storage/analysis.rs
+212	0	72fc7c5cfb027a4398115c5f8183c62dd5000bb33670ca47ca4ce218aef5d5d3	hematita/src/storage/browse.rs
+199	0	048ca0ac2f6c2ad67e219f229194b2a7d7496d5729008fb3b86ee7d5fb9fd2ee	hematita/src/storage/locations.rs
+1620	0	840b9ab9b62203cedf1c0accbb6aa0541065984c2da7cffa7c11653e2db233f3	hematita/src/storage/mod.rs
+711	0	9ff269cfb146bd8aae4236767e3e8ee07529b4b8a45d27465dd8c649646dcaf7	hematita/src/storage/tests.rs
+241	0	662b141557833ffe10dffa637746c39376bc616d9930d4c05fc2077836353e34	hematita/src/storage/view.rs
+491	0	b9d6edb582af388bbdaf46c891c92892ceaaa9da1dba03b29d688a66f66db9f8	hematita/src/tests.rs
+75	0	7a364dd2880db177ea511a251fb7495937cb25cddc7b955f3e653894b2490ada	hematita/src/topbar.rs
+123	0	e2865fec87ca74719161f4a2bad674762b4a4c400c272e1c20cbe1e3d54388c8	hematita/src/worker.rs
+0	4	f325179d64e65746705de57b8010ac968674b594e80ca088e9284f586f966927	scripts/activation_contract.py
+2	3	d878252815987c7f76f8df9c378f5ecbc0fc2e6ad59ea9199607b942c346ae73	scripts/check-lock-alignment.py
+0	1	e5983a554db1451e9d41c0b656dd233886acdca1197ce6506a105ef14db91dfe	scripts/glass-canvas-baseline.tsv
+0	1	b2ee9bbe407523bb7b8354ab3a8514926f95e40813d69eff2aa6741d820237ba	scripts/qmllint-baseline.tsv
+0	1	4c5fcb6660be2dab8bd435f8dcf3eba2184cb43886d1c8f0915c79f06331720d	scripts/radius-baseline.tsv
+11	27	9eebd637e6d449174368e0718f6b8b87b28f6a4727e94ae76747530316864301	scripts/session-checks.py
+3	3	9769b1abe9dbbfb3ae6462e8c79d7272c5df2f61cd4b2135951555f4927d00e4	scripts/test-lock-alignment.py
+2	28	8151d4c4169ca112e814e1184744b34f8d60955931ba4d0e69d3ab5419c00dc8	scripts/test-session-checks.py

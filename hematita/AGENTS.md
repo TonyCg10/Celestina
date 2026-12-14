@@ -29,8 +29,9 @@ Hematita constraints; it cannot relax the root or grant authority.
 - `celestina-rs/crates/hematita-engine` owns the sampling thread, the
   snapshot it publishes, the load thresholds, the signal gate, the unit
   actions, the privilege path and the storage workers; it has no toolkit.
-  `src/` holds every Qt object over it; `qml/` presents. QML never reads a
-  file, spawns a process or decides what "high" means.
+  `src/` is the window over it on `celestina-app`; a view never reads a
+  file, spawns a process or decides what "high" means. `qt/` is the Qt
+  build, unbuilt until unit Q of the Rust plan deletes it: do not extend it.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the
   tree (AGENTS.md "Halted projects"); do not recover or reuse its code from
   the Git history, however similar.
@@ -64,11 +65,20 @@ Hematita constraints; it cannot relax the root or grant authority.
 
 ## Local verification
 
+`python3 scripts/session-checks.py hematita`, from a session worktree's root,
+runs `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D
+warnings` and `cargo test --locked` from `hematita/`; run it once, when the
+code is finished (root `AGENTS.md`, "Compile rules").
+
 - `hematita/scripts/build-production.sh`
 - `hematita/scripts/verify-production.sh`
 - `hematita/scripts/status-production.sh`
 
 Verification exercises the canonical release artifact without touching the
-installed binary. Closing a bug or milestone runs
+installed binary. The window's smoke is the `hematita` phase of the shell's
+(`celestina/scripts/smoke/hematita.sh`), which only a verification of the
+`celestina` project runs; before landing a change to `hematita/` alone, run,
+from `celestina/`, `sh scripts/smoke.sh --binary PATH/debug/celestina --only
+hematita`. Closing a bug or milestone runs
 `hematita/scripts/complete-production.sh`. Graph smoothness, idle cost,
 keyboard and assistive-technology checks belong in `VALIDATION.md`.

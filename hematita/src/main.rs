@@ -1,105 +1,81 @@
-mod activation;
-mod analysis;
-mod appearance;
-mod lists;
-mod processes;
-mod resources;
-mod sensors;
-mod services;
+//! `hematita`: the suite's resource monitor (plan
+//! `2026-12-13-hematita-rust-plan.md`). Never run it against the real session
+//! from a development session: use a nested niri.
 
-use cxx_qt_lib::{
-    QGuiApplication, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QQuickStyle, QString,
-    QUrl, QVariant,
+use std::process::ExitCode;
+
+use celestina_app::run;
+use hematita::{
+    activation::{self, Raise},
+    app::{window_options, Hematita, Message},
+    args::Args,
+    fake::{self, Mode},
+    worker,
 };
 
-/// The freedesktop application ID: the installed `.desktop` basename, the icon
-/// name, and — because Qt reports it as the Wayland `app_id` — what the
-/// compositor matches a window against. All three must be this one string.
-const APP_ID: &str = celestina_core::activation::HEMATITA.0;
-
-fn main() {
-    // Without a platform theme Qt has nobody to ask for dialogs and draws its
-    // own outside this session's portal route. An explicit choice still wins.
-    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    }
-
-    // The folder to browse on arrival, if one was handed (`Exec=hematita %f`),
-    // read as OS text so a non-UTF-8 argument cannot panic. It crosses to a
-    // running instance byte-exact (the shared hand-off makes it absolute
-    // against this launch's working directory), and to this window as its
-    // path key, absolute too; the hub ignores it if it is not a folder.
-    let argv_paths: Vec<std::path::PathBuf> = std::env::args_os()
-        .nth(1)
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .collect();
-    let start_path = argv_paths
-        .first()
-        .map(|arg| {
-            celestina_core::pathkey::encode(
-                &std::path::absolute(arg).unwrap_or_else(|_| arg.clone()),
-            )
-        })
-        .unwrap_or_default();
-
-    // The name is claimed before anything else exists, so two launches in the
-    // same instant end as one window: the bus gives the name to one of them,
-    // and the other asks that one to raise itself (and browse the folder) and
-    // leaves without building a window.
-    activation::claim(&argv_paths);
-
-    let mut app = QGuiApplication::new();
-
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut()
-            .set_application_name(&QString::from("Hematita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Hematita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        let mut initial_properties = QMap::<QMapPair_QString_QVariant>::default();
-        // The smoke's shape gate, off in every other run.
-        let smoke_shape = std::env::var_os("HEMATITA_SMOKE_SHAPE").is_some();
-        initial_properties.insert(QString::from("smokeShape"), QVariant::from(&smoke_shape));
-        // The smoke's section walk: without it the pages nobody selected are
-        // never built, and a page that cannot construct would pass the gate.
-        let smoke_sections = std::env::var_os("HEMATITA_SMOKE_SECTIONS").is_some();
-        initial_properties.insert(
-            QString::from("smokeSections"),
-            QVariant::from(&smoke_sections),
-        );
-        // The folder the storage section browses on arrival; empty for none.
-        initial_properties.insert(
-            QString::from("startPath"),
-            QVariant::from(&QString::from(start_path.as_str())),
-        );
-        engine.as_mut().set_initial_properties(&initial_properties);
-        // Development only: scripts/qml-dev.sh lays the source QML out as an
-        // import tree, so a QML change needs a restart instead of a build.
-        // The tree goes first, ahead of the module compiled in.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "hematita: {problem}\nusage: hematita [--exit-after SECONDS] [--metrics] [--log-sections] [FOLDER]"
+            );
+            return ExitCode::from(2);
         }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN")
-            .unwrap_or_else(|_| "qrc:/qt/qml/org/celestina/hematita/qml/Main.qml".to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
-    }
+    };
+    // The folder as an absolute path, so a running window it is handed to
+    // reads the same folder whatever its own working directory.
+    let folder = args
+        .folder
+        .as_ref()
+        .map(|folder| std::path::absolute(folder).unwrap_or_else(|_| folder.clone()));
+    // Claim the name before any window exists: a second launch hands over to
+    // the first (with its folder) and exits 0 here.
+    let raise = Raise::new();
+    let owner = activation::claim(&raise, folder.as_slice());
 
-    if let Some(app) = app.as_mut() {
-        app.exec();
+    let mode = Mode::from_env();
+    if mode == Mode::Fake {
+        eprintln!("hematita: {}=1, scripted machine", fake::VARIABLE);
+    }
+    let app = Hematita::new(mode).logging_sections(args.log_sections);
+    let workers = app.workers();
+    let options = window_options(args.exit_after, args.metrics);
+    let outcome = run(app, options, |sender| {
+        let raising = sender.clone();
+        raise.connect(move |message| {
+            // A loop that is gone has nobody to raise.
+            let _ = raising.send(message);
+        });
+        workers.connect(sender.clone());
+        // The folder argument opens Almacenamiento once the loop runs, so
+        // its first read has somewhere to answer.
+        if let Some(folder) = folder {
+            let _ = sender.send(Message::Open(folder));
+        }
+        let snapshots = sender;
+        if let Err(error) = worker::subscribe(mode, move |snapshot| {
+            // A loop that is gone has nobody to show it to.
+            snapshots.send(Message::Snapshot(snapshot)).is_ok()
+        }) {
+            // The window still opens: its pages say nothing came.
+            eprintln!("hematita: the sampler did not start: {error}");
+        }
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("hematita: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
