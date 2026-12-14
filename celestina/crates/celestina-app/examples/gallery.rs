@@ -50,17 +50,18 @@ use celestina_app::{
     controls::{
         button, card, check_capsule, icon_button, icon_toggle, row, secret_text_field,
         section_label, segment_key, segmented, select, slider, slider_mute_key, spinner,
-        text_field, thumbnail, thumbnail_height, ButtonKind, ImageHandle, SliderGlyph, SliderSpec,
-        ThumbState, ToggleGlyph,
+        text_field, thumbnail, thumbnail_height, treemap, usage_list, ButtonKind, ImageHandle,
+        SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, App, AppCx, FieldId, Glide, ImageCx, Key, MenuItem, MenuItemKind, Notice,
     NoticeKind, Pose, ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx,
     WindowOptions,
 };
-use celestina_paint::{shape::monotone, Role, TextStyle, Weight};
+use celestina_paint::{shape::monotone, IconKey, Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, KeyMods, ListKey};
+use hematita_core::usage::layout::{squarify, Rect as LayoutRect};
 use taffy::{AlignItems, JustifyContent};
 
 /// The application id the compositor matches window rules and the smoke
@@ -74,7 +75,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 17] = [
+const SECTIONS: [(&str, &str); 18] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -92,6 +93,7 @@ const SECTIONS: [(&str, &str); 17] = [
     ("dialog", "Dialog"),
     ("notice", "Notice"),
     ("graph", "Graph"),
+    ("usage", "Treemap and usage list"),
 ];
 
 /// The size of the graph's box, and how many samples it shows (one a second:
@@ -129,6 +131,27 @@ const PICTURE: (u32, u32) = (320, 180);
 const LIST_ROWS: usize = 10_000;
 const LIST_ROW: f32 = 30.0;
 const LIST_VIEWPORT: f32 = 210.0;
+
+/// The usage board's folder: name and bytes, biggest first, with a tail of
+/// small entries that merge into the remainder tile. No token names it.
+const USAGE_ENTRIES: [(&str, u64); 12] = [
+    ("Videos", 96 << 30),
+    ("Games", 71 << 30),
+    ("Pictures", 33 << 30),
+    ("Projects", 21 << 30),
+    ("Music", 14 << 30),
+    ("Downloads", 9 << 30),
+    ("Documents", 3 << 30),
+    ("Backups", 1 << 30),
+    (".cache", 600 << 20),
+    ("notes.txt", 300 << 20),
+    ("a.log", 1 << 20),
+    ("b.log", 1 << 20),
+];
+
+/// The treemap's box and the usage list's panel. No token names them.
+const USAGE_MAP: (f32, f32) = (460.0, 250.0);
+const USAGE_LIST: (f32, f32) = (460.0, 240.0);
 
 /// The options of the segmented control.
 const SIZES: [&str; 3] = ["Small", "Normal", "Large"];
@@ -189,6 +212,105 @@ fn list_row_key(i: usize) -> Key {
 /// The row of the virtual list that `key` names, if it names one.
 fn list_row_of(key: Key) -> Option<usize> {
     (0..LIST_ROWS).find(|&i| list_row_key(i) == key)
+}
+
+/// The key of the usage board's tile or row `i`.
+fn usage_item_key(i: usize) -> Key {
+    Key::indexed("gallery-usage", i as u64)
+}
+
+fn usage_tile_of(key: Key) -> Option<usize> {
+    (0..=USAGE_ENTRIES.len()).find(|&i| usage_item_key(i) == key)
+}
+
+fn usage_row_of(key: Key) -> Option<usize> {
+    (0..USAGE_ENTRIES.len()).find(|&i| usage_row_key(i) == key)
+}
+
+fn usage_row_key(i: usize) -> Key {
+    Key::indexed("gallery-usage-row", i as u64)
+}
+
+fn gib(bytes: u64) -> String {
+    let gib = bytes as f64 / f64::from(1_u32 << 30);
+    if gib >= 1.0 {
+        format!("{gib:.1} GiB")
+    } else {
+        format!("{:.0} MiB", gib * 1024.0)
+    }
+}
+
+/// The folder's tiles, as the product builds them: `squarify` over the sizes
+/// in the unit square, the merged tail as the remainder.
+fn usage_tiles() -> Vec<Tile> {
+    let sizes: Vec<u64> = USAGE_ENTRIES.iter().map(|(_, bytes)| *bytes).collect();
+    let unit = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    squarify(&sizes, unit)
+        .into_iter()
+        .enumerate()
+        .map(|(at, placed)| {
+            let r = placed.rect;
+            let rect = celestina_app::Rect {
+                x: r.x as f32,
+                y: r.y as f32,
+                w: r.w as f32,
+                h: r.h as f32,
+            };
+            match placed.index {
+                Some(i) => Tile {
+                    key: usage_item_key(at),
+                    rect,
+                    label: USAGE_ENTRIES[i].0.to_owned(),
+                    size: gib(USAGE_ENTRIES[i].1),
+                    tone: Tone::PALETTE[i % Tone::PALETTE.len()],
+                    marked: i == 0,
+                    dimmed: i == 5,
+                    remainder: false,
+                },
+                None => Tile {
+                    key: usage_item_key(at),
+                    rect,
+                    label: "Other".to_owned(),
+                    size: String::new(),
+                    tone: Tone::Neutral,
+                    marked: false,
+                    dimmed: false,
+                    remainder: true,
+                },
+            }
+        })
+        .collect()
+}
+
+/// The folder's rows, biggest first as given.
+fn usage_rows() -> Vec<UsageRow> {
+    let total: u64 = USAGE_ENTRIES.iter().map(|(_, bytes)| *bytes).sum();
+    USAGE_ENTRIES
+        .iter()
+        .enumerate()
+        .map(|(i, (name, bytes))| {
+            let share = *bytes as f32 / total as f32;
+            UsageRow {
+                key: usage_row_key(i),
+                icon: Some(IconKey::Semantic(if i < 7 { "folder" } else { "file" })),
+                name: (*name).to_owned(),
+                detail: if i < 7 {
+                    format!("{} items", 40 + i * 13)
+                } else {
+                    String::new()
+                },
+                size: gib(*bytes),
+                share,
+                tone: Tone::PALETTE[i % Tone::PALETTE.len()],
+                marked: i == 0,
+            }
+        })
+        .collect()
 }
 
 /// The dialog's field, its Cancel and its main button.
@@ -281,6 +403,10 @@ struct Gallery {
     scroll: ScrollState,
     /// The cursor and the scroll of the virtual list's board.
     list: ListState,
+    /// The cursor of the usage board's treemap, and the cursor and scroll of
+    /// its list.
+    map_cursor: Option<usize>,
+    usage: ListState,
     /// The section `--page` named, until the first layout lets the window
     /// scroll to it.
     page: Option<usize>,
@@ -690,6 +816,7 @@ impl Gallery {
             "graph" => vec![self.graph_view(name, cx)],
             "thumbnail" => vec![self.thumbnails(name, cx)],
             "list" => vec![self.virtual_list(name, cx)],
+            "usage" => self.usage_boards(name, cx),
             "dialog" => vec![button(
                 control_key(name, 0),
                 "Open dialog",
@@ -827,6 +954,73 @@ impl Gallery {
         board
     }
 
+    /// The usage board: the folder laid out by `squarify` in a treemap, and
+    /// the same entries in the usage list. The first entry is marked and
+    /// the sixth dimmed, to show both states.
+    fn usage_boards(&self, name: &str, cx: &ViewCx<'_>) -> Vec<View> {
+        let tiles = usage_tiles();
+        let map = treemap(control_key(name, 0), &tiles, self.map_cursor, USAGE_MAP, cx);
+        let rows = usage_rows();
+        let list = usage_list(
+            control_key(name, 1),
+            &self.usage,
+            &rows,
+            USAGE_LIST,
+            "Empty folder",
+            cx,
+        );
+        vec![
+            map,
+            list,
+            caption(
+                board_key("usage/caption", 0),
+                "Tab focuses a map's cursor tile or the list; arrows move the cursor",
+                cx,
+            ),
+        ]
+    }
+
+    /// A key for the usage board: the arrows walk the tiles in their order,
+    /// the focus following the cursor; the list takes the list keys.
+    fn usage_key(
+        &mut self,
+        key: Key,
+        list_key: ListKey,
+        mods: KeyMods,
+        cx: &mut AppCx<'_>,
+    ) -> bool {
+        let tiles = usage_tiles();
+        if let Some(at) = tiles.iter().position(|t| t.key == key) {
+            let walk = |from: usize, forward: bool| {
+                let mut i = from;
+                loop {
+                    i = if forward { i + 1 } else { i.checked_sub(1)? };
+                    match tiles.get(i) {
+                        Some(t) if !t.remainder => return Some(i),
+                        Some(_) => {}
+                        None => return None,
+                    }
+                }
+            };
+            let to = match list_key {
+                ListKey::Left | ListKey::Up => walk(at, false),
+                ListKey::Right | ListKey::Down => walk(at, true),
+                _ => return false,
+            }
+            .unwrap_or(at);
+            self.map_cursor = Some(to);
+            cx.focus(tiles[to].key);
+            return true;
+        }
+        let rows = Rows::Uniform {
+            count: USAGE_ENTRIES.len(),
+            height: spacing::ROW_HEIGHT,
+        };
+        self.usage
+            .key(list_key, mods, rows, USAGE_LIST.1 - 2.0 * spacing::SM)
+            == ListOutcome::Moved
+    }
+
     /// A list key for the virtual list.
     fn list_key(&mut self, key: ListKey, mods: KeyMods) -> bool {
         let rows = Rows::Uniform {
@@ -922,9 +1116,29 @@ impl App for Gallery {
                 // Over the virtual list the wheel is the list's.
                 self.list.scroll_mut().wheel(dy)
             }
+            UiEvent::Scroll(key, _, dy)
+                if usage_row_of(key).is_some() || key == control_key("usage", 1) =>
+            {
+                self.usage.scroll_mut().wheel(dy)
+            }
             UiEvent::Scroll(_, _, dy) => self.scroll.wheel(dy),
             UiEvent::Key(key, list_key, mods) if key == control_key("list", 0) => {
                 self.list_key(list_key, mods)
+            }
+            UiEvent::Key(key, list_key, mods)
+                if key == control_key("usage", 1) || usage_tile_of(key).is_some() =>
+            {
+                self.usage_key(key, list_key, mods, cx)
+            }
+            UiEvent::Click(key) if usage_tile_of(key).is_some() => {
+                self.map_cursor = usage_tile_of(key);
+                cx.focus(key);
+                true
+            }
+            UiEvent::Click(key) if usage_row_of(key).is_some() => {
+                self.usage.set_cursor(usage_row_of(key));
+                cx.focus(control_key("usage", 1));
+                true
             }
             UiEvent::Click(key) if list_row_of(key).is_some() => {
                 self.list.set_cursor(list_row_of(key));
@@ -1067,6 +1281,7 @@ impl App for Gallery {
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(scroll_key(), cx);
         self.list.scroll_mut().follow(control_key("list", 0), cx);
+        self.usage.scroll_mut().follow(control_key("usage", 1), cx);
         // A menu opens on an anchor the window shows: ask for it once the
         // select has been laid out.
         if self.open_menu && cx.rect_of(control_key("select", 0)).is_some() {
@@ -1231,6 +1446,8 @@ fn main() -> ExitCode {
     let gallery = Gallery {
         scroll: ScrollState::new(),
         list: ListState::new(),
+        map_cursor: None,
+        usage: ListState::new(),
         page: args.page,
         wifi: true,
         bluetooth: false,

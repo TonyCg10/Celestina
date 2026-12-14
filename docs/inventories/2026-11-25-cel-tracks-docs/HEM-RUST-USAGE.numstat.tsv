@@ -1,0 +1,33 @@
+# HEM-RUST-USAGE exact change inventory
+
+Base revision	7b127e39654c2240844c74017b021422cf9466e5
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/treemap.rs
+Pathspec	celestina/crates/celestina-app/src/controls/treemap/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/usage_list.rs
+Pathspec	celestina/crates/celestina-app/src/controls/usage_list/tests.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-usage.md
+Pathspec	docs/evidence/2026-12-13-hem-rust-usage/gallery-usage-scale-1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-usage/gallery-usage-scale-1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-USAGE.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	9235512629f0434ed98f6c05174e7d5ee3708b2aa19483e47c85b82f1caadcdb	celestina/Cargo.lock
+7	0	839f566ee301ca3327a82d732c8a19f7cbae87995e6965ad1322eccc29b9f92c	celestina/crates/celestina-app/Cargo.toml
+221	4	3f13f42f3bf2b759c67b21600dc30b0f6eff7410de74b3eb2f3c30064daf97d4	celestina/crates/celestina-app/examples/gallery.rs
+4	0	7261d7c9366bc38d5a078fe9ab0dcd9d319757229f8b5ac00b0a98d2160dd5b0	celestina/crates/celestina-app/src/controls/mod.rs
+208	0	449c527cf24ae8b822200b42d07ca8ba3cd3d42505993c4182b69e3fa9ab14aa	celestina/crates/celestina-app/src/controls/treemap.rs
+189	0	90dd414b408b27b95647e20c55f9f34b2068cb96a2ce2bacf7188270a328de11	celestina/crates/celestina-app/src/controls/treemap/tests.rs
+210	0	2e70f2994423100b47390e99c15a229d47374e64a8c1d373b7c57b37c56e6c5f	celestina/crates/celestina-app/src/controls/usage_list.rs
+154	0	bea41786c432367a53f46e7f7fedba2fac5e6005d1698bbf49ce5847db952b32	celestina/crates/celestina-app/src/controls/usage_list/tests.rs
+72	0	71c37878ae8f0b2aeb64a6a8569ca023686f1e990992f9f970c86f8e718bc047	docs/evidence/2026-12-13-hem-rust-usage.md
+-	-	b0fbea60b21f5dff00ab477de7a0418ce456d24888eaf077e872d4d6d841a1e9	docs/evidence/2026-12-13-hem-rust-usage/gallery-usage-scale-1.5.png
+-	-	e2265ea4230643f4ce088df20686d3cbc0aa346bb21d82f3f142568bfcddaf26	docs/evidence/2026-12-13-hem-rust-usage/gallery-usage-scale-1.png
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-USAGE.numstat.tsv
+1	0	5752b4088fa8350344abd569cc9ff08ddfd2996b338f6ad231e12673f4894424	docs/plans/active/2026-11-25-cel-tracks-docs.md

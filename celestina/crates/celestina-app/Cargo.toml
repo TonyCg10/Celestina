@@ -45,3 +45,10 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 tracing = "0.1"
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+
+[dev-dependencies]
+# The gallery's treemap board lays a fixed folder out with the one layout the
+# product uses (`usage::layout::squarify`), so the board shows real tiles
+# rather than hand-placed ones. An example only: the toolkit does not depend
+# on it.
+hematita-core = { path = "../../../celestina-rs/crates/hematita-core" }

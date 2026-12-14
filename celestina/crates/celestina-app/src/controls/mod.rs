@@ -26,6 +26,8 @@ mod slider;
 mod spinner;
 mod thumbnail;
 mod toggle;
+mod treemap;
+mod usage_list;
 
 pub use button::{button, icon_button, ButtonKind};
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
@@ -40,6 +42,8 @@ pub use toggle::{
     check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, icon_toggle_glyph_in,
     ToggleGlyph,
 };
+pub use treemap::{treemap, Tile, Tone};
+pub use usage_list::{usage_list, UsageRow};
 
 /// The slots of a control's gliding values that [`state_amounts`] takes; a
 /// control's own values start at [`SLOT_OWN`].
