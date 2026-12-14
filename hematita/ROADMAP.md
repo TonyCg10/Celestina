@@ -4,7 +4,7 @@
 - **Active implementation checkpoint:** none
 - **Related author validation:** `VAL-S3` in [VALIDATION.md](VALIDATION.md)
   (does not block)
-- **Rust rewrite:** installed by unit S on 2026-12-13; unit Q (delete the Qt build in `qt/`) waits for the author's go-ahead: [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md)
+- **Rust rewrite:** installed by unit S and the Qt build deleted by unit Q, both on 2026-12-13: [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md)
 
 ## HEM-H1 — Hardening after the monorepo audit (closed 2026-11-25)
 

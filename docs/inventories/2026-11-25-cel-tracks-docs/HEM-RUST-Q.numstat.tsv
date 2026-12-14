@@ -1,0 +1,167 @@
+# HEM-RUST-Q exact change inventory
+
+Base revision	315fc9864d162dea438378bce8e5abbfec7f05d3
+Pathspec	docs/evidence/2026-12-13-hem-rust-q.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-Q.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/architecture.md
+Pathspec	hematita/AGENTS.md
+Pathspec	hematita/Cargo.toml
+Pathspec	hematita/README.md
+Pathspec	hematita/ROADMAP.md
+Pathspec	hematita/STATUS.md
+Pathspec	hematita/qt/Cargo.lock
+Pathspec	hematita/qt/Cargo.toml
+Pathspec	hematita/qt/build.rs
+Pathspec	hematita/qt/qml/CelestinaAppearance.qml
+Pathspec	hematita/qt/qml/CelestinaBackdrop.qml
+Pathspec	hematita/qt/qml/CelestinaButton.qml
+Pathspec	hematita/qt/qml/CelestinaCapsule.qml
+Pathspec	hematita/qt/qml/CelestinaDesignTokens.qml
+Pathspec	hematita/qt/qml/CelestinaFocusRing.qml
+Pathspec	hematita/qt/qml/CelestinaIcon.qml
+Pathspec	hematita/qt/qml/CelestinaIconButton.qml
+Pathspec	hematita/qt/qml/CelestinaIcons.qml
+Pathspec	hematita/qt/qml/CelestinaInputShield.qml
+Pathspec	hematita/qt/qml/CelestinaModalLayer.qml
+Pathspec	hematita/qt/qml/CelestinaRowHighlight.qml
+Pathspec	hematita/qt/qml/CelestinaScrollBar.qml
+Pathspec	hematita/qt/qml/CelestinaSectionLabel.qml
+Pathspec	hematita/qt/qml/CelestinaShadow.qml
+Pathspec	hematita/qt/qml/CelestinaSurface.qml
+Pathspec	hematita/qt/qml/CelestinaTextField.qml
+Pathspec	hematita/qt/qml/CelestinaTheme.qml
+Pathspec	hematita/qt/qml/CelestinaTreemap.qml
+Pathspec	hematita/qt/qml/CelestinaUsageList.qml
+Pathspec	hematita/qt/qml/CelestinaWheelScroll.qml
+Pathspec	hematita/qt/qml/GlassCard.qml
+Pathspec	hematita/qt/qml/GlassSurface.qml
+Pathspec	hematita/qt/qml/ListSection.qml
+Pathspec	hematita/qt/qml/Main.qml
+Pathspec	hematita/qt/qml/components/ApplicationRow.qml
+Pathspec	hematita/qt/qml/components/ApplicationsPage.qml
+Pathspec	hematita/qt/qml/components/ByteUnits.qml
+Pathspec	hematita/qt/qml/components/ConfirmDialog.qml
+Pathspec	hematita/qt/qml/components/CoreGrid.qml
+Pathspec	hematita/qt/qml/components/DetailsCard.qml
+Pathspec	hematita/qt/qml/components/DuplicateList.qml
+Pathspec	hematita/qt/qml/components/FolderList.qml
+Pathspec	hematita/qt/qml/components/HistoryGraph.qml
+Pathspec	hematita/qt/qml/components/LocationList.qml
+Pathspec	hematita/qt/qml/components/NavItem.qml
+Pathspec	hematita/qt/qml/components/NavStrip.qml
+Pathspec	hematita/qt/qml/components/PathCrumbs.qml
+Pathspec	hematita/qt/qml/components/PerformancePage.qml
+Pathspec	hematita/qt/qml/components/ProcessHeader.qml
+Pathspec	hematita/qt/qml/components/ProcessPage.qml
+Pathspec	hematita/qt/qml/components/ProcessRow.qml
+Pathspec	hematita/qt/qml/components/ProcessTable.qml
+Pathspec	hematita/qt/qml/components/ResourceDetail.qml
+Pathspec	hematita/qt/qml/components/ResourceRow.qml
+Pathspec	hematita/qt/qml/components/ScanProgress.qml
+Pathspec	hematita/qt/qml/components/SensorChipCard.qml
+Pathspec	hematita/qt/qml/components/SensorRow.qml
+Pathspec	hematita/qt/qml/components/SensorsPage.qml
+Pathspec	hematita/qt/qml/components/ServiceRow.qml
+Pathspec	hematita/qt/qml/components/ServicesPage.qml
+Pathspec	hematita/qt/qml/components/StoragePage.qml
+Pathspec	hematita/qt/qml/fonts
+Pathspec	hematita/qt/qml/fonts.qrc
+Pathspec	hematita/qt/qml/icons
+Pathspec	hematita/qt/qml/icons.qrc
+Pathspec	hematita/qt/scripts/smoke.sh
+Pathspec	hematita/qt/src/activation.rs
+Pathspec	hematita/qt/src/analysis.rs
+Pathspec	hematita/qt/src/analysis_workers.rs
+Pathspec	hematita/qt/src/appearance.rs
+Pathspec	hematita/qt/src/lists.rs
+Pathspec	hematita/qt/src/main.rs
+Pathspec	hematita/qt/src/processes.rs
+Pathspec	hematita/qt/src/resources.rs
+Pathspec	hematita/qt/src/sensors.rs
+Pathspec	hematita/qt/src/services.rs
+Pathspec	scripts/qml-dev.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+70	0	d76fcfa8b0a9ede683c91b0aa96f2880b0e6c47368114cf0e17db14f81d689a7	docs/evidence/2026-12-13-hem-rust-q.md
+167	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-Q.numstat.tsv
+1	0	d002e9003afda5dadc4385b241ea7a5561023694d4a2385835fd38995cb068fe	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	0ee193dd7d76739c3111e3f090625c47834489b8805bf4b8f70eaec0e18d8bc4	docs/standards/architecture.md
+5	4	db862ae14c7bba640cf1c9d3ec0ca5682618972248781a3ee7fbb12e795e7a1a	hematita/AGENTS.md
+1	2	1ea67bedb7848ec13d0428a4241679bff2ad109b436d6bfa5ad96725f8bab380	hematita/Cargo.toml
+1	2	2b51c65521eee2c0ea6a58e25e8da7b195cb881d4e81b6dd122ea74e8e8357d7	hematita/README.md
+1	1	6a59b00aa9ba315f56cf0b04ef99201b0497d2c7b65841ebd91718653959e0ab	hematita/ROADMAP.md
+10	31	97fd19ef7a47ad20439d8f4879fea7768374329896673d306f126171afd42980	hematita/STATUS.md
+0	1508	deleted	hematita/qt/Cargo.lock
+0	51	deleted	hematita/qt/Cargo.toml
+0	122	deleted	hematita/qt/build.rs
+0	1	deleted	hematita/qt/qml/CelestinaAppearance.qml
+0	1	deleted	hematita/qt/qml/CelestinaBackdrop.qml
+0	1	deleted	hematita/qt/qml/CelestinaButton.qml
+0	1	deleted	hematita/qt/qml/CelestinaCapsule.qml
+0	1	deleted	hematita/qt/qml/CelestinaDesignTokens.qml
+0	1	deleted	hematita/qt/qml/CelestinaFocusRing.qml
+0	1	deleted	hematita/qt/qml/CelestinaIcon.qml
+0	1	deleted	hematita/qt/qml/CelestinaIconButton.qml
+0	1	deleted	hematita/qt/qml/CelestinaIcons.qml
+0	1	deleted	hematita/qt/qml/CelestinaInputShield.qml
+0	1	deleted	hematita/qt/qml/CelestinaModalLayer.qml
+0	1	deleted	hematita/qt/qml/CelestinaRowHighlight.qml
+0	1	deleted	hematita/qt/qml/CelestinaScrollBar.qml
+0	1	deleted	hematita/qt/qml/CelestinaSectionLabel.qml
+0	1	deleted	hematita/qt/qml/CelestinaShadow.qml
+0	1	deleted	hematita/qt/qml/CelestinaSurface.qml
+0	1	deleted	hematita/qt/qml/CelestinaTextField.qml
+0	1	deleted	hematita/qt/qml/CelestinaTheme.qml
+0	1	deleted	hematita/qt/qml/CelestinaTreemap.qml
+0	1	deleted	hematita/qt/qml/CelestinaUsageList.qml
+0	1	deleted	hematita/qt/qml/CelestinaWheelScroll.qml
+0	1	deleted	hematita/qt/qml/GlassCard.qml
+0	1	deleted	hematita/qt/qml/GlassSurface.qml
+0	1	deleted	hematita/qt/qml/ListSection.qml
+0	286	deleted	hematita/qt/qml/Main.qml
+0	125	deleted	hematita/qt/qml/components/ApplicationRow.qml
+0	18	deleted	hematita/qt/qml/components/ApplicationsPage.qml
+0	24	deleted	hematita/qt/qml/components/ByteUnits.qml
+0	87	deleted	hematita/qt/qml/components/ConfirmDialog.qml
+0	42	deleted	hematita/qt/qml/components/CoreGrid.qml
+0	85	deleted	hematita/qt/qml/components/DetailsCard.qml
+0	268	deleted	hematita/qt/qml/components/DuplicateList.qml
+0	187	deleted	hematita/qt/qml/components/FolderList.qml
+0	117	deleted	hematita/qt/qml/components/HistoryGraph.qml
+0	200	deleted	hematita/qt/qml/components/LocationList.qml
+0	80	deleted	hematita/qt/qml/components/NavItem.qml
+0	62	deleted	hematita/qt/qml/components/NavStrip.qml
+0	66	deleted	hematita/qt/qml/components/PathCrumbs.qml
+0	267	deleted	hematita/qt/qml/components/PerformancePage.qml
+0	107	deleted	hematita/qt/qml/components/ProcessHeader.qml
+0	17	deleted	hematita/qt/qml/components/ProcessPage.qml
+0	84	deleted	hematita/qt/qml/components/ProcessRow.qml
+0	592	deleted	hematita/qt/qml/components/ProcessTable.qml
+0	115	deleted	hematita/qt/qml/components/ResourceDetail.qml
+0	89	deleted	hematita/qt/qml/components/ResourceRow.qml
+0	54	deleted	hematita/qt/qml/components/ScanProgress.qml
+0	51	deleted	hematita/qt/qml/components/SensorChipCard.qml
+0	95	deleted	hematita/qt/qml/components/SensorRow.qml
+0	220	deleted	hematita/qt/qml/components/SensorsPage.qml
+0	124	deleted	hematita/qt/qml/components/ServiceRow.qml
+0	477	deleted	hematita/qt/qml/components/ServicesPage.qml
+0	638	deleted	hematita/qt/qml/components/StoragePage.qml
+0	1	deleted	hematita/qt/qml/fonts
+0	1	deleted	hematita/qt/qml/fonts.qrc
+0	1	deleted	hematita/qt/qml/icons
+0	1	deleted	hematita/qt/qml/icons.qrc
+0	209	deleted	hematita/qt/scripts/smoke.sh
+0	159	deleted	hematita/qt/src/activation.rs
+0	834	deleted	hematita/qt/src/analysis.rs
+0	448	deleted	hematita/qt/src/analysis_workers.rs
+0	114	deleted	hematita/qt/src/appearance.rs
+0	43	deleted	hematita/qt/src/lists.rs
+0	108	deleted	hematita/qt/src/main.rs
+0	595	deleted	hematita/qt/src/processes.rs
+0	451	deleted	hematita/qt/src/resources.rs
+0	353	deleted	hematita/qt/src/sensors.rs
+0	435	deleted	hematita/qt/src/services.rs
+3	3	0e1bd2e891dec662a35bb0875c62c1ba685571e7c82f90082747c3502bc01228	scripts/qml-dev.sh

@@ -7,9 +7,9 @@ set -eu
 #
 #   scripts/qml-dev.sh APP [--binary PATH] [-- ARGUMENTS...]
 #
-# APP is the application directory (siderita, grafita, hematita, fluorita,
-# magnetita). The script takes the qmldir and plugin.qmltypes of the release
-# module the last build generated, which scripts/qmllint-cxxqt.sh locates, and
+# APP is the application directory (siderita, grafita, fluorita, magnetita).
+# The script takes the qmldir and plugin.qmltypes of the release module the
+# last build generated, which scripts/qmllint-cxxqt.sh locates, and
 # lays them out under $XDG_RUNTIME_DIR/celestina-qml-dev/APP/ with `qml`
 # linked to APP/qml, as the lint does. The `prefer` line is dropped, since it
 # sends the engine back to the module in the binary. The binary, by default the

@@ -23,10 +23,10 @@ state and QML composition.
 
 Siderita is such a consumer of `grafita-core`, `fluorita-core` and
 `hematita-core::usage` (the folder scan, tree and layout only; never
-`usage::remove`, `hematita/src` or Hematita's QML). The Rust shell
+`usage::remove` or `hematita/src`). The Rust shell
 `celestina/` is such a consumer of `hematita-core::{cpu, memory, sensors}`
 only (the parsers of `/proc` and hwmon text behind its system monitor; never
-`usage`, `process`, `services`, `history` or Hematita's QML). It is also a consumer of `cuprita-core`'s NetworkManager and
+`usage`, `process`, `services` or `history`). It is also a consumer of `cuprita-core`'s NetworkManager and
 BlueZ clients and their traits (`nm`, `bluez`, `network`, `bluetooth`, `model`,
 `error`; the `wpctl` audio client and Cuprita's window never), behind its own
 narrower action type, and never edits them.

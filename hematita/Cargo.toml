@@ -1,7 +1,6 @@
 # Hematita, the suite's resource monitor, written in Rust on `celestina-app`
 # (plan `2026-12-13-hematita-rust-plan.md`). This package is its own workspace
-# root with its own lockfile; the Qt build in `qt/` has its own until unit Q
-# deletes it.
+# root with its own lockfile.
 [workspace]
 members = ["."]
 resolver = "2"

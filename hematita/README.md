@@ -22,10 +22,9 @@ on it. It replaces Mission Center.
 
 | Area | Responsibility |
 |---|---|
-| `../celestina-rs/crates/hematita-core` | Parsers over `/proc` and `/sys` text, rate samplers, the history ring, and the storage analyser's domain; no Qt, and file IO only in `usage` (the walk, the duplicate check, the guarded deletion) |
+| `../celestina-rs/crates/hematita-core` | Parsers over `/proc` and `/sys` text, rate samplers, the history ring, and the storage analyser's domain; no toolkit, and file IO only in `usage` (the walk, the duplicate check, the guarded deletion) |
 | `../celestina-rs/crates/hematita-engine` | The sampling thread, its snapshot, load thresholds, the signal gate, unit actions, the privilege path and the storage workers; no toolkit |
 | `src/` | The window on `celestina-app`: the side list, the six sections, fake mode and the adapter of the shared single-instance activation (`celestina_core::activation`) |
-| `qt/` | The Qt build, no longer built or installed; unit Q of the [Rust plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md) deletes it |
 | `org.celestina.Hematita.desktop` | Desktop discovery |
 
 ## Build and use

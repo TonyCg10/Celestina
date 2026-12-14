@@ -10,7 +10,7 @@ Hematita constraints; it cannot relax the root or grant authority.
 - [The design](../docs/superpowers/specs/2026-09-21-hematita-design.md)
 - [Production artifacts](../docs/contracts/production-artifacts.md)
 - [Architecture](../docs/standards/architecture.md)
-- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md)
+- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md) (its Rust rules)
 - [Verification](../docs/standards/verification.md)
 - [Visual design](../celestina-style/DESIGN.md) for visual changes
 
@@ -20,7 +20,7 @@ Hematita constraints; it cannot relax the root or grant authority.
   parsing, rate computation between samples and the history ring. It takes
   text and answers typed values or typed errors; it opens files only in
   `usage` (the walk, the duplicate confirmation and the guarded deletion),
-  never from the Qt thread.
+  never from the window's thread.
 - Permanent deletion exists only in `hematita-core::usage::remove` and is
   called only from `hematita-engine/src/storage_actions.rs`; it refuses the scanned root, anything
   outside it, any mount root and any symlinked component, re-validates
@@ -30,8 +30,9 @@ Hematita constraints; it cannot relax the root or grant authority.
   snapshot it publishes, the load thresholds, the signal gate, the unit
   actions, the privilege path and the storage workers; it has no toolkit.
   `src/` is the window over it on `celestina-app`; a view never reads a
-  file, spawns a process or decides what "high" means. `qt/` is the Qt
-  build, unbuilt until unit Q of the Rust plan deletes it: do not extend it.
+  file, spawns a process or decides what "high" means. The Qt build was
+  deleted on 2026-12-13 (unit Q of the Rust plan): do not recover it from
+  the Git history.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the
   tree (AGENTS.md "Halted projects"); do not recover or reuse its code from
   the Git history, however similar.

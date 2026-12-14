@@ -1,6 +1,6 @@
 # Hematita status
 
-- **Updated:** 2026-11-25
+- **Updated:** 2026-12-13
 - **Active checkpoint:** none. `HEM-H1`, the hardening that follows the
   2026-09-26 monorepo audit, closed on 2026-11-25 with every row done; its
   [plan](docs/plans/archive/2026-09-26-hardening.md) is archived
@@ -22,7 +22,7 @@
   position across refreshes, applications opened folded, no flicker on
   refresh
 
-- **Rust build:** installed as `hematita` from unit S of the [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md), after the author passed `VAL-HR-1` to `VAL-HR-7` on 2026-12-13; the Qt build stays in `qt/`, unbuilt, until unit Q deletes it with the author's go-ahead
+- **Rust build:** installed as `hematita` from unit S of the [plan](../docs/superpowers/plans/2026-12-13-hematita-rust-plan.md), after the author passed `VAL-HR-1` to `VAL-HR-7` on 2026-12-13; the Qt build (its adapter, QML pages, QML tests and `qsTr()` copy) was deleted by unit Q the same day ([evidence](../docs/evidence/2026-12-13-hem-rust-q.md))
 
 ## Current checkout truth
 
@@ -59,35 +59,14 @@
   sysfs files, `gpu` reads the AMD `amdgpu` driver's sysfs files, and
   `history::Ring` gained `max`/`fractions` to scale a graph by its own peak.
   As of `H2-B` all of it is wired into the sampler and the page.
-- A sampling thread reads every source once a second off the Qt thread and
-  publishes one whole snapshot: CPU with its per-core percentages, memory,
-  the AMD GPU when the machine has one, every whole disk and every Ethernet
-  or Wi-Fi interface. `HematitaResources` applies it on the Qt thread as
-  index-aligned lists with a `revision` ticket bumped last, keeps one history
-  ring per row key, and drops a snapshot older than the one it already
-  applied. The pure decisions — the 80/90 load thresholds, the staleness
-  test, the ticket, and which numbers each kind publishes in what order —
-  live in `publish.rs` under unit test, with no QObject involved. `H2-B`
-  delivered per-row state: a source that cannot be read marks only its own
-  row `unavailable` with a typed reason (`unreadable`, `malformed` or
-  `no-rate`) and the path, and the page composes the Spanish sentence from
-  those tokens through `qsTr()`; the one page-level failure left is the
-  sampling thread refusing to start. No Rust file in the project carries
-  product copy any more.
-- The Performance page's list is dynamic: it weaves its rows from the
-  adapter's lists on each `revision`, so the processor, memory, the GPU,
-  every whole disk and every interface appear as the machine actually has
-  them, each with its own sparkline and its own minute of history, and the
-  selection is a key rather than an index so a disk that comes or goes never
-  moves it. The detail is driven by the row's kind, and the processor gains a
-  per-core grid behind an icon toggle. Histories cross to QML as a `QVariant`
-  carrying a variant list: it is the one shape `qmllint` resolves, and this
-  project suppresses no warnings. No row claims a number before its first
-  rate arrives. As of `H2-C` the disks and the interfaces are ordered by
-  name whether or not a read failed, and the list's model is the row count
-  rather than the woven array, so a second that changes no resource leaves
-  the delegates, the scroll position and the selection exactly where they
-  were; only a resource appearing or disappearing rebuilds the list.
+- A sampling thread in `hematita-engine` (`sampler.rs`) reads every source
+  once a second and publishes one whole snapshot: CPU with its per-core
+  percentages, memory, the AMD GPU when the machine has one, every whole disk
+  and every Ethernet or Wi-Fi interface. The 80/90 load thresholds live in
+  `publish.rs`. A source that cannot be read marks only its own row
+  unavailable with a typed reason (`ReasonKind`), and the window in `src/`
+  composes the Spanish sentence from `src/copy.rs`, the project's one file of
+  product copy.
 - A second `hematita` raises the running window over the session bus and exits
   without building one; no session bus is never fatal.
 - Residuals of `S2`: a rename of the analysed root while a deletion runs is
