@@ -1,9 +1,9 @@
 //! The application: one window, the section list, the top bar and the page of
 //! the selected section, fed by the one sampler subscription.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
-use celestina_app::{App, AppCx, Key, Shortcut, UiEvent, View, ViewCx};
+use celestina_app::{App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx};
 use celestina_paint::Theme;
 use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
@@ -12,9 +12,15 @@ use taffy::LengthPercentage;
 
 use crate::{
     actions::Actions,
+    applications,
     fake::Mode,
     nav,
-    section::{Placeholder, Section, SectionMessage, SectionView},
+    performance::Performance,
+    processes,
+    section::{Section, SectionMessage, SectionView},
+    sensors::Sensors,
+    services::Services,
+    storage::Storage,
     topbar,
     worker::Workers,
 };
@@ -28,6 +34,9 @@ pub enum Message {
     Snapshot(Arc<Snapshot>),
     /// A worker's result for a section.
     Section(SectionMessage),
+    /// A folder to browse in Almacenamiento: the command line's, or one a
+    /// second launch handed over.
+    Open(PathBuf),
 }
 
 /// The xkb keysym of the digit `n` (1 to 6): the keys are their ASCII codes.
@@ -60,16 +69,17 @@ pub struct Hematita {
 }
 
 impl Hematita {
-    /// A window on the first section over `mode`'s actions, every page a
-    /// placeholder.
+    /// A window on the first section over `mode`'s actions, every page not
+    /// yet written a placeholder.
     pub fn new(mode: Mode) -> Hematita {
+        let actions = Actions::of(mode);
+        let workers = Workers::new();
         Hematita {
             section: Section::Performance,
-            pages: Section::ALL
-                .map(|section| Box::new(Placeholder { section }) as Box<dyn SectionView>),
+            pages: Section::ALL.map(|section| page_of(section, &actions, &workers)),
             snapshot: None,
-            actions: Actions::of(mode),
-            workers: Workers::new(),
+            actions,
+            workers,
             log_sections: false,
         }
     }
@@ -108,6 +118,7 @@ impl Hematita {
             return false;
         }
         self.section = section;
+        self.pages[section.index()].shown();
         if self.log_sections {
             eprintln!("hematita-rust: section {}", section.slug());
         }
@@ -117,6 +128,13 @@ impl Hematita {
     /// Ctrl+`n`: true when it selected another section.
     pub fn shortcut_selects(&mut self, id: u16) -> bool {
         Section::from_shortcut(id).is_some_and(|section| self.select(section))
+    }
+
+    /// Opens Almacenamiento browsing `path`, as a folder argument or a
+    /// hand-off asks; true when the page took it (a folder).
+    pub fn open_folder(&mut self, path: PathBuf) -> bool {
+        self.select(Section::Storage);
+        self.pages[Section::Storage.index()].open_folder(path)
     }
 
     /// Applies `snapshot` when it is newer than the one held (the engine's
@@ -173,6 +191,18 @@ impl Hematita {
     }
 }
 
+/// The page of `section`.
+fn page_of(section: Section, actions: &Actions, workers: &Workers) -> Box<dyn SectionView> {
+    match section {
+        Section::Performance => Box::new(Performance::new()),
+        Section::Processes => Box::new(processes::page(actions.clone(), workers.clone())),
+        Section::Applications => Box::new(applications::page(actions.clone(), workers.clone())),
+        Section::Sensors => Box::new(Sensors::new()),
+        Section::Services => Box::new(Services::new(actions.clone(), workers.clone())),
+        Section::Storage => Box::new(Storage::new(actions.clone(), workers.clone())),
+    }
+}
+
 /// The key of the area a page fills.
 pub fn main_key() -> Key {
     Key::named("hematita-main")
@@ -201,8 +231,37 @@ impl App for Hematita {
                     cx.redraw();
                 }
             }
-            // H2 to H5 add their variants and route each to its page.
-            Message::Section(msg) => match msg {},
+            Message::Open(path) => {
+                self.open_folder(path);
+                if let Some(key) = self.pages[Section::Storage.index()].focus_key() {
+                    cx.focus(key);
+                }
+                cx.activate();
+                cx.redraw();
+            }
+            Message::Section(msg) => {
+                let at = msg.section().index();
+                if let Some(page) = self.pages.get_mut(at) {
+                    page.message(msg, cx);
+                }
+                cx.redraw();
+            }
+        }
+    }
+
+    fn tick(&mut self, cx: &mut TickCx<'_>) {
+        for page in &mut self.pages {
+            page.tick(cx);
+        }
+    }
+
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        self.pages[self.section.index()].modal(cx)
+    }
+
+    fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        if self.page_mut().modal_dismissed(cx) {
+            cx.redraw();
         }
     }
 

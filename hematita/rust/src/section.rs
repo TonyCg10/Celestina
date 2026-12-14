@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use celestina_app::{AppCx, UiEvent, View, ViewCx};
+use celestina_app::{AppCx, TickCx, UiEvent, View, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 use hematita_engine::sampler::Snapshot;
@@ -91,10 +91,30 @@ impl Section {
 }
 
 /// What the workers of the sections send to their section. Each of H2 to H5
-/// adds its variant (`Processes(processes::Msg)` and so on) and routes it in
-/// [`crate::app::Hematita`]'s `message`; none exists yet.
+/// adds its variant and routes it in [`crate::app::Hematita`]'s `message`.
 #[derive(Debug)]
-pub enum SectionMessage {}
+pub enum SectionMessage {
+    /// A signal's answer for Procesos.
+    Processes(crate::processes::Msg),
+    /// A signal's answer for Aplicaciones.
+    Applications(crate::processes::Msg),
+    /// A unit action's answer for Servicios.
+    Services(crate::services::Msg),
+    /// A disk read's or a storage worker's answer for Almacenamiento.
+    Storage(crate::storage::Msg),
+}
+
+impl SectionMessage {
+    /// The section the message is for.
+    pub fn section(&self) -> Section {
+        match self {
+            SectionMessage::Processes(_) => Section::Processes,
+            SectionMessage::Applications(_) => Section::Applications,
+            SectionMessage::Services(_) => Section::Services,
+            SectionMessage::Storage(_) => Section::Storage,
+        }
+    }
+}
 
 /// A page of the window. The section of each later unit implements this;
 /// until then [`Placeholder`] stands in.
@@ -116,10 +136,38 @@ pub trait SectionView {
         false
     }
 
+    /// The side list or a shortcut brought this section to the front.
+    fn shown(&mut self) {}
+
+    /// Browse the folder `path` (Almacenamiento's folder argument and
+    /// hand-off); true when the page took it.
+    fn open_folder(&mut self, _path: std::path::PathBuf) -> bool {
+        false
+    }
+
+    /// The node the keyboard belongs on in the page as it stands, if any.
+    fn focus_key(&self) -> Option<Key> {
+        None
+    }
+
     /// The status line the top bar shows after the title (what the section is
     /// doing, or an error); nothing by default.
     fn status(&self) -> Option<String> {
         None
+    }
+
+    /// A frame is being built: advance what moves or waits with time (a
+    /// debounce, a scroll's glide) and ask for another frame while it does.
+    fn tick(&mut self, _cx: &mut TickCx<'_>) {}
+
+    /// The dialog this page shows over the window, if any.
+    fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// Escape with a dialog open: true when the page closed it.
+    fn modal_dismissed(&mut self, _cx: &mut AppCx<'_>) -> bool {
+        false
     }
 }
 
@@ -138,9 +186,7 @@ impl SectionView for Placeholder {
         false
     }
 
-    fn message(&mut self, msg: SectionMessage, _cx: &mut AppCx<'_>) {
-        match msg {}
-    }
+    fn message(&mut self, _msg: SectionMessage, _cx: &mut AppCx<'_>) {}
 }
 
 /// The marker a placeholder page draws.

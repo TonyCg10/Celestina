@@ -785,6 +785,7 @@ dependencies = [
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
+ "celestina-wayland",
  "hematita-core",
  "hematita-engine",
  "taffy",

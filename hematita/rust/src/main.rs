@@ -20,19 +20,25 @@ const OPEN_SIZE: (u32, u32) = (1000, 680);
 const MIN_SIZE: (u32, u32) = (640, 420);
 
 fn main() -> ExitCode {
-    let args = match Args::parse(std::env::args().skip(1)) {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
         Err(problem) => {
             eprintln!(
-                "hematita-rust: {problem}\nusage: hematita-rust [--exit-after SECONDS] [--metrics] [--log-sections]"
+                "hematita-rust: {problem}\nusage: hematita-rust [--exit-after SECONDS] [--metrics] [--log-sections] [FOLDER]"
             );
             return ExitCode::from(2);
         }
     };
+    // The folder as an absolute path, so a running window it is handed to
+    // reads the same folder whatever its own working directory.
+    let folder = args
+        .folder
+        .as_ref()
+        .map(|folder| std::path::absolute(folder).unwrap_or_else(|_| folder.clone()));
     // Claim the name before any window exists: a second launch hands over to
-    // the first and exits 0 here.
+    // the first (with its folder) and exits 0 here.
     let raise = Raise::new();
-    let owner = activation::claim(&raise);
+    let owner = activation::claim(&raise, folder.as_slice());
 
     let mode = Mode::from_env();
     if mode == Mode::Fake {
@@ -50,8 +56,17 @@ fn main() -> ExitCode {
         metrics: args.metrics,
     };
     let outcome = run(app, options, |sender| {
-        raise.connect(sender.clone());
+        let raising = sender.clone();
+        raise.connect(move |message| {
+            // A loop that is gone has nobody to raise.
+            let _ = raising.send(message);
+        });
         workers.connect(sender.clone());
+        // The folder argument opens Almacenamiento once the loop runs, so
+        // its first read has somewhere to answer.
+        if let Some(folder) = folder {
+            let _ = sender.send(Message::Open(folder));
+        }
         let snapshots = sender;
         if let Err(error) = worker::subscribe(mode, move |snapshot| {
             // A loop that is gone has nobody to show it to.

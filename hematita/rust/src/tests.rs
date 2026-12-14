@@ -23,25 +23,25 @@ use crate::{
 };
 
 /// 7 px per char, 16 px tall.
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
+pub(crate) fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
     (7.0 * text.chars().count() as f32, 16.0)
 }
 
-fn laid_out(view: View, size: (f32, f32)) -> Tree {
+pub(crate) fn laid_out(view: View, size: (f32, f32)) -> Tree {
     let mut tree = Tree::new(false, &Theme::dark());
     tree.apply(view, Instant::now());
     tree.layout_measured(size, measure);
     tree
 }
 
-fn rect_of(tree: &Tree, key: Key) -> Rect {
+pub(crate) fn rect_of(tree: &Tree, key: Key) -> Rect {
     let id = tree.node_by_key(key);
     assert!(id.is_some(), "no node keyed {key:?}");
     tree.rect(id.unwrap_or_default())
 }
 
 /// Every text of the view, in paint order.
-fn texts(view: &View, out: &mut Vec<String>) {
+pub(crate) fn texts(view: &View, out: &mut Vec<String>) {
     if let ViewKind::Text { text, .. } = &view.kind {
         out.push(text.clone());
     }

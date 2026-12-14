@@ -14,11 +14,17 @@
 pub mod actions;
 pub mod activation;
 pub mod app;
+pub mod applications;
 pub mod args;
 pub mod copy;
 pub mod fake;
 pub mod nav;
+pub mod performance;
+pub mod processes;
 pub mod section;
+pub mod sensors;
+pub mod services;
+pub mod storage;
 pub mod topbar;
 pub mod worker;
 

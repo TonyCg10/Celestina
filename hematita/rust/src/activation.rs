@@ -6,7 +6,6 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use celestina_app::Sender;
 use celestina_core::activation::{self, Activatable, ActivationName, Owner};
 
 use crate::app::Message;
@@ -16,11 +15,21 @@ use crate::app::Message;
 /// constant to the real name.
 pub const NAME: ActivationName = ActivationName("org.celestina.HematitaRust");
 
-/// Turns a request from another launch into a [`Message::Activate`] for the
-/// window's loop. It only queues, as [`Activatable`] asks.
-#[derive(Clone, Debug, Default)]
+/// How a request reaches the window's loop: its sender's `send`.
+type Post = Box<dyn Fn(Message) + Send>;
+
+/// Turns a request from another launch into a [`Message::Activate`], or a
+/// [`Message::Open`] of the folder it handed over, for the window's loop. It
+/// only queues, as [`Activatable`] asks.
+#[derive(Clone, Default)]
 pub struct Raise {
-    sender: Arc<Mutex<Option<Sender<Message>>>>,
+    post: Arc<Mutex<Option<Post>>>,
+}
+
+impl std::fmt::Debug for Raise {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Raise").finish_non_exhaustive()
+    }
 }
 
 impl Raise {
@@ -28,35 +37,44 @@ impl Raise {
         Raise::default()
     }
 
-    /// The loop runs: requests reach it from now on.
-    pub fn connect(&self, sender: Sender<Message>) {
-        *self.sender.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
+    /// The loop runs: requests reach it through `post` from now on.
+    pub fn connect(&self, post: impl Fn(Message) + Send + 'static) {
+        *self.post.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(post));
     }
 
-    fn post(&self) {
-        let guard = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(sender) = guard.as_ref() {
-            // A loop that is gone has nobody to raise.
-            let _ = sender.send(Message::Activate);
+    fn post(&self, message: Message) {
+        let guard = self.post.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(post) = guard.as_ref() {
+            post(message);
         }
     }
 }
 
 impl Activatable for Raise {
     fn activate(&self) {
-        self.post();
+        self.post(Message::Activate);
     }
 
-    /// Hematita opens no files from a hand-off yet: a request with paths only
-    /// raises the window (the folder argument of Almacenamiento comes with H5).
-    fn open(&self, _paths: Vec<PathBuf>) {
-        self.post();
+    /// One storage view: the first folder is browsed, the rest are not (as
+    /// the Qt build's hand-off).
+    fn open(&self, paths: Vec<PathBuf>) {
+        if paths.len() > 1 {
+            eprintln!(
+                "hematita-rust: browsing the first of {} folders",
+                paths.len()
+            );
+        }
+        match paths.into_iter().next() {
+            Some(path) => self.post(Message::Open(path)),
+            None => self.post(Message::Activate),
+        }
     }
 }
 
 /// Claims [`NAME`] before any window exists. A running instance takes this
-/// launch and the process exits 0 here; `None` means the bus could not settle
-/// it (said on stderr) and the launch goes on alone.
-pub fn claim(raise: &Raise) -> Option<Owner> {
-    activation::claim_or_exit(NAME, Box::new(raise.clone()), &[])
+/// launch, with the folder `argv_paths` names if any, and the process exits 0
+/// here; `None` means the bus could not settle it (said on stderr) and the
+/// launch goes on alone.
+pub fn claim(raise: &Raise, argv_paths: &[PathBuf]) -> Option<Owner> {
+    activation::claim_or_exit(NAME, Box::new(raise.clone()), argv_paths)
 }

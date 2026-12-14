@@ -67,3 +67,9 @@ hematita-engine = { path = "../../celestina-rs/crates/hematita-engine" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+
+[dev-dependencies]
+# The keyboard events the toolkit's `Interaction` reads: the storage tests
+# press Delete in a focused text field to prove the field, not the page,
+# takes it. Already in the graph through `celestina-app`.
+celestina-wayland = { path = "../../celestina/crates/celestina-wayland" }

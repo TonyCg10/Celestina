@@ -1,0 +1,97 @@
+# HEM-RUST-APP exact change inventory
+
+Base revision	0a799dc6b9c7c51da18b901794ba092b0c5378f2
+Pathspec	docs/evidence/2026-12-13-hem-rust-app.md
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/applications-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/applications-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/performance-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/performance-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/processes-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/processes-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/sensors-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/sensors-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/services-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/services-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/storage-x1.5.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-app/storage-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-APP.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/rust/Cargo.lock
+Pathspec	hematita/rust/Cargo.toml
+Pathspec	hematita/rust/src/activation.rs
+Pathspec	hematita/rust/src/app.rs
+Pathspec	hematita/rust/src/applications/mod.rs
+Pathspec	hematita/rust/src/applications/tests.rs
+Pathspec	hematita/rust/src/args.rs
+Pathspec	hematita/rust/src/copy.rs
+Pathspec	hematita/rust/src/lib.rs
+Pathspec	hematita/rust/src/main.rs
+Pathspec	hematita/rust/src/performance/cores.rs
+Pathspec	hematita/rust/src/performance/graph.rs
+Pathspec	hematita/rust/src/performance/mod.rs
+Pathspec	hematita/rust/src/performance/tests.rs
+Pathspec	hematita/rust/src/processes/mod.rs
+Pathspec	hematita/rust/src/processes/table.rs
+Pathspec	hematita/rust/src/processes/tests.rs
+Pathspec	hematita/rust/src/section.rs
+Pathspec	hematita/rust/src/sensors/mod.rs
+Pathspec	hematita/rust/src/sensors/tests.rs
+Pathspec	hematita/rust/src/services/mod.rs
+Pathspec	hematita/rust/src/services/tests.rs
+Pathspec	hematita/rust/src/storage/analysis.rs
+Pathspec	hematita/rust/src/storage/browse.rs
+Pathspec	hematita/rust/src/storage/locations.rs
+Pathspec	hematita/rust/src/storage/mod.rs
+Pathspec	hematita/rust/src/storage/tests.rs
+Pathspec	hematita/rust/src/storage/view.rs
+Pathspec	hematita/rust/src/tests.rs
+Pathspec	hematita/rust/src/worker.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+115	0	399a6f45d1d74ea1ac1f4e41dad85e3097e05e0713538542b3f89710c61e8ac2	docs/evidence/2026-12-13-hem-rust-app.md
+-	-	0f6c23fb2675bf0f3c31f63e51095cc5f5140caaf32b55f89a9026f0e801726f	docs/evidence/2026-12-13-hem-rust-app/applications-x1.5.png
+-	-	809033833a8b292580b6dddd04882ef6e389cf817069fa5baca1c93a4c162068	docs/evidence/2026-12-13-hem-rust-app/applications-x1.png
+-	-	0e10597dd9c7196f663ac631eb2539bb0564dd244c1270237678be06f0f00b74	docs/evidence/2026-12-13-hem-rust-app/performance-x1.5.png
+-	-	2592d1aeb0bfd743106989cd84f95c48c4d9e78b4358d39a1ddb623450c04ba1	docs/evidence/2026-12-13-hem-rust-app/performance-x1.png
+-	-	ab7d505b3599a0952b4930900354fe665069df6d70ff5efbf3a5faa7dd081106	docs/evidence/2026-12-13-hem-rust-app/processes-x1.5.png
+-	-	86504db4a4b7b4b4ba2cfc0e5cb619c6599521601bdc8413a938100d4fde4a6b	docs/evidence/2026-12-13-hem-rust-app/processes-x1.png
+-	-	26027fe504346ac0de0849e3f81916ca6fd281ed4e6924046e055d6168e64304	docs/evidence/2026-12-13-hem-rust-app/sensors-x1.5.png
+-	-	ce502435e530dff5d7e240dbdc34b39beacac28a09b316e97c527c439c177bc1	docs/evidence/2026-12-13-hem-rust-app/sensors-x1.png
+-	-	e51e87d8caa6afd266c310871ef0d23bdd6618655a56201fc3ceada8ad3dbe5a	docs/evidence/2026-12-13-hem-rust-app/services-x1.5.png
+-	-	137ffe138dd5173d2a1662f08a2f6358bfa8bf537fc84a9ef07384d7f7ab9609	docs/evidence/2026-12-13-hem-rust-app/services-x1.png
+-	-	335cdb935b49761791468cf8c8938e85351262cffc4235364fa720358e36d683	docs/evidence/2026-12-13-hem-rust-app/storage-x1.5.png
+-	-	7bdd60a877c74dd75bd41c9773a8c12216b1fbf12f9f542807f8a843b94185b6	docs/evidence/2026-12-13-hem-rust-app/storage-x1.png
+97	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-APP.numstat.tsv
+1	0	0cf8b8c3238aa42f13aafc2f23ada3058c29009252b2c52436433eb17ecff146	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	0	219d13bde1a3df9eb0f4ca144b18406937502f9bb26d0679851086dbac6456bc	hematita/rust/Cargo.lock
+6	0	996ced8a3018c3ac347bfdc831fba0004d3c036ce4f3c65e7f50c7c24beab263	hematita/rust/Cargo.toml
+40	22	558da811e4dbb1d6ba7d11ca9c40d00320f365d01814ec86d3120f9563d44da9	hematita/rust/src/activation.rs
+70	11	948d76fc9fe3758b53ef090e46fd902bba956d951399076909a4356790d24160	hematita/rust/src/app.rs
+13	0	2018592b9cfc4b8dcf9ea0a2ac8d93f4b3b2f12298dd7d5e712185a1f62befb2	hematita/rust/src/applications/mod.rs
+111	0	7eb08ea80cdcd5ac30b61848bacb43e2870701f70ab5f0b797f2972406e00470	hematita/rust/src/applications/tests.rs
+30	12	afeee5b3a0a667f70f50dfb18ff6db0a31541151d26e2ff6d33bbc1a8ca1ba43	hematita/rust/src/args.rs
+423	0	9a1b566ede94ccc39020a5d5ac734400467505b3fe0f6d1a2526fee1c38ef7df	hematita/rust/src/copy.rs
+6	0	5d4a88ec7633937e82cd4e34262e6f1763cca81ce847bcc461d266548b3afd97	hematita/rust/src/lib.rs
+20	5	7e16b7ecbf9a413bef9e1f96c8598ed2dceb49998508985ef720748bc555f2dd	hematita/rust/src/main.rs
+58	0	beebcc17e89fb55353e70daa61f6869b89ab328527078e28d1700cd786319b3f	hematita/rust/src/performance/cores.rs
+116	0	c07098bf8a91ebdcf0bc6af369f6e7a428d996a9282c24fdc4ceeadd1d14dcf7	hematita/rust/src/performance/graph.rs
+1043	0	46ffeb6671098c26df518c81a0f7ad6cdf2c9ea7746bf9c86755190bb08e0d3e	hematita/rust/src/performance/mod.rs
+271	0	0483e64f3189f2ec70de4866d3ef7183f4798a891e0dd057722a2133529fba59	hematita/rust/src/performance/tests.rs
+16	0	c0606107412b1a6107291fdfb66bda39c441e9f1486479dbb10bef94ff63559f	hematita/rust/src/processes/mod.rs
+1407	0	408a23b63a060099d0f2a3a88b4b17c94991aeaa909210a5b798abb95c24498e	hematita/rust/src/processes/table.rs
+430	0	20c588e031558d02b0707a527bb0b8b77b161f69c01522319236acc14525d92b	hematita/rust/src/processes/tests.rs
+53	7	8b3349d296b786bd120b714b61185e86fbc91b6c23c94485389a45fdf8322d4e	hematita/rust/src/section.rs
+482	0	f6558318472e5432a833131d4d43fbe21c654b4d093e32c4c63ccfda74042ca8	hematita/rust/src/sensors/mod.rs
+305	0	cb4a3b8fd6d8bc8cdc7a5a63b178ae8215ca4bfd1342ce3c0a56a2533314971b	hematita/rust/src/sensors/tests.rs
+963	0	5e0f988827ffb8be383ee7ae598f7154ae7b61b3dd6bcade3833e614e22fd412	hematita/rust/src/services/mod.rs
+377	0	898e01394c5b110c78740198a507ec34ae2c66a7b3bdbfd28689ec6802349cdc	hematita/rust/src/services/tests.rs
+688	0	7ab3495c181e1ffb06fb670308c38f68adf58352efff04bfa922ffa2c0de03d5	hematita/rust/src/storage/analysis.rs
+212	0	72fc7c5cfb027a4398115c5f8183c62dd5000bb33670ca47ca4ce218aef5d5d3	hematita/rust/src/storage/browse.rs
+199	0	048ca0ac2f6c2ad67e219f229194b2a7d7496d5729008fb3b86ee7d5fb9fd2ee	hematita/rust/src/storage/locations.rs
+1620	0	7462369715b83e7e55b4a3dfa596077d9ae3c6cfa836d04ad02d2a99f05d7c5d	hematita/rust/src/storage/mod.rs
+711	0	9ff269cfb146bd8aae4236767e3e8ee07529b4b8a45d27465dd8c649646dcaf7	hematita/rust/src/storage/tests.rs
+241	0	662b141557833ffe10dffa637746c39376bc616d9930d4c05fc2077836353e34	hematita/rust/src/storage/view.rs
+4	4	8aeb3932c1415a23899f03778a2287b8c0704ef57808aac1e4fc6fbb33ba4e95	hematita/rust/src/tests.rs
+6	0	e2865fec87ca74719161f4a2bad674762b4a4c400c272e1c20cbe1e3d54388c8	hematita/rust/src/worker.rs

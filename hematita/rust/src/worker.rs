@@ -69,6 +69,12 @@ impl Workers {
         let _ = self.sender.set(sender);
     }
 
+    /// The window's sender once the loop runs, for a worker that answers
+    /// more than once (a scan's progress, an action's count); `None` before.
+    pub fn sender(&self) -> Option<Sender<Message>> {
+        self.sender.get().cloned()
+    }
+
     /// Starts `work` as [`spawn_worker`] does; `Ok(false)` before the loop
     /// runs, when there is nowhere to send the result.
     ///
