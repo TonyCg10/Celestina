@@ -1,0 +1,15 @@
+# HEM-RUST-V exact change inventory
+
+Base revision	d4b9d5d580f570627d36d70b7a7c04cb51941ca7
+Pathspec	docs/evidence/2026-12-13-hem-rust-v.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-V.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/VALIDATION.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+26	0	c3fd6d7981bc4e63e3efa3b94151e9056946f48e12b512ab565546c2eb965f55	docs/evidence/2026-12-13-hem-rust-v.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-V.numstat.tsv
+1	0	37a5ca8ba47ccb05710e229c944e9e77caee2af31a312dcab61cd0a21efb925f	docs/plans/active/2026-11-25-cel-tracks-docs.md
+179	0	198ec81a6d9a758bd84347b5c2ee6161aad370f6421d4a916ebce6df8b05693e	hematita/VALIDATION.md

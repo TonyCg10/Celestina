@@ -276,3 +276,182 @@ This queue contains no implementation work and never blocks `ROADMAP.md`.
   hangs; byte amounts read alike on every page
 - **Result:** not run
 - **Evidence:** none
+
+## The Rust build of Hematita
+
+These rows check `hematita-rust`, the build that replaces the Qt one
+(plan `docs/superpowers/plans/2026-12-13-hematita-rust-plan.md`). Each is
+run on the real session with `hematita-rust` installed beside the Qt
+`hematita`, which stays the default until the switch. **One failed row
+blocks the switch (unit S).** Steps that need Orca are not checkable until
+the `A11Y` unit lands: mark them "not checkable until A11Y" and they do not
+block. Close the Qt Hematita before each row: both own their own window but
+share nothing else.
+
+## VAL-HR-1 — CPU, memory and graphs
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H2), AREA
+- **Requires:** `hematita-rust` from main `d4b9d5d5` or later
+- **Procedure:** run in order:
+  1. Launch `hematita-rust`; it opens on Rendimiento.
+  2. Compile something for a minute and watch the CPU graph; switch to
+     Memory with the pointer and with the arrow keys from the resource list.
+  3. Open the processor and toggle the per-core grid.
+  4. Copy a large file between two disks and download something; watch the
+     disk and interface rows.
+  5. Plug a USB disk in and out; turn the Wi-Fi off and on.
+  6. Leave the window on Rendimiento, untouched, for a minute and read its
+     CPU in another monitor.
+  7. Collapse and expand the sidebar.
+- **Pass condition:** each graph advances once per second along a smooth
+  curve without stutter; values match another monitor within a few percent
+  and match the Qt build; the grid shows one graph per core; the selected
+  row stays selected across a hot-plug; an absent source reads as a Spanish
+  sentence in its row, never NaN or a frozen number; idle CPU under 1 %
+  (measured in a nest: 0.18 %); the sidebar collapses to its icons and back
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-2 — Processes
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H3), hematita-engine
+- **Requires:** `sleep 600` running in a terminal; one root process
+  visible; the polkit authentication agent of the real session
+- **Procedure:** run in order:
+  1. Open Procesos; type part of a name in the search and watch the list
+     narrow; click each column title and confirm the order flips.
+  2. Select the `sleep` row and press Terminar; confirm.
+  3. Start another `sleep 600`, select it, press Matar, cancel with Escape,
+     then press Matar again and confirm.
+  4. Start a third `sleep 600`, select it, press Terminar, and before
+     confirming end it from the terminal and start a new `sleep 600`; then
+     confirm in the dialog.
+  5. Select a root process and press Terminar; answer the polkit prompt
+     once with cancel and once with your password.
+  6. Tab into the list once, arrow down, wait ten seconds, arrow down
+     again; hold the down arrow for two seconds.
+- **Pass condition:** the list narrows and sorts live; own processes end
+  within a second of confirming; Escape cancels without acting; in step 4
+  the new process is not touched and the page says the process changed;
+  the root process asks through polkit and follows the answer, a cancel
+  reading as a Spanish sentence; the selection moves exactly one row per
+  press and keeps its row across refreshes; holding the arrow scrolls
+  smoothly
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-3 — Applications
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H3)
+- **Requires:** two or three graphical applications open, one of them with
+  several windows or processes (a browser)
+- **Procedure:** run in order:
+  1. Open Aplicaciones; read each row's name, icon and usage.
+  2. Unfold the browser and read its processes.
+  3. Close one application from the page and confirm.
+  4. Walk the list by keyboard.
+- **Pass condition:** every open application appears once with its name
+  and icon (the icons were not seen in a nest: check them here); its
+  processes are listed under it; closing asks first and the application
+  goes within a second; every row is reachable by keyboard
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-4 — Sensors
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H4)
+- **Requires:** a CPU load to run (a compile)
+- **Procedure:** run in order:
+  1. Open Sensores; compare each chip's temperatures and fans with
+     `sensors`.
+  2. Run the load for a minute and watch the values, their lowest and
+     highest, and any limit.
+  3. Walk the cards by the arrow keys.
+- **Pass condition:** one card per chip, two chips of one driver numbered;
+  values match `sensors` within a degree; lowest and highest follow the
+  load; no value or label is cut at the window's default size; the arrows
+  cross the list card by card
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-5 — Services on both buses
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H4)
+- **Requires:** the polkit authentication agent; a harmless user service
+  (`at-spi-dbus-bus.service`) and a harmless system service
+- **Procedure:** run in order:
+  1. Open Servicios; compare the counts with
+     `systemctl --user list-units --type=service` and
+     `systemctl list-units --type=service`.
+  2. Toggle the three scope buttons; search by name and by description.
+  3. Stop, start and restart the user service; each asks first.
+  4. Restart the system service; answer polkit once with cancel and once
+     with your password.
+  5. Leave a polkit prompt open for five minutes.
+- **Pass condition:** counts match; filters narrow live; every action asks
+  for confirmation (Iniciar too, unlike the Qt build) and the state follows
+  within a second; the system action goes through polkit and a cancel reads
+  as a Spanish sentence; at 300 s an unanswered action reads as failed and
+  a later one works; the scope badge is not cut
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-6 — Storage, trash and permanent deletion
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP (H5), USAGE
+- **Requires:** a temporary folder made for this row
+  (`mkdir -p /tmp/hr6 && cp -r ~/Descargas/<something> /tmp/hr6/` plus a
+  few duplicated files); a folder with a few thousand entries
+- **Procedure:** run in order:
+  1. With no Hematita running, `hematita-rust /tmp/hr6`: the window opens
+     on Almacenamiento browsing it. With it running,
+     `hematita-rust ~/Documentos`: no second window; the running one raises
+     and browses that folder.
+  2. Scan `/tmp/hr6`; read the list, the map and the details card.
+  3. Walk list and map by arrows; Right enters a folder, Backspace goes up,
+     Space marks (Enter and Space are one key in the toolkit for now: Enter
+     also marks).
+  4. Mark one entry and press Supr: the trash dialog; confirm and find the
+     entry in the trash.
+  5. Mark another entry and press Shift+Supr: the permanent deletion
+     dialog with "Borrar definitivamente"; cancel with Escape, then
+     confirm.
+  6. Turn the duplicate filter on; scan the big folder and read the
+     merged row and its "list more".
+  7. Close the window during a scan.
+- **Pass condition:** the folder argument lands on the folder both ways;
+  the scan stays responsive; nothing is deleted or trashed without a mark
+  and a confirmed dialog; Supr trashes, Shift+Supr deletes, Escape cancels;
+  the trashed entry is restorable; the usage text of a row is not cut;
+  the filter dims what does not match; closing never hangs. Record
+  whether the usage bars look short next to their text (an open question
+  from the nest captures)
+- **Result:** not run
+- **Evidence:** none
+
+## VAL-HR-7 — Single instance, keyboard and focus
+
+- **Status:** pending
+- **Related implementation:** HEM-RUST-APP, H1, LIST
+- **Requires:** none beyond `hematita-rust`
+- **Procedure:** run in order:
+  1. Launch `hematita-rust` twice: one window, raised.
+  2. With a confirmation dialog open on Procesos, launch it again with a
+     folder argument.
+  3. Walk the whole window by Tab only: sidebar, top bar, page; each list
+     is one Tab stop walked by arrows.
+  4. Switch sections with their shortcuts and by the sidebar; scale the
+     window to 640×420 and to full screen; try fractional scale 1.5.
+  5. Read the sidebar and a list row with Orca (not checkable until A11Y).
+- **Pass condition:** one instance; in step 2, record what happens (known
+  open finding: the window changes section under the open dialog); focus
+  is always visible and never lost; every control is reachable; nothing is
+  cut or overlaps at 640×420 or at 1.5
+- **Result:** not run
+- **Evidence:** none
