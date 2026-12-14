@@ -235,19 +235,17 @@ Ledger rows, inventories, commit prefixes, hooks and ratchets:
 
 ## Compile rules
 
-A session compiles little while it works and verifies once.
+A ledger unit is a delivery: it verifies and lands once, with all its chunks
+done ([Deliveries](docs/standards/verification.md#deliveries)).
 
-1. While working: `cargo check -p <crate>` after an edit and
-   `cargo test -p <crate> <filter>` for the module touched. Nothing wider.
-2. When the unit's code is finished: `python3 scripts/session-checks.py
-   <project>` once, and again only after a fix from it or from the review.
-3. A subagent runs rule 1 only. Clippy, the full tests, the smoke and
-   `session-checks.py` belong to the session that owns the unit.
-4. No release build in a session unless the unit's proof needs the artifact
-   (a nest, a smoke phase).
+1. A chunk is a commit on the unit's branch: `cargo check -p <crate>` and
+   `cargo test -p <crate> <filter>` only. No battery, smoke, review or landing.
+2. With every chunk done: `cargo fmt`, then `python3 scripts/session-checks.py
+   <project>` once; again only after a fix from it or from the review.
+3. A subagent runs rule 1 only.
+4. No release build unless the unit's proof needs the artifact.
 
-`session-checks.py` records each run and ends with `run N`; the evidence states
-the last N, and why when it is above 3.
+The evidence states the last `run N`, and why when it is above 3.
 
 ## Production artifacts
 

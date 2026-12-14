@@ -1,0 +1,17 @@
+# DLV-1-A exact change inventory
+
+Base revision	069492be062dbd0d54612458a5ede1af4670384f
+Pathspec	AGENTS.md
+Pathspec	docs/evidence/2026-12-13-dlv-1-a-deliveries.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/DLV-1-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	13	6ef45b59afc7cac240a23ab7cf621537431a773c82815d90abb75fa0223a77f1	AGENTS.md
+33	0	a39b46d03cfd02771101c3dc84eed7020bff5ae3b4510de7727c0be80c9ab110	docs/evidence/2026-12-13-dlv-1-a-deliveries.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/DLV-1-A.numstat.tsv
+1	0	1a4a0cfe4305aa1fccb7dad667293a7621692e2367a1b25725d4266a58a0de18	docs/plans/active/2026-11-25-cel-tracks-docs.md
+29	0	f5e8a0b54065b6ca073f1277b0fcad8a941e0fced4f419fbd50c23441c2e071b	docs/standards/verification.md

@@ -111,6 +111,35 @@ The ratchet baselines (`scripts/*-baseline.tsv`) are not sensitive.
 `scripts/landing-tiers.toml` holds this list as glob patterns for the
 landing's tier; a test of `scripts/test-land-unit.py` keeps the two equal.
 
+## Deliveries
+
+A ledger unit is a delivery: something the author can open and see, or that
+other work needs on `main`. A program (an application, a set of changes with
+one goal) is split into chunks, and the chunks are grouped into as few
+deliveries as possible.
+
+- Only a delivery has a ledger row, the full checks
+  (`scripts/session-checks.py`), a smoke, nest captures, a final review and a
+  landing. Each happens once, with every chunk of the delivery done.
+- A chunk is a commit on the delivery's branch, in one session worktree. It is
+  checked with `cargo check -p <crate>` and the filtered tests of the module
+  it touches. It has no checks run, no smoke, no nest, no reviewer and no
+  landing of its own. A look at a screen in the middle of a delivery is a nest
+  run from the branch.
+- A new application is three deliveries by default: what the toolkit lacks,
+  together; the application complete and ready for the author's validation;
+  the switch of the installed binary with the removal of the old build, on
+  the author's word.
+- A plan states its deliveries, the chunks of each and the number of landings
+  they add up to. Each delivery beyond the default carries its reason: other
+  work in progress needs it on `main`, or the risk of joining it is high. A
+  plan that adds up to more than four landings waits for the author before it
+  is executed.
+- A plan's documents land with the first delivery that has code, not alone.
+
+The landing prints how many times the checks ran in the unit's worktree; the
+evidence explains a number above 3.
+
 ## Light units
 
 A unit is light when all three hold:
