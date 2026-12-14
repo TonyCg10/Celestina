@@ -427,6 +427,8 @@ pub struct Theme {
     pub motion: MotionMs,
     /// The press recoil scale.
     pub press_scale: f32,
+    /// The smaller recoil of the plate behind a row (DESIGN §7).
+    pub row_press_scale: f32,
     /// The overshoot of the emphasized (OutBack) easing.
     pub overshoot: f32,
     /// A linear track's height (slider, progress).
@@ -559,6 +561,7 @@ impl From<&Scheme> for Theme {
                 ceiling: motion::CEILING_MS,
             },
             press_scale: motion::PRESS_SCALE,
+            row_press_scale: motion::ROW_RECOIL_SCALE,
             overshoot: motion::OVERSHOOT,
             linear_track_height: control::LINEAR_TRACK_HEIGHT,
             checkbox_indicator_size: control::CHECKBOX_INDICATOR_SIZE,
@@ -802,6 +805,7 @@ mod tests {
         );
         assert_eq!(t.motion.ceiling, 500);
         assert_eq!(t.press_scale, 0.96);
+        assert_eq!(t.row_press_scale, 0.985);
         assert_eq!(
             (
                 t.linear_track_height,

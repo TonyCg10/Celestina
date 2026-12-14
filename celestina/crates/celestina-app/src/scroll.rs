@@ -213,6 +213,10 @@ pub fn scroll_area(key: Key, state: &ScrollState, viewport_height: f32, content:
         .clip()
         .child(catcher)
         .child(translated);
+    // The containing block of its absolute children: without it taffy
+    // resolves their insets against the window, and the content, the
+    // wheel catcher and the bar come out as wide as the window.
+    area.style.position = taffy::Position::Relative;
     if state.shows_bar() {
         area = area.child(bar(key, state, viewport_height));
     }

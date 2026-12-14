@@ -225,6 +225,9 @@ pub struct View {
     /// How far beyond the node the outer edge of its focus ring sits, logical
     /// px; 0.0 draws the ring inside the node ([`View::ring_outside`]).
     pub ring_outset: f32,
+    /// While the node has the focus, its ring is drawn around the shown node
+    /// keyed this instead of around itself ([`View::ring_on`]).
+    pub ring_on: Option<Key>,
     /// Enters at its full opacity and, when removed, leaves with no exit
     /// fade ([`View::at_once`]). A change of opacity while it stays still
     /// fades, and under a parent that fades it fades with it.
@@ -251,6 +254,7 @@ impl View {
             zoom: 1.0,
             still: false,
             ring_outset: 0.0,
+            ring_on: None,
             at_once: false,
             plate: Plate::Control,
             children: Vec::new(),
@@ -427,6 +431,15 @@ impl View {
         if outset.is_finite() && outset > 0.0 {
             self.ring_outset = outset;
         }
+        self
+    }
+
+    /// While the node has the focus, its ring goes around the shown node
+    /// keyed `key` instead of around itself, and nowhere while no such node
+    /// is shown: a list that takes the focus for its rows rings the row its
+    /// cursor is on, not the whole list.
+    pub fn ring_on(mut self, key: Key) -> View {
+        self.ring_on = Some(key);
         self
     }
 

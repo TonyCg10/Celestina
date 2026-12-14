@@ -288,6 +288,7 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
         shortcuts: Vec::new(),
         exit_after: None,
         metrics: false,
+        icon_themes: celestina_paint::IconThemes::SuiteOnly,
     };
     let mut host = Host::new(probe, &options, appearance, None, Rc::default());
     // The first frame has no layout to read; the second learns the extent.
@@ -309,4 +310,21 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
     assert_eq!(state.borrow().offset(), 0.0);
     frame(&mut host);
     assert_eq!(state.borrow().offset(), 0.0, "no fight with the wheel");
+}
+
+#[test]
+fn the_content_is_as_wide_as_the_area_not_the_window() {
+    // A row with no width of its own stretches to the area: past it, its
+    // plate and focus ring are cut by the clip.
+    let content = view::col(Key::named("content")).child(view::row(Key::named("row")).height(10.0));
+    let scrolled = scroll_area(area(), &state(10.0, VIEWPORT), VIEWPORT, content);
+    let mut tree = celestina_ui::Tree::new(false, &celestina_paint::Theme::dark());
+    tree.apply(
+        view::col(Key::named("parent")).width(300.0).child(scrolled),
+        Instant::now(),
+    );
+    tree.layout_measured((1000.0, 680.0), measure);
+    let width = |key| tree.node_by_key(key).map(|id| tree.rect(id).w);
+    assert_eq!(width(area()), Some(300.0));
+    assert_eq!(width(Key::named("row")), Some(300.0));
 }

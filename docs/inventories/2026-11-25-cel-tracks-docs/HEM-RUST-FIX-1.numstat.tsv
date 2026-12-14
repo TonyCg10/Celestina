@@ -1,0 +1,71 @@
+# HEM-RUST-FIX-1 exact change inventory
+
+Base revision	9678963ff1dfc565bda850b7b5c83a5ab2969e6e
+Pathspec	celestina-rs/crates/hematita-core/src/process.rs
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/testing.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/list.rs
+Pathspec	celestina/crates/celestina-app/src/list/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-ui/src/highlight.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	cuprita/src/main.rs
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1.md
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/clicked-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/hover-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/keyboard-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/pressed-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/rest-x1.png
+Pathspec	docs/evidence/2026-12-13-hem-rust-fix-1/side-by-side.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-FIX-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/rust/src/app.rs
+Pathspec	hematita/rust/src/applications/tests.rs
+Pathspec	hematita/rust/src/main.rs
+Pathspec	hematita/rust/src/performance/mod.rs
+Pathspec	hematita/rust/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+49	1	b447561b0f768077e73e2e40f86c3857c1ca489d8ef65e08f83d463c2bd583e1	celestina-rs/crates/hematita-core/src/process.rs
+1	0	3f2ec1372654e2ea9a78b4915d0a6b8f6ba9fdd823516ff5fddfbf357c5a5881	celestina/crates/celestina-app/examples/gallery.rs
+9	1	605da4de8da601051dff9370d973374b0fc3e2a9bb7cba9be39de3bb1c81d789	celestina/crates/celestina-app/src/app.rs
+1	0	fb01a99c0fd08afbfb75ed43b3dd8a70ebcc68197d6310c3945e8350fd443b7c	celestina/crates/celestina-app/src/controls/testing.rs
+7	4	7309e2a96f7629ebcdd8ddb3aa2b50399866a193b109c2b0d0fad0b10deccf32	celestina/crates/celestina-app/src/host.rs
+1	0	7fab36a734208c76b964b5105f9438a6f95d70fb50ab8c2deb7017f1a16f7c71	celestina/crates/celestina-app/src/host/tests.rs
+17	3	ec63e4d2bc8afaefe9dd27961f6c2046ebd709548d47e92d46856bfdb3504cfb	celestina/crates/celestina-app/src/list.rs
+20	0	65e9d254d8c96e12aa78b8c38575635e2b1775ba126efb065a916315e97fe359	celestina/crates/celestina-app/src/list/tests.rs
+4	0	48c702d2162e3eb8629f3f3ae39b98cef09d4ac137fd4941d13ca78642313ecb	celestina/crates/celestina-app/src/scroll.rs
+18	0	06e05adf8895607cd17e3449df972722fdb43aa5a2ac31a430f8a9c5402193d6	celestina/crates/celestina-app/src/scroll/tests.rs
+4	0	b109f2bfe1f2d553c90c3ea0f26659f1a6f4339447c34d20b6a8f198b31f911f	celestina/crates/celestina-paint/src/theme.rs
+8	1	1b7de259ffe691adabfcd7dbe35452cba9fae9e9abb6a6d1499ddf7b065d8a12	celestina/crates/celestina-ui/src/highlight.rs
+126	2	6fb3f622cbd27480e5e18c8bcebe53e3e9fb9bdae455ea401f7d0d142fc7a9b3	celestina/crates/celestina-ui/src/input.rs
+43	7	deaa894e143f214302ce4d56f5de88c5180e8ac9854064e9bc63866ad1fefbaa	celestina/crates/celestina-ui/src/paint.rs
+4	0	3764a2cb24b100d1659eed80f5d866fd37de30b4333cc783ce10df554fa19b69	celestina/crates/celestina-ui/src/reconcile.rs
+6	0	b859874aa6945c2384bfe7a4bc4fa08b926c2a55ed550ec2e96f6f720488d9d0	celestina/crates/celestina-ui/src/tree.rs
+13	0	32e60849463f5eca1ae69d691b1f3f80b0ba08ad7c56c9cd17cf57c7e8c3c39a	celestina/crates/celestina-ui/src/view.rs
+2	0	de69a16e88cbebeaf19668497d28bddb13ff6234882aff45739419730ba3fca2	cuprita/src/main.rs
+89	0	3256c7478ac75e40f4d06382d63867fc52756832de2df2043992a7d7cba578f8	docs/evidence/2026-12-13-hem-rust-fix-1.md
+-	-	33759ea6ebe587b0d62958f048cf8008e48ae82188bc6cdbdfeeadbccf9366ef	docs/evidence/2026-12-13-hem-rust-fix-1/clicked-x1.png
+-	-	4da1ec7a670acd415af4a54c0a6a4e7bb05be6cddea11d0e92c3ac758458ec45	docs/evidence/2026-12-13-hem-rust-fix-1/hover-x1.png
+-	-	56303bcd630239e6a794fa3bff0e3def58d897f7c15bd712e1c4c006ff4211bd	docs/evidence/2026-12-13-hem-rust-fix-1/keyboard-x1.png
+-	-	a0eddb1bee5add925cac4c12b3875e12acf9496e77e170acae8bdc59f10a7f02	docs/evidence/2026-12-13-hem-rust-fix-1/pressed-x1.png
+-	-	44e1c5ee3b2460aed43f76290513ef898295d74a49b2d2579babe20befb7138f	docs/evidence/2026-12-13-hem-rust-fix-1/rest-x1.png
+-	-	1016fbf4f8e9405bc318d24127ec26155d554fa2a2d6ed1a43244c1894f464d9	docs/evidence/2026-12-13-hem-rust-fix-1/side-by-side.png
+71	0	self	docs/inventories/2026-11-25-cel-tracks-docs/HEM-RUST-FIX-1.numstat.tsv
+1	0	bd96e70ba240b80f6e7106bc0a6a9d3c50e0bbfda3871e12e61455db59139dba	docs/plans/active/2026-11-25-cel-tracks-docs.md
+25	2	1ee04cf4549c956c61ff352d1c084dd07cbc55c1c7c98d3b721198a01959b972	hematita/rust/src/app.rs
+11	0	1781e080ac8c236d351a8448d3bb862ff14ebfffb72713d4361c8276122ca0fb	hematita/rust/src/applications/tests.rs
+3	17	f775d1230d12b70eefa82202a1fb75d4d7e8dbb4ab199b38f9df49fb5132a6a6	hematita/rust/src/main.rs
+1	2	917c81c095613b6639cf28660a3485eddd26e026e808a73d2e7b3f35154d199f	hematita/rust/src/performance/mod.rs
+10	0	c0d1759d5cccbf13182e0ae3be11fb75fd85c630ebb56caeaa73f9a8901155e3	hematita/rust/src/tests.rs

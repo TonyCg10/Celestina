@@ -91,6 +91,7 @@ impl Tree {
             zoom,
             still,
             ring_outset,
+            ring_on,
             at_once,
             plate,
             children,
@@ -132,6 +133,7 @@ impl Tree {
         slot.clip = clip;
         slot.still = still;
         slot.ring_outset = ring_outset;
+        slot.ring_on = ring_on;
         slot.at_once = at_once;
         slot.plate = plate;
         slot.opacity
@@ -237,6 +239,7 @@ impl Tree {
             zoom,
             still,
             ring_outset,
+            ring_on,
             at_once,
             plate,
             children,
@@ -265,6 +268,7 @@ impl Tree {
             zoom: Animated::new(zoom),
             still,
             ring_outset,
+            ring_on,
             at_once,
             plate,
             offset_x: Animated::new(0.0),

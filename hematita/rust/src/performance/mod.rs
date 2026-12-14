@@ -15,7 +15,7 @@ use celestina_app::{
     AppCx, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, opacity, radius, size, spacing};
+use celestina_tokens::generated::{control, opacity, radius, size, spacing};
 use celestina_ui::{fit_end, view, Key, Plate};
 use hematita_core::history::Ring;
 use hematita_engine::{
@@ -705,7 +705,6 @@ impl Performance {
             .padding_xy(spacing::MD, 0.0)
             .gap(spacing::MD)
             .plate(Plate::Row)
-            .ring_outside(border::FOCUS)
             .interactive()
             .child(labels)
             .child(graph::history(

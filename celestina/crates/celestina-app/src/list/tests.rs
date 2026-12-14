@@ -277,3 +277,23 @@ fn rows_enter_and_leave_without_a_fade() {
     let first = bench.view_of(row_key(0)).expect("the first row is built");
     assert!(first.at_once);
 }
+
+#[test]
+fn the_list_rings_its_cursor_row_not_itself() {
+    let mut state = ListState::new();
+    let build = |state: &ListState| list(table_key(), state, uniform(10), VIEWPORT, row);
+    assert_eq!(
+        build(&state).ring_on,
+        None,
+        "no cursor: the list rings itself"
+    );
+    press(&mut state, ListKey::Down, uniform(10));
+    press(&mut state, ListKey::Down, uniform(10));
+    assert_eq!(build(&state).ring_on, Some(row_key(1)));
+    // A cursor scrolled out of the built rows rings no row and not the list.
+    state.set_cursor(Some(5_000));
+    let far = list(table_key(), &state, uniform(10_000), VIEWPORT, row);
+    let target = far.ring_on.expect("a cursor sends its ring");
+    assert_ne!(target, table_key());
+    assert_ne!(target, row_key(5_000));
+}

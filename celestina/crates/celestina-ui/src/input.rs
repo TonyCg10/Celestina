@@ -15,7 +15,7 @@ use celestina_wayland::{InputEvent, Modifiers};
 use crate::{
     curve::{Motion, ONE_UI},
     field::{EditOp, FieldId},
-    highlight::Highlight,
+    highlight::{Highlight, Plate},
     key::Key,
     tree::{NodeId, Tree},
     view::ViewKind,
@@ -128,6 +128,7 @@ pub struct Interaction {
     hovered: Option<NodeId>,
     pressed: Option<NodeId>,
     focused: Option<NodeId>,
+    ring_hidden: bool,
 }
 
 impl Interaction {
@@ -162,6 +163,7 @@ impl Interaction {
                 }
             }
             InputEvent::PointerPress { x, y, button, .. } => {
+                self.ring_hidden = true;
                 let hit = hit(tree, x, y, now);
                 self.hover(tree, hit, &mut out);
                 if button == BTN_LEFT && self.pressed.is_none() {
@@ -173,7 +175,7 @@ impl Interaction {
                         } else if is_slider(tree, id) {
                             slide_to(tree, id, x, &mut out);
                         } else {
-                            recoil(tree, id, tree.press_scale, Motion::Fast, now);
+                            recoil(tree, id, press_scale(tree, id), Motion::Fast, now);
                         }
                     }
                 }
@@ -248,6 +250,9 @@ impl Interaction {
     /// act on their press only, so their repeats do nothing.
     pub fn key(&mut self, tree: &mut Tree, ev: &InputEvent) -> Vec<UiEvent> {
         self.sync(tree);
+        if reveals_ring(ev) {
+            self.ring_hidden = false;
+        }
         let mut out = Vec::new();
         if let Some((id, op)) = field_edit(tree, self.focused, ev) {
             if let Some(field) = tree.slot_mut(id).and_then(|s| s.field.as_mut()) {
@@ -289,6 +294,18 @@ impl Interaction {
         }
         self.publish(tree);
         out
+    }
+
+    /// Brings the focus ring back when `ev` is a key that is not a
+    /// modifier, for a surface that handles some keys before
+    /// [`Interaction::key`] (its shortcuts, a group's arrows, a slider's
+    /// keys): the focus they move or use is then seen.
+    pub fn note_key(&mut self, tree: &mut Tree, ev: &InputEvent) {
+        self.sync(tree);
+        if reveals_ring(ev) && self.ring_hidden {
+            self.ring_hidden = false;
+            self.publish(tree);
+        }
     }
 
     /// Emits [`UiEvent::Key`] for a list key the focused node did not use.
@@ -359,6 +376,7 @@ impl Interaction {
         self.hovered = h.hovered;
         self.pressed = h.pressed;
         self.focused = h.focused;
+        self.ring_hidden = h.ring_hidden;
     }
 
     fn hover(&mut self, tree: &Tree, new: Option<NodeId>, out: &mut Vec<UiEvent>) {
@@ -399,8 +417,30 @@ impl Interaction {
             hovered: self.hovered,
             pressed: self.pressed,
             focused: self.focused,
+            ring_hidden: self.ring_hidden,
         });
     }
+}
+
+/// Whether key event `ev` brings the focus ring back: any key pressed or
+/// repeating but a modifier held for a shortcut or a click.
+fn reveals_ring(ev: &InputEvent) -> bool {
+    match ev {
+        InputEvent::Key {
+            keysym,
+            pressed: true,
+            ..
+        }
+        | InputEvent::KeyRepeat { keysym, .. } => !is_modifier(*keysym),
+        _ => false,
+    }
+}
+
+/// Keys held for a shortcut or a click, or that only toggle a lock:
+/// `Shift_L` to `Hyper_R`, then AltGr (`ISO_Level3_Shift`),
+/// `ISO_Level5_Shift`, `Mode_switch` and `Num_Lock`.
+fn is_modifier(keysym: u32) -> bool {
+    (0xffe1..=0xffee).contains(&keysym) || matches!(keysym, 0xfe03 | 0xfe11 | 0xff7e | 0xff7f)
 }
 
 fn is_field(tree: &Tree, id: NodeId) -> bool {
@@ -588,6 +628,15 @@ fn intersect(a: Rect, b: Rect) -> Rect {
         y,
         w: ((a.x + a.w).min(b.x + b.w) - x).max(0.0),
         h: ((a.y + a.h).min(b.y + b.h) - y).max(0.0),
+    }
+}
+
+/// How far node `id` sinks on a press: a row's plate by the theme's smaller
+/// row recoil, anything else by the press scale (DESIGN §7).
+fn press_scale(tree: &Tree, id: NodeId) -> f32 {
+    match tree.slot(id).map(|slot| slot.plate) {
+        Some(Plate::Row) => tree.row_press_scale,
+        _ => tree.press_scale,
     }
 }
 
@@ -1047,6 +1096,26 @@ mod tests {
     }
 
     #[test]
+    fn a_row_plate_sinks_by_the_smaller_row_recoil() {
+        // A wide row recoiling by a button's 0.96 visibly slides its
+        // content inwards; the row recoil is DESIGN §7's 0.985.
+        let mut tree = Tree::new(false, &Theme::dark());
+        let rows = (0..3).map(|i| row_view(i).plate(crate::Plate::Row));
+        tree.apply(card(rows), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let row = id(&tree, row_key(0));
+        let mut ia = Interaction::new();
+        let t0 = Instant::now();
+        ia.pointer(&mut tree, &press(100.0, 30.0), t0);
+        let sunk = tree.scale(row, t0 + dur(Motion::Fast));
+        assert!(
+            (sunk - Theme::dark().row_press_scale).abs() < 1e-6,
+            "{sunk}"
+        );
+        assert!((sunk - 0.985).abs() < 1e-6);
+    }
+
+    #[test]
     fn press_recoils_and_release_inside_clicks() {
         let (mut tree, mut ia, rows) = setup();
         let t0 = Instant::now();
@@ -1190,6 +1259,61 @@ mod tests {
         );
         assert_eq!(tree.highlight().hovered, Some(rows[0]));
         assert_eq!(tree.highlight().focused, Some(rows[0]));
+    }
+
+    #[test]
+    fn a_click_hides_the_focus_ring_until_a_key() {
+        // A list a click hands the focus to keeps it for its arrows but
+        // frames nothing; the next key brings the ring back.
+        let (mut tree, mut ia, rows) = setup();
+        let t0 = Instant::now();
+        ia.key(&mut tree, &key(XKB_KEY_TAB));
+        assert!(tree.rings(rows[0], row_key(0)), "Tab shows the ring");
+        ia.pointer(&mut tree, &press(100.0, 70.0), t0);
+        ia.pointer(&mut tree, &release(100.0, 70.0), t0);
+        assert!(ia.focus_key(&mut tree, row_key(1)));
+        assert_eq!(tree.highlight().focused, Some(rows[1]));
+        assert!(!tree.rings(rows[1], row_key(1)), "after a click: no ring");
+        // A modifier held for a shortcut does not bring it back.
+        ia.key(&mut tree, &key(0xffe3));
+        assert!(!tree.rings(rows[1], row_key(1)));
+        ia.key(&mut tree, &key(XKB_KEY_DOWN));
+        assert!(tree.rings(rows[1], row_key(1)), "a key shows it again");
+    }
+
+    #[test]
+    fn a_key_the_surface_handles_first_still_brings_the_ring_back() {
+        // `note_key` stands for a key a host shortcut or a surface takes
+        // before `key` sees it: AltGr does not count, a held arrow does.
+        let (mut tree, mut ia, rows) = setup();
+        let t0 = Instant::now();
+        ia.pointer(&mut tree, &press(100.0, 70.0), t0);
+        ia.pointer(&mut tree, &release(100.0, 70.0), t0);
+        assert!(ia.focus_key(&mut tree, row_key(1)));
+        ia.note_key(&mut tree, &key(0xfe03));
+        assert!(!tree.rings(rows[1], row_key(1)), "AltGr: still no ring");
+        let held = InputEvent::KeyRepeat {
+            keysym: XKB_KEY_DOWN,
+            utf8: None,
+            modifiers: Modifiers::default(),
+            serial: 3,
+        };
+        ia.note_key(&mut tree, &held);
+        assert!(tree.rings(rows[1], row_key(1)), "a held arrow shows it");
+    }
+
+    #[test]
+    fn a_focused_node_can_send_its_ring_to_another() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        let host = row_view(0).ring_on(row_key(2));
+        tree.apply(card([host, row_view(1), row_view(2)]), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let rows = [0, 1, 2].map(|i| id(&tree, row_key(i)));
+        let mut ia = Interaction::new();
+        assert!(ia.focus_key(&mut tree, row_key(0)));
+        assert!(!tree.rings(rows[0], row_key(0)), "not around itself");
+        assert!(!tree.rings(rows[1], row_key(1)));
+        assert!(tree.rings(rows[2], row_key(2)), "around the node it names");
     }
 
     #[test]

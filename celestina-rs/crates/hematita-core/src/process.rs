@@ -200,6 +200,8 @@ pub fn parse_io(text: &str) -> Result<ProcessIo, ProcessError> {
 /// one. Recognised shapes:
 /// `app-com.anthropic.Claude-893609.scope`, `app-flatpak-com.slack.Slack-1877727323.scope`,
 /// `app-blueman@autostart.service`, `app-dbus-:1.3-org.freedesktop.portal@0.service`.
+/// systemd's `\xNN` escapes are undone in the id once the unit is split, so
+/// `app-nm\x2dapplet@autostart.service` names `nm-applet`.
 #[must_use]
 pub fn parse_cgroup(text: &str) -> Option<ApplicationScope> {
     let path = text.lines().find_map(|line| line.strip_prefix("0::"))?;
@@ -238,9 +240,32 @@ pub fn parse_cgroup(text: &str) -> Option<ApplicationScope> {
         return None;
     }
     Some(ApplicationScope {
-        desktop_id: id.to_owned(),
+        desktop_id: unescape_unit(id).unwrap_or_else(|| id.to_owned()),
         unit: unit.to_owned(),
     })
+}
+
+/// `text` with systemd's unit-name escapes (`\xNN`, one byte each) undone,
+/// or `None` when an escape is malformed or the result is not text a desktop
+/// id may hold: invalid UTF-8, a `/` or a control character.
+fn unescape_unit(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'\\' {
+            let [b'x', high, low, after @ ..] = tail else {
+                return None;
+            };
+            let digit = |b: &u8| char::from(*b).to_digit(16);
+            bytes.push(u8::try_from(digit(high)? * 16 + digit(low)?).ok()?);
+            rest = after;
+        } else {
+            bytes.push(byte);
+            rest = tail;
+        }
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    (!text.contains(|c: char| c == '/' || c.is_control())).then_some(text)
 }
 
 /// Turns successive per-PID tick readings into CPU percentages of the whole
@@ -415,6 +440,29 @@ mod tests {
         );
         assert_eq!(parse_cgroup("0::/system.slice/sshd.service\n"), None);
         assert_eq!(parse_cgroup(""), None);
+    }
+
+    #[test]
+    fn an_escaped_unit_names_its_application_unescaped() {
+        let prefix = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/";
+        let scope = |unit: &str| parse_cgroup(&format!("{prefix}{unit}\n")).map(|s| s.desktop_id);
+        assert_eq!(
+            scope(r"app-input\x2dremapper\x2dtray@autostart.service"),
+            Some("input-remapper-tray".to_owned())
+        );
+        assert_eq!(
+            scope(r"app-niri-nm\x2dapplet-4242.scope"),
+            Some("nm-applet".to_owned())
+        );
+        // A malformed escape, or one that would put a `/` in the id, keeps
+        // the id as the unit spells it.
+        assert_eq!(scope(r"app-a\x2@x.service"), Some(r"a\x2".to_owned()));
+        assert_eq!(scope(r"app-a\x2fb@x.service"), Some(r"a\x2fb".to_owned()));
+        let unit = r"app-nm\x2dapplet@autostart.service";
+        assert_eq!(
+            parse_cgroup(&format!("{prefix}{unit}\n")).map(|s| s.unit),
+            Some(unit.to_owned())
+        );
     }
 
     #[test]

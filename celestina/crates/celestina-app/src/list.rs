@@ -33,6 +33,8 @@ const MARGIN: usize = 4;
 const BODY_PART: &str = "celestina-app-list-body";
 const ABOVE_PART: &str = "celestina-app-list-above";
 const BELOW_PART: &str = "celestina-app-list-below";
+/// Keys no row: the ring target of a list whose cursor row is not built.
+const NO_ROW_PART: &str = "celestina-app-list-no-row";
 
 /// The rows' heights.
 #[derive(Clone, Copy, Debug)]
@@ -232,7 +234,9 @@ impl ListState {
 /// keyed `key` and the cursor, not a focused row, says which row they are
 /// for. Rows that scroll out of the built range take no focus with them. The
 /// rows need not be focusable; a click on one is the product's to turn into
-/// [`ListState::set_cursor`] and `AppCx::focus(key)`.
+/// [`ListState::set_cursor`] and `AppCx::focus(key)`. The focus ring goes
+/// around the cursor row, not the list, and only while that row is built;
+/// a list with no cursor rings itself.
 pub fn list(
     key: Key,
     state: &ListState,
@@ -241,6 +245,8 @@ pub fn list(
     mut build_row: impl FnMut(usize) -> View,
 ) -> View {
     let range = rows.built(state.scroll.offset(), viewport_height);
+    let cursor = state.cursor();
+    let mut ring = cursor.map(|_| derived(key, NO_ROW_PART));
     let mut body = view::col(derived(key, BODY_PART));
     let above = rows.top(range.start);
     if above > 0.0 {
@@ -249,13 +255,21 @@ pub fn list(
     for i in range.clone() {
         // At once: rows entering or leaving a scroll would fade from or
         // to where they were drawn, leaving a blank or ghost list.
-        body = body.child(build_row(i).at_once());
+        let row = build_row(i);
+        if cursor == Some(i) {
+            ring = Some(row.key);
+        }
+        body = body.child(row.at_once());
     }
     let below = rows.total() - rows.top(range.end);
     if below > 0.0 {
         body = body.child(view::col(derived(key, BELOW_PART)).height(below).still());
     }
-    scroll_area(key, &state.scroll, viewport_height, body).focusable()
+    let area = scroll_area(key, &state.scroll, viewport_height, body).focusable();
+    match ring {
+        Some(row) => area.ring_on(row),
+        None => area,
+    }
 }
 
 #[cfg(test)]

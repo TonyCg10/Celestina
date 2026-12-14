@@ -21,7 +21,7 @@ use celestina_paint::{Color, Painter, Rect, Role, Seg, ShapePath, Theme};
 use crate::{
     ambient::{paint_marquee, paint_waves},
     highlight::{
-        box_fill, box_hairline, box_wash, focus_ring, focus_ring_outside, FOCUS_WIDTH,
+        box_fill, box_hairline, box_wash, focus_ring, focus_ring_outside, Plate, FOCUS_WIDTH,
         HAIRLINE_WIDTH,
     },
     slider::{self, SliderPaint},
@@ -76,6 +76,21 @@ impl Tree {
     /// ancestors still shift it.
     pub fn paint_inside(&mut self, painter: &mut Painter, now: Instant, id: NodeId) {
         self.paint_scoped(painter, now, Scope::Inside(id), &[]);
+    }
+
+    /// Whether the focus ring is drawn around node `id`, keyed `key`: the
+    /// focused node's own ring, or the one it sends to the node keyed its
+    /// [`crate::View::ring_on`]; none while a pointer press hid it.
+    #[must_use]
+    pub fn rings(&self, id: NodeId, key: Key) -> bool {
+        let h = self.highlight;
+        let Some(focused) = h.focused.filter(|_| !h.ring_hidden) else {
+            return false;
+        };
+        match self.slot(focused).and_then(|slot| slot.ring_on) {
+            Some(target) => target == key,
+            None => focused == id,
+        }
     }
 
     /// The fill and the wash the walk draws for the box `id` now: the pointer
@@ -293,7 +308,14 @@ impl Tree {
         let rect = self
             .extent_of(slot.key)
             .unwrap_or_else(|| translated(slot.rect, shift));
-        let scale = slot.scale.value(now) * slot.zoom.value(now);
+        // A row's recoil sinks the plate behind it alone; what the row
+        // shows holds still (DESIGN §7). Anything else sinks whole.
+        let recoil = slot.scale.value(now);
+        let (scale, plate) = if slot.plate == Plate::Row {
+            (slot.zoom.value(now), scaled_about_centre(rect, recoil))
+        } else {
+            (recoil * slot.zoom.value(now), rect)
+        };
         if scale != 1.0 {
             painter.scale_about(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, scale);
         }
@@ -317,7 +339,7 @@ impl Tree {
                 }
                 let (shown, wash) = self.box_roles(id);
                 if let Some(role) = shown {
-                    painter.fill_rounded(rect, *radius, painter.color(role));
+                    painter.fill_rounded(plate, *radius, painter.color(role));
                 }
                 if let Some(role) = wash {
                     let color = if wash_takes_tone(shown) {
@@ -325,13 +347,13 @@ impl Tree {
                     } else {
                         painter.theme().color(role)
                     };
-                    painter.fill_rounded(rect, *radius, color);
+                    painter.fill_rounded(plate, *radius, color);
                 }
                 if let Some(role) = stroke {
-                    let (edge, radius) = stroke_edge(rect, *radius, *stroke_width);
+                    let (edge, radius) = stroke_edge(plate, *radius, *stroke_width);
                     painter.stroke_rounded(edge, radius, *stroke_width, painter.color(*role));
                 } else if let Some(role) = self.box_hairline(id) {
-                    let (edge, radius) = stroke_edge(rect, *radius, HAIRLINE_WIDTH);
+                    let (edge, radius) = stroke_edge(plate, *radius, HAIRLINE_WIDTH);
                     painter.stroke_rounded(edge, radius, HAIRLINE_WIDTH, painter.color(role));
                 }
             }
@@ -417,7 +439,7 @@ impl Tree {
             // A focused field shows its caret instead: it holds the focus
             // whenever its surface takes typing, not only after a key.
             let field = matches!(slot.kind, ViewKind::Field { .. });
-            if self.highlight.focused == Some(id) && !field {
+            if self.rings(id, slot.key) && !field {
                 let radius = match slot.kind {
                     ViewKind::Box { radius, .. } | ViewKind::Draw { radius, .. } => radius,
                     // A slider's ring is a pill around the whole control.
@@ -433,6 +455,20 @@ impl Tree {
             }
         }
         painter.pop_state();
+    }
+}
+
+/// `rect` drawn at `scale` about its centre.
+fn scaled_about_centre(rect: Rect, scale: f32) -> Rect {
+    if scale == 1.0 {
+        return rect;
+    }
+    let (w, h) = (rect.w * scale, rect.h * scale);
+    Rect {
+        x: rect.x + (rect.w - w) / 2.0,
+        y: rect.y + (rect.h - h) / 2.0,
+        w,
+        h,
     }
 }
 

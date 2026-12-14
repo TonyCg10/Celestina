@@ -96,6 +96,8 @@ pub(crate) struct Slot {
     pub still: bool,
     /// The view's [`crate::View::ring_outset`].
     pub ring_outset: f32,
+    /// The view's [`crate::View::ring_on`].
+    pub ring_on: Option<Key>,
     /// The view's [`crate::View::at_once`]: no fade in or out of its own.
     pub at_once: bool,
     /// The view's [`crate::View::plate`].
@@ -190,6 +192,8 @@ pub struct Tree {
     ladder: MotionMs,
     /// The theme's press recoil scale.
     pub(crate) press_scale: f32,
+    /// The theme's smaller recoil of a row's plate.
+    pub(crate) row_press_scale: f32,
     /// The theme's overshoot, for the easing of a turn.
     pub(crate) overshoot: f32,
     /// The theme's slider anatomy, shared by layout, hit-test and paint.
@@ -255,6 +259,7 @@ impl Tree {
             steps: false,
             ladder: theme.motion,
             press_scale: theme.press_scale,
+            row_press_scale: theme.row_press_scale,
             overshoot: theme.overshoot,
             slider_metrics: SliderMetrics::of(theme),
             fault: None,
@@ -376,6 +381,7 @@ impl Tree {
     pub fn set_theme(&mut self, theme: &Theme) {
         self.ladder = theme.motion;
         self.press_scale = theme.press_scale;
+        self.row_press_scale = theme.row_press_scale;
         self.overshoot = theme.overshoot;
         let metrics = SliderMetrics::of(theme);
         if metrics != self.slider_metrics {

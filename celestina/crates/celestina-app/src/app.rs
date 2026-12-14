@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use celestina_paint::{default_font_dirs, Painter, Rect, TextSystem, Theme};
+use celestina_paint::{default_font_dirs, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
     Config, CursorShape, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
@@ -491,6 +491,13 @@ pub struct WindowOptions {
     /// Counts frame times, late frames and rest frames as the shell's
     /// `--metrics` does; [`run`] returns the summary.
     pub metrics: bool,
+    /// Where the painter looks up an [`IconKey::Theme`]: nowhere for a
+    /// window that draws only the suite's own icons, or the user's icon
+    /// theme for one that shows other applications' icons, as Hematita's
+    /// Aplicaciones does.
+    ///
+    /// [`IconKey::Theme`]: celestina_paint::IconKey::Theme
+    pub icon_themes: IconThemes,
 }
 
 impl WindowOptions {
@@ -604,6 +611,7 @@ mod tests {
             shortcuts: Vec::new(),
             exit_after: None,
             metrics: false,
+            icon_themes: IconThemes::SuiteOnly,
         };
         let spec = options.window_spec();
         assert_eq!(spec.app_id, "org.celestina.Test");

@@ -109,3 +109,14 @@ fn an_app_without_an_icon_shows_app_window() {
         "the one with an icon shows it"
     );
 }
+
+#[test]
+fn the_focus_ring_goes_round_the_cursor_row_not_the_whole_list() {
+    // The list is the Tab stop and a click hands it the focus; its ring
+    // belongs on the row the cursor is on (the preview's keyboard state).
+    let mut table = grouped();
+    press(&mut table, ListKey::Down);
+    let view = table.body(&Theme::dark(), (1000.0, 680.0), true);
+    assert_eq!(view.key, table.list_key());
+    assert_eq!(view.ring_on, Some(table.group_key("firefox")));
+}

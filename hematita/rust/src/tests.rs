@@ -439,6 +439,16 @@ fn the_instance_name_is_the_rust_build_s_own() {
 }
 
 #[test]
+fn the_window_looks_application_icons_up_in_the_user_s_theme() {
+    // Aplicaciones names each application's icon from its desktop entry
+    // (`IconKey::Theme`); a window that looks at the suite's icons alone
+    // draws an empty tile for every one of them.
+    let options = crate::app::window_options(None, false);
+    assert_eq!(options.icon_themes, celestina_paint::IconThemes::System);
+    assert_eq!(options.app_id, crate::activation::NAME.0);
+}
+
+#[test]
 fn a_worker_s_result_is_posted_wrapped() {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel();

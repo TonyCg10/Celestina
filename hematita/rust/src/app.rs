@@ -3,8 +3,10 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use celestina_app::{App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx};
-use celestina_paint::Theme;
+use std::time::Duration;
+
+use celestina_app::{App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions};
+use celestina_paint::{IconThemes, Theme};
 use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
 use hematita_engine::{publish, sampler::Snapshot};
@@ -37,6 +39,27 @@ pub enum Message {
     /// A folder to browse in Almacenamiento: the command line's, or one a
     /// second launch handed over.
     Open(PathBuf),
+}
+
+/// The size the window opens at, and the smallest it takes. Token
+/// candidates: no token names a window size.
+const OPEN_SIZE: (u32, u32) = (1000, 680);
+const MIN_SIZE: (u32, u32) = (640, 420);
+
+/// How the window opens. It looks names up in the user's icon theme as well
+/// as the suite's icons: Aplicaciones shows each application's own icon, as
+/// the Qt build does.
+pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOptions {
+    WindowOptions {
+        app_id: crate::activation::NAME.0,
+        title: crate::copy::APP_NAME.to_owned(),
+        size: OPEN_SIZE,
+        min_size: Some(MIN_SIZE),
+        shortcuts: shortcuts(),
+        exit_after,
+        metrics,
+        icon_themes: IconThemes::System,
+    }
 }
 
 /// The xkb keysym of the digit `n` (1 to 6): the keys are their ASCII codes.

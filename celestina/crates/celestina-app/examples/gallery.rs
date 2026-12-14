@@ -1441,6 +1441,7 @@ fn main() -> ExitCode {
         ],
         exit_after: args.exit_after,
         metrics: args.metrics,
+        icon_themes: celestina_paint::IconThemes::SuiteOnly,
     };
     let wake = Rc::new(OnceCell::new());
     let gallery = Gallery {

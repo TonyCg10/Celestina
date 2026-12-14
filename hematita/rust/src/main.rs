@@ -4,20 +4,14 @@
 
 use std::process::ExitCode;
 
-use celestina_app::{run, WindowOptions};
+use celestina_app::run;
 use hematita_rust::{
     activation::{self, Raise},
-    app::{shortcuts, Hematita, Message},
+    app::{window_options, Hematita, Message},
     args::Args,
-    copy,
     fake::{self, Mode},
     worker,
 };
-
-/// The size the window opens at, and the smallest it takes. Token
-/// candidates: no token names a window size.
-const OPEN_SIZE: (u32, u32) = (1000, 680);
-const MIN_SIZE: (u32, u32) = (640, 420);
 
 fn main() -> ExitCode {
     let args = match Args::parse(std::env::args_os().skip(1)) {
@@ -46,15 +40,7 @@ fn main() -> ExitCode {
     }
     let app = Hematita::new(mode).logging_sections(args.log_sections);
     let workers = app.workers();
-    let options = WindowOptions {
-        app_id: activation::NAME.0,
-        title: copy::APP_NAME.to_owned(),
-        size: OPEN_SIZE,
-        min_size: Some(MIN_SIZE),
-        shortcuts: shortcuts(),
-        exit_after: args.exit_after,
-        metrics: args.metrics,
-    };
+    let options = window_options(args.exit_after, args.metrics);
     let outcome = run(app, options, |sender| {
         let raising = sender.clone();
         raise.connect(move |message| {

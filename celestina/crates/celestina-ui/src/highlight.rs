@@ -12,6 +12,11 @@ pub struct Highlight {
     pub hovered: Option<NodeId>,
     pub pressed: Option<NodeId>,
     pub focused: Option<NodeId>,
+    /// A pointer press came after the last key: the focus stays where it is
+    /// but draws no ring until a key moves or uses it (focus-visible). A
+    /// click that hands the focus to a list, for its arrows to work, then
+    /// frames nothing.
+    pub ring_hidden: bool,
 }
 
 impl Highlight {
@@ -414,6 +419,7 @@ mod tests {
             hovered: Some(1),
             pressed: Some(2),
             focused: Some(3),
+            ring_hidden: false,
         };
         h.forget(|id| id == 2);
         assert_eq!(
@@ -421,7 +427,8 @@ mod tests {
             Highlight {
                 hovered: Some(1),
                 pressed: None,
-                focused: Some(3)
+                focused: Some(3),
+                ring_hidden: false,
             }
         );
     }

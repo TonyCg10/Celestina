@@ -389,6 +389,8 @@ pub(crate) struct Host<A: App> {
     fonts: Option<TextSystem>,
     /// Made on the first frame; an open menu draws with it too.
     painter: SharedPainter,
+    /// Where the painter looks theme icons up (`WindowOptions::icon_themes`).
+    icon_themes: IconThemes,
     /// Where a failure that stops the loop is told to `run`.
     failure: Rc<Cell<Option<AppError>>>,
 }
@@ -423,6 +425,7 @@ impl<A: App> Host<A> {
             window: None,
             fonts,
             painter: Rc::new(RefCell::new(None)),
+            icon_themes: options.icon_themes,
             failure,
         }
     }
@@ -789,6 +792,9 @@ impl<A: App> Host<A> {
     /// A keyboard event: the shortcut table, then a focused password field,
     /// then the clipboard keys of a focused text field, then the tree.
     fn key(&mut self, ev: InputEvent, fx: &mut dyn Effects) {
+        let before = self.layer.tree.highlight();
+        // Whichever path takes the key, the focus it moves or uses is seen.
+        self.layer.interaction.note_key(&mut self.layer.tree, &ev);
         let secret = self.focused_secret();
         // An open dialog takes every key: no shortcut fires under it.
         let shortcut = self.shortcut_of(&ev).filter(|_| self.modal.is_none());
@@ -810,7 +816,6 @@ impl<A: App> Host<A> {
         if self.clipboard_key(&ev, fx) {
             return;
         }
-        let before = self.layer.tree.highlight();
         if let Some(events) = self.layer.surface.key(&ev, &mut self.layer.tree) {
             if !events.is_empty() {
                 self.deliver(events, before, fx);
@@ -1195,13 +1200,11 @@ impl<A: App> Host<A> {
             // It failed once and the loop is stopping.
             return false;
         };
-        // The suite's own icons only, as the greeter: no desktop setting is
-        // read and no program runs to find an icon theme.
         match Painter::with_icon_themes(
             cx.proc_address,
             self.theme.clone(),
             fonts,
-            IconThemes::SuiteOnly,
+            self.icon_themes,
         ) {
             Ok(painter) => match self.painter.try_borrow_mut() {
                 Ok(mut slot) => {
