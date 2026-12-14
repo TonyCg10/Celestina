@@ -632,6 +632,17 @@ documents tier, never on `--abort`.
   unique prefix of at least seven characters of a commit with a result)
   appends it to `acknowledged`.
 
+## Text changes
+
+A branch that changes only text lands with `scripts/land-text.py <branch>
+--summary "..."`, not with this tool: no unit, row, evidence, inventory,
+version, build, verification or deploy. What counts as text and what the
+tool does are in [the verification standard](../standards/verification.md),
+"Text changes". `land-text.py` refuses while the landing worktree `.landing`
+exists; it leaves no mark of its own, so a `land-unit.py` started while it
+runs is not told. `land-unit.py` rebases over what it pushed like over any
+other commit of `main`.
+
 ## Hot files
 
 Git's own merge stands for every file it merges cleanly. When the rebase stops

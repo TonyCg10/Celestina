@@ -122,5 +122,6 @@ tracks.
 | HEM-RUST-S | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/HEM-RUST-S.numstat.tsv) | 230 files, +23926/-23382 | Make the Rust build the installed Hematita | [evidence](../../evidence/2026-12-13-hem-rust-s.md) | None |
 | HEM-RUST-Q | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/HEM-RUST-Q.numstat.tsv) | 80 files, +261/-10080 | Remove the Qt build of Hematita | [evidence](../../evidence/2026-12-13-hem-rust-q.md) | None |
 | DLV-1-A | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/DLV-1-A.numstat.tsv) | 5 files, +91/-13 | Define a ledger unit as a delivery that verifies and lands once: chunks are commits checked with `cargo check -p` and filtered tests, a new application is three deliveries by default, and a plan states its number of landings | [evidence](../../evidence/2026-12-13-dlv-1-a-deliveries.md) | None |
+| TXT-1-A | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/TXT-1-A.numstat.tsv) | 10 files, +519/-1 | Add `scripts/land-text.py`: a branch that changes only text lands as one commit without a ledger unit, the rule files included | [evidence](../../evidence/2026-12-14-txt-1-a-text-changes.md) | None |
 
 This plan records intent; it grants no authority.

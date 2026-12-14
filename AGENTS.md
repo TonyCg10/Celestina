@@ -297,6 +297,8 @@ author requests a commit:
    canonical checkout, which runs the version, staged-inventory and
    commit-scope guards itself.
 
+Text alone can land with `scripts/land-text.py`, without a unit.
+
 `.githooks/pre-commit` and `.githooks/commit-msg` verify the staged batch,
 format, base scope, change kind, version transition, and the single
 ledger-declared prefix; `.githooks/pre-merge-commit` runs the language and

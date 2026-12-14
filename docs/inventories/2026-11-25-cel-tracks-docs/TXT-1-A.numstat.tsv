@@ -1,0 +1,27 @@
+# TXT-1-A exact change inventory
+
+Base revision	860a93bcbcb6fdd783aba52dbe169cddb9857dcb
+Pathspec	.github/workflows/contracts.yml
+Pathspec	AGENTS.md
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-14-txt-1-a-text-changes.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TXT-1-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/land-text.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/test-land-text.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	11c9fada1ccf24eb8474f6e4e372ab39284936b85eed464660cc6f2aa1848c40	.github/workflows/contracts.yml
+2	0	dbfc49910c00ec55a8f3df687d68a269a18658af68febd6c0b43ff6d1e5b4570	AGENTS.md
+11	0	f4976dbb51981e271abe27abec87a39aa1ea26af123883c8b31b8608e27ad99f	docs/contracts/landing.md
+56	0	48c06906887d6516422ff105db7258aa975551bc13ab22ca23f009be31ed9a0b	docs/evidence/2026-12-14-txt-1-a-text-changes.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TXT-1-A.numstat.tsv
+1	0	f0a54cd901b7ad4557b803ba977bd9dd6f4fa590058c826d5cbea419bcab1ea3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+40	1	8baab6e146f9976fd6712df0600625b6f13459db76e4f1bc90db704247529fcf	docs/standards/verification.md
+260	0	bee5f2ff223a781c127e059926dfe42b73fba389fa7d296759bf9c0fffe5d9f8	scripts/land-text.py
+27	0	44ecbc71ff9f537e86a1413656300facc5adfa73b76ccda348b6e97dd8b2154e	scripts/landing-tiers.toml
+94	0	6625e9558f05fd3d644239826579da256d5103460d886e0b05e5e1455854c5bb	scripts/test-land-text.py

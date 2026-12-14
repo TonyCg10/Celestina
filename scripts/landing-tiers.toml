@@ -65,6 +65,33 @@ documents = [
     "**/docs/**/*.png",
 ]
 
+# Text changes (scripts/land-text.py; docs/standards/verification.md, "Text
+# changes"): a branch whose every path is on `text` and none on `text_never`
+# lands as one commit without a ledger unit. `text` is Markdown anywhere and
+# the documents and pictures of a `docs/` directory. `text_never` wins: what a
+# build, a guard, a test or the landing reads is never text, wherever it lives.
+text = [
+    "**/*.md",
+    "**/docs/**/*.txt",
+    "**/docs/**/*.html",
+    "**/docs/**/*.css",
+    "**/docs/**/*.png",
+    "**/docs/**/*.jpg",
+    "**/docs/**/*.jpeg",
+    "**/docs/**/*.webp",
+    "**/docs/**/*.svg",
+]
+text_never = [
+    "docs/projects.toml",
+    "**/docs/plans/active/",
+    "**/docs/inventories/",
+    "scripts/",
+    "**/fixtures/",
+    "**/tests/",
+    ".githooks/",
+    ".github/",
+]
+
 # What the line count leaves out, as the light-unit rule does.
 uncounted = ["**/*.md", "**/Cargo.lock", "scripts/*-baseline.tsv"]
 

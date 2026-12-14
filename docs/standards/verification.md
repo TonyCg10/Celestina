@@ -135,10 +135,49 @@ deliveries as possible.
   work in progress needs it on `main`, or the risk of joining it is high. A
   plan that adds up to more than four landings waits for the author before it
   is executed.
-- A plan's documents land with the first delivery that has code, not alone.
+- A plan's design and plan documents land as a text change (below) or with
+  the first delivery that has code; they are never a delivery of their own.
+  The ledger row of a delivery lands with that delivery.
 
 The landing prints how many times the checks ran in the unit's worktree; the
 evidence explains a number above 3.
+
+## Text changes
+
+A change that is only text is not a unit. It has no ledger row, evidence
+file, inventory or version, and no landing by `scripts/land-unit.py`: its
+record is its commit.
+
+```sh
+python3 scripts/land-text.py <branch> --summary "Imperative sentence"
+python3 scripts/land-text.py <branch> --summary "Imperative sentence" --check
+```
+
+Text is every `.md` file, and the documents and pictures under a `docs/`
+directory (`.txt`, `.html`, `.css`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`).
+The rule files are text (an `AGENTS.md`, `CONTRIBUTING.md`, `docs/standards/`,
+`docs/contracts/`, `docs/governance/`): for a text change the sensitive-path
+list above does not apply. Never text, wherever it lives, because a build, a
+guard, a test or the landing reads it: `docs/projects.toml`, an active plan
+and its ledger (`docs/plans/active/`), inventories, everything under the
+root `scripts/`, `.githooks/` and `.github/`, and every `fixtures/` or
+`tests/` directory. A link, a submodule and an executable file are not text
+either. `scripts/landing-tiers.toml` holds both lists (`text`, `text_never`).
+A branch with one path that is not text, or that changes an input of a
+registered project, is refused whole and lands as a unit.
+
+The tool runs from the canonical checkout. It squashes the branch onto
+`origin/main` in a temporary worktree, runs the documentation and language
+contracts there, makes one commit `suite-maintenance: <summary>` under the
+commit hooks, pushes it, fast-forwards `main` and removes the branch with its
+clean session worktree. It reads the branch once: a commit made on it later
+is not landed, and the branch then stays. It refuses while a landing is open.
+`--check` stops before the commit. Exit 3 means the commit is on
+`origin/main` and a local step after the push failed; the message says what
+to do by hand.
+
+A session edits text in a session worktree as it edits code; the author
+requests the landing of text as of anything else.
 
 ## Light units
 
