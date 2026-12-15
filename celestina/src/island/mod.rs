@@ -205,6 +205,8 @@ pub enum IslandAction {
     /// the Capture piece stopping a recording (CEL-I-032). A row of the
     /// capture menu comes out of [`Island::take_capture`] instead.
     Capture(crate::screenshot::CaptureAction),
+    /// A command of the recording capsule, for the Selenita that publishes.
+    Recording(crate::recording::Command),
     /// A row of the Storage sheet was chosen (CEL-I-044): eject a drive, or
     /// open one drive or every drive in Siderita. The loop acts on it.
     Storage(crate::storage::view::StorageAction),
@@ -257,6 +259,8 @@ pub struct Shared<'a> {
     pub updates: &'a celestina_shell::updates::Snapshot,
     /// Whether the updates worker is running a check (CEL-I-053).
     pub updates_checking: bool,
+    /// What Selenita last published of its recording.
+    pub recording: crate::recording::Published,
 }
 
 /// Whether the bar's clipboard piece draws something else for `new` than
@@ -480,6 +484,11 @@ pub struct Island {
     delete_held: bool,
     /// The phone the bar's pieces read (CEL-2-J).
     phone: PhoneState,
+    /// The recording capsule of this Island's bar: what Selenita published
+    /// and the discard's arming.
+    recording: crate::recording::Capsule,
+    /// What the capsule shows, as of the last frame or press.
+    recording_face: Option<crate::recording::view::CapsuleFace>,
     /// Whether the phone duty is on, as the last frame saw it.
     phone_duty: bool,
     /// The pending updates the bar's Session piece and the session menu read
@@ -663,6 +672,8 @@ impl Island {
             pending_focus: None,
             delete_held: false,
             phone: PhoneState::Absent,
+            recording: crate::recording::Capsule::default(),
+            recording_face: None,
             phone_duty: false,
             updates: celestina_shell::updates::Snapshot::default(),
             updates_checking: false,
@@ -809,8 +820,45 @@ impl Island {
             media: &self.media,
             updates: &self.updates,
             storage: &self.storage,
+            recording: self.recording_face,
             controls: None,
         }
+    }
+
+    /// Moves the recording capsule on to `now`: an expired arming goes, the
+    /// spinner turns. Returns when it next wants a frame.
+    fn tick_recording(&mut self, now: Instant) -> Option<Duration> {
+        self.recording.tick(now);
+        let face = self.recording.shows().then(|| {
+            let published = self.recording.published();
+            let spin = self
+                .recording
+                .stopping_since()
+                .filter(|_| !self.reduced)
+                .map_or(0.0, |since| {
+                    crate::launcher::lookup::turned(now.saturating_duration_since(since))
+                });
+            crate::recording::view::CapsuleFace {
+                phase: published.phase,
+                elapsed: published.elapsed,
+                armed: self.recording.armed(now),
+                spin,
+            }
+        });
+        if face != self.recording_face {
+            self.recording_face = face;
+            self.invalidate_bar();
+        }
+        let spinning = self.recording.stopping_since().is_some() && !self.reduced;
+        let spinner = spinning.then_some(celestina_ui::AMBIENT_FRAME);
+        [
+            self.recording.wait(now),
+            spinner,
+            self.bar.as_ref().and_then(|bar| bar.label_wait(now)),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Runs `f` on the bar with the context its pieces read; `None` while
@@ -1122,6 +1170,7 @@ impl Island {
             phone_duty,
             updates,
             updates_checking,
+            recording,
         } = *shared;
         let now = cx.now;
         self.set_reduced_motion(reduced);
@@ -1184,6 +1233,9 @@ impl Island {
             self.phone = phone.clone();
             seen = true;
         }
+        if self.recording.set(recording, now) {
+            seen = true;
+        }
         if *updates != self.updates {
             self.updates.clone_from(updates);
             self.sheets.set_updates(updates, now);
@@ -1225,6 +1277,9 @@ impl Island {
         }
         self.hold_sysmon(sysmon, now, &mut cx.ctl);
         self.tick_clock(now, &mut cx.ctl);
+        if let Some(wait) = self.tick_recording(now) {
+            cx.ctl.redraw_after(wait);
+        }
         let dpr = self.dpr;
         self.sheets_before_layout(now, &mut |s: &str, st: &TextStyle, w: Option<f32>| {
             painter.text().measure(s, st, w, dpr)
@@ -1984,6 +2039,11 @@ impl Island {
     /// below [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
     pub(super) fn blur_bands(&self, now: Instant) -> Vec<Rect> {
         let mut bands = silhouette::union(&self.shapes(now));
+        // The recording capsule's label is glass too, but takes no pointer:
+        // it is in the blur region and never in the input region.
+        if let Some(label) = self.bar.as_ref().and_then(|bar| bar.label_shape(now)) {
+            bands.extend(silhouette::union(&[label]));
+        }
         for p in &self.glass_paths(now) {
             if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {
                 continue;
@@ -2506,6 +2566,14 @@ impl Island {
                     // The stop replaces a choice that still waits.
                     self.drop_capture();
                     out.push(IslandAction::Capture(action));
+                }
+                PieceAction::Recording(button) => {
+                    out.extend(
+                        self.recording
+                            .press(button, now)
+                            .map(IslandAction::Recording),
+                    );
+                    self.tick_recording(now);
                 }
             }
             if open && !scroll && self.state.is_open() {

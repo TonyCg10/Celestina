@@ -10,6 +10,7 @@
 pub mod args;
 pub mod drag;
 pub mod glyph;
+pub mod label_clock;
 pub mod mode;
 pub mod motion;
 pub mod nav;

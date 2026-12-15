@@ -2162,6 +2162,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "selenita-engine"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "rustix",
+ "selenita-core",
+ "siderita-ops",
+ "zbus",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"

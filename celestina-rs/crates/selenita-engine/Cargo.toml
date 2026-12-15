@@ -1,0 +1,34 @@
+[package]
+name = "selenita-engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Selenita's runtime without a window: the capture worker, the recording
+# worker and their recorders, the ScreenCast portal client, the output
+# chooser, the preview's hand-off to Fluorita and the command line grammar.
+# The Qt build and the Rust build both run on it.
+[dependencies]
+# The domain, tested without IO of its own: targets, file names, the history,
+# the niri client, the argv of the tools, the runner and the recording state
+# machine. This crate runs the threads and the portal around them.
+selenita-core = { path = "../selenita-core" }
+# The suite's shared owners: the activation names and the Fluorita hand-off
+# client, atomic files, the XDG folders, the file URI and the cancellation
+# token. Feature `activation` brings zbus for the hand-off.
+celestina-core = { workspace = true, features = ["activation"] }
+# The ScreenCast portal and Fluorita's edit interface are session bus calls;
+# no other transport reaches them. Blocking API on zbus's own async-io
+# executor, the features `celestina-core`'s `activation` already uses.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The PipeWire remote the portal hands over arrives without close-on-exec;
+# `fcntl_setfd` is the safe call that sets it, without `unsafe`. The crate is
+# already in the closure through zbus.
+rustix = { version = "1", default-features = false, features = ["std"] }
+# A capture moved to the trash goes through the suite's one implementation,
+# so Siderita can restore it.
+siderita-ops = { path = "../siderita-ops" }
+
+[lints]
+workspace = true

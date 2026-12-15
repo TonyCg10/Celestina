@@ -13,6 +13,7 @@ members = [
     "crates/siderita-qt",
     "crates/calcita-core",
     "crates/selenita-core",
+    "crates/selenita-engine",
     "crates/cuprita-core",
     "crates/dotfiles-core",
     "crates/fluorita-core",

@@ -40,6 +40,11 @@ use selenita_core::{Entry, EntryKind, History, Target, TargetKind};
 use crate::backend::Backend;
 use crate::preview::{self, Preview};
 
+/// The app ids of Selenita's two builds: the Qt one under the suite's name
+/// and the Rust one validated beside it until delivery 3. A window capture
+/// passes over both, whichever has the focus while its button is pressed.
+pub const OWN_APP_IDS: [&str; 2] = [SELENITA.0, "org.celestina.SelenitaRust"];
+
 /// How many numbered names a capture tries before giving up.
 const NAME_ATTEMPTS: u32 = 1000;
 
@@ -239,7 +244,7 @@ pub fn capture(
     let meant = if window_kind {
         let windows = backend.windows()?;
         Some(
-            niri::pick_window(&windows, SELENITA.0)
+            niri::pick_window(&windows, &OWN_APP_IDS)
                 .cloned()
                 .ok_or(CaptureError::Niri(NiriError::NoFocusedWindow))?,
         )
@@ -349,7 +354,7 @@ fn take(
 /// Publishes `hidden` as `name` in `folder`, or as the first free numbered
 /// name, never replacing a file. The recording worker publishes its file the
 /// same way.
-pub(crate) fn publish(hidden: &Path, folder: &Path, name: &str) -> Result<PathBuf, CaptureError> {
+pub fn publish(hidden: &Path, folder: &Path, name: &str) -> Result<PathBuf, CaptureError> {
     for n in 1..=NAME_ATTEMPTS {
         let destination = folder.join(names::numbered(name, n));
         match atomic_file::publish_without_replacing(hidden, &destination) {

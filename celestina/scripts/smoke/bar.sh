@@ -7,7 +7,7 @@ set -eu
 # no frame at rest.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only bar`.
-# smoke-paths: celestina/src/bar/ celestina/src/connectivity/state.rs
+# smoke-paths: celestina/src/bar/ celestina/src/connectivity/state.rs celestina/src/recording/
 SMOKE_PHASE=bar
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

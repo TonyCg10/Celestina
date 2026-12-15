@@ -22,7 +22,8 @@ use crate::{
         state::{CAPSULE_H, PILL_H},
         view::{centred, CAPSULE_PADDING},
     },
-    pieces::{self, BarCx},
+    pieces::{self, BarCx, Piece},
+    recording::view::{RecordingPiece, PIECE_ID},
 };
 
 /// The id in the centre zone that stands for the Island.
@@ -34,8 +35,12 @@ const MEDIA_PIECE: &str = "media";
 /// The media capsule's zone, as [`zone_key`] numbers them.
 pub const MEDIA_ZONE: usize = 4;
 
+/// The recording capsule's zone (Selenita in Rust): drawn while Selenita
+/// records, left of the Island, never named by the layout.
+pub const RECORDING_ZONE: usize = 5;
+
 /// How many zones there are, so how many capsules at most.
-pub const ZONE_COUNT: usize = MEDIA_ZONE + 1;
+pub const ZONE_COUNT: usize = RECORDING_ZONE + 1;
 
 /// The media capsule's width, logical px.
 pub const NOW_BAR_W: f32 = 282.0;
@@ -50,6 +55,8 @@ pub struct ZoneViews {
     pub end: Option<View>,
     /// The Now Bar: the media piece's capsule.
     pub media: Option<View>,
+    /// The recording capsule, while Selenita records.
+    pub recording: Option<View>,
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
@@ -142,6 +149,12 @@ impl Zones {
         let (centre_left, centre_right) = split_centre(&layout.centre);
         let mut cells: [Vec<Key>; ZONE_COUNT] = Default::default();
         let mut media = None;
+        // The recording capsule first: no layout id can take its keys.
+        let recording = RecordingPiece.bar(cx).map(|piece| {
+            own(&mut owners, &piece, PIECE_ID, &mut clashed);
+            hit_nodes(&mut cells[RECORDING_ZONE], &piece);
+            recording_capsule(cx.theme, piece)
+        });
         let mut zone = |name: &str, ids: &[String]| -> Option<View> {
             let mut children = Vec::new();
             for id in ids.iter().take(MAX_ZONE_IDS) {
@@ -181,6 +194,7 @@ impl Zones {
             centre_right,
             end,
             media,
+            recording,
             owners,
             cells,
         }
@@ -224,8 +238,18 @@ fn media_capsule(theme: &Theme, piece: View) -> View {
         .child(piece.size(NOW_BAR_W, CAPSULE_H))
 }
 
+/// The recording capsule around its piece's row, padded as a zone capsule.
+fn recording_capsule(theme: &Theme, piece: View) -> View {
+    centred(view::row(zone_key(RECORDING_ZONE as u64)))
+        .height(CAPSULE_H)
+        .padding_xy(CAPSULE_PADDING, 0.0)
+        .haze(theme.radius_lg)
+        .child(piece.height(PILL_H))
+}
+
 /// The key of zone capsule `index` (0 start, 1 centre left, 2 centre right,
-/// 3 end, [`MEDIA_ZONE`] media): what the Island finds the capsules by.
+/// 3 end, [`MEDIA_ZONE`] media, [`RECORDING_ZONE`] recording): what the
+/// Island finds the capsules by.
 #[must_use]
 pub fn zone_key(index: u64) -> Key {
     Key::indexed("bar-zone", index)
@@ -297,6 +321,7 @@ mod tests {
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
         };
         f(&cx)
     }

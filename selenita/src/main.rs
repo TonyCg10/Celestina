@@ -1,16 +1,9 @@
 mod activation;
 mod appearance;
-mod backend;
-mod capture;
 mod controller;
-mod flags;
-mod picker;
-mod portal;
-mod preview;
-mod record;
-mod recorder;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use selenita_engine::{flags, picker, record};
 
 /// The freedesktop application ID. The installed `.desktop` basename, the
 /// icon name and the Wayland `app_id` the compositor matches must all be this

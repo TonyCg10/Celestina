@@ -24,11 +24,11 @@ use selenita_core::poster::clock_text;
 use selenita_core::target::delay_from_seconds;
 use selenita_core::tools::slurp_colour;
 use selenita_core::{Entry, TargetKind};
+use selenita_engine::capture::{Action, CaptureError, Report, Request, ScreenOutput, Worker};
+use selenita_engine::preview::Preview;
+use selenita_engine::record;
 
 use crate::appearance::{self, Values};
-use crate::capture::{Action, CaptureError, Report, Request, ScreenOutput, Worker};
-use crate::preview::Preview;
-use crate::record;
 
 /// slurp's colours when QML hands over something that is not a colour: the
 /// theme's accent and a quarter-black veil.
@@ -532,6 +532,8 @@ impl qobject::SelenitaController {
             }
             // Nothing to show: a key-binding launch ends here, as one whose
             // preview has gone.
+            // The Qt window keeps its own clock; the second count is for the bus.
+            record::Report::Elapsed(_) => {}
             record::Report::Discarded => self.as_mut().finish_launch_if_over(),
             record::Report::Failed(text) => {
                 self.as_mut().say_error(&text);
@@ -942,8 +944,8 @@ fn fake_requested(value: Option<&std::ffi::OsStr>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{failure_reveals, fake_requested, launch_over, screen_output, still_listed};
-    use crate::capture::{Report, ScreenOutput};
     use selenita_core::{Entry, EntryKind};
+    use selenita_engine::capture::{Report, ScreenOutput};
     use std::ffi::OsStr;
     use std::path::PathBuf;
     use std::time::SystemTime;

@@ -29,6 +29,8 @@ pub struct ZoneWidths {
     pub centre_right: f32,
     pub end: f32,
     pub media: f32,
+    /// The recording capsule's width; `0.0` while nothing records.
+    pub recording: f32,
 }
 
 /// Where each capsule sits. `None` is a zone that draws no capsule.
@@ -40,6 +42,8 @@ pub struct Placement {
     pub centre_right: Option<Rect>,
     pub end: Option<Rect>,
     pub media: Option<Rect>,
+    /// The recording capsule, left of the Island.
+    pub recording: Option<Rect>,
 }
 
 impl Placement {
@@ -54,6 +58,7 @@ impl Placement {
             self.centre_right,
             self.end,
             self.media,
+            self.recording,
         ];
         zones.get(zone).copied().flatten()
     }
@@ -65,6 +70,7 @@ impl Placement {
             self.start,
             self.media,
             self.centre_left,
+            self.recording,
             Some(self.island),
             self.centre_right,
             self.end,
@@ -164,12 +170,19 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
     };
     let island_right = island.x + island.w;
 
-    // The left side, inner to outer.
-    let centre_left = {
-        let w = sane(widths.centre_left).min(island.x - gap - margin);
-        capsule(island.x - gap - w.max(0.0), w.max(0.0))
+    // The left side, inner to outer. The recording capsule is the nearest
+    // the Island and keeps its width; with no room for it whole it has no
+    // rect.
+    let recording = {
+        let w = sane(widths.recording);
+        capsule(island.x - gap - w, w).filter(|r| r.x >= margin)
     };
-    let left_edge = centre_left.map_or(island.x, |r| r.x);
+    let inner_left = recording.map_or(island.x, |r| r.x);
+    let centre_left = {
+        let w = sane(widths.centre_left).min(inner_left - gap - margin);
+        capsule(inner_left - gap - w.max(0.0), w.max(0.0))
+    };
+    let left_edge = centre_left.map_or(inner_left, |r| r.x);
     let start = {
         let w = sane(widths.start).min(left_edge - gap - margin).max(0.0);
         capsule(margin, w)
@@ -202,6 +215,7 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         centre_right,
         end,
         media,
+        recording,
     }
 }
 
@@ -222,6 +236,7 @@ mod tests {
             centre_right: cr,
             end,
             media: 0.0,
+            recording: 0.0,
         }
     }
 
@@ -349,6 +364,7 @@ mod tests {
                     centre_right: 1e9,
                     end: 1e9,
                     media: 1e9,
+                    recording: 1e9,
                 },
             );
             assert!(p.island.w <= w.max(0.0));

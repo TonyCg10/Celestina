@@ -1180,7 +1180,15 @@ impl<A: App> Host<A> {
             content.view.as_ref(),
         );
         self.app.tick(&mut cx);
-        cx.wants_redraw()
+        let again = cx.wants_redraw();
+        let closed = cx.take_closed();
+        if !closed.is_empty() {
+            self.asks
+                .surfaces
+                .extend(closed.into_iter().map(SurfaceAsk::CloseLayer));
+            self.wake(false);
+        }
+        again
     }
 
     /// One input event of the layer on `surface`: the pointer reaches its

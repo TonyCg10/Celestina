@@ -197,6 +197,9 @@ pub enum Message {
     Storage(Box<crate::storage::StorageNews>),
     /// News from the media worker: the players, a cover, the bus lost.
     Media(crate::media::MediaEvent),
+    /// What Selenita publishes of its recording changed (the recording
+    /// capsule's watcher).
+    Recording(crate::recording::Published),
     /// News for the session lock's policy: from the idle chain, or from the
     /// lock's workers stamped with their run.
     Lock(crate::lock::LockMessage),

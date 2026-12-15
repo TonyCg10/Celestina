@@ -58,14 +58,15 @@ pub struct Workspace {
     pub output: Option<String>,
 }
 
-/// The window a window capture means: the most recently focused window that
-/// is not `own_app_id` (Selenita itself, which has the focus while its button
-/// is pressed). With Selenita not among them it is the focused window.
+/// The window a window capture means: the most recently focused window whose
+/// app id is none of `own_app_ids` (Selenita's builds, one of which has the
+/// focus while its button is pressed). With Selenita not among them it is
+/// the focused window.
 #[must_use]
-pub fn pick_window<'a>(windows: &'a [Window], own_app_id: &str) -> Option<&'a Window> {
+pub fn pick_window<'a>(windows: &'a [Window], own_app_ids: &[&str]) -> Option<&'a Window> {
     windows
         .iter()
-        .filter(|window| window.app_id != own_app_id)
+        .filter(|window| !own_app_ids.contains(&window.app_id.as_str()))
         .filter(|window| window.focused_at.is_some())
         .max_by_key(|window| window.focused_at)
 }

@@ -23,6 +23,7 @@ the terminal: one window with the capture, the recording and the history.
 | SEL-3-A | The fixes after the author's first live use of the preview: a sharp preview, the screen key binding on the focused monitor, recordings into `Grabaciones`, the `Adopt` rule's folders named by `selenita_core::names` |
 | SEL-4-A | The recording bar («Grabando»: dot, time, «Detener», «Descartar»), the discard, `--record-focused` and `--pick-output` as the portal's chooser |
 | SEL-4-B | Pausing a recording by segments from the bar («Pausar»/«Reanudar»), the segments joined by `ffmpeg` into one file at the stop |
+| SEL-RUST-2 (`suite`) | The Rust build `selenita-rust` beside the Qt one, on `selenita-engine`, with the recording state on `Selenita1` and the shell's capsule; the switch is SEL-RUST-3, on the author's word |
 
 ## Exclusions
 

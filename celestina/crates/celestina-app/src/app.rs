@@ -146,6 +146,8 @@ pub struct TickCx<'a> {
     /// The view the tree last laid out; `None` before the first layout.
     laid_out: Option<&'a View>,
     redraw: bool,
+    /// The layers the tick closed, for the host to close after it.
+    closed: Vec<LayerId>,
 }
 
 impl<'a> TickCx<'a> {
@@ -162,12 +164,18 @@ impl<'a> TickCx<'a> {
             tree,
             laid_out,
             redraw: false,
+            closed: Vec::new(),
         }
     }
 
     /// Whether the tick asked for another frame.
     pub(crate) fn wants_redraw(&self) -> bool {
         self.redraw
+    }
+
+    /// The layers the tick closed, in order.
+    pub(crate) fn take_closed(&mut self) -> Vec<LayerId> {
+        std::mem::take(&mut self.closed)
     }
 }
 
@@ -213,6 +221,13 @@ impl TickCx<'_> {
     /// Asks for another frame after this one.
     pub fn redraw(&mut self) {
         self.redraw = true;
+    }
+
+    /// Closes the layer `id` once the tick returns, as
+    /// [`AppCx::close_layer`] does: a clock that runs out (a preview's
+    /// hold) ends its layer here. A layer already gone is not an error.
+    pub fn close_layer(&mut self, id: LayerId) {
+        self.closed.push(id);
     }
 }
 
@@ -566,6 +581,14 @@ impl AppCx<'_> {
         field.set_text(text);
         self.fx.redraw();
         true
+    }
+
+    /// The key of the node holding the keyboard focus, in the open dialog
+    /// when there is one; `None` when nothing has it. A shortcut's handler
+    /// reads it to leave a key such as Enter to the focused control.
+    pub fn focused(&self) -> Option<Key> {
+        let tree = &*self.tree;
+        tree.highlight().focused.map(|id| tree.key_of(id))
     }
 
     /// Moves the keyboard focus to the focusable node keyed `key`, now when

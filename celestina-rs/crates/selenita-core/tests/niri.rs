@@ -194,15 +194,15 @@ fn the_window_meant_is_the_latest_focused_that_is_not_selenita() {
     let windows = niri::parse_windows(WINDOWS).expect("the fixture");
     assert_eq!(windows.len(), 2);
     // With the focused window standing in for Selenita, the one before it.
-    let meant = niri::pick_window(&windows, "com.anthropic.Claude").expect("another");
+    let meant = niri::pick_window(&windows, &["com.anthropic.Claude"]).expect("another");
     assert_eq!(meant.id, 45);
     // With Selenita absent, the focused window.
     assert_eq!(
-        niri::pick_window(&windows, "org.celestina.Selenita").map(|w| w.id),
+        niri::pick_window(&windows, &["org.celestina.Selenita"]).map(|w| w.id),
         Some(2)
     );
     assert_eq!(
-        niri::pick_window(&windows[..1], "com.anthropic.Claude"),
+        niri::pick_window(&windows[..1], &["com.anthropic.Claude"]),
         None
     );
 }

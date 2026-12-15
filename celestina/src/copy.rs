@@ -1764,6 +1764,19 @@ pub const CAPTURE_SCREEN: &str = "Capturar la pantalla";
 pub const CAPTURE_RECORD: &str = "Grabar";
 /// The record row while a recording is under way.
 pub const CAPTURE_STOP: &str = "Detener la grabación";
+
+/// The recording capsule left of the Island, by its accessible name.
+pub const PIECE_RECORDING: &str = "Grabación";
+/// The label of the capsule's time: a click brings Selenita's window.
+pub const RECORDING_RAISE: &str = "Abrir Selenita";
+pub const RECORDING_PAUSE: &str = "Pausar";
+pub const RECORDING_RESUME: &str = "Reanudar";
+pub const RECORDING_STOP: &str = "Detener y guardar";
+pub const RECORDING_DISCARD: &str = "Descartar";
+/// The bin's label once a first press armed it.
+pub const RECORDING_DISCARD_ARMED: &str = "Pulsa otra vez para borrar la grabación";
+/// The spinner's label while the file is being finished.
+pub const RECORDING_STOPPING: &str = "Terminando el archivo";
 pub const CAPTURE_RECORD_SCREEN: &str = "Grabar esta pantalla";
 pub const CAPTURE_COLOR: &str = "Copiar un color";
 pub const CAPTURE_TEXT: &str = "Copiar un texto";

@@ -99,6 +99,13 @@ use crate::{
 pub struct PieceId(&'static str);
 
 impl PieceId {
+    /// The recording capsule's piece, which no layout names
+    /// ([`crate::recording::view::RecordingPiece`]).
+    #[must_use]
+    pub(crate) const fn recording() -> PieceId {
+        PieceId(crate::recording::view::PIECE_ID)
+    }
+
     /// The name as the layout spells it.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -211,6 +218,9 @@ pub struct BarCx<'a> {
     /// The removable devices (CEL-I-044); empty while the `storage` duty is
     /// off or nothing is plugged in.
     pub storage: &'a StorageState,
+    /// What the recording capsule shows, while Selenita records; `None`
+    /// draws no capsule.
+    pub recording: Option<crate::recording::view::CapsuleFace>,
     /// The controls of the surface the bar is built on (ADR 0016), for the
     /// pieces whose glyph moves; `None` in a context that draws nothing (a
     /// test), where a glyph is built at rest ([`conn_glyph::glyph`]).
@@ -405,6 +415,9 @@ pub enum PieceAction {
     /// Something the Storage piece's sheet asks of the loop (CEL-I-044): the
     /// Island forwards it as [`crate::island::IslandAction::Storage`].
     Storage(crate::storage::view::StorageAction),
+    /// A press on a button of the recording capsule: the Island asks its
+    /// capsule what it means (a first press on discard only arms it).
+    Recording(crate::recording::Button),
 }
 
 /// What a piece shows of itself when its sheet opens: the icon and the text
@@ -481,6 +494,16 @@ pub static PIECES: &[&dyn Piece] = &[
 #[must_use]
 pub fn piece(id: &str) -> Option<&'static dyn Piece> {
     PIECES.iter().copied().find(|p| p.id().as_str() == id)
+}
+
+/// The piece that drew a node of the bar under `id`: one of the table, or
+/// the recording capsule's, which the bar draws on its own.
+#[must_use]
+pub fn bar_piece(id: &str) -> Option<&'static dyn Piece> {
+    if id == crate::recording::view::PIECE_ID {
+        return Some(&crate::recording::view::RecordingPiece);
+    }
+    piece(id)
 }
 
 /// The pieces' pages, in tab order.
@@ -699,6 +722,7 @@ mod tests {
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
         };
         piece(id)
             .expect("in the table")
@@ -1030,6 +1054,7 @@ pub(crate) mod tests_support {
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
             storage: &NO_STORAGE,
             controls: None,
         })

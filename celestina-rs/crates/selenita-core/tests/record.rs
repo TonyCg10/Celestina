@@ -287,3 +287,33 @@ fn a_recording_lands_in_the_recordings_folder_of_the_videos_folder() {
         Some(PathBuf::from("/home/ana/Videos"))
     );
 }
+
+/// The bus publishes the state by these words: one per state, each its own,
+/// `failed` among them. The `match` has no wildcard, so a new state is a
+/// compile error here until it has its word.
+#[test]
+fn every_state_has_a_bus_name() {
+    let all = [
+        State::Idle,
+        State::Preparing,
+        State::Recording,
+        State::Paused,
+        State::Stopping,
+        State::Failed,
+    ];
+    let mut seen = Vec::new();
+    for state in all {
+        let expected = match state {
+            State::Idle => "idle",
+            State::Preparing => "preparing",
+            State::Recording => "recording",
+            State::Paused => "paused",
+            State::Stopping => "stopping",
+            State::Failed => "failed",
+        };
+        assert_eq!(state.as_str(), expected);
+        assert!(!seen.contains(&expected), "{expected} names two states");
+        seen.push(expected);
+    }
+    assert_eq!(seen.len(), 6);
+}

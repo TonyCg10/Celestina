@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guards that two lockfiles that share one Cargo target pick the same versions.
 
-Cuprita and Hematita build on the shell's target (`BLD-1-C`). A dependency at two versions
+Cuprita, Hematita and the Rust build of Selenita (`selenita/rust/`) build on the shell's target (`BLD-1-C`). A dependency at two versions
 still builds right on a shared target, only twice, so the cost is silent. This
 guard lists every registry or git package that both lockfiles hold where the
 other lockfile has a version the base lacks: that version is compiled on its
@@ -26,6 +26,7 @@ from pathlib import Path
 PAIRS = (
     ("celestina/Cargo.lock", "cuprita/Cargo.lock"),
     ("celestina/Cargo.lock", "hematita/Cargo.lock"),
+    ("celestina/Cargo.lock", "selenita/rust/Cargo.lock"),
 )
 
 

@@ -163,6 +163,7 @@ mod tests {
             levels: crate::pieces::Levels::default(),
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
         })
     }
 

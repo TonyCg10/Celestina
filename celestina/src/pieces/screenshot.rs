@@ -1,7 +1,9 @@
 //! The Capture piece (CEL-I-032): a camera before the Session piece. A click
 //! grows its capsule into the capture menu's sheet; it has no page of its
-//! own. While Selenita records, the camera is a stop in the danger tone, a
-//! click stops the recording and the context click opens the menu.
+//! own. While Selenita records, a click stops the recording and the context
+//! click opens the menu. The camera turns into a stop in the danger tone only
+//! when no recording capsule says so: the Qt build publishes no state, so its
+//! recording shows here, as before the capsule.
 
 use celestina_paint::Role;
 use celestina_ui::{view, Key, View};
@@ -20,17 +22,20 @@ const GLYPH: f32 = 16.0;
 const ICON: &str = "camera";
 
 /// What the piece shows, and what its menu's subtitle repeats: the glyph and
-/// no text (the subtitle then names the menu).
+/// no text (the subtitle then names the menu); `stop` while a recording runs
+/// that no capsule shows.
 #[must_use]
-pub fn face(recording: bool) -> Face {
+pub fn face(stop: bool) -> Face {
     Face {
-        icon: if recording {
-            screenshot::STOP_ICON
-        } else {
-            ICON
-        },
+        icon: if stop { screenshot::STOP_ICON } else { ICON },
         text: None,
     }
+}
+
+/// Whether the camera stands for a recording: Selenita records (niri's window
+/// title says so) and the bar has no capsule for it.
+fn stops(cx: &BarCx<'_>) -> bool {
+    screenshot::recording(cx.model) && cx.recording.is_none()
 }
 
 /// The Capture piece.
@@ -52,16 +57,12 @@ impl Piece for Screenshot {
 
     /// As wide as the other lone glyphs, its smaller glyph in the middle.
     fn bar(&self, cx: &BarCx<'_>) -> Option<View> {
-        let recording = screenshot::recording(cx.model);
-        let tint = if recording {
-            Role::Danger
-        } else {
-            Role::TextHi
-        };
+        let stop = stops(cx);
+        let tint = if stop { Role::Danger } else { Role::TextHi };
         let mut node = conn_glyph::tap(
             cx.theme,
             node_key(),
-            [view::icon(Key::named("screenshot-icon"), face(recording).icon, GLYPH).tint(tint)],
+            [view::icon(Key::named("screenshot-icon"), face(stop).icon, GLYPH).tint(tint)],
         )
         .width(conn_glyph::LONE_W);
         node.style.justify_content = taffy::JustifyContent::CENTER;
@@ -73,7 +74,7 @@ impl Piece for Screenshot {
     }
 
     fn face(&self, cx: &BarCx<'_>) -> Option<Face> {
-        Some(face(screenshot::recording(cx.model)))
+        Some(face(stops(cx)))
     }
 
     fn activate(&self, input: &PieceInput<'_>) -> PieceAction {
@@ -156,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn while_recording_the_piece_is_a_danger_stop_and_a_click_stops() {
+    fn while_the_qt_build_records_the_piece_is_a_danger_stop_and_a_click_stops() {
         crate::pieces::tests_support::with_state(
             &crate::connectivity::state::ConnectivityState::default(),
             |cx| {
@@ -191,6 +192,31 @@ mod tests {
                     PieceAction::Sheet(SheetKind::Screenshot)
                 );
                 assert_eq!(act(Gesture::Middle), PieceAction::None);
+            },
+        );
+    }
+
+    #[test]
+    fn beside_a_recording_capsule_the_piece_stays_a_camera() {
+        crate::pieces::tests_support::with_state(
+            &crate::connectivity::state::ConnectivityState::default(),
+            |cx| {
+                let model = recording_model();
+                let cx = &BarCx {
+                    model: Some(&model),
+                    recording: Some(crate::recording::view::CapsuleFace::default()),
+                    ..*cx
+                };
+                let v = Screenshot.bar(cx).expect("always shown");
+                assert_eq!(
+                    glyph(&v),
+                    (
+                        celestina_paint::IconKey::Semantic("camera"),
+                        Some(Role::TextHi),
+                        16.0
+                    )
+                );
+                assert_eq!(Screenshot.face(cx).map(|face| face.icon), Some("camera"));
             },
         );
     }

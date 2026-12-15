@@ -1,0 +1,209 @@
+//! The corner preview's view: the picture or the film glyph in a frame, the
+//! length pill of a recording, the × under the pointer, the five seconds'
+//! line and the error line (the approved preview's board 5).
+//!
+//! The layer's glass (level 3, the hairline, the large radius) is the
+//! host's: [`LayerSpec::blur`](celestina_app::LayerSpec). The view only
+//! fades and slides its content in and out.
+
+use celestina_app::{
+    controls::{icon_button, Label, ThumbState},
+    Glide, View, ViewCx,
+};
+use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::generated::{icon, motion, radius, spacing};
+use celestina_ui::{view, Key};
+use selenita_core::poster::clock_text;
+use selenita_core::EntryKind;
+use taffy::{AlignItems, FlexDirection, JustifyContent};
+
+use super::{card_key, close_key, Preview, WIDTH};
+use crate::copy;
+
+/// The frame's inset from the layer's edge: `spacing.sm`, so the frame's
+/// `radius.md` is concentric with the layer's `radius.lg`.
+const INSET: f32 = spacing::SM;
+/// The thickness of the five seconds' line. Token candidate: the approved
+/// preview's 2 px.
+const LINE_HEIGHT: f32 = 2.0;
+/// The slot of the × button's fade in [`ViewCx::glide`].
+const CLOSE_SLOT: u8 = 0;
+
+const FILM_ICON: &str = "film";
+const CLOSE_ICON: &str = "x";
+const ERROR_ICON: &str = "circle-alert";
+
+/// The frame's size inside a layer `height` high.
+pub fn frame_size(height: u32) -> (f32, f32) {
+    (WIDTH - 2.0 * INSET, height as f32 - 2.0 * INSET)
+}
+
+/// The view of the preview's layer, `None` when nothing is shown.
+pub fn layer(preview: &Preview, cx: &ViewCx<'_>) -> Option<View> {
+    let height = preview.height()?;
+    let (width_in, height_in) = frame_size(height);
+    let progress = preview.progress();
+    // The card comes up from `spacing.lg` below its place as it fades in.
+    let slide = if cx.reduced_motion {
+        0.0
+    } else {
+        spacing::LG * (1.0 - progress)
+    };
+    let frame = frame(preview, cx, (width_in, height_in))
+        .size(width_in, height_in)
+        .absolute(INSET, INSET + slide)
+        .opacity(progress)
+        .at_once();
+    Some(
+        view::col(Key::named("selenita-preview-root"))
+            .size(WIDTH, height as f32)
+            .child(frame),
+    )
+}
+
+/// The card: what a click edits and a drag carries.
+fn frame(preview: &Preview, cx: &ViewCx<'_>, (w, h): (f32, f32)) -> View {
+    let mut card = view::col(card_key())
+        .fill(Role::ControlFill)
+        .radius(radius::MD)
+        .clip()
+        .interactive()
+        .label(copy::PREVIEW);
+    card.style.align_items = AlignItems::CENTER;
+    card.style.justify_content = JustifyContent::CENTER;
+    match preview.picture() {
+        ThumbState::Ready(handle) => {
+            card = card.child(
+                view::picture(
+                    Key::named("selenita-preview-picture"),
+                    handle.id,
+                    handle.size,
+                    0.0,
+                )
+                .size(w, h)
+                .at_once()
+                .absolute(0.0, 0.0),
+            );
+        }
+        ThumbState::Failed => {
+            card = card.child(
+                view::icon(Key::named("selenita-preview-glyph"), FILM_ICON, icon::LG)
+                    .tint(Role::TextLo),
+            );
+        }
+        ThumbState::Loading => {}
+    }
+    card = card.child(overlay(preview, (w, h)));
+    if let Some(left) = preview.hold_left() {
+        card = card.child(
+            view::col(Key::named("selenita-preview-line"))
+                .fill(Role::TextHi)
+                .size((w * left).max(0.0), LINE_HEIGHT)
+                .absolute(0.0, 0.0)
+                .at_once(),
+        );
+    }
+    card.child(close_button(preview, cx, w))
+}
+
+/// The pill of a recording and the error line, at the frame's foot.
+fn overlay(preview: &Preview, (w, h): (f32, f32)) -> View {
+    let mut foot = view::col(Key::named("selenita-preview-foot"))
+        .size(w, h)
+        .padding(spacing::SM)
+        .gap(spacing::XS)
+        .absolute(0.0, 0.0);
+    foot.style.flex_direction = FlexDirection::Column;
+    foot.style.justify_content = JustifyContent::FLEX_END;
+    foot.style.align_items = AlignItems::FLEX_START;
+    if let Some(published) = preview.published() {
+        if published.kind == EntryKind::Recording {
+            foot = foot.child(length_pill(published.length.map(clock_text)));
+        }
+    }
+    if let Some(message) = preview.error() {
+        foot = foot.child(error_line(message, w - 2.0 * spacing::SM));
+    }
+    foot
+}
+
+/// The film glyph and the length over a picture.
+fn length_pill(length: Option<String>) -> View {
+    let mut pill = view::row(Key::named("selenita-preview-pill"))
+        .fill(Role::MediaScrim)
+        .radius(radius::PILL)
+        .padding_xy(spacing::SM, spacing::XS)
+        .gap(spacing::XS)
+        .child(
+            view::icon(Key::named("selenita-preview-film"), FILM_ICON, icon::SM).tint(Role::TextHi),
+        );
+    pill.style.align_items = AlignItems::CENTER;
+    if let Some(length) = length {
+        pill = pill.child(view::text(
+            Key::named("selenita-preview-length"),
+            &length,
+            caption(Role::TextHi, true),
+        ));
+    }
+    pill
+}
+
+/// Why Fluorita did not open, over the picture's foot.
+fn error_line(message: &str, width: f32) -> View {
+    let mut line = view::row(Key::named("selenita-preview-error"))
+        .fill(Role::MediaScrim)
+        .radius(radius::SM)
+        .padding_xy(spacing::SM, spacing::XS)
+        .gap(spacing::SM)
+        .child(
+            view::icon(
+                Key::named("selenita-preview-error-icon"),
+                ERROR_ICON,
+                icon::SM,
+            )
+            .tint(Role::Danger),
+        )
+        .child(
+            view::text(
+                Key::named("selenita-preview-error-text"),
+                message,
+                caption(Role::Danger, false),
+            )
+            .max_width(width - 2.0 * spacing::SM - icon::SM - spacing::SM),
+        );
+    line.style.align_items = AlignItems::CENTER;
+    line
+}
+
+/// The × at the frame's top right: it shows while the pointer is on the
+/// preview and fades with `motion.fast`.
+fn close_button(preview: &Preview, cx: &ViewCx<'_>, frame_w: f32) -> View {
+    let target = if preview.is_held() { 1.0 } else { 0.0 };
+    let shown = cx.glide(
+        Key::named("selenita-preview-close-fade"),
+        CLOSE_SLOT,
+        target,
+        Glide::linear(std::time::Duration::from_millis(u64::from(motion::FAST_MS))),
+    );
+    icon_button(
+        close_key(),
+        CLOSE_ICON,
+        Label::new(copy::CLOSE_PREVIEW),
+        true,
+        cx,
+    )
+    .absolute(
+        frame_w - spacing::SM - celestina_tokens::generated::control::ICON_BUTTON_SIZE,
+        spacing::SM,
+    )
+    .opacity(shown)
+}
+
+fn caption(role: Role, tabular: bool) -> TextStyle {
+    TextStyle {
+        size: celestina_tokens::generated::type_scale::CAPTION,
+        weight: Weight::Regular,
+        tabular,
+        role,
+    }
+}

@@ -48,6 +48,10 @@ ALLOWED_CLAIMS = {
 
 # (file, literal) -> why that file may spell a suite bus name.
 ALLOWED_LITERALS = {
+    ("selenita/rust/src/app.rs", "org.celestina.SelenitaRust"):
+        "the Rust build's own name while it is validated beside the Qt build, "
+        "which owns `SELENITA`; the switch unit replaces it with the shared "
+        "constant and deletes this entry",
     ("siderita/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, which magnetitad owns",
     ("siderita/src/devices.rs", "org.celestina.Devices1"):
@@ -67,6 +71,11 @@ ALLOWED_LITERALS = {
         "joining the history), "
         "served beside the shared one on the activation connection for the "
         "niri key bindings and Fluorita; an interface, not a name",
+    ("selenita/rust/src/bus/mod.rs", "org.celestina.Selenita1"):
+        "the Rust build's own capture and recording interface (`Capture`, "
+        "`ToggleRecording`, `RecordFocused`, `StopRecording`, `Pause`, "
+        "`Resume`, `Discard`, `Adopt`, and the `State` and `Elapsed` "
+        "properties the shell's capsule reads); an interface, not a name",
     ("selenita/src/preview.rs", "org.celestina.Fluorita1"):
         "client of Fluorita's own edit interface (`Edit`), which the capture "
         "preview calls on a click; an interface, not a name",

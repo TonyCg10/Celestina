@@ -244,6 +244,9 @@ pub enum Report {
     Started(SystemTime),
     /// The recording paused with this much recorded.
     Paused(Duration),
+    /// The whole seconds recorded, pauses excluded; told once per second
+    /// while the recording runs or is paused, and as zero once when it ends.
+    Elapsed(u32),
     /// A file is published: its entry, for the history. A failed join
     /// publishes one per segment.
     Finished(Entry),
@@ -298,7 +301,7 @@ pub struct Places {
 impl Places {
     /// `Grabaciones` in the [`videos_folder`], the runtime folder's stop
     /// file and pick request, the history file. Blocking.
-    pub(crate) fn resolve() -> Self {
+    pub fn resolve() -> Self {
         let runtime = xdg::runtime_dir().ok();
         let pick_request = runtime.as_deref().map(pick::request_file);
         let stop_runtime = runtime.clone().unwrap_or_else(std::env::temp_dir);
@@ -315,7 +318,7 @@ impl Places {
 /// The videos folder (else the home, else the system temporary folder),
 /// where the recordings folder is. Blocking. The capture worker reads it
 /// too, for `Adopt`.
-pub(crate) fn videos_folder() -> PathBuf {
+pub fn videos_folder() -> PathBuf {
     videos_dir()
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(std::env::temp_dir)
@@ -329,6 +332,56 @@ fn hidden_file(folder: &Path) -> PathBuf {
         std::process::id(),
         NEXT_HIDDEN.fetch_add(1, Ordering::Relaxed)
     ))
+}
+
+/// The time a recording has run, without its pauses: what the finished
+/// stretches add up to, and the start of the stretch under way. It counts on
+/// the monotonic clock, so a change of the wall clock moves nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Clock {
+    recorded: Duration,
+    /// When the stretch under way began; `None` while paused.
+    since: Option<Instant>,
+}
+
+impl Clock {
+    /// A clock that starts running at `now`.
+    #[must_use]
+    pub fn started(now: Instant) -> Self {
+        Self {
+            recorded: Duration::ZERO,
+            since: Some(now),
+        }
+    }
+
+    /// Stops counting at `now`; a clock already paused stays as it is.
+    pub fn pause(&mut self, now: Instant) {
+        if let Some(since) = self.since.take() {
+            self.recorded += now.saturating_duration_since(since);
+        }
+    }
+
+    /// Counts again from `now`; a clock already running stays as it is.
+    pub fn resume(&mut self, now: Instant) {
+        if self.since.is_none() {
+            self.since = Some(now);
+        }
+    }
+
+    /// The time recorded as of `now`, pauses excluded.
+    #[must_use]
+    pub fn elapsed(&self, now: Instant) -> Duration {
+        self.recorded
+            + self
+                .since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+    }
+
+    /// [`Clock::elapsed`] in whole seconds, the value the bus shows.
+    #[must_use]
+    pub fn whole_seconds(&self, now: Instant) -> u32 {
+        u32::try_from(self.elapsed(now).as_secs()).unwrap_or(u32::MAX)
+    }
 }
 
 /// A recording under way or paused.
@@ -347,6 +400,8 @@ struct Active {
     segment_started: SystemTime,
     /// The time recorded in the finished segments.
     recorded: Duration,
+    /// The recorded time without pauses, as the bus shows it.
+    clock: Clock,
 }
 
 impl Active {
@@ -427,6 +482,9 @@ pub struct Session {
     /// When the last stop or discard returned: a toggle asked before it was
     /// asked of that recording, not for a new one.
     stopped_at: Option<Instant>,
+    /// The whole seconds last told with [`Report::Elapsed`]; `None` once the
+    /// recording ended and the zero was told.
+    told_seconds: Option<u32>,
 }
 
 /// What the worker does after a turn.
@@ -447,6 +505,31 @@ impl Session {
             signal_deadline: SIGNAL_DEADLINE,
             signals: Arc::default(),
             stopped_at: None,
+            told_seconds: None,
+        }
+    }
+
+    /// The whole seconds recorded as of `now`, pauses excluded; zero when
+    /// nothing records.
+    #[must_use]
+    pub fn elapsed_seconds(&self, now: Instant) -> u32 {
+        self.active
+            .as_ref()
+            .map_or(0, |active| active.clock.whole_seconds(now))
+    }
+
+    /// Tells the recorded seconds when they changed since the last time:
+    /// once per second while recording, once while paused, and a zero once
+    /// the recording is over. The worker calls it after every turn.
+    pub fn tick(&mut self, now: Instant, report: &mut dyn FnMut(Report)) {
+        let seconds = self.elapsed_seconds(now);
+        if self.state.is_under_way() {
+            if self.told_seconds != Some(seconds) {
+                self.told_seconds = Some(seconds);
+                report(Report::Elapsed(seconds));
+            }
+        } else if self.told_seconds.take().is_some_and(|told| told != 0) {
+            report(Report::Elapsed(0));
         }
     }
 
@@ -612,6 +695,7 @@ impl Session {
             current: Some(segment),
             segment_started: now,
             recorded: Duration::ZERO,
+            clock: Clock::started(Instant::now()),
         });
         Ok(())
     }
@@ -688,6 +772,9 @@ impl Session {
             .active
             .as_ref()
             .map_or(Duration::ZERO, |active| active.recorded);
+        if let Some(active) = self.active.as_mut() {
+            active.clock.pause(Instant::now());
+        }
         report(Report::Paused(recorded));
         self.step(Event::Pause, report);
         notice.map_or(Ok(()), Err)
@@ -733,6 +820,7 @@ impl Session {
                 active.pipeline = pipeline;
                 active.current = Some(segment);
                 active.segment_started = now;
+                active.clock.resume(Instant::now());
                 let origin = now.checked_sub(active.recorded).unwrap_or(now);
                 report(Report::Started(origin));
                 self.step(Event::Resume, report);
@@ -1325,6 +1413,7 @@ impl Worker {
                     if flow == Flow::End {
                         break;
                     }
+                    session.tick(Instant::now(), &mut tell);
                 }
                 session.quit(recorder.as_mut(), &places, &mut tell);
             })
@@ -1388,7 +1477,7 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::{Places, RecordError, Report, Request, Session};
+    use super::{Clock, Places, RecordError, Report, Request, Session};
     use crate::recorder::{make, Fake, Probe, Recorder, FAKE_NODE};
     use selenita_core::names::recordings_dir_in;
     use selenita_core::niri::NiriError;
@@ -1397,7 +1486,7 @@ mod tests {
     use selenita_core::EntryKind;
     use std::os::fd::OwnedFd;
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     struct Scratch(PathBuf);
 
@@ -2588,6 +2677,132 @@ mod tests {
         assert!(heard.iter().any(|r| matches!(r, Report::Discarded)));
         assert!(finished(&heard).is_empty());
         assert_eq!(fake.calls.last(), Some(&"abandon"));
+    }
+
+    /// The recorded time never counts a pause: three seconds, ten paused,
+    /// two and a half more make five and a half whole seconds as five.
+    #[test]
+    fn elapsed_excludes_paused_time() {
+        let t0 = Instant::now();
+        let at = |seconds: f64| t0 + Duration::from_secs_f64(seconds);
+        let mut clock = Clock::started(t0);
+        assert_eq!(clock.whole_seconds(t0), 0);
+        assert_eq!(clock.whole_seconds(at(2.9)), 2);
+        assert_eq!(clock.whole_seconds(at(3.0)), 3);
+        clock.pause(at(3.0));
+        assert_eq!(clock.elapsed(at(13.0)), Duration::from_secs(3));
+        assert_eq!(clock.whole_seconds(at(1000.0)), 3);
+        // A second pause changes nothing.
+        clock.pause(at(20.0));
+        assert_eq!(clock.elapsed(at(21.0)), Duration::from_secs(3));
+        clock.resume(at(13.0));
+        assert_eq!(clock.whole_seconds(at(15.4)), 5);
+        assert_eq!(clock.elapsed(at(15.5)), Duration::from_millis(5500));
+        // A resume of a running clock changes nothing.
+        clock.resume(at(14.0));
+        assert_eq!(clock.elapsed(at(15.5)), Duration::from_millis(5500));
+        // A moment before the start is zero, never a panic.
+        assert_eq!(Clock::started(at(5.0)).elapsed(t0), Duration::ZERO);
+    }
+
+    /// The bus's `Elapsed` changes once per whole second, holds still while
+    /// paused and is zero again when the recording ends.
+    #[test]
+    fn the_session_tells_each_whole_second_once() {
+        let scratch = Scratch::new("elapsed-tell");
+        let places = scratch.places();
+        let mut fake = Fake::default();
+        let mut session = Session::new(fake.probe());
+        let seconds = |heard: &[Report]| -> Vec<u32> {
+            heard
+                .iter()
+                .filter_map(|r| match r {
+                    Report::Elapsed(n) => Some(*n),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut heard = Vec::new();
+        session.tick(Instant::now(), &mut |r| heard.push(r));
+        assert!(heard.is_empty(), "nothing to tell while idle");
+        session
+            .start(&mut fake, &places, &request(false), &mut |_| {})
+            .expect("started");
+        let base = Instant::now();
+        let after = |seconds: f64| base + Duration::from_secs_f64(seconds);
+        session.tick(base, &mut |r| heard.push(r));
+        session.tick(after(0.4), &mut |r| heard.push(r));
+        session.tick(after(1.2), &mut |r| heard.push(r));
+        session.tick(after(1.8), &mut |r| heard.push(r));
+        session.tick(after(2.1), &mut |r| heard.push(r));
+        assert_eq!(seconds(&heard), [0, 1, 2]);
+        heard.clear();
+        session
+            .pause(&mut fake, &places, &mut |_| {})
+            .expect("paused");
+        session.tick(after(60.0), &mut |r| heard.push(r));
+        session.tick(after(120.0), &mut |r| heard.push(r));
+        assert_eq!(seconds(&heard), [0], "frozen at what was recorded");
+        heard.clear();
+        session
+            .resume(&mut fake, &places, &mut |_| {})
+            .expect("resumed");
+        let resumed = Instant::now();
+        session.tick(resumed + Duration::from_millis(2500), &mut |r| {
+            heard.push(r)
+        });
+        assert_eq!(seconds(&heard), [2], "the pause is not counted");
+        heard.clear();
+        session
+            .stop(&mut fake, &places, &mut |_| {})
+            .expect("stopped");
+        session.tick(resumed + Duration::from_secs(10), &mut |r| heard.push(r));
+        session.tick(resumed + Duration::from_secs(11), &mut |r| heard.push(r));
+        assert_eq!(seconds(&heard), [0], "back to zero once, then quiet");
+    }
+
+    /// A discard from a paused recording with two segments deletes both and
+    /// the join's file: no `finish` of a child (none runs), no join, no
+    /// entry, and the history file is never written.
+    #[test]
+    fn discard_deletes_the_segments_and_joins_nothing() {
+        let scratch = Scratch::new("discard-no-join");
+        let places = scratch.places();
+        let mut fake = Fake::default();
+        let mut session = Session::new(fake.probe());
+        let mut heard = Vec::new();
+        session
+            .start(&mut fake, &places, &request(false), &mut |r| heard.push(r))
+            .expect("started");
+        session
+            .pause(&mut fake, &places, &mut |r| heard.push(r))
+            .expect("paused");
+        session
+            .resume(&mut fake, &places, &mut |r| heard.push(r))
+            .expect("resumed");
+        session
+            .pause(&mut fake, &places, &mut |r| heard.push(r))
+            .expect("paused");
+        assert_eq!(names_in(&scratch.recordings()).len(), 2);
+        let calls_before = fake.calls.len();
+        session
+            .discard(&mut fake, &mut |r| heard.push(r))
+            .expect("discarded");
+        assert!(
+            names_in(&scratch.recordings()).is_empty(),
+            "no segment left"
+        );
+        assert!(!fake.calls.contains(&"join"), "{:?}", fake.calls);
+        assert_eq!(
+            fake.calls[calls_before..],
+            ["abandon"],
+            "only the recorder is let go"
+        );
+        assert!(finished(&heard).is_empty(), "nothing for the history");
+        assert!(heard.iter().any(|r| matches!(r, Report::Discarded)));
+        let history = places.history.as_ref().expect("a history path");
+        assert!(!history.exists(), "the history file was never written");
+        assert_eq!(session.state(), State::Idle);
     }
 
     /// A quit while paused finishes and publishes like a quit while

@@ -3,7 +3,7 @@
 //! §5.4): the control's name in a small glass capsule under it, shown after
 //! the pointer rests on the control or as soon as the keyboard reaches it.
 //!
-//! [`LabelClock`] decides, without a surface, which labelled control should
+//! `LabelClock` (in `celestina-app-kit`) decides, without a surface, which labelled control should
 //! show its label and when: `LABEL_DELAY` of rest, at once within
 //! `LABEL_GRACE` of the last label, at once on a keyboard focus move.
 //! [`Labels`] holds the one label of a window: a popup opened without a
@@ -31,6 +31,8 @@ use celestina_wayland::{
     SurfaceCtl,
 };
 
+use celestina_app_kit::label_clock::LabelClock;
+
 use crate::app::Effects;
 use crate::controls::field::{centred, text_style};
 use crate::controls::label::SEPARATOR;
@@ -39,12 +41,6 @@ use crate::menu::{glass_blur_region, glass_fill, SharedPainter};
 #[cfg(test)]
 mod tests;
 
-/// How long the pointer rests on a control before its label shows. Token
-/// candidate.
-pub(crate) const LABEL_DELAY: Duration = Duration::from_millis(500);
-/// How soon after a label went the next one shows at once (a sweep along a
-/// toolbar). Token candidate.
-pub(crate) const LABEL_GRACE: Duration = Duration::from_millis(300);
 /// The space between the control and its label, logical px. Token
 /// candidate.
 pub(crate) const LABEL_GAP: f32 = 6.0;
@@ -58,103 +54,6 @@ pub(crate) const LABEL_MAX_WIDTH: f32 = 320.0;
 const LABEL_PADDING_X: f32 = 10.0;
 /// How far the label settles downwards as it appears, logical px.
 const LABEL_SETTLE: f32 = 2.0;
-
-/// Which labelled control should show its label, and when.
-#[derive(Debug, Default)]
-pub(crate) struct LabelClock {
-    /// The labelled control under the pointer.
-    hovered: Option<Key>,
-    /// The control whose label waits to show, and from when.
-    wanted: Option<(Key, Instant)>,
-    /// The control whose label shows.
-    shown: Option<Key>,
-    /// When the last label went.
-    hidden_at: Option<Instant>,
-}
-
-impl LabelClock {
-    /// Within the grace of the last label at `now`.
-    fn in_grace(&self, now: Instant) -> bool {
-        self.hidden_at
-            .is_some_and(|at| now.saturating_duration_since(at) < LABEL_GRACE)
-    }
-
-    /// The shown label goes at `now`.
-    fn drop_shown(&mut self, now: Instant) {
-        if self.shown.take().is_some() {
-            self.hidden_at = Some(now);
-        }
-    }
-
-    /// The pointer is over the labelled control `key` (or none) at `now`.
-    /// A new control waits `LABEL_DELAY`, or nothing within the grace of
-    /// the last label; leaving one hides its label at once.
-    pub(crate) fn hover(&mut self, key: Option<Key>, now: Instant) {
-        if key == self.hovered {
-            return;
-        }
-        self.hovered = key;
-        // The control whose label already shows (keyboard focus) keeps it.
-        if key.is_some() && key == self.shown {
-            self.wanted = None;
-            return;
-        }
-        let quick = self.shown.is_some() || self.in_grace(now);
-        self.drop_shown(now);
-        self.wanted = key.map(|key| (key, if quick { now } else { now + LABEL_DELAY }));
-    }
-
-    /// The keyboard moved the focus to the labelled control `key` at `now`:
-    /// its label shows at once.
-    pub(crate) fn focus(&mut self, key: Key, now: Instant) {
-        self.drop_shown(now);
-        self.wanted = Some((key, now));
-    }
-
-    /// Every label goes at `now`; the control under the pointer shows its
-    /// label again only once the pointer reaches another.
-    pub(crate) fn hide(&mut self, now: Instant) {
-        self.drop_shown(now);
-        self.wanted = None;
-    }
-
-    /// The control whose label shows from `now`, once: its time came.
-    pub(crate) fn poll(&mut self, now: Instant) -> Option<Key> {
-        let (key, due) = self.wanted?;
-        if due > now {
-            return None;
-        }
-        self.wanted = None;
-        self.shown = Some(key);
-        Some(key)
-    }
-
-    /// The control whose label shows.
-    pub(crate) fn shown(&self) -> Option<Key> {
-        self.shown
-    }
-
-    /// How long until a waiting label shows, or until the grace of the last
-    /// one is over.
-    pub(crate) fn wait(&self, now: Instant) -> Option<Duration> {
-        let wanted = self.wanted.map(|(_, due)| due);
-        let grace = self
-            .hidden_at
-            .map(|at| at + LABEL_GRACE)
-            .filter(|end| *end > now);
-        [wanted, grace]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|at| at.saturating_duration_since(now))
-    }
-
-    /// Whether the label surface may stay, drawing nothing, at `now`: a
-    /// label went less than `LABEL_GRACE` ago and the next may follow.
-    pub(crate) fn may_park(&self, now: Instant) -> bool {
-        self.in_grace(now)
-    }
-}
 
 /// What a label shows: the name, and the reason and the key after it, each
 /// cut to fit.

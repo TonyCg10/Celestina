@@ -283,3 +283,105 @@ SEL-4-A's bar and SEL-4-B's pause).
   interrupted-recording message; each file plays for its whole length with the motion in it
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`SEL-6-B`)
 - **Evidence:** [SEL-6-B](docs/evidence/2026-12-05-deferred-validations.md)
+
+## VAL-SEL-RUST-1 — The Rust window: captures, history and keyboard
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-2
+- **Requires:** `selenita-rust` built beside the installed Qt build
+  (`cargo build --release --manifest-path selenita/rust/Cargo.toml`; the
+  binary is `target/release/selenita-rust` of that package), `grim`,
+  `slurp` and `wl-clipboard`; nothing else of the Qt build changes
+- **Procedure:** run `selenita-rust`; capture `"Pantalla"` with every output
+  and with one output chosen, `"Ventana"` and the region, each with no delay
+  and with the 3 s delay (watch the camera and the top bar count down);
+  turn each destination off in turn; with the window target, check the copy
+  switch is on and fixed; on a history row use open in Fluorita, copy (a
+  capture only), show in Siderita and the bin; with the keyboard only press
+  `1`, `2`, `3`, Enter, Tab to the record button and press Enter, Tab to a
+  history row and press Enter and Delete; narrow the window under 560 px
+- **Pass condition:** every capture lands where its switches say and joins
+  the history newest first; a window capture is the window used before
+  Selenita, never Selenita (either build); Enter captures only from the
+  camera or with no control focused, and on a focused row or button it
+  works that control; Delete moves only the focused row to the trash; under
+  560 px the first line wraps and nothing is cut
+- **Result:** pending
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+
+## VAL-SEL-RUST-2 — Recording from the window and the shell's capsule
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-2
+- **Requires:** VAL-SEL-RUST-1's build, the portal of VAL-SEL-SCREENCOPY
+  running, and the shell restarted on the build that carries the capsule
+- **Procedure:** in `selenita-rust` turn the sound on and press R; choose an
+  output in the portal's dialog; while it records, try the sound switch;
+  from the capsule left of the Island press pause, wait, resume; press the
+  bin once and wait 4 s, then press it twice within 3 s; start again and
+  stop from the capsule's stop; click the capsule's time while Selenita's
+  window is behind another; rest the pointer on each capsule icon
+- **Pass condition:** the window shows the portal note, then the time, then
+  `"en pausa"` while paused, then the finishing note; the sound switch is
+  fixed while recording; the capsule appears only while recording, paused
+  or finishing, a gap left of the Island, and follows the Island as it
+  widens; one bin press only arms it (the danger fill for 3 s), two
+  discard the recording and nothing joins the history; stop saves one file
+  that plays whole, named in the last recording line; the time click
+  brings Selenita's window forward; each label shows after a half-second
+  rest and a sweep across them shows the next at once
+- **Result:** pending
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+
+## VAL-SEL-RUST-3 — The corner preview of the Rust build
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-2
+- **Requires:** VAL-SEL-RUST-1's build, Siderita installed
+- **Procedure:** take a capture and watch the bottom right corner of the
+  focused output; rest the pointer on the preview past 5 s, then leave it;
+  take another capture before the first preview goes; drag a preview into a
+  Siderita folder; click a preview; record a few seconds and watch its
+  preview; turn on reduced motion and capture again
+- **Pass condition:** the preview sits 24 px from the corner, 240 wide,
+  its height following the picture between 140 and 240; its 5 s line
+  stops under the pointer and goes on after; a new capture replaces it;
+  the drag copies the file into the folder; the click opens the file in
+  Fluorita for editing and closes the preview; a recording's preview shows
+  the film glyph and its length; under reduced motion it comes and goes
+  without motion
+- **Result:** pending
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+
+## VAL-SEL-RUST-4 — Key launches of the Rust build, without its window
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-2
+- **Requires:** VAL-SEL-RUST-1's build, and niri key bindings that run
+  `selenita-rust --screenshot screen|window|region`, `--record`,
+  `--record-focused` and `--stop` (added for the check and removed after)
+- **Procedure:** with no `selenita-rust` running press each capture
+  binding; then press the record binding, and the stop binding after a few
+  seconds; open the window, close it to the background and press the
+  bindings again; press `--record-focused`'s binding
+- **Pass condition:** no launch from a binding shows the window; each
+  capture shows only its corner preview; with an instance running the
+  binding's request goes to it and no second window or process stays;
+  `--stop` ends the recording through the bus; `--record-focused` records
+  the focused monitor without the dialog; a launch with no instance before
+  it leaves no `selenita-rust` process once its preview has gone, and a
+  failed launch shows the window with its error instead
+- **Result:** pending
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+
+## VAL-SEL-RUST-5 — The Rust build at scale 1.5
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-2
+- **Requires:** VAL-SEL-RUST-2's setup and an output at scale 1.5
+- **Procedure:** on the scaled output open the window, take a capture and
+  watch the preview, record and watch the capsule and its labels
+- **Pass condition:** text, icons, the preview's picture and the capsule
+  are sharp, aligned and in proportion, as at scale 1
+- **Result:** pending
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)

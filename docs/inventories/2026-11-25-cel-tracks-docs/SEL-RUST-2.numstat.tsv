@@ -1,0 +1,237 @@
+# SEL-RUST-2 exact change inventory
+
+Base revision	a7d4910ea50e221c03803ca2d6620850947d4414
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/selenita-core/src/niri.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/niri.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/record.rs
+Pathspec	celestina-rs/crates/selenita-engine/Cargo.toml
+Pathspec	celestina-rs/crates/selenita-engine/src/backend.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/capture.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/flags.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/picker.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/portal.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/preview.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/record.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/recorder.rs
+Pathspec	celestina/crates/celestina-app-kit/src/label_clock.rs
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/layer_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/scripts/smoke.sh
+Pathspec	celestina/scripts/smoke/bar.sh
+Pathspec	celestina/scripts/smoke/selenita.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/layout.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/pieces/brightness.rs
+Pathspec	celestina/src/pieces/clipboard.rs
+Pathspec	celestina/src/pieces/clock.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/notifications.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/pieces/screenshot.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/pieces/tray.rs
+Pathspec	celestina/src/pieces/volume.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	celestina/src/recording/mod.rs
+Pathspec	celestina/src/recording/tests.rs
+Pathspec	celestina/src/recording/view.rs
+Pathspec	celestina/src/recording/watch.rs
+Pathspec	celestina/tests/nest_run.rs
+Pathspec	docs/evidence/2026-12-14-sel-rust-2.md
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-01-window-empty.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-02-capture-preview.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-03-recording-capsule.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-04-paused.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-05-recording-preview.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-06-focus-ring.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-07-narrow-discard-armed.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s1-08-discarded.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s15-01-capture-preview.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-2/s15-02-recording-capsule.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Pathspec	selenita/AGENTS.md
+Pathspec	selenita/Cargo.lock
+Pathspec	selenita/Cargo.toml
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/STATUS.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/rust/Cargo.lock
+Pathspec	selenita/rust/Cargo.toml
+Pathspec	selenita/rust/rust-toolchain.toml
+Pathspec	selenita/rust/src/app.rs
+Pathspec	selenita/rust/src/args.rs
+Pathspec	selenita/rust/src/bus/mod.rs
+Pathspec	selenita/rust/src/bus/tests.rs
+Pathspec	selenita/rust/src/capture/mod.rs
+Pathspec	selenita/rust/src/capture/tests.rs
+Pathspec	selenita/rust/src/capture/view.rs
+Pathspec	selenita/rust/src/copy.rs
+Pathspec	selenita/rust/src/history/mod.rs
+Pathspec	selenita/rust/src/history/tests.rs
+Pathspec	selenita/rust/src/history/view.rs
+Pathspec	selenita/rust/src/lib.rs
+Pathspec	selenita/rust/src/main.rs
+Pathspec	selenita/rust/src/preview/mod.rs
+Pathspec	selenita/rust/src/preview/tests.rs
+Pathspec	selenita/rust/src/preview/view.rs
+Pathspec	selenita/rust/src/record/mod.rs
+Pathspec	selenita/rust/src/record/tests.rs
+Pathspec	selenita/rust/src/record/view.rs
+Pathspec	selenita/rust/src/round.rs
+Pathspec	selenita/rust/src/testing.rs
+Pathspec	selenita/rust/src/tests.rs
+Pathspec	selenita/scripts/verify-production.sh
+Pathspec	selenita/src/backend.rs
+Pathspec	selenita/src/capture.rs
+Pathspec	selenita/src/controller.rs
+Pathspec	selenita/src/flags.rs
+Pathspec	selenita/src/main.rs
+Pathspec	selenita/src/picker.rs
+Pathspec	selenita/src/portal.rs
+Pathspec	selenita/src/preview.rs
+Pathspec	selenita/src/record.rs
+Pathspec	selenita/src/recorder.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	04c904c4cdb60a1f58b4a87ffaf71e02d0d800fe6d80d7812a8bf80645b245b2	celestina-rs/Cargo.lock
+1	0	1dfd1b33a174f4620dd0256a187629ba0ba34510584d82b95b0cb06f0679b70a	celestina-rs/Cargo.toml
+6	5	e090f32357f82ab472467814e1edb4bbd6c31be7646c56db29a31060c98ffbfa	celestina-rs/crates/selenita-core/src/niri.rs
+3	3	c1c4b9e9aa19946ca1354b3334b639b5cbef47f07a46208a926f9633a50148c4	celestina-rs/crates/selenita-core/tests/niri.rs
+30	0	9247a8d28489aea6980ca68f016abb54aeceeb0f986fb62f8b8d4a935472672e	celestina-rs/crates/selenita-core/tests/record.rs
+34	0	b17aee4964ae93acb3824ae28ae23d883c86e448a0311a9dcfe0a30536bb422a	celestina-rs/crates/selenita-engine/Cargo.toml
+375	0	97467011d07296732e93109fe17150ba2dddeb14f773228939db89387ec7cec0	celestina-rs/crates/selenita-engine/src/backend.rs
+1318	0	a2d476cba008ea7ed8caa33af7f5ee5077f9762a38cc2a282271f6a1ea08d354	celestina-rs/crates/selenita-engine/src/capture.rs
+179	0	eafb59ea8a44d55cc2ae586c94d33f771a5b7257156b54366ce92c61fedc528f	celestina-rs/crates/selenita-engine/src/flags.rs
+22	0	2d0e2bd3ea6981a8a7176ebc735cb181cf9fc0483837f0a2ebb83d3479329429	celestina-rs/crates/selenita-engine/src/lib.rs
+173	0	2bdcc10089f63ed8eb0a7ddbe689d43ccf963e3e4ea69eefcced8e6fc0e45f8a	celestina-rs/crates/selenita-engine/src/picker.rs
+331	0	6af9b021fd25a6626b361ebed55f38fe9fbc4655faf82cb2ebcd62e7e285c5e1	celestina-rs/crates/selenita-engine/src/portal.rs
+515	0	95445a31ce81a2fbc8ae4dc3a8e74af0c60e71c294a0a5a41736488ac121d856	celestina-rs/crates/selenita-engine/src/preview.rs
+3562	0	c063770d2db671491c6ff854b05a6db0a9619ee26c920b00e8919fa926f0403e	celestina-rs/crates/selenita-engine/src/record.rs
+525	0	0bed3961e2bc77a206ed7023672c4eebe370e6cb89448cf66d9dcac66ec79245	celestina-rs/crates/selenita-engine/src/recorder.rs
+136	0	1d788b35b2403d6256a439bb6877f4eae7c355cbff32a76a06f00e1f2986a3b9	celestina/crates/celestina-app-kit/src/label_clock.rs
+1	0	6b3198967801adf29a66a442a63a9ba8fab9427c31589a736280c0b9c6b68268	celestina/crates/celestina-app-kit/src/lib.rs
+23	0	8057c41015e706f0b3d6ebb3ff1661312a46da71c414a4b6c998ad1807effd36	celestina/crates/celestina-app/src/app.rs
+9	1	e9d6343d49d304182b41b1c342a955f478e87f68f63877f85e256702d4b410b3	celestina/crates/celestina-app/src/host.rs
+26	1	1854b4a7c98f0aab4a814282bc51d05d3d24c3f66f2bc350949a5a7e13f7fb64	celestina/crates/celestina-app/src/host/layer_tests.rs
+13	0	308d6ec19ad2a76b70988b7ba86259827a84dcd219c22b00e202730f4501b4c7	celestina/crates/celestina-app/src/host/tests.rs
+3	104	b2f71477885c42cf342db17ae59d8770ded9474e993a446fa439db47abe87206	celestina/crates/celestina-app/src/label_popup.rs
+1	1	c189fcbb4d0c714f5f0bfab2ac1e72e233c18985b1628013e6a9c500d25b9571	celestina/crates/celestina-app/src/lib.rs
+1	1	2839eb6d26fc3f1a2e69924c3b8d1e6386974b5bbfb560dc0b54b0a5cbc6faed	celestina/scripts/smoke.sh
+1	1	e32cd7200287033030ca833daeecafee7d571c354c392c3c6ac5d84cd583877a	celestina/scripts/smoke/bar.sh
+168	0	c7633dac0cfb6fae3edebf0fbf788d0e987c31b6167c3bd1d6028cc024ca7628	celestina/scripts/smoke/selenita.sh
+32	0	bc86722ee3b9df6b59bf32fef4ff7207d667f814bc7b033359002aec84df0664	celestina/src/app.rs
+20	4	9e1fa17a90b36e1bd44a3f44f9b138f993cd42358a11158818089cb6c39315b6	celestina/src/bar/layout.rs
+28	3	6f519af00faa633ce2a7a3d8d8f6cc6c47d6c3c00c28bc4d10a477304f8db031	celestina/src/bar/view.rs
+13	0	aca4a25b6396b387d68caf38d040dc08bf1df6916f516c78ddfb0d7027d4dd9e	celestina/src/copy.rs
+288	11	ce99df3936c9a9cebfb2c77a0e6942d14653bf7ffe8b8f472896f19a576d311e	celestina/src/island/bar_tree.rs
+68	0	d1fda747871061e3b9fb8e58f65c3d09c28590d98c986f548a9c7a2ab2bd6c8c	celestina/src/island/mod.rs
+1	0	a679146bcfba929bcc2bc1f15b79ef7d2b7c178987ff923d6b1886cb2ed43b93	celestina/src/lib.rs
+19	0	4ed6b889d1a2e2c77fc245f3f0be8947df87f37d6bb3710c0cb916e3d1b756af	celestina/src/main.rs
+3	0	b6506938166cdd425959542f2e73a1cd158110432eb569e65878706dba7c7cda	celestina/src/message.rs
+1	0	806908d04cd29fe9402fbb70a058f5e7c3806cee056292f6dc1cda4a5875abc4	celestina/src/pieces/brightness.rs
+1	0	a0d5cfac2b4469b91a1c3b2f1b1843ff334a0df76c1214cc6510d470b5e30fda	celestina/src/pieces/clipboard.rs
+1	0	6af3c778584e32383742d8b9517134c49f9d81589ca7eca1230f98f82ad39329	celestina/src/pieces/clock.rs
+1	0	fa96cc62a7ec759b9fe35c95215c14e2717cf14c172082e4fb1b44e52a277f20	celestina/src/pieces/media.rs
+25	0	fbc878684944cfc2ce2bc8861085047918a384678965dfcb6cb9e38658de180e	celestina/src/pieces/mod.rs
+1	0	bde5965620c92231f540b451a8d4bbcc1100d2a296b355369d0d3ade1cbc1b6c	celestina/src/pieces/notifications.rs
+1	0	8e1d06b5f4eaa015df8e0e14e5c111848016fefd28555a3b998393d437e8d63f	celestina/src/pieces/phone.rs
+44	18	682e3fd8a6c1f744cc284c2c96f83bd8f809c7cc85eef5be2b8b9ac8d55b45e5	celestina/src/pieces/screenshot.rs
+1	0	d34b216a176739adca364d4a94e184bda641bab7063c42f61573aaec8aa600eb	celestina/src/pieces/sysmon.rs
+1	0	6a0ae65c4b051b9ac224678bf6386be56cb1b4e1bf662334adc6c4ad122f0601	celestina/src/pieces/tray.rs
+1	0	b1604918d62a274bc55a255fce23bb1ec94bd651ed2601afd04a4193e37ed9e3	celestina/src/pieces/volume.rs
+1	0	363a8f51b111c373bc5310430975fc1a37ba23cc0e8c67b3e86497d227adacc5	celestina/src/pieces/weather.rs
+1	0	be68bb7f638da03ed3a8770d3074b0027395ea39a70862dc664f10645623040d	celestina/src/pieces/workspaces.rs
+212	0	cb9238793eef757a3410ffa0c5bcf7cb1bc2165e2eb45edfa1780db1d62c5e17	celestina/src/recording/mod.rs
+295	0	ce053ae3bcfa763229fa5e8d16c3b34ab5f1f6d0398a084599b79f683afb9532	celestina/src/recording/tests.rs
+206	0	37e04dc430ff169ed7078b00691191b467d64a31e27b0197ee2ef83e0f19f3e5	celestina/src/recording/view.rs
+386	0	651a14eacc231fa7ac255d3bdcba17e6724aa679ba9ab6e9bc95ed7ba836d120	celestina/src/recording/watch.rs
+2	1	28ef0353a5ed48af253ab22d043bbc22cdc531c0d9e6d700b99916d35da16426	celestina/tests/nest_run.rs
+188	0	f501dabd367d15bd2a4d9571446f79937ac6cb59e9eb41afc3b55837290ed25b	docs/evidence/2026-12-14-sel-rust-2.md
+-	-	d774c1d27e6209c99e81292a2eeedb54e21440d1688058515708311d5d24741b	docs/evidence/2026-12-14-sel-rust-2/s1-01-window-empty.png
+-	-	ad3d62cfe0e5cfa539d0e91ce7d431ec2f6640ecccb4a5a84664a874b0c37dfb	docs/evidence/2026-12-14-sel-rust-2/s1-02-capture-preview.png
+-	-	deee79a984118676ac2c37434538466c120064670afd65efafae8a47584ddb6d	docs/evidence/2026-12-14-sel-rust-2/s1-03-recording-capsule.png
+-	-	e59df565ba538cf868a639653ff93211032aa905f97e5dde6223fad36cb153bf	docs/evidence/2026-12-14-sel-rust-2/s1-04-paused.png
+-	-	1b9135bebd05b3a4ac19ce064943b875a18ca28df193d1ca06526d3a0dd48238	docs/evidence/2026-12-14-sel-rust-2/s1-05-recording-preview.png
+-	-	63a5e9aeb9a44aaaf5ac541107e844c34787f20398fba6894cc4ba769f24368d	docs/evidence/2026-12-14-sel-rust-2/s1-06-focus-ring.png
+-	-	966751ec6127af3f15f8ad5b8353cddbed9ffb0371c1a9457dcff731c4cf9525	docs/evidence/2026-12-14-sel-rust-2/s1-07-narrow-discard-armed.png
+-	-	16b67495b5abd00f0176b6cd1a82246544d05cac04e051e4257e09c849c432c3	docs/evidence/2026-12-14-sel-rust-2/s1-08-discarded.png
+-	-	1bc9d26a4551b4fb544e1e684899df2e00c3c7db560db89e5db96c760ac33efa	docs/evidence/2026-12-14-sel-rust-2/s15-01-capture-preview.png
+-	-	9c1929163bfd3abae00ce065448821e85b35c8ff97029d27c80257cf4fb83f9e	docs/evidence/2026-12-14-sel-rust-2/s15-02-recording-capsule.png
+237	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-2.numstat.tsv
+1	0	8bcf66d972523c9f5236d2b2219ad36cc0738f8053d8c3fd72f9e736325c19c8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	3	00b50686dea6af3e2fd879b70600335cd1b17f1a005184d11b042046eb9caaee	docs/projects.toml
+5	1	d8d705a4805ced0ebe858788b8c83826c1e0c27e37b6780efc738b72cf82c2a0	docs/standards/verification.md
+9	0	37f211ea0ad0e520a49eef1ad4d4f5f07870859c1b19a9fae1eeb5c71695ec7a	scripts/activation_contract.py
+2	1	f22abbd8f261220561847e7f3a322baae547de03165e1852af564b8f4d2d4c6b	scripts/check-lock-alignment.py
+22	3	4cb898ea2bc4a792f7c0acd82387f58cf43505aea2ce2c8699bff02f06ee76c8	scripts/session-checks.py
+15	0	563cb0fd0ef5326ec38ef0e7560b74d083a4b89fab0aa852c997d53d9004a517	scripts/test-lock-alignment.py
+25	1	3d4de55c28c6ff27f2897553b59ec5c83bdae2b92e89267d226174818b041d1c	scripts/test-session-checks.py
+7	3	13e47b9227edb741f35d331f3ef57132b6070819fa2e109cef21038e706c8e52	selenita/AGENTS.md
+12	2	a2ea8aa5e83f0b45db00478c0167191d3c773e6374573bc679d7cc1f3184f5ce	selenita/Cargo.lock
+7	10	eaa9915b46eb02ed1ebdc1a13f7816f5472e27f376743bcee5e9bef1e62de97a	selenita/Cargo.toml
+1	0	bd167cecd71f9139f33a99486579ac504c544bfab6a092a2eba713c65e41bd4a	selenita/ROADMAP.md
+4	0	78d287f8f7f4d9100a996e51f4a44c690cb276ca0a23ab013e571cfc745a6e54	selenita/STATUS.md
+102	0	d1e1f1fe27c1b168fede17f69b4f0f392ca2cbe08c0496d2c914d7ac473e88ae	selenita/VALIDATION.md
+2575	0	b9b8736bbe2dd13e11b842fb42c7911f22b21f1fee298fcf015f0e163077bc74	selenita/rust/Cargo.lock
+82	0	5d81d7858bb26b3673f1bce2300479e6c188bdf5bb7efe3ebf5497b0351ee95f	selenita/rust/Cargo.toml
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	selenita/rust/rust-toolchain.toml
+984	0	9b8e2dfc44c69b0f524310c88ded3c68427ab63dbadd9c7d1e5414bff2817ecd	selenita/rust/src/app.rs
+52	0	a145aa31daa96e836603c04544d8a63af3a525a049fe8bc98fe685b97e69caa1	selenita/rust/src/args.rs
+335	0	bb066e67377b56fa68b04c619d34c8a6cc0e1edef731573a2bf35a1531417786	selenita/rust/src/bus/mod.rs
+198	0	e1c3ddbcc70e85bc47707bd9f56c4a01eb07a5d754cc216c52f538d14e71d05c	selenita/rust/src/bus/tests.rs
+407	0	9c2d1a332922c0382927bc070e0d6a5ec5f72d7f37abe554db187c61b27e8305	selenita/rust/src/capture/mod.rs
+215	0	d3790d105c8807007cde4a38166368576d24f2aa9eb583680acd40fa82530324	selenita/rust/src/capture/tests.rs
+181	0	c1ab8ce9072557d93533559da23b0b7b01eb5af57534a41f72d587bba4fd67e3	selenita/rust/src/capture/view.rs
+151	0	458a014826443fb3ef628272e1ceb512204f51210266103dac7a60ca86b95961	selenita/rust/src/copy.rs
+395	0	e56e467c98bb0639f5d34ff2a5d0131501c53f661315d21dd1a77cffd75c46d2	selenita/rust/src/history/mod.rs
+373	0	8f1c991b36eb0e80b1fbccc6604fe4ab9915212fdb36c91669611ae35712f73a	selenita/rust/src/history/tests.rs
+234	0	0e6a7a4f4e0fb4d32de181fc74a1e0ce8d1cf25f82e54b7b1335db26dcfbd533	selenita/rust/src/history/view.rs
+23	0	83cc735d6fbf6b8a08c935e9e63656292cce66b94c5c0c38f650f764bba6279c	selenita/rust/src/lib.rs
+130	0	a71b939e722340b147c0c4fef51ee63aa4977868e892fdea80b5188f4610ae9d	selenita/rust/src/main.rs
+513	0	07401c3f0919f0666a5d2e3d7d16ca6d2e1e0415525514983e9e57051405ed3e	selenita/rust/src/preview/mod.rs
+359	0	978273b10dc736d1b2ef177089747341fe1c7280b3c82ce054b280ca5c5f7721	selenita/rust/src/preview/tests.rs
+209	0	624e6c2e4035b4dd03a0037db24c8f62c604e73d34ee3f1c6dbb9425cd7fed96	selenita/rust/src/preview/view.rs
+294	0	1e8c10875cf460ebb068823446cbe95bbe20ea455be7854a7f92d4c441c612a3	selenita/rust/src/record/mod.rs
+228	0	b66adf7a19e40e156a13125d44eb9f86eb95e262082bf4c8dfc891432f23c736	selenita/rust/src/record/tests.rs
+188	0	36fbf4ce57229a59ac3f8ce35f65b8935a5e4ea1eb047ed5511e8ebc1019c8e2	selenita/rust/src/record/view.rs
+122	0	46f71e147f3a55a87ea2d6b176e16724e6c5d7992d8c6a69b834789bffa94fba	selenita/rust/src/round.rs
+82	0	db2ef9d6142f0ef7ea74ccfa7291ad2090d48d1e59b2e7306e9e076928fc089b	selenita/rust/src/testing.rs
+265	0	470c06949e81acd853070b6542174386d9b4ee75a3b05a60ce91796ff965ccc6	selenita/rust/src/tests.rs
+2	2	3f87edafc6792651ab746a84808683180a86ae88c9854af968de6c3d723cb5da	selenita/scripts/verify-production.sh
+0	372	deleted	selenita/src/backend.rs
+0	1313	deleted	selenita/src/capture.rs
+6	4	42aadeb7cf6fa042800d1a82c044a55a949d1d87594c534077061694ca74223c	selenita/src/controller.rs
+0	179	deleted	selenita/src/flags.rs
+1	8	2557b80e56f3cd1e6026ac9b41ee3a5235e3d29b8cd90490c3da2fa352aa3337	selenita/src/main.rs
+0	173	deleted	selenita/src/picker.rs
+0	331	deleted	selenita/src/portal.rs
+0	515	deleted	selenita/src/preview.rs
+0	3347	deleted	selenita/src/record.rs
+0	525	deleted	selenita/src/recorder.rs

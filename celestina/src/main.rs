@@ -178,6 +178,7 @@ fn shell(cfg: Config) -> ExitCode {
     let bubbles = Rc::new(OnceCell::new());
     let storage = Rc::new(OnceCell::new());
     let media = Rc::new(OnceCell::new());
+    let recording = Rc::new(OnceCell::new());
     let session_restore = Rc::new(OnceCell::new());
     let closer: celestina::unresponsive::CloserSlot = Rc::new(OnceCell::new());
     let settings_read = settings.current().clone();
@@ -207,6 +208,7 @@ fn shell(cfg: Config) -> ExitCode {
     .with_phone_and_bubbles(Rc::clone(&phone), Rc::clone(&bubbles))
     .with_storage(Rc::clone(&storage))
     .with_media(Rc::clone(&media))
+    .with_recording(Rc::clone(&recording))
     .with_session_restore(Rc::clone(&session_restore))
     .with_polkit(Rc::clone(&polkit))
     .with_keyring(Rc::clone(&keyring))
@@ -431,6 +433,23 @@ fn shell(cfg: Config) -> ExitCode {
         let control = MediaControl::new(sender.clone());
         control.apply(&settings_read);
         let _ = media.set(control);
+        // The recording capsule's watcher: Selenita's state, never a start.
+        let post = sender.clone();
+        match celestina::recording::watch::spawn(
+            move |published| {
+                post.send(celestina::message::Message::Recording(published))
+                    .is_ok()
+            },
+            &shutdown,
+        ) {
+            Ok((handle, threads)) => {
+                let _ = recording.set(handle);
+                workers.extend(threads);
+            }
+            Err(err) => {
+                tracing::warn!(%err, "no recording watcher; the bar shows no recording capsule")
+            }
+        }
         match providers::desktop::spawn(sender.clone(), &shutdown) {
             Ok(worker) => indexer = Some(worker),
             Err(err) => tracing::warn!(%err, "no desktop index; the launcher offers nothing"),

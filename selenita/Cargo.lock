@@ -977,9 +977,8 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "rustix",
  "selenita-core",
- "siderita-ops",
+ "selenita-engine",
  "zbus",
 ]
 
@@ -991,6 +990,17 @@ dependencies = [
  "chrono",
  "rustix",
  "serde_json",
+]
+
+[[package]]
+name = "selenita-engine"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "rustix",
+ "selenita-core",
+ "siderita-ops",
+ "zbus",
 ]
 
 [[package]]

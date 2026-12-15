@@ -33,6 +33,7 @@ pub mod phone;
 pub mod pieces;
 pub mod polkit;
 pub mod providers;
+pub mod recording;
 pub mod screenshot;
 pub mod session_menu;
 pub mod sheet;

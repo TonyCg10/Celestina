@@ -33,8 +33,8 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_app::{ControlSurface, SurfaceLook};
-use celestina_paint::{Painter, Rect, Role, Theme};
+use celestina_app::{label_clock::LabelClock, ControlSurface, SurfaceLook};
+use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_settings::shell_file::BarLayout;
 use celestina_ui::{
     view, Easing, Held, HeldPlate, Highlight, Interaction, Key, Motion, Tree, TreeError, UiEvent,
@@ -45,7 +45,7 @@ use celestina_wayland::InputEvent;
 use super::{
     open_piece::OpenPiece,
     state::{CAPSULE_H, PILL_H, TOP_GAP},
-    view::centred,
+    view::{centred, text_style},
     ScrollRemainder, BTN_MIDDLE, BTN_RIGHT,
 };
 use crate::{
@@ -56,11 +56,23 @@ use crate::{
         view::{zone_key, ZoneViews, Zones, ZONE_COUNT},
     },
     pieces::{self, Axis, BarControls, BarCx, Gesture, PieceAction, PieceInput},
+    recording::view::PIECE_ID as RECORDING_PIECE,
     tray::scroll_steps,
 };
 
 /// The bar's band of the surface: the capsules and the gap above them.
 const BAR_H: f32 = TOP_GAP + CAPSULE_H;
+/// The space between the recording capsule and its labels, logical px (the
+/// icon labels design's `LABEL_GAP`). Token candidate.
+const LABEL_GAP: f32 = 6.0;
+/// A label's height, logical px (the icon labels design's). Token candidate.
+const LABEL_H: f32 = 26.0;
+/// The widest label, logical px. Token candidate.
+const LABEL_MAX_W: f32 = 320.0;
+/// The label's padding on each side, logical px. Token candidate.
+const LABEL_PAD_X: f32 = 10.0;
+/// The painted tree's height: the bar's band and room for a label under it.
+const TREE_H: f32 = BAR_H + LABEL_GAP + LABEL_H;
 /// Room enough for any zone: the measuring tree's capsules take their
 /// content's width, never the room's.
 const MEASURE_ROOM: (f32, f32) = (65_536.0, 65_536.0);
@@ -75,6 +87,19 @@ fn root_key() -> Key {
     Key::named("bar-root")
 }
 
+/// The keys of the recording capsule's label: its room, its glass, its text.
+fn label_room_key() -> Key {
+    Key::named("bar-label-room")
+}
+
+fn label_key() -> Key {
+    Key::named("bar-label")
+}
+
+fn label_text_key() -> Key {
+    Key::named("bar-label-text")
+}
+
 /// The key of the measuring tree's root.
 fn measure_key() -> Key {
     Key::named("bar-measure")
@@ -85,7 +110,13 @@ fn measure_key() -> Key {
 /// test holds the table to it).
 #[cfg(test)]
 pub(crate) fn own_keys() -> Vec<Key> {
-    let mut keys = vec![root_key(), measure_key()];
+    let mut keys = vec![
+        root_key(),
+        measure_key(),
+        label_room_key(),
+        label_key(),
+        label_text_key(),
+    ];
     keys.extend(zone_keys());
     keys
 }
@@ -146,6 +177,13 @@ pub struct BarTree {
     /// Each capsule's glide from the extent it was painted at to its rect,
     /// while its pieces slide.
     glides: [Option<Glide>; ZONE_COUNT],
+    /// When the recording capsule's labels show (the icon labels design's
+    /// timing, on the bar's own hover).
+    labels: LabelClock,
+    /// The label the painted tree holds: its control and its text.
+    label: Option<(Key, String)>,
+    /// The theme the label is drawn in.
+    theme: Theme,
 }
 
 /// A capsule on its way from `from` to the rect it was placed at.
@@ -214,6 +252,9 @@ impl BarTree {
             spring: spring_of(theme),
             gap: theme.spacing.sm,
             glides: [None; ZONE_COUNT],
+            labels: LabelClock::default(),
+            label: None,
+            theme: theme.clone(),
         }
     }
 
@@ -289,6 +330,7 @@ impl BarTree {
         self.gap = theme.spacing.sm;
         self.pill_radius = theme.radius_md;
         self.open.set_theme(theme);
+        self.theme = theme.clone();
         self.stale = true;
     }
 
@@ -333,7 +375,7 @@ impl BarTree {
             // the factor, so the controls are told 1.0.
             let look = SurfaceLook {
                 theme: base.theme,
-                size: (surface_w, BAR_H),
+                size: (surface_w, TREE_H),
                 text_scale: 1.0,
                 reduced_motion: self.reduced,
             };
@@ -366,7 +408,8 @@ impl BarTree {
             },
         );
         let moved = self.placement != Some(placement);
-        if rebuilt || moved {
+        let relabel = self.sync_label(now);
+        if rebuilt || moved || relabel {
             // A new placement jumps, so nothing slides out from under its
             // region; with the same one, the pieces inside move as the tree
             // moves them and a press's recoil runs on. A tray change moves
@@ -390,7 +433,7 @@ impl BarTree {
                 self.tree.slide_with(duration, easing, &zone_keys());
             }
             self.tree.apply(self.placed(&placement, surface_w), now);
-            lay(&mut self.tree, (surface_w, BAR_H));
+            lay(&mut self.tree, (surface_w, TREE_H));
             if jump {
                 self.tree.set_steps(false);
             }
@@ -407,7 +450,7 @@ impl BarTree {
             self.placement = Some(placement);
         } else {
             // A no-op unless the device ratio changed.
-            lay(&mut self.tree, (surface_w, BAR_H));
+            lay(&mut self.tree, (surface_w, TREE_H));
         }
     }
 
@@ -419,6 +462,7 @@ impl BarTree {
             &self.views.centre_left,
             &self.views.centre_right,
             &self.views.end,
+            &self.views.recording,
         ];
         let probe = centred(view::col(measure_key()))
             .children(views.iter().filter_map(|v| v.as_ref().cloned()));
@@ -432,7 +476,7 @@ impl BarTree {
                 .node_by_key(key)
                 .map_or(0.0, |id| self.measure.rect(id).w)
         };
-        let [start, centre_left, centre_right, end, media] = zone_keys();
+        let [start, centre_left, centre_right, end, media, recording] = zone_keys();
         self.widths = ZoneWidths {
             start: width(&self.views.start, start),
             centre_left: width(&self.views.centre_left, centre_left),
@@ -440,6 +484,7 @@ impl BarTree {
             centre_right: width(&self.views.centre_right, centre_right),
             end: width(&self.views.end, end),
             media: width(&self.views.media, media),
+            recording: width(&self.views.recording, recording),
         };
     }
 
@@ -450,17 +495,81 @@ impl BarTree {
             (Some(v), Some(r)) => Some(v.clone().absolute(r.x, r.y).width(r.w).clip()),
             _ => None,
         };
-        view::row(root_key()).size(surface_w, BAR_H).children(
+        let label = self.label_view(placement);
+        view::row(root_key()).size(surface_w, TREE_H).children(
             [
                 at(&self.views.start, placement.start),
                 at(&self.views.media, placement.media),
                 at(&self.views.centre_left, placement.centre_left),
+                at(&self.views.recording, placement.recording),
                 at(&self.views.centre_right, placement.centre_right),
                 at(&self.views.end, placement.end),
+                label,
             ]
             .into_iter()
             .flatten(),
         )
+    }
+
+    /// Brings the label in line with its clock at `now`: whether the painted
+    /// tree must take a new one (or lose it).
+    fn sync_label(&mut self, now: Instant) -> bool {
+        self.labels.poll(now);
+        let shown = self.labels.shown().and_then(|key| {
+            let text = self.tree.label_of(key)?.as_str().to_owned();
+            Some((key, text))
+        });
+        if shown == self.label {
+            return false;
+        }
+        self.label = shown;
+        true
+    }
+
+    /// The label under its control, centred on it in a box as wide as the
+    /// widest label, the gap under the capsules: a glass capsule of the
+    /// name, which takes no pointer.
+    fn label_view(&self, placement: &Placement) -> Option<View> {
+        let (key, text) = self.label.as_ref()?;
+        placement.recording?;
+        let control = self.node_rect(*key)?;
+        let theme = &self.theme;
+        let style = text_style(
+            theme.type_scale.row_secondary,
+            Weight::Regular,
+            false,
+            Role::TextHi,
+        );
+        let x = control.x + control.w / 2.0 - LABEL_MAX_W / 2.0;
+        let mut room = centred(view::row(label_room_key()))
+            .absolute(x, BAR_H + LABEL_GAP)
+            .size(LABEL_MAX_W, LABEL_H);
+        room.style.justify_content = taffy::JustifyContent::CENTER;
+        Some(
+            room.child(
+                centred(view::row(label_key()))
+                    .height(LABEL_H)
+                    .max_width(LABEL_MAX_W)
+                    .padding_xy(LABEL_PAD_X, 0.0)
+                    .haze(theme.radius_sm)
+                    .child(view::text(label_text_key(), text, style).clip()),
+            ),
+        )
+    }
+
+    /// The label's glass as the tree paints it at `now`, for the blur region
+    /// only: the label never takes the pointer.
+    #[must_use]
+    pub fn label_shape(&self, now: Instant) -> Option<Shape> {
+        let id = self.tree.node_by_key(label_key())?;
+        (self.tree.effective_opacity(id, now) > 0.0)
+            .then(|| (self.tree.rect(id), self.theme.radius_sm))
+    }
+
+    /// How long until a waiting label shows, or the grace of the last ends.
+    #[must_use]
+    pub fn label_wait(&self, now: Instant) -> Option<Duration> {
+        self.labels.wait(now)
     }
 
     /// Where the capsules sit since the last update; `None` before it.
@@ -816,6 +925,7 @@ impl BarTree {
 
     /// The pointer left the bar: its hover and press end.
     pub fn leave(&mut self, now: Instant) {
+        self.labels.hover(None, now);
         self.input
             .pointer(&mut self.tree, &InputEvent::PointerLeave, now);
     }
@@ -857,6 +967,13 @@ impl BarTree {
                 | UiEvent::DragEnded { .. } => {}
             }
         }
+        let labelled = hovered.filter(|&key| {
+            self.views.owner(key) == Some(RECORDING_PIECE) && self.tree.label_of(key).is_some()
+        });
+        match ev {
+            InputEvent::PointerPress { .. } | InputEvent::PointerLeave => self.labels.hide(now),
+            _ => self.labels.hover(labelled, now),
+        }
         let cx = self.cx(base);
         let asked = gestures
             .into_iter()
@@ -894,7 +1011,7 @@ impl BarTree {
         let input = PieceInput { key, gesture, cx };
         self.views
             .owner(key)
-            .and_then(pieces::piece)
+            .and_then(pieces::bar_piece)
             .map_or(PieceAction::None, |piece| piece.activate(&input))
     }
 }
@@ -949,6 +1066,7 @@ mod tests {
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
         })
     }
 
@@ -1801,6 +1919,165 @@ mod tests {
             bar.invalidate();
             bar.update(&other, 1920.0, 140.0, t1, &mut lay());
             assert!(!bar.is_animating(t1));
+        });
+    }
+
+    /// [`with_cx`] with the recording capsule showing `face`.
+    fn recording_cx<R>(
+        face: crate::recording::view::CapsuleFace,
+        f: impl FnOnce(&BarCx<'_>) -> R,
+    ) -> R {
+        with_cx(|cx| {
+            f(&BarCx {
+                recording: Some(face),
+                ..*cx
+            })
+        })
+    }
+
+    fn recording_face() -> crate::recording::view::CapsuleFace {
+        crate::recording::view::CapsuleFace {
+            phase: crate::recording::Phase::Recording,
+            elapsed: 4,
+            armed: false,
+            spin: 0.0,
+        }
+    }
+
+    fn centred_layout(left: &[&str]) -> BarLayout {
+        let mut centre: Vec<String> = left.iter().map(|s| (*s).to_owned()).collect();
+        centre.push(crate::bar::view::ISLAND_MARK.to_owned());
+        BarLayout {
+            start: Vec::new(),
+            centre,
+            end: Vec::new(),
+            tray_hidden: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn it_sits_left_of_the_island_a_gap_away() {
+        recording_cx(recording_face(), |cx| {
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&centred_layout(&["notifications"]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let p = bar.placement().expect("placed");
+            let rec = p.recording.expect("the capsule");
+            let gap = crate::bar::layout::min_gap(cx.theme);
+            assert!((p.island.x - (rec.x + rec.w) - gap).abs() < 1e-3);
+            assert_eq!(rec.h, CAPSULE_H);
+            let left = p.centre_left.expect("the centre-left capsule");
+            assert!(
+                (rec.x - (left.x + left.w) - gap).abs() < 1e-3,
+                "the zone gives way"
+            );
+            assert_eq!(bar.zone_rect(crate::bar::view::RECORDING_ZONE), Some(rec));
+        });
+    }
+
+    #[test]
+    fn it_follows_the_island_when_the_island_widens() {
+        recording_cx(recording_face(), |cx| {
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&centred_layout(&[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let narrow = bar.placement().and_then(|p| p.recording).expect("placed");
+            bar.update(cx, 1920.0, 600.0, after(t0, 16), &mut lay());
+            let p = bar.placement().expect("placed");
+            let wide = p.recording.expect("still placed");
+            assert_eq!(wide.w, narrow.w, "it keeps its width");
+            let gap = crate::bar::layout::min_gap(cx.theme);
+            assert!((p.island.x - (wide.x + wide.w) - gap).abs() < 1e-3);
+            assert!(wide.x < narrow.x);
+        });
+        with_cx(|cx| {
+            let mut bar = BarTree::new(&centred_layout(&[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, Instant::now(), &mut lay());
+            assert!(
+                bar.placement().and_then(|p| p.recording).is_none(),
+                "nothing records"
+            );
+        });
+    }
+
+    #[test]
+    fn capsule_labels_wait_500_ms() {
+        recording_cx(recording_face(), |cx| {
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&centred_layout(&[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let stop = crate::recording::view::key(crate::recording::Button::Stop);
+            let rect = bar.node_rect(stop).expect("the stop button");
+            let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            bar.pointer(&InputEvent::PointerMotion { x, y }, cx, t0);
+            assert_eq!(bar.label_wait(t0), Some(Duration::from_millis(500)));
+            bar.update(cx, 1920.0, 140.0, after(t0, 499), &mut lay());
+            assert!(bar.label_shape(after(t0, 499)).is_none());
+            bar.update(cx, 1920.0, 140.0, after(t0, 500), &mut lay());
+            let (label, _) = bar.label_shape(after(t0, 900)).expect("the label");
+            assert_eq!(
+                bar.tree.label_of(stop).map(celestina_ui::LabelText::as_str),
+                Some(crate::copy::RECORDING_STOP)
+            );
+            assert!(label.y >= TOP_GAP + CAPSULE_H, "under the capsule");
+            let centre = label.x + label.w / 2.0;
+            assert!(
+                (centre - (rect.x + rect.w / 2.0)).abs() < 1.0,
+                "centred on it"
+            );
+            // The label is no capsule: it is in no input region.
+            assert!(bar
+                .shapes(after(t0, 900), cx.theme.radius_lg)
+                .iter()
+                .all(|(r, _)| r.y < TOP_GAP + CAPSULE_H));
+            // A press hides it at once.
+            bar.pointer(
+                &InputEvent::PointerPress {
+                    x,
+                    y,
+                    button: celestina_ui::BTN_LEFT,
+                    serial: 1,
+                },
+                cx,
+                after(t0, 950),
+            );
+            bar.update(cx, 1920.0, 140.0, after(t0, 950), &mut lay());
+            assert!(bar.label.is_none());
+        });
+    }
+
+    #[test]
+    fn a_press_on_a_capsule_button_asks_the_recording_piece() {
+        recording_cx(recording_face(), |cx| {
+            let t0 = Instant::now();
+            let mut bar = BarTree::new(&centred_layout(&[]), cx.theme, false);
+            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
+            let discard = crate::recording::view::key(crate::recording::Button::Discard);
+            let rect = bar.node_rect(discard).expect("the bin");
+            let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            let press = InputEvent::PointerPress {
+                x,
+                y,
+                button: celestina_ui::BTN_LEFT,
+                serial: 1,
+            };
+            let release = InputEvent::PointerRelease {
+                x,
+                y,
+                button: celestina_ui::BTN_LEFT,
+                serial: 2,
+            };
+            bar.pointer(&InputEvent::PointerMotion { x, y }, cx, t0);
+            bar.pointer(&press, cx, t0);
+            let input = bar.pointer(&release, cx, t0);
+            assert_eq!(
+                input.asked,
+                [(
+                    discard,
+                    Gesture::Primary,
+                    PieceAction::Recording(crate::recording::Button::Discard)
+                )]
+            );
         });
     }
 }

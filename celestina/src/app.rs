@@ -985,6 +985,10 @@ pub struct App {
     bubble_closes: bubbles::PendingCloses,
     /// The media duty's worker and the state it published, set once the loop runs.
     media: Rc<OnceCell<MediaControl>>,
+    /// The recording watcher's command queue, once the loop runs.
+    recording: Rc<OnceCell<crate::recording::RecordingHandle>>,
+    /// What Selenita last published of its recording.
+    recording_state: crate::recording::Published,
     /// The session restore's worker, set once the loop runs (CEL-I-046).
     session_restore: Rc<OnceCell<SessionRestoreHandle>>,
     /// The media state in force was not given to the Islands (the painter
@@ -1108,6 +1112,8 @@ impl App {
             bubbles_state: Bubbles::default(),
             bubble_closes: bubbles::PendingCloses::default(),
             media: Rc::new(OnceCell::new()),
+            recording: Rc::new(OnceCell::new()),
+            recording_state: crate::recording::Published::default(),
             session_restore: Rc::new(OnceCell::new()),
             media_dirty: false,
             overview: OverviewSlot::default(),
@@ -1313,6 +1319,17 @@ impl App {
     #[must_use]
     pub fn with_storage(mut self, storage: Rc<OnceCell<StorageHandle>>) -> App {
         self.storage = storage;
+        self
+    }
+
+    /// Takes the slot the recording watcher's handle is put in once the loop
+    /// runs.
+    #[must_use]
+    pub fn with_recording(
+        mut self,
+        recording: Rc<OnceCell<crate::recording::RecordingHandle>>,
+    ) -> App {
+        self.recording = recording;
         self
     }
 
@@ -3121,6 +3138,14 @@ impl App {
                 IslandAction::Media(command) => match self.media.get() {
                     Some(media) => media.command(command),
                     None => tracing::debug!(?command, "no media control: the command is dropped"),
+                },
+                IslandAction::Recording(command) => match self.recording.get() {
+                    Some(watch) => {
+                        watch.command(command);
+                    }
+                    None => {
+                        tracing::debug!(?command, "no recording watcher: the command is dropped")
+                    }
                 },
                 IslandAction::Tray(command) => self.tray_command(command),
                 IslandAction::OpenApp(id) => self.open_app(id),
@@ -5363,6 +5388,7 @@ impl Shell for App {
             phone_duty: self.settings.current().duties.phone == Duty::On,
             updates: &self.updates,
             updates_checking: self.updates_checking,
+            recording: self.recording_state,
         };
         island.set_keyboard_claimed(claimed);
         for id in self.dead_textures.drain(..) {
@@ -5902,6 +5928,12 @@ impl Shell for App {
             Message::Phone(news) => self.phone_news(*news, ctl),
             Message::Storage(news) => self.storage_news(*news, ctl),
             Message::Media(event) => self.media_event(event, ctl),
+            Message::Recording(published) => {
+                if published != self.recording_state {
+                    self.recording_state = published;
+                    self.redraw_all(ctl);
+                }
+            }
             Message::Captured(reply) => self.overview_captured(reply, ctl),
             // A reply for an opening no Island waits for is dropped.
             Message::WindowShot(reply) => {

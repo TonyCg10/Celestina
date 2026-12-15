@@ -15,7 +15,7 @@ use celestina_wayland::{
 
 use super::{Host, Surfaces};
 use crate::app::{
-    App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, Shortcut, ViewCx, WindowOptions,
+    App, AppCx, Effects, LayerId, LayerOutput, LayerSpec, Shortcut, TickCx, ViewCx, WindowOptions,
 };
 
 const LAYER_SIZE: (f32, f32) = (240.0, 135.0);
@@ -29,6 +29,8 @@ fn badge() -> Key {
 #[derive(Default)]
 struct Probe {
     events: Rc<RefCell<Vec<UiEvent>>>,
+    /// The layer the next tick closes.
+    close_on_tick: Option<LayerId>,
 }
 
 impl App for Probe {
@@ -49,6 +51,12 @@ impl App for Probe {
     fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
 
     fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+
+    fn tick(&mut self, cx: &mut TickCx<'_>) {
+        if let Some(id) = self.close_on_tick.take() {
+            cx.close_layer(id);
+        }
+    }
 
     fn layer_view(&self, _id: LayerId, cx: &ViewCx<'_>) -> Option<View> {
         Some(
@@ -288,6 +296,23 @@ fn a_click_on_a_layer_node_reaches_event() {
     assert!(events.borrow().contains(&UiEvent::Click(badge())));
     // The window's tree saw none of it.
     assert!(host.layer.tree.highlight().hovered.is_none());
+}
+
+#[test]
+fn a_tick_closes_a_layer_whose_clock_ran_out() {
+    let (mut host, _) = host(false);
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    let mut layer = None;
+    ask(&mut host, &mut rt, |cx| {
+        layer = Some(cx.open_layer(bottom_right()))
+    });
+    assert_eq!(host.layers().len(), 1);
+    host.app.close_on_tick = layer;
+    host.tick(Instant::now());
+    host.apply_surfaces(&mut rt, Instant::now());
+    assert!(host.layers().is_empty());
+    assert_eq!(rt.destroyed.len(), 1);
 }
 
 #[test]

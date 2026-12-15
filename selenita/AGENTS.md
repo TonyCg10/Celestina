@@ -21,9 +21,13 @@ Selenita's constraints; it cannot relax the root or grant authority.
   capture targets and geometry, output file names, the history, the niri IPC
   client, the argv of `grim`, `slurp` and `wl-copy`, and the recording
   pipeline and its state machine. It has no Qt.
-- `src/` owns the Qt adaptation: the controller, the activation adapter, the
-  appearance follower and, from SEL-1-A/B, the capture and recording workers.
-  `qml/` presents and never decides what a target, a file or a history entry
+- `celestina-rs/crates/selenita-engine` owns what runs without a window: the
+  capture and recording workers and their recorders, the ScreenCast portal
+  client, the output chooser, the Fluorita hand-off of the corner preview and
+  the command line grammar. It has no Qt; the Qt window and the Rust window
+  both call it.
+- `src/` owns the Qt adaptation: the controller, the activation adapter and the
+  appearance follower. `qml/` presents and never decides what a target, a file or a history entry
   means.
 - One main window, and beside it the corner preview of the latest result
   (SEL-2-A), a frameless window niri places by its title. Activation goes

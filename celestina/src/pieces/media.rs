@@ -294,6 +294,7 @@ mod tests {
             levels: crate::pieces::Levels::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             updates: &crate::pieces::NO_UPDATES,
+            recording: None,
         })
     }
 

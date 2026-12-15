@@ -72,6 +72,10 @@
   [The README](README.md) describes all of it. The full account of the
   checkout written when SEL-4 closed, behaviour by behaviour, is in
   [the status history](docs/history/status-through-2026-11-25.md).
+- The Rust build `selenita-rust` (`selenita/rust/`, bus name
+  `org.celestina.SelenitaRust`) stands beside the installed Qt build for
+  the author's check (SEL-RUST-2, rows VAL-SEL-RUST-1 to 5); the shell's
+  recording capsule follows its `Selenita1` state.
 
 ## Known issues
 

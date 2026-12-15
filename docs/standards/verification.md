@@ -267,7 +267,11 @@ A session runs the shell's fast checks with
 `python3 scripts/session-checks.py celestina` (`celestina/AGENTS.md`, "Local
 verification") and Cuprita's with `python3 scripts/session-checks.py cuprita`
 (fmt, clippy and the tests of the package, from `cuprita/`), and Hematita's
-with `python3 scripts/session-checks.py hematita` (the same three, from `hematita/`).
+with `python3 scripts/session-checks.py hematita` (the same three, from `hematita/`);
+Selenita's Rust build, beside the Qt one until its switch, with
+`python3 scripts/session-checks.py selenita` (the same three on
+`selenita/rust/Cargo.toml`, from `selenita/`; it records the run and writes no
+stamp, since the project's stamp covers the Qt inputs).
 Each run, passed
 or failed, adds a line to `target/session-checks-runs.jsonl` of the worktree
 (project, tip, exit code, seconds, whether it stamped) and ends with

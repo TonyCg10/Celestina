@@ -42,6 +42,8 @@ fn secret() -> Key {
 struct Log {
     events: Vec<UiEvent>,
     shortcuts: Vec<u16>,
+    /// The focused key each shortcut saw.
+    focused_at_shortcut: Vec<Option<Key>>,
     /// The text scale, reduced motion and body size of the last view.
     viewed: Option<(f32, bool, f32)>,
     /// What each tick saw: the button's rect, a missing key's, and the
@@ -112,6 +114,7 @@ impl App for Probe {
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
         let mut log = self.log.borrow_mut();
         log.shortcuts.push(id);
+        log.focused_at_shortcut.push(cx.focused());
         if log.late_focus {
             cx.focus(late());
         }
@@ -372,6 +375,16 @@ fn a_shortcut_fires_before_the_tree_sees_the_key() {
         !log.events.contains(&UiEvent::Activate(button())),
         "the tree never saw Return"
     );
+}
+
+#[test]
+fn a_shortcut_knows_which_node_has_the_focus() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    tab(&mut host, &mut fx, 1);
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    assert_eq!(log.borrow().focused_at_shortcut, vec![None, Some(button())]);
 }
 
 #[test]
