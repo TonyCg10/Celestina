@@ -254,6 +254,9 @@ pub struct View {
     /// inside it: under a sliding ancestor, what it holds would be carried
     /// twice.
     pub still: bool,
+    /// When a reconciliation shrinks it, it is drawn from its old height to
+    /// its new one on the slide's clock ([`View::eases_height`]).
+    pub eases_height: bool,
     /// How far beyond the node the outer edge of its focus ring sits, logical
     /// px; 0.0 draws the ring inside the node ([`View::ring_outside`]).
     pub ring_outset: f32,
@@ -287,6 +290,7 @@ impl View {
             rotation: 0.0,
             zoom: 1.0,
             still: false,
+            eases_height: false,
             ring_outset: 0.0,
             ring_on: None,
             at_once: false,
@@ -469,6 +473,17 @@ impl View {
     /// a meter's fill, then never floats away from its floor.
     pub fn still(mut self) -> View {
         self.still = true;
+        self
+    }
+
+    /// When a reconciliation shrinks the node, its fill and clip are drawn
+    /// from the old height to the new one on the slide's clock, so a card
+    /// or a scroll area that loses a row shrinks with the rows that slide
+    /// up instead of cutting them at once. A node that grows is drawn at
+    /// its new height at once, so nothing new shows outside its fill.
+    /// Layout, hit-test and its children take the new height at once.
+    pub fn eases_height(mut self) -> View {
+        self.eases_height = true;
         self
     }
 

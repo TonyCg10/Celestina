@@ -175,7 +175,18 @@ impl Tree {
                 continue;
             }
             let jumps = slot.still || still.contains(&slot.key);
-            let moved = slot.moved_from.take().map_or(parent_moved, |old| {
+            let old = slot.moved_from.take();
+            if let Some(old) = old.filter(|_| slot.eases_height) {
+                // Only a shrink lags: a node drawn shorter than its
+                // layout would leave its new children outside its fill.
+                let d = old.h - slot.rect.h;
+                if d.is_finite() && d != 0.0 {
+                    let from = (slot.lag_h.value(at) + d).max(0.0);
+                    slot.lag_h.set(from);
+                    slot.lag_h.animate_to(0.0, normal, easing, at, reduced);
+                }
+            }
+            let moved = old.map_or(parent_moved, |old| {
                 (old.x - slot.rect.x, old.y - slot.rect.y)
             });
             // A node that jumps carries nothing: its children slide from
@@ -250,7 +261,9 @@ mod tests {
     use crate::{
         curve::Easing,
         key::Key,
-        testing::{body, card, card_with_rows, fake_measure, id, row_key, row_view, AVAILABLE},
+        testing::{
+            body, card, card_with_rows, dur, fake_measure, id, row_key, row_view, AVAILABLE,
+        },
         view,
         view::{ShadeAxis, View},
     };
@@ -480,6 +493,55 @@ mod tests {
         assert_rect(tree.rect(rows[1]), (20.0, 60.0, 260.0, 40.0));
         assert_rect(tree.rect(rows[2]), (20.0, 60.0, 260.0, 40.0));
         assert_rect(tree.rect(card_id), (0.0, 0.0, 300.0, 120.0));
+    }
+
+    #[test]
+    fn a_box_that_eases_its_height_is_drawn_from_its_old_height() {
+        // A list card loses a row: drawn at its old height, it shrinks with
+        // the rows that slide up instead of cutting the last one at once.
+        let t0 = Instant::now();
+        let shrink = |eases: bool| {
+            let card_of = |rows: Vec<View>| {
+                let c = card(rows);
+                if eases {
+                    c.eases_height()
+                } else {
+                    c
+                }
+            };
+            let mut tree = Tree::new(false, &Theme::dark());
+            tree.apply(card_of((0..3).map(row_view).collect()), t0);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            tree.apply(card_of(vec![row_view(0), row_view(2)]), t0);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            tree
+        };
+        let normal = dur(Motion::Normal);
+        let tree = shrink(true);
+        let card_id = id(&tree, Key::named("card"));
+        assert_eq!(tree.rect(card_id).h, 120.0);
+        assert_eq!(tree.painted_rect(card_id, t0).h, 160.0);
+        let half = tree.painted_rect(card_id, t0 + normal / 2).h;
+        assert!(half > 120.0 && half < 160.0, "{half}");
+        assert_eq!(tree.painted_rect(card_id, t0 + normal).h, 120.0);
+        // The row below slides up on the same clock.
+        let row = id(&tree, row_key(2));
+        assert_eq!(
+            tree.painted_rect(row, t0 + normal / 2).y + 40.0 + 20.0,
+            half
+        );
+        assert!(tree.is_animating(t0 + normal / 2));
+        // Without it the card is drawn at its new height at once.
+        let plain = shrink(false);
+        assert_eq!(
+            plain.painted_rect(id(&plain, Key::named("card")), t0).h,
+            120.0
+        );
+        // Growing back, it is drawn at its new height at once.
+        let mut tree = tree;
+        tree.apply(card((0..3).map(row_view)).eases_height(), t0 + normal);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(tree.painted_rect(card_id, t0 + normal).h, 160.0);
     }
 
     #[test]

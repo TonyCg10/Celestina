@@ -1344,6 +1344,7 @@ mod tests {
             y,
             horizontal: 0.0,
             vertical: 100.0,
+            notches: 0.0,
         };
         assert_eq!(
             c.input(&wheel, Instant::now(), &mut fit),
@@ -2189,6 +2190,7 @@ mod tests {
             y: list.y + 5.0,
             horizontal: 0.0,
             vertical: 2000.0,
+            notches: 0.0,
         };
         assert_eq!(
             c.input(&wheel, Instant::now(), &mut Fixed(7.0)),

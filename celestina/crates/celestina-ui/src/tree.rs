@@ -98,6 +98,8 @@ pub(crate) struct Slot {
     pub zoom: Animated,
     /// The view's [`crate::View::still`]: a move starts no slide.
     pub still: bool,
+    /// The view's [`crate::View::eases_height`].
+    pub eases_height: bool,
     /// The view's [`crate::View::ring_outset`].
     pub ring_outset: f32,
     /// The view's [`crate::View::ring_on`].
@@ -111,6 +113,9 @@ pub(crate) struct Slot {
     /// translate of its subtree.
     pub offset_x: Animated,
     pub offset_y: Animated,
+    /// How much taller than its layout rect an `eases_height` node is drawn
+    /// after it shrank, easing to 0 on the slide's clock.
+    pub lag_h: Animated,
     /// Removed from the view: fading out, out of layout, hit-test and
     /// focus, pruned when the fade settles.
     pub leaving: bool,
@@ -146,6 +151,7 @@ impl Slot {
             || self.zoom.is_animating(now)
             || self.offset_x.is_animating(now)
             || self.offset_y.is_animating(now)
+            || self.lag_h.is_animating(now)
             || self.ambient.level.is_animating(now)
     }
 
@@ -439,6 +445,7 @@ impl Tree {
             slot.zoom.settle();
             slot.offset_x.settle();
             slot.offset_y.settle();
+            slot.lag_h.settle();
         }
     }
 

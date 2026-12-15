@@ -2563,6 +2563,7 @@ mod tests {
             y,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         }
     }
 

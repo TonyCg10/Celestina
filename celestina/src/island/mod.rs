@@ -3617,6 +3617,7 @@ mod tests {
             y: dot.1,
             horizontal: 0.0,
             vertical: 15.0,
+            notches: 0.0,
         };
         assert_eq!(
             feed(&mut island, wheel_down, t0),
@@ -3650,6 +3651,7 @@ mod tests {
             y: icon.1,
             horizontal: 0.0,
             vertical: 30.0,
+            notches: 0.0,
         };
         assert_eq!(
             feed(&mut island, wheel, t0),
@@ -3700,6 +3702,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         };
         feed(
             &mut island,
@@ -3740,6 +3743,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical: -15.0,
+            notches: 0.0,
         };
         assert_eq!(
             feed(&mut island, wheel, t0),
@@ -3892,6 +3896,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         };
         feed(
             &mut island,
@@ -3933,6 +3938,7 @@ mod tests {
                     y: piece.1,
                     horizontal: 0.0,
                     vertical: 15.0,
+                    notches: 0.0,
                 },
                 at,
             )
@@ -4255,6 +4261,7 @@ mod tests {
             y: icon.1,
             horizontal: 0.0,
             vertical: -15.0,
+            notches: 0.0,
         };
         assert_eq!(feed(&mut island, wheel, t1).len(), 1);
         assert!(island.sheets.is_open());
@@ -6923,6 +6930,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical: -15.0,
+            notches: 0.0,
         };
         assert_eq!(
             feed(&mut island, wheel, t0),
@@ -7289,6 +7297,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         };
         feed(
             &mut island,

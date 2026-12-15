@@ -954,6 +954,7 @@ fn the_scroll_area_lights_nothing_under_the_pointer_and_takes_the_wheel() {
             y,
             horizontal: 0.0,
             vertical: 30.0,
+            notches: 0.0,
         },
         &mut fx,
         Instant::now(),
@@ -962,4 +963,42 @@ fn the_scroll_area_lights_nothing_under_the_pointer_and_takes_the_wheel() {
         .borrow()
         .iter()
         .any(|ev| matches!(ev, UiEvent::Scroll(_, _, dy) if *dy == 30.0)));
+}
+
+/// A wheel notch moves an application's scroll a whole step, two rows, as
+/// `CelestinaWheelScroll.qml` did: the compositor's 15 px per notch made
+/// the wheel feel braked in every app (found on 2026-12-15). A touchpad's
+/// pixels go through as they are.
+#[test]
+fn a_wheel_notch_scrolls_a_whole_step_and_a_touchpad_its_pixels() {
+    let (mut host, _state, events) = scrolling(600.0);
+    let mut fx = Recorder::default();
+    host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure);
+    let (x, y) = (100.0, 150.0);
+    host.handle_input(InputEvent::PointerMotion { x, y }, &mut fx, Instant::now());
+    let mut scrolled = |vertical: f32, notches: f32| {
+        events.borrow_mut().clear();
+        host.handle_input(
+            InputEvent::Axis {
+                x,
+                y,
+                horizontal: 0.0,
+                vertical,
+                notches,
+            },
+            &mut fx,
+            Instant::now(),
+        );
+        events.borrow().iter().find_map(|ev| match ev {
+            UiEvent::Scroll(_, _, dy) => Some(*dy),
+            _ => None,
+        })
+    };
+    let step = crate::scroll::WHEEL_STEP;
+    assert_eq!(step, 2.0 * celestina_tokens::spacing::ROW_HEIGHT);
+    assert_eq!(scrolled(15.0, 1.0), Some(step));
+    assert_eq!(scrolled(-15.0, -1.0), Some(-step));
+    assert_eq!(scrolled(7.5, 0.5), Some(step / 2.0));
+    assert_eq!(scrolled(0.0, 1.0), Some(step), "a notch with no pixels");
+    assert_eq!(scrolled(4.25, 0.0), Some(4.25), "a touchpad");
 }

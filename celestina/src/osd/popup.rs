@@ -2984,6 +2984,7 @@ mod tests {
                 y: r.y + r.h / 2.0,
                 horizontal: 0.0,
                 vertical,
+                notches: 0.0,
             },
             now,
             &mut cut,

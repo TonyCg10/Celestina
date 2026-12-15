@@ -1928,7 +1928,7 @@ class LandingFunctions(unittest.TestCase):
                 self.assertIsNone(self.critical_smoke("scripts/land-unit.py", path))
         # Another project's smoke is not the shell's.
         self.assertEqual(
-            self.critical_smoke("selenita/scripts/smoke.sh", inputs=lambda _path: False),
+            self.critical_smoke("fluorita/scripts/smoke.sh", inputs=lambda _path: False),
             self.BLOCKING,
         )
 

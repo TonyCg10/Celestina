@@ -92,6 +92,7 @@ impl Tree {
             rotation,
             zoom,
             still,
+            eases_height,
             ring_outset,
             ring_on,
             at_once,
@@ -136,6 +137,7 @@ impl Tree {
         slot.label = label;
         slot.clip = clip;
         slot.still = still;
+        slot.eases_height = eases_height;
         slot.ring_outset = ring_outset;
         slot.ring_on = ring_on;
         slot.at_once = at_once;
@@ -244,6 +246,7 @@ impl Tree {
             rotation,
             zoom,
             still,
+            eases_height,
             ring_outset,
             ring_on,
             at_once,
@@ -275,12 +278,14 @@ impl Tree {
             rotation: Animated::new(rotation),
             zoom: Animated::new(zoom),
             still,
+            eases_height,
             ring_outset,
             ring_on,
             at_once,
             plate,
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
+            lag_h: Animated::new(0.0),
             leaving: false,
             taffy,
             parent,

@@ -158,7 +158,7 @@ impl Tree {
             return slot.rect;
         }
         self.extent_of(slot.key)
-            .unwrap_or_else(|| translated(slot.rect, self.slide_of(id, now)))
+            .unwrap_or_else(|| translated(drawn(slot, now), self.slide_of(id, now)))
     }
 
     /// The rect set for the box `key`, if one is.
@@ -307,7 +307,7 @@ impl Tree {
         };
         let rect = self
             .extent_of(slot.key)
-            .unwrap_or_else(|| translated(slot.rect, shift));
+            .unwrap_or_else(|| translated(drawn(slot, now), shift));
         // A row's recoil sinks the plate behind it alone; what the row
         // shows holds still (DESIGN §7). Anything else sinks whole.
         let recoil = slot.scale.value(now);
@@ -705,6 +705,15 @@ pub(crate) fn clip_of(kind: &ViewKind, clip: bool, rect: Rect) -> Option<(Rect, 
     match kind {
         ViewKind::Box { radius, .. } if clip => Some((rect, *radius)),
         _ => None,
+    }
+}
+
+/// The node's layout rect at the height it is drawn at `now`: taller or
+/// shorter while an [`crate::View::eases_height`] change runs.
+fn drawn(slot: &Slot, now: Instant) -> Rect {
+    Rect {
+        h: (slot.rect.h + slot.lag_h.value(now)).max(0.0),
+        ..slot.rect
     }
 }
 

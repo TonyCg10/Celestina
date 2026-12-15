@@ -18,10 +18,14 @@ serde_json.workspace = true
 # library has no time zones; chrono's `clock` reads the system zone
 # (`TZ`, `/etc/localtime`) in safe Rust. No other feature.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-# A recording's `gst-launch-1.0` is told to finish its file with SIGINT. The
-# standard library only kills; rustix's `kill_process` is the safe call, and
-# the crate (with `process`) is already in the closure through zbus.
-rustix = { version = "1", default-features = false, features = ["process", "std"] }
+# A recording's child is started with `posix_spawn` so it gets an empty
+# signal mask and SIGINT at its default: the window's loop blocks SIGINT and
+# SIGTERM for its signalfd, every later thread inherits that, and the standard
+# library's `Command` hands the mask on to the child, which then never sees
+# the SIGINT that finishes its file. nix's `spawn`, `kill` and `waitpid` are
+# the safe calls (the standard library only kills); the
+# crate (0.31) is already in the suite's lockfiles through the lock screen.
+nix = { version = "0.31", default-features = false, features = ["fs", "process", "signal"] }
 
 [lints]
 workspace = true

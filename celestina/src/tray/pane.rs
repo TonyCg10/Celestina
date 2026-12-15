@@ -2084,6 +2084,7 @@ mod tests {
             y: 10.0,
             horizontal: 0.0,
             vertical: 40.0,
+            notches: 0.0,
         };
         assert_eq!(
             pane.input(&axis, settled + ms(2000)),

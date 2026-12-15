@@ -163,6 +163,7 @@ fn the_card_takes_the_notice_gestures() {
         y: inside.1,
         horizontal: 0.0,
         vertical: v,
+        notches: 0.0,
     };
     assert_eq!(
         feed(&mut island, wheel(-15.0), t),
@@ -176,6 +177,7 @@ fn the_card_takes_the_notice_gestures() {
         y: below.1,
         horizontal: 0.0,
         vertical: -15.0,
+        notches: 0.0,
     };
     assert!(feed(&mut island, page_wheel, t).is_empty());
 
@@ -219,6 +221,7 @@ fn one_scroll_closes_one_notice_on_the_card() {
         y: inside.1,
         horizontal: 0.0,
         vertical: v,
+        notches: 0.0,
     };
     let close = IslandAction::Notification(NotificationsCommand::Close(7));
     // A two-finger swipe: an event every 16 ms for a second.

@@ -4,9 +4,12 @@
 
 use std::{fmt, time::Instant};
 
-use smithay_client_toolkit::seat::{
-    keyboard::{KeyEvent, Modifiers as SctkModifiers},
-    pointer::PointerEventKind,
+use smithay_client_toolkit::{
+    reexports::client::protocol::wl_pointer,
+    seat::{
+        keyboard::{KeyEvent, Modifiers as SctkModifiers},
+        pointer::{AxisScroll, PointerEventKind},
+    },
 };
 
 use crate::ids::{CloseReason, PopupId, WindowState};
@@ -81,6 +84,12 @@ pub enum InputEvent {
         y: f32,
         horizontal: f32,
         vertical: f32,
+        /// The wheel notches of the vertical scroll, signed as `vertical`
+        /// (a high-resolution wheel reports fractions); 0 for a touchpad or
+        /// any other continuous source, whose pixels are the whole story. A
+        /// notch's pixels are the compositor's (15 under libinput), not a
+        /// step of the suite's.
+        notches: f32,
     },
     Key {
         keysym: u32,
@@ -208,12 +217,14 @@ impl fmt::Debug for InputEvent {
                 y,
                 horizontal,
                 vertical,
+                notches,
             } => f
                 .debug_struct("Axis")
                 .field("x", x)
                 .field("y", y)
                 .field("horizontal", horizontal)
                 .field("vertical", vertical)
+                .field("notches", notches)
                 .finish(),
             InputEvent::Key {
                 keysym,
@@ -337,9 +348,11 @@ pub(crate) fn pointer_input(kind: &PointerEventKind, position: (f64, f64)) -> Op
         PointerEventKind::Axis {
             horizontal,
             vertical,
+            source,
             ..
         } => {
-            if horizontal.absolute == 0.0 && vertical.absolute == 0.0 {
+            let notches = wheel_notches(&vertical, source);
+            if horizontal.absolute == 0.0 && vertical.absolute == 0.0 && notches == 0.0 {
                 return None;
             }
             InputEvent::Axis {
@@ -347,9 +360,30 @@ pub(crate) fn pointer_input(kind: &PointerEventKind, position: (f64, f64)) -> Op
                 y,
                 horizontal: horizontal.absolute as f32,
                 vertical: vertical.absolute as f32,
+                notches,
             }
         }
     })
+}
+
+/// The wheel notches of `vertical`: `value120` in notches, or the older
+/// `discrete` count from a compositor without it; 0 unless the source is a
+/// wheel (a touchpad, a trackpoint or a knob scrolls in pixels only). A frame
+/// that names no source counts its notches when it has any: the source is
+/// optional in the protocol, and only a wheel sends `value120` or `discrete`.
+fn wheel_notches(vertical: &AxisScroll, source: Option<wl_pointer::AxisSource>) -> f32 {
+    use wl_pointer::AxisSource;
+    if matches!(
+        source,
+        Some(AxisSource::Finger | AxisSource::Continuous | AxisSource::WheelTilt)
+    ) {
+        return 0.0;
+    }
+    if vertical.value120 != 0 {
+        vertical.value120 as f32 / 120.0
+    } else {
+        vertical.discrete as f32
+    }
 }
 
 #[cfg(feature = "gl")]
@@ -547,6 +581,66 @@ mod tests {
             modifiers: Modifiers::default(),
             serial: 4242,
         }
+    }
+
+    fn axis(vertical: AxisScroll, source: Option<wl_pointer::AxisSource>) -> Option<InputEvent> {
+        let kind = PointerEventKind::Axis {
+            time: 0,
+            horizontal: AxisScroll::default(),
+            vertical,
+            source,
+        };
+        pointer_input(&kind, (10.0, 20.0))
+    }
+
+    fn notches(ev: Option<InputEvent>) -> Option<(f32, f32)> {
+        match ev? {
+            InputEvent::Axis {
+                vertical, notches, ..
+            } => Some((vertical, notches)),
+            _ => None,
+        }
+    }
+
+    /// A wheel notch keeps the compositor's pixels and says it was a notch
+    /// (`value120`, or the older `discrete`), so an application can move a
+    /// whole step of its own; a touchpad's pixels are no notch at all.
+    #[test]
+    fn a_wheel_notch_is_counted_and_a_touchpad_is_not() {
+        let wheel = Some(wl_pointer::AxisSource::Wheel);
+        let notch = AxisScroll {
+            absolute: 15.0,
+            value120: 120,
+            ..AxisScroll::default()
+        };
+        assert_eq!(notches(axis(notch, wheel)), Some((15.0, 1.0)));
+        let half_up = AxisScroll {
+            absolute: -7.5,
+            value120: -60,
+            ..AxisScroll::default()
+        };
+        assert_eq!(notches(axis(half_up, wheel)), Some((-7.5, -0.5)));
+        let older = AxisScroll {
+            absolute: 15.0,
+            discrete: 2,
+            ..AxisScroll::default()
+        };
+        assert_eq!(notches(axis(older, wheel)), Some((15.0, 2.0)));
+        // A notch with no pixels at all still scrolls.
+        let bare = AxisScroll {
+            value120: 120,
+            ..AxisScroll::default()
+        };
+        assert_eq!(notches(axis(bare, wheel)), Some((0.0, 1.0)));
+        let finger = AxisScroll {
+            absolute: 4.25,
+            ..AxisScroll::default()
+        };
+        assert_eq!(
+            notches(axis(finger, Some(wl_pointer::AxisSource::Finger))),
+            Some((4.25, 0.0))
+        );
+        assert_eq!(notches(axis(AxisScroll::default(), wheel)), None);
     }
 
     #[test]

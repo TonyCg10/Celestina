@@ -1205,6 +1205,7 @@ impl<A: App> Host<A> {
         let Some(at) = self.layer_at(surface) else {
             return;
         };
+        let ev = crate::scroll::in_steps(ev);
         if ev == InputEvent::LayerClosed {
             // The runtime destroys the surface right after this.
             self.layers[at].surface = None;
@@ -1352,6 +1353,7 @@ impl<A: App> Host<A> {
     }
 
     fn input_event(&mut self, ev: InputEvent, fx: &mut dyn Effects, now: Instant) {
+        let ev = crate::scroll::in_steps(ev);
         self.keyboard = matches!(ev, InputEvent::Key { .. } | InputEvent::KeyRepeat { .. });
         match ev {
             InputEvent::CloseRequested => {

@@ -242,11 +242,13 @@ pub(crate) fn translated(ev: &InputEvent, dx: f32, dy: f32) -> InputEvent {
             y,
             horizontal,
             vertical,
+            notches,
         } => InputEvent::Axis {
             x: x - dx,
             y: y - dy,
             horizontal: *horizontal,
             vertical: *vertical,
+            notches: *notches,
         },
         other => other.clone(),
     }

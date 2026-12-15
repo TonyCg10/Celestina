@@ -433,6 +433,7 @@ fn a_tall_menu_scrolls_inside_the_page_card() {
             y,
             horizontal: 0.0,
             vertical: 90.0,
+            notches: 0.0,
         },
         t,
     );
@@ -448,6 +449,7 @@ fn a_tall_menu_scrolls_inside_the_page_card() {
             y,
             horizontal: 0.0,
             vertical: 15.0,
+            notches: 0.0,
         },
         t,
     );

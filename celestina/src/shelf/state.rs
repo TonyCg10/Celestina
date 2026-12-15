@@ -1273,6 +1273,7 @@ mod tests {
             y,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         }
     }
 
@@ -1865,6 +1866,7 @@ mod tests {
             y: BESIDE.1,
             horizontal: 30.0,
             vertical: 0.0,
+            notches: 0.0,
         };
         assert!(s.pointer(&sideways, &windows, t0, FULL).is_empty());
         s.set_drag(Some(incoming(KITTY, false)), &windows, t0, FULL);

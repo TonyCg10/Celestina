@@ -111,6 +111,8 @@ fn card_is_a_level_one_surface_with_its_hairline() {
     ] {
         bench.frame();
         let view = bench.view();
+        // It shrinks with the rows of a list that slide up.
+        assert!(view.eases_height);
         assert!(matches!(
             view.kind,
             ViewKind::Box { fill: Some(Role::Card), radius: r, .. } if r == radius::LG

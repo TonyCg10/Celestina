@@ -1518,6 +1518,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         };
         assert_eq!(
             p.pointer(&wheel(-10.0), now).actions,
@@ -1535,7 +1536,8 @@ mod tests {
                     x: away.0,
                     y: away.1,
                     horizontal: 0.0,
-                    vertical: -10.0
+                    vertical: -10.0,
+                    notches: 0.0,
                 },
                 now
             )
@@ -1929,6 +1931,7 @@ mod tests {
                 y: at.1,
                 horizontal: 0.0,
                 vertical: -10.0,
+                notches: 0.0,
             };
             assert!(p.pointer(&wheel, now).actions.is_empty(), "{toasts}");
             // Its glass lets every click through.
@@ -1960,6 +1963,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         };
         let close = BannerAction::Send(NotificationsCommand::Close(3));
         // A touchpad swipe: events every 16 ms, a second long.
@@ -1996,6 +2000,7 @@ mod tests {
             y: at.1,
             horizontal: 0.0,
             vertical: -15.0,
+            notches: 0.0,
         };
         assert!(!p.pointer(&gap, ms(later, 36)).actions.contains(&close));
         assert!(!p

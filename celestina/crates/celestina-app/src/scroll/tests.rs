@@ -329,3 +329,12 @@ fn the_content_is_as_wide_as_the_area_not_the_window() {
     assert_eq!(width(area()), Some(300.0));
     assert_eq!(width(Key::named("row")), Some(300.0));
 }
+
+#[test]
+fn a_shorter_area_shrinks_with_the_rows_that_slide_up() {
+    // A list that loses a row: the area's clip is drawn from its old
+    // height on the rows' clock, not cut at once.
+    let s = state(100.0, 200.0);
+    let v = scroll_area(area(), &s, 200.0, view::col(Key::named("content")));
+    assert!(v.eases_height);
+}

@@ -29,6 +29,7 @@ use std::{
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{motion::WHEEL_FOLLOW_MS, spacing, type_scale};
 use celestina_ui::{scrolling::reveal, view, Key, Scroll, View};
+use celestina_wayland::InputEvent;
 use taffy::LengthPercentageAuto;
 
 use crate::app::TickCx;
@@ -37,6 +38,37 @@ use crate::app::TickCx;
 /// the settle distance of `CelestinaWheelScroll.qml`'s glide, which is part
 /// of its algorithm and not a design token.
 const SETTLE_PX: f32 = 0.5;
+
+/// How far one wheel notch scrolls an application, in logical px: two rows,
+/// `CelestinaTheme.compWheelStep` (`rowHeight * 2`) in the style, which has
+/// no token of its own. A fraction of a notch from a high-resolution wheel
+/// moves the same fraction of it.
+pub const WHEEL_STEP: f32 = 2.0 * spacing::ROW_HEIGHT;
+
+/// `ev` with a wheel's notches as whole steps ([`WHEEL_STEP`] each) in
+/// place of the compositor's pixels (15 a notch under libinput, which made
+/// every application's wheel feel braked); a touchpad's pixels and every
+/// other event as they are. The window's and the layers' input go through
+/// it before anything reads a scroll, so every [`celestina_ui::UiEvent::Scroll`]
+/// of an application carries steps for a wheel.
+pub(crate) fn in_steps(ev: InputEvent) -> InputEvent {
+    match ev {
+        InputEvent::Axis {
+            x,
+            y,
+            horizontal,
+            notches,
+            ..
+        } if notches != 0.0 => InputEvent::Axis {
+            x,
+            y,
+            horizontal,
+            vertical: notches * WHEEL_STEP,
+            notches,
+        },
+        ev => ev,
+    }
+}
 
 /// The viewport's share of the content from which the bar stays hidden: the
 /// margin `CelestinaScrollBar.qml` keeps so content as tall as its viewport
@@ -76,9 +108,10 @@ impl ScrollState {
 
     /// Feeds a vertical scroll of `dy` logical px (positive goes down the
     /// content), from a [`celestina_ui::UiEvent::Scroll`] over the area.
-    /// True when the destination moved, so the offset will. The event
-    /// carries pixels only, with no notch or touchpad phase: every wheel
-    /// event glides, unless reduced motion is on.
+    /// True when the destination moved, so the offset will. A wheel's
+    /// notch arrives as a whole [`WHEEL_STEP`] (the host converts it), a
+    /// touchpad's movement in its pixels; both glide, unless reduced motion
+    /// is on.
     pub fn wheel(&mut self, dy: f32) -> bool {
         self.target.wheel(dy)
     }
@@ -208,9 +241,11 @@ pub fn scroll_area(key: Key, state: &ScrollState, viewport_height: f32, content:
         .child(content);
     // Left and right edges both set: the column is as wide as the area.
     translated.style.inset.right = LengthPercentageAuto::length(0.0);
+    // A shorter viewport clips with the rows that slide up, not ahead of them.
     let mut area = view::col(key)
         .height(viewport_height)
         .clip()
+        .eases_height()
         .child(catcher)
         .child(translated);
     // The containing block of its absolute children: without it taffy

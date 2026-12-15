@@ -231,6 +231,7 @@ fn a_primary_press_on_the_open_icon_only_closes_its_menu() {
         y: at.1,
         horizontal: 0.0,
         vertical: 30.0,
+        notches: 0.0,
     };
     assert_eq!(
         feed(&mut island, wheel, t),

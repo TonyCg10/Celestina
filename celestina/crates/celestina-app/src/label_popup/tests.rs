@@ -381,6 +381,7 @@ fn scrolling_hides_the_label() {
             y,
             horizontal: 0.0,
             vertical: 1.0,
+            notches: 0.0,
         },
         600,
     );

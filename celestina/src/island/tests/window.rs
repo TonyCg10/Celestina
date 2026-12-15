@@ -405,6 +405,7 @@ fn closing_a_scrolled_window_closes_towards_the_pill() {
                 y: at.1,
                 horizontal: 0.0,
                 vertical: 10.0,
+                notches: 0.0,
             },
             t,
         );
@@ -492,6 +493,7 @@ fn the_level_the_old_content_held_goes_out_when_the_travel_starts() {
         y: at.1,
         horizontal: 0.0,
         vertical: -15.0,
+        notches: 0.0,
     };
     feed(
         &mut island,

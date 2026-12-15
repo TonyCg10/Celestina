@@ -344,6 +344,7 @@ mod tests {
             y: 100.0,
             horizontal: 0.0,
             vertical: 120.0,
+            notches: 0.0,
         };
         assert_eq!(body.input(&wheel, t0), BodyOutcome::Keep { changed: true });
         assert!(body.is_animating(t0), "the scroll bar shows");

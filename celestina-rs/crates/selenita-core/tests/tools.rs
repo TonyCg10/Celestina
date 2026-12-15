@@ -182,40 +182,20 @@ fn a_quiet_child_leaves_no_pipe_to_a_forked_server() {
 fn a_running_child_stops_on_sigint_and_is_killed_at_the_deadline() {
     use selenita_core::runner::{start, Exit};
     use std::time::{Duration, Instant};
-    // `sh` ends on SIGINT with status 130 while it sleeps. A CI runner may start
-    // the test process with SIGINT ignored; children inherit that and a POSIX
-    // shell cannot re-enable a signal ignored on entry. `env --default-signal`
-    // restores the default disposition before `sh` starts (it execs, so the
-    // runner still signals the very same process).
-    let argv: Vec<OsString> = [
-        "env",
-        "--default-signal=INT",
-        "sh",
-        "-c",
-        "echo starting >&2; sleep 30",
-    ]
-    .into_iter()
-    .map(OsString::from)
-    .collect();
+    // `sh` ends on SIGINT with status 130 while it sleeps. The runner starts
+    // it with SIGINT at its default, even from a test process that a CI
+    // runner started with SIGINT ignored.
+    let argv: Vec<OsString> = ["sh", "-c", "echo starting >&2; sleep 30"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
     let mut running = start(&argv, None).expect("started");
-    assert_eq!(running.name(), "env");
+    assert_eq!(running.name(), "sh");
     assert!(running.poll().is_none());
-    // Until `env` has exec'd `sh`, SIGINT is still ignored and a signal sent
-    // now is lost: send it again until the child ends, within the bound.
-    let began = Instant::now();
-    let exit = loop {
-        // An error means the child is already gone: the wait below reaps it.
-        let _ = running.interrupt();
-        let (exited, exit) = running.wait_until(Duration::from_millis(50));
-        if exited {
-            break exit;
-        }
-        assert!(
-            began.elapsed() < Duration::from_secs(5),
-            "SIGINT never stopped it"
-        );
-    };
-    // 130 from `sh`, or a signal death; never `env`'s own usage error (125).
+    running.interrupt().expect("interrupted");
+    let (exited, exit) = running.wait_until(Duration::from_secs(5));
+    assert!(exited, "SIGINT never stopped it: {exit:?}");
+    // 130 from `sh`, or a signal death.
     assert!(matches!(exit.code, Some(130) | None), "{exit:?}");
 
     let argv: Vec<OsString> = ["sh", "-c", "trap '' INT; sleep 30"]
@@ -237,4 +217,40 @@ fn a_running_child_stops_on_sigint_and_is_killed_at_the_deadline() {
         }
     );
     assert!(start(&[OsString::from("/nonexistent/launcher")], None).is_err());
+}
+
+/// The window's loop blocks SIGINT and SIGTERM in its thread (its signalfd
+/// reads them), and every thread made after it, the recording worker's
+/// among them, inherits that mask. A child must not: `gst-launch-1.0 -e`
+/// with SIGINT blocked never reaches its EOS, and the stop ran into its
+/// deadline and lost the recording (found on 2026-12-15 in a nest with the
+/// real portal). The child starts with an empty mask and SIGINT at its
+/// default, whatever the thread that starts it blocks or ignores.
+#[test]
+fn a_child_started_from_a_thread_that_blocks_sigint_still_stops_on_it() {
+    use nix::sys::signal::{pthread_sigmask, SigSet, SigmaskHow, Signal};
+    use selenita_core::runner::start;
+    std::thread::spawn(|| {
+        let mut blocked = SigSet::empty();
+        blocked.add(Signal::SIGINT);
+        blocked.add(Signal::SIGTERM);
+        pthread_sigmask(SigmaskHow::SIG_BLOCK, Some(&blocked), None).expect("blocked");
+        let argv: Vec<OsString> = [
+            "sh",
+            "-c",
+            "grep SigBlk /proc/self/status >&2; exec sleep 30",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+        let mut running = start(&argv, None).expect("started");
+        std::thread::sleep(Duration::from_millis(200));
+        running.interrupt().expect("interrupted");
+        let (exited, exit) = running.wait_until(Duration::from_secs(3));
+        assert!(exited, "SIGINT never reached the child: {exit:?}");
+        assert!(matches!(exit.code, Some(130) | None), "{exit:?}");
+        assert_eq!(exit.stderr, "SigBlk:\t0000000000000000");
+    })
+    .join()
+    .expect("the test thread");
 }

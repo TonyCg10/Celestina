@@ -364,6 +364,7 @@ fn overflow_row_wheel_scrolls_the_app() {
             y,
             horizontal: 0.0,
             vertical: 15.0,
+            notches: 0.0,
         },
         t,
     );
@@ -848,6 +849,7 @@ fn wheel(island: &mut Island, at: (f32, f32), vertical: f32, t: Instant) -> Vec<
             y,
             horizontal: 0.0,
             vertical,
+            notches: 0.0,
         },
         t,
     )
@@ -1213,6 +1215,7 @@ fn a_sideways_wheel_does_not_stop_the_window_following_the_card() {
             y: window.y + 200.0,
             horizontal: 20.0,
             vertical: 0.0,
+            notches: 0.0,
         },
         mid,
     );

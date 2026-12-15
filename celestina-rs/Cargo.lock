@@ -2157,7 +2157,7 @@ version = "0.1.0"
 dependencies = [
  "celestina-core",
  "chrono",
- "rustix",
+ "nix 0.31.3",
  "serde_json",
 ]
 

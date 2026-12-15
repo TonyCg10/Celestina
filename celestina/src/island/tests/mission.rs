@@ -440,6 +440,7 @@ fn only_a_change_of_focus_moves_the_menu() {
         y: over.1,
         horizontal: 0.0,
         vertical: 600.0,
+        notches: 0.0,
     };
     feed(&mut island, wheel, t);
     let scrolled = island.sheets.scroll().offset();

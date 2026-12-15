@@ -1,0 +1,95 @@
+# SEL-RUST-4 exact change inventory
+
+Base revision	7d02a37bd77a0f2e70aba84248a6aac1991816dc
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/selenita-core/Cargo.toml
+Pathspec	celestina-rs/crates/selenita-core/src/runner.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/tools.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout.rs
+Pathspec	celestina/crates/celestina-app/src/controls/layout/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/layout.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/island/tests/mission.rs
+Pathspec	celestina/src/island/tests/notice_card.rs
+Pathspec	celestina/src/island/tests/open_piece.rs
+Pathspec	celestina/src/island/tests/tray_menu.rs
+Pathspec	celestina/src/island/tests/tray_overflow.rs
+Pathspec	celestina/src/island/tests/tray_page_card.rs
+Pathspec	celestina/src/island/tests/window.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/notifications/banners.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/sheet/tray_menu.rs
+Pathspec	celestina/src/shelf/state.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	docs/evidence/2026-12-15-sel-rust-4-card.png
+Pathspec	docs/evidence/2026-12-15-sel-rust-4-delete.png
+Pathspec	docs/evidence/2026-12-15-sel-rust-4-wheel.png
+Pathspec	docs/evidence/2026-12-15-sel-rust-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/Cargo.lock
+Pathspec	scripts/test-land-unit.py
+Pathspec	selenita/Cargo.lock
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	5dfe87b4c851f4c744d2d1fd211ee308feb45e92fb063a418058aa5146919c93	celestina-rs/Cargo.lock
+8	4	23b73da6e8606bdbce440238b4c706d244c0a057e2428a8cb233ac3b6eb97b39	celestina-rs/crates/selenita-core/Cargo.toml
+116	28	92d2a1ae5f685f1b66c48b202a882bb3aa27519d702f3b614638e65a1efade37	celestina-rs/crates/selenita-core/src/runner.rs
+48	32	d8e02644f8fe62b7d67cd2189aaca85dd2c967c7b18c96becb9fd3438097e36a	celestina-rs/crates/selenita-core/tests/tools.rs
+3	1	f54f028b3cf3632c8c24718764bdb1d70ae0d3e9291ce371402ed839f19a1ee1	celestina/crates/celestina-app/src/controls/layout.rs
+2	0	ebc1fefffa69debea53ec63005f998073dc5b12e87f06ae810697f33da3334c0	celestina/crates/celestina-app/src/controls/layout/tests.rs
+2	0	2cb51127b7864d913893081c675a33ee9dceaf5d3c348a4a05500d359d065880	celestina/crates/celestina-app/src/host.rs
+39	0	32a7e1aa578da5e6631a98ae3308a1c72ebad9d935dcf800e3949ba33154c95c	celestina/crates/celestina-app/src/host/tests.rs
+1	0	be68bd5d6ed0558fd8a28f8576b99e9ba0fbf792c490063a8b16fef61e230965	celestina/crates/celestina-app/src/label_popup/tests.rs
+38	3	07e6cc17919efbd8e9815000301990963d16d7f926572102105658160b10f510	celestina/crates/celestina-app/src/scroll.rs
+9	0	4fadedee858d7dff7a9e4c0d0b2cb069efefe66a77d40831b5207bbb22f14f58	celestina/crates/celestina-app/src/scroll/tests.rs
+4	0	725bec29905b459fb18a80172c8b0eb84ab2bd024e6cd0013ff92819828a336a	celestina/crates/celestina-ui/src/input.rs
+64	2	35dfe8eff2c57cb2b7d100f08b384017db8e3d3772363aded46777318f66cfa2	celestina/crates/celestina-ui/src/layout.rs
+11	2	43cd3c8ea7cd75c8552c984d87fd06b8b1522f7c3099e187783a213b20eda18b	celestina/crates/celestina-ui/src/paint.rs
+5	0	1f3dbd232afc2e248b6aad177a03cede6ca62f333192599c4ea13ab1e357c1ef	celestina/crates/celestina-ui/src/reconcile.rs
+7	0	5d45cee872d4ba50ec50565aea0078ee44affd30e7e9f4f5d078e156d4e4937d	celestina/crates/celestina-ui/src/tree.rs
+15	0	8140a71ae93a369493c123775380d49d3c86e8bbfa37e70aaf857268d15a0de0	celestina/crates/celestina-ui/src/view.rs
+98	4	f2a2e139dfb4b59c768f394b7ee9184ba9c4f747aa53ae7970da0be963b62ca7	celestina/crates/celestina-wayland/src/input.rs
+9	0	92f0dda777ce8604e39f325995419ef7790586230198ba3fcbe31bd3640b0212	celestina/src/island/mod.rs
+1	0	4705059cb6bebe0b0cc2230a4a4dabc2977ff5aa1c77cd3766f3decc3eae99f0	celestina/src/island/sheets.rs
+1	0	7a6fded036b55164f90b5dad4e152c73701156e943e79fc6275e114be6c6f13d	celestina/src/island/tests/mission.rs
+3	0	f7233e636878bb4ff628031ff406239cd5c9be2f437d12c609acf7e6a811a5e6	celestina/src/island/tests/notice_card.rs
+1	0	e050460eafa51864f4f099ab6387d7aa2d9b5e1959ef4417eee2d85d6122e5d3	celestina/src/island/tests/open_piece.rs
+1	0	394330c2e048cf2dd668fc0b3df2efce22a7ae65eef78c50ff21dd5f056bf8df	celestina/src/island/tests/tray_menu.rs
+3	0	644883bd9289bd8589b31bef337b2e9553cdaeaeee773b353a35d01435a018fb	celestina/src/island/tests/tray_overflow.rs
+2	0	84a299b8fb72d24b6db06a64e9d658cc9d3e80878190f77072860722a5186f7f	celestina/src/island/tests/tray_page_card.rs
+2	0	ba8e0d7794f9f8589efd71412589caa078753e20095d13a3a0ba918ccc101ac6	celestina/src/island/tests/window.rs
+1	0	0075aa312be5dee621ffbe8b3135426a714474dcd695474af52730cc1b5a1567	celestina/src/launcher/mod.rs
+6	1	e106f67a1b30d50b598ced0882db3001061367f2a09ef693e5e31eb4e8e78175	celestina/src/notifications/banners.rs
+1	0	6f156172f3c50978f3ee5d9adb29da0a8d9ec4b3f99f0cdbd4aeaa008c78dc9c	celestina/src/osd/popup.rs
+2	0	f81748a8273f946162ea9ac6913a92f5ac587532a93a1ea3e74dfaf7fb17f375	celestina/src/session_menu/mod.rs
+2	0	89ea1a3e0717c3bf71e5919adaef93fb5b7f5574af854f851897acae9a1babbe	celestina/src/sheet/mod.rs
+1	0	e8998d952aab2cb071155ec47a0b2ac614ea0b5b66dc5275d799c4800ab0c05a	celestina/src/sheet/tray_menu.rs
+2	0	132eafd3149da54a21e88529226b8b8756185c2e66399d8884b629ee153976b4	celestina/src/shelf/state.rs
+1	0	0efe3ee71048dd168440e780a59791b2380933d1db1f84081701ecefec56142f	celestina/src/tray/pane.rs
+-	-	85612ecf6e7d23cd24cfd2b4b78ff18890a97fad67b78d4d9d56381420e83b22	docs/evidence/2026-12-15-sel-rust-4-card.png
+-	-	69562b61d0b84174c6c85e2b61d2428df69837cd4952f3be0fe926aaa4bdbc6a	docs/evidence/2026-12-15-sel-rust-4-delete.png
+-	-	791922fe9dcc6e7839c2e8707fdb7ffcc0c17352a70cdc247da94def003ee27b	docs/evidence/2026-12-15-sel-rust-4-wheel.png
+70	0	22c6232e10597b715e36fb061c6642139c4b575e626f8406764e89bc3ab13c97	docs/evidence/2026-12-15-sel-rust-4.md
+95	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-4.numstat.tsv
+1	0	58c4df29b01456cb4336dfcd43982236bc67163b2c216d3ca014f2f814484c73	docs/plans/active/2026-11-25-cel-tracks-docs.md
+23	5	076286a54494203940ee3c977f9bd105d79bc1e0e0bb021b9a45df8462b27a7a	fluorita/Cargo.lock
+1	1	114a9a796feb5a15c5919288fc4641ef144f28defaffc96882cb064817212682	scripts/test-land-unit.py
+1	1	4cf927639728cfe767ccd4841f8ef01550c1c997228faec5cbe8c989b0b93281	selenita/Cargo.lock

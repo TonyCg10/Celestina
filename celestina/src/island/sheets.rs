@@ -1014,6 +1014,7 @@ impl Island {
                 y,
                 horizontal,
                 vertical,
+                ..
             } if !self.sheets.body_overflows(anchor) => {
                 let key = self.overflow_row_at(anchor, x, y)?;
                 let id = self.tray_rows.get(self.overflow_index(key)?)?.id.clone();

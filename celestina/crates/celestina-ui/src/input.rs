@@ -215,6 +215,7 @@ impl Interaction {
                 y,
                 horizontal,
                 vertical,
+                ..
             } => {
                 self.hover(tree, hit(tree, x, y, now), &mut out);
                 if let Some(id) = press_hit(tree, x, y, now) {
@@ -1389,6 +1390,7 @@ mod tests {
             y: 80.0,
             horizontal: 0.0,
             vertical: 1.0,
+            notches: 0.0,
         };
         assert!(ia.pointer(&mut tree, &axis, t0).is_empty());
         // Focus and activation cannot reach it, even when it is marked
@@ -1482,6 +1484,7 @@ mod tests {
             y: 30.0,
             horizontal: 0.0,
             vertical: 12.0,
+            notches: 0.0,
         };
         assert_eq!(
             ia.pointer(&mut tree, &axis, t0),
@@ -1569,6 +1572,7 @@ mod tests {
             y,
             horizontal: 0.0,
             vertical: 12.0,
+            notches: 0.0,
         };
         assert_eq!(
             ia.pointer(&mut tree, &axis(100.0, 70.0), t0),

@@ -30,12 +30,14 @@ pub fn section_label(key: Key, text: &str, cx: &ViewCx<'_>) -> View {
     label
 }
 
-/// A level 1 surface with its hairline.
+/// A level 1 surface with its hairline. When it shrinks, a list in it lost
+/// rows: it is drawn shrinking with the rows that slide up.
 pub fn card(key: Key, children: Vec<View>, _cx: &ViewCx<'_>) -> View {
     view::col(key)
         .fill(Role::Card)
         .radius(radius::LG)
         .padding(spacing::CARD_INSET)
+        .eases_height()
         .children(children)
 }
 
