@@ -257,3 +257,32 @@ pub fn appearance_failure(failure: &Failure) -> &'static str {
 pub fn appearance_page_failure(failure: &Failure) -> (&'static str, &'static str) {
     ("No se pudo leer la apariencia", appearance_failure(failure))
 }
+
+/// The names icon controls show in their label popup, with the reason each
+/// gives while it is off.
+pub mod labels {
+    /// The Wi-Fi switch while Wi-Fi is on.
+    pub const WIFI_OFF: &str = "Apagar Wi-Fi";
+    /// The Wi-Fi switch while Wi-Fi is off.
+    pub const WIFI_ON: &str = "Encender Wi-Fi";
+    /// Why the Wi-Fi switch is off: the airplane mode is on.
+    pub const WIFI_AIRPLANE: &str = "modo avión activado";
+    /// A network row's connect control.
+    pub const CONNECT: &str = "Conectar";
+    /// A connected network row's, or device's, disconnect control.
+    pub const DISCONNECT: &str = "Desconectar";
+    /// Why a WEP network cannot be joined.
+    pub const WEP_UNSUPPORTED: &str = "red WEP, no admitida";
+    /// A known Wi-Fi network's forget control.
+    pub const FORGET_NETWORK: &str = "Olvidar la red";
+    /// The Bluetooth switch while the adapter is on.
+    pub const BLUETOOTH_OFF: &str = "Apagar Bluetooth";
+    /// The Bluetooth switch while the adapter is off.
+    pub const BLUETOOTH_ON: &str = "Encender Bluetooth";
+    /// A device's pairing control.
+    pub const PAIR: &str = "Emparejar";
+    /// Why a device's control is off: an operation is running.
+    pub const WAIT_FOR_IT: &str = "espera a que termine";
+    /// A paired device's menu control.
+    pub const MORE_OPTIONS: &str = "Más opciones";
+}

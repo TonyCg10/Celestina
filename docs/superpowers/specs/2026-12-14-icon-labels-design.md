@@ -102,7 +102,8 @@ Where A is drawn was a second choice, made here (the author may change it):
   save switches. Hematita's helper is deleted in the same delivery.
 - The side list's rail (both apps fold it under 720 px): each icon-only item carries its section title as its label.
 - `celestina-ui`: a node gains `.label(text)` (the accessible name and the label text) and a hover-only mode for a
-  disabled control: the hit test reports hover on it; press, focus and activation stay off. Exhaustive matches on the
+  disabled control: the hit test reports hover on it; press, focus and activation stay off, and a press or a scroll on
+  it reaches the interactive node under it, as before. Exhaustive matches on the
   interaction state are updated, no wildcard.
 
 ### 5.3 When a label shows and goes (the host)
@@ -124,8 +125,10 @@ The window host (`host.rs`) watches the hovered and the focused key and owns the
   `hairlineFloating` hairline, as the menu; `glassTintStrong` without blur when the compositor cannot blur.
 - Text `type.rowSecondary` (12) in the text role; key and reason in `textMutedFloating`, `type.caption` (11). Both scale
   with the text scale. One line; a name longer than 320 px (token candidate) is elided at the end.
-- Placed `LABEL_GAP` = 6 px (token candidate) under the control, centred on it; flipped above when the output edge is closer; slid horizontally to stay on the output (positioner
-  `flip_y | slide_x`).
+- Placed `LABEL_GAP` = 6 px (token candidate) under the control, centred on it; flipped above when the output edge is
+  closer; slid horizontally to stay on the output. The gap grows the anchor above and below, since a flip keeps the
+  positioner's offset. The positioner is the menu's (flip and slide on both axes); flipping on x does nothing for a
+  label centred under the control.
 
 ### 5.5 The two apps
 
@@ -136,8 +139,9 @@ plan carries (§ "Labels of Cuprita and Hematita") is the starting copy; the del
 
 - **Popup churn.** A popup per label could flicker when sweeping a toolbar. The sweep rule reuses the open popup and
   moves it (a new positioner and `reposition`) instead of destroying and creating one; a test counts the surfaces.
-- **Hover on disabled nodes** changes the hit test the shell also uses. The hover-only mode is opt-in per node and the
-  shell never sets it; the shell's input tests run in the delivery.
+- **Hover on disabled nodes** changes the hit test the shell also uses. The shell sets the hover-only mode only through
+  a switched-off `icon_button` (the network scan, the storage eject), and a press or a scroll there still reaches the
+  node under it; the shell's input tests run in the delivery.
 - **Copy length.** A long Spanish name in a narrow window; the 320 px cap and the slide keep it on screen.
 
 ## 7. Calls made in this design (the author may change them)

@@ -1198,3 +1198,40 @@ fn one_failed_read_keeps_the_dialog_and_what_was_typed() {
         .message(SectionMessage::Network(Msg::Lost { epoch }));
     assert!(!bench.page.dialog_open());
 }
+
+/// The built view of the page, as the window draws it.
+fn built(page: &Page) -> View {
+    let theme = Theme::dark();
+    let surface = ControlSurface::new();
+    let tree = Tree::new(true, &theme);
+    surface.build(&look(&theme), &tree, Instant::now(), |cx| page.view(cx))
+}
+
+#[test]
+fn every_icon_control_of_the_network_page_has_a_label() {
+    let bench = Bench::new().load();
+    let celestina_app::controls::IconLabels {
+        labelled: found,
+        unlabelled: missing,
+    } = celestina_app::controls::icon_labels(&built(&bench.page));
+    assert!(missing.is_empty(), "unlabelled: {missing:?}");
+    // The Wi-Fi switch, and a join or leave control on every row.
+    assert!(found > 2, "only {found} labelled icon controls");
+}
+
+#[test]
+fn the_wifi_switch_says_why_it_is_off_in_airplane_mode() {
+    let mut bench = Bench::new().load();
+    let (tree, _) = laid_out(&bench.page);
+    assert_eq!(
+        tree.label_of(wifi_key()).map(|l| l.as_str()),
+        Some(copy::labels::WIFI_OFF)
+    );
+    bench.press(airplane_key());
+    let (tree, _) = laid_out(&bench.page);
+    let label = tree.label_of(wifi_key()).map(|l| l.as_str());
+    assert!(
+        label.is_some_and(|text| text.contains(copy::labels::WIFI_AIRPLANE)),
+        "label was {label:?}"
+    );
+}

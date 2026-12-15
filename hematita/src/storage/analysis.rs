@@ -7,7 +7,7 @@
 
 use celestina_app::{
     controls::{
-        button, icon_button, spinner, treemap, usage_list, ButtonKind, Tile, Tone, UsageRow,
+        button, icon_button, spinner, treemap, usage_list, ButtonKind, Label, Tile, Tone, UsageRow,
     },
     list::{list, Rows},
     Key, Rect, View, ViewCx,
@@ -463,10 +463,23 @@ impl Storage {
                     tail = tail.child(view::text(part(5), words::VERIFIED, caption));
                     tail_width += words_width(words::VERIFIED) + spacing::XS;
                     if !*unreadable {
-                        tail = tail.child(icon_button(all_but_one_key(*group), "files", true, cx));
+                        tail = tail.child(icon_button(
+                            all_but_one_key(*group),
+                            "files",
+                            Label::new(copy::labels::MARK_ALL_BUT_ONE),
+                            true,
+                            cx,
+                        ));
                     }
                 } else {
-                    tail = tail.child(icon_button(check_key(*group), "check", !self.busy(), cx));
+                    tail = tail.child(icon_button(
+                        check_key(*group),
+                        "check",
+                        Label::new(copy::labels::CHECK_GROUP)
+                            .off_because(copy::labels::WAIT_FOR_IT),
+                        !self.busy(),
+                        cx,
+                    ));
                 }
                 let room = (width - 2.0 * spacing::MD - icon::SM - 3.0 * spacing::MD - tail_width)
                     .max(0.0);

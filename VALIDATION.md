@@ -34,6 +34,23 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** none
 
+### VAL-LBL-1 — Icon labels in the installed apps
+
+- **Status:** pending
+- **Related implementation:** LBL-1
+- **Requires:** LBL-1 landed and Cuprita and Hematita installed from it
+- **Procedure:** in your session, rest the pointer on an icon control of
+  Cuprita (Bluetooth, «Desconectar») and of Hematita (Procesos, «Matar el
+  proceso» with no process picked); sweep along Hematita's storage toolbar;
+  reach Servicios' buttons with Tab; press, scroll and open a menu while a label
+  shows.
+- **Pass condition:** each label names the control under it after about half a
+  second, the switched-off one says why, the sweep moves one label without
+  waiting, Tab shows it at once, and a press, a scroll or a menu hides it; the
+  label never takes a click or a key.
+- **Result:** not run
+- **Evidence:** [LBL-1](docs/evidence/2026-12-14-lbl-1.md)
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

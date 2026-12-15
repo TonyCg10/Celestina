@@ -26,7 +26,7 @@ const SC2_GLYPHS: [ToggleGlyph; 3] = [ToggleGlyph::Wifi, ToggleGlyph::Bluetooth,
 /// A stage showing an icon toggle whose state the test holds in `on`.
 fn icon_stage(glyph: ToggleGlyph, on: &Rc<Cell<bool>>, enabled: bool) -> Stage {
     let on = Rc::clone(on);
-    Stage::new(move |cx| icon_toggle(key(), glyph, on.get(), enabled, cx))
+    Stage::new(move |cx| icon_toggle(key(), glyph, Label::new("Toggle"), on.get(), enabled, cx))
 }
 
 /// A stage showing a check capsule whose state the test holds in `on`.
@@ -234,7 +234,13 @@ fn icon_toggle_disabled_takes_no_input_and_no_focus() {
         bench.click(key());
         bench.tab();
         bench.key(XKB_KEY_RETURN);
-        assert!(bench.events().is_empty(), "{glyph:?}");
+        assert!(
+            bench
+                .events()
+                .iter()
+                .all(|ev| matches!(ev, UiEvent::HoverChanged(..))),
+            "{glyph:?}"
+        );
         assert_eq!(bench.focused(), None, "{glyph:?}");
         bench.advance(150);
         assert_eq!(plate(&bench, Role::SurfaceHover), 0.0, "{glyph:?}");

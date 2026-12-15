@@ -953,6 +953,8 @@ pub const NET_SECTION_CONNECTED: &str = "Conectadas";
 /// The label of the section of networks one can join ("Available").
 pub const NET_SECTION_AVAILABLE: &str = "Disponibles";
 
+/// The scan control's label on the network page ("Search networks").
+pub const NET_SCAN: &str = "Buscar redes";
 /// At the end of the "Available" label while a Wi-Fi scan runs
 /// ("Searching...").
 pub const NET_SEARCHING: &str = "Buscando…";

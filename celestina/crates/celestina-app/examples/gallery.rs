@@ -48,10 +48,10 @@ use std::{cell::OnceCell, collections::VecDeque, process::ExitCode, rc::Rc, time
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule, icon_button, icon_toggle, row, secret_text_field,
+        button, card, check_capsule, icon_button, icon_switch, icon_toggle, row, secret_text_field,
         section_label, segment_key, segmented, select, slider, slider_mute_key, spinner,
         text_field, thumbnail, thumbnail_height, treemap, usage_list, ButtonKind, ImageHandle,
-        SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
+        Label, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, App, AppCx, FieldId, Glide, ImageCx, Key, MenuItem, MenuItemKind, Notice,
@@ -75,10 +75,11 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 18] = [
+const SECTIONS: [(&str, &str); 19] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
+    ("icon-label", "Icon labels"),
     ("check-capsule", "Check capsule"),
     ("slider", "Slider"),
     ("field", "Field"),
@@ -597,8 +598,69 @@ impl Gallery {
             })
             .collect(),
             "icon-button" => vec![states(name, 0, cx, |key, enabled| {
-                icon_button(key, "settings", enabled, cx)
+                icon_button(key, "settings", Label::new("Settings"), enabled, cx)
             })],
+            "icon-label" => {
+                // Hover or Tab onto a control to see its label.
+                let cell = |n: u64, text: &str, control: View| shown(name, n, text, control, cx);
+                let key = |n: u64| control_key(name, n);
+                vec![line(
+                    board_key(name, 0),
+                    vec![
+                        cell(
+                            0,
+                            "name",
+                            icon_button(key(0), "settings", Label::new("Open settings"), true, cx),
+                        ),
+                        cell(
+                            1,
+                            "off, with reason",
+                            icon_button(
+                                key(1),
+                                "settings",
+                                Label::new("Open settings").off_because("pick one in the list"),
+                                false,
+                                cx,
+                            ),
+                        ),
+                        cell(
+                            2,
+                            "with key",
+                            icon_button(
+                                key(2),
+                                "settings",
+                                Label::new("Open settings").key("Ctrl+,"),
+                                true,
+                                cx,
+                            ),
+                        ),
+                        cell(
+                            3,
+                            "switch on",
+                            icon_switch(
+                                key(3),
+                                "settings",
+                                Label::new("Turn it off"),
+                                true,
+                                true,
+                                cx,
+                            ),
+                        ),
+                        cell(
+                            4,
+                            "switch off",
+                            icon_switch(
+                                key(4),
+                                "settings",
+                                Label::new("Turn it on"),
+                                false,
+                                true,
+                                cx,
+                            ),
+                        ),
+                    ],
+                )]
+            }
             "icon-toggle" => {
                 let board = |first: u64, glyph: fn() -> ToggleGlyph, live: bool| {
                     let key = |n: u64| control_key(name, first + n);
@@ -609,7 +671,7 @@ impl Gallery {
                             name,
                             first + n,
                             text,
-                            icon_toggle(key(n), glyph(), on, enabled, cx),
+                            icon_toggle(key(n), glyph(), Label::new("Toggle"), on, enabled, cx),
                             cx,
                         )
                     };

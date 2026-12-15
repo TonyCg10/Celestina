@@ -370,6 +370,7 @@ fn scan_items(allowed: bool) -> Vec<Item> {
         Aside::Control {
             key: Key::named("scan"),
             icon: "view-refresh",
+            label: "Scan",
             action: allowed.then_some(celestina_shell::connectivity::Action::Scan(
                 Section::Network,
             )),

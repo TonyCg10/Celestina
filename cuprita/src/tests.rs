@@ -230,3 +230,29 @@ fn the_content_area_never_outgrows_the_window() {
         assert_eq!(wrap.w, width - list, "{width}");
     }
 }
+
+#[test]
+fn every_icon_control_of_cuprita_has_a_label() {
+    // The rail under 720 px: each item is an icon alone and names its section.
+    let theme = Theme::dark();
+    for section in Section::ALL {
+        let rail = nav::view(&theme, 622.0, section);
+        let celestina_app::controls::IconLabels {
+            labelled: found,
+            unlabelled: missing,
+        } = celestina_app::controls::icon_labels(&rail);
+        assert!(missing.is_empty(), "unlabelled rail items: {missing:?}");
+        assert_eq!(found, Section::ALL.len());
+        let tree = laid_out(rail, (56.0, 640.0));
+        for other in Section::ALL {
+            let label = tree.label_of(nav::item_key(other));
+            assert_eq!(label.map(|l| l.as_str()), Some(other.title()));
+        }
+    }
+    // The whole window at both widths, and the list with its titles.
+    let app = Cuprita::new();
+    for width in [622.0, 880.0] {
+        let missing = celestina_app::controls::icon_labels(&window(&app, width)).unlabelled;
+        assert!(missing.is_empty(), "unlabelled at {width}: {missing:?}");
+    }
+}

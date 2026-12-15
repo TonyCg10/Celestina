@@ -9,7 +9,7 @@ use super::*;
 use crate::controls::field::part;
 use crate::controls::{
     button, check_capsule, icon_toggle, secret_text_field_of_enabled, slider, text_field,
-    text_field_of, ButtonKind, SliderSpec, ToggleGlyph,
+    text_field_of, ButtonKind, Label, SliderSpec, ToggleGlyph,
 };
 use crate::motion::Glide;
 use celestina_ui::{FieldId, SecretFieldState, ViewKind};
@@ -304,7 +304,14 @@ fn the_seam_keeps_token_sizes_at_text_scale_1_3() {
                 .child(button(action, "Connect", ButtonKind::Main, true, cx))
                 .child(slider(level, &spec, true, cx))
                 .child(text_field(name, FieldId(1), "Name", None, true, cx))
-                .child(icon_toggle(wifi, ToggleGlyph::Wifi, true, true, cx))
+                .child(icon_toggle(
+                    wifi,
+                    ToggleGlyph::Wifi,
+                    Label::new("Wi-Fi"),
+                    true,
+                    true,
+                    cx,
+                ))
                 .child(check_capsule(quiet, false, true, cx))
         });
         let tree = tree_of(&theme, root, now);

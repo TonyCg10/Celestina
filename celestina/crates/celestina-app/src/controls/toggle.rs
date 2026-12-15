@@ -21,7 +21,7 @@ use celestina_paint::Role;
 use celestina_tokens::generated::{border, control, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Motion, View};
 
-use super::{amount, state_amounts, SLOT_OWN};
+use super::{amount, state_amounts, Label, SLOT_OWN};
 use crate::glyph::{self, Placing};
 use crate::{Glide, Lit, ViewCx};
 
@@ -332,8 +332,17 @@ fn glyph_parts(
     (parts, amounts)
 }
 
-/// A bare 34 px icon whose glyph changes with motion; off is read from the glyph.
-pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
+/// A bare 34 px icon whose glyph changes with motion; off is read from the
+/// glyph. `label` names it; disabled, it answers the pointer for its label
+/// alone.
+pub fn icon_toggle(
+    key: Key,
+    glyph: ToggleGlyph,
+    label: Label,
+    on: bool,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
     let side = control::ICON_TOGGLE_SIZE;
     let size = icon::MD;
     let inset = (side - size) / 2.0;
@@ -355,11 +364,18 @@ pub fn icon_toggle(key: Key, glyph: ToggleGlyph, on: bool, enabled: bool, cx: &V
         ink: Ink::of(Role::SurfaceHover).alpha(hover.max(press)),
     }];
     parts.extend(strokes);
-    finish(
-        view::draw(key, parts).size(side, side),
+    let node = finish(
+        view::draw(key, parts)
+            .size(side, side)
+            .label(label.text(enabled)),
         ICON_TOGGLE_RADIUS,
         enabled,
-    )
+    );
+    if enabled {
+        node
+    } else {
+        node.hover_only()
+    }
 }
 
 /// The glyph of an icon toggle and its motion alone: `size` px square (20,

@@ -318,6 +318,7 @@ fn scan_aside(state: &ConnectivityState, section: &NetSection) -> Aside {
     Aside::Control {
         key: scan_key(),
         icon: "view-refresh",
+        label: copy::NET_SCAN,
         action: allowed.then_some(asked),
     }
 }

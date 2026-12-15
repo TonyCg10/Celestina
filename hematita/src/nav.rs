@@ -109,7 +109,8 @@ fn item(theme: &Theme, mode: NavMode, section: Section, current: bool) -> View {
         }
         NavMode::Rail => {
             item.style.justify_content = JustifyContent::CENTER;
-            item
+            // Icons alone: the section's title is the item's label.
+            item.label(section.title())
         }
     }
 }

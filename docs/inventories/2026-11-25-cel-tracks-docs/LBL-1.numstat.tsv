@@ -1,0 +1,141 @@
+# LBL-1 exact change inventory
+
+Base revision	06904c4459beb670348622a81b4e207dfb8da40d
+Pathspec	VALIDATION.md
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button.rs
+Pathspec	celestina/crates/celestina-app/src/controls/button/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/label.rs
+Pathspec	celestina/crates/celestina-app/src/controls/label/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/switch.rs
+Pathspec	celestina/crates/celestina-app/src/controls/switch/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle.rs
+Pathspec	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/menu.rs
+Pathspec	celestina/crates/celestina-app/src/surface/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-wayland/src/popup.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/pages/network.rs
+Pathspec	celestina/src/island/pages/rows.rs
+Pathspec	celestina/src/island/tests/buttons.rs
+Pathspec	celestina/src/island/view.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	cuprita/src/bluetooth/tests.rs
+Pathspec	cuprita/src/bluetooth/view.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	cuprita/src/nav.rs
+Pathspec	cuprita/src/network/tests.rs
+Pathspec	cuprita/src/network/view.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	docs/evidence/2026-12-14-lbl-1.md
+Pathspec	docs/evidence/2026-12-14-lbl-1/cup-bt-disconnect-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/gal-key-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/gal-on-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/gal-reason-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-kill-rest-x1.5.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-kill-rest-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-rail-rest-x1.5.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-svc-tab13-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-sweep-03-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-sweep-06-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-sweep-09-x1.png
+Pathspec	docs/evidence/2026-12-14-lbl-1/hem-trash-rest-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LBL-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-14-icon-labels-plan.md
+Pathspec	docs/superpowers/specs/2026-12-14-icon-labels-design.md
+Pathspec	hematita/src/copy.rs
+Pathspec	hematita/src/nav.rs
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/processes/tests.rs
+Pathspec	hematita/src/services/mod.rs
+Pathspec	hematita/src/storage/analysis.rs
+Pathspec	hematita/src/storage/browse.rs
+Pathspec	hematita/src/storage/tests.rs
+Pathspec	hematita/src/storage/view.rs
+Pathspec	hematita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+17	0	f6517b4f16f4d69f0805817aee2230bbeecad89434181943ec8c12c69eafdff6	VALIDATION.md
+1	1	cd70b3cdc2d217f76a178dc9614a2d3bf35cfe28bf4d242f499d87bc48962fd4	celestina-style/DESIGN.md
+67	5	d61b5a6d74e0f9aa55b826733aa4c8e35497d7dc6f4585cd4014b2c884f6981f	celestina/crates/celestina-app/examples/gallery.rs
+15	0	2f5a3a055cc8ce4aaba8094ee6262cfb21d82690025d5f980158bb74a58365ab	celestina/crates/celestina-app/src/app.rs
+12	4	e640fddb7a070f3e0616dcda7b72df48a753b4ef5ec01e36a4cc3a071d41a8c9	celestina/crates/celestina-app/src/controls/button.rs
+43	2	6e3af42dfdd5ac611f80aee809c785a462f00ce94cd9eba912727c3716bf4623	celestina/crates/celestina-app/src/controls/button/tests.rs
+105	0	3b5aa3b6f6a679820957fbdd577c7f1df229a7184a3c50d85fad9d3ff0755704	celestina/crates/celestina-app/src/controls/label.rs
+41	0	9fdb232b23b9f39aa9cc9a804462b915345559d1a3a4b8870d655e97ea6e987f	celestina/crates/celestina-app/src/controls/label/tests.rs
+4	0	8a0266fa850c57c0a828bb7820af711b5b48b320e5b5f93145c190ea40f87d05	celestina/crates/celestina-app/src/controls/mod.rs
+46	0	db2d8b36e09b1fccc07ee4598956c0691edaffa67fcab998ca743a7651e1685f	celestina/crates/celestina-app/src/controls/switch.rs
+80	0	460cb1d72f9dbbaceb7ff6183c9c1276d12813d29df710c550d49741f78fb608	celestina/crates/celestina-app/src/controls/switch/tests.rs
+22	6	479625975c590ecdb72ebd8e551ad28f9ffd60b58b91ef354c831ab886d18d81	celestina/crates/celestina-app/src/controls/toggle.rs
+8	2	c8f53494276b89bfe06cc46d667b1d327711d52bf237bf8fe4bfb98229abdec4	celestina/crates/celestina-app/src/controls/toggle/tests.rs
+165	4	69fbe79bd5c493d88469b0567285f032a883d915b3e17e5d7cba2a901939f13e	celestina/crates/celestina-app/src/host.rs
+534	0	1e68d0b59244120a252a57d3cc888a17784d17fa93740120c71dcbc7123f3b3a	celestina/crates/celestina-app/src/label_popup.rs
+547	0	c24db3a0924bb4872662a86d2863637544c5c908d75b45b883662cfb84eacc89	celestina/crates/celestina-app/src/label_popup/tests.rs
+1	0	ad5968c4aedb869c1712b91026d686dfcbb2b313991f1105bd4df0b531939106	celestina/crates/celestina-app/src/lib.rs
+18	7	c92c5e42bc35abeb5d2cd9c365a0885b860b363453593eaceb504940d39db831	celestina/crates/celestina-app/src/menu.rs
+9	2	478344e8ccabb80e469137037f22cbe5d87f3492f9d20da6fc7eb121a685a133	celestina/crates/celestina-app/src/surface/tests.rs
+165	13	bb69155ddb93dd5e3cec1608a6d147bc43924f2d0e6862e62bc6aee8de608c00	celestina/crates/celestina-ui/src/input.rs
+1	1	99dc67a22bfaada5cf72be6c53ade3e8a8bf3f5c0c8fa3ce8a5494e72d5efb83	celestina/crates/celestina-ui/src/lib.rs
+8	0	0d36e6dbbde5d4475c1c4f1effa8aac3843c1bdb455ab47bee351d87d40fbec1	celestina/crates/celestina-ui/src/reconcile.rs
+12	1	b8f638fe1d238979a77af841d74173a778cab24a639fb03a41261d4d8d7b2104	celestina/crates/celestina-ui/src/tree.rs
+49	0	74510e621a4535c190c26053bc7a899fd9f07eb3425d661400f5ae2c1c56e314	celestina/crates/celestina-ui/src/view.rs
+105	21	247e4f68da9b3ce96f8e56715935677f24ee1fb60c3831b576ae2a90187ad15b	celestina/crates/celestina-wayland/src/popup.rs
+76	8	97d0047d5c3656b699e591199b30eb3010f3fba4e26e63dbb2c5eb76cd10e662	celestina/crates/celestina-wayland/src/runtime.rs
+2	0	cf8048c66e4af643da01b21dcb6fd21328e0c1e65c7201eaa7a5ef49ef239de5	celestina/src/copy.rs
+1	0	70696337d66cfb7dff5e73377709bdb41635d8805332ffa752acee9d082a6bef	celestina/src/island/pages/network.rs
+16	2	b58c4454e945a7470dda0e95298d68d5a4b2db8fc3c12601801485f3c82c1f13	celestina/src/island/pages/rows.rs
+1	0	7efb548069c8c82ba07b391f40cf1549244a5291b3f87f13542b6b2a1b2d2a2d	celestina/src/island/tests/buttons.rs
+8	2	caddff67fb9891986b58a2c9fb68905ba6f93f2f0b56b3d5dc446ceb659e0ba5	celestina/src/island/view.rs
+11	2	e163aeaf96f35284ec4bbec3bbb11e8549ee999ccf80f64275e73d6c0cd1234e	celestina/src/storage/view.rs
+18	0	1c164e0d8864f6e0af62c8591039b3893f0ac3a139929c5dba34df948fc695a6	cuprita/src/bluetooth/tests.rs
+31	8	7d9b76a7444ff2da9721a13f1b987cb0b6b9112d9378b4fe4ce418664dd43d44	cuprita/src/bluetooth/view.rs
+29	0	3665fdb0000522ef5a9b19f6acf1ad569514a14d54ce42efb474d43bdeff32b3	cuprita/src/copy.rs
+2	1	2074efceaf744491edb426fd7d4dc54e7b086f878b12b9b9a2e64668e65ebd47	cuprita/src/nav.rs
+37	0	d513d0483fd468ed751f271415563bfc6c34cad820c9318bf382bac9bea4c03a	cuprita/src/network/tests.rs
+15	1	f9eda9d0e7f149234c60d15bbe78c9dc4d5763bd35a035c550c08c83149cb1e6	cuprita/src/network/view.rs
+26	0	cdf1c8cd7b3c5b50bda8f9eb48e706537a4e2374962e8ba34f628876c5aa9af5	cuprita/src/tests.rs
+130	0	13db1aaa7fae92010e0866141fd62d9a255652a02492aa41dd61c6e3b23c38e3	docs/evidence/2026-12-14-lbl-1.md
+-	-	f74846273484edb897f6bc5a1f8a0eaa147dea93a21b39872418257f53d54e2d	docs/evidence/2026-12-14-lbl-1/cup-bt-disconnect-x1.png
+-	-	d117faae4d7c2e97881fad1866e25e2b879994e575d47d271ac575a159f2e7d0	docs/evidence/2026-12-14-lbl-1/gal-key-x1.png
+-	-	93a19bf9c69e014578dd39933a66c52b32509b352dd8cd1166d8c694466b02bc	docs/evidence/2026-12-14-lbl-1/gal-on-x1.png
+-	-	f2646794694d4b65703c4039f4f84f33b35bed1aea9e7e61cf39a1d4ff5e05dc	docs/evidence/2026-12-14-lbl-1/gal-reason-x1.png
+-	-	aaf4a2814a1121d3064035226473b7e19e97be92b29888f35ac05feb57aafa1a	docs/evidence/2026-12-14-lbl-1/hem-kill-rest-x1.5.png
+-	-	44288c3bfcc261851146be448d9ad907fd02637dd5a68eef4f5fd9d3c52d9efc	docs/evidence/2026-12-14-lbl-1/hem-kill-rest-x1.png
+-	-	f8b82d1017833610d600f57c88419b051178ee0fb116ce851fe3205beb7ded71	docs/evidence/2026-12-14-lbl-1/hem-rail-rest-x1.5.png
+-	-	bb3a1487dd54beca7342caa56849a6344bd41dc71094a9515749d0bf34d30e45	docs/evidence/2026-12-14-lbl-1/hem-svc-tab13-x1.png
+-	-	ff7115903eef9e8f3bedbef4e0c6669ec1765d904b5b7c072f4940f7fb04ed83	docs/evidence/2026-12-14-lbl-1/hem-sweep-03-x1.png
+-	-	b7382f104069b2bccd15c8e3f7b5667e73d76560d65f4d73e6c2a076accdbaa5	docs/evidence/2026-12-14-lbl-1/hem-sweep-06-x1.png
+-	-	8c0b77417a27e51b5b1972bc014c5093fe3328733b769695ee9ba9135ae2e322	docs/evidence/2026-12-14-lbl-1/hem-sweep-09-x1.png
+-	-	41a1f2214b55c14281558a8108a397f6d11e0819a5cf47e191c5e3c47bf76b9f	docs/evidence/2026-12-14-lbl-1/hem-trash-rest-x1.png
+141	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LBL-1.numstat.tsv
+1	0	019e57a7071bebe322265e7852752547029ec2c59526348503b2815a6007398f	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	dfd96c12c1c3a7ebe25b7950a22025466c9fa3d0e66ef7bf84cf49dfe602a24d	docs/superpowers/plans/2026-12-14-icon-labels-plan.md
+9	5	b391db7aef065f46db2f6fd45d18e6c52998eaedcc9710e7f99b8c1e5122665d	docs/superpowers/specs/2026-12-14-icon-labels-design.md
+59	0	f893392d87ba5c45f26f7431a776d241175f9f2b9c91c35d7399caf504573705	hematita/src/copy.rs
+2	1	cbc6a9a542be93933fb7c854617019847f56dc02fba3a3b033bbd20e821444fd	hematita/src/nav.rs
+6	6	2e3fa8f7a6642a0e00efb8ab0b374304b39172550056498ef39adf2f2dbda30b	hematita/src/performance/mod.rs
+9	2	70222fed44263c5b900e3e68ec5976d1d84107123a803a9b5e070360977c5b8b	hematita/src/processes/table.rs
+27	0	0289d0b91216e22bcbba729b24332738e06d60ed9e6e2f07cb02a071ec25c9d4	hematita/src/processes/tests.rs
+42	29	d26ab734d36b5b5213390bee46bbb10c12758534638cab6f061777d8a9b8d25a	hematita/src/services/mod.rs
+16	3	cb6d51c9baaa453c6f7218da13ea3dd7fa74447d095894da0609a6ee1d173ce2	hematita/src/storage/analysis.rs
+9	3	3710eba3c47775b58448d19cd7a8ac7638b4b4e74f43a35d51df23f723258933	hematita/src/storage/browse.rs
+52	0	a89a86e6b80c09d400773f57ece77a06725acf7227893cd46c6af8351f6559cd	hematita/src/storage/tests.rs
+65	20	f96d0808a930b5ff47505589a518192def5fdd0d7167c564a00486d871ebe585	hematita/src/storage/view.rs
+62	0	5449576a6ab81ab2c07198e50e5ee640314f4f374daeef8e676cb67a8ab717ee	hematita/src/tests.rs

@@ -4,7 +4,8 @@
 
 use celestina_app::{
     controls::{
-        button, check_capsule, icon_button, icon_toggle, row, spinner, ButtonKind, ToggleGlyph,
+        button, check_capsule, icon_button, icon_toggle, row, spinner, ButtonKind, Label,
+        ToggleGlyph,
     },
     Key, View, ViewCx,
 };
@@ -118,6 +119,12 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
     acts = acts.child(icon_button(
         join_key(&row_data.id),
         if leave { "unlink" } else { "link" },
+        Label::new(if leave {
+            copy::labels::DISCONNECT
+        } else {
+            copy::labels::CONNECT
+        })
+        .off_because(copy::labels::WEP_UNSUPPORTED),
         row_data.security != Security::Wep,
         cx,
     ));
@@ -125,6 +132,7 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
         acts = acts.child(icon_button(
             forget_key(&row_data.id),
             "user-trash",
+            Label::new(copy::labels::FORGET_NETWORK),
             true,
             cx,
         ));
@@ -226,6 +234,12 @@ fn wifi_section(state: &State, cx: &ViewCx<'_>) -> View {
     let wifi = icon_toggle(
         wifi_key(),
         ToggleGlyph::Wifi,
+        Label::new(if state.radio_on() {
+            copy::labels::WIFI_OFF
+        } else {
+            copy::labels::WIFI_ON
+        })
+        .off_because(copy::labels::WIFI_AIRPLANE),
         state.radio_on(),
         !state.airplane_on(),
         cx,

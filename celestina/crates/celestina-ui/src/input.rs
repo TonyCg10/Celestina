@@ -164,10 +164,9 @@ impl Interaction {
             }
             InputEvent::PointerPress { x, y, button, .. } => {
                 self.ring_hidden = true;
-                let hit = hit(tree, x, y, now);
-                self.hover(tree, hit, &mut out);
+                self.hover(tree, hit(tree, x, y, now), &mut out);
                 if button == BTN_LEFT && self.pressed.is_none() {
-                    if let Some(id) = hit {
+                    if let Some(id) = press_hit(tree, x, y, now) {
                         self.pressed = Some(id);
                         if is_field(tree, id) {
                             self.focused = Some(id);
@@ -181,15 +180,14 @@ impl Interaction {
                 }
             }
             InputEvent::PointerRelease { x, y, button, .. } => {
-                let hit = hit(tree, x, y, now);
-                self.hover(tree, hit, &mut out);
+                self.hover(tree, hit(tree, x, y, now), &mut out);
                 if button == BTN_LEFT {
                     if let Some(id) = self.pressed.take() {
                         if is_slider(tree, id) {
                             slide_to(tree, id, x, &mut out);
                         } else {
                             recoil(tree, id, 1.0, Motion::Slow, now);
-                            if hit == Some(id) {
+                            if press_hit(tree, x, y, now) == Some(id) {
                                 out.push(UiEvent::Click(tree.key_of(id)));
                             }
                         }
@@ -208,9 +206,8 @@ impl Interaction {
                 horizontal,
                 vertical,
             } => {
-                let hit = hit(tree, x, y, now);
-                self.hover(tree, hit, &mut out);
-                if let Some(id) = hit {
+                self.hover(tree, hit(tree, x, y, now), &mut out);
+                if let Some(id) = press_hit(tree, x, y, now) {
                     out.push(UiEvent::Scroll(tree.key_of(id), horizontal, vertical));
                 }
             }
@@ -558,7 +555,7 @@ fn key_to_edit(keysym: u32, utf8: Option<&str>, m: Modifiers) -> Option<EditOp> 
 }
 
 /// The focusable nodes in tree order, leaving out hidden and leaving
-/// subtrees.
+/// subtrees and the hover-only nodes.
 pub(crate) fn focus_order(tree: &Tree) -> Vec<NodeId> {
     let mut order = Vec::new();
     let mut stack: Vec<NodeId> = tree.roots.iter().rev().copied().collect();
@@ -569,7 +566,7 @@ pub(crate) fn focus_order(tree: &Tree) -> Vec<NodeId> {
         if slot.hidden() || slot.leaving {
             continue;
         }
-        if slot.focusable {
+        if slot.focusable && !slot.hover_only {
             order.push(id);
         }
         stack.extend(slot.children.iter().rev());
@@ -577,13 +574,24 @@ pub(crate) fn focus_order(tree: &Tree) -> Vec<NodeId> {
     order
 }
 
-/// The topmost interactive node under (`x`, `y`): the last in paint order
+/// The topmost interactive or hover-only node under (`x`, `y`): the last in paint order
 /// whose laid-out rect (or the one [`Tree::set_hit_rect`] gave it) holds the
 /// point, inside every ancestor's clip, drawn with an effective opacity above
 /// 0 at `now`, and neither hidden nor in a leaving subtree. Slides and the
 /// recoil scale are visual only, unless the tree asks to hit what is painted
 /// ([`Tree::set_hit_painted`]).
 pub(crate) fn hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<NodeId> {
+    hit_where(tree, x, y, now, true)
+}
+
+/// The topmost interactive node under (`x`, `y`), as [`hit`] finds it but
+/// looking through hover-only nodes: a press, a release or a scroll on one
+/// reaches the interactive node under it, as it did before it had a label.
+pub(crate) fn press_hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<NodeId> {
+    hit_where(tree, x, y, now, false)
+}
+
+fn hit_where(tree: &Tree, x: f32, y: f32, now: Instant, with_hover_only: bool) -> Option<NodeId> {
     let mut found = None;
     let mut stack: Vec<(NodeId, Option<Rect>, f32)> =
         tree.roots.iter().rev().map(|&r| (r, None, 1.0)).collect();
@@ -602,7 +610,12 @@ pub(crate) fn hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<NodeId> {
             slot.rect
         };
         let answers = tree.hit_rect_of(slot.key).unwrap_or(rect);
-        if slot.interactive && opacity > 0.0 && inside_clip && answers.contains(x, y) {
+        let answers_here = if with_hover_only {
+            slot.interactive || slot.hover_only
+        } else {
+            slot.interactive && !slot.hover_only
+        };
+        if answers_here && opacity > 0.0 && inside_clip && answers.contains(x, y) {
             found = Some(id);
         }
         let child_clip = if slot.clip && matches!(slot.kind, ViewKind::Box { .. }) {
@@ -1325,6 +1338,145 @@ mod tests {
         ia.key(&mut tree, &key(XKB_KEY_TAB));
         ia.key(&mut tree, &key(XKB_KEY_TAB));
         assert_eq!(tree.highlight().focused, Some(rows[2]));
+    }
+
+    /// A card of three focusable rows whose middle one is hover-only, and an
+    /// interactive button inside the last. Returns the tree and the rows.
+    fn hover_only_card() -> (Tree, [NodeId; 3]) {
+        let rows = (0..3).map(|i| {
+            let r = row_view(i);
+            if i == 1 {
+                r.hover_only()
+            } else {
+                r
+            }
+        });
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(card(rows), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let ids = [0, 1, 2].map(|i| id(&tree, row_key(i)));
+        (tree, ids)
+    }
+
+    #[test]
+    fn a_hover_only_node_takes_hover_and_nothing_else() {
+        let (mut tree, rows) = hover_only_card();
+        let mut ia = Interaction::new();
+        let t0 = Instant::now();
+        // Hover is reported, with the node's key.
+        assert_eq!(
+            ia.pointer(&mut tree, &motion(100.0, 80.0), t0),
+            vec![UiEvent::HoverChanged(row_key(1), true)]
+        );
+        assert_eq!(tree.highlight().hovered, Some(rows[1]));
+        // No press, no recoil, no click, no scroll.
+        assert!(ia.pointer(&mut tree, &press(100.0, 80.0), t0).is_empty());
+        assert_eq!(tree.highlight().pressed, None);
+        assert_eq!(tree.scale(rows[1], t0), 1.0);
+        assert!(ia.pointer(&mut tree, &release(100.0, 80.0), t0).is_empty());
+        let axis = InputEvent::Axis {
+            x: 100.0,
+            y: 80.0,
+            horizontal: 0.0,
+            vertical: 1.0,
+        };
+        assert!(ia.pointer(&mut tree, &axis, t0).is_empty());
+        // Focus and activation cannot reach it, even when it is marked
+        // focusable.
+        assert!(!ia.focus_key(&mut tree, row_key(1)));
+        assert_eq!(tree.highlight().focused, None);
+        ia.key(&mut tree, &key(XKB_KEY_TAB));
+        ia.key(&mut tree, &key(XKB_KEY_TAB));
+        let out = ia.key(&mut tree, &key(XKB_KEY_RETURN));
+        assert_eq!(out, vec![UiEvent::Activate(row_key(2))]);
+    }
+
+    #[test]
+    fn tab_skips_a_hover_only_node() {
+        let (mut tree, rows) = hover_only_card();
+        let mut ia = Interaction::new();
+        for want in [rows[0], rows[2], rows[0]] {
+            ia.key(&mut tree, &key(XKB_KEY_TAB));
+            assert_eq!(tree.highlight().focused, Some(want));
+        }
+        ia.key(&mut tree, &key(XKB_KEY_ISO_LEFT_TAB));
+        assert_eq!(tree.highlight().focused, Some(rows[2]));
+    }
+
+    #[test]
+    fn a_label_is_kept_on_the_laid_out_node() {
+        let mut tree = Tree::new(false, &Theme::dark());
+        let named = |text: crate::LabelText| card([row_view(0).label(text), row_view(1)]);
+        tree.apply(named("Refresh".into()), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(
+            tree.label_of(row_key(0)).map(|l| l.as_str()),
+            Some("Refresh")
+        );
+        assert_eq!(tree.label_of(row_key(1)), None);
+        // A reconcile replaces it, and an owned string works too.
+        tree.apply(named(String::from("Reload").into()), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(
+            tree.label_of(row_key(0)).map(|l| l.as_str()),
+            Some("Reload")
+        );
+    }
+
+    #[test]
+    fn an_interactive_node_inside_a_hover_only_one_still_takes_presses() {
+        let button = view::row(Key::named("button")).height(40.0).interactive();
+        let wrapper = view::col(Key::named("wrapper")).hover_only().child(button);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(card([wrapper]), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let button = id(&tree, Key::named("button"));
+        let mut ia = Interaction::new();
+        let t0 = Instant::now();
+        ia.pointer(&mut tree, &motion(100.0, 30.0), t0);
+        assert_eq!(tree.highlight().hovered, Some(button));
+        ia.pointer(&mut tree, &press(100.0, 30.0), t0);
+        assert_eq!(tree.highlight().pressed, Some(button));
+        assert_eq!(
+            ia.pointer(&mut tree, &release(100.0, 30.0), t0),
+            vec![UiEvent::Click(Key::named("button"))]
+        );
+    }
+
+    #[test]
+    fn a_press_or_scroll_on_a_hover_only_node_reaches_the_interactive_one_under_it() {
+        let off = view::row(Key::named("off"))
+            .width(40.0)
+            .height(20.0)
+            .hover_only();
+        let row = view::row(Key::named("row"))
+            .height(40.0)
+            .interactive()
+            .child(off);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(card([row]), Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let (off, row) = (id(&tree, Key::named("off")), id(&tree, Key::named("row")));
+        let mut ia = Interaction::new();
+        let t0 = Instant::now();
+        ia.pointer(&mut tree, &motion(30.0, 30.0), t0);
+        assert_eq!(tree.highlight().hovered, Some(off));
+        ia.pointer(&mut tree, &press(30.0, 30.0), t0);
+        assert_eq!(tree.highlight().pressed, Some(row));
+        assert_eq!(
+            ia.pointer(&mut tree, &release(30.0, 30.0), t0),
+            vec![UiEvent::Click(Key::named("row"))]
+        );
+        let axis = InputEvent::Axis {
+            x: 30.0,
+            y: 30.0,
+            horizontal: 0.0,
+            vertical: 12.0,
+        };
+        assert_eq!(
+            ia.pointer(&mut tree, &axis, t0),
+            vec![UiEvent::Scroll(Key::named("row"), 0.0, 12.0)]
+        );
     }
 
     #[test]

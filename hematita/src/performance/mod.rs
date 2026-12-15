@@ -10,7 +10,7 @@ pub mod graph;
 use std::{cell::Cell, collections::HashMap, sync::Arc};
 
 use celestina_app::{
-    controls::icon_button,
+    controls::{icon_button, Label},
     list::{list, ListOutcome, ListState, Rows},
     AppCx, TickCx, UiEvent, View, ViewCx,
 };
@@ -26,7 +26,7 @@ use taffy::AlignItems;
 
 use self::graph::Load;
 use crate::{
-    copy::performance as words,
+    copy::{self, performance as words},
     nav,
     section::{SectionMessage, SectionView},
 };
@@ -765,12 +765,12 @@ impl Performance {
         title.style.align_items = AlignItems::CENTER;
         let has_cores = row.kind == Kind::Cpu && !self.core_rings.is_empty();
         if has_cores {
-            let glyph = if self.show_cores {
-                "gauge"
+            let (glyph, name) = if self.show_cores {
+                ("gauge", copy::labels::SHOW_TOTAL)
             } else {
-                "view-grid"
+                ("view-grid", copy::labels::SHOW_CORES)
             };
-            title = title.child(icon_button(toggle_key(), glyph, true, cx));
+            title = title.child(icon_button(toggle_key(), glyph, Label::new(name), true, cx));
         }
         title = title
             .child(view::row(Key::named("hematita-detail-gap")).grow())

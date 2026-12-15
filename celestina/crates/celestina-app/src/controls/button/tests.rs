@@ -14,7 +14,15 @@ fn stage(kind: ButtonKind, enabled: bool) -> Stage {
 }
 
 fn icon_stage(enabled: bool) -> Stage {
-    Stage::new(move |cx| icon_button(key(), "check", enabled, cx))
+    Stage::new(move |cx| {
+        icon_button(
+            key(),
+            "check",
+            Label::new("Check").off_because("Nothing"),
+            enabled,
+            cx,
+        )
+    })
 }
 
 const KINDS: [ButtonKind; 4] = [
@@ -342,10 +350,43 @@ fn icon_button_disabled_takes_no_input_and_no_focus() {
     bench.click(key());
     bench.tab();
     bench.key(XKB_KEY_RETURN);
-    assert!(bench.events().is_empty());
+    assert!(
+        bench
+            .events()
+            .iter()
+            .all(|ev| matches!(ev, UiEvent::HoverChanged(..))),
+        "a hover is all a disabled control answers"
+    );
     assert_eq!(bench.focused(), None);
     bench.advance(150);
     assert_eq!(plate_ink(&bench).alpha, 0.0);
+}
+
+#[test]
+fn a_disabled_icon_button_is_hover_only() {
+    let mut bench = Bench::new(icon_stage(false));
+    assert!(bench.view().hover_only);
+    assert_eq!(
+        bench.tree().label_of(key()).map(|l| l.as_str()),
+        Some("Check · Nothing")
+    );
+    bench.hover(key());
+    bench.advance(150);
+    assert_eq!(plate_ink(&bench).alpha, 0.0, "no hover plate while off");
+    bench.press(key());
+    bench.release(key());
+    bench.tab();
+    assert!(
+        bench
+            .events()
+            .iter()
+            .all(|ev| matches!(ev, UiEvent::HoverChanged(..))),
+        "a hover is all a disabled control answers"
+    );
+    assert_eq!(bench.focused(), None);
+    let on = Bench::new(icon_stage(true));
+    assert!(!on.view().hover_only);
+    assert_eq!(on.tree().label_of(key()).map(|l| l.as_str()), Some("Check"));
 }
 
 #[test]

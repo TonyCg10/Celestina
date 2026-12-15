@@ -326,6 +326,21 @@ pub(crate) trait Effects {
     ) -> Option<PopupId>;
     /// Closes the popup `id` (a no-op when it is gone).
     fn close_popup(&mut self, id: PopupId);
+    /// Opens a popup as [`Effects::open_popup`] does, but without a grab:
+    /// the keys stay with the window (an icon control's label). `None` by
+    /// default: a recorder that does not watch labels opens none.
+    fn open_passive_popup(
+        &mut self,
+        _placement: Placement,
+        _size: (f32, f32),
+        _shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        None
+    }
+    /// Moves the popup `id` to `placement` at `size`, keeping its surface.
+    fn move_popup(&mut self, _id: PopupId, _placement: Placement, _size: (f32, f32)) {}
+    /// Asks the popup `id` for its next frame.
+    fn redraw_popup(&mut self, _id: PopupId) {}
 }
 
 /// What an app's handler asked of the window that waits for the host: a

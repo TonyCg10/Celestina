@@ -55,6 +55,7 @@ use crate::app::{
 };
 use crate::appearance::Reading;
 use crate::error::AppError;
+use crate::label_popup::{LabelLookCx, Labels};
 use crate::menu::{self, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Fade};
 use crate::motion::LitKeys;
@@ -171,6 +172,20 @@ impl Effects for SurfaceCtl<'_> {
     fn close_popup(&mut self, id: PopupId) {
         SurfaceCtl::close_popup(self, id);
     }
+    fn open_passive_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        Some(SurfaceCtl::open_passive_popup(self, placement, size, shell))
+    }
+    fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
+        SurfaceCtl::move_popup(self, id, placement, size);
+    }
+    fn redraw_popup(&mut self, id: PopupId) {
+        SurfaceCtl::redraw_popup(self, id);
+    }
 }
 
 /// The window's effects from a worker's message, where the runtime's
@@ -241,6 +256,25 @@ impl Effects for RuntimeFx<'_, '_> {
     fn close_popup(&mut self, id: PopupId) {
         if let Some(mut window) = self.window() {
             window.close_popup(id);
+        }
+    }
+    fn open_passive_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        self.window()
+            .map(|mut window| window.open_passive_popup(placement, size, shell))
+    }
+    fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
+        if let Some(mut window) = self.window() {
+            window.move_popup(id, placement, size);
+        }
+    }
+    fn redraw_popup(&mut self, id: PopupId) {
+        if let Some(mut window) = self.window() {
+            window.redraw_popup(id);
         }
     }
 }
@@ -375,6 +409,8 @@ pub(crate) struct Host<A: App> {
     menu: Option<OpenMenu>,
     /// The notice showing, if any.
     notice: Option<NoticeLayer>,
+    /// The label of the icon control under the pointer or the focus.
+    labels: Labels,
     /// The input being handled is a key: a menu it opens starts with an item
     /// focused.
     keyboard: bool,
@@ -418,6 +454,7 @@ impl<A: App> Host<A> {
             asks: Asks::default(),
             menu: None,
             notice: None,
+            labels: Labels::default(),
             keyboard: false,
             geometry: None,
             rescaled: false,
@@ -466,6 +503,7 @@ impl<A: App> Host<A> {
         };
         match (dialog, self.modal.is_some()) {
             (Some(_), false) => {
+                self.labels.hide(now, fx);
                 self.open_modal(now, fx);
                 // Again over the new layer, so its glides, poses and groups
                 // are the layer's own.
@@ -620,9 +658,60 @@ impl<A: App> Host<A> {
         fx: &mut dyn Effects,
         mut measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
     ) -> bool {
-        self.prepare(size, 1.0, now, fx, |tree| {
+        let again = self.prepare(size, 1.0, now, fx, |tree| {
             tree.layout_measured(size, &mut measure);
-        })
+        });
+        self.update_label(now, fx, &mut measure);
+        again
+    }
+
+    /// The label popup, for the tests.
+    #[cfg(test)]
+    pub(crate) fn labels(&self) -> &Labels {
+        &self.labels
+    }
+
+    /// The labelled control the pointer is over, in the layer the pointer
+    /// reaches.
+    fn hovered_label(&self) -> Option<Key> {
+        let tree = &self.layer.tree;
+        let key = tree.key_of(tree.highlight().hovered?);
+        tree.label_of(key).map(|_| key)
+    }
+
+    /// The labelled control that has the keyboard focus.
+    fn focused_label(&self) -> Option<Key> {
+        let tree = &self.layer.tree;
+        let key = tree.key_of(tree.highlight().focused?);
+        tree.label_of(key).map(|_| key)
+    }
+
+    /// Brings the label in line with the pointer, the focus and the clock at
+    /// `now`, over the last layout; `measure` sizes its text. No label shows
+    /// while a menu is open.
+    fn update_label(
+        &mut self,
+        now: Instant,
+        fx: &mut dyn Effects,
+        measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
+    ) {
+        if self.menu.is_some() {
+            self.labels.hide(now, fx);
+            return;
+        }
+        let layer = &self.layer;
+        let control = |key: Key| {
+            let shown = layer.view.as_ref().is_some_and(|view| shows(view, key));
+            let node = layer.tree.node_by_key(key).filter(|_| shown)?;
+            let text = layer.tree.label_of(key)?.as_str().to_owned();
+            Some((text, layer.tree.rect(node)))
+        };
+        let cx = LabelLookCx {
+            theme: &self.theme,
+            reduced_motion: self.appearance.reduced_motion,
+            painter: &self.painter,
+        };
+        self.labels.update(now, &cx, fx, control, measure);
     }
 
     /// Whether a tree, a control's gliding value, the dialog's entrance or
@@ -750,12 +839,19 @@ impl<A: App> Host<A> {
                 ));
                 self.settle(fx);
             }
-            InputEvent::PopupClosed { id, .. } => self.menu_closed(id, fx),
+            InputEvent::PopupClosed { id, .. } => {
+                if !self.labels.closed(id) {
+                    self.menu_closed(id, fx);
+                }
+            }
             // `tiled` is not read: niri keeps reporting it for a window
             // toggled to floating.
             InputEvent::WindowState(state) => {
                 if state.activated != self.activated {
                     self.activated = state.activated;
+                    if !state.activated {
+                        self.labels.hide(now, fx);
+                    }
                     fx.redraw();
                 }
             }
@@ -778,14 +874,69 @@ impl<A: App> Host<A> {
                 self.deliver(events, before, fx);
                 let shape = self.cursor();
                 fx.set_cursor(shape);
+                self.pointer_label(&ev, now, fx);
             }
             InputEvent::Key { .. }
             | InputEvent::KeyRepeat { .. }
             | InputEvent::FocusLost
             | InputEvent::Preedit { .. }
             | InputEvent::CommitText(_)
-            | InputEvent::Paste(_) => self.key(ev, fx),
+            | InputEvent::Paste(_) => {
+                let focused = self.focused_label();
+                let pressed = matches!(
+                    ev,
+                    InputEvent::Key { pressed: true, .. } | InputEvent::KeyRepeat { .. }
+                );
+                // A release or a modifier alone (Shift before a Tab) keeps the label.
+                let released = matches!(ev, InputEvent::Key { pressed: false, .. })
+                    || matches!(ev, InputEvent::Key { keysym, .. } if is_modifier(keysym));
+                self.key(ev, fx);
+                self.key_label(focused, pressed, released, now, fx);
+            }
             InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } => {}
+        }
+    }
+
+    /// The label after a pointer event: a press or a scroll hides it, a
+    /// move or a leave follows the labelled control under the pointer.
+    fn pointer_label(&mut self, ev: &InputEvent, now: Instant, fx: &mut dyn Effects) {
+        match ev {
+            InputEvent::PointerPress { .. } | InputEvent::Axis { .. } => self.labels.hide(now, fx),
+            InputEvent::PointerMotion { .. } | InputEvent::PointerLeave => {
+                let hovered = self.hovered_label();
+                self.labels.clock.hover(hovered, now);
+                // A frame keeps the label's time.
+                if self.labels.clock.wait(now).is_some() {
+                    fx.redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The label after a keyboard event: a press that moved the focus to a
+    /// labelled control shows its label at once; any other key hides it, a
+    /// release or a modifier alone changes nothing.
+    fn key_label(
+        &mut self,
+        before: Option<Key>,
+        pressed: bool,
+        released: bool,
+        now: Instant,
+        fx: &mut dyn Effects,
+    ) {
+        if released {
+            return;
+        }
+        match self
+            .focused_label()
+            .filter(|key| pressed && before != Some(*key))
+        {
+            Some(key) => {
+                self.labels.clock.focus(key, now);
+                fx.redraw();
+            }
+            None => self.labels.hide(now, fx),
         }
     }
 
@@ -1296,6 +1447,9 @@ impl<A: App> Shell for Host<A> {
         let again = self.prepare(size, dpr, now, &mut cx.ctl, |tree| {
             tree.layout(size, painter.text(), dpr);
         });
+        self.update_label(now, &mut cx.ctl, |text, style, max_width| {
+            painter.text().measure(text, style, max_width, dpr)
+        });
         let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
         for tree in std::iter::once(&mut self.layer.tree).chain(beneath) {
             if let Some(fault) = tree.take_fault() {
@@ -1321,6 +1475,7 @@ impl<A: App> Shell for Host<A> {
             .chain(beneath)
             .filter_map(|tree| tree.ambient_wait(now))
             .chain(self.notice_wait(now))
+            .chain(self.labels.clock.wait(now))
             .min();
         if let Some(wait) = wait {
             cx.ctl.redraw_after(wait);
@@ -1357,6 +1512,12 @@ impl<A: App> Shell for Host<A> {
             }
         }
     }
+}
+
+/// Whether `keysym` is a modifier alone: Shift, Control, Caps Lock, Meta,
+/// Alt, Super, Hyper (`0xffe1..=0xffee`) or AltGr (`ISO_Level3_Shift`).
+fn is_modifier(keysym: u32) -> bool {
+    (0xffe1..=0xffee).contains(&keysym) || keysym == 0xfe03
 }
 
 #[cfg(test)]

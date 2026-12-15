@@ -85,6 +85,8 @@ impl Tree {
             style,
             interactive,
             focusable,
+            hover_only,
+            label,
             clip,
             opacity,
             rotation,
@@ -130,6 +132,8 @@ impl Tree {
         }
         slot.interactive = interactive;
         slot.focusable = focusable;
+        slot.hover_only = hover_only;
+        slot.label = label;
         slot.clip = clip;
         slot.still = still;
         slot.ring_outset = ring_outset;
@@ -233,6 +237,8 @@ impl Tree {
             style,
             interactive,
             focusable,
+            hover_only,
+            label,
             clip,
             opacity: target,
             rotation,
@@ -261,6 +267,8 @@ impl Tree {
             style,
             interactive,
             focusable,
+            hover_only,
+            label,
             clip,
             opacity,
             scale: Animated::new(1.0),

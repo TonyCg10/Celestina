@@ -20,10 +20,12 @@ pub(crate) mod testing;
 
 mod button;
 pub(crate) mod field;
+pub(crate) mod label;
 mod layout;
 mod segmented;
 mod slider;
 mod spinner;
+mod switch;
 mod thumbnail;
 mod toggle;
 mod treemap;
@@ -32,11 +34,13 @@ mod usage_list;
 pub use button::{button, icon_button, ButtonKind};
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};
+pub use label::{icon_labels, IconLabels, Label};
 pub(crate) use layout::cut_to_fit;
 pub use layout::{card, row, section_label};
 pub use segmented::{segment_key, segmented};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::spinner;
+pub use switch::icon_switch;
 pub use thumbnail::{thumbnail, thumbnail_height, ImageHandle, ThumbState};
 pub use toggle::{
     check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, icon_toggle_glyph_in,

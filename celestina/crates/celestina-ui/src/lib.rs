@@ -54,4 +54,4 @@ pub use secret::{
 };
 pub use slider::Slider;
 pub use tree::{Held, HeldPlate, NodeId, Tree, TreeError};
-pub use view::{DrawPart, DrawShape, Ink, ShadeAxis, View, ViewKind, WaveShape};
+pub use view::{DrawPart, DrawShape, Ink, LabelText, ShadeAxis, View, ViewKind, WaveShape};

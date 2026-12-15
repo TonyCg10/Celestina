@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use celestina_app::{controls::icon_button, ControlSurface, SurfaceLook, ViewCx};
+use celestina_app::{
+    controls::{icon_button, Label},
+    ControlSurface, SurfaceLook, ViewCx,
+};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_shell::storage::{DriveId, EjectError, Kind, StorageState};
 use celestina_tokens::generated::control;
@@ -364,7 +367,13 @@ fn device_row(
         texts.children(line.map(|text| view::text(caption_key(n), &text, caption(Role::TextLo))));
     // A drive on its way out cannot be ejected again: its button is dimmed
     // and its spinner turns beside it.
-    let mut eject = icon_button(eject_key(n), "eject", !row.ejecting, cx);
+    let mut eject = icon_button(
+        eject_key(n),
+        "eject",
+        Label::new(copy::STORAGE_EJECT),
+        !row.ejecting,
+        cx,
+    );
     eject.style.flex_shrink = 0.0;
     let spinner = row.ejecting.then(|| {
         let mut spinner = view::icon(spinner_key(n), "loader-circle", SPINNER)

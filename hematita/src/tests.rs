@@ -4,6 +4,7 @@
 
 use std::{sync::Arc, time::Instant};
 
+use celestina_app::{controls::icon_labels, App, ControlSurface, SurfaceLook};
 use celestina_paint::{Rect, TextStyle, Theme};
 use celestina_tokens::generated::control;
 use celestina_ui::{Key, Tree, UiEvent, View, ViewKind};
@@ -48,6 +49,30 @@ pub(crate) fn texts(view: &View, out: &mut Vec<String>) {
     for child in &view.children {
         texts(child, out);
     }
+}
+
+/// The label of the node keyed `key` in `view`, if it has one.
+pub(crate) fn label_in(view: &View, key: Key) -> Option<String> {
+    if view.key == key {
+        return view.label.as_ref().map(|l| l.as_str().to_owned());
+    }
+    view.children.iter().find_map(|child| label_in(child, key))
+}
+
+/// `build`'s view of a window `size` wide, through the real control surface.
+pub(crate) fn surface_view(
+    size: (f32, f32),
+    build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View,
+) -> View {
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
 }
 
 fn texts_of(view: &View) -> Vec<String> {
@@ -488,4 +513,41 @@ fn the_arguments_are_read_and_a_bad_one_is_refused() {
     assert!(Args::parse(["--exit-after".to_owned()]).is_err());
     assert!(Args::parse(["--exit-after".to_owned(), "x".to_owned()]).is_err());
     assert!(Args::parse(["--nope".to_owned()]).is_err());
+}
+
+#[test]
+fn every_icon_control_of_hematita_has_a_label() {
+    let mut app = Hematita::new(Mode::Fake);
+    assert!(app.apply(Arc::new(scripted(1))));
+    let mut labelled = 0;
+    for width in [1000.0, 700.0] {
+        for section in Section::ALL {
+            app.select(section);
+            let view = surface_view((width, 680.0), |cx| app.view(cx));
+            let found = icon_labels(&view);
+            assert!(
+                found.unlabelled.is_empty(),
+                "{section:?} at {width} px has icon controls with no label: {:?}",
+                found.unlabelled
+            );
+            labelled += found.labelled;
+        }
+    }
+    assert!(labelled > 0, "the walk saw no label at all");
+}
+
+#[test]
+fn the_rail_labels_each_item_with_its_section_title() {
+    let theme = Theme::dark();
+    for section in Section::ALL {
+        let rail = nav::view(&theme, 700.0, Section::Storage);
+        assert_eq!(
+            label_in(&rail, nav::item_key(section)).as_deref(),
+            Some(section.title()),
+            "{section:?}"
+        );
+        // The list shows the title as text and needs no label.
+        let list = nav::view(&theme, 1000.0, Section::Storage);
+        assert_eq!(label_in(&list, nav::item_key(section)), None);
+    }
 }

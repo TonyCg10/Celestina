@@ -709,3 +709,55 @@ fn right_and_a_double_click_enter_a_folder() {
     page.handle_event(&UiEvent::Click(row), now + Duration::from_millis(100));
     assert_eq!(page.analysed().names, ["a.bin"]);
 }
+
+#[test]
+fn every_icon_control_of_the_storage_page_has_a_label() {
+    let scratch = sample("labels");
+    let (mut page, _, rx) = page();
+    let check = |page: &Storage, when: &str| {
+        let bare = celestina_app::controls::icon_labels(&built(|cx| page.view(cx))).unlabelled;
+        assert!(
+            bare.is_empty(),
+            "{when}: icon controls with no label: {bare:?}"
+        );
+    };
+    check(&page, "locations");
+    browsing(&mut page, &rx, &scratch.0);
+    check(&page, "browsing");
+    page.scan_here();
+    check(&page, "scanning");
+    pump(&mut page, &rx, |page| page.mode() == Mode::Analysed);
+    check(&page, "analysed");
+    page.handle_event(&UiEvent::Click(duplicates_filter_key()), Instant::now());
+    check(&page, "duplicates");
+}
+
+#[test]
+fn the_filters_are_hover_only_until_there_is_an_analysis() {
+    let scratch = sample("filters-off");
+    let (mut page, _, rx) = page();
+    browsing(&mut page, &rx, &scratch.0);
+    let view = built(|cx| page.view(cx));
+    let node = |view: &View, key: Key| -> Option<(bool, bool)> {
+        fn find(view: &View, key: Key) -> Option<(bool, bool)> {
+            if view.key == key {
+                return Some((view.interactive, view.hover_only));
+            }
+            view.children.iter().find_map(|child| find(child, key))
+        }
+        find(view, key)
+    };
+    assert_eq!(node(&view, duplicates_filter_key()), Some((false, true)));
+    assert_eq!(node(&view, empty_filter_key()), Some((false, true)));
+    // The details switch does nothing before an analysis either.
+    assert_eq!(node(&view, super::details_key()), Some((false, true)));
+    pump_scan(&mut page, &rx);
+    let view = built(|cx| page.view(cx));
+    assert_eq!(node(&view, duplicates_filter_key()), Some((true, false)));
+    assert_eq!(node(&view, super::details_key()), Some((true, false)));
+}
+
+fn pump_scan(page: &mut Storage, rx: &mpsc::Receiver<Msg>) {
+    page.scan_here();
+    pump(page, rx, |page| page.mode() == Mode::Analysed);
+}

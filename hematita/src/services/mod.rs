@@ -19,12 +19,12 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, icon_button, text_field, ButtonKind},
+    controls::{button, icon_button, icon_switch, text_field, ButtonKind, Label},
     list::{list, ListOutcome, ListState, Rows},
     AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, icon, radius, size, spacing};
+use celestina_tokens::generated::{control, radius, size, spacing};
 use celestina_ui::{view, ListKey, Plate};
 use hematita_core::services::{is_actionable, project, Unit, UnitKind};
 use hematita_engine::{
@@ -638,20 +638,54 @@ impl Services {
         let mut spacer = view::row(part(2)).grow();
         spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
         let scopes = view::row(part(3)).children([
-            toggle(Self::system_key(), "monitor", self.show_system, cx),
-            toggle(Self::user_key(), "app-window", self.show_user, cx),
-            toggle(
+            icon_switch(
+                Self::system_key(),
+                "monitor",
+                Label::new(copy::labels::SYSTEM_SERVICES),
+                self.show_system,
+                true,
+                cx,
+            ),
+            icon_switch(
+                Self::user_key(),
+                "app-window",
+                Label::new(copy::labels::USER_SERVICES),
+                self.show_user,
+                true,
+                cx,
+            ),
+            icon_switch(
                 Self::services_only_key(),
                 "view-list",
+                Label::new(copy::labels::SERVICES_ONLY),
                 self.services_only,
+                true,
                 cx,
             ),
         ]);
         let can = self.can_act();
         let verbs = view::row(part(4)).children([
-            icon_button(Self::start_key(), "media-play", can, cx),
-            icon_button(Self::stop_key(), "circle-stop", can, cx),
-            icon_button(Self::restart_key(), "view-refresh", can, cx),
+            icon_button(
+                Self::start_key(),
+                "media-play",
+                Label::new(copy::labels::START).off_because(copy::labels::PICK_SERVICE),
+                can,
+                cx,
+            ),
+            icon_button(
+                Self::stop_key(),
+                "circle-stop",
+                Label::new(copy::labels::STOP).off_because(copy::labels::PICK_SERVICE),
+                can,
+                cx,
+            ),
+            icon_button(
+                Self::restart_key(),
+                "view-refresh",
+                Label::new(copy::labels::RESTART).off_because(copy::labels::PICK_SERVICE),
+                can,
+                cx,
+            ),
         ]);
         let mut bar = view::row(part(5))
             .height(control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE))
@@ -888,27 +922,6 @@ impl Services {
                 .children([text, buttons]),
         )
     }
-}
-
-/// A plain icon that holds on or off: a 32 px circle that lights under the
-/// selected plate while on. (The base's `icon_toggle` is the animated glyph
-/// of the quick settings; a scope filter has no motion.)
-pub(crate) fn toggle(key: Key, glyph: &'static str, on: bool, _cx: &ViewCx<'_>) -> View {
-    let side = control::ICON_BUTTON_SIZE;
-    let ink = if on { Role::AccentLink } else { Role::TextLo };
-    let mut node = view::row(key)
-        .size(side, side)
-        .radius(side / 2.0)
-        .plate(Plate::Piece)
-        .interactive()
-        .focusable()
-        .child(view::icon(Key::named("icon"), glyph, icon::SM).tint(ink));
-    node.style.align_items = AlignItems::CENTER;
-    node.style.justify_content = JustifyContent::CENTER;
-    if on {
-        node = node.fill(Role::SurfaceSelected);
-    }
-    node
 }
 
 fn verb_of(action: Action) -> &'static str {

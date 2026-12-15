@@ -8,7 +8,7 @@ use celestina_tokens::generated::{border, control, icon, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{state_amounts, StateRoles};
+use super::{state_amounts, Label, StateRoles};
 use crate::{Lit, ViewCx};
 
 /// What a button asks of the person.
@@ -174,8 +174,15 @@ pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewC
     }
 }
 
-/// A 32 px circle with a plate only under the pointer.
-pub fn icon_button(key: Key, icon: &'static str, enabled: bool, cx: &ViewCx<'_>) -> View {
+/// A 32 px circle with a plate only under the pointer. `label` names it;
+/// disabled, it answers the pointer for its label alone and draws no plate.
+pub fn icon_button(
+    key: Key,
+    icon: &'static str,
+    label: Label,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
     let size = control::ICON_BUTTON_SIZE;
     let (hover, press) = state_amounts(cx, key, 0, lit);
@@ -193,11 +200,12 @@ pub fn icon_button(key: Key, icon: &'static str, enabled: bool, cx: &ViewCx<'_>)
         .size(size, size)
         .ring_outside(border::FOCUS)
         .opacity(if enabled { 1.0 } else { opacity::DISABLED })
+        .label(label.text(enabled))
         .child(view::icon(Key::named("icon"), icon, icon::SM).tint(Role::TextHi));
     if enabled {
         node.interactive().focusable()
     } else {
-        node
+        node.hover_only()
     }
 }
 

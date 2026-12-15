@@ -428,3 +428,30 @@ fn sizes_and_rates_read_as_the_qt_build_does() {
     assert_eq!(rate_text(-1.0), "—");
     assert_eq!(rate_text(0.0), "0 B/s");
 }
+
+#[test]
+fn terminate_and_kill_say_why_they_are_off() {
+    let (mut table, _) = loaded();
+    let off = |table: &Table| {
+        let view = crate::tests::surface_view((1000.0, 680.0), |cx| table.view(cx));
+        (
+            crate::tests::label_in(&view, table.terminate_key()),
+            crate::tests::label_in(&view, table.kill_key()),
+        )
+    };
+    let why = copy::labels::PICK_PROCESS;
+    let (terminate, kill) = off(&table);
+    assert_eq!(
+        terminate.as_deref(),
+        Some(format!("{} · {why}", copy::labels::TERMINATE).as_str())
+    );
+    assert_eq!(
+        kill.as_deref(),
+        Some(format!("{} · {why}", copy::labels::KILL).as_str())
+    );
+    // A row chosen: the reason goes, the names stay.
+    select(&mut table, 2002);
+    let (terminate, kill) = off(&table);
+    assert_eq!(terminate.as_deref(), Some(copy::labels::TERMINATE));
+    assert_eq!(kill.as_deref(), Some(copy::labels::KILL));
+}

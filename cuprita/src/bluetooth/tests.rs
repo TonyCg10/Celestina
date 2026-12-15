@@ -1551,3 +1551,21 @@ fn a_pairing_that_ends_closes_the_dialog_it_showed() {
     // BlueZ is no longer waiting, so nothing is sent for the closed one.
     assert!(bench.answers().is_empty());
 }
+
+#[test]
+fn every_icon_control_of_the_bluetooth_page_has_a_label() {
+    let bench = Bench::new().load();
+    let theme = Theme::dark();
+    let surface = ControlSurface::new();
+    let tree = Tree::new(true, &theme);
+    let view = surface.build(&look(&theme), &tree, Instant::now(), |cx| {
+        bench.page.view(cx)
+    });
+    let celestina_app::controls::IconLabels {
+        labelled: found,
+        unlabelled: missing,
+    } = celestina_app::controls::icon_labels(&view);
+    assert!(missing.is_empty(), "unlabelled: {missing:?}");
+    // The adapter's switch, and an action on every device.
+    assert!(found > 3, "only {found} labelled icon controls");
+}

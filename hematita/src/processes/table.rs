@@ -19,7 +19,7 @@ use std::{
 };
 
 use celestina_app::{
-    controls::{button, icon_button, text_field, ButtonKind},
+    controls::{button, icon_button, text_field, ButtonKind, Label},
     list::{list, ListOutcome, ListState, Rows},
     AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
 };
@@ -965,10 +965,17 @@ impl Table {
             icon_button(
                 Key::named(self.names.terminate),
                 "circle-stop",
+                Label::new(copy::labels::TERMINATE).off_because(copy::labels::PICK_PROCESS),
                 selected,
                 cx,
             ),
-            icon_button(Key::named(self.names.kill), "x", selected, cx),
+            icon_button(
+                Key::named(self.names.kill),
+                "x",
+                Label::new(copy::labels::KILL).off_because(copy::labels::PICK_PROCESS),
+                selected,
+                cx,
+            ),
         ]);
         let mut bar = view::row(Key::indexed(self.names.page, 4))
             .height(control::FIELD_HEIGHT.max(control::ICON_BUTTON_SIZE))

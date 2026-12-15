@@ -23,6 +23,7 @@ pub mod controls;
 mod error;
 mod glyph;
 mod host;
+mod label_popup;
 pub mod list;
 mod menu;
 mod modal;

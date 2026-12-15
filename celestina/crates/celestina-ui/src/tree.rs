@@ -80,6 +80,10 @@ pub(crate) struct Slot {
     pub style: taffy::Style,
     pub interactive: bool,
     pub focusable: bool,
+    /// The view's [`crate::View::hover_only`].
+    pub hover_only: bool,
+    /// The view's [`crate::View::label`].
+    pub label: Option<crate::view::LabelText>,
     pub clip: bool,
     /// The view's opacity; inserted nodes fade in, leaving ones fade out,
     /// unless [`Slot::at_once`].
@@ -511,9 +515,16 @@ impl Tree {
     /// key of the topmost interactive node at (`x`, `y`) when that node is
     /// a slider.
     pub fn slider_at(&self, x: f32, y: f32, now: Instant) -> Option<Key> {
-        let id = crate::input::hit(self, x, y, now)?;
+        let id = crate::input::press_hit(self, x, y, now)?;
         let slot = self.slot(id)?;
         matches!(slot.kind, ViewKind::Slider(_)).then_some(slot.key)
+    }
+
+    /// The label of the node keyed `key` (the one [`Tree::node_by_key`]
+    /// finds), if its view carried one.
+    pub fn label_of(&self, key: Key) -> Option<&crate::view::LabelText> {
+        let id = self.node_by_key(key)?;
+        self.slot(id)?.label.as_ref()
     }
 
     /// Absolute rect in logical px after `layout`; empty for a stale id.

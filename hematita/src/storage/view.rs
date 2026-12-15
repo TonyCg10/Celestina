@@ -5,11 +5,11 @@
 //! boards and dialog).
 
 use celestina_app::{
-    controls::{button, icon_button, ButtonKind},
+    controls::{button, icon_button, icon_switch, ButtonKind, Label},
     Key, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{control, opacity, radius, spacing};
+use celestina_tokens::generated::{control, radius, spacing};
 use celestina_ui::view;
 use hematita_engine::storage_actions::ActionKind;
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
@@ -21,7 +21,6 @@ use super::{
 use crate::{
     copy::{self, storage as words},
     processes::table::{cut_to_width, page_area, size_text, text_style},
-    services::toggle,
 };
 
 /// The line under the bar and the status line under the body. Token
@@ -140,37 +139,77 @@ impl Storage {
             group.style.align_items = AlignItems::CENTER;
             group
         };
-        let filter = |key: Key, glyph: &'static str, on: bool| {
-            let node = toggle(key, glyph, on, cx);
-            if analysed {
-                node
-            } else {
-                node.opacity(opacity::DISABLED)
-            }
-        };
+        // The two list filters mean nothing before an analysis: off, they stay
+        // hover-only (a click was ignored then too) so their names still show.
+        let filter =
+            |key: Key, glyph: &'static str, name: &'static str, on: bool, enabled: bool| {
+                icon_switch(key, glyph, Label::new(name), on, enabled, cx)
+            };
         let filters = capsule(
             1,
             vec![
-                filter(duplicates_filter_key(), "copy", self.show_duplicates),
-                filter(empty_filter_key(), "folder", self.show_empty),
+                filter(
+                    duplicates_filter_key(),
+                    "copy",
+                    copy::labels::DUPLICATES,
+                    self.show_duplicates,
+                    analysed,
+                ),
+                filter(
+                    empty_filter_key(),
+                    "folder",
+                    copy::labels::EMPTY_FOLDERS,
+                    self.show_empty,
+                    analysed,
+                ),
             ],
         );
-        let scan_glyph = if analysed { "view-refresh" } else { "gauge" };
+        let (scan_glyph, scan_name) = if analysed {
+            ("view-refresh", copy::labels::ANALYSE_AGAIN)
+        } else {
+            ("gauge", copy::labels::ANALYSE)
+        };
+        let marked = |name: &'static str| Label::new(name).off_because(copy::labels::MARK_FIRST);
         let mut actions = vec![
             icon_button(
                 scan_key(),
                 scan_glyph,
+                Label::new(scan_name).off_because(copy::labels::WAIT_FOR_IT),
                 matches!(self.mode, Mode::Browsing | Mode::Analysed),
                 cx,
             ),
-            icon_button(open_key(), "folder-open", can, cx),
-            icon_button(trash_key(), "user-trash", can, cx),
-            icon_button(delete_key(), "x", can, cx),
+            icon_button(
+                open_key(),
+                "folder-open",
+                marked(copy::labels::OPEN),
+                can,
+                cx,
+            ),
+            icon_button(
+                trash_key(),
+                "user-trash",
+                marked(copy::labels::TRASH),
+                can,
+                cx,
+            ),
+            icon_button(delete_key(), "x", marked(copy::labels::DELETE), can, cx),
         ];
         if self.session.action.is_some() {
-            actions.push(icon_button(cancel_action_key(), "x", true, cx));
+            actions.push(icon_button(
+                cancel_action_key(),
+                "x",
+                Label::new(copy::labels::CANCEL),
+                true,
+                cx,
+            ));
         }
-        actions.push(filter(details_key(), "info", self.details_shown));
+        actions.push(filter(
+            details_key(),
+            "info",
+            copy::labels::DETAILS,
+            self.details_shown,
+            analysed,
+        ));
         let actions = capsule(2, actions);
         let tail_width = 2.0 * spacing::XS
             + 2.0 * control::ICON_BUTTON_SIZE
@@ -189,7 +228,13 @@ impl Storage {
             .gap(spacing::SM)
             .children([crumbs, spacer, filters, actions]);
         if !matches!(self.mode, Mode::Analysed | Mode::Scanning) {
-            bar = bar.child(icon_button(refresh_key(), "view-refresh", true, cx));
+            bar = bar.child(icon_button(
+                refresh_key(),
+                "view-refresh",
+                Label::new(copy::labels::RELOAD),
+                true,
+                cx,
+            ));
         }
         bar.style.align_items = AlignItems::CENTER;
         bar

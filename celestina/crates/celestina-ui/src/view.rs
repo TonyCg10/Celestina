@@ -2,6 +2,8 @@
 //! change and matched against the live nodes by key.
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
+
 use celestina_paint::{IconKey, PixmapId, Rect, Role, ShapePath, TextStyle};
 use taffy::{
     prelude::length, Dimension, Display, FlexDirection, LengthPercentage, LengthPercentageAuto,
@@ -9,6 +11,31 @@ use taffy::{
 };
 
 use crate::{field::FieldId, highlight::Plate, key::Key, slider::Slider};
+
+/// The text a node carries for the host to show on hover or focus (an icon
+/// control's name, its reason when switched off, its shortcut). The toolkit
+/// holds no product words: the product passes them in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LabelText(Cow<'static, str>);
+
+impl LabelText {
+    /// The text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&'static str> for LabelText {
+    fn from(text: &'static str) -> LabelText {
+        LabelText(Cow::Borrowed(text))
+    }
+}
+
+impl From<String> for LabelText {
+    fn from(text: String) -> LabelText {
+        LabelText(Cow::Owned(text))
+    }
+}
 
 /// What a node draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,6 +232,11 @@ pub struct View {
     pub interactive: bool,
     /// In the Tab order; Enter and Space activate it.
     pub focusable: bool,
+    /// Hit-tested for hover only: never pressed, focused, activated or
+    /// scrolled ([`View::hover_only`]).
+    pub hover_only: bool,
+    /// What the host shows for the node on hover or focus ([`View::label`]).
+    pub label: Option<LabelText>,
     /// For a `Box`: its subtree is clipped to its rounded rect.
     pub clip: bool,
     /// 0..=1, multiplied into the subtree; changes fade linearly.
@@ -248,6 +280,8 @@ impl View {
             style: taffy::Style::default(),
             interactive: false,
             focusable: false,
+            hover_only: false,
+            label: None,
             clip: false,
             opacity: 1.0,
             rotation: 0.0,
@@ -389,6 +423,21 @@ impl View {
 
     pub fn focusable(mut self) -> View {
         self.focusable = true;
+        self
+    }
+
+    /// The node answers hover (the hit test reports it as hovered) and
+    /// nothing else: no press, no focus, no activation, no scroll. A switched
+    /// off control uses it so its label can still show. An interactive node
+    /// inside it keeps taking presses.
+    pub fn hover_only(mut self) -> View {
+        self.hover_only = true;
+        self
+    }
+
+    /// Attaches the text the host shows for the node ([`Tree::label_of`]).
+    pub fn label(mut self, text: impl Into<LabelText>) -> View {
+        self.label = Some(text.into());
         self
     }
 

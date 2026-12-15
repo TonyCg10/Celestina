@@ -443,3 +443,62 @@ pub mod storage {
         }
     }
 }
+
+/// The names icon controls show in their label popup, with the reason each
+/// gives while it is off.
+pub mod labels {
+    /// Rendimiento: the CPU graph's switch to the cores.
+    pub const SHOW_CORES: &str = "Ver los núcleos";
+    /// Rendimiento: the cores' switch back to the total.
+    pub const SHOW_TOTAL: &str = "Ver el total";
+    /// Procesos: the gentle stop.
+    pub const TERMINATE: &str = "Terminar el proceso";
+    /// Procesos: the forced stop.
+    pub const KILL: &str = "Matar el proceso";
+    /// Why Procesos' controls are off: no row is chosen.
+    pub const PICK_PROCESS: &str = "elige uno en la lista";
+    /// Servicios: the system scope filter.
+    pub const SYSTEM_SERVICES: &str = "Servicios del sistema";
+    /// Servicios: the user scope filter.
+    pub const USER_SERVICES: &str = "Servicios de usuario";
+    /// Servicios: the filter for service units only.
+    pub const SERVICES_ONLY: &str = "Solo servicios";
+    /// Servicios: start a unit.
+    pub const START: &str = "Arrancar";
+    /// Servicios: stop a unit.
+    pub const STOP: &str = "Detener";
+    /// Servicios: restart a unit.
+    pub const RESTART: &str = "Reiniciar";
+    /// Why Servicios' controls are off: no unit is chosen.
+    pub const PICK_SERVICE: &str = "elige un servicio";
+    /// Almacenamiento: the filter for duplicate files.
+    pub const DUPLICATES: &str = "Duplicados";
+    /// Almacenamiento: the filter for empty folders.
+    pub const EMPTY_FOLDERS: &str = "Carpetas vacías";
+    /// Almacenamiento: the details panel's switch.
+    pub const DETAILS: &str = "Detalles";
+    /// Almacenamiento: the first analysis of a folder.
+    pub const ANALYSE: &str = "Analizar el uso";
+    /// Almacenamiento: the analysis again.
+    pub const ANALYSE_AGAIN: &str = "Analizar de nuevo";
+    /// Why a control is off while a scan or an action runs.
+    pub const WAIT_FOR_IT: &str = "espera a que termine";
+    /// Almacenamiento: open the marked item.
+    pub const OPEN: &str = "Abrir";
+    /// Almacenamiento: move the marks to the trash.
+    pub const TRASH: &str = "Mover a la papelera";
+    /// Almacenamiento: delete the marks for good.
+    pub const DELETE: &str = "Borrar para siempre";
+    /// Why the actions on the marks are off: nothing is marked.
+    pub const MARK_FIRST: &str = "marca algo primero";
+    /// Almacenamiento: cancel the running action.
+    pub const CANCEL: &str = "Cancelar";
+    /// Almacenamiento: reload the listing.
+    pub const RELOAD: &str = "Recargar";
+    /// Almacenamiento: the crumbs' first stop, the locations.
+    pub const ROOT: &str = "Raíz";
+    /// Almacenamiento: mark a duplicates group as checked.
+    pub const CHECK_GROUP: &str = "Comprobar el grupo";
+    /// Almacenamiento: mark all of a group but one.
+    pub const MARK_ALL_BUT_ONE: &str = "Marcar todos menos uno";
+}

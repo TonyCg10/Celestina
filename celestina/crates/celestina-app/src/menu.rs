@@ -118,18 +118,29 @@ pub(crate) fn placement(anchor: Rect, theme: &Theme) -> Placement {
     }
 }
 
+/// The fill of level 3 glass, which the menu and the label share:
+/// `GlassTint` over the compositor's blur, the opaque fallback without it.
+pub(crate) fn glass_fill(blur: bool) -> Role {
+    if blur {
+        Role::GlassTint
+    } else {
+        Role::CompositorGlassFallback
+    }
+}
+
+/// The blur region of a level 3 glass surface covering `whole` at `radius`:
+/// slices that stay inside its rounded corners.
+pub(crate) fn glass_blur_region(whole: Rect, radius: f32) -> Vec<Rect> {
+    silhouette_slices_within(whole, radius, BLUR_STEP)
+}
+
 /// The menu of `items`: level 3 glass (`GlassTint`, or the opaque fallback
 /// when the compositor cannot `blur`) inside the floating hairline, with the
 /// large radius, the menu's padding and one row per item.
 fn menu_view(items: &[MenuItem], blur: bool, cx: &ViewCx<'_>) -> View {
     let (w, h) = menu_size(items.len());
-    let fill = if blur {
-        Role::GlassTint
-    } else {
-        Role::CompositorGlassFallback
-    };
     view::col(menu_key())
-        .fill(fill)
+        .fill(glass_fill(blur))
         .stroke(Role::HairlineFloating)
         .stroke_width(border::HAIRLINE)
         .radius(radius::LG)
@@ -478,7 +489,7 @@ impl PopupShell for MenuPopup {
         let whole = Rect::whole(cx.size);
         if cx.blur_available {
             cx.ctl
-                .set_blur_region(&silhouette_slices_within(whole, radius::LG, BLUR_STEP));
+                .set_blur_region(&glass_blur_region(whole, radius::LG));
         }
         cx.ctl.set_input_region(&[whole]);
         if core.is_animating(now) {

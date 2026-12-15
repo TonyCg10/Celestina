@@ -4,7 +4,7 @@
 //! one; within an analysis, the crumbs go on down to the analysed folder.
 
 use celestina_app::{
-    controls::{button, icon_button, spinner, ButtonKind},
+    controls::{button, icon_button, spinner, ButtonKind, Label},
     list::{list, Rows},
     Key, View, ViewCx,
 };
@@ -17,7 +17,7 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use super::{crumb_key, crumb_root_key, folder_key, Mode, Storage};
 use crate::{
-    copy::storage as words,
+    copy::{self, storage as words},
     processes::table::{cut_to_width, size_text, text_style},
 };
 
@@ -77,7 +77,13 @@ impl Storage {
             .width(room)
             .gap(spacing::XS)
             .clip()
-            .child(icon_button(crumb_root_key(), "hard-drive", true, cx));
+            .child(icon_button(
+                crumb_root_key(),
+                "hard-drive",
+                Label::new(copy::labels::ROOT),
+                true,
+                cx,
+            ));
         row.style.align_items = AlignItems::CENTER;
         row.style.min_size.width = LengthPercentageAuto::length(0.0);
         if self.mode == Mode::Locations {

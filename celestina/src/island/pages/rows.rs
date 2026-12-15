@@ -8,7 +8,8 @@
 
 use celestina_app::{
     controls::{
-        button, check_capsule_mark, icon_button, icon_toggle_glyph, ButtonKind, ToggleGlyph,
+        button, check_capsule_mark, icon_button, icon_toggle_glyph, ButtonKind, Label as IconLabel,
+        ToggleGlyph,
     },
     ViewCx,
 };
@@ -149,6 +150,8 @@ pub enum Aside {
     Control {
         key: Key,
         icon: &'static str,
+        /// The name the control's label shows.
+        label: &'static str,
         action: Option<Action>,
     },
 }
@@ -580,7 +583,18 @@ fn label_view(theme: &Theme, cx: &ViewCx<'_>, label: &Label) -> View {
                 Role::TextLo,
             ),
         )),
-        Aside::Control { key, icon, action } => Some(icon_button(*key, icon, action.is_some(), cx)),
+        Aside::Control {
+            key,
+            icon,
+            label,
+            action,
+        } => Some(icon_button(
+            *key,
+            icon,
+            IconLabel::new(label),
+            action.is_some(),
+            cx,
+        )),
     };
     row.child(
         view::text(

@@ -48,7 +48,8 @@ use crate::{
     input::{CursorShape, InputEvent, KeyboardFocus, Modifiers, SeatRequest, SeatRequests},
     metrics::{self, Metrics},
     popup::{
-        CloseReason, GrabSerial, Placement, PopupAction, PopupEntry, PopupId, PopupQueue, WmBase,
+        CloseReason, GrabSerial, Placement, PopupAction, PopupEntry, PopupGrab, PopupId,
+        PopupQueue, WmBase,
     },
     surface::{NoEvents, OutputRef, Protocols, Role, Surface},
     text_input::TextInput,
@@ -463,7 +464,39 @@ impl SurfaceCtl<'_> {
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
     ) -> PopupId {
-        self.popups.open(self.surface.id, placement, size, shell)
+        self.popups
+            .open(self.surface.id, placement, size, shell, PopupGrab::Grab)
+    }
+
+    /// Opens an `xdg_popup` of this surface as [`SurfaceCtl::open_popup`]
+    /// does, but without a grab: the keys stay with this surface, and the
+    /// popup gets the pointer only where its input region lets it (a label
+    /// sets an empty one). It still replaces an open popup of this surface.
+    pub fn open_passive_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> PopupId {
+        self.popups
+            .open(self.surface.id, placement, size, shell, PopupGrab::None)
+    }
+
+    /// Moves popup `id` of this surface to `placement` at `size`
+    /// (`xdg_popup.reposition`), keeping its surface: what a label does as
+    /// the pointer sweeps from one control to the next. Applied right after
+    /// the current shell call returns; the new size comes with a later
+    /// frame's `size`. A no-op for a popup that is gone, and on a shell
+    /// older than `xdg_wm_base` version 3.
+    pub fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
+        self.popups.move_to(id, placement, size);
+    }
+
+    /// Asks popup `id` of this surface for its next frame: what changed is
+    /// the parent's to know (a label shown or hidden over the same surface).
+    /// A no-op for a popup that is gone.
+    pub fn redraw_popup(&mut self, id: PopupId) {
+        self.popups.redraw(id);
     }
 
     /// Closes popup `id` (no-op if it is already gone).
@@ -952,6 +985,9 @@ impl<S: Shell> Core<S> {
         }
         for popup in &self.popups {
             targets.popup(popup.id, popup.surface.id, popup.parent);
+            if !popup.grabs {
+                targets.passive(popup.id);
+            }
         }
         targets
     }
@@ -1522,6 +1558,9 @@ struct PopupRow {
     id: PopupId,
     surface: SurfaceId,
     parent: SurfaceId,
+    /// Opened without a grab ([`SurfaceCtl::open_passive_popup`]): it
+    /// never takes the keys.
+    passive: bool,
 }
 
 /// One step of a removal plan.
@@ -1583,13 +1622,19 @@ impl Targets {
     /// newest popup of the chain rooted on `focus` (the one holding the
     /// grab), which is `focus` itself when it is a leaf popup; `None` when
     /// nothing is open on it.
+    /// A passive popup (no grab) is never the target: the keys stay with
+    /// its parent.
     pub(crate) fn key_target(&self, focus: SurfaceId) -> Option<PopupId> {
-        self.descendants(focus).last().copied().or_else(|| {
-            self.popups
-                .iter()
-                .find(|row| row.surface == focus)
-                .map(|row| row.id)
-        })
+        let grabbing = |id: &PopupId| self.popups.iter().any(|row| row.id == *id && !row.passive);
+        self.descendants(focus)
+            .into_iter()
+            .rfind(grabbing)
+            .or_else(|| {
+                self.popups
+                    .iter()
+                    .find(|row| row.surface == focus && !row.passive)
+                    .map(|row| row.id)
+            })
     }
 
     /// Every popup rooted on `surface`, in creation order (parents before
@@ -1623,7 +1668,15 @@ impl Targets {
             id,
             surface,
             parent,
+            passive: false,
         });
+    }
+
+    /// Marks popup `id` as opened without a grab.
+    pub(crate) fn passive(&mut self, id: PopupId) {
+        if let Some(row) = self.popups.iter_mut().find(|row| row.id == id) {
+            row.passive = true;
+        }
     }
 
     /// The destroy order of layer surface or window `surface`: every popup
@@ -1818,6 +1871,21 @@ mod tests {
         targets.popup(PopupId(3), SurfaceId(12), SurfaceId(11));
         targets.popup(PopupId(4), SurfaceId(13), SurfaceId(2));
         targets
+    }
+
+    #[test]
+    fn a_passive_popup_never_takes_the_keys() {
+        let mut targets = Targets::default();
+        targets.window(SurfaceId(1));
+        // A label on the window: the keys stay with the window.
+        targets.popup(PopupId(1), SurfaceId(10), SurfaceId(1));
+        targets.passive(PopupId(1));
+        assert_eq!(targets.key_target(SurfaceId(1)), None);
+        assert_eq!(targets.key_target(SurfaceId(10)), None);
+        // A menu on another window keeps taking them.
+        targets.window(SurfaceId(2));
+        targets.popup(PopupId(2), SurfaceId(11), SurfaceId(2));
+        assert_eq!(targets.key_target(SurfaceId(2)), Some(PopupId(2)));
     }
 
     #[test]

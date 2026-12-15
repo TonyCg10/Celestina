@@ -446,6 +446,16 @@ impl GrabSerial {
     }
 }
 
+/// Whether a popup grabs the seat as it opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopupGrab {
+    /// A menu: it grabs with the latest press, takes the keys and closes on
+    /// a press in another client.
+    Grab,
+    /// A label: no grab, so the keys stay with its parent.
+    None,
+}
+
 /// Popup requests made through `SurfaceCtl`; the runtime applies them right
 /// after the shell call that made them returns.
 #[derive(Default)]
@@ -461,8 +471,17 @@ enum PopupOp {
         placement: Placement,
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
+        grab: PopupGrab,
     },
     Close(PopupId),
+    /// Popup `id` draws its next frame.
+    Redraw(PopupId),
+    /// Popup `id` goes to `placement` at `size`.
+    Move {
+        id: PopupId,
+        placement: Placement,
+        size: (f32, f32),
+    },
     /// The popup whose surface is `surface` wants `size` at its placement.
     Resize {
         surface: SurfaceId,
@@ -477,6 +496,7 @@ impl PopupQueue {
         placement: Placement,
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
+        grab: PopupGrab,
     ) -> PopupId {
         self.next_id += 1;
         let id = PopupId(self.next_id);
@@ -486,8 +506,21 @@ impl PopupQueue {
             placement,
             size,
             shell,
+            grab,
         });
         id
+    }
+
+    pub fn redraw(&mut self, id: PopupId) {
+        self.ops.push_back(PopupOp::Redraw(id));
+    }
+
+    pub fn move_to(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
+        self.ops.push_back(PopupOp::Move {
+            id,
+            placement,
+            size,
+        });
     }
 
     pub fn close(&mut self, id: PopupId) {
@@ -510,6 +543,8 @@ pub struct PopupEntry {
     pub shell: Box<dyn PopupShell>,
     pub frames: u64,
     pub placement: Placement,
+    /// It grabbed as it opened ([`PopupGrab::Grab`]).
+    pub grabs: bool,
 }
 
 /// Integer positioner geometry: the anchor rect in parent-surface pixels
@@ -558,8 +593,10 @@ impl<S: Shell> Core<S> {
         self.popups.iter().position(|p| p.id == id)
     }
 
+    /// Whether a grabbing popup is open on `parent`: the keyboard moves
+    /// into it. A passive popup takes no keyboard.
     pub(crate) fn has_popup(&self, parent: SurfaceId) -> bool {
-        self.popups.iter().any(|p| p.parent == parent)
+        self.popups.iter().any(|p| p.parent == parent && p.grabs)
     }
 
     /// Applies the queued popup requests in order. Failures and closures
@@ -573,11 +610,12 @@ impl<S: Shell> Core<S> {
                     placement,
                     size,
                     shell,
+                    grab,
                 } => {
                     if let Some(idx) = self.popups.iter().position(|p| p.parent == parent) {
                         self.close_popup_at(idx, CloseReason::Replaced);
                     }
-                    if let Err(err) = self.open_popup(id, parent, placement, size, shell) {
+                    if let Err(err) = self.open_popup(id, parent, placement, size, shell, grab) {
                         tracing::error!(popup = id.0, %err, "popup: cannot open");
                         self.pending_events.push((
                             parent,
@@ -593,22 +631,38 @@ impl<S: Shell> Core<S> {
                         self.close_popup_at(idx, CloseReason::Parent);
                     }
                 }
-                PopupOp::Resize { surface, size } => self.resize_popup(surface, size),
+                PopupOp::Resize { surface, size } => {
+                    if let Some(idx) = self.popups.iter().position(|p| p.surface.id == surface) {
+                        let placement = self.popups[idx].placement;
+                        self.reposition_popup(idx, placement, size);
+                    }
+                }
+                PopupOp::Redraw(id) => {
+                    if let Some(entry) = self.popups.iter_mut().find(|p| p.id == id) {
+                        entry.surface.request_redraw();
+                    }
+                }
+                PopupOp::Move {
+                    id,
+                    placement,
+                    size,
+                } => {
+                    if let Some(idx) = self.popups.iter().position(|p| p.id == id) {
+                        self.reposition_popup(idx, placement, size);
+                    }
+                }
             }
         }
     }
 
-    /// Asks the compositor to reposition the popup whose surface is
-    /// `surface` at its placement with `size` (`xdg_popup.reposition`, from
-    /// version 3 of the shell). The new size arrives with the configure
-    /// that follows; until then the popup keeps the old one. A popup that
-    /// is gone, a shell older than that, or a positioner the compositor
-    /// refuses leave the popup as it is.
-    fn resize_popup(&mut self, surface: SurfaceId, size: (f32, f32)) {
-        let Some(idx) = self.popups.iter().position(|p| p.surface.id == surface) else {
-            return;
-        };
-        let (id, placement) = (self.popups[idx].id, self.popups[idx].placement);
+    /// Asks the compositor to reposition popup `idx` at `placement` with
+    /// `size` (`xdg_popup.reposition`, from version 3 of the shell), and
+    /// keeps `placement` as the one a later resize uses. The new size
+    /// arrives with the configure that follows; until then the popup keeps
+    /// the old one. A shell older than that, or a positioner the compositor
+    /// refuses, leave the popup as it is.
+    fn reposition_popup(&mut self, idx: usize, placement: Placement, size: (f32, f32)) {
+        let id = self.popups[idx].id;
         let Some(wm) = self.wm_base.as_ref() else {
             return;
         };
@@ -634,6 +688,7 @@ impl<S: Shell> Core<S> {
             return;
         }
         popup.reposition(&positioner, token);
+        self.popups[idx].placement = placement;
         tracing::info!(
             popup = id.0,
             size = ?geometry.size,
@@ -657,6 +712,7 @@ impl<S: Shell> Core<S> {
         placement: Placement,
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
+        grab: PopupGrab,
     ) -> Result<(), RuntimeError> {
         let parent_kind = self.targets().parent_of(parent)?;
         let wm = require_wm_base(self.wm_base.as_ref())?;
@@ -721,16 +777,17 @@ impl<S: Shell> Core<S> {
         // A nested popup grabs too (a grabbing parent demands it, or the
         // compositor answers `invalid_grab`), with the current serial: a
         // submenu opened by hover reuses the press that opened its parent.
-        let grab_serial = match (&self.seat, self.grab_serial.current()) {
-            (Some(seat), Some(serial)) => {
+        let grab_serial = match (grab, &self.seat, self.grab_serial.current()) {
+            (PopupGrab::None, _, _) => None,
+            (PopupGrab::Grab, Some(seat), Some(serial)) => {
                 popup.xdg_popup().grab(seat, serial);
                 Some(serial)
             }
-            (Some(_), None) => {
+            (PopupGrab::Grab, Some(_), None) => {
                 tracing::warn!("popup: no pointer or key press yet, opening without a grab");
                 None
             }
-            (None, _) => {
+            (PopupGrab::Grab, None, _) => {
                 tracing::warn!("popup: no seat, opening without a grab");
                 None
             }
@@ -772,6 +829,7 @@ impl<S: Shell> Core<S> {
             shell,
             frames: 0,
             placement,
+            grabs: grab == PopupGrab::Grab,
         });
         Ok(())
     }
@@ -1074,10 +1132,31 @@ mod tests {
             gravity: Gravity::BottomRight,
             offset: (0, 0),
         };
-        let a = queue.open(parent, placement, (10.0, 10.0), Box::new(Silent));
-        let b = queue.open(parent, placement, (10.0, 10.0), Box::new(Silent));
+        let a = queue.open(
+            parent,
+            placement,
+            (10.0, 10.0),
+            Box::new(Silent),
+            PopupGrab::Grab,
+        );
+        let b = queue.open(
+            parent,
+            placement,
+            (10.0, 10.0),
+            Box::new(Silent),
+            PopupGrab::Grab,
+        );
         queue.close(a);
         queue.resize(crate::runtime::SurfaceId(9), (10.0, 20.0));
+        let c = queue.open(
+            parent,
+            placement,
+            (10.0, 10.0),
+            Box::new(Silent),
+            PopupGrab::None,
+        );
+        queue.move_to(c, placement, (12.0, 10.0));
+        queue.redraw(c);
         assert!(a.0 < b.0);
         let kinds: Vec<&str> = queue
             .ops
@@ -1086,8 +1165,13 @@ mod tests {
                 PopupOp::Open { .. } => "open",
                 PopupOp::Close(_) => "close",
                 PopupOp::Resize { .. } => "resize",
+                PopupOp::Redraw(_) => "redraw",
+                PopupOp::Move { .. } => "move",
             })
             .collect();
-        assert_eq!(kinds, ["open", "open", "close", "resize"]);
+        assert_eq!(
+            kinds,
+            ["open", "open", "close", "resize", "open", "move", "redraw"]
+        );
     }
 }

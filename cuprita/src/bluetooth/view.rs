@@ -5,7 +5,7 @@
 
 use celestina_app::{
     controls::{
-        button, card, icon_button, icon_toggle, row, section_label, spinner, ButtonKind,
+        button, card, icon_button, icon_toggle, row, section_label, spinner, ButtonKind, Label,
         ToggleGlyph,
     },
     Key, View, ViewCx,
@@ -180,16 +180,28 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
     if pairing {
         children.push(spinner(Key::indexed("cuprita-bt-device-spinner", id), cx));
     }
-    let glyph = if !device.paired {
-        "plus"
+    let (glyph, name) = if !device.paired {
+        ("plus", copy::labels::PAIR)
     } else if device.connected {
-        "unlink"
+        ("unlink", copy::labels::DISCONNECT)
     } else {
-        "link"
+        ("link", copy::labels::CONNECT)
     };
-    children.push(icon_button(action_key(address), glyph, !busy, cx));
+    children.push(icon_button(
+        action_key(address),
+        glyph,
+        Label::new(name).off_because(copy::labels::WAIT_FOR_IT),
+        !busy,
+        cx,
+    ));
     if device.paired {
-        children.push(icon_button(more_key(address), "chevron-down", true, cx));
+        children.push(icon_button(
+            more_key(address),
+            "chevron-down",
+            Label::new(copy::labels::MORE_OPTIONS),
+            true,
+            cx,
+        ));
     }
     row(row_key(address), children, true, cx)
 }
@@ -207,7 +219,18 @@ fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
                 title_style(cx),
             )
             .grow(),
-            icon_toggle(power_key(), ToggleGlyph::Bluetooth, powered, true, cx),
+            icon_toggle(
+                power_key(),
+                ToggleGlyph::Bluetooth,
+                Label::new(if powered {
+                    copy::labels::BLUETOOTH_OFF
+                } else {
+                    copy::labels::BLUETOOTH_ON
+                }),
+                powered,
+                true,
+                cx,
+            ),
         ],
     );
     let searching = powered && state.discovering();

@@ -4,7 +4,7 @@
 //! [`super::state::IslandState`], not laid out here (the tree slides moved
 //! nodes and never animates a size).
 
-use celestina_app::controls::icon_button;
+use celestina_app::controls::{icon_button, Label};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_settings::shell_file::{BarLayout, MAX_ZONE_IDS};
 use celestina_tokens::generated::control;
@@ -265,7 +265,13 @@ pub(crate) fn back_control(theme: &Theme, key: Key) -> View {
 /// The back control of an open step: the suite's icon button, built over the
 /// page's controls.
 pub(crate) fn back_icon(cx: &celestina_app::ViewCx<'_>) -> View {
-    icon_button(steps::back_key(), "chevron-left", true, cx)
+    icon_button(
+        steps::back_key(),
+        "chevron-left",
+        Label::new(crate::copy::UPDATES_BACK),
+        true,
+        cx,
+    )
 }
 
 /// What a page's title row says.
