@@ -18,7 +18,7 @@ pub const NAMESPACE: &str = "celestina-catcher";
 #[must_use]
 pub fn spec(output: OutputId) -> LayerSpec {
     LayerSpec {
-        output,
+        output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Top,
         anchor: Anchoring::Fill,
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(spec.anchor, Anchoring::Fill);
         assert_eq!(spec.exclusive_zone, -1);
         assert_eq!(spec.keyboard, KeyboardInteractivity::None);
-        assert_eq!(spec.output, OutputId(3));
+        assert_eq!(spec.output, Some(OutputId(3)));
     }
 
     #[test]

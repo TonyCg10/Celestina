@@ -11,62 +11,61 @@
 use celestina_paint::{Seg, ShapePath};
 
 /// The side of the grid the path data is written on.
-pub(crate) const GRID: f32 = 24.0;
+pub const GRID: f32 = 24.0;
 
 /// How wide the reference strokes a glyph that stands for a state, in grid
 /// units (the approved preview's `stroke-width`; no token names it).
-pub(crate) const STROKE: f32 = 2.5;
+pub const STROKE: f32 = 2.5;
 
 /// The Wi-Fi dot.
-pub(crate) const WIFI_DOT: &str = "M12 20h.01";
+pub const WIFI_DOT: &str = "M12 20h.01";
 /// The Wi-Fi arcs, from the inside out.
-pub(crate) const WIFI_ARCS: [&str; 3] = [
+pub const WIFI_ARCS: [&str; 3] = [
     "M8.5 16.429a5 5 0 0 1 7 0",
     "M5 12.859a10 10 0 0 1 14 0",
     "M2 8.82a15 15 0 0 1 20 0",
 ];
 /// The Bluetooth rune.
-pub(crate) const BLUETOOTH: &str = "m7 7 10 10-5 5V2l5 5L7 17";
+pub const BLUETOOTH: &str = "m7 7 10 10-5 5V2l5 5L7 17";
 /// The stroke that crosses a glyph out, drawn from its first point.
-pub(crate) const SLASH: [(f32, f32); 2] = [(3.0, 3.0), (21.0, 21.0)];
+pub const SLASH: [(f32, f32); 2] = [(3.0, 3.0), (21.0, 21.0)];
 /// The length of [`SLASH`]'s dash in the reference: a little more than the
 /// stroke, so it lands just before its travel ends.
-pub(crate) const SLASH_DASH: f32 = 26.0;
+pub const SLASH_DASH: f32 = 26.0;
 /// The speaker's body.
-pub(crate) const SPEAKER: &str = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z";
+pub const SPEAKER: &str = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z";
 /// The speaker's waves, the near one first.
-pub(crate) const SPEAKER_WAVES: [&str; 2] =
-    ["M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728"];
+pub const SPEAKER_WAVES: [&str; 2] = ["M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728"];
 /// The two strokes of the cross of a muted speaker, in the order they are
 /// drawn.
-pub(crate) const SPEAKER_CROSS: [[(f32, f32); 2]; 2] =
+pub const SPEAKER_CROSS: [[(f32, f32); 2]; 2] =
     [[(16.0, 9.0), (22.0, 15.0)], [(22.0, 9.0), (16.0, 15.0)]];
 /// The length of the dash of each stroke of [`SPEAKER_CROSS`].
-pub(crate) const SPEAKER_CROSS_DASH: f32 = 9.0;
+pub const SPEAKER_CROSS_DASH: f32 = 9.0;
 /// The microphone: its stand, its cradle and its capsule.
-pub(crate) const MICROPHONE: [&str; 3] = [
+pub const MICROPHONE: [&str; 3] = [
     "M12 19v3",
     "M19 10v2a7 7 0 0 1-14 0v-2",
     "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z",
 ];
 /// The bell: its body and its clapper, both of which tilt together (the
 /// approved preview's `.k-bell .bd`).
-pub(crate) const BELL: [&str; 2] = [
+pub const BELL: [&str; 2] = [
     "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9",
     "M10.3 21a1.94 1.94 0 0 0 3.4 0",
 ];
 /// The point the bell tilts about, grid units (the preview's
 /// `transform-origin: 12px 3px`).
-pub(crate) const BELL_PIVOT: (f32, f32) = (12.0, 3.0);
+pub const BELL_PIVOT: (f32, f32) = (12.0, 3.0);
 /// The check, drawn from its first point.
-pub(crate) const CHECK: [(f32, f32); 3] = [(20.0, 6.0), (9.0, 17.0), (4.0, 12.0)];
+pub const CHECK: [(f32, f32); 3] = [(20.0, 6.0), (9.0, 17.0), (4.0, 12.0)];
 /// The length of [`CHECK`]'s dash.
-pub(crate) const CHECK_DASH: f32 = 24.0;
+pub const CHECK_DASH: f32 = 24.0;
 
 /// Where a glyph's grid lands in its node: the px one grid unit takes and
 /// the px its origin is moved by.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Placing {
+pub struct Placing {
     pub scale: f32,
     pub offset: (f32, f32),
 }
@@ -74,7 +73,7 @@ pub(crate) struct Placing {
 impl Placing {
     /// The grid fitted in a square of `size` px whose top left corner is at
     /// `origin`.
-    pub(crate) fn fitted(size: f32, origin: (f32, f32)) -> Placing {
+    pub fn fitted(size: f32, origin: (f32, f32)) -> Placing {
         Placing {
             scale: size / GRID,
             offset: origin,
@@ -83,7 +82,7 @@ impl Placing {
 
     /// The same placing moved by `(dx, dy)` grid units, as the reference
     /// shifts a part.
-    pub(crate) fn shifted(mut self, dx: f32, dy: f32) -> Placing {
+    pub fn shifted(mut self, dx: f32, dy: f32) -> Placing {
         self.offset.0 += dx * self.scale;
         self.offset.1 += dy * self.scale;
         self
@@ -101,7 +100,7 @@ impl Placing {
 /// to what the suite's icons use here: `M L H V C S A Z` in both cases, with
 /// circular arcs. What follows a command this does not read is left out
 /// (the tests hold every table whole).
-pub(crate) fn outline(data: &str, placing: Placing) -> ShapePath {
+pub fn outline(data: &str, placing: Placing) -> ShapePath {
     trace(data, placing).0
 }
 
@@ -208,12 +207,7 @@ fn trace(data: &str, placing: Placing) -> (ShapePath, bool) {
 /// `path` (already placed by `placing`) turned by `radians` about the grid
 /// point `about`, clockwise on screen for a positive angle as CSS's
 /// `rotate` turns.
-pub(crate) fn rotated(
-    path: &ShapePath,
-    placing: Placing,
-    about: (f32, f32),
-    radians: f32,
-) -> ShapePath {
+pub fn rotated(path: &ShapePath, placing: Placing, about: (f32, f32), radians: f32) -> ShapePath {
     let (sin, cos) = radians.sin_cos();
     let (cx, cy) = placing.at(about);
     let turn = |(x, y): (f32, f32)| {
@@ -242,7 +236,7 @@ pub(crate) fn rotated(
 /// `dash` grid units long, as a dash offset draws it: `dash * progress`
 /// units from the first point, never past the last. `None` while nothing is
 /// drawn yet.
-pub(crate) fn drawn(
+pub fn drawn(
     points: &[(f32, f32)],
     dash: f32,
     progress: f32,

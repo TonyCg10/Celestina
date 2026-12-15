@@ -10,11 +10,19 @@ description = "The window host of the suite's Rust applications: one xdg_topleve
 workspace = true
 
 [features]
+# The picture loader (`pictures`), on by default; an app that shows no
+# pictures turns the default features off.
+default = ["pictures"]
+pictures = ["dep:celestina-image"]
 # `SecretInput::type_key`, which lets an app's own tests type real keys into
 # its password field. The host is the only caller in a build without it.
-test-support = []
+test-support = ["celestina-app-kit/test-support"]
 
 [dependencies]
+# The host-free parts of the toolkit (top bar, side list, mode and argument
+# helpers, glyphs, motion, the password field's node, the drag watch), split
+# out to keep this crate under the size cap; re-exported from here.
+celestina-app-kit = { path = "../celestina-app-kit" }
 # The runtime: the window role (`create_window`, `WindowSpec`), its input,
 # close request and state, the clipboard offer, activation, the blur region
 # and the loop's `Sender`, which the app's workers publish through.
@@ -32,7 +40,15 @@ celestina-settings = { path = "../../../celestina-rs/crates/celestina-settings" 
 # that may be a FIFO: the follower checks that the appearance file it was
 # given defaults for can be read as text, so an unreadable file keeps the
 # window's last values. Already in the graph through `celestina-settings`.
-celestina-core = { path = "../../../celestina-rs/crates/celestina-core" }
+# `activation` is the suite's single-instance hand-off on the session bus
+# (`org.celestina.Application1`), which `activation::serve` adapts to an
+# app's loop; it adds only `zbus`, which every first-party application
+# already links.
+celestina-core = { path = "../../../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The bounded decoder of untrusted picture files, which `pictures::Loader`
+# runs on its workers (the one decoder of the suite's thumbnails). Optional
+# (feature `pictures`), so an app that shows no pictures links no decoders.
+celestina-image = { path = "../celestina-image", optional = true }
 # The generated style tokens the window's backdrop reads where `Theme` has no
 # field (the window radius and the hairline width).
 celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }

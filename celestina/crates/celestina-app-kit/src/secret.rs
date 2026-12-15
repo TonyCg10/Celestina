@@ -15,7 +15,7 @@ use celestina_ui::{view, Key, Secret, SecretField, SecretFieldState, SecretKey, 
 use celestina_wayland::InputEvent;
 
 /// The state of one password field, which the app owns and returns from
-/// [`crate::App::secret`] for its key: the secret typed so far and the
+/// `celestina_app::App::secret` for its key: the secret typed so far and the
 /// toolkit's field that edits it. It prints, copies and compares nothing.
 pub struct SecretInput {
     key: Key,
@@ -78,7 +78,7 @@ impl SecretInput {
     }
 
     /// Applies `ev`, which the field spends: see `SecretField::handle`.
-    pub(crate) fn handle(&mut self, ev: InputEvent) -> SecretKey {
+    pub fn handle(&mut self, ev: InputEvent) -> SecretKey {
         self.field.handle(&mut self.secret, ev)
     }
 
@@ -101,7 +101,7 @@ pub fn secret_field(input: &SecretInput) -> View {
 /// Drops an event that may carry typed text, wiping the text: it goes
 /// through a scratch field, which zeroes what it consumes, as the prompts
 /// discard theirs.
-pub(crate) fn discard(ev: InputEvent) {
+pub fn discard(ev: InputEvent) {
     let _ = SecretInput::new(Key::STALE).handle(ev);
 }
 

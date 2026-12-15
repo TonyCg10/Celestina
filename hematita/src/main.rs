@@ -4,9 +4,9 @@
 
 use std::process::ExitCode;
 
-use celestina_app::run;
+use celestina_app::{activation::Handoff, run};
 use hematita::{
-    activation::{self, Raise},
+    activation,
     app::{window_options, Hematita, Message},
     args::Args,
     fake::{self, Mode},
@@ -31,22 +31,18 @@ fn main() -> ExitCode {
         .map(|folder| std::path::absolute(folder).unwrap_or_else(|_| folder.clone()));
     // Claim the name before any window exists: a second launch hands over to
     // the first (with its folder) and exits 0 here.
-    let raise = Raise::new();
+    let raise: Handoff<Message> = Handoff::new();
     let owner = activation::claim(&raise, folder.as_slice());
 
-    let mode = Mode::from_env();
+    let mode = Mode::from_env(fake::VARIABLE);
     if mode == Mode::Fake {
         eprintln!("hematita: {}=1, scripted machine", fake::VARIABLE);
     }
-    let app = Hematita::new(mode).logging_sections(args.log_sections);
+    let app = Hematita::new(mode).logging_sections(args.common.log_sections);
     let workers = app.workers();
-    let options = window_options(args.exit_after, args.metrics);
+    let options = window_options(args.common.exit_after, args.common.metrics);
     let outcome = run(app, options, |sender| {
-        let raising = sender.clone();
-        raise.connect(move |message| {
-            // A loop that is gone has nobody to raise.
-            let _ = raising.send(message);
-        });
+        raise.connect_sender(sender.clone());
         workers.connect(sender.clone());
         // The folder argument opens Almacenamiento once the loop runs, so
         // its first read has somewhere to answer.

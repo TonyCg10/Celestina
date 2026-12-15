@@ -36,7 +36,7 @@ pub fn spec(output: OutputId, output_h: f32) -> LayerSpec {
         1.0
     };
     LayerSpec {
-        output,
+        output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Overlay,
         anchor: Anchoring::BottomRight,
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn the_spec_is_the_designs() {
         let spec = spec(OutputId(3), 1440.0);
-        assert_eq!(spec.output, OutputId(3));
+        assert_eq!(spec.output, Some(OutputId(3)));
         assert_eq!(spec.namespace, "celestina-keymap");
         assert_eq!(spec.layer, Layer::Overlay);
         assert_eq!(spec.anchor, Anchoring::BottomRight);

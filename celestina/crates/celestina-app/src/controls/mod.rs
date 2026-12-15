@@ -37,7 +37,7 @@ pub use field::{secret_text_field_of_enabled, text_field_of};
 pub use label::{icon_labels, IconLabels, Label};
 pub(crate) use layout::cut_to_fit;
 pub use layout::{card, row, section_label};
-pub use segmented::{segment_key, segmented};
+pub use segmented::{segment_key, segmented, segmented_icons};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::spinner;
 pub use switch::icon_switch;

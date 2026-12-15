@@ -5,7 +5,9 @@ use std::{path::PathBuf, sync::Arc};
 
 use std::time::Duration;
 
-use celestina_app::{App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions};
+use celestina_app::{
+    nav, topbar, App, AppCx, Key, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
+};
 use celestina_paint::{IconThemes, Theme};
 use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
@@ -14,18 +16,24 @@ use taffy::LengthPercentage;
 
 use crate::{
     actions::Actions,
-    applications,
+    applications, copy,
     fake::Mode,
-    nav,
     performance::Performance,
     processes,
     section::{Section, SectionMessage, SectionView},
     sensors::Sensors,
     services::Services,
     storage::Storage,
-    topbar,
     worker::Workers,
 };
+
+/// The prefix of the keys the toolkit's side list and top bar give their nodes.
+const PREFIX: &str = "hematita";
+
+/// The section whose item of the side list is keyed `key`.
+pub fn nav_section(key: Key) -> Option<Section> {
+    nav::section_of(PREFIX, &Section::ALL, key)
+}
 
 /// What the sampler, the workers and the hand-off send to the loop.
 #[derive(Debug)]
@@ -59,6 +67,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
         exit_after,
         metrics,
         icon_themes: IconThemes::System,
+        start_hidden: false,
     }
 }
 
@@ -181,7 +190,7 @@ impl Hematita {
     pub fn handle(&mut self, ev: &UiEvent) -> bool {
         match ev {
             UiEvent::Click(key) | UiEvent::Activate(key) => {
-                nav::section_of(*key).is_some_and(|section| self.select(section))
+                nav_section(*key).is_some_and(|section| self.select(section))
             }
             _ => false,
         }
@@ -201,11 +210,24 @@ impl Hematita {
         main.style.padding.left = LengthPercentage::length(spacing::SM);
         let body = view::row(Key::named("hematita-body"))
             .height(body_height)
-            .child(nav::view(theme, size.0, self.section))
+            .child(nav::side_list(
+                theme,
+                PREFIX,
+                &Section::ALL,
+                self.section,
+                size.0,
+            ))
             .child(main);
         view::col(Key::named("hematita-root"))
             .size(size.0, size.1)
-            .child(topbar::view(theme, mode, self.section.title(), status))
+            .child(topbar::top_bar(
+                theme,
+                PREFIX,
+                copy::APP_NAME,
+                self.section.title(),
+                status.map(|status| topbar::status_line(theme, PREFIX, status)),
+                size.0,
+            ))
             .child(body)
     }
 

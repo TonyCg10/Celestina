@@ -308,7 +308,7 @@ pub(crate) fn layer(
     keyboard: KeyboardInteractivity,
 ) -> LayerSpec {
     LayerSpec {
-        output,
+        output: Some(output),
         namespace,
         layer: Layer::Overlay,
         anchor: Anchoring::Fill,

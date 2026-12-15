@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use celestina_app::{AppCx, TickCx, UiEvent, View, ViewCx};
+use celestina_app::{nav::Section as NavSection, AppCx, TickCx, UiEvent, View, ViewCx};
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
 use hematita_engine::sampler::Snapshot;
@@ -49,18 +49,6 @@ impl Section {
         copy::section_title(self)
     }
 
-    /// The semantic icon of the side list (`celestina-style/icons`).
-    pub const fn glyph(self) -> &'static str {
-        match self {
-            Section::Performance => "gauge",
-            Section::Processes => "view-list",
-            Section::Applications => "app-window",
-            Section::Sensors => "zap",
-            Section::Services => "toolbox",
-            Section::Storage => "hard-drive",
-        }
-    }
-
     /// An English identifier: node keys and the `--log-sections` line.
     pub const fn slug(self) -> &'static str {
         match self {
@@ -87,6 +75,24 @@ impl Section {
     /// The key of the node that marks the section's page.
     pub fn marker_key(self) -> Key {
         Key::indexed("hematita-section-marker", self.index() as u64)
+    }
+}
+
+impl NavSection for Section {
+    fn title(self) -> &'static str {
+        Section::title(self)
+    }
+
+    /// The semantic icon of the side list (`celestina-style/icons`).
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Performance => "gauge",
+            Section::Processes => "view-list",
+            Section::Applications => "app-window",
+            Section::Sensors => "zap",
+            Section::Services => "toolbox",
+            Section::Storage => "hard-drive",
+        }
     }
 }
 

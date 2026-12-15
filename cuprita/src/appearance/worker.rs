@@ -23,7 +23,7 @@ use celestina_settings::{
     Appearance, SettingsError, TextScale,
 };
 
-use super::{outputs, wallpaper::ScanConfig, Failure, Msg};
+use super::{outputs, Failure, Msg};
 use crate::fake::{self, Mode as Backends};
 
 /// One change of the settings.
@@ -317,17 +317,17 @@ pub fn backing(mode: Backends) -> Box<dyn Backing> {
     }
 }
 
-/// How the folder's scans run: in the fake mode `CUPRITA_FAKE_TILE_DELAY_MS`
-/// slows each decode so the loading tiles can be looked at.
-pub fn scan_config(mode: Backends) -> ScanConfig {
-    let mut config = ScanConfig::default();
+/// How long each tile of the folder waits before it decodes: in the fake mode
+/// `CUPRITA_FAKE_TILE_DELAY_MS` slows each decode so the loading tiles can be
+/// looked at.
+pub fn tile_pause(mode: Backends) -> Duration {
     if mode == Backends::Fake {
-        config.pause = std::env::var(fake::TILE_DELAY_VARIABLE)
+        return std::env::var(fake::TILE_DELAY_VARIABLE)
             .ok()
             .and_then(|text| text.parse::<u64>().ok())
             .map_or(Duration::ZERO, Duration::from_millis);
     }
-    config
+    Duration::ZERO
 }
 
 /// What the section asks of the worker.

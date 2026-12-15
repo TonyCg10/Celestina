@@ -45,7 +45,8 @@ path = "src/main.rs"
 # The window host of the suite's Rust applications: the `App` contract, the
 # controls, lists, menu, modal and notice. Its `run` follows the appearance
 # file itself, so the window needs no `celestina-settings` of its own.
-celestina-app = { path = "../celestina/crates/celestina-app" }
+# Without the picture loader: Hematita shows no pictures.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
 # The painter's theme and semantic roles a view is described with.
 celestina-paint = { path = "../celestina/crates/celestina-paint" }
 # The keyed view tree and its node builders; the tests lay a view out with it.

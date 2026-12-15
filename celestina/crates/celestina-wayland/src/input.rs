@@ -136,6 +136,17 @@ pub enum InputEvent {
     CloseRequested,
     /// The window's states changed.
     WindowState(WindowState),
+    /// The drag this surface started (`SurfaceCtl::start_drag`) is over.
+    /// `dropped`: a target took the drop. A target that cancels after the
+    /// drop (kitty sends no `finish`) still counts as a drop and a normal
+    /// end; a drag let go over nothing, or stopped with Escape, is not.
+    DragEnded {
+        dropped: bool,
+    },
+    /// The compositor closed this layer surface (its output went away, or it
+    /// chose to); the surface is destroyed right after this event. Layer
+    /// surfaces only.
+    LayerClosed,
 }
 
 /// A stand-in that prints as `<redacted>` wherever typed text would be.
@@ -241,6 +252,11 @@ impl fmt::Debug for InputEvent {
             InputEvent::Paste(_) => f.debug_tuple("Paste").field(&Redacted).finish(),
             InputEvent::CloseRequested => f.write_str("CloseRequested"),
             InputEvent::WindowState(state) => f.debug_tuple("WindowState").field(state).finish(),
+            InputEvent::LayerClosed => f.write_str("LayerClosed"),
+            InputEvent::DragEnded { dropped } => f
+                .debug_struct("DragEnded")
+                .field("dropped", dropped)
+                .finish(),
         }
     }
 }
@@ -424,6 +440,8 @@ pub(crate) enum SeatRequest {
     Activate,
     /// Offer the text as the clipboard's content.
     Clipboard(OfferedText),
+    /// Start a drag of the payload.
+    StartDrag(crate::dnd::DragRequest),
 }
 
 /// Text offered to the clipboard; its `Debug` shows the length only, so a

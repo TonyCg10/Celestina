@@ -27,7 +27,6 @@ use taffy::AlignItems;
 use self::graph::Load;
 use crate::{
     copy::{self, performance as words},
-    nav,
     section::{SectionMessage, SectionView},
 };
 
@@ -451,7 +450,7 @@ impl Performance {
                 // A turn over the toggle or the side list is not the
                 // resource list's.
                 redraw: key != toggle_key()
-                    && nav::section_of(key).is_none()
+                    && crate::app::nav_section(key).is_none()
                     && self.list.scroll_mut().wheel(dy),
                 focus: None,
             },
@@ -937,7 +936,7 @@ struct Layout {
 
 impl Layout {
     fn of(window: (f32, f32)) -> Layout {
-        let side = nav::width(nav::mode(window.0));
+        let side = celestina_app::nav::width(celestina_app::nav::mode(window.0));
         let width = (window.0 - side - spacing::SM - size::WINDOW_MARGIN).max(0.0);
         let height = (window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN).max(0.0);
         let list_w = width * LIST_FRACTION;

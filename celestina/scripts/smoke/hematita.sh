@@ -16,7 +16,7 @@ set -eu
 # client whose display is the host's.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only hematita`.
-# smoke-paths: hematita/ celestina-rs/crates/hematita-engine/ celestina/crates/celestina-app/
+# smoke-paths: hematita/ celestina-rs/crates/hematita-engine/ celestina/crates/celestina-app/ celestina/crates/celestina-app-kit/
 SMOKE_PHASE=hematita
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

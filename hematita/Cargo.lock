@@ -247,6 +247,7 @@ dependencies = [
 name = "celestina-app"
 version = "0.1.0"
 dependencies = [
+ "celestina-app-kit",
  "celestina-core",
  "celestina-paint",
  "celestina-settings",
@@ -256,6 +257,18 @@ dependencies = [
  "taffy",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "celestina-app-kit"
+version = "0.1.0"
+dependencies = [
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-wayland",
+ "taffy",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -758,6 +771,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
+name = "hematita"
+version = "1.3.2"
+dependencies = [
+ "celestina-app",
+ "celestina-core",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-wayland",
+ "hematita-core",
+ "hematita-engine",
+ "taffy",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hematita-core"
 version = "0.1.0"
 dependencies = [
@@ -774,22 +803,6 @@ dependencies = [
  "rustix",
  "siderita-ops",
  "zbus",
-]
-
-[[package]]
-name = "hematita"
-version = "1.3.2"
-dependencies = [
- "celestina-app",
- "celestina-core",
- "celestina-paint",
- "celestina-tokens",
- "celestina-ui",
- "celestina-wayland",
- "hematita-core",
- "hematita-engine",
- "taffy",
- "thiserror 2.0.21",
 ]
 
 [[package]]

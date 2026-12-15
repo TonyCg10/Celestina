@@ -31,6 +31,15 @@
 //! clipboard, input method, cursor, popups) goes through [`Effects`], so the tests
 //! drive it with synthetic input and record the effects without a
 //! compositor.
+//!
+//! The window may start hidden and be shown and hidden again
+//! ([`AppCx::show_window`]), and the app may open layer surfaces beside it
+//! ([`AppCx::open_layer`]), each a [`Layer`] of its own built from
+//! [`App::layer_view`]. A handler cannot create or destroy a surface (only
+//! the loop's messages hold the runtime), so the host queues what the app
+//! asked and sends itself [`HostMessage::Surfaces`]; creating and destroying
+//! go through [`Surfaces`], which the tests record too. Losing every surface
+//! never ends the loop: only [`AppCx::quit`] does.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -46,17 +55,20 @@ use celestina_ui::{
     EditOp, FieldId, Interaction, Key, NodeId, SecretKey, Tree, UiEvent, View, ViewKind,
 };
 use celestina_wayland::{
-    CursorShape, FrameCx, InputEvent, OutputEvent, Placement, PopupId, PopupShell, RuntimeCtl,
-    Shell, SurfaceCtl, SurfaceId, WindowSpec,
+    CursorShape, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
+    LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, Placement, PopupId, PopupShell,
+    RuntimeCtl, RuntimeError, Sender as LoopSender, Shell, SurfaceCtl, SurfaceId, WindowSpec,
 };
 
 use crate::app::{
-    shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, Shortcut, TickCx, ViewCx, WindowOptions,
+    shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, LayerId, LayerOutput, LayerSpec,
+    Shortcut, SurfaceAsk, TickCx, ViewCx, WindowOptions,
 };
 use crate::appearance::Reading;
+use crate::drag::DragWatch;
 use crate::error::AppError;
 use crate::label_popup::{LabelLookCx, Labels};
-use crate::menu::{self, MenuCore, MenuItem, MenuPopup, SharedPainter};
+use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Fade};
 use crate::motion::LitKeys;
 use crate::notice::NoticeLayer;
@@ -100,6 +112,9 @@ pub(crate) struct Backdrop {
     pub width: f32,
     /// The hairline's corner radius.
     pub radius: f32,
+    /// The fill's corner radius: 0 for a window (niri clips its corners),
+    /// the plate's for a layer.
+    pub fill_radius: f32,
 }
 
 impl Backdrop {
@@ -123,11 +138,38 @@ impl Backdrop {
             },
             width,
             radius: radius::WINDOW - inset,
+            fill_radius: 0.0,
+        }
+    }
+
+    /// The plate of a glass layer of logical `size` ([`LayerSpec::blur`]):
+    /// level 3 glass, `GlassTint` over the compositor's blur (the opaque
+    /// fallback without it), inside the floating hairline at the large
+    /// radius, as a menu is drawn.
+    pub(crate) fn glass(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
+        let width = border::HAIRLINE;
+        let inset = width / 2.0;
+        Backdrop {
+            fill: if blur_available {
+                theme.glass_tint
+            } else {
+                theme.compositor_glass_fallback
+            },
+            edge: theme.hairline_floating,
+            edge_rect: Rect {
+                x: inset,
+                y: inset,
+                w: (size.0 - width).max(0.0),
+                h: (size.1 - width).max(0.0),
+            },
+            width,
+            radius: radius::LG - inset,
+            fill_radius: radius::LG,
         }
     }
 
     fn paint(&self, painter: &mut Painter, size: (f32, f32)) {
-        painter.fill_rounded(Rect::whole(size), 0.0, self.fill);
+        painter.fill_rounded(Rect::whole(size), self.fill_radius, self.fill);
         painter.stroke_rounded(self.edge_rect, self.radius, self.width, self.edge);
     }
 }
@@ -186,13 +228,24 @@ impl Effects for SurfaceCtl<'_> {
     fn redraw_popup(&mut self, id: PopupId) {
         SurfaceCtl::redraw_popup(self, id);
     }
+    fn start_drag(
+        &mut self,
+        serial: u32,
+        mime: &str,
+        payload: Vec<u8>,
+        icon: Option<celestina_wayland::DragIcon>,
+    ) {
+        SurfaceCtl::start_drag(self, serial, mime, payload, icon);
+    }
 }
 
 /// The window's effects from a worker's message, where the runtime's
-/// control is at hand and the window is reached through it.
+/// control is at hand and the window is reached through it. A redraw
+/// reaches the app's layers too.
 struct RuntimeFx<'a, 'b> {
     ctl: &'a mut RuntimeCtl<'b>,
     window: Option<SurfaceId>,
+    layers: Vec<SurfaceId>,
 }
 
 impl RuntimeFx<'_, '_> {
@@ -201,10 +254,58 @@ impl RuntimeFx<'_, '_> {
     }
 }
 
+/// What the host creates and destroys surfaces with: the runtime's control,
+/// or a recorder in the tests.
+pub(crate) trait Surfaces {
+    /// Creates the window.
+    fn create_window(&mut self, spec: WindowSpec) -> Result<SurfaceId, RuntimeError>;
+    /// Creates a layer surface `margin` from its anchored edges.
+    fn create_layer(
+        &mut self,
+        spec: ShellLayerSpec,
+        margin: Margin,
+    ) -> Result<SurfaceId, RuntimeError>;
+    /// Destroys a surface and its popups (no `PopupClosed` follows).
+    fn destroy(&mut self, id: SurfaceId);
+    /// Asks the surface `id` for its next frame.
+    fn redraw_surface(&mut self, id: SurfaceId);
+}
+
+impl Surfaces for RuntimeFx<'_, '_> {
+    fn create_window(&mut self, spec: WindowSpec) -> Result<SurfaceId, RuntimeError> {
+        self.ctl.create_window(spec)
+    }
+    fn create_layer(
+        &mut self,
+        spec: ShellLayerSpec,
+        margin: Margin,
+    ) -> Result<SurfaceId, RuntimeError> {
+        let id = self.ctl.create_layer_surface(spec)?;
+        if let Some(mut layer) = self.ctl.surface(id) {
+            layer.set_layer_margin(margin);
+        }
+        Ok(id)
+    }
+    fn destroy(&mut self, id: SurfaceId) {
+        self.ctl.destroy_surface(id);
+    }
+    fn redraw_surface(&mut self, id: SurfaceId) {
+        if let Some(mut surface) = self.ctl.surface(id) {
+            surface.request_redraw();
+        }
+    }
+}
+
 impl Effects for RuntimeFx<'_, '_> {
     fn redraw(&mut self) {
-        if let Some(mut window) = self.window() {
-            window.request_redraw();
+        for id in self
+            .window
+            .iter()
+            .chain(&self.layers)
+            .copied()
+            .collect::<Vec<_>>()
+        {
+            self.redraw_surface(id);
         }
     }
     fn quit(&mut self) {
@@ -277,6 +378,91 @@ impl Effects for RuntimeFx<'_, '_> {
             window.redraw_popup(id);
         }
     }
+}
+
+/// The effects of one surface's input, watched for a redraw: the host
+/// redraws its other surfaces when a handler run from this one asked for
+/// one.
+struct Watched<'a> {
+    inner: &'a mut dyn Effects,
+    redrawn: bool,
+}
+
+impl Effects for Watched<'_> {
+    fn redraw(&mut self) {
+        self.redrawn = true;
+        self.inner.redraw();
+    }
+    fn quit(&mut self) {
+        self.inner.quit();
+    }
+    fn set_title(&mut self, title: &str) {
+        self.inner.set_title(title);
+    }
+    fn activate(&mut self) {
+        self.inner.activate();
+    }
+    fn copy(&mut self, text: String) -> bool {
+        self.inner.copy(text)
+    }
+    fn paste(&mut self) {
+        self.inner.paste();
+    }
+    fn set_text_input(&mut self, enabled: bool) {
+        self.inner.set_text_input(enabled);
+    }
+    fn set_text_input_rect(&mut self, rect: Rect) {
+        self.inner.set_text_input_rect(rect);
+    }
+    fn set_cursor(&mut self, shape: CursorShape) {
+        self.inner.set_cursor(shape);
+    }
+    fn open_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        self.inner.open_popup(placement, size, shell)
+    }
+    fn close_popup(&mut self, id: PopupId) {
+        self.inner.close_popup(id);
+    }
+    fn open_passive_popup(
+        &mut self,
+        placement: Placement,
+        size: (f32, f32),
+        shell: Box<dyn PopupShell>,
+    ) -> Option<PopupId> {
+        self.inner.open_passive_popup(placement, size, shell)
+    }
+    fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
+        self.inner.move_popup(id, placement, size);
+    }
+    fn redraw_popup(&mut self, id: PopupId) {
+        self.inner.redraw_popup(id);
+    }
+    fn start_drag(
+        &mut self,
+        serial: u32,
+        mime: &str,
+        payload: Vec<u8>,
+        icon: Option<celestina_wayland::DragIcon>,
+    ) {
+        self.inner.start_drag(serial, mime, payload, icon);
+    }
+}
+
+/// A layer surface the app opened: what it asked for, its surface once
+/// created, and its view's tree.
+struct AppLayer {
+    id: LayerId,
+    spec: LayerSpec,
+    /// The output it was put on; `None` when the compositor chose.
+    output: Option<OutputId>,
+    /// `None` when the compositor could not make it, or its output went.
+    surface: Option<SurfaceId>,
+    content: Layer,
 }
 
 /// A tree, the input that reaches it, the surface of its controls and the
@@ -429,6 +615,23 @@ pub(crate) struct Host<A: App> {
     icon_themes: IconThemes,
     /// Where a failure that stops the loop is told to `run`.
     failure: Rc<Cell<Option<AppError>>>,
+    /// The window is created only when the app shows it.
+    start_hidden: bool,
+    /// The window was shown once: failing to show it again is not fatal.
+    shown: bool,
+    /// The layer surfaces' namespace: the window's app id.
+    namespace: &'static str,
+    /// The layers the app opened, in the order it opened them.
+    layers: Vec<AppLayer>,
+    /// The outputs the runtime announced, by connector name.
+    outputs: Vec<(OutputId, String)>,
+    /// The loop's own channel, from the first message on.
+    wake: Option<LoopSender<HostMessage<A::Message>>>,
+    /// A handler run from one surface asked for a redraw: the others are
+    /// redrawn with the next [`HostMessage::Surfaces`].
+    redraw_all: bool,
+    /// The press that may become a drag, and the drag in flight.
+    drag: DragWatch,
 }
 
 impl<A: App> Host<A> {
@@ -464,6 +667,168 @@ impl<A: App> Host<A> {
             painter: Rc::new(RefCell::new(None)),
             icon_themes: options.icon_themes,
             failure,
+            start_hidden: options.start_hidden,
+            shown: false,
+            namespace: options.app_id,
+            layers: Vec::new(),
+            outputs: Vec::new(),
+            wake: None,
+            redraw_all: false,
+            drag: DragWatch::default(),
+        }
+    }
+
+    /// The loop started: the window is created unless it starts hidden.
+    pub(crate) fn start(&mut self, ops: &mut (impl Surfaces + Effects), now: Instant) {
+        if !self.start_hidden {
+            self.asks.surfaces.insert(0, SurfaceAsk::ShowWindow);
+        }
+        self.apply_surfaces(ops, now);
+    }
+
+    /// The surfaces of the app's layers that exist.
+    fn layer_surfaces(&self) -> Vec<SurfaceId> {
+        self.layers
+            .iter()
+            .filter_map(|layer| layer.surface)
+            .collect()
+    }
+
+    /// Applies what the app asked of its surfaces, in order, and redraws
+    /// every surface when [`Host::redraw_all`] says so.
+    pub(crate) fn apply_surfaces(&mut self, ops: &mut (impl Surfaces + Effects), now: Instant) {
+        for ask in std::mem::take(&mut self.asks.surfaces) {
+            match ask {
+                SurfaceAsk::ShowWindow => self.show_window(ops),
+                SurfaceAsk::HideWindow => self.hide_window(ops, now),
+                SurfaceAsk::OpenLayer(id, spec) => self.open_layer(id, spec, ops),
+                SurfaceAsk::CloseLayer(id) => {
+                    if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
+                        if let Some(surface) = self.layers.remove(at).surface {
+                            ops.destroy(surface);
+                            self.surface_gone(surface, ops);
+                        }
+                    }
+                }
+            }
+        }
+        if std::mem::take(&mut self.redraw_all) {
+            for id in self.window.into_iter().chain(self.layer_surfaces()) {
+                ops.redraw_surface(id);
+            }
+        }
+        // What the app asked for while these were applied (a drag that
+        // ended with its surface) goes with the next pass.
+        self.wake(false);
+    }
+
+    /// The app's surface `surface` is gone: a drag it started ends for the
+    /// app without a drop (the runtime drops the drag with its origin).
+    fn surface_gone(&mut self, surface: SurfaceId, fx: &mut dyn Effects) {
+        if let Some(event) = self.drag.forget(surface) {
+            self.asks.held = None;
+            self.app.event(
+                event,
+                &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
+            );
+            self.asks.drag = None;
+            fx.redraw();
+        }
+    }
+
+    /// Creates the window when there is none. A window that cannot be made
+    /// stops the loop when the app started with it, and is only logged when
+    /// the app runs without it.
+    fn show_window(&mut self, ops: &mut (impl Surfaces + Effects)) {
+        if self.window.is_some() {
+            return;
+        }
+        match ops.create_window(self.spec.clone()) {
+            Ok(id) => {
+                self.window = Some(id);
+                self.shown = true;
+            }
+            Err(error) if self.start_hidden || self.shown => {
+                tracing::warn!(%error, "cannot create the window");
+            }
+            Err(error) => {
+                self.fail(AppError::Runtime(error));
+                ops.quit();
+            }
+        }
+    }
+
+    /// Destroys the window with its menu and label; the app's state, the
+    /// window's tree and an open dialog stay for when it shows again.
+    fn hide_window(&mut self, ops: &mut (impl Surfaces + Effects), now: Instant) {
+        let Some(id) = self.window else {
+            return;
+        };
+        self.labels.hide(now, ops);
+        self.dismiss_menu(ops);
+        self.menu = None;
+        ops.destroy(id);
+        self.window = None;
+        self.surface_gone(id, ops);
+        self.activated = false;
+        self.text_input = false;
+        self.geometry = None;
+    }
+
+    /// Creates the layer `id` on the output `spec` names (the compositor's
+    /// choice for an output it does not know), on the top layer, with no
+    /// keyboard and no exclusive zone.
+    fn open_layer(&mut self, id: LayerId, spec: LayerSpec, ops: &mut impl Surfaces) {
+        let output = match &spec.output {
+            LayerOutput::Focused => None,
+            LayerOutput::Named(name) => {
+                let found = self
+                    .outputs
+                    .iter()
+                    .find(|(_, known)| known == name)
+                    .map(|(output, _)| *output);
+                if found.is_none() {
+                    tracing::warn!(%name, "layer: no such output; the compositor chooses");
+                }
+                found
+            }
+        };
+        let shell = ShellLayerSpec {
+            output,
+            namespace: self.namespace,
+            layer: ShellLayer::Top,
+            anchor: spec.anchors,
+            size: spec.size,
+            exclusive_zone: 0,
+            keyboard: KeyboardInteractivity::None,
+        };
+        let surface = match ops.create_layer(shell, spec.margins) {
+            Ok(surface) => Some(surface),
+            Err(error) => {
+                tracing::warn!(%error, "cannot create a layer");
+                None
+            }
+        };
+        let content = Layer::new(self.appearance.reduced_motion, &self.theme);
+        self.layers.push(AppLayer {
+            id,
+            spec,
+            output,
+            surface,
+            content,
+        });
+    }
+
+    /// Hands what a handler run from one surface left over to the loop: the
+    /// surfaces it asked for, and a redraw of the other surfaces.
+    fn wake(&mut self, redrawn: bool) {
+        let others = self.window.is_some() as usize + self.layers.len() > 1;
+        self.redraw_all |= redrawn && others;
+        if self.redraw_all || !self.asks.surfaces.is_empty() {
+            if let Some(wake) = &self.wake {
+                // A loop that is gone has nothing to apply.
+                let _ = wake.send(HostMessage::Surfaces);
+            }
         }
     }
 
@@ -818,6 +1183,160 @@ impl<A: App> Host<A> {
         cx.wants_redraw()
     }
 
+    /// One input event of the layer on `surface`: the pointer reaches its
+    /// tree and its nodes' events reach [`App::event`]. A layer takes no
+    /// keys; a menu asked for from it does not open (a menu hangs from the
+    /// window), and a focus asked for waits for the window.
+    pub(crate) fn handle_layer_input(
+        &mut self,
+        surface: SurfaceId,
+        ev: InputEvent,
+        fx: &mut dyn Effects,
+        now: Instant,
+    ) {
+        let Some(at) = self.layer_at(surface) else {
+            return;
+        };
+        if ev == InputEvent::LayerClosed {
+            // The runtime destroys the surface right after this.
+            self.layers[at].surface = None;
+            self.surface_gone(surface, fx);
+            return;
+        }
+        if let InputEvent::DragEnded { dropped } = ev {
+            if let Some(event) = self.drag.ended(surface, dropped) {
+                let tree = &mut self.layers[at].content.tree;
+                self.app
+                    .event(event, &mut AppCx::new(fx, &mut self.asks, tree, None));
+                self.asks.drag = None;
+                fx.redraw();
+            }
+            return;
+        }
+        if !matches!(
+            ev,
+            InputEvent::PointerMotion { .. }
+                | InputEvent::PointerPress { .. }
+                | InputEvent::PointerRelease { .. }
+                | InputEvent::PointerLeave
+                | InputEvent::Axis { .. }
+        ) {
+            return;
+        }
+        let content = &mut self.layers[at].content;
+        let before = content.tree.highlight();
+        let events = content.interaction.pointer(&mut content.tree, &ev, now);
+        let mut events = content.surface.pointer(&ev, &content.tree, events);
+        let pressed = content
+            .tree
+            .highlight()
+            .pressed
+            .map(|id| content.tree.key_of(id));
+        events.extend(self.drag.pointer(surface, &ev, pressed));
+        self.asks.held = self.drag.held();
+        let changed = !events.is_empty() || content.tree.highlight() != before;
+        for event in events {
+            let tree = &mut self.layers[at].content.tree;
+            self.app
+                .event(event, &mut AppCx::new(fx, &mut self.asks, tree, None));
+        }
+        self.start_asked_drag(surface, fx);
+        if self.asks.menu.take().is_some() {
+            tracing::warn!("menu: asked for from a layer; not opened");
+        }
+        // The notice shows on the window.
+        self.redraw_all |= self.asks.notice.is_some();
+        if changed {
+            fx.redraw();
+        }
+        if matches!(ev, InputEvent::PointerMotion { .. }) {
+            fx.set_cursor(CursorShape::Default);
+        }
+    }
+
+    /// Starts the drag the app asked for from `surface`, when its press is
+    /// still held there.
+    fn start_asked_drag(&mut self, surface: SurfaceId, fx: &mut dyn Effects) {
+        let Some(ask) = self.asks.drag.take() else {
+            return;
+        };
+        match self.drag.start(surface, &ask) {
+            Some(serial) => fx.start_drag(serial, ask.mime, ask.bytes, ask.icon),
+            None => tracing::debug!(key = ?ask.key, "drag: the press is gone; not started"),
+        }
+    }
+
+    /// Where the layer on `surface` is in [`Host::layers`].
+    fn layer_at(&self, surface: SurfaceId) -> Option<usize> {
+        self.layers
+            .iter()
+            .position(|layer| layer.surface == Some(surface))
+    }
+
+    /// Builds the view of the layer at `at` for a frame of `size` at `now`,
+    /// applies it and lays it out with `lay_out`; whether the view differs
+    /// from the one before.
+    fn prepare_layer(
+        &mut self,
+        at: usize,
+        size: (f32, f32),
+        now: Instant,
+        lay_out: impl FnOnce(&mut Tree),
+    ) -> bool {
+        let look = Look::of(&self.theme, self.appearance, false, size);
+        let app = &self.app;
+        let layer = &mut self.layers[at];
+        let id = layer.id;
+        let view = layer
+            .content
+            .build(&look, now, |cx| app.layer_view(id, cx))
+            .unwrap_or_else(|| celestina_ui::view::col(Key::named("celestina-app-no-layer-view")));
+        let changed = layer.content.apply(view, now);
+        lay_out(&mut layer.content.tree);
+        if let Some(fault) = layer.content.tree.take_fault() {
+            tracing::warn!(%fault, "layer: layout fault");
+        }
+        changed
+    }
+
+    /// [`Host::prepare_layer`] of the layer on `surface` at scale 1 with
+    /// `measure` instead of the painter's text system; `false` for a surface
+    /// that is no layer.
+    #[cfg(test)]
+    pub(crate) fn lay_out_layer_measured(
+        &mut self,
+        surface: SurfaceId,
+        size: (f32, f32),
+        now: Instant,
+        mut measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
+    ) -> bool {
+        let Some(at) = self.layer_at(surface) else {
+            return false;
+        };
+        self.prepare_layer(at, size, now, |tree| {
+            tree.layout_measured(size, &mut measure);
+        })
+    }
+
+    /// The tree of the layer on `surface`.
+    #[cfg(test)]
+    pub(crate) fn layer_tree(&self, surface: SurfaceId) -> Option<&Tree> {
+        self.layer_at(surface)
+            .map(|at| &self.layers[at].content.tree)
+    }
+
+    /// The window's surface, while it is shown.
+    #[cfg(test)]
+    pub(crate) fn window(&self) -> Option<SurfaceId> {
+        self.window
+    }
+
+    /// The surfaces of the app's layers.
+    #[cfg(test)]
+    pub(crate) fn layers(&self) -> Vec<SurfaceId> {
+        self.layer_surfaces()
+    }
+
     /// One input event of the window.
     pub(crate) fn handle_input(&mut self, ev: InputEvent, fx: &mut dyn Effects, now: Instant) {
         self.input_event(ev, fx, now);
@@ -869,7 +1388,13 @@ impl<A: App> Host<A> {
                     .layer
                     .interaction
                     .pointer(&mut self.layer.tree, &ev, now);
-                let events = self.layer.surface.pointer(&ev, &self.layer.tree, events);
+                let mut events = self.layer.surface.pointer(&ev, &self.layer.tree, events);
+                if let Some(window) = self.window {
+                    let tree = &self.layer.tree;
+                    let pressed = tree.highlight().pressed.map(|id| tree.key_of(id));
+                    events.extend(self.drag.pointer(window, &ev, pressed));
+                    self.asks.held = self.drag.held();
+                }
                 self.focus_clicked_secret(&events);
                 self.deliver(events, before, fx);
                 let shape = self.cursor();
@@ -893,7 +1418,14 @@ impl<A: App> Host<A> {
                 self.key(ev, fx);
                 self.key_label(focused, pressed, released, now, fx);
             }
-            InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } => {}
+            InputEvent::DragEnded { dropped } => {
+                let ended = self
+                    .window
+                    .and_then(|window| self.drag.ended(window, dropped));
+                let before = self.layer.tree.highlight();
+                self.deliver(ended.into_iter().collect(), before, fx);
+            }
+            InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
         }
     }
 
@@ -1106,6 +1638,9 @@ impl<A: App> Host<A> {
                 self.app.event(event, cx);
             }
         }
+        if let Some(window) = self.window {
+            self.start_asked_drag(window, fx);
+        }
         self.settle(fx);
         if changed {
             fx.redraw();
@@ -1116,6 +1651,9 @@ impl<A: App> Host<A> {
     /// when the tree shows it, else it waits for the next view; a menu
     /// opens.
     fn settle(&mut self, fx: &mut dyn Effects) {
+        if self.asks.drag.take().is_some() {
+            tracing::debug!("drag: asked for outside a pointer handler; not started");
+        }
         if let Some(key) = self.asks.focus {
             if self.layer.interaction.focus_key(&mut self.layer.tree, key) {
                 self.asks.focus = None;
@@ -1323,9 +1861,11 @@ impl<A: App> Host<A> {
         self.rescaled = true;
         let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
         let notice = self.notice.as_mut().map(|layer| &mut layer.tree);
+        let layers = self.layers.iter_mut().map(|layer| &mut layer.content.tree);
         for tree in std::iter::once(&mut self.layer.tree)
             .chain(beneath)
             .chain(notice)
+            .chain(layers)
         {
             tree.set_theme(&self.theme);
             tree.set_reduced_motion(appearance.reduced_motion);
@@ -1374,6 +1914,51 @@ impl<A: App> Host<A> {
 }
 
 impl<A: App> Host<A> {
+    /// A frame of one of the app's layers: its view laid out and painted
+    /// over nothing, its blur region (when it is glass) and its input region
+    /// over the whole surface.
+    fn layer_frame(&mut self, cx: &mut FrameCx<'_>) {
+        let Some(at) = self.layer_at(cx.surface) else {
+            return;
+        };
+        let shared = Rc::clone(&self.painter);
+        let Ok(mut slot) = shared.try_borrow_mut() else {
+            tracing::warn!("the painter is in use; layer frame skipped");
+            cx.ctl.request_redraw();
+            return;
+        };
+        let Some(painter) = slot.as_mut() else {
+            return;
+        };
+        let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
+        self.app.images(&mut ImageCx::new(painter));
+        // The app's clock runs on the layers' frames too, so it moves
+        // while the window is hidden or not drawing.
+        let again = self.tick(now);
+        let changed = self.prepare_layer(at, size, now, |tree| {
+            tree.layout(size, painter.text(), dpr);
+        });
+        let layer = &mut self.layers[at];
+        painter.begin(size, dpr, cx.blur_available);
+        if layer.spec.blur {
+            Backdrop::glass(&self.theme, cx.blur_available, size).paint(painter, size);
+        }
+        layer.content.tree.paint(painter, now);
+        painter.end();
+        let whole = Rect::whole(size);
+        if cx.blur_available && layer.spec.blur {
+            cx.ctl
+                .set_blur_region(&glass_blur_region(whole, radius::LG));
+        }
+        cx.ctl.set_input_region(&[whole]);
+        if again || changed || layer.content.is_animating(now) {
+            cx.ctl.request_redraw();
+        }
+        if let Some(wait) = layer.content.tree.ambient_wait(now) {
+            cx.ctl.redraw_after(wait);
+        }
+    }
+
     /// Paints the notice, if one shows, over everything the window drew.
     fn paint_notice(&mut self, painter: &mut Painter, now: Instant) {
         let reduced = self.appearance.reduced_motion;
@@ -1423,10 +2008,41 @@ impl<A: App> Host<A> {
 impl<A: App> Shell for Host<A> {
     type Message = HostMessage<A::Message>;
 
-    fn output(&mut self, _ev: OutputEvent, _ctl: &mut RuntimeCtl<'_>) {}
+    fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>) {
+        match ev {
+            OutputEvent::Added(info) | OutputEvent::Changed(info) => {
+                self.outputs.retain(|(id, _)| *id != info.id);
+                self.outputs.push((info.id, info.name));
+            }
+            OutputEvent::Removed(gone) => {
+                self.outputs.retain(|(id, _)| *id != gone);
+                // The runtime destroyed the layers on it; a drag from one of
+                // them ends for the app.
+                let mut lost = Vec::new();
+                for layer in &mut self.layers {
+                    if layer.output == Some(gone) {
+                        lost.extend(layer.surface.take());
+                    }
+                }
+                let mut fx = RuntimeFx {
+                    ctl,
+                    window: self.window,
+                    layers: self.layer_surfaces(),
+                };
+                for surface in lost {
+                    self.surface_gone(surface, &mut fx);
+                }
+                self.wake(false);
+            }
+        }
+    }
 
     fn frame(&mut self, cx: &mut FrameCx<'_>) {
         if !self.ensure_painter(cx) {
+            return;
+        }
+        if self.window != Some(cx.surface) {
+            self.layer_frame(cx);
             return;
         }
         let shared = Rc::clone(&self.painter);
@@ -1483,25 +2099,37 @@ impl<A: App> Shell for Host<A> {
     }
 
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) {
-        self.handle_input(ev, ctl, Instant::now());
+        let (surface, now) = (ctl.id(), Instant::now());
+        let mut fx = Watched {
+            inner: ctl,
+            redrawn: false,
+        };
+        if self.window == Some(surface) {
+            self.handle_input(ev, &mut fx, now);
+        } else {
+            self.handle_layer_input(surface, ev, &mut fx, now);
+        }
+        let redrawn = fx.redrawn;
+        self.wake(redrawn);
     }
 
     fn message(&mut self, msg: Self::Message, ctl: &mut RuntimeCtl<'_>) {
+        let now = Instant::now();
+        let window = self.window;
+        let layers = self.layer_surfaces();
+        let mut fx = RuntimeFx {
+            ctl,
+            window,
+            layers,
+        };
         match msg {
-            HostMessage::Start => match ctl.create_window(self.spec.clone()) {
-                Ok(id) => self.window = Some(id),
-                Err(error) => {
-                    self.fail(AppError::Runtime(error));
-                    ctl.stop();
-                }
-            },
-            HostMessage::Appearance(reading) => {
-                let window = self.window;
-                self.appearance(reading, &mut RuntimeFx { ctl, window });
+            HostMessage::Start(wake) => {
+                self.wake = Some(wake);
+                self.start(&mut fx, now);
             }
+            HostMessage::Surfaces => self.apply_surfaces(&mut fx, now),
+            HostMessage::Appearance(reading) => self.appearance(reading, &mut fx),
             HostMessage::App(msg) => {
-                let window = self.window;
-                let mut fx = RuntimeFx { ctl, window };
                 self.keyboard = false;
                 self.app.message(
                     msg,
@@ -1509,6 +2137,7 @@ impl<A: App> Shell for Host<A> {
                 );
                 self.settle(&mut fx);
                 self.sync_text_input(&mut fx);
+                self.apply_surfaces(&mut fx, now);
             }
         }
     }
@@ -1522,3 +2151,6 @@ fn is_modifier(keysym: u32) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layer_tests;

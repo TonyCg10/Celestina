@@ -174,6 +174,7 @@ impl<A: App> Bench<A> {
             exit_after: None,
             metrics: false,
             icon_themes: celestina_paint::IconThemes::SuiteOnly,
+            start_hidden: false,
         };
         let mut bench = Bench {
             host: Host::new(app, &options, appearance, None, Rc::default()),

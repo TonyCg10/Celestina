@@ -1,0 +1,17 @@
+//! The parts of the suite's app toolkit that need no window host: the top
+//! bar and the side list, the fake-or-real switch and argument helpers, the
+//! glyph outlines, the password field's node, the motion of controls between
+//! frames and the drag watch. `celestina-app` builds its host on them and
+//! re-exports what an app uses, so apps name `celestina_app`, not this crate.
+//! Split from `celestina-app` (SEL-RUST-1) to keep each crate under the
+//! workspace's size cap.
+#![forbid(unsafe_code)]
+
+pub mod args;
+pub mod drag;
+pub mod glyph;
+pub mod mode;
+pub mod motion;
+pub mod nav;
+pub mod secret;
+pub mod topbar;

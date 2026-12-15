@@ -15,7 +15,7 @@ set -eu
 # whose display is the host's.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only appwindow`.
-# smoke-paths: celestina/crates/celestina-app/
+# smoke-paths: celestina/crates/celestina-app/ celestina/crates/celestina-app-kit/
 SMOKE_PHASE=appwindow
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

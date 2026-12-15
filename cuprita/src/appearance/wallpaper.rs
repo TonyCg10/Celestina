@@ -1,29 +1,28 @@
 //! The wallpaper folder: what a typed path may be, the listing of its
-//! pictures and the pool that decodes their tiles.
+//! pictures and the grid that asks the toolkit's picture loader for their
+//! tiles.
 //!
 //! The folder is the person's, and so is every file in it: a file may be huge,
-//! truncated, not an image, a symlink in a loop or a FIFO. Listing and
-//! decoding run on the scan's own worker, never on the loop, and every file is
-//! bounded by `celestina-image` (a size, a pixel budget, a regular file only).
+//! truncated, not an image, a symlink in a loop or a FIFO. The listing runs on
+//! the scan's own worker, never on the loop; the tiles are decoded by
+//! `celestina_app::pictures::Loader` (four at once, each bounded by
+//! `celestina-image`: a size, a pixel budget, a regular file only). The limits
+//! on a folder (`MAX_TILES`, `MAX_RAW_ENTRIES`) are this section's own.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::channel,
-        Arc,
-    },
     thread,
     time::{Duration, Instant},
 };
 
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
+    pictures::{self, Loader},
     ImageCx,
 };
-use celestina_image::{decode_cover_file, EXTENSIONS};
+use celestina_image::EXTENSIONS;
 use celestina_settings::shell_file::{plain_name, MAX_FOLDER_BYTES};
 
 use super::{Failure, Msg};
@@ -39,8 +38,8 @@ pub const MAX_TILES: usize = 256;
 /// The most directory entries one scan reads, picture or not.
 pub const MAX_RAW_ENTRIES: usize = 8192;
 
-/// How many tiles decode at once. `celestina-image` bounds each decode at
-/// 96 MiB, so this bounds the section at 384 MiB.
+/// How many tiles decode at once (the loader's bound). `celestina-image`
+/// bounds each decode at 96 MiB, so this bounds the section at 384 MiB.
 pub const DECODERS: usize = 4;
 
 /// How long the listing may take before the grid gives up.
@@ -137,37 +136,6 @@ fn is_picture_name(name: &str) -> bool {
         })
 }
 
-/// A decoded tile, straight RGBA8, waiting for the window's next frame to
-/// upload it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Tile {
-    pub rgba: Vec<u8>,
-    pub size: (u32, u32),
-}
-
-impl std::fmt::Debug for Tile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Tile").field("size", &self.size).finish()
-    }
-}
-
-/// How a scan runs: the tests and the fake mode slow it down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScanConfig {
-    pub decoders: usize,
-    /// Waited before each decode.
-    pub pause: Duration,
-}
-
-impl Default for ScanConfig {
-    fn default() -> Self {
-        ScanConfig {
-            decoders: DECODERS,
-            pause: Duration::ZERO,
-        }
-    }
-}
-
 /// Tells the section the scan's thread ended without finishing (it unwound).
 struct Watchdog<'a, F: Fn(Msg)> {
     post: &'a F,
@@ -183,110 +151,32 @@ impl<F: Fn(Msg)> Drop for Watchdog<'_, F> {
     }
 }
 
-/// Lists `folder`, tells the section the names (`Listed`) and decodes the
-/// tile of each name not in `skip` on up to `config.decoders` threads,
-/// telling it each one as it is done (`Thumb`). Stops decoding once `cancel`
-/// is set: a picture already being decoded finishes (its bounds are the
-/// decoder's), and its answer is dropped.
-pub fn scan(
-    folder: &Path,
-    scan: u64,
-    skip: &HashSet<String>,
-    cancel: &AtomicBool,
-    config: ScanConfig,
-    post: impl Fn(Msg),
-) {
-    scan_with(folder, scan, skip, cancel, config, decode, post);
-}
-
-/// [`scan`] over any way of decoding a tile (the tests').
-pub fn scan_with(
-    folder: &Path,
-    scan: u64,
-    skip: &HashSet<String>,
-    cancel: &AtomicBool,
-    config: ScanConfig,
-    decode: impl Fn(&Path) -> Result<Tile, Failure> + Sync,
-    post: impl Fn(Msg),
-) {
+/// Lists `folder` and tells the section the names (`Listed`); the grid asks
+/// the loader for their tiles when it takes the listing.
+pub fn scan(folder: &Path, scan: u64, post: impl Fn(Msg)) {
     let mut watchdog = Watchdog {
         post: &post,
         scan,
         clean: false,
     };
-    match list(folder) {
-        Err(failure) => post(Msg::Listed {
-            scan,
-            result: Err(failure),
-        }),
-        Ok(listing) => {
-            let todo: Vec<(usize, PathBuf)> = listing
-                .names
-                .iter()
-                .enumerate()
-                .filter(|(_, name)| !skip.contains(*name))
-                .map(|(index, name)| (index, folder.join(name)))
-                .collect();
-            post(Msg::Listed {
-                scan,
-                result: Ok(listing),
-            });
-            decode_all(&todo, scan, cancel, config, &decode, &post);
-        }
-    }
+    post(Msg::Listed {
+        scan,
+        result: list(folder),
+    });
     watchdog.clean = true;
 }
 
-fn decode_all(
-    todo: &[(usize, PathBuf)],
-    scan: u64,
-    cancel: &AtomicBool,
-    config: ScanConfig,
-    decode: &(impl Fn(&Path) -> Result<Tile, Failure> + Sync),
-    post: &impl Fn(Msg),
-) {
-    let next = AtomicUsize::new(0);
-    let (results, done) = channel();
-    thread::scope(|scope| {
-        for _ in 0..config.decoders.min(todo.len()) {
-            let results = results.clone();
-            let next = &next;
-            let decode = &decode;
-            scope.spawn(move || {
-                while let Some((index, path)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if !config.pause.is_zero() {
-                        thread::sleep(config.pause);
-                    }
-                    if cancel.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    if results.send((*index, decode(path))).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        drop(results);
-        for (index, result) in done {
-            if !cancel.load(Ordering::Relaxed) {
-                post(Msg::Thumb {
-                    scan,
-                    index,
-                    result,
-                });
-            }
-        }
-    });
-}
-
-fn decode(path: &Path) -> Result<Tile, Failure> {
-    match decode_cover_file(path, TILE_PX) {
-        Ok(decoded) => Ok(Tile {
-            size: (decoded.width, decoded.height),
-            rgba: decoded.rgba,
-        }),
-        Err(_) => Err(Failure::PictureUnreadable),
+/// The loader of a grid: [`DECODERS`] at once; `pause` is waited before each
+/// decode (the fake mode slows it down so the loading tiles can be looked
+/// at).
+pub fn loader(pause: Duration) -> Loader {
+    if pause.is_zero() {
+        return Loader::new(DECODERS);
     }
+    Loader::with_decode(DECODERS, move |path, target| {
+        thread::sleep(pause);
+        pictures::decode_file(path, target)
+    })
 }
 
 /// What the grid needs of the window's painter at the start of a frame: the
@@ -314,8 +204,6 @@ impl Pictures for ImageCx<'_> {
 pub enum Slot {
     /// Not decoded yet.
     Loading,
-    /// Decoded, waiting for the next frame to upload it.
-    Decoded(Tile),
     /// Uploaded.
     Ready(ImageHandle),
     /// The file could not be decoded (or uploaded).
@@ -350,9 +238,6 @@ pub enum Shown {
 pub struct Begin {
     pub folder: PathBuf,
     pub scan: u64,
-    /// Names already decoded or known unreadable: the scan skips them.
-    pub skip: HashSet<String>,
-    pub cancel: Arc<AtomicBool>,
 }
 
 /// The folder's pictures as the window shows them, and the textures it holds
@@ -361,28 +246,41 @@ pub struct Begin {
 pub struct Grid {
     folder: Option<PathBuf>,
     scan: u64,
-    cancel: Option<Arc<AtomicBool>>,
     view: Shown,
     /// Since when the listing has been awaited (the first frame that saw it).
     waiting_since: Option<Instant>,
     /// Pictures no tile shows any more: freed at the next frame.
     release: Vec<ImageHandle>,
+    /// Decodes the tiles of the listing: the key of a request is the
+    /// picture's index in it.
+    loader: Loader,
 }
 
 impl Default for Grid {
     fn default() -> Self {
-        Grid {
-            folder: None,
-            scan: 0,
-            cancel: None,
-            view: Shown::Idle,
-            waiting_since: None,
-            release: Vec::new(),
-        }
+        Grid::with_loader(Loader::new(DECODERS))
     }
 }
 
 impl Grid {
+    /// A grid whose tiles `loader` decodes (the fake mode's and the tests').
+    pub fn with_loader(loader: Loader) -> Grid {
+        Grid {
+            folder: None,
+            scan: 0,
+            view: Shown::Idle,
+            waiting_since: None,
+            release: Vec::new(),
+            loader,
+        }
+    }
+
+    /// Calls `wake`, from a decoder's thread, when a tile is ready for the
+    /// next frame.
+    pub fn set_wake(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        self.loader.set_wake(wake);
+    }
+
     /// The folder the grid shows.
     pub fn folder(&self) -> Option<&Path> {
         self.folder.as_deref()
@@ -397,10 +295,9 @@ impl Grid {
         self.scan
     }
 
+    /// What the previous scan asked the loader for no longer counts.
     fn stop(&mut self) {
-        if let Some(cancel) = self.cancel.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        self.loader.cancel_all();
     }
 
     /// The textures of every tile are freed at the next frame.
@@ -423,39 +320,23 @@ impl Grid {
         self.waiting_since = None;
     }
 
-    /// The grid shows `folder` now, as scan `scan`: the previous scan stops,
-    /// and when the folder is the same the pictures already in the grid stay
-    /// (the scan does not decode them again); another folder's are freed.
+    /// The grid shows `folder` now, as scan `scan`: the previous scan stops
+    /// (what it asked the loader for is dropped), and when the folder is the
+    /// same the pictures already in the grid stay (the next listing does not
+    /// decode them again); another folder's are freed.
     pub fn begin(&mut self, folder: PathBuf, scan: u64) -> Begin {
         self.stop();
-        let same = self.folder.as_deref() == Some(folder.as_path());
-        let mut skip = HashSet::new();
-        if same {
-            if let Shown::Ready { entries, .. } = &self.view {
-                skip = entries
-                    .iter()
-                    .filter(|e| matches!(e.slot, Slot::Ready(_) | Slot::Failed))
-                    .map(|e| e.name.clone())
-                    .collect();
-            }
-        } else {
+        if self.folder.as_deref() != Some(folder.as_path()) {
             self.drop_pictures();
             self.view = Shown::Idle;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.cancel = Some(Arc::clone(&cancel));
         self.folder = Some(folder.clone());
         self.scan = scan;
         self.waiting_since = None;
         if !matches!(self.view, Shown::Ready { .. }) {
             self.view = Shown::Listing;
         }
-        Begin {
-            folder,
-            scan,
-            skip,
-            cancel,
-        }
+        Begin { folder, scan }
     }
 
     /// The scan could not start: the grid says so.
@@ -488,20 +369,6 @@ impl Grid {
                 Err(failure) => self.fail(failure),
                 Ok(listing) => self.listed(listing),
             },
-            Msg::Thumb {
-                scan,
-                index,
-                result,
-            } if scan == self.scan => {
-                if let Shown::Ready { entries, .. } = &mut self.view {
-                    if let Some(entry) = entries.get_mut(index) {
-                        entry.slot = match result {
-                            Ok(tile) => Slot::Decoded(tile),
-                            Err(_) => Slot::Failed,
-                        };
-                    }
-                }
-            }
             Msg::ScanLost { scan } if scan == self.scan => match &mut self.view {
                 Shown::Listing => self.fail(Failure::Worker),
                 Shown::Ready { entries, .. } => {
@@ -544,21 +411,41 @@ impl Grid {
             truncated: listing.truncated,
         };
         self.waiting_since = None;
+        self.request_tiles();
     }
 
-    /// The start of a frame: frees what no tile shows and uploads what
-    /// the scan decoded. An upload the window refuses is an unreadable tile.
+    /// Asks the loader for the tile of every picture that has none.
+    fn request_tiles(&mut self) {
+        let (Some(folder), Shown::Ready { entries, .. }) = (&self.folder, &self.view) else {
+            return;
+        };
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.slot == Slot::Loading {
+                self.loader
+                    .request(index as u64, folder.join(&entry.name), TILE_PX);
+            }
+        }
+    }
+
+    /// The start of a frame: frees what no tile shows and uploads what the
+    /// loader decoded. An upload the window refuses is an unreadable tile.
     pub fn images(&mut self, cx: &mut dyn Pictures) {
         for handle in self.release.drain(..) {
             cx.release(handle);
         }
-        if let Shown::Ready { entries, .. } = &mut self.view {
-            for entry in entries {
-                if let Slot::Decoded(tile) = &entry.slot {
-                    entry.slot = cx
-                        .upload(&tile.rgba, tile.size)
-                        .map_or(Slot::Failed, Slot::Ready);
-                }
+        for (index, state) in self.loader.poll_with(|rgba, size| cx.upload(rgba, size)) {
+            let entry = match &mut self.view {
+                Shown::Ready { entries, .. } => usize::try_from(index)
+                    .ok()
+                    .and_then(|index| entries.get_mut(index)),
+                _ => None,
+            };
+            match (entry, state) {
+                (Some(entry), ThumbState::Ready(handle)) => entry.slot = Slot::Ready(handle),
+                (Some(entry), _) => entry.slot = Slot::Failed,
+                // The tile of a picture the grid no longer shows.
+                (None, ThumbState::Ready(handle)) => cx.release(handle),
+                (None, _) => {}
             }
         }
     }
@@ -572,10 +459,9 @@ impl Grid {
         Some(thumb(&entry.slot))
     }
 
-    /// Whether a decoded tile waits for its upload.
-    pub fn uploads_waiting(&self) -> bool {
-        matches!(&self.view, Shown::Ready { entries, .. }
-            if entries.iter().any(|e| matches!(e.slot, Slot::Decoded(_))))
+    /// Whether a tile has been asked of the loader and not taken yet.
+    pub fn decoding(&self) -> bool {
+        self.loader.pending() > 0
     }
 
     /// Pictures waiting to be freed (the tests').
@@ -587,9 +473,7 @@ impl Grid {
 /// What the `thumbnail` control is told for a slot.
 pub fn thumb(slot: &Slot) -> ThumbState {
     match slot {
-        // A decoded tile is uploaded before the view of its frame is built;
-        // until then it is as good as loading.
-        Slot::Loading | Slot::Decoded(_) => ThumbState::Loading,
+        Slot::Loading => ThumbState::Loading,
         Slot::Ready(handle) => ThumbState::Ready(*handle),
         Slot::Failed => ThumbState::Failed,
     }

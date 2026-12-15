@@ -5,7 +5,7 @@
 
 use std::{cell::OnceCell, io, rc::Rc, sync::Arc, thread};
 
-use celestina_app::Sender;
+use celestina_app::{worker::spawn_worker, Sender};
 use hematita_engine::sampler::{self, Snapshot};
 
 use crate::{
@@ -13,42 +13,8 @@ use crate::{
     fake::{Mode, Script},
 };
 
-/// Runs `work` on a new thread and sends `wrap(result)` through `sender`.
-/// The window being gone is not an error: nobody is left to tell.
-///
-/// # Errors
-///
-/// The operating system refused the thread.
-pub fn spawn_worker<T: Send + 'static>(
-    sender: &Sender<Message>,
-    work: impl FnOnce() -> T + Send + 'static,
-    wrap: fn(T) -> Message,
-) -> io::Result<()> {
-    let sender = sender.clone();
-    run_worker(work, wrap, move |message| {
-        // A loop that is gone has nobody to tell.
-        let _ = sender.send(message);
-    })
-    .map(|_| ())
-}
-
-/// [`spawn_worker`] over any way of posting; the handle is the thread's.
-///
-/// # Errors
-///
-/// The operating system refused the thread.
-pub fn run_worker<T, M>(
-    work: impl FnOnce() -> T + Send + 'static,
-    wrap: impl FnOnce(T) -> M + Send + 'static,
-    post: impl FnOnce(M) + Send + 'static,
-) -> io::Result<thread::JoinHandle<()>>
-where
-    T: Send + 'static,
-{
-    thread::Builder::new()
-        .name("hematita-worker".to_owned())
-        .spawn(move || post(wrap(work())))
-}
+/// The name of the threads the sections' workers run on.
+const THREAD_NAME: &str = "hematita-worker";
 
 /// What a section holds to start workers: the window's sender, which only
 /// exists once the loop runs (`run`'s setup hands it over through
@@ -87,7 +53,7 @@ impl Workers {
         wrap: fn(T) -> Message,
     ) -> io::Result<bool> {
         match self.sender.get() {
-            Some(sender) => spawn_worker(sender, work, wrap).map(|()| true),
+            Some(sender) => spawn_worker(THREAD_NAME, sender, work, wrap).map(|()| true),
             None => Ok(false),
         }
     }

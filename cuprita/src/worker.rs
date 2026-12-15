@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex, PoisonError,
     },
     thread,
 };
@@ -16,43 +16,6 @@ use std::{
 use celestina_app::Sender;
 
 use crate::app::Message;
-
-/// Runs `work` on a new thread and sends `wrap(result)` through `sender`.
-/// The window being gone is not an error: nobody is left to tell.
-///
-/// # Errors
-///
-/// The operating system refused the thread.
-pub fn spawn_worker<T: Send + 'static>(
-    sender: &Sender<Message>,
-    work: impl FnOnce() -> T + Send + 'static,
-    wrap: fn(T) -> Message,
-) -> io::Result<()> {
-    let sender = sender.clone();
-    run_worker(work, wrap, move |message| {
-        // A loop that is gone has nobody to tell.
-        let _ = sender.send(message);
-    })
-    .map(|_| ())
-}
-
-/// [`spawn_worker`] over any way of posting; the handle is the thread's.
-///
-/// # Errors
-///
-/// The operating system refused the thread.
-pub fn run_worker<T, M>(
-    work: impl FnOnce() -> T + Send + 'static,
-    wrap: impl FnOnce(T) -> M + Send + 'static,
-    post: impl FnOnce(M) + Send + 'static,
-) -> io::Result<thread::JoinHandle<()>>
-where
-    T: Send + 'static,
-{
-    thread::Builder::new()
-        .name("cuprita-worker".to_owned())
-        .spawn(move || post(wrap(work())))
-}
 
 /// How many workers run at once, the sections' together. A section that
 /// asks for more is told no (`Ok(false)`) instead of piling threads up behind
@@ -194,7 +157,19 @@ impl Workers {
         self.gate.running()
     }
 
-    /// Starts `work` as [`spawn_worker`] does.
+    /// A way for any thread to post `message` into the loop (`false` once it
+    /// is gone), or `None` while the loop does not run yet: what a section
+    /// gives a toolkit part that wakes the window from its own threads.
+    pub fn waker(&self, message: fn() -> Message) -> Option<impl Fn() + Send + Sync + 'static> {
+        let delivery = Mutex::new((self.posts.get()?)());
+        Some(move || {
+            let delivery = delivery.lock().unwrap_or_else(PoisonError::into_inner);
+            // A loop that is gone has nobody to wake.
+            let _ = delivery(message());
+        })
+    }
+
+    /// Starts `work` as [`celestina_app::worker::spawn_worker`] does.
     ///
     /// # Errors
     ///

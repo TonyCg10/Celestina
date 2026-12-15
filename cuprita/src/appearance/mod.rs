@@ -6,8 +6,8 @@
 //! Two files hold what it shows. `appearance.toml` is Cuprita's alone to edit
 //! and `shell.json` is the shell's, written by both: the section reaches each
 //! only through the suite's writers (`worker`), on its own thread. The folder's
-//! pictures are decoded on a pool of its own (`wallpaper`), bounded at four,
-//! and never on the loop. In the fake mode the settings live in memory and no
+//! pictures are decoded by the toolkit's bounded loader (`wallpaper`: four at
+//! once), and never on the loop. In the fake mode the settings live in memory and no
 //! file is written.
 //!
 //! Between a change and the answer that includes it the section shows its own
@@ -47,7 +47,7 @@ pub mod worker;
 #[cfg(test)]
 mod tests;
 
-use wallpaper::{FolderError, Grid, Listing, Shown, Tile};
+use wallpaper::{FolderError, Grid, Listing, Shown};
 use worker::{Backing, Engine};
 pub use worker::{Change, Command, Read};
 
@@ -161,12 +161,9 @@ pub enum Msg {
         scan: u64,
         result: Result<Listing, Failure>,
     },
-    /// The tile of picture `index` of the listing.
-    Thumb {
-        scan: u64,
-        index: usize,
-        result: Result<Tile, Failure>,
-    },
+    /// A decoder finished a tile: only a reason for a frame, whose start
+    /// uploads it.
+    Decoded,
     /// The scan's thread ended without finishing.
     ScanLost { scan: u64 },
 }
@@ -281,7 +278,7 @@ impl State {
                 }
                 None
             }
-            Msg::Listed { .. } | Msg::Thumb { .. } | Msg::ScanLost { .. } => None,
+            Msg::Listed { .. } | Msg::Decoded | Msg::ScanLost { .. } => None,
         }
     }
 
@@ -412,7 +409,6 @@ pub struct Page {
     backing: Arc<dyn Fn() -> Box<dyn Backing> + Send + Sync>,
     state: State,
     grid: Grid,
-    mode: Backends,
     workers: Workers,
     link: Option<Link>,
     /// The output whose picture the grid chooses.
@@ -437,8 +433,7 @@ impl Page {
         Page {
             backing,
             state: State::new(),
-            grid: Grid::default(),
-            mode,
+            grid: Grid::with_loader(wallpaper::loader(worker::tile_pause(mode))),
             workers,
             link: None,
             output: None,
@@ -532,16 +527,17 @@ impl Page {
     fn scan(&mut self, folder: PathBuf) {
         self.next_scan += 1;
         let begin = self.grid.begin(folder, self.next_scan);
-        let config = worker::scan_config(self.mode);
+        // A tile decoded wakes the loop, whose next frame uploads it.
+        if let Some(wake) = self
+            .workers
+            .waker(|| Message::Section(SectionMessage::Appearance(Msg::Decoded)))
+        {
+            self.grid.set_wake(wake);
+        }
         let started = self.workers.serve(move |post| {
-            wallpaper::scan(
-                &begin.folder,
-                begin.scan,
-                &begin.skip,
-                &begin.cancel,
-                config,
-                |msg| post(Message::Section(SectionMessage::Appearance(msg))),
-            );
+            wallpaper::scan(&begin.folder, begin.scan, |msg| {
+                post(Message::Section(SectionMessage::Appearance(msg)));
+            });
         });
         match started {
             Ok(Start::Running) => {}
@@ -713,7 +709,7 @@ impl SectionView for Page {
             return None;
         };
         match msg {
-            Msg::Listed { .. } | Msg::Thumb { .. } | Msg::ScanLost { .. } => {
+            Msg::Listed { .. } | Msg::Decoded | Msg::ScanLost { .. } => {
                 self.grid.apply(msg);
                 None
             }

@@ -158,7 +158,7 @@ fn island_layer(
     exclusive_zone: i32,
 ) -> LayerSpec {
     LayerSpec {
-        output,
+        output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Top,
         anchor,
@@ -2917,7 +2917,7 @@ impl App {
         // The whole output, the Island's band included: -1 ignores every
         // exclusive zone and pushes no window; the card is centred inside.
         let spec = LayerSpec {
-            output,
+            output: Some(output),
             namespace: launcher::NAMESPACE,
             layer: Layer::Overlay,
             anchor: Anchoring::Fill,
@@ -4255,7 +4255,7 @@ impl App {
         }
         let theme = self.theme();
         let spec = LayerSpec {
-            output,
+            output: Some(output),
             namespace: overview::NAMESPACE,
             layer: Layer::Overlay,
             anchor: Anchoring::Fill,

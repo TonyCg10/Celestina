@@ -614,7 +614,7 @@ impl Host for AppHost<'_, '_> {
         // surfaces' exclusive zones (0), no keyboard, and the empty input
         // region every surface starts with (the frame keeps it empty).
         let spec = LayerSpec {
-            output,
+            output: Some(output),
             namespace: NAMESPACE,
             layer: Layer::Overlay,
             anchor: match position {

@@ -852,7 +852,9 @@ impl BarTree {
                 | UiEvent::Escape
                 | UiEvent::FieldChanged(_)
                 | UiEvent::SliderChanged(..)
-                | UiEvent::Key(..) => {}
+                | UiEvent::Key(..)
+                | UiEvent::DragStart(_)
+                | UiEvent::DragEnded { .. } => {}
             }
         }
         let cx = self.cx(base);

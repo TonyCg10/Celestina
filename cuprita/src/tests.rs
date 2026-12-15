@@ -10,9 +10,31 @@ use celestina_ui::{Key, Tree, UiEvent, View, ViewKind};
 use crate::{
     app::Cuprita,
     fake::Mode,
-    nav::{self, NavMode},
     section::{placeholder_page, Section},
 };
+
+/// The toolkit's side list as this application builds it: its key prefix and
+/// its sections, so a test names only the section.
+pub(crate) mod nav {
+    pub use celestina_app::nav::{mode, width, NavMode};
+    use celestina_paint::Theme;
+    use celestina_ui::{Key, View};
+
+    use crate::section::Section;
+
+    pub(crate) fn root_key() -> Key {
+        celestina_app::nav::root_key("cuprita")
+    }
+
+    pub(crate) fn item_key(section: Section) -> Key {
+        celestina_app::nav::item_key("cuprita", &Section::ALL, section)
+    }
+
+    pub(crate) fn view(theme: &Theme, width: f32, current: Section) -> View {
+        celestina_app::nav::side_list(theme, "cuprita", &Section::ALL, current, width)
+    }
+}
+use nav::NavMode;
 
 /// 7 px per char, 16 px tall.
 fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
@@ -195,7 +217,8 @@ fn the_app_id_is_the_one_the_desktop_entry_matches() {
 fn a_worker_s_result_is_posted_wrapped() {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel();
-    let handle = crate::worker::run_worker(
+    let handle = celestina_app::worker::run_worker(
+        "cuprita-worker",
         || 20 + 22,
         |value: i32| value * 2,
         move |message| {
@@ -208,15 +231,27 @@ fn a_worker_s_result_is_posted_wrapped() {
 
 #[test]
 fn the_arguments_are_read_and_a_bad_one_is_refused() {
-    use crate::args::Args;
-    let ok = Args::parse(["--exit-after", "6", "--metrics", "--log-sections"].map(String::from));
+    use celestina_app::args::CommonArgs as Args;
+    use std::ffi::OsString;
+    let words = |list: &[&str]| {
+        list.iter()
+            .map(OsString::from)
+            .collect::<Vec<_>>()
+            .into_iter()
+    };
+    let ok = Args::take(&mut words(&[
+        "--exit-after",
+        "6",
+        "--metrics",
+        "--log-sections",
+    ]));
     assert_eq!(
         ok.map(|a| (a.exit_after, a.metrics, a.log_sections)),
         Ok((Some(std::time::Duration::from_secs(6)), true, true))
     );
-    assert!(Args::parse(["--exit-after".to_owned()]).is_err());
-    assert!(Args::parse(["--exit-after".to_owned(), "x".to_owned()]).is_err());
-    assert!(Args::parse(["--nope".to_owned()]).is_err());
+    assert!(Args::take(&mut words(&["--exit-after"])).is_err());
+    assert!(Args::take(&mut words(&["--exit-after", "x"])).is_err());
+    assert!(Args::take(&mut words(&["--nope"])).is_err());
 }
 
 #[test]

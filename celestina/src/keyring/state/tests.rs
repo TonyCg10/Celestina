@@ -461,7 +461,7 @@ fn a_show_maps_a_card_with_exclusive_keyboard_and_dims_elsewhere() {
     assert_eq!(
         fx.exclusive(),
         vec![LayerSpec {
-            output: OutputId(2),
+            output: Some(OutputId(2)),
             namespace: "celestina-keyring-prompt",
             layer: Layer::Overlay,
             anchor: Anchoring::Fill,
@@ -479,7 +479,7 @@ fn a_show_maps_a_card_with_exclusive_keyboard_and_dims_elsewhere() {
         .map(|(_, spec)| spec)
         .collect();
     assert_eq!(dims.len(), 1);
-    assert_eq!(dims[0].output, OutputId(1));
+    assert_eq!(dims[0].output, Some(OutputId(1)));
     assert_eq!(dims[0].namespace, NAMESPACE);
     assert!(fx.state.keyboard_claimed());
     assert!(fx.state.owns(fx.card()));

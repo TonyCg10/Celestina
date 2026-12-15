@@ -2,21 +2,23 @@
 //! the selected section.
 
 use celestina_app::{
-    scroll_area, App, AppCx, ImageCx, Key, Notice, ScrollState, SecretInput, Shortcut, TickCx,
-    UiEvent, View, ViewCx,
+    nav, scroll_area, topbar, App, AppCx, ImageCx, Key, Notice, ScrollState, SecretInput, Shortcut,
+    TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::Theme;
 use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 
 use crate::{
-    appearance, audio, bluetooth, column,
+    appearance, audio, bluetooth, column, copy,
     fake::Mode,
-    nav, network,
+    network,
     section::{Fields, Reaction, Section, SectionMessage, SectionView},
-    topbar,
     worker::Workers,
 };
+
+/// The prefix of the keys the toolkit's side list and top bar give their nodes.
+const PREFIX: &str = "cuprita";
 
 /// What the workers and the hand-off send to the loop.
 #[derive(Debug)]
@@ -73,7 +75,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
 /// event by the topmost interactive node under the pointer and does not
 /// expose the scroll area's own key, so the list is what is excluded.
 pub fn scrolls_page(key: Key) -> bool {
-    nav::section_of(key).is_none()
+    nav::section_of(PREFIX, &Section::ALL, key).is_none()
 }
 
 fn scroll_key() -> Key {
@@ -103,7 +105,7 @@ impl Cuprita {
     /// A window on the first section with the backends `CUPRITA_FAKE` asks
     /// for.
     pub fn new() -> Cuprita {
-        Cuprita::with_mode(Mode::from_env())
+        Cuprita::with_mode(Mode::from_env(crate::fake::VARIABLE))
     }
 
     /// A window on the first section over the backends of `mode`.
@@ -181,7 +183,8 @@ impl Cuprita {
     pub fn handle(&mut self, ev: UiEvent) -> bool {
         match ev {
             UiEvent::Click(key) | UiEvent::Activate(key) => {
-                nav::section_of(key).is_some_and(|section| self.select(section))
+                nav::section_of(PREFIX, &Section::ALL, key)
+                    .is_some_and(|section| self.select(section))
             }
             UiEvent::Scroll(key, _, dy) => scrolls_page(key) && self.scroll.wheel(dy),
             _ => false,
@@ -204,11 +207,24 @@ impl Cuprita {
             ));
         let body = view::row(Key::named("cuprita-body"))
             .height(body_height)
-            .child(nav::view(theme, size.0, self.section))
+            .child(nav::side_list(
+                theme,
+                PREFIX,
+                &Section::ALL,
+                self.section,
+                size.0,
+            ))
             .child(main);
         view::col(Key::named("cuprita-root"))
             .size(size.0, size.1)
-            .child(topbar::view(theme, mode, self.section.title(), status))
+            .child(topbar::top_bar(
+                theme,
+                PREFIX,
+                copy::APP_NAME,
+                self.section.title(),
+                status.map(|status| topbar::status_line(theme, PREFIX, status)),
+                size.0,
+            ))
             .child(body)
     }
 

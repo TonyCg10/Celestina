@@ -66,7 +66,7 @@ const MAX_GAP_ICONS: usize = 8;
 #[must_use]
 pub fn spec(output: OutputId) -> LayerSpec {
     LayerSpec {
-        output,
+        output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Top,
         anchor: Anchoring::LeftTall,
@@ -1486,7 +1486,7 @@ mod tests {
         let spec = spec(OutputId(4));
         assert_eq!(spec.namespace, NAMESPACE);
         assert_eq!(NAMESPACE, "celestina-shelf");
-        assert_eq!(spec.output, OutputId(4));
+        assert_eq!(spec.output, Some(OutputId(4)));
         assert_eq!(spec.layer, Layer::Top);
         assert_eq!(spec.anchor, Anchoring::LeftTall);
         assert_eq!(spec.size, (250, 0));

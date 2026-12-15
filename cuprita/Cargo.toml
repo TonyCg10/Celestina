@@ -51,8 +51,8 @@ cuprita-core = { path = "../celestina-rs/crates/cuprita-core", default-features 
 # The suite's appearance file and `shell.json`: their one owner, and the one
 # way to write either (`save`, `shell_file::update`).
 celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
-# The bounded decoding of a wallpaper folder's pictures into tiles
-# (`decode_cover_file`); `celestina-app` does not carry it.
+# The picture extensions a wallpaper folder lists (`EXTENSIONS`); the
+# decoding itself is `celestina-app`'s picture loader.
 celestina-image = { path = "../celestina/crates/celestina-image" }
 # niri's reply to `Outputs` is one JSON line (the Apariencia section reads the
 # output names from it); the suite's one JSON reader, as in `celestina-settings`.

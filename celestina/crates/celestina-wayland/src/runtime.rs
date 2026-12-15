@@ -173,10 +173,25 @@ pub(crate) fn layer_resize_request(
     resize_request(anchoring?, size, last)
 }
 
+/// The margins of a layer surface from the edges it is anchored to,
+/// logical px ([`SurfaceCtl::set_layer_margin`]); an edge it is not
+/// anchored to ignores its margin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Margin {
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub left: i32,
+}
+
 /// How a layer surface is created.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerSpec {
-    pub output: OutputId,
+    /// The output it goes on; `None` leaves the choice to the compositor
+    /// (niri puts it on the focused output). A surface placed by the
+    /// compositor belongs to no output here: removing an output never
+    /// destroys it, and the compositor's `closed` does.
+    pub output: Option<OutputId>,
     pub namespace: &'static str,
     pub layer: Layer,
     pub anchor: Anchoring,
@@ -354,6 +369,13 @@ impl SurfaceCtl<'_> {
         self.surface.set_exclusive_zone(zone);
     }
 
+    /// Layer surfaces only: the distance from each anchored edge, logical
+    /// px, sent with the next commit. On a popup or a window nothing is
+    /// sent.
+    pub fn set_layer_margin(&mut self, margin: Margin) {
+        self.surface.set_layer_margin(margin);
+    }
+
     /// Layer surfaces only: asks the compositor for `size` (logical px)
     /// after creation, with the next commit (a frame is requested for it).
     /// The compositor's `configure` then resizes the surface, and a later
@@ -418,6 +440,30 @@ impl SurfaceCtl<'_> {
     /// no `wl_data_device_manager`.
     pub fn request_paste(&mut self) {
         self.seat.push(self.surface.id, SeatRequest::Paste);
+    }
+
+    /// Starts a drag of `payload`, offered as `mime` only and as a copy,
+    /// from the pointer press of `serial` on this surface; `icon` follows
+    /// the pointer. When the drag is over this surface gets
+    /// `InputEvent::DragEnded`, at once (without a drop) when it cannot
+    /// start: no `wl_data_device_manager`, or a payload over the clipboard's
+    /// bound. A drag still in flight ends first.
+    pub fn start_drag(
+        &mut self,
+        serial: u32,
+        mime: &str,
+        payload: Vec<u8>,
+        icon: Option<crate::dnd::DragIcon>,
+    ) {
+        self.seat.push(
+            self.surface.id,
+            SeatRequest::StartDrag(crate::dnd::DragRequest {
+                serial,
+                mime: mime.to_owned(),
+                payload,
+                icon,
+            }),
+        );
     }
 
     /// Windows only: asks the compositor to focus this window, through
@@ -692,6 +738,8 @@ pub(crate) struct Core<S: Shell> {
     cursor_shape: Option<CursorShapeManager>,
     pub(crate) text_input: TextInput,
     pub(crate) clipboard: Clipboard,
+    /// The drag source, on the clipboard's data device.
+    pub(crate) drag: crate::dnd::Drag,
     /// Optional `xdg_activation_v1`.
     pub(crate) activation: Activation,
     /// Text-input, paste and activation requests of the running shell call.
@@ -856,6 +904,7 @@ impl<S: Shell> Core<S> {
             .map_err(insert_error("insert the paste channel"))?;
         let clipboard = Clipboard::bind(globals, qh, paste_tx);
         let seat_requests = SeatRequests::new(clipboard.can_offer());
+        let drag = crate::dnd::Drag::bind(globals, qh);
         let activation = Activation::bind(globals, qh);
         let egl = Egl::new(&conn)?;
         let metrics = config.metrics.then(Metrics::default);
@@ -878,6 +927,7 @@ impl<S: Shell> Core<S> {
             cursor_shape,
             text_input,
             clipboard,
+            drag,
             activation,
             seat_requests,
             shape_device: None,
@@ -977,10 +1027,10 @@ impl<S: Shell> Core<S> {
     pub(crate) fn targets(&self) -> Targets {
         let mut targets = Targets::default();
         for surface in &self.surfaces {
-            if surface.is_window() {
-                targets.window(surface.id);
-            } else if let Some(output) = surface.output() {
-                targets.layer(surface.id, output.id);
+            match surface.output() {
+                Some(output) if !surface.is_window() => targets.layer(surface.id, output.id),
+                // A window, or a layer surface the compositor placed.
+                _ => targets.window(surface.id),
             }
         }
         for popup in &self.popups {
@@ -1022,6 +1072,7 @@ impl<S: Shell> Core<S> {
     /// timer.
     pub(crate) fn destroy_surface_object(&mut self, mut surface: Surface) {
         self.text_input.forget(surface.id);
+        self.drag.origin_gone(surface.id);
         if let Some(token) = surface.redraw_timer_mut().take_token() {
             self.handle.remove(token);
         }
@@ -1121,6 +1172,7 @@ impl<S: Shell> Core<S> {
                     let serial = self.focused_serial();
                     self.clipboard.offer(text.0, serial, &self.qh);
                 }
+                SeatRequest::StartDrag(request) => self.start_drag(id, request),
                 other => self.text_input.request(id, other),
             }
         }
@@ -1192,12 +1244,16 @@ fn wp_shape(shape: CursorShape) -> wp_cursor_shape_device_v1::Shape {
 
 impl<S: Shell> RuntimeOps for Core<S> {
     fn create_layer_surface(&mut self, spec: LayerSpec) -> Result<SurfaceId, RuntimeError> {
-        let output = self
-            .wl_output(spec.output)
-            .ok_or(RuntimeError::UnknownOutput(spec.output))?;
-        let info = self
-            .output_info(&output)
-            .ok_or(RuntimeError::UnknownOutput(spec.output))?;
+        let output = match spec.output {
+            Some(id) => {
+                let output = self.wl_output(id).ok_or(RuntimeError::UnknownOutput(id))?;
+                let info = self
+                    .output_info(&output)
+                    .ok_or(RuntimeError::UnknownOutput(id))?;
+                Some((id, output, info))
+            }
+            None => None,
+        };
         let layer_shell = self.layer_shell.as_ref().map_err(missing_layer_shell)?;
         let wl_surface = self.compositor.create_surface(&self.qh);
         let layer = layer_shell.create_layer_surface(
@@ -1205,7 +1261,7 @@ impl<S: Shell> RuntimeOps for Core<S> {
             wl_surface,
             wlr_layer_of(spec.layer),
             Some(spec.namespace),
-            Some(&output),
+            output.as_ref().map(|(_, output, _)| output),
         );
         let (anchor, size) = spec.anchor.request(spec.size);
         layer.set_anchor(anchor);
@@ -1215,15 +1271,15 @@ impl<S: Shell> RuntimeOps for Core<S> {
 
         let blur = self.blur.surface(layer.wl_surface(), &self.qh);
         let id = self.next_surface_id();
-        let output_ref = OutputRef {
-            id: spec.output,
+        let output_ref = output.as_ref().map(|(id, _, info)| OutputRef {
+            id: *id,
             name: Rc::from(info.name.as_str()),
-        };
+        });
         let mut surface = Surface::new(
             id,
             Role::Layer(layer),
             size,
-            Some(output_ref),
+            output_ref,
             self.protocols(),
             blur,
             &self.qh,
@@ -1231,16 +1287,21 @@ impl<S: Shell> RuntimeOps for Core<S> {
         .map_err(RuntimeError::Region)?
         .anchored(spec.anchor);
         surface.set_keyboard_interactivity(spec.keyboard);
-        let period = self.refresh_period(&output);
+        let name = output
+            .as_ref()
+            .map_or("", |(_, _, info)| info.name.as_str());
+        let period = output
+            .as_ref()
+            .and_then(|(_, output, _)| self.refresh_period(output));
         if let Some(metrics) = &mut self.metrics {
-            metrics.register(id, info.name.clone(), period);
+            metrics.register(id, name.to_owned(), period);
         }
         // Initial commit without a buffer: the compositor answers with the
         // first configure.
         surface.wl_surface().commit();
         tracing::info!(
             surface = id.0,
-            output = %info.name,
+            output = %name,
             namespace = spec.namespace,
             layer = ?spec.layer,
             size = ?spec.size,
@@ -1525,6 +1586,7 @@ impl<S: Shell> Runtime<S> {
             wm_base.destroy();
         }
         self.core.pointer_removed();
+        self.core.drag.shutdown();
         self.core.clipboard.shutdown();
         self.core.activation.destroy();
         self.core.text_input.destroy();

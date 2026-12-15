@@ -289,6 +289,7 @@ fn focusing_a_child_below_the_viewport_scrolls_it_into_view() {
         exit_after: None,
         metrics: false,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
+        start_hidden: false,
     };
     let mut host = Host::new(probe, &options, appearance, None, Rc::default());
     // The first frame has no layout to read; the second learns the extent.

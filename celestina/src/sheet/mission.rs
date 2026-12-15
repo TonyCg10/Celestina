@@ -732,7 +732,9 @@ impl MissionBody {
                 | UiEvent::Scroll(..)
                 | UiEvent::FieldChanged(_)
                 | UiEvent::SliderChanged(..)
-                | UiEvent::Key(..) => {}
+                | UiEvent::Key(..)
+                | UiEvent::DragStart(_)
+                | UiEvent::DragEnded { .. } => {}
             }
         }
         let hovered = self

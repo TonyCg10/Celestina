@@ -36,7 +36,7 @@ use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 use crate::{
     actions::{Actions, Target},
     app::Message,
-    copy, nav,
+    copy,
     section::{SectionMessage, SectionView},
     worker::Workers,
 };
@@ -249,7 +249,10 @@ impl Columns {
 /// The page's room: what the window leaves beside the side list, under the
 /// top bar and above the margin (the frame's own arithmetic).
 pub fn page_area(window: (f32, f32)) -> (f32, f32) {
-    let width = window.0 - nav::width(nav::mode(window.0)) - spacing::SM - size::WINDOW_MARGIN;
+    let width = window.0
+        - celestina_app::nav::width(celestina_app::nav::mode(window.0))
+        - spacing::SM
+        - size::WINDOW_MARGIN;
     let height = window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN;
     (width.max(0.0), height.max(0.0))
 }

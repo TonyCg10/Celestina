@@ -1,0 +1,33 @@
+[package]
+name = "celestina-app-kit"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The host-free parts of the suite's app toolkit (top bar, side list, glyphs, motion, drag watch), split from celestina-app"
+
+[lints]
+workspace = true
+
+[features]
+# `SecretInput::type_key`, for an app's own tests; `celestina-app`'s
+# `test-support` turns it on.
+test-support = []
+
+[dependencies]
+# The theme, text styles and glyph paths the top bar, the side list and the
+# glyph outlines are drawn with.
+celestina-paint = { path = "../celestina-paint" }
+# The view tree, keys, highlight and easing the parts build and read.
+celestina-ui = { path = "../celestina-ui" }
+# The surface ids the drag watch keys its press and flight by, and the
+# input events the password field's node takes.
+celestina-wayland = { path = "../celestina-wayland" }
+# The generated style tokens (sizes, spacing, radii) of the top bar, the
+# side list and the glyphs.
+celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
+# The layout styles of the top bar and the side list; the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# The typed error of the argument helpers, as in the toolkit crates.
+thiserror = "2"

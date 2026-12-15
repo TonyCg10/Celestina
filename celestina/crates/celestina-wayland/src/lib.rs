@@ -25,6 +25,8 @@ pub mod blur;
 #[cfg(feature = "gl")]
 mod data_device;
 #[cfg(feature = "gl")]
+mod dnd;
+#[cfg(feature = "gl")]
 pub mod egl;
 pub mod geometry;
 #[cfg(feature = "gl")]
@@ -46,6 +48,8 @@ mod text_input;
 #[cfg(feature = "gl")]
 mod window;
 
+#[cfg(feature = "gl")]
+pub use dnd::DragIcon;
 pub use geometry::{PixelRect, Rect};
 pub use ids::{CloseReason, PopupId, SurfaceId, WindowState};
 pub use input::{CursorShape, InputEvent, Modifiers};
@@ -54,7 +58,7 @@ pub use output::{OutputId, OutputInfo};
 pub use popup::{AnchorEdge, Gravity, Placement, PopupAction};
 #[cfg(feature = "gl")]
 pub use runtime::{
-    run, Anchoring, Config, FrameCx, KeyboardInteractivity, Layer, LayerSpec, OutputEvent,
+    run, Anchoring, Config, FrameCx, KeyboardInteractivity, Layer, LayerSpec, Margin, OutputEvent,
     PopupShell, RunReport, Runtime, RuntimeCtl, RuntimeError, Shell, SurfaceCtl,
 };
 pub use sender::{RuntimeGone, Sender};

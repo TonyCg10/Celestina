@@ -4,11 +4,7 @@
 //! smoke and every screenshot run on it. The actions of fake mode are in
 //! [`crate::actions`].
 
-use std::{
-    collections::HashMap,
-    ffi::{OsStr, OsString},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 use hematita_core::{
     cpu, disk,
@@ -145,30 +141,7 @@ const UNITS: [(&str, Scope, &str, &str, &str); 8] = [
     ),
 ];
 
-/// Fake or real machine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// The sampler, the buses, `pkexec` and the disk.
-    Real,
-    /// [`Script`] and the recording actions.
-    Fake,
-}
-
-impl Mode {
-    /// The mode `HEMATITA_FAKE` asks for.
-    pub fn from_env() -> Mode {
-        Mode::from_value(std::env::var_os(VARIABLE))
-    }
-
-    /// The mode a value of the variable asks for: only `1` selects the fakes.
-    pub fn from_value(value: Option<OsString>) -> Mode {
-        if value.as_deref() == Some(OsStr::new("1")) {
-            Mode::Fake
-        } else {
-            Mode::Real
-        }
-    }
-}
+pub use celestina_app::mode::Mode;
 
 /// What the fixtures hold that every step reuses.
 struct Base {

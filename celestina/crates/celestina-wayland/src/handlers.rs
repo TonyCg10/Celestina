@@ -172,13 +172,16 @@ impl<S: Shell> OutputHandler for Runtime<S> {
 }
 
 impl<S: Shell> LayerShellHandler for Runtime<S> {
-    /// The compositor closed the surface (its output is going away): its
-    /// popups and the surface are destroyed; the product learns through
-    /// `OutputEvent::Removed`, which follows.
+    /// The compositor closed the surface (its output is going away, or it
+    /// chose to): the product gets `InputEvent::LayerClosed` on it, then its
+    /// popups and the surface are destroyed. When the output is going,
+    /// `OutputEvent::Removed` follows.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         if let Some(idx) = self.core.surface_index_by_wl(layer.wl_surface()) {
             let id = self.core.surfaces[idx].id;
             tracing::warn!(surface = id.0, "layer surface closed by the compositor");
+            self.core.pending_events.push((id, InputEvent::LayerClosed));
+            self.flush();
             self.core.close_popups_of(id);
             self.core.destroy_layer_surface(id);
         }

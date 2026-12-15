@@ -23,6 +23,7 @@ use std::{
 
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
+    pictures::{Decoded, Loader},
     ControlSurface, FieldId, Notice, NoticeKind, SurfaceLook,
 };
 use celestina_paint::{PixmapId, Rect, TextStyle, Theme};
@@ -38,8 +39,8 @@ use super::{
     fit_key, folder_key, grid_retry_key, motion_key, output_key, outputs, retry_key, scale_key,
     segment_key, tile_key, tint_key,
     wallpaper::{
-        self, scan_with, validate_folder, FolderError, Grid, Listing, Pictures, ScanConfig, Shown,
-        Slot, Tile, DECODERS, LISTING_DEADLINE, MAX_TILES,
+        self, validate_folder, FolderError, Grid, Listing, Pictures, Shown, Slot, DECODERS,
+        LISTING_DEADLINE, MAX_TILES,
     },
     worker::{backing, serve, Backing, Change, Command, Disk, Engine, Memory, Read as Reading},
     Failure, Link, Msg, Page, Reaction, State, FIRST_READ_DEADLINE, FOLDER_FIELD,
@@ -48,8 +49,8 @@ use crate::{
     app::{Cuprita, Message},
     copy,
     fake::{self, Mode},
-    nav,
     section::{Fields, Section, SectionMessage, SectionView},
+    tests::nav,
     worker::Workers,
 };
 
@@ -416,11 +417,40 @@ fn key_event(keysym: u32) -> InputEvent {
 const XKB_KEY_LEFT: u32 = 0xff51;
 const XKB_KEY_RIGHT: u32 = 0xff53;
 
-fn tile(size: (u32, u32)) -> Tile {
-    Tile {
+/// A decoded tile of `size` (the stand-in decoders' answer).
+fn tile(size: (u32, u32)) -> Option<Decoded> {
+    Some(Decoded {
         rgba: vec![0; 4],
         size,
+    })
+}
+
+/// A grid whose tiles `decode` makes, as the loader's workers would.
+fn grid_with(
+    decode: impl Fn(&Path, (u32, u32)) -> Option<Decoded> + Send + Sync + 'static,
+) -> Grid {
+    Grid::with_loader(Loader::with_decode(DECODERS, decode))
+}
+
+/// Takes the loader's answers, as the frames would, until every tile asked
+/// for is in (or three seconds are gone).
+fn settle_grid(grid: &mut Grid, painter: &mut Painter) {
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        grid.images(painter);
+        if !grid.decoding() || Instant::now() > end {
+            return;
+        }
+        thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// `grid` takes the listing of `scan` that names `list`.
+fn list_into(grid: &mut Grid, scan: u64, list: &[&str]) {
+    grid.apply(Msg::Listed {
+        scan,
+        result: Ok(names_of(list)),
+    });
 }
 
 fn names_of(list: &[&str]) -> Listing {
@@ -573,29 +603,39 @@ fn the_fit_choice_stages_mode() {
 
 #[test]
 fn a_valid_folder_lists_thumbnails_loading_then_ready() {
-    let mut grid = Grid::default();
+    // `b.png` decodes once the gate opens.
+    let gate = Arc::new(AtomicBool::new(false));
+    let held = Arc::clone(&gate);
+    let mut grid = grid_with(move |path, _| {
+        if path.ends_with("b.png") {
+            let end = Instant::now() + Duration::from_secs(3);
+            while !held.load(Ordering::Relaxed) && Instant::now() < end {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        tile((256, 144))
+    });
     let mut painter = Painter::default();
     let begin = grid.begin(PathBuf::from("/pictures"), 1);
     assert_eq!(grid.view(), &Shown::Listing);
-    grid.apply(Msg::Listed {
-        scan: begin.scan,
-        result: Ok(names_of(&["a.png", "b.png"])),
-    });
-    // Listed, nothing decoded: every tile is loading.
+    list_into(&mut grid, begin.scan, &["a.png", "b.png"]);
+    // Listed, nothing taken: every tile is loading.
     assert_eq!(grid.thumb_of("a.png"), Some(ThumbState::Loading));
     assert_eq!(grid.thumb_of("b.png"), Some(ThumbState::Loading));
-    grid.apply(Msg::Thumb {
-        scan: begin.scan,
-        index: 0,
-        result: Ok(tile((256, 144))),
-    });
-    // Decoded, not uploaded: still loading to the eye.
-    assert_eq!(grid.thumb_of("a.png"), Some(ThumbState::Loading));
-    assert!(grid.uploads_waiting());
-    grid.images(&mut painter);
+    assert!(grid.decoding());
+    // `a.png` is decoded and uploaded at a frame; `b.png` is still loading.
+    let end = Instant::now() + Duration::from_secs(3);
+    while !matches!(grid.thumb_of("a.png"), Some(ThumbState::Ready(_))) && Instant::now() < end {
+        grid.images(&mut painter);
+        thread::sleep(Duration::from_millis(2));
+    }
     assert!(matches!(grid.thumb_of("a.png"), Some(ThumbState::Ready(_))));
     assert_eq!(grid.thumb_of("b.png"), Some(ThumbState::Loading));
-    assert!(!grid.uploads_waiting());
+    assert!(grid.decoding());
+    gate.store(true, Ordering::Relaxed);
+    settle_grid(&mut grid, &mut painter);
+    assert!(matches!(grid.thumb_of("b.png"), Some(ThumbState::Ready(_))));
+    assert!(!grid.decoding());
 }
 
 #[test]
@@ -644,62 +684,43 @@ fn an_unreadable_image_shows_the_failed_state_and_does_not_stop_the_rest() {
     let session = Session::new();
     let folder = session.folder("pictures");
     picture_files(&folder, 6);
-    let (posted, inbox) = channel();
-    let cancel = AtomicBool::new(false);
-    scan_with(
-        &folder,
-        1,
-        &HashSet::new(),
-        &cancel,
-        ScanConfig::default(),
-        |path: &Path| {
-            if path.ends_with("p02.png") {
-                Err(Failure::PictureUnreadable)
-            } else {
-                Ok(tile((2, 2)))
-            }
-        },
-        |msg| {
-            let _ = posted.send(msg);
-        },
-    );
-    let msgs: Vec<Msg> = inbox.try_iter().collect();
-    let failed = msgs
-        .iter()
-        .filter(|m| matches!(m, Msg::Thumb { result: Err(_), .. }))
-        .count();
-    let good = msgs
-        .iter()
-        .filter(|m| matches!(m, Msg::Thumb { result: Ok(_), .. }))
-        .count();
-    assert_eq!((failed, good), (1, 5));
-    let mut grid = Grid::default();
-    grid.begin(folder, 1);
-    for msg in msgs {
-        grid.apply(msg);
-    }
+    let mut grid = grid_with(|path, _| {
+        if path.ends_with("p02.png") {
+            None
+        } else {
+            tile((2, 2))
+        }
+    });
+    let mut painter = Painter::default();
+    grid.begin(folder.clone(), 1);
+    grid.apply(Msg::Listed {
+        scan: 1,
+        result: wallpaper::list(&folder),
+    });
+    settle_grid(&mut grid, &mut painter);
     assert_eq!(grid.thumb_of("p02.png"), Some(ThumbState::Failed));
-    assert!(grid.uploads_waiting());
+    let good = (0..6)
+        .filter(|index| {
+            matches!(
+                grid.thumb_of(&format!("p{index:02}.png")),
+                Some(ThumbState::Ready(_))
+            )
+        })
+        .count();
+    assert_eq!(good, 5);
+    assert!(!grid.decoding());
 }
 
 #[test]
 fn an_upload_the_window_refuses_is_an_unreadable_tile() {
-    let mut grid = Grid::default();
+    let mut grid = grid_with(|_, _| tile((2, 2)));
     let begin = grid.begin(PathBuf::from("/p"), 1);
-    grid.apply(Msg::Listed {
-        scan: begin.scan,
-        result: Ok(names_of(&["a.png"])),
-    });
-    grid.apply(Msg::Thumb {
-        scan: 1,
-        index: 0,
-        result: Ok(tile((2, 2))),
-    });
+    list_into(&mut grid, begin.scan, &["a.png"]);
     let mut painter = Painter {
         full: true,
         ..Painter::default()
     };
-    grid.images(&mut painter);
+    settle_grid(&mut grid, &mut painter);
     assert_eq!(grid.thumb_of("a.png"), Some(ThumbState::Failed));
 }
 
@@ -1242,20 +1263,21 @@ fn a_change_the_files_refuse_is_one_notice_and_the_read_tells_the_truth() {
 
 // ----------------------------------------------------------------- scans
 
-fn scan_posts(folder: &Path, decode: impl Fn(&Path) -> Result<Tile, Failure> + Sync) -> Vec<Msg> {
-    let (posted, inbox) = channel();
-    scan_with(
-        folder,
-        1,
-        &HashSet::new(),
-        &AtomicBool::new(false),
-        ScanConfig::default(),
-        decode,
-        |msg| {
-            let _ = posted.send(msg);
-        },
-    );
-    inbox.try_iter().collect()
+/// A grid that has taken the listing of `folder` and decoded every tile with
+/// `decode`, and the painter that took them.
+fn settled(
+    folder: &Path,
+    decode: impl Fn(&Path, (u32, u32)) -> Option<Decoded> + Send + Sync + 'static,
+) -> (Grid, Painter) {
+    let mut grid = grid_with(decode);
+    let mut painter = Painter::default();
+    grid.begin(folder.to_owned(), 1);
+    grid.apply(Msg::Listed {
+        scan: 1,
+        result: wallpaper::list(folder),
+    });
+    settle_grid(&mut grid, &mut painter);
+    (grid, painter)
 }
 
 #[test]
@@ -1263,20 +1285,18 @@ fn the_decoders_are_bounded() {
     let session = Session::new();
     let folder = session.folder("many");
     picture_files(&folder, 24);
-    let active = AtomicUsize::new(0);
-    let peak = AtomicUsize::new(0);
-    let msgs = scan_posts(&folder, |_| {
-        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-        peak.fetch_max(now, Ordering::SeqCst);
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let (now_active, now_peak) = (Arc::clone(&active), Arc::clone(&peak));
+    let (grid, painter) = settled(&folder, move |_, _| {
+        let now = now_active.fetch_add(1, Ordering::SeqCst) + 1;
+        now_peak.fetch_max(now, Ordering::SeqCst);
         thread::sleep(Duration::from_millis(15));
-        active.fetch_sub(1, Ordering::SeqCst);
-        Ok(tile((2, 2)))
+        now_active.fetch_sub(1, Ordering::SeqCst);
+        tile((2, 2))
     });
-    let thumbs = msgs
-        .iter()
-        .filter(|m| matches!(m, Msg::Thumb { .. }))
-        .count();
-    assert_eq!(thumbs, 24);
+    assert_eq!(painter.uploads, 24);
+    assert!(!grid.decoding());
     let peak = peak.load(Ordering::SeqCst);
     assert!((2..=DECODERS).contains(&peak), "{peak}");
     assert_eq!(DECODERS, 4);
@@ -1287,30 +1307,32 @@ fn a_scan_that_is_cancelled_stops_decoding() {
     let session = Session::new();
     let folder = session.folder("cancel");
     picture_files(&folder, 40);
-    let cancel = AtomicBool::new(false);
-    let (posted, inbox) = channel();
-    scan_with(
-        &folder,
-        1,
-        &HashSet::new(),
-        &cancel,
-        ScanConfig {
-            decoders: 2,
-            pause: Duration::from_millis(5),
-        },
-        |_| Ok(tile((2, 2))),
-        |msg| {
-            if matches!(msg, Msg::Thumb { .. }) {
-                cancel.store(true, Ordering::Relaxed);
-            }
-            let _ = posted.send(msg);
-        },
-    );
-    let thumbs = inbox
-        .try_iter()
-        .filter(|m| matches!(m, Msg::Thumb { .. }))
-        .count();
-    assert!((1..40).contains(&thumbs), "{thumbs}");
+    let started = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&started);
+    let mut grid = grid_with(move |_, _| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(5));
+        tile((2, 2))
+    });
+    let mut painter = Painter::default();
+    grid.begin(folder.clone(), 1);
+    grid.apply(Msg::Listed {
+        scan: 1,
+        result: wallpaper::list(&folder),
+    });
+    while started.load(Ordering::SeqCst) == 0 {
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Another folder: what the first asked for is dropped.
+    grid.begin(session.folder("other"), 2);
+    let at_cancel = started.load(Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(150));
+    grid.images(&mut painter);
+    let after = started.load(Ordering::SeqCst);
+    // Only the decodes under way when it was cancelled finish.
+    assert!(after <= at_cancel + DECODERS, "{at_cancel} then {after}");
+    assert!(after < 40, "{after}");
+    assert_eq!(painter.uploads, 0);
 }
 
 #[test]
@@ -1318,28 +1340,27 @@ fn a_scan_skips_what_the_grid_already_has() {
     let session = Session::new();
     let folder = session.folder("skip");
     picture_files(&folder, 4);
-    let skip: HashSet<String> = ["p01.png".to_owned(), "p03.png".to_owned()].into();
-    let (posted, inbox) = channel();
-    scan_with(
-        &folder,
-        1,
-        &skip,
-        &AtomicBool::new(false),
-        ScanConfig::default(),
-        |_| Ok(tile((2, 2))),
-        |msg| {
-            let _ = posted.send(msg);
-        },
-    );
-    let mut indexes: Vec<usize> = inbox
-        .try_iter()
-        .filter_map(|m| match m {
-            Msg::Thumb { index, .. } => Some(index),
-            _ => None,
-        })
-        .collect();
-    indexes.sort_unstable();
-    assert_eq!(indexes, vec![0, 2]);
+    let decoded = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+    let seen = Arc::clone(&decoded);
+    let (mut grid, mut painter) = settled(&folder, move |path, _| {
+        seen.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(path.to_owned());
+        tile((2, 2))
+    });
+    assert_eq!(painter.uploads, 4);
+    // The same folder, listed again: nothing is decoded twice.
+    grid.begin(folder.clone(), 2);
+    grid.apply(Msg::Listed {
+        scan: 2,
+        result: wallpaper::list(&folder),
+    });
+    settle_grid(&mut grid, &mut painter);
+    let decoded = decoded
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert_eq!(decoded.len(), 4, "{decoded:?}");
+    assert_eq!(painter.uploads, 4);
 }
 
 #[test]
@@ -1371,27 +1392,25 @@ fn a_folder_of_awkward_files_lists_only_regular_pictures_and_decodes_the_rest_sa
             "truncated.png".to_owned()
         ])
     );
-    // The real decoder: the good one is a tile, the others fail, the scan
-    // ends.
+    // The real decoder: the good one is a tile, the others fail, the grid
+    // settles.
     let (posted, inbox) = channel();
-    wallpaper::scan(
-        &folder,
-        7,
-        &HashSet::new(),
-        &AtomicBool::new(false),
-        ScanConfig::default(),
-        |msg| {
-            let _ = posted.send(msg);
-        },
-    );
-    let mut outcome = Vec::new();
+    wallpaper::scan(&folder, 7, |msg| {
+        let _ = posted.send(msg);
+    });
+    let mut grid = Grid::default();
+    let mut painter = Painter::default();
+    grid.begin(folder.clone(), 7);
     for msg in inbox.try_iter() {
-        if let Msg::Thumb { index, result, .. } = msg {
-            outcome.push((index, result.is_ok()));
-        }
+        grid.apply(msg);
     }
-    outcome.sort_unstable();
-    assert_eq!(outcome, vec![(0, true), (1, false), (2, false), (3, false)]);
+    settle_grid(&mut grid, &mut painter);
+    let outcome: Vec<bool> = ["good.png", "huge.png", "text.png", "truncated.png"]
+        .iter()
+        .map(|name| matches!(grid.thumb_of(name), Some(ThumbState::Ready(_))))
+        .collect();
+    assert_eq!(outcome, vec![true, false, false, false]);
+    assert_eq!(grid.thumb_of("huge.png"), Some(ThumbState::Failed));
 }
 
 #[test]
@@ -1423,44 +1442,44 @@ fn a_folder_of_thousands_offers_the_first_in_name_order_and_says_so() {
 
 #[test]
 fn the_pictures_stay_on_a_new_listing_of_the_same_folder_and_go_with_another() {
-    let mut grid = Grid::default();
+    // `z.png` decodes once the gate opens.
+    let gate = Arc::new(AtomicBool::new(false));
+    let held = Arc::clone(&gate);
+    let requested = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&requested);
+    let mut grid = grid_with(move |path, _| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if path.ends_with("z.png") {
+            let end = Instant::now() + Duration::from_secs(3);
+            while !held.load(Ordering::Relaxed) && Instant::now() < end {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        tile((2, 2))
+    });
     let mut painter = Painter::default();
-    let first = grid.begin(PathBuf::from("/a"), 1);
-    grid.apply(Msg::Listed {
-        scan: first.scan,
-        result: Ok(names_of(&["x.png", "y.png"])),
-    });
-    for index in 0..2 {
-        grid.apply(Msg::Thumb {
-            scan: 1,
-            index,
-            result: Ok(tile((2, 2))),
-        });
-    }
-    grid.images(&mut painter);
+    grid.begin(PathBuf::from("/a"), 1);
+    list_into(&mut grid, 1, &["x.png", "y.png"]);
+    settle_grid(&mut grid, &mut painter);
     assert_eq!((painter.uploads, painter.live.len()), (2, 2));
-    // The same folder again: the scan is told what it need not decode, the
-    // grid keeps its textures, and no upload repeats.
-    let again = grid.begin(PathBuf::from("/a"), 2);
-    assert_eq!(again.skip.len(), 2);
-    assert!(first.cancel.load(Ordering::Relaxed));
-    grid.apply(Msg::Listed {
-        scan: 2,
-        result: Ok(names_of(&["x.png", "y.png", "z.png"])),
-    });
+    // The same folder again: the grid keeps its textures, the listing asks
+    // for the new picture only, and no upload repeats.
+    grid.begin(PathBuf::from("/a"), 2);
+    list_into(&mut grid, 2, &["x.png", "y.png", "z.png"]);
     grid.images(&mut painter);
     assert_eq!((painter.uploads, painter.live.len()), (2, 2));
     assert_eq!(grid.thumb_of("z.png"), Some(ThumbState::Loading));
-    // A stale answer of the first scan counts for nothing.
-    grid.apply(Msg::Thumb {
-        scan: 1,
-        index: 2,
-        result: Ok(tile((2, 2))),
-    });
+    // A stale listing of the first scan counts for nothing.
+    list_into(&mut grid, 1, &["q.png"]);
+    assert_eq!(grid.thumb_of("q.png"), None);
     assert_eq!(grid.thumb_of("z.png"), Some(ThumbState::Loading));
+    gate.store(true, Ordering::Relaxed);
+    settle_grid(&mut grid, &mut painter);
+    assert!(matches!(grid.thumb_of("z.png"), Some(ThumbState::Ready(_))));
+    assert_eq!(requested.load(Ordering::SeqCst), 3);
     // Another folder frees every texture at the next frame.
     grid.begin(PathBuf::from("/b"), 3);
-    assert_eq!(grid.releases_waiting(), 2);
+    assert_eq!(grid.releases_waiting(), 3);
     grid.images(&mut painter);
     assert!(painter.live.is_empty());
     assert_eq!(grid.view(), &Shown::Listing);
@@ -1468,26 +1487,13 @@ fn the_pictures_stay_on_a_new_listing_of_the_same_folder_and_go_with_another() {
 
 #[test]
 fn a_listing_that_drops_a_picture_frees_its_texture() {
-    let mut grid = Grid::default();
+    let mut grid = grid_with(|_, _| tile((2, 2)));
     let mut painter = Painter::default();
     grid.begin(PathBuf::from("/a"), 1);
-    grid.apply(Msg::Listed {
-        scan: 1,
-        result: Ok(names_of(&["x.png", "y.png"])),
-    });
-    for index in 0..2 {
-        grid.apply(Msg::Thumb {
-            scan: 1,
-            index,
-            result: Ok(tile((2, 2))),
-        });
-    }
-    grid.images(&mut painter);
+    list_into(&mut grid, 1, &["x.png", "y.png"]);
+    settle_grid(&mut grid, &mut painter);
     grid.begin(PathBuf::from("/a"), 2);
-    grid.apply(Msg::Listed {
-        scan: 2,
-        result: Ok(names_of(&["y.png"])),
-    });
+    list_into(&mut grid, 2, &["y.png"]);
     grid.images(&mut painter);
     assert_eq!(painter.live.len(), 1);
     grid.clear();
@@ -1503,15 +1509,15 @@ fn a_scan_that_dies_ends_the_grid_in_an_error_and_its_tiles_in_failed() {
     grid.apply(Msg::ScanLost { scan: 1 });
     assert_eq!(grid.view(), &Shown::Failed(Failure::Worker));
     grid.begin(PathBuf::from("/a"), 2);
-    grid.apply(Msg::Listed {
-        scan: 2,
-        result: Ok(names_of(&["x.png"])),
-    });
+    list_into(&mut grid, 2, &["x.png"]);
     grid.apply(Msg::ScanLost { scan: 2 });
     assert_eq!(grid.thumb_of("x.png"), Some(ThumbState::Failed));
     // A scan that panics posts it from its own thread.
     let (posted, inbox) = channel();
     let post = move |msg| {
+        if matches!(msg, Msg::Listed { .. }) {
+            std::panic::resume_unwind(Box::new("a post that fails"));
+        }
         let _ = posted.send(msg);
     };
     let session = Session::new();
@@ -1520,18 +1526,7 @@ fn a_scan_that_dies_ends_the_grid_in_an_error_and_its_tiles_in_failed() {
     let outcome = thread::scope(|scope| {
         scope
             .spawn(|| {
-                scan_with(
-                    &folder,
-                    9,
-                    &HashSet::new(),
-                    &AtomicBool::new(false),
-                    ScanConfig {
-                        decoders: 1,
-                        pause: Duration::ZERO,
-                    },
-                    |_| std::panic::resume_unwind(Box::new("a decoder that fails")),
-                    post,
-                );
+                wallpaper::scan(&folder, 9, post);
             })
             .join()
     });

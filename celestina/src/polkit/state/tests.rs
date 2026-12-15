@@ -274,8 +274,11 @@ struct FakeHost {
 
 impl PromptHost for FakeHost {
     fn create_surface(&mut self, spec: LayerSpec) -> Result<SurfaceId, RuntimeError> {
-        if self.refuse_output == Some(spec.output) {
-            return Err(RuntimeError::UnknownOutput(spec.output));
+        if let Some(output) = spec
+            .output
+            .filter(|output| self.refuse_output == Some(*output))
+        {
+            return Err(RuntimeError::UnknownOutput(output));
         }
         self.next += 1;
         let id = SurfaceId(100 + self.next);
@@ -585,7 +588,7 @@ fn the_card_goes_on_the_focused_output_with_the_exclusive_keyboard_and_the_one_n
     assert_eq!(
         spec,
         LayerSpec {
-            output: OutputId(2),
+            output: Some(OutputId(2)),
             namespace: "celestina-polkit-prompt",
             layer: Layer::Overlay,
             anchor: Anchoring::Fill,
@@ -611,7 +614,7 @@ fn without_a_focused_output_the_first_one_takes_the_card() {
     };
     fx.state
         .on_event(PolkitEvent::Admitted(id), &ctx, &mut fx.host);
-    assert_eq!(spec_of(&fx.host, fx.card()).output, OutputId(1));
+    assert_eq!(spec_of(&fx.host, fx.card()).output, Some(OutputId(1)));
 }
 
 #[test]
@@ -621,7 +624,7 @@ fn other_outputs_get_dimming_surfaces_without_the_keyboard() {
     assert_eq!(fx.host.created.len(), 2);
     let (dim, spec) = &fx.host.created[1];
     assert_ne!(*dim, fx.card());
-    assert_eq!(spec.output, OutputId(1));
+    assert_eq!(spec.output, Some(OutputId(1)));
     assert_eq!(spec.keyboard, KeyboardInteractivity::None);
     assert_eq!(spec.namespace, NAMESPACE);
     assert_eq!(spec.layer, Layer::Overlay);
@@ -650,7 +653,7 @@ fn a_new_output_gets_a_dimming_surface() {
     fx.state.output_added(&info(3, "eDP-1"), &mut fx.host);
     assert_eq!(fx.host.created.len(), before + 1);
     let (_, spec) = &fx.host.created[before];
-    assert_eq!(spec.output, OutputId(3));
+    assert_eq!(spec.output, Some(OutputId(3)));
     assert_eq!(spec.keyboard, KeyboardInteractivity::None);
     // Its removal ends nothing: it is only a dim.
     fx.state.output_removed(OutputId(3), fx.at(60));
@@ -1517,7 +1520,7 @@ fn the_focused_output_changing_while_a_prompt_is_up_moves_nothing() {
     }
     assert_eq!(fx.card(), card, "the card stays where it is");
     assert_eq!(fx.exclusive_surfaces(), 1, "no second keyboard surface");
-    assert_eq!(spec_of(&fx.host, card).output, OutputId(2));
+    assert_eq!(spec_of(&fx.host, card).output, Some(OutputId(2)));
 }
 
 #[test]

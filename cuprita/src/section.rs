@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use celestina_app::{
-    AppCx, FieldId, ImageCx, MenuItem, Notice, SecretInput, UiEvent, View, ViewCx,
+    nav::Section as NavSection, AppCx, FieldId, ImageCx, MenuItem, Notice, SecretInput, UiEvent,
+    View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
@@ -44,16 +45,6 @@ impl Section {
         copy::section_title(self)
     }
 
-    /// The semantic icon of the side list (`celestina-style/icons`).
-    pub const fn icon(self) -> &'static str {
-        match self {
-            Section::Network => "wifi",
-            Section::Bluetooth => "bluetooth",
-            Section::Audio => "media-volume",
-            Section::Appearance => "paintbrush",
-        }
-    }
-
     /// An English identifier: node keys and the `--log-sections` line.
     pub const fn slug(self) -> &'static str {
         match self {
@@ -78,6 +69,22 @@ impl Section {
     /// The key of the node that marks the section's page.
     pub fn marker_key(self) -> Key {
         Key::indexed("cuprita-section-marker", self.index() as u64)
+    }
+}
+
+impl NavSection for Section {
+    fn title(self) -> &'static str {
+        Section::title(self)
+    }
+
+    /// The semantic icon of the side list (`celestina-style/icons`).
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Network => "wifi",
+            Section::Bluetooth => "bluetooth",
+            Section::Audio => "media-volume",
+            Section::Appearance => "paintbrush",
+        }
     }
 }
 

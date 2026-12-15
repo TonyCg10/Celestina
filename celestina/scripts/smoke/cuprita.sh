@@ -15,7 +15,7 @@ set -eu
 # whose display is the host's.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only cuprita`.
-# smoke-paths: cuprita/ celestina/crates/celestina-app/
+# smoke-paths: cuprita/ celestina/crates/celestina-app/ celestina/crates/celestina-app-kit/
 SMOKE_PHASE=cuprita
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 

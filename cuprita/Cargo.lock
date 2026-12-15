@@ -259,7 +259,9 @@ dependencies = [
 name = "celestina-app"
 version = "0.1.0"
 dependencies = [
+ "celestina-app-kit",
  "celestina-core",
+ "celestina-image",
  "celestina-paint",
  "celestina-settings",
  "celestina-tokens",
@@ -268,6 +270,18 @@ dependencies = [
  "taffy",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "celestina-app-kit"
+version = "0.1.0"
+dependencies = [
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-wayland",
+ "taffy",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -267,7 +267,7 @@ pub fn clock_wait(
 #[must_use]
 pub fn layer_spec(output: OutputId) -> LayerSpec {
     LayerSpec {
-        output,
+        output: Some(output),
         namespace: NAMESPACE,
         layer: Layer::Overlay,
         anchor: Anchoring::TopWide,
@@ -1336,7 +1336,7 @@ mod tests {
     #[test]
     fn the_surface_spans_the_output_and_is_440_high() {
         let spec = layer_spec(OutputId(3));
-        assert_eq!(spec.output, OutputId(3));
+        assert_eq!(spec.output, Some(OutputId(3)));
         assert_eq!(spec.namespace, "celestina-toasts");
         assert_eq!(spec.layer, Layer::Overlay);
         assert_eq!(spec.anchor, Anchoring::TopWide, "top, left and right");

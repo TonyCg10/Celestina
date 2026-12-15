@@ -1,20 +1,16 @@
-//! The binary's command line: the folder Almacenamiento opens on, and what
-//! the smoke and a developer need.
+//! The binary's command line: the folder Almacenamiento opens on, and the
+//! words every application shares (`celestina_app::args`).
 
-use std::{ffi::OsString, path::PathBuf, time::Duration};
+use std::{ffi::OsString, path::PathBuf};
 
+use celestina_app::args::{ArgsError as CommonError, CommonArgs};
 use thiserror::Error;
 
 /// What the command line asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Args {
-    /// Stop the loop after this long (`--exit-after SECONDS`).
-    pub exit_after: Option<Duration>,
-    /// Print the runtime's frame summary on exit (`--metrics`).
-    pub metrics: bool,
-    /// Say on stderr which section is shown whenever it changes
-    /// (`--log-sections`), so a smoke can see a shortcut work.
-    pub log_sections: bool,
+    /// `--exit-after`, `--metrics` and `--log-sections`.
+    pub common: CommonArgs,
     /// A folder to open Almacenamiento on (`Exec=hematita %f`), byte-exact
     /// as the command line gave it.
     pub folder: Option<PathBuf>,
@@ -23,10 +19,8 @@ pub struct Args {
 /// A command line that cannot be run.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum ArgsError {
-    #[error("{0} needs a number of seconds")]
-    NeedsSeconds(&'static str),
-    #[error("unknown argument {0:?}")]
-    Unknown(String),
+    #[error(transparent)]
+    Common(#[from] CommonError),
     #[error("one folder at most, not also {0:?}")]
     SecondFolder(PathBuf),
 }
@@ -44,28 +38,17 @@ impl Args {
         I: IntoIterator,
         I::Item: Into<OsString>,
     {
-        let mut parsed = Args::default();
-        let mut args = args.into_iter().map(Into::into);
-        while let Some(arg) = args.next() {
-            match arg.to_str() {
-                Some("--exit-after") => {
-                    let seconds = args
-                        .next()
-                        .and_then(|value| value.to_str().and_then(|v| v.parse::<u64>().ok()))
-                        .ok_or(ArgsError::NeedsSeconds("--exit-after"))?;
-                    parsed.exit_after = Some(Duration::from_secs(seconds));
-                }
-                Some("--metrics") => parsed.metrics = true,
-                Some("--log-sections") => parsed.log_sections = true,
-                Some(option) if option.starts_with('-') => {
-                    return Err(ArgsError::Unknown(option.to_owned()))
-                }
-                _ if parsed.folder.is_some() => {
-                    return Err(ArgsError::SecondFolder(PathBuf::from(arg)))
-                }
-                _ => parsed.folder = Some(PathBuf::from(arg)),
+        let mut folder: Option<PathBuf> = None;
+        let common = CommonArgs::take_with(&mut args.into_iter().map(Into::into), |word| {
+            if word.to_str().is_some_and(|option| option.starts_with('-')) {
+                Err(CommonError::Unknown(word.to_string_lossy().into_owned()).into())
+            } else if folder.is_some() {
+                Err(ArgsError::SecondFolder(PathBuf::from(word)))
+            } else {
+                folder = Some(PathBuf::from(word));
+                Ok(())
             }
-        }
-        Ok(parsed)
+        })?;
+        Ok(Args { common, folder })
     }
 }

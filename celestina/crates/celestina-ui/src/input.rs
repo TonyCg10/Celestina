@@ -67,6 +67,16 @@ pub enum UiEvent {
     /// edit, slider move, Tab, Activate or Escape took it. The product's
     /// list moves its cursor with it. Repeats of a held key arrive too.
     Key(Key, ListKey, KeyMods),
+    /// The pointer, pressed on the node keyed so, moved past the drag
+    /// threshold: the product may start a drag of it now (the app host
+    /// sends it; `Interaction` never does).
+    DragStart(Key),
+    /// The drag the product started from the node keyed so is over.
+    /// `dropped`: a target took it (also when it cancelled afterwards).
+    DragEnded {
+        key: Key,
+        dropped: bool,
+    },
 }
 
 /// The keys a product's list or table answers to when the focused node does

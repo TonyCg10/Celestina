@@ -10,17 +10,14 @@
 pub mod activation;
 pub mod app;
 pub mod appearance;
-pub mod args;
 pub mod audio;
 pub mod bluetooth;
 pub mod cards;
 pub mod column;
 pub mod copy;
 pub mod fake;
-pub mod nav;
 pub mod network;
 pub mod section;
-pub mod topbar;
 pub mod worker;
 
 #[cfg(test)]

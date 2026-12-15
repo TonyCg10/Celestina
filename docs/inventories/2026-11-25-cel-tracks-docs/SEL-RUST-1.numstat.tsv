@@ -1,0 +1,235 @@
+# SEL-RUST-1 exact change inventory
+
+Base revision	1d3f7a3167df3afe1f39fa719fca5fa213dc5cba
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app-kit/Cargo.toml
+Pathspec	celestina/crates/celestina-app-kit/src/args.rs
+Pathspec	celestina/crates/celestina-app-kit/src/drag.rs
+Pathspec	celestina/crates/celestina-app-kit/src/drag/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/glyph.rs
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/mode.rs
+Pathspec	celestina/crates/celestina-app-kit/src/motion.rs
+Pathspec	celestina/crates/celestina-app-kit/src/nav.rs
+Pathspec	celestina/crates/celestina-app-kit/src/secret.rs
+Pathspec	celestina/crates/celestina-app-kit/src/topbar.rs
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/activation.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/segmented.rs
+Pathspec	celestina/crates/celestina-app/src/controls/segmented/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/testing.rs
+Pathspec	celestina/crates/celestina-app/src/glyph.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/layer_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/motion.rs
+Pathspec	celestina/crates/celestina-app/src/pictures.rs
+Pathspec	celestina/crates/celestina-app/src/pictures/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-app/src/secret.rs
+Pathspec	celestina/crates/celestina-app/src/worker.rs
+Pathspec	celestina/crates/celestina-greeter/src/app.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/data_device.rs
+Pathspec	celestina/crates/celestina-wayland/src/dnd.rs
+Pathspec	celestina/crates/celestina-wayland/src/dnd/tests.rs
+Pathspec	celestina/crates/celestina-wayland/src/handlers.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	celestina/scripts/smoke/appwindow.sh
+Pathspec	celestina/scripts/smoke/cuprita.sh
+Pathspec	celestina/scripts/smoke/hematita.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/catcher.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/keymap/surface.rs
+Pathspec	celestina/src/keyring/state/tests.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/notifications/banners.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/osd/surface.rs
+Pathspec	celestina/src/polkit/state.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/shelf/mod.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	celestina/src/wallpaper/surface.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/Cargo.toml
+Pathspec	cuprita/src/activation.rs
+Pathspec	cuprita/src/app.rs
+Pathspec	cuprita/src/appearance/mod.rs
+Pathspec	cuprita/src/appearance/tests.rs
+Pathspec	cuprita/src/appearance/view.rs
+Pathspec	cuprita/src/appearance/wallpaper.rs
+Pathspec	cuprita/src/appearance/worker.rs
+Pathspec	cuprita/src/args.rs
+Pathspec	cuprita/src/audio/tests.rs
+Pathspec	cuprita/src/fake.rs
+Pathspec	cuprita/src/lib.rs
+Pathspec	cuprita/src/main.rs
+Pathspec	cuprita/src/nav.rs
+Pathspec	cuprita/src/section.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	cuprita/src/topbar.rs
+Pathspec	cuprita/src/worker.rs
+Pathspec	docs/evidence/2026-12-14-sel-rust-1.md
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/cuprita-bluetooth-x1.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/drag-x1.5.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/drag-x1.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/drop-x1.5.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/drop-x1.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/hematita-processes-x1.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/layer-x1.5.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/layer-x1.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/segmented-x1.5.png
+Pathspec	docs/evidence/2026-12-14-sel-rust-1/segmented-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	hematita/Cargo.lock
+Pathspec	hematita/Cargo.toml
+Pathspec	hematita/src/activation.rs
+Pathspec	hematita/src/app.rs
+Pathspec	hematita/src/args.rs
+Pathspec	hematita/src/fake.rs
+Pathspec	hematita/src/lib.rs
+Pathspec	hematita/src/main.rs
+Pathspec	hematita/src/nav.rs
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/section.rs
+Pathspec	hematita/src/storage/tests.rs
+Pathspec	hematita/src/tests.rs
+Pathspec	hematita/src/topbar.rs
+Pathspec	hematita/src/worker.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+17	0	4b005626e12dea082c1972ee3f32f6d87ca11b449c7ff692f6fc6e95b2ffa96b	celestina/Cargo.lock
+33	0	b5599b48aa0f55025c05c11fc061d7c9d6c8128d07eb00e230aed8bbb1a3e8ed	celestina/crates/celestina-app-kit/Cargo.toml
+152	0	3852d5ce7194054cd287d60ba8157b2a5e690679249b1305ece98b7a7ee57d47	celestina/crates/celestina-app-kit/src/args.rs
+136	0	43c9e35f3687bb14b9fde3ecac6b5aa5126d668e1a2d3d4cab826b3b4a40337a	celestina/crates/celestina-app-kit/src/drag.rs
+91	0	a1eddee21f34523f8100db0a19f34ac8be0097f97643b4336c35920a89116c4a	celestina/crates/celestina-app-kit/src/drag/tests.rs
+572	0	3a07af1bec01fffea84fd996c784f73f6083413cdcc02750b7138b3a012ec26c	celestina/crates/celestina-app-kit/src/glyph.rs
+17	0	4b63ade206c7c0ed82a14a5cff300c1c10a5083aa1a668a2429c61702f56d98c	celestina/crates/celestina-app-kit/src/lib.rs
+53	0	5507d786a9a4b00810cb78bcb2237da26f83f8f16f7508d2df4e2aa5f898d9b6	celestina/crates/celestina-app-kit/src/mode.rs
+430	0	4c8eb2592f511fedce7169be46707ae471ec789c0c062fc2f39ef5998f808c25	celestina/crates/celestina-app-kit/src/motion.rs
+249	0	e303cd03e3b644ec6da9f3af9f21d2f83cc073322c3813408b80cb542ac56b29	celestina/crates/celestina-app-kit/src/nav.rs
+138	0	c62a62574a30924c3edda38c9fd589437e92ff70c5b15397dfcb8f1074bfcf27	celestina/crates/celestina-app-kit/src/secret.rs
+142	0	a5034a7eaf812e378c611a9965d337f3f13299333bc0ebfacdb3fe3fd881ac7e	celestina/crates/celestina-app-kit/src/topbar.rs
+18	2	dc580ca06145c97ba604a50fb8299a1e5e90693b81f586782cf5f4f6008c87e6	celestina/crates/celestina-app/Cargo.toml
+178	19	07aa38f8b6d18a217132f0d2ea87fd07f88cc760c73d575e602af1b0a7bc6256	celestina/crates/celestina-app/examples/gallery.rs
+175	0	89a3a879c270a34951ebc86e5e3474e2d8682f869db243d97a89e28879735973	celestina/crates/celestina-app/src/activation.rs
+173	9	bd1519d74c5d9b775e01a5cb76f934ddca8e3a47bb96776ee5aa1c8f52ff2b59	celestina/crates/celestina-app/src/app.rs
+1	1	7f987c485509ab71b789ee9bb2f57434dfeddaca4f4d6bbac4358b52d10e9c5d	celestina/crates/celestina-app/src/controls/mod.rs
+68	14	f7e301b94a61df086d83ad7e7570dc407dd49f33342d57480977dae33d09a38c	celestina/crates/celestina-app/src/controls/segmented.rs
+64	1	345e5ee6d9805459bcaee496bce1f8d1ee69b9b2ddb9021ebc11ef00b0bce9d8	celestina/crates/celestina-app/src/controls/segmented/tests.rs
+1	0	49dc7eb8f4967184fd65b73e800602e22d868b9f736b86e0b83c99a690ef2c7d	celestina/crates/celestina-app/src/controls/testing.rs
+0	578	deleted	celestina/crates/celestina-app/src/glyph.rs
+656	24	38c91a188afb9758e1453b6c5765fda0ebf2339e5d1ccaf918e73cb72805ecdf	celestina/crates/celestina-app/src/host.rs
+426	0	2b11ba394c42fb74b3b5a5036d1d4fcf87dc0850996df2d3cc8139a2b9244386	celestina/crates/celestina-app/src/host/layer_tests.rs
+1	0	933eb0058a730d129c2e632572490ff5c6898447808882f7b63d42f7a8e9ee12	celestina/crates/celestina-app/src/host/tests.rs
+1	0	9b9c72e18ec779395ff91db0f915c316125c1a6c23227f66555cf4be469ce22f	celestina/crates/celestina-app/src/label_popup/tests.rs
+18	7	17ee01388b1306a364af7bcbaf87a8d05d3c5b3391c084bd7d7635ffd8acff72	celestina/crates/celestina-app/src/lib.rs
+0	430	deleted	celestina/crates/celestina-app/src/motion.rs
+321	0	b01f1f5f95d3d921f6fe98d49e446aeb198ea15583c0e355d431362653c650b6	celestina/crates/celestina-app/src/pictures.rs
+144	0	515821fa5a5f0bb9a02358f4ba8849eb9956cc8752c6884d4c14882e0cff74ea	celestina/crates/celestina-app/src/pictures/tests.rs
+1	0	18a2789f570ccc512ff6b3313208e97a5f5fb275a775c1ed7ad98be5fd7d76d3	celestina/crates/celestina-app/src/scroll/tests.rs
+0	138	deleted	celestina/crates/celestina-app/src/secret.rs
+91	0	1301c70bda2fd9ca77f837de93b85bcbe078bd6d422f8517fd3456768a6a8928	celestina/crates/celestina-app/src/worker.rs
+1	1	a91426a67d2d330e42b583e11525212706725223a52afabf969322dfca11427d	celestina/crates/celestina-greeter/src/app.rs
+10	0	416679d4da00c5e8e0624233f53e04f0c87122ceb75a4db3c240be79da55df36	celestina/crates/celestina-ui/src/input.rs
+31	16	13449f6fa4158757280262fea5deff480f80540fd352a83bef5b54db8b02a3ed	celestina/crates/celestina-wayland/src/data_device.rs
+481	0	a7f7a3047a158e4954dc69bc6f4434b6301d55c7bab2e58bd6412d53915f75c8	celestina/crates/celestina-wayland/src/dnd.rs
+72	0	026491e949cf34ec43d37cff193be4d62bb8ede5eb30841373008c6f50650216	celestina/crates/celestina-wayland/src/dnd/tests.rs
+6	3	aa89103aa691ca24d6b16b4c27e6285a982cd7dcdd999c225b256a478c05cc4c	celestina/crates/celestina-wayland/src/handlers.rs
+18	0	d99c1bb9d4517a58978132dbd1a5956a4739f56b06fc112e1b1125c67abe7beb	celestina/crates/celestina-wayland/src/input.rs
+5	1	c973a8f4330431c71a0994bdf767f5ac1e43b7477a699263256afe1b2308bec6	celestina/crates/celestina-wayland/src/lib.rs
+81	19	199b8403f74c8ff118e2748a505b8b1031c388939b3b4c30049ec5bce28eec64	celestina/crates/celestina-wayland/src/runtime.rs
+7	0	2ef1585a4b03c63a431988d575b48117cbded74152210a2c1bcc15d718405fc4	celestina/crates/celestina-wayland/src/surface.rs
+1	1	4ad1ba1612dd884c255b445d99c9e628d96f1ff08d2b016e1229cee0b864488d	celestina/scripts/smoke/appwindow.sh
+1	1	572f3d0bfc9ce4efc6211e4f342f525e41eac22914553a729036dbee9aab8268	celestina/scripts/smoke/cuprita.sh
+1	1	c2e273f1015f4f842540f26b3ed158f8787c2856141ead6dcdcf686148cb5540	celestina/scripts/smoke/hematita.sh
+3	3	0c82e4dfae49c7edad3662fab80e9fa9d355b8fec2027dcf993506e427e25873	celestina/src/app.rs
+2	2	fc79dc2b281a58214ee3bbf5eaf48f609d399169151b6a07b02fa148047b116a	celestina/src/catcher.rs
+3	1	8776c760e8262aad458606d638841c6c08e2d7357db499628ed3a4212d744b61	celestina/src/island/bar_tree.rs
+3	1	c787bf900d0880fb9091ccea8cf6412c210838e20bb79bf468629fe07817046b	celestina/src/island/menu.rs
+6	2	30daaf5678d492ad8666346b00e1586d10fc9b5770f68ad0a2d72d432493ceda	celestina/src/island/mod.rs
+2	2	653d09272597a662d36f3eacfa04e3f5e983fe7bd4657f0ca9b61e8646a93e4e	celestina/src/keymap/surface.rs
+2	2	024a4bd038e2a735539535e041f03b5dbe1f44d6e24eda6cbdabdcd90c3e883c	celestina/src/keyring/state/tests.rs
+3	1	d75dfaefecb5fe520c0aeb04af452dead3e04433e9b6b0a56125156ff6f702c6	celestina/src/launcher/mod.rs
+2	2	2482029b0db05ac8fbd33b246bb349682ec911deb2bc2d1a2a4fcd5689a419f4	celestina/src/notifications/banners.rs
+5	1	dbd635febebf3ad1cbfc49985b5c76a73a43815d6ea105d1ac49298d8db116b3	celestina/src/osd/popup.rs
+1	1	cc42421d4fe9783138817ec4fe371f844a9ae8d38b636a4be8a90784d66d5f9b	celestina/src/osd/surface.rs
+1	1	c2df2e4f455992e90b9d12fb46e3d101adc67d42649481e8fd99396f5cf544e1	celestina/src/polkit/state.rs
+10	7	254daeb9dd081c4b7ac413701776bba90dfa75d5a33e09868f676b8f02796066	celestina/src/polkit/state/tests.rs
+3	1	c62679037f0a37c49da2158e892cd0383be4b27b760505df158c57224eb13b76	celestina/src/screenshot/mod.rs
+3	1	769871d330f56752c54be3820ee928e3721e1cb69c23320c202b50a411752ae9	celestina/src/session_menu/mod.rs
+9	3	8365e69420c444ccf25baa5307c3f3242f46ee3cc5890777c6ea254225d4d2b0	celestina/src/sheet/body.rs
+3	1	f572bc4c1c4af278faf7de5eab653baaa7d6254c5ae021b8090f4c6f5e38cfcf	celestina/src/sheet/mission.rs
+2	2	741b920d21b44e5b5a52787cfaf72129185a1620aa46c16d9ac45f70fcc8b1fb	celestina/src/shelf/mod.rs
+3	1	57a79054ad10746fb91236b84be06d5134cac0a5c8cf4e53fd7da29fb6ef95f5	celestina/src/storage/view.rs
+1	1	9bea6bb6fd69279c8fe12763292d0032d592a0eaf4355e3c9dcb51f27a887607	celestina/src/wallpaper/surface.rs
+14	0	07a847cc7f5987f028391f28fe446d83b619f9cd20cbecd65b0663cd38769bcb	cuprita/Cargo.lock
+2	2	64d95d348ed7dd77368678ba0d3e7220f2c3333ae57bb2bd3e811f356b445083	cuprita/Cargo.toml
+14	48	8fdb206f128ed066d46c264ef5b9b7fe5799ec7438d057553d09935fcac6a762	cuprita/src/activation.rs
+26	10	81284c3d2c3fd595e4497a4ffd8344e45cbe79c988597d42503b053863ba8b8c	cuprita/src/app.rs
+19	23	95a3099d6e424d99051b57b42d09688c54c89fb25cb3eaf4f3a5583db0eb5d19	cuprita/src/appearance/mod.rs
+215	220	630007fb8edecfd78bb5244c778eaae7d84195fc134d70fc73fa112848ba10d0	cuprita/src/appearance/tests.rs
+2	1	4e72b47fa54bbbceaba680858c6972f2387e5fefb4cee58c79fe5c2f51991829	cuprita/src/appearance/view.rs
+87	203	6afa25825149a21c32f53f1c89407608fafc9644a602b807712848f25bb41e32	cuprita/src/appearance/wallpaper.rs
+7	7	9d3308826ade20e9327b84023d8ed22e20c1d91f16884fd9d69d3c675c1d330e	cuprita/src/appearance/worker.rs
+0	53	deleted	cuprita/src/args.rs
+1	1	dd54298bb100f89a0461b377dcba336c123edc6612952ba23b6fd7bf6651a7c1	cuprita/src/audio/tests.rs
+1	26	c6d449128039ed6d3acbd06f04e36eeab83897efff2a3e46b0f6a5bd8405452f	cuprita/src/fake.rs
+0	3	250cef74d9269b2f0cc0c25c694cb17276237680b0db9b2aeff2c92ca6ef5d7d	cuprita/src/lib.rs
+8	8	7b5b359c170d2330ea5bb80c33cfde37ac37fd5e45708e65bc08ae6b4c98d464	cuprita/src/main.rs
+0	116	deleted	cuprita/src/nav.rs
+18	11	8fe9ae6dfd2188dd957fdc1565338ca13e4965af3341fca898df163403982ad9	cuprita/src/section.rs
+42	7	6cb6de70c45c296dc0694de16aab40fb7e627f25c1d6e37541ab05c194125d71	cuprita/src/tests.rs
+0	75	deleted	cuprita/src/topbar.rs
+14	39	1fb4a107566311fa571a3ef77f774efd801d26280526e1a119a70717ac94ba16	cuprita/src/worker.rs
+193	0	bd4e68a007b2717d8df7158e7f2a5a9021889aa82baf4c735a3188cac8d4a460	docs/evidence/2026-12-14-sel-rust-1.md
+-	-	81c6b214cdd7e3a6a0832cb470278270f21c3d9b5559b82a78d380e1757a7e41	docs/evidence/2026-12-14-sel-rust-1/cuprita-bluetooth-x1.png
+-	-	c1f517c4fef451474eff2a1c8576518a0d87a166823fcee885ab2dbe29760715	docs/evidence/2026-12-14-sel-rust-1/drag-x1.5.png
+-	-	c95a1d183455e28b25a29450334a01a6b6be29869a1b7bbcb3eaf2e025f62e3d	docs/evidence/2026-12-14-sel-rust-1/drag-x1.png
+-	-	590d9d0fe930163e63879080038635a1852b48041681f69cdd430dbc6025f9ee	docs/evidence/2026-12-14-sel-rust-1/drop-x1.5.png
+-	-	5a32de2de5fd110bfc602fb0eb924b2764badf17325ea7dddd576114de23baee	docs/evidence/2026-12-14-sel-rust-1/drop-x1.png
+-	-	35b9153696a6899241a457c8d2b5c9687eb0e8cef6f202c3469cddf0dc0e6508	docs/evidence/2026-12-14-sel-rust-1/hematita-processes-x1.png
+-	-	571c0ebab6d1081c21bf2132f7a48feb39f67504b8a184db30ec11d8d876f1a6	docs/evidence/2026-12-14-sel-rust-1/layer-x1.5.png
+-	-	f92d171d0934b479c640dff9f8444ab67c167c94f740f408dbc10d9e86844e41	docs/evidence/2026-12-14-sel-rust-1/layer-x1.png
+-	-	063d0930c20429e90821c405ed309bccd73f12aea905e658e3d0d7b82f73a120	docs/evidence/2026-12-14-sel-rust-1/segmented-x1.5.png
+-	-	eecc139b92d41e00f743966ff9c1218a2b74eb2c54535c220705102756dd0e9e	docs/evidence/2026-12-14-sel-rust-1/segmented-x1.png
+235	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-1.numstat.tsv
+1	0	8f78e7422655d33cf7e8239ae26723cdb4389de1b4bde5136100f9b194aa34ed	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	949f81e6a4b2ef1b452260a77b7899432f092cdcf668e030a4f0ba300604f212	docs/projects.toml
+29	16	f9e9540be4f20308955b23438694e611f7437a331324b61de96d86f779950b8c	hematita/Cargo.lock
+2	1	40a64afa13302eb06a37caff658b789fcea182f75b0f39a60b8cf9114c54e397	hematita/Cargo.toml
+25	60	28df794438fe977a351bd5110a9527dc4b2ad1d1b59542517c5cd34519c8ace2	hematita/src/activation.rs
+29	7	f6967d00cf4eb275870ba5f2ddc364c28f734f58910e0bee96d08b4abb7fe8b4	hematita/src/app.rs
+19	36	3adf7bf91cda0b7a8cb279b119e6707a035b916aee08fbaaf234928c54f87226	hematita/src/args.rs
+2	29	429fc179e4407de7b14d638a6e116e84dafa6d477305154b871cb9dbfbb6508c	hematita/src/fake.rs
+0	2	c5cf3fd5aec76e3ed0cb24215cd1888d12a0c015a66b314cda532af44bbd4e8e	hematita/src/lib.rs
+7	11	9903e91903bb19024f726c9f29eeba736741e2b1290cdf95708933f933cd6168	hematita/src/main.rs
+0	116	deleted	hematita/src/nav.rs
+2	3	4400a46026d7ea8c8ec152b1ba18646ae302b44ee18ad8c2b1d616ddb22dec0a	hematita/src/performance/mod.rs
+5	2	0a5907ea2ef67eda7a942c33ccfbbf48fe0da42a7e4153a3285218c4c2cb3858	hematita/src/processes/table.rs
+19	13	a5d8b6ec6d900fcdb81b8839be52853a2ecb6a2f80c1f193d962c37f388e518c	hematita/src/section.rs
+5	5	cd9d1ebc850b16c2d97d7423302a8e2e8fa730f2bbb564372a78fed3deb466e8	hematita/src/storage/tests.rs
+31	4	ccfb9068527494feed957e608afbd9a03af958cf5b7b44510206b4212ddb8638	hematita/src/tests.rs
+0	75	deleted	hematita/src/topbar.rs
+4	38	0a6b50c8692486f601168daf2a56ab3ded68d6bd73b2100a49a8c3ed65fa7a4b	hematita/src/worker.rs

@@ -14,7 +14,6 @@ use std::{
 };
 
 use celestina_app::{App, ControlSurface, SurfaceLook, ViewCx};
-use celestina_core::activation::Activatable;
 use celestina_paint::{Rect, Theme};
 use celestina_ui::{FieldId, Interaction, Key, KeyMods, ListKey, Tree, UiEvent, View, ViewKind};
 use celestina_wayland::{InputEvent, Modifiers};
@@ -32,7 +31,7 @@ use super::{
 };
 use crate::{
     actions::{Actions, Recorder, Request},
-    activation::Raise,
+    activation,
     app::{Hematita, Message},
     args::Args,
     fake::Mode as FakeMode,
@@ -658,13 +657,14 @@ fn a_folder_argument_opens_storage_on_it() {
 #[test]
 fn a_second_launch_with_a_folder_hands_it_over() {
     let scratch = Scratch::new("handoff");
-    let raise = Raise::new();
+    let raise = celestina_app::activation::Handoff::new();
     let (tx, rx) = mpsc::channel();
     raise.connect(move |message| {
         let _ = tx.send(message);
     });
-    raise.open(vec![scratch.0.clone(), PathBuf::from("/ignored")]);
-    raise.activate();
+    let served = activation::served(&raise);
+    served.open(vec![scratch.0.clone(), PathBuf::from("/ignored")]);
+    served.activate();
     let posted = rx.recv_timeout(Duration::from_secs(1));
     assert!(
         matches!(posted, Ok(Message::Open(_))),

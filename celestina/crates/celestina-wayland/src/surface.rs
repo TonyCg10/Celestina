@@ -758,6 +758,13 @@ impl Surface {
     }
 
     /// Takes effect on the next commit. Layer surfaces only.
+    pub fn set_layer_margin(&mut self, margin: crate::runtime::Margin) {
+        if let Role::Layer(layer) = &self.role {
+            layer.set_margin(margin.top, margin.right, margin.bottom, margin.left);
+        }
+    }
+
+    /// Layer surfaces only: the exclusive zone, sent with the next commit.
     pub fn set_exclusive_zone(&mut self, zone: i32) {
         if let Role::Layer(layer) = &self.role {
             layer.set_exclusive_zone(zone);

@@ -77,7 +77,7 @@ pub struct Lit {
 
 /// The keys of the nodes the tree's highlight names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LitKeys {
+pub struct LitKeys {
     hovered: Option<Key>,
     pressed: Option<Key>,
     focused: Option<Key>,
@@ -85,7 +85,7 @@ pub(crate) struct LitKeys {
 
 impl LitKeys {
     /// The keys of `highlight`'s nodes in `tree`.
-    pub(crate) fn of(tree: &Tree, highlight: Highlight) -> LitKeys {
+    pub fn of(tree: &Tree, highlight: Highlight) -> LitKeys {
         LitKeys {
             hovered: highlight.hovered.map(|id| tree.key_of(id)),
             pressed: highlight.pressed.map(|id| tree.key_of(id)),
@@ -94,12 +94,12 @@ impl LitKeys {
     }
 
     /// These keys with the focus on `focused`, whatever the tree's is.
-    pub(crate) fn focused_on(self, focused: Option<Key>) -> LitKeys {
+    pub fn focused_on(self, focused: Option<Key>) -> LitKeys {
         LitKeys { focused, ..self }
     }
 
     /// The state of the control keyed `key`, with `pose` laid over it.
-    pub(crate) fn lit(&self, key: Key, pose: Option<Pose>) -> Lit {
+    pub fn lit(&self, key: Key, pose: Option<Pose>) -> Lit {
         let pressed = self.pressed == Some(key) || pose == Some(Pose::Pressed);
         Lit {
             hovered: self.hovered == Some(key) || pressed || pose == Some(Pose::Hovered),
@@ -115,7 +115,7 @@ type Beside = (Option<Key>, Option<Key>);
 /// A node the pointer and the keys slide a level along: see
 /// `ViewCx::slides`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Slide {
+pub struct Slide {
     pub level: u8,
     pub max: u8,
 }
@@ -124,7 +124,7 @@ impl Slide {
     /// The level a pointer at `x` asks for along a node from `left`, `width`
     /// wide: the whole width is the whole range, rounded to the nearest
     /// level and kept within it.
-    pub(crate) fn level_at(self, x: f32, left: f32, width: f32) -> u8 {
+    pub fn level_at(self, x: f32, left: f32, width: f32) -> u8 {
         if width <= 0.0 || !x.is_finite() {
             return self.level.min(self.max);
         }
@@ -165,7 +165,7 @@ impl Track {
 
 /// The gliding values and poses of one window, between its frames.
 #[derive(Debug, Default)]
-pub(crate) struct Motions {
+pub struct Motions {
     tracks: RefCell<HashMap<(Key, u8), Track>>,
     poses: RefCell<HashMap<Key, Pose>>,
     /// The nodes the arrow keys move the focus to from a node, as the view
@@ -181,7 +181,7 @@ pub(crate) struct Motions {
 
 impl Motions {
     /// Before a view is built: nothing is asked for yet.
-    pub(crate) fn begin(&self) {
+    pub fn begin(&self) {
         for track in self.tracks.borrow_mut().values_mut() {
             track.seen = false;
         }
@@ -193,13 +193,13 @@ impl Motions {
 
     /// After the view is built: the values it did not ask for are forgotten,
     /// so a control shown again starts at rest.
-    pub(crate) fn end(&self) {
+    pub fn end(&self) {
         self.tracks.borrow_mut().retain(|_, track| track.seen);
     }
 
     /// Whether a value is in flight or waiting to start at `now`, or the
     /// last view read a phase.
-    pub(crate) fn is_animating(&self, now: Instant) -> bool {
+    pub fn is_animating(&self, now: Instant) -> bool {
         self.turning.get() || self.tracks.borrow().values().any(|t| t.in_flight(now))
     }
 
@@ -207,7 +207,7 @@ impl Motions {
     /// to `target`. The first time it is asked for it rests at `target`;
     /// a new target starts a travel from where it is. `reduced` makes it
     /// the target at once. A non-finite `target` keeps the last one.
-    pub(crate) fn glide(
+    pub fn glide(
         &self,
         (key, slot): (Key, u8),
         target: f32,
@@ -241,7 +241,7 @@ impl Motions {
     /// How far through a turn of `period` the window's clock is at `now`,
     /// 0..1, and the next frame is asked for. Under `reduced`, or with an
     /// empty period, it stands at 0 and asks for nothing.
-    pub(crate) fn phase(&self, period: Duration, now: Instant, reduced: bool) -> f32 {
+    pub fn phase(&self, period: Duration, now: Instant, reduced: bool) -> f32 {
         if reduced || period.is_zero() {
             return 0.0;
         }
@@ -253,33 +253,33 @@ impl Motions {
     }
 
     /// Shows the control keyed `key` in `pose` in the view being built.
-    pub(crate) fn pose(&self, key: Key, pose: Pose) {
+    pub fn pose(&self, key: Key, pose: Pose) {
         self.poses.borrow_mut().insert(key, pose);
     }
 
     /// Names the nodes beside the one keyed `key` in its group.
-    pub(crate) fn set_neighbours(&self, key: Key, before: Option<Key>, after: Option<Key>) {
+    pub fn set_neighbours(&self, key: Key, before: Option<Key>, after: Option<Key>) {
         self.neighbours.borrow_mut().insert(key, (before, after));
     }
 
     /// Whether the last view put the node keyed `key` in a group, and then
     /// the nodes before and after it.
-    pub(crate) fn neighbours(&self, key: Key) -> Option<Beside> {
+    pub fn neighbours(&self, key: Key) -> Option<Beside> {
         self.neighbours.borrow().get(&key).copied()
     }
 
     /// Makes the node keyed `key` a slider at `slide`.
-    pub(crate) fn set_slide(&self, key: Key, slide: Slide) {
+    pub fn set_slide(&self, key: Key, slide: Slide) {
         self.slides.borrow_mut().insert(key, slide);
     }
 
     /// The slider the last view made of the node keyed `key`, if it did.
-    pub(crate) fn slide(&self, key: Key) -> Option<Slide> {
+    pub fn slide(&self, key: Key) -> Option<Slide> {
         self.slides.borrow().get(&key).copied()
     }
 
     /// The pose the view being built asked for the control keyed `key`.
-    pub(crate) fn posed(&self, key: Key) -> Option<Pose> {
+    pub fn posed(&self, key: Key) -> Option<Pose> {
         self.poses.borrow().get(&key).copied()
     }
 }

@@ -1,12 +1,13 @@
-//! The segmented control: a card holding a row of labels, one of them
-//! chosen.
+//! The segmented control: a card holding a row of labels (or of icons), one
+//! of them chosen.
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, Weight};
-use celestina_tokens::{border, control};
+use celestina_tokens::{border, control, icon};
 use celestina_ui::{view, Ink, Key, View};
 
 use super::field::{centred, ghost_ink, part, plate, text_style};
+use super::Label;
 use crate::ViewCx;
 
 #[cfg(test)]
@@ -30,8 +31,67 @@ pub fn segment_key(key: &Key, index: usize) -> Key {
 /// ends.
 pub fn segmented(key: Key, options: &[&str], selected: usize, cx: &ViewCx<'_>) -> View {
     let space = cx.theme.spacing;
+    card(
+        key,
+        options.len(),
+        selected,
+        cx,
+        |segment, index, chosen| {
+            let style = if chosen {
+                text_style(cx.theme.type_scale.body, Weight::Semibold, Role::TextHi)
+            } else {
+                text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo)
+            };
+            let words = part(segment.key, "label");
+            let text = options.get(index).copied().unwrap_or_default();
+            segment
+                .padding_xy(space.md, 0.0)
+                .child(view::text(words, text, style))
+        },
+    )
+}
+
+/// [`segmented`] with an icon for each segment instead of words: `items` is
+/// each segment's icon name and its [`Label`], which the popup shows on
+/// hover (an icon alone says nothing). The chosen icon is drawn in the
+/// accent. Keys, keyboard and activation are those of [`segmented`].
+pub fn segmented_icons(
+    key: Key,
+    items: &[(&'static str, Label)],
+    selected: usize,
+    cx: &ViewCx<'_>,
+) -> View {
+    let space = cx.theme.spacing;
+    card(key, items.len(), selected, cx, |segment, index, chosen| {
+        let Some((name, label)) = items.get(index) else {
+            return segment;
+        };
+        let tint = if chosen {
+            Role::AccentLink
+        } else {
+            Role::TextHi
+        };
+        let glyph = view::icon(part(segment.key, "icon"), name, icon::SM).tint(tint);
+        segment
+            .padding_xy(space.sm, 0.0)
+            .label(label.text(true))
+            .child(glyph)
+    })
+}
+
+/// The card of a segmented control and the plate, focus ring and
+/// neighbours of each of its `count` segments; `fill` puts the content in
+/// segment `index` (`chosen` or not).
+fn card(
+    key: Key,
+    count: usize,
+    selected: usize,
+    cx: &ViewCx<'_>,
+    fill: impl Fn(View, usize, bool) -> View,
+) -> View {
+    let space = cx.theme.spacing;
     let inner = cx.theme.radius_button - space.xs;
-    let segments = options.iter().enumerate().map(|(index, label)| {
+    let segments = (0..count).map(|index| {
         let own = segment_key(&key, index);
         let chosen = index == selected;
         let ink = if chosen {
@@ -39,21 +99,15 @@ pub fn segmented(key: Key, options: &[&str], selected: usize, cx: &ViewCx<'_>) -
         } else {
             ghost_ink(cx, own, cx.lit(own), Role::RowPressed)
         };
-        let style = if chosen {
-            text_style(cx.theme.type_scale.body, Weight::Semibold, Role::TextHi)
-        } else {
-            text_style(cx.theme.type_scale.body, Weight::Regular, Role::TextLo)
-        };
         let before = index.checked_sub(1).map(|i| segment_key(&key, i));
-        let after = (index + 1 < options.len()).then(|| segment_key(&key, index + 1));
+        let after = (index + 1 < count).then(|| segment_key(&key, index + 1));
         cx.neighbours(own, before, after);
-        centred(view::draw(own, plate(inner, ink)))
+        let segment = centred(view::draw(own, plate(inner, ink)))
             .radius(inner)
-            .padding_xy(space.md, 0.0)
             .ring_outside(border::FOCUS)
-            .child(view::text(part(own, "label"), label, style))
             .interactive()
-            .focusable()
+            .focusable();
+        fill(segment, index, chosen)
     });
     view::row(key)
         .fill(Role::Card)

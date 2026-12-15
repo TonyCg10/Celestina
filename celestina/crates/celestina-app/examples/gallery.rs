@@ -6,7 +6,7 @@
 //! ```text
 //! gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]
 //!         [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]
-//!         [--graph-glide on|off]
+//!         [--graph-glide on|off] [--layer-demo]
 //! ```
 //!
 //! `--exit-after SECONDS` closes the window after that long (the smoke phase
@@ -23,7 +23,12 @@
 //! standard output as the window closes. `--graph-glide on|off` feeds the graph
 //! section one sample a second, its curve gliding by one step after each
 //! sample (`on`) or jumping (`off`), and shows that section alone: the
-//! measure of the glide's cost.
+//! measure of the glide's cost. `--layer-demo` opens a 240×135 glass layer
+//! at the bottom right of the focused output, 24 px from its edges; a click
+//! on it closes it, and the gallery writes a line to standard error when it
+//! opens and when it closes. Dragged, the layer drags the gallery's own
+//! executable out as a file (`text/uri-list`) under a grey icon at half
+//! opacity, and the gallery writes a line when the drag starts and ends.
 //!
 //! In each section the first control of a row is live: it takes the pointer
 //! and the keyboard. The ones after it are posed in the state their caption
@@ -49,14 +54,14 @@ use std::{cell::OnceCell, collections::VecDeque, process::ExitCode, rc::Rc, time
 use celestina_app::{
     controls::{
         button, card, check_capsule, icon_button, icon_switch, icon_toggle, row, secret_text_field,
-        section_label, segment_key, segmented, select, slider, slider_mute_key, spinner,
-        text_field, thumbnail, thumbnail_height, treemap, usage_list, ButtonKind, ImageHandle,
-        Label, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
+        section_label, segment_key, segmented, segmented_icons, select, slider, slider_mute_key,
+        spinner, text_field, thumbnail, thumbnail_height, treemap, usage_list, ButtonKind,
+        ImageHandle, Label, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
-    run, scroll_area, App, AppCx, FieldId, Glide, ImageCx, Key, MenuItem, MenuItemKind, Notice,
-    NoticeKind, Pose, ScrollState, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx,
-    WindowOptions,
+    run, scroll_area, Anchoring, App, AppCx, FieldId, Glide, ImageCx, Key, LayerId, LayerOutput,
+    LayerSpec, Margin, MenuItem, MenuItemKind, Notice, NoticeKind, Pose, ScrollState, SecretInput,
+    Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
 };
 use celestina_paint::{shape::monotone, IconKey, Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
@@ -156,6 +161,16 @@ const USAGE_LIST: (f32, f32) = (460.0, 240.0);
 
 /// The options of the segmented control.
 const SIZES: [&str; 3] = ["Small", "Normal", "Large"];
+
+/// The icon segmented control: what a capture can take, each icon with the
+/// label its popup shows.
+fn icon_targets() -> [(&'static str, Label); 3] {
+    [
+        ("monitor", Label::new("Screen").key("1")),
+        ("app-window", Label::new("Window").key("2")),
+        ("crop", Label::new("Region").key("3")),
+    ]
+}
 
 /// The options of the select's menu; the last one cannot be chosen.
 const OUTPUTS: [&str; 4] = ["Automatic", "Speakers", "Headphones", "HDMI (unplugged)"];
@@ -339,6 +354,36 @@ enum Ask {
     Notice(NoticeKind),
     /// The graph takes its next sample (`--graph-glide`).
     Sample,
+    /// Open the demo layer (`--layer-demo`).
+    OpenLayer,
+}
+
+/// The demo layer's size and margin, logical px (`--layer-demo`).
+const LAYER_DEMO_SIZE: (u32, u32) = (240, 135);
+const LAYER_DEMO_MARGIN: i32 = 24;
+
+/// The side of the demo drag's icon, px.
+const DRAG_DEMO_ICON: u32 = 48;
+
+/// The gallery's own executable as a `text/uri-list` line, its path
+/// percent-encoded; `None` when it cannot be found.
+fn own_file_uri() -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::env::current_exe().ok()?;
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri.push_str("\r\n");
+    Some(uri)
+}
+
+fn layer_demo_key() -> Key {
+    Key::named("gallery-layer")
 }
 
 /// The samples of the graph section: a seeded random walk in 0..1, the
@@ -420,6 +465,8 @@ struct Gallery {
     microphone_muted: bool,
     plain: u8,
     size: usize,
+    /// The icon segment chosen (an index of `icon_targets`).
+    target: usize,
     /// The output the select shows, an index of `OUTPUTS`.
     output: usize,
     password: SecretInput,
@@ -440,6 +487,8 @@ struct Gallery {
     /// Where the gallery asks itself for what only a handler can do, once
     /// `run` has started the loop.
     wake: Rc<OnceCell<Sender<Ask>>>,
+    /// The demo layer, while it is open (`--layer-demo`).
+    layer: Option<LayerId>,
 }
 
 /// A test picture of `w` by `h` pixels, straight RGBA: a warm gradient with
@@ -825,16 +874,50 @@ impl Gallery {
             "select" => vec![states(name, 0, cx, |key, enabled| {
                 select(key, OUTPUTS[self.output], enabled, cx)
             })],
-            "segmented" => vec![line(
-                board_key(name, 0),
-                vec![shown(
-                    name,
-                    0,
-                    "live",
-                    segmented(control_key(name, 0), &SIZES, self.size, cx),
-                    cx,
-                )],
-            )],
+            "segmented" => {
+                // The icon segments: the live one, one with a segment under
+                // the pointer and one with the last segment chosen.
+                let targets = icon_targets();
+                cx.pose(segment_key(&control_key(name, 2), 1), Pose::Hovered);
+                vec![
+                    line(
+                        board_key(name, 0),
+                        vec![shown(
+                            name,
+                            0,
+                            "live",
+                            segmented(control_key(name, 0), &SIZES, self.size, cx),
+                            cx,
+                        )],
+                    ),
+                    line(
+                        board_key(name, 1),
+                        vec![
+                            shown(
+                                name,
+                                1,
+                                "icons, live",
+                                segmented_icons(control_key(name, 1), &targets, self.target, cx),
+                                cx,
+                            ),
+                            shown(
+                                name,
+                                2,
+                                "icons, hover",
+                                segmented_icons(control_key(name, 2), &targets, 0, cx),
+                                cx,
+                            ),
+                            shown(
+                                name,
+                                3,
+                                "icons, last chosen",
+                                segmented_icons(control_key(name, 3), &targets, 2, cx),
+                                cx,
+                            ),
+                        ],
+                    ),
+                ]
+            }
             "section-label" => vec![
                 section_label(control_key(name, 0), "Networks", cx),
                 section_label(control_key(name, 1), "Networks", cx),
@@ -1122,6 +1205,10 @@ impl Gallery {
             (0..SIZES.len()).find(|&i| key == segment_key(&live("segmented"), i))
         {
             self.size = index;
+        } else if let Some(index) =
+            (0..icon_targets().len()).find(|&i| key == segment_key(&control_key("segmented", 1), i))
+        {
+            self.target = index;
         } else {
             return false;
         }
@@ -1173,6 +1260,32 @@ impl App for Gallery {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if ev == UiEvent::DragStart(layer_demo_key()) {
+            if let Some(uri) = own_file_uri() {
+                let side = DRAG_DEMO_ICON;
+                let icon = [0x80, 0x80, 0x80, 0xff].repeat((side * side) as usize);
+                let started = cx.start_drag_with_icon(
+                    layer_demo_key(),
+                    "text/uri-list",
+                    uri.into_bytes(),
+                    icon,
+                    (side, side),
+                );
+                eprintln!("gallery: drag started: {started}");
+            }
+            return;
+        }
+        if let UiEvent::DragEnded { dropped, .. } = ev {
+            eprintln!("gallery: drag ended, dropped: {dropped}");
+            return;
+        }
+        if ev == UiEvent::Click(layer_demo_key()) {
+            if let Some(layer) = self.layer.take() {
+                cx.close_layer(layer);
+                eprintln!("gallery: the layer closed");
+            }
+            return;
+        }
         let changed = match ev {
             UiEvent::Scroll(key, _, dy) if list_row_of(key).is_some() => {
                 // Over the virtual list the wheel is the list's.
@@ -1257,6 +1370,20 @@ impl App for Gallery {
             Ask::OpenMenu => cx.open_menu(control_key("select", 0), self.menu()),
             Ask::Notice(kind) => cx.show_notice(notice_of(kind)),
             Ask::Sample => self.graph.next(),
+            Ask::OpenLayer => {
+                self.layer = Some(cx.open_layer(LayerSpec {
+                    output: LayerOutput::Focused,
+                    anchors: Anchoring::BottomRight,
+                    margins: Margin {
+                        right: LAYER_DEMO_MARGIN,
+                        bottom: LAYER_DEMO_MARGIN,
+                        ..Margin::default()
+                    },
+                    size: LAYER_DEMO_SIZE,
+                    blur: true,
+                }));
+                eprintln!("gallery: the layer opened");
+            }
             Ask::Flip => {
                 self.wifi = !self.wifi;
                 self.bluetooth = !self.bluetooth;
@@ -1275,6 +1402,26 @@ impl App for Gallery {
         } else if id == DIALOG_SHORTCUT {
             self.show_dialog(true, "shortcut", cx);
         }
+    }
+
+    fn layer_view(&self, _id: LayerId, cx: &ViewCx<'_>) -> Option<View> {
+        let caption = TextStyle {
+            size: cx.theme.type_scale.body,
+            weight: Weight::Regular,
+            tabular: false,
+            role: Role::TextHi,
+        };
+        let mut plate = view::col(layer_demo_key())
+            .size(cx.size.0, cx.size.1)
+            .interactive()
+            .child(view::text(
+                Key::named("gallery-layer/caption"),
+                "A layer: click to close, drag to share",
+                caption,
+            ));
+        plate.style.align_items = AlignItems::CENTER;
+        plate.style.justify_content = JustifyContent::CENTER;
+        Some(plate)
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
@@ -1386,12 +1533,14 @@ struct Args {
     metrics: bool,
     /// `--graph-glide`: feed the graph, gliding or not.
     graph_glide: Option<bool>,
+    /// `--layer-demo`: open the demo layer.
+    layer_demo: bool,
 }
 
 fn usage() -> String {
     let names: Vec<&str> = SECTIONS.iter().map(|(name, _)| *name).collect();
     format!(
-        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n               [--graph-glide on|off]\n  NAME is one of: {}",
+        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n               [--graph-glide on|off] [--layer-demo]\n  NAME is one of: {}",
         names.join(", ")
     )
 }
@@ -1407,6 +1556,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         open_notice: None,
         metrics: false,
         graph_glide: None,
+        layer_demo: false,
     };
     let section = |flag: &str, name: Option<String>| {
         let name = name.ok_or(format!("{flag} wants a section name"))?;
@@ -1437,6 +1587,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 parsed.flip = Some(Duration::from_millis(pace));
             }
             "--open-menu" => parsed.open_menu = true,
+            "--layer-demo" => parsed.layer_demo = true,
             "--open-dialog" => parsed.open_dialog = true,
             "--open-notice" => {
                 parsed.open_notice = Some(match args.next().as_deref() {
@@ -1504,6 +1655,7 @@ fn main() -> ExitCode {
         exit_after: args.exit_after,
         metrics: args.metrics,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
+        start_hidden: false,
     };
     let wake = Rc::new(OnceCell::new());
     let gallery = Gallery {
@@ -1521,6 +1673,7 @@ fn main() -> ExitCode {
         microphone_muted: false,
         plain: 40,
         size: SIZE_AT_START,
+        target: 0,
         output: 0,
         password: SecretInput::new(control_key("field", 2)),
         dialog: args.open_dialog,
@@ -1531,6 +1684,7 @@ fn main() -> ExitCode {
         graph_glide: args.graph_glide == Some(true),
         graph_only: args.graph_glide.is_some(),
         wake: Rc::clone(&wake),
+        layer: None,
     };
     let focus = args.focus.map(|index| {
         let name = SECTIONS[index].0;
@@ -1545,6 +1699,7 @@ fn main() -> ExitCode {
     let flip = args.flip;
     let open_notice = args.open_notice;
     let feed_graph = args.graph_glide.is_some();
+    let layer_demo = args.layer_demo;
     let outcome = run(gallery, options, move |sender| {
         // Set once, here: it cannot be set already.
         let _ = wake.set(sender.clone());
@@ -1555,6 +1710,10 @@ fn main() -> ExitCode {
         if let Some(kind) = open_notice {
             // A loop that is gone has nobody to show it to.
             let _ = sender.send(Ask::Notice(kind));
+        }
+        if layer_demo {
+            // A loop that is gone has no layer to open.
+            let _ = sender.send(Ask::OpenLayer);
         }
         if feed_graph {
             let sender = sender.clone();

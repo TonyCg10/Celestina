@@ -2,11 +2,12 @@ use celestina_paint::{Role, Weight};
 use celestina_tokens::control;
 use celestina_ui::{Ink, Key, UiEvent, ViewKind};
 
-use super::{segment_key, segmented};
+use super::{segment_key, segmented, segmented_icons};
 use crate::controls::field::part;
 use crate::controls::testing::{
     Bench, Stage, XKB_KEY_LEFT, XKB_KEY_RETURN, XKB_KEY_RIGHT, XKB_KEY_SPACE,
 };
+use crate::controls::Label;
 
 const OPTIONS: [&str; 3] = ["Small", "Normal", "Large"];
 
@@ -160,6 +161,68 @@ fn segmented_arrow_keys_move_the_selection_and_wrap_is_off() {
         vec![
             UiEvent::Activate(segment_key(&key(), 1)),
             UiEvent::Activate(segment_key(&key(), 2)),
+            UiEvent::Activate(segment_key(&key(), 1)),
+        ]
+    );
+}
+
+const ICONS: [&str; 3] = ["monitor", "app-window", "crop"];
+
+fn icon_stage(selected: usize) -> Stage {
+    Stage::new(move |cx| {
+        let items = [
+            (ICONS[0], Label::new("Screen").key("1")),
+            (ICONS[1], Label::new("Window").key("2")),
+            (ICONS[2], Label::new("Region").key("3")),
+        ];
+        segmented_icons(key(), &items, selected, cx)
+    })
+}
+
+#[test]
+fn icon_segments_carry_their_labels() {
+    let bench = Bench::new(icon_stage(0));
+    for (index, text) in ["Screen · 1", "Window · 2", "Region · 3"]
+        .into_iter()
+        .enumerate()
+    {
+        let node = bench
+            .view_of(segment_key(&key(), index))
+            .expect("a segment");
+        assert_eq!(node.label.as_ref().map(|l| l.as_str()), Some(text));
+    }
+    assert_eq!(bench.rect(key()).h, control::SEGMENT_HEIGHT);
+    // The chosen icon is in the accent, the others in the normal tone.
+    let tint = |index: usize| match &bench
+        .view_of(part(segment_key(&key(), index), "icon"))
+        .expect("a segment draws its icon")
+        .kind
+    {
+        ViewKind::Icon { tint, .. } => *tint,
+        other => panic!("not an icon: {other:?}"),
+    };
+    assert_eq!(tint(0), Some(Role::AccentLink));
+    assert_eq!(tint(1), Some(Role::TextHi));
+}
+
+#[test]
+fn arrow_keys_move_the_icon_segment() {
+    let mut bench = Bench::new(icon_stage(0));
+    bench.tab();
+    assert_eq!(bench.focused(), Some(segment_key(&key(), 0)));
+    bench.key(XKB_KEY_LEFT);
+    assert_eq!(bench.events(), vec![]);
+    bench.key(XKB_KEY_RIGHT);
+    bench.key(XKB_KEY_RIGHT);
+    bench.key(XKB_KEY_RIGHT);
+    bench.key(XKB_KEY_LEFT);
+    bench.key(XKB_KEY_RETURN);
+    assert_eq!(
+        bench.events(),
+        vec![
+            UiEvent::Activate(segment_key(&key(), 1)),
+            UiEvent::Activate(segment_key(&key(), 2)),
+            UiEvent::Activate(segment_key(&key(), 1)),
             UiEvent::Activate(segment_key(&key(), 1)),
         ]
     );

@@ -416,7 +416,7 @@ impl App {
             return true;
         }
         let spec = LayerSpec {
-            output,
+            output: Some(output),
             namespace: NAMESPACE,
             layer: Layer::Overlay,
             anchor: Anchoring::Fill,

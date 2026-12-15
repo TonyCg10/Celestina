@@ -1,6 +1,7 @@
 //! The contract between an application and its window: [`App`], what its
 //! view is built with ([`ViewCx`]), what it may ask of the window
-//! ([`AppCx`]), how the window is opened ([`WindowOptions`]) and [`run`].
+//! ([`AppCx`]), how the window is opened ([`WindowOptions`]), the extra
+//! surfaces it may open beside it ([`LayerSpec`]) and [`run`].
 #![forbid(unsafe_code)]
 
 use std::{
@@ -12,7 +13,7 @@ use std::{
 use celestina_paint::{default_font_dirs, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
-    Config, CursorShape, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
+    Anchoring, Config, CursorShape, Margin, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
 };
 use taffy::Display;
 
@@ -43,8 +44,10 @@ pub trait App: 'static {
     fn close_requested(&mut self, cx: &mut AppCx<'_>) {
         cx.quit();
     }
-    /// Before each frame's view is built: advance what moves with time.
-    /// The default does nothing.
+    /// Before each frame's view is built: advance what moves with time,
+    /// from `cx`'s clock rather than per call, since it runs before the
+    /// frame of every surface (the window's and each layer's). The default
+    /// does nothing.
     fn tick(&mut self, _cx: &mut TickCx<'_>) {}
     /// Before each frame, with the window's painter at hand: upload the
     /// pictures the app decoded since the last frame and release the ones it
@@ -83,6 +86,13 @@ pub trait App: 'static {
     /// Escape was pressed with a modal open; the app usually stops showing
     /// it. The default does nothing.
     fn modal_dismissed(&mut self, _cx: &mut AppCx<'_>) {}
+    /// The view of the layer `id` the app opened ([`AppCx::open_layer`]),
+    /// asked on each of its frames at the layer's size. Its nodes' clicks,
+    /// hovers and scrolls reach [`App::event`] as the window's do; it never
+    /// takes the keys. `None` draws nothing on it. The default shows none.
+    fn layer_view(&self, _id: LayerId, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
 }
 
 /// What an app may do with the window's painter at the start of a frame
@@ -341,11 +351,23 @@ pub(crate) trait Effects {
     fn move_popup(&mut self, _id: PopupId, _placement: Placement, _size: (f32, f32)) {}
     /// Asks the popup `id` for its next frame.
     fn redraw_popup(&mut self, _id: PopupId) {}
+    /// Starts a drag from this surface (see
+    /// `celestina_wayland::SurfaceCtl::start_drag`). Nothing by default: only
+    /// the effects of a surface's own input can start one.
+    fn start_drag(
+        &mut self,
+        _serial: u32,
+        _mime: &str,
+        _payload: Vec<u8>,
+        _icon: Option<celestina_wayland::DragIcon>,
+    ) {
+    }
 }
 
 /// What an app's handler asked of the window that waits for the host: a
-/// focus the tree may not show yet, a menu to open once the handler returns
-/// and a notice to show from the next frame.
+/// focus the tree may not show yet, a menu to open once the handler returns,
+/// a notice to show from the next frame, and the surfaces to show, hide,
+/// open or close, which the host applies from its loop.
 #[derive(Debug, Default)]
 pub(crate) struct Asks {
     /// The key to focus, now or once a view shows it.
@@ -354,6 +376,58 @@ pub(crate) struct Asks {
     pub menu: Option<(Key, Vec<MenuItem>)>,
     /// The notice to show.
     pub notice: Option<Notice>,
+    /// The surfaces asked for, in order.
+    pub surfaces: Vec<SurfaceAsk>,
+    /// The number of the next layer opened.
+    pub next_layer: u64,
+    /// The node a left press holds, kept by the host: a drag starts only
+    /// from it.
+    pub held: Option<Key>,
+    /// The drag to start once the handler returns.
+    pub drag: Option<crate::drag::DragAsk>,
+}
+
+/// A change of the app's surfaces, applied by the host from its loop, where
+/// the runtime can create and destroy them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SurfaceAsk {
+    ShowWindow,
+    HideWindow,
+    OpenLayer(LayerId, LayerSpec),
+    CloseLayer(LayerId),
+}
+
+/// A layer an app opened ([`AppCx::open_layer`]): the name it is drawn and
+/// closed by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayerId(pub(crate) u64);
+
+/// The output a layer goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerOutput {
+    /// The compositor chooses: niri takes the focused output.
+    Focused,
+    /// The output of that connector name (`DP-1`); the compositor chooses
+    /// when no output has it.
+    Named(String),
+}
+
+/// An extra surface of the app beside its window: a layer-shell surface on
+/// the top layer, with no keyboard, anchored and sized as asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerSpec {
+    pub output: LayerOutput,
+    /// The edges it is anchored to.
+    pub anchors: Anchoring,
+    /// Its distance from the anchored edges, logical px.
+    pub margins: Margin,
+    /// Logical size.
+    pub size: (u32, u32),
+    /// The host draws it as level 3 glass under its view, as a menu is
+    /// drawn: `GlassTint` over the compositor's blur (the opaque fallback
+    /// without it) inside the floating hairline, at the large radius
+    /// (`radius.lg`). Otherwise the view is drawn over nothing.
+    pub blur: bool,
 }
 
 /// What an app's handler may ask of its window.
@@ -412,6 +486,56 @@ impl AppCx<'_> {
     /// (over the paste bound, or no data device).
     pub fn copy(&mut self, text: String) -> bool {
         self.fx.copy(text)
+    }
+
+    /// Drags `bytes` out of the window or a layer, offered as `mime` only
+    /// and as a copy (`text/uri-list` for files). Only while a left press
+    /// holds the node keyed `key`, as after its `UiEvent::DragStart`;
+    /// `false`, and nothing starts, otherwise. The drag starts once the
+    /// handler returns, without an icon; its end arrives as
+    /// `UiEvent::DragEnded`.
+    pub fn start_drag(&mut self, key: Key, mime: &'static str, bytes: Vec<u8>) -> bool {
+        self.ask_drag(key, mime, bytes, None)
+    }
+
+    /// [`AppCx::start_drag`] with an icon under the pointer: `rgba`
+    /// (straight RGBA8, `size` px, as decoded pictures come), drawn at half
+    /// opacity. A picture whose bytes do not match its size drags without
+    /// one.
+    pub fn start_drag_with_icon(
+        &mut self,
+        key: Key,
+        mime: &'static str,
+        bytes: Vec<u8>,
+        rgba: Vec<u8>,
+        size: (u32, u32),
+    ) -> bool {
+        let icon = celestina_wayland::DragIcon {
+            rgba,
+            size,
+            opacity: crate::drag::DRAG_ICON_OPACITY,
+        };
+        self.ask_drag(key, mime, bytes, Some(icon))
+    }
+
+    fn ask_drag(
+        &mut self,
+        key: Key,
+        mime: &'static str,
+        bytes: Vec<u8>,
+        icon: Option<celestina_wayland::DragIcon>,
+    ) -> bool {
+        if self.asks.held != Some(key) {
+            tracing::debug!(?key, "drag: no press held on the node; refused");
+            return false;
+        }
+        self.asks.drag = Some(crate::drag::DragAsk {
+            key,
+            mime,
+            bytes,
+            icon,
+        });
+        true
     }
 
     /// The text of the text field `id`, as typed so far (without what the
@@ -474,6 +598,37 @@ impl AppCx<'_> {
     pub fn show_notice(&mut self, notice: Notice) {
         self.asks.notice = Some(notice);
     }
+
+    /// Shows the window: creates its `xdg_toplevel` once the handler
+    /// returns, when it has none (a window started hidden, or hidden since).
+    /// A window already shown stays as it is; [`AppCx::activate`] raises it.
+    pub fn show_window(&mut self) {
+        self.asks.surfaces.push(SurfaceAsk::ShowWindow);
+    }
+
+    /// Hides the window: destroys its `xdg_toplevel` once the handler
+    /// returns, with its open menu and label (no choice is made). The app
+    /// keeps running, and its view is asked again when it shows the window.
+    /// Only [`AppCx::quit`] ends the loop.
+    pub fn hide_window(&mut self) {
+        self.asks.surfaces.push(SurfaceAsk::HideWindow);
+    }
+
+    /// Opens a layer as `spec` says, once the handler returns; its view is
+    /// [`App::layer_view`] with the id returned. A layer the compositor
+    /// cannot make, and one whose output goes away, draws nothing more.
+    pub fn open_layer(&mut self, spec: LayerSpec) -> LayerId {
+        let id = LayerId(self.asks.next_layer);
+        self.asks.next_layer += 1;
+        self.asks.surfaces.push(SurfaceAsk::OpenLayer(id, spec));
+        id
+    }
+
+    /// Closes the layer `id` once the handler returns; a layer already gone
+    /// is not an error.
+    pub fn close_layer(&mut self, id: LayerId) {
+        self.asks.surfaces.push(SurfaceAsk::CloseLayer(id));
+    }
 }
 
 /// A key combination that fires [`App::shortcut`] with `id`, before the
@@ -513,6 +668,9 @@ pub struct WindowOptions {
     ///
     /// [`IconKey::Theme`]: celestina_paint::IconKey::Theme
     pub icon_themes: IconThemes,
+    /// The window is not created when the loop starts: the app shows it with
+    /// [`AppCx::show_window`], and may run with only its layers meanwhile.
+    pub start_hidden: bool,
 }
 
 impl WindowOptions {
@@ -561,8 +719,13 @@ impl<M> std::fmt::Debug for Sender<M> {
 /// What reaches the host through the loop's channel.
 pub(crate) enum HostMessage<M> {
     /// Sent once from `run`'s setup, which has no `RuntimeCtl`: create the
-    /// window.
-    Start,
+    /// window unless it starts hidden. The sender is the host's own, for
+    /// [`HostMessage::Surfaces`].
+    Start(celestina_wayland::Sender<HostMessage<M>>),
+    /// The host sent it to itself: apply the surfaces the app asked for, and
+    /// redraw every surface when a handler run from one of them asked for a
+    /// redraw.
+    Surfaces,
     /// The appearance follower read the file.
     Appearance(Reading),
     /// A message of the app's workers.
@@ -601,7 +764,7 @@ pub fn run<A: App>(
     let mut follower = None;
     let report = celestina_wayland::run(config, host, |sender, _| {
         // A loop that is gone has nobody to start.
-        let _ = sender.send(HostMessage::Start);
+        let _ = sender.send(HostMessage::Start(sender.clone()));
         follower = Some(appearance::follow(sender.clone()));
         setup(Sender::new(sender));
     })?;
@@ -627,6 +790,7 @@ mod tests {
             exit_after: None,
             metrics: false,
             icon_themes: IconThemes::SuiteOnly,
+            start_hidden: false,
         };
         let spec = options.window_spec();
         assert_eq!(spec.app_id, "org.celestina.Test");

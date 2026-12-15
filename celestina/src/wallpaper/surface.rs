@@ -1254,7 +1254,7 @@ impl Host for AppHost<'_, '_> {
         // the Island's band), no keyboard, and the empty input region every
         // surface starts with (nothing is ever set on it).
         let spec = LayerSpec {
-            output,
+            output: Some(output),
             namespace: NAMESPACE,
             layer: Layer::Background,
             anchor: Anchoring::Fill,

@@ -28,7 +28,8 @@ use super::{
     wallpaper::{Shown, Slot},
     Page, FITS, FOLDER_FIELD, SCALES,
 };
-use crate::{copy, nav};
+use crate::copy;
+use celestina_app::nav;
 
 /// The gap between tiles and the padding of the grid: at least the 3 px a
 /// tile's ring and hairline draw outside its box.

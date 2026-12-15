@@ -19,9 +19,32 @@ use crate::{
     actions::{Actions, Request, Target},
     app::{self, Hematita},
     fake::{self, Mode, Script},
-    nav::{self, NavMode},
     section::{placeholder_page, Section},
 };
+
+/// The toolkit's side list as this application builds it: its key prefix and
+/// its sections, so a test names only the section.
+pub(crate) mod nav {
+    pub use celestina_app::nav::{mode, width, NavMode};
+    use celestina_paint::Theme;
+    use celestina_ui::{Key, View};
+
+    use crate::section::Section;
+
+    pub(crate) fn root_key() -> Key {
+        celestina_app::nav::root_key("hematita")
+    }
+
+    pub(crate) fn item_key(section: Section) -> Key {
+        celestina_app::nav::item_key("hematita", &Section::ALL, section)
+    }
+
+    pub(crate) fn view(theme: &Theme, width: f32, current: Section) -> View {
+        celestina_app::nav::side_list(theme, "hematita", &Section::ALL, current, width)
+    }
+}
+use celestina_app::nav::Section as NavSection;
+use nav::NavMode;
 
 /// 7 px per char, 16 px tall.
 pub(crate) fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
@@ -122,7 +145,10 @@ fn nav_lists_the_six_sections_in_order() {
             "Almacenamiento"
         ]
     );
-    let glyphs: Vec<&str> = Section::ALL.iter().map(|section| section.glyph()).collect();
+    let glyphs: Vec<&str> = Section::ALL
+        .iter()
+        .map(|section| NavSection::icon(*section))
+        .collect();
     assert_eq!(
         glyphs,
         [
@@ -478,7 +504,8 @@ fn the_window_looks_application_icons_up_in_the_user_s_theme() {
 fn a_worker_s_result_is_posted_wrapped() {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel();
-    let handle = crate::worker::run_worker(
+    let handle = celestina_app::worker::run_worker(
+        "hematita-worker",
         || 20 + 22,
         |value: i32| value * 2,
         move |message| {
@@ -507,7 +534,7 @@ fn the_arguments_are_read_and_a_bad_one_is_refused() {
     use crate::args::Args;
     let ok = Args::parse(["--exit-after", "6", "--metrics", "--log-sections"].map(String::from));
     assert_eq!(
-        ok.map(|a| (a.exit_after, a.metrics, a.log_sections)),
+        ok.map(|a| (a.common.exit_after, a.common.metrics, a.common.log_sections)),
         Ok((Some(std::time::Duration::from_secs(6)), true, true))
     );
     assert!(Args::parse(["--exit-after".to_owned()]).is_err());

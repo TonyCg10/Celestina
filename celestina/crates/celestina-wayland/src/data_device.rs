@@ -12,8 +12,10 @@
 //! abandoned at the deadline. A new offer replaces the previous source, and
 //! `cancelled` drops it.
 //!
-//! Without `wl_data_device_manager` both are off. Drag and drop offers are
-//! never accepted, and no drag source is ever made.
+//! Without `wl_data_device_manager` both are off, and so are drags. Drag and
+//! drop offers are never accepted; a drag source is made by `dnd.rs` on the
+//! same device, and this module's source handler hands it the events of its
+//! source.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -62,7 +64,7 @@ pub(crate) const OFFER_MIME_TYPES: [&str; 2] = [TEXT_MIME, "text/plain"];
 pub(crate) const MAX_PASTE_BYTES: usize = 64 * 1024;
 /// How long a clipboard owner gets to write its text, and how long a reader
 /// of our own text gets to take it.
-const PASTE_DEADLINE: Duration = Duration::from_secs(2);
+pub(crate) const PASTE_DEADLINE: Duration = Duration::from_secs(2);
 /// The most `send`s written at once; a further one has its pipe closed
 /// unwritten, so a client asking in a burst holds a bounded number of
 /// threads and descriptors.
@@ -212,14 +214,14 @@ impl PasteWorker {
     }
 }
 
-/// One `send` of our text being written.
-struct CopyWorker {
-    stop: Arc<AtomicBool>,
-    handle: JoinHandle<()>,
+/// One `send` of our text, or of a drag's payload, being written.
+pub(crate) struct CopyWorker {
+    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) handle: JoinHandle<()>,
 }
 
 impl CopyWorker {
-    fn join(self) {
+    pub(crate) fn join(self) {
         self.stop.store(true, Ordering::Relaxed);
         if self.handle.join().is_err() {
             tracing::error!("a copy worker panicked");
@@ -238,8 +240,8 @@ struct Offer {
 /// device of the seat, the paste in flight, our own offer and the writers
 /// of its `send`s.
 pub(crate) struct Clipboard {
-    manager: Option<DataDeviceManagerState>,
-    device: Option<DataDevice>,
+    pub(crate) manager: Option<DataDeviceManagerState>,
+    pub(crate) device: Option<DataDevice>,
     worker: Option<PasteWorker>,
     done: ChannelSender<PasteDone>,
     offer: Option<Offer>,
@@ -505,8 +507,9 @@ impl<S: Shell> DataDeviceHandler for Runtime<S> {
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 }
 
-/// Our copy source: `send` and `cancelled` are served; it is never a drag
-/// source, so the drag events do nothing.
+/// Our copy source and our drag source: `send` and `cancelled` go to the
+/// drag when the source is the drag's, else to the clipboard; the drop and
+/// finish events are the drag's alone.
 impl<S: Shell> DataSourceHandler for Runtime<S> {
     fn accept_mime(
         &mut self,
@@ -525,16 +528,28 @@ impl<S: Shell> DataSourceHandler for Runtime<S> {
         mime: String,
         fd: WritePipe,
     ) {
-        self.core.clipboard.send(source, &mime, fd);
+        if self.core.drag.owns(source) {
+            self.core.drag.send(source, &mime, fd);
+        } else {
+            self.core.clipboard.send(source, &mime, fd);
+        }
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        self.core.clipboard.cancelled(source);
+        if self.core.drag.owns(source) {
+            self.drag_ended(source);
+        } else {
+            self.core.clipboard.cancelled(source);
+        }
     }
 
-    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.core.drag.dropped(source);
+    }
 
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.drag_ended(source);
+    }
 
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }

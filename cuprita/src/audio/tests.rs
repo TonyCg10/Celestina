@@ -33,8 +33,8 @@ use crate::{
     app::{scrolls_page, Cuprita, Message},
     copy,
     fake::Mode,
-    nav,
     section::{Section, SectionView},
+    tests::nav,
     worker::{Gate, Workers, MAX_RUNNING},
 };
 
