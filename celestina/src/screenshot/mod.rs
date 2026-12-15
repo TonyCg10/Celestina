@@ -8,8 +8,8 @@
 //! Island hands it on only once the menu is off the screen, so a capture
 //! never shows its own menu.
 //!
-//! A recording is known by Selenita's recording bar, a window the compositor
-//! already reports ([`recording`]); Selenita publishes no state of its own.
+//! Whether Selenita records is not known here: the Island passes it in from
+//! the `State` Selenita publishes, which the recording capsule's watcher reads.
 
 mod runner;
 mod view;
@@ -23,16 +23,10 @@ use celestina_wayland::InputEvent;
 pub use runner::{run, Detached, Runner};
 pub use view::{divider_key, list_size, menu_key, view};
 
-use crate::{copy, island::menu::menu_events, providers::niri::NiriModel};
+use crate::{copy, island::menu::menu_events};
 
 /// The menu's width, logical px.
 pub const MENU_W: f32 = 240.0;
-
-/// Selenita's application id.
-const SELENITA: &str = "org.celestina.Selenita";
-/// How the title of Selenita's recording bar starts. It is the title the
-/// compositor's own window rule matches, not copy of this shell.
-const RECORDING_TITLE: &str = "Grabando";
 
 /// What a row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,21 +170,8 @@ impl CaptureAction {
     }
 }
 
-/// The icon of a recording under way: the piece's glyph and the stop row's.
+/// The icon of a recording under way: the stop row's.
 pub const STOP_ICON: &str = "circle-stop";
-
-/// Whether Selenita records: its recording bar is one of the windows.
-#[must_use]
-pub fn recording(model: Option<&NiriModel>) -> bool {
-    model.is_some_and(|model| {
-        model.windows.iter().any(|w| {
-            w.app_id.as_deref() == Some(SELENITA)
-                && w.title
-                    .as_deref()
-                    .is_some_and(|title| title.starts_with(RECORDING_TITLE))
-        })
-    })
-}
 
 /// What the menu does with an input event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,7 +297,6 @@ mod tests {
     use celestina_wayland::Modifiers;
 
     use super::*;
-    use crate::providers::niri::Window;
 
     const DOWN: u32 = 0xff54;
     const RETURN: u32 = 0xff0d;
@@ -374,42 +354,6 @@ mod tests {
             },
             now,
         )
-    }
-
-    fn window(app_id: &str, title: &str) -> Window {
-        Window {
-            app_id: Some(app_id.to_owned()),
-            title: Some(title.to_owned()),
-            ..Window::default()
-        }
-    }
-
-    fn model(windows: Vec<Window>) -> NiriModel {
-        NiriModel {
-            windows,
-            ..NiriModel::default()
-        }
-    }
-
-    #[test]
-    fn only_the_recording_bar_of_selenita_means_recording() {
-        assert!(!recording(None));
-        assert!(!recording(Some(&model(vec![]))));
-        for (app, title, is) in [
-            (SELENITA, "Grabando 00:12", true),
-            (SELENITA, "Grabando", true),
-            (SELENITA, "Selenita", false),
-            (SELENITA, "Vista previa — captura.png", false),
-            ("org.celestina.Fluorita", "Grabando.md", false),
-        ] {
-            let m = model(vec![window("kitty", "Grabando"), window(app, title)]);
-            assert_eq!(recording(Some(&m)), is, "{app} {title}");
-        }
-        let untitled = model(vec![Window {
-            app_id: Some(SELENITA.to_owned()),
-            ..Window::default()
-        }]);
-        assert!(!recording(Some(&untitled)));
     }
 
     #[test]

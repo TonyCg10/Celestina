@@ -3229,7 +3229,6 @@ impl App {
                         tracing::warn!(%err, "updates: the terminal did not start");
                     }
                 }
-                IslandAction::Capture(action) => screenshot::run(action, &mut Detached),
                 IslandAction::Storage(action) => self.storage_action(&action),
                 IslandAction::OpenMenu { more, keyboard } => {
                     let Ok(painter) = shared.try_borrow() else {

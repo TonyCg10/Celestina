@@ -18,7 +18,7 @@ fn published(phase: Phase, elapsed: u32) -> Published {
     Published {
         phase,
         elapsed,
-        publisher: Some(1),
+        present: true,
     }
 }
 
@@ -95,7 +95,7 @@ fn no_capsule_when_selenita_is_gone() {
         Published {
             phase: Phase::Recording,
             elapsed: 9,
-            publisher: None,
+            present: false,
         },
         now,
     );
@@ -259,29 +259,29 @@ fn the_clock_reads_minutes_then_hours() {
 #[test]
 fn the_watcher_reads_hostile_properties_safely() {
     let mut all: HashMap<String, OwnedValue> = HashMap::new();
-    assert_eq!(parse(&all, 1), None, "no State: the Qt build");
+    assert_eq!(parse(&all), None, "no State");
     all.insert("State".into(), OwnedValue::from(Str::from("recording")));
     all.insert("Elapsed".into(), OwnedValue::from(7_u32));
-    assert_eq!(parse(&all, 1), Some(published(Phase::Recording, 7)));
+    assert_eq!(parse(&all), Some(published(Phase::Recording, 7)));
     all.insert("State".into(), OwnedValue::from(Str::from("exploding")));
     all.insert("Elapsed".into(), OwnedValue::from(-3_i32));
     assert_eq!(
-        parse(&all, 1),
+        parse(&all),
         Some(Published {
             phase: Phase::Idle,
             elapsed: 0,
-            publisher: Some(1)
+            present: true
         })
     );
     all.insert("State".into(), OwnedValue::from(5_u32));
-    assert_eq!(parse(&all, 1), None, "a State of another type");
+    assert_eq!(parse(&all), None, "a State of another type");
 }
 
 #[test]
 fn commands_go_to_the_publishers_object() {
     assert_eq!(
-        object_path("org.celestina.SelenitaRust"),
-        "/org/celestina/SelenitaRust"
+        object_path("org.celestina.Selenita"),
+        "/org/celestina/Selenita"
     );
     assert_eq!(
         method(Command::Stop),
@@ -292,4 +292,18 @@ fn commands_go_to_the_publishers_object() {
         method(Command::Raise),
         ("org.celestina.Application1", "Activate")
     );
+}
+
+#[test]
+fn the_capture_menu_stops_only_a_recording_under_way() {
+    for (phase, under_way) in [
+        (Phase::Idle, false),
+        (Phase::Preparing, true),
+        (Phase::Recording, true),
+        (Phase::Paused, true),
+        (Phase::Stopping, false),
+        (Phase::Failed, false),
+    ] {
+        assert_eq!(phase.is_under_way(), under_way, "{phase:?}");
+    }
 }

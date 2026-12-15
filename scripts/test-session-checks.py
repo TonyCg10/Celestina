@@ -321,29 +321,9 @@ class SessionChecksFixture(unittest.TestCase):
         tool = load_tool()
         self.assertEqual(tool.FAST_CHECKS["hematita"], tool.FAST_CHECKS["cuprita"])
 
-    def test_session_checks_knows_selenita_s_rust_package(self) -> None:
+    def test_selenita_runs_the_same_checks_as_cuprita(self) -> None:
         tool = load_tool()
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop(tool.COMMANDS_ENV, None)
-            commands = tool.fast_checks("selenita")
-
-        self.assertEqual(commands, [list(command) for command in tool.PACKAGE_CHECKS])
-        # From the package's folder, so its rust-toolchain.toml is read.
-        self.assertEqual(tool.CHECK_SUBDIRS["selenita"], "rust")
-
-    def test_an_unstamped_project_passes_without_a_stamp(self) -> None:
-        tool = load_tool()
-        self.assertIn("selenita", tool.UNSTAMPED)
-        variables = {**self.environment, tool.COMMANDS_ENV: json.dumps([["true"]])}
-        with mock.patch.dict(os.environ, variables), mock.patch.object(
-            tool, "UNSTAMPED", frozenset({"demo"})
-        ):
-            code = tool.run("demo", self.root / "docs/projects.toml")
-
-        self.assertEqual(code, 0)
-        self.assertEqual(self.stamp_names(), [])
-        (line,) = self.runs()
-        self.assertEqual((line["exit"], line["stamped"]), (0, False))
+        self.assertEqual(tool.FAST_CHECKS["selenita"], tool.FAST_CHECKS["cuprita"])
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

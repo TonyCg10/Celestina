@@ -49,13 +49,11 @@ use crate::{
     record::{self as recording, view as record_view, Job, Recording},
 };
 
-/// Selenita's bus name and app id while the Rust build is validated beside
-/// the Qt build, which owns the suite's `SELENITA`. Delivery 3 replaces this
-/// constant with the shared one.
-pub const BUS_NAME: &str = "org.celestina.SelenitaRust";
+/// Selenita's bus name and app id, the suite's shared constant.
+pub const NAME: ActivationName = celestina_core::activation::SELENITA;
 
-/// [`BUS_NAME`] as the shared hand-off takes it.
-pub const NAME: ActivationName = ActivationName(BUS_NAME);
+/// [`NAME`] as a string, for the window's app id and the bus calls.
+pub const BUS_NAME: &str = NAME.0;
 
 /// The environment variable that selects the engine's fakes (no tool runs,
 /// no portal is asked, no file is written outside the run's own folders).
@@ -415,7 +413,7 @@ impl Selenita {
         }
         let state = self.recording.state();
         if self.log_sections && state != before {
-            eprintln!("selenita-rust: recording {}", state.as_str());
+            eprintln!("selenita: recording {}", state.as_str());
         }
         self.publisher.publish(self.recording.snapshot());
         match report {
@@ -522,7 +520,7 @@ impl Selenita {
     /// so a smoke can see a key work.
     fn say_target(&self, before: TargetKind) {
         if self.log_sections && self.capture.kind() != before {
-            eprintln!("selenita-rust: target {}", self.capture.kind());
+            eprintln!("selenita: target {}", self.capture.kind());
         }
     }
 
@@ -606,7 +604,7 @@ impl Selenita {
                 }
                 Effect::Adopt(key) => {
                     if let Err(error) = self.queue.adopt(key.clone()) {
-                        eprintln!("selenita-rust: adopt: {error}");
+                        eprintln!("selenita: adopt: {error}");
                     }
                 }
                 Effect::Act(action, id) => {
@@ -620,11 +618,10 @@ impl Selenita {
         }
     }
 
-    /// Whether a key binding's launch is done and the process may end, as
-    /// the Qt build's: its request reached the window, which never showed,
-    /// its capture or recording said its end, no capture runs, the preview
-    /// came and went, no edit waits for its answer and no recording is under
-    /// way.
+    /// Whether a key binding's launch is done and the process may end: its
+    /// request reached the window, which never showed, its capture or
+    /// recording said its end, no capture runs, the preview came and went, no
+    /// edit waits for its answer and no recording is under way.
     pub fn launch_over(&self) -> bool {
         self.launch_pending
             && self.launch_ended
@@ -886,7 +883,7 @@ pub fn forward(launch: Launch) -> bool {
     match sent {
         Ok(answered) => answered,
         Err(error) => {
-            eprintln!("selenita-rust: the running instance did not answer: {error}");
+            eprintln!("selenita: the running instance did not answer: {error}");
             false
         }
     }
@@ -936,7 +933,7 @@ pub fn claim(raise: &Handoff<Message>, inbox: Inbox) -> (Option<Owner>, Publishe
 /// instead of handing its request to one that is ending.
 pub fn release(owner: &Owner) {
     if let Err(error) = owner.connection().release_name(BUS_NAME) {
-        eprintln!("selenita-rust: {BUS_NAME} was not released: {error}");
+        eprintln!("selenita: {BUS_NAME} was not released: {error}");
     }
 }
 

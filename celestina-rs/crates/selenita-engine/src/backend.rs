@@ -289,9 +289,6 @@ impl Backend for Fake {
         };
         Ok(vec![
             window(1, activation::SELENITA.0, 20),
-            // The Rust build, focused last: a window capture passes over it
-            // too.
-            window(3, crate::capture::OWN_APP_IDS[1], 30),
             window(2, "fake.window", 10),
         ])
     }

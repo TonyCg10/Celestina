@@ -70,7 +70,7 @@ pub fn view(theme: &Theme, recording: bool) -> View {
     );
     card = card.child(subtitle(
         theme,
-        &screenshot::face(recording),
+        &screenshot::face(),
         copy::PIECE_CAPTURE,
         None,
     ));

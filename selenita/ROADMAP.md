@@ -24,6 +24,7 @@ the terminal: one window with the capture, the recording and the history.
 | SEL-4-A | The recording bar («Grabando»: dot, time, «Detener», «Descartar»), the discard, `--record-focused` and `--pick-output` as the portal's chooser |
 | SEL-4-B | Pausing a recording by segments from the bar («Pausar»/«Reanudar»), the segments joined by `ffmpeg` into one file at the stop |
 | SEL-RUST-2 (`suite`) | The Rust build `selenita-rust` beside the Qt one, on `selenita-engine`, with the recording state on `Selenita1` and the shell's capsule; the switch is SEL-RUST-3, on the author's word |
+| SEL-RUST-3 (`suite`) | The Rust build becomes the installed `selenita` under `org.celestina.Selenita`; the Qt build is deleted; the shell no longer detects a recording by its window title |
 
 ## Exclusions
 
@@ -31,11 +32,9 @@ the terminal: one window with the capture, the recording and the history.
   alone (the portal exposes outputs), OCR, and anything in the halted shell.
 - For the preview, everything the
   [capture preview design](../docs/superpowers/specs/2026-10-10-capture-preview-design.md)'s
-  §1 lists as out of scope, and placing the window itself (niri's rule
-  does).
-- For the recording controls, placing the bar (niri's rule does) and
-  editing the author's niri and portal configurations (the coordinator
-  does, after the landing).
+  §1 lists as out of scope.
+- For the recording controls, editing the author's niri and portal
+  configurations (the author or the coordinator does, after the landing).
 
 ## Build order
 

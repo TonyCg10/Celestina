@@ -201,10 +201,6 @@ pub enum IslandAction {
     /// A Media page button or player row, or the Media piece's button or
     /// middle click: the media worker runs the command on the shown player.
     Media(MediaCommand),
-    /// A capture action that runs now, with no menu window on the screen:
-    /// the Capture piece stopping a recording (CEL-I-032). A row of the
-    /// capture menu comes out of [`Island::take_capture`] instead.
-    Capture(crate::screenshot::CaptureAction),
     /// A command of the recording capsule, for the Selenita that publishes.
     Recording(crate::recording::Command),
     /// A row of the Storage sheet was chosen (CEL-I-044): eject a drive, or
@@ -1090,10 +1086,6 @@ impl Island {
     #[must_use]
     pub fn shows_a_change(&self, model: Option<&NiriModel>) -> bool {
         self.rows_from(model) != self.rows
-            // Selenita's recording bar floats and takes no focus, so it
-            // changes no row: the Capture piece needs the frame.
-            || crate::screenshot::recording(model)
-                != crate::screenshot::recording(self.model.as_ref())
             || ((self.page_shown().is_some() || self.windows_listed())
                 && model != self.model.as_ref())
     }
@@ -2562,11 +2554,6 @@ impl Island {
                 PieceAction::Connectivity(action) => out.push(IslandAction::Connectivity(action)),
                 PieceAction::Media(command) => out.push(IslandAction::Media(command)),
                 PieceAction::Storage(action) => out.push(IslandAction::Storage(action)),
-                PieceAction::Capture(action) => {
-                    // The stop replaces a choice that still waits.
-                    self.drop_capture();
-                    out.push(IslandAction::Capture(action));
-                }
                 PieceAction::Recording(button) => {
                     out.extend(
                         self.recording
@@ -4130,35 +4117,16 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_that_starts_or_ends_is_worth_a_frame() {
-        let (island, _) = bar_island(1920.0);
-        let mut recording = island.model.clone();
-        assert!(!island.shows_a_change(recording.as_ref()));
-        if let Some(model) = recording.as_mut() {
-            model.windows.push(crate::providers::niri::Window {
-                app_id: Some("org.celestina.Selenita".to_owned()),
-                title: Some("Grabando 00:01".to_owned()),
-                ..Default::default()
-            });
-        }
-        assert!(island.shows_a_change(recording.as_ref()));
-        let mut island = island;
-        let idle = island.model.clone();
-        island.model = recording;
-        assert!(island.shows_a_change(idle.as_ref()), "and when it ends");
-    }
-
-    #[test]
-    fn a_click_on_the_piece_while_recording_stops_at_once_with_no_menu() {
-        use crate::screenshot::CaptureAction;
+    fn a_click_on_the_piece_while_recording_still_opens_the_menu() {
         let (mut island, t0) = bar_island(1920.0);
-        if let Some(model) = island.model.as_mut() {
-            model.windows.push(crate::providers::niri::Window {
-                app_id: Some("org.celestina.Selenita".to_owned()),
-                title: Some("Grabando 00:07".to_owned()),
-                ..Default::default()
-            });
-        }
+        island.recording.set(
+            crate::recording::Published {
+                phase: crate::recording::Phase::Recording,
+                elapsed: 7,
+                present: true,
+            },
+            t0,
+        );
         let mut layout = BarLayout::default();
         let last = layout.end.len() - 1;
         layout.end.insert(last, "screenshot".to_owned());
@@ -4168,12 +4136,8 @@ mod tests {
         let t0 = t0 + ms(1000);
         step(&mut island, t0);
         let at = centre(bar_rect(&island, Key::named("screenshot")));
-        assert_eq!(
-            click_at(&mut island, at, BTN_LEFT, t0),
-            [IslandAction::Capture(CaptureAction::Record)]
-        );
-        assert!(!island.sheets.is_open());
-        assert_eq!(island.take_capture(t0 + ms(2000)), None);
+        assert!(click_at(&mut island, at, BTN_LEFT, t0).is_empty());
+        assert!(island.sheets.is_open());
     }
 
     #[test]

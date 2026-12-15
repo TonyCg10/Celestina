@@ -11,7 +11,7 @@ Selenita's constraints; it cannot relax the root or grant authority.
   §1–§3 and §5
 - [Production artifacts](../docs/contracts/production-artifacts.md)
 - [Architecture](../docs/standards/architecture.md)
-- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md)
+- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md) (its Rust rules)
 - [Verification](../docs/standards/verification.md)
 - [Visual design](../celestina-style/DESIGN.md) for visual changes
 
@@ -20,24 +20,26 @@ Selenita's constraints; it cannot relax the root or grant authority.
 - `celestina-rs/crates/selenita-core` is the only owner of the domain:
   capture targets and geometry, output file names, the history, the niri IPC
   client, the argv of `grim`, `slurp` and `wl-copy`, and the recording
-  pipeline and its state machine. It has no Qt.
+  pipeline and its state machine. It has no toolkit.
 - `celestina-rs/crates/selenita-engine` owns what runs without a window: the
   capture and recording workers and their recorders, the ScreenCast portal
   client, the output chooser, the Fluorita hand-off of the corner preview and
-  the command line grammar. It has no Qt; the Qt window and the Rust window
-  both call it.
-- `src/` owns the Qt adaptation: the controller, the activation adapter and the
-  appearance follower. `qml/` presents and never decides what a target, a file or a history entry
-  means.
-- One main window, and beside it the corner preview of the latest result
-  (SEL-2-A), a frameless window niri places by its title. Activation goes
-  through `celestina_core::activation`: `Activate` raises, `Open` is
-  ignored, and a file argument never triggers anything; `Adopt` on
-  `org.celestina.Selenita1` hands back a file another application wrote.
-  The appearance comes from `celestina-settings`. No private copy of
-  either.
-- No blocking IO on the Qt thread: child processes, the portal, files and the
-  history run on workers and report back through cxx-qt `Threading` queues.
+  the command line grammar. It has no toolkit. `src/` is the window over it
+  on `celestina-app`: state and views; a view never decides what a target, a
+  file or a history entry means. The Qt build was deleted in SEL-RUST-3: do
+  not recover it from the Git history.
+- One main window, and beside it the corner preview of the latest result, a
+  layer surface of the app's own (it needs no niri rule). The recording's
+  only sign is the shell's capsule (`celestina/src/recording/`), which reads
+  `State` and `Elapsed` of `org.celestina.Selenita1`; Selenita has no
+  recording window. Activation goes through `celestina_core::activation`:
+  `Activate` raises, `Open` is ignored, and a file argument never triggers
+  anything; `Adopt` on `org.celestina.Selenita1` hands back a file another
+  application wrote. The appearance comes from the suite's appearance file,
+  which `celestina-app` follows. No private copy of either.
+- No blocking IO on the window's thread: child processes, the portal, files
+  and the history run on the engine's workers and report back through the
+  app's message loop.
 - `SELENITA_FAKE=1` routes every external tool (niri, `grim`, `slurp`,
   `wl-copy`, the portal, GStreamer) to fakes; tests and the smoke run with it.
   A real capture or recording on the session is never run by an agent.
@@ -47,11 +49,20 @@ Selenita's constraints; it cannot relax the root or grant authority.
 
 ## Local verification
 
+`python3 scripts/session-checks.py selenita`, from a session worktree's root,
+runs `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D
+warnings` and `cargo test --locked` from `selenita/`; run it once, when the
+code is finished (root `AGENTS.md`, "Compile rules").
+
 - `selenita/scripts/build-production.sh`
 - `selenita/scripts/verify-production.sh`
 - `selenita/scripts/status-production.sh`
 
 Verification exercises the canonical release artifact without touching the
-installed binary. Closing a bug or milestone runs
+installed binary. The window's smoke is the `selenita` phase of the shell's
+(`celestina/scripts/smoke/selenita.sh`), which only a verification of the
+`celestina` project runs; before landing a change to `selenita/` alone, run,
+from `celestina/`, `sh scripts/smoke.sh --binary PATH/debug/celestina --only
+selenita`. Closing a bug or milestone runs
 `selenita/scripts/complete-production.sh`. Real captures and recordings on
 the session belong in `VALIDATION.md`.

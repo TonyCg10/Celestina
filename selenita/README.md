@@ -10,9 +10,9 @@ terminal command.
   delay, to the clipboard and to the pictures folder.
 - Records the screen to MP4, with the system sound when asked; from a key
   binding it can record the monitor in focus without asking which.
-- While it records, a small bar at the top of the screen shows the time,
-  pauses and resumes the recording (one file in the end), and stops it,
-  keeping it or throwing it away.
+- While it records, a capsule in the shell, left of the Island, shows the
+  time, pauses and resumes the recording (one file in the end), and stops
+  it, keeping it or throwing it away.
 - Keeps a history of the last captures and recordings, with open, show in
   Siderita and delete, and copy for a capture.
 - Shows each new capture and recording in a small preview in the corner of
@@ -27,10 +27,10 @@ terminal command.
   Fluorita) and Delete (move to the trash).
 - Every control has a Spanish accessible name for a screen reader.
 
-Screenshots, the history and the key-binding flags are in (SEL-1-A), so is
-recording (SEL-1-B), and the keyboard and accessibility pass closes the
-foundation at 1.0 (SEL-1-C). The corner preview comes with SEL-2-A, the
-recording bar and the focused recording with SEL-4-A, pausing with SEL-4-B. See the
+Selenita is a Rust application on `celestina-app`, installed as `selenita`
+since SEL-RUST-3 (the Qt build is deleted). See the
+[Rust design](../docs/superpowers/specs/2026-12-14-selenita-rust-design.md),
+the
 [design](../docs/superpowers/specs/2026-10-09-reading-and-capture-design.md)
 and the
 [capture preview design](../docs/superpowers/specs/2026-10-10-capture-preview-design.md).
@@ -40,7 +40,8 @@ and the
 niri runs the flags; the running Selenita takes the capture, or a new one
 starts and takes it without showing its window (the corner preview shows
 the result; a failure shows the window with its notice) and ends once the
-preview has gone and nothing records:
+preview has gone and nothing records. The window's app id and the bus name
+are `org.celestina.Selenita`:
 
 ```kdl
 binds {
@@ -54,7 +55,7 @@ binds {
 
 In the author's `tools` mode, beside `S` (`--screenshot screen`) and `R`
 (`--record`), `V` records the focused monitor without the portal's dialog
-(SEL-4-A; see «Recording the focused monitor» below):
+(SEL-4-A; see "Recording the focused monitor" below):
 
 ```kdl
 V { spawn "selenita" "--record-focused"; }
@@ -64,64 +65,45 @@ The screen binding (`--screenshot screen`, here Print; any key the
 configuration binds to it, such as `S`) takes only the monitor niri has
 focused (`FocusedOutput` over `$NIRI_SOCKET`, then `grim -o <name>`), not
 every output. When niri cannot say, it takes the window's own choice
-(«Todas» or one output) and says so on stderr. Inside the window,
-«Pantalla» keeps its output chips, «Todas» and each output, as before.
+(`"Todas"` or one output) and says so on stderr. Inside the window,
+`"Pantalla"` keeps its output chips, `"Todas"` and each output.
 
 `--record` starts a recording (the portal's dialog asks which output) or
 stops the one under way; `--stop` only stops, and when no instance answers
 on the bus it touches `$XDG_RUNTIME_DIR/selenita/stop`, which the recording
 worker watches. The same requests are `Capture(s)`, `ToggleRecording()` and
 `StopRecording()` on `org.celestina.Selenita1` (and `RecordFocused()` for
-`--record-focused`, which starts or stops like `ToggleRecording()`), served at
+`--record-focused`, which starts or stops like `ToggleRecording()`; `Pause()`,
+`Resume()` and `Discard()` drive a recording; the properties `State` and
+`Elapsed`, in whole seconds with the pauses left out, say it), served at
 `/org/celestina/Selenita` beside the shared activation interface. The same
 interface has `Adopt(s key)` (ADR 0012, PRV-1): Fluorita hands back an
 edited copy by its `pathkey` key, and a regular `.png` or `.mp4` directly in
-the pictures folder's «Capturas» or the videos folder's `Grabaciones` joins
+the pictures folder's `"Capturas"` or the videos folder's `Grabaciones` joins
 the history; anything else is ignored. The rule is
 `selenita_core::history::adopted`, the one Fluorita applies too when no
 Selenita answers, and both folder names are `selenita_core::names`'s.
 
-## La vista previa
+## The corner preview
 
 After every capture saved to a file and every finished recording, however
-it was started, the result shows in a small frameless window titled «Vista
-previa»: the picture, or the recording's first frame with its length and
-the film glyph. It stays 5 s (the pointer resting on it holds it; it starts
-again when the pointer leaves) and leaves with a 200 ms fade and slide
-(none with reduced motion); a new result replaces it, the × closes it, and
-so does trashing its file from the history.
+it was started, the result shows in a small glass layer surface at the bottom
+right of the focused output, 240 px wide (`spacing.xxl` from the edges):
+the picture, or the recording's first frame with its length and the film
+glyph. It stays 5 s (the pointer or a drag on it holds it; the five seconds
+start again when the pointer leaves) and fades and slides in and out; a new
+result replaces it and the × closes it.
 
 - **Drag** it into any program that takes files (a chat, a mail, Siderita):
   it offers the file as `text/uri-list`, as a copy only.
 - **Click** it to edit the file in Fluorita's floating editor:
   `org.celestina.Fluorita1.Edit(key)` when Fluorita runs, else
-  `fluorita --edit <path>`. «No se ha podido abrir Fluorita.» says when
+  `fluorita --edit <path>`. `"No se ha podido abrir Fluorita."` says when
   that failed.
 
-It never takes the keyboard focus, and it never keeps Selenita running:
-closing the main window ends Selenita and takes the preview with it.
-Selenita cannot place its own window
-under niri; this window rule (spec §7, added to niri's configuration by the
-suite's PRV-1-E) puts it at the bottom-right corner of the focused output
-without the focus:
-
-```kdl
-window-rule {
-    match app-id=r#"^org\.celestina\.Selenita$"# title="^Vista previa"
-    open-floating true
-    open-focused false
-    default-floating-position x=24 y=24 relative-to="bottom-right"
-}
-```
-
-The title has no closing `$`: Qt on Wayland appends the application's
-display name, so the window's real title is «Vista previa — Selenita», and
-`^Vista previa$` never matched (the preview opened tiled and focused).
-
-The picture (or the recording's first frame) is decoded at the size it is
-shown at, in device pixels (the frame's size times the screen's pixel
-ratio, both dimensions, the picture's shape kept), and drawn with smoothing
-and mipmaps, so a capture many times wider than the preview stays sharp.
+It is the app's own layer surface, so it needs no niri window rule, and it
+never keeps Selenita running: closing the main window ends Selenita and takes
+the preview with it.
 
 A recording's first frame is taken by a `gst-launch-1.0` child (`filesrc !
 qtdemux ! decodebin ! videoconvert ! pngenc snapshot=true`, 3 s at most)
@@ -129,41 +111,32 @@ into `$XDG_RUNTIME_DIR/selenita/poster-<n>.png` (a private folder; with no
 runtime folder there is no poster); its length is read from the MP4's own
 movie header.
 
-## The recording bar
+## The recording capsule
 
 While a recording is under way or paused, however it started (the
-window's «Grabar», `R`, `--record`, `--record-focused`, the bus), a small
-frameless window titled «Grabando» shows a glass pill: the red dot (a slow
-pulse; still while paused and with reduced motion), the recorded time (the
-recording card's clock, which stands still while paused) and three
-buttons. «Pausar» pauses and becomes «Reanudar», which resumes on the
-same monitor without asking again (SEL-4-B, below); the button keeps the
-wider label's width, so the pill does not change size. «Detener» stops
-and saves, recording or paused, and the corner preview shows the result
-as from the card; «Descartar» stops and deletes every file: the child is
-killed rather than finished, the hidden segments removed, and nothing
-joins the history and no preview shows (when a file stays, the window's
-notice says the discarded recording could not be deleted). The bar hides
-as soon as the recording stops. While paused the recording card says so
-beside the held time, and its «Detener» (or `R`) stops it too. It never takes the keyboard focus (the card's
-«Detener» and `R` are the keyboard's way), a compositor's close is refused
-(closing it is not a stop), and closing the main window takes it with
-it. After a key-binding launch it is the only window while it records;
-a discard ends that launch as the preview's end would.
+window's record button, `R`, `--record`, `--record-focused`, the bus), the
+shell draws a capsule in its bar, left of the Island
+(`celestina/src/recording/`). Selenita draws nothing of its own for it. The
+capsule reads `State` and `Elapsed` from `org.celestina.Selenita1` and sends
+`Pause()`, `Resume()`, `StopRecording()` and `Discard()` back; it knows a
+recording by nothing else.
 
-Qt appends the display name to the title («Grabando — Selenita»), so
-niri's rule matches its beginning only. It puts the bar at the top centre
-of the focused output, 16 px from the edge, floating and without the
-focus:
+- The pulsing dot and the recorded time, which stands still while paused.
+  A click on the time raises Selenita.
+- Pause, which becomes resume (on the same monitor, without asking again;
+  see "Pausing" below).
+- Stop and save: the corner preview shows the result.
+- Discard: stops and deletes every file (the child is killed rather than
+  finished, the hidden segments removed, nothing joins the history and no
+  preview shows). It asks two presses within 3 s; the first arms it and the
+  bin takes the danger fill.
+- While `State` is `stopping` the capsule is only a spinner.
 
-```kdl
-window-rule {
-    match app-id=r#"^org\.celestina\.Selenita$"# title="^Grabando"
-    open-floating true
-    open-focused false
-    default-floating-position x=0 y=16 relative-to="top"
-}
-```
+After a key-binding launch the capsule is the only sign while it records; a
+discard ends that launch as the preview's end would. While paused the
+window's recording line says so beside the held time. The shell's smoke runs
+the capsule over a fake Selenita; the window's own phase is `selenita`
+(`celestina/scripts/smoke/selenita.sh`).
 
 ## Recording the focused monitor
 
@@ -188,14 +161,14 @@ already there; the backend reads it when it starts:
   `$XDG_RUNTIME_DIR/selenita/pick-output` (a private `0700` folder, the
   file `0600`, written atomically: `output=<name>` and `written=<ms since
   the epoch>`), then asks the portal as before.
-- `selenita --pick-output` answers before any Qt, bus or settings work: a
+- `selenita --pick-output` answers before any window, bus or settings work: a
   request at most 30 s old is consumed (renamed away, then removed) and
   answered with `Monitor: <name>`, status 0. With no request, or a stale
   or broken one (removed), it becomes the previous chooser with the same
   standard input and output, so its dialog asks exactly as before:
   `"$HOME/.local/bin/celestina" --pick-output`, or the command line in
   `SELENITA_FALLBACK_CHOOSER` (run through `/bin/sh -c`).
-- A plain start (`R`, «Grabar», `--record`) writes no request and removes
+- A plain start (`R`, the record button, `--record`) writes no request and removes
   any left over before and after the portal is asked, so it always shows
   the dialog. When niri cannot name the focused output, a focused start
   goes on without a request (the dialog asks) and says so on stderr.
@@ -213,7 +186,7 @@ time, and through `gst-launch-1.0 -e` as a child: `pipewiresrc` on the
 portal's node, `vah264enc` when a render node and the element exist (else
 `x264enc`), both at a constant quality (CQP 20/22, CRF 21; a screen is
 text, and a bitrate budget smears it) with a keyframe a second, `mp4mux`,
-and with «Con sonido del sistema» a second `pipewiresrc` on the default
+and with `"Con sonido del sistema"` a second `pipewiresrc` on the default
 sink's monitor, mixed over a silent live `audiotestsrc` in an `audiomixer`
 (so the branch always flows and the stop finishes even when the monitor is
 silent or absent) and encoded with `avenc_aac`. The stop sends SIGINT,
@@ -230,10 +203,10 @@ button is disabled and the notice names the package.
 ### Pausing (SEL-4-B)
 
 `gst-launch-1.0` cannot be paused, so a recording is written in segments:
-«Pausar» stops the child as a stop does (SIGINT, EOS, the muxer's index)
+pausing stops the child as a stop does (SIGINT, EOS, the muxer's index)
 and keeps its hidden segment (`.selenita-<pid>-<n>-part1.mp4`, then
 `-part2`… beside the hidden file) while the portal's session stays open;
-«Reanudar» asks that session for a fresh PipeWire remote
+resuming asks that session for a fresh PipeWire remote
 (`OpenPipeWireRemote`; no `SelectSources`, no `Start`, no chooser) and
 starts a new child on the same node, with the same sound choice, into the
 next segment. Each segment is written unbuffered (`filesink
@@ -244,7 +217,7 @@ resume): it is killed and its segment dropped, and the recording pauses
 (or stops) with what it had; a segment
 whose child fails at the pause is dropped too and the recording stays
 paused with the earlier ones, with a notice. The stop says `stopping` at
-once (the bar hides, the card reads «Terminando el archivo…» and its
+once (the capsule shows its spinner, the window's line reads `"Terminando el archivo…"` and its
 clock stops) while it finishes the last segment and joins: it publishes a
 single segment as before and joins two or more losslessly with an
 `ffmpeg` child, `ffmpeg -hide_banner -nostdin -y -f concat -safe 0 -i
@@ -262,7 +235,7 @@ runtime folder for the list) nothing recorded is lost: each segment is
 published on its own as `<name> (1).mp4`, `(2)`… and the notice says so;
 a file that cannot be published at all is never removed, it stays in
 `Grabaciones` under its hidden name and the notice names it. A
-«Descartar» asked while the stop finishes or joins is honoured as soon
+A discard asked while the stop finishes or joins is honoured as soon
 as that step returns (nothing is published), and a second press of the
 stop (`R`, a toggle) asked while it ran never starts another recording. When a resume cannot
 reopen the session, or the segment after a resume fails (its child dies,
@@ -286,7 +259,7 @@ takes.
 | `grim` | taking the screen or a region | SEL-1-A |
 | `slurp` | choosing a region, in the theme's accent | SEL-1-A |
 | `wl-clipboard` (`wl-copy`) | copying the capture | SEL-1-A |
-| Fluorita, Siderita | «Abrir en Fluorita» and «Mostrar en Siderita» (`org.freedesktop.FileManager1`) | SEL-1-A |
+| Fluorita, Siderita | `"Abrir en Fluorita"` and `"Mostrar en Siderita"` (`org.freedesktop.FileManager1`) | SEL-1-A |
 | `xdg-desktop-portal` with a ScreenCast backend (`wlr` under niri, the suite's build: see below) | the recording's monitor and PipeWire node | SEL-1-B, SEL-1-F |
 | GStreamer (`gst-launch-1.0`, `gst-inspect-1.0`) with `gst-plugin-pipewire` (`pipewiresrc`) | running the recording pipeline | SEL-1-B |
 | GStreamer's `qtdemux` and `pngenc` (`gst-plugins-good`) and an H.264 decoder (`gst-libav` or `gst-plugin-va`) | a recording's first frame for the preview; without them the preview shows the film glyph | SEL-2-A |
@@ -326,16 +299,21 @@ service, or copy `.prev` back.
 
 | Area | Responsibility |
 |---|---|
-| `../celestina-rs/crates/selenita-core` | Targets, file names, history and the `Adopt` rule, niri client, tool argv and the deadline runner, the recording pipeline, its state machine and the stop file, the focused recording's pick request (`pick`), a paused recording's segment names, concat list and join argv (`segments`), the poster's argv, a PNG's size and an MP4's length; no Qt |
-| `src/` | The CXX-Qt controller, the capture worker and its backends (real and fake), the preview's poster and its hand-off to Fluorita (`preview.rs`), the ScreenCast portal client, the recording worker with the discard, the focused start, pausing and the join, its recorders (real and fake, `recorder.rs`), the portal's output chooser (`picker.rs`), the activation adapter with `org.celestina.Selenita1`, the key-binding flags, the appearance follower |
-| `qml/` | The window with its key map, the capture, recording and history cards and their rows, the recording clock they share with the recording bar's window, and the corner preview's window |
+| `../celestina-rs/crates/selenita-core` | Targets, file names, history and the `Adopt` rule, niri client, tool argv and the deadline runner, the recording pipeline, its state machine and the stop file, the focused recording's pick request (`pick`), a paused recording's segment names, concat list and join argv (`segments`), the poster's argv, a PNG's size and an MP4's length; no toolkit |
+| `../celestina-rs/crates/selenita-engine` | The capture worker and its backends (real and fake), the recording worker with the discard, the focused start, pausing and the join, its recorders, the ScreenCast portal client, the portal's output chooser (`picker`), the preview's hand-off to Fluorita, the key-binding flags; no toolkit |
+| `src/app.rs`, `args.rs` | The one `App` value on `celestina-app`: the window, the single instance and hand-off, the launch a key binding asks for |
+| `src/capture/`, `record/`, `history/` | The capture line, the recording line and the history card: state, reactions to keys and clicks, and their views |
+| `src/preview/` | The corner preview: its state and five seconds' clock, and its layer view |
+| `src/bus/` | `org.celestina.Selenita1`: the methods, and `State` and `Elapsed` with their change signals |
+| `src/copy.rs`, `round.rs` | The product copy (Spanish), and the round buttons of the tool card |
+| `../celestina/src/recording/` | The shell's recording capsule over `State` and `Elapsed` |
 | `../celestina-style` | Canonical visual tokens, controls and assets, linked |
 | `org.celestina.Selenita.desktop` | Desktop discovery |
 
 ## Build and use
 
-Selenita needs Rust and a Qt 6 development environment visible to CXX-Qt. The
-canonical production workflow is:
+Selenita needs Rust only. It builds on the shell's target
+(`celestina/target`), as Hematita does. The canonical production workflow is:
 
 ```sh
 scripts/build-production.sh

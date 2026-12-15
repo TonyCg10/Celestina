@@ -493,7 +493,9 @@ impl Island {
                 return None;
             }
             SheetKind::Screenshot => {
-                let recording = crate::screenshot::recording(self.model.as_ref());
+                // The stop row stands while Selenita says a recording is under way
+                // (starting, running or paused), not once it is only stopping.
+                let recording = self.recording.published().phase.is_under_way();
                 let core = CaptureCore::new(&self.theme, self.reduced, recording, now);
                 self.open_sheet_at(
                     key,

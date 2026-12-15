@@ -1,6 +1,6 @@
-//! Selenita in Rust (plan `2026-12-14-selenita-rust-plan.md`, delivery
-//! SEL-RUST-2): the window of the suite's capture and recording tool, built on
-//! `celestina-app` over `selenita-engine`.
+//! Selenita, written in Rust (plan `2026-12-14-selenita-rust-plan.md`): the
+//! window of the suite's capture and recording tool, built on `celestina-app`
+//! over `selenita-engine`.
 //!
 //! [`app::Selenita`] is the one `App` value; the binary reads its arguments
 //! ([`args`]), settles the single instance ([`app::claim`]) and runs it.

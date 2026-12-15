@@ -6,9 +6,8 @@
 //! hand-off to Fluorita ([`preview`]), the recording worker ([`record`]) with
 //! its recorders ([`recorder`]) and the ScreenCast portal client
 //! ([`portal`]), the output chooser ([`picker`]) and the command line
-//! grammar ([`flags`]). A window — the Qt build today, the Rust build next —
-//! sends requests and shows the reports that come back; it decides no policy
-//! of its own.
+//! grammar ([`flags`]). The window sends requests and shows the reports that
+//! come back; it decides no policy of its own.
 //!
 //! Blocking calls here say so; each worker is one named thread and a window
 //! never waits on it.

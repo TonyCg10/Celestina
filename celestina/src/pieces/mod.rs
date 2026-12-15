@@ -409,9 +409,6 @@ pub enum PieceAction {
     Connectivity(Action),
     /// Something the media worker does to the shown player.
     Media(MediaCommand),
-    /// A capture action that runs at once, with no menu on the screen: the
-    /// Capture piece stopping a recording (CEL-I-032).
-    Capture(crate::screenshot::CaptureAction),
     /// Something the Storage piece's sheet asks of the loop (CEL-I-044): the
     /// Island forwards it as [`crate::island::IslandAction::Storage`].
     Storage(crate::storage::view::StorageAction),

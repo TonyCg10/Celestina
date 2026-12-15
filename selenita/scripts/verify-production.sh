@@ -4,7 +4,8 @@ set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 suite_root=$(CDPATH= cd -- "$project_root/.." && pwd)
 artifact_tool=$suite_root/scripts/production_artifact.py
-binary=$project_root/target/release/selenita
+shared_target=$suite_root/celestina/target
+test_target=$shared_target/tests
 
 if [ "$#" -eq 0 ]; then
     exec python3 "$artifact_tool" run-verification selenita
@@ -18,16 +19,23 @@ fi
 "$suite_root/scripts/test-production-artifacts.sh"
 bash "$suite_root/scripts/check-architecture-contract.sh"
 (cd "$project_root" && cargo fmt --all --check)
-# Release profile here so clippy and tests share the release artifact cache
-# built above; CXX-Qt is expensive enough to compile once, let alone twice.
-(cd "$project_root" && cargo clippy --release --all-targets --locked -- -D warnings)
-(cd "$project_root" && cargo test --release --all-targets --locked)
+# Clippy stays in release, the profile the artifact is built in, on the
+# shell's target like the build (BLD-1-C).
+(cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --all-targets --locked -- -D warnings)
+# The tests build in the dev profile in the shell's test target (BLD-1-E), with
+# the dev-dependencies' features; nothing
+# they build lands at the artifact's path, which the runner seals as the
+# build step left it. The profile is the sessions' (scripts/worktree.sh).
+(cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
+    --config 'profile.dev.debug="line-tables-only"' \
+    --config 'profile.dev.package."*".debug=false' \
+    test --locked)
 (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
 (cd "$suite_root/celestina-rs" && \
     cargo clippy --locked -p selenita-core -p selenita-engine --all-targets -- -D warnings)
 (cd "$suite_root/celestina-rs" && cargo test --locked -p selenita-core -p selenita-engine)
-"$suite_root/scripts/qmllint-cxxqt.sh" "$project_root"
-"$project_root/scripts/qml-tests.sh"
-"$project_root/scripts/smoke.sh" --binary "$binary"
+# The window's own smoke is the `selenita` phase of the shell's smoke
+# (`celestina/scripts/smoke/selenita.sh`): it needs the shell's artifact, so the
+# shell's verification runs it, not this one.
 
 echo ">> Selenita verification steps completed; awaiting the runner seal"

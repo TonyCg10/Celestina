@@ -1,141 +1,130 @@
-mod activation;
-mod appearance;
-mod controller;
+//! `selenita`: the suite's capture and recording tool (plan
+//! `2026-12-14-selenita-rust-plan.md`).
+//! Never run it against the real session from a development session: use a
+//! nested niri with `SELENITA_FAKE=1`.
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
-use selenita_engine::{flags, picker, record};
+use std::process::ExitCode;
 
-/// The freedesktop application ID. The installed `.desktop` basename, the
-/// icon name and the Wayland `app_id` the compositor matches must all be this
-/// one string, which the suite's activation names own.
-const APP_ID: &str = celestina_core::activation::SELENITA.0;
+use celestina_app::{activation::Handoff, mode::Mode, run};
+use selenita::{
+    app::{self, Message, Selenita, FAKE_VARIABLE},
+    args::Args,
+    bus::{self, Inbox},
+};
+use selenita_engine::{capture::Worker, flags::Launch, picker, record};
 
-/// The QML entry point compiled into the binary.
-const MAIN_QML: &str = "qrc:/qt/qml/org/celestina/selenita/qml/Main.qml";
-
-fn main() {
-    let launch = flags::parse(std::env::args_os().skip(1));
-    // The portal's output chooser answers before anything else: no Qt, no
-    // bus name, no settings, no window.
-    if launch == Ok(flags::Launch::PickOutput) {
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "selenita: {problem}\nusage: selenita [--screenshot screen|window|region] [--record] [--record-focused] [--stop] [--exit-after SECONDS] [--metrics] [--log-sections]"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    // The portal's output chooser answers before anything else: no window,
+    // no bus name, no settings.
+    if args.launch == Launch::PickOutput {
         picker::run();
     }
-
-    // A platform theme routes dialogs through this session's portal; without
-    // one Qt draws its own. An explicit choice in the environment still wins.
-    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    // `--stop` never opens a window: it asks the running instance, and with
+    // none to answer it touches the stop file the recording worker watches.
+    if args.launch == Launch::Stop {
+        match bus::send(&bus::Request::StopRecording) {
+            Ok(true) => return ExitCode::SUCCESS,
+            Ok(false) => {}
+            Err(error) => eprintln!("selenita: the running instance did not answer: {error}"),
+        }
+        return match app::stop_without_instance() {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("selenita: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
+    // A key binding's request goes to the running instance when there is
+    // one; otherwise this launch becomes the instance and does it itself.
+    if app::meeting(args.launch) == app::Meeting::Forward && app::forward(args.launch) {
+        return ExitCode::SUCCESS;
+    }
+    // Claim the name before any window exists: a second launch hands over to
+    // the first and exits 0 inside `claim`.
+    let raise: Handoff<Message> = Handoff::new();
+    let inbox = Inbox::default();
+    let (owner, publisher) = app::claim(&raise, inbox.clone());
 
-    // Selenita opens no files: apart from the key-binding flags the command
-    // line is ignored, so a path handed to it never triggers anything.
-    let asked = match launch {
-        Ok(flags::Launch::Window | flags::Launch::PickOutput) => None,
-        Ok(flags::Launch::Screenshot(kind)) => Some(activation::Request::Capture(kind)),
-        Ok(flags::Launch::Record) => Some(activation::Request::Recording(
-            activation::RecordingAction::Toggle,
-        )),
-        Ok(flags::Launch::RecordFocused) => Some(activation::Request::Recording(
-            activation::RecordingAction::ToggleFocused,
-        )),
-        Ok(flags::Launch::Stop) => {
-            stop_recording();
-            return;
+    let mode = Mode::from_env(FAKE_VARIABLE);
+    if mode == Mode::Fake {
+        eprintln!("selenita: {FAKE_VARIABLE}=1, the engine's fakes");
+    }
+    let app = Selenita::new(mode)
+        .logging_sections(args.common.log_sections)
+        .launched(args.launch)
+        .publishing(publisher);
+    let queue = app.capture_queue();
+    let pictures = app.picture_wake();
+    let record_queue = app.record_queue();
+    let options = app::window_options(args.launch, args.common.exit_after, args.common.metrics);
+    let launch = args.launch;
+    let outcome = run(app, options, |sender| {
+        raise.connect_sender(sender.clone());
+        let asked = sender.clone();
+        inbox.connect(move |request| {
+            // A loop that is gone has nobody to ask.
+            let _ = asked.send(Message::Bus(request));
+        });
+        // A thumbnail decoded wakes the loop, whose next frame uploads it.
+        let decoded = sender.clone();
+        pictures.connect(move || {
+            let _ = decoded.send(Message::Pictures);
+        });
+        // The engine's capture worker reports to the loop; the fakes run
+        // under `SELENITA_FAKE=1`.
+        let reports = sender.clone();
+        if let Some(worker) = Worker::start(mode == Mode::Fake, move |report| {
+            // A loop that is gone has nobody to tell.
+            let _ = reports.send(Message::Capture(report));
+        }) {
+            queue.connect(worker);
+        } else {
+            eprintln!("selenita: the capture worker did not start");
+        }
+        // The recording worker, the same way.
+        let reports = sender.clone();
+        if let Some(worker) = record::Worker::start(mode == Mode::Fake, move |report| {
+            let _ = reports.send(Message::Record(report));
+        }) {
+            record_queue.connect(worker);
+        } else {
+            eprintln!("selenita: the recording worker did not start");
+        }
+        // This launch's own request, once the loop can take it.
+        if launch != Launch::Window {
+            let _ = sender.send(Message::Launch(launch));
+        }
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    // The name goes first, so a launch meanwhile becomes a fresh instance;
+    // then a recording under way is finished, within its deadline.
+    if let Some(owner) = &owner {
+        app::release(owner);
+    }
+    record::quit(record::QUIT_DEADLINE);
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("selenita: {error}");
-            std::process::exit(2);
+            ExitCode::FAILURE
         }
-    };
-
-    // A key binding's request goes to the running instance when there is
-    // one; otherwise this launch becomes the instance and does it with the
-    // main window hidden: the corner preview shows the result.
-    if let Some(request) = &asked {
-        let sent = match request {
-            activation::Request::Capture(kind) => activation::send_capture(*kind),
-            activation::Request::Recording(action) => activation::send_recording(*action),
-            // Only the bus hands a file back; the command line never does.
-            activation::Request::Adopt(_) => Ok(false),
-        };
-        match sent {
-            Ok(true) => return,
-            Ok(false) => {}
-            // Without a bus no instance can be reached: this launch does it
-            // itself.
-            Err(error) => {
-                eprintln!("selenita: no running instance took the request: {error}");
-            }
-        }
-    }
-
-    // Claim the single-instance name before any window exists: a launch that
-    // finds Selenita running asks it to come forward and ends here, so two
-    // quick launches never race to build two processes.
-    activation::claim();
-    if let Some(request) = asked {
-        activation::request(request);
-    }
-
-    let mut app = QGuiApplication::new();
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut()
-            .set_application_name(&QString::from("Selenita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Selenita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        // Development only: a caller may serve the source QML as an import
-        // tree (CELESTINA_QML_DEV_IMPORT, CELESTINA_QML_DEV_MAIN), so a QML
-        // edit needs a restart rather than a build.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
-        }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN").unwrap_or_else(|_| MAIN_QML.to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
-    }
-
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
-    // The window is gone: the name goes at once, so a new launch starts
-    // afresh, then a recording under way is finished and published (or the
-    // portal's dialog closed) before the process ends.
-    activation::release();
-    record::quit(record::QUIT_DEADLINE);
-}
-
-/// `selenita --stop`: asks the running instance to stop its recording; when
-/// none answers (no instance, or no bus), touches the stop file the recording
-/// worker watches. Never opens a window.
-fn stop_recording() {
-    match activation::send_recording(activation::RecordingAction::Stop) {
-        Ok(true) => return,
-        Ok(false) => {}
-        Err(error) => eprintln!("selenita: no running instance took the stop: {error}"),
-    }
-    let file = match celestina_core::xdg::runtime_dir() {
-        Ok(runtime) => selenita_core::record::stop_file(&runtime),
-        Err(error) => {
-            eprintln!("selenita: no runtime folder for the stop file: {error}");
-            std::process::exit(1);
-        }
-    };
-    if let Err(error) = selenita_core::record::request_stop(&file) {
-        eprintln!("selenita: cannot touch {}: {error}", file.display());
-        std::process::exit(1);
     }
 }

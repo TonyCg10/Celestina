@@ -286,7 +286,7 @@ SEL-4-A's bar and SEL-4-B's pause).
 
 ## VAL-SEL-RUST-1 — The Rust window: captures, history and keyboard
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** SEL-RUST-2
 - **Requires:** `selenita-rust` built beside the installed Qt build
   (`cargo build --release --manifest-path selenita/rust/Cargo.toml`; the
@@ -306,12 +306,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   camera or with no control focused, and on a focused row or button it
   works that control; Delete moves only the focused row to the trash; under
   560 px the first line wraps and nothing is cut
-- **Result:** pending
-- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+- **Result:** passed by the author in his real session: asked at the start of SEL-RUST-3 on 2026-12-15 whether he had validated `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`, he answered that he had validated all of them; steps he could not run are not separately recorded
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md); the author's answer in the [SEL-RUST-3 evidence](../docs/evidence/2026-12-15-sel-rust-3.md)
 
 ## VAL-SEL-RUST-2 — Recording from the window and the shell's capsule
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** SEL-RUST-2
 - **Requires:** VAL-SEL-RUST-1's build, the portal of VAL-SEL-SCREENCOPY
   running, and the shell restarted on the build that carries the capsule
@@ -330,12 +330,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   that plays whole, named in the last recording line; the time click
   brings Selenita's window forward; each label shows after a half-second
   rest and a sweep across them shows the next at once
-- **Result:** pending
-- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+- **Result:** passed by the author in his real session: asked at the start of SEL-RUST-3 on 2026-12-15 whether he had validated `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`, he answered that he had validated all of them; steps he could not run are not separately recorded
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md); the author's answer in the [SEL-RUST-3 evidence](../docs/evidence/2026-12-15-sel-rust-3.md)
 
 ## VAL-SEL-RUST-3 — The corner preview of the Rust build
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** SEL-RUST-2
 - **Requires:** VAL-SEL-RUST-1's build, Siderita installed
 - **Procedure:** take a capture and watch the bottom right corner of the
@@ -350,12 +350,12 @@ SEL-4-A's bar and SEL-4-B's pause).
   Fluorita for editing and closes the preview; a recording's preview shows
   the film glyph and its length; under reduced motion it comes and goes
   without motion
-- **Result:** pending
-- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+- **Result:** passed by the author in his real session: asked at the start of SEL-RUST-3 on 2026-12-15 whether he had validated `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`, he answered that he had validated all of them; steps he could not run are not separately recorded
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md); the author's answer in the [SEL-RUST-3 evidence](../docs/evidence/2026-12-15-sel-rust-3.md)
 
 ## VAL-SEL-RUST-4 — Key launches of the Rust build, without its window
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** SEL-RUST-2
 - **Requires:** VAL-SEL-RUST-1's build, and niri key bindings that run
   `selenita-rust --screenshot screen|window|region`, `--record`,
@@ -371,17 +371,40 @@ SEL-4-A's bar and SEL-4-B's pause).
   the focused monitor without the dialog; a launch with no instance before
   it leaves no `selenita-rust` process once its preview has gone, and a
   failed launch shows the window with its error instead
-- **Result:** pending
-- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+- **Result:** passed by the author in his real session: asked at the start of SEL-RUST-3 on 2026-12-15 whether he had validated `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`, he answered that he had validated all of them; steps he could not run are not separately recorded
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md); the author's answer in the [SEL-RUST-3 evidence](../docs/evidence/2026-12-15-sel-rust-3.md)
 
 ## VAL-SEL-RUST-5 — The Rust build at scale 1.5
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** SEL-RUST-2
 - **Requires:** VAL-SEL-RUST-2's setup and an output at scale 1.5
 - **Procedure:** on the scaled output open the window, take a capture and
   watch the preview, record and watch the capsule and its labels
 - **Pass condition:** text, icons, the preview's picture and the capsule
   are sharp, aligned and in proportion, as at scale 1
+- **Result:** passed by the author in his real session: asked at the start of SEL-RUST-3 on 2026-12-15 whether he had validated `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`, he answered that he had validated all of them; steps he could not run are not separately recorded
+- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md); the author's answer in the [SEL-RUST-3 evidence](../docs/evidence/2026-12-15-sel-rust-3.md)
+
+## VAL-SEL-RUST-3-SWITCH — The installed Selenita is the Rust build
+
+- **Status:** pending
+- **Related implementation:** SEL-RUST-3
+- **Requires:** the landing of SEL-RUST-3 deployed (`~/.local/bin/selenita`
+  is the Rust build); the shell restarted, so it runs SEL-RUST-3's capsule
+  watcher; the two Selenita window rules removed from
+  `~/.config/niri/config.kdl` (`title` `^Vista previa` and `^Grabando`)
+- **Procedure:** press the capture key bindings (`S`, `W`, `G` in the
+  `tools` mode) with no Selenita running and with its window open; record
+  with `R`, pause and resume from the shell's capsule, stop with `R`; record
+  the focused monitor with `V`; take a capture, click the corner preview,
+  edit it in Fluorita and save a copy; open the shell's Capture menu while
+  recording
+- **Pass condition:** every key binding captures or records as before the
+  switch, with no Selenita window after a key launch; the capsule appears
+  for a recording started by a key and its buttons work; `V` asks no
+  output; Fluorita's saved copy joins Selenita's history (`Adopt` reaches
+  the Rust build); the Capture piece stays a camera and its menu offers
+  the stop row while recording
 - **Result:** pending
-- **Evidence:** [SEL-RUST-2](../docs/evidence/2026-12-14-sel-rust-2.md)
+- **Evidence:** [SEL-RUST-3](../docs/evidence/2026-12-15-sel-rust-3.md)

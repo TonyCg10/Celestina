@@ -95,7 +95,7 @@ fn adopt_takes_only_a_direct_file_of_the_two_folders() -> std::io::Result<()> {
     served.adopt("not a key");
     assert!(seen(&tally).is_empty());
 
-    let dir = std::env::temp_dir().join(format!("selenita-rust-adopt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("selenita-adopt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let paths = FolderPaths::inside(&dir.join("Pictures"), &dir.join("Videos"));
     let folders = paths.folders();

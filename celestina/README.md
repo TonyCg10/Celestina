@@ -65,7 +65,8 @@ in [the handover note](docs/handover.md).
   `bar.end`, it is a camera whose menu runs the commands of the compositor's
   tools mode (a capture of a region, the window or the screen, a recording
   with Selenita, a colour, a text, the ruler) once the menu has left the
-  screen. While Selenita records it is a red stop, and a click stops.
+  screen. While Selenita records it stays a camera: the recording capsule
+  shows the recording, and the menu has the stop row.
 - The weather is the only thing in the shell that uses the network. The place
   is picked on the Reloj page (the weather block's `Elegir lugar` button: type a
   name, press Enter, pick from the list; `Quitar lugar` removes it), which

@@ -1,7 +1,7 @@
 // language-contract: product-copy
 //! The capture worker: one named thread that owns the backend and the
 //! history and runs every capture and every history action in order, so the
-//! Qt thread never waits on a tool, a socket or a file.
+//! window's thread never waits on a tool, a socket or a file.
 //!
 //! A capture runs its plan here: note the window a window capture means
 //! (the latest focused one that is not Selenita) or, for a key binding's
@@ -39,11 +39,6 @@ use selenita_core::{Entry, EntryKind, History, Target, TargetKind};
 
 use crate::backend::Backend;
 use crate::preview::{self, Preview};
-
-/// The app ids of Selenita's two builds: the Qt one under the suite's name
-/// and the Rust one validated beside it until delivery 3. A window capture
-/// passes over both, whichever has the focus while its button is pressed.
-pub const OWN_APP_IDS: [&str; 2] = [SELENITA.0, "org.celestina.SelenitaRust"];
 
 /// How many numbered names a capture tries before giving up.
 const NAME_ATTEMPTS: u32 = 1000;
@@ -156,7 +151,7 @@ pub struct Request {
     /// slurp's colours, `#RRGGBBAA`.
     pub accent: String,
     pub background: String,
-    /// Product copy from the Qt seam: the file name's stem («Captura»).
+    /// Product copy from the window: the file name's stem («Captura»).
     pub stem: String,
 }
 
@@ -244,7 +239,7 @@ pub fn capture(
     let meant = if window_kind {
         let windows = backend.windows()?;
         Some(
-            niri::pick_window(&windows, &OWN_APP_IDS)
+            niri::pick_window(&windows, &[SELENITA.0])
                 .cloned()
                 .ok_or(CaptureError::Niri(NiriError::NoFocusedWindow))?,
         )
@@ -366,7 +361,7 @@ pub fn publish(hidden: &Path, folder: &Path, name: &str) -> Result<PathBuf, Capt
     Err(CaptureError::Write(format!("no free name for {name}")))
 }
 
-/// What the worker reports to the Qt thread.
+/// What the worker reports to the window's thread.
 #[derive(Debug)]
 pub enum Report {
     /// The history as it now is, the latest first.
@@ -421,7 +416,7 @@ pub struct Worker {
 impl Worker {
     /// Starts the thread: it builds the backend, loads the history, reads
     /// the outputs and reports both, then waits for jobs. `report` runs on
-    /// the worker and must queue to the Qt thread itself.
+    /// the worker and must queue to the window's thread itself.
     pub fn start(fake: bool, report: impl Fn(Report) + Send + 'static) -> Option<Self> {
         let (jobs, inbox) = mpsc::channel::<Job>();
         std::thread::Builder::new()

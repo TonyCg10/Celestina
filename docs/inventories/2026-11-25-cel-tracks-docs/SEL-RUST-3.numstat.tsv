@@ -1,0 +1,323 @@
+# SEL-RUST-3 exact change inventory
+
+Base revision	dbd02bea2df9ef08cd28d1cec7e465a91251d5b4
+Pathspec	HOST-HYGIENE.md
+Pathspec	README.md
+Pathspec	celestina-rs/crates/selenita-engine/src/backend.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/capture.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/flags.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/picker.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/record.rs
+Pathspec	celestina/README.md
+Pathspec	celestina/STATUS.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/scripts/smoke/selenita.sh
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/screenshot.rs
+Pathspec	celestina/src/recording/mod.rs
+Pathspec	celestina/src/recording/tests.rs
+Pathspec	celestina/src/recording/watch.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/screenshot/view.rs
+Pathspec	docs/evidence/2026-12-15-sel-rust-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Pathspec	selenita/AGENTS.md
+Pathspec	selenita/Cargo.lock
+Pathspec	selenita/Cargo.toml
+Pathspec	selenita/README.md
+Pathspec	selenita/ROADMAP.md
+Pathspec	selenita/STATUS.md
+Pathspec	selenita/VALIDATION.md
+Pathspec	selenita/build.rs
+Pathspec	selenita/qml/CaptureCard.qml
+Pathspec	selenita/qml/CelestinaAppearance.qml
+Pathspec	selenita/qml/CelestinaBackdrop.qml
+Pathspec	selenita/qml/CelestinaButton.qml
+Pathspec	selenita/qml/CelestinaCapsule.qml
+Pathspec	selenita/qml/CelestinaDesignTokens.qml
+Pathspec	selenita/qml/CelestinaFocusRing.qml
+Pathspec	selenita/qml/CelestinaIcon.qml
+Pathspec	selenita/qml/CelestinaIconButton.qml
+Pathspec	selenita/qml/CelestinaIcons.qml
+Pathspec	selenita/qml/CelestinaInputShield.qml
+Pathspec	selenita/qml/CelestinaModalLayer.qml
+Pathspec	selenita/qml/CelestinaRowHighlight.qml
+Pathspec	selenita/qml/CelestinaScrollBar.qml
+Pathspec	selenita/qml/CelestinaSectionLabel.qml
+Pathspec	selenita/qml/CelestinaShadow.qml
+Pathspec	selenita/qml/CelestinaSlider.qml
+Pathspec	selenita/qml/CelestinaSurface.qml
+Pathspec	selenita/qml/CelestinaSwitch.qml
+Pathspec	selenita/qml/CelestinaTextField.qml
+Pathspec	selenita/qml/CelestinaTheme.qml
+Pathspec	selenita/qml/CelestinaTreemap.qml
+Pathspec	selenita/qml/CelestinaUsageList.qml
+Pathspec	selenita/qml/CelestinaWheelScroll.qml
+Pathspec	selenita/qml/GlassCard.qml
+Pathspec	selenita/qml/GlassContextMenu.qml
+Pathspec	selenita/qml/GlassMenuItem.qml
+Pathspec	selenita/qml/GlassSurface.qml
+Pathspec	selenita/qml/HistoryCard.qml
+Pathspec	selenita/qml/HistoryRow.qml
+Pathspec	selenita/qml/ListSection.qml
+Pathspec	selenita/qml/Main.qml
+Pathspec	selenita/qml/PreviewWindow.qml
+Pathspec	selenita/qml/RecordingBar.qml
+Pathspec	selenita/qml/RecordingCard.qml
+Pathspec	selenita/qml/components/ActivationRoute.qml
+Pathspec	selenita/qml/components/EmptyLine.qml
+Pathspec	selenita/qml/components/KeyMap.qml
+Pathspec	selenita/qml/components/NoticePill.qml
+Pathspec	selenita/qml/components/PageScroll.qml
+Pathspec	selenita/qml/components/RecordingClock.qml
+Pathspec	selenita/qml/components/RowDivider.qml
+Pathspec	selenita/qml/components/SectionCard.qml
+Pathspec	selenita/qml/components/SettingRow.qml
+Pathspec	selenita/qml/fonts
+Pathspec	selenita/qml/fonts.qrc
+Pathspec	selenita/qml/icons
+Pathspec	selenita/qml/icons.qrc
+Pathspec	selenita/rust-toolchain.toml
+Pathspec	selenita/rust/Cargo.lock
+Pathspec	selenita/rust/Cargo.toml
+Pathspec	selenita/rust/rust-toolchain.toml
+Pathspec	selenita/rust/src/app.rs
+Pathspec	selenita/rust/src/args.rs
+Pathspec	selenita/rust/src/bus/mod.rs
+Pathspec	selenita/rust/src/bus/tests.rs
+Pathspec	selenita/rust/src/capture/mod.rs
+Pathspec	selenita/rust/src/capture/tests.rs
+Pathspec	selenita/rust/src/capture/view.rs
+Pathspec	selenita/rust/src/copy.rs
+Pathspec	selenita/rust/src/history/mod.rs
+Pathspec	selenita/rust/src/history/tests.rs
+Pathspec	selenita/rust/src/history/view.rs
+Pathspec	selenita/rust/src/lib.rs
+Pathspec	selenita/rust/src/main.rs
+Pathspec	selenita/rust/src/preview/mod.rs
+Pathspec	selenita/rust/src/preview/tests.rs
+Pathspec	selenita/rust/src/preview/view.rs
+Pathspec	selenita/rust/src/record/mod.rs
+Pathspec	selenita/rust/src/record/tests.rs
+Pathspec	selenita/rust/src/record/view.rs
+Pathspec	selenita/rust/src/round.rs
+Pathspec	selenita/rust/src/testing.rs
+Pathspec	selenita/rust/src/tests.rs
+Pathspec	selenita/scripts/build-production.sh
+Pathspec	selenita/scripts/deploy-production.sh
+Pathspec	selenita/scripts/qml-tests.sh
+Pathspec	selenita/scripts/smoke.sh
+Pathspec	selenita/scripts/status-production.sh
+Pathspec	selenita/scripts/verify-production.sh
+Pathspec	selenita/src/activation.rs
+Pathspec	selenita/src/app.rs
+Pathspec	selenita/src/appearance.rs
+Pathspec	selenita/src/args.rs
+Pathspec	selenita/src/bus/mod.rs
+Pathspec	selenita/src/bus/tests.rs
+Pathspec	selenita/src/capture/mod.rs
+Pathspec	selenita/src/capture/tests.rs
+Pathspec	selenita/src/capture/view.rs
+Pathspec	selenita/src/controller.rs
+Pathspec	selenita/src/copy.rs
+Pathspec	selenita/src/history/mod.rs
+Pathspec	selenita/src/history/tests.rs
+Pathspec	selenita/src/history/view.rs
+Pathspec	selenita/src/lib.rs
+Pathspec	selenita/src/main.rs
+Pathspec	selenita/src/preview/mod.rs
+Pathspec	selenita/src/preview/tests.rs
+Pathspec	selenita/src/preview/view.rs
+Pathspec	selenita/src/record/mod.rs
+Pathspec	selenita/src/record/tests.rs
+Pathspec	selenita/src/record/view.rs
+Pathspec	selenita/src/round.rs
+Pathspec	selenita/src/testing.rs
+Pathspec	selenita/src/tests.rs
+Pathspec	selenita/tests/qml/stubs/SelenitaActivation.qml
+Pathspec	selenita/tests/qml/stubs/SelenitaController.qml
+Pathspec	selenita/tests/qml/stubs/pixel.png
+Pathspec	selenita/tests/qml/tst_capture_card.qml
+Pathspec	selenita/tests/qml/tst_history.qml
+Pathspec	selenita/tests/qml/tst_keyboard.qml
+Pathspec	selenita/tests/qml/tst_main.qml
+Pathspec	selenita/tests/qml/tst_preview.qml
+Pathspec	selenita/tests/qml/tst_recording.qml
+Pathspec	selenita/tests/qml/tst_recording_bar.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+14	0	2fc0e5d8c139879650dc351c1da710f1c7ca65bfee4e278adaa5360186f1706e	HOST-HYGIENE.md
+4	5	ba68bc4fe6101b71ce99b4ad5cc52c9157e5fe1cab2456e2c129da2c5f3fa6d3	README.md
+0	3	839cdad8b6672c4a3fd9314fa3c2525eeb1adf734eb89cdb38461c01ca2c4c32	celestina-rs/crates/selenita-engine/src/backend.rs
+5	10	8485da9ffe7ba3354c93ffd268a27747ab9dc0e648c8a9d375b55220ca56dab3	celestina-rs/crates/selenita-engine/src/capture.rs
+1	1	8cf8851ad35d91dcd7b8403eb23438d968edb08e3548998866855e84aa4104f8	celestina-rs/crates/selenita-engine/src/flags.rs
+2	3	4b39dffcaff4fb2e558b869fd06191b9f464ea82ebf1fddd6896bd1dd1f84ad6	celestina-rs/crates/selenita-engine/src/lib.rs
+3	4	3e7899e2360de291f9cccdb3117fe7c494627d393e310ccdcb34df5a52e9322c	celestina-rs/crates/selenita-engine/src/picker.rs
+7	7	cb415330d60aff1b3159197887d574186d095ecb7b7dcf1753702c4367759ea9	celestina-rs/crates/selenita-engine/src/record.rs
+2	1	9bb1c6b53eb0e33149f46d6e79f5e3b2759dd3e803d1cd10f6deb5e7c5403166	celestina/README.md
+3	3	57f9cbbbbd7a530891971a209446790677a35dd9487c21f892700a8c253c2715	celestina/STATUS.md
+4	4	51a32280744639ac9c6dbc0c046fa1a3686f6528a3f573f415ece15220435209	celestina/VALIDATION.md
+62	33	2daa9160812088b2c8a01ee1b50a55112d815cf6aaf497584a58651465ee3874	celestina/scripts/smoke/selenita.sh
+0	1	7a356308abee85fb6d1d75f2f87ca40a258485550c98918804ef77062835ee97	celestina/src/app.rs
+11	47	4ddc655be2f489cd34075e6092ab5b87ae7d15e81be2e1cd7bbdfb156eadfee9	celestina/src/island/mod.rs
+3	1	3a9c06248efbe3b36cc4c7f3f5d3f8f9e79ce3d39f6a84b7b210b48eb76053ff	celestina/src/island/sheets.rs
+0	3	71331ec27d51565cd1f8d0969f8da455672f8b66e3ed98c0d6a5d1c798a8402b	celestina/src/pieces/mod.rs
+12	85	892e97bef5036c25a3a31d529199c4fe060d4c2adbf81fab31681f9b5c956b39	celestina/src/pieces/screenshot.rs
+15	9	3a83e1c23f94641ee2de31db9448ee15d39dbd2beb29c8f56ccec0c752c346db	celestina/src/recording/mod.rs
+23	9	eab96004b26ec05939f926bd8e02668aaf2efbea891fd369988f9cc284329b3b	celestina/src/recording/tests.rs
+55	68	006324ebd0d3ff17def8338bcbe7808b8bd007bf19cab0feebe3daacd45a5d9b	celestina/src/recording/watch.rs
+4	60	ee81eaa2cc21eb6cb2b377c257a544633fdd6edb87044bf9dd7f072fa3c01750	celestina/src/screenshot/mod.rs
+1	1	d0c8f04c697f4b84871da31afb209735c663020385d3747fcce80ec74a76dcb0	celestina/src/screenshot/view.rs
+80	0	b5602eb5349b78a8ff5cfcb72b24a2f6992a8ef1f8923a88dbc4d55e863fc927	docs/evidence/2026-12-15-sel-rust-3.md
+323	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SEL-RUST-3.numstat.tsv
+1	0	9eedf36aeeddd36f92ba17b7ffab91d251b357203e9a23c25ea59b3b9c6924bf	docs/plans/active/2026-11-25-cel-tracks-docs.md
+7	6	3c81d16d7e666c31e1722384edcc634521b9069bbc8eba80e3d797fb5bc37a08	docs/projects.toml
+3	5	b2f4ab81b5c95bf3928057ef52432445dc08a0b2d9906325067229dd8a33ad74	docs/standards/verification.md
+2	12	b23933c4fa232c684db58a6f703304226d8a42d73ed8f649d7b099f0d9b8d632	scripts/activation_contract.py
+2	2	26d543a6fe01a3ce8fe99b5d0b5d81f52d57b9c4bfc349f2ab5b396f15c44fa2	scripts/check-lock-alignment.py
+0	1	970438185969d37d4d0485f4dcd275a02b9b86cbd4052720e89bd72a517fa9c5	scripts/glass-canvas-baseline.tsv
+0	1	cbaded268bcf57ef7ba32133a539987a413e01c197e3e2a9d22a0b6ea09f51eb	scripts/qmllint-baseline.tsv
+0	1	f9dd015f1d825c102ac88adca8e9a5ccf4d3768ed05e6a3f767f224099fd95ef	scripts/radius-baseline.tsv
+5	24	87ee88eaff185bfeeccab54c9d2d6fa5d313bc3ecc6351fb1283dedfe9211d8e	scripts/session-checks.py
+3	3	2774188e9d209dd16d13bb7f41bcadc01c8718ab00d90cb15aa47cb2d012827b	scripts/test-lock-alignment.py
+2	22	a592474eeeb2e9baaab023815ac946ebd3a92f7eeb014a5810fd54c7efd3ed2e	scripts/test-session-checks.py
+28	17	31f36e74a907fc2f0980cb1769e3ad871257ea544acb6b5f50e1c7f12ed18b4b	selenita/AGENTS.md
+1237	285	e3a794bbda4c6726bae0a46be5a2b2f1f94cd3acc1e0ec3a3700f33adc283d7d	selenita/Cargo.lock
+69	51	c8020f11dbced8b42645affe78d6804000ab084c6e7c3720f5c904bb90694a77	selenita/Cargo.toml
+69	91	916e56162728eba35ccd7a3c07fe212be138a1f32902b0387336ad15f07c4f84	selenita/README.md
+4	5	20d99a9e0731ef37ef22d2d9c57d8883096709530d177789cd0ecb5eeb695c82	selenita/ROADMAP.md
+25	95	a409af8f76e2106b2e4d38b940697b144781a8f144defac00f8fb25b0b5e06a7	selenita/STATUS.md
+37	14	4058749219cc83eaf1f6c341a6d34a9bde68a041768fb458e24dce2a758f01f7	selenita/VALIDATION.md
+0	100	deleted	selenita/build.rs
+0	220	deleted	selenita/qml/CaptureCard.qml
+0	1	deleted	selenita/qml/CelestinaAppearance.qml
+0	1	deleted	selenita/qml/CelestinaBackdrop.qml
+0	1	deleted	selenita/qml/CelestinaButton.qml
+0	1	deleted	selenita/qml/CelestinaCapsule.qml
+0	1	deleted	selenita/qml/CelestinaDesignTokens.qml
+0	1	deleted	selenita/qml/CelestinaFocusRing.qml
+0	1	deleted	selenita/qml/CelestinaIcon.qml
+0	1	deleted	selenita/qml/CelestinaIconButton.qml
+0	1	deleted	selenita/qml/CelestinaIcons.qml
+0	1	deleted	selenita/qml/CelestinaInputShield.qml
+0	1	deleted	selenita/qml/CelestinaModalLayer.qml
+0	1	deleted	selenita/qml/CelestinaRowHighlight.qml
+0	1	deleted	selenita/qml/CelestinaScrollBar.qml
+0	1	deleted	selenita/qml/CelestinaSectionLabel.qml
+0	1	deleted	selenita/qml/CelestinaShadow.qml
+0	1	deleted	selenita/qml/CelestinaSlider.qml
+0	1	deleted	selenita/qml/CelestinaSurface.qml
+0	1	deleted	selenita/qml/CelestinaSwitch.qml
+0	1	deleted	selenita/qml/CelestinaTextField.qml
+0	1	deleted	selenita/qml/CelestinaTheme.qml
+0	1	deleted	selenita/qml/CelestinaTreemap.qml
+0	1	deleted	selenita/qml/CelestinaUsageList.qml
+0	1	deleted	selenita/qml/CelestinaWheelScroll.qml
+0	1	deleted	selenita/qml/GlassCard.qml
+0	1	deleted	selenita/qml/GlassContextMenu.qml
+0	1	deleted	selenita/qml/GlassMenuItem.qml
+0	1	deleted	selenita/qml/GlassSurface.qml
+0	102	deleted	selenita/qml/HistoryCard.qml
+0	217	deleted	selenita/qml/HistoryRow.qml
+0	1	deleted	selenita/qml/ListSection.qml
+0	316	deleted	selenita/qml/Main.qml
+0	368	deleted	selenita/qml/PreviewWindow.qml
+0	193	deleted	selenita/qml/RecordingBar.qml
+0	151	deleted	selenita/qml/RecordingCard.qml
+0	46	deleted	selenita/qml/components/ActivationRoute.qml
+0	29	deleted	selenita/qml/components/EmptyLine.qml
+0	87	deleted	selenita/qml/components/KeyMap.qml
+0	50	deleted	selenita/qml/components/NoticePill.qml
+0	59	deleted	selenita/qml/components/PageScroll.qml
+0	65	deleted	selenita/qml/components/RecordingClock.qml
+0	18	deleted	selenita/qml/components/RowDivider.qml
+0	43	deleted	selenita/qml/components/SectionCard.qml
+0	86	deleted	selenita/qml/components/SettingRow.qml
+0	1	deleted	selenita/qml/fonts
+0	1	deleted	selenita/qml/fonts.qrc
+0	1	deleted	selenita/qml/icons
+0	1	deleted	selenita/qml/icons.qrc
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	selenita/rust-toolchain.toml
+0	2575	deleted	selenita/rust/Cargo.lock
+0	82	deleted	selenita/rust/Cargo.toml
+0	5	deleted	selenita/rust/rust-toolchain.toml
+0	984	deleted	selenita/rust/src/app.rs
+0	52	deleted	selenita/rust/src/args.rs
+0	335	deleted	selenita/rust/src/bus/mod.rs
+0	198	deleted	selenita/rust/src/bus/tests.rs
+0	407	deleted	selenita/rust/src/capture/mod.rs
+0	215	deleted	selenita/rust/src/capture/tests.rs
+0	181	deleted	selenita/rust/src/capture/view.rs
+0	151	deleted	selenita/rust/src/copy.rs
+0	395	deleted	selenita/rust/src/history/mod.rs
+0	373	deleted	selenita/rust/src/history/tests.rs
+0	234	deleted	selenita/rust/src/history/view.rs
+0	23	deleted	selenita/rust/src/lib.rs
+0	130	deleted	selenita/rust/src/main.rs
+0	513	deleted	selenita/rust/src/preview/mod.rs
+0	359	deleted	selenita/rust/src/preview/tests.rs
+0	209	deleted	selenita/rust/src/preview/view.rs
+0	294	deleted	selenita/rust/src/record/mod.rs
+0	228	deleted	selenita/rust/src/record/tests.rs
+0	188	deleted	selenita/rust/src/record/view.rs
+0	122	deleted	selenita/rust/src/round.rs
+0	82	deleted	selenita/rust/src/testing.rs
+0	265	deleted	selenita/rust/src/tests.rs
+4	1	8b529d4a47f912e570a8495dab996aeaf1aa01cb6bf14ccd627074a4fa41dc81	selenita/scripts/build-production.sh
+1	1	397d99f8369972c010ab9e4698e1a5c66b93574aae76502d22ce0ec23929d568	selenita/scripts/deploy-production.sh
+0	71	deleted	selenita/scripts/qml-tests.sh
+0	439	deleted	selenita/scripts/smoke.sh
+1	1	e238e4b549906f5490da93e3709b3dbe97ae9fd46c7cf93cdd91039396b7467e	selenita/scripts/status-production.sh
+16	8	ac3dc1ebcac20d6f62ee5e4944ff126d97dd635ef30c8d9cb476cb97d554d1a2	selenita/scripts/verify-production.sh
+0	475	deleted	selenita/src/activation.rs
+981	0	c4d73a5c6246a7b357881b471100ffd62d49023fc7b0c135b2f88b9039e11389	selenita/src/app.rs
+0	68	deleted	selenita/src/appearance.rs
+52	0	a145aa31daa96e836603c04544d8a63af3a525a049fe8bc98fe685b97e69caa1	selenita/src/args.rs
+335	0	85065e00c34632575a04c7181dd62e03ce95e69f93fe38b628e125e24444c6d7	selenita/src/bus/mod.rs
+198	0	b25349c7057b45b80eb9b28f08473ee05b12a2b8c329824001a1f43bc2720114	selenita/src/bus/tests.rs
+407	0	9c2d1a332922c0382927bc070e0d6a5ec5f72d7f37abe554db187c61b27e8305	selenita/src/capture/mod.rs
+215	0	d3790d105c8807007cde4a38166368576d24f2aa9eb583680acd40fa82530324	selenita/src/capture/tests.rs
+181	0	c1ab8ce9072557d93533559da23b0b7b01eb5af57534a41f72d587bba4fd67e3	selenita/src/capture/view.rs
+0	1045	deleted	selenita/src/controller.rs
+151	0	458a014826443fb3ef628272e1ceb512204f51210266103dac7a60ca86b95961	selenita/src/copy.rs
+395	0	e56e467c98bb0639f5d34ff2a5d0131501c53f661315d21dd1a77cffd75c46d2	selenita/src/history/mod.rs
+373	0	8f1c991b36eb0e80b1fbccc6604fe4ab9915212fdb36c91669611ae35712f73a	selenita/src/history/tests.rs
+234	0	0e6a7a4f4e0fb4d32de181fc74a1e0ce8d1cf25f82e54b7b1335db26dcfbd533	selenita/src/history/view.rs
+23	0	8ebe4025c85216ec83216a2291825dcd34febc62fe97a06af5111e19b432cfc8	selenita/src/lib.rs
+111	122	4b252cfb148d12f79291d0bfda6749781f6a55dd37cc3d8767df62b14cf43af9	selenita/src/main.rs
+513	0	07401c3f0919f0666a5d2e3d7d16ca6d2e1e0415525514983e9e57051405ed3e	selenita/src/preview/mod.rs
+359	0	978273b10dc736d1b2ef177089747341fe1c7280b3c82ce054b280ca5c5f7721	selenita/src/preview/tests.rs
+209	0	624e6c2e4035b4dd03a0037db24c8f62c604e73d34ee3f1c6dbb9425cd7fed96	selenita/src/preview/view.rs
+294	0	1e8c10875cf460ebb068823446cbe95bbe20ea455be7854a7f92d4c441c612a3	selenita/src/record/mod.rs
+228	0	b66adf7a19e40e156a13125d44eb9f86eb95e262082bf4c8dfc891432f23c736	selenita/src/record/tests.rs
+188	0	36fbf4ce57229a59ac3f8ce35f65b8935a5e4ea1eb047ed5511e8ebc1019c8e2	selenita/src/record/view.rs
+122	0	46f71e147f3a55a87ea2d6b176e16724e6c5d7992d8c6a69b834789bffa94fba	selenita/src/round.rs
+82	0	db2ef9d6142f0ef7ea74ccfa7291ad2090d48d1e59b2e7306e9e076928fc089b	selenita/src/testing.rs
+265	0	56da5e54025f3f4ff540c73353c610559778b6a6798ef559250c7b00a2eb75c4	selenita/src/tests.rs
+0	13	deleted	selenita/tests/qml/stubs/SelenitaActivation.qml
+0	246	deleted	selenita/tests/qml/stubs/SelenitaController.qml
+-	-	deleted	selenita/tests/qml/stubs/pixel.png
+0	140	deleted	selenita/tests/qml/tst_capture_card.qml
+0	97	deleted	selenita/tests/qml/tst_history.qml
+0	301	deleted	selenita/tests/qml/tst_keyboard.qml
+0	208	deleted	selenita/tests/qml/tst_main.qml
+0	250	deleted	selenita/tests/qml/tst_preview.qml
+0	214	deleted	selenita/tests/qml/tst_recording.qml
+0	282	deleted	selenita/tests/qml/tst_recording_bar.qml

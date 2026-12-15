@@ -25,7 +25,7 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | [hematita](hematita/) | Resource monitor: performance, processes, sensors | Rust |
 | [cuprita](cuprita/) | Control centre: network, Bluetooth, audio and appearance | Rust |
 | [calcita](calcita/) | PDF viewer | Rust · CXX-Qt · QML |
-| [selenita](selenita/) | Screen capture and recording | Rust · CXX-Qt · QML |
+| [selenita](selenita/) | Screen capture and recording | Rust |
 
 Each project owns a concise README, current STATUS, implementation-only ROADMAP,
 author VALIDATION queue and local AGENTS delta. The machine-readable inventory
@@ -71,10 +71,9 @@ Selenita's corner preview («Vista previa») offers the file to drag into any
 program and hands it on a click to Fluorita's floating editor
 (`org.celestina.Fluorita1.Edit`, or `fluorita --edit`), which edits a picture
 or trims a video and saves both versions or only the edited one; an edited
-copy joins Selenita's history through `Selenita1.Adopt`. Two niri window
-rules place the preview and the editor; they are in
-[Selenita's](selenita/README.md) and [Fluorita's](fluorita/README.md)
-READMEs.
+copy joins Selenita's history through `Selenita1.Adopt`. The preview is a
+layer of its own and needs no window rule; one niri window rule places the
+editor, in [Fluorita's README](fluorita/README.md).
 Reduced motion and the text size live in one file,
 `~/.config/celestina/appearance.toml`, edited in Cuprita's Apariencia section
 and followed by every open window. The rules are

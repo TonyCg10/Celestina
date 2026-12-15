@@ -14,7 +14,7 @@
 //! `SELENITA_FALLBACK_CHOOSER`, run through `/bin/sh -c` with the same
 //! standard input, output and error.
 //!
-//! `main` calls [`run`] first of all, before Qt, the bus or the settings:
+//! `main` calls [`run`] first of all, before any window, the bus or the settings:
 //! the chooser is quick, never claims Selenita's name and never opens a
 //! window. Diagnostics go to standard error (the portal's journal).
 
@@ -116,9 +116,8 @@ fn fallback_command(value: Option<OsString>) -> OsString {
 }
 
 // The binary's own `--pick-output` (a fresh request answered, the fallback
-// exec'd with its output and status) is run by `scripts/smoke.sh`: an
-// integration test cannot link in this package, whose build links the
-// CXX-Qt objects into every target.
+// exec'd with its output and status) is run by the shell smoke's `selenita`
+// phase (`celestina/scripts/smoke/selenita.sh`).
 #[cfg(test)]
 mod tests {
     use super::{fallback_command, through_shell, DEFAULT_FALLBACK};

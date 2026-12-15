@@ -4,15 +4,14 @@
 //! the pulsing dot and the time, pause or resume, stop and save, and discard.
 //!
 //! Selenita publishes `State` and `Elapsed` on `org.celestina.Selenita1`;
-//! [`watch`] follows them on the names of [`watch::SELENITA_NAMES`] and sends
+//! [`watch`] follows them on [`watch::SELENITA_NAME`] and sends
 //! the loop a [`Published`] whenever they change. Each Island keeps a
 //! [`Capsule`]: what the bar shows of the last [`Published`], and the one
 //! piece of state that is the shell's own, the discard armed by a first press
 //! ([`DISCARD_ARM`]). The capsule's view and its bar piece are [`view`]'s.
 //!
-//! The Qt Selenita publishes nothing: while it records, the shell knows it by
-//! its window title as before, shows no capsule, and the Capture piece turns
-//! into a stop instead.
+//! The shell knows a recording only by what Selenita publishes: nothing else
+//! (a window title, say) says it records.
 
 pub mod view;
 pub mod watch;
@@ -22,7 +21,7 @@ mod tests;
 
 use std::time::{Duration, Instant};
 
-pub use watch::{RecordingHandle, SELENITA_NAMES};
+pub use watch::{RecordingHandle, SELENITA_NAME};
 
 /// How long a first press on discard keeps it armed: a second press within
 /// it discards. Token candidate.
@@ -56,6 +55,13 @@ impl Phase {
         }
     }
 
+    /// Whether a recording is under way that a stop would end: starting,
+    /// running or paused. Not `Stopping` (already ending) nor `Failed`.
+    #[must_use]
+    pub fn is_under_way(self) -> bool {
+        matches!(self, Phase::Preparing | Phase::Recording | Phase::Paused)
+    }
+
     /// Whether the bar shows the capsule in this phase.
     #[must_use]
     pub fn shows_capsule(self) -> bool {
@@ -64,13 +70,13 @@ impl Phase {
 }
 
 /// What the watcher last read from Selenita: its phase, the whole seconds
-/// recorded (paused time excluded) and which of [`SELENITA_NAMES`] publishes
-/// them (`None` with no Selenita that publishes).
+/// recorded (paused time excluded) and whether a Selenita publishes them at
+/// all (`false` with none, or one with no `State`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Published {
     pub phase: Phase,
     pub elapsed: u32,
-    pub publisher: Option<usize>,
+    pub present: bool,
 }
 
 /// What the shell asks of the recording Selenita.
@@ -135,7 +141,7 @@ impl Capsule {
     /// Whether the bar shows the capsule.
     #[must_use]
     pub fn shows(&self) -> bool {
-        self.published.publisher.is_some() && self.published.phase.shows_capsule()
+        self.published.present && self.published.phase.shows_capsule()
     }
 
     /// Whether discard is armed at `now`.

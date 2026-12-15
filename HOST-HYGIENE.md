@@ -1228,3 +1228,17 @@ the running niri reports the configuration valid. Selenita's own
 `org.celestina.Selenita1` gains `RecordFocused`. The recording's pause
 joins segments with `ffmpeg -f concat -c copy`, the `ffmpeg` already
 present through libmpv: nothing new is installed.
+
+Addendum 2026-12-15 (SEL-RUST-3): the Rust build becomes the installed
+`selenita` under the same `org.celestina.Selenita`, and two of the three
+window rules above are obsolete. Its corner preview is a layer surface the
+application places itself, not a window titled `"Vista previa"`, and its
+recording controls are the shell's recording capsule, which reads `State`
+and `Elapsed` on `org.celestina.Selenita1`; no window titled `"Grabando"`
+exists any more, and the shell no longer looks for one. The author removes
+the two Selenita `window-rule` blocks (`title` `^Vista previa` and
+`^Grabando`) from `~/.config/niri/config.kdl`; left in place they match
+nothing and do no harm. Fluorita's rule (`^Editar — `), the key bindings,
+the `V` binding and the portal's `chooser_cmd` (`selenita --pick-output`,
+which the Rust build answers the same way) stay. Nothing is installed or
+removed on the host by this unit.

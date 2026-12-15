@@ -1,81 +1,33 @@
 # Selenita status
 
-- **Updated:** 2026-11-25
-- **Implementation:** SEL-4 (the recording controls) is closed and its
-  [plan](docs/plans/archive/2026-10-10-sel-4-recording-controls.md)
-  archived; no checkpoint is active. SEL-4-A (the recording bar with
-  «Detener» and «Descartar», the discard,
-  `--record-focused` and `--pick-output` as the portal's chooser) landed
-  as 1.2.0; see the
-  [recording bar evidence](docs/evidence/2026-10-10-recording-bar.md).
-  SEL-4-B (pausing by segments: «Pausar»/«Reanudar» in the bar, the
-  segments joined by `ffmpeg` at the stop) is implemented, verified
-  offscreen over the fakes and landed as 1.3.0; see the
-  [recording pause evidence](docs/evidence/2026-10-11-recording-pause.md). SEL-3 is closed and its
-  [plan](docs/plans/archive/2026-10-10-sel-3-preview-fixes.md) archived.
-  SEL-3-A answers the author's first live use of the
-  corner preview (a blurred preview, a screen key binding that took every
-  monitor, the recordings folder's name) and is implemented, verified
-  offscreen over the fakes and landed as 1.1.1; see the
-  [preview fixes evidence](docs/evidence/2026-10-10-preview-fixes.md).
-  SEL-2 is closed and its
-  [plan](docs/plans/archive/2026-10-10-sel-2-preview.md) archived. SEL-2-A (the corner preview after every capture and
-  recording, its drag and its hand-off to Fluorita, `Selenita1.Adopt`, no
-  main window after a key-binding launch) is implemented, verified offscreen
-  over the fakes and landed as 1.1.0; see the
-  [preview evidence](docs/evidence/2026-10-10-preview.md). SEL-1 is
-  closed and its
-  [plan](docs/plans/archive/2026-10-09-sel-1-foundation.md) archived. Its
-  three units are implemented and verified
-  offscreen over the fakes: SEL-1-A (screenshots, delay, destinations, the
-  history and the key-binding flags), SEL-1-B (recording through the portal
-  and GStreamer, the sound option, `--record` and `--stop`) and SEL-1-C
-  (the keyboard and accessibility pass); the SEL-1-C landing releases 1.0.0
-  and closes the foundation. SEL-1-D (bug) answers the author's first live
-  session of 2026-10-10: the `Recordings` folder, constant-quality encoders,
-  a sound branch that always reaches its EOS, the recording clock, the last
-  recording's line after a trash, and the window no longer hiding for a
-  capture; see the
-  [recording fixes evidence](docs/evidence/2026-10-10-recording-fixes.md)
-- **Author validation:** VAL-SEL-BAR (SEL-4-A and SEL-4-B: the bar at the
-  top centre without the focus, «Pausar»/«Reanudar», «Detener» and
-  «Descartar», a paused recording joined into one file, `V` recording the
-  focused monitor with no dialog, `R` still showing it) pending; the
-  coordinator put the bar's rule, the `V` binding and the portal's
-  `chooser_cmd` in place on 2026-10-11 (the suite's HOST-HYGIENE,
-  87067c0a). VAL-SEL-FIXES (SEL-3-A: a sharp preview of a
-  three-monitor capture, the screen key binding taking the focused
-  monitor only, a recording in `Grabaciones`, the preview floating at the
-  corner under the corrected rule) pending. VAL-SEL-PREVIEW (the corner without the focus,
-  dragging a capture and a recording into WhatsApp and Slack, the click
-  into Fluorita) pending, with the niri rule of the README in place.
-  VAL-SEL-SHOT (a real capture) and VAL-SEL-REC (a
-  real recording) pending; both re-run after SEL-1-D. The 1.0.1 run of
-  2026-10-10 recorded nothing: the portal's node never streamed, which the
-  child could not say (SEL-1-E adds the no-signal watchdog, the node line
-  on stderr and the diagnosis recipe; see the
-  [recording start evidence](docs/evidence/2026-10-10-recording-start.md)).
-  The cause was the portal backend: SEL-1-F builds the suite's own
-  xdg-desktop-portal-wlr (upstream `c0255d7b` plus a timestamp and a
-  first-copy fix) with `scripts/build-portal.sh`; with it six test sessions
-  in a row recorded; see the
-  [capture portal evidence](docs/evidence/2026-10-10-capture-portal.md)
+- **Updated:** 2026-12-15
+- **Implementation:** no checkpoint is active. The Rust build (SEL-RUST-1 to
+  SEL-RUST-3) is the installed `selenita`; the Qt build, with SEL-1 to SEL-4
+  behind it, is deleted. The record of those units, behaviour by behaviour, is
+  in [the status history](docs/history/status-through-2026-11-25.md)
+- **Author validation:** the author passed `VAL-SEL-RUST-1` to `VAL-SEL-RUST-5`
+  on 2026-12-15, on the Rust build beside the Qt one. `VAL-SEL-RUST-3-SWITCH`
+  (the installed `selenita` under the bus name `org.celestina.Selenita` running
+  the Rust build, the capsule following it) is pending, in
+  [VALIDATION.md](VALIDATION.md). The rows of the Qt build (`VAL-SEL-BAR`,
+  `VAL-SEL-PREVIEW`, `VAL-SEL-FIXES`, `VAL-SEL-SHOT`, `VAL-SEL-REC`) are
+  superseded by the Rust rows; they stay in VALIDATION.md as history. The
+  1.0.1 recording that took nothing was the portal backend, which SEL-1-F
+  replaced with the suite's build (see the
+  [capture portal evidence](docs/evidence/2026-10-10-capture-portal.md))
 
 ## Current checkout truth
 
-- Version 1.3.0 in the checkout. Selenita takes screenshots (every output
+- Version 1.3.1 in the checkout; the Rust build is the installed one from
+  SEL-RUST-3. Selenita takes screenshots (every output
   or one, the focused window or a region, after an optional delay) and
   records one monitor, with the system's sound when asked, through the
   ScreenCast portal; it keeps the last 100 captures and recordings, shows
-  a corner preview after each, has a recording bar that pauses and
-  resumes, and answers niri key bindings and the suite's activation.
+  a corner preview after each, pauses and resumes a recording from the
+  shell's capsule, and answers niri key bindings and the suite's activation.
   [The README](README.md) describes all of it. The full account of the
-  checkout written when SEL-4 closed, behaviour by behaviour, is in
+  Qt build's checkout, written when SEL-4 closed, is in
   [the status history](docs/history/status-through-2026-11-25.md).
-- The Rust build `selenita-rust` (`selenita/rust/`, bus name
-  `org.celestina.SelenitaRust`) stands beside the installed Qt build for
-  the author's check (SEL-RUST-2, rows VAL-SEL-RUST-1 to 5); the shell's
-  recording capsule follows its `Selenita1` state.
 
 ## Known issues
 
@@ -85,7 +37,7 @@
   with time 0 (GStreamer's `pipewiresrc` then waits for ever). The suite's
   build (`scripts/build-portal.sh --install-override`) carries the fix; on
   any other backend a recording that receives nothing fails after
-  `SIGNAL_DEADLINE` (8 s) with «El portal no ha enviado ninguna imagen».
+  `SIGNAL_DEADLINE` (8 s) with `"El portal no ha enviado ninguna imagen"`.
   A live failure still wants the child's log:
   `GST_DEBUG=3 GST_DEBUG_FILE=/tmp/selenita-gst.log selenita` from a
   terminal. A wrapper in `SELENITA_TOOLS_DIR` must `exec` the launcher, or
@@ -109,7 +61,8 @@
   file alone: with `filesink` unbuffered, an empty file after a second
   of EOS means no encoded frame reached the muxer.
 - A pause and a resume each take a child's finish (the muxer's index) and
-  start: the bar shows «Pausar» until the segment is finished, and a few
+  start: the capsule keeps the earlier state until the
+  segment is finished, and a few
   frames at each join may differ from what was on screen at the click.
   The join copies the streams; segments from one pipeline share their
   codecs, so `ffmpeg` needs no re-encoding (proved on real files in
@@ -137,29 +90,6 @@
   recording starts a fresh instance; the old one serves nothing more.
 - A `--screenshot` or `--record` launch that races an instance still
   starting finds the name taken, only raises it, and its request is lost.
-- The preview's place and focus depend on niri's rule of the README, which
-  is in the author's configuration since 2026-10-10 (the suite's PRV-1-E,
-  67b45f52). Without it niri opens the preview as any new window: tiled and
-  focused. The first rule's `title="^Vista previa$"` never matched, as Qt
-  on Wayland appends the display name («Vista previa — Selenita»); that is
-  why the author's first preview opened tiled. The coordinator corrected
-  the author's configuration; the README shows `title="^Vista previa"`. `Qt.WindowDoesNotAcceptFocus` is only a hint on Wayland; the
-  rule's `open-focused false` is what keeps the focus where it was.
-- A `--record` launch's only sign while it records is the recording bar
-  (SEL-4-A), placed by niri's rule of the README, which is in the
-  author's configuration since 2026-10-11 (the suite's HOST-HYGIENE,
-  87067c0a); without the rule niri opens the bar as any new window (tiled
-  and focused).
-  `Qt.WindowDoesNotAcceptFocus` is only a hint on Wayland, as for the
-  preview. The bar never takes the keyboard, so «Descartar» has no key
-  of its own: the keyboard stops from the card (`R`, «Detener»).
-- The offscreen platform the tests use activates every window it shows
-  and ignores `Qt.WindowDoesNotAcceptFocus`, so a test that records gives
-  the main window the keyboard back after the bar appears
-  (`tst_keyboard.qml`); on the session niri's `open-focused false` does.
-- The bar's pill is drawn inside a transparent rectangular window; whether
-  the compositor's blur stops at the pill's rounded corners is the
-  author's to see (VAL-SEL-BAR).
 - `--record-focused` depends on the portal's chooser being
   `selenita --pick-output` (`chooser_cmd`, which the coordinator set to
   `/home/toni/.local/bin/selenita --pick-output` in the author's
@@ -175,9 +105,9 @@
   next preview replaces it or the session ends (the runtime folder is
   cleared at logout); a poster left by an earlier process is not removed
   by the next one.
-- The hand-off's `Edit` call waits up to `HAND_OFF_TIMEOUT` (3 s) for
+- The hand-off's `Edit` call waits up to `activation::HAND_OFF_TIMEOUT` for
   Fluorita's reply. A Fluorita that opens the file but answers later than
-  that makes the preview say «No se ha podido abrir Fluorita.» although
+  that makes the preview say `"No se ha podido abrir Fluorita."` although
   the editor is on screen.
 - Fluorita's side of `Adopt` without a running Selenita writes the history
   itself (FLU-P1-A). Since SEL-3-A both folder names are

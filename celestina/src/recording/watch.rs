@@ -3,26 +3,24 @@
 //! back.
 //!
 //! Selenita serves `org.celestina.Selenita1` at its name's object path (the
-//! name with its dots as slashes) under one of [`SELENITA_NAMES`]: the Qt build
-//! under `org.celestina.Selenita`, which publishes no state, and the Rust build
-//! under `org.celestina.SelenitaRust` until it replaces the Qt one.
+//! name with its dots as slashes) under [`SELENITA_NAME`].
 //!
 //! Three named threads, all stopped by the shell's shutdown flag:
 //!
 //! - **Reader** (`recording-signals`). Blocks on the connection's message
 //!   stream and turns a `PropertiesChanged` of the interface or a change of
-//!   owner of one of the names into a wake-up. It ends when the connection
+//!   owner of Selenita's name into a wake-up. It ends when the connection
 //!   is closed.
 //! - **Session** (`recording`). Connects, installs the match rules, reads, and
 //!   reads again on every wake-up once the bus has been quiet for
-//!   [`COALESCE`]. A reading asks the bus who owns each name (the shell never
-//!   starts a service) and the first owner whose `GetAll` has a `State`
-//!   publishes. The signal is never trusted for its values: it only says to
+//!   [`COALESCE`]. A reading asks the bus whether the name has an owner (the
+//!   shell never starts a service) and publishes its `GetAll` when that has a
+//!   `State`. The signal is never trusted for its values: it only says to
 //!   read, from the name, so a peer cannot forge a recording. The session
 //!   publishes only what changed.
 //! - **Actions** (`recording-actions`). [`RecordingHandle::command`] queues a
-//!   [`Command`] (at most [`COMMAND_QUEUE`] wait); this thread calls the
-//!   publisher of the last reading, bounded by [`CALL_TIMEOUT`].
+//!   [`Command`] (at most [`COMMAND_QUEUE`] wait); this thread calls
+//!   Selenita while the last reading published, bounded by [`CALL_TIMEOUT`].
 //!
 //! **Absent is a state.** No Selenita, an unreachable bus or a failing read
 //! all publish the idle default, and the session connects again after
@@ -33,7 +31,7 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,9 +46,8 @@ use zbus::MatchRule;
 use super::{Command, Phase, Published};
 use crate::providers::Worker;
 
-/// The names a Selenita owns on the session bus, the Qt build's first. The
-/// second goes when the Rust build becomes the installed one.
-pub const SELENITA_NAMES: [&str; 2] = ["org.celestina.Selenita", "org.celestina.SelenitaRust"];
+/// The name Selenita owns on the session bus.
+pub const SELENITA_NAME: &str = "org.celestina.Selenita";
 /// The interface that publishes the recording.
 pub const INTERFACE: &str = "org.celestina.Selenita1";
 /// The suite's activation interface, whose `Activate` raises the window.
@@ -104,7 +101,7 @@ pub fn spawn(
     publish: impl Fn(Published) -> bool + Send + 'static,
     shutdown: &Arc<AtomicBool>,
 ) -> io::Result<(RecordingHandle, [Worker; 2])> {
-    let publisher: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
+    let publisher = Arc::new(AtomicBool::new(false));
     let (commands, queued) = mpsc::sync_channel(COMMAND_QUEUE);
     let session = {
         let (flag, publisher) = (Arc::clone(shutdown), Arc::clone(&publisher));
@@ -143,26 +140,23 @@ fn connect() -> zbus::Result<Connection> {
 }
 
 /// The rules whose messages wake the reader: a change of the interface's
-/// properties, and a change of owner of each name.
+/// properties, and a change of owner of Selenita's name.
 fn match_rules() -> zbus::Result<Vec<MatchRule<'static>>> {
-    let mut rules = vec![MatchRule::builder()
-        .msg_type(MessageType::Signal)
-        .interface("org.freedesktop.DBus.Properties")?
-        .member("PropertiesChanged")?
-        .arg(0, INTERFACE)?
-        .build()];
-    for name in SELENITA_NAMES {
-        rules.push(
-            MatchRule::builder()
-                .msg_type(MessageType::Signal)
-                .sender("org.freedesktop.DBus")?
-                .interface("org.freedesktop.DBus")?
-                .member("NameOwnerChanged")?
-                .arg(0, name)?
-                .build(),
-        );
-    }
-    Ok(rules)
+    Ok(vec![
+        MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .interface("org.freedesktop.DBus.Properties")?
+            .member("PropertiesChanged")?
+            .arg(0, INTERFACE)?
+            .build(),
+        MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .sender("org.freedesktop.DBus")?
+            .interface("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .arg(0, SELENITA_NAME)?
+            .build(),
+    ])
 }
 
 /// Whether `message` says the recording may have changed.
@@ -182,7 +176,7 @@ fn wakes(message: &zbus::Message) -> bool {
         (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => message
             .body()
             .deserialize::<(String, String, String)>()
-            .is_ok_and(|(name, _, _)| SELENITA_NAMES.contains(&name.as_str())),
+            .is_ok_and(|(name, _, _)| name == SELENITA_NAME),
         _ => false,
     }
 }
@@ -203,14 +197,10 @@ fn reader(messages: MessageIterator, wake: &SyncSender<()>) {
 }
 
 /// The session thread: connects, follows, and connects again after a loss.
-fn watch(
-    shutdown: &AtomicBool,
-    publisher: &Mutex<Option<usize>>,
-    publish: &dyn Fn(Published) -> bool,
-) {
+fn watch(shutdown: &AtomicBool, publisher: &AtomicBool, publish: &dyn Fn(Published) -> bool) {
     let mut last: Option<Published> = None;
     let mut report = |next: Published| -> bool {
-        *publisher.lock().unwrap_or_else(PoisonError::into_inner) = next.publisher;
+        publisher.store(next.present, Ordering::Release);
         if last == Some(next) {
             return true;
         }
@@ -295,33 +285,29 @@ fn settle(woken: &Receiver<()>) {
     }
 }
 
-/// Who publishes and what: the first owned name whose properties have a
-/// `State`. A name that fails to answer is skipped; the bus failing is an
-/// error.
+/// What Selenita publishes, when it owns its name and its properties have a
+/// `State`. A Selenita that fails to answer publishes nothing; the bus
+/// failing is an error.
 fn read(connection: &Connection, dbus: &DBusProxy<'_>) -> zbus::Result<Published> {
-    for (index, name) in SELENITA_NAMES.into_iter().enumerate() {
-        if !dbus.name_has_owner(BusName::try_from(name)?)? {
-            continue;
-        }
-        let properties = PropertiesProxy::builder(connection)
-            .destination(name)?
-            .path(object_path(name))?
-            .build()?;
-        match properties.get_all(InterfaceName::try_from(INTERFACE)?) {
-            Ok(all) => {
-                if let Some(published) = parse(&all, index) {
-                    return Ok(published);
-                }
-            }
-            Err(err) => tracing::debug!(%name, %err, "recording: no state from this name"),
+    let name = SELENITA_NAME;
+    if !dbus.name_has_owner(BusName::try_from(name)?)? {
+        return Ok(Published::default());
+    }
+    let properties = PropertiesProxy::builder(connection)
+        .destination(name)?
+        .path(object_path(name))?
+        .build()?;
+    match properties.get_all(InterfaceName::try_from(INTERFACE)?) {
+        Ok(all) => Ok(parse(&all).unwrap_or_default()),
+        Err(err) => {
+            tracing::debug!(%name, %err, "recording: no state from Selenita");
+            Ok(Published::default())
         }
     }
-    Ok(Published::default())
 }
 
-/// The reading of `all`, from the name at `index`; `None` without a string
-/// `State` (the Qt build).
-pub(super) fn parse(all: &HashMap<String, OwnedValue>, index: usize) -> Option<Published> {
+/// The reading of `all`; `None` without a string `State`.
+pub(super) fn parse(all: &HashMap<String, OwnedValue>) -> Option<Published> {
     let state = all.get("State").and_then(|v| <&str>::try_from(v).ok())?;
     let elapsed = all
         .get("Elapsed")
@@ -330,12 +316,13 @@ pub(super) fn parse(all: &HashMap<String, OwnedValue>, index: usize) -> Option<P
     Some(Published {
         phase: Phase::parse(state),
         elapsed,
-        publisher: Some(index),
+        present: true,
     })
 }
 
-/// The action thread: each command to the publisher of the last reading.
-fn act(shutdown: &AtomicBool, publisher: &Mutex<Option<usize>>, queued: &Receiver<Command>) {
+/// The action thread: each command to Selenita, while its last reading
+/// published a `State`.
+fn act(shutdown: &AtomicBool, publisher: &AtomicBool, queued: &Receiver<Command>) {
     let mut connection: Option<Connection> = None;
     while running(shutdown) {
         let command = match queued.recv_timeout(POLL) {
@@ -343,14 +330,14 @@ fn act(shutdown: &AtomicBool, publisher: &Mutex<Option<usize>>, queued: &Receive
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        let index = *publisher.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(name) = index.and_then(|i| SELENITA_NAMES.get(i).copied()) else {
+        if !publisher.load(Ordering::Acquire) {
             tracing::info!(
                 ?command,
                 "recording: no Selenita publishes; the command is dropped"
             );
             continue;
-        };
+        }
+        let name = SELENITA_NAME;
         if connection.is_none() {
             connection = connect()
                 .map_err(|err| tracing::warn!(%err, "recording: no bus for the command"))

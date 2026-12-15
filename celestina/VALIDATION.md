@@ -2858,14 +2858,14 @@ None has been run and none is closed by an agent.
   preview. (2) Choose each row, by pointer and by keyboard (arrows, Enter,
   Escape). (3) For the window and the screen, look at the picture taken.
   (4) Start a recording from the menu, look at the piece, open the menu with
-  the right button, then stop with a click on the piece. (5) Repeat (4) with
+  a click, then stop with its stop row. (5) Repeat (4) with
   «Grabar esta pantalla» on each output
 - **Pass condition:** the menu matches the preview (240 px wide, three groups,
   the key letters at the right, no label cut); each row does what its key in
   the tools mode does; no picture shows the menu; the window row takes the
-  window that had the focus before the click; the piece is a red stop from the
-  moment Selenita's recording bar shows until it goes, and the menu then has
-  the stop row alone in its group; nothing happens, and the shell goes on,
+  window that had the focus before the click; while Selenita records the
+  piece stays a camera (since SEL-RUST-3; the capsule shows the recording),
+  and the menu then has the stop row alone in its group; nothing happens, and the shell goes on,
   when a tool is missing
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** none; the unit's automated evidence is

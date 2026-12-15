@@ -1,64 +1,82 @@
+# Selenita, the suite's capture and recording tool, written in Rust on
+# `celestina-app` (plan `2026-12-14-selenita-rust-plan.md`). The installed
+# `selenita` since delivery SEL-RUST-3, under the suite's app id and bus name
+# `org.celestina.Selenita`. This package is its own workspace root with its
+# own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
 [package]
 name = "selenita"
 version = "1.3.1"
-edition = "2021"
-rust-version = "1.85"
-license = "GPL-3.0-or-later"
-build = "build.rs"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Selenita, the suite's capture and recording tool, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise;
+# the binary only reads its arguments and runs.
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "selenita"
 path = "src/main.rs"
 
 [dependencies]
-# The Rust/C++ bridge beneath CXX-Qt, the suite's way of writing Qt objects in
-# Rust (architecture standard). Pinned exactly beside `cxx-gen` below, so the
-# generated C++ and the runtime come from one release.
-cxx = "=1.0.176"
-# The controller, the activation adapter and the appearance follower are
-# QObjects written in Rust (`#[cxx_qt::bridge]`); `Threading` queues the bus
-# and watcher threads' requests onto the Qt thread. Pinned with
-# `cxx-qt-build`.
-cxx-qt = "=0.9.1"
-# Qt's types on the Rust side (QString, QUrl, the application and the QML
-# engine); only the GUI, QML and Quick Controls parts this window needs.
-cxx-qt-lib = { version = "=0.9.1", default-features = false, features = [
-    "qt_gui",
-    "qt_qml",
-    "qt_quickcontrols",
-] }
-# Selenita's domain (targets, file names, history, the niri client, the tool
-# argv and their runner), tested without Qt.
-selenita-core = { path = "../celestina-rs/crates/selenita-core" }
-# Everything that is not a window: the capture and recording workers, the
-# portal client, the output chooser, the Fluorita hand-off and the command
-# line grammar. The Rust build runs on the same crate.
-selenita-engine = { path = "../celestina-rs/crates/selenita-engine" }
-# Single instance: a second `selenita` brings the running window forward.
-# The claim-first hand-off is the suite's one owner in `celestina-core`
-# (feature `activation`, which brings zbus 5 for the session bus). Besides
-# it Selenita uses the crate's `file_uri`, `atomic_file`, `xdg` and
-# `CancellationToken`.
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, the notice and the hidden start. Its `run` follows the appearance
+# file itself, so the window needs no `celestina-settings` of its own.
+# With the picture loader (its default feature): the history's thumbnails.
+celestina-app = { path = "../celestina/crates/celestina-app" }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# The single-instance hand-off (`activation`) and the XDG runtime folder the
+# stop file lives in.
 celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
-# The extra `org.celestina.Selenita1` interface served on the activation
-# connection and its client half for `--screenshot`. The same zbus 5
-# `celestina-core`'s activation already links, with the same blocking API and
-# runtime.
+# Selenita's domain: capture targets, the delays, the stop file.
+selenita-core = { path = "../celestina-rs/crates/selenita-core" }
+# Selenita's engine: the capture and recording workers, their fakes, the
+# output chooser and the command line grammar the key bindings use.
+selenita-engine = { path = "../celestina-rs/crates/selenita-engine" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# A row's date in the system's zone, as `selenita-core` names the files:
+# the same chrono with its clock, already in the lockfile.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+# Selenita's own bus interface, `org.celestina.Selenita1`, served on the
+# connection `celestina-core`'s activation claims (the same zbus 5 with the
+# same features, already in the lockfile).
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
-# The suite's appearance file (reduced motion, text scale) and its follower,
-# so this window follows the same choice as every other one.
-celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
 
-[build-dependencies]
-# Generates the C++ half of the bridges, compiles it and builds the QML module
-# (`org.celestina.selenita`) with its resources.
-cxx-qt-build = "=0.9.1"
-# The C++ generator `cxx-qt-build` drives, pinned to the release matching
-# `cxx` above.
-cxx-gen = "=0.7.176"
-
-[profile.release]
-codegen-units = 1
-lto = "thin"
-panic = "abort"
-strip = "symbols"
+[dev-dependencies]
+# The keyboard events the toolkit's `Interaction` reads: the tests press the
+# digit and Enter keys through it. Already in the graph through
+# `celestina-app`.
+celestina-wayland = { path = "../celestina/crates/celestina-wayland" }

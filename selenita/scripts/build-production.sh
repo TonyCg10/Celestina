@@ -14,6 +14,9 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-(cd "$project_root" && cargo build --release --locked --bin selenita)
+# Selenita builds on the shell's target, so the dependencies the shell already
+# compiled are reused (BLD-1-C); the artifact lands in celestina/target/release.
+shared_target=$suite_root/celestina/target
+(cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo build --release --locked --bin selenita)
 
 echo ">> Selenita release build steps completed (not installed)"

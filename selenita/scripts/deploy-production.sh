@@ -11,7 +11,7 @@ if [ "${1:-}" = "--prefix" ]; then shift; prefix=${1:?--prefix requires a direct
 app_id=org.celestina.Selenita
 production_require_verified "$suite_root" selenita
 production_install_xdg_application \
-    "$project_root/target/release/selenita" selenita "$app_id" \
+    "$suite_root/celestina/target/release/selenita" selenita "$app_id" \
     "$project_root/$app_id.desktop" \
     "$suite_root/celestina-style/icons/apps/$app_id.svg" "$prefix"
 echo ">> verified Selenita deployed to $prefix without rebuilding"

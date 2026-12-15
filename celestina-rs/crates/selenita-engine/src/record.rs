@@ -1,7 +1,7 @@
 // language-contract: product-copy
 //! The recording worker: one named thread that owns the recorder
 //! (`recorder.rs`: the portal, `gst-launch-1.0` and `ffmpeg`, or the fake
-//! under `SELENITA_FAKE=1`) and walks the crate's state machine, so the Qt
+//! under `SELENITA_FAKE=1`) and walks the crate's state machine, so the window's
 //! thread never waits on the portal, a child or a file.
 //!
 //! A recording runs here: the portal is asked for a monitor (the person
@@ -52,7 +52,7 @@
 //! under way or paused is stopped the same way, and every entry published
 //! from then on (the quit's own, a child that ended in the same turn, a
 //! join that finished after the window closed) is written to the history
-//! file directly, the Qt thread being gone; a portal dialog still open is
+//! file directly, the window's thread being gone; a portal dialog still open is
 //! closed. The wait is bounded by [`QUIT_DEADLINE`]; past it the process
 //! ends and whatever was not published stays hidden.
 
@@ -225,14 +225,14 @@ impl std::fmt::Display for RecordError {
 pub struct Request {
     /// The system's sound too, for every segment.
     pub audio: bool,
-    /// Product copy from the Qt seam: the file name's stem (the recording word).
+    /// Product copy from the window: the file name's stem (the recording word).
     pub stem: String,
     /// The monitor niri has focused, without the output dialog
     /// (`--record-focused`).
     pub focused: bool,
 }
 
-/// What the worker reports to the Qt thread.
+/// What the worker reports to the window's thread.
 #[derive(Debug)]
 pub enum Report {
     /// What the host lacks for recording, if anything.
@@ -269,7 +269,7 @@ enum Job {
     Quit(Sender<()>),
 }
 
-/// What the Qt thread tells the worker without waiting for its turn: the
+/// What the window's thread tells the worker without waiting for its turn: the
 /// worker runs one job at a time, and a stop's finish and join take
 /// seconds.
 #[derive(Debug, Default)]
@@ -1326,7 +1326,7 @@ fn remove_unconsumed(file: &Path) {
 }
 
 /// The entry joins the history file directly: once the window has quit the
-/// Qt thread and the capture worker's queue are no longer there to carry
+/// window's thread and the capture worker's queue are no longer there to carry
 /// it. The history keeps one row per path, so an entry written twice is one.
 fn record_in_history(file: Option<PathBuf>, entry: Entry) {
     let Some(file) = file else {
@@ -1374,7 +1374,7 @@ impl Worker {
     /// Starts the thread: it builds the recorder, probes it and reports what
     /// is missing, then waits for jobs, watching the child and the stop file
     /// while it records or is paused. `report` runs on the worker and must
-    /// queue to the Qt thread itself.
+    /// queue to the window's thread itself.
     pub fn start(fake: bool, report: impl Fn(Report) + Send + 'static) -> Option<Self> {
         let (jobs, inbox) = mpsc::channel::<Job>();
         let signals = Arc::new(Signals::default());

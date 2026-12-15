@@ -268,7 +268,7 @@ pub fn serve(owner: &Owner, inbox: Inbox) -> Publisher {
     let interface = match served {
         Ok(interface) => interface,
         Err(error) => {
-            eprintln!("selenita-rust: {INTERFACE} is unavailable: {error}");
+            eprintln!("selenita: {INTERFACE} is unavailable: {error}");
             return publisher;
         }
     };
@@ -279,7 +279,7 @@ pub fn serve(owner: &Owner, inbox: Inbox) -> Publisher {
         .spawn(move || announce(&interface, &snapshot, &woken));
     match started {
         Ok(_) => publisher.nudge = Some(nudge),
-        Err(error) => eprintln!("selenita-rust: the bus's change signals are off: {error}"),
+        Err(error) => eprintln!("selenita: the bus's change signals are off: {error}"),
     }
     publisher
 }

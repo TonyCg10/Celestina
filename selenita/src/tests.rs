@@ -90,7 +90,7 @@ fn a_second_launch_forwards_and_exits() {
 
 #[test]
 fn stop_without_an_instance_writes_the_stop_file() {
-    let runtime = std::env::temp_dir().join(format!("selenita-rust-stop-{}", std::process::id()));
+    let runtime = std::env::temp_dir().join(format!("selenita-stop-{}", std::process::id()));
     let written = app::request_stop_in(&runtime);
     let file = record::stop_file(&runtime);
     let present = file.is_file();
