@@ -12,7 +12,6 @@ use std::{
 
 use calloop::{
     channel::{self, Event as ChannelEvent},
-    signals::{Signal, Signals},
     timer::{TimeoutAction, Timer},
     EventLoop, LoopHandle, LoopSignal,
 };
@@ -44,6 +43,7 @@ use crate::{
     blur::Blur,
     data_device::Clipboard,
     egl::{Egl, EglError},
+    exit_signals,
     geometry::Rect,
     input::{CursorShape, InputEvent, KeyboardFocus, Modifiers, SeatRequest, SeatRequests},
     metrics::{self, Metrics},
@@ -818,17 +818,10 @@ pub fn run<S: Shell>(
         .insert(handle.clone())
         .map_err(insert_error("insert the Wayland source"))?;
 
-    let signals =
-        Signals::new(&[Signal::SIGINT, Signal::SIGTERM]).map_err(|source| RuntimeError::Loop {
-            what: "create the signal source",
-            source,
-        })?;
-    handle
-        .insert_source(signals, |event, _, rt| {
-            tracing::info!(signal = ?event.signal(), "signal received, exiting");
-            rt.core.signal.stop();
-        })
-        .map_err(insert_error("insert the signal source"))?;
+    exit_signals::insert(&handle, |rt: &mut Runtime<S>, signal| {
+        tracing::info!(signal, "signal received, exiting");
+        rt.core.signal.stop();
+    })?;
 
     if let Some(after) = rt.core.config.exit_after {
         handle

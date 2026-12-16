@@ -1254,7 +1254,16 @@ impl Sheets {
         if pointer {
             self.hovering = !matches!(ev, InputEvent::PointerLeave);
         }
-        if let InputEvent::Axis { x, y, vertical, .. } = *ev {
+        if let InputEvent::Axis {
+            x,
+            y,
+            vertical,
+            notches,
+            ..
+        } = *ev
+        {
+            // A wheel notch scrolls two rows, not the compositor's 15 px.
+            let vertical = scrolling::wheel_px(vertical, notches);
             if !o.body.takes_wheel(x - dx, y - dy) {
                 let before = self.scroll.offset();
                 let mut moved = self.scroll_by(vertical, now);

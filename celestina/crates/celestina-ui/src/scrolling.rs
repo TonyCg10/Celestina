@@ -17,6 +17,25 @@ pub const THUMB_MIN: f32 = 24.0;
 /// How long the scroll bar stays after the offset last changed.
 pub const THUMB_LINGER: Duration = Duration::from_millis(800);
 
+/// How far one wheel notch scrolls a list, in logical px: two rows,
+/// `CelestinaTheme.compWheelStep` (`rowHeight * 2`) in the style, which has
+/// no token of its own. A fraction of a notch from a high-resolution wheel
+/// moves the same fraction of it.
+pub const WHEEL_STEP: f32 = 2.0 * celestina_tokens::spacing::ROW_HEIGHT;
+
+/// How far a scroll of `vertical` compositor px with `notches` wheel notches
+/// moves a list, in logical px: a wheel's notches as [`WHEEL_STEP`] each (the
+/// compositor sends 15 px a notch under libinput, which braked every list), a
+/// touchpad's `vertical` px as they are (it has no notches).
+#[must_use]
+pub fn wheel_px(vertical: f32, notches: f32) -> f32 {
+    if notches != 0.0 {
+        notches * WHEEL_STEP
+    } else {
+        vertical
+    }
+}
+
 /// A finite, non-negative length: NaN, infinities and negatives count as 0.
 fn len(x: f32) -> f32 {
     if x.is_finite() {

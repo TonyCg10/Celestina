@@ -348,6 +348,7 @@ name = "celestina-ui"
 version = "0.1.0"
 dependencies = [
  "celestina-paint",
+ "celestina-tokens",
  "celestina-wayland",
  "taffy",
  "thiserror 2.0.21",
@@ -366,6 +367,7 @@ dependencies = [
  "glow",
  "khronos-egl",
  "rustix",
+ "signal-hook",
  "smithay-client-toolkit",
  "thiserror 2.0.21",
  "tracing",
@@ -1546,6 +1548,16 @@ name = "siderita-ops"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+]
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
 ]
 
 [[package]]

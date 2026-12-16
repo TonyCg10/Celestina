@@ -175,7 +175,7 @@ about Wayland, GL or D-Bus.
 - Bursty sources (niri events, tray property changes) are coalesced with
   `celestina-shell::coalesce` before they reach the loop, so a window title
   storm costs one redraw per frame at most.
-- Shutdown: SIGTERM and SIGINT through calloop's signal source; the loop stops,
+- Shutdown: SIGTERM and SIGINT through handlers that write to a self-pipe the loop reads (no blocked signal mask, so no child inherits one); the loop stops,
   workers are joined with a bounded wait, surfaces and the EGL context are
   destroyed, claimed bus names are released.
 

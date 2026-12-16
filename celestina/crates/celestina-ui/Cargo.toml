@@ -13,6 +13,9 @@ workspace = true
 # `Rect`, the hit-test and paint geometry, and `InputEvent`, the pointer and
 # key events `Interaction` turns into `UiEvent`s.
 celestina-wayland = { path = "../celestina-wayland" }
+# `spacing::ROW_HEIGHT`, which a wheel notch's scroll step is two of
+# (`scrolling::WHEEL_STEP`).
+celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # The painter the paint walk draws through, the text system the layout
 # measures with, and the theme's roles, motion ladder and press scale.
 celestina-paint = { path = "../celestina-paint" }

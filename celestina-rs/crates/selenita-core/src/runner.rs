@@ -198,9 +198,10 @@ pub struct Exit {
 ///
 /// The child starts with an empty signal mask and SIGINT, SIGTERM and
 /// SIGPIPE at their default, whatever the starting thread blocks or
-/// ignores: the window's loop blocks SIGINT and SIGTERM for its signalfd and
-/// every later thread inherits that, and a child holding it would never see
-/// the SIGINT [`Running::interrupt`] sends. The standard library's `Command`
+/// ignores: a thread that blocks SIGINT and SIGTERM (the window's loop did,
+/// for its signalfd, until the runtime took handlers instead) hands that to
+/// every later thread, and a child holding it would never see the SIGINT
+/// [`Running::interrupt`] sends. The standard library's `Command`
 /// passes the mask on, so the child is made with `posix_spawn`.
 ///
 /// # Errors

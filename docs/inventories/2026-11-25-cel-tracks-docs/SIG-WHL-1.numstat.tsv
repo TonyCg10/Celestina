@@ -1,0 +1,53 @@
+# SIG-WHL-1 exact change inventory
+
+Base revision	5694cd13037d038c9b160d439d70ec0561a73129
+Pathspec	celestina-rs/crates/selenita-core/Cargo.toml
+Pathspec	celestina-rs/crates/selenita-core/src/runner.rs
+Pathspec	celestina-rs/crates/selenita-core/tests/tools.rs
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-greeter/tests/closure.allow
+Pathspec	celestina/crates/celestina-ui/Cargo.toml
+Pathspec	celestina/crates/celestina-ui/src/scrolling.rs
+Pathspec	celestina/crates/celestina-wayland/Cargo.toml
+Pathspec	celestina/crates/celestina-wayland/src/exit_signals.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	celestina/src/tray/pane.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	docs/evidence/2026-12-15-sig-whl-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SIG-WHL-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-10-14-celestina-rust-shell-design.md
+Pathspec	hematita/Cargo.lock
+Pathspec	selenita/Cargo.lock
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	2	ad524780a1a083c215e8f0eb72cda45ce9e908835559e41c13a659f35c0ca66f	celestina-rs/crates/selenita-core/Cargo.toml
+4	3	d2ab5e3b9f31845bdef92d390987e773427937720b181b3c3c8277d63ba02529	celestina-rs/crates/selenita-core/src/runner.rs
+6	8	b35714de07fd75c4a341869cbd170accac31a6e2736391a67b34152b6622699f	celestina-rs/crates/selenita-core/tests/tools.rs
+12	0	44f26a050f861e79c2b842f65977ed52eb797804a2d4d83b5dc21b0fa7f559b5	celestina/Cargo.lock
+3	5	52faa006f008304e9516223e28abf165a04efaa2a24d902b3a3b2996260c6c84	celestina/crates/celestina-app/src/scroll.rs
+1	0	781ddf9c46baf5fde9c7b22da1704ed87ecbd14aa45c68f46e209317b3cfdfb9	celestina/crates/celestina-greeter/tests/closure.allow
+3	0	2a5e75fbca3c3220c2340345f090a44650199917d8d9de23af96559a5940f160	celestina/crates/celestina-ui/Cargo.toml
+19	0	8dc13683fea5c97c3991fca7edb4ae99c9f4319d27a79d5142adf9475e79538f	celestina/crates/celestina-ui/src/scrolling.rs
+11	3	125769bfd4604ce1a018f7687cc049849b72008278a7343951eb3abfa9e8e476	celestina/crates/celestina-wayland/Cargo.toml
+156	0	1ec36f19bd9086d4fa34c4cfac0b2bcb25be2308b2da750826b1ce1cbfdbdaac	celestina/crates/celestina-wayland/src/exit_signals.rs
+2	0	bf43ea7f23df2f2f981a00aa2301d232b71f651823c693606cad0e1065d917fd	celestina/crates/celestina-wayland/src/lib.rs
+5	12	512e919726d638a8653497c829ce6b0ad1b3c9d56aa66824556a27e02ea93856	celestina/crates/celestina-wayland/src/runtime.rs
+14	0	bf685f57f36b3385a2efd8a0e48cbb1c08afe9c58985dbd786075d3bf4440e6d	celestina/src/island/mod.rs
+49	0	6db828eae6d650d01c08af9c2b2ef5e94b704bb79117b1ec135c085d754715a0	celestina/src/launcher/mod.rs
+10	1	79a446b0f5a7114aedf4bf9959369bc02f9b9a537c7c965ac2152accb08fccaa	celestina/src/sheet/mod.rs
+19	2	ccc5e6dee49d8c8538574db6a57bc08e3ec25b444b168da4bbbfd5f0d79c1d5f	celestina/src/tray/pane.rs
+12	0	0808f5dad1bab0089711718d58235b5b7b45e82d4977f92b802c6d32312f47d3	cuprita/Cargo.lock
+51	0	c61adf853584297fed18181083f9311322c86c5f3b9b081f6f9667b35fb6609d	docs/evidence/2026-12-15-sig-whl-1.md
+53	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SIG-WHL-1.numstat.tsv
+1	0	5eec5faf3c950beb6fc40f3e4d30ee82ac56cf6c77c19083a2903f00c3ca613f	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	865a34f2c2a1607289d13ee751f5cd5fe724fc3630f4f39389f9cb3d15c07770	docs/superpowers/specs/2026-10-14-celestina-rust-shell-design.md
+12	0	6b5a91f936d2e9217a75e5e7239431ef584a3aa77667b9a4a53ce15b303fa8a6	hematita/Cargo.lock
+12	0	c17fab32580e317d8348f91df1fb5ff2ab985cf6771b44ec3544a5e110ed7c28	selenita/Cargo.lock

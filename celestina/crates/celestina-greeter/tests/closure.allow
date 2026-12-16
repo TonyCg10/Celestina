@@ -119,6 +119,7 @@ serde_derive
 serde_json
 serde_repr
 sharded-slab
+signal-hook
 signal-hook-registry
 simd-adler32
 simplecss

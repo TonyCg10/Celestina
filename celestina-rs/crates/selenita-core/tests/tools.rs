@@ -182,15 +182,13 @@ fn a_quiet_child_leaves_no_pipe_to_a_forked_server() {
 fn a_running_child_stops_on_sigint_and_is_killed_at_the_deadline() {
     use selenita_core::runner::{start, Exit};
     use std::time::{Duration, Instant};
-    // `sh` ends on SIGINT with status 130 while it sleeps. The runner starts
-    // it with SIGINT at its default, even from a test process that a CI
-    // runner started with SIGINT ignored.
-    let argv: Vec<OsString> = ["sh", "-c", "echo starting >&2; sleep 30"]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
+    // `sleep` dies of SIGINT at once. The runner starts it with SIGINT at its
+    // default, even from a test process that a CI runner started with SIGINT
+    // ignored. Not through `sh`: dash, the CI's `sh`, waits for its foreground
+    // `sleep` before acting on a SIGINT that only it received.
+    let argv: Vec<OsString> = ["sleep", "30"].into_iter().map(OsString::from).collect();
     let mut running = start(&argv, None).expect("started");
-    assert_eq!(running.name(), "sh");
+    assert_eq!(running.name(), "sleep");
     assert!(running.poll().is_none());
     running.interrupt().expect("interrupted");
     let (exited, exit) = running.wait_until(Duration::from_secs(5));

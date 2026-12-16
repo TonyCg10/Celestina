@@ -7330,6 +7330,20 @@ mod tests {
         assert!(max > 30.0);
         feed(&mut island, wheel(empty, -10_000.0), t);
         assert_eq!(island.sheets.scroll().offset(), 0.0);
+        // A wheel notch moves two rows whatever pixels the compositor sent
+        // for it (15 under libinput); a touchpad keeps its own.
+        let notch = InputEvent::Axis {
+            x: empty.0,
+            y: empty.1,
+            horizontal: 0.0,
+            vertical: 15.0,
+            notches: 1.0,
+        };
+        feed(&mut island, notch, t);
+        assert_eq!(
+            island.sheets.scroll().offset(),
+            celestina_ui::scrolling::WHEEL_STEP.min(max)
+        );
         assert!(island.sheets.is_open(), "scrolling never closes");
     }
 

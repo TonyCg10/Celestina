@@ -39,11 +39,9 @@ use crate::app::TickCx;
 /// of its algorithm and not a design token.
 const SETTLE_PX: f32 = 0.5;
 
-/// How far one wheel notch scrolls an application, in logical px: two rows,
-/// `CelestinaTheme.compWheelStep` (`rowHeight * 2`) in the style, which has
-/// no token of its own. A fraction of a notch from a high-resolution wheel
-/// moves the same fraction of it.
-pub const WHEEL_STEP: f32 = 2.0 * spacing::ROW_HEIGHT;
+/// How far one wheel notch scrolls an application: two rows (the toolkit's
+/// [`celestina_ui::scrolling::WHEEL_STEP`], shared with the shell's lists).
+pub use celestina_ui::scrolling::WHEEL_STEP;
 
 /// `ev` with a wheel's notches as whole steps ([`WHEEL_STEP`] each) in
 /// place of the compositor's pixels (15 a notch under libinput, which made

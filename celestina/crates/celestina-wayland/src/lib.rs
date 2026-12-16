@@ -28,6 +28,8 @@ mod data_device;
 mod dnd;
 #[cfg(feature = "gl")]
 pub mod egl;
+#[cfg(feature = "gl")]
+mod exit_signals;
 pub mod geometry;
 #[cfg(feature = "gl")]
 mod handlers;

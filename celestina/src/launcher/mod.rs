@@ -1151,6 +1151,23 @@ impl Launcher {
                 self.keyboard_moved = false;
                 self.input.pointer(&mut self.tree, ev, now)
             }
+            // A wheel notch scrolls two rows, not the compositor's 15 px.
+            InputEvent::Axis {
+                x,
+                y,
+                horizontal,
+                vertical,
+                notches,
+            } => {
+                let stepped = InputEvent::Axis {
+                    x: *x,
+                    y: *y,
+                    horizontal: *horizontal,
+                    vertical: scrolling::wheel_px(*vertical, *notches),
+                    notches: *notches,
+                };
+                self.input.pointer(&mut self.tree, &stepped, now)
+            }
             _ => self.input.pointer(&mut self.tree, ev, now),
         };
         outcome.changed = events.iter().any(|e| !matches!(e, UiEvent::Key(..)))
@@ -2595,6 +2612,38 @@ mod tests {
             );
         }
         relayout(l, now);
+    }
+
+    #[test]
+    fn a_wheel_notch_scrolls_two_rows_and_a_touchpad_its_pixels() {
+        let index = tools(30);
+        let mut l = listing(&index);
+        let t0 = Instant::now();
+        let r = rect_of(&l, view::row_key(2));
+        let at = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        // niri sends a notch as 15 px and one notch.
+        let notch = InputEvent::Axis {
+            x: at.0,
+            y: at.1,
+            horizontal: 0.0,
+            vertical: 15.0,
+            notches: 1.0,
+        };
+        l.handle(&notch, &index, &Context::empty(), t0);
+        assert_eq!(l.scroll.offset(), celestina_ui::scrolling::WHEEL_STEP);
+        relayout(&mut l, t0);
+        // A finger has no notches: its pixels pass through.
+        let r = rect_of(&l, view::row_key(4));
+        l.handle(
+            &wheel_at(r.x + 4.0, r.y + 4.0, 10.0),
+            &index,
+            &Context::empty(),
+            t0,
+        );
+        assert_eq!(
+            l.scroll.offset(),
+            celestina_ui::scrolling::WHEEL_STEP + 10.0
+        );
     }
 
     #[test]

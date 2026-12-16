@@ -19,8 +19,9 @@ serde_json.workspace = true
 # (`TZ`, `/etc/localtime`) in safe Rust. No other feature.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # A recording's child is started with `posix_spawn` so it gets an empty
-# signal mask and SIGINT at its default: the window's loop blocks SIGINT and
-# SIGTERM for its signalfd, every later thread inherits that, and the standard
+# signal mask and SIGINT at its default: a thread that blocks SIGINT and
+# SIGTERM (the window's loop did, for its signalfd, until the runtime took
+# handlers instead) hands that to every later thread, and the standard
 # library's `Command` hands the mask on to the child, which then never sees
 # the SIGINT that finishes its file. nix's `spawn`, `kill` and `waitpid` are
 # the safe calls (the standard library only kills); the

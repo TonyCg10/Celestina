@@ -832,9 +832,11 @@ impl MenuPane {
                     None => MenuOutcome::Keep { changed: false },
                 };
             }
-            InputEvent::Axis { vertical, .. } => {
+            InputEvent::Axis {
+                vertical, notches, ..
+            } => {
                 return MenuOutcome::Keep {
-                    changed: self.wheel(*vertical, now),
+                    changed: self.wheel(scrolling::wheel_px(*vertical, *notches), now),
                 };
             }
             _ => {}
@@ -2091,6 +2093,21 @@ mod tests {
             MenuOutcome::Keep { changed: true }
         );
         assert_eq!(pane.scroll.offset(), 40.0);
+        // A wheel notch is two rows, not the compositor's 15 px.
+        let notch = InputEvent::Axis {
+            x: 10.0,
+            y: 10.0,
+            horizontal: 0.0,
+            vertical: 15.0,
+            notches: 1.0,
+        };
+        pane.input(&notch, settled + ms(2000));
+        assert_eq!(
+            pane.scroll.offset(),
+            40.0 + celestina_ui::scrolling::WHEEL_STEP
+        );
+        pane.wheel(-100_000.0, settled + ms(2000));
+        pane.wheel(40.0, settled + ms(2000));
         // A pointer press scrolled down hits the row under it.
         lay(&mut pane);
         let at = (150.0, 8.0 + 5.0 * 40.0 + 20.0 - 40.0);
