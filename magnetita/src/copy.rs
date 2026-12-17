@@ -41,14 +41,40 @@ pub mod fake {
     pub const TABLET: &str = "Tableta";
     pub const CONNECTED: &str = "Conectado";
     pub const SEND_FAILED: &str = "No se pudo enviar foto.jpg";
-    pub const HOME: &str = "Casa";
-    pub const BANK: &str = "Banco";
-    pub const DINNER: &str = "¿Llegas a la cena?";
-    pub const BREAD: &str = "Compra pan, por favor";
-    pub const CODE: &str = "Tu código es 123456";
+    pub const MARTA: &str = "Marta Ruiz";
+    pub const DINNER: &str = "¿Llegas a las ocho o te espero en la puerta?";
+    pub const GROUP: &str = "Grupo · Escalada";
+    pub const GROUP_TEXT: &str = "Álvaro: el sábado vamos a Patones si no llueve";
+    pub const DAD: &str = "Papá";
+    pub const DAD_TEXT: &str = "Vale, mañana te llamo";
+    pub const NUMBER: &str = "+34 612 48 31 07";
+    pub const NUMBER_TEXT: &str = "Hola, soy Lucía, la del curso de cerámica";
+    pub const JAVIER: &str = "Javier Soto";
+    pub const JAVIER_TEXT: &str = "Te paso la factura esta tarde";
+    pub const BBVA_TEXT: &str = "Tu código de verificación es 482 913. No lo compartas.";
+    pub const CORREOS_TEXT: &str = "Tu envío PK48213 llega hoy entre las 10:00 y las 14:00";
+    pub const VODAFONE_TEXT: &str = "Tu factura de diciembre ya está disponible";
+    pub const CODE_TEXT: &str = "Código de acceso: 559 201. Caduca en 5 minutos";
+    pub const APPOINTMENT_TEXT: &str = "Recordatorio: cita el 19/12 a las 09:15";
     pub const REPLY: &str = "Sí, voy";
     pub const LOCK: &str = "Bloquear";
     pub const MUTE: &str = "Silenciar";
+
+    /// The phone's twelve launchable apps: label and package.
+    pub const APPS: [(&str, &str); 12] = [
+        ("WhatsApp", "com.whatsapp"),
+        ("Instagram", "com.instagram.android"),
+        ("Gmail", "com.google.android.gm"),
+        ("Spotify", "com.spotify.music"),
+        ("Google Maps", "com.google.android.apps.maps"),
+        ("Ajustes", "com.android.settings"),
+        ("Cámara", "com.android.camera"),
+        ("Chrome", "com.android.chrome"),
+        ("Telegram", "org.telegram.messenger"),
+        ("YouTube", "com.google.android.youtube"),
+        ("Calendario", "com.google.android.calendar"),
+        ("Revolut", "com.revolut.revolut"),
+    ];
 }
 
 /// The words of the mirror window (`--mirror`).
@@ -68,6 +94,30 @@ pub mod mirror {
             Some(name) => format!("{TITLE} · {name}"),
             None => TITLE.to_owned(),
         }
+    }
+
+    /// The line over the picture while the phone takes no touches.
+    pub const INPUT_OFF: &str =
+        "El móvil no acepta toques: activa Magnetita en Ajustes → Accesibilidad.";
+
+    /// The daemon's reason word as a clause that follows a colon; an
+    /// unknown word (often English from the bus) gets a generic clause.
+    pub fn reason(word: &str) -> String {
+        match word {
+            "adb-unavailable" => "la depuración inalámbrica no responde".to_owned(),
+            "server-missing" => "falta el servidor de scrcpy en este equipo".to_owned(),
+            "version-mismatch" => "la versión del servidor de scrcpy no coincide".to_owned(),
+            "server-failed" => "el servidor no arrancó en el móvil".to_owned(),
+            "stream-ended" => "el móvil cerró la transmisión".to_owned(),
+            "timeout" => "el móvil no respondió a tiempo".to_owned(),
+            "no window" => "la app no abrió ninguna ventana".to_owned(),
+            _ => "el servicio no respondió como se esperaba".to_owned(),
+        }
+    }
+
+    /// The line over the picture when the link failed for `reason`.
+    pub fn failed(reason: &str) -> String {
+        format!("No se pudo reflejar el móvil: {}", self::reason(reason))
     }
 
     /// The line over the picture until it shows, for the phone `name`.
@@ -102,7 +152,11 @@ pub mod devices {
     pub const PAIR_DEVICE: &str = "Emparejar el móvil";
     pub const RING: &str = "Hacer sonar el móvil";
     pub const UNPAIR: &str = "Desvincular el móvil";
-    pub const MIRROR: &str = "Reflejar la pantalla";
+    pub const MIRROR_FULL: &str = "Pantalla completa";
+    pub const MIRROR_APP: &str = "Una app";
+    pub const MIRROR_FROM_PC: &str = "Elegir en el PC";
+    pub const MIRROR_FROM_PHONE: &str = "Elegir en el móvil";
+    pub const NO_ADB: &str = "Sin depuración inalámbrica: «Pantalla completa» pedirá permiso en el móvil y «Elegir en el PC» no está disponible. Actívala en el móvil, en Opciones de desarrollador.";
     pub const MIRROR_STOP: &str = "Detener el espejo";
     pub const MIRROR_SETTINGS: &str = "Ajustes del espejo";
 
@@ -130,6 +184,33 @@ pub mod devices {
     pub const TODAY: &str = "Hoy";
     pub const NO_ACTIVITY: &str = "Sin actividad todavía";
     pub const ACTIVITY_DOWN: &str = "Actividad no disponible";
+
+    pub const PICKER_SEARCH: &str = "Buscar app";
+    pub const PICKER_LOADING: &str = "Pidiendo la lista de apps al móvil…";
+    pub const PICKER_CANCEL: &str = "Cancelar";
+    pub const PICKER_REFLECT: &str = "Reflejar";
+    pub const PICKER_NONE: &str = "Ninguna app coincide.";
+
+    /// The title of the app picker for the device `name`.
+    pub fn picker_title(name: &str) -> String {
+        format!("Reflejar una app de {name}")
+    }
+
+    /// The app picker's line when the phone's list could not be read.
+    pub fn apps_failed(reason: &str) -> String {
+        format!(
+            "No se pudo pedir la lista de apps al móvil: {}",
+            super::mirror::reason(reason)
+        )
+    }
+
+    /// The app picker's line when `app` did not open on its own screen.
+    pub fn app_failed(app: &str, reason: &str) -> String {
+        format!(
+            "No se pudo abrir {app} en una pantalla aparte: {}",
+            super::mirror::reason(reason)
+        )
+    }
 
     pub const PAIRING_EXPIRED: &str = "El código caducó. Genera otro.";
     pub const PAIRING_CLOSE: &str = "Cerrar";
@@ -178,6 +259,31 @@ pub mod messages {
     pub const BACK: &str = "Volver a las conversaciones";
     pub const PLACEHOLDER: &str = "Escribe un mensaje";
     pub const SEND: &str = "Enviar";
+    pub const EMPTY_PEOPLE: &str = "Sin conversaciones con personas.";
+    pub const EMPTY_AUTOMATED: &str = "Sin mensajes automáticos.";
+    pub const TODAY: &str = "Hoy";
+    pub const THIS_WEEK: &str = "Esta semana";
+    pub const BEFORE: &str = "Antes";
+    pub const YESTERDAY: &str = "ayer";
+    /// Sunday first, as the calendar counts.
+    pub const WEEKDAYS: [&str; 7] = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+    pub const MONTHS: [&str; 12] = [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
+    ];
+
+    /// A tab's title with its unread count, none when nothing is unread.
+    pub fn tab(index: usize, unread: u32) -> String {
+        let name = if index == 0 {
+            "Personas"
+        } else {
+            "Automáticos"
+        };
+        if unread == 0 {
+            name.to_owned()
+        } else {
+            format!("{name} {unread}")
+        }
+    }
 
     pub fn unread(count: u32) -> String {
         format!("{count} sin leer")

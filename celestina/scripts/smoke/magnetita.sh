@@ -90,6 +90,23 @@ if [ "$seen" = yes ]; then
         wtype -M ctrl "$key" -m ctrl || echo "smoke-magnetita-wtype-failed $key" >&2
         sleep 0.5
     done
+    # Una app > Elegir en el PC: Tab walks to the button (the same count the
+    # unit test `una_app_is_where_the_smoke_tabs_to` pins on the scripted
+    # phone), Enter opens its menu on the first item and Enter again opens
+    # the app picker, which says so on standard error; Escape closes it.
+    n=0
+    while [ "$n" -lt 11 ]; do
+        wtype -k Tab || echo "smoke-magnetita-wtype-failed Tab" >&2
+        n=$((n + 1))
+        sleep 0.1
+    done
+    for key in Return Return; do
+        wtype -k "$key" || echo "smoke-magnetita-wtype-failed $key" >&2
+        sleep 0.5
+    done
+    sleep 1
+    wtype -k Escape || echo "smoke-magnetita-wtype-failed Escape" >&2
+    sleep 0.5
     printf 'windows-after=%s\n' "$(windows)" >> "$RUN.magnetita"
 fi
 # An instance that never showed its window is stopped here, by its pid.
@@ -123,11 +140,13 @@ for section in messages settings devices; do
     grep -q "magnetita: section $section" "$run.err" ||
         fail "Ctrl+2, Ctrl+3 and Ctrl+1 did not show the $section section"
 done
+grep -q 'magnetita: app picker open' "$run.err" ||
+    fail "Una app > Elegir en el PC did not open the app picker"
 grep -qx 'windows-after=1' "$run.magnetita" ||
     fail "the window count after the keys was $(sed -n 's/^windows-after=//p' "$run.magnetita"), not 1"
 [ "$(cat "$run.status")" = 0 ] ||
     fail "magnetita exited with $(cat "$run.status"), not 0 after --exit-after 30"
-echo "smoke: magnetita: magnetita opened one window with the app id org.celestina.Magnetita, Ctrl+2, Ctrl+3 and Ctrl+1 showed Mensajes, Ajustes and Dispositivos, and it exited 0 after --exit-after 30"
+echo "smoke: magnetita: magnetita opened one window with the app id org.celestina.Magnetita, Ctrl+2, Ctrl+3 and Ctrl+1 showed Mensajes, Ajustes and Dispositivos, Una app > Elegir en el PC opened the app picker, and it exited 0 after --exit-after 30"
 
 # The mirror: the fake loops the sample (720x1560, the fake's picture) into a
 # FIFO in $work; the window must show it.

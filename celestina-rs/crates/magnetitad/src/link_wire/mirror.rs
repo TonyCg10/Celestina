@@ -54,10 +54,17 @@ pub(crate) fn video_fifo() -> Option<std::path::PathBuf> {
 }
 
 /// The next FIFO name, in the daemon's private runtime directory; without
-/// one there is no picture rather than a FIFO under `/tmp`.
-fn next_video_fifo() -> Result<std::path::PathBuf, celestina_core::xdg::PrivateDirError> {
+/// one there is no picture rather than a FIFO under `/tmp`. The extension
+/// is the codec: the window picks its demuxer by it.
+fn next_video_fifo(
+    codec: Codec,
+) -> Result<std::path::PathBuf, celestina_core::xdg::PrivateDirError> {
     let n = VIDEO_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Ok(crate::runtime::private_runtime_base()?.join(format!("mirror-{n}.video")))
+    let ext = match codec {
+        Codec::H264 => "h264",
+        Codec::Hevc => "hevc",
+    };
+    Ok(crate::runtime::private_runtime_base()?.join(format!("mirror-{n}.{ext}")))
 }
 
 /// How many access units wait for the window: two seconds at 60 frames.
@@ -164,7 +171,7 @@ impl MirrorPlayer for FifoPlayer {
             started.codec,
         )));
         let feed_units = std::sync::Arc::clone(&units);
-        let path = match next_video_fifo() {
+        let path = match next_video_fifo(started.codec) {
             Ok(path) => path,
             Err(e) => {
                 log("mirror", &format!("video fifo: {e}"));
@@ -453,6 +460,12 @@ pub(crate) struct OwnMirror {
     speaker: Mutex<Option<Speaker>>,
     /// Input for the phone, queued by `Mirror1` and drained by the session.
     input: Mutex<VecDeque<Envelope>>,
+    /// Set while the adb source mirrors: input goes to scrcpy's control
+    /// socket, and the own link's sessions leave the window alone.
+    adb: Mutex<Option<crate::mirror::adb::AdbInput>>,
+    /// The phone said it cannot play touches (its accessibility service is
+    /// off) since this stream began.
+    input_off: std::sync::atomic::AtomicBool,
 }
 
 static OWN: std::sync::LazyLock<OwnMirror> = std::sync::LazyLock::new(OwnMirror::default);
@@ -482,6 +495,104 @@ impl OwnMirror {
         *self.host.lock_ok() = Some(host);
     }
 
+    /// The phone's address as the link last saw it.
+    pub(crate) fn host(&self) -> Option<std::net::IpAddr> {
+        *self.host.lock_ok()
+    }
+
+    /// Why the mirror failed, empty unless it did.
+    pub(crate) fn reason(&self) -> String {
+        match self.state() {
+            LinkState::Failed(reason) => reason,
+            _ => String::new(),
+        }
+    }
+
+    /// The phone cannot play touches; cleared when a stream starts.
+    pub(crate) fn input_unavailable(&self) {
+        if !self
+            .input_off
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            log(
+                "mirror",
+                "the phone's accessibility service is off: touches are dropped",
+            );
+        }
+    }
+
+    pub(crate) fn input_off(&self) -> bool {
+        self.input_off.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the adb source holds the mirror.
+    pub(crate) fn adb_active(&self) -> bool {
+        self.adb.lock_ok().is_some()
+    }
+
+    /// The adb source is starting: a mirror the phone streams over the
+    /// link stops, and input goes to the adb source from now on.
+    pub(crate) fn adb_begin(&self, input: crate::mirror::adb::AdbInput) {
+        *self.wanted.lock_ok() = None;
+        self.input_off
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.close_window();
+        if matches!(
+            self.state(),
+            LinkState::Starting | LinkState::Streaming { .. }
+        ) && !self.adb_active()
+        {
+            crate::mirror::request_screen_off(false, None);
+            if let Some(outbox) = self.outbox.lock_ok().as_ref() {
+                let _ = outbox.send(Envelope {
+                    capability: capability::MIRROR,
+                    kind: MirrorStop::KIND,
+                    id: 0,
+                    body: MirrorStop.encode(),
+                });
+            }
+        }
+        if let Some(old) = self.adb.lock_ok().replace(input) {
+            old.cancel();
+        }
+        *self.state.lock_ok() = Some(LinkState::Starting);
+    }
+
+    /// A stop while the adb source may still be starting: the worker's
+    /// dial gives up, and the window goes idle now.
+    pub(crate) fn adb_cancel(&self) {
+        let held = self.adb.lock_ok().clone();
+        if let Some(input) = held {
+            input.cancel();
+            self.adb_end(&input, None);
+        }
+    }
+
+    /// Whether `input` is the adb mirror that holds the window now.
+    pub(crate) fn adb_is(&self, input: &crate::mirror::adb::AdbInput) -> bool {
+        self.adb
+            .lock_ok()
+            .as_ref()
+            .is_some_and(|held| held.same(input))
+    }
+
+    /// The adb source could not start, or ended: `reason` is `None` for a
+    /// stop. A source that was already replaced changes nothing.
+    pub(crate) fn adb_end(&self, input: &crate::mirror::adb::AdbInput, reason: Option<&str>) {
+        {
+            let mut held = self.adb.lock_ok();
+            if !held.as_ref().is_some_and(|held| held.same(input)) {
+                return;
+            }
+            *held = None;
+        }
+        self.close_window();
+        *self.state.lock_ok() = Some(match reason {
+            Some(reason) => LinkState::Failed(reason.to_owned()),
+            None => LinkState::Idle,
+        });
+    }
+
     /// Whether this session is the one the mirror runs on.
     pub(crate) fn owned_by(&self, device_id: &str) -> bool {
         self.owner.lock_ok().as_deref() == Some(device_id)
@@ -494,6 +605,10 @@ impl OwnMirror {
     /// Input for the phone: down the owning session's link at once, or
     /// queued for the tick to hand over while no session owns the mirror.
     pub(crate) fn queue_input(&self, env: Envelope) {
+        if let Some(adb) = self.adb.lock_ok().as_ref() {
+            adb.queue(&env);
+            return;
+        }
         if let Some(outbox) = self.outbox.lock_ok().as_ref() {
             // A full queue means the phone stopped reading; input that late
             // is worth nothing, and the session ends at its send deadline.
@@ -510,6 +625,9 @@ impl OwnMirror {
     /// The owning session leaves its outbox so input skips the tick.
     pub(crate) fn tick(&self, device_id: &str, outbox: &super::writer::Outbox) -> Vec<Envelope> {
         let mut out = Vec::new();
+        if self.adb_active() {
+            return out;
+        }
         let wanted = *self.wanted.lock_ok();
         {
             let mut owner = self.owner.lock_ok();
@@ -528,6 +646,11 @@ impl OwnMirror {
         let state = self.state();
         match (wanted, &state) {
             (Some(options), LinkState::Idle) | (Some(options), LinkState::Failed(_)) => {
+                // adb_begin clears `wanted` before it takes the slot, so a
+                // source that began after the check above is seen here.
+                if self.adb_active() {
+                    return out;
+                }
                 *self.state.lock_ok() = Some(LinkState::Starting);
                 out.push(Envelope {
                     capability: capability::MIRROR,
@@ -555,7 +678,21 @@ impl OwnMirror {
 
     /// The phone answered: open the window.
     pub(crate) fn started(&self, player: &dyn MirrorPlayer, started: &MirrorStarted) {
+        if self.adb_active() {
+            // A start the phone answered after the adb source took over.
+            if let Some(outbox) = self.outbox.lock_ok().as_ref() {
+                let _ = outbox.send(Envelope {
+                    capability: capability::MIRROR,
+                    kind: MirrorStop::KIND,
+                    id: 0,
+                    body: MirrorStop.encode(),
+                });
+            }
+            return;
+        }
         self.close_window();
+        self.input_off
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         // The screen off is the adb worker's: the one path that can power
         // the panel down while the phone stays unlocked.
         let dark = self.wanted.lock_ok().is_some_and(|w| w.screen_off);
@@ -577,12 +714,16 @@ impl OwnMirror {
 
     /// The phone stopped, or the session ended.
     pub(crate) fn stopped(&self) {
+        *self.outbox.lock_ok() = None;
+        *self.owner.lock_ok() = None;
+        if self.adb_active() {
+            // The picture is the adb source's, not this phone session's.
+            return;
+        }
         self.close_window();
         crate::mirror::request_screen_off(false, None);
         *self.state.lock_ok() = Some(LinkState::Idle);
         *self.wanted.lock_ok() = None;
-        *self.outbox.lock_ok() = None;
-        *self.owner.lock_ok() = None;
     }
 
     fn close_window(&self) {
@@ -611,6 +752,9 @@ impl OwnMirror {
                     Ok(Some(chunk)) => chunk,
                     Ok(None) | Err(_) => break,
                 };
+                if self.adb_active() {
+                    break;
+                }
                 let mut speaker = self.speaker.lock_ok();
                 match speaker.as_mut() {
                     Some(speaker) => speaker.write(&chunk.bytes),
@@ -628,6 +772,10 @@ impl OwnMirror {
                     Ok(Some(chunk)) => chunk,
                     Ok(None) | Err(_) => break,
                 };
+                // The sink is the adb source's now, not this stream's.
+                if self.adb_active() {
+                    break;
+                }
                 let mut sink = self.sink.lock_ok();
                 match sink.as_mut() {
                     Some(sink) => sink.write(&chunk.bytes),
@@ -635,6 +783,61 @@ impl OwnMirror {
                 }
             }
         });
+    }
+}
+
+/// The adb source's picture into the same FIFO the link's mirror feeds.
+pub(crate) struct OwnPicture(pub(crate) crate::mirror::adb::AdbInput);
+
+impl crate::mirror::adb::Picture for OwnPicture {
+    fn session(&self, width: u32, height: u32) {
+        let own = own();
+        if !own.adb_is(&self.0) {
+            return;
+        }
+        let clamp = |v: u32| u16::try_from(v).unwrap_or(u16::MAX);
+        // A key-frame request re-sends the session: same size, same FIFO.
+        if own.state()
+            == (LinkState::Streaming {
+                width: clamp(width),
+                height: clamp(height),
+            })
+            && own.sink.lock_ok().is_some()
+        {
+            return;
+        }
+        own.close_window();
+        let started = MirrorStarted {
+            width: clamp(width),
+            height: clamp(height),
+            codec: Codec::H264,
+            audio: false,
+        };
+        let state = match FifoPlayer.open(&started) {
+            Some(sink) => {
+                *own.sink.lock_ok() = Some(sink);
+                LinkState::Streaming {
+                    width: started.width,
+                    height: started.height,
+                }
+            }
+            None => LinkState::Failed("no window".into()),
+        };
+        *own.state.lock_ok() = Some(state);
+    }
+
+    fn write(&self, bytes: &[u8]) {
+        let own = own();
+        if !own.adb_is(&self.0) {
+            return;
+        }
+        if let Some(sink) = own.sink.lock_ok().as_mut() {
+            sink.write(bytes);
+        }
+    }
+
+    fn ended(&self, reason: Option<&str>) {
+        own().adb_end(&self.0, reason);
     }
 }
 
@@ -771,6 +974,55 @@ mod tests {
         mirror.request_stop();
         let sent = mirror.tick("phone", &super::super::writer::Outbox::detached(8).0);
         assert_eq!(sent[0].kind, MirrorStop::KIND);
+        assert_eq!(mirror.state(), LinkState::Idle);
+    }
+
+    #[test]
+    fn the_adb_source_takes_input_and_survives_a_phone_session_ending() {
+        let mirror = OwnMirror::default();
+        let first = crate::mirror::adb::AdbInput::new();
+        mirror.adb_begin(first.clone());
+        assert_eq!(mirror.state(), LinkState::Starting);
+        mirror.queue_input(keyframe_request());
+        assert_eq!(first.pending(), 1, "a key frame request becomes a reset");
+        assert!(mirror.input.lock_ok().is_empty(), "nothing for the phone");
+        mirror.queue_input(keyframe_request());
+        assert_eq!(first.pending(), 1, "requests close together are one reset");
+
+        // A phone start answered late does not take the adb picture.
+        let recorder = testing::Recorder::default();
+        mirror.started(
+            &recorder,
+            &MirrorStarted {
+                width: 1080,
+                height: 2340,
+                codec: Codec::Hevc,
+                audio: false,
+            },
+        );
+        assert!(recorder.opened.lock_ok().is_empty());
+        assert_eq!(mirror.state(), LinkState::Starting);
+
+        // A phone session ending leaves the adb picture alone.
+        mirror.stopped();
+        assert!(mirror.adb_is(&first));
+        assert_eq!(mirror.state(), LinkState::Starting);
+
+        // A second start replaces the first; the first's late end is ignored.
+        let second = crate::mirror::adb::AdbInput::new();
+        mirror.adb_begin(second.clone());
+        mirror.adb_end(&first, None);
+        assert!(mirror.adb_is(&second));
+        mirror.adb_end(&second, Some(crate::mirror::adb::reason::STREAM_ENDED));
+        assert!(!mirror.adb_active());
+        assert_eq!(mirror.reason(), crate::mirror::adb::reason::STREAM_ENDED);
+
+        // A stop while still dialling cancels the dial and goes idle.
+        let third = crate::mirror::adb::AdbInput::new();
+        mirror.adb_begin(third.clone());
+        mirror.adb_cancel();
+        assert!(third.cancelled().load(std::sync::atomic::Ordering::Acquire));
+        assert!(!mirror.adb_active());
         assert_eq!(mirror.state(), LinkState::Idle);
     }
 }

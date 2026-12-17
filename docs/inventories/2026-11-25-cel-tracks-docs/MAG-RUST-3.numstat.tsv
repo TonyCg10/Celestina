@@ -1,0 +1,109 @@
+# MAG-RUST-3 exact change inventory
+
+Base revision	f8bd77d8c060d3dbf36aaa00881668f6f372a01f
+Pathspec	celestina-rs/crates/magnetita-client/src/devices.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/messages.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/mirror_view.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/phone.rs
+Pathspec	celestina-rs/crates/magnetita-proto/src/mirror.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/mirror.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/scripts/smoke/magnetita.sh
+Pathspec	docs/evidence/2026-12-17-mag-rust-3.md
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/devices-no-adb-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/devices-no-adb-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/devices-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/devices-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/messages-automated-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/messages-automated-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/messages-people-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/messages-people-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/picker-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/picker-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/una-app-menu-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-3/una-app-menu-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/mirror/MirrorService.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+Pathspec	magnetita/Cargo.lock
+Pathspec	magnetita/Cargo.toml
+Pathspec	magnetita/STATUS.md
+Pathspec	magnetita/VALIDATION.md
+Pathspec	magnetita/docs/protocol.md
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/copy.rs
+Pathspec	magnetita/src/devices.rs
+Pathspec	magnetita/src/devices/picker.rs
+Pathspec	magnetita/src/devices/view.rs
+Pathspec	magnetita/src/fake.rs
+Pathspec	magnetita/src/inbox.rs
+Pathspec	magnetita/src/lib.rs
+Pathspec	magnetita/src/messages.rs
+Pathspec	magnetita/src/mirror.rs
+Pathspec	magnetita/src/mirror/tests.rs
+Pathspec	magnetita/src/section.rs
+Pathspec	magnetita/src/source.rs
+Pathspec	magnetita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+65	13	e2e18d27f398299dbca8da3163fbd424a94bdfd04921062bd3cfe16368507c4b	celestina-rs/crates/magnetita-client/src/devices.rs
+69	0	217f58b166e6459e8139cfb2d16f478ad7729bb9405f39d18be2cc472a82ff00	celestina-rs/crates/magnetita-client/src/messages.rs
+32	1	80b32036818625db02e3e2994928413ab4d9d004f9cfbe8676a490a4a0b0e529	celestina-rs/crates/magnetita-client/src/mirror_view.rs
+8	0	1b35414ba1bbd704cd268691200d2b9ee75ee0932c86122a44883ff157e035cc	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+11	1	891a6c21599249344a159726cdd48edb3ddb6ec8460a03b788b8118ac4c86075	celestina-rs/crates/magnetita-mobile/src/phone.rs
+24	0	52b8e605cd85d97ed7ca12fe6201a1b10d95e7edb107803fe5846f9eb39c0865	celestina-rs/crates/magnetita-proto/src/mirror.rs
+258	6	39388cb8244294578517a4b059d8308d94cae7c82475abc8a1264c8c5315b9eb	celestina-rs/crates/magnetitad/src/link_wire/mirror.rs
+1	0	b8dd2973e2f558bb3aead7e87509d1f3b53fceb9fd7b2ef197253c7c7d9003a1	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+360	31	ed762e89ac4ef5537b22add7460714fe818f7cace9e762dc8aa0855e792471d9	celestina-rs/crates/magnetitad/src/mirror.rs
+880	0	368945c558ae8736487db8b1110cb082e0910b2456c99429fa322f75ba1d612d	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+615	0	883d42b0289fe2448528dced332229fba7b3ea76a3893ecc0bb2e43f4d3785be	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+10	0	d69b0502b1635544fec2c021b8370b305b89ec57702b4436d724cfbb310508bd	celestina/crates/celestina-app/src/scroll.rs
+20	1	8601313b964455fdb6e53d6526ad548b4888c57310676ef7ec762106be4571fe	celestina/scripts/smoke/magnetita.sh
+125	0	4ee4afdb1b7bea60f5ba2cdcac02b55c9a0c4c93aa19484f08998be161a1d0f8	docs/evidence/2026-12-17-mag-rust-3.md
+-	-	2e7e3351d7a11d7836f46c390d572e118c710ecae355312412a849617bff5d27	docs/evidence/2026-12-17-mag-rust-3/devices-no-adb-x1.5.png
+-	-	d29431f4758035184870d3c906e24e6d1e91f60b8e8fec7191f6495d990db699	docs/evidence/2026-12-17-mag-rust-3/devices-no-adb-x1.png
+-	-	e1f800cf9496447d6881bad54f91bf7bcffa4bc21bba7ed7aa7d35d109959cc6	docs/evidence/2026-12-17-mag-rust-3/devices-x1.5.png
+-	-	d2925d7fd735dc6685d629d814762892a6f071e438330722d778117bd03909f8	docs/evidence/2026-12-17-mag-rust-3/devices-x1.png
+-	-	2c5677fa1c06d059916bbad15d54ff1cd478c8fdc6d234b44cbf95e764d30387	docs/evidence/2026-12-17-mag-rust-3/messages-automated-x1.5.png
+-	-	c941ab3288ae508ebbd9e502c3473b7c797014a0ccaf1850e444c13e8213c425	docs/evidence/2026-12-17-mag-rust-3/messages-automated-x1.png
+-	-	4364c05fd7693f4a4f90f13cd95a7678da897edb9a961e5f04bb6d135c029bba	docs/evidence/2026-12-17-mag-rust-3/messages-people-x1.5.png
+-	-	9516563edaf94871a0c1f7bbdf6f563d2f1db85910543ed73bb43ac2980a9a2b	docs/evidence/2026-12-17-mag-rust-3/messages-people-x1.png
+-	-	76ada57d002017b7b6362f02288f298dea1f6d5f223f4ed8a52dff6cb3c5e9e4	docs/evidence/2026-12-17-mag-rust-3/picker-x1.5.png
+-	-	a45d7672a02461d1427701ce5e3bae73f5aca0ddc1ac209cb8f53d71dda94c1b	docs/evidence/2026-12-17-mag-rust-3/picker-x1.png
+-	-	915afd71a7cbfe75b6020d7f5aadd2fe6842dc23bb61177f4a483ba48e9fd9b5	docs/evidence/2026-12-17-mag-rust-3/una-app-menu-x1.5.png
+-	-	4c965b6b8e84ea44ae71725978fa85af8b8f1539133a98ec9c9d50378c018438	docs/evidence/2026-12-17-mag-rust-3/una-app-menu-x1.png
+109	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-3.numstat.tsv
+1	0	4a424e5eda646bb7183cb2b8f7e401d0b9f308f6854432e6574c3b4964569ed2	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	0	1f4c6344c3134b339af539587b4037ecbd3ade6d4c8c5cfbdbeba38b71ad1573	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+1	0	9e55443ef4295ee1dacb071cb5af774e9eecc489b23f9dbecc1496b0fec6c011	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+2	0	48c8e6f8f98a424e16e59ce733d90df6a7faa6736d1abbabc99db263d68fb6f7	magnetita-android/app/src/main/java/org/celestina/magnetita/mirror/MirrorService.kt
+1	0	06f4e2e497339db436abd7a50bd7fa52acd4c828c71f58e40431f5efc3244bcb	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+104	0	a5c4e3e8030e147f68a2366f06f07a067fe68c3f5877ef54e3b0444e408a8049	magnetita/Cargo.lock
+2	0	d133342ae65dd28ff80c8d03658f32d2ed69bd647f5337b4ad95e0cfac8a77be	magnetita/Cargo.toml
+15	2	c970fc511a5e9c9fc10dff091c8e6ce94a2dcc3b4a189c2deaa6c349693d01f7	magnetita/STATUS.md
+82	0	6a68b86c7b4ede25ec15fac099aece40b4fba87833bf907507e9d9015b5810ac	magnetita/VALIDATION.md
+1	1	414243fb948c2276e013c8c16d738801b36c0563f50966f65659115cc16982ab	magnetita/docs/protocol.md
+47	3	a098298ab31d767a4fd3010d4bcc0d5f24c04d802644077489a7b66e57365658	magnetita/src/app.rs
+112	6	a7cd2865e0aa33df9251bd4d78bb4c5d7740522d1e65c991f0ce8b46463db777	magnetita/src/copy.rs
+326	20	413325164a06d2585182e50b7e8c61079d8008d452b92d1f04433395ec96e62e	magnetita/src/devices.rs
+414	0	2f26cf3596c932da9cbc2860c3929b89eb2a76f1563aded20806d71a4fcead91	magnetita/src/devices/picker.rs
+165	58	7a5a58597411d03847aa59f6d4fedc2bb97998f0f043ff518d879efee36e2845	magnetita/src/devices/view.rs
+168	27	d4e78db90258dc5e6167211324203ee60339faf2c221e49fa906f51dae41b0c7	magnetita/src/fake.rs
+322	0	1981ad1ba6ecb764305c767d74ffc0f227760ebea4d29ea6afbff5b8127fb6c0	magnetita/src/inbox.rs
+1	0	b0f868381f2fb197d3899af14477da5d4e38e4d978b4290eff7a15e39120e3f5	magnetita/src/lib.rs
+181	32	822ce77e007d444d220972fc601fc05e71eec2d283879c93d15a0ef9df67db4a	magnetita/src/messages.rs
+41	2	00fd46cb5be8a4fe5eb9752f2aa209fa6f89dcc3e9d190b8753992e8f05fe8e4	magnetita/src/mirror.rs
+18	0	78908e05562e83a59314af31441149880beca4d923645f0047310eb20342eeef	magnetita/src/mirror/tests.rs
+17	0	27857b51b6c701491a16d5a823ad74b2bf3c9a1bea17a8b63c58c8b51650c4a3	magnetita/src/section.rs
+16	0	778e7efb5f2777f09d905f7cb6d986b949cf978a586f7302427beda211b37eac	magnetita/src/source.rs
+461	11	7574e340fe571ae3c466cb1063963e72115d97fc697eb0131712406756988b25	magnetita/src/tests.rs

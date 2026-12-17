@@ -659,6 +659,14 @@ impl MobileSession {
         Ok(self.handle.block_on(self.inner.send_mirror_stop())?)
     }
 
+    /// A desktop touch arrived with the accessibility service off; the
+    /// desktop's mirror window says so.
+    pub fn send_mirror_input_unavailable(&self) -> Result<(), MobileError> {
+        Ok(self
+            .handle
+            .block_on(self.inner.send_mirror_input_unavailable())?)
+    }
+
     /// Whether a root is shared; sent on connect and when the grant changes.
     pub fn send_storage_state(&self, available: bool) -> Result<(), MobileError> {
         Ok(self

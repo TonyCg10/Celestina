@@ -252,6 +252,9 @@ pub fn start_pairing() -> Result<String, String> {
 pub struct Conversation {
     pub thread: u64,
     pub label: String,
+    /// The peers' raw addresses (numbers or alphanumeric sender ids), which
+    /// [`crate::messages::sender_kind`] classifies.
+    pub addresses: Vec<String>,
     pub snippet: String,
     pub timestamp: u64,
     pub unread: u32,
@@ -280,6 +283,7 @@ pub fn sms_conversations(device_id: &str) -> Result<Vec<Conversation>, String> {
         .map(|d| Conversation {
             thread: u64_field(d, "thread"),
             label: str_field(d, "label"),
+            addresses: strings_field(d, "addresses"),
             snippet: str_field(d, "snippet"),
             timestamp: u64_field(d, "timestamp"),
             unread: u64_field(d, "unread") as u32,
@@ -483,6 +487,11 @@ pub struct MirrorSnapshot {
     pub reason: String,
     /// The mirror options as the daemon's contract names them.
     pub options: HashMap<String, String>,
+    /// The phone's adb answers: the whole phone and one app mirror over it.
+    /// False against a daemon without the adb source.
+    pub adb_ready: bool,
+    /// Why the link mirror failed (`LinkReason`); empty unless it did.
+    pub link_reason: String,
 }
 
 /// The confirmed mirror state. An unavailable daemon is an error, not an idle
@@ -508,18 +517,41 @@ pub fn mirror_snapshot() -> Result<MirrorSnapshot, String> {
         can_pair: confirmed("CanPair read failed", proxy.get_property("CanPair"))?,
         reason: confirmed("Reason read failed", proxy.get_property("Reason"))?,
         options: confirmed("Options read failed", proxy.get_property("Options"))?,
+        adb_ready: proxy.get_property("AdbReady").unwrap_or(false),
+        link_reason: match link.as_str() {
+            "failed" => proxy.get_property("LinkReason").unwrap_or_default(),
+            _ => String::new(),
+        },
     })
 }
 
-/// Start mirroring: over the paired phone's own link when the daemon
-/// offers it, else the `adb` path that keeps mirroring across the phone's
-/// port changes.
+/// Start mirroring; the daemon picks the source (adb when it answers, else
+/// the phone's own link). The error is the daemon's reason word.
 pub fn mirror_start() -> Result<(), String> {
-    let proxy = mirror_proxy()?;
-    if proxy.call::<_, _, ()>("StartLink", &()).is_ok() {
-        return Ok(());
+    mirror_proxy()?.call("StartLink", &()).map_err(bus_reason)
+}
+
+/// Start the mirror from one source: `adb-full`, `adb-app` with the app's
+/// package, or `phone`. The daemon's error names the reason
+/// (`adb-unavailable`, …).
+pub fn mirror_start_from(source: &str, package: &str) -> Result<(), String> {
+    mirror_proxy()?
+        .call("StartLinkFrom", &(source, package))
+        .map_err(bus_reason)
+}
+
+/// The phone's launchable apps as `(label, package)`, sorted by label. Slow
+/// (seconds): call it from a worker.
+pub fn mirror_list_apps() -> Result<Vec<(String, String)>, String> {
+    mirror_proxy()?.call("ListApps", &()).map_err(bus_reason)
+}
+
+/// The daemon's reason word from a failed call, not zbus's wrapping.
+fn bus_reason(error: zbus::Error) -> String {
+    match error {
+        zbus::Error::MethodError(_, Some(detail), _) => detail,
+        other => other.to_string(),
     }
-    proxy.call("Start", &()).map_err(|error| error.to_string())
 }
 
 /// Stop mirroring on whichever path is up, and stop reconnecting.
@@ -562,8 +594,9 @@ impl MirrorBus {
         })
     }
 
-    /// The link mirror as one line, `state|video|width height`, so a watcher
-    /// compares it whole; empty against a daemon without the link mirror.
+    /// The link mirror as one line, `state|video|width height|reason|input`,
+    /// so a watcher compares it whole; `input` is `off` when the phone
+    /// cannot play touches. Empty against a daemon without the link mirror.
     pub fn link(&self) -> Result<String, String> {
         let state: String = self
             .proxy
@@ -571,7 +604,10 @@ impl MirrorBus {
             .map_err(|error| error.to_string())?;
         let video: String = self.proxy.get_property("LinkVideo").unwrap_or_default();
         let picture: String = self.proxy.get_property("LinkPicture").unwrap_or_default();
-        Ok(format!("{state}|{video}|{picture}"))
+        let reason: String = self.proxy.get_property("LinkReason").unwrap_or_default();
+        let input_off: bool = self.proxy.get_property("LinkInputOff").unwrap_or(false);
+        let input = if input_off { "off" } else { "" };
+        Ok(format!("{state}|{video}|{picture}|{reason}|{input}"))
     }
 
     /// Stop mirroring on whichever path is up, and stop reconnecting.
@@ -691,6 +727,13 @@ fn str_field(dict: &HashMap<String, OwnedValue>, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// An `as` entry; a missing or mistyped key is an empty list.
+fn strings_field(dict: &HashMap<String, OwnedValue>, key: &str) -> Vec<String> {
+    dict.get(key)
+        .and_then(|value| Vec::<String>::try_from(value.clone()).ok())
+        .unwrap_or_default()
+}
+
 fn bool_field(dict: &HashMap<String, OwnedValue>, key: &str) -> bool {
     optional_bool_field(dict, key).unwrap_or(false)
 }
@@ -744,6 +787,14 @@ mod mirror_bus_tests {
         fn link_picture(&self) -> String {
             String::new()
         }
+        #[zbus(property)]
+        fn link_reason(&self) -> String {
+            String::new()
+        }
+        #[zbus(property)]
+        fn link_input_off(&self) -> bool {
+            self.0.load(Ordering::SeqCst) % 3 == 2
+        }
     }
 
     /// A private bus of the test's own, killed when dropped.
@@ -787,11 +838,12 @@ mod mirror_bus_tests {
             .unwrap();
         let client = Builder::address(bus.1.as_str()).unwrap().build().unwrap();
         let watcher = MirrorBus::on(&client).unwrap();
-        assert_eq!(watcher.link().unwrap(), "idle||");
+        assert_eq!(watcher.link().unwrap(), "idle||||");
         state.store(1, Ordering::SeqCst);
-        assert_eq!(watcher.link().unwrap(), "starting||");
+        assert_eq!(watcher.link().unwrap(), "starting||||");
         state.store(2, Ordering::SeqCst);
-        assert_eq!(watcher.link().unwrap(), "streaming||");
+        // The phone said its accessibility service is off.
+        assert_eq!(watcher.link().unwrap(), "streaming||||off");
     }
 }
 

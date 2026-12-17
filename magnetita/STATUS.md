@@ -23,6 +23,17 @@
 
 ## Current checkout truth
 
+- `MAG-RUST-3` (suite): the device card's `"Pantalla completa"` mirrors the
+  whole phone over adb when the phone's adb answers (`Mirror1.AdbReady`), with
+  no consent on the phone, else over the own link; `"Una app"` mirrors one
+  app on a virtual display over adb (picked in the window's app picker) or
+  lets the phone choose it. The adb source is the daemon's own speaker of the
+  scrcpy 5.1 server protocol (`magnetitad/src/mirror/adb.rs`): it pushes
+  `/usr/share/scrcpy/scrcpy-server`, which must match the installed
+  `scrcpy --version`, feeds the same FIFO and takes input on scrcpy's control
+  socket. Mensajes splits people from automated senders by address
+  (`magnetita-client::messages::sender_kind`). `VAL-MAG-RUST-7` to `-11`
+  are the author's checks.
 - `MAG-RUST-2` (suite): the installed `magnetita` is the Rust application on
   `celestina-app` (`magnetita/src/`, app id `org.celestina.Magnetita`); the Qt
   build was removed. The daemon's `--mirror` opens its mirror window, and the
@@ -96,8 +107,10 @@
   next key frame when the window falls behind, and the app decodes it with
   the suite's engine (libmpv). The window's input goes back over one bus
   connection, a drag's moves merged. The daemon spawns no `mpv` and no
-  `ffmpeg`; the adb worker only turns the phone's screen off, and browses
-  for adb only while that is wanted.
+  `ffmpeg`. The adb worker turns the phone's screen off for the own link's
+  mirror, runs the adb source (`MAG-RUST-3`), and asks adb every 10 s
+  whether the phone is a device (a dial at most every minute); it browses
+  the LAN only while the screen off is wanted.
 - **`org.celestina.Devices1`** is served on zbus's tokio backend; its
   `Changed` and `Event` signals are coalesced on one thread. Siderita
   consumes the mount, device and media contract, the Celestina shell the

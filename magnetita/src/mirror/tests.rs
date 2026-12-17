@@ -282,6 +282,24 @@ fn a_failure_is_said_over_the_picture() {
 }
 
 #[test]
+fn a_failure_with_a_reason_says_it_in_spanish() {
+    let mut mirror = Mirror::new(Arc::new(Quiet));
+    mirror.apply_link("failed|||timeout|");
+    assert!(matches!(mirror.stage(), Stage::Failed(line) if *line == copy::failed("timeout")));
+    assert!(copy::failed("timeout").ends_with(&copy::reason("timeout")));
+}
+
+#[test]
+fn a_phone_without_touches_gets_a_line() {
+    let mut mirror = Mirror::new(Arc::new(Quiet));
+    assert_eq!(mirror.input_line(), None);
+    mirror.apply_link("streaming|/run/x.h264|720 1560||off");
+    assert_eq!(mirror.input_line(), Some(copy::INPUT_OFF));
+    mirror.apply_link("streaming|/run/x.h264|720 1560||");
+    assert_eq!(mirror.input_line(), None);
+}
+
+#[test]
 fn the_fake_paces_by_coded_picture() {
     let stream = [
         0, 0, 0, 1, 0x67, 9, // SPS

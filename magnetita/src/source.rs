@@ -57,6 +57,12 @@ pub enum Action {
     Forget(String),
     SetPlugin(String, bool),
     MirrorStart,
+    /// Starts the mirror from `source` (`adb-full`, `adb-app`, `phone`);
+    /// `package` names the app for `adb-app`.
+    MirrorStartFrom {
+        source: String,
+        package: String,
+    },
     MirrorStop,
     MirrorPair(String),
     MirrorOption(String, String),
@@ -105,6 +111,9 @@ pub trait Source: Send + Sync + 'static {
     /// The mirror's confirmed state and options.
     fn mirror(&self) -> Result<MirrorSnapshot, String>;
 
+    /// The phone's launchable apps as `(label, package)`. Slow: seconds.
+    fn apps(&self) -> Result<Vec<(String, String)>, String>;
+
     /// Opens the daemon's pairing window; the text the QR shows.
     fn start_pairing(&self) -> Result<String, String>;
 
@@ -149,6 +158,10 @@ impl Source for Bus {
         devices::mirror_snapshot()
     }
 
+    fn apps(&self) -> Result<Vec<(String, String)>, String> {
+        devices::mirror_list_apps()
+    }
+
     fn start_pairing(&self) -> Result<String, String> {
         devices::start_pairing()
     }
@@ -163,6 +176,9 @@ impl Source for Bus {
             Action::Forget(id) => devices::forget(&id),
             Action::SetPlugin(plugin, on) => devices::set_plugin(&plugin, on),
             Action::MirrorStart => devices::mirror_start(),
+            Action::MirrorStartFrom { source, package } => {
+                devices::mirror_start_from(&source, &package)
+            }
             Action::MirrorStop => devices::mirror_stop(),
             Action::MirrorPair(code) => devices::mirror_pair(&code),
             Action::MirrorOption(key, value) => devices::mirror_set_option(&key, &value),

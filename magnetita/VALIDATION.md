@@ -3,6 +3,88 @@
 This manual lane requires the real phone, LAN, mounts or Wayland session. It
 does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
+## VAL-MAG-RUST-7 — Messages split into people and automated senders
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-3`, recorded in
+  [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
+- **Requires:** the landed `magnetita` and daemon deployed, the S25U
+  connected with SMS allowed
+- **Procedure:** open Mensajes; switch between the people tab and the
+  automated tab; open a thread from each; leave the page and come back
+- **Pass condition:** a bank, a code sender and a short number are in the
+  automated tab, every phone number and group in the people tab; each tab
+  counts its unread; the side list's Mensajes count is the people's; the
+  times and the `"HOY"` / `"ESTA SEMANA"` / `"ANTES"` separators match the
+  phone; the page reopens on the last tab
+- **Result:** not run by hand
+- **Evidence:** a screenshot of each tab, any conversation in the wrong tab
+
+## VAL-MAG-RUST-8 — The whole phone from the PC, with no tap on the phone
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-3`, recorded in
+  [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
+- **Requires:** the deployed daemon and `magnetita`, the S25U with wireless
+  debugging on and paired with this PC (`adb devices` lists it), scrcpy 5.1
+  installed
+- **Procedure:** press `"Pantalla completa"` on the device card; touch, drag
+  and type in the mirror window; press Back, Home and Recents; close the
+  window. Then turn wireless debugging off mid-mirror, and on again, and
+  press `"Pantalla completa"` once more
+- **Pass condition:** the window shows the phone with nothing to accept on
+  the phone; touches, drags, keys and the three buttons act on the phone;
+  closing the window ends the capture; with adb lost the window says the
+  stream ended, and the next press mirrors again
+- **Result:** not run by hand
+- **Evidence:** the window's screenshot, `journalctl --user -u magnetitad |
+  grep 'adb:'`
+
+## VAL-MAG-RUST-9 — One app from the PC on a separate display
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-3`, recorded in
+  [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
+- **Requires:** as `VAL-MAG-RUST-8`
+- **Procedure:** `"Una app"` → `"Elegir en el PC"`; search an app, pick it
+  and press `"Reflejar"`; use it with the mouse and keyboard; use the phone
+  itself meanwhile. Also press `"Cancelar"` while the list is loading
+- **Pass condition:** the list shows the phone's launchable apps; the app
+  opens in the window, not on the phone's screen, which stays free; input
+  reaches the app; an app that refuses a second display shows the error
+  line; Cancel closes the dialog at once
+- **Result:** not run by hand
+- **Evidence:** the dialog's and the window's screenshots
+
+## VAL-MAG-RUST-10 — One app chosen on the phone
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-3`, recorded in
+  [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
+- **Requires:** the deployed daemon and `magnetita`, the S25U connected with
+  Magnetita's accessibility service on
+- **Procedure:** `"Una app"`, then its second entry (choose on the phone); on the phone choose
+  `"Una app"` in Android's prompt and pick an app; touch it from the window
+- **Pass condition:** the window shows only that app; touches reach it
+- **Result:** not run by hand
+- **Evidence:** the window's screenshot
+
+## VAL-MAG-RUST-11 — The window says when the phone refuses touches
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-3`, recorded in
+  [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
+- **Requires:** the landed APK installed by the author, the deployed daemon
+  and `magnetita`, Magnetita's accessibility service off on the S25U,
+  wireless debugging off
+- **Procedure:** press `"Pantalla completa"`, accept on the phone, and touch
+  the mirror window
+- **Pass condition:** the window shows the input-off line
+  (`copy::mirror::INPUT_OFF` in `magnetita/src/copy.rs`) after the first touch; turning the
+  service on and starting again clears it
+- **Result:** not run by hand
+- **Evidence:** the window's screenshot
+
 ## VAL-MAG-RUST-6 — The daemon's `--mirror` launch opens the Rust mirror
 
 - **Status:** pending

@@ -15,6 +15,7 @@ pub mod args;
 pub mod copy;
 pub mod devices;
 pub mod fake;
+pub mod inbox;
 pub mod look;
 pub mod messages;
 pub mod mirror;

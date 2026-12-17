@@ -181,6 +181,8 @@ class MirrorService : Service() {
             val input = MirrorInput.instance
             if (input == null) {
                 android.util.Log.w(TAG, "touch with no accessibility service")
+                // The desktop's window says so; once per press is enough.
+                if (phase == 0) LinkService.input { it.sendMirrorInputUnavailable() }
                 return
             }
             input.touch(phase, sx, sy, pointer)

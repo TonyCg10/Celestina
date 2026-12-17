@@ -848,6 +848,7 @@ impl Wire {
                             Err(e) => log("link", &format!("{name}: mirror: {e}")),
                         },
                         MirrorStop::KIND => mirror::own().stopped(),
+                        magnetita_proto::mirror::MirrorInputUnavailable::KIND => mirror::own().input_unavailable(),
                         _ => {}
                     },
 

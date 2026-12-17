@@ -23,7 +23,7 @@ use magnetita_proto::daily::notifications::{NotificationDismissed, NotificationP
 use magnetita_proto::daily::share::{
     safe_filename, ShareAccept, ShareDone, ShareOffer, ShareReject, ShareText,
 };
-use magnetita_proto::mirror::{MirrorStarted, MirrorStop};
+use magnetita_proto::mirror::{MirrorInputUnavailable, MirrorStarted, MirrorStop};
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, Pinned, QrPairing, QrPayload};
 use magnetita_proto::phone::contacts::ContactsSync;
 use magnetita_proto::phone::sms::{SmsConversations, SmsReceived, SmsThread};
@@ -560,6 +560,16 @@ impl PhoneSession {
     pub async fn send_mirror_stop(&self) -> Result<(), LinkError> {
         self.send(capability::MIRROR, MirrorStop::KIND, MirrorStop.encode())
             .await
+    }
+
+    /// A desktop touch arrived with the accessibility service off.
+    pub async fn send_mirror_input_unavailable(&self) -> Result<(), LinkError> {
+        self.send(
+            capability::MIRROR,
+            MirrorInputUnavailable::KIND,
+            MirrorInputUnavailable.encode(),
+        )
+        .await
     }
 
     /// Ends an accepted transfer and tells the desktop every byte went.

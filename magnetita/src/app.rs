@@ -243,6 +243,9 @@ pub struct Magnetita {
     reload: Reload,
     workers: Workers,
     log_sections: bool,
+    /// Frames left in which the page is scrolled to its end: the layout a
+    /// change asked it for is a frame behind.
+    end_frames: u8,
     /// The mirror's window, shown from this process; none in the tests.
     mirror: Option<Mirror>,
 }
@@ -259,6 +262,7 @@ impl Magnetita {
             applied: 0,
             issued: 0,
             reload: Reload::default(),
+            end_frames: 0,
             workers,
             log_sections: false,
             mirror: None,
@@ -289,6 +293,11 @@ impl Magnetita {
         &self.link
     }
 
+    /// Frames left in which the page follows its end.
+    pub fn end_frames(&self) -> u8 {
+        self.end_frames
+    }
+
     /// The scroll state of the page area.
     pub fn scroll_state(&mut self) -> &mut ScrollState {
         &mut self.scroll
@@ -303,7 +312,9 @@ impl Magnetita {
         self.pages[self.section.index()].hidden();
         self.section = section;
         self.scroll = ScrollState::new();
+        self.end_frames = 0;
         self.pages[section.index()].shown(cx);
+        self.follow_page();
         if self.log_sections {
             eprintln!("magnetita: section {}", section.slug());
         }
@@ -397,7 +408,11 @@ impl Magnetita {
             }
             Message::Page(msg) => {
                 let at = msg.section().index();
-                if self.pages[at].message(msg, cx) {
+                let changed = self.pages[at].message(msg, cx);
+                if at == self.section.index() {
+                    self.follow_page();
+                }
+                if changed {
                     cx.redraw();
                 }
             }
@@ -411,8 +426,29 @@ impl Magnetita {
             UiEvent::Click(key) | UiEvent::Activate(key) if nav_section(*key).is_some() => {
                 nav_section(*key).is_some_and(|section| self.select(section, cx))
             }
-            UiEvent::Scroll(key, _, dy) if nav_section(*key).is_none() => self.scroll.wheel(*dy),
-            _ => self.pages[self.section.index()].event(ev, cx),
+            UiEvent::Scroll(key, _, dy)
+                if nav_section(*key).is_none()
+                    && !self.pages[self.section.index()].holds_wheel() =>
+            {
+                self.scroll.wheel(*dy)
+            }
+            _ => {
+                let changed = self.pages[self.section.index()].event(ev, cx);
+                self.follow_page();
+                changed
+            }
+        }
+    }
+
+    /// Scrolls the shown page to its end or its top when it asks.
+    fn follow_page(&mut self) {
+        let page = &mut self.pages[self.section.index()];
+        if page.pin_end() {
+            self.end_frames = END_FRAMES;
+        }
+        if page.pin_start() {
+            self.scroll = ScrollState::new();
+            self.end_frames = 0;
         }
     }
 
@@ -488,6 +524,9 @@ pub fn column_width(window_width: f32) -> f32 {
         window_width - nav::width(nav::mode(window_width)) - spacing::SM - size::WINDOW_MARGIN;
     room.clamp(0.0, control::CONTENT_COLUMN_MAX)
 }
+
+/// Ticks a thread's end is followed for after it grew.
+const END_FRAMES: u8 = 3;
 
 /// The key of the area the pages scroll in.
 pub fn scroll_key() -> Key {
@@ -608,6 +647,11 @@ impl App for Magnetita {
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll.follow(scroll_key(), cx);
+        if self.end_frames > 0 {
+            self.end_frames -= 1;
+            self.scroll.scroll_to_end();
+            cx.redraw();
+        }
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {

@@ -23,6 +23,7 @@ use magnetita_client::{
 
 use crate::{
     copy,
+    inbox::Clock,
     source::{Action, Source},
 };
 
@@ -31,6 +32,8 @@ pub const VARIABLE: &str = "MAGNETITA_FAKE";
 
 /// `2` connects the tablet too (the send chooser's case); for nests.
 pub const DEVICES_VARIABLE: &str = "MAGNETITA_FAKE_DEVICES";
+/// `0` makes the scripted phone's adb unavailable; for nests.
+pub const ADB_VARIABLE: &str = "MAGNETITA_FAKE_ADB";
 /// Set: every send fails with its value; for nests.
 pub const REFUSE_VARIABLE: &str = "MAGNETITA_FAKE_REFUSE_SENDS";
 
@@ -66,30 +69,105 @@ pub fn phone() -> Device {
     }
 }
 
-/// Three conversations, the first and last with unread messages.
+/// The ten conversations of the approved board, stamped relative to now so
+/// each lands under its day.
 pub fn conversations() -> Vec<Conversation> {
+    conversations_at(Clock::system())
+}
+
+/// [`conversations`] against `clock`.
+pub fn conversations_at(clock: Clock) -> Vec<Conversation> {
+    let row = |thread: u64, label: &str, address: &str, snippet: &str, when: u64, unread: u32| {
+        Conversation {
+            thread,
+            label: label.to_owned(),
+            addresses: vec![address.to_owned()],
+            snippet: snippet.to_owned(),
+            timestamp: when,
+            unread,
+        }
+    };
     vec![
-        Conversation {
-            thread: 1,
-            label: copy::fake::CALLER.to_owned(),
-            snippet: copy::fake::DINNER.to_owned(),
-            timestamp: 1_765_000_000_000,
-            unread: 2,
-        },
-        Conversation {
-            thread: 2,
-            label: copy::fake::HOME.to_owned(),
-            snippet: copy::fake::BREAD.to_owned(),
-            timestamp: 1_764_900_000_000,
-            unread: 0,
-        },
-        Conversation {
-            thread: 3,
-            label: copy::fake::BANK.to_owned(),
-            snippet: copy::fake::CODE.to_owned(),
-            timestamp: 1_764_800_000_000,
-            unread: 1,
-        },
+        row(
+            1,
+            copy::fake::MARTA,
+            "+34600111222",
+            copy::fake::DINNER,
+            clock.local_time(0, 10, 44),
+            2,
+        ),
+        row(
+            2,
+            copy::fake::GROUP,
+            "+34600222333",
+            copy::fake::GROUP_TEXT,
+            clock.local_time(1, 21, 5),
+            0,
+        ),
+        row(
+            3,
+            copy::fake::DAD,
+            "+34600333444",
+            copy::fake::DAD_TEXT,
+            clock.local_time(2, 18, 20),
+            0,
+        ),
+        row(
+            4,
+            copy::fake::NUMBER,
+            "+34612483107",
+            copy::fake::NUMBER_TEXT,
+            clock.local_time(3, 12, 0),
+            0,
+        ),
+        row(
+            5,
+            copy::fake::JAVIER,
+            "+34600444555",
+            copy::fake::JAVIER_TEXT,
+            clock.local_time(10, 17, 30),
+            0,
+        ),
+        row(
+            6,
+            "BBVA",
+            "BBVA",
+            copy::fake::BBVA_TEXT,
+            clock.local_time(0, 10, 12),
+            1,
+        ),
+        row(
+            7,
+            "Correos",
+            "Correos",
+            copy::fake::CORREOS_TEXT,
+            clock.local_time(0, 9, 30),
+            0,
+        ),
+        row(
+            8,
+            "Vodafone",
+            "Vodafone",
+            copy::fake::VODAFONE_TEXT,
+            clock.local_time(1, 11, 0),
+            0,
+        ),
+        row(
+            9,
+            "22374",
+            "22374",
+            copy::fake::CODE_TEXT,
+            clock.local_time(4, 16, 45),
+            0,
+        ),
+        row(
+            10,
+            "CitaPrevia",
+            "CitaPrevia",
+            copy::fake::APPOINTMENT_TEXT,
+            clock.local_time(6, 9, 15),
+            0,
+        ),
     ]
 }
 
@@ -155,6 +233,8 @@ pub fn mirror_idle() -> MirrorSnapshot {
             ("audio".to_owned(), "phone".to_owned()),
             ("screenOff".to_owned(), "false".to_owned()),
         ]),
+        adb_ready: true,
+        link_reason: String::new(),
     }
 }
 
@@ -176,6 +256,14 @@ pub struct FakeSource {
     sent: Mutex<Vec<(u64, String)>>,
     calls: Mutex<Vec<Action>>,
     down: AtomicBool,
+    /// The phone's adb does not answer while set.
+    no_adb: AtomicBool,
+    /// The app list fails with this word while set.
+    apps_error: Mutex<Option<String>>,
+    /// Every mirror start from a source fails with this word while set.
+    start_error: Mutex<Option<String>>,
+    /// Starts from a source are accepted, then the link fails with this word.
+    link_error: Mutex<Option<String>>,
     /// Sends fail with this answer while set.
     refuse_sends: Mutex<Option<String>>,
     wake: Mutex<Option<Wake>>,
@@ -205,6 +293,9 @@ impl FakeSource {
         if std::env::var(DEVICES_VARIABLE).as_deref() == Ok("2") {
             fake.set_devices(vec![phone(), tablet()]);
         }
+        if std::env::var(ADB_VARIABLE).as_deref() == Ok("0") {
+            fake.set_adb(false);
+        }
         if let Ok(reason) = std::env::var(REFUSE_VARIABLE) {
             fake.refuse_sends(Some(&reason));
         }
@@ -228,6 +319,27 @@ impl FakeSource {
     /// Replaces the devices the daemon reports.
     pub fn set_devices(&self, devices: Vec<Device>) {
         *lock(&self.devices) = devices;
+    }
+
+    /// The phone's adb answers or not.
+    pub fn set_adb(&self, ready: bool) {
+        self.no_adb.store(!ready, Ordering::Release);
+    }
+
+    /// The app list fails with `word` from now on, or works again with none.
+    pub fn fail_apps(&self, word: Option<&str>) {
+        *lock(&self.apps_error) = word.map(str::to_owned);
+    }
+
+    /// Starting a mirror from a source fails with `word`, or works with none.
+    pub fn fail_starts(&self, word: Option<&str>) {
+        *lock(&self.start_error) = word.map(str::to_owned);
+    }
+
+    /// Starts from a source are accepted and the link then fails with
+    /// `word`, as the daemon's adb server does; none to stream again.
+    pub fn fail_links(&self, word: Option<&str>) {
+        *lock(&self.link_error) = word.map(str::to_owned);
     }
 
     /// Sends fail with `reason` from now on, or work again with none.
@@ -256,13 +368,13 @@ impl Source for FakeSource {
                     device: copy::fake::PHONE.to_owned(),
                     message: copy::fake::CONNECTED.to_owned(),
                     failure: false,
-                    time_ms: 1_765_000_000_000,
+                    time_ms: Clock::system().local_time(0, 9, 41) as i64,
                 },
                 LogEntry {
                     device: copy::fake::PHONE.to_owned(),
                     message: copy::fake::SEND_FAILED.to_owned(),
                     failure: true,
-                    time_ms: 1_765_000_060_000,
+                    time_ms: Clock::system().local_time(0, 9, 43) as i64,
                 },
             ]
         })
@@ -288,7 +400,7 @@ impl Source for FakeSource {
             let mut messages = vec![
                 Message {
                     from_me: false,
-                    name: copy::fake::CALLER.to_owned(),
+                    name: copy::fake::MARTA.to_owned(),
                     body: copy::fake::DINNER.to_owned(),
                     timestamp: 1_765_000_000_000,
                 },
@@ -315,7 +427,21 @@ impl Source for FakeSource {
     }
 
     fn mirror(&self) -> Result<MirrorSnapshot, String> {
-        self.up(|| lock(&self.mirror).clone())
+        self.up(|| MirrorSnapshot {
+            adb_ready: !self.no_adb.load(Ordering::Acquire),
+            ..lock(&self.mirror).clone()
+        })
+    }
+
+    fn apps(&self) -> Result<Vec<(String, String)>, String> {
+        self.up(|| ())?;
+        if let Some(word) = lock(&self.apps_error).clone() {
+            return Err(word);
+        }
+        Ok(copy::fake::APPS
+            .iter()
+            .map(|(label, package)| ((*label).to_owned(), (*package).to_owned()))
+            .collect())
     }
 
     fn start_pairing(&self) -> Result<String, String> {
@@ -329,6 +455,11 @@ impl Source for FakeSource {
                 return Err(reason);
             }
         }
+        if matches!(action, Action::MirrorStartFrom { .. }) {
+            if let Some(word) = lock(&self.start_error).clone() {
+                return Err(word);
+            }
+        }
         match action {
             Action::Unpair(id) => {
                 for device in lock(&self.devices).iter_mut().filter(|d| d.id == id) {
@@ -339,7 +470,17 @@ impl Source for FakeSource {
             Action::SetPlugin(plugin, on) => {
                 lock(&self.plugins).insert(plugin, on);
             }
-            Action::MirrorStart => lock(&self.mirror).state = "mirroring".to_owned(),
+            Action::MirrorStartFrom { .. } if lock(&self.link_error).is_some() => {
+                let word = lock(&self.link_error).clone().unwrap_or_default();
+                let mut mirror = lock(&self.mirror);
+                mirror.state = "available".to_owned();
+                mirror.link_reason = word;
+            }
+            Action::MirrorStart | Action::MirrorStartFrom { .. } => {
+                let mut mirror = lock(&self.mirror);
+                mirror.state = "mirroring".to_owned();
+                mirror.link_reason.clear();
+            }
             Action::MirrorStop => lock(&self.mirror).state = "available".to_owned(),
             Action::MirrorOption(key, value) => {
                 lock(&self.mirror).options.insert(key, value);

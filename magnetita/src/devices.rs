@@ -4,7 +4,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use celestina_app::{MenuItem, MenuItemKind, UiEvent, View, ViewCx};
-use celestina_ui::{FieldId, Key};
+use celestina_ui::{FieldId, Key, ListKey};
 use magnetita_client::{
     devices::{Device, LogEntry, MirrorSnapshot},
     pairing as qr_text, projection,
@@ -20,8 +20,10 @@ use crate::{
     source::{Action, Link},
 };
 
+mod picker;
 mod view;
 
+pub use picker::{Apps, Picker, SEARCH_FIELD};
 pub use view::clock;
 
 /// How long a drop's outcome stays under the cards.
@@ -51,6 +53,20 @@ pub enum Msg {
     NoticeExpired(u64),
     /// Time to ask the mirror again.
     Poll,
+    /// The phone's apps for the picker numbered so, or the daemon's word.
+    Apps(u64, Result<Vec<(String, String)>, String>),
+    /// The start of the app chosen in the picker numbered so finished.
+    Reflected(u64, Result<(), String>),
+    /// A start of the whole screen finished.
+    Started(Result<(), String>),
+}
+
+/// What a choice of the mirror's menus does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pick {
+    Ask(Action),
+    /// `Elegir en el PC`: the app picker.
+    Choose,
 }
 
 /// What a drop's send came to.
@@ -104,6 +120,21 @@ pub mod keys {
     pub fn mirror_menu(index: usize) -> Key {
         Key::indexed("magnetita-card-mirror-menu", index as u64)
     }
+    pub fn mirror_app(index: usize) -> Key {
+        Key::indexed("magnetita-card-mirror-app", index as u64)
+    }
+    pub fn app_search() -> Key {
+        Key::named("magnetita-app-search")
+    }
+    pub fn app_cancel() -> Key {
+        Key::named("magnetita-app-cancel")
+    }
+    pub fn app_reflect() -> Key {
+        Key::named("magnetita-app-reflect")
+    }
+    pub fn app_tile(index: usize) -> Key {
+        Key::indexed("magnetita-app-tile", index as u64)
+    }
     pub fn code() -> Key {
         Key::named("magnetita-mirror-code")
     }
@@ -139,8 +170,13 @@ pub struct DevicesPage {
     /// The connection log; none while it cannot be read.
     log: Option<Vec<LogEntry>>,
     pairing: Option<Pairing>,
-    /// The actions of the open mirror menu, by item index.
-    menu: Vec<Option<Action>>,
+    /// What the items of the open mirror menu do, by item index.
+    menu: Vec<Option<Pick>>,
+    /// The app picker, while it is open.
+    picker: Option<Picker>,
+    pickers: u64,
+    /// A mirror start is on its way to the daemon.
+    starting: bool,
     /// A drop is being sent.
     sending: bool,
     /// The card a file drag is over.
@@ -166,6 +202,9 @@ impl DevicesPage {
             log: None,
             pairing: None,
             menu: Vec::new(),
+            picker: None,
+            pickers: 0,
+            starting: false,
             sending: false,
             hover: None,
             notice: None,
@@ -188,6 +227,16 @@ impl DevicesPage {
     /// The pairing dialog, while it is open.
     pub fn pairing(&self) -> Option<&Pairing> {
         self.pairing.as_ref()
+    }
+
+    /// The app picker, while it is open.
+    pub fn picker(&self) -> Option<&Picker> {
+        self.picker.as_ref()
+    }
+
+    /// The phone's adb answers, as the daemon last said.
+    pub fn adb_ready(&self) -> bool {
+        self.mirror.as_ref().is_some_and(|mirror| mirror.adb_ready)
     }
 
     /// The line under the cards, if any.
@@ -293,7 +342,7 @@ impl DevicesPage {
     }
 
     /// The items of the mirror's menu and what each does.
-    pub fn mirror_menu(&self) -> (Vec<MenuItem>, Vec<Option<Action>>) {
+    fn mirror_menu(&self) -> (Vec<MenuItem>, Vec<Option<Pick>>) {
         let item = |label: &str, kind, enabled| MenuItem {
             label: label.to_owned(),
             kind,
@@ -333,10 +382,10 @@ impl DevicesPage {
                 },
                 true,
             ));
-            actions.push(Some(Action::MirrorOption(
+            actions.push(Some(Pick::Ask(Action::MirrorOption(
                 "audio".to_owned(),
                 value.to_owned(),
-            )));
+            ))));
         }
         items.push(item(
             copy::devices::SCREEN_OFF,
@@ -345,10 +394,10 @@ impl DevicesPage {
             },
             true,
         ));
-        actions.push(Some(Action::MirrorOption(
+        actions.push(Some(Pick::Ask(Action::MirrorOption(
             "screenOff".to_owned(),
             (!screen_off).to_string(),
-        )));
+        ))));
         if self.mirror_active() {
             items.push(item(
                 copy::devices::MIRROR_OPEN,
@@ -358,6 +407,176 @@ impl DevicesPage {
             actions.push(None);
         }
         (items, actions)
+    }
+
+    /// The items of `Una app` and what each does.
+    fn app_menu(&self) -> (Vec<MenuItem>, Vec<Option<Pick>>) {
+        let item = |label: &str, enabled| MenuItem {
+            label: label.to_owned(),
+            kind: MenuItemKind::Action,
+            enabled,
+        };
+        (
+            vec![
+                item(copy::devices::MIRROR_FROM_PC, self.adb_ready()),
+                item(copy::devices::MIRROR_FROM_PHONE, true),
+            ],
+            vec![
+                Some(Pick::Choose),
+                Some(Pick::Ask(Action::MirrorStartFrom {
+                    source: "phone".to_owned(),
+                    package: String::new(),
+                })),
+            ],
+        )
+    }
+
+    fn start(&mut self, action: Action) {
+        if std::mem::replace(&mut self.starting, true) {
+            return;
+        }
+        self.workers.spawn(
+            move |source| source.act(action),
+            |done| wrap(Msg::Started(done)),
+        );
+    }
+
+    /// An accepted app start ends the picker: closed once the link
+    /// streams, its failure line when the link fails.
+    fn settle_picker(&mut self, mirror: Option<&MirrorSnapshot>) -> bool {
+        let (Some(picker), Some(mirror)) = (self.picker.as_mut(), mirror) else {
+            return false;
+        };
+        if !picker.accepted {
+            return false;
+        }
+        if mirror.state == "connecting" {
+            return false;
+        }
+        // Streaming, or stopped from elsewhere with no failure: done.
+        if mirror.state == "mirroring" || mirror.link_reason.is_empty() {
+            self.picker = None;
+            return true;
+        }
+        picker.accepted = false;
+        picker.starting = false;
+        picker.apps = Apps::Failed(copy::devices::app_failed(
+            &picker.app.take().unwrap_or_default(),
+            &mirror.link_reason,
+        ));
+        true
+    }
+
+    fn open_picker(&mut self, device: usize) {
+        if self.pairing.is_some() {
+            return;
+        }
+        let Some(name) = self.device(device).map(|d| d.name.clone()) else {
+            return;
+        };
+        eprintln!("magnetita: app picker open");
+        self.pickers += 1;
+        let id = self.pickers;
+        self.picker = Some(Picker::new(id, &name));
+        self.workers.spawn(
+            move |source| (id, source.apps()),
+            |(id, apps)| wrap(Msg::Apps(id, apps)),
+        );
+    }
+
+    /// Starts the app at `index` of the open picker on a worker.
+    fn reflect(&mut self, index: usize) -> bool {
+        let Some(picker) = &mut self.picker else {
+            return false;
+        };
+        let Apps::Ready(entries) = &picker.apps else {
+            return false;
+        };
+        let Some(entry) = entries.get(index) else {
+            return false;
+        };
+        if picker.starting {
+            return false;
+        }
+        let package = entry.package.clone();
+        let label = entry.label.clone();
+        let id = picker.id;
+        picker.selected = Some(index);
+        picker.starting = true;
+        picker.app = Some(label);
+        self.workers.spawn(
+            move |source| {
+                let action = Action::MirrorStartFrom {
+                    source: "adb-app".to_owned(),
+                    package,
+                };
+                (id, source.act(action))
+            },
+            |(id, done)| wrap(Msg::Reflected(id, done)),
+        );
+        true
+    }
+
+    /// A click (`clicked`) or Enter on the picker's own nodes; none while
+    /// it is closed or when the node is not its own.
+    fn picker_pressed(&mut self, key: Key, clicked: bool, cx: &mut dyn Cx) -> Option<bool> {
+        let picker = self.picker.as_ref()?;
+        let selected = picker.selected;
+        let enter_target = picker.enter_target();
+        let picker_starting = picker.starting;
+        let tile = match &picker.apps {
+            Apps::Ready(entries) => (0..entries.len()).find(|at| keys::app_tile(*at) == key),
+            _ => None,
+        };
+        if key == keys::app_cancel() {
+            self.picker = None;
+        } else if key == keys::app_reflect() {
+            if let Some(at) = selected {
+                self.reflect(at);
+            }
+        } else if key == keys::app_search() {
+            // Enter in the filter takes the app it leaves.
+            if let (false, Some(at)) = (clicked, enter_target) {
+                self.reflect(at);
+            }
+        } else {
+            let at = tile?;
+            if picker_starting {
+                return Some(true);
+            }
+            if let Some(picker) = &mut self.picker {
+                picker.select(at);
+            }
+            cx.focus(key);
+            // Enter on a tile starts it; a click only chooses.
+            if !clicked {
+                self.reflect(at);
+            }
+        }
+        Some(true)
+    }
+
+    /// An arrow or Home/End over the picker moves its choice.
+    fn picker_key(&mut self, key: Key, list_key: ListKey, cx: &mut dyn Cx) -> bool {
+        let from_field = key == keys::app_search();
+        let in_grid = matches!(&self.picker, Some(Picker { apps: Apps::Ready(entries), .. })
+            if (0..entries.len()).any(|at| keys::app_tile(at) == key));
+        if !from_field && !in_grid {
+            return false;
+        }
+        // In the filter only Down and Up enter the grid; the rest edit text.
+        if from_field && !matches!(list_key, ListKey::Down | ListKey::Up) {
+            return false;
+        }
+        let Some(at) = self
+            .picker
+            .as_mut()
+            .and_then(|picker| picker.step(list_key))
+        else {
+            return false;
+        };
+        cx.focus(keys::app_tile(at));
+        true
     }
 
     fn pair_code(&mut self, cx: &mut dyn Cx) -> bool {
@@ -429,7 +648,25 @@ impl Page for DevicesPage {
                 }
                 true
             }
-            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key, cx),
+            UiEvent::FieldChanged(id) if *id == SEARCH_FIELD => {
+                let typed = cx.field_text(SEARCH_FIELD).unwrap_or_default();
+                self.picker
+                    .as_mut()
+                    .is_some_and(|picker| picker.set_query(&typed))
+            }
+            UiEvent::Key(key, list_key, _) if self.picker.is_some() => {
+                self.picker_key(*key, *list_key, cx)
+            }
+            UiEvent::Scroll(_, _, dy) => self
+                .picker
+                .as_mut()
+                .is_some_and(|picker| picker.scroll(*dy)),
+            UiEvent::Click(key) => self
+                .picker_pressed(*key, true, cx)
+                .unwrap_or_else(|| self.pressed(*key, cx)),
+            UiEvent::Activate(key) => self
+                .picker_pressed(*key, false, cx)
+                .unwrap_or_else(|| self.pressed(*key, cx)),
             _ => false,
         }
     }
@@ -443,7 +680,8 @@ impl Page for DevicesPage {
                 let read = read
                     .map_err(|error| eprintln!("magnetita: mirror unavailable: {error}"))
                     .ok();
-                std::mem::replace(&mut self.mirror, read) != self.mirror
+                let settled = self.settle_picker(read.as_ref());
+                std::mem::replace(&mut self.mirror, read) != self.mirror || settled
             }
             Msg::Log(read) => {
                 let read = read
@@ -530,6 +768,46 @@ impl Page for DevicesPage {
                 self.polling = false;
                 false
             }
+            // A late answer for a picker that was closed or replaced is dropped.
+            Msg::Apps(id, answer) => match &mut self.picker {
+                Some(picker) if picker.id == id => {
+                    picker.set_apps(answer);
+                    true
+                }
+                _ => false,
+            },
+            Msg::Reflected(id, done) => {
+                let Some(picker) = self.picker.as_mut().filter(|picker| picker.id == id) else {
+                    return false;
+                };
+                match done {
+                    // The daemon took the start; the picker waits for the
+                    // link to stream or fail, since the server's own
+                    // failures come only then.
+                    Ok(()) => {
+                        picker.accepted = true;
+                        self.read_mirror();
+                    }
+                    Err(word) => {
+                        let app = picker.app.take();
+                        picker.starting = false;
+                        picker.apps = Apps::Failed(copy::devices::app_failed(
+                            &app.unwrap_or_default(),
+                            &word,
+                        ));
+                    }
+                }
+                true
+            }
+            Msg::Started(done) => {
+                self.starting = false;
+                if let Err(word) = done {
+                    eprintln!("magnetita: the mirror did not start: {word}");
+                    self.say(copy::mirror::failed(&word));
+                }
+                self.read_mirror();
+                true
+            }
         }
     }
 
@@ -559,18 +837,41 @@ impl Page for DevicesPage {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
-        view::pairing_dialog(self, cx)
+        match &self.picker {
+            Some(picker) => Some(picker::dialog(picker, cx)),
+            None => view::pairing_dialog(self, cx),
+        }
     }
 
     fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
-        self.pairing.take().is_some()
+        self.picker.take().is_some() || self.pairing.take().is_some()
     }
 
-    fn menu_picked(&mut self, _anchor: Key, index: usize, _cx: &mut dyn Cx) -> bool {
-        if let Some(Some(action)) = self.menu.get(index).cloned() {
-            self.act(action);
+    fn menu_picked(&mut self, anchor: Key, index: usize, _cx: &mut dyn Cx) -> bool {
+        match self.menu.get(index).cloned() {
+            Some(Some(Pick::Ask(action @ Action::MirrorStartFrom { .. }))) => {
+                self.start(action);
+                false
+            }
+            Some(Some(Pick::Ask(action))) => {
+                self.act(action);
+                false
+            }
+            Some(Some(Pick::Choose)) => {
+                match (0..self.devices().len()).find(|at| keys::mirror_app(*at) == anchor) {
+                    Some(device) => {
+                        self.open_picker(device);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => false,
         }
-        false
+    }
+
+    fn holds_wheel(&self) -> bool {
+        self.picker.is_some()
     }
 
     fn accepts_drop(&self, key: Key) -> bool {
@@ -639,11 +940,16 @@ impl DevicesPage {
             } else if key == keys::unpair(index) {
                 self.act(Action::Unpair(id));
             } else if key == keys::mirror(index) {
-                self.act(if self.mirror_active() {
-                    Action::MirrorStop
+                if self.mirror_active() {
+                    self.act(Action::MirrorStop);
                 } else {
-                    Action::MirrorStart
-                });
+                    // The daemon's StartLink picks adb when it answers.
+                    self.start(Action::MirrorStart);
+                }
+            } else if key == keys::mirror_app(index) {
+                let (items, actions) = self.app_menu();
+                self.menu = actions;
+                cx.open_menu(key, items);
             } else if key == keys::mirror_menu(index) {
                 let (items, actions) = self.mirror_menu();
                 self.menu = actions;

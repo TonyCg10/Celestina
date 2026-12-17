@@ -9,13 +9,18 @@ use crate::lifecycle::Guard;
 /// How often the daemon's link state is read.
 const WATCH_INTERVAL: Duration = Duration::from_millis(400);
 
-/// The daemon's link state, `state|video|width height`, taken apart.
+/// The daemon's link state, `state|video|width height|reason|input`, taken
+/// apart.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Link {
     pub state: String,
     pub video: String,
     pub width: i32,
     pub height: i32,
+    /// Why it failed, the daemon's word; empty unless `state` is `failed`.
+    pub reason: String,
+    /// The phone cannot play touches: its accessibility service is off.
+    pub input_off: bool,
 }
 
 /// Splits a link line; a missing or malformed part reads as empty or 0.
@@ -24,6 +29,8 @@ pub fn parse_link(link: &str) -> Link {
     let state = parts.next().unwrap_or("").to_owned();
     let video = parts.next().unwrap_or("").to_owned();
     let picture = parts.next().unwrap_or("");
+    let reason = parts.next().unwrap_or("").to_owned();
+    let input_off = parts.next() == Some("off");
     let mut dims = picture
         .split_whitespace()
         .filter_map(|n| n.parse::<i32>().ok());
@@ -32,6 +39,8 @@ pub fn parse_link(link: &str) -> Link {
         video,
         width: dims.next().unwrap_or(0),
         height: dims.next().unwrap_or(0),
+        reason,
+        input_off,
     }
 }
 
@@ -172,5 +181,27 @@ mod probe {
             eprintln!("probe: time={time:.2} width={width} vo={vo} idle={idle} pause={paused}");
         }
         let _ = std::fs::remove_file(&fifo);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_link;
+
+    #[test]
+    fn a_link_line_carries_the_reason_and_the_input_state() {
+        let link = parse_link("failed|||version-mismatch|");
+        assert_eq!(
+            (link.state.as_str(), link.reason.as_str()),
+            ("failed", "version-mismatch")
+        );
+        assert!(!link.input_off);
+        let link = parse_link("streaming|/run/x.video|1080 2400||off");
+        assert_eq!(
+            (link.width, link.height, link.input_off),
+            (1080, 2400, true)
+        );
+        // An older daemon's three fields.
+        assert_eq!(parse_link("idle||").reason, "");
     }
 }

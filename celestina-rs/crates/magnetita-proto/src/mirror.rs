@@ -48,6 +48,12 @@ pub struct MirrorStop;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct MirrorKeyframe;
 
+/// Phone → desktop: a touch arrived and the phone cannot play it, because
+/// its accessibility service is off. Kind 8, empty body. Additive: a
+/// desktop that does not know it ignores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct MirrorInputUnavailable;
+
 /// A touch phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchAction {
@@ -265,6 +271,19 @@ impl MirrorKeyframe {
     }
 }
 
+impl MirrorInputUnavailable {
+    pub const KIND: u16 = 8;
+
+    pub fn encode(&self) -> Vec<u8> {
+        Map::new(0).finish()
+    }
+
+    pub fn decode(body: &[u8]) -> Result<Self, DecodeError> {
+        codec::read(body, "mirror input unavailable", |_, _| Ok(false))?;
+        Ok(Self)
+    }
+}
+
 impl MirrorTouch {
     pub const KIND: u16 = 4;
 
@@ -399,6 +418,11 @@ mod tests {
             action: GlobalAction::Home,
         };
         assert_eq!(hex(&g.encode()), "a10001");
+        assert_eq!(hex(&MirrorInputUnavailable.encode()), "a0");
+        assert_eq!(
+            MirrorInputUnavailable::decode(&unhex("a0")).unwrap(),
+            MirrorInputUnavailable
+        );
         assert_eq!(MirrorGlobal::decode(&g.encode()).unwrap(), g);
         assert_eq!(
             MirrorStop::decode(&MirrorStop.encode()).unwrap(),

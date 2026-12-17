@@ -126,6 +126,8 @@ pub struct Mirror {
     /// The FIFO the player was told to load.
     loaded: Option<String>,
     image: Option<ImageHandle>,
+    /// The phone takes no touches: its accessibility service is off.
+    input_off: bool,
 }
 
 /// How the process opens: the main window hidden, nothing dropped on it.
@@ -167,6 +169,7 @@ impl Mirror {
             player: None,
             loaded: None,
             image: None,
+            input_off: false,
         }
     }
 
@@ -253,6 +256,7 @@ impl Mirror {
             "streaming" if !link.video.is_empty() => {
                 let picture = (link.width, link.height);
                 self.streamed = true;
+                self.input_off = link.input_off;
                 self.mapping.picture = picture;
                 if self.player.is_none() {
                     self.loaded = None;
@@ -285,12 +289,18 @@ impl Mirror {
                 }
             }
             "failed" => {
-                self.stage = Stage::Failed(mirror_label("failed", ""));
+                self.input_off = false;
+                self.stage = Stage::Failed(if link.reason.is_empty() {
+                    mirror_label("failed", "")
+                } else {
+                    copy::failed(&link.reason)
+                });
                 self.drop_player();
                 LinkOutcome::Changed
             }
             // The daemon stopped streaming: the mirror ends.
             _ if self.streamed => {
+                self.input_off = false;
                 self.drop_player();
                 self.claim = None;
                 self.dismissed = false;
@@ -364,6 +374,11 @@ impl Mirror {
     /// Records the open window `id`, for the tests.
     pub fn opened(&mut self, id: WindowId) {
         self.window = Some(id);
+    }
+
+    /// The line over the picture while the phone takes no touches.
+    pub fn input_line(&self) -> Option<&'static str> {
+        (self.input_off && !matches!(self.stage, Stage::Failed(_))).then_some(copy::INPUT_OFF)
     }
 
     fn status_line(&self) -> Option<String> {
@@ -624,11 +639,35 @@ impl App for Mirror {
             };
             column.child(view::text(status_key(), &line, style))
         });
+        let input = self.input_line().map(|line| {
+            let mut bar = view::row(Key::named("magnetita-mirror-input-off"))
+                .width(w)
+                .padding(spacing::SM)
+                .fill(Role::MediaScrim)
+                .absolute(0.0, 0.0);
+            bar.style.inset.top = taffy::LengthPercentageAuto::auto();
+            bar.style.inset.bottom = taffy::LengthPercentageAuto::length(0.0);
+            bar.style.justify_content = JustifyContent::CENTER;
+            bar.child(
+                view::text(
+                    Key::named("magnetita-mirror-input-off-text"),
+                    line,
+                    TextStyle {
+                        size: cx.theme.type_scale.row_secondary,
+                        weight: Weight::Regular,
+                        tabular: false,
+                        role: Role::TextHi,
+                    },
+                )
+                .max_width((w - 2.0 * spacing::SM).max(0.0)),
+            )
+        });
         Some(
             view::col(Key::named("magnetita-mirror-root"))
                 .size(w, h)
                 .children(picture)
-                .children(status),
+                .children(status)
+                .children(input),
         )
     }
 

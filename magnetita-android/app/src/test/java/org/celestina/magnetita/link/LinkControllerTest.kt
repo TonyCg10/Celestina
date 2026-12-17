@@ -47,6 +47,7 @@ class LinkControllerTest {
         override fun closeStream(id: Int) {}
         override fun sendMirrorStarted(width: Int, height: Int, codec: Int, audio: Boolean): Boolean = alive
         override fun sendMirrorStop(): Boolean = alive
+        override fun sendMirrorInputUnavailable(): Boolean = alive
         override fun sendStorageState(available: Boolean): Boolean = alive
         override fun sendListing(request: Int, entries: List<StorageEntry>, more: Boolean, error: String): Boolean = alive
         override fun sendStatReply(request: Int, entry: StorageEntry?): Boolean = alive

@@ -63,6 +63,8 @@ magnetita-core = { path = "../celestina-rs/crates/magnetita-core" }
 # A node's flex style (`View::style` is a `taffy::Style`): the version
 # `celestina-ui` lays out with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Local day boundaries of the conversation list (the system zone, safe Rust).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
 

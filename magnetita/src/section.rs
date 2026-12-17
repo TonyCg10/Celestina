@@ -178,6 +178,23 @@ pub trait Page {
         false
     }
 
+    /// A dialog of the page takes the wheel: the window's scroll leaves it.
+    fn holds_wheel(&self) -> bool {
+        false
+    }
+
+    /// The page's content grew at its end (a thread opened or got a new
+    /// message): true once, and the window scrolls to the end.
+    fn pin_end(&mut self) -> bool {
+        false
+    }
+
+    /// The page went back to its first screen (a thread closed): true
+    /// once, and the window scrolls to the top.
+    fn pin_start(&mut self) -> bool {
+        false
+    }
+
     /// Whether a drag of files may land on the node keyed `key`.
     fn accepts_drop(&self, _key: Key) -> bool {
         false

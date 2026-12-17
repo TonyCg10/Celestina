@@ -153,6 +153,16 @@ impl ScrollState {
         }
     }
 
+    /// Moves the destination to the end of the content as the last layout
+    /// measured it. It glides like the wheel.
+    pub fn scroll_to_end(&mut self) {
+        let current = self.target.offset();
+        let end = self.max();
+        if end != current {
+            self.target.wheel(end - current);
+        }
+    }
+
     /// Sets the content and viewport heights; the destination and the offset
     /// shown are pulled back inside the new extent. [`Self::follow`] calls it
     /// from the last layout.

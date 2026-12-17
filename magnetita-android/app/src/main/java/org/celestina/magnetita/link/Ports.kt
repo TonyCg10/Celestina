@@ -70,6 +70,7 @@ interface LiveSession {
     fun closeStream(id: Int)
     fun sendMirrorStarted(width: Int, height: Int, codec: Int, audio: Boolean): Boolean
     fun sendMirrorStop(): Boolean
+    fun sendMirrorInputUnavailable(): Boolean
 
     fun sendStorageState(available: Boolean): Boolean
     fun sendListing(request: Int, entries: List<StorageEntry>, more: Boolean, error: String): Boolean

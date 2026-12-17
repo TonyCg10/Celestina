@@ -432,7 +432,7 @@ fn the_scripted_phone_has_what_the_smoke_and_the_pages_need() {
     assert!(phone.connected && phone.paired);
     assert_eq!(phone.call_state, "ringing");
     assert!(phone.media_playing);
-    assert_eq!(source.conversations(&phone.id).map(|c| c.len()), Ok(3));
+    assert_eq!(source.conversations(&phone.id).map(|c| c.len()), Ok(10));
     assert_eq!(source.commands().map(|c| c.len()), Ok(2));
     let settings = source.settings();
     assert_eq!(settings.as_ref().map(|s| s.paired.len()).ok(), Some(2));
@@ -603,7 +603,7 @@ fn mirror_button_reads_detener_while_open() {
     let mut rig = Rig::started();
     let words = texts_of(&rig.view());
     assert!(
-        words.contains(&copy::devices::MIRROR.to_owned()),
+        words.contains(&copy::devices::MIRROR_FULL.to_owned()),
         "{words:?}"
     );
     // A click asks the daemon; the button follows the daemon's answer.
@@ -665,6 +665,200 @@ fn the_mirror_menu_has_sound_and_screen_items() {
     assert!(items
         .iter()
         .any(|i| i.label == copy::devices::SOUND_PC && i.kind == Choice { current: true }));
+}
+
+fn from(source: &str, package: &str) -> Action {
+    Action::MirrorStartFrom {
+        source: source.to_owned(),
+        package: package.to_owned(),
+    }
+}
+
+#[test]
+fn the_mirror_buttons_follow_adb() {
+    use crate::devices::keys;
+    let rig = Rig::started();
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&copy::devices::MIRROR_FULL.to_owned()));
+    assert!(words.contains(&copy::devices::MIRROR_APP.to_owned()));
+    assert!(!words.contains(&copy::devices::NO_ADB.to_owned()));
+    // Without adb the line says what changes; the daemon's StartLink then
+    // takes the phone's own link.
+    let mut rig = Rig::new();
+    rig.fake.set_adb(false);
+    rig.app.update(Message::Started, &mut rig.cx);
+    rig.pump();
+    assert!(texts_of(&rig.view()).contains(&copy::devices::NO_ADB.to_owned()));
+    rig.event(UiEvent::Click(keys::mirror(0)));
+    assert_eq!(rig.asked(1), [Action::MirrorStart]);
+}
+
+#[test]
+fn una_app_offers_pc_only_with_adb() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    let (anchor, items) = rig
+        .cx
+        .menus
+        .last()
+        .cloned()
+        .unwrap_or((Key::STALE, Vec::new()));
+    assert_eq!(anchor, keys::mirror_app(0));
+    let labels: Vec<_> = items
+        .iter()
+        .map(|i| (i.label.as_str(), i.enabled))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            (copy::devices::MIRROR_FROM_PC, true),
+            (copy::devices::MIRROR_FROM_PHONE, true)
+        ]
+    );
+    // The phone's own dialog asks for the whole phone on the own link.
+    rig.app.pick(anchor, 1, &mut rig.cx);
+    assert_eq!(rig.asked(1), [from("phone", "")]);
+    let mut rig = Rig::new();
+    rig.fake.set_adb(false);
+    rig.app.update(Message::Started, &mut rig.cx);
+    rig.pump();
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    let (_, items) = rig
+        .cx
+        .menus
+        .last()
+        .cloned()
+        .unwrap_or((Key::STALE, Vec::new()));
+    assert!(!items[0].enabled);
+    assert!(items[1].enabled);
+}
+
+/// A window with the picker open and its list read.
+fn picker_rig() -> Rig {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig
+}
+
+#[test]
+fn the_picker_loads_filters_and_reflects() {
+    use crate::devices::keys;
+    let mut rig = picker_rig();
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::devices::picker_title(copy::fake::PHONE)));
+    assert!(words.contains(&copy::devices::PICKER_LOADING.to_owned()));
+    assert!(!words.contains(&copy::devices::PICKER_REFLECT.to_owned()));
+    rig.pump();
+    let words = texts_of(&modal_of(&rig));
+    assert!(!words.contains(&copy::devices::PICKER_LOADING.to_owned()));
+    assert!(words.contains(&"WhatsApp".to_owned()));
+    // Three rows of three tiles show; the wheel brings the last row.
+    assert!(!words.contains(&"Revolut".to_owned()));
+    rig.event(UiEvent::Scroll(keys::app_tile(0), 0.0, 200.0));
+    assert!(texts_of(&modal_of(&rig)).contains(&"Revolut".to_owned()));
+    // The filter ignores case and accents.
+    rig.cx
+        .fields
+        .insert(crate::devices::SEARCH_FIELD.0, "CAMARA".to_owned());
+    rig.event(UiEvent::FieldChanged(crate::devices::SEARCH_FIELD));
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::fake::APPS[6].0.to_owned()));
+    assert!(!words.contains(&"WhatsApp".to_owned()));
+    // Reflejar waits for a choice, then asks for that package.
+    assert!(!has_key(&modal_of(&rig), keys::app_tile(0)));
+    rig.event(UiEvent::Click(keys::app_tile(6)));
+    rig.event(UiEvent::Click(keys::app_reflect()));
+    assert_eq!(rig.asked(1), [from("adb-app", copy::fake::APPS[6].1)]);
+    rig.pump();
+    assert!(!rig.app.dismiss_modal(&mut rig.cx));
+}
+
+#[test]
+fn enter_on_a_tile_and_arrows_pick_an_app() {
+    use crate::devices::keys;
+    use celestina_ui::{KeyMods, ListKey};
+    let mut rig = picker_rig();
+    rig.pump();
+    let key = |rig: &mut Rig, from: Key, key| {
+        rig.event(UiEvent::Key(from, key, KeyMods::default()));
+    };
+    key(&mut rig, keys::app_search(), ListKey::Down);
+    assert_eq!(rig.cx.focus.last(), Some(&keys::app_tile(0)));
+    key(&mut rig, keys::app_tile(0), ListKey::Right);
+    key(&mut rig, keys::app_tile(1), ListKey::Down);
+    assert_eq!(rig.cx.focus.last(), Some(&keys::app_tile(4)));
+    rig.event(UiEvent::Activate(keys::app_tile(4)));
+    assert_eq!(rig.asked(1), [from("adb-app", copy::fake::APPS[4].1)]);
+}
+
+#[test]
+fn a_failed_list_or_start_says_why() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.fake.fail_apps(Some("adb-unavailable"));
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig.pump();
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::devices::apps_failed("adb-unavailable")));
+    assert!(has_key(&modal_of(&rig), keys::app_cancel()));
+    assert!(!has_key(&modal_of(&rig), keys::app_reflect()));
+    assert!(rig.app.dismiss_modal(&mut rig.cx));
+    // A start that fails names the app and the reason.
+    rig.fake.fail_apps(None);
+    rig.fake.fail_starts(Some("no window"));
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig.pump();
+    rig.event(UiEvent::Click(keys::app_tile(0)));
+    rig.event(UiEvent::Click(keys::app_reflect()));
+    rig.pump();
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::devices::app_failed(
+        copy::fake::APPS[0].0,
+        "no window"
+    )));
+}
+
+#[test]
+fn cancel_closes_the_picker_and_a_late_list_is_dropped() {
+    use crate::devices::{keys, Msg};
+    use crate::section::PageMessage;
+    let mut rig = picker_rig();
+    // Cancel works while the list loads.
+    rig.event(UiEvent::Click(keys::app_cancel()));
+    assert!(!rig.app.dismiss_modal(&mut rig.cx));
+    rig.pump();
+    assert!(texts_of(&modal_of(&rig)).is_empty());
+    // A list that arrives for the closed picker, or for an older one, shows
+    // nothing.
+    for id in [1, 7] {
+        rig.app.update(
+            Message::Page(PageMessage::Devices(Msg::Apps(
+                id,
+                Ok(vec![("A".into(), "a".into())]),
+            ))),
+            &mut rig.cx,
+        );
+    }
+    assert!(texts_of(&modal_of(&rig)).is_empty());
+}
+
+#[test]
+fn a_package_keeps_its_tint() {
+    use crate::devices::Picker;
+    let mut picker = Picker::new(1, "x");
+    picker.set_apps(Ok(vec![
+        ("A".into(), "com.a".into()),
+        ("B".into(), "com.a".into()),
+    ]));
+    let crate::devices::Apps::Ready(entries) = &picker.apps else {
+        unreachable!("the list was set");
+    };
+    assert_eq!(entries[0].tint(), entries[1].tint());
 }
 
 #[test]
@@ -940,7 +1134,7 @@ fn opening_messages_asks_the_phone_once() {
         .collect();
     assert_eq!(asks, [Action::SmsRefresh(fake::PHONE_ID.to_owned())]);
     let words = texts_of(&rig.view());
-    for name in [copy::fake::CALLER, copy::fake::HOME, copy::fake::BANK] {
+    for name in [copy::fake::MARTA, copy::fake::GROUP, copy::fake::DAD] {
         assert!(words.contains(&name.to_owned()), "{name}: {words:?}");
     }
 }
@@ -1005,12 +1199,8 @@ fn unread_rows_are_bold_with_a_pill() {
     use celestina_paint::Weight;
     let rig = opened(Section::Messages);
     let view = rig.view();
-    assert_eq!(weight_of(&view, copy::fake::CALLER), Some(Weight::Semibold));
-    assert_eq!(weight_of(&view, copy::fake::HOME), Some(Weight::Regular));
-    let words = texts_of(&view);
-    // Two unread from Marta, one from the bank; none from Casa.
-    assert_eq!(words.iter().filter(|w| *w == "2").count(), 1);
-    assert_eq!(words.iter().filter(|w| *w == "1").count(), 1);
+    assert_eq!(weight_of(&view, copy::fake::MARTA), Some(Weight::Semibold));
+    assert_eq!(weight_of(&view, copy::fake::GROUP), Some(Weight::Regular));
     assert!(has_key(
         &view,
         Key::indexed("magnetita-conversation-pill", 0)
@@ -1019,9 +1209,73 @@ fn unread_rows_are_bold_with_a_pill() {
         &view,
         Key::indexed("magnetita-conversation-pill", 1)
     ));
-    // The side list carries the total on Mensajes.
-    assert!(words.contains(&"3".to_owned()), "{words:?}");
+    // The side list carries the people's unread only.
+    assert!(texts_of(&view).contains(&"2".to_owned()));
     assert!(has_key(&view, keys::row(2)));
+}
+
+fn node_of(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| node_of(child, key))
+}
+
+#[test]
+fn messages_tabs_open_on_people_newest_first() {
+    let rig = opened(Section::Messages);
+    let view = rig.view();
+    let words = texts_of(&view);
+    let at = |text: &str| words.iter().position(|w| w == text);
+    let (marta, group, dad, number, javier) = (
+        at(copy::fake::MARTA),
+        at(copy::fake::GROUP),
+        at(copy::fake::DAD),
+        at(copy::fake::NUMBER),
+        at(copy::fake::JAVIER),
+    );
+    assert!(marta < group && group < dad && dad < number && number < javier);
+    assert!(
+        at("BBVA").is_none(),
+        "automated senders are in the other tab"
+    );
+    for header in [
+        copy::messages::TODAY,
+        copy::messages::THIS_WEEK,
+        copy::messages::BEFORE,
+    ] {
+        let header = header.to_uppercase();
+        assert!(words.contains(&header), "{header}: {words:?}");
+    }
+}
+
+#[test]
+fn messages_tabs_counters_and_side_list_sum_people_only() {
+    let rig = opened(Section::Messages);
+    let view = rig.view();
+    let words = texts_of(&view);
+    assert!(words.contains(&copy::messages::tab(0, 2)), "{words:?}");
+    assert!(words.contains(&copy::messages::tab(1, 1)), "{words:?}");
+    // The Mensajes item counts the two unread of people, not the bank's one.
+    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 1));
+    assert_eq!(badge.map(texts_of), Some(vec!["2".to_owned()]));
+}
+
+#[test]
+fn messages_tabs_switch_shows_automated_and_is_remembered() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    let automated = celestina_app::controls::segment_key(&keys::tabs(), 1);
+    assert!(rig.event(UiEvent::Click(automated)));
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&"BBVA".to_owned()), "{words:?}");
+    assert!(!words.contains(&copy::fake::MARTA.to_owned()));
+    // Leaving the page and coming back keeps the tab.
+    rig.app.select(Section::Devices, &mut rig.cx);
+    rig.app.select(Section::Messages, &mut rig.cx);
+    rig.pump();
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&"BBVA".to_owned()), "{words:?}");
 }
 
 #[test]
@@ -1278,4 +1532,200 @@ fn the_exit_code_says_whether_the_send_arrived() {
     window.on_event(&UiEvent::Click(cancel_key()), quit);
     assert_eq!(quit.0, 1);
     assert_eq!(exit_status(), 1);
+}
+
+/// The keys of the nodes Tab walks, in order.
+fn tab_stops(view: &View, out: &mut Vec<Key>) {
+    if view.style.display == taffy::Display::None {
+        return;
+    }
+    if view.focusable {
+        out.push(view.key);
+    }
+    for child in &view.children {
+        tab_stops(child, out);
+    }
+}
+
+/// The smoke (`celestina/scripts/smoke/magnetita.sh`) presses Tab this many
+/// times to reach `Una app` on the scripted phone.
+const UNA_APP_TAB_PRESSES: usize = 11;
+
+#[test]
+fn una_app_is_where_the_smoke_tabs_to() {
+    use crate::devices::keys;
+    let rig = Rig::started();
+    let mut stops = Vec::new();
+    tab_stops(&rig.view(), &mut stops);
+    let at = stops.iter().position(|key| *key == keys::mirror_app(0));
+    assert_eq!(at.map(|at| at + 1), Some(UNA_APP_TAB_PRESSES), "{stops:?}");
+}
+
+#[test]
+fn the_hang_up_capsule_is_danger_with_icons() {
+    use crate::devices::keys;
+    use celestina_paint::Role;
+    use celestina_ui::ViewKind;
+    let (_, view) = window_with(device("ringing", true));
+    let tones = |key: Key| {
+        let node = node_of(&view, key).map(|node| {
+            node.children
+                .iter()
+                .filter_map(|child| match &child.kind {
+                    ViewKind::Text { style, .. } => Some(style.role),
+                    ViewKind::Icon { key: _, tint, .. } => *tint,
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        });
+        node.unwrap_or_default()
+    };
+    assert_eq!(tones(keys::call_hang_up()), [Role::Danger, Role::Danger]);
+    assert_eq!(tones(keys::call_mute()), [Role::TextHi, Role::TextHi]);
+}
+
+#[test]
+fn the_activity_rows_carry_their_time() {
+    let rig = Rig::started();
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&"09:41".to_owned()), "{words:?}");
+    assert!(words.contains(&"09:43".to_owned()), "{words:?}");
+}
+
+#[test]
+fn a_new_code_can_be_asked_while_the_old_one_lives() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::pair_phone()));
+    rig.pump();
+    assert!(has_key(&modal_of(&rig), keys::pairing_again()));
+}
+
+#[test]
+fn a_thread_scrolls_to_its_newest_message() {
+    use crate::messages::keys as message_keys;
+    let mut rig = opened(Section::Messages);
+    assert_eq!(rig.app.end_frames(), 0);
+    rig.event(UiEvent::Click(message_keys::row(0)));
+    rig.pump();
+    assert!(rig.app.end_frames() > 0);
+}
+
+#[test]
+fn an_unknown_reason_word_is_not_shown_raw() {
+    let line = copy::mirror::reason("Connection refused");
+    assert!(!line.contains("refused"));
+    assert_eq!(line, copy::mirror::reason("invalid"));
+}
+
+#[test]
+fn a_thread_scroll_follows_only_the_shown_page_and_resets_on_close() {
+    use crate::messages::keys as message_keys;
+    let mut rig = opened(Section::Messages);
+    rig.event(UiEvent::Click(message_keys::row(0)));
+    rig.pump();
+    assert!(rig.app.end_frames() > 0);
+    // Leaving and coming back anchors the open thread at its end again.
+    rig.app.select(Section::Devices, &mut rig.cx);
+    assert_eq!(rig.app.end_frames(), 0);
+    rig.app.select(Section::Messages, &mut rig.cx);
+    assert!(rig.app.end_frames() > 0);
+    // Closing the thread sends the list back to its top.
+    rig.app.scroll_state().set_extent(2000.0, 100.0);
+    rig.app.scroll_state().scroll_to_end();
+    rig.event(UiEvent::Escape);
+    assert_eq!(rig.app.scroll_state().offset(), 0.0);
+    assert_eq!(rig.app.end_frames(), 0);
+}
+
+#[test]
+fn a_full_thread_still_follows_a_new_last_message() {
+    use crate::messages::{keys as message_keys, Msg};
+    use crate::section::PageMessage;
+    use magnetita_client::devices::Message as Sms;
+    let mut rig = opened(Section::Messages);
+    rig.event(UiEvent::Click(message_keys::row(0)));
+    rig.pump();
+    rig.app.update(
+        Message::Page(PageMessage::Messages(Msg::Thread(
+            fake::conversations()[0].thread,
+            Ok(vec![Sms {
+                from_me: false,
+                name: String::new(),
+                body: String::new(),
+                timestamp: 1,
+            }]),
+        ))),
+        &mut rig.cx,
+    );
+    // Same length as before is not the point: the last message changed.
+    assert!(rig.app.end_frames() > 0);
+}
+
+#[test]
+fn a_second_press_on_mirror_waits_for_the_first_start() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::mirror(0)));
+    rig.event(UiEvent::Click(keys::mirror(0)));
+    rig.pump();
+    let starts = rig
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Action::MirrorStart))
+        .count();
+    assert_eq!(starts, 1);
+}
+
+#[test]
+fn the_picker_does_not_open_over_pairing_and_escape_closes_one_modal() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::pair_phone()));
+    rig.pump();
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig.pump();
+    assert!(has_key(&modal_of(&rig), keys::pairing_again()));
+    assert!(!has_key(&modal_of(&rig), keys::app_cancel()));
+}
+
+#[test]
+fn a_failed_start_names_the_app_that_started_not_a_later_click() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.fake.fail_starts(Some("no window"));
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig.pump();
+    rig.event(UiEvent::Click(keys::app_tile(0)));
+    rig.event(UiEvent::Click(keys::app_reflect()));
+    rig.event(UiEvent::Click(keys::app_tile(1)));
+    rig.pump();
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::devices::app_failed(
+        copy::fake::APPS[0].0,
+        "no window"
+    )));
+}
+
+/// The daemon takes an app start at once; the adb server's own failure
+/// arrives on the link, and the picker shows it, not the mirror's line.
+#[test]
+fn a_link_failure_after_an_accepted_start_shows_in_the_picker() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.fake.fail_links(Some("server-failed"));
+    rig.event(UiEvent::Click(keys::mirror_app(0)));
+    rig.app.pick(keys::mirror_app(0), 0, &mut rig.cx);
+    rig.pump();
+    rig.event(UiEvent::Click(keys::app_tile(0)));
+    rig.event(UiEvent::Click(keys::app_reflect()));
+    rig.pump();
+    let words = texts_of(&modal_of(&rig));
+    assert!(words.contains(&copy::devices::app_failed(
+        copy::fake::APPS[0].0,
+        "server-failed"
+    )));
 }

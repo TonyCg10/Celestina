@@ -1,11 +1,12 @@
 //! Mensajes: the phone's conversations and one thread with its composer.
 
 use celestina_app::{
-    controls::{icon_button, row, text_field, Label},
+    controls::{icon_button, row, section_label, segment_key, segmented, text_field, Label},
     UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::spacing;
+use celestina_tokens::icon;
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::devices::{Conversation, Message};
 use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
@@ -13,6 +14,7 @@ use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 use crate::{
     app::{column_width, Message as AppMessage, Workers},
     copy,
+    inbox::{self, Clock, Entry, Tab},
     look::style,
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
@@ -26,6 +28,8 @@ const ROW_HEIGHT: f32 = 56.0;
 const BUBBLE_SHARE: f32 = 0.78;
 /// A bubble's corner radius. Token candidate.
 const BUBBLE_RADIUS: f32 = 12.0;
+/// The avatar's diameter. Token candidate.
+const AVATAR: f32 = 36.0;
 /// The unread pill's height and least width. Token candidate.
 const PILL: f32 = 18.0;
 
@@ -53,6 +57,9 @@ pub mod keys {
     pub fn back() -> Key {
         Key::named("magnetita-thread-back")
     }
+    pub fn tabs() -> Key {
+        Key::named("magnetita-messages-tabs")
+    }
     pub fn composer() -> Key {
         Key::named("magnetita-composer")
     }
@@ -78,6 +85,15 @@ pub struct MessagesPage {
     open: Option<Open>,
     /// What the composer holds, as the last edit left it.
     draft: String,
+    /// The tab shown; kept while the window lives, not saved.
+    tab: Tab,
+    /// The open thread grew: the window scrolls to its end.
+    pinned: bool,
+    /// The thread closed: the window scrolls back to the top.
+    top: bool,
+    /// "Now" and the zone the rows' days and times are read against;
+    /// refreshed with every list.
+    clock: Clock,
 }
 
 impl MessagesPage {
@@ -89,16 +105,26 @@ impl MessagesPage {
             down: false,
             open: None,
             draft: String::new(),
+            tab: Tab::default(),
+            pinned: false,
+            top: false,
+            clock: Clock::system(),
         }
     }
 
-    /// The unread messages over every conversation.
+    /// The unread messages of people: what the side list counts.
     pub fn unread(&self) -> u32 {
-        self.conversations
-            .iter()
-            .flatten()
-            .map(|conversation| conversation.unread)
-            .sum()
+        self.unread_in(Tab::People)
+    }
+
+    /// The unread messages of one tab.
+    pub fn unread_in(&self, tab: Tab) -> u32 {
+        inbox::unread_in(self.conversations.as_deref().unwrap_or_default(), tab)
+    }
+
+    /// The tab shown.
+    pub fn tab(&self) -> Tab {
+        self.tab
     }
 
     /// The thread open, if any.
@@ -151,10 +177,21 @@ impl MessagesPage {
         true
     }
 
+    /// A new day makes "today" and "yesterday" move: renew the clock then.
+    fn renew_clock(&mut self) {
+        let now = chrono::Utc::now().timestamp_millis();
+        if now >= self.clock.day_end_ms() {
+            self.clock = Clock::system();
+        }
+    }
+
     fn close(&mut self, cx: &mut dyn Cx) -> bool {
         self.draft.clear();
         cx.set_field_text(COMPOSER, "");
-        self.open.take().is_some()
+        self.pinned = false;
+        let was_open = self.open.take().is_some();
+        self.top |= was_open;
+        was_open
     }
 
     fn send(&mut self, cx: &mut dyn Cx) -> bool {
@@ -184,33 +221,65 @@ impl MessagesPage {
         let at = index as u64;
         let scale = &cx.theme.type_scale;
         let unread = conversation.unread > 0;
-        let words = view::col(Key::indexed("magnetita-conversation-words", at))
-            .gap(2.0)
+        let (time_weight, time_role) = if unread {
+            (Weight::Semibold, Role::AccentLink)
+        } else {
+            (Weight::Regular, Role::TextLo)
+        };
+        let mut head = view::row(Key::indexed("magnetita-conversation-head", at)).gap(spacing::SM);
+        head.style.align_items = AlignItems::CENTER;
+        head.style.size.width = Dimension::percent(1.0);
+        let head = head
+            .child(
+                view::text(
+                    Key::indexed("magnetita-conversation-name", at),
+                    &conversation.label,
+                    style(
+                        scale.row_title,
+                        if unread {
+                            Weight::Semibold
+                        } else {
+                            Weight::Regular
+                        },
+                        Role::TextHi,
+                    ),
+                )
+                .grow(),
+            )
             .child(view::text(
-                Key::indexed("magnetita-conversation-name", at),
-                &conversation.label,
-                style(
-                    scale.row_title,
-                    if unread {
-                        Weight::Semibold
-                    } else {
-                        Weight::Regular
-                    },
-                    Role::TextHi,
-                ),
-            ))
-            .child(view::text(
+                Key::indexed("magnetita-conversation-time", at),
+                &inbox::time_label(conversation.timestamp, self.clock),
+                TextStyle {
+                    tabular: true,
+                    ..style(scale.caption, time_weight, time_role)
+                },
+            ));
+        let mut foot = view::row(Key::indexed("magnetita-conversation-foot", at)).gap(spacing::SM);
+        foot.style.align_items = AlignItems::CENTER;
+        foot.style.size.width = Dimension::percent(1.0);
+        let mut foot = foot.child(
+            view::text(
                 Key::indexed("magnetita-conversation-snippet", at),
                 &conversation.snippet,
                 style(scale.caption, Weight::Regular, Role::TextLo),
-            ))
-            .grow();
-        let mut children = vec![words];
+            )
+            .grow(),
+        );
         if unread {
-            children.push(pill(at, conversation.unread, cx));
+            foot = foot.child(pill(at, conversation.unread, cx));
         }
-        let mut node =
-            row(keys::row(index), children, true, cx).label(copy_row_label(conversation));
+        let words = view::col(Key::indexed("magnetita-conversation-words", at))
+            .gap(2.0)
+            .child(head)
+            .child(foot)
+            .grow();
+        let mut node = row(
+            keys::row(index),
+            vec![avatar(at, conversation, cx), words],
+            true,
+            cx,
+        )
+        .label(copy_row_label(conversation));
         node.style.min_size.height = LengthPercentageAuto::length(ROW_HEIGHT);
         node.style.size.width = Dimension::percent(1.0);
         node
@@ -281,6 +350,34 @@ fn copy_row_label(conversation: &Conversation) -> String {
     parts.join(", ")
 }
 
+/// Initials on the soft accent for a person, a bell for an automated sender.
+fn avatar(at: u64, conversation: &Conversation, cx: &ViewCx<'_>) -> View {
+    let key = Key::indexed("magnetita-conversation-avatar", at);
+    let mut disc = view::row(key).size(AVATAR, AVATAR).radius(AVATAR / 2.0);
+    disc.style.align_items = AlignItems::CENTER;
+    disc.style.justify_content = JustifyContent::CENTER;
+    disc.style.flex_shrink = 0.0;
+    match Tab::of(conversation) {
+        Tab::People => disc.fill(Role::AccentSoft).child(view::text(
+            Key::indexed("magnetita-conversation-initials", at),
+            &inbox::initials(&conversation.label),
+            style(
+                cx.theme.type_scale.caption,
+                Weight::Semibold,
+                Role::AccentLink,
+            ),
+        )),
+        Tab::Automated => disc.fill(Role::ControlFill).child(
+            view::icon(
+                Key::indexed("magnetita-conversation-bell", at),
+                "bell",
+                icon::SM,
+            )
+            .tint(Role::TextLo),
+        ),
+    }
+}
+
 fn pill(at: u64, count: u32, cx: &ViewCx<'_>) -> View {
     let mut pill = view::row(Key::indexed("magnetita-conversation-pill", at))
         .height(PILL)
@@ -349,6 +446,14 @@ fn bubble(
 }
 
 impl Page for MessagesPage {
+    fn pin_end(&mut self) -> bool {
+        std::mem::take(&mut self.pinned)
+    }
+
+    fn pin_start(&mut self) -> bool {
+        std::mem::take(&mut self.top)
+    }
+
     fn view(&self, cx: &ViewCx<'_>) -> View {
         if let Some(open) = &self.open {
             return self.thread_view(open, cx);
@@ -366,8 +471,23 @@ impl Page for MessagesPage {
                 list = list.child(note(copy::messages::EMPTY, cx));
             }
             (Some(_), Some(conversations)) => {
-                for (index, conversation) in conversations.iter().enumerate() {
-                    list = list.child(self.row_view(index, conversation, cx));
+                let entries = inbox::layout(conversations, self.tab, self.clock);
+                if entries.is_empty() {
+                    let empty = match self.tab {
+                        Tab::People => copy::messages::EMPTY_PEOPLE,
+                        Tab::Automated => copy::messages::EMPTY_AUTOMATED,
+                    };
+                    list = list.child(note(empty, cx));
+                }
+                for (at, entry) in entries.into_iter().enumerate() {
+                    list = list.child(match entry {
+                        Entry::Header(bucket) => section_label(
+                            Key::indexed("magnetita-conversations-bucket", at as u64),
+                            bucket.title(),
+                            cx,
+                        ),
+                        Entry::Row(index) => self.row_view(index, &conversations[index], cx),
+                    });
                 }
             }
             (Some(_), None) if self.down => {
@@ -376,6 +496,18 @@ impl Page for MessagesPage {
             (Some(_), None) => {}
         }
         list
+    }
+
+    fn trailing(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if self.open.is_some() || self.conversations.is_none() {
+            return None;
+        }
+        let names: Vec<String> = Tab::ALL
+            .iter()
+            .map(|tab| copy::messages::tab(tab.index(), self.unread_in(*tab)))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Some(segmented(keys::tabs(), &names, self.tab.index(), cx))
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
@@ -388,6 +520,12 @@ impl Page for MessagesPage {
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 if *key == keys::back() {
                     return self.close(cx);
+                }
+                if let Some(tab) = Tab::ALL
+                    .into_iter()
+                    .find(|tab| segment_key(&keys::tabs(), tab.index()) == *key)
+                {
+                    return std::mem::replace(&mut self.tab, tab) != tab;
                 }
                 if *key == keys::send() || *key == keys::composer() {
                     return self.send(cx);
@@ -405,6 +543,7 @@ impl Page for MessagesPage {
         let PageMessage::Messages(msg) = msg else {
             return false;
         };
+        self.renew_clock();
         match msg {
             Msg::Conversations(device, read) => {
                 if self.device.as_deref() != Some(device.as_str()) {
@@ -412,6 +551,7 @@ impl Page for MessagesPage {
                 }
                 match read {
                     Ok(list) => {
+                        self.clock = Clock::system();
                         self.conversations = Some(list);
                         self.down = false;
                     }
@@ -427,7 +567,12 @@ impl Page for MessagesPage {
                     return false;
                 };
                 match read {
-                    Ok(messages) => open.messages = messages,
+                    Ok(messages) => {
+                        let last = |list: &[Message]| list.last().map(|m| (m.timestamp, m.from_me));
+                        self.pinned |=
+                            last(&messages).is_some() && last(&messages) != last(&open.messages);
+                        open.messages = messages;
+                    }
                     Err(error) => eprintln!("magnetita: thread unavailable: {error}"),
                 }
                 true
@@ -484,12 +629,16 @@ impl Page for MessagesPage {
     }
 
     fn daemon_changed(&mut self, _cx: &mut dyn Cx) {
+        self.renew_clock();
         self.read_conversations();
         self.read_thread();
     }
 
     /// Opening the page asks the phone for a fresh list once, then reads.
     fn shown(&mut self, _cx: &mut dyn Cx) {
+        self.clock = Clock::system();
+        self.pinned = self.open.is_some();
+        self.top = false;
         if let Some(device) = self.device.clone() {
             self.act(Action::SmsRefresh(device));
         }

@@ -79,6 +79,7 @@ private class CoreSession(private val inner: MobileSession) : LiveSession {
     override fun sendMirrorStarted(width: Int, height: Int, codec: Int, audio: Boolean): Boolean =
         runCatching { inner.sendMirrorStarted(width.toUShort(), height.toUShort(), codec.toUByte(), audio) }.isSuccess
     override fun sendMirrorStop(): Boolean = runCatching { inner.sendMirrorStop() }.isSuccess
+    override fun sendMirrorInputUnavailable(): Boolean = runCatching { inner.sendMirrorInputUnavailable() }.isSuccess
 
     override fun sendStorageState(available: Boolean): Boolean = runCatching { inner.sendStorageState(available) }.isSuccess
     override fun sendListing(request: Int, entries: List<StorageEntry>, more: Boolean, error: String): Boolean =

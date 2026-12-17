@@ -39,6 +39,8 @@ use rustix::process::Pid;
 
 use crate::subprocess;
 
+pub(crate) mod adb;
+
 /// How often the LAN is asked what is advertised while the phone's screen is
 /// wanted off: fast enough that toggling Wireless debugging feels immediate.
 /// With no screen off wanted the worker does not ask at all; adb serves
@@ -58,6 +60,18 @@ const READY_TRIES: u32 = 8;
 /// darkens the phone within this, with no press.
 const SCREEN_OFF_RETRY: Duration = Duration::from_secs(10);
 
+/// How often `AdbReady` asks adb whether the phone is still a device, a
+/// local call that does not touch the network.
+const ADB_PROBE: Duration = Duration::from_secs(10);
+/// How often a phone adb does not list is dialled: `adb connect` to a host
+/// that does not answer takes seconds of the worker's thread.
+const ADB_DIAL: Duration = Duration::from_secs(60);
+/// What a `ListApps` caller waits for the worker before it gives up.
+pub(crate) const LIST_APPS_WAIT: Duration = Duration::from_secs(60);
+
+/// The apps a `ListApps` call receives, or why there are none.
+pub(crate) type AppsReply = mpsc::SyncSender<Result<Vec<(String, String)>, String>>;
+
 /// What the app can ask of the mirror.
 #[derive(Clone, Debug)]
 pub(crate) enum MirrorCommand {
@@ -70,6 +84,16 @@ pub(crate) enum MirrorCommand {
     /// that can power the panel down with the phone unlocked. Carries the
     /// phone's address as the link sees it, the first place to dial.
     ScreenOff(bool, Option<std::net::IpAddr>),
+    /// Mirror over adb with the scrcpy server; the input handle is already
+    /// the own mirror's (`OwnMirror::adb_begin`).
+    StartAdb(
+        crate::mirror::adb::proto::Target,
+        crate::mirror::adb::AdbInput,
+    ),
+    /// Stop the adb mirror, if one runs.
+    StopAdb,
+    /// The phone's launchable apps, answered on the channel.
+    ListApps(AppsReply),
 }
 
 /// What the app renders. A confirmed snapshot, never an optimistic one.
@@ -82,6 +106,9 @@ pub(crate) struct MirrorSnapshot {
     /// with the state so the settings surface never shows a value from one
     /// moment beside a state from another.
     pub(crate) options: Vec<(String, String)>,
+    /// The phone's adb answers: the whole phone and one app mirror over
+    /// it, with no consent on the phone.
+    pub(crate) adb_ready: bool,
 }
 
 /// The shared, always-current snapshot plus the channel into the worker.
@@ -116,6 +143,7 @@ pub(crate) struct MirrorWorker {
 impl MirrorWorker {
     pub(crate) fn stop(&mut self) {
         self.stopping.store(true, Ordering::Release);
+        crate::link_wire::mirror::own().adb_cancel();
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -154,7 +182,7 @@ pub(crate) fn start(options_path: PathBuf, endpoint_path: PathBuf) -> (Mirror, M
     let (commands, inbox) = mpsc::channel();
     *COMMANDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(commands.clone());
     let options = load_options(&options_path);
-    let snapshot = Arc::new(Mutex::new(snapshot_of(&MirrorLink::new(), &options)));
+    let snapshot = Arc::new(Mutex::new(snapshot_of(&MirrorLink::new(), &options, false)));
     let stopping = Arc::new(AtomicBool::new(false));
 
     let worker_snapshot = Arc::clone(&snapshot);
@@ -206,6 +234,14 @@ struct Session {
     /// Where the last reached fixed-port endpoint persists, so a daemon
     /// restart does not lose the one way in that needs no discovery.
     endpoint_path: PathBuf,
+    /// The adb mirror, while one runs.
+    adb_source: Option<crate::mirror::adb::AdbSource>,
+    /// The serial adb lists as a device, `AdbReady` when some.
+    adb_serial: Option<String>,
+    next_probe: Instant,
+    next_dial: Instant,
+    /// The installed scrcpy's version, read once it is first needed.
+    scrcpy_version: Option<String>,
 }
 
 impl Session {
@@ -233,6 +269,11 @@ impl Session {
             options,
             options_path,
             endpoint_path,
+            adb_source: None,
+            adb_serial: None,
+            next_probe: Instant::now(),
+            next_dial: Instant::now(),
+            scrcpy_version: None,
         }
     }
 
@@ -259,11 +300,184 @@ impl Session {
                 self.poll_discovery();
             }
             self.reap_screen_off();
+            self.reap_adb();
             if self.screen_off_due(Instant::now()) {
                 self.hold_screen_off();
             }
+            self.probe_adb(Instant::now(), false);
         }
         self.kill_screen_off();
+        self.stop_adb();
+    }
+
+    /// Where the phone's adb may be: where the link sees it at the fixed
+    /// port, the remembered endpoint, the advertised one.
+    fn adb_candidates(&self) -> Vec<MirrorEndpoint> {
+        let mut candidates: Vec<MirrorEndpoint> = Vec::new();
+        if let Some(host) = self
+            .screen_off_host
+            .or_else(|| crate::link_wire::mirror::own().host())
+        {
+            candidates.push(MirrorEndpoint {
+                host,
+                port: FIXED_PORT,
+            });
+        }
+        candidates.extend(self.link.remembered());
+        candidates.extend(self.seen_connect.as_ref().map(|seen| seen.endpoint));
+        candidates.dedup();
+        candidates
+    }
+
+    /// Keeps `AdbReady` current: a device adb lists, else, at most every
+    /// [`ADB_DIAL`], a dial. `now_or_never` probes and dials at once, for a
+    /// call that needs the answer.
+    fn probe_adb(&mut self, now: Instant, now_or_never: bool) {
+        if self.adb_source.is_some() || (!now_or_never && now < self.next_probe) {
+            return;
+        }
+        self.next_probe = now + ADB_PROBE;
+        let candidates = self.adb_candidates();
+        if candidates.is_empty() || !tool_available("adb") {
+            self.set_adb_serial(None);
+            return;
+        }
+        let mut serial = candidates
+            .iter()
+            .map(MirrorEndpoint::serial)
+            .find(|serial| self.device_ready(serial));
+        if serial.is_none() && (now_or_never || now >= self.next_dial) {
+            self.next_dial = now + ADB_DIAL;
+            if let Some(reached) = candidates.into_iter().find_map(|e| self.connect(e)) {
+                self.remember(reached);
+                serial = Some(reached.serial());
+            }
+        }
+        self.set_adb_serial(serial);
+    }
+
+    fn set_adb_serial(&mut self, serial: Option<String>) {
+        if self.adb_serial != serial {
+            log(
+                "mirror",
+                &match &serial {
+                    Some(serial) => format!("adb: {serial} answers"),
+                    None => "adb: the phone does not answer".to_owned(),
+                },
+            );
+            self.adb_serial = serial;
+            self.publish();
+        }
+    }
+
+    /// Starts the adb mirror; a failure is the own mirror's `failed` with
+    /// its reason.
+    fn start_adb(
+        &mut self,
+        target: crate::mirror::adb::proto::Target,
+        input: crate::mirror::adb::AdbInput,
+    ) {
+        use crate::mirror::adb::{self as adb, proto::ServerOptions};
+        self.stop_adb();
+        // scrcpy's own screen-off client would hold a second server.
+        self.kill_screen_off();
+        self.probe_adb(Instant::now(), true);
+        let own = crate::link_wire::mirror::own();
+        let Some(serial) = self.adb_serial.clone() else {
+            own.adb_end(&input, Some(adb::reason::ADB_UNAVAILABLE));
+            return;
+        };
+        let version = match self.scrcpy_version() {
+            Ok(version) => version,
+            Err(reason) => {
+                own.adb_end(&input, Some(&reason));
+                return;
+            }
+        };
+        let start = crate::link_wire::mirror::start_from_options(
+            &self
+                .options
+                .to_pairs()
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+        );
+        let options = ServerOptions {
+            scid: adb::new_scid(),
+            target,
+            max_size: start.max_size,
+            max_fps: start.fps,
+            bit_rate: start.bitrate_kbps.saturating_mul(1000),
+        };
+        let picture = Arc::new(crate::link_wire::mirror::OwnPicture(input.clone()));
+        match adb::AdbSource::start(
+            &serial,
+            &version,
+            &options,
+            input.clone(),
+            picture,
+            input.cancelled(),
+        ) {
+            Ok(mut source) => {
+                if input.cancelled().load(Ordering::Acquire) {
+                    source.stop();
+                } else {
+                    self.adb_source = Some(source);
+                }
+            }
+            Err(_) if input.cancelled().load(Ordering::Acquire) => own.adb_end(&input, None),
+            Err(reason) => {
+                log(
+                    "mirror",
+                    &format!("adb: could not mirror {serial}: {reason}"),
+                );
+                if reason == adb::reason::VERSION_MISMATCH {
+                    // scrcpy was upgraded under the daemon: read it again.
+                    self.scrcpy_version = None;
+                }
+                own.adb_end(&input, Some(&reason));
+            }
+        }
+    }
+
+    fn scrcpy_version(&mut self) -> Result<String, String> {
+        if let Some(version) = &self.scrcpy_version {
+            return Ok(version.clone());
+        }
+        let version = crate::mirror::adb::scrcpy_version(&self.stopping)?;
+        self.scrcpy_version = Some(version.clone());
+        Ok(version)
+    }
+
+    fn stop_adb(&mut self) {
+        if let Some(mut source) = self.adb_source.take() {
+            source.stop();
+            log("mirror", "adb: stopped");
+        }
+    }
+
+    /// Cleans up an adb mirror whose stream ended by itself (adb lost, the
+    /// phone rebooted); the next start dials again.
+    fn reap_adb(&mut self) {
+        if self.adb_source.as_ref().is_some_and(|s| s.finished()) {
+            self.stop_adb();
+            self.next_probe = Instant::now();
+        }
+    }
+
+    fn list_apps(&mut self, reply: AppsReply) {
+        use crate::mirror::adb::{self as adb};
+        self.probe_adb(Instant::now(), true);
+        let result = match self.adb_serial.clone() {
+            None => Err(adb::reason::ADB_UNAVAILABLE.to_owned()),
+            Some(serial) => self.scrcpy_version().and_then(|version| {
+                adb::list_apps(&serial, &version, self.adb_source.is_none(), &self.stopping)
+            }),
+        };
+        if let Err(reason) = &result {
+            log("mirror", &format!("adb: no app list: {reason}"));
+        }
+        let _ = reply.try_send(result);
     }
 
     /// Whether anything needs the phone's adb advertisements now.
@@ -348,6 +562,9 @@ impl Session {
     }
 
     fn spawn_screen_off(&mut self) -> Result<(), String> {
+        if self.adb_source.is_some() {
+            return Err("the adb mirror holds the phone".into());
+        }
         if !tool_available("scrcpy") || !tool_available("adb") {
             return Err("scrcpy or adb is not installed".into());
         }
@@ -413,6 +630,18 @@ impl Session {
             }
             MirrorCommand::ScreenOff(on, host) => {
                 self.screen_off(on, host);
+                return;
+            }
+            MirrorCommand::StartAdb(target, input) => {
+                self.start_adb(target, input);
+                return;
+            }
+            MirrorCommand::StopAdb => {
+                self.stop_adb();
+                return;
+            }
+            MirrorCommand::ListApps(reply) => {
+                self.list_apps(reply);
                 return;
             }
         };
@@ -613,7 +842,11 @@ impl Session {
     }
 
     fn publish(&self) {
-        let snapshot = snapshot_of(&self.link, &self.options);
+        let snapshot = snapshot_of(
+            &self.link,
+            &self.options,
+            self.adb_serial.is_some() || self.adb_source.is_some(),
+        );
         let mut published = self
             .published
             .lock()
@@ -631,7 +864,7 @@ fn tool_available(program: &str) -> bool {
     std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
 }
 
-fn snapshot_of(link: &MirrorLink, options: &MirrorOptions) -> MirrorSnapshot {
+fn snapshot_of(link: &MirrorLink, options: &MirrorOptions, adb_ready: bool) -> MirrorSnapshot {
     let state = link.state();
     MirrorSnapshot {
         state: state_label(state),
@@ -645,6 +878,7 @@ fn snapshot_of(link: &MirrorLink, options: &MirrorOptions) -> MirrorSnapshot {
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
+        adb_ready,
     }
 }
 
@@ -850,6 +1084,61 @@ impl MirrorInterface {
     }
 }
 
+impl MirrorInterface {
+    /// The own link's mirror: the phone captures after its consent.
+    async fn start_phone(&self) -> zbus::fdo::Result<()> {
+        let state = crate::link_wire::mirror::own().state();
+        crate::runtime::log(
+            "mirror",
+            &format!(
+                "StartLink while {}",
+                crate::link_wire::mirror::state_word(&state)
+            ),
+        );
+        if matches!(
+            state,
+            crate::link_wire::mirror::LinkState::Starting
+                | crate::link_wire::mirror::LinkState::Streaming { .. }
+        ) && !crate::link_wire::mirror::own().adb_active()
+        {
+            // Already on its way or up: a second press changes nothing and
+            // must not restart the phone's capture nor open a second window.
+            return Ok(());
+        }
+        let options = self.mirror.snapshot().options.into_iter().collect();
+        crate::link_wire::mirror::own()
+            .request_start(crate::link_wire::mirror::start_from_options(&options));
+        // The window is the application's: a start from the shell's plugin,
+        // with no application running, launches it in its mirror-only mode.
+        // It may ask systemd over the bus, which a blocking zbus call must
+        // never do on the bus's own runtime.
+        if let Err(e) = tokio::task::spawn_blocking(ensure_mirror_window).await {
+            crate::runtime::log("mirror", &format!("window: {e}"));
+        }
+        Ok(())
+    }
+
+    /// The adb mirror: the input handle is the own mirror's at once, so
+    /// the window opening now reads `starting` and the own link's sessions
+    /// leave it alone; the worker then runs the server.
+    async fn start_adb(&self, target: crate::mirror::adb::proto::Target) -> zbus::fdo::Result<()> {
+        if !self.mirror.snapshot().adb_ready {
+            return Err(zbus::fdo::Error::Failed(
+                crate::mirror::adb::reason::ADB_UNAVAILABLE.into(),
+            ));
+        }
+        let input = crate::mirror::adb::AdbInput::new();
+        crate::link_wire::mirror::own().adb_begin(input.clone());
+        self.mirror
+            .send(MirrorCommand::StartAdb(target, input))
+            .map_err(|reason| zbus::fdo::Error::Failed(reason.to_owned()))?;
+        if let Err(e) = tokio::task::spawn_blocking(ensure_mirror_window).await {
+            crate::runtime::log("mirror", &format!("window: {e}"));
+        }
+        Ok(())
+    }
+}
+
 #[zbus::interface(name = "org.celestina.Mirror1")]
 impl MirrorInterface {
     /// Start mirroring, and keep mirroring across the phone's port changes.
@@ -908,38 +1197,76 @@ impl MirrorInterface {
     /// options mapped onto the wire. The window opens when the phone
     /// answers; `LinkState` says where it stands.
     async fn start_link(&self) -> zbus::fdo::Result<()> {
-        let state = crate::link_wire::mirror::own().state();
-        crate::runtime::log(
-            "mirror",
-            &format!(
-                "StartLink while {}",
-                crate::link_wire::mirror::state_word(&state)
-            ),
-        );
-        if matches!(
-            state,
-            crate::link_wire::mirror::LinkState::Starting
-                | crate::link_wire::mirror::LinkState::Streaming { .. }
-        ) {
-            // Already on its way or up: a second press changes nothing and
-            // must not restart the phone's capture nor open a second window.
-            return Ok(());
+        if self.mirror.snapshot().adb_ready {
+            return self
+                .start_adb(crate::mirror::adb::proto::Target::Full)
+                .await;
         }
-        let options = self.mirror.snapshot().options.into_iter().collect();
-        crate::link_wire::mirror::own()
-            .request_start(crate::link_wire::mirror::start_from_options(&options));
-        // The window is the application's: a start from the shell's plugin,
-        // with no application running, launches it in its mirror-only mode.
-        // It may ask systemd over the bus, which a blocking zbus call must
-        // never do on the bus's own runtime.
-        if let Err(e) = tokio::task::spawn_blocking(ensure_mirror_window).await {
-            crate::runtime::log("mirror", &format!("window: {e}"));
+        self.start_phone().await
+    }
+
+    /// Start the mirror from one source: `adb-full` (the whole phone over
+    /// adb), `adb-app` (`package` on a virtual display over adb) or `phone`
+    /// (the own link; the phone asks for consent and offers its own choice
+    /// of one app). An adb source without adb fails with `adb-unavailable`.
+    async fn start_link_from(&self, source: String, package: String) -> zbus::fdo::Result<()> {
+        use crate::mirror::adb::proto::{is_package, Target};
+        match source.as_str() {
+            "phone" => {
+                crate::link_wire::mirror::own().adb_cancel();
+                let _ = self.mirror.send(MirrorCommand::StopAdb);
+                self.start_phone().await
+            }
+            "adb-full" => self.start_adb(Target::Full).await,
+            "adb-app" if is_package(&package) => self.start_adb(Target::App(package)).await,
+            "adb-app" => Err(zbus::fdo::Error::InvalidArgs("package".into())),
+            _ => Err(zbus::fdo::Error::InvalidArgs("source".into())),
         }
-        Ok(())
+    }
+
+    /// The phone's launchable apps as `(label, package)`, sorted by label.
+    /// Fails with `adb-unavailable` without adb.
+    async fn list_apps(&self) -> zbus::fdo::Result<Vec<(String, String)>> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.mirror
+            .send(MirrorCommand::ListApps(reply))
+            .map_err(|reason| zbus::fdo::Error::Failed(reason.to_owned()))?;
+        // The worker's adb calls block; so does this wait, off the bus's
+        // executor.
+        let answer = tokio::task::spawn_blocking(move || answer.recv_timeout(LIST_APPS_WAIT))
+            .await
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        match answer {
+            Ok(result) => result.map_err(zbus::fdo::Error::Failed),
+            Err(_) => Err(zbus::fdo::Error::Failed("timeout".into())),
+        }
+    }
+
+    /// True while the phone's adb answers: `StartLink` then mirrors the
+    /// whole phone over adb with no consent on the phone.
+    #[zbus(property)]
+    fn adb_ready(&self) -> bool {
+        self.mirror.snapshot().adb_ready
+    }
+
+    /// True when the phone said it cannot play the window's touches: its
+    /// accessibility service is off. Only the `phone` source sets it.
+    #[zbus(property)]
+    fn link_input_off(&self) -> bool {
+        crate::link_wire::mirror::own().input_off()
+    }
+
+    /// Why the link mirror failed, empty unless `LinkState` is `failed`.
+    /// Language-neutral; the app owns the wording.
+    #[zbus(property)]
+    fn link_reason(&self) -> String {
+        crate::link_wire::mirror::own().reason()
     }
 
     /// Stop the link mirror and close its window.
     fn stop_link(&self) -> zbus::fdo::Result<()> {
+        crate::link_wire::mirror::own().adb_cancel();
+        let _ = self.mirror.send(MirrorCommand::StopAdb);
         crate::link_wire::mirror::own().request_stop();
         Ok(())
     }
@@ -1085,6 +1412,7 @@ mod tests {
             Arc::new(Mutex::new(snapshot_of(
                 &MirrorLink::new(),
                 &MirrorOptions::default(),
+                false,
             ))),
             Arc::new(AtomicBool::new(false)),
             MirrorOptions::default(),
@@ -1104,6 +1432,7 @@ mod tests {
             Arc::new(Mutex::new(snapshot_of(
                 &MirrorLink::new(),
                 &MirrorOptions::default(),
+                false,
             ))),
             Arc::new(AtomicBool::new(false)),
             MirrorOptions::default(),
@@ -1147,7 +1476,7 @@ mod tests {
 
     #[test]
     fn a_fresh_link_reports_idle_with_no_reason() {
-        let snapshot = snapshot_of(&MirrorLink::new(), &MirrorOptions::default());
+        let snapshot = snapshot_of(&MirrorLink::new(), &MirrorOptions::default(), false);
         assert_eq!(snapshot.state, "idle");
         assert!(!snapshot.can_pair);
         assert_eq!(snapshot.reason, "");
@@ -1157,7 +1486,7 @@ mod tests {
     fn a_failure_carries_its_reason_into_the_snapshot() {
         let mut link = MirrorLink::new();
         link.handle(MirrorEvent::MirrorRequested);
-        let snapshot = snapshot_of(&link, &MirrorOptions::default());
+        let snapshot = snapshot_of(&link, &MirrorOptions::default(), false);
         assert_eq!(snapshot.state, "failed");
         assert_eq!(snapshot.reason, "not-advertised");
     }
