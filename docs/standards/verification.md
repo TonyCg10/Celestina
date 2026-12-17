@@ -113,10 +113,10 @@ landing's tier; a test of `scripts/test-land-unit.py` keeps the two equal.
 
 ## Deliveries
 
-A ledger unit is a delivery: something the author can open and see, or that
-other work needs on `main`. A program (an application, a set of changes with
-one goal) is split into chunks, and the chunks are grouped into as few
-deliveries as possible.
+A ledger unit is a delivery, and a program is one delivery. A program is
+everything one request needs: an application moved or written from nothing,
+a feature, a change to the shell. It is split into chunks, and it lands
+once, when every chunk is done.
 
 - Only a delivery has a ledger row, the full checks
   (`scripts/session-checks.py`), a smoke, nest captures, a final review and a
@@ -126,17 +126,18 @@ deliveries as possible.
   it touches. It has no checks run, no smoke, no nest, no reviewer and no
   landing of its own. A look at a screen in the middle of a delivery is a nest
   run from the branch.
-- A new application is three deliveries by default: what the toolkit lacks,
-  together; the application complete and ready for the author's validation;
-  the switch of the installed binary with the removal of the old build, on
-  the author's word.
-- A plan states its deliveries, the chunks of each and the number of landings
-  they add up to. Each delivery beyond the default carries its reason: other
-  work in progress needs it on `main`, or the risk of joining it is high. A
-  plan that adds up to more than four landings waits for the author before it
-  is executed.
+- There is no landing in the middle. What the toolkit lacks and the
+  application that needs it are chunks of the same delivery, on the same
+  branch: the base is not a delivery of its own.
+- A second landing exists in two cases only. Separate work the author asked
+  for on the way, which is not part of the program, is its own delivery. The
+  switch of the installed binary with the removal of the old build is its
+  own delivery, on the author's word after the author's validation.
+- A plan states its chunks and its landings. A plan with any other landing
+  waits for the author's answer before it is executed; a reason written in
+  the plan is not that answer.
 - A plan's design and plan documents land as a text change (below) or with
-  the first delivery that has code; they are never a delivery of their own.
+  the delivery; they are never a delivery of their own.
   The ledger row of a delivery lands with that delivery.
 
 The landing prints how many times the checks ran in the unit's worktree; the
