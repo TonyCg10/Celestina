@@ -15,6 +15,7 @@ use crate::phone::{button_from_index, describe, Incoming, Phone, PhoneSession};
 use crate::signal::{signal_of, DesktopSignal};
 use crate::storage;
 use magnetita_link::LinkError;
+use magnetita_proto::bound::{MAX_IDENT, MAX_LIST};
 use magnetita_proto::control::input::Button;
 use magnetita_proto::daily::media::{MediaButton, MediaCommand, MediaState};
 use magnetita_proto::daily::notifications::{Action, NotificationPosted};
@@ -23,7 +24,9 @@ use magnetita_proto::phone::contacts::{Contact, ContactsSync};
 use magnetita_proto::phone::sms::{
     Attachment, Conversation, SmsConversations, SmsMessage, SmsReceived, SmsThread,
 };
-use magnetita_proto::phone::telephony::{CallEvent, CallState};
+use magnetita_proto::phone::telephony::{
+    CallEntry, CallError, CallEvent, CallKind, CallLog, CallState,
+};
 use magnetita_proto::storage::Entry;
 
 /// Why a call failed, as Kotlin sees it.
@@ -196,6 +199,53 @@ pub const MIRROR_AUDIO_STREAM: u32 = 0xFFFF_0002;
 pub struct MobileCommand {
     pub id: u32,
     pub name: String,
+}
+
+/// One call of the log; `kind` is 0 in, 1 out, 2 missed, 3 rejected.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct MobileCallEntry {
+    pub number: String,
+    pub name: Option<String>,
+    pub kind: u8,
+    pub start_ms: u64,
+    pub duration_s: u32,
+}
+
+fn call_kind(code: u8) -> Result<CallKind, MobileError> {
+    Ok(match code {
+        0 => CallKind::In,
+        1 => CallKind::Out,
+        2 => CallKind::Missed,
+        3 => CallKind::Rejected,
+        _ => return Err(unknown("call kind", code)),
+    })
+}
+
+/// The log as the wire carries it, or why a bound refuses it.
+fn call_log(entries: Vec<MobileCallEntry>) -> Result<CallLog, MobileError> {
+    if entries.len() > MAX_LIST {
+        return Err(MobileError::Refused(format!(
+            "call log has {} entries, at most {MAX_LIST}",
+            entries.len()
+        )));
+    }
+    let too_long = |s: &str| s.len() > MAX_IDENT;
+    let mut out = Vec::with_capacity(entries.len());
+    for e in entries {
+        if too_long(&e.number) || e.name.as_deref().is_some_and(too_long) {
+            return Err(MobileError::Refused(format!(
+                "call log number or name is over {MAX_IDENT} bytes"
+            )));
+        }
+        out.push(CallEntry {
+            number: e.number,
+            name: e.name,
+            kind: call_kind(e.kind)?,
+            start_ms: e.start_ms,
+            duration_s: e.duration_s,
+        });
+    }
+    Ok(CallLog { entries: out })
 }
 
 /// One contact as its vCard.
@@ -593,6 +643,23 @@ impl MobileSession {
         Ok(self.handle.block_on(self.inner.send_call_event(&event))?)
     }
 
+    /// The call log, newest first, at most 256 entries.
+    pub fn send_call_log(&self, entries: Vec<MobileCallEntry>) -> Result<(), MobileError> {
+        let log = call_log(entries)?;
+        Ok(self.handle.block_on(self.inner.send_call_log(&log))?)
+    }
+
+    /// A dial or log request failed; `reason` is at most 128 bytes.
+    pub fn send_call_error(&self, reason: String) -> Result<(), MobileError> {
+        if reason.len() > MAX_IDENT {
+            return Err(MobileError::Refused(format!(
+                "call error is over {MAX_IDENT} bytes"
+            )));
+        }
+        let error = CallError { reason };
+        Ok(self.handle.block_on(self.inner.send_call_error(&error))?)
+    }
+
     /// Runs the desktop's registered command `id`.
     pub fn run_command(&self, id: u32) -> Result<(), MobileError> {
         Ok(self.handle.block_on(self.inner.send_command_run(id))?)
@@ -780,6 +847,33 @@ mod tests {
     use magnetita_proto::mirror::MirrorStop;
     use magnetita_proto::pair::{kind as pair_kind, QrPairing, QrPayload};
     use magnetita_proto::{capability, CapabilityVersion, DeviceKind, Hello};
+
+    #[test]
+    fn call_log_bounds() {
+        let entry = |kind, number: &str| MobileCallEntry {
+            number: number.into(),
+            name: None,
+            kind,
+            start_ms: 1,
+            duration_s: 2,
+        };
+        assert_eq!(
+            call_log(vec![entry(2, "1")]).unwrap().entries[0].kind,
+            CallKind::Missed
+        );
+        assert!(matches!(
+            call_log(vec![entry(4, "1")]),
+            Err(MobileError::UnknownCode(_))
+        ));
+        assert!(matches!(
+            call_log(vec![entry(0, &"9".repeat(MAX_IDENT + 1))]),
+            Err(MobileError::Refused(_))
+        ));
+        assert!(matches!(
+            call_log((0..=MAX_LIST).map(|_| entry(0, "1")).collect()),
+            Err(MobileError::Refused(_))
+        ));
+    }
 
     /// MAG-28: a code Kotlin passes that names nothing is refused with a
     /// typed error, never mapped to the nearest value.

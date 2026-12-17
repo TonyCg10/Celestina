@@ -13,11 +13,27 @@ use magnetita_proto::phone::contacts::{ContactsRequest, ContactsSync};
 use magnetita_proto::phone::sms::{
     Conversation, SmsConversations, SmsMessage, SmsSend, SmsThread, SmsThreadRequest,
 };
-use magnetita_proto::phone::telephony::{CallAction, CallCommand, CallEvent, CallState};
+use magnetita_proto::phone::telephony::{
+    CallAction, CallCommand, CallDial, CallEntry, CallEvent, CallKind, CallLog, CallLogRequest,
+    CallState,
+};
 use magnetita_proto::{capability, Envelope};
 use zbus::zvariant::{OwnedValue, Value};
 
 use crate::lock::LockOk;
+
+/// Most raw vCards held per device, and their total size: the contact book
+/// is peer-chosen, so what `Contacts` can hand a client is capped.
+const MAX_CARDS: usize = 5000;
+const MAX_CARD_BYTES: usize = 8 << 20;
+/// The longest number `Dial` accepts.
+pub(crate) const MAX_DIAL: usize = 32;
+
+/// What the log line of a dial the phone refused starts with; the client
+/// reads the refusal by it.
+pub(crate) const DIAL_LOG_PREFIX: &str = "llamada: ";
+/// How long after a dial the phone's refusal can arrive.
+pub(crate) const DIAL_ERROR_WINDOW: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The page size the desktop asks a thread in.
 pub(crate) const THREAD_PAGE: u16 = 50;
@@ -28,6 +44,24 @@ pub(crate) struct Person {
     pub(crate) version: u64,
     pub(crate) name: String,
     pub(crate) numbers: Vec<String>,
+}
+
+/// `vcard` without its `PHOTO` property and that property's folded lines.
+fn without_photo(vcard: &str) -> String {
+    let mut out = String::with_capacity(vcard.len());
+    let mut in_photo = false;
+    for line in vcard.split_inclusive('\n') {
+        let folded = line.starts_with(' ') || line.starts_with('\t');
+        if !folded {
+            in_photo = line
+                .get(..5)
+                .is_some_and(|key| key.eq_ignore_ascii_case("PHOTO"));
+        }
+        if !in_photo {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// The vCard's `FN` and every `TEL`; a vCard without a name is skipped.
@@ -84,6 +118,24 @@ pub(crate) struct DeviceBook {
     pub(crate) conversations_held: bool,
     pub(crate) threads: HashMap<u64, Vec<SmsMessage>>,
     pub(crate) call: Option<CallEvent>,
+    /// The phone's call log, newest first, at most `MAX_LIST` entries.
+    pub(crate) calls: Vec<CallEntry>,
+    /// Whether the phone has sent its call log this session.
+    pub(crate) calls_held: bool,
+    /// Whether the log was asked for on this connection: a phone that cannot
+    /// read it answers an error, and asking again on every read would loop.
+    pub(crate) calls_asked: bool,
+    /// A full log was asked for: the next `CallLog` answers it and replaces
+    /// the held one; any other is an announcement of new calls.
+    pub(crate) calls_requested: bool,
+    /// When a dial went out: a `CallError` within [`DIAL_ERROR_WINDOW`] of it
+    /// is the dial's, any other the log read's. A dial that went through
+    /// gets no answer, so a stale mark must not claim a later error.
+    pub(crate) dial_pending: Option<std::time::Instant>,
+    /// Missed calls that started at or before this were seen by the person.
+    pub(crate) missed_seen_ms: u64,
+    /// The vCards as the phone sent them, by contact id.
+    pub(crate) cards: BTreeMap<u64, String>,
 }
 
 impl DeviceBook {
@@ -93,9 +145,83 @@ impl DeviceBook {
         self.conversations_held = true;
     }
 
+    /// A call log from the phone: the answer to a request replaces the one
+    /// held (calls deleted on the phone go), an announcement joins it.
+    pub(crate) fn receive_calls(&mut self, entries: Vec<CallEntry>) {
+        if std::mem::take(&mut self.calls_requested) {
+            self.calls.clear();
+        }
+        self.merge_calls(entries);
+    }
+
+    /// Whether a `CallError` arriving `now` answers the last dial; takes it.
+    pub(crate) fn take_dial(&mut self, now: std::time::Instant) -> bool {
+        self.dial_pending
+            .take()
+            .is_some_and(|at| now.saturating_duration_since(at) < DIAL_ERROR_WINDOW)
+    }
+
+    /// A call log from the phone joins the one held: the phone announces
+    /// only the calls after its last send, so a replace would drop the rest.
+    pub(crate) fn merge_calls(&mut self, entries: Vec<CallEntry>) {
+        let mut all = std::mem::take(&mut self.calls);
+        for e in entries {
+            if !all
+                .iter()
+                .any(|held| held.start_ms == e.start_ms && held.number == e.number)
+            {
+                all.push(e);
+            }
+        }
+        all.sort_by_key(|e| std::cmp::Reverse(e.start_ms));
+        all.truncate(magnetita_proto::bound::MAX_LIST);
+        self.calls = all;
+        self.calls_held = true;
+    }
+
+    /// Missed calls the person has not seen.
+    pub(crate) fn missed_unseen(&self) -> u32 {
+        let n = self
+            .calls
+            .iter()
+            .filter(|e| e.kind == CallKind::Missed && e.start_ms > self.missed_seen_ms)
+            .count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    }
+
+    /// Everything in the log so far counts as seen.
+    pub(crate) fn mark_calls_seen(&mut self) {
+        if let Some(newest) = self.calls.iter().map(|e| e.start_ms).max() {
+            self.missed_seen_ms = self.missed_seen_ms.max(newest);
+        }
+    }
+
+    fn keep_card(&mut self, id: u64, vcard: &str) {
+        let held: usize = self.cards.values().map(String::len).sum();
+        let replaced = self.cards.get(&id).map_or(0, String::len);
+        let room = (MAX_CARD_BYTES + replaced).saturating_sub(held);
+        let counted = self.cards.contains_key(&id) || self.cards.len() < MAX_CARDS;
+        // Past the budget a card goes without its photo, so the window still
+        // matches its numbers to a name.
+        let kept = if vcard.len() <= room {
+            Some(vcard.to_owned())
+        } else {
+            Some(without_photo(vcard)).filter(|card| card.len() <= room)
+        };
+        match kept.filter(|_| counted) {
+            Some(card) => {
+                self.cards.insert(id, card);
+            }
+            None => {
+                self.cards.remove(&id);
+            }
+        }
+    }
+
     /// Applies a page of the phone's contacts.
     pub(crate) fn sync(&mut self, page: &ContactsSync) {
         for c in &page.contacts {
+            self.keep_card(c.id, &c.vcard);
             if let Some((name, numbers)) = parse_vcard(&c.vcard) {
                 self.people.insert(
                     c.id,
@@ -110,6 +236,7 @@ impl DeviceBook {
             }
         }
         for id in &page.removed {
+            self.cards.remove(id);
             self.people.remove(id);
         }
         if page.complete {
@@ -233,6 +360,36 @@ impl PhoneStore {
         })
     }
 
+    /// The call log as `Devices1` publishes it, newest first.
+    pub(crate) fn call_log(&self, device_id: &str) -> Vec<HashMap<String, OwnedValue>> {
+        self.with(device_id, |book| {
+            book.calls
+                .iter()
+                .map(|e| {
+                    let name = e.name.clone().or_else(|| book.resolve(&e.number));
+                    dict([
+                        ("number", Value::from(e.number.clone())),
+                        ("name", Value::from(name.unwrap_or_default())),
+                        ("kind", Value::from(call_kind_word(e.kind))),
+                        ("start", Value::from(e.start_ms)),
+                        ("duration", Value::from(e.duration_s)),
+                        (
+                            "unseen",
+                            Value::from(
+                                e.kind == CallKind::Missed && e.start_ms > book.missed_seen_ms,
+                            ),
+                        ),
+                    ])
+                })
+                .collect()
+        })
+    }
+
+    /// The raw vCards the phone sent, as the client's contact index reads them.
+    pub(crate) fn vcards(&self, device_id: &str) -> Vec<String> {
+        self.with(device_id, |book| book.cards.values().cloned().collect())
+    }
+
     pub(crate) fn forget_device(&self, device_id: &str) {
         self.books.lock_ok().remove(device_id);
     }
@@ -304,6 +461,55 @@ pub(crate) fn sms_send(thread: u64, body: &str) -> Envelope {
         }
         .encode(),
     )
+}
+
+/// Desktop → phone: the call log; `since_ms` 0 asks for all of it.
+pub(crate) fn call_log_request(since_ms: u64) -> Envelope {
+    envelope(
+        capability::TELEPHONY,
+        CallLogRequest::KIND,
+        CallLogRequest { since_ms }.encode(),
+    )
+}
+
+/// Desktop → phone: dial `number`, already checked by [`valid_dial_number`].
+pub(crate) fn call_dial(number: &str) -> Envelope {
+    envelope(
+        capability::TELEPHONY,
+        CallDial::KIND,
+        CallDial {
+            number: number.to_owned(),
+        }
+        .encode(),
+    )
+}
+
+/// A number the desktop will ask the phone to dial: `+` only first, then
+/// digits, spaces and hyphens, starting with a digit (Android's hidden
+/// numbers are `-1`, `-2`).
+pub(crate) fn valid_dial_number(number: &str) -> bool {
+    let n = number.trim();
+    let body = n.strip_prefix('+').unwrap_or(n);
+    n.len() <= MAX_DIAL
+        && body.starts_with(|c: char| c.is_ascii_digit())
+        && body
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == ' ' || c == '-')
+}
+
+/// The registry's word for a log entry's kind.
+pub(crate) fn call_kind_word(kind: CallKind) -> &'static str {
+    match kind {
+        CallKind::In => "in",
+        CallKind::Out => "out",
+        CallKind::Missed => "missed",
+        CallKind::Rejected => "rejected",
+    }
+}
+
+/// A call log body from the phone, or why it was refused.
+pub(crate) fn decode_call_log(body: &[u8]) -> Result<Vec<CallEntry>, magnetita_proto::DecodeError> {
+    CallLog::decode(body).map(|l| l.entries)
 }
 
 pub(crate) fn call_command(action: CallAction) -> Envelope {
@@ -480,6 +686,149 @@ mod tests {
             (book.conversations[0].thread, book.conversations[0].unread),
             (3, 0)
         );
+    }
+
+    fn entry(kind: CallKind, start_ms: u64) -> CallEntry {
+        CallEntry {
+            number: "600111222".into(),
+            name: None,
+            kind,
+            start_ms,
+            duration_s: 0,
+        }
+    }
+
+    #[test]
+    fn missed_calls_count_until_seen_and_new_ones_count_again() {
+        let mut book = DeviceBook::default();
+        book.merge_calls(vec![
+            entry(CallKind::Missed, 10),
+            entry(CallKind::In, 20),
+            entry(CallKind::Missed, 30),
+        ]);
+        assert_eq!(book.calls[0].start_ms, 30);
+        assert_eq!(book.missed_unseen(), 2);
+        book.mark_calls_seen();
+        assert_eq!(book.missed_unseen(), 0);
+        book.merge_calls(vec![
+            entry(CallKind::Missed, 40),
+            entry(CallKind::Missed, 30),
+        ]);
+        assert_eq!(book.missed_unseen(), 1);
+    }
+
+    #[test]
+    fn an_announced_call_joins_the_held_log() {
+        let mut book = DeviceBook::default();
+        book.merge_calls(vec![
+            entry(CallKind::In, 10),
+            entry(CallKind::In, 20),
+            entry(CallKind::In, 30),
+        ]);
+        book.merge_calls(vec![entry(CallKind::Missed, 40)]);
+        assert_eq!(
+            book.calls.iter().map(|e| e.start_ms).collect::<Vec<_>>(),
+            vec![40, 30, 20, 10]
+        );
+        // The same call sent again is not held twice.
+        book.merge_calls(vec![entry(CallKind::In, 30)]);
+        assert_eq!(book.calls.len(), 4);
+        // The answer to a request replaces: a call deleted on the phone goes.
+        book.calls_requested = true;
+        book.receive_calls(vec![entry(CallKind::Missed, 40), entry(CallKind::In, 20)]);
+        assert_eq!(
+            book.calls.iter().map(|e| e.start_ms).collect::<Vec<_>>(),
+            vec![40, 20]
+        );
+        book.receive_calls(vec![entry(CallKind::In, 50)]);
+        assert_eq!(book.calls.len(), 3, "an announcement after it joins");
+    }
+
+    #[test]
+    fn only_an_error_soon_after_a_dial_is_the_dials() {
+        let mut book = DeviceBook::default();
+        let at = std::time::Instant::now();
+        assert!(!book.take_dial(at));
+        book.dial_pending = Some(at);
+        assert!(book.take_dial(at + std::time::Duration::from_secs(2)));
+        assert!(!book.take_dial(at), "taken once");
+        book.dial_pending = Some(at);
+        assert!(
+            !book.take_dial(at + DIAL_ERROR_WINDOW),
+            "a dial that went through"
+        );
+    }
+
+    #[test]
+    fn the_call_log_is_capped_and_the_book_names_numbers() {
+        let mut book = DeviceBook::default();
+        book.merge_calls((0..300).map(|i| entry(CallKind::In, i)).collect::<Vec<_>>());
+        assert_eq!(book.calls.len(), magnetita_proto::bound::MAX_LIST);
+        book.sync(&ContactsSync {
+            version: 1,
+            contacts: vec![card(1, "Ana", "600111222")],
+            removed: vec![],
+            complete: true,
+        });
+        let store = PhoneStore::default();
+        store.with("d", |b| *b = std::mem::take(&mut book));
+        let log = store.call_log("d");
+        let name: String = log[0]["name"].clone().try_into().unwrap();
+        assert_eq!(name, "Ana");
+    }
+
+    #[test]
+    fn dial_numbers_are_checked() {
+        for ok in ["+34 600-111-222", "600111222", " 112 "] {
+            assert!(valid_dial_number(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "+",
+            "-2",
+            "+-2",
+            "abc",
+            "6*#1",
+            "60+0",
+            "+34\n600",
+            "600;rm",
+            &"1".repeat(33),
+        ] {
+            assert!(!valid_dial_number(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn raw_vcards_are_kept_bounded_and_dropped_when_removed() {
+        let mut book = DeviceBook::default();
+        book.sync(&ContactsSync {
+            version: 1,
+            contacts: vec![card(1, "Ana", "600111222"), card(2, "Bo", "912345678")],
+            removed: vec![],
+            complete: true,
+        });
+        assert_eq!(book.cards.len(), 2);
+        book.sync(&ContactsSync {
+            version: 2,
+            contacts: vec![],
+            removed: vec![1],
+            complete: true,
+        });
+        assert_eq!(book.cards.keys().copied().collect::<Vec<_>>(), vec![2]);
+        let big = "x".repeat(MAX_CARD_BYTES);
+        book.keep_card(3, &big);
+        assert!(!book.cards.contains_key(&3));
+        // A card with a photo past the budget is kept without it.
+        let photo = format!(
+            "BEGIN:VCARD\nFN:Ana\nPHOTO:data:image/jpeg;base64,{}\n AAAA\nTEL:1\nEND:VCARD",
+            "A".repeat(MAX_CARD_BYTES)
+        );
+        book.keep_card(4, &photo);
+        assert_eq!(book.cards[&4], "BEGIN:VCARD\nFN:Ana\nTEL:1\nEND:VCARD");
+        for id in 10..10 + MAX_CARDS as u64 + 5 {
+            book.keep_card(id, "BEGIN:VCARD");
+        }
+        assert!(book.cards.len() <= MAX_CARDS);
     }
 
     #[test]

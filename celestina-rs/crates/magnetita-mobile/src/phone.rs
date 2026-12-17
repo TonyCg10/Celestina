@@ -27,7 +27,7 @@ use magnetita_proto::mirror::{MirrorInputUnavailable, MirrorStarted, MirrorStop}
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, Pinned, QrPairing, QrPayload};
 use magnetita_proto::phone::contacts::ContactsSync;
 use magnetita_proto::phone::sms::{SmsConversations, SmsReceived, SmsThread};
-use magnetita_proto::phone::telephony::CallEvent;
+use magnetita_proto::phone::telephony::{CallError, CallEvent, CallLog};
 use magnetita_proto::{capability, CapabilityVersion, DeviceKind, Envelope, Hello, Negotiated};
 
 /// How long one of the QR's addresses gets before the next is tried.
@@ -787,6 +787,18 @@ impl PhoneSession {
             .await
     }
 
+    /// The call log, newest first.
+    pub async fn send_call_log(&self, log: &CallLog) -> Result<(), LinkError> {
+        self.send(capability::TELEPHONY, CallLog::KIND, log.encode())
+            .await
+    }
+
+    /// A dial or log request failed.
+    pub async fn send_call_error(&self, error: &CallError) -> Result<(), LinkError> {
+        self.send(capability::TELEPHONY, CallError::KIND, error.encode())
+            .await
+    }
+
     /// Runs the desktop's registered command `id`.
     pub async fn send_command_run(&self, id: u32) -> Result<(), LinkError> {
         self.send(
@@ -986,6 +998,8 @@ pub fn describe(env: &Envelope) -> String {
         (capability::SMS, 2) => "sms: thread requested".into(),
         (capability::SMS, 4) => "sms: send".into(),
         (capability::TELEPHONY, 2) => "call: command".into(),
+        (capability::TELEPHONY, 3) => "call: log requested".into(),
+        (capability::TELEPHONY, 5) => "call: dial".into(),
         (capability::COMMANDS, 1) => "commands: list".into(),
         (capability::MIRROR, 1) => "mirror: start".into(),
         (capability::MIRROR, 3) => "mirror: stop".into(),

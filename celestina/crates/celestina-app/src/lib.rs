@@ -31,7 +31,7 @@ mod menu;
 mod modal;
 mod notice;
 #[cfg(feature = "pictures")]
-pub mod pictures;
+pub use celestina_app_kit::pictures;
 mod scroll;
 mod surface;
 pub mod worker;

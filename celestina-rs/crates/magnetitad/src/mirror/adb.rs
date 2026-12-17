@@ -64,6 +64,8 @@ pub(crate) mod reason {
     pub(crate) const VERSION_MISMATCH: &str = "version-mismatch";
     pub(crate) const SERVER_FAILED: &str = "server-failed";
     pub(crate) const STREAM_ENDED: &str = "stream-ended";
+    /// A `ListApps` is still answering an earlier call.
+    pub(crate) const BUSY: &str = "busy";
 }
 
 /// Where the adb source's picture goes: the own mirror's FIFO, or a test's

@@ -525,6 +525,72 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   really expired before pressing, `cat ~/.config/magnetita/mirror-endpoint`, and
   `journalctl --user -u magnetitad | grep mirror`
 
+## VAL-MAG-RUST-12 — Devices page and media card on the real phone
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** the deployed daemon and `magnetita`, the landed APK installed by the author, the S25U connected and playing music
+- **Procedure:** open Dispositivos; look at the side list's foot, the device card and the media card; press play/pause, next and previous; open the mirror options
+- **Pass condition:** the card shows the phone's own name and `"Wi-Fi · <ip>"`, never a path; the foot sits inside the window with the phone's name; the cover fills the media card, the title slides after 2 s, the equalizer moves while playing and stops on pause; the buttons drive the phone; the options panel shows the sound segment, the screen-off switch and the wireless mirror row with its pair button, no text cut
+- **Result:** not run by hand
+- **Evidence:** screenshots of the page and the open panel
+
+## VAL-MAG-RUST-13 — QR pairing from the app, then the whole phone with no tap
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** the deployed daemon and `magnetita`, the S25U on the same Wi-Fi with wireless debugging on and never paired with this PC
+- **Procedure:** Dispositivos, the adb row's pair button, the QR tab; on the phone, Wireless debugging, pair with a QR code, and scan; wait for done; press the whole-phone mirror button and touch the mirror
+- **Pass condition:** the dialog goes waiting, found, done; the adb row no longer says unpaired; the mirror starts with no tap on the phone and touches reach it; a dialog closed mid-wait and opened again shows a new QR
+- **Result:** not run by hand
+- **Evidence:** screenshots of the dialog's states and the mirror
+
+## VAL-MAG-RUST-14 — Code pairing
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** as VAL-MAG-RUST-13, the phone unpaired again
+- **Procedure:** the code tab; on the phone, Wireless debugging, pair with a pairing code; type the six digits
+- **Pass condition:** the dialog reaches done and the adb row shows the phone paired; a wrong code shows the error state
+- **Result:** not run by hand
+- **Evidence:** screenshots of the dialog
+
+## VAL-MAG-RUST-15 — Mensajes tabs with real SMS
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** the deployed daemon and `magnetita`, the landed APK, the S25U with contacts and recent verification texts
+- **Procedure:** open Mensajes; look at the contacts, codes and others tabs; press the copy button on a code and paste it elsewhere; search a name
+- **Pass condition:** contacts show their name and photo; business texts from 10-digit numbers are not under contacts; codes show large with a copy button that pastes the digits only; no row has an empty title; numbers read formatted
+- **Result:** not run by hand
+- **Evidence:** screenshots of the three tabs
+
+## VAL-MAG-RUST-16 — Call history and dialling from the PC
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** the deployed daemon and `magnetita`, the landed APK with `CALL_PHONE` granted, the S25U with a recent missed call
+- **Procedure:** open Llamadas; call a contact from a row's call button and a typed number from the dial button; hang up from the dialling card
+- **Pass condition:** the history matches the phone's, missed calls in red, the side count clears when the page opens; the phone dials and the audio stays on the phone; a refused dial shows its reason and keeps the number
+- **Result:** not run by hand
+- **Evidence:** screenshots of the page and the dialling card
+
+## VAL-MAG-RUST-17 — Scroll inertia and hover in Magnetita and one other app
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-4`, recorded in
+  [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
+- **Requires:** the deployed `magnetita` and another Rust app (Hematita or Cuprita)
+- **Procedure:** scroll a long list with the wheel notch by notch and fast; flick the touchpad and lift; leave the pointer still while a list scrolls under it; turn reduced motion on and repeat
+- **Pass condition:** notches glide and add up; a flick coasts and slows to a stop at the ends; the hover follows the row under the still pointer; with reduced motion lists jump with no glide
+- **Result:** not run by hand
+- **Evidence:** a short screen recording
+
 ## Closed historical observations
 
 `VAL-MAG-1.0` is preserved in the

@@ -67,6 +67,8 @@ pub struct DeviceEntry {
     pub call_state: String,
     pub call_number: String,
     pub call_name: String,
+    /// Missed calls the person has not seen yet, from the phone's call log.
+    pub missed_calls: u32,
     /// Battery percent, or -1 when unknown.
     pub battery: i32,
     /// Whether the phone is charging.
@@ -95,6 +97,8 @@ pub struct DeviceEntry {
     /// Percent-encoded local file URL exposed to QML, empty until a requested
     /// cover has been received and verified.
     pub media_artwork_url: String,
+    /// The IP the phone's session came from, empty when unknown (`address`).
+    pub address: String,
     /// Peer-local art identifier and generated local path stay daemon-private.
     pub(crate) media_artwork_source: String,
     pub(crate) media_artwork_path: PathBuf,
@@ -113,6 +117,7 @@ impl DeviceEntry {
             call_state: String::new(),
             call_number: String::new(),
             call_name: String::new(),
+            missed_calls: 0,
             battery: -1,
             charging: false,
             fingerprint,
@@ -131,6 +136,7 @@ impl DeviceEntry {
             media_length: -1,
             media_position: -1,
             media_artwork_url: String::new(),
+            address: String::new(),
             media_artwork_source: String::new(),
             media_artwork_path: PathBuf::new(),
         }
@@ -149,6 +155,7 @@ impl DeviceEntry {
             ("callState", Value::from(self.call_state.clone())),
             ("callNumber", Value::from(self.call_number.clone())),
             ("callName", Value::from(self.call_name.clone())),
+            ("missedCalls", Value::from(self.missed_calls)),
             ("battery", Value::from(self.battery)),
             ("charging", Value::from(self.charging)),
             ("fingerprint", Value::from(self.fingerprint.clone())),
@@ -176,6 +183,7 @@ impl DeviceEntry {
                 "mediaArtworkUrl",
                 Value::from(self.media_artwork_url.clone()),
             ),
+            ("address", Value::from(self.address.clone())),
         ];
         fields
             .into_iter()
@@ -329,6 +337,12 @@ pub enum Command {
     SmsSend { thread: u64, body: String },
     /// Do something about the phone's call (own wire).
     CallAction(magnetita_proto::phone::telephony::CallAction),
+    /// Ask the phone for its call log again (own wire).
+    CallLogRefresh,
+    /// Dial a number checked by `valid_dial_number` (own wire).
+    Dial(String),
+    /// The missed-call count was reset: tell consumers (own wire).
+    CallsSeen,
     /// The registered commands changed: publish the list again (own wire).
     CommandsChanged,
     /// The same phone opened a newer session: close this one and leave.
@@ -674,6 +688,49 @@ impl Devices {
             ));
         }
         self.forward(&device_id, Command::SmsSend { thread, body })
+    }
+
+    /// The phone's call log, newest first, each `number`, `name`, `kind`
+    /// ("in", "out", "missed", "rejected"), `start` (ms), `duration` (s),
+    /// `unseen`. A read before the phone has sent one asks for it (`Changed`
+    /// follows); `RefreshCalls` asks again.
+    fn call_log(&self, device_id: String) -> zbus::fdo::Result<Vec<HashMap<String, OwnedValue>>> {
+        let store = crate::link_wire::phone::store();
+        let ask = store.with(&device_id, |book| {
+            !book.calls_held && !std::mem::replace(&mut book.calls_asked, true)
+        });
+        if ask {
+            let _ = self.forward(&device_id, Command::CallLogRefresh);
+        }
+        Ok(store.call_log(&device_id))
+    }
+
+    /// Asks the phone for its call log again.
+    fn refresh_calls(&self, device_id: String) -> zbus::fdo::Result<()> {
+        self.forward(&device_id, Command::CallLogRefresh)
+    }
+
+    /// Dial `number` from the phone. A failure on the phone comes back as an
+    /// `Event` whose message carries its reason.
+    fn dial(&self, device_id: String, number: String) -> zbus::fdo::Result<()> {
+        if !crate::link_wire::phone::valid_dial_number(&number) {
+            return Err(zbus::fdo::Error::InvalidArgs("invalid number".into()));
+        }
+        self.forward(&device_id, Command::Dial(number.trim().to_owned()))
+    }
+
+    /// The person saw the missed calls: `missedCalls` goes to zero.
+    fn mark_calls_seen(&self, device_id: String) {
+        crate::link_wire::phone::store().with(&device_id, |book| book.mark_calls_seen());
+        if let Some(entry) = self.registry.lock_ok().get_mut(&device_id) {
+            entry.missed_calls = 0;
+        }
+        let _ = self.forward(&device_id, Command::CallsSeen);
+    }
+
+    /// The phone's contacts as the vCards it sent, bounded in number and size.
+    fn contacts(&self, device_id: String) -> Vec<String> {
+        crate::link_wire::phone::store().vcards(&device_id)
     }
 
     /// The registered commands: each `id`, `name`, `program`, `args`.

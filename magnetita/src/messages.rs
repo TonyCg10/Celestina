@@ -1,35 +1,43 @@
 //! Mensajes: the phone's conversations and one thread with its composer.
 
 use celestina_app::{
-    controls::{icon_button, row, section_label, segment_key, segmented, text_field, Label},
-    UiEvent, View, ViewCx,
+    controls::{
+        button, icon_button, row, section_label, segment_key, segmented, text_field, ButtonKind,
+        Label,
+    },
+    ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::spacing;
-use celestina_tokens::icon;
 use celestina_ui::{view, FieldId, Key};
-use magnetita_client::devices::{Conversation, Message};
+use magnetita_client::{
+    devices::{Conversation, Message},
+    messages::{ContactIndex, MessageGroup},
+};
 use taffy::{AlignItems, Dimension, JustifyContent, LengthPercentageAuto};
 
 use crate::{
     app::{column_width, Message as AppMessage, Workers},
+    contacts::{avatar, Arrival, Contacts, ContactsRead, Face, AVATAR},
     copy,
-    inbox::{self, Clock, Entry, Tab},
-    look::style,
+    inbox::{self, Clock, Entry, Row, Tab},
+    look::{ellipsize, style, with_icons},
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
 };
 
 /// The composer's field.
 pub const COMPOSER: FieldId = FieldId(0x7201);
-/// A conversation row's height (spec §Mensajes). Token candidate.
-const ROW_HEIGHT: f32 = 56.0;
+/// The search field.
+pub const SEARCH: FieldId = FieldId(0x7202);
+/// A conversation row's least height (board `Mensajes-2`). Token candidate.
+const ROW_HEIGHT: f32 = 64.0;
+/// The room a row's time takes at its right. Token candidate.
+const TIME_ROOM: f32 = 52.0;
 /// A bubble's widest share of the thread. Token candidate.
 const BUBBLE_SHARE: f32 = 0.78;
 /// A bubble's corner radius. Token candidate.
 const BUBBLE_RADIUS: f32 = 12.0;
-/// The avatar's diameter. Token candidate.
-const AVATAR: f32 = 36.0;
 /// The unread pill's height and least width. Token candidate.
 const PILL: f32 = 18.0;
 
@@ -37,6 +45,10 @@ const PILL: f32 = 18.0;
 #[derive(Debug)]
 pub enum Msg {
     Conversations(String, Result<Vec<Conversation>, String>),
+    /// The phone's contacts, parsed off the loop.
+    Contacts(ContactsRead),
+    /// A contact's photo was decoded: the next frame uploads it.
+    PhotoReady,
     Thread(u64, Result<Vec<Message>, String>),
     /// An ask finished: read what it changed.
     Acted(Result<(), String>),
@@ -60,6 +72,15 @@ pub mod keys {
     pub fn tabs() -> Key {
         Key::named("magnetita-messages-tabs")
     }
+    pub fn search() -> Key {
+        Key::named("magnetita-messages-search")
+    }
+    pub fn search_field() -> Key {
+        Key::named("magnetita-messages-search-field")
+    }
+    pub fn copy(index: usize) -> Key {
+        Key::indexed("magnetita-conversation-copy", index as u64)
+    }
     pub fn composer() -> Key {
         Key::named("magnetita-composer")
     }
@@ -80,6 +101,15 @@ pub struct MessagesPage {
     device: Option<String>,
     /// The phone's conversations; none before the first read.
     conversations: Option<Vec<Conversation>>,
+    /// The phone's contacts and their photos.
+    contacts: Contacts,
+    /// One described row per conversation.
+    rows: Vec<Row>,
+    /// The page is in front: the photos are decoded only then.
+    visible: bool,
+    /// The search field is open, and what it holds.
+    searching: bool,
+    query: String,
     /// Nothing can be shown: the daemon is down, or the first read failed.
     down: bool,
     open: Option<Open>,
@@ -102,6 +132,11 @@ impl MessagesPage {
             workers,
             device: None,
             conversations: None,
+            contacts: Contacts::default(),
+            rows: Vec::new(),
+            visible: false,
+            searching: false,
+            query: String::new(),
             down: false,
             open: None,
             draft: String::new(),
@@ -112,14 +147,65 @@ impl MessagesPage {
         }
     }
 
-    /// The unread messages of people: what the side list counts.
+    /// The unread messages of contacts: what the side list counts.
     pub fn unread(&self) -> u32 {
-        self.unread_in(Tab::People)
+        self.unread_in(Tab::Contacts)
     }
 
     /// The unread messages of one tab.
     pub fn unread_in(&self, tab: Tab) -> u32 {
-        inbox::unread_in(self.conversations.as_deref().unwrap_or_default(), tab)
+        inbox::unread_in(
+            self.conversations.as_deref().unwrap_or_default(),
+            &self.rows,
+            tab,
+        )
+    }
+
+    /// The row of conversation `index`, as the list shows it.
+    pub fn row_of(&self, index: usize) -> Option<&Row> {
+        self.rows.get(index)
+    }
+
+    /// Whether the search field is open.
+    pub fn searching(&self) -> bool {
+        self.searching
+    }
+
+    /// Describes every conversation against the contacts and asks for the
+    /// photos the rows will show.
+    fn rebuild(&mut self) {
+        let conversations = self.conversations.as_deref().unwrap_or_default();
+        self.rows = conversations
+            .iter()
+            .map(|c| inbox::describe(c, self.contacts.index()))
+            .collect();
+        if self.visible {
+            self.want_photos();
+        }
+    }
+
+    fn want_photos(&mut self) {
+        self.contacts.want(
+            self.rows
+                .iter()
+                .filter_map(|row| row.contact_address.as_deref()),
+            || wrap(Msg::PhotoReady),
+            &self.workers,
+        );
+    }
+
+    fn read_contacts(&mut self) {
+        self.contacts
+            .read(self.device.as_deref(), &self.workers, |read| {
+                wrap(Msg::Contacts(read))
+            });
+    }
+
+    fn close_search(&mut self, cx: &mut dyn Cx) -> bool {
+        let was = std::mem::take(&mut self.searching);
+        self.query.clear();
+        cx.set_field_text(SEARCH, "");
+        was
     }
 
     /// The tab shown.
@@ -165,9 +251,13 @@ impl MessagesPage {
         else {
             return false;
         };
+        let label = self
+            .rows
+            .get(index)
+            .map_or_else(|| conversation.label.clone(), |row| row.title.clone());
         self.open = Some(Open {
             thread: conversation.thread,
-            label: conversation.label.clone(),
+            label,
             messages: Vec::new(),
         });
         self.draft.clear();
@@ -217,7 +307,13 @@ impl MessagesPage {
         true
     }
 
-    fn row_view(&self, index: usize, conversation: &Conversation, cx: &ViewCx<'_>) -> View {
+    fn row_view(
+        &self,
+        index: usize,
+        conversation: &Conversation,
+        row_info: &Row,
+        cx: &ViewCx<'_>,
+    ) -> View {
         let at = index as u64;
         let scale = &cx.theme.type_scale;
         let unread = conversation.unread > 0;
@@ -226,26 +322,57 @@ impl MessagesPage {
         } else {
             (Weight::Regular, Role::TextLo)
         };
+        // A view has no text measure: what each line may take is worked out
+        // from the column and cut with an ellipsis.
+        let words_room = column_width(cx.size.0) - 2.0 * spacing::SM - AVATAR - spacing::MD;
+        let tag_room = if row_info.tag.is_empty() {
+            0.0
+        } else {
+            ellipsize(&row_info.tag, words_room / 3.0, scale.caption)
+                .chars()
+                .count() as f32
+                * (scale.caption * 0.6).max(7.0)
+                + spacing::SM
+        };
+        let number_room = if row_info.number.is_empty() || row_info.code.is_none() {
+            0.0
+        } else {
+            row_info.number.chars().count() as f32 * (scale.caption * 0.6).max(7.0) + spacing::SM
+        };
+        let title_room =
+            (words_room - TIME_ROOM - tag_room - number_room - 2.0 * spacing::SM).max(0.0);
         let mut head = view::row(Key::indexed("magnetita-conversation-head", at)).gap(spacing::SM);
         head.style.align_items = AlignItems::CENTER;
         head.style.size.width = Dimension::percent(1.0);
+        head = head.child(view::text(
+            Key::indexed("magnetita-conversation-name", at),
+            &ellipsize(&row_info.title, title_room, scale.row_title),
+            style(
+                scale.row_title,
+                if unread {
+                    Weight::Semibold
+                } else {
+                    Weight::Regular
+                },
+                Role::TextHi,
+            ),
+        ));
+        if number_room > 0.0 {
+            head = head.child(view::text(
+                Key::indexed("magnetita-conversation-number", at),
+                &row_info.number,
+                style(scale.caption, Weight::Regular, Role::TextLo),
+            ));
+        }
+        if !row_info.tag.is_empty() {
+            head = head.child(view::text(
+                Key::indexed("magnetita-conversation-tag", at),
+                &ellipsize(&row_info.tag, words_room / 3.0, scale.caption),
+                style(scale.caption, Weight::Regular, Role::TextLo),
+            ));
+        }
         let head = head
-            .child(
-                view::text(
-                    Key::indexed("magnetita-conversation-name", at),
-                    &conversation.label,
-                    style(
-                        scale.row_title,
-                        if unread {
-                            Weight::Semibold
-                        } else {
-                            Weight::Regular
-                        },
-                        Role::TextHi,
-                    ),
-                )
-                .grow(),
-            )
+            .child(view::col(Key::indexed("magnetita-conversation-gap", at)).grow())
             .child(view::text(
                 Key::indexed("magnetita-conversation-time", at),
                 &inbox::time_label(conversation.timestamp, self.clock),
@@ -254,13 +381,14 @@ impl MessagesPage {
                     ..style(scale.caption, time_weight, time_role)
                 },
             ));
+        let pill_room = if unread { PILL + spacing::SM } else { 0.0 };
         let mut foot = view::row(Key::indexed("magnetita-conversation-foot", at)).gap(spacing::SM);
         foot.style.align_items = AlignItems::CENTER;
         foot.style.size.width = Dimension::percent(1.0);
         let mut foot = foot.child(
             view::text(
                 Key::indexed("magnetita-conversation-snippet", at),
-                &conversation.snippet,
+                &ellipsize(&conversation.snippet, words_room - pill_room, scale.caption),
                 style(scale.caption, Weight::Regular, Role::TextLo),
             )
             .grow(),
@@ -268,21 +396,40 @@ impl MessagesPage {
         if unread {
             foot = foot.child(pill(at, conversation.unread, cx));
         }
-        let words = view::col(Key::indexed("magnetita-conversation-words", at))
+        let mut words = view::col(Key::indexed("magnetita-conversation-words", at))
             .gap(2.0)
-            .child(head)
-            .child(foot)
-            .grow();
+            .child(head);
+        if let Some(code) = &row_info.code {
+            words = words.child(code_line(at, index, code, cx));
+        }
+        let words = words.child(foot).grow();
         let mut node = row(
             keys::row(index),
-            vec![avatar(at, conversation, cx), words],
+            vec![self.avatar_of(at, row_info, cx), words],
             true,
             cx,
         )
-        .label(copy_row_label(conversation));
+        .label(copy_row_label(conversation, row_info));
         node.style.min_size.height = LengthPercentageAuto::length(ROW_HEIGHT);
         node.style.size.width = Dimension::percent(1.0);
         node
+    }
+
+    /// The contact's photo, else initials; a shield for a code, a hash for
+    /// a stranger's number.
+    fn avatar_of(&self, at: u64, info: &Row, cx: &ViewCx<'_>) -> View {
+        let key = Key::indexed("magnetita-conversation-avatar", at);
+        let photo = info
+            .contact_address
+            .as_deref()
+            .and_then(|address| self.contacts.photo(address));
+        let face = match (info.group, photo) {
+            (_, Some(handle)) => Face::Photo(handle),
+            (MessageGroup::Contact, None) => Face::Initials(inbox::initials(&info.title)),
+            (MessageGroup::Code, None) => Face::Glyph("shield", Role::Success),
+            (MessageGroup::Other, None) => Face::Glyph("hash", Role::TextLo),
+        };
+        avatar(key, at, face, cx)
     }
 
     fn thread_view(&self, open: &Open, cx: &ViewCx<'_>) -> View {
@@ -341,41 +488,41 @@ impl MessagesPage {
     }
 }
 
-fn copy_row_label(conversation: &Conversation) -> String {
-    // Joined, not formatted: the name and snippet are the peer's text.
-    let mut parts = vec![conversation.label.clone(), conversation.snippet.clone()];
+fn copy_row_label(conversation: &Conversation, row: &Row) -> String {
+    // Joined, not formatted: the title and snippet are the peer's text.
+    let mut parts = vec![row.title.clone(), conversation.snippet.clone()];
     if conversation.unread > 0 {
         parts.push(copy::messages::unread(conversation.unread));
     }
     parts.join(", ")
 }
 
-/// Initials on the soft accent for a person, a bell for an automated sender.
-fn avatar(at: u64, conversation: &Conversation, cx: &ViewCx<'_>) -> View {
-    let key = Key::indexed("magnetita-conversation-avatar", at);
-    let mut disc = view::row(key).size(AVATAR, AVATAR).radius(AVATAR / 2.0);
-    disc.style.align_items = AlignItems::CENTER;
-    disc.style.justify_content = JustifyContent::CENTER;
-    disc.style.flex_shrink = 0.0;
-    match Tab::of(conversation) {
-        Tab::People => disc.fill(Role::AccentSoft).child(view::text(
-            Key::indexed("magnetita-conversation-initials", at),
-            &inbox::initials(&conversation.label),
-            style(
-                cx.theme.type_scale.caption,
-                Weight::Semibold,
-                Role::AccentLink,
-            ),
-        )),
-        Tab::Automated => disc.fill(Role::ControlFill).child(
-            view::icon(
-                Key::indexed("magnetita-conversation-bell", at),
-                "bell",
-                icon::SM,
-            )
-            .tint(Role::TextLo),
-        ),
-    }
+/// The code large in tabular figures and the button that copies its digits.
+fn code_line(at: u64, index: usize, code: &str, cx: &ViewCx<'_>) -> View {
+    let mut line = view::row(Key::indexed("magnetita-conversation-code-line", at)).gap(10.0);
+    line.style.align_items = AlignItems::CENTER;
+    line.style.size.width = Dimension::percent(1.0);
+    line.child(view::text(
+        Key::indexed("magnetita-conversation-code", at),
+        &inbox::display_code(code),
+        TextStyle {
+            tabular: true,
+            ..style(cx.theme.type_scale.title, Weight::Semibold, Role::TextHi)
+        },
+    ))
+    .child(with_icons(
+        button(
+            keys::copy(index),
+            copy::messages::COPY,
+            ButtonKind::Normal,
+            true,
+            cx,
+        )
+        .label(copy::messages::copy_code(code)),
+        Some("copy"),
+        None,
+        Role::TextHi,
+    ))
 }
 
 fn pill(at: u64, count: u32, cx: &ViewCx<'_>) -> View {
@@ -460,6 +607,16 @@ impl Page for MessagesPage {
         }
         let mut list = view::col(Key::named("magnetita-conversations")).gap(2.0);
         list.style.size.width = Dimension::percent(1.0);
+        if self.searching && self.conversations.is_some() {
+            list = list.child(text_field(
+                keys::search_field(),
+                SEARCH,
+                copy::messages::SEARCH_PLACEHOLDER,
+                None,
+                true,
+                cx,
+            ));
+        }
         match (&self.device, &self.conversations) {
             (None, _) if self.down => {
                 list = list.child(note(copy::messages::DOWN, cx));
@@ -471,11 +628,17 @@ impl Page for MessagesPage {
                 list = list.child(note(copy::messages::EMPTY, cx));
             }
             (Some(_), Some(conversations)) => {
-                let entries = inbox::layout(conversations, self.tab, self.clock);
+                let entries =
+                    inbox::layout(conversations, &self.rows, self.tab, &self.query, self.clock);
                 if entries.is_empty() {
-                    let empty = match self.tab {
-                        Tab::People => copy::messages::EMPTY_PEOPLE,
-                        Tab::Automated => copy::messages::EMPTY_AUTOMATED,
+                    let empty = if !self.query.trim().is_empty() {
+                        copy::messages::NO_MATCH
+                    } else {
+                        match self.tab {
+                            Tab::Contacts => copy::messages::EMPTY_CONTACTS,
+                            Tab::Codes => copy::messages::EMPTY_CODES,
+                            Tab::Other => copy::messages::EMPTY_OTHER,
+                        }
                     };
                     list = list.child(note(empty, cx));
                 }
@@ -486,7 +649,9 @@ impl Page for MessagesPage {
                             bucket.title(),
                             cx,
                         ),
-                        Entry::Row(index) => self.row_view(index, &conversations[index], cx),
+                        Entry::Row(index) => {
+                            self.row_view(index, &conversations[index], &self.rows[index], cx)
+                        }
                     });
                 }
             }
@@ -507,19 +672,59 @@ impl Page for MessagesPage {
             .map(|tab| copy::messages::tab(tab.index(), self.unread_in(*tab)))
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        Some(segmented(keys::tabs(), &names, self.tab.index(), cx))
+        let mut bar = view::row(Key::named("magnetita-messages-bar")).gap(spacing::SM);
+        bar.style.align_items = AlignItems::CENTER;
+        Some(
+            bar.child(segmented(keys::tabs(), &names, self.tab.index(), cx))
+                .child(icon_button(
+                    keys::search(),
+                    "search",
+                    Label::new(if self.searching {
+                        copy::messages::SEARCH_CLOSE
+                    } else {
+                        copy::messages::SEARCH
+                    }),
+                    true,
+                    cx,
+                )),
+        )
     }
 
     fn event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
         match ev {
+            UiEvent::Escape if self.open.is_none() && self.searching => self.close_search(cx),
             UiEvent::Escape => self.open.is_some() && self.close(cx),
             UiEvent::FieldChanged(id) if *id == COMPOSER => {
                 self.draft = cx.field_text(COMPOSER).unwrap_or_default();
                 true
             }
+            UiEvent::FieldChanged(id) if *id == SEARCH => {
+                self.query = cx.field_text(SEARCH).unwrap_or_default();
+                true
+            }
             UiEvent::Click(key) | UiEvent::Activate(key) => {
                 if *key == keys::back() {
                     return self.close(cx);
+                }
+                if *key == keys::search() {
+                    if self.searching {
+                        return self.close_search(cx);
+                    }
+                    self.searching = true;
+                    cx.focus(keys::search_field());
+                    return true;
+                }
+                let copying = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .find(|(index, _)| keys::copy(*index) == *key)
+                    .and_then(|(_, row)| row.code.clone());
+                if let Some(code) = copying {
+                    // The digits only: a form field takes them as they are.
+                    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
+                    cx.copy(digits);
+                    return true;
                 }
                 if let Some(tab) = Tab::ALL
                     .into_iter()
@@ -553,6 +758,7 @@ impl Page for MessagesPage {
                     Ok(list) => {
                         self.clock = Clock::system();
                         self.conversations = Some(list);
+                        self.rebuild();
                         self.down = false;
                     }
                     Err(error) => {
@@ -562,6 +768,18 @@ impl Page for MessagesPage {
                 }
                 true
             }
+            Msg::Contacts(read) => match self.contacts.arrived(read, self.device.as_deref()) {
+                Arrival::Changed => {
+                    self.rebuild();
+                    true
+                }
+                Arrival::Stale => {
+                    self.read_contacts();
+                    false
+                }
+                Arrival::Unchanged => false,
+            },
+            Msg::PhotoReady => true,
             Msg::Thread(thread, read) => {
                 let Some(open) = self.open.as_mut().filter(|open| open.thread == thread) else {
                     return false;
@@ -623,8 +841,14 @@ impl Page for MessagesPage {
         }
         self.device = device;
         self.conversations = None;
+        self.rows.clear();
+        self.contacts.replace(ContactIndex::default());
         self.close(cx);
+        self.close_search(cx);
         self.read_conversations();
+        // The side list counts unread messages of contacts, so the names
+        // are read with the page out of sight; only the photos wait.
+        self.read_contacts();
         true
     }
 
@@ -632,17 +856,33 @@ impl Page for MessagesPage {
         self.renew_clock();
         self.read_conversations();
         self.read_thread();
+        // The phone sends its contacts after it connects: until they are
+        // here the list is read again, whether or not the page shows.
+        if self.visible || self.contacts.is_empty() {
+            self.read_contacts();
+        }
+    }
+
+    fn hidden(&mut self) {
+        self.visible = false;
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        self.contacts.images(cx);
     }
 
     /// Opening the page asks the phone for a fresh list once, then reads.
     fn shown(&mut self, _cx: &mut dyn Cx) {
         self.clock = Clock::system();
+        self.visible = true;
         self.pinned = self.open.is_some();
         self.top = false;
         if let Some(device) = self.device.clone() {
             self.act(Action::SmsRefresh(device));
         }
         self.read_conversations();
+        self.read_contacts();
+        self.want_photos();
     }
 
     fn badge(&self) -> u32 {

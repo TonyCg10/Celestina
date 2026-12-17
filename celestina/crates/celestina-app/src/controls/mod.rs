@@ -20,6 +20,8 @@ mod bench;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
+#[cfg(test)]
+mod animated_tests;
 mod button;
 pub(crate) mod field;
 pub(crate) mod label;
@@ -34,6 +36,9 @@ mod treemap;
 mod usage_list;
 
 pub use button::{button, icon_button, ButtonKind};
+pub use celestina_app_kit::animated::{
+    equalizer, pulsing_dot, ringing_bell, ringing_phone, EQUALIZER_SIZE,
+};
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};
 pub use label::{icon_labels, IconLabels, Label};

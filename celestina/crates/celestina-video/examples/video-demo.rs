@@ -94,6 +94,7 @@ fn main() {
         title: "Video demo".to_owned(),
         size: (960, 540),
         min_size: None,
+        max_size: None,
         shortcuts: Vec::new(),
         exit_after: None,
         metrics: false,

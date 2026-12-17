@@ -72,6 +72,7 @@ use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, Shared
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Fade};
 use crate::motion::LitKeys;
 use crate::notice::NoticeLayer;
+use crate::scroll::ScrollInput;
 use crate::secret::discard;
 use crate::surface::{ControlSurface, SurfaceLook};
 
@@ -617,6 +618,8 @@ pub(crate) struct Host<A: App> {
     notice: Option<NoticeLayer>,
     /// The label of the icon control under the pointer or the focus.
     labels: Labels,
+    /// The pointer's scrolls, for the scroll areas' glides.
+    scroll_input: ScrollInput,
     /// The input being handled is a key: a menu it opens starts with an item
     /// focused.
     keyboard: bool,
@@ -688,6 +691,7 @@ impl<A: App> Host<A> {
             menu: None,
             notice: None,
             labels: Labels::default(),
+            scroll_input: ScrollInput::default(),
             keyboard: false,
             geometry: None,
             rescaled: false,
@@ -1040,6 +1044,13 @@ impl<A: App> Host<A> {
             lay_out(&mut open.beneath.tree);
         }
         lay_out(&mut self.layer.tree);
+        // A scroll or a new layout may have moved another node under a
+        // still pointer.
+        let before = self.layer.tree.highlight();
+        let hovered = self.layer.interaction.rehover(&mut self.layer.tree, now);
+        if !hovered.is_empty() {
+            self.deliver(hovered, before, fx);
+        }
         if let Some(layer) = &mut self.notice {
             lay_out(&mut layer.tree);
             if layer.calibrate() {
@@ -1217,7 +1228,8 @@ impl<A: App> Host<A> {
             self.appearance.reduced_motion,
             &content.tree,
             content.view.as_ref(),
-        );
+        )
+        .with_scroll(self.scroll_input.gesture());
         self.app.tick(&mut cx);
         let again = cx.wants_redraw();
         let closed = cx.take_closed();
@@ -1244,6 +1256,9 @@ impl<A: App> Host<A> {
         let Some(at) = self.layer_at(surface) else {
             return;
         };
+        if self.scroll_input.record(&ev, now) {
+            fx.redraw();
+        }
         let ev = crate::scroll::in_steps(ev);
         if ev == InputEvent::LayerClosed {
             // The runtime destroys the surface right after this.
@@ -1392,6 +1407,9 @@ impl<A: App> Host<A> {
     }
 
     fn input_event(&mut self, ev: InputEvent, fx: &mut dyn Effects, now: Instant) {
+        if self.scroll_input.record(&ev, now) {
+            fx.redraw();
+        }
         let ev = crate::scroll::in_steps(ev);
         self.keyboard = matches!(ev, InputEvent::Key { .. } | InputEvent::KeyRepeat { .. });
         match ev {
@@ -1427,6 +1445,8 @@ impl<A: App> Host<A> {
             // client's surface: a press anywhere in this window closes it
             // with no choice and reaches nothing under it.
             InputEvent::PointerPress { .. } if self.menu.is_some() => self.dismiss_menu(fx),
+            // Recorded above for the scroll areas' coast; nothing to hit.
+            InputEvent::AxisStop { .. } => {}
             InputEvent::PointerMotion { .. }
             | InputEvent::PointerPress { .. }
             | InputEvent::PointerRelease { .. }

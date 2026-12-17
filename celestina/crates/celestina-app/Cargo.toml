@@ -13,7 +13,7 @@ workspace = true
 # The picture loader (`pictures`), on by default; an app that shows no
 # pictures turns the default features off.
 default = ["pictures"]
-pictures = ["dep:celestina-image"]
+pictures = ["celestina-app-kit/pictures"]
 # `SecretInput::type_key`, which lets an app's own tests type real keys into
 # its password field. The host is the only caller in a build without it.
 test-support = ["celestina-app-kit/test-support"]
@@ -45,10 +45,6 @@ celestina-settings = { path = "../../../celestina-rs/crates/celestina-settings" 
 # app's loop; it adds only `zbus`, which every first-party application
 # already links.
 celestina-core = { path = "../../../celestina-rs/crates/celestina-core", features = ["activation"] }
-# The bounded decoder of untrusted picture files, which `pictures::Loader`
-# runs on its workers (the one decoder of the suite's thumbnails). Optional
-# (feature `pictures`), so an app that shows no pictures links no decoders.
-celestina-image = { path = "../celestina-image", optional = true }
 # The generated style tokens the window's backdrop reads where `Theme` has no
 # field (the window radius and the hairline width).
 celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }

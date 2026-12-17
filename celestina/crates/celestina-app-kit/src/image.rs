@@ -15,3 +15,20 @@ pub struct ImageHandle {
     pub id: PixmapId,
     pub size: (u32, u32),
 }
+
+/// What the app has for a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThumbState {
+    /// The worker has not answered: a pulsing placeholder.
+    Loading,
+    /// The picture is uploaded.
+    Ready(ImageHandle),
+    /// The file could not be decoded: an unreadable mark.
+    Failed,
+}
+
+/// What uploads a decoded picture to a window's painter (`ImageCx` in
+/// `celestina-app`): `None` when the painter refuses it.
+pub trait Upload {
+    fn upload(&mut self, rgba: &[u8], size: (u32, u32)) -> Option<ImageHandle>;
+}

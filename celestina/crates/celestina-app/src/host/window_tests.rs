@@ -149,6 +149,7 @@ fn host(start_hidden: bool, quit_on_close: bool) -> (Host<Probe>, Rc<RefCell<Log
         title: "Test".to_owned(),
         size: (400, 300),
         min_size: None,
+        max_size: None,
         shortcuts: Vec::<Shortcut>::new(),
         exit_after: None,
         metrics: false,

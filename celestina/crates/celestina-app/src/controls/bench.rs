@@ -166,6 +166,7 @@ impl<A: App> Bench<A> {
             title: String::new(),
             size: (size.0 as u32, size.1 as u32),
             min_size: None,
+            max_size: None,
             shortcuts: Vec::new(),
             exit_after: None,
             metrics: false,

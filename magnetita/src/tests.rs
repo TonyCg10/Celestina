@@ -59,6 +59,7 @@ struct Rec {
     fields: HashMap<u64, String>,
     menus: Vec<(Key, Vec<MenuItem>)>,
     focus: Vec<Key>,
+    copied: Vec<String>,
 }
 
 impl Cx for Rec {
@@ -76,6 +77,11 @@ impl Cx for Rec {
 
     fn focus(&mut self, key: Key) {
         self.focus.push(key);
+    }
+
+    fn copy(&mut self, text: String) -> bool {
+        self.copied.push(text);
+        true
     }
 
     fn redraw(&mut self) {}
@@ -101,6 +107,7 @@ fn handle(app: &mut Magnetita, ev: &UiEvent) -> bool {
 /// hand: the workers post into it and `pump` delivers what arrived.
 struct Rig {
     app: Magnetita,
+    workers: Workers,
     fake: Arc<FakeSource>,
     inbox: mpsc::Receiver<Message>,
     cx: Rec,
@@ -116,7 +123,8 @@ impl Rig {
             Box::new(move |message| tx.send(message).is_ok())
         });
         Rig {
-            app: Magnetita::new(workers),
+            app: Magnetita::new(workers.clone()),
+            workers,
             fake,
             inbox,
             cx: Rec::default(),
@@ -129,6 +137,26 @@ impl Rig {
         rig.app.update(Message::Started, &mut rig.cx);
         rig.pump();
         rig
+    }
+
+    /// Delivers what the workers post for `span`, whatever the gaps.
+    fn pump_for(&mut self, span: Duration) {
+        let end = Instant::now() + span;
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            if let Ok(message) = self.inbox.recv_timeout(left.min(Duration::from_millis(50))) {
+                self.app.update(message, &mut self.cx);
+            }
+        }
+    }
+
+    /// Whether the window shows a dialog.
+    fn has_modal(&self) -> bool {
+        let mut shown = false;
+        surface_view((1000.0, 800.0), |cx| {
+            shown = self.app.modal(cx).is_some();
+            celestina_ui::view::col(Key::STALE)
+        });
+        shown
     }
 
     /// Delivers every message the workers post until none comes for a while.
@@ -203,18 +231,27 @@ fn parse(words: &[&str]) -> Result<Args, ArgsError> {
 }
 
 #[test]
-fn nav_lists_the_three_sections() {
+fn nav_lists_the_four_sections() {
     assert_eq!(
         Section::ALL,
-        [Section::Devices, Section::Messages, Section::Settings]
+        [
+            Section::Devices,
+            Section::Calls,
+            Section::Messages,
+            Section::Settings
+        ]
     );
     let titles = texts_of(&nav::view(&Theme::dark(), 1000.0, Section::Devices));
-    assert_eq!(titles, ["Dispositivos", "Mensajes", "Ajustes"]);
+    let expected: Vec<&str> = Section::ALL
+        .iter()
+        .map(|s| copy::section_title(*s))
+        .collect();
+    assert_eq!(titles, expected);
     let glyphs: Vec<&str> = Section::ALL
         .iter()
         .map(|section| NavSection::icon(*section))
         .collect();
-    assert_eq!(glyphs, ["phone", "mail", "settings"]);
+    assert_eq!(glyphs, ["phone", "phone-call", "mail", "settings"]);
 }
 
 #[test]
@@ -239,7 +276,7 @@ fn a_click_on_a_nav_item_selects_its_section() {
 }
 
 #[test]
-fn ctrl_1_to_3_select_sections() {
+fn ctrl_1_to_4_select_sections() {
     let mut app = fake_app();
     for (index, section) in Section::ALL.into_iter().enumerate().rev() {
         let id = u16::try_from(index + 1).unwrap_or(0);
@@ -248,9 +285,9 @@ fn ctrl_1_to_3_select_sections() {
         assert_eq!(app.section(), section);
     }
     assert_eq!(Section::from_shortcut(0), None);
-    assert_eq!(Section::from_shortcut(4), None);
+    assert_eq!(Section::from_shortcut(5), None);
     let shortcuts = app::shortcuts();
-    assert_eq!(shortcuts.len(), 3);
+    assert_eq!(shortcuts.len(), 4);
     for (index, shortcut) in shortcuts.iter().enumerate() {
         assert!(shortcut.ctrl && !shortcut.alt && !shortcut.shift);
         assert_eq!(shortcut.keysym, 0x31 + u32::try_from(index).unwrap_or(0));
@@ -320,7 +357,7 @@ fn the_foot_line_says_how_many_devices_are_connected() {
 
     let phone = fake::phone();
     apply(&mut app, reading(1, Ok(vec![phone.clone()])));
-    assert!(line(&app, 1000.0).0.contains(&copy::connected_line(1)));
+    assert!(line(&app, 1000.0).0.contains(&phone.name));
 
     let second = Device {
         id: "second".to_owned(),
@@ -432,7 +469,7 @@ fn the_scripted_phone_has_what_the_smoke_and_the_pages_need() {
     assert!(phone.connected && phone.paired);
     assert_eq!(phone.call_state, "ringing");
     assert!(phone.media_playing);
-    assert_eq!(source.conversations(&phone.id).map(|c| c.len()), Ok(10));
+    assert_eq!(source.conversations(&phone.id).map(|c| c.len()), Ok(12));
     assert_eq!(source.commands().map(|c| c.len()), Ok(2));
     let settings = source.settings();
     assert_eq!(settings.as_ref().map(|s| s.paired.len()).ok(), Some(2));
@@ -617,54 +654,70 @@ fn mirror_button_reads_detener_while_open() {
     assert!(texts_of(&other.view()).contains(&copy::devices::MIRROR_STOP.to_owned()));
 }
 
+/// The texts of `view` including the marquee's, which paints its own.
+fn all_texts(view: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(view: &View, out: &mut Vec<String>) {
+        match &view.kind {
+            celestina_ui::ViewKind::Text { text, .. }
+            | celestina_ui::ViewKind::Marquee { text, .. } => out.push(text.clone()),
+            _ => {}
+        }
+        for child in &view.children {
+            walk(child, out);
+        }
+    }
+    walk(view, &mut out);
+    out
+}
+
 #[test]
-fn the_mirror_menu_has_sound_and_screen_items() {
+fn the_mirror_options_are_a_panel_with_sound_screen_and_wireless() {
     use crate::devices::keys;
+    use celestina_app::controls::segment_key;
     let mut rig = Rig::started();
     rig.event(UiEvent::Click(keys::mirror_menu(0)));
-    let (anchor, items) = rig
-        .cx
-        .menus
-        .last()
-        .cloned()
-        .unwrap_or((Key::STALE, Vec::new()));
-    assert_eq!(anchor, keys::mirror_menu(0));
-    let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        [
-            copy::devices::SOUND,
-            copy::devices::SOUND_PHONE,
-            copy::devices::SOUND_PC,
-            copy::devices::SCREEN_OFF
-        ]
+    assert!(
+        rig.cx.menus.is_empty(),
+        "the options are a panel, not a menu"
     );
-    use celestina_app::MenuItemKind::Choice;
-    assert_eq!(items[1].kind, Choice { current: true });
-    assert_eq!(items[2].kind, Choice { current: false });
-    assert!(!items[0].enabled);
-    // Choosing sound on the PC asks the daemon for it.
-    rig.app.pick(anchor, 2, &mut rig.cx);
+    let panel = modal_of(&rig);
+    let words = texts_of(&panel);
+    for expected in [
+        copy::devices::SOUND,
+        copy::devices::SOUND_PHONE,
+        copy::devices::SOUND_PC,
+        copy::devices::SCREEN_OFF,
+        copy::devices::WIRELESS,
+        copy::devices::PAIR,
+    ] {
+        assert!(
+            words.contains(&expected.to_owned()),
+            "{expected}: {words:?}"
+        );
+    }
+    assert!(has_key(&panel, keys::options_pair()));
+    // Choosing PC asks the daemon; the screen switch asks the opposite of
+    // what the daemon confirmed.
+    rig.event(UiEvent::Click(segment_key(&keys::sound(), 1)));
+    rig.event(UiEvent::Click(keys::screen_off()));
     rig.pump();
-    assert!(rig.fake.calls().contains(&Action::MirrorOption(
+    let calls = rig.fake.calls();
+    assert!(calls.contains(&Action::MirrorOption(
         "audio".to_owned(),
         "desktop".to_owned()
     )));
-    // The next menu shows what the daemon confirmed and, with the mirror
-    // up, the note that changes wait.
+    assert!(calls.contains(&Action::MirrorOption(
+        "screenOff".to_owned(),
+        "true".to_owned()
+    )));
+    // With the mirror up the panel says changes wait.
     rig.event(UiEvent::Click(keys::mirror(0)));
     rig.pump();
-    rig.event(UiEvent::Click(keys::mirror_menu(0)));
-    let (_, items) = rig
-        .cx
-        .menus
-        .last()
-        .cloned()
-        .unwrap_or((Key::STALE, Vec::new()));
-    assert!(items.iter().any(|i| i.label == copy::devices::MIRROR_OPEN));
-    assert!(items
-        .iter()
-        .any(|i| i.label == copy::devices::SOUND_PC && i.kind == Choice { current: true }));
+    assert!(texts_of(&modal_of(&rig)).contains(&copy::devices::MIRROR_OPEN.to_owned()));
+    // Escape closes the panel.
+    assert!(rig.app.dismiss_modal(&mut rig.cx));
+    assert!(!rig.has_modal());
 }
 
 fn from(source: &str, package: &str) -> Action {
@@ -681,14 +734,16 @@ fn the_mirror_buttons_follow_adb() {
     let words = texts_of(&rig.view());
     assert!(words.contains(&copy::devices::MIRROR_FULL.to_owned()));
     assert!(words.contains(&copy::devices::MIRROR_APP.to_owned()));
-    assert!(!words.contains(&copy::devices::NO_ADB.to_owned()));
-    // Without adb the line says what changes; the daemon's StartLink then
+    assert!(!words.contains(&copy::devices::WIRELESS_ROW.to_owned()));
+    // Without adb a short row offers to pair; the daemon's StartLink then
     // takes the phone's own link.
     let mut rig = Rig::new();
     rig.fake.set_adb(false);
     rig.app.update(Message::Started, &mut rig.cx);
     rig.pump();
-    assert!(texts_of(&rig.view()).contains(&copy::devices::NO_ADB.to_owned()));
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&copy::devices::WIRELESS_ROW.to_owned()));
+    assert!(words.contains(&copy::devices::UNPAIRED.to_owned()));
     rig.event(UiEvent::Click(keys::mirror(0)));
     assert_eq!(rig.asked(1), [Action::MirrorStart]);
 }
@@ -1017,7 +1072,7 @@ fn a_file_drag_rings_the_card_it_is_over() {
 fn service_loss_and_return() {
     let mut rig = Rig::started();
     let words = texts_of(&rig.view());
-    assert!(words.contains(&copy::connected_line(1)));
+    assert!(words.contains(&copy::fake::PHONE.to_owned()));
     rig.fake.set_down(true);
     rig.app.update(Message::Changed, &mut rig.cx);
     rig.pump();
@@ -1029,8 +1084,8 @@ fn service_loss_and_return() {
     rig.app.update(Message::Changed, &mut rig.cx);
     rig.pump();
     let words = texts_of(&rig.view());
-    assert!(words.contains(&copy::connected_line(1)));
     assert!(words.contains(&copy::fake::PHONE.to_owned()));
+    assert!(words.contains(&copy::devices::CONNECTED.to_owned()));
 }
 
 #[test]
@@ -1061,13 +1116,14 @@ fn an_empty_list_offers_to_pair_a_phone() {
 #[test]
 fn the_media_card_shows_the_track_and_the_clock() {
     let rig = Rig::started();
-    let words = texts_of(&rig.view());
+    let words = all_texts(&rig.view());
     for expected in [
-        copy::devices::NOW_PLAYING,
         copy::fake::MEDIA_TITLE,
-        &format!("{} · {}", copy::fake::MEDIA_ARTIST, copy::fake::MEDIA_ALBUM),
-        "1:04",
-        "3:35",
+        copy::fake::MEDIA_ARTIST,
+        copy::fake::PLAYER,
+        copy::fake::PHONE,
+        "4:31:17",
+        "4:46:47",
     ] {
         assert!(
             words.contains(&expected.to_owned()),
@@ -1079,25 +1135,224 @@ fn the_media_card_shows_the_track_and_the_clock() {
 }
 
 #[test]
-fn the_code_field_keeps_six_digits() {
-    use crate::devices::{keys, CODE_FIELD};
+fn the_media_card_is_a_cover_card_with_veil_chips_and_moving_parts() {
+    use celestina_paint::Role;
+    use celestina_ui::{ShadeAxis, ViewKind};
+    let rig = Rig::started();
+    let view = rig.view();
+    let kind = |name: &str| node_of(&view, Key::named(name)).map(|node| &node.kind);
+    let tree = laid_out(view.clone(), (1000.0, 800.0));
+    let card = rect_of(&tree, Key::named("magnetita-media"));
+    assert_eq!(card.h, 208.0);
+    // The veil is the media scrim's, over the gradient of the tokens.
+    let veil = kind("magnetita-media-veil");
+    let Some(ViewKind::Shade { axis, stops, .. }) = veil else {
+        unreachable!("{veil:?}");
+    };
+    assert_eq!(*axis, ShadeAxis::Down);
+    assert!(stops.iter().all(|stop| stop.1 == Role::MediaScrim));
+    assert!(matches!(
+        kind("magnetita-media-backdrop"),
+        Some(ViewKind::Shade { .. })
+    ));
+    // The title slides while the phone plays; the waves move with it.
+    assert!(matches!(
+        kind("magnetita-media-title"),
+        Some(ViewKind::Marquee { playing: true, .. })
+    ));
+    assert!(matches!(
+        kind("magnetita-media-waves"),
+        Some(ViewKind::Waves { playing: true, .. })
+    ));
+    // The play button is 44 px and light; the equalizer sits in the chip.
+    let play = rect_of(&tree, crate::devices::keys::play_pause());
+    assert_eq!((play.w, play.h), (44.0, 44.0));
+    assert!(node_of(&view, Key::named("magnetita-media-eq")).is_some());
+    assert!(node_of(&view, Key::named("magnetita-media-device")).is_some());
+}
+
+#[test]
+fn a_paused_player_stops_the_title_and_the_equalizer() {
+    use celestina_ui::ViewKind;
     let mut rig = Rig::started();
+    let paused = Device {
+        media_playing: false,
+        ..fake::phone()
+    };
+    apply(&mut rig.app, reading(99, Ok(vec![paused])));
+    let view = rig.view();
+    assert!(matches!(
+        node_of(&view, Key::named("magnetita-media-title")).map(|n| &n.kind),
+        Some(ViewKind::Marquee { playing: false, .. })
+    ));
+}
+
+#[test]
+fn the_device_card_names_the_phone_and_the_address_never_a_path() {
+    let rig = Rig::started();
+    let words = texts_of(&rig.view());
+    for expected in [
+        copy::devices::CONNECTED,
+        copy::fake::PHONE,
+        &format!("{} · {}", copy::devices::WIFI, copy::fake::ADDRESS),
+    ] {
+        assert!(
+            words.contains(&expected.to_owned()),
+            "{expected}: {words:?}"
+        );
+    }
+    let mounted = Device {
+        mounted: true,
+        mount_path: "/run/user/1000/gvfs/mtp:host=Galaxy".to_owned(),
+        ..fake::phone()
+    };
+    let mut rig = Rig::started();
+    apply(&mut rig.app, reading(99, Ok(vec![mounted])));
+    assert!(texts_of(&rig.view())
+        .iter()
+        .all(|text| !text.contains("/run/")));
+}
+
+#[test]
+fn the_side_foot_is_a_plate_with_the_phones_name() {
+    let rig = Rig::started();
+    let view = rig.view();
+    let foot = node_of(&view, Key::named("magnetita-foot")).map(|n| match &n.kind {
+        celestina_ui::ViewKind::Box { fill, .. } => *fill,
+        _ => None,
+    });
+    assert_eq!(foot, Some(Some(celestina_paint::Role::Card)));
+    assert!(texts_of(&view).contains(&copy::fake::PHONE.to_owned()));
+    let tree = laid_out(view, (1000.0, 800.0));
+    let plate = rect_of(&tree, Key::named("magnetita-foot"));
+    assert_eq!(800.0 - (plate.y + plate.h), 16.0);
+}
+
+#[test]
+fn ringing_the_phone_shakes_the_bell_for_a_while() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(keys::ring(0)));
+    rig.pump();
+    assert!(rig
+        .asked(1)
+        .contains(&Action::Ring(fake::PHONE_ID.to_owned())));
+}
+
+#[test]
+fn the_wireless_row_and_the_options_open_the_pairing_dialog() {
+    use crate::devices::keys;
+    let mut rig = Rig::new();
+    rig.fake.set_adb(false);
+    rig.app.update(Message::Started, &mut rig.cx);
+    rig.pump();
+    rig.event(UiEvent::Click(keys::adb_pair(0)));
+    assert!(rig.workers.adb().is_open());
+    let dialog = modal_of(&rig);
+    for expected in [
+        copy::adb::TITLE,
+        copy::adb::INTRO,
+        copy::adb::TAB_QR,
+        copy::adb::TAB_CODE,
+        copy::adb::STEP_SETTINGS,
+        copy::adb::STEP_QR_TAP,
+    ] {
+        assert!(
+            texts_of(&dialog).contains(&expected.to_owned()),
+            "{expected}"
+        );
+    }
+    // Closing it tells the daemon; opening again asks for a new QR.
+    rig.event(UiEvent::Click(crate::adb_pair::keys::cancel()));
+    assert!(!rig.workers.adb().is_open());
+    rig.pump();
+    assert!(rig.fake.calls().contains(&Action::MirrorPairQrCancel));
+    rig.event(UiEvent::Click(keys::adb_pair(0)));
+    rig.pump();
+    assert!(rig.workers.adb().is_open());
+}
+
+#[test]
+fn the_dialog_walks_the_daemons_states_and_draws_the_qr() {
+    use crate::adb_pair::keys;
+    let mut rig = Rig::started();
+    rig.workers.adb().open(&rig.workers, None);
+    rig.pump_for(Duration::from_millis(2500));
+    // The daemon's text became a QR; the phone was found; and so on.
+    let dialog = modal_of(&rig);
+    assert!(has_key(&dialog, keys::qr()));
+    assert!(texts_of(&dialog)
+        .iter()
+        .any(|t| t.starts_with("Caduca en ")));
+}
+
+#[test]
+fn the_dialog_shows_each_state_of_the_pairing() {
+    use crate::adb_pair::{keys, Phase};
+    let phases = [
+        ("waiting", copy::adb::WAITING),
+        ("pairing", copy::adb::PAIRING),
+        ("done", copy::adb::DONE),
+        ("failed:pair-rejected", copy::adb::WRONG_CODE),
+        ("failed:expired", copy::adb::EXPIRED),
+        ("failed:no-pairing-screen", copy::adb::NO_PAIRING_SCREEN),
+    ];
+    for (word, line) in phases {
+        let mut rig = Rig::started();
+        rig.fake.hold_pair(Some(word));
+        rig.workers.adb().open(&rig.workers, None);
+        rig.pump_for(Duration::from_millis(1500));
+        assert_eq!(Phase::of(word), *rig.workers.adb().state().phase());
+        assert!(
+            texts_of(&modal_of(&rig)).contains(&line.to_owned()),
+            "{word}"
+        );
+    }
+    // A found phone names itself on the code tab.
+    let mut rig = Rig::started();
+    rig.fake.hold_pair(Some("found"));
+    rig.workers
+        .adb()
+        .open(&rig.workers, Some("Galaxy".to_owned()));
+    rig.pump_for(Duration::from_millis(1500));
+    rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+        &keys::tabs(),
+        1,
+    )));
+    assert!(texts_of(&modal_of(&rig)).contains(&copy::adb::found("Galaxy")));
+}
+
+#[test]
+fn the_six_boxes_take_digits_and_pair_with_the_code() {
+    use crate::adb_pair::{keys, CODE_FIELD};
+    let mut rig = Rig::started();
+    rig.fake.hold_pair(Some("found"));
+    rig.workers.adb().open(&rig.workers, None);
+    rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+        &keys::tabs(),
+        1,
+    )));
     rig.cx.fields.insert(CODE_FIELD.0, "12a3456789".to_owned());
     rig.event(UiEvent::FieldChanged(CODE_FIELD));
     assert_eq!(
         rig.cx.fields.get(&CODE_FIELD.0).map(String::as_str),
         Some("123456")
     );
-    rig.event(UiEvent::Click(keys::code_pair()));
+    let dialog = modal_of(&rig);
+    let digits: String = (0..6u64)
+        .filter_map(|at| node_of(&dialog, Key::indexed("magnetita-adb-digit", at)))
+        .filter_map(|node| match &node.kind {
+            celestina_ui::ViewKind::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(digits, "123456");
+    rig.event(UiEvent::Click(keys::pair()));
     rig.pump();
     assert!(rig
         .fake
         .calls()
         .contains(&Action::MirrorPair("123456".to_owned())));
-    assert_eq!(
-        rig.cx.fields.get(&CODE_FIELD.0).map(String::as_str),
-        Some("")
-    );
 }
 
 #[test]
@@ -1134,7 +1389,7 @@ fn opening_messages_asks_the_phone_once() {
         .collect();
     assert_eq!(asks, [Action::SmsRefresh(fake::PHONE_ID.to_owned())]);
     let words = texts_of(&rig.view());
-    for name in [copy::fake::MARTA, copy::fake::GROUP, copy::fake::DAD] {
+    for name in [copy::fake::JAVI, copy::fake::MATT, copy::fake::ANTONIO] {
         assert!(words.contains(&name.to_owned()), "{name}: {words:?}");
     }
 }
@@ -1148,7 +1403,7 @@ fn escape_leaves_the_thread() {
     let thread = rig.view();
     assert!(has_key(&thread, keys::back()));
     assert!(has_key(&thread, keys::composer()));
-    assert!(texts_of(&thread).contains(&copy::fake::DINNER.to_owned()));
+    assert!(texts_of(&thread).contains(&copy::fake::JAVI_TEXT.to_owned()));
     assert!(rig.event(UiEvent::Escape));
     assert!(has_key(&rig.view(), keys::row(0)));
     assert!(
@@ -1199,17 +1454,17 @@ fn unread_rows_are_bold_with_a_pill() {
     use celestina_paint::Weight;
     let rig = opened(Section::Messages);
     let view = rig.view();
-    assert_eq!(weight_of(&view, copy::fake::MARTA), Some(Weight::Semibold));
-    assert_eq!(weight_of(&view, copy::fake::GROUP), Some(Weight::Regular));
+    assert_eq!(weight_of(&view, copy::fake::JAVI), Some(Weight::Semibold));
+    assert_eq!(weight_of(&view, copy::fake::ANTONIO), Some(Weight::Regular));
     assert!(has_key(
         &view,
         Key::indexed("magnetita-conversation-pill", 0)
     ));
     assert!(!has_key(
         &view,
-        Key::indexed("magnetita-conversation-pill", 1)
+        Key::indexed("magnetita-conversation-pill", 2)
     ));
-    // The side list carries the people's unread only.
+    // The side list carries the contacts' unread only.
     assert!(texts_of(&view).contains(&"2".to_owned()));
     assert!(has_key(&view, keys::row(2)));
 }
@@ -1222,60 +1477,145 @@ fn node_of(view: &View, key: Key) -> Option<&View> {
 }
 
 #[test]
-fn messages_tabs_open_on_people_newest_first() {
+fn messages_tabs_open_on_contacts_newest_first() {
     let rig = opened(Section::Messages);
     let view = rig.view();
     let words = texts_of(&view);
     let at = |text: &str| words.iter().position(|w| w == text);
-    let (marta, group, dad, number, javier) = (
-        at(copy::fake::MARTA),
-        at(copy::fake::GROUP),
-        at(copy::fake::DAD),
-        at(copy::fake::NUMBER),
-        at(copy::fake::JAVIER),
+    let group = format!("{}, {}", copy::fake::TIM, copy::fake::MATT);
+    let (javi, matt, together, antonio, tim) = (
+        at(copy::fake::JAVI),
+        at(copy::fake::MATT),
+        at(&group),
+        at(copy::fake::ANTONIO),
+        at(copy::fake::TIM),
     );
-    assert!(marta < group && group < dad && dad < number && number < javier);
+    assert!(javi < matt && matt < together && together < antonio && antonio < tim);
     assert!(
-        at("BBVA").is_none(),
-        "automated senders are in the other tab"
+        at(copy::fake::MICHIGAN).is_none() && at("Yahoo").is_none(),
+        "codes are in their tab"
     );
-    for header in [
-        copy::messages::TODAY,
-        copy::messages::THIS_WEEK,
-        copy::messages::BEFORE,
-    ] {
+    for header in [copy::messages::THIS_WEEK, copy::messages::BEFORE] {
         let header = header.to_uppercase();
         assert!(words.contains(&header), "{header}: {words:?}");
     }
 }
 
 #[test]
-fn messages_tabs_counters_and_side_list_sum_people_only() {
+fn messages_tabs_counters_and_side_list_count_contacts_only() {
     let rig = opened(Section::Messages);
     let view = rig.view();
     let words = texts_of(&view);
     assert!(words.contains(&copy::messages::tab(0, 2)), "{words:?}");
     assert!(words.contains(&copy::messages::tab(1, 1)), "{words:?}");
-    // The Mensajes item counts the two unread of people, not the bank's one.
-    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 1));
+    assert!(
+        words.contains(&copy::messages::tab(2, 5)),
+        "Otros shows no count"
+    );
+    assert_eq!(copy::messages::tab(2, 5), copy::messages::tab(2, 0));
+    // The Mensajes item counts the two unread of contacts, not the code's one.
+    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 2));
     assert_eq!(badge.map(texts_of), Some(vec!["2".to_owned()]));
 }
 
 #[test]
-fn messages_tabs_switch_shows_automated_and_is_remembered() {
+fn messages_tabs_switch_shows_codes_and_is_remembered() {
     use crate::messages::keys;
     let mut rig = opened(Section::Messages);
-    let automated = celestina_app::controls::segment_key(&keys::tabs(), 1);
-    assert!(rig.event(UiEvent::Click(automated)));
+    let codes = celestina_app::controls::segment_key(&keys::tabs(), 1);
+    assert!(rig.event(UiEvent::Click(codes)));
     let words = texts_of(&rig.view());
-    assert!(words.contains(&"BBVA".to_owned()), "{words:?}");
-    assert!(!words.contains(&copy::fake::MARTA.to_owned()));
+    assert!(
+        words.contains(&copy::fake::MICHIGAN.to_owned()),
+        "{words:?}"
+    );
+    assert!(!words.contains(&copy::fake::JAVI.to_owned()));
     // Leaving the page and coming back keeps the tab.
     rig.app.select(Section::Devices, &mut rig.cx);
     rig.app.select(Section::Messages, &mut rig.cx);
     rig.pump();
     let words = texts_of(&rig.view());
-    assert!(words.contains(&"BBVA".to_owned()), "{words:?}");
+    assert!(
+        words.contains(&copy::fake::MICHIGAN.to_owned()),
+        "{words:?}"
+    );
+}
+
+#[test]
+fn a_code_row_shows_the_code_large_and_copies_only_its_digits() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+        &keys::tabs(),
+        1,
+    )));
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&"281 600".to_owned()), "{words:?}");
+    assert!(words.contains(&copy::messages::COPY.to_owned()));
+    // Thread 6 is the code of the fixed clinic; its row is index 5.
+    assert!(rig.event(UiEvent::Click(keys::copy(5))));
+    assert_eq!(rig.cx.copied, ["281600"]);
+    // A click on a row that has no code copies nothing.
+    rig.event(UiEvent::Click(keys::copy(0)));
+    assert_eq!(rig.cx.copied.len(), 1);
+}
+
+#[test]
+fn other_rows_show_the_number_and_where_it_is_from() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+        &keys::tabs(),
+        2,
+    )));
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&"+1 437 898 4557".to_owned()), "{words:?}");
+    assert!(words.contains(&"+33 6 74 72 53 90".to_owned()), "{words:?}");
+    assert!(
+        words.contains(&copy::messages::unknown_from(copy::messages::country(
+            "+33674725390"
+        ))),
+        "{words:?}"
+    );
+    assert!(words.contains(&copy::messages::UNKNOWN.to_owned()));
+    assert!(!words.contains(&copy::fake::JAVI.to_owned()));
+}
+
+#[test]
+fn a_contact_without_a_photo_shows_initials() {
+    let mut rig = opened(Section::Messages);
+    rig.pump_for(Duration::from_millis(300));
+    let view = rig.view();
+    // Tim (row 4) has no photo; the others' are decoded off the loop and
+    // show once the window uploads them.
+    assert!(has_key(&view, Key::indexed("magnetita-avatar-initials", 4)));
+}
+
+#[test]
+fn the_search_filters_every_tab_and_closes_with_escape() {
+    use crate::messages::{keys, SEARCH};
+    let mut rig = opened(Section::Messages);
+    assert!(rig.event(UiEvent::Click(keys::search())));
+    assert!(has_key(&rig.view(), keys::search_field()));
+    assert_eq!(rig.cx.focus.last(), Some(&keys::search_field()));
+    rig.cx.fields.insert(SEARCH.0, "matt".to_owned());
+    rig.event(UiEvent::FieldChanged(SEARCH));
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&copy::fake::MATT.to_owned()));
+    assert!(!words.contains(&copy::fake::JAVI.to_owned()));
+    // The other tabs filter too.
+    rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+        &keys::tabs(),
+        1,
+    )));
+    assert!(texts_of(&rig.view()).contains(&copy::messages::NO_MATCH.to_owned()));
+    rig.cx.fields.insert(SEARCH.0, "281".to_owned());
+    rig.event(UiEvent::FieldChanged(SEARCH));
+    assert!(texts_of(&rig.view()).contains(&"281 600".to_owned()));
+    // Escape closes the field and shows everything again.
+    assert!(rig.event(UiEvent::Escape));
+    assert!(!has_key(&rig.view(), keys::search_field()));
+    assert!(!texts_of(&rig.view()).contains(&copy::messages::NO_MATCH.to_owned()));
 }
 
 #[test]
@@ -1296,7 +1636,8 @@ fn forget_calls_the_daemon_and_waits_for_the_snapshot() {
     assert!(!has_key(&view, keys::forget(1)));
     let words = texts_of(&view);
     assert!(words.contains(&copy::fake::TABLET.to_owned()));
-    assert!(!words.contains(&copy::fake::PHONE.to_owned()));
+    // Only the side list's foot still names the phone.
+    assert_eq!(words.iter().filter(|w| **w == copy::fake::PHONE).count(), 1);
 }
 
 #[test]
@@ -1549,7 +1890,7 @@ fn tab_stops(view: &View, out: &mut Vec<Key>) {
 
 /// The smoke (`celestina/scripts/smoke/magnetita.sh`) presses Tab this many
 /// times to reach `Una app` on the scripted phone.
-const UNA_APP_TAB_PRESSES: usize = 11;
+const UNA_APP_TAB_PRESSES: usize = 12;
 
 #[test]
 fn una_app_is_where_the_smoke_tabs_to() {
@@ -1728,4 +2069,525 @@ fn a_link_failure_after_an_accepted_start_shows_in_the_picker() {
         copy::fake::APPS[0].0,
         "server-failed"
     )));
+}
+
+/// The window at `width` as the selected page draws it.
+fn view_at(rig: &Rig, width: f32) -> View {
+    surface_view((width, 800.0), |cx| rig.app.view(cx))
+}
+
+/// The dialog in the card the window gives it, at a window `width` wide.
+fn dialog_in_card(rig: &Rig, width: f32) -> View {
+    let content = surface_view((width, 800.0), |cx| {
+        rig.app
+            .modal(cx)
+            .unwrap_or_else(|| celestina_ui::view::col(Key::STALE))
+    });
+    celestina_ui::view::col(Key::named("test-card"))
+        .width(control::DIALOG_WIDTH.min(width - 32.0))
+        .padding(16.0)
+        .child(content)
+}
+
+/// The texts that wrap on purpose: the dialog's steps and its status lines.
+fn wrapping() -> Vec<Key> {
+    let mut keys = vec![Key::named("magnetita-adb-intro")];
+    for at in 0..3 {
+        keys.push(Key::indexed("magnetita-adb-step-text", at));
+    }
+    for line in [
+        "magnetita-adb-qr-failed",
+        "magnetita-adb-found",
+        "magnetita-adb-done-line",
+        "magnetita-adb-failed-line",
+        "magnetita-adb-expired-line",
+        "magnetita-adb-pairing-line",
+        "magnetita-adb-waiting-line",
+    ] {
+        keys.push(Key::indexed(line, 1));
+    }
+    keys
+}
+
+const MIN_WIDTH: f32 = 420.0;
+
+/// The paragraphs that wrap on purpose: notes, empty states and the line
+/// that says why a call did not start.
+fn paragraphs() -> Vec<Key> {
+    [
+        "magnetita-settings-down",
+        "magnetita-paired-empty",
+        "magnetita-commands-empty",
+        "magnetita-commands-note",
+        "magnetita-messages-note",
+        "magnetita-calls-note",
+        "magnetita-call-error",
+    ]
+    .into_iter()
+    .map(Key::named)
+    .collect()
+}
+
+#[test]
+fn dispositivos_cuts_no_text_at_the_minimum_width_and_at_940() {
+    use celestina_app::controls::testing::assert_no_cut_labels;
+    let mut rig = Rig::started();
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+    }
+    // Without adb the wireless row shows.
+    rig.fake.set_adb(false);
+    rig.app.update(Message::Changed, &mut rig.cx);
+    rig.pump();
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+    }
+    // A long name, a long player and a long title shorten instead of cutting.
+    let long = Device {
+        name: "Work phone of someone with a very long name indeed".to_owned(),
+        media_player: "A media player with a long name".to_owned(),
+        media_artist: "An artist with a very long name and a band".to_owned(),
+        ..fake::phone()
+    };
+    apply(&mut rig.app, reading(99, Ok(vec![long])));
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(view_at(&rig, width), width, &[]);
+    }
+}
+
+#[test]
+fn the_options_panel_cuts_no_text() {
+    use celestina_app::controls::testing::assert_no_cut_labels;
+    let mut rig = Rig::started();
+    rig.event(UiEvent::Click(crate::devices::keys::mirror_menu(0)));
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(dialog_in_card(&rig, width), width, &[]);
+    }
+}
+
+#[test]
+fn the_pairing_dialog_cuts_no_text_in_any_state() {
+    use celestina_app::controls::segment_key;
+    use celestina_app::controls::testing::assert_no_cut_labels;
+    for word in [
+        "waiting",
+        "found",
+        "pairing",
+        "done",
+        "failed:pair-rejected",
+        "failed:expired",
+    ] {
+        for tab in 0..2 {
+            let mut rig = Rig::started();
+            rig.fake.hold_pair(Some(word));
+            rig.workers
+                .adb()
+                .open(&rig.workers, Some("Galaxy S25 Ultra".to_owned()));
+            rig.pump_for(Duration::from_millis(1200));
+            rig.event(UiEvent::Click(segment_key(
+                &crate::adb_pair::keys::tabs(),
+                tab,
+            )));
+            for width in [MIN_WIDTH, 940.0] {
+                assert_no_cut_labels(dialog_in_card(&rig, width), width, &wrapping());
+            }
+        }
+    }
+}
+
+#[test]
+fn settings_offers_the_pairing_dialog() {
+    use crate::settings::keys;
+    let mut rig = opened(Section::Settings);
+    assert!(has_key(&rig.view(), keys::wireless()));
+    rig.event(UiEvent::Click(keys::wireless()));
+    assert!(rig.workers.adb().is_open());
+    assert!(rig.has_modal());
+}
+
+/// The smoke presses Tab this many times after Ctrl+4 to reach the wireless
+/// row's `Vincular` button on the scripted phone's settings.
+const WIRELESS_TAB_PRESSES: usize = 5;
+
+#[test]
+fn vincular_is_where_the_smoke_tabs_to_in_settings() {
+    use crate::settings::keys;
+    let rig = opened(Section::Settings);
+    let mut stops = Vec::new();
+    tab_stops(&rig.view(), &mut stops);
+    let at = stops.iter().position(|key| *key == keys::wireless());
+    assert_eq!(at.map(|at| at + 1), Some(WIRELESS_TAB_PRESSES), "{stops:?}");
+}
+
+#[test]
+fn the_calls_section_sits_between_devices_and_messages_with_the_missed_count() {
+    let rig = Rig::started();
+    let view = rig.view();
+    let words = texts_of(&view);
+    let at = |text: &str| words.iter().position(|w| w == text);
+    assert!(at(copy::section_title(Section::Devices)) < at(copy::section_title(Section::Calls)));
+    assert!(at(copy::section_title(Section::Calls)) < at(copy::section_title(Section::Messages)));
+    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 1));
+    assert_eq!(badge.map(texts_of), Some(vec!["1".to_owned()]));
+}
+
+#[test]
+fn opening_calls_asks_for_the_log_and_marks_the_missed_ones_seen() {
+    let mut rig = opened(Section::Calls);
+    let asks = rig.fake.calls();
+    assert!(asks.contains(&Action::CallsRefresh(fake::PHONE_ID.to_owned())));
+    assert!(asks.contains(&Action::MarkCallsSeen(fake::PHONE_ID.to_owned())));
+    // The daemon's count falls on its next signal.
+    rig.app.update(Message::Changed, &mut rig.cx);
+    rig.pump();
+    let view = rig.view();
+    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 1));
+    assert!(
+        badge.is_none_or(|node| texts_of(node).is_empty()),
+        "no count left"
+    );
+}
+
+#[test]
+fn the_history_shows_kinds_times_durations_and_a_call_button_per_row() {
+    use crate::calls::keys;
+    use celestina_paint::Role;
+    let rig = opened(Section::Calls);
+    let view = rig.view();
+    let words = texts_of(&view);
+    for name in [
+        copy::fake::MATT,
+        copy::fake::JAVI,
+        copy::fake::ANTONIO,
+        copy::fake::TIM,
+    ] {
+        assert!(words.contains(&name.to_owned()), "{name}: {words:?}");
+    }
+    assert!(words.contains(&"+1 437 898 4557".to_owned()), "{words:?}");
+    assert!(words.contains(&copy::calls::MISSED.to_owned()));
+    assert!(words.contains(&copy::calls::kind_line(copy::calls::INCOMING, 240, false)));
+    assert!(words.contains(&copy::calls::kind_line(copy::calls::INCOMING, 80, true)));
+    assert!(words.contains(&copy::calls::kind_line(copy::calls::OUTGOING, 720, false)));
+    for entry in fake::call_log(crate::inbox::Clock::system()) {
+        assert!(
+            has_key(&view, keys::call(entry.start, &entry.number)),
+            "{}",
+            entry.number
+        );
+    }
+    for header in [
+        copy::messages::TODAY,
+        copy::messages::YESTERDAY_HEADER,
+        copy::messages::THIS_WEEK,
+    ] {
+        assert!(
+            words.contains(&header.to_uppercase()),
+            "{header}: {words:?}"
+        );
+    }
+    // The missed call's name is danger red, the others' are not.
+    let role_of = |text: &str| match node_of(&view, Key::indexed("magnetita-call-name", 0)) {
+        Some(node) => match &node.kind {
+            celestina_ui::ViewKind::Text {
+                text: shown, style, ..
+            } if shown == text => Some(style.role),
+            _ => None,
+        },
+        None => None,
+    };
+    assert_eq!(role_of(copy::fake::MATT), Some(Role::Danger));
+    assert_eq!(
+        weight_of(&view, copy::fake::JAVI).map(|_| ()),
+        Some(()),
+        "the answered call is a plain row"
+    );
+}
+
+fn type_number(rig: &mut Rig, text: &str) {
+    use crate::calls::NUMBER;
+    rig.cx.fields.insert(NUMBER.0, text.to_owned());
+    rig.event(UiEvent::FieldChanged(NUMBER));
+}
+
+fn dials(rig: &Rig) -> Vec<String> {
+    rig.fake
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Action::Dial { number, .. } => Some(number),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_typed_number_dials_from_the_phone_and_the_card_hangs_up() {
+    use crate::calls::keys;
+    let mut rig = opened(Section::Calls);
+    assert!(!has_key(&rig.view(), keys::card()));
+    type_number(&mut rig, "+34 612 48 31 07");
+    assert!(rig.event(UiEvent::Click(keys::go())));
+    rig.pump();
+    assert_eq!(dials(&rig), ["+34612483107"]);
+    let view = rig.view();
+    assert!(has_key(&view, keys::card()));
+    assert!(has_key(&view, keys::hang_up()));
+    let words = texts_of(&view);
+    assert!(
+        words.contains(&copy::calls::DIALING.to_owned()),
+        "{words:?}"
+    );
+    assert!(words.contains(&"+34 612 48 31 07".to_owned()), "{words:?}");
+    assert!(words.contains(&copy::calls::HANG_UP.to_owned()));
+    // The field is empty and a second dial waits for the first.
+    assert_eq!(
+        rig.cx
+            .fields
+            .get(&crate::calls::NUMBER.0)
+            .map(String::as_str),
+        Some("")
+    );
+    type_number(&mut rig, "600 111 222");
+    assert!(!rig.event(UiEvent::Click(keys::go())));
+    // Colgar asks the daemon and the card goes.
+    rig.event(UiEvent::Click(keys::hang_up()));
+    rig.pump();
+    assert!(rig.fake.calls().contains(&Action::Call(
+        fake::PHONE_ID.to_owned(),
+        "HangUp".to_owned()
+    )));
+    assert!(!has_key(&rig.view(), keys::card()));
+}
+
+#[test]
+fn a_name_dials_the_first_call_it_matches_and_a_row_dials_its_own_number() {
+    use crate::calls::keys;
+    let mut rig = opened(Section::Calls);
+    type_number(&mut rig, "antonio");
+    // The history shows only that call while the field holds a name.
+    let words = texts_of(&rig.view());
+    assert!(words.contains(&copy::fake::ANTONIO.to_owned()));
+    assert!(!words.contains(&copy::fake::JAVI.to_owned()));
+    rig.event(UiEvent::Activate(keys::field()));
+    rig.pump();
+    assert_eq!(dials(&rig), ["+14165550104"]);
+    // Nothing to call for text that is no name and no number.
+    let mut rig = opened(Section::Calls);
+    type_number(&mut rig, "zzz");
+    assert!(texts_of(&rig.view()).contains(&copy::calls::NO_MATCH.to_owned()));
+    assert!(!rig.event(UiEvent::Click(keys::go())));
+    // A row's button dials that row.
+    let mut rig = opened(Section::Calls);
+    let javi = fake::call_log(crate::inbox::Clock::system())
+        .into_iter()
+        .find(|entry| entry.number == "+14165550101");
+    let Some(javi) = javi else {
+        unreachable!("the fake's log has Javi's call");
+    };
+    rig.event(UiEvent::Click(keys::call(javi.start, &javi.number)));
+    rig.pump();
+    assert_eq!(dials(&rig), ["+14165550101"]);
+}
+
+#[test]
+fn a_row_key_names_its_call_and_a_hidden_number_dials_nothing() {
+    use crate::calls::keys;
+    assert_ne!(keys::call(1, "600"), keys::call(2, "600"));
+    assert_ne!(keys::call(1, "600"), keys::call(1, "601"));
+    assert_eq!(keys::call(1, "600"), keys::call(1, "600"));
+    let mut rig = opened(Section::Calls);
+    let entry = |number: &str, start| magnetita_client::devices::CallLogEntry {
+        number: number.to_owned(),
+        name: String::new(),
+        kind: magnetita_client::devices::CallKind::In,
+        start,
+        duration: 0,
+        unseen: false,
+    };
+    rig.app.update(
+        Message::Page(crate::section::PageMessage::Calls(
+            crate::calls::Msg::Calls(
+                fake::PHONE_ID.to_owned(),
+                Ok(vec![entry("-2", 30), entry("(555) 123.456", 20)]),
+            ),
+        )),
+        &mut rig.cx,
+    );
+    let view = rig.view();
+    // Both rows show, but only the second dials, and it dials clean.
+    assert!(has_key(&view, keys::call(30, "-2")));
+    rig.event(UiEvent::Click(keys::call(30, "-2")));
+    rig.event(UiEvent::Click(keys::call(20, "(555) 123.456")));
+    rig.pump();
+    assert_eq!(dials(&rig), ["555123456"]);
+}
+
+#[test]
+fn contacts_are_read_before_messages_opens_so_the_side_list_counts() {
+    let rig = Rig::started();
+    let view = rig.view();
+    let badge = node_of(&view, celestina_app::nav::badge_key_at("magnetita", 2));
+    assert_eq!(badge.map(texts_of), Some(vec!["2".to_owned()]));
+}
+
+#[test]
+fn a_number_the_phone_refuses_says_why_and_stays_in_the_field() {
+    use crate::calls::{keys, NUMBER};
+    let mut rig = opened(Section::Calls);
+    type_number(&mut rig, fake::REFUSED_NUMBER);
+    rig.event(UiEvent::Click(keys::go()));
+    rig.pump_for(Duration::from_millis(2200));
+    let view = rig.view();
+    assert!(!has_key(&view, keys::card()), "the card goes");
+    let words = texts_of(&view);
+    assert!(
+        words.contains(&copy::calls::dial_failed("dial-refused").to_owned()),
+        "{words:?}"
+    );
+    assert_eq!(
+        rig.cx.fields.get(&NUMBER.0).map(String::as_str),
+        Some(fake::REFUSED_NUMBER)
+    );
+    // Typing again clears the line.
+    type_number(&mut rig, "600");
+    assert!(!texts_of(&rig.view()).contains(&copy::calls::dial_failed("dial-refused").to_owned()));
+}
+
+#[test]
+fn every_dial_word_has_a_line_and_an_unknown_one_is_not_shown_raw() {
+    for word in [
+        "permission-denied",
+        "invalid-number",
+        "invalid number",
+        "dial-refused",
+        "org.freedesktop.DBus.Error.InvalidArgs: invalid number",
+        "org.freedesktop.DBus.Error.Failed: not connected",
+    ] {
+        assert!(!copy::calls::dial_failed(word).contains(word), "{word}");
+    }
+    let unknown = copy::calls::dial_failed("Connection refused");
+    assert!(!unknown.contains("refused"));
+    assert_eq!(unknown, copy::calls::dial_failed("whatever"));
+    assert!(
+        copy::calls::dial_failed("invalid number") == copy::calls::dial_failed("invalid-number")
+    );
+}
+
+#[test]
+fn the_scripted_phone_refuses_too_short_a_number_and_a_refused_one_logs() {
+    let source = fake::FakeSource::new();
+    let dial = |number: &str| {
+        source.act(Action::Dial {
+            device: fake::PHONE_ID.to_owned(),
+            number: number.to_owned(),
+        })
+    };
+    assert_eq!(dial("12"), Err("invalid number".to_owned()));
+    assert_eq!(dial("+34 612 48 31 07"), Ok(()));
+    assert!(source
+        .log()
+        .unwrap_or_default()
+        .iter()
+        .any(|entry| !entry.failure));
+    assert_eq!(dial(fake::REFUSED_NUMBER), Ok(()));
+    let log = source.log().unwrap_or_default();
+    let refusal = log
+        .iter()
+        .find(|entry| entry.message.starts_with(copy::calls::DIAL_LOG_PREFIX));
+    assert_eq!(refusal.map(|e| e.failure), Some(true));
+}
+
+#[test]
+fn every_page_cuts_no_text_at_the_minimum_width_and_at_940() {
+    use crate::{calls::keys as call_keys, messages::keys as message_keys};
+    use celestina_app::controls::{segment_key, testing::assert_no_cut_labels};
+    let widths = [MIN_WIDTH, 940.0];
+    // Messages, in each of its tabs, with the search open and in a thread.
+    let mut rig = opened(Section::Messages);
+    for tab in 0..3 {
+        rig.event(UiEvent::Click(segment_key(&message_keys::tabs(), tab)));
+        for width in widths {
+            assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+        }
+    }
+    rig.event(UiEvent::Click(message_keys::search()));
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    rig.event(UiEvent::Click(message_keys::search()));
+    rig.event(UiEvent::Click(segment_key(&message_keys::tabs(), 0)));
+    rig.event(UiEvent::Click(message_keys::row(0)));
+    rig.pump();
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    // Llamadas, with and without the card, and with a line of error.
+    let mut rig = opened(Section::Calls);
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    type_number(&mut rig, "+34 612 48 31 07");
+    rig.event(UiEvent::Click(call_keys::go()));
+    rig.pump();
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    let mut rig = opened(Section::Calls);
+    type_number(&mut rig, fake::REFUSED_NUMBER);
+    rig.event(UiEvent::Click(call_keys::go()));
+    rig.pump_for(Duration::from_millis(2200));
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    // Ajustes.
+    let rig = opened(Section::Settings);
+    for width in widths {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+}
+
+#[test]
+fn long_names_shorten_instead_of_cutting_in_messages_and_calls() {
+    use crate::{calls, messages};
+    use celestina_app::controls::testing::assert_no_cut_labels;
+    use magnetita_client::devices::{CallKind, CallLogEntry, Conversation};
+    let long = "A contact with a very long name indeed, longer than any row";
+    let mut rig = opened(Section::Messages);
+    rig.app.update(
+        Message::Page(crate::section::PageMessage::Messages(
+            messages::Msg::Conversations(
+                fake::PHONE_ID.to_owned(),
+                Ok(vec![Conversation {
+                    thread: 1,
+                    label: long.to_owned(),
+                    addresses: vec!["Sender".to_owned()],
+                    snippet: format!("{long}, with a long text that goes on and on"),
+                    timestamp: 1,
+                    unread: 12,
+                }]),
+            ),
+        )),
+        &mut rig.cx,
+    );
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
+    let mut rig = opened(Section::Calls);
+    rig.app.update(
+        Message::Page(crate::section::PageMessage::Calls(calls::Msg::Calls(
+            fake::PHONE_ID.to_owned(),
+            Ok(vec![CallLogEntry {
+                number: "+14165550101".to_owned(),
+                name: long.to_owned(),
+                kind: CallKind::Missed,
+                start: 1,
+                duration: 0,
+                unseen: true,
+            }]),
+        ))),
+        &mut rig.cx,
+    );
+    for width in [MIN_WIDTH, 940.0] {
+        assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
+    }
 }

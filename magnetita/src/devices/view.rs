@@ -2,24 +2,27 @@
 //! cards and the pairing dialog (boards `Main`, `A-estados` of the preview).
 
 use celestina_app::{
-    controls::{button, icon_button, text_field, ButtonKind, Label},
+    controls::{
+        button, check_capsule_mark, equalizer, icon_button, ringing_bell, row, segmented,
+        ButtonKind, Label, EQUALIZER_SIZE,
+    },
     qr::qr as qr_modules,
     View, ViewCx,
 };
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
 use celestina_tokens::generated::{border, control, icon, radius, spacing};
-use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, ShadeAxis, ViewKind};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, ShadeAxis, WaveShape};
 use magnetita_client::{
     devices::{Device, LogEntry},
     projection,
 };
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto, Position};
 
-use super::{keys, DevicesPage, CODE_FIELD};
+use super::{keys, DevicesPage};
 use crate::{
     copy,
     inbox::{time_label, Clock},
-    look::{centred, full, style},
+    look::{centred, ellipsize, full, inked, style, with_icons},
     source::Link,
 };
 
@@ -33,52 +36,45 @@ const TILE: f32 = 56.0;
 /// The battery ring's side. Token candidate.
 const RING: f32 = 54.0;
 const RING_WIDTH: f32 = 4.0;
-/// The media artwork tile. Token candidate.
-const ARTWORK: (f32, f32) = (112.0, 63.0);
+/// The media card's height (board `Dispositivos-2`). Token candidate.
+const MEDIA_HEIGHT: f32 = 208.0;
 /// The play and pause disc. Token candidate.
-const DISC: f32 = 40.0;
+const DISC: f32 = 44.0;
+/// The media card's inset for its chips, texts and progress. Token candidate.
+const MEDIA_SIDE: f32 = 20.0;
+const MEDIA_CORNER: f32 = 12.0;
+/// The note of a card with no cover.
+const NOTE: f32 = 48.0;
+const CHIP_HEIGHT: f32 = 24.0;
+const CHIP_PAD: f32 = 10.0;
+/// Where the title, the artist, the controls and the progress sit in the card.
+const MEDIA_TITLE_Y: f32 = 112.0;
+const MEDIA_ARTIST_Y: f32 = 138.0;
+const MEDIA_CONTROLS_Y: f32 = 112.0;
+const MEDIA_PROGRESS_Y: f32 = 172.0;
+const MEDIA_PROGRESS_HEIGHT: f32 = 24.0;
+/// The veil over the cover: offsets down the card and the share of the media
+/// scrim's alpha there, as the Now Bar's.
+const VEIL: [(f32, f32); 5] = [
+    (0.0, 0.5625),
+    (0.24, 0.125),
+    (0.36, 0.1875),
+    (0.54, 0.9),
+    (1.0, 1.0),
+];
+/// How wide a share of the card the player chip may take.
+const PLAYER_CHIP_SHARE: f32 = 0.5;
+/// A row of the wireless-mirror line under a card. Token candidate.
+const WIRELESS_ROW: f32 = 44.0;
 /// An activity row's height. Token candidate.
 const ACTIVITY_ROW: f32 = 32.0;
 /// The QR's side in the pairing dialog. Token candidate.
 const QR_SIDE: f32 = 200.0;
-/// The pairing code field's width. Token candidate.
-const CODE_WIDTH: f32 = 120.0;
 /// Segments of a ring's arc.
 const ARC_STEPS: usize = 48;
 
 fn text(key: &str, index: u64, s: &str, style: TextStyle) -> View {
     view::text(Key::indexed(key, index), s, style)
-}
-
-/// A capsule `node` of [`button`] with an icon before its label and/or one
-/// after it, in the tone `ink` (the label keeps its own unless `ink` is
-/// given). The capsule's padding is the node's own, so the icons sit inside it.
-fn with_icons(
-    mut node: View,
-    lead: Option<&'static str>,
-    trail: Option<&'static str>,
-    ink: Role,
-) -> View {
-    if let Some(name) = lead {
-        node.children.insert(
-            0,
-            view::icon(Key::named("lead-icon"), name, icon::SM).tint(ink),
-        );
-    }
-    if let Some(name) = trail {
-        node = node.child(view::icon(Key::named("trail-icon"), name, icon::SM).tint(ink));
-    }
-    node.gap(spacing::XS)
-}
-
-/// The label of a capsule `node` of [`button`] in the tone `role`.
-fn inked(mut node: View, role: Role) -> View {
-    for child in &mut node.children {
-        if let ViewKind::Text { style, .. } = &mut child.kind {
-            style.role = role;
-        }
-    }
-    node
 }
 
 /// A level 1 surface in the page column.
@@ -117,9 +113,6 @@ pub(super) fn page(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
                 Role::TextLo,
             ),
         ));
-    }
-    if page.mirror.as_ref().is_some_and(|mirror| mirror.can_pair) {
-        column = column.child(code_row(cx));
     }
     if matches!(page.link, Link::Up(_)) {
         column = column.child(media_card(page, cx));
@@ -268,22 +261,21 @@ fn no_phone(cx: &ViewCx<'_>) -> View {
         ))
 }
 
-fn kind_line(device: &Device) -> String {
-    let kind = match device.device_type.as_str() {
+/// The line under a device's name: how it is connected, never a path.
+fn second_line(device: &Device) -> String {
+    if device.connected {
+        return if device.address.is_empty() {
+            copy::devices::WIFI.to_owned()
+        } else {
+            format!("{} · {}", copy::devices::WIFI, device.address)
+        };
+    }
+    match device.device_type.as_str() {
         "phone" => copy::devices::KIND_PHONE,
         "tablet" => copy::devices::KIND_TABLET,
         other => other,
-    };
-    let place = if device.mounted && !device.mount_path.is_empty() {
-        device.mount_path.as_str()
-    } else {
-        copy::devices::LOCAL_NETWORK
-    };
-    if kind.is_empty() {
-        place.to_owned()
-    } else {
-        format!("{kind} · {place}")
     }
+    .to_owned()
 }
 
 fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> View {
@@ -317,13 +309,21 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
         .child(text(
             "magnetita-card-name",
             at,
-            &device.name,
+            &ellipsize(
+                &device.name,
+                crate::app::column_width(cx.size.0)
+                    - 2.0 * spacing::LG
+                    - TILE
+                    - RING
+                    - 2.0 * spacing::MD,
+                scale.row_title,
+            ),
             style(scale.row_title, Weight::Semibold, Role::TextHi),
         ))
         .child(text(
             "magnetita-card-kind",
             at,
-            &kind_line(device),
+            &second_line(device),
             style(scale.caption, Weight::Regular, Role::TextLo),
         ))
         .grow();
@@ -374,21 +374,24 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
             cx,
         ));
     } else {
-        actions = actions
-            .child(icon_button(
-                keys::ring(index),
-                "bell",
-                Label::new(copy::devices::RING),
-                true,
-                cx,
-            ))
-            .child(icon_button(
-                keys::unpair(index),
-                "unplug",
-                Label::new(copy::devices::UNPAIR),
-                true,
-                cx,
-            ));
+        let mut bell = icon_button(
+            keys::ring(index),
+            "bell",
+            Label::new(copy::devices::RING),
+            true,
+            cx,
+        );
+        let ringing = page.ringing.as_deref() == Some(device.id.as_str());
+        if let Some(glyph) = bell.children.first_mut() {
+            *glyph = ringing_bell(Key::named("icon"), icon::SM, Role::TextHi, ringing, cx);
+        }
+        actions = actions.child(bell).child(icon_button(
+            keys::unpair(index),
+            "unplug",
+            Label::new(copy::devices::UNPAIR),
+            true,
+            cx,
+        ));
     }
     let available = page.mirror.is_some() && device.connected;
     let active = page.mirror_active();
@@ -427,7 +430,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     right = right.child(icon_button(
         keys::mirror_menu(index),
         "settings",
-        Label::new(copy::devices::MIRROR_SETTINGS),
+        Label::new(copy::devices::MIRROR_OPTIONS),
         available,
         cx,
     ));
@@ -449,7 +452,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
         ))
         .child(bottom);
     if available && !page.adb_ready() {
-        node = node.child(no_adb_line(at, cx));
+        node = node.child(wireless_row(index, cx));
     }
     node.style.position = Position::Relative;
     if hovered {
@@ -462,30 +465,55 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     node
 }
 
-/// The line under a card's buttons while the phone's adb does not answer.
-fn no_adb_line(at: u64, cx: &ViewCx<'_>) -> View {
+/// The short row under a card's buttons while the phone's adb does not
+/// answer: the wireless mirror is not paired, and `Vincular` pairs it.
+fn wireless_row(index: usize, cx: &ViewCx<'_>) -> View {
+    let at = index as u64;
     let scale = &cx.theme.type_scale;
-    centred(full(view::row(Key::indexed("magnetita-card-no-adb", at))).gap(spacing::SM))
-        .child(
-            view::icon(
-                Key::indexed("magnetita-card-no-adb-icon", at),
-                "circle-alert",
-                icon::SM,
-            )
-            .tint(Role::TextLo),
+    let line = |key: &str, text: &str, role: Role| {
+        view::text(
+            Key::indexed(key, at),
+            text,
+            style(scale.row_secondary, Weight::Regular, role),
         )
-        .child(
-            view::text(
-                Key::indexed("magnetita-card-no-adb-text", at),
-                copy::devices::NO_ADB,
-                style(scale.row_secondary, Weight::Regular, Role::TextLo),
-            )
-            .max_width(
-                (crate::app::column_width(cx.size.0) - 2.0 * spacing::LG - icon::SM - spacing::SM)
-                    .max(0.0),
-            )
-            .grow(),
+    };
+    let words =
+        centred(view::row(Key::indexed("magnetita-card-wireless-words", at)).gap(spacing::XS))
+            .child(line(
+                "magnetita-card-wireless-label",
+                copy::devices::WIRELESS_ROW,
+                Role::TextHi,
+            ))
+            .child(line(
+                "magnetita-card-wireless-state",
+                copy::devices::UNPAIRED,
+                Role::TextLo,
+            ))
+            .grow();
+    centred(
+        full(view::row(Key::indexed("magnetita-card-wireless", at)))
+            .height(WIRELESS_ROW)
+            .padding_xy(spacing::MD, 0.0)
+            .gap(spacing::MD)
+            .radius(radius::MD)
+            .fill(Role::Card),
+    )
+    .child(
+        view::icon(
+            Key::indexed("magnetita-card-wireless-icon", at),
+            "wifi",
+            icon::SM,
         )
+        .tint(Role::TextLo),
+    )
+    .child(words)
+    .child(button(
+        keys::adb_pair(index),
+        copy::devices::PAIR,
+        ButtonKind::Normal,
+        true,
+        cx,
+    ))
 }
 
 /// The scrim over a card a file drag is over.
@@ -579,32 +607,6 @@ fn battery_ring(at: u64, device: &Device, cx: &ViewCx<'_>) -> View {
     ))
 }
 
-fn code_row(cx: &ViewCx<'_>) -> View {
-    let mut field = text_field(
-        keys::code(),
-        CODE_FIELD,
-        copy::devices::PAIRING_CODE_PLACEHOLDER,
-        None,
-        true,
-        cx,
-    );
-    field.style.size.width = taffy::Dimension::length(CODE_WIDTH);
-    centred(view::row(Key::named("magnetita-code-row")).gap(spacing::SM))
-        .child(view::text(
-            Key::named("magnetita-code-label"),
-            copy::devices::PAIRING_CODE,
-            style(cx.theme.type_scale.row_title, Weight::Regular, Role::TextLo),
-        ))
-        .child(field)
-        .child(button(
-            keys::code_pair(),
-            copy::devices::PAIR,
-            ButtonKind::Main,
-            true,
-            cx,
-        ))
-}
-
 /// `m:ss`, or `h:mm:ss`; `--:--` when unknown.
 pub fn clock(ms: i64) -> String {
     if ms < 0 {
@@ -619,29 +621,97 @@ pub fn clock(ms: i64) -> String {
     }
 }
 
+/// One chip over the cover: text in a pill on the scrim fill, `lead` before
+/// the name and `trail` after it.
+fn chip(
+    key: &str,
+    name: &str,
+    lead: Option<View>,
+    trail: Option<View>,
+    max: f32,
+    cx: &ViewCx<'_>,
+) -> View {
+    let size = cx.theme.type_scale.row_secondary;
+    let extras = lead.as_ref().map_or(0.0, |_| icon::SM + spacing::SM)
+        + trail
+            .as_ref()
+            .map_or(0.0, |_| EQUALIZER_SIZE.0 + spacing::SM);
+    let room = (max - 2.0 * CHIP_PAD - extras).max(0.0);
+    let mut chip = centred(view::row(Key::named(key)))
+        .height(CHIP_HEIGHT)
+        .padding_xy(CHIP_PAD, 0.0)
+        .gap(spacing::SM)
+        .radius(CHIP_HEIGHT / 2.0)
+        .fill(Role::Scrim);
+    if let Some(lead) = lead {
+        chip = chip.child(lead);
+    }
+    chip = chip.child(view::text(
+        Key::indexed(key, 1),
+        &ellipsize(name, room, size),
+        style(size, Weight::Semibold, Role::TextHi),
+    ));
+    if let Some(trail) = trail {
+        chip = chip.child(trail);
+    }
+    chip
+}
+
 fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let device = page.media_device();
     let scale = &cx.theme.type_scale;
     let has_media = device.is_some_and(|d| !d.media_player.is_empty());
-    let mut card = centred(full(view::row(Key::named("magnetita-media"))))
+    let width = crate::app::column_width(cx.size.0);
+    let inner = (width - 2.0 * MEDIA_SIDE).max(0.0);
+    let mut card = full(view::col(Key::named("magnetita-media")))
+        .height(MEDIA_HEIGHT)
         .radius(radius::LG)
-        .padding(spacing::LG)
-        .gap(spacing::LG);
+        .clip();
     card.style.position = Position::Relative;
-    let mut backdrop = view::shade(
-        Key::named("magnetita-media-backdrop"),
-        ShadeAxis::Diagonal,
-        vec![
-            (0.0, Role::MediaSurfaceStart, 1.0),
-            (0.5, Role::MediaSurfaceMid, 1.0),
-            (1.0, Role::MediaSurfaceEnd, 1.0),
-        ],
-        radius::LG,
-    )
-    .absolute(0.0, 0.0);
-    backdrop.style.inset.right = LengthPercentageAuto::length(0.0);
-    backdrop.style.inset.bottom = LengthPercentageAuto::length(0.0);
-    card = card.child(backdrop);
+    // The cover fills the card; without one, the gradient of the tokens.
+    let cover = match page.cover.handle {
+        Some(handle) => view::picture(
+            Key::named("magnetita-media-cover"),
+            handle.id,
+            handle.size,
+            radius::LG,
+        )
+        .size(width, MEDIA_HEIGHT)
+        .absolute(0.0, 0.0),
+        None => view::shade(
+            Key::named("magnetita-media-backdrop"),
+            ShadeAxis::Diagonal,
+            vec![
+                (0.0, Role::MediaArtworkStart, 1.0),
+                (0.55, Role::MediaArtworkMid, 1.0),
+                (1.0, Role::MediaArtworkEnd, 1.0),
+            ],
+            radius::LG,
+        )
+        .size(width, MEDIA_HEIGHT)
+        .absolute(0.0, 0.0),
+    };
+    card = card.child(cover);
+    if page.cover.handle.is_none() {
+        card = card.child(
+            view::icon(Key::named("magnetita-media-art-icon"), "music", NOTE)
+                .tint(Role::TextHi)
+                .opacity(0.8)
+                .absolute((width - NOTE) / 2.0, 36.0),
+        );
+    }
+    card = card.child(
+        view::shade(
+            Key::named("magnetita-media-veil"),
+            ShadeAxis::Down,
+            VEIL.iter()
+                .map(|&(offset, share)| (offset, Role::MediaScrim, share))
+                .collect(),
+            radius::LG,
+        )
+        .size(width, MEDIA_HEIGHT)
+        .absolute(0.0, 0.0),
+    );
     let (title, line) = match device {
         Some(device) if has_media => {
             let title = [
@@ -665,52 +735,49 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
             copy::devices::CONTROLS_AUDIO.to_owned(),
         ),
     };
-    let mut artwork = centred(
-        view::shade(
-            Key::named("magnetita-media-art"),
-            ShadeAxis::Diagonal,
-            vec![
-                (0.0, Role::MediaArtworkStart, 1.0),
-                (0.5, Role::MediaArtworkMid, 1.0),
-                (1.0, Role::MediaArtworkEnd, 1.0),
-            ],
-            radius::MD,
-        )
-        .size(ARTWORK.0, ARTWORK.1),
-    );
-    artwork.style.justify_content = JustifyContent::CENTER;
-    let artwork = artwork.child(
-        view::icon(Key::named("magnetita-media-art-icon"), "music", icon::LG).tint(Role::TextLo),
-    );
-    let mut words = view::col(Key::named("magnetita-media-words"))
-        .gap(spacing::XS)
-        .child(view::text(
-            Key::named("magnetita-media-caption"),
-            if has_media {
-                copy::devices::NOW_PLAYING
-            } else {
-                copy::devices::MEDIA_CONTROL
-            },
-            style(scale.mini, Weight::Semibold, Role::TextLo),
-        ))
-        .child(view::text(
-            Key::named("magnetita-media-title"),
-            &title,
-            style(scale.row_title, Weight::Semibold, Role::TextHi),
-        ))
-        .child(view::text(
-            Key::named("magnetita-media-line"),
-            &line,
-            style(scale.caption, Weight::Regular, Role::TextLo),
-        ))
-        .grow();
-    if let Some(device) = device.filter(|_| has_media) {
-        words = words.child(progress(device, cx));
-    }
-    card = card.child(artwork).child(words);
     let playing = device.is_some_and(|d| d.media_playing);
+    // The chips: the player with its equalizer on the left, the phone on the right.
+    let room = width - 2.0 * MEDIA_CORNER - spacing::SM;
+    let player_max = room * PLAYER_CHIP_SHARE;
+    let player = device
+        .filter(|_| has_media)
+        .map_or(copy::devices::NO_PLAYER, |d| d.media_player.as_str());
+    let player_chip = chip(
+        "magnetita-media-player",
+        player,
+        Some(
+            view::icon(
+                Key::named("magnetita-media-player-icon"),
+                "media-play-fill",
+                icon::SM,
+            )
+            .tint(Role::TextHi),
+        ),
+        has_media.then(|| equalizer(Key::named("magnetita-media-eq"), Role::Success, playing, cx)),
+        player_max,
+        cx,
+    )
+    .absolute(MEDIA_CORNER, MEDIA_CORNER);
+    card = card.child(player_chip);
+    if let Some(device) = device {
+        let mut name = chip(
+            "magnetita-media-device",
+            &device.name,
+            None,
+            None,
+            room - player_max,
+            cx,
+        )
+        .absolute(0.0, MEDIA_CORNER);
+        name.style.inset.left = LengthPercentageAuto::auto();
+        name.style.inset.right = LengthPercentageAuto::length(MEDIA_CORNER);
+        card = card.child(name);
+    }
+    // The transport, on the right; the words take what it leaves.
     let can = |f: fn(&Device) -> bool| device.is_some_and(f);
-    let controls = centred(view::row(Key::named("magnetita-media-controls")).gap(spacing::XS))
+    let controls_width = 2.0 * control::ICON_BUTTON_SIZE + DISC + 2.0 * spacing::SM;
+    let mut controls = centred(view::row(Key::named("magnetita-media-controls")).gap(spacing::SM))
+        .absolute(0.0, MEDIA_CONTROLS_Y)
         .child(icon_button(
             keys::previous(),
             "media-skip-back",
@@ -735,7 +802,31 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
             can(|d| d.media_can_next),
             cx,
         ));
-    card.child(controls)
+    controls.style.inset.left = LengthPercentageAuto::auto();
+    controls.style.inset.right = LengthPercentageAuto::length(MEDIA_SIDE);
+    let words = (inner - controls_width - spacing::LG).max(0.0);
+    let title_size = scale.row_title;
+    card = card
+        .child(
+            view::marquee(
+                Key::named("magnetita-media-title"),
+                &title.replace('\n', " "),
+                style(title_size, Weight::Semibold, Role::TextHi),
+                playing,
+            )
+            .size(words, title_size * 1.4)
+            .absolute(MEDIA_SIDE, MEDIA_TITLE_Y),
+        )
+        .child(
+            view::text(
+                Key::named("magnetita-media-line"),
+                &ellipsize(&line, words, scale.body),
+                style(scale.body, Weight::Regular, Role::MediaProgress),
+            )
+            .absolute(MEDIA_SIDE, MEDIA_ARTIST_Y),
+        )
+        .child(controls);
+    card.child(progress(device.filter(|_| has_media), playing, inner, cx))
 }
 
 fn play_disc(playing: bool, enabled: bool) -> View {
@@ -763,61 +854,53 @@ fn play_disc(playing: bool, enabled: bool) -> View {
     }
 }
 
-fn progress(device: &Device, cx: &ViewCx<'_>) -> View {
-    let (position, length, kind) = projection::progress_fields(device);
-    let small = style(cx.theme.type_scale.mini, Weight::Regular, Role::TextLo);
-    match kind {
-        "live" => view::text(
-            Key::named("magnetita-media-live"),
-            copy::devices::LIVE,
-            style(cx.theme.type_scale.mini, Weight::Semibold, Role::TextHi),
+/// The wave progress with the elapsed time before it and the length after it.
+fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>) -> View {
+    let (position, length, kind) = device.map_or((-1, -1, "none"), projection::progress_fields);
+    let small = TextStyle {
+        tabular: true,
+        ..style(
+            cx.theme.type_scale.caption,
+            Weight::Regular,
+            Role::MediaProgress,
+        )
+    };
+    let (elapsed, total, share) = match kind {
+        "finite" => (
+            clock(position),
+            clock(length),
+            (position as f32 / length.max(1) as f32).clamp(0.0, 1.0),
         ),
-        "finite" => {
-            let share = (position as f32 / length.max(1) as f32).clamp(0.0, 1.0);
-            let track = full(
-                view::row(Key::named("magnetita-media-track"))
-                    .height(4.0)
-                    .fill(Role::MediaProgressTrack)
-                    .radius(2.0),
-            )
-            .child(
-                view::row(Key::named("magnetita-media-fill"))
-                    .height(4.0)
-                    .width(0.0)
-                    .fill(Role::MediaProgress)
-                    .radius(2.0),
-            );
-            let mut track = track;
-            if let Some(fill) = track.children.first_mut() {
-                fill.style.size.width = taffy::Dimension::percent(share);
-            }
-            full(view::col(Key::named("magnetita-media-progress")).gap(4.0))
-                .child(track)
-                .child(
-                    full(view::row(Key::named("magnetita-media-times")))
-                        .child(
-                            view::text(
-                                Key::named("magnetita-media-position"),
-                                &clock(position),
-                                TextStyle {
-                                    tabular: true,
-                                    ..small
-                                },
-                            )
-                            .grow(),
-                        )
-                        .child(view::text(
-                            Key::named("magnetita-media-length"),
-                            &clock(length),
-                            TextStyle {
-                                tabular: true,
-                                ..small
-                            },
-                        )),
-                )
-        }
-        _ => view::row(Key::named("magnetita-media-none")),
+        "live" => (copy::devices::LIVE.to_owned(), String::new(), 1.0),
+        _ => (String::new(), String::new(), 0.0),
+    };
+    let waves = view::waves(
+        Key::named("magnetita-media-waves"),
+        playing,
+        WaveShape::Progress { fraction: share },
+    )
+    .height(MEDIA_PROGRESS_HEIGHT)
+    .grow();
+    let mut row = centred(view::row(Key::named("magnetita-media-progress")))
+        .absolute(MEDIA_SIDE, MEDIA_PROGRESS_Y)
+        .size(width, MEDIA_PROGRESS_HEIGHT)
+        .gap(spacing::SM);
+    if !elapsed.is_empty() {
+        row = row.child(view::text(
+            Key::named("magnetita-media-position"),
+            &elapsed,
+            small,
+        ));
     }
+    row = row.child(waves);
+    if !total.is_empty() {
+        row = row.child(view::text(
+            Key::named("magnetita-media-length"),
+            &total,
+            small,
+        ));
+    }
+    row
 }
 
 fn activity_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
@@ -886,7 +969,11 @@ fn activity_row(at: u64, entry: &LogEntry, clock: Clock, cx: &ViewCx<'_>) -> Vie
         text(
             "magnetita-activity-line",
             at,
-            &format!("{} — {}", entry.device, entry.message),
+            &ellipsize(
+                &format!("{} — {}", entry.device, entry.message),
+                crate::app::column_width(cx.size.0) - 2.0 * spacing::LG - 64.0,
+                scale.body,
+            ),
             style(
                 scale.body,
                 Weight::Regular,
@@ -958,4 +1045,84 @@ pub(super) fn pairing_dialog(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View
         cx,
     ));
     Some(dialog.child(buttons))
+}
+
+/// The mirror's options, a panel in the window's modal slot (board
+/// `Dispositivos-2`): sound as a segment, the phone's screen as a switch and
+/// the way to pair the wireless mirror.
+pub(super) fn options_panel(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
+    let scale = &cx.theme.type_scale;
+    let audio = page.option("audio", "phone");
+    let screen_off = page.option("screenOff", "false") == "true";
+    let label = |key: &'static str, text: &str| {
+        view::text(
+            Key::named(key),
+            text,
+            style(scale.body, Weight::Regular, Role::TextHi),
+        )
+        .grow()
+    };
+    let lead = |key: &'static str, name: &'static str| {
+        view::icon(Key::named(key), name, icon::MD).tint(Role::TextLo)
+    };
+    let sound = centred(full(
+        view::row(Key::named("magnetita-options-sound-row")).gap(spacing::MD),
+    ))
+    .child(lead("magnetita-options-sound-icon", "media-volume"))
+    .child(label("magnetita-options-sound-label", copy::devices::SOUND))
+    .child(segmented(
+        keys::sound(),
+        &[copy::devices::SOUND_PHONE, copy::devices::SOUND_PC],
+        usize::from(audio == "desktop"),
+        cx,
+    ));
+    let screen = row(
+        keys::screen_off(),
+        vec![
+            lead("magnetita-options-screen-icon", "monitor"),
+            label("magnetita-options-screen-label", copy::devices::SCREEN_OFF),
+            check_capsule_mark(
+                keys::screen_off(),
+                Key::named("magnetita-options-screen-mark"),
+                screen_off,
+                true,
+                cx,
+            ),
+        ],
+        true,
+        cx,
+    )
+    .label(copy::devices::SCREEN_OFF.to_owned());
+    let wireless = centred(full(
+        view::row(Key::named("magnetita-options-wireless-row")).gap(spacing::MD),
+    ))
+    .child(lead("magnetita-options-wireless-icon", "wifi"))
+    .child(label(
+        "magnetita-options-wireless-label",
+        copy::devices::WIRELESS,
+    ))
+    .child(button(
+        keys::options_pair(),
+        copy::devices::PAIR,
+        ButtonKind::Normal,
+        true,
+        cx,
+    ));
+    let mut panel = full(view::col(Key::named("magnetita-options")).gap(spacing::MD))
+        .child(sound)
+        .child(full(screen))
+        .child(full(
+            view::row(Key::named("magnetita-options-rule"))
+                .height(border::HAIRLINE)
+                .fill(Role::Divider),
+        ))
+        .child(wireless);
+    if page.mirror_active() {
+        panel = panel.child(view::text(
+            Key::named("magnetita-options-note"),
+            copy::devices::MIRROR_OPEN,
+            style(scale.caption, Weight::Regular, Role::TextLo),
+        ));
+    }
+    panel
 }

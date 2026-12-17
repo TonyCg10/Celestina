@@ -3,6 +3,9 @@
 //! icon-labels §5.1). The words come from the app; this holds no copy.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 
 use celestina_ui::{Key, View, ViewKind};

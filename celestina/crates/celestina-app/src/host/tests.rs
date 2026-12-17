@@ -207,6 +207,7 @@ fn options() -> WindowOptions {
         title: "Test".to_owned(),
         size: (400, 300),
         min_size: None,
+        max_size: None,
         shortcuts: vec![Shortcut {
             id: RETURN_SHORTCUT,
             keysym: XKB_KEY_RETURN,

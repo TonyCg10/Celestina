@@ -2,6 +2,7 @@ package org.celestina.magnetita.link
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.magnetita_mobile.MobileCallEntry
 import uniffi.magnetita_mobile.MobileContact
 import uniffi.magnetita_mobile.MobileEntry
 import uniffi.magnetita_mobile.MobileConversation
@@ -129,6 +130,12 @@ private class CoreSession(private val inner: MobileSession) : LiveSession {
         inner.sendCallEvent(state.toUByte(), number, name, timestampMs.toULong())
     }.isSuccess
 
+    override fun sendCallLog(entries: List<CallLogEntry>): Boolean = runCatching {
+        inner.sendCallLog(entries.map { MobileCallEntry(it.number, it.name, it.kind.toUByte(), it.startMs.toULong(), it.durationS.toUInt()) })
+    }.isSuccess
+
+    override fun sendCallError(reason: String): Boolean = runCatching { inner.sendCallError(reason) }.isSuccess
+
     override fun runCommand(id: Int): Boolean = runCatching { inner.runCommand(id.toUInt()) }.isSuccess
     override fun pointerMove(dx: Int, dy: Int): Boolean = runCatching { inner.pointerMove(dx.coerceIn(-32768, 32767).toShort(), dy.coerceIn(-32768, 32767).toShort()) }.isSuccess
     override fun pointerButton(button: Int, pressed: Boolean): Boolean = runCatching { inner.pointerButton(button.toUByte(), pressed) }.isSuccess
@@ -172,6 +179,8 @@ private fun CoreSignal.toApp(): DesktopSignal = when (this) {
     is CoreSignal.ThreadRequested -> DesktopSignal.ThreadRequested(thread.toLong(), beforeMs?.toLong(), limit.toInt())
     is CoreSignal.SmsSendRequested -> DesktopSignal.SmsSendRequested(thread.toLong(), body)
     is CoreSignal.CallCommand -> DesktopSignal.CallCommand(action.toInt())
+    is CoreSignal.CallLogRequested -> DesktopSignal.CallLogRequested(sinceMs.toLong())
+    is CoreSignal.CallDialRequested -> DesktopSignal.CallDialRequested(number)
     is CoreSignal.Commands -> DesktopSignal.Commands(list.map { it.id.toInt() to it.name })
     is CoreSignal.CommandResult -> DesktopSignal.CommandResult(id.toInt(), ok)
     is CoreSignal.MirrorStart -> DesktopSignal.MirrorStart(

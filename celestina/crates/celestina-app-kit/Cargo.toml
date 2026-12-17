@@ -13,8 +13,14 @@ workspace = true
 # `SecretInput::type_key`, for an app's own tests; `celestina-app`'s
 # `test-support` turns it on.
 test-support = []
+# The picture loader (`pictures`); `celestina-app`'s `pictures` turns it on.
+pictures = ["dep:celestina-image"]
 
 [dependencies]
+# The bounded decoder of untrusted picture files, which `pictures::Loader`
+# runs on its workers (the one decoder of the suite's thumbnails). Optional
+# (feature `pictures`), so an app that shows no pictures links no decoders.
+celestina-image = { path = "../celestina-image", optional = true }
 # The theme, text styles and glyph paths the top bar, the side list and the
 # glyph outlines are drawn with.
 celestina-paint = { path = "../celestina-paint" }

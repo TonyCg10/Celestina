@@ -191,6 +191,7 @@ fn options() -> WindowOptions {
         title: "Test".to_owned(),
         size: (600, 300),
         min_size: None,
+        max_size: None,
         shortcuts: Vec::new(),
         exit_after: None,
         metrics: false,

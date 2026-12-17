@@ -60,6 +60,12 @@ sealed interface DesktopSignal {
     /** 0 mute, 1 answer, 2 hang up. */
     data class CallCommand(val action: Int) : DesktopSignal
 
+    /** Calls that started at or after `sinceMs` are wanted (0 for all). */
+    data class CallLogRequested(val sinceMs: Long) : DesktopSignal
+
+    /** The desktop asks this phone to dial `number`. */
+    data class CallDialRequested(val number: String) : DesktopSignal
+
     /** The desktop's registered commands, ids and names. */
     data class Commands(val list: List<Pair<Int, String>>) : DesktopSignal
 

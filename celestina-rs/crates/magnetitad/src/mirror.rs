@@ -40,6 +40,7 @@ use rustix::process::Pid;
 use crate::subprocess;
 
 pub(crate) mod adb;
+pub(crate) mod qr_pair;
 
 /// How often the LAN is asked what is advertised while the phone's screen is
 /// wanted off: fast enough that toggling Wireless debugging feels immediate.
@@ -94,6 +95,11 @@ pub(crate) enum MirrorCommand {
     StopAdb,
     /// The phone's launchable apps, answered on the channel.
     ListApps(AppsReply),
+    /// Wait for the phone that scans this QR, pair with it and connect.
+    /// Replaces a QR already waiting.
+    PairQr(qr_pair::QrPairing),
+    /// Stop waiting for the QR's phone (the dialog closed).
+    PairQrCancel,
 }
 
 /// What the app renders. A confirmed snapshot, never an optimistic one.
@@ -109,6 +115,8 @@ pub(crate) struct MirrorSnapshot {
     /// The phone's adb answers: the whole phone and one app mirror over
     /// it, with no consent on the phone.
     pub(crate) adb_ready: bool,
+    /// `Mirror1.PairState`: the QR or code pairing's progress.
+    pub(crate) pair_state: String,
 }
 
 /// The shared, always-current snapshot plus the channel into the worker.
@@ -242,6 +250,12 @@ struct Session {
     next_dial: Instant,
     /// The installed scrcpy's version, read once it is first needed.
     scrcpy_version: Option<String>,
+    /// The QR whose phone the worker waits for.
+    qr: Option<qr_pair::QrPairing>,
+    pair_state: qr_pair::PairState,
+    /// The thread answering `ListApps`, so its adb calls never hold the
+    /// worker, and the flag that ends its adb calls early.
+    apps: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 }
 
 impl Session {
@@ -274,6 +288,9 @@ impl Session {
             next_probe: Instant::now(),
             next_dial: Instant::now(),
             scrcpy_version: None,
+            qr: None,
+            pair_state: qr_pair::PairState::Idle,
+            apps: None,
         }
     }
 
@@ -296,7 +313,9 @@ impl Session {
             if self.stopping.load(Ordering::Acquire) {
                 break;
             }
-            if self.wants_discovery() {
+            if self.qr.is_some() {
+                self.poll_qr();
+            } else if self.wants_discovery() {
                 self.poll_discovery();
             }
             self.reap_screen_off();
@@ -308,6 +327,20 @@ impl Session {
         }
         self.kill_screen_off();
         self.stop_adb();
+        // A closed inbox leaves the loop without `stopping`: set it so the
+        // listing's adb calls return at their next check.
+        self.stopping.store(true, Ordering::Release);
+        self.join_apps();
+    }
+
+    /// Ends a `ListApps` listing and waits for it: it pushes the server jar
+    /// to the one path a mirror's start pushes it to. Its adb calls return
+    /// at their next check of the flag, so the worker waits that long.
+    fn join_apps(&mut self) {
+        if let Some((apps, cancel)) = self.apps.take() {
+            cancel.store(true, Ordering::Release);
+            let _ = apps.join();
+        }
     }
 
     /// Where the phone's adb may be: where the link sees it at the fixed
@@ -365,6 +398,10 @@ impl Session {
                     None => "adb: the phone does not answer".to_owned(),
                 },
             );
+            // A QR that paired before the phone answered is done now.
+            if serial.is_some() && self.pair_state == qr_pair::PairState::Failed("no-connect") {
+                self.pair_state = qr_pair::PairState::Done;
+            }
             self.adb_serial = serial;
             self.publish();
         }
@@ -379,6 +416,7 @@ impl Session {
     ) {
         use crate::mirror::adb::{self as adb, proto::ServerOptions};
         self.stop_adb();
+        self.join_apps();
         // scrcpy's own screen-off client would hold a second server.
         self.kill_screen_off();
         self.probe_adb(Instant::now(), true);
@@ -465,19 +503,80 @@ impl Session {
         }
     }
 
+    /// Answers on a thread of its own: the listing takes up to 30 s of adb,
+    /// which would hold a stop or a pairing behind it. A start ends it first
+    /// ([`Session::join_apps`]).
     fn list_apps(&mut self, reply: AppsReply) {
         use crate::mirror::adb::{self as adb};
-        self.probe_adb(Instant::now(), true);
-        let result = match self.adb_serial.clone() {
-            None => Err(adb::reason::ADB_UNAVAILABLE.to_owned()),
-            Some(serial) => self.scrcpy_version().and_then(|version| {
-                adb::list_apps(&serial, &version, self.adb_source.is_none(), &self.stopping)
-            }),
-        };
-        if let Err(reason) = &result {
-            log("mirror", &format!("adb: no app list: {reason}"));
+        if self
+            .apps
+            .as_ref()
+            .is_some_and(|(apps, _)| !apps.is_finished())
+        {
+            let _ = reply.try_send(Err(adb::reason::BUSY.to_owned()));
+            return;
         }
-        let _ = reply.try_send(result);
+        self.join_apps();
+        self.probe_adb(Instant::now(), true);
+        let prepared = match self.adb_serial.clone() {
+            None => Err(adb::reason::ADB_UNAVAILABLE.to_owned()),
+            Some(serial) => self.scrcpy_version().map(|version| (serial, version)),
+        };
+        let (serial, version) = match prepared {
+            Ok(ready) => ready,
+            Err(reason) => {
+                log("mirror", &format!("adb: no app list: {reason}"));
+                let _ = reply.try_send(Err(reason));
+                return;
+            }
+        };
+        let push = self.adb_source.is_none();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::clone(&cancel);
+        let handle = thread::spawn(move || {
+            let result = adb::list_apps(&serial, &version, push, &cancelled);
+            if let Err(reason) = &result {
+                log("mirror", &format!("adb: no app list: {reason}"));
+            }
+            let _ = reply.try_send(result);
+        });
+        self.apps = Some((handle, cancel));
+    }
+
+    /// One look for the QR's phone; pairs and connects when it shows.
+    fn poll_qr(&mut self) {
+        let Some(mut qr) = self.qr.take() else {
+            return;
+        };
+        match qr.poll(Instant::now(), self) {
+            qr_pair::Poll::Waiting => self.qr = Some(qr),
+            qr_pair::Poll::Paired(reached) => {
+                log("mirror", "paired by QR");
+                self.next_probe = Instant::now();
+                // Paired but not reached: the probe keeps looking, and the
+                // dialog says the mirror is not there yet.
+                let state = match reached {
+                    Some(reached) => {
+                        self.remember(reached);
+                        self.set_adb_serial(Some(reached.serial()));
+                        qr_pair::PairState::Done
+                    }
+                    None => qr_pair::PairState::Failed("no-connect"),
+                };
+                self.set_pair_state(state);
+            }
+            qr_pair::Poll::Failed(reason) => {
+                log("mirror", &format!("QR pairing failed: {reason}"));
+                self.set_pair_state(qr_pair::PairState::Failed(reason));
+            }
+        }
+    }
+
+    fn set_pair_state(&mut self, state: qr_pair::PairState) {
+        if self.pair_state != state {
+            self.pair_state = state;
+            self.publish();
+        }
     }
 
     /// Whether anything needs the phone's adb advertisements now.
@@ -618,34 +717,42 @@ impl Session {
     }
 
     fn command(&mut self, command: MirrorCommand) {
-        let event = match command {
+        match command {
             MirrorCommand::Pair(code) => {
                 // The pairing advertisement as it is now, not as last browsed.
                 self.poll_discovery();
-                MirrorEvent::CodeEntered { code }
+                self.set_pair_state(qr_pair::PairState::Pairing);
+                self.apply(MirrorEvent::CodeEntered { code });
+                // No pairing advertisement took the code: the phone is not
+                // showing its code screen.
+                if self.pair_state == qr_pair::PairState::Pairing {
+                    self.set_pair_state(qr_pair::PairState::Failed("no-pairing-screen"));
+                }
+            }
+            MirrorCommand::PairQr(qr) => {
+                self.qr = Some(qr);
+                self.set_pair_state(qr_pair::PairState::Waiting);
+            }
+            MirrorCommand::PairQrCancel => {
+                self.qr = None;
+                self.set_pair_state(qr_pair::PairState::Idle);
             }
             MirrorCommand::SetOption(key, value) => {
                 self.set_option(&key, &value);
-                return;
             }
             MirrorCommand::ScreenOff(on, host) => {
                 self.screen_off(on, host);
-                return;
             }
             MirrorCommand::StartAdb(target, input) => {
                 self.start_adb(target, input);
-                return;
             }
             MirrorCommand::StopAdb => {
                 self.stop_adb();
-                return;
             }
             MirrorCommand::ListApps(reply) => {
                 self.list_apps(reply);
-                return;
             }
-        };
-        self.apply(event);
+        }
     }
 
     /// Applies and persists one option. A running mirror is left alone: scrcpy
@@ -713,9 +820,15 @@ impl Session {
     fn carry_out(&mut self, action: MirrorAction) -> Option<MirrorEvent> {
         match action {
             MirrorAction::None => None,
-            MirrorAction::Pair { endpoint, code } => Some(MirrorEvent::PairFinished {
-                paired: self.pair(endpoint, &code),
-            }),
+            MirrorAction::Pair { endpoint, code } => {
+                let paired = self.pair(endpoint, &code);
+                self.set_pair_state(if paired {
+                    qr_pair::PairState::Done
+                } else {
+                    qr_pair::PairState::Failed("pair-rejected")
+                });
+                Some(MirrorEvent::PairFinished { paired })
+            }
             MirrorAction::Connect { endpoint } => {
                 let reached = self.connect(endpoint);
                 log(
@@ -742,8 +855,11 @@ impl Session {
     }
 
     fn pair(&self, endpoint: MirrorEndpoint, code: &str) -> bool {
-        // The code is six digits from the phone's screen. It is still passed as
-        // its own argument, never through a shell.
+        // The secret is the six digits on the phone's screen or the QR's
+        // password, passed as its own argument, never through a shell. It
+        // shows in `/proc/<pid>/cmdline` while adb runs (seconds, single-use,
+        // SPAKE2 does not leak it to the LAN). Feeding it to adb's own prompt
+        // on stdin would hide it; that prompt is not tried yet.
         let serial = endpoint.serial();
         let Some(output) = self.adb(&["pair", &serial, code]) else {
             return false;
@@ -842,16 +958,39 @@ impl Session {
     }
 
     fn publish(&self) {
-        let snapshot = snapshot_of(
+        let mut snapshot = snapshot_of(
             &self.link,
             &self.options,
             self.adb_serial.is_some() || self.adb_source.is_some(),
         );
+        snapshot.pair_state = self.pair_state.label();
         let mut published = self
             .published
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *published = snapshot;
+    }
+}
+
+impl qr_pair::PairTools for Session {
+    fn pairing_ads(&mut self) -> Vec<Advertisement> {
+        mirror_discovery::browse(AdbService::Pairing, &self.stopping)
+    }
+
+    fn connect_ads(&mut self) -> Vec<Advertisement> {
+        mirror_discovery::browse(AdbService::Connect, &self.stopping)
+    }
+
+    fn pair(&mut self, endpoint: MirrorEndpoint, secret: &str) -> bool {
+        Session::pair(self, endpoint, secret)
+    }
+
+    fn connect(&mut self, endpoint: MirrorEndpoint) -> Option<MirrorEndpoint> {
+        Session::connect(self, endpoint)
+    }
+
+    fn report(&mut self, state: qr_pair::PairState) {
+        self.set_pair_state(state);
     }
 }
 
@@ -879,6 +1018,7 @@ fn snapshot_of(link: &MirrorLink, options: &MirrorOptions, adb_ready: bool) -> M
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
         adb_ready,
+        pair_state: qr_pair::PairState::Idle.label(),
     }
 }
 
@@ -1163,6 +1303,34 @@ impl MirrorInterface {
         self.mirror
             .send(MirrorCommand::Pair(code))
             .map_err(|reason| zbus::fdo::Error::Failed(reason.to_owned()))
+    }
+
+    /// Shows a QR for Android's "pair device with QR code" screen: returns
+    /// its text, `WIFI:T:ADB;S:<name>;P:<password>;;`, with a new random
+    /// name and password, good for 120 s. The daemon waits for the phone
+    /// that scans it, pairs and connects; `PairState` follows.
+    fn pair_qr(&self) -> zbus::fdo::Result<String> {
+        let qr = qr_pair::QrPairing::new(std::time::Instant::now());
+        let text = qr.qr_text();
+        self.mirror
+            .send(MirrorCommand::PairQr(qr))
+            .map_err(|reason| zbus::fdo::Error::Failed(reason.to_owned()))?;
+        Ok(text)
+    }
+
+    /// Stops waiting for the QR's phone.
+    fn pair_qr_cancel(&self) -> zbus::fdo::Result<()> {
+        self.mirror
+            .send(MirrorCommand::PairQrCancel)
+            .map_err(|reason| zbus::fdo::Error::Failed(reason.to_owned()))
+    }
+
+    /// The QR or code pairing's progress: `idle`, `waiting`, `found`,
+    /// `pairing`, `done` or `failed:<reason>` (`expired`, `pair-rejected`,
+    /// `no-pairing-screen`).
+    #[zbus(property)]
+    fn pair_state(&self) -> String {
+        self.mirror.snapshot().pair_state
     }
 
     /// One of `idle`, `available`, `pairing`, `connecting`, `connected`,

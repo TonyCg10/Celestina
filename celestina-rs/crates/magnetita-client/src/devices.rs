@@ -40,6 +40,8 @@ pub struct Device {
     /// The phone's call: "" or "ringing", "answered", "missed"; and who.
     pub call_state: String,
     pub call_name: String,
+    /// Missed calls not yet seen; 0 against a daemon that does not say.
+    pub missed_calls: u32,
     /// The phone's now-playing, for the media card. `media_player` empty means
     /// nothing is playing; the `can_*` flags gate the transport buttons.
     pub media_player: String,
@@ -56,6 +58,8 @@ pub struct Device {
     pub media_length: i64,
     pub media_position: i64,
     pub media_artwork_url: String,
+    /// The IP the phone's link came from; empty against a daemon that does not say.
+    pub address: String,
 }
 
 impl Default for Device {
@@ -73,6 +77,7 @@ impl Default for Device {
             verification_key: String::new(),
             call_state: String::new(),
             call_name: String::new(),
+            missed_calls: 0,
             media_player: String::new(),
             media_title: String::new(),
             media_artist: String::new(),
@@ -87,6 +92,7 @@ impl Default for Device {
             media_length: -1,
             media_position: -1,
             media_artwork_url: String::new(),
+            address: String::new(),
         }
     }
 }
@@ -253,7 +259,7 @@ pub struct Conversation {
     pub thread: u64,
     pub label: String,
     /// The peers' raw addresses (numbers or alphanumeric sender ids), which
-    /// [`crate::messages::sender_kind`] classifies.
+    /// [`crate::messages::group`] classifies.
     pub addresses: Vec<String>,
     pub snippet: String,
     pub timestamp: u64,
@@ -338,6 +344,87 @@ pub fn call_action(device_id: &str, action: &str) -> Result<(), String> {
         Proxy::new(&connection, SERVICE, OBJECT, INTERFACE).map_err(|error| error.to_string())?;
     proxy
         .call("CallAction", &(device_id, action))
+        .map_err(|error| error.to_string())
+}
+
+/// How a call in the log went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallKind {
+    In,
+    Out,
+    Missed,
+    Rejected,
+}
+
+/// One call of the phone's log as the daemon holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallLogEntry {
+    pub number: String,
+    /// The phone's or the contact book's name; empty when unknown.
+    pub name: String,
+    pub kind: CallKind,
+    pub start: u64,
+    pub duration: u32,
+    /// A missed call the person has not marked seen.
+    pub unseen: bool,
+}
+
+fn call_entry(d: &HashMap<String, OwnedValue>) -> CallLogEntry {
+    CallLogEntry {
+        number: str_field(d, "number"),
+        name: str_field(d, "name"),
+        kind: match str_field(d, "kind").as_str() {
+            "out" => CallKind::Out,
+            "missed" => CallKind::Missed,
+            "rejected" => CallKind::Rejected,
+            _ => CallKind::In,
+        },
+        start: u64_field(d, "start"),
+        duration: u64_field(d, "duration") as u32,
+        unseen: bool_field(d, "unseen"),
+    }
+}
+
+/// The phone's call log, newest first; the daemon asks the phone only until
+/// it has one.
+pub fn call_log(device_id: &str) -> Result<Vec<CallLogEntry>, String> {
+    let connection = Connection::session().map_err(|error| error.to_string())?;
+    let proxy =
+        Proxy::new(&connection, SERVICE, OBJECT, INTERFACE).map_err(|error| error.to_string())?;
+    let raw: Vec<HashMap<String, OwnedValue>> = proxy
+        .call("CallLog", &(device_id,))
+        .map_err(|error| error.to_string())?;
+    Ok(raw.iter().map(call_entry).collect())
+}
+
+/// Asks the phone for its call log again; `Changed` follows the answer.
+pub fn refresh_calls(device_id: &str) -> Result<(), String> {
+    call_method("RefreshCalls", device_id)
+}
+
+/// Dials `number` from the phone. A refusal by the phone arrives later as an
+/// `Event` log entry.
+pub fn dial(device_id: &str, number: &str) -> Result<(), String> {
+    let connection = Connection::session().map_err(|error| error.to_string())?;
+    let proxy =
+        Proxy::new(&connection, SERVICE, OBJECT, INTERFACE).map_err(|error| error.to_string())?;
+    proxy
+        .call("Dial", &(device_id, number))
+        .map_err(|error| error.to_string())
+}
+
+/// The person saw the missed calls: the daemon's count goes to zero.
+pub fn mark_calls_seen(device_id: &str) -> Result<(), String> {
+    call_method("MarkCallsSeen", device_id)
+}
+
+/// The phone's contacts as raw vCards, for [`crate::messages::ContactIndex`].
+pub fn contacts(device_id: &str) -> Result<Vec<String>, String> {
+    let connection = Connection::session().map_err(|error| error.to_string())?;
+    let proxy =
+        Proxy::new(&connection, SERVICE, OBJECT, INTERFACE).map_err(|error| error.to_string())?;
+    proxy
+        .call("Contacts", &(device_id,))
         .map_err(|error| error.to_string())
 }
 
@@ -492,6 +579,9 @@ pub struct MirrorSnapshot {
     pub adb_ready: bool,
     /// Why the link mirror failed (`LinkReason`); empty unless it did.
     pub link_reason: String,
+    /// `PairState`: `idle`, `waiting`, `found`, `pairing`, `done` or
+    /// `failed:<reason>`; `idle` against a daemon without it.
+    pub pair_state: String,
 }
 
 /// The confirmed mirror state. An unavailable daemon is an error, not an idle
@@ -522,6 +612,9 @@ pub fn mirror_snapshot() -> Result<MirrorSnapshot, String> {
             "failed" => proxy.get_property("LinkReason").unwrap_or_default(),
             _ => String::new(),
         },
+        pair_state: proxy
+            .get_property("PairState")
+            .unwrap_or_else(|_| "idle".to_owned()),
     })
 }
 
@@ -573,6 +666,19 @@ pub fn mirror_pair(code: &str) -> Result<(), String> {
     mirror_proxy()?
         .call("Pair", &(code,))
         .map_err(|error| error.to_string())
+}
+
+/// A new QR for Android's "pair device with QR code" screen: its text. The
+/// daemon waits for the phone that scans it; `PairState` follows.
+pub fn mirror_pair_qr() -> Result<String, String> {
+    mirror_proxy()?.call("PairQr", &()).map_err(bus_reason)
+}
+
+/// Stop waiting for the QR's phone.
+pub fn mirror_pair_qr_cancel() -> Result<(), String> {
+    mirror_proxy()?
+        .call("PairQrCancel", &())
+        .map_err(bus_reason)
 }
 
 /// One session-bus connection and its `Mirror1` proxy, kept by the thread
@@ -686,6 +792,7 @@ fn parse_device(dict: &HashMap<String, OwnedValue>) -> Device {
         verification_key: str_field(dict, "verificationKey"),
         call_state: str_field(dict, "callState"),
         call_name: str_field(dict, "callName"),
+        missed_calls: u64_field(dict, "missedCalls") as u32,
         media_player,
         media_title: str_field(dict, "mediaTitle"),
         media_artist: str_field(dict, "mediaArtist"),
@@ -700,6 +807,7 @@ fn parse_device(dict: &HashMap<String, OwnedValue>) -> Device {
         media_length: i64_field_or(dict, "mediaLength", -1),
         media_position: i64_field_or(dict, "mediaPosition", -1),
         media_artwork_url: str_field(dict, "mediaArtworkUrl"),
+        address: str_field(dict, "address"),
     }
 }
 
@@ -918,6 +1026,36 @@ mod tests {
         assert_eq!(device.media_position, -1);
         assert!(device.media_artwork_url.is_empty());
         assert!(device.verification_key.is_empty());
+    }
+
+    #[test]
+    fn a_call_log_entry_and_the_missed_count_decode() {
+        let to_dict = |fields: Vec<(&str, Value<'_>)>| -> HashMap<String, OwnedValue> {
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), OwnedValue::try_from(v).expect("basic")))
+                .collect()
+        };
+        let entry = super::call_entry(&to_dict(vec![
+            ("number", Value::from("+34600000000")),
+            ("name", Value::from("Ana")),
+            ("kind", Value::from("missed")),
+            ("start", Value::from(1_788_927_033_443_u64)),
+            ("duration", Value::from(61_u32)),
+            ("unseen", Value::from(true)),
+        ]));
+        assert_eq!(entry.kind, super::CallKind::Missed);
+        assert_eq!(
+            (entry.start, entry.duration, entry.unseen),
+            (1_788_927_033_443, 61, true)
+        );
+        assert_eq!(entry.name, "Ana");
+        let device = parse_device(&to_dict(vec![("missedCalls", Value::from(3_u32))]));
+        assert_eq!(device.missed_calls, 3);
+        assert_eq!(parse_device(&HashMap::new()).missed_calls, 0);
+        let device = parse_device(&to_dict(vec![("address", Value::from("10.0.0.92"))]));
+        assert_eq!(device.address, "10.0.0.92");
+        assert_eq!(parse_device(&HashMap::new()).address, "");
     }
 
     #[test]

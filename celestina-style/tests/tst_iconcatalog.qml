@@ -61,7 +61,9 @@ TestCase {
                             "media-skip-back-fill", "media-skip-forward-fill",
                             "camera", "crop", "pipette", "ruler", "video",
                             "loader-circle", "smile",
-                            "usb", "eject", "package", "hourglass"]) {
+                            "usb", "eject", "package", "hourglass",
+                            "phone-incoming", "phone-outgoing", "phone-missed",
+                            "phone-call", "qr-code", "hash", "shield"]) {
             compare(CelestinaIcons.resolve(name, ""), name)
             verify(CelestinaIcons.source(name, "").endsWith(name + ".svg"))
         }

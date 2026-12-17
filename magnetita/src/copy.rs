@@ -12,50 +12,53 @@ pub const APP_NAME: &str = "Magnetita";
 pub const fn section_title(section: Section) -> &'static str {
     match section {
         Section::Devices => "Dispositivos",
+        Section::Calls => "Llamadas",
         Section::Messages => "Mensajes",
         Section::Settings => "Ajustes",
     }
 }
 
 /// The side list's foot line while no phone is connected.
-pub const NONE_CONNECTED: &str = "Ningún dispositivo conectado";
+pub const NONE_CONNECTED: &str = "Ningún móvil conectado";
 /// The side list's foot line while the daemon does not answer.
 pub const SERVICE_DOWN: &str = "Servicio no disponible";
 
-/// The side list's foot line for `count` connected devices (`count` > 0).
+/// The side list's foot line for `count` connected devices (`count` > 1; one
+/// shows its name).
 pub fn connected_line(count: usize) -> String {
-    if count == 1 {
-        "1 dispositivo conectado".to_owned()
-    } else {
-        format!("{count} dispositivos conectados")
-    }
+    format!("{count} dispositivos")
 }
 
 /// What the scripted phone of `MAGNETITA_FAKE=1` shows.
 pub mod fake {
-    pub const PHONE: &str = "Pixel de Ana";
+    pub const PHONE: &str = "Galaxy S25 Ultra";
+    pub const ADDRESS: &str = "10.0.0.92";
+    pub const PLAYER: &str = "YouTube";
     pub const CALLER: &str = "Marta";
-    pub const MEDIA_TITLE: &str = "Nocturno";
-    pub const MEDIA_ARTIST: &str = "Orquesta del Sur";
-    pub const MEDIA_ALBUM: &str = "Noches";
+    pub const MEDIA_TITLE: &str = "EL ÚLTIMO ADIÓS A LOS SANTOS - Grand Theft Auto V Enhanced #1";
+    pub const MEDIA_ARTIST: &str = "IlloJuan";
+    pub const MEDIA_ALBUM: &str = "";
     pub const TABLET: &str = "Tableta";
     pub const CONNECTED: &str = "Conectado";
     pub const SEND_FAILED: &str = "No se pudo enviar foto.jpg";
-    pub const MARTA: &str = "Marta Ruiz";
-    pub const DINNER: &str = "¿Llegas a las ocho o te espero en la puerta?";
-    pub const GROUP: &str = "Grupo · Escalada";
-    pub const GROUP_TEXT: &str = "Álvaro: el sábado vamos a Patones si no llueve";
-    pub const DAD: &str = "Papá";
-    pub const DAD_TEXT: &str = "Vale, mañana te llamo";
-    pub const NUMBER: &str = "+34 612 48 31 07";
-    pub const NUMBER_TEXT: &str = "Hola, soy Lucía, la del curso de cerámica";
-    pub const JAVIER: &str = "Javier Soto";
-    pub const JAVIER_TEXT: &str = "Te paso la factura esta tarde";
-    pub const BBVA_TEXT: &str = "Tu código de verificación es 482 913. No lo compartas.";
-    pub const CORREOS_TEXT: &str = "Tu envío PK48213 llega hoy entre las 10:00 y las 14:00";
-    pub const VODAFONE_TEXT: &str = "Tu factura de diciembre ya está disponible";
-    pub const CODE_TEXT: &str = "Código de acceso: 559 201. Caduca en 5 minutos";
-    pub const APPOINTMENT_TEXT: &str = "Recordatorio: cita el 19/12 a las 09:15";
+    pub const JAVI: &str = "Javi";
+    pub const JAVI_TEXT: &str = "¿Vienes el sábado?";
+    pub const MATT: &str = "Matt Waymouth";
+    pub const MATT_TEXT: &str = "Got time to talk?";
+    pub const TIM: &str = "Tim Waymouth";
+    pub const TIM_TEXT: &str = "Thanks!";
+    pub const GROUP_TEXT: &str = "Tim: see you there";
+    pub const ANTONIO: &str = "Antonio Corcoba";
+    pub const ANTONIO_TEXT: &str = "Perfecto, gracias";
+    pub const MICHIGAN: &str = "Michigan Eye Institute";
+    pub const MICHIGAN_CODE_TEXT: &str = "Your check-in verification code: 281600";
+    pub const YAHOO_TEXT: &str = "Tu código de verificación es 438446. NUNCA te llamaremos";
+    pub const GUSTO_TEXT: &str = "985082 is your Gusto verification code.";
+    pub const AMAZON_TEXT: &str =
+        "Amazon: 268438 es tu código. ¿No lo solicitaste? Toca para rechazar";
+    pub const YELP_TEXT: &str = "Gracias por confiar en nosotros. Compruebe con nosotros en Yelp";
+    pub const DISCUSS_TEXT: &str = "Can I discuss a minute?";
+    pub const FRENCH_TEXT: &str = "Bonjour, c’est bien vous pour l’annonce ?";
     pub const REPLY: &str = "Sí, voy";
     pub const LOCK: &str = "Bloquear";
     pub const MUTE: &str = "Silenciar";
@@ -142,9 +145,10 @@ pub mod devices {
     pub const ANSWER: &str = "Responder";
     pub const HANG_UP: &str = "Colgar";
 
-    pub const CONNECTED: &str = "Conectado";
+    pub const CONNECTED: &str = "Conectado · cifrado";
     pub const DISCONNECTED: &str = "Desconectado";
-    pub const LOCAL_NETWORK: &str = "Red local";
+    /// The transport of a connected phone's second line, with no address known.
+    pub const WIFI: &str = "Wi-Fi";
     pub const KIND_PHONE: &str = "Teléfono";
     pub const KIND_TABLET: &str = "Tableta";
     pub const VERIFY: &str = "Verifica en ambos dispositivos · ";
@@ -156,24 +160,24 @@ pub mod devices {
     pub const MIRROR_APP: &str = "Una app";
     pub const MIRROR_FROM_PC: &str = "Elegir en el PC";
     pub const MIRROR_FROM_PHONE: &str = "Elegir en el móvil";
-    pub const NO_ADB: &str = "Sin depuración inalámbrica: «Pantalla completa» pedirá permiso en el móvil y «Elegir en el PC» no está disponible. Actívala en el móvil, en Opciones de desarrollador.";
+    /// The row under a card's buttons while the phone's adb does not answer.
+    pub const WIRELESS_ROW: &str = "Espejo sin cable:";
+    pub const UNPAIRED: &str = "sin vincular";
     pub const MIRROR_STOP: &str = "Detener el espejo";
-    pub const MIRROR_SETTINGS: &str = "Ajustes del espejo";
+    pub const MIRROR_OPTIONS: &str = "Opciones del espejo";
 
-    pub const SOUND: &str = "SONIDO";
-    pub const SOUND_PHONE: &str = "En el móvil";
-    pub const SOUND_PC: &str = "En el PC";
-    pub const SCREEN_OFF: &str = "Apagar la pantalla del móvil";
-    pub const MIRROR_OPEN: &str = "El espejo está abierto: los cambios se aplican la próxima vez.";
-
-    pub const PAIRING_CODE: &str = "Código de vinculación";
-    pub const PAIRING_CODE_PLACEHOLDER: &str = "000000";
+    pub const SOUND: &str = "Sonido";
+    pub const SOUND_PHONE: &str = "Móvil";
+    pub const SOUND_PC: &str = "PC";
+    pub const SCREEN_OFF: &str = "Pantalla del móvil apagada";
+    pub const WIRELESS: &str = "Espejo sin cable";
+    pub const MIRROR_OPEN: &str = "Se aplica la próxima vez";
     pub const PAIR: &str = "Vincular";
 
-    pub const NOW_PLAYING: &str = "AHORA SUENA";
-    pub const MEDIA_CONTROL: &str = "CONTROL MULTIMEDIA";
     pub const NOTHING_PLAYING: &str = "Nada reproduciéndose";
-    pub const CONTROLS_AUDIO: &str = "Controla el audio del dispositivo";
+    pub const CONTROLS_AUDIO: &str = "Controla el audio del móvil";
+    /// The chip of a card with no player.
+    pub const NO_PLAYER: &str = "Multimedia";
     pub const LIVE: &str = "EN DIRECTO";
     pub const PREVIOUS: &str = "Anterior";
     pub const PLAY: &str = "Reproducir";
@@ -250,6 +254,69 @@ pub mod devices {
     }
 }
 
+/// The dialog that pairs the wireless mirror with the phone's adb.
+pub mod adb {
+    pub const TITLE: &str = "Espejo sin cable";
+    pub const INTRO: &str =
+        "Vincula una vez y el PC podrá reflejar el móvil sin pedirte permiso en él.";
+    pub const TAB_QR: &str = "Con QR";
+    pub const TAB_CODE: &str = "Con código";
+    pub const STEP_SETTINGS: &str =
+        "En el móvil: Ajustes → Opciones de desarrollador → Depuración inalámbrica.";
+    pub const STEP_QR_TAP: &str = "Toca «Vincular dispositivo con código QR».";
+    pub const STEP_QR_SCAN: &str = "Escanea este código.";
+    pub const STEP_CODE_TAP: &str = "Toca «Vincular dispositivo con código de vinculación».";
+    pub const STEP_CODE_TYPE: &str = "Escribe el código de 6 cifras que muestra el móvil.";
+    pub const WAITING: &str = "Esperando al móvil…";
+    pub const PAIRING: &str = "Vinculando…";
+    pub const FOUND_UNNAMED: &str = "Móvil encontrado";
+    pub const DONE: &str = "Vinculado. Ya puedes usar «Pantalla completa» sin tocar el móvil.";
+    pub const WRONG_CODE: &str = "El código no es correcto. Mira el móvil y vuelve a escribirlo.";
+    pub const EXPIRED: &str = "El código QR caducó. Genera otro.";
+    pub const NO_PAIRING_SCREEN: &str =
+        "El móvil no muestra la pantalla de vinculación. Ábrela e inténtalo otra vez.";
+    pub const OTHER: &str = "No se pudo vincular. Inténtalo otra vez.";
+    pub const NO_CONNECT: &str =
+        "Vinculado, pero el móvil no responde todavía. El espejo lo seguirá buscando.";
+    pub const NEW_QR: &str = "Generar otro código";
+    pub const CANCEL: &str = "Cancelar";
+    pub const PAIR: &str = "Vincular";
+    pub const READY: &str = "Listo";
+    pub const CLOSE: &str = "Cerrar";
+    pub const QR_NAME: &str = "Código QR de depuración inalámbrica";
+    pub const CODE_NAME: &str = "Código de vinculación";
+    pub const CODE_PLACEHOLDER: &str = "000000";
+
+    /// The QR's clock, `m:ss`.
+    pub fn expires(seconds: u32) -> String {
+        format!("Caduca en {}:{:02}", seconds / 60, seconds % 60)
+    }
+
+    /// The line while the phone `name` is found.
+    pub fn found(name: &str) -> String {
+        format!("{name} encontrado")
+    }
+
+    /// The line when the daemon could not make a QR.
+    pub fn qr_failed(reason: &str) -> String {
+        format!(
+            "No se pudo preparar el código QR: {}",
+            super::mirror::reason(reason)
+        )
+    }
+
+    /// The line for the daemon's `failed:<reason>` word.
+    pub fn failed(reason: &str) -> &'static str {
+        match reason {
+            "expired" => EXPIRED,
+            "pair-rejected" => WRONG_CODE,
+            "no-pairing-screen" => NO_PAIRING_SCREEN,
+            "no-connect" => NO_CONNECT,
+            _ => OTHER,
+        }
+    }
+}
+
 /// Mensajes.
 pub mod messages {
     pub const NO_PHONE: &str = "Sin teléfono conectado.";
@@ -259,9 +326,19 @@ pub mod messages {
     pub const BACK: &str = "Volver a las conversaciones";
     pub const PLACEHOLDER: &str = "Escribe un mensaje";
     pub const SEND: &str = "Enviar";
-    pub const EMPTY_PEOPLE: &str = "Sin conversaciones con personas.";
-    pub const EMPTY_AUTOMATED: &str = "Sin mensajes automáticos.";
+    pub const EMPTY_CONTACTS: &str = "Sin conversaciones con contactos.";
+    pub const EMPTY_CODES: &str = "Sin códigos de verificación.";
+    pub const EMPTY_OTHER: &str = "Sin otros mensajes.";
+    pub const NO_MATCH: &str = "Ningún mensaje coincide.";
+    pub const SEARCH: &str = "Buscar";
+    pub const SEARCH_PLACEHOLDER: &str = "Buscar en los mensajes";
+    pub const SEARCH_CLOSE: &str = "Cerrar la búsqueda";
+    pub const COPY: &str = "Copiar";
+    pub const GROUP: &str = "Grupo";
+    /// A sender that is no contact and whose country is not known.
+    pub const UNKNOWN: &str = "Desconocido";
     pub const TODAY: &str = "Hoy";
+    pub const YESTERDAY_HEADER: &str = "Ayer";
     pub const THIS_WEEK: &str = "Esta semana";
     pub const BEFORE: &str = "Antes";
     pub const YESTERDAY: &str = "ayer";
@@ -271,12 +348,13 @@ pub mod messages {
         "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
     ];
 
-    /// A tab's title with its unread count, none when nothing is unread.
+    /// A tab's title with its unread count: none when nothing is unread, and
+    /// `Otros` (the last) never counts.
     pub fn tab(index: usize, unread: u32) -> String {
-        let name = if index == 0 {
-            "Personas"
-        } else {
-            "Automáticos"
+        let name = match index {
+            0 => "Contactos",
+            1 => "Códigos",
+            _ => return "Otros".to_owned(),
         };
         if unread == 0 {
             name.to_owned()
@@ -285,8 +363,97 @@ pub mod messages {
         }
     }
 
+    /// The country a number's calling code (digits after the `+`) names.
+    /// `+1` is two countries, so it names neither.
+    pub fn country(number: &str) -> Option<&'static str> {
+        let digits = number.trim().strip_prefix('+')?;
+        match () {
+            () if digits.starts_with("33") => Some("Francia"),
+            () if digits.starts_with("34") => Some("España"),
+            () if digits.starts_with("44") => Some("Reino Unido"),
+            () => None,
+        }
+    }
+
+    /// The tag of a number that is no contact.
+    pub fn unknown_from(country: Option<&str>) -> String {
+        match country {
+            Some(country) => format!("{country} · desconocido"),
+            None => UNKNOWN.to_owned(),
+        }
+    }
+
     pub fn unread(count: u32) -> String {
         format!("{count} sin leer")
+    }
+
+    /// The accessible name of a code row's button.
+    pub fn copy_code(code: &str) -> String {
+        format!("Copiar el código {code}")
+    }
+}
+
+/// Llamadas.
+pub mod calls {
+    pub const NO_PHONE: &str = "Sin teléfono conectado.";
+    pub const DOWN: &str = "El servicio Magnetita no está disponible.";
+    pub const EMPTY: &str = "Sin llamadas todavía.";
+    pub const NO_MATCH: &str = "Ninguna llamada coincide.";
+    pub const FIELD: &str = "Nombre o número";
+    pub const CALL: &str = "Llamar";
+    pub const HANG_UP: &str = "Colgar";
+    pub const DIALING: &str = "Llamando desde el móvil…";
+    pub const INCOMING: &str = "Entrante";
+    pub const OUTGOING: &str = "Saliente";
+    pub const MISSED: &str = "Perdida";
+    pub const REJECTED: &str = "Rechazada";
+    /// What the daemon's log entry of a call the phone refused starts with.
+    pub const DIAL_LOG_PREFIX: &str = "llamada: ";
+
+    /// The accessible name of a row's call button.
+    pub fn call_to(who: &str) -> String {
+        format!("Llamar a {who}")
+    }
+
+    /// `seconds` as the history writes a duration.
+    pub fn duration(seconds: u32) -> String {
+        if seconds >= 60 {
+            format!("{} min", seconds / 60)
+        } else {
+            format!("{seconds} s")
+        }
+    }
+
+    /// The line under a call's name: how it went, how long, and that the
+    /// number is no contact.
+    pub fn kind_line(kind: &str, seconds: u32, unknown: bool) -> String {
+        let mut line = kind.to_owned();
+        if seconds > 0 {
+            line.push_str(" · ");
+            line.push_str(&duration(seconds));
+        }
+        if unknown {
+            line.push_str(" · ");
+            line.push_str(super::messages::UNKNOWN);
+        }
+        line
+    }
+
+    /// Why a call did not start: the bus's or the phone's word, as a line.
+    pub fn dial_failed(word: &str) -> &'static str {
+        // A bus error arrives as `org.freedesktop.DBus.Error.X: <message>`.
+        let has = |part: &str| word.contains(part);
+        if has("permission-denied") {
+            "Magnetita no tiene permiso para llamar desde el móvil."
+        } else if has("invalid-number") || has("invalid number") {
+            "El número no es válido."
+        } else if has("dial-refused") {
+            "El móvil no quiso llamar."
+        } else if has("no está conectado") || has("not connected") {
+            "El móvil no está conectado."
+        } else {
+            "No se pudo llamar: el servicio no respondió como se esperaba."
+        }
     }
 }
 
@@ -309,6 +476,9 @@ pub mod settings {
     pub const ADD_LABEL: &str = "Registrar la orden";
     pub const REMOVE: &str = "Quitar la orden";
     pub const PLUGINS: &str = "PLUGINS";
+    pub const WIRELESS: &str = "ESPEJO SIN CABLE";
+    pub const WIRELESS_LINE: &str = "Depuración inalámbrica del móvil";
+    pub const WIRELESS_PAIR: &str = "Vincular";
 }
 
 /// El selector de `--send`.

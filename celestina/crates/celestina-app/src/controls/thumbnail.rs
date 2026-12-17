@@ -34,18 +34,7 @@ const CHECK_STROKE: f32 = 3.5;
 /// animation goes there and back.
 const PULSE_PERIOD: Duration = Duration::from_millis(2_400);
 
-pub use celestina_app_kit::image::ImageHandle;
-
-/// What the app has for a tile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThumbState {
-    /// The worker has not answered: a pulsing placeholder.
-    Loading,
-    /// The picture is uploaded.
-    Ready(ImageHandle),
-    /// The file could not be decoded: an unreadable mark.
-    Failed,
-}
+pub use celestina_app_kit::image::{ImageHandle, ThumbState};
 
 /// The height of a tile `width` wide: 16:9, rounded to a whole pixel.
 pub fn thumbnail_height(width: f32) -> f32 {

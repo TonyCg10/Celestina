@@ -230,6 +230,8 @@ class LinkController(
         is Outbound.Thread -> live.sendSmsThread(op.thread, op.messages)
         is Outbound.Received -> live.sendSmsReceived(op.thread, op.message)
         is Outbound.Call -> live.sendCallEvent(op.state, op.number, op.name, op.timestampMs)
+        is Outbound.CallLog -> live.sendCallLog(op.entries)
+        is Outbound.CallError -> live.sendCallError(op.reason)
         is Outbound.RunCommand -> live.runCommand(op.id)
     }
 

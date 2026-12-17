@@ -16,7 +16,7 @@ use std::{
 use celestina_paint::PixmapId;
 
 use super::{Decoded, Loader};
-use crate::controls::{ImageHandle, ThumbState};
+use crate::image::{ImageHandle, ThumbState};
 
 /// A stand-in upload: the handle's id is the picture's first byte.
 fn upload(rgba: &[u8], size: (u32, u32)) -> Option<ImageHandle> {

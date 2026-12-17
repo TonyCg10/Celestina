@@ -91,6 +91,12 @@ pub enum InputEvent {
         /// step of the suite's.
         notches: f32,
     },
+    /// The fingers left the touchpad after a scroll (`wl_pointer.axis_stop`):
+    /// a list may coast on from here.
+    AxisStop {
+        x: f32,
+        y: f32,
+    },
     Key {
         keysym: u32,
         utf8: Option<String>,
@@ -229,6 +235,11 @@ impl fmt::Debug for InputEvent {
                 .field("serial", serial)
                 .finish(),
             InputEvent::PointerLeave => f.write_str("PointerLeave"),
+            InputEvent::AxisStop { x, y } => f
+                .debug_struct("AxisStop")
+                .field("x", x)
+                .field("y", y)
+                .finish(),
             InputEvent::Axis {
                 x,
                 y,
@@ -354,8 +365,9 @@ pub(crate) fn key_repeat_input(event: KeyEvent, modifiers: Modifiers, serial: u3
 }
 
 /// The input event of a pointer event at `position` (logical px of its
-/// surface); `None` for an axis event that carries no movement (source, stop
-/// and discrete-only events).
+/// surface); a vertical stop with no movement is an [`InputEvent::AxisStop`];
+/// `None` for any other axis event that carries no movement (source and
+/// discrete-only events).
 pub(crate) fn pointer_input(kind: &PointerEventKind, position: (f64, f64)) -> Option<InputEvent> {
     let (x, y) = (position.0 as f32, position.1 as f32);
     Some(match *kind {
@@ -383,7 +395,7 @@ pub(crate) fn pointer_input(kind: &PointerEventKind, position: (f64, f64)) -> Op
         } => {
             let notches = wheel_notches(&vertical, source);
             if horizontal.absolute == 0.0 && vertical.absolute == 0.0 && notches == 0.0 {
-                return None;
+                return vertical.stop.then_some(InputEvent::AxisStop { x, y });
             }
             InputEvent::Axis {
                 x,
@@ -671,6 +683,20 @@ mod tests {
             Some((4.25, 0.0))
         );
         assert_eq!(notches(axis(AxisScroll::default(), wheel)), None);
+    }
+
+    /// The fingers' lift is its own event, so a list can coast from it.
+    #[test]
+    fn a_touchpad_stop_is_an_axis_stop() {
+        let stop = AxisScroll {
+            stop: true,
+            ..AxisScroll::default()
+        };
+        assert_eq!(
+            axis(stop, Some(wl_pointer::AxisSource::Finger)),
+            Some(InputEvent::AxisStop { x: 10.0, y: 20.0 })
+        );
+        assert_eq!(axis(AxisScroll::default(), None), None);
     }
 
     #[test]

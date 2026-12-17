@@ -62,6 +62,8 @@ class LinkControllerTest {
         override fun sendSmsThread(thread: Long, messages: List<SmsMessage>): Boolean { phone += "thread:$thread:${messages.size}"; return alive }
         override fun sendSmsReceived(thread: Long, message: SmsMessage): Boolean { phone += "received:$thread"; return alive }
         override fun sendCallEvent(state: Int, number: String, name: String?, timestampMs: Long): Boolean { phone += "call:$state:$number"; return alive }
+        override fun sendCallLog(entries: List<CallLogEntry>): Boolean { phone += "calllog:${entries.size}"; return alive }
+        override fun sendCallError(reason: String): Boolean { phone += "callerror:$reason"; return alive }
         override fun runCommand(id: Int): Boolean { phone += "run:$id"; return alive }
         override fun pointerMove(dx: Int, dy: Int): Boolean = alive
         override fun pointerButton(button: Int, pressed: Boolean): Boolean = alive

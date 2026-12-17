@@ -353,7 +353,6 @@ version = "0.1.0"
 dependencies = [
  "celestina-app-kit",
  "celestina-core",
- "celestina-image",
  "celestina-paint",
  "celestina-settings",
  "celestina-tokens",
@@ -369,6 +368,7 @@ dependencies = [
 name = "celestina-app-kit"
 version = "0.1.0"
 dependencies = [
+ "celestina-image",
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",

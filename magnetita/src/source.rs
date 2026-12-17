@@ -6,10 +6,11 @@ use std::{path::PathBuf, process::Command, sync::Arc};
 use celestina_app::mode::Mode;
 use magnetita_client::{
     devices::{
-        self, Conversation, Device, LogEntry, Message, MirrorSnapshot, RegisteredCommand,
-        SettingsSnapshot,
+        self, CallLogEntry, Conversation, Device, LogEntry, Message, MirrorSnapshot,
+        RegisteredCommand, SettingsSnapshot,
     },
     lifecycle::Guard,
+    messages::ContactIndex,
     send,
 };
 use magnetita_core::MediaAction;
@@ -65,6 +66,8 @@ pub enum Action {
     },
     MirrorStop,
     MirrorPair(String),
+    /// The adb pairing by QR is closed: the daemon stops waiting for the phone.
+    MirrorPairQrCancel,
     MirrorOption(String, String),
     SendFiles {
         device: String,
@@ -73,6 +76,15 @@ pub enum Action {
     /// Opens the phone's mounted folder in the file manager.
     OpenMount(String),
     SmsRefresh(String),
+    /// Asks the phone for its call log again.
+    CallsRefresh(String),
+    /// Dials the number from the phone; the audio stays on it.
+    Dial {
+        device: String,
+        number: String,
+    },
+    /// The person saw the missed calls.
+    MarkCallsSeen(String),
     SmsSend {
         device: String,
         thread: u64,
@@ -108,6 +120,12 @@ pub trait Source: Send + Sync + 'static {
     /// The messages of one thread.
     fn thread(&self, device: &str, thread: u64) -> Result<Vec<Message>, String>;
 
+    /// The phone's call log, newest first.
+    fn calls(&self, device: &str) -> Result<Vec<CallLogEntry>, String>;
+
+    /// The phone's contacts.
+    fn contacts(&self, device: &str) -> Result<ContactIndex, String>;
+
     /// The mirror's confirmed state and options.
     fn mirror(&self) -> Result<MirrorSnapshot, String>;
 
@@ -116,6 +134,10 @@ pub trait Source: Send + Sync + 'static {
 
     /// Opens the daemon's pairing window; the text the QR shows.
     fn start_pairing(&self) -> Result<String, String>;
+
+    /// Starts the daemon's wireless-debugging pairing by QR; the text the QR
+    /// shows (`WIFI:T:ADB;S:..;P:..;;`).
+    fn mirror_pair_qr(&self) -> Result<String, String>;
 
     /// Asks the daemon for something.
     fn act(&self, action: Action) -> Result<(), String>;
@@ -154,6 +176,14 @@ impl Source for Bus {
         devices::sms_thread(device, thread)
     }
 
+    fn calls(&self, device: &str) -> Result<Vec<CallLogEntry>, String> {
+        devices::call_log(device)
+    }
+
+    fn contacts(&self, device: &str) -> Result<ContactIndex, String> {
+        devices::contacts(device).map(|vcards| ContactIndex::from_vcards(&vcards))
+    }
+
     fn mirror(&self) -> Result<MirrorSnapshot, String> {
         devices::mirror_snapshot()
     }
@@ -164,6 +194,10 @@ impl Source for Bus {
 
     fn start_pairing(&self) -> Result<String, String> {
         devices::start_pairing()
+    }
+
+    fn mirror_pair_qr(&self) -> Result<String, String> {
+        devices::mirror_pair_qr()
     }
 
     fn act(&self, action: Action) -> Result<(), String> {
@@ -181,10 +215,14 @@ impl Source for Bus {
             }
             Action::MirrorStop => devices::mirror_stop(),
             Action::MirrorPair(code) => devices::mirror_pair(&code),
+            Action::MirrorPairQrCancel => devices::mirror_pair_qr_cancel(),
             Action::MirrorOption(key, value) => devices::mirror_set_option(&key, &value),
             Action::SendFiles { device, paths } => send::send_files(&device, &paths),
             Action::OpenMount(path) => open_folder(&path),
             Action::SmsRefresh(id) => devices::sms_refresh(&id),
+            Action::CallsRefresh(id) => devices::refresh_calls(&id),
+            Action::Dial { device, number } => devices::dial(&device, &number),
+            Action::MarkCallsSeen(id) => devices::mark_calls_seen(&id),
             Action::SmsSend {
                 device,
                 thread,

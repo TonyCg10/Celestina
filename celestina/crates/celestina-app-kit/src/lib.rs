@@ -7,6 +7,7 @@
 //! workspace's size cap.
 #![forbid(unsafe_code)]
 
+pub mod animated;
 pub mod args;
 pub mod drag;
 pub mod glyph;
@@ -17,6 +18,8 @@ pub mod mode;
 pub mod motion;
 pub mod nav;
 pub mod notice;
+#[cfg(feature = "pictures")]
+pub mod pictures;
 pub mod qr;
 pub mod secret;
 pub mod topbar;

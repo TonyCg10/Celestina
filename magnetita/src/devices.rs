@@ -1,10 +1,14 @@
 //! Dispositivos: the call banner, a card per device, the mirror's menu and
 //! pairing row, media, activity, the pairing dialog and file drops.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Mutex, time::Duration};
 
-use celestina_app::{MenuItem, MenuItemKind, UiEvent, View, ViewCx};
-use celestina_ui::{FieldId, Key, ListKey};
+use celestina_app::{
+    controls::{segment_key, ImageHandle, ThumbState},
+    pictures::Loader,
+    ImageCx, MenuItem, MenuItemKind, UiEvent, View, ViewCx,
+};
+use celestina_ui::{Key, ListKey};
 use magnetita_client::{
     devices::{Device, LogEntry, MirrorSnapshot},
     pairing as qr_text, projection,
@@ -31,10 +35,12 @@ const NOTICE_FOR: Duration = Duration::from_secs(4);
 /// How often the mirror is asked again while the page is open: the daemon
 /// publishes no signal for it.
 const MIRROR_POLL: Duration = Duration::from_secs(2);
-/// The pairing code is six digits.
-const CODE_DIGITS: usize = 6;
-/// The field of the Wi-Fi mirror's pairing code.
-pub const CODE_FIELD: FieldId = FieldId(0x7001);
+/// How long the bell shakes after the ring button is pressed.
+const RING_FOR: Duration = Duration::from_secs(4);
+/// The loader's key for the media cover.
+const COVER_KEY: u64 = 1;
+/// The size the media cover is decoded to cover: the card's widest and its height.
+const COVER_PX: (u32, u32) = (736, 224);
 
 /// What a worker of this page answers.
 #[derive(Debug)]
@@ -59,6 +65,10 @@ pub enum Msg {
     Reflected(u64, Result<(), String>),
     /// A start of the whole screen finished.
     Started(Result<(), String>),
+    /// The bell of the device keyed so stops shaking.
+    RingDone(u64),
+    /// The cover's decode finished: upload it on the next frame.
+    CoverReady,
 }
 
 /// What a choice of the mirror's menus does.
@@ -135,11 +145,17 @@ pub mod keys {
     pub fn app_tile(index: usize) -> Key {
         Key::indexed("magnetita-app-tile", index as u64)
     }
-    pub fn code() -> Key {
-        Key::named("magnetita-mirror-code")
+    pub fn sound() -> Key {
+        Key::named("magnetita-options-sound")
     }
-    pub fn code_pair() -> Key {
-        Key::named("magnetita-mirror-code-pair")
+    pub fn screen_off() -> Key {
+        Key::named("magnetita-options-screen-off")
+    }
+    pub fn options_pair() -> Key {
+        Key::named("magnetita-options-pair")
+    }
+    pub fn adb_pair(index: usize) -> Key {
+        Key::indexed("magnetita-card-adb-pair", index as u64)
     }
     pub fn previous() -> Key {
         Key::named("magnetita-media-previous")
@@ -161,6 +177,17 @@ pub mod keys {
     }
 }
 
+/// The media card's cover.
+#[derive(Default)]
+struct Cover {
+    /// The url the shown or loading picture came from.
+    url: String,
+    loader: Option<Loader>,
+    handle: Option<ImageHandle>,
+    /// Textures to give back at the next frame.
+    stale: Vec<ImageHandle>,
+}
+
 /// The page of Dispositivos.
 pub struct DevicesPage {
     workers: Workers,
@@ -175,6 +202,13 @@ pub struct DevicesPage {
     /// The app picker, while it is open.
     picker: Option<Picker>,
     pickers: u64,
+    /// The mirror's options panel is open.
+    options: bool,
+    /// The device whose bell shakes.
+    ringing: Option<String>,
+    rings: u64,
+    /// The media cover: its url, its decode and its texture.
+    cover: Cover,
     /// A mirror start is on its way to the daemon.
     starting: bool,
     /// A drop is being sent.
@@ -204,6 +238,10 @@ impl DevicesPage {
             menu: Vec::new(),
             picker: None,
             pickers: 0,
+            options: false,
+            ringing: None,
+            rings: 0,
+            cover: Cover::default(),
             starting: false,
             sending: false,
             hover: None,
@@ -281,6 +319,66 @@ impl DevicesPage {
         self.workers.act(action, |done| wrap(Msg::Acted(done)));
     }
 
+    /// The confirmed value of the mirror option `key`, `fallback` before a read.
+    fn option(&self, key: &str, fallback: &str) -> String {
+        self.mirror
+            .as_ref()
+            .and_then(|mirror| mirror.options.get(key))
+            .map_or(fallback, String::as_str)
+            .to_owned()
+    }
+
+    /// Opens the wireless-mirror pairing dialog over the window.
+    fn open_adb(&self) {
+        let name = self
+            .devices()
+            .iter()
+            .find(|device| device.connected)
+            .map(|device| device.name.clone());
+        self.workers.adb().open(&self.workers, name);
+    }
+
+    /// Asks for the media card's cover when the shown device's changed.
+    fn follow_cover(&mut self) {
+        let url = self
+            .media_device()
+            .map(|device| device.media_artwork_url.clone())
+            .unwrap_or_default();
+        if url == self.cover.url {
+            return;
+        }
+        self.cover.url = url.clone();
+        if let Some(old) = self.cover.handle.take() {
+            self.cover.stale.push(old);
+        }
+        if let Some(loader) = &mut self.cover.loader {
+            loader.cancel(COVER_KEY);
+        }
+        // Only a local file URL is read; anything else leaves the gradient.
+        let Some(path) = magnetita_client::send::dropped([url.as_str()])
+            .local
+            .into_iter()
+            .next()
+        else {
+            return;
+        };
+        if self.cover.loader.is_none() {
+            let mut loader = Loader::new(1);
+            if let Some(delivery) = self.workers.delivery() {
+                let delivery = Mutex::new(delivery);
+                loader.set_wake(move || {
+                    if let Ok(post) = delivery.lock() {
+                        let _ = post(wrap(Msg::CoverReady));
+                    }
+                });
+            }
+            self.cover.loader = Some(loader);
+        }
+        if let Some(loader) = &mut self.cover.loader {
+            loader.request(COVER_KEY, path, COVER_PX);
+        }
+    }
+
     fn open_pairing_window(&self) {
         self.workers.spawn(
             |source| source.start_pairing().and_then(|uri| qr_text::matrix(&uri)),
@@ -339,74 +437,6 @@ impl DevicesPage {
             .iter()
             .find(|device| device.connected && !device.media_player.is_empty())
             .or_else(|| devices.iter().find(|device| device.connected))
-    }
-
-    /// The items of the mirror's menu and what each does.
-    fn mirror_menu(&self) -> (Vec<MenuItem>, Vec<Option<Pick>>) {
-        let item = |label: &str, kind, enabled| MenuItem {
-            label: label.to_owned(),
-            kind,
-            enabled,
-        };
-        let options = self.mirror.as_ref().map(|m| &m.options);
-        let option = |key: &str, fallback: &str| {
-            options
-                .and_then(|options| options.get(key))
-                .map_or(fallback, String::as_str)
-                .to_owned()
-        };
-        let audio = option("audio", "phone");
-        let screen_off = option("screenOff", "false") == "true";
-        let mut items = Vec::new();
-        let mut actions = Vec::new();
-        let label = self
-            .mirror
-            .as_ref()
-            .filter(|m| m.state != "available")
-            .map(|m| projection::mirror_label(&m.state, &m.reason))
-            .filter(|label| !label.is_empty());
-        if let Some(label) = label {
-            items.push(item(&label, MenuItemKind::Action, false));
-            actions.push(None);
-        }
-        items.push(item(copy::devices::SOUND, MenuItemKind::Action, false));
-        actions.push(None);
-        for (label, value) in [
-            (copy::devices::SOUND_PHONE, "phone"),
-            (copy::devices::SOUND_PC, "desktop"),
-        ] {
-            items.push(item(
-                label,
-                MenuItemKind::Choice {
-                    current: audio == value,
-                },
-                true,
-            ));
-            actions.push(Some(Pick::Ask(Action::MirrorOption(
-                "audio".to_owned(),
-                value.to_owned(),
-            ))));
-        }
-        items.push(item(
-            copy::devices::SCREEN_OFF,
-            MenuItemKind::Choice {
-                current: screen_off,
-            },
-            true,
-        ));
-        actions.push(Some(Pick::Ask(Action::MirrorOption(
-            "screenOff".to_owned(),
-            (!screen_off).to_string(),
-        ))));
-        if self.mirror_active() {
-            items.push(item(
-                copy::devices::MIRROR_OPEN,
-                MenuItemKind::Action,
-                false,
-            ));
-            actions.push(None);
-        }
-        (items, actions)
     }
 
     /// The items of `Una app` and what each does.
@@ -578,16 +608,6 @@ impl DevicesPage {
         cx.focus(keys::app_tile(at));
         true
     }
-
-    fn pair_code(&mut self, cx: &mut dyn Cx) -> bool {
-        let code = cx.field_text(CODE_FIELD).unwrap_or_default();
-        if code.chars().count() != CODE_DIGITS {
-            return false;
-        }
-        cx.set_field_text(CODE_FIELD, "");
-        self.act(Action::MirrorPair(code));
-        true
-    }
 }
 
 /// The URIs a `text/uri-list` holds: one per line, comments and blank lines
@@ -635,18 +655,6 @@ impl Page for DevicesPage {
             UiEvent::Dropped { key, bytes } => {
                 self.hover = None;
                 self.dropped(*key, bytes) || true
-            }
-            UiEvent::FieldChanged(id) if *id == CODE_FIELD => {
-                let typed = cx.field_text(CODE_FIELD).unwrap_or_default();
-                let digits: String = typed
-                    .chars()
-                    .filter(char::is_ascii_digit)
-                    .take(CODE_DIGITS)
-                    .collect();
-                if digits != typed {
-                    cx.set_field_text(CODE_FIELD, &digits);
-                }
-                true
             }
             UiEvent::FieldChanged(id) if *id == SEARCH_FIELD => {
                 let typed = cx.field_text(SEARCH_FIELD).unwrap_or_default();
@@ -799,6 +807,13 @@ impl Page for DevicesPage {
                 }
                 true
             }
+            Msg::RingDone(number) => {
+                if self.rings == number && self.ringing.take().is_some() {
+                    return true;
+                }
+                false
+            }
+            Msg::CoverReady => true,
             Msg::Started(done) => {
                 self.starting = false;
                 if let Err(word) = done {
@@ -813,6 +828,7 @@ impl Page for DevicesPage {
 
     fn link(&mut self, link: &Link, _cx: &mut dyn Cx) -> bool {
         self.link = link.clone();
+        self.follow_cover();
         if let (Some(pairing), Link::Up(devices)) = (&mut self.pairing, link) {
             pairing.devices_changed(devices);
         }
@@ -839,12 +855,35 @@ impl Page for DevicesPage {
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
         match &self.picker {
             Some(picker) => Some(picker::dialog(picker, cx)),
+            None if self.options => Some(view::options_panel(self, cx)),
             None => view::pairing_dialog(self, cx),
         }
     }
 
     fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
-        self.picker.take().is_some() || self.pairing.take().is_some()
+        self.picker.take().is_some()
+            || std::mem::take(&mut self.options)
+            || self.pairing.take().is_some()
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        for stale in self.cover.stale.drain(..) {
+            cx.release(stale);
+        }
+        let Some(loader) = &mut self.cover.loader else {
+            return;
+        };
+        for (key, state) in loader.poll(cx) {
+            if key != COVER_KEY {
+                continue;
+            }
+            if let Some(old) = self.cover.handle.take() {
+                cx.release(old);
+            }
+            if let ThumbState::Ready(handle) = state {
+                self.cover.handle = Some(handle);
+            }
+        }
     }
 
     fn menu_picked(&mut self, anchor: Key, index: usize, _cx: &mut dyn Cx) -> bool {
@@ -910,8 +949,23 @@ impl DevicesPage {
             self.call("HangUp");
             return true;
         }
-        if key == keys::code() || key == keys::code_pair() {
-            return self.pair_code(cx);
+        if key == keys::screen_off() {
+            let on = self.option("screenOff", "false") == "true";
+            self.act(Action::MirrorOption(
+                "screenOff".to_owned(),
+                (!on).to_string(),
+            ));
+            return true;
+        }
+        if key == keys::options_pair() {
+            self.options = false;
+            self.open_adb();
+            return true;
+        }
+        if let Some(index) = (0..2).find(|at| segment_key(&keys::sound(), *at) == key) {
+            let value = ["phone", "desktop"][index];
+            self.act(Action::MirrorOption("audio".to_owned(), value.to_owned()));
+            return true;
         }
         if key == keys::previous() {
             self.media(MediaAction::Previous);
@@ -936,6 +990,11 @@ impl DevicesPage {
             } else if key == keys::pair_device(index) {
                 self.act(Action::Pair(id));
             } else if key == keys::ring(index) {
+                self.rings += 1;
+                let number = self.rings;
+                self.ringing = Some(id.clone());
+                self.workers
+                    .after(RING_FOR, move || wrap(Msg::RingDone(number)));
                 self.act(Action::Ring(id));
             } else if key == keys::unpair(index) {
                 self.act(Action::Unpair(id));
@@ -951,9 +1010,9 @@ impl DevicesPage {
                 self.menu = actions;
                 cx.open_menu(key, items);
             } else if key == keys::mirror_menu(index) {
-                let (items, actions) = self.mirror_menu();
-                self.menu = actions;
-                cx.open_menu(key, items);
+                self.options = true;
+            } else if key == keys::adb_pair(index) {
+                self.open_adb();
             } else {
                 continue;
             }

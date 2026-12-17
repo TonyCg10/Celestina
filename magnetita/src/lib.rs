@@ -10,8 +10,11 @@
 //! ([`app::Workers`]). Product copy is in [`copy`].
 #![forbid(unsafe_code)]
 
+pub mod adb_pair;
 pub mod app;
 pub mod args;
+pub mod calls;
+pub mod contacts;
 pub mod copy;
 pub mod devices;
 pub mod fake;

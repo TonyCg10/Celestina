@@ -1,0 +1,243 @@
+# MAG-RUST-4 exact change inventory
+
+Base revision	ff0f19596243d833076eb7ff765b0528a76567ff
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/magnetita-client/Cargo.toml
+Pathspec	celestina-rs/crates/magnetita-client/src/devices.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/messages.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/phone.rs
+Pathspec	celestina-rs/crates/magnetita-mobile/src/signal.rs
+Pathspec	celestina-rs/crates/magnetita-proto/src/phone/telephony.rs
+Pathspec	celestina-rs/crates/magnetitad/src/devices.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+Pathspec	celestina-rs/crates/magnetitad/src/link_wire/phone.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/qr_pair.rs
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/icons/hash.svg
+Pathspec	celestina-style/icons/phone-call.svg
+Pathspec	celestina-style/icons/phone-incoming.svg
+Pathspec	celestina-style/icons/phone-missed.svg
+Pathspec	celestina-style/icons/phone-outgoing.svg
+Pathspec	celestina-style/icons/qr-code.svg
+Pathspec	celestina-style/icons/shield.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app-kit/Cargo.toml
+Pathspec	celestina/crates/celestina-app-kit/src/animated.rs
+Pathspec	celestina/crates/celestina-app-kit/src/image.rs
+Pathspec	celestina/crates/celestina-app-kit/src/label.rs
+Pathspec	celestina/crates/celestina-app-kit/src/label/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/pictures.rs
+Pathspec	celestina/crates/celestina-app-kit/src/pictures/tests.rs
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/examples/gallery.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/animated_tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/bench.rs
+Pathspec	celestina/crates/celestina-app/src/controls/label.rs
+Pathspec	celestina/crates/celestina-app/src/controls/label/tests.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/testing.rs
+Pathspec	celestina/crates/celestina-app/src/controls/thumbnail.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/layer_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/pictures.rs
+Pathspec	celestina/crates/celestina-app/src/pictures/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-app/src/scroll/tests.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/scroll.rs
+Pathspec	celestina/crates/celestina-video/examples/video-demo.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/scripts/smoke/magnetita.sh
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/src/main.rs
+Pathspec	docs/evidence/2026-12-17-mag-rust-4.md
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/calls-dialing-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/calls-dialing-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/calls-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/calls-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/devices-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/devices-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-codes-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-codes-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-contacts-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-contacts-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-other-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/messages-other-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/pairing-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/pairing-x1.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/settings-x1.5.png
+Pathspec	docs/evidence/2026-12-17-mag-rust-4/settings-x1.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/src/app.rs
+Pathspec	magnetita-android/app/src/main/AndroidManifest.xml
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/core/Core.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/DesktopSignal.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/LinkController.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/LinkService.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/Calls.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/PhoneBook.kt
+Pathspec	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/PhonePermissions.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/core/CoreTest.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+Pathspec	magnetita-android/app/src/test/java/org/celestina/magnetita/phone/PhoneTest.kt
+Pathspec	magnetita-android/scripts/build-native.sh
+Pathspec	magnetita/Cargo.lock
+Pathspec	magnetita/VALIDATION.md
+Pathspec	magnetita/src/adb_pair.rs
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/calls.rs
+Pathspec	magnetita/src/contacts.rs
+Pathspec	magnetita/src/copy.rs
+Pathspec	magnetita/src/devices.rs
+Pathspec	magnetita/src/devices/view.rs
+Pathspec	magnetita/src/fake.rs
+Pathspec	magnetita/src/inbox.rs
+Pathspec	magnetita/src/lib.rs
+Pathspec	magnetita/src/look.rs
+Pathspec	magnetita/src/messages.rs
+Pathspec	magnetita/src/section.rs
+Pathspec	magnetita/src/send.rs
+Pathspec	magnetita/src/settings.rs
+Pathspec	magnetita/src/source.rs
+Pathspec	magnetita/src/tests.rs
+Pathspec	selenita/Cargo.lock
+Pathspec	selenita/src/app.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	125ca574627389c4f1016a586022ac0065895ed87e82eae3bd9bd97d938f4b6c	celestina-rs/Cargo.lock
+3	0	73b47cfbb0ff38ca808097c2a68225ac11b0b08da561d5c1150d0816807bfef5	celestina-rs/crates/magnetita-client/Cargo.toml
+139	1	ce6cf54dbb0e02f4d46e818105ef33b1072337c6c2b9752ba95869713810846b	celestina-rs/crates/magnetita-client/src/devices.rs
+428	37	69bd9dfbb0553ced2e337a6b28b04751936f57eb28b53dc25e11ec30149445fc	celestina-rs/crates/magnetita-client/src/messages.rs
+95	1	552087f48bb402c75a81131acc95c10fd497de0861b621060e075325bbe52a78	celestina-rs/crates/magnetita-mobile/src/mobile.rs
+15	1	90ec9a7c753260797cc411f074e7cfc99d4438df2b914b787ee483206fa08bb1	celestina-rs/crates/magnetita-mobile/src/phone.rs
+40	1	3eee362a3a8fe096dd52c1772ea0e1b41f9e196593611eb70a9812d6d687bd22	celestina-rs/crates/magnetita-mobile/src/signal.rs
+257	3	d614cf75a78daa7ad2a1b042df36e98a3fe9bc9faa1591232ec4fde959c68a1b	celestina-rs/crates/magnetita-proto/src/phone/telephony.rs
+57	0	72922bbd8805c8dc81c0282e8a9879fcb106396a25f526a0b2868cf70a1a97bd	celestina-rs/crates/magnetitad/src/devices.rs
+57	1	3c82a79a96fe9b5c288102517dd3ec99b156934e9430f03f71231b410ff2cdff	celestina-rs/crates/magnetitad/src/link_wire/mod.rs
+350	1	fb377aad38774ece51a4de967b8e2aec9f72b4812816db329aaa7d7792aeff9f	celestina-rs/crates/magnetitad/src/link_wire/phone.rs
+191	23	e58914d1d4feae33ec632bd42e8aaafb5453faa36b4971edd2b9819b720beb7d	celestina-rs/crates/magnetitad/src/mirror.rs
+2	0	69aca328d3f0dca6e1e47e9e8a3f708a620b13d90c9a80a10d3a39ec4bd5616a	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+371	0	9319e9a2a0cb320e242d5ceb77f4f448026ea55af2f59d20709719cb52f5c9c7	celestina-rs/crates/magnetitad/src/mirror/qr_pair.rs
+7	0	382cd795d9cc3ae33ee3dc681ed889ee0e5033faef1d6b90198b02258b1b6e2e	celestina-style/CMakeLists.txt
+8	1	ac931c129e49ecfdbeb8399223814318371a95afe692e0b30ca2648fbaf6351f	celestina-style/CelestinaIcons.qml
+7	0	bd77f973c938111b6d79597034248c5dce958eb9beba5b64ecbe500572f4fbd7	celestina-style/icons.qrc
+16	0	03187b11f143c8d193bad00cb409a55f90097e1bf3a00ab0bf517b02aab164b6	celestina-style/icons/hash.svg
+15	0	c5a305de8e56bdf47a373e49a7df946cc466cbdebb38c66093ccf8d79f21fb9e	celestina-style/icons/phone-call.svg
+15	0	1cf70e0e696b35814142fd36afbf24b880e7ddf8d1471c108ee05c34e08f3693	celestina-style/icons/phone-incoming.svg
+15	0	6dd9e3cfb931212d63ccc89dcdd0f86744094e8e3b0c6f575707c27572d71bb7	celestina-style/icons/phone-missed.svg
+15	0	700395900eae874f25e6b60a7844c274ae4ed2a07bde01f5a06fe788e6abcac4	celestina-style/icons/phone-outgoing.svg
+24	0	7112081abef4fa2f3bf3e867cd4fe26da38aac6df5ba9d44116546960b8c4736	celestina-style/icons/qr-code.svg
+13	0	3440f35edf3851ac445a5edb1d8fabe03f317c56c686285ae60a2e523a4c1d58	celestina-style/icons/shield.svg
+2	0	a3009c2c70a51bc7fa5da8740fe2e28f17d7799ea45a3a57ff69fe704fa51820	celestina-style/scripts/sync-lucide-icons.sh
+3	1	f95d4c18d1c7abca0ad705979d4945f7eb88411175a654eb5d8b0028f8691ae4	celestina-style/tests/tst_iconcatalog.qml
+1	1	dda430717a1a29108f9ddeee4f53dd2f1b546541eac451add5867c19252ca63d	celestina/Cargo.lock
+6	0	22b338ae520a2d4c7c39e67979576a19fb74a49ab0e5d546d433aec865c585c6	celestina/crates/celestina-app-kit/Cargo.toml
+195	0	022ce274eda36015192dccb7d4bc92c99a8fbdbfd05c28937d913a09f5243739	celestina/crates/celestina-app-kit/src/animated.rs
+17	0	7dc5f692f458e9c37d373eb8c367440dcac03ae3b665a2bbe9c1f30a8d93960c	celestina/crates/celestina-app-kit/src/image.rs
+3	0	7792c68dbb45d53fd175bc33d0227527c69a1cd4c7ccf591aac2e9cbffacc343	celestina/crates/celestina-app-kit/src/label.rs
+41	0	9fdb232b23b9f39aa9cc9a804462b915345559d1a3a4b8870d655e97ea6e987f	celestina/crates/celestina-app-kit/src/label/tests.rs
+3	0	f035f4d3a269ca7145281d6ad8f279d0d420ac758c1cd646f1a7af74fa4d1df8	celestina/crates/celestina-app-kit/src/lib.rs
+321	0	db20a12431d9fd5294af1c1804c23249686fbae491157c19f8b1bdcfd7fc0ba9	celestina/crates/celestina-app-kit/src/pictures.rs
+144	0	149c1897c789332d99d17496a73bbe5226b818146b40db8732c3fd92c5a0eb43	celestina/crates/celestina-app-kit/src/pictures/tests.rs
+1	5	effe514668e6fb747a37e9beccf58d58d82a7aa9c8f864ccc8b94dc9ef72834c	celestina/crates/celestina-app/Cargo.toml
+1	0	e326073f5a44d2e755a834c75304873c42510b8ac835510058504993c956d92a	celestina/crates/celestina-app/examples/gallery.rs
+36	3	b21085288ea7eaa1ba6ab5ec70a2395fddce8aabe3f5099c61b29b67fc65486f	celestina/crates/celestina-app/src/app.rs
+87	0	977a5e7932646a56b119289d6802f132c9ea7edde0c4b34e0b8f8f3189f8a1ba	celestina/crates/celestina-app/src/controls/animated_tests.rs
+1	0	68788d8f7aa011166244425c38ed3e748116b556a42cef8d8bb830710b8e1764	celestina/crates/celestina-app/src/controls/bench.rs
+1	4	1fcf646f2a45e75bc119c4ebf7905524c227cee6efb9553b276c2970916b3c60	celestina/crates/celestina-app/src/controls/label.rs
+0	41	deleted	celestina/crates/celestina-app/src/controls/label/tests.rs
+5	0	57eae3c916bd96f723aa50b401d7b2c65950c2fb957e56e142217fe182d05554	celestina/crates/celestina-app/src/controls/mod.rs
+94	0	feabf0682925c23b0700372a18e999c622428b37988b269b818bab85e767b6e2	celestina/crates/celestina-app/src/controls/testing.rs
+1	12	5b042e62ce48f117a02dc0ec6c38ab5bcff901af0d65aa0fcf891ed625c4bc91	celestina/crates/celestina-app/src/controls/thumbnail.rs
+21	1	1f2bd303cfe9479c1475d8617dc54287c5d510e3519805219b8240a9df0b6e0b	celestina/crates/celestina-app/src/host.rs
+1	0	65088243b7761024ca349e7790a0ef57706946b8e56884280c1cf697cdc339e1	celestina/crates/celestina-app/src/host/layer_tests.rs
+1	0	7ed5c74e84372511b9d403752ba79058aae4d7958f5278f6950626716be87069	celestina/crates/celestina-app/src/host/tests.rs
+1	0	18890d2cf3fdea7a90a47dd253eefd2f19ff0aba325069bf148843e4382c8247	celestina/crates/celestina-app/src/host/window_tests.rs
+1	0	a089aeb612a1c50bbc1e41a39ac52bc93d271066be6e2cf6cda74126812567aa	celestina/crates/celestina-app/src/label_popup/tests.rs
+1	1	52b2206be1df9489bc578b0a3b29fe8695365d05ac090dc906f9525d484dc596	celestina/crates/celestina-app/src/lib.rs
+0	321	deleted	celestina/crates/celestina-app/src/pictures.rs
+0	144	deleted	celestina/crates/celestina-app/src/pictures/tests.rs
+132	36	7564825622d7b20371cf23e40a1472ee058d81143e23162829e5b297e361f3c6	celestina/crates/celestina-app/src/scroll.rs
+171	9	b2d721c90d6d6ef31f36bbae7bef8b2f4b254e06ee8e7a501e20765857fffaf9	celestina/crates/celestina-app/src/scroll/tests.rs
+55	0	d4c50a7a77bdf2f74febe30f70dcf0d60160dfa997c50a7fec908de8f4dfd6bd	celestina/crates/celestina-ui/src/input.rs
+1	1	932025b1728504f881b0447eb4d1b64a58d00e4658e01955680e2c57ecb14748	celestina/crates/celestina-ui/src/lib.rs
+295	1	625373ac3738b44056fe0f6c849266561be4dc2a9a3bcbd89ad60f56561a38e5	celestina/crates/celestina-ui/src/scroll.rs
+1	0	da35a1f5abc40c458b1f65397bb8839e4c33c7f2dfe7e1d5f39026c4bf87ed59	celestina/crates/celestina-video/examples/video-demo.rs
+29	3	9dcdf47f6487e2c8e72f2b085184c17bbc8ba38043162cfb82825f67493ece46	celestina/crates/celestina-wayland/src/input.rs
+27	7	ae65a9ef3b143f0592c92f047fe3b154574d3716526520c2a97c6d3b7c382580	celestina/scripts/smoke/magnetita.sh
+1	1	1679418c3137daa64d7b9f764b5ce5b13e28167991cad15c73c7dd23d32e739e	cuprita/Cargo.lock
+1	0	8851ea8df60c913b1d139430941e704e7078f0569d779b37230506b92853ba6a	cuprita/src/main.rs
+140	0	87a39562a97d33a90106ea5998f3f4b81d7fb7cca0eae12b0da1bcd9d936bd06	docs/evidence/2026-12-17-mag-rust-4.md
+-	-	6d1b0cda3cc3b7f256ef5ebb0c54b58bf903bdd8aab449303c4c875264bcf408	docs/evidence/2026-12-17-mag-rust-4/calls-dialing-x1.5.png
+-	-	4bc8a82f528d087ce3410ef22494fdbef370ade109db6b12f41baa2d43a51ac7	docs/evidence/2026-12-17-mag-rust-4/calls-dialing-x1.png
+-	-	47c96dc95340180976e2b708ce3c1b073997c0d8c37dff1248df36c3dda722ff	docs/evidence/2026-12-17-mag-rust-4/calls-x1.5.png
+-	-	8cc651dcc2497a3cd290c3bd2e40d8712aa7116eacda4d9991ab61ee70586ee9	docs/evidence/2026-12-17-mag-rust-4/calls-x1.png
+-	-	6b105655a24335111f79f17b83e8f23a37591700a18517a3b7862e4bfea2f9a9	docs/evidence/2026-12-17-mag-rust-4/devices-x1.5.png
+-	-	850d9e32d9b4e81e4cc7482755cfcb35fb647bf85ed4dbd520e981244f7ba5ab	docs/evidence/2026-12-17-mag-rust-4/devices-x1.png
+-	-	b4c4a2e9d971e076390aed001bf3685417e47b8e36e44216fd509104cfb6fbbb	docs/evidence/2026-12-17-mag-rust-4/messages-codes-x1.5.png
+-	-	051c6367c18de435ebbc1443a4e5c31ae2aa0b4d4dc61b1798d8db894308c786	docs/evidence/2026-12-17-mag-rust-4/messages-codes-x1.png
+-	-	c303bf8aa0a16442d70eb8a0281c7e9a2dbd69609b6275ad2870f2a317434c67	docs/evidence/2026-12-17-mag-rust-4/messages-contacts-x1.5.png
+-	-	3af00cb41fcc8bd11e7841779833693da102efb1d6370acdeee8b019d9bdf745	docs/evidence/2026-12-17-mag-rust-4/messages-contacts-x1.png
+-	-	e1ab41890a94cadb37aa5ca27d848b9eeb280528d693507e8b617cc19789a6eb	docs/evidence/2026-12-17-mag-rust-4/messages-other-x1.5.png
+-	-	54465d20683740d8d811a50c897b962938475d3dd57d7a3f85b31875ca4fcbdd	docs/evidence/2026-12-17-mag-rust-4/messages-other-x1.png
+-	-	00ef2431030f287bbda80ce4a0576257960d8075ae2ba12831cdcf6b6b160e95	docs/evidence/2026-12-17-mag-rust-4/pairing-x1.5.png
+-	-	34083a76ea55a607cf93303e931291576f7e472e433fd0d80a256c8d558e7f86	docs/evidence/2026-12-17-mag-rust-4/pairing-x1.png
+-	-	06b84a5dea0bcf873bdbadad3d7d72e0d067b4ebaf5d250a99de1e8df4a508a9	docs/evidence/2026-12-17-mag-rust-4/settings-x1.5.png
+-	-	6581ae6b3312dd19bbbb6e83ffd8d93eab423b6879af7b8c592302b73d911327	docs/evidence/2026-12-17-mag-rust-4/settings-x1.png
+243	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-4.numstat.tsv
+1	0	53ed2c82180f7b27e39a2ebe6900847f6a92ef1539c0be26e5376d071fe56615	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	0	6790a7b49f7f5e8f0fc3eec0f8c5b16d976ed64aa3b1ac2323f32125f4fb3685	hematita/src/app.rs
+1	0	f95e460231bf8a25dc0a25979397649f488806d800fe2657a9f0a0f1ec6c440c	magnetita-android/app/src/main/AndroidManifest.xml
+9	2	b8105dd91f4024eeb064bd6409b2dae68965ce9eb63d846e20716a12227571a6	magnetita-android/app/src/main/java/org/celestina/magnetita/core/Core.kt
+9	0	ec00aff703974846c167b6a2dcb8d84f3e5725bd2da3c272850f934807cedcdd	magnetita-android/app/src/main/java/org/celestina/magnetita/link/CoreConnector.kt
+6	0	8d26a21fb453a6e3b39721be9358090f63eae2fbc62fecf85a5b2413812acf53	magnetita-android/app/src/main/java/org/celestina/magnetita/link/DesktopSignal.kt
+2	0	98b71bb40b2b9bb67d591dba8f01421f599c8e77c0a07f44c6ba22d75cd4f47e	magnetita-android/app/src/main/java/org/celestina/magnetita/link/LinkController.kt
+5	1	94ce483f2ab2aa9ad4ec37e38b193812727e1b0ece76704bb2d48c455ad8ba8c	magnetita-android/app/src/main/java/org/celestina/magnetita/link/LinkService.kt
+12	0	db20413098241a3943162062e43bfa3a82eccd942c783b084b7f80e69192bfd1	magnetita-android/app/src/main/java/org/celestina/magnetita/link/Ports.kt
+186	0	b6607344faebda9a555eb51417d324cb2b7e137b5b467475e592bcaf09f48ed9	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/Calls.kt
+35	6	d14df478ff39d34c6f4614e09277571cc99dcace91762116557758d06a88492c	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/PhoneBook.kt
+2	1	6efb48a1c8efe7f28e4be3677d15eeb9be723a5e68931b4b81de463d4ea27736	magnetita-android/app/src/main/java/org/celestina/magnetita/phone/PhonePermissions.kt
+15	0	b183c5d4082cdf73d29b11ede30b290384653eb6a400528cad0b02c182c29be6	magnetita-android/app/src/test/java/org/celestina/magnetita/core/CoreTest.kt
+2	0	0a1e82a78691409a70aa7e84c2261ea5ad5705b12ca44ad2820277e49e6cc864	magnetita-android/app/src/test/java/org/celestina/magnetita/link/LinkControllerTest.kt
+48	0	9f142eaff20fe795d141a025acb87cb3fb937e65f89cc7807d5b94bc51870a64	magnetita-android/app/src/test/java/org/celestina/magnetita/phone/PhoneTest.kt
+5	1	e7901a588537d0712480e875439ccc23d1afac1b9596b2b16e94fb5b7abab4fe	magnetita-android/scripts/build-native.sh
+8	1	08e928228c772b6b4acecc6dd0ffe7e031fa335027ee8b90fc50790b4b0d69ff	magnetita/Cargo.lock
+66	0	598ca7d7fe8929f5f55eadcbc0ebeb72c805d6ba3f1a04122d74dcb35e0c5589	magnetita/VALIDATION.md
+693	0	3aa797d4f673143236718c73f54b77b1cfe14a940461dfa2bdfac7707469e6e4	magnetita/src/adb_pair.rs
+85	21	4048d8a003aa8276c291ad50764b4d781f75a142fd07163378469e2a1ae09621	magnetita/src/app.rs
+832	0	39d26b084a913c8a19b388713768e86771ee7d8e890f063eaa0117c2e5593088	magnetita/src/calls.rs
+323	0	f039a0c83cc853a93f6feb6a3c9714e5ecba5bc79d73f883f4312bfb7418fb0e	magnetita/src/contacts.rs
+219	49	5d3a2c4c6d9f88d306ac8d17dcd80d78b1e58e3c2180dd6894edd7ecc33b193e	magnetita/src/copy.rs
+166	107	4fec8e116daa1c8642744b3e44b034f165dca6cff929536609b7b76484081401	magnetita/src/devices.rs
+403	236	8864f348fd5c64ceedd0caa741c6d542c8ffe70e4b4b2ee50d32b22e2a334ff8	magnetita/src/devices/view.rs
+317	65	69d33002e7083c40d0b3a940f43fa58769ad5c30ff66eca7846ae1071b3238d3	magnetita/src/fake.rs
+317	48	35a85f570a667f9ea16d9d949c0e49d89d63f01f76a67f446adae5864e3c8c59	magnetita/src/inbox.rs
+3	0	271a440b34a71f9618c4eff3ee136f074eeff1f2e7981402845b5bdde51d674d	magnetita/src/lib.rs
+43	1	69be26c705b7219a5b3a2f648a1132a7d3209d7b9517f386eb533032affb46f4	magnetita/src/look.rs
+313	73	79247faa15a4d37c7d46ad972d5b73962c107cd61a1c284d2043f0714cb0fddc	magnetita/src/messages.rs
+29	9	896f2aa891fbc0b1ab02d9c747b71c38ce2abc7836cb0032e26428910de6cf58	magnetita/src/section.rs
+3	1	17cd388eb5609bfffa2bfbccf91453debd7cf8d0168b20919a46a6863a5f6116	magnetita/src/send.rs
+109	25	310f9bf050459fb8c69b546d2f5413f7658610877c7a25562354b7ae50b69fb7	magnetita/src/settings.rs
+40	2	7d7abe7341b172ac63f4de6677ee14f2669bd05419854398ab4b92cbe58fbee5	magnetita/src/source.rs
+958	96	6809f00078099da88b99085c8ca64ccbd7979c15fdd594687c89899697ce3fc2	magnetita/src/tests.rs
+1	1	9a0d0ac3a0e053884cb74eaef5fa03e62763c21fc5e825e6be60bdb84d513c91	selenita/Cargo.lock
+1	0	7d93758e193a4f517c79452d642e8943ba30d28cdb28d860463744b44545cae6	selenita/src/app.rs

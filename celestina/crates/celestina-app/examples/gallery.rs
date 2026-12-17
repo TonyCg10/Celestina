@@ -1662,6 +1662,7 @@ fn main() -> ExitCode {
         title: "Celestina gallery".to_owned(),
         size: OPEN_SIZE,
         min_size: None,
+        max_size: None,
         shortcuts: vec![
             Shortcut {
                 id: MENU_SHORTCUT,

@@ -94,6 +94,12 @@ interface LiveSession {
     /** 0 ringing, 1 answered, 2 missed, 3 ended. */
     fun sendCallEvent(state: Int, number: String, name: String?, timestampMs: Long): Boolean
 
+    /** The call log, newest first, at most 256 entries. */
+    fun sendCallLog(entries: List<CallLogEntry>): Boolean
+
+    /** A dial or log request failed; `reason` is at most 128 bytes. */
+    fun sendCallError(reason: String): Boolean
+
     /** Runs the desktop's registered command. */
     fun runCommand(id: Int): Boolean
 
@@ -174,6 +180,9 @@ object MirrorStreams {
 }
 
 /** One contact as its vCard, versioned by the phone's last update. */
+/** One call of the log; `kind` is 0 in, 1 out, 2 missed, 3 rejected. */
+data class CallLogEntry(val number: String, val name: String?, val kind: Int, val startMs: Long, val durationS: Int)
+
 data class PhoneContact(val id: Long, val version: Long, val vcard: String)
 
 data class SmsConversation(val thread: Long, val addresses: List<String>, val snippet: String, val timestampMs: Long, val unread: Int)
@@ -240,6 +249,9 @@ sealed interface Outbound {
 
     /** A call changed: 0 ringing, 1 answered, 2 missed, 3 ended. */
     data class Call(val state: Int, val number: String, val name: String?, val timestampMs: Long) : Outbound
+
+    data class CallLog(val entries: List<CallLogEntry>) : Outbound
+    data class CallError(val reason: String) : Outbound
 
     /** Run the desktop's registered command. */
     data class RunCommand(val id: Int) : Outbound

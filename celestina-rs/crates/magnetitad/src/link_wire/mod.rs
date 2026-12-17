@@ -55,7 +55,7 @@ use magnetita_proto::mirror::{MirrorStarted, MirrorStop};
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, QrPairing};
 use magnetita_proto::phone::contacts::ContactsSync;
 use magnetita_proto::phone::sms::{SmsConversations, SmsReceived, SmsThread};
-use magnetita_proto::phone::telephony::{CallEvent, CallState};
+use magnetita_proto::phone::telephony::{CallEntry, CallError, CallEvent, CallLog, CallState};
 use magnetita_proto::storage::StorageState;
 use magnetita_proto::{capability, CapabilityVersion, DeviceKind, Hello, Negotiated};
 
@@ -684,6 +684,7 @@ impl Wire {
                 fingerprint_text(&session.peer_fingerprint()),
             );
             entry.paired = true;
+            entry.address = session.remote_address().ip().to_string();
             devices.insert(device_id.clone(), entry);
         }
         let _registration =
@@ -760,6 +761,13 @@ impl Wire {
             }
             if settings.sms && allows(capability::SMS) {
                 queue(phone::conversations_request(), "phone request");
+            }
+            if settings.telephony && allows(capability::TELEPHONY) {
+                phone::store().with(&device_id, |book| {
+                    book.calls_asked = true;
+                    book.calls_requested = true;
+                });
+                queue(phone::call_log_request(0), "phone request");
             }
             if settings.commands && allows(capability::COMMANDS) {
                 queue(commands::store().published(), "phone request");
@@ -1177,8 +1185,42 @@ impl Wire {
                     Err(e) => log("link", &format!("{name}: call: {e}")),
                 }
             }
+            (capability::TELEPHONY, CallLog::KIND) if settings.telephony => {
+                match phone::decode_call_log(&env.body) {
+                    Ok(entries) => self.call_log_received(device_id, entries),
+                    Err(e) => log("link", &format!("{name}: call log: {e}")),
+                }
+            }
+            (capability::TELEPHONY, CallError::KIND) if settings.telephony => {
+                match CallError::decode(&env.body) {
+                    Ok(e) => {
+                        let dial = phone::store()
+                            .with(device_id, |book| book.take_dial(std::time::Instant::now()));
+                        let line = if dial {
+                            format!("{}{}", phone::DIAL_LOG_PREFIX, e.reason)
+                        } else {
+                            format!("registro de llamadas: {}", e.reason)
+                        };
+                        ui_log(&self.daemon, name, &line, true);
+                    }
+                    Err(e) => log("link", &format!("{name}: call error: {e}")),
+                }
+            }
             _ => {}
         }
+    }
+
+    /// The phone's call log, answer or announcement; the registry carries the
+    /// missed calls the person has not seen.
+    fn call_log_received(&self, device_id: &str, entries: Vec<CallEntry>) {
+        let missed = phone::store().with(device_id, |book| {
+            book.receive_calls(entries);
+            book.missed_unseen()
+        });
+        if let Some(entry) = self.daemon.devices.lock_ok().get_mut(device_id) {
+            entry.missed_calls = missed;
+        }
+        self.daemon.notify_change();
     }
 
     fn call_changed(&self, device_id: &str, name: &str, event: CallEvent) {
@@ -1341,6 +1383,20 @@ impl Wire {
             }
             Command::SmsSend { thread, body } => Some(phone::sms_send(thread, &body)),
             Command::CallAction(action) => Some(phone::call_command(action)),
+            Command::CallLogRefresh => {
+                phone::store().with(device_id, |book| book.calls_requested = true);
+                Some(phone::call_log_request(0))
+            }
+            Command::Dial(number) => {
+                phone::store().with(device_id, |book| {
+                    book.dial_pending = Some(std::time::Instant::now());
+                });
+                Some(phone::call_dial(&number))
+            }
+            Command::CallsSeen => {
+                self.daemon.notify_change();
+                None
+            }
             // A reply on an SMS notification is a send in that thread; a
             // button on the call notification is a call action.
             Command::NotificationReply { key, text } if key.starts_with(phone::SMS_KEY_PREFIX) => {

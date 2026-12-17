@@ -19,6 +19,9 @@ qrcode = { version = "0.14.1", default-features = false }
 # niri answers its IPC in JSON (the mirror window's tile and output size).
 serde_json.workspace = true
 
+# vCard photos arrive as base64.
+base64 = "0.22.1"
+
 [dev-dependencies]
 # The ignored mirror probe decodes a FIFO with the suite's engine.
 fluorita-engine = { path = "../fluorita-engine" }

@@ -25,6 +25,7 @@ use crate::{
     menu::MenuItem,
     motion::{Glide, Lit, LitKeys, Motions, Pose, Slide},
     notice::Notice,
+    scroll::ScrollGesture,
     secret::SecretInput,
 };
 
@@ -178,6 +179,8 @@ pub struct TickCx<'a> {
     redraw: bool,
     /// The layers the tick closed, for the host to close after it.
     closed: Vec<LayerId>,
+    /// The window's scrolls, for the scroll areas.
+    scroll: ScrollGesture,
 }
 
 impl<'a> TickCx<'a> {
@@ -195,7 +198,18 @@ impl<'a> TickCx<'a> {
             laid_out,
             redraw: false,
             closed: Vec::new(),
+            scroll: ScrollGesture::default(),
         }
+    }
+
+    /// The window's scroll gesture the areas read on this tick.
+    pub(crate) fn with_scroll(mut self, scroll: ScrollGesture) -> Self {
+        self.scroll = scroll;
+        self
+    }
+
+    pub(crate) fn scroll_gesture(&self) -> ScrollGesture {
+        self.scroll
     }
 
     /// Whether the tick asked for another frame.
@@ -289,6 +303,22 @@ pub struct ViewCx<'a> {
     pub(crate) lit: LitKeys,
     /// The window's gliding values and this view's poses.
     pub(crate) motions: &'a Motions,
+}
+
+impl celestina_app_kit::image::Upload for ImageCx<'_> {
+    fn upload(&mut self, rgba: &[u8], size: (u32, u32)) -> Option<ImageHandle> {
+        ImageCx::upload(self, rgba, size)
+    }
+}
+
+impl celestina_app_kit::animated::Clocked for ViewCx<'_> {
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
+    fn phase(&self, period: Duration) -> f32 {
+        ViewCx::phase(self, period)
+    }
 }
 
 impl ViewCx<'_> {
@@ -737,6 +767,9 @@ pub struct WindowOptions {
     pub size: (u32, u32),
     /// The smallest logical size the window accepts, if any.
     pub min_size: Option<(u32, u32)>,
+    /// The largest logical size the window accepts (`xdg_toplevel.set_max_size`),
+    /// if any; equal to `min_size` it fixes the size.
+    pub max_size: Option<(u32, u32)>,
     pub shortcuts: Vec<Shortcut>,
     /// Stops the loop after this long; for examples and smoke runs.
     pub exit_after: Option<Duration>,
@@ -763,15 +796,14 @@ pub struct WindowOptions {
 pub const DROP_URI_LIST: &str = "text/uri-list";
 
 impl WindowOptions {
-    /// The runtime's description of the window these options open: no
-    /// largest size.
+    /// The runtime's description of the window these options open.
     pub fn window_spec(&self) -> WindowSpec {
         WindowSpec {
             app_id: self.app_id,
             title: self.title.clone(),
             size: self.size,
             min_size: self.min_size,
-            max_size: None,
+            max_size: self.max_size,
         }
     }
 }
@@ -879,6 +911,7 @@ mod tests {
             title: "Test".to_owned(),
             size: (880, 640),
             min_size: Some((560, 420)),
+            max_size: None,
             shortcuts: Vec::new(),
             exit_after: None,
             metrics: false,

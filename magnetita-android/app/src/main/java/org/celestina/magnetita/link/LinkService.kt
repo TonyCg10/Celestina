@@ -66,6 +66,7 @@ class LinkService : LifecycleService() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         clipboard.addPrimaryClipChangedListener(clipListener)
         media.start()
+        calls.watch()
         val phone = Core.phone(applicationContext)
         val c = LinkController(
             connector = CoreConnector(phone),
@@ -106,6 +107,8 @@ class LinkService : LifecycleService() {
                         is DesktopSignal.ThreadRequested -> offMain { messages.sendThread(signal.thread, signal.beforeMs, signal.limit) }
                         is DesktopSignal.SmsSendRequested -> offMain { messages.send(signal.thread, signal.body) }
                         is DesktopSignal.CallCommand -> calls.act(signal.action)
+                        is DesktopSignal.CallLogRequested -> offMain { calls.sendLog(signal.sinceMs) }
+                        is DesktopSignal.CallDialRequested -> offMain { calls.dial(signal.number) }
                         is DesktopSignal.Commands -> _commands.value = signal.list
                         is DesktopSignal.CommandResult -> _commandNote.value = getString(if (signal.ok) R.string.command_ok else R.string.command_failed)
                         is DesktopSignal.ShareText -> receiveClipboard(signal.text)
@@ -139,7 +142,7 @@ class LinkService : LifecycleService() {
             ACTION_SEND_CLIPBOARD -> offerClipboard(intent.getStringExtra(EXTRA_TEXT))
             ACTION_OUTBOUND -> { while (true) { val op = pending.pollFirst() ?: break; controller?.send(op) } }
             ACTION_CALL_ENDED -> calls.restoreRinger()
-            ACTION_PHONE_GRANTED -> offMain { book.send(0); messages.sendConversations() }
+            ACTION_PHONE_GRANTED -> offMain { book.send(0); messages.sendConversations(); calls.watch() }
             ACTION_STORAGE_GRANTED -> controller?.send(Outbound.StorageState(storage.available()))
             ACTION_FOCUS -> {
                 inFront = true
@@ -163,6 +166,7 @@ class LinkService : LifecycleService() {
         loop?.cancel()
         runCatching { clipboard.removePrimaryClipChangedListener(clipListener) }
         media.stop()
+        calls.unwatch()
         ringer.stop()
         runCatching { unregisterReceiver(batteryReceiver) }
         _state.value = LinkState.NeedsPairing

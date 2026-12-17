@@ -20,9 +20,9 @@ use magnetita_client::{
 use taffy::{AlignItems, Dimension, LengthPercentageAuto};
 
 use crate::{
-    app::{Message as AppMessage, Workers},
+    app::{column_width, Message as AppMessage, Workers},
     copy,
-    look::style,
+    look::{ellipsize, style},
     section::{Cx, Page, PageMessage},
     source::{Action, Link},
 };
@@ -33,6 +33,10 @@ pub const PROGRAM_FIELD: FieldId = FieldId(0x7102);
 pub const ARGS_FIELD: FieldId = FieldId(0x7103);
 /// A paired device's row height (spec §Ajustes). Token candidate.
 const PAIRED_ROW: f32 = 66.0;
+/// Below this window width the add row's fields stack. Token candidate.
+const ADD_ONE_ROW_MIN: f32 = 640.0;
+/// What the destructive `Olvidar` capsule takes of the row. Token candidate.
+const FORGET_ROOM: f32 = 100.0;
 /// A command's row height. Token candidate.
 const COMMAND_ROW: f32 = 56.0;
 /// A plugin's row height. Token candidate.
@@ -85,6 +89,9 @@ pub mod keys {
     pub fn plugin(index: usize) -> Key {
         Key::indexed("magnetita-plugin", index as u64)
     }
+    pub fn wireless() -> Key {
+        Key::named("magnetita-wireless-pair")
+    }
 }
 
 pub struct SettingsPage {
@@ -96,6 +103,8 @@ pub struct SettingsPage {
     down: bool,
     /// What the add row's fields hold, as the last edit left them.
     draft: [String; 3],
+    /// The name of a connected phone, for the pairing dialog's found line.
+    connected: Option<String>,
 }
 
 impl SettingsPage {
@@ -105,6 +114,7 @@ impl SettingsPage {
             snapshot: None,
             down: false,
             draft: Default::default(),
+            connected: None,
         }
     }
 
@@ -168,21 +178,33 @@ impl SettingsPage {
         } else {
             format!("{}{}", copy::settings::FINGERPRINT, paired.fingerprint)
         };
+        // The button and the dot keep their room; the words are cut to the rest.
+        let room = column_width(cx.size.0)
+            - 2.0 * spacing::LG
+            - 2.0 * spacing::MD
+            - control::STATUS_INDICATOR_SIZE
+            - FORGET_ROOM;
         let words = view::col(Key::indexed("magnetita-paired-words", at))
             .gap(3.0)
-            .child(view::text(
-                Key::indexed("magnetita-paired-name", at),
-                &paired.name,
-                style(scale.row_title, Weight::Semibold, Role::TextHi),
-            ))
-            .child(view::text(
-                Key::indexed("magnetita-paired-fingerprint", at),
-                &fingerprint,
-                TextStyle {
-                    tabular: true,
-                    ..style(scale.mini, Weight::Regular, Role::TextLo)
-                },
-            ))
+            .child(
+                view::text(
+                    Key::indexed("magnetita-paired-name", at),
+                    &ellipsize(&paired.name, room, scale.row_title),
+                    style(scale.row_title, Weight::Semibold, Role::TextHi),
+                )
+                .label(paired.name.clone()),
+            )
+            .child(
+                view::text(
+                    Key::indexed("magnetita-paired-fingerprint", at),
+                    &ellipsize(&fingerprint, room, scale.mini),
+                    TextStyle {
+                        tabular: true,
+                        ..style(scale.mini, Weight::Regular, Role::TextLo)
+                    },
+                )
+                .label(fingerprint.clone()),
+            )
             .grow();
         let mut line = view::row(Key::indexed("magnetita-paired", at))
             .height(PAIRED_ROW)
@@ -234,10 +256,20 @@ impl SettingsPage {
     }
 
     fn add_row(&self, cx: &ViewCx<'_>) -> View {
-        let mut row = view::row(Key::named("magnetita-command-add-row"))
-            .padding_xy(spacing::LG, spacing::SM)
-            .gap(spacing::SM);
-        row.style.align_items = AlignItems::CENTER;
+        // Three fields and a button do not fit a narrow window in one row.
+        let narrow = cx.size.0 < ADD_ONE_ROW_MIN;
+        let mut row = if narrow {
+            view::col(Key::named("magnetita-command-add-row"))
+        } else {
+            view::row(Key::named("magnetita-command-add-row"))
+        }
+        .padding_xy(spacing::LG, spacing::SM)
+        .gap(spacing::SM);
+        row.style.align_items = if narrow {
+            AlignItems::STRETCH
+        } else {
+            AlignItems::CENTER
+        };
         row.style.size.width = Dimension::percent(1.0);
         for (index, (key, id, placeholder)) in [
             (keys::name(), NAME_FIELD, copy::settings::NAME),
@@ -248,17 +280,26 @@ impl SettingsPage {
         .enumerate()
         {
             let mut field = text_field(key, id, placeholder, None, true, cx);
-            field.style.flex_grow = FIELD_SHARES[index];
-            field.style.flex_basis = Dimension::length(0.0);
+            if !narrow {
+                field.style.flex_grow = FIELD_SHARES[index];
+                field.style.flex_basis = Dimension::length(0.0);
+            }
             row = row.child(field);
         }
-        row.child(button(
+        let add = button(
             keys::add(),
             copy::settings::ADD,
             ButtonKind::Main,
             self.can_add(),
             cx,
-        ))
+        );
+        if narrow {
+            let mut end = view::row(Key::named("magnetita-command-add-end"));
+            end.style.justify_content = taffy::JustifyContent::FLEX_END;
+            row.child(end.child(add))
+        } else {
+            row.child(add)
+        }
     }
 
     fn plugin_row(&self, index: usize, label: &str, on: bool, cx: &ViewCx<'_>) -> View {
@@ -337,18 +378,49 @@ impl Page for SettingsPage {
             cx,
         ));
         let mut plugins = Vec::new();
-        for pair in PLUGINS.chunks(2) {
+        // Two switches a line, one when the window is narrow.
+        let per_line = if cx.size.0 < ADD_ONE_ROW_MIN { 1 } else { 2 };
+        for pair in PLUGINS.chunks(per_line) {
             let mut line = view::row(Key::indexed("magnetita-plugin-line", plugins.len() as u64))
                 .gap(spacing::SM);
             line.style.size.width = Dimension::percent(1.0);
             for (offset, (id, label)) in pair.iter().enumerate() {
-                let index = plugins.len() * 2 + offset;
+                let index = plugins.len() * per_line + offset;
                 let on = snapshot.plugins.get(*id).copied().unwrap_or(false);
                 line = line.child(self.plugin_row(index, label, on, cx));
             }
             plugins.push(line);
         }
+        let mut wireless = view::row(Key::named("magnetita-wireless-line")).gap(spacing::MD);
+        wireless.style.align_items = AlignItems::CENTER;
+        wireless.style.min_size.height = LengthPercentageAuto::length(spacing::ROW_HEIGHT);
+        let wireless = wireless
+            .child(
+                view::text(
+                    Key::named("magnetita-wireless-text"),
+                    copy::settings::WIRELESS_LINE,
+                    style(cx.theme.type_scale.row_title, Weight::Regular, Role::TextHi),
+                )
+                .grow(),
+            )
+            .child(button(
+                keys::wireless(),
+                copy::settings::WIRELESS_PAIR,
+                ButtonKind::Normal,
+                true,
+                cx,
+            ));
         page.child(section_label(
+            Key::named("magnetita-section-wireless"),
+            copy::settings::WIRELESS,
+            cx,
+        ))
+        .child(card(
+            Key::named("magnetita-card-wireless"),
+            vec![wireless],
+            cx,
+        ))
+        .child(section_label(
             Key::named("magnetita-section-paired"),
             copy::settings::PAIRED,
             cx,
@@ -417,6 +489,13 @@ impl Page for SettingsPage {
     }
 
     fn link(&mut self, link: &Link, _cx: &mut dyn Cx) -> bool {
+        self.connected = match link {
+            Link::Up(devices) => devices
+                .iter()
+                .find(|device| device.connected)
+                .map(|device| device.name.clone()),
+            _ => None,
+        };
         if matches!(link, Link::Down(_)) {
             self.down = true;
             return self.snapshot.take().is_some();
@@ -436,6 +515,11 @@ impl Page for SettingsPage {
 
 impl SettingsPage {
     fn pressed(&mut self, key: Key, cx: &mut dyn Cx) -> bool {
+        if key == keys::wireless() {
+            let name = self.connected.clone();
+            self.workers.adb().open(&self.workers, name);
+            return true;
+        }
         if key == keys::add() || key == keys::args() {
             return self.add(cx);
         }

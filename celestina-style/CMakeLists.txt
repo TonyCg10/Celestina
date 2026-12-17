@@ -206,6 +206,13 @@ qt_add_qml_module(celestina-style
         icons/unlink.svg
         icons/whole-word.svg
         icons/zoom-in.svg
+        icons/phone-incoming.svg
+        icons/phone-outgoing.svg
+        icons/phone-missed.svg
+        icons/phone-call.svg
+        icons/qr-code.svg
+        icons/hash.svg
+        icons/shield.svg
         icons/haze-noise.png
         fonts/Geist-Variable.ttf
         fonts/GeistMono-Variable.ttf

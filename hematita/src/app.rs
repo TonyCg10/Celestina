@@ -63,6 +63,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
         title: crate::copy::APP_NAME.to_owned(),
         size: OPEN_SIZE,
         min_size: Some(MIN_SIZE),
+        max_size: None,
         shortcuts: shortcuts(),
         exit_after,
         metrics,

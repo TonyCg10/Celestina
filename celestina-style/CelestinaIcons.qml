@@ -159,7 +159,14 @@ QtObject {
         "whole-word": true,
         "zoom-in": true,
         "x": true,
-        "zap": true
+        "zap": true,
+        "phone-incoming": true,
+        "phone-outgoing": true,
+        "phone-missed": true,
+        "phone-call": true,
+        "qr-code": true,
+        "hash": true,
+        "shield": true
     })
 
     // Compatibility aliases deliberately retain the old public identifiers.

@@ -41,6 +41,7 @@ fn main() -> ExitCode {
         title: copy::APP_NAME.to_owned(),
         size: OPEN_SIZE,
         min_size: Some(MIN_SIZE),
+        max_size: None,
         shortcuts: shortcuts(),
         exit_after: args.exit_after,
         metrics: args.metrics,

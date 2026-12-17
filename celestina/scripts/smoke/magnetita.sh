@@ -7,8 +7,10 @@ set -eu
 # (as `hematita` builds Hematita), starts
 # `magnetita --log-sections --exit-after 30`, checks through
 # `niri msg --json windows` that exactly one window with the app id
-# `org.celestina.Magnetita` exists, drives Ctrl+2, Ctrl+3 and Ctrl+1 with
-# `wtype` (the window says on standard error which section it shows), and the
+# `org.celestina.Magnetita` exists, drives Ctrl+2, Ctrl+3, Ctrl+4 and Ctrl+1
+# with `wtype` (the window says on standard error which section it shows:
+# Llamadas, Mensajes, Ajustes, Dispositivos), opens the wireless-mirror
+# pairing dialog from Ajustes and the app picker from Dispositivos, and the
 # process must exit 0 on its own. A second run, `magnetita --mirror
 # --exit-after 8`, plays a raw H.264 sample that `ffmpeg` makes and the fake
 # loops into a FIFO: one window titled `Espejo…` must appear, the stream must
@@ -86,16 +88,32 @@ done
 printf 'window=%s\n' "$seen" > "$RUN.magnetita"
 if [ "$seen" = yes ]; then
     sleep 1
-    for key in 2 3 1; do
+    for key in 2 3 4; do
         wtype -M ctrl "$key" -m ctrl || echo "smoke-magnetita-wtype-failed $key" >&2
         sleep 0.5
     done
+    # Ajustes > Espejo sin cable > Vincular: Tab walks to the button (the
+    # count the unit test `vincular_is_where_the_smoke_tabs_to_in_settings`
+    # pins), Enter opens the pairing dialog, which says so on standard
+    # error; Escape closes it, then Ctrl+1 goes back to Dispositivos.
+    n=0
+    while [ "$n" -lt 5 ]; do
+        wtype -k Tab || echo "smoke-magnetita-wtype-failed Tab" >&2
+        n=$((n + 1))
+        sleep 0.1
+    done
+    wtype -k Return || echo "smoke-magnetita-wtype-failed Return" >&2
+    sleep 1
+    wtype -k Escape || echo "smoke-magnetita-wtype-failed Escape" >&2
+    sleep 0.5
+    wtype -M ctrl 1 -m ctrl || echo "smoke-magnetita-wtype-failed 1" >&2
+    sleep 0.5
     # Una app > Elegir en el PC: Tab walks to the button (the same count the
     # unit test `una_app_is_where_the_smoke_tabs_to` pins on the scripted
     # phone), Enter opens its menu on the first item and Enter again opens
     # the app picker, which says so on standard error; Escape closes it.
     n=0
-    while [ "$n" -lt 11 ]; do
+    while [ "$n" -lt 12 ]; do
         wtype -k Tab || echo "smoke-magnetita-wtype-failed Tab" >&2
         n=$((n + 1))
         sleep 0.1
@@ -136,17 +154,19 @@ grep -qx 'window=yes' "$run.magnetita" ||
     fail "no window with the app id org.celestina.Magnetita appeared in the nest"
 grep -q 'MAGNETITA_FAKE=1' "$run.err" ||
     fail "magnetita did not say it runs on the scripted phone"
-for section in messages settings devices; do
+for section in calls messages settings devices; do
     grep -q "magnetita: section $section" "$run.err" ||
-        fail "Ctrl+2, Ctrl+3 and Ctrl+1 did not show the $section section"
+        fail "Ctrl+2, Ctrl+3, Ctrl+4 and Ctrl+1 did not show the $section section"
 done
+grep -q 'magnetita: pairing dialog open' "$run.err" ||
+    fail "Ajustes > Vincular did not open the wireless-mirror pairing dialog"
 grep -q 'magnetita: app picker open' "$run.err" ||
     fail "Una app > Elegir en el PC did not open the app picker"
 grep -qx 'windows-after=1' "$run.magnetita" ||
     fail "the window count after the keys was $(sed -n 's/^windows-after=//p' "$run.magnetita"), not 1"
 [ "$(cat "$run.status")" = 0 ] ||
     fail "magnetita exited with $(cat "$run.status"), not 0 after --exit-after 30"
-echo "smoke: magnetita: magnetita opened one window with the app id org.celestina.Magnetita, Ctrl+2, Ctrl+3 and Ctrl+1 showed Mensajes, Ajustes and Dispositivos, Una app > Elegir en el PC opened the app picker, and it exited 0 after --exit-after 30"
+echo "smoke: magnetita: magnetita opened one window with the app id org.celestina.Magnetita, Ctrl+2 to Ctrl+4 and Ctrl+1 showed Llamadas, Mensajes, Ajustes and Dispositivos, Ajustes > Vincular opened the pairing dialog, Una app > Elegir en el PC opened the app picker, and it exited 0 after --exit-after 30"
 
 # The mirror: the fake loops the sample (720x1560, the fake's picture) into a
 # FIFO in $work; the window must show it.

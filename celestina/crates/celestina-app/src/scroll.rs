@@ -1,11 +1,12 @@
 //! The scroll area of an application's window: a clipped column that shows
-//! its content at a followed offset, with a bar beside it when the content
+//! its content at a gliding offset, with a bar beside it when the content
 //! is taller than the viewport.
 //!
-//! The offset follows its destination as `CelestinaWheelScroll.qml` does:
-//! every wheel event moves the destination, and each frame covers
-//! `1 - exp(-frame / WHEEL_FOLLOW_MS)` of what remains, so a burst of
-//! events adds up and the motion has no tail. The bar is
+//! The offset glides to its destination ([`celestina_ui::Glide`]): a wheel
+//! notch eases there over 180 ms and notches during the glide add up; a
+//! touchpad's fingers move it directly and, when they lift while moving, it
+//! coasts on and slows down. A reveal (the focus, a search jump) cancels a
+//! coast. The bar is
 //! `CelestinaScrollBar.qml`'s: a rounded handle in the viewport's share of
 //! the track, never shorter than the 2xl step, at the content's share of the
 //! handle's travel, in the control hairline's tone (the QML bar's
@@ -27,17 +28,12 @@ use std::{
 };
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::{motion::WHEEL_FOLLOW_MS, spacing, type_scale};
-use celestina_ui::{scrolling::reveal, view, Key, Scroll, View};
+use celestina_tokens::{spacing, type_scale};
+use celestina_ui::{scrolling::reveal, view, Glide, Key, Scroll, Velocity, View};
 use celestina_wayland::InputEvent;
 use taffy::LengthPercentageAuto;
 
 use crate::app::TickCx;
-
-/// How close to its destination the follower lands on it, in logical px:
-/// the settle distance of `CelestinaWheelScroll.qml`'s glide, which is part
-/// of its algorithm and not a design token.
-const SETTLE_PX: f32 = 0.5;
 
 /// How far one wheel notch scrolls an application: two rows (the toolkit's
 /// [`celestina_ui::scrolling::WHEEL_STEP`], shared with the shell's lists).
@@ -68,6 +64,65 @@ pub(crate) fn in_steps(ev: InputEvent) -> InputEvent {
     }
 }
 
+/// What the window saw of the pointer's scrolls, for the areas' ticks:
+/// whether the last scroll came from a touchpad, and its lifts.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ScrollInput {
+    gesture: ScrollGesture,
+    velocity: Velocity,
+}
+
+/// A snapshot of [`ScrollInput`] a tick reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ScrollGesture {
+    /// The last scroll came from a touchpad (no wheel notches): its stop is
+    /// a lift.
+    pub touch: bool,
+    /// How many touchpad deltas (no wheel notches) the window saw: a
+    /// scroll fed while it moves came from the fingers, any other from a
+    /// wheel or the app.
+    pub touches: u64,
+    /// How many times the fingers lifted after a touchpad scroll.
+    pub lifts: u64,
+    /// The lift count when the last touchpad delta arrived: a later lift
+    /// ends that scroll.
+    pub lifts_at_touch: u64,
+    /// The speed of the last lift, in px per ms.
+    pub lift_velocity: f32,
+}
+
+impl ScrollInput {
+    /// Notes a pointer event at `now`; true when a lift needs a frame to
+    /// start its coast.
+    pub(crate) fn record(&mut self, ev: &InputEvent, now: Instant) -> bool {
+        match *ev {
+            InputEvent::Axis {
+                vertical, notches, ..
+            } => {
+                self.gesture.touch = notches == 0.0;
+                if self.gesture.touch {
+                    self.velocity.push(now, vertical);
+                    self.gesture.touches += 1;
+                    self.gesture.lifts_at_touch = self.gesture.lifts;
+                } else {
+                    self.velocity.clear();
+                }
+                false
+            }
+            InputEvent::AxisStop { .. } if self.gesture.touch => {
+                self.gesture.lift_velocity = self.velocity.take(now);
+                self.gesture.lifts += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn gesture(&self) -> ScrollGesture {
+        self.gesture
+    }
+}
+
 /// The viewport's share of the content from which the bar stays hidden: the
 /// margin `CelestinaScrollBar.qml` keeps so content as tall as its viewport
 /// never shows a handle that cannot move.
@@ -79,7 +134,7 @@ const BAR_PART: &str = "celestina-app-scroll-bar";
 const HANDLE_PART: &str = "celestina-app-scroll-handle";
 const WHEEL_PART: &str = "celestina-app-scroll-wheel";
 
-/// How far an area is scrolled, and the follower that moves it there.
+/// How far an area is scrolled, and the glide that moves it there.
 ///
 /// Feed it the wheel ([`ScrollState::wheel`]), call [`ScrollState::follow`]
 /// from [`crate::App::tick`] and build the area with [`scroll_area`].
@@ -92,8 +147,19 @@ pub struct ScrollState {
     /// The content and viewport heights of the last layout.
     content: f32,
     viewport: f32,
-    /// When the follower last moved; `None` while it rests.
-    clock: Option<Instant>,
+    /// How `shown` moves to `target`.
+    glide: Glide,
+    /// The wheel moved `target` since the last tick.
+    moved: bool,
+    /// The last scroll of this area came from a touchpad: a lift coasts it.
+    touched: bool,
+    /// The window's lift count this area has seen.
+    lifts: u64,
+    /// The window's touchpad delta count this area has seen.
+    touches: u64,
+    /// The time of the last tick: a notch during a glide restarts the ease
+    /// from there, so a wheel turning every frame still moves.
+    last_tick: Option<Instant>,
     /// The descendant that held the focus at the last `follow`.
     focused: Option<Key>,
 }
@@ -111,27 +177,49 @@ impl ScrollState {
     /// touchpad's movement in its pixels; both glide, unless reduced motion
     /// is on.
     pub fn wheel(&mut self, dy: f32) -> bool {
-        self.target.wheel(dy)
+        let moved = self.target.wheel(dy);
+        self.moved |= moved;
+        moved
     }
 
-    /// Advances the follower to `now`; true while it is still moving, so
-    /// another frame is due. With `reduced_motion` the offset jumps to its
-    /// destination. The first tick of a glide starts its clock and does not
-    /// move yet.
+    /// Advances the glide to `now`; true while it is still moving, so
+    /// another frame is due. A wheel fed since the last tick starts an ease
+    /// from the offset shown. With `reduced_motion` the offset jumps to its
+    /// destination. The first tick of an ease from rest starts its clock and
+    /// does not move yet; a notch during a glide eases on from the last tick.
     pub fn tick(&mut self, now: Instant, reduced_motion: bool) -> bool {
-        let target = self.target.offset();
-        let remaining = target - self.shown;
-        if reduced_motion || remaining.abs() < SETTLE_PX {
-            self.shown = target;
-            self.clock = None;
-            return false;
+        if std::mem::take(&mut self.moved) {
+            let since = self.last_tick.filter(|_| self.glide.is_moving());
+            self.glide = Glide::ease_since(self.shown, since);
         }
-        let Some(last) = self.clock.replace(now) else {
-            return true;
-        };
-        let frame_ms = now.saturating_duration_since(last).as_secs_f32() * 1000.0;
-        self.shown += remaining * (1.0 - (-frame_ms / WHEEL_FOLLOW_MS as f32).exp());
-        true
+        let (shown, again) = self.glide.step(&mut self.target, now, reduced_motion);
+        self.shown = shown;
+        self.last_tick = Some(now);
+        again
+    }
+
+    /// Reads the window's scroll `gesture` before a tick: a touchpad's
+    /// scroll shows at once, and a lift after it coasts.
+    fn take_gesture(&mut self, gesture: ScrollGesture) {
+        // Fingers moved this area only if the last scroll was the touchpad's
+        // and it came since this area's last look; a wheel, or the app,
+        // eases even after the touchpad scrolled another area.
+        let touch = gesture.touch && gesture.touches != self.touches;
+        self.touches = gesture.touches;
+        if self.moved && touch {
+            self.moved = false;
+            self.glide = Glide::Rest;
+            self.shown = self.target.offset();
+            self.touched = true;
+            self.lifts = gesture.lifts_at_touch;
+        } else if self.moved {
+            self.touched = false;
+        }
+        if self.touched && gesture.lifts != self.lifts {
+            self.touched = false;
+            self.lifts = gesture.lifts;
+            self.glide = Glide::coast(gesture.lift_velocity);
+        }
     }
 
     /// The offset shown, in logical px down the content.
@@ -141,7 +229,8 @@ impl ScrollState {
 
     /// Moves the destination the least that brings the span from `top` to
     /// `bottom` (content coordinates) into the viewport; a span taller than
-    /// the viewport shows its top. It glides like the wheel.
+    /// the viewport shows its top. It eases like a wheel notch, and stops a
+    /// coast first, so the two never pull against each other.
     pub fn scroll_to_show(&mut self, top: f32, bottom: f32) {
         if !(top.is_finite() && bottom.is_finite()) {
             return;
@@ -149,18 +238,24 @@ impl ScrollState {
         let current = self.target.offset();
         let wanted = reveal(current, top, bottom - top, self.viewport);
         if wanted != current {
-            self.target.wheel(wanted - current);
+            self.reveal(wanted - current);
         }
     }
 
     /// Moves the destination to the end of the content as the last layout
-    /// measured it. It glides like the wheel.
+    /// measured it. It eases like [`Self::scroll_to_show`].
     pub fn scroll_to_end(&mut self) {
         let current = self.target.offset();
         let end = self.max();
         if end != current {
-            self.target.wheel(end - current);
+            self.reveal(end - current);
         }
+    }
+
+    fn reveal(&mut self, dy: f32) {
+        self.target.wheel(dy);
+        self.touched = false;
+        self.glide = Glide::ease(self.shown);
     }
 
     /// Sets the content and viewport heights; the destination and the offset
@@ -203,6 +298,7 @@ impl ScrollState {
             }
             None => self.focused = None,
         }
+        self.take_gesture(cx.scroll_gesture());
         if self.tick(cx.now(), cx.reduced_motion()) {
             cx.redraw();
         }

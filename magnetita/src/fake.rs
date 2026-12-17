@@ -1,5 +1,5 @@
 //! The scripted phone `MAGNETITA_FAKE=1` shows: one connected phone with a
-//! call ringing and media playing, three conversations, two paired devices
+//! call ringing and media playing, twelve conversations, contacts and a call history, two paired devices
 //! and two commands. It never touches the bus; every ask is recorded and
 //! changes only the script's own state, which a later read confirms.
 
@@ -15,10 +15,11 @@ use std::{
 use magnetita_client::{
     controller::PLUGINS,
     devices::{
-        Conversation, Device, LogEntry, Message, MirrorSnapshot, Paired, RegisteredCommand,
-        SettingsSnapshot,
+        CallKind, CallLogEntry, Conversation, Device, LogEntry, Message, MirrorSnapshot, Paired,
+        RegisteredCommand, SettingsSnapshot,
     },
     lifecycle::Guard,
+    messages::ContactIndex,
 };
 
 use crate::{
@@ -34,6 +35,9 @@ pub const VARIABLE: &str = "MAGNETITA_FAKE";
 pub const DEVICES_VARIABLE: &str = "MAGNETITA_FAKE_DEVICES";
 /// `0` makes the scripted phone's adb unavailable; for nests.
 pub const ADB_VARIABLE: &str = "MAGNETITA_FAKE_ADB";
+/// A pair state word (`waiting`, `found`, `pairing`, `done`, `failed:<reason>`):
+/// the adb pairing stays there instead of advancing; for nests.
+pub const PAIR_VARIABLE: &str = "MAGNETITA_FAKE_PAIR";
 /// Set: every send fails with its value; for nests.
 pub const REFUSE_VARIABLE: &str = "MAGNETITA_FAKE_REFUSE_SENDS";
 
@@ -43,6 +47,24 @@ pub const PHONE_ID: &str = "fake-phone";
 /// What the pairing window's QR carries in the script.
 pub const PAIRING_URI: &str = "magnetita://pair?v=1&id=fake&fp=00&secret=11&addr=10.0.0.1:1760";
 
+/// What the adb pairing's QR carries in the script.
+pub const ADB_QR: &str = "WIFI:T:ADB;S:studio-fake;P:fakepass;;";
+
+/// A number the scripted phone refuses to dial: the daemon takes the ask and
+/// the log says why the phone did not.
+pub const REFUSED_NUMBER: &str = "+34 900 000 000";
+
+/// What `Dial` answers when the digits are too few, as the daemon does.
+const INVALID_NUMBER: &str = "invalid number";
+
+/// The daemon's log line when the phone refuses a dial, with its reason word.
+const REFUSAL_LINE: &str = "dial-refused";
+
+/// Small JPEGs of the board's three photo faces: gradients, 48 px.
+const JAVI_PHOTO: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAwADADASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFwEBAQEBAAAAAAAAAAAAAAAAAgMEBf/EABURAQEAAAAAAAAAAAAAAAAAAAEA/9oADAMBAAIRAxEAPwD3II5YW8IgigSCIMmEguqCAEQiDJhIIgigSuqDKYRCIIoEoghhIL//2Q==";
+const MATT_PHOTO: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAwADADASIAAhEBAxEB/8QAFwABAQEBAAAAAAAAAAAAAAAAAAECBP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAYAQEBAAMAAAAAAAAAAAAAAAACAAEEBf/EABURAQEAAAAAAAAAAAAAAAAAAAAB/9oADAMBAAIRAxEAPwDpQRuyOWAhyMiAUiaBBkQgFIhBDkTaAEiEEORAIcif/9k=";
+const ANTONIO_PHOTO: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAwADADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAH/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAgMF/8QAFREBAQAAAAAAAAAAAAAAAAAAAQD/2gAMAwEAAhEDEQA/AIA01rRABYwAFitUA1lAAWKwEFY1AJZLAQVjAAWN/9k=";
+
 /// The one connected phone, paired, with a call ringing and music playing.
 pub fn phone() -> Device {
     Device {
@@ -51,10 +73,12 @@ pub fn phone() -> Device {
         device_type: "phone".to_owned(),
         connected: true,
         paired: true,
-        battery: 72,
+        battery: 69,
+        address: copy::fake::ADDRESS.to_owned(),
         call_state: "ringing".to_owned(),
         call_name: copy::fake::CALLER.to_owned(),
-        media_player: "Music".to_owned(),
+        missed_calls: 1,
+        media_player: copy::fake::PLAYER.to_owned(),
         media_title: copy::fake::MEDIA_TITLE.to_owned(),
         media_artist: copy::fake::MEDIA_ARTIST.to_owned(),
         media_album: copy::fake::MEDIA_ALBUM.to_owned(),
@@ -63,110 +87,204 @@ pub fn phone() -> Device {
         media_can_next: true,
         media_can_previous: true,
         media_can_seek: true,
-        media_length: 215_000,
-        media_position: 64_000,
+        media_length: 17_207_000,
+        media_position: 16_277_000,
         ..Device::default()
     }
 }
 
-/// The ten conversations of the approved board, stamped relative to now so
-/// each lands under its day.
+/// The twelve conversations of the approved board `Mensajes-2`, stamped
+/// relative to now so each lands under its day: five of contacts, four codes
+/// and three others.
 pub fn conversations() -> Vec<Conversation> {
     conversations_at(Clock::system())
 }
 
 /// [`conversations`] against `clock`.
 pub fn conversations_at(clock: Clock) -> Vec<Conversation> {
-    let row = |thread: u64, label: &str, address: &str, snippet: &str, when: u64, unread: u32| {
-        Conversation {
-            thread,
-            label: label.to_owned(),
-            addresses: vec![address.to_owned()],
-            snippet: snippet.to_owned(),
-            timestamp: when,
-            unread,
-        }
-    };
+    let row =
+        |thread: u64, label: &str, addresses: &[&str], snippet: &str, when: u64, unread: u32| {
+            Conversation {
+                thread,
+                label: label.to_owned(),
+                addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
+                snippet: snippet.to_owned(),
+                timestamp: when,
+                unread,
+            }
+        };
+    let group = format!("{}, {}", copy::fake::TIM, copy::fake::MATT);
     vec![
         row(
             1,
-            copy::fake::MARTA,
-            "+34600111222",
-            copy::fake::DINNER,
-            clock.local_time(0, 10, 44),
-            2,
+            copy::fake::JAVI,
+            &["+14165550101"],
+            copy::fake::JAVI_TEXT,
+            clock.local_time(2, 18, 40),
+            1,
         ),
         row(
             2,
-            copy::fake::GROUP,
-            "+34600222333",
-            copy::fake::GROUP_TEXT,
-            clock.local_time(1, 21, 5),
-            0,
+            copy::fake::MATT,
+            &["+14165550102"],
+            copy::fake::MATT_TEXT,
+            clock.local_time(2, 10, 30),
+            1,
         ),
         row(
             3,
-            copy::fake::DAD,
-            "+34600333444",
-            copy::fake::DAD_TEXT,
-            clock.local_time(2, 18, 20),
+            &group,
+            &["+14165550103", "+14165550102"],
+            copy::fake::GROUP_TEXT,
+            clock.local_time(20, 17, 5),
             0,
         ),
         row(
             4,
-            copy::fake::NUMBER,
-            "+34612483107",
-            copy::fake::NUMBER_TEXT,
-            clock.local_time(3, 12, 0),
+            copy::fake::ANTONIO,
+            &["+14165550104"],
+            copy::fake::ANTONIO_TEXT,
+            clock.local_time(84, 12, 0),
             0,
         ),
         row(
             5,
-            copy::fake::JAVIER,
-            "+34600444555",
-            copy::fake::JAVIER_TEXT,
-            clock.local_time(10, 17, 30),
+            copy::fake::TIM,
+            &["+14165550103"],
+            copy::fake::TIM_TEXT,
+            clock.local_time(86, 9, 30),
             0,
         ),
         row(
             6,
-            "BBVA",
-            "BBVA",
-            copy::fake::BBVA_TEXT,
+            copy::fake::MICHIGAN,
+            &["+17345550142"],
+            copy::fake::MICHIGAN_CODE_TEXT,
             clock.local_time(0, 10, 12),
             1,
         ),
         row(
             7,
-            "Correos",
-            "Correos",
-            copy::fake::CORREOS_TEXT,
-            clock.local_time(0, 9, 30),
+            "Yahoo",
+            &["Yahoo"],
+            copy::fake::YAHOO_TEXT,
+            clock.local_time(3, 9, 15),
             0,
         ),
         row(
             8,
-            "Vodafone",
-            "Vodafone",
-            copy::fake::VODAFONE_TEXT,
-            clock.local_time(1, 11, 0),
+            "Gusto",
+            &["Gusto"],
+            copy::fake::GUSTO_TEXT,
+            clock.local_time(10, 8, 0),
             0,
         ),
         row(
             9,
-            "22374",
-            "22374",
-            copy::fake::CODE_TEXT,
-            clock.local_time(4, 16, 45),
+            "Amazon",
+            &["Amazon"],
+            copy::fake::AMAZON_TEXT,
+            clock.local_time(24, 20, 20),
             0,
         ),
         row(
             10,
-            "CitaPrevia",
-            "CitaPrevia",
-            copy::fake::APPOINTMENT_TEXT,
-            clock.local_time(6, 9, 15),
+            "+17345550199",
+            &["+17345550199"],
+            copy::fake::YELP_TEXT,
+            clock.local_time(2, 14, 0),
             0,
+        ),
+        row(
+            11,
+            "+14378984557",
+            &["+14378984557"],
+            copy::fake::DISCUSS_TEXT,
+            clock.local_time(133, 11, 0),
+            0,
+        ),
+        row(
+            12,
+            "+33674725390",
+            &["+33674725390"],
+            copy::fake::FRENCH_TEXT,
+            clock.local_time(162, 19, 0),
+            0,
+        ),
+    ]
+}
+
+/// The phone's contacts as vCards: three with a photo, two without.
+pub fn vcards() -> Vec<String> {
+    let card = |name: &str, number: &str, photo: Option<&str>| {
+        let photo = photo.map_or_else(String::new, |data| {
+            format!("PHOTO;ENCODING=b;TYPE=JPEG:{data}\n")
+        });
+        format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL;TYPE=CELL:{number}\n{photo}END:VCARD")
+    };
+    vec![
+        card(copy::fake::JAVI, "+1 416 555 0101", Some(JAVI_PHOTO)),
+        card(copy::fake::MATT, "+1 416 555 0102", Some(MATT_PHOTO)),
+        card(copy::fake::TIM, "+1 416 555 0103", None),
+        card(copy::fake::ANTONIO, "+1 416 555 0104", Some(ANTONIO_PHOTO)),
+        card(copy::fake::MICHIGAN, "+1 734 555 0142", None),
+    ]
+}
+
+/// The call history of the board `Llamadas`, newest first: a missed call,
+/// two answered, one outgoing and a call to someone no contact.
+pub fn call_log(clock: Clock) -> Vec<CallLogEntry> {
+    let entry =
+        |number: &str, name: &str, kind: CallKind, when: u64, duration: u32, unseen: bool| {
+            CallLogEntry {
+                number: number.to_owned(),
+                name: name.to_owned(),
+                kind,
+                start: when,
+                duration,
+                unseen,
+            }
+        };
+    vec![
+        entry(
+            "+14165550102",
+            copy::fake::MATT,
+            CallKind::Missed,
+            clock.local_time(0, 15, 20),
+            0,
+            true,
+        ),
+        entry(
+            "+14165550101",
+            copy::fake::JAVI,
+            CallKind::In,
+            clock.local_time(0, 12, 4),
+            240,
+            false,
+        ),
+        entry(
+            "+14378984557",
+            "",
+            CallKind::In,
+            clock.local_time(1, 19, 41),
+            80,
+            false,
+        ),
+        entry(
+            "+14165550104",
+            copy::fake::ANTONIO,
+            CallKind::Out,
+            clock.local_time(1, 11, 2),
+            720,
+            false,
+        ),
+        entry(
+            "+14165550103",
+            copy::fake::TIM,
+            CallKind::Out,
+            clock.local_time(2, 14, 0),
+            130,
+            false,
         ),
     ]
 }
@@ -235,6 +353,7 @@ pub fn mirror_idle() -> MirrorSnapshot {
         ]),
         adb_ready: true,
         link_reason: String::new(),
+        pair_state: "idle".to_owned(),
     }
 }
 
@@ -255,6 +374,12 @@ pub struct FakeSource {
     mirror: Mutex<MirrorSnapshot>,
     sent: Mutex<Vec<(u64, String)>>,
     calls: Mutex<Vec<Action>>,
+    /// Calls the person placed from the window, newest first.
+    placed: Mutex<Vec<CallLogEntry>>,
+    /// Log lines the script adds (a refused dial).
+    extra_log: Mutex<Vec<LogEntry>>,
+    /// The missed calls were marked seen.
+    calls_seen: AtomicBool,
     down: AtomicBool,
     /// The phone's adb does not answer while set.
     no_adb: AtomicBool,
@@ -267,6 +392,10 @@ pub struct FakeSource {
     /// Sends fail with this answer while set.
     refuse_sends: Mutex<Option<String>>,
     wake: Mutex<Option<Wake>>,
+    /// The adb pairing's state word and how many reads showed it.
+    pair: Mutex<(String, u32)>,
+    /// The adb pairing stays at this state while set.
+    pair_hold: Mutex<Option<String>>,
 }
 
 impl FakeSource {
@@ -296,10 +425,43 @@ impl FakeSource {
         if std::env::var(ADB_VARIABLE).as_deref() == Ok("0") {
             fake.set_adb(false);
         }
+        if let Ok(state) = std::env::var(PAIR_VARIABLE) {
+            fake.hold_pair(Some(&state));
+        }
         if let Ok(reason) = std::env::var(REFUSE_VARIABLE) {
             fake.refuse_sends(Some(&reason));
         }
         fake
+    }
+
+    /// The adb pairing stays at `state` (or advances by itself again).
+    pub fn hold_pair(&self, state: Option<&str>) {
+        *lock(&self.pair_hold) = state.map(str::to_owned);
+        if let Some(state) = state {
+            *lock(&self.pair) = (state.to_owned(), 0);
+        }
+    }
+
+    /// The adb pairing's state as a read shows it; unheld, `waiting` becomes
+    /// `found`, then `pairing`, then `done` two reads apart.
+    fn pair_state(&self) -> String {
+        let mut pair = lock(&self.pair);
+        if pair.0.is_empty() {
+            pair.0 = "idle".to_owned();
+        }
+        let next = match pair.0.as_str() {
+            "waiting" => "found",
+            "found" => "pairing",
+            "pairing" => "done",
+            _ => return pair.0.clone(),
+        };
+        if lock(&self.pair_hold).is_none() {
+            pair.1 += 1;
+            if pair.1 >= 2 {
+                *pair = (next.to_owned(), 0);
+            }
+        }
+        pair.0.clone()
     }
 
     /// Every ask so far, in order.
@@ -358,12 +520,20 @@ impl FakeSource {
 
 impl Source for FakeSource {
     fn devices(&self) -> Result<Vec<Device>, String> {
-        self.up(|| lock(&self.devices).clone())
+        self.up(|| {
+            let mut devices = lock(&self.devices).clone();
+            if self.calls_seen.load(Ordering::Acquire) {
+                for device in &mut devices {
+                    device.missed_calls = 0;
+                }
+            }
+            devices
+        })
     }
 
     fn log(&self) -> Result<Vec<LogEntry>, String> {
         self.up(|| {
-            vec![
+            let mut log = vec![
                 LogEntry {
                     device: copy::fake::PHONE.to_owned(),
                     message: copy::fake::CONNECTED.to_owned(),
@@ -376,7 +546,9 @@ impl Source for FakeSource {
                     failure: true,
                     time_ms: Clock::system().local_time(0, 9, 43) as i64,
                 },
-            ]
+            ];
+            log.extend(lock(&self.extra_log).iter().cloned());
+            log
         })
     }
 
@@ -395,13 +567,34 @@ impl Source for FakeSource {
         self.up(conversations)
     }
 
+    fn calls(&self, _device: &str) -> Result<Vec<CallLogEntry>, String> {
+        self.up(|| {
+            let seen = self.calls_seen.load(Ordering::Acquire);
+            let mut calls = lock(&self.placed).clone();
+            calls.extend(call_log(Clock::system()));
+            for call in &mut calls {
+                call.unseen &= !seen;
+            }
+            calls.sort_by_key(|call| std::cmp::Reverse(call.start));
+            calls
+        })
+    }
+
+    fn contacts(&self, _device: &str) -> Result<ContactIndex, String> {
+        self.up(|| ContactIndex::from_vcards(&vcards()))
+    }
+
     fn thread(&self, _device: &str, thread: u64) -> Result<Vec<Message>, String> {
         self.up(|| {
+            let opening = conversations().into_iter().find(|c| c.thread == thread);
             let mut messages = vec![
                 Message {
                     from_me: false,
-                    name: copy::fake::MARTA.to_owned(),
-                    body: copy::fake::DINNER.to_owned(),
+                    name: opening
+                        .as_ref()
+                        .map(|c| c.label.clone())
+                        .unwrap_or_default(),
+                    body: opening.map(|c| c.snippet).unwrap_or_default(),
                     timestamp: 1_765_000_000_000,
                 },
                 Message {
@@ -429,6 +622,7 @@ impl Source for FakeSource {
     fn mirror(&self) -> Result<MirrorSnapshot, String> {
         self.up(|| MirrorSnapshot {
             adb_ready: !self.no_adb.load(Ordering::Acquire),
+            pair_state: self.pair_state(),
             ..lock(&self.mirror).clone()
         })
     }
@@ -446,6 +640,15 @@ impl Source for FakeSource {
 
     fn start_pairing(&self) -> Result<String, String> {
         self.up(|| PAIRING_URI.to_owned())
+    }
+
+    fn mirror_pair_qr(&self) -> Result<String, String> {
+        self.up(|| {
+            if lock(&self.pair_hold).is_none() {
+                *lock(&self.pair) = ("waiting".to_owned(), 0);
+            }
+            ADB_QR.to_owned()
+        })
     }
 
     fn act(&self, action: Action) -> Result<(), String> {
@@ -482,10 +685,59 @@ impl Source for FakeSource {
                 mirror.link_reason.clear();
             }
             Action::MirrorStop => lock(&self.mirror).state = "available".to_owned(),
+            Action::MirrorPair(code) if lock(&self.pair_hold).is_none() => {
+                let state = if code == "000000" {
+                    "failed:pair-rejected"
+                } else {
+                    "done"
+                };
+                *lock(&self.pair) = (state.to_owned(), 0);
+            }
+            Action::MirrorPairQrCancel if lock(&self.pair_hold).is_none() => {
+                *lock(&self.pair) = ("idle".to_owned(), 0);
+            }
             Action::MirrorOption(key, value) => {
                 lock(&self.mirror).options.insert(key, value);
             }
             Action::SmsSend { thread, body, .. } => lock(&self.sent).push((thread, body)),
+            // The daemon emits `Changed` when the count drops; so does the fake.
+            Action::MarkCallsSeen(_) => {
+                self.calls_seen.store(true, Ordering::Release);
+                if let Some(wake) = lock(&self.wake).as_ref() {
+                    wake();
+                }
+            }
+            Action::Dial { number, .. } => {
+                let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+                if digits.len() < 3 {
+                    return Err(INVALID_NUMBER.to_owned());
+                }
+                let refused: String = REFUSED_NUMBER
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .collect();
+                if digits == refused {
+                    lock(&self.extra_log).push(LogEntry {
+                        device: copy::fake::PHONE.to_owned(),
+                        message: format!("{}{REFUSAL_LINE}", copy::calls::DIAL_LOG_PREFIX),
+                        failure: true,
+                        time_ms: chrono::Utc::now().timestamp_millis(),
+                    });
+                }
+            }
+            Action::Call(_, verb) if verb == "HangUp" => {
+                lock(&self.placed).insert(
+                    0,
+                    CallLogEntry {
+                        number: String::new(),
+                        name: String::new(),
+                        kind: CallKind::Out,
+                        start: u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0),
+                        duration: 0,
+                        unseen: false,
+                    },
+                );
+            }
             Action::SetCommand {
                 id,
                 name,

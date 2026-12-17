@@ -24,7 +24,7 @@ use magnetita_proto::mirror::{
 };
 use magnetita_proto::phone::contacts::ContactsRequest;
 use magnetita_proto::phone::sms::{SmsConversations, SmsSend, SmsThreadRequest};
-use magnetita_proto::phone::telephony::{CallAction, CallCommand};
+use magnetita_proto::phone::telephony::{CallAction, CallCommand, CallDial, CallLogRequest};
 use magnetita_proto::{capability, Envelope};
 
 use crate::mobile::{
@@ -113,6 +113,14 @@ pub enum DesktopSignal {
     /// 0 mute, 1 answer, 2 hang up.
     CallCommand {
         action: u8,
+    },
+    /// The calls that started at or after `since_ms` are wanted; 0 for all.
+    CallLogRequested {
+        since_ms: u64,
+    },
+    /// The desktop asks the phone to dial this number.
+    CallDialRequested {
+        number: String,
     },
     /// The desktop's registered commands.
     Commands {
@@ -298,6 +306,16 @@ pub fn signal_of(env: &Envelope) -> DesktopSignal {
                     },
                 })
         }
+        (capability::TELEPHONY, CallLogRequest::KIND) => {
+            CallLogRequest::decode(body)
+                .ok()
+                .map(|r| DesktopSignal::CallLogRequested {
+                    since_ms: r.since_ms,
+                })
+        }
+        (capability::TELEPHONY, CallDial::KIND) => CallDial::decode(body)
+            .ok()
+            .map(|d| DesktopSignal::CallDialRequested { number: d.number }),
         (capability::COMMANDS, CommandList::KIND) => {
             CommandList::decode(body)
                 .ok()
@@ -728,6 +746,27 @@ mod tests {
                     .encode(),
                 ),
                 S::CallCommand { action: 2 },
+            ),
+            (
+                env(
+                    capability::TELEPHONY,
+                    CallLogRequest::KIND,
+                    CallLogRequest { since_ms: 9 }.encode(),
+                ),
+                S::CallLogRequested { since_ms: 9 },
+            ),
+            (
+                env(
+                    capability::TELEPHONY,
+                    CallDial::KIND,
+                    CallDial {
+                        number: "+34600".into(),
+                    }
+                    .encode(),
+                ),
+                S::CallDialRequested {
+                    number: "+34600".into(),
+                },
             ),
             (
                 env(

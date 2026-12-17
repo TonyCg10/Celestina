@@ -16,7 +16,7 @@ object Core {
     /** Opens (or returns) the phone; blocking, never from the UI thread. */
     fun phone(context: Context): MobilePhone =
         phone ?: synchronized(this) {
-            phone ?: MobilePhone.open(context.filesDir.resolve("magnetita").absolutePath, deviceName()).also { phone = it }
+            phone ?: MobilePhone.open(context.filesDir.resolve("magnetita").absolutePath, deviceName(context)).also { phone = it }
         }
 
     fun identity(context: Context): Identity = phone(context).identity()
@@ -25,5 +25,12 @@ object Core {
 
     fun forget(context: Context, deviceId: String) = phone(context).forget(deviceId)
 
-    private fun deviceName(): String = android.os.Build.MODEL.ifBlank { "Android" }
+    /** The name the user gave the phone in Settings, else its model. */
+    private fun deviceName(context: Context): String = chooseDeviceName(
+        runCatching { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull(),
+        android.os.Build.MODEL,
+    )
+
+    internal fun chooseDeviceName(setting: String?, model: String?): String =
+        setting?.trim().orEmpty().ifEmpty { model?.trim().orEmpty() }.ifEmpty { "Android" }
 }

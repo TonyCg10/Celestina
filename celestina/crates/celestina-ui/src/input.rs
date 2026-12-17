@@ -151,6 +151,8 @@ pub struct Interaction {
     pressed: Option<NodeId>,
     focused: Option<NodeId>,
     ring_hidden: bool,
+    /// Where the pointer last was over this surface; `None` once it left.
+    pointer: Option<(f32, f32)>,
 }
 
 impl Interaction {
@@ -173,6 +175,14 @@ impl Interaction {
     pub fn pointer(&mut self, tree: &mut Tree, ev: &InputEvent, now: Instant) -> Vec<UiEvent> {
         self.sync(tree);
         let mut out = Vec::new();
+        match *ev {
+            InputEvent::PointerMotion { x, y }
+            | InputEvent::PointerPress { x, y, .. }
+            | InputEvent::PointerRelease { x, y, .. }
+            | InputEvent::Axis { x, y, .. } => self.pointer = Some((x, y)),
+            InputEvent::PointerLeave => self.pointer = None,
+            _ => {}
+        }
         match *ev {
             InputEvent::PointerMotion { x, y } => {
                 let hit = hit(tree, x, y, now);
@@ -236,6 +246,22 @@ impl Interaction {
             }
             _ => {}
         }
+        self.publish(tree);
+        out
+    }
+
+    /// Hit-tests again at the pointer's last position, for a frame whose
+    /// layout or scroll offsets moved under a still pointer: the hover
+    /// follows what is under it now, with `HoverChanged` only when the
+    /// hovered node changes (so a glide emits one pair per row crossed).
+    /// Nothing while the pointer is away.
+    pub fn rehover(&mut self, tree: &mut Tree, now: Instant) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        let Some((x, y)) = self.pointer else {
+            return out;
+        };
+        self.sync(tree);
+        self.hover(tree, hit(tree, x, y, now), &mut out);
         self.publish(tree);
         out
     }
@@ -1281,6 +1307,35 @@ mod tests {
             .pointer(&mut tree, &release(100.0, 30.0), settled)
             .is_empty());
         assert_eq!(tree.highlight(), Highlight::default());
+    }
+
+    #[test]
+    fn hover_follows_pointer_after_scroll() {
+        let (mut tree, mut ia, _) = setup();
+        let t0 = Instant::now();
+        assert_eq!(
+            ia.pointer(&mut tree, &motion(100.0, 30.0), t0),
+            vec![hover(0, true)]
+        );
+        assert!(ia.rehover(&mut tree, t0).is_empty(), "nothing moved");
+        // The content moves up a row under the still pointer.
+        tree.apply(card([row_view(1), row_view(2)]), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let settled = t0 + Duration::from_secs(5);
+        assert_eq!(
+            ia.rehover(&mut tree, settled),
+            vec![hover(0, false), hover(1, true)]
+        );
+        assert_eq!(tree.highlight().hovered, Some(id(&tree, row_key(1))));
+        assert!(
+            ia.rehover(&mut tree, settled).is_empty(),
+            "one pair per row crossed"
+        );
+        ia.pointer(&mut tree, &InputEvent::PointerLeave, settled);
+        assert!(
+            ia.rehover(&mut tree, settled).is_empty(),
+            "the pointer is away"
+        );
     }
 
     #[test]

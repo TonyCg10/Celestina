@@ -107,7 +107,8 @@ pub fn exit_code() -> ExitCode {
     ExitCode::from(exit_status())
 }
 
-/// How the chooser's window opens: 420 px wide, as tall as its buttons.
+/// How the chooser's window opens: 420 px wide, as tall as its buttons, and
+/// that size only (`min_size` = `max_size`), so it floats as a small window.
 pub fn window_options(
     devices: usize,
     files: usize,
@@ -121,6 +122,7 @@ pub fn window_options(
         title: copy::send::title(files),
         size,
         min_size: Some(size),
+        max_size: Some(size),
         shortcuts: Vec::new(),
         exit_after,
         metrics,

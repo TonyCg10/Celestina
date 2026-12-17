@@ -26,7 +26,7 @@ use std::{
 
 use celestina_image::decode_cover_file;
 
-use crate::{controls::ThumbState, ImageCx};
+use crate::image::{ImageHandle, ThumbState, Upload};
 
 #[cfg(test)]
 mod tests;
@@ -199,7 +199,7 @@ impl Loader {
     /// now holds (and releases), or `Failed` when the file could not be
     /// decoded or the window refused the upload. Only the newest request of a
     /// key is given out.
-    pub fn poll(&mut self, cx: &mut ImageCx<'_>) -> Vec<(u64, ThumbState)> {
+    pub fn poll(&mut self, cx: &mut impl Upload) -> Vec<(u64, ThumbState)> {
         self.poll_with(|rgba, size| cx.upload(rgba, size))
     }
 
@@ -207,7 +207,7 @@ impl Loader {
     /// window's painter, so the tests give a stand-in).
     pub fn poll_with(
         &mut self,
-        mut upload: impl FnMut(&[u8], (u32, u32)) -> Option<crate::controls::ImageHandle>,
+        mut upload: impl FnMut(&[u8], (u32, u32)) -> Option<ImageHandle>,
     ) -> Vec<(u64, ThumbState)> {
         let done = std::mem::take(&mut locked(&self.shared.queue).done);
         let mut out = Vec::new();

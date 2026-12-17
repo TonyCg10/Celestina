@@ -6,8 +6,8 @@ use std::{io, sync::Arc, time::Duration};
 use celestina_app::{
     nav, scroll_area, topbar,
     worker::{spawn_holding, Delivery, Posts},
-    App, AppCx, Key, RawInput, ScrollState, Sender, Shortcut, TickCx, UiEvent, VideoCx, View,
-    ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
+    App, AppCx, ImageCx, Key, RawInput, ScrollState, Sender, Shortcut, TickCx, UiEvent, VideoCx,
+    View, ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
 };
 use celestina_paint::{IconThemes, Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::{control, radius, size, spacing};
@@ -16,8 +16,11 @@ use magnetita_client::lifecycle::{Owned, Reload};
 use taffy::{AlignItems, Dimension, LengthPercentage};
 
 use crate::{
+    adb_pair::{self, AdbHandle},
+    calls::CallsPage,
     copy,
     devices::DevicesPage,
+    look::ellipsize,
     messages::MessagesPage,
     mirror::{Mirror, MirrorMessage},
     section::{Cx, Page, PageMessage, Section},
@@ -55,6 +58,8 @@ pub enum Message {
     Page(PageMessage),
     /// The hosted mirror's workers.
     Mirror(MirrorMessage),
+    /// A worker of the wireless-mirror pairing dialog.
+    Adb(adb_pair::Msg),
 }
 
 /// How the window opens; `mirror` starts it hidden, as `--mirror` has no
@@ -65,6 +70,7 @@ pub fn window_options(mirror: bool, exit_after: Option<Duration>, metrics: bool)
         title: copy::APP_NAME.to_owned(),
         size: OPEN_SIZE,
         min_size: Some(MIN_SIZE),
+        max_size: None,
         shortcuts: shortcuts(),
         exit_after,
         metrics,
@@ -74,7 +80,7 @@ pub fn window_options(mirror: bool, exit_after: Option<Duration>, metrics: bool)
     }
 }
 
-/// Ctrl+1 to Ctrl+3, one per section; Ctrl only.
+/// Ctrl+1 to Ctrl+4, one per section; Ctrl only.
 pub fn shortcuts() -> Vec<Shortcut> {
     Section::ALL
         .into_iter()
@@ -100,6 +106,8 @@ pub struct Workers {
     posts: Posts<Message>,
     source: Arc<dyn Source>,
     owned: Arc<Owned>,
+    /// The wireless-mirror pairing dialog every page may open.
+    adb: AdbHandle,
 }
 
 impl Workers {
@@ -108,7 +116,13 @@ impl Workers {
             posts: Posts::new(),
             source,
             owned: Arc::default(),
+            adb: AdbHandle::default(),
         }
+    }
+
+    /// The wireless-mirror pairing dialog.
+    pub fn adb(&self) -> &AdbHandle {
+        &self.adb
     }
 
     /// Called once by the setup of `run`.
@@ -119,6 +133,11 @@ impl Workers {
     /// [`Workers::connect`] over any way of posting; for the tests.
     pub fn connect_with(&self, factory: impl Fn() -> Delivery<Message> + 'static) {
         self.posts.connect_with(factory);
+    }
+
+    /// A way to post to the loop for one worker; none before the loop runs.
+    pub fn delivery(&self) -> Option<Delivery<Message>> {
+        self.posts.delivery()
     }
 
     /// The source the pages read from.
@@ -233,7 +252,7 @@ impl Workers {
 pub struct Magnetita {
     section: Section,
     /// One page per section, in the order of [`Section::ALL`].
-    pages: [Box<dyn Page>; 3],
+    pages: [Box<dyn Page>; 4],
     link: Link,
     scroll: ScrollState,
     /// The newest read applied; an older one that arrives late is dropped.
@@ -387,6 +406,11 @@ impl Magnetita {
         match msg {
             // Handled by `App::message`, which has the window's host.
             Message::Mirror(_) => {}
+            Message::Adb(msg) => {
+                if self.workers.adb().message(msg, &self.workers) {
+                    cx.redraw();
+                }
+            }
             Message::Started => {
                 self.refresh();
                 self.pages[self.section.index()].shown(cx);
@@ -422,6 +446,9 @@ impl Magnetita {
     /// What the window itself does with an event, else the selected page;
     /// true when it asks for a new frame.
     pub fn on_event(&mut self, ev: &UiEvent, cx: &mut dyn Cx) -> bool {
+        if let Some(changed) = self.workers.adb().event(ev, cx, &self.workers) {
+            return changed;
+        }
         match ev {
             UiEvent::Click(key) | UiEvent::Activate(key) if nav_section(*key).is_some() => {
                 nav_section(*key).is_some_and(|section| self.select(section, cx))
@@ -459,6 +486,9 @@ impl Magnetita {
 
     /// The dialog of the selected page, if any, was dismissed.
     pub fn dismiss_modal(&mut self, cx: &mut dyn Cx) -> bool {
+        if self.workers.adb().close(&self.workers) {
+            return true;
+        }
         self.pages[self.section.index()].modal_dismissed(cx)
     }
 
@@ -537,6 +567,7 @@ pub fn scroll_key() -> Key {
 fn page_of(section: Section, workers: &Workers) -> Box<dyn Page> {
     match section {
         Section::Devices => Box::new(DevicesPage::new(workers.clone())),
+        Section::Calls => Box::new(CallsPage::new(workers.clone())),
         Section::Messages => Box::new(MessagesPage::new(workers.clone())),
         Section::Settings => Box::new(SettingsPage::new(workers.clone())),
     }
@@ -552,14 +583,22 @@ pub fn foot_text_key() -> Key {
     Key::named("magnetita-foot-text")
 }
 
-/// The line under the side list: a dot and how many devices are connected,
-/// or that the service is not there. The rail shows the dot alone.
+/// The plate under the side list: a dot and the phone's name (the count
+/// when several are connected), or that none is or that the service is not
+/// there. The rail shows the dot alone.
 fn foot_line(theme: &Theme, link: &Link, mode: nav::NavMode) -> View {
     let (role, text) = match link {
         Link::Waiting => (Role::TextLo, None),
         Link::Down(_) => (Role::Danger, Some(copy::SERVICE_DOWN.to_owned())),
-        Link::Up(_) => match link.connected() {
+        Link::Up(devices) => match link.connected() {
             0 => (Role::TextLo, Some(copy::NONE_CONNECTED.to_owned())),
+            1 => (
+                Role::Success,
+                devices
+                    .iter()
+                    .find(|device| device.connected)
+                    .map(|device| device.name.clone()),
+            ),
             count => (Role::Success, Some(copy::connected_line(count))),
         },
     };
@@ -570,24 +609,40 @@ fn foot_line(theme: &Theme, link: &Link, mode: nav::NavMode) -> View {
         )
         .radius(radius::PILL)
         .fill(role);
-    let mut foot = view::row(Key::named("magnetita-foot"))
+    let mut plate = view::row(Key::named("magnetita-foot"))
         .gap(spacing::SM)
-        .padding_sides(spacing::MD, 0.0, size::WINDOW_MARGIN)
+        .padding_xy(spacing::SM, spacing::MD)
+        .radius(radius::MD)
+        .fill(Role::Card)
         .child(dot);
-    foot.style.align_items = AlignItems::CENTER;
-    match (mode, text) {
+    plate.style.align_items = AlignItems::CENTER;
+    let plate = match (mode, text) {
         (nav::NavMode::List, Some(text)) => {
-            let style = TextStyle {
-                size: theme.type_scale.row_secondary,
-                weight: Weight::Regular,
-                tabular: false,
-                role: Role::TextLo,
-            };
-            foot.child(view::text(foot_text_key(), &text, style))
+            let size = theme.type_scale.row_secondary;
+            let room =
+                nav::width(mode) - 4.0 * spacing::SM - control::STATUS_INDICATOR_SIZE - spacing::SM;
+            plate.child(view::text(
+                foot_text_key(),
+                &ellipsize(&text, room, size),
+                TextStyle {
+                    size,
+                    weight: Weight::Regular,
+                    tabular: false,
+                    role: Role::TextLo,
+                },
+            ))
         }
-        (nav::NavMode::Rail, Some(text)) => foot.label(text),
-        (_, None) => foot,
-    }
+        (nav::NavMode::Rail, Some(text)) => plate.label(text),
+        (_, None) => plate,
+    };
+    // The inset under the plate is the window's margin.
+    let mut foot = view::col(Key::named("magnetita-foot-inset")).padding_sides(
+        0.0,
+        spacing::SM,
+        size::WINDOW_MARGIN,
+    );
+    foot.style.size.width = Dimension::length(nav::width(mode));
+    foot.child(plate)
 }
 
 impl App for Magnetita {
@@ -661,7 +716,16 @@ impl App for Magnetita {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        if self.workers.adb().is_open() {
+            return Some(adb_pair::view(self.workers.adb(), cx));
+        }
         self.pages[self.section.index()].modal(cx)
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        for page in &mut self.pages {
+            page.images(cx);
+        }
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
