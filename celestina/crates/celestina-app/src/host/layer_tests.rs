@@ -152,6 +152,7 @@ fn host(start_hidden: bool) -> (Host<Probe>, Rc<RefCell<Vec<UiEvent>>>) {
         metrics: false,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden,
+        drop_mime: None,
     };
     let probe = Probe::default();
     let events = Rc::clone(&probe.events);

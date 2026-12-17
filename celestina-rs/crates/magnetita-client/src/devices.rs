@@ -124,25 +124,25 @@ fn confirmed<T, E: Display>(context: &str, result: Result<T, E>) -> Result<T, St
 /// Lists the devices Magnetita reports. An empty confirmed list is distinct
 /// from an unavailable bus or daemon.
 pub fn list_devices() -> Result<Vec<Device>, String> {
-    let connection = confirmed("bus de sesión no disponible", Connection::session())?;
+    let connection = confirmed("bus de sesi\u{f3}n no disponible", Connection::session())?;
     let proxy = confirmed(
         "Magnetita no disponible",
         Proxy::new(&connection, SERVICE, OBJECT, INTERFACE),
     )?;
     let raw: Vec<HashMap<String, OwnedValue>> =
-        confirmed("ListDevices falló", proxy.call("ListDevices", &()))?;
+        confirmed("ListDevices fall\u{f3}", proxy.call("ListDevices", &()))?;
     Ok(raw.iter().map(parse_device).collect())
 }
 
 /// The recent confirmed connection log, oldest first.
 pub fn recent_log() -> Result<Vec<LogEntry>, String> {
-    let connection = confirmed("bus de sesión no disponible", Connection::session())?;
+    let connection = confirmed("bus de sesi\u{f3}n no disponible", Connection::session())?;
     let proxy = confirmed(
         "Magnetita no disponible",
         Proxy::new(&connection, SERVICE, OBJECT, INTERFACE),
     )?;
     let raw: Vec<HashMap<String, OwnedValue>> =
-        confirmed("RecentLog falló", proxy.call("RecentLog", &()))?;
+        confirmed("RecentLog fall\u{f3}", proxy.call("RecentLog", &()))?;
     Ok(raw.iter().map(parse_log).collect())
 }
 
@@ -175,8 +175,8 @@ fn watch<F: Fn() + Send + 'static>(
     guard: crate::lifecycle::Guard,
     on_change: F,
 ) -> Result<(), String> {
-    let connection =
-        Connection::session().map_err(|error| format!("bus de sesión no disponible: {error}"))?;
+    let connection = Connection::session()
+        .map_err(|error| format!("bus de sesi\u{f3}n no disponible: {error}"))?;
     let proxy = Proxy::new(&connection, SERVICE, OBJECT, INTERFACE)
         .map_err(|error| format!("Magnetita no disponible: {error}"))?;
     let signals = proxy
@@ -447,14 +447,17 @@ pub fn forget(device_id: &str) -> Result<(), String> {
 /// Read the Settings surface without publishing one method's success beside
 /// another method's failure as if both formed a confirmed snapshot.
 pub fn settings_snapshot() -> Result<SettingsSnapshot, String> {
-    let connection = confirmed("bus de sesión no disponible", Connection::session())?;
+    let connection = confirmed("bus de sesi\u{f3}n no disponible", Connection::session())?;
     let proxy = confirmed(
         "Magnetita no disponible",
         Proxy::new(&connection, SERVICE, OBJECT, INTERFACE),
     )?;
     let raw: Vec<HashMap<String, OwnedValue>> =
-        confirmed("ListPaired falló", proxy.call("ListPaired", &()))?;
-    let plugins = confirmed("PluginSettings falló", proxy.call("PluginSettings", &()))?;
+        confirmed("ListPaired fall\u{f3}", proxy.call("ListPaired", &()))?;
+    let plugins = confirmed(
+        "PluginSettings fall\u{f3}",
+        proxy.call("PluginSettings", &()),
+    )?;
     Ok(SettingsSnapshot {
         paired: raw.iter().map(parse_paired).collect(),
         plugins,
@@ -800,8 +803,8 @@ mod tests {
 
     #[test]
     fn an_unavailable_read_is_not_a_confirmed_empty_snapshot() {
-        let failure = confirmed::<Vec<i32>, _>("ListDevices falló", Err("offline"));
-        assert_eq!(failure.unwrap_err(), "ListDevices falló: offline");
+        let failure = confirmed::<Vec<i32>, _>("ListDevices fall\u{f3}", Err("offline"));
+        assert_eq!(failure.unwrap_err(), "ListDevices fall\u{f3}: offline");
         assert_eq!(
             confirmed("ListDevices", Ok::<_, &str>(Vec::<i32>::new())).unwrap(),
             Vec::<i32>::new()
@@ -815,7 +818,7 @@ mod tests {
             ("mediaCanSeek", Value::from(true)),
             ("mediaCanPlay", Value::from(true)),
             ("mediaCanPause", Value::from(true)),
-            ("mediaNowPlaying", Value::from("Canal - Vídeo")),
+            ("mediaNowPlaying", Value::from("Canal - V\u{ed}deo")),
             ("mediaLength", Value::from(120_000_i64)),
             ("mediaPosition", Value::from(30_000_i64)),
             ("verificationKey", Value::from("7C6FA008")),
@@ -838,7 +841,7 @@ mod tests {
         assert!(device.media_can_seek);
         assert!(device.media_can_play);
         assert!(device.media_can_pause);
-        assert_eq!(device.media_now_playing, "Canal - Vídeo");
+        assert_eq!(device.media_now_playing, "Canal - V\u{ed}deo");
         assert_eq!(device.media_length, 120_000);
         assert_eq!(device.media_position, 30_000);
         assert_eq!(device.media_artwork_url, "file:///run/user/1000/cover.img");

@@ -7,6 +7,7 @@ use core::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
+use magnetita_client::commands::{command_line, split_args};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -51,14 +52,14 @@ pub struct CommandsModelRust {
     available: bool,
     ids: Vec<u32>,
     /// The refresh and edit threads, joined on drop; a late list is dropped.
-    owned: crate::lifecycle::Owned,
+    owned: magnetita_client::lifecycle::Owned,
 }
 
 impl qobject::CommandsModel {
     pub fn refresh(mut self: Pin<&mut Self>) {
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
-            let list = crate::devices::list_commands();
+            let list = magnetita_client::devices::list_commands();
             if !guard.open() {
                 return;
             }
@@ -75,14 +76,7 @@ impl qobject::CommandsModel {
                             .collect();
                         let lines: QStringList = list
                             .iter()
-                            .map(|c| {
-                                let mut line = c.program.clone();
-                                for a in &c.args {
-                                    line.push(' ');
-                                    line.push_str(a);
-                                }
-                                QString::from(line.as_str())
-                            })
+                            .map(|c| QString::from(command_line(c).as_str()))
                             .collect();
                         model.as_mut().rust_mut().ids = list.iter().map(|c| c.id).collect();
                         model.as_mut().set_command_ids(ids);
@@ -101,10 +95,10 @@ impl qobject::CommandsModel {
 
     pub fn add(mut self: Pin<&mut Self>, name: QString, program: QString, args: QString) {
         let (name, program, args) = (name.to_string(), program.to_string(), args.to_string());
-        let args: Vec<String> = args.split_whitespace().map(str::to_owned).collect();
+        let args = split_args(&args);
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
-            if let Err(error) = crate::devices::set_command(0, &name, &program, &args) {
+            if let Err(error) = magnetita_client::devices::set_command(0, &name, &program, &args) {
                 eprintln!("magnetita: command not registered: {error}");
             }
             if guard.open() {
@@ -122,7 +116,7 @@ impl qobject::CommandsModel {
         };
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
-            if let Err(error) = crate::devices::remove_command(id) {
+            if let Err(error) = magnetita_client::devices::remove_command(id) {
                 eprintln!("magnetita: command not removed: {error}");
             }
             if guard.open() {

@@ -3,6 +3,92 @@
 This manual lane requires the real phone, LAN, mounts or Wayland session. It
 does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
+## VAL-MAG-RUST-1 — Devices, call, media and pairing in the Rust window
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-1`, recorded in
+  [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
+- **Requires:** `magnetita-rust` built from the landed tree and started from
+  a terminal on the real session (the installed `magnetita` stays the Qt
+  build until the switch), the deployed daemon, the S25U connected
+- **Procedure:** open Dispositivos; ring the phone from it, answer and hang
+  up a call, pause and skip the media, open the phone's files; forget the
+  phone and pair it again with the QR and the code
+- **Pass condition:** the card shows the phone's name, battery ring and
+  `"Conectado"`; every button acts on the phone; the call banner and the
+  media row follow the phone within a second; pairing ends with the card
+  back
+- **Result:** not run by hand
+- **Evidence:** the card's screenshot at scale 1 and 1.5, any button that
+  did nothing
+
+## VAL-MAG-RUST-2 — Messages in the Rust window
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-1`, recorded in
+  [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
+- **Requires:** `magnetita-rust` built from the landed tree and started from
+  a terminal on the real session (the installed `magnetita` stays the Qt
+  build until the switch), the deployed daemon, the S25U connected with
+  conversations
+- **Procedure:** open Mensajes; read a conversation; send a reply; receive
+  one while the window is open
+- **Pass condition:** the conversations match the phone's, the reply arrives
+  on the phone, a new message appears without reopening
+- **Result:** not run by hand
+- **Evidence:** the page's screenshot, a message that did not arrive
+
+## VAL-MAG-RUST-3 — Settings in the Rust window
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-1`, recorded in
+  [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
+- **Requires:** `magnetita-rust` built from the landed tree and started from
+  a terminal on the real session (the installed `magnetita` stays the Qt
+  build until the switch), the deployed daemon
+- **Procedure:** open Ajustes; switch a plugin off and on; add a command
+  with a name, a program and arguments, then remove it
+- **Pass condition:** each switch holds after closing and reopening the
+  window; the command lists with its program line and is gone after removal
+- **Result:** not run by hand
+- **Evidence:** a switch that went back on its own
+
+## VAL-MAG-RUST-4 — Send and drop from the Rust window
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-1`, recorded in
+  [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
+- **Requires:** `magnetita-rust` built from the landed tree and started from
+  a terminal on the real session (the installed `magnetita` stays the Qt
+  build until the switch), the deployed daemon, the S25U connected, Siderita
+- **Procedure:** run `magnetita-rust --send FILE` with two files, one with a
+  non-ASCII name; drop files from Siderita on the card; drop again while the
+  first send is running
+- **Pass condition:** the chooser names the phone, the files arrive
+  byte-exact, a URI that names no local file is counted in the notice, the
+  second drop is refused with the send-in-progress notice
+- **Result:** not run by hand
+- **Evidence:** the names on the phone beside the names sent
+
+## VAL-MAG-RUST-5 — The Rust mirror and `--mirror` for 30 minutes
+
+- **Status:** pending
+- **Related implementation:** `MAG-RUST-1`, recorded in
+  [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
+- **Requires:** `magnetita-rust` built from the landed tree and started from
+  a terminal on the real session (the installed `magnetita` stays the Qt
+  build until the switch), the deployed daemon, the S25U with the link
+  mirror allowed
+- **Procedure:** start the mirror from the Rust window's `"Reflejar la
+  pantalla"`, then run `magnetita-rust --mirror`; tap, drag, scroll, press
+  the right and middle buttons and F1–F3; turn the phone; leave it 30
+  minutes; close the window
+- **Pass condition:** one window titled `"Espejo · NAME"` shows the phone at
+  its shape and follows a turn; input lands as in `VAL-MAG-14`; after 30
+  minutes the process's RSS stays within 8 MiB of its first minute's; closing the window stops the mirror and ends the process
+- **Result:** not run by hand
+- **Evidence:** `ps -o rss` every minute, the window's screenshot
+
 ## VAL-MAG-DROP — Files dropped from Siderita onto a phone
 
 - **Status:** pending

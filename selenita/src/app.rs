@@ -28,7 +28,7 @@ use celestina_core::{
     activation::{Activatable, ActivationError, ActivationName, Owner},
     xdg::{self, PrivateDirError},
 };
-use celestina_paint::{IconThemes, Role, TextStyle, Theme, Weight};
+use celestina_paint::{IconThemes, Theme};
 use celestina_tokens::generated::{size, spacing};
 use celestina_ui::view;
 use selenita_core::{record, Entry, TargetKind};
@@ -37,7 +37,6 @@ use selenita_engine::{
     flags::Launch,
     record::Report as RecordReport,
 };
-use taffy::{AlignItems, LengthPercentage};
 use thiserror::Error;
 
 use crate::{
@@ -66,14 +65,6 @@ pub const PREFIX: &str = "selenita";
 /// no token names a window size.
 const OPEN_SIZE: (u32, u32) = (560, 620);
 const MIN_SIZE: (u32, u32) = (420, 420);
-
-/// The inset of the heading from the window margin: the preview's 12 px. The
-/// toolkit's bar is shaped for a side list, which Selenita has none of.
-/// Token candidate: none names it.
-const TITLE_INSET: f32 = 12.0;
-/// The gap between the heading and the status after it: the preview's 10 px.
-/// Token candidate: none names it.
-const TITLE_GAP: f32 = 10.0;
 
 /// The heights of the tool card's lines, for [`Selenita::history_room`]:
 /// the line's tallest control and its padding. Token candidates: the
@@ -156,6 +147,7 @@ pub fn window_options(
         metrics,
         icon_themes: IconThemes::SuiteOnly,
         start_hidden: asks_for_nothing_to_see(launch),
+        drop_mime: None,
     }
 }
 
@@ -718,36 +710,9 @@ impl Selenita {
             .children(cards);
         view::col(Key::named("selenita-root"))
             .size(size.0, size.1)
-            .child(top_bar(theme, status))
+            .child(topbar::title_bar(theme, PREFIX, copy::APP_NAME, status))
             .child(body)
     }
-}
-
-/// The bar over the window: the name and, after it, `status`.
-fn top_bar(theme: &Theme, status: Option<View>) -> View {
-    let style = TextStyle {
-        size: theme.type_scale.title,
-        weight: Weight::Semibold,
-        tabular: false,
-        role: Role::TextHi,
-    };
-    let mut heading = view::row(Key::named("selenita-heading"))
-        .gap(TITLE_GAP)
-        .child(view::text(
-            Key::named("selenita-heading-title"),
-            copy::APP_NAME,
-            style,
-        ));
-    heading.style.align_items = AlignItems::CENTER;
-    heading.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN + TITLE_INSET);
-    if let Some(status) = status {
-        heading = heading.child(status);
-    }
-    let mut bar = view::row(Key::named("selenita-topbar"))
-        .height(spacing::TOP_BAR_HEIGHT)
-        .child(heading);
-    bar.style.align_items = AlignItems::CENTER;
-    bar
 }
 
 /// The corner preview's asks, as the window's effects.

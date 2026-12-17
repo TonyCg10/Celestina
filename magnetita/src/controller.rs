@@ -1,6 +1,6 @@
 //! The app's one QObject: a live view of the devices Magnetita reports.
 //!
-//! It reads [`crate::devices`] and publishes the result as parallel lists QML
+//! It reads [`magnetita_client::devices`] and publishes the result as parallel lists QML
 //! iterates, refreshing itself off the `Changed` signal — the same shape as
 //! Siderita's volume list. The app is a client; this holds no device state of
 //! its own beyond the last snapshot.
@@ -9,13 +9,14 @@ use core::pin::Pin;
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::thread::JoinHandle;
 
-use crate::lifecycle::{Guard, Owned, Reload};
+use magnetita_client::controller::{ClientCommand, PLUGINS};
+use magnetita_client::lifecycle::{Guard, Owned, Reload};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use magnetita_core::MediaAction;
 
-use crate::projection::{
+use magnetita_client::projection::{
     battery_label, flag, media_label, next_toggle_value, progress_fields, state_label,
 };
 
@@ -259,7 +260,7 @@ pub struct DevicesModelRust {
     pairing_active: bool,
     pairing_arrived: QString,
     pairing_window: i32,
-    pairing_watch: Option<crate::pairing::Watch>,
+    pairing_watch: Option<magnetita_client::pairing::Watch>,
     watch_started: bool,
     event_watch_started: bool,
     device_reload: Reload,
@@ -268,8 +269,8 @@ pub struct DevicesModelRust {
     /// Every thread this model spawns answers to it: joined on drop, and a
     /// result that arrives after shutdown began is dropped, never applied.
     owned: Owned,
-    devices: Vec<crate::devices::Device>,
-    paired: Vec<crate::devices::Paired>,
+    devices: Vec<magnetita_client::devices::Device>,
+    paired: Vec<magnetita_client::devices::Paired>,
     plugin_states: Vec<bool>,
     plugin_intents: Vec<Option<bool>>,
     command_sender: Option<SyncSender<ClientCommand>>,
@@ -285,59 +286,6 @@ impl Drop for DevicesModelRust {
         if let Some(worker) = self.command_worker.take() {
             let _ = worker.join();
         }
-    }
-}
-
-/// The plugins the Settings surface shows, in order: (D-Bus key, Spanish label).
-const PLUGINS: [(&str, &str); 12] = [
-    ("battery", "Batería"),
-    ("notifications", "Notificaciones del móvil"),
-    ("clipboard", "Portapapeles"),
-    ("share", "Compartir archivos"),
-    ("findmyphone", "Sonar el móvil"),
-    ("media", "Control de medios"),
-    ("contacts", "Contactos"),
-    ("sms", "Mensajes SMS"),
-    ("telephony", "Llamadas"),
-    ("commands", "\u{d3}rdenes desde el m\u{f3}vil"),
-    ("input", "Trackpad y teclado"),
-    ("media_notifications", "Notificaciones de reproducci\u{f3}n"),
-];
-
-enum ClientCommand {
-    Pair(String),
-    Unpair(String),
-    Ring(String),
-    CallAction(String, String),
-    Media(String, MediaAction),
-    Forget(String),
-    SetPlugin(&'static str, bool),
-    MirrorStart,
-    MirrorStop,
-    MirrorPair(String),
-    MirrorOption(String, String),
-}
-
-impl ClientCommand {
-    fn run(self) -> bool {
-        let refresh_settings = matches!(&self, Self::Forget(_) | Self::SetPlugin(_, _));
-        let result = match self {
-            Self::Pair(id) => crate::devices::request_pair(&id),
-            Self::Unpair(id) => crate::devices::unpair(&id),
-            Self::Ring(id) => crate::devices::ring(&id),
-            Self::CallAction(id, action) => crate::devices::call_action(&id, &action),
-            Self::Media(id, action) => crate::devices::media_action(&id, action),
-            Self::Forget(id) => crate::devices::forget(&id),
-            Self::SetPlugin(plugin, enabled) => crate::devices::set_plugin(plugin, enabled),
-            Self::MirrorStart => crate::devices::mirror_start(),
-            Self::MirrorStop => crate::devices::mirror_stop(),
-            Self::MirrorPair(code) => crate::devices::mirror_pair(&code),
-            Self::MirrorOption(key, value) => crate::devices::mirror_set_option(&key, &value),
-        };
-        if let Err(error) = result {
-            eprintln!("magnetita: D-Bus action failed: {error}");
-        }
-        refresh_settings
     }
 }
 
@@ -410,14 +358,14 @@ impl qobject::DevicesModel {
         if !self.as_mut().rust_mut().get_mut().device_reload.request() {
             return;
         }
-        self.read_owned(crate::devices::list_devices, |model, result| {
+        self.read_owned(magnetita_client::devices::list_devices, |model, result| {
             model.finish_device_reload(result);
         });
     }
 
     fn finish_device_reload(
         mut self: Pin<&mut Self>,
-        result: Result<Vec<crate::devices::Device>, String>,
+        result: Result<Vec<magnetita_client::devices::Device>, String>,
     ) {
         match result {
             Ok(devices) => {
@@ -431,13 +379,13 @@ impl qobject::DevicesModel {
             }
         }
         if self.as_mut().rust_mut().get_mut().device_reload.finish() {
-            self.read_owned(crate::devices::list_devices, |model, result| {
+            self.read_owned(magnetita_client::devices::list_devices, |model, result| {
                 model.finish_device_reload(result);
             });
         }
     }
 
-    fn apply_devices(mut self: Pin<&mut Self>, devices: Vec<crate::devices::Device>) {
+    fn apply_devices(mut self: Pin<&mut Self>, devices: Vec<magnetita_client::devices::Device>) {
         let ids: QStringList = devices
             .iter()
             .map(|device| QString::from(device.id.as_str()))
@@ -605,13 +553,19 @@ impl qobject::DevicesModel {
     /// Sends the `--send` files to the chooser's pick on an owned worker,
     /// so a failure reaches the window before it closes.
     pub fn choose_send_device(self: Pin<&mut Self>, index: i32) {
-        let Some((device_id, paths)) = usize::try_from(index).ok().and_then(crate::send::chosen)
+        let Some((device_id, paths)) = usize::try_from(index)
+            .ok()
+            .and_then(magnetita_client::send::chosen)
         else {
             return;
         };
-        crate::send::begin_chosen();
+        magnetita_client::send::begin_chosen();
         self.read_owned(
-            move || crate::send::run_chosen(|| crate::send::send_files(&device_id, &paths)),
+            move || {
+                magnetita_client::send::run_chosen(|| {
+                    magnetita_client::send::send_files(&device_id, &paths)
+                })
+            },
             |model, result| {
                 let message = match result {
                     Ok(()) => QString::default(),
@@ -636,9 +590,9 @@ impl qobject::DevicesModel {
         let uris: Vec<String> = uris.iter().map(QString::to_string).collect();
         self.read_owned(
             move || {
-                let dropped = crate::send::dropped(&uris);
-                let result = crate::send::send_dropped(&dropped, |paths| {
-                    crate::send::send_files(&device_id, paths)
+                let dropped = magnetita_client::send::dropped(&uris);
+                let result = magnetita_client::send::send_dropped(&dropped, |paths| {
+                    magnetita_client::send::send_files(&device_id, paths)
                 });
                 (result, dropped.ignored)
             },
@@ -711,14 +665,17 @@ impl qobject::DevicesModel {
         if !self.as_mut().rust_mut().get_mut().settings_reload.request() {
             return;
         }
-        self.read_owned(crate::devices::settings_snapshot, |model, result| {
-            model.finish_settings_reload(result);
-        });
+        self.read_owned(
+            magnetita_client::devices::settings_snapshot,
+            |model, result| {
+                model.finish_settings_reload(result);
+            },
+        );
     }
 
     fn finish_settings_reload(
         mut self: Pin<&mut Self>,
-        result: Result<crate::devices::SettingsSnapshot, String>,
+        result: Result<magnetita_client::devices::SettingsSnapshot, String>,
     ) {
         match result {
             Ok(snapshot) => {
@@ -731,13 +688,19 @@ impl qobject::DevicesModel {
             }
         }
         if self.as_mut().rust_mut().get_mut().settings_reload.finish() {
-            self.read_owned(crate::devices::settings_snapshot, |model, result| {
-                model.finish_settings_reload(result);
-            });
+            self.read_owned(
+                magnetita_client::devices::settings_snapshot,
+                |model, result| {
+                    model.finish_settings_reload(result);
+                },
+            );
         }
     }
 
-    fn apply_settings(mut self: Pin<&mut Self>, snapshot: crate::devices::SettingsSnapshot) {
+    fn apply_settings(
+        mut self: Pin<&mut Self>,
+        snapshot: magnetita_client::devices::SettingsSnapshot,
+    ) {
         let paired = snapshot.paired;
         let flags = snapshot.plugins;
         let paired_names: QStringList = paired
@@ -817,14 +780,14 @@ impl qobject::DevicesModel {
         if !self.as_mut().rust_mut().get_mut().log_reload.request() {
             return;
         }
-        self.read_owned(crate::devices::recent_log, |model, result| {
+        self.read_owned(magnetita_client::devices::recent_log, |model, result| {
             model.finish_log_reload(result);
         });
     }
 
     fn finish_log_reload(
         mut self: Pin<&mut Self>,
-        result: Result<Vec<crate::devices::LogEntry>, String>,
+        result: Result<Vec<magnetita_client::devices::LogEntry>, String>,
     ) {
         match result {
             Ok(entries) => {
@@ -837,14 +800,14 @@ impl qobject::DevicesModel {
             }
         }
         if self.as_mut().rust_mut().get_mut().log_reload.finish() {
-            self.read_owned(crate::devices::recent_log, |model, result| {
+            self.read_owned(magnetita_client::devices::recent_log, |model, result| {
                 model.finish_log_reload(result);
             });
         }
     }
 
     /// Apply a connection-log snapshot, newest first.
-    fn apply_log(mut self: Pin<&mut Self>, entries: Vec<crate::devices::LogEntry>) {
+    fn apply_log(mut self: Pin<&mut Self>, entries: Vec<magnetita_client::devices::LogEntry>) {
         // Newest at the top.
         let lines: QStringList = entries
             .iter()
@@ -870,7 +833,7 @@ impl qobject::DevicesModel {
         let qt = self.qt_thread();
         self.rust().owned.spawn(move |guard: Guard| {
             let delivery = guard.clone();
-            let result = crate::devices::watch_events(guard, move || {
+            let result = magnetita_client::devices::watch_events(guard, move || {
                 if !delivery.open() {
                     return;
                 }
@@ -896,7 +859,7 @@ impl qobject::DevicesModel {
         let qt = self.qt_thread();
         self.rust().owned.spawn(move |guard: Guard| {
             let delivery = guard.clone();
-            let result = crate::devices::watch_changes(guard, move || {
+            let result = magnetita_client::devices::watch_changes(guard, move || {
                 if !delivery.open() {
                     return;
                 }
@@ -917,15 +880,18 @@ impl qobject::DevicesModel {
     /// moments.
     pub fn reload_mirror(self: Pin<&mut Self>) {
         self.read_owned(
-            crate::devices::mirror_snapshot,
+            magnetita_client::devices::mirror_snapshot,
             |mut model: Pin<&mut qobject::DevicesModel>, snapshot| match snapshot {
                 Ok(snapshot) => {
-                    let label = crate::projection::mirror_label(&snapshot.state, &snapshot.reason);
+                    let label = magnetita_client::projection::mirror_label(
+                        &snapshot.state,
+                        &snapshot.reason,
+                    );
                     model.as_mut().set_mirror_label(QString::from(&label));
                     model.as_mut().set_mirror_can_pair(snapshot.can_pair);
-                    model
-                        .as_mut()
-                        .set_mirror_active(crate::projection::mirror_is_active(&snapshot.state));
+                    model.as_mut().set_mirror_active(
+                        magnetita_client::projection::mirror_is_active(&snapshot.state),
+                    );
                     model.as_mut().set_mirror_available(true);
                     let option = |key: &str, fallback: &str| {
                         QString::from(
@@ -995,16 +961,19 @@ impl qobject::DevicesModel {
             .map(|device| device.id.clone())
             .collect();
         self.read_owned(
-            || crate::devices::start_pairing().and_then(|uri| crate::pairing::matrix(&uri)),
+            || {
+                magnetita_client::devices::start_pairing()
+                    .and_then(|uri| magnetita_client::pairing::matrix(&uri))
+            },
             move |mut model: Pin<&mut qobject::DevicesModel>, shown| match shown {
                 Ok(matrix) => {
-                    model.as_mut().rust_mut().pairing_watch = Some(crate::pairing::Watch::open(
-                        known.iter().map(String::as_str),
-                    ));
+                    model.as_mut().rust_mut().pairing_watch = Some(
+                        magnetita_client::pairing::Watch::open(known.iter().map(String::as_str)),
+                    );
                     model.as_mut().set_pairing_arrived(QString::default());
                     model
                         .as_mut()
-                        .set_pairing_window(crate::pairing::WINDOW_SECONDS);
+                        .set_pairing_window(magnetita_client::pairing::WINDOW_SECONDS);
                     model.as_mut().set_pairing_matrix(QString::from(&matrix));
                     model.as_mut().set_pairing_active(true);
                 }
@@ -1022,7 +991,10 @@ impl qobject::DevicesModel {
 
     /// While a QR is up, the first newly paired device is the phone that
     /// scanned it: the surface swaps the code for a confirmation.
-    fn notice_pairing_arrival(mut self: Pin<&mut Self>, devices: &[crate::devices::Device]) {
+    fn notice_pairing_arrival(
+        mut self: Pin<&mut Self>,
+        devices: &[magnetita_client::devices::Device],
+    ) {
         let Some(watch) = self.rust().pairing_watch.clone() else {
             return;
         };

@@ -23,6 +23,7 @@ members = [
     "crates/hematita-core",
     "crates/hematita-engine",
     "crates/magnetita-core",
+    "crates/magnetita-client",
     "crates/magnetita-net",
     "crates/magnetita-proto",
     "crates/magnetita-link",

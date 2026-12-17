@@ -125,6 +125,10 @@ impl App for Probe {
         (key == self.secret.key()).then_some(&mut self.secret)
     }
 
+    fn accepts_drop(&self, key: Key) -> bool {
+        key == button()
+    }
+
     fn secret_changed(&mut self, key: Key, cx: &mut AppCx<'_>) {
         self.log.borrow_mut().secret_changes.push(key);
         cx.redraw();
@@ -214,6 +218,7 @@ fn options() -> WindowOptions {
         metrics: false,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden: false,
+        drop_mime: None,
     }
 }
 
@@ -1001,4 +1006,79 @@ fn a_wheel_notch_scrolls_a_whole_step_and_a_touchpad_its_pixels() {
     assert_eq!(scrolled(7.5, 0.5), Some(step / 2.0));
     assert_eq!(scrolled(0.0, 1.0), Some(step), "a notch with no pixels");
     assert_eq!(scrolled(4.25, 0.0), Some(4.25), "a touchpad");
+}
+
+/// The drop events the probe saw, in order.
+fn drop_events(log: &Rc<RefCell<Log>>) -> Vec<UiEvent> {
+    log.borrow()
+        .events
+        .iter()
+        .filter(|ev| matches!(ev, UiEvent::DropHover { .. } | UiEvent::Dropped { .. }))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn hover_follows_the_node_and_clears_on_leave() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    lay_out(&mut host);
+    let (x, y) = centre_of(&host, button());
+    let over = |x, y| InputEvent::DropMotion { x, y };
+    send(&mut host, &mut fx, over(x, y));
+    send(&mut host, &mut fx, over(x + 1.0, y));
+    send(&mut host, &mut fx, over(390.0, 290.0));
+    send(&mut host, &mut fx, over(x, y));
+    send(&mut host, &mut fx, InputEvent::DropLeave);
+    let hover = |key| UiEvent::DropHover { key };
+    assert_eq!(
+        drop_events(&log),
+        vec![
+            hover(Some(button())),
+            hover(None),
+            hover(Some(button())),
+            hover(None)
+        ]
+    );
+}
+
+#[test]
+fn dropped_bytes_reach_the_node_exactly() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    lay_out(&mut host);
+    let (x, y) = centre_of(&host, button());
+    let bytes = b"file:///tmp/caf%E9%20%FF.txt\r\n\xE9".to_vec();
+    send(&mut host, &mut fx, InputEvent::DropMotion { x, y });
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::Dropped {
+            x,
+            y,
+            bytes: bytes.clone(),
+        },
+    );
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::Dropped {
+            x: 390.0,
+            y: 290.0,
+            bytes: b"x".to_vec(),
+        },
+    );
+    assert_eq!(
+        drop_events(&log),
+        vec![
+            UiEvent::DropHover {
+                key: Some(button())
+            },
+            UiEvent::DropHover { key: None },
+            UiEvent::Dropped {
+                key: button(),
+                bytes
+            },
+        ]
+    );
 }

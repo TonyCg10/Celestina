@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
+use magnetita_client::messages::{read_snapshot, Snapshot};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -90,7 +91,7 @@ pub struct MessagesModelRust {
     sender: Option<SyncSender<(String, u64, String)>>,
     worker: Option<JoinHandle<()>>,
     /// The refresh threads, joined on drop; a late snapshot is dropped.
-    owned: crate::lifecycle::Owned,
+    owned: magnetita_client::lifecycle::Owned,
 }
 
 impl Drop for MessagesModelRust {
@@ -103,12 +104,6 @@ impl Drop for MessagesModelRust {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct Snapshot {
-    conversations: Vec<crate::devices::Conversation>,
-    thread: Option<(u64, Vec<crate::devices::Message>)>,
-}
-
 impl qobject::MessagesModel {
     pub fn pull(mut self: Pin<&mut Self>) {
         self.as_mut().start_watch();
@@ -118,7 +113,7 @@ impl qobject::MessagesModel {
         }
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
-            if let Err(error) = crate::devices::sms_refresh(&device) {
+            if let Err(error) = magnetita_client::devices::sms_refresh(&device) {
                 eprintln!("magnetita: messages refresh failed: {error}");
             }
             if !guard.open() {
@@ -138,7 +133,7 @@ impl qobject::MessagesModel {
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
             let delivery = guard.clone();
-            let result = crate::devices::watch_changes(guard, move || {
+            let result = magnetita_client::devices::watch_changes(guard, move || {
                 if !delivery.open() {
                     return;
                 }
@@ -162,17 +157,7 @@ impl qobject::MessagesModel {
         let open = self.rust().open_thread.to_string().parse::<u64>().ok();
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard| {
-            let conversations = crate::devices::sms_conversations(&device);
-            let thread = open.map(|t| {
-                (
-                    t,
-                    crate::devices::sms_thread(&device, t).unwrap_or_default(),
-                )
-            });
-            let snapshot = conversations.map(|conversations| Snapshot {
-                conversations,
-                thread,
-            });
+            let snapshot = read_snapshot(&device, open);
             if !guard.open() {
                 return;
             }
@@ -268,7 +253,8 @@ impl qobject::MessagesModel {
             let (sender, receiver) = sync_channel::<(String, u64, String)>(16);
             let worker = std::thread::spawn(move || {
                 while let Ok((device, thread, body)) = receiver.recv() {
-                    if let Err(error) = crate::devices::sms_send(&device, thread, &body) {
+                    if let Err(error) = magnetita_client::devices::sms_send(&device, thread, &body)
+                    {
                         eprintln!("magnetita: sms send failed: {error}");
                     }
                 }

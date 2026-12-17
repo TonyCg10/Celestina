@@ -4,7 +4,8 @@
 `python3 scripts/session-checks.py celestina` runs the shell's three fast
 checks from `celestina/` (fmt, clippy, the tests, in the dev profile) and
 `... cuprita`, `... hematita` and `... selenita` the same three from
-`cuprita/`, `hematita/` and `selenita/`, in the worktree's own
+`cuprita/`, `hematita/` and `selenita/` (and `... magnetita` the same three on
+`magnetita/rust/Cargo.toml` from `magnetita/`), in the worktree's own
 `target/session-checks` and without inherited Rust flags. When every one exits 0 and the inputs did not move while they ran, it writes an
 empty stamp named by the inputs' digest (`production_artifact.stamp_digest`)
 under `$XDG_STATE_HOME/celestina/check-stamps/<project>/`. A small landing
@@ -49,6 +50,14 @@ PACKAGE_CHECKS: tuple[tuple[str, ...], ...] = (
     ("cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"),
     ("cargo", "test", "--locked"),
 )
+# Magnetita's Rust package sits in `magnetita/rust/` beside the Qt package
+# until the switch; its checks name that manifest from `magnetita/`.
+RUST_MANIFEST = ("--manifest-path", "rust/Cargo.toml")
+MAGNETITA_CHECKS: tuple[tuple[str, ...], ...] = (
+    ("cargo", "fmt", *RUST_MANIFEST, "--all", "--", "--check"),
+    ("cargo", "clippy", *RUST_MANIFEST, "--all-targets", "--locked", "--", "-D", "warnings"),
+    ("cargo", "test", *RUST_MANIFEST, "--locked"),
+)
 # The fast checks each project's AGENTS.md names, run from its directory.
 FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "celestina": (
@@ -59,6 +68,7 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "cuprita": PACKAGE_CHECKS,
     "hematita": PACKAGE_CHECKS,
     "selenita": PACKAGE_CHECKS,
+    "magnetita": MAGNETITA_CHECKS,
 }
 # Fixtures replace the commands with a JSON list of argument lists; honoured
 # only together with a fixture stamp store other than the real one, so a stray

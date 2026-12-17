@@ -31,3 +31,6 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
 # The typed error of the argument helpers, as in the toolkit crates.
 thiserror = "2"
+# The video context logs a texture the painter refuses, through the
+# toolkit's facade.
+tracing = "0.1"

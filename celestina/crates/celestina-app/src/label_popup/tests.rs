@@ -196,6 +196,7 @@ fn options() -> WindowOptions {
         metrics: false,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden: false,
+        drop_mime: None,
     }
 }
 

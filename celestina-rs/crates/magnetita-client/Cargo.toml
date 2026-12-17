@@ -1,0 +1,27 @@
+[package]
+name = "magnetita-client"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+
+[dependencies]
+# The playback and progress contracts the client projects (device media state).
+magnetita-core = { path = "../magnetita-core" }
+# `--send` names its files to the daemon as `file://` URIs through the suite's
+# one byte-exact codec (ADR 0008).
+celestina-core.workspace = true
+# The client reads org.celestina.Devices1 and Mirror1 over the session bus; no
+# transport of its own. Default features: the app already links this set.
+zbus = "5"
+# The pairing QR drawn from the daemon's `magnetita://pair` text.
+qrcode = { version = "0.14.1", default-features = false }
+# niri answers its IPC in JSON (the mirror window's tile and output size).
+serde_json.workspace = true
+
+[dev-dependencies]
+# The ignored mirror probe decodes a FIFO with the suite's engine.
+fluorita-engine = { path = "../fluorita-engine" }
+
+[lints]
+workspace = true

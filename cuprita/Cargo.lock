@@ -282,6 +282,7 @@ dependencies = [
  "celestina-wayland",
  "taffy",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -314,6 +315,7 @@ dependencies = [
  "cosmic-text",
  "femtovg",
  "freedesktop-icons",
+ "glow",
  "resvg",
  "thiserror 2.0.21",
  "tracing",

@@ -326,7 +326,7 @@ fn a_notice_is_cut_by_what_its_layout_measured() {
         assert!(layer.calibrate(), "the first layout calibrates");
         layer.apply(window, &theme, now);
         assert!(!layer.calibrate(), "once");
-        let root = notice_root(&layer.notice, window, &theme, layer.per_glyph);
+        let root = notice_root(layer.notice(), window, &theme, layer.per_glyph());
         let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
             panic!("the capsule's second child is its text");
         };

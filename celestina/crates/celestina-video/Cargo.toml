@@ -1,0 +1,36 @@
+[package]
+name = "celestina-video"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The video picture of the suite's app toolkit: libmpv renders into a texture the window's painter shows"
+
+[lints]
+workspace = true
+
+# A crate of its own so only an app that shows video links libmpv
+# (Magnetita's mirror); `celestina-app` does not depend on it.
+[dependencies]
+# `VideoCx` (the frame a player renders in), `ImageHandle` (the picture it
+# hands back) and the graveyard a player dropped outside a frame waits in.
+celestina-app = { path = "../celestina-app" }
+# `GlHandle` (the shared context's loader, table and `wl_display*`) and
+# `VideoTarget` (the framebuffer and texture libmpv draws into).
+celestina-wayland = { path = "../celestina-wayland" }
+# libmpv's client and safe render API (`create_render_context`, `render`,
+# `set_update_callback`); the version Magnetita's Qt client and Fluorita
+# already pin, measured in the video spike of 2026-12-05.
+libmpv2 = "=6.0.0"
+# Owns `Mpv` and the `RenderContext` that borrows it in one value, dropping
+# the render context first; already in the lockfile through cosmic-text.
+self_cell = "1"
+# Diagnostics through the toolkit's facade.
+tracing = "0.1"
+# Typed errors, as in the toolkit crates.
+thiserror = "2"
+
+[dev-dependencies]
+# The demo window's theme lookups and views.
+celestina-paint = { path = "../celestina-paint" }
+celestina-ui = { path = "../celestina-ui" }

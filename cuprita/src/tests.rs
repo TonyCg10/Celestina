@@ -1,11 +1,9 @@
 //! The window's layout and navigation, laid out for real with the toolkit's
 //! tree and a fixed-width measure, and the handlers that need no window.
 
-use std::time::Instant;
-
-use celestina_paint::{Rect, TextStyle, Theme};
+use celestina_paint::Theme;
 use celestina_tokens::generated::{control, spacing};
-use celestina_ui::{Key, Tree, UiEvent, View, ViewKind};
+use celestina_ui::{UiEvent, View};
 
 use crate::{
     app::Cuprita,
@@ -34,35 +32,8 @@ pub(crate) mod nav {
         celestina_app::nav::side_list(theme, "cuprita", &Section::ALL, current, width)
     }
 }
+use celestina_app::controls::testing::{laid_out, rect_of, texts};
 use nav::NavMode;
-
-/// 7 px per char, 16 px tall.
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
-fn laid_out(view: View, size: (f32, f32)) -> Tree {
-    let mut tree = Tree::new(false, &Theme::dark());
-    tree.apply(view, Instant::now());
-    tree.layout_measured(size, measure);
-    tree
-}
-
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
-}
-
-/// Every text of the view, in paint order.
-fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
-}
 
 fn texts_of(view: &View) -> Vec<String> {
     let mut out = Vec::new();

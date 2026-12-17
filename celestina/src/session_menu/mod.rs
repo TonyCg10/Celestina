@@ -585,7 +585,9 @@ impl SessionCore {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         changed |= self.tree.highlight() != before;

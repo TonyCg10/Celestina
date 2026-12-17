@@ -3,7 +3,7 @@
 //! application's message (the base's one loop with workers). The thread's
 //! name is the application's.
 
-use std::{io, thread};
+use std::{cell::OnceCell, io, rc::Rc, thread};
 
 use crate::Sender;
 
@@ -48,6 +48,101 @@ where
     thread::Builder::new()
         .name(name.to_owned())
         .spawn(move || post(wrap(work())))
+}
+
+/// How a worker tells the window something and learns whether the loop is
+/// still there (`false` once it is gone).
+pub type Delivery<M> = Box<dyn Fn(M) -> bool + Send>;
+
+/// Makes a [`Delivery`] for each worker.
+type DeliveryFactory<M> = Rc<dyn Fn() -> Delivery<M>>;
+
+/// The way into the window's loop that an application's workers share: it
+/// only exists once the loop runs (`run`'s setup hands the [`Sender`] over
+/// through [`Posts::connect`]), so a clone made before then connects with
+/// the original. The tests connect any other way of posting.
+pub struct Posts<M> {
+    factory: Rc<OnceCell<DeliveryFactory<M>>>,
+}
+
+impl<M> Clone for Posts<M> {
+    fn clone(&self) -> Self {
+        Posts {
+            factory: Rc::clone(&self.factory),
+        }
+    }
+}
+
+impl<M> Default for Posts<M> {
+    fn default() -> Self {
+        Posts {
+            factory: Rc::default(),
+        }
+    }
+}
+
+impl<M> std::fmt::Debug for Posts<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Posts")
+            .field("connected", &self.factory.get().is_some())
+            .finish()
+    }
+}
+
+impl<M: Send + 'static> Posts<M> {
+    pub fn new() -> Posts<M> {
+        Posts::default()
+    }
+
+    /// Called once by the setup of `run`.
+    pub fn connect(&self, sender: Sender<M>) {
+        self.connect_with(move || {
+            let sender = sender.clone();
+            Box::new(move |message| sender.send(message).is_ok())
+        });
+    }
+
+    /// [`Posts::connect`] over any way of posting that says whether the loop
+    /// took the message.
+    pub fn connect_with(&self, factory: impl Fn() -> Delivery<M> + 'static) {
+        // Set once, here: it cannot be set already.
+        let _ = self.factory.set(Rc::new(factory));
+    }
+
+    /// Whether the loop runs, so there is somewhere to send results.
+    pub fn connected(&self) -> bool {
+        self.factory.get().is_some()
+    }
+
+    /// A way to post for one worker, or `None` before the loop runs.
+    pub fn delivery(&self) -> Option<Delivery<M>> {
+        self.factory.get().map(|factory| factory())
+    }
+}
+
+/// Runs `body` on a new thread named `name` with `delivery`; `hold` lives
+/// until the thread ends or unwinds (a place among the running workers).
+///
+/// # Errors
+///
+/// The operating system refused the thread.
+pub fn spawn_holding<M, H>(
+    name: &str,
+    hold: H,
+    delivery: Delivery<M>,
+    body: impl FnOnce(Delivery<M>) + Send + 'static,
+) -> io::Result<()>
+where
+    M: 'static,
+    H: Send + 'static,
+{
+    thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _hold = hold;
+            body(delivery);
+        })
+        .map(|_| ())
 }
 
 #[cfg(test)]

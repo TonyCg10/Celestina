@@ -248,6 +248,11 @@ pub struct FrameCx<'a> {
     pub now: Instant,
     /// `eglGetProcAddress`, for loaders that build their own GL table.
     pub proc_address: &'a dyn Fn(&str) -> *const c_void,
+    /// The shared context's loader and table, for a video picture.
+    pub gl: &'a crate::egl::GlHandle,
+    /// The surface's buffer size, px: the viewport a video renderer must
+    /// leave behind (`VideoTarget::restore`).
+    pub buffer: (u32, u32),
     /// The compositor offers `ext_background_effect_v1`; without it the
     /// painter uses the opaque fallback.
     pub blur_available: bool,
@@ -464,6 +469,13 @@ impl SurfaceCtl<'_> {
                 icon,
             }),
         );
+    }
+
+    /// Takes drag-and-drop offers of `mime` onto this surface from now on
+    /// (`InputEvent::DropMotion`, `DropLeave`, `Dropped`); `None`, the
+    /// default, refuses them all. Offers of other types are refused.
+    pub fn set_drop_mime(&mut self, mime: Option<&'static str>) {
+        self.surface.set_drop_mime(mime);
     }
 
     /// Windows only: asks the compositor to focus this window, through
@@ -719,7 +731,7 @@ pub struct Runtime<S: Shell> {
 /// shell and the core disjointly.
 pub(crate) struct Core<S: Shell> {
     pub(crate) config: Config,
-    conn: Connection,
+    pub(crate) conn: Connection,
     pub(crate) qh: QueueHandle<Runtime<S>>,
     pub(crate) handle: LoopHandle<'static, Runtime<S>>,
     pub(crate) signal: LoopSignal,
@@ -740,6 +752,8 @@ pub(crate) struct Core<S: Shell> {
     pub(crate) clipboard: Clipboard,
     /// The drag source, on the clipboard's data device.
     pub(crate) drag: crate::dnd::Drag,
+    /// The drop target, on the same device.
+    pub(crate) drop_target: crate::drop_target::DropTarget,
     /// Optional `xdg_activation_v1`.
     pub(crate) activation: Activation,
     /// Text-input, paste and activation requests of the running shell call.
@@ -898,6 +912,15 @@ impl<S: Shell> Core<S> {
         let clipboard = Clipboard::bind(globals, qh, paste_tx);
         let seat_requests = SeatRequests::new(clipboard.can_offer());
         let drag = crate::dnd::Drag::bind(globals, qh);
+        let (drop_tx, drop_rx) = channel::channel();
+        handle
+            .insert_source(drop_rx, |event, _, rt: &mut Runtime<S>| {
+                if let ChannelEvent::Msg(done) = event {
+                    rt.drop_done(done);
+                }
+            })
+            .map_err(insert_error("insert the drop channel"))?;
+        let drop_target = crate::drop_target::DropTarget::new(drop_tx);
         let activation = Activation::bind(globals, qh);
         let egl = Egl::new(&conn)?;
         let metrics = config.metrics.then(Metrics::default);
@@ -921,6 +944,7 @@ impl<S: Shell> Core<S> {
             text_input,
             clipboard,
             drag,
+            drop_target,
             activation,
             seat_requests,
             shape_device: None,
@@ -1066,6 +1090,7 @@ impl<S: Shell> Core<S> {
     pub(crate) fn destroy_surface_object(&mut self, mut surface: Surface) {
         self.text_input.forget(surface.id);
         self.drag.origin_gone(surface.id);
+        self.drop_target.surface_gone(surface.id);
         if let Some(token) = surface.redraw_timer_mut().take_token() {
             self.handle.remove(token);
         }
@@ -1422,6 +1447,8 @@ impl<S: Shell> Runtime<S> {
                 scale: geometry.scale,
                 now: Instant::now(),
                 proc_address: &proc_address,
+                gl: egl.handle(),
+                buffer: geometry.buffer(),
                 blur_available: blur.available(),
                 signal,
                 ctl: SurfaceCtl {
@@ -1580,6 +1607,7 @@ impl<S: Shell> Runtime<S> {
         }
         self.core.pointer_removed();
         self.core.drag.shutdown();
+        self.core.drop_target.shutdown();
         self.core.clipboard.shutdown();
         self.core.activation.destroy();
         self.core.text_input.destroy();

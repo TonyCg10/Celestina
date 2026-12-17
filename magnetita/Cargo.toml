@@ -35,13 +35,9 @@ celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
 fluorita-engine = { path = "../celestina-rs/crates/fluorita-engine" }
 # The engine's event vocabulary, to say why the picture stopped.
 libmpv2 = "=6.0.0"
-qrcode = { version = "0.14.1", default-features = false }
-# The app is a thin client of the magnetitad service — it reads
-# org.celestina.Devices1 over the session bus, no transport of its own.
-zbus = "5"
-# niri's IPC answers in JSON: the window, its workspace and output, so the
-# mirror window can size itself to the tile it lands in.
-serde_json = "1"
+# The Qt-free half of the client: bus calls, projections, pairing, send,
+# mirror input, engine options and the niri tile fit (shared with the Rust app).
+magnetita-client = { path = "../celestina-rs/crates/magnetita-client" }
 
 [build-dependencies]
 # The render seam: the hand-written `QQuickFramebufferObject` that drives

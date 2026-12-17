@@ -76,6 +76,15 @@ pub enum Role {
     /// The placeholder artwork gradient's last stop (the scheme's
     /// `media_artwork_end`).
     MediaArtworkEnd,
+    /// The media surface gradient's first stop (the scheme's
+    /// `media_surface_start`).
+    MediaSurfaceStart,
+    /// The media surface gradient's middle stop (the scheme's
+    /// `media_surface_mid`).
+    MediaSurfaceMid,
+    /// The media surface gradient's last stop (the scheme's
+    /// `media_surface_end`).
+    MediaSurfaceEnd,
     /// The warning tone (the scheme's `warning`).
     Warning,
     /// A bar piece under the pointer (the scheme's `piece_hover`).
@@ -162,7 +171,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 62] = [
+    pub const ALL: [Role; 65] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -225,6 +234,9 @@ impl Role {
         Role::GlyphAccentGreen,
         Role::GlyphAccentAmber,
         Role::GlyphAccentCoral,
+        Role::MediaSurfaceStart,
+        Role::MediaSurfaceMid,
+        Role::MediaSurfaceEnd,
     ];
 }
 
@@ -343,6 +355,12 @@ pub struct Theme {
     pub media_artwork_mid: Color,
     /// The placeholder artwork gradient's last stop.
     pub media_artwork_end: Color,
+    /// The media surface gradient's first stop.
+    pub media_surface_start: Color,
+    /// The media surface gradient's middle stop.
+    pub media_surface_mid: Color,
+    /// The media surface gradient's last stop.
+    pub media_surface_end: Color,
     /// The warning tone.
     pub warning: Color,
     /// A bar piece under the pointer.
@@ -505,6 +523,9 @@ impl From<&Scheme> for Theme {
             media_artwork_start: color_of(scheme.media_artwork_start),
             media_artwork_mid: color_of(scheme.media_artwork_mid),
             media_artwork_end: color_of(scheme.media_artwork_end),
+            media_surface_start: color_of(scheme.media_surface_start),
+            media_surface_mid: color_of(scheme.media_surface_mid),
+            media_surface_end: color_of(scheme.media_surface_end),
             warning: color_of(scheme.warning),
             piece_hover: color_of(scheme.piece_hover),
             piece_pressed: color_of(scheme.piece_pressed),
@@ -627,6 +648,9 @@ impl Theme {
             Role::MediaArtworkStart => self.media_artwork_start,
             Role::MediaArtworkMid => self.media_artwork_mid,
             Role::MediaArtworkEnd => self.media_artwork_end,
+            Role::MediaSurfaceStart => self.media_surface_start,
+            Role::MediaSurfaceMid => self.media_surface_mid,
+            Role::MediaSurfaceEnd => self.media_surface_end,
             Role::Warning => self.warning,
             Role::PieceHover => self.piece_hover,
             Role::PiecePressed => self.piece_pressed,
@@ -824,7 +848,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 62);
+        assert_eq!(Role::ALL.len(), 65);
     }
 
     #[test]
@@ -881,6 +905,9 @@ mod tests {
                 Role::MediaArtworkStart => DARK.media_artwork_start,
                 Role::MediaArtworkMid => DARK.media_artwork_mid,
                 Role::MediaArtworkEnd => DARK.media_artwork_end,
+                Role::MediaSurfaceStart => DARK.media_surface_start,
+                Role::MediaSurfaceMid => DARK.media_surface_mid,
+                Role::MediaSurfaceEnd => DARK.media_surface_end,
                 Role::Warning => DARK.warning,
                 Role::PieceHover => DARK.piece_hover,
                 Role::PiecePressed => DARK.piece_pressed,
@@ -1186,7 +1213,26 @@ mod tests {
             // None of them takes the wallpaper tone.
             assert_eq!(t.tinted(role, Some([201, 186, 166])), colour, "{role:?}");
         }
-        assert_eq!(Role::ALL[56..], accents.map(|(role, _)| role));
+        assert_eq!(Role::ALL[56..62], accents.map(|(role, _)| role));
+    }
+
+    #[test]
+    fn the_media_surface_roles_are_appended_last_and_are_the_tokens() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let surface = [
+            (Role::MediaSurfaceStart, DARK.media_surface_start),
+            (Role::MediaSurfaceMid, DARK.media_surface_mid),
+            (Role::MediaSurfaceEnd, DARK.media_surface_end),
+        ];
+        for (role, token) in surface {
+            assert_eq!(
+                t.color(role),
+                Color(token.r, token.g, token.b, token.a),
+                "{role:?}"
+            );
+        }
+        assert_eq!(Role::ALL[62..], surface.map(|(role, _)| role));
     }
 
     #[test]
@@ -1196,7 +1242,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 62);
+        assert_eq!(Role::ALL.len(), 65);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

@@ -27,6 +27,8 @@ mod data_device;
 #[cfg(feature = "gl")]
 mod dnd;
 #[cfg(feature = "gl")]
+mod drop_target;
+#[cfg(feature = "gl")]
 pub mod egl;
 #[cfg(feature = "gl")]
 mod exit_signals;

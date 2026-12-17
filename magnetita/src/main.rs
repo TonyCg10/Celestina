@@ -1,14 +1,10 @@
 mod appearance;
 mod commands;
 mod controller;
-mod devices;
-mod lifecycle;
 mod messages;
-mod mirror_input;
 mod mirror_view;
-mod pairing;
-mod projection;
-mod send;
+
+use magnetita_client::{devices, send};
 
 use std::path::PathBuf;
 

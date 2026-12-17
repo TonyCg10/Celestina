@@ -28,6 +28,8 @@ use crate::{
     secret::SecretInput,
 };
 
+pub use celestina_app_kit::window::{PointerPhase, RawInput, SecondWindowSpec, WindowId};
+
 /// An application: its state, the view of its one window and its handlers.
 pub trait App: 'static {
     /// What the app's workers send through the [`Sender`] `run` gives them.
@@ -54,6 +56,10 @@ pub trait App: 'static {
     /// no longer shows ([`ImageCx`]). The view of the same frame can show
     /// what was uploaded. The default does nothing.
     fn images(&mut self, _cx: &mut ImageCx<'_>) {}
+    /// Before [`App::images`] in each frame of the main window and of each
+    /// second window, with the GL context current: a video player renders
+    /// its next picture here ([`crate::VideoCx`]). The default does nothing.
+    fn video(&mut self, _cx: &mut crate::VideoCx<'_>) {}
     /// The password field the node keyed `key` shows, if it shows one (see
     /// [`crate::secret_field`]). While that node has the focus every key
     /// goes to the field: Enter on a non-empty secret reaches
@@ -93,6 +99,30 @@ pub trait App: 'static {
     fn layer_view(&self, _id: LayerId, _cx: &ViewCx<'_>) -> Option<View> {
         None
     }
+    /// Whether a drag of `WindowOptions::drop_mime` may land on the node
+    /// keyed `key`. Over the window the topmost node under the pointer that
+    /// accepts is hovered (`UiEvent::DropHover`) and gets the drop
+    /// (`UiEvent::Dropped`). The default accepts none.
+    fn accepts_drop(&self, _key: Key) -> bool {
+        false
+    }
+    /// The view of the second window `id` the app opened
+    /// ([`AppCx::open_window`]), asked on each of its frames at its size;
+    /// `None` draws only the window's backdrop. Its nodes take no input:
+    /// the window's input reaches [`App::window_input`] raw. The default
+    /// shows none.
+    fn window_view(&self, _id: WindowId, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+    /// The pointer, a button, the wheel or a key on the second window
+    /// `id`, unmapped: no focus, controls or shortcuts see it. The default
+    /// does nothing.
+    fn window_input(&mut self, _id: WindowId, _ev: RawInput, _cx: &mut AppCx<'_>) {}
+    /// The compositor closed the second window `id` (or could not make
+    /// it); it is gone once this returns. An app whose main window is
+    /// hidden quits here when nothing else is left to show. The default
+    /// does nothing.
+    fn window_closed(&mut self, _id: WindowId, _cx: &mut AppCx<'_>) {}
 }
 
 /// What an app may do with the window's painter at the start of a frame
@@ -395,6 +425,8 @@ pub(crate) struct Asks {
     pub surfaces: Vec<SurfaceAsk>,
     /// The number of the next layer opened.
     pub next_layer: u64,
+    /// The number of the next second window opened.
+    pub next_window: u64,
     /// The node a left press holds, kept by the host: a drag starts only
     /// from it.
     pub held: Option<Key>,
@@ -410,6 +442,9 @@ pub(crate) enum SurfaceAsk {
     HideWindow,
     OpenLayer(LayerId, LayerSpec),
     CloseLayer(LayerId),
+    OpenWindow(WindowId, SecondWindowSpec),
+    CloseWindow(WindowId),
+    WindowTitle(WindowId, String),
 }
 
 /// A layer an app opened ([`AppCx::open_layer`]): the name it is drawn and
@@ -652,6 +687,30 @@ impl AppCx<'_> {
     pub fn close_layer(&mut self, id: LayerId) {
         self.asks.surfaces.push(SurfaceAsk::CloseLayer(id));
     }
+
+    /// Opens a second toplevel window as `spec` says, once the handler
+    /// returns; its view is [`App::window_view`] and its input goes to
+    /// [`App::window_input`] with the id returned. One the compositor
+    /// cannot make is reported closed ([`App::window_closed`]).
+    pub fn open_window(&mut self, spec: SecondWindowSpec) -> WindowId {
+        let id = WindowId(self.asks.next_window);
+        self.asks.next_window += 1;
+        self.asks.surfaces.push(SurfaceAsk::OpenWindow(id, spec));
+        id
+    }
+
+    /// Closes the second window `id` once the handler returns, without
+    /// [`App::window_closed`]; a window already gone is not an error.
+    pub fn close_window(&mut self, id: WindowId) {
+        self.asks.surfaces.push(SurfaceAsk::CloseWindow(id));
+    }
+
+    /// Sets the title of the second window `id` once the handler returns.
+    pub fn set_window_title(&mut self, id: WindowId, title: &str) {
+        self.asks
+            .surfaces
+            .push(SurfaceAsk::WindowTitle(id, title.to_owned()));
+    }
 }
 
 /// A key combination that fires [`App::shortcut`] with `id`, before the
@@ -694,7 +753,14 @@ pub struct WindowOptions {
     /// The window is not created when the loop starts: the app shows it with
     /// [`AppCx::show_window`], and may run with only its layers meanwhile.
     pub start_hidden: bool,
+    /// The one type of drag-and-drop offer the window takes
+    /// ([`App::accepts_drop`]); only [`DROP_URI_LIST`] (suite ADR 0012), any
+    /// other is refused with a line in the log.
+    pub drop_mime: Option<&'static str>,
 }
+
+/// The type a window takes drops of: a list of `file://` URIs.
+pub const DROP_URI_LIST: &str = "text/uri-list";
 
 impl WindowOptions {
     /// The runtime's description of the window these options open: no
@@ -751,6 +817,8 @@ pub(crate) enum HostMessage<M> {
     Surfaces,
     /// The appearance follower read the file.
     Appearance(Reading),
+    /// A video renderer has a new picture: redraw every surface.
+    RedrawAll,
     /// A message of the app's workers.
     App(M),
 }
@@ -814,6 +882,7 @@ mod tests {
             metrics: false,
             icon_themes: IconThemes::SuiteOnly,
             start_hidden: false,
+            drop_mime: None,
         };
         let spec = options.window_spec();
         assert_eq!(spec.app_id, "org.celestina.Test");

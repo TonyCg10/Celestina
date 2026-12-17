@@ -10,9 +10,15 @@
 pub mod args;
 pub mod drag;
 pub mod glyph;
+pub mod image;
+pub mod label;
 pub mod label_clock;
 pub mod mode;
 pub mod motion;
 pub mod nav;
+pub mod notice;
+pub mod qr;
 pub mod secret;
 pub mod topbar;
+pub mod video;
+pub mod window;

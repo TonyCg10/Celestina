@@ -152,6 +152,23 @@ pub enum InputEvent {
     DragEnded {
         dropped: bool,
     },
+    /// A drag offering the type this surface takes
+    /// (`SurfaceCtl::set_drop_mime`) entered it or moved over it, at
+    /// (`x`, `y`) logical px of the surface.
+    DropMotion {
+        x: f32,
+        y: f32,
+    },
+    /// That drag left the surface, or was let go on it (the drop then
+    /// follows as `Dropped` once it is read).
+    DropLeave,
+    /// The bytes dropped at (`x`, `y`), exactly as the source wrote them,
+    /// within the drop's bound and deadline.
+    Dropped {
+        x: f32,
+        y: f32,
+        bytes: Vec<u8>,
+    },
     /// The compositor closed this layer surface (its output went away, or it
     /// chose to); the surface is destroyed right after this event. Layer
     /// surfaces only.
@@ -267,6 +284,19 @@ impl fmt::Debug for InputEvent {
             InputEvent::DragEnded { dropped } => f
                 .debug_struct("DragEnded")
                 .field("dropped", dropped)
+                .finish(),
+            InputEvent::DropMotion { x, y } => f
+                .debug_struct("DropMotion")
+                .field("x", x)
+                .field("y", y)
+                .finish(),
+            InputEvent::DropLeave => f.write_str("DropLeave"),
+            // Dropped paths name the user's files: their length only.
+            InputEvent::Dropped { x, y, bytes } => f
+                .debug_struct("Dropped")
+                .field("x", x)
+                .field("y", y)
+                .field("bytes", &bytes.len())
                 .finish(),
         }
     }

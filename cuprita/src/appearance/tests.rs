@@ -26,13 +26,13 @@ use celestina_app::{
     pictures::{Decoded, Loader},
     ControlSurface, FieldId, Notice, NoticeKind, SurfaceLook,
 };
-use celestina_paint::{PixmapId, Rect, TextStyle, Theme};
+use celestina_paint::{PixmapId, Theme};
 use celestina_settings::{
     load_stored,
     shell_file::{Mode as Fit, WallpaperSettings},
     TextScale,
 };
-use celestina_ui::{Interaction, Key, Tree, UiEvent, View, ViewKind};
+use celestina_ui::{Interaction, Key, Tree, UiEvent};
 use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
@@ -53,6 +53,7 @@ use crate::{
     tests::nav,
     worker::Workers,
 };
+use celestina_app::controls::testing::{measure, rect_of, texts};
 
 // ---------------------------------------------------------------- the world
 
@@ -345,10 +346,6 @@ impl Bench {
     }
 }
 
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
 /// The page laid out in a 720 by 1600 window with the surface that carries
 /// its controls' keys.
 fn laid_out(page: &Page) -> (Tree, ControlSurface) {
@@ -365,15 +362,6 @@ fn laid_out(page: &Page) -> (Tree, ControlSurface) {
     tree.apply(view, Instant::now());
     tree.layout_measured((720.0, 1600.0), measure);
     (tree, surface)
-}
-
-fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
 }
 
 fn shown_texts(page: &Page) -> Vec<String> {
@@ -396,12 +384,6 @@ fn says(page: &Page, wanted: &str) -> bool {
     shown_texts(page)
         .iter()
         .any(|text| text.eq_ignore_ascii_case(wanted))
-}
-
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
 }
 
 fn key_event(keysym: u32) -> InputEvent {

@@ -47,6 +47,7 @@ fn main() -> ExitCode {
         // Cuprita draws only the suite's own icons.
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden: false,
+        drop_mime: None,
     };
     let outcome = run(app, options, |sender| {
         raise.connect_sender(sender.clone());

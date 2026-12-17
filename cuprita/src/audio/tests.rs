@@ -13,8 +13,8 @@ use std::{
 };
 
 use celestina_app::{ControlSurface, MenuItem, SurfaceLook};
-use celestina_paint::{Rect, TextStyle, Theme};
-use celestina_ui::{Interaction, Key, Tree, UiEvent, View, ViewKind};
+use celestina_paint::Theme;
+use celestina_ui::{Interaction, Key, Tree, UiEvent};
 use celestina_wayland::{InputEvent, Modifiers};
 use cuprita_core::{
     audio::Audio,
@@ -37,6 +37,7 @@ use crate::{
     tests::nav,
     worker::{Gate, Workers, MAX_RUNNING},
 };
+use celestina_app::controls::testing::{measure, rect_of, texts};
 
 /// How the scripted backend numbers its objects (`cuprita_core::fake::ids`).
 fn first_sink(snapshot: &AudioSnapshot) -> u32 {
@@ -201,10 +202,6 @@ impl Bench {
     }
 }
 
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
 /// The page laid out in a 720 by 900 window, with the surface that carries
 /// its sliders' keys.
 fn laid_out(page: &Page) -> (Tree, ControlSurface) {
@@ -223,15 +220,6 @@ fn laid_out(page: &Page) -> (Tree, ControlSurface) {
     (tree, surface)
 }
 
-fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
-}
-
 fn shown_texts(page: &Page) -> Vec<String> {
     let theme = Theme::dark();
     let surface = ControlSurface::new();
@@ -246,13 +234,6 @@ fn shown_texts(page: &Page) -> Vec<String> {
     let mut out = Vec::new();
     texts(&view, &mut out);
     out
-}
-
-/// The rectangle of the node keyed `key`; a missing node fails the test.
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
 }
 
 fn key_event(keysym: u32, shift: bool) -> InputEvent {

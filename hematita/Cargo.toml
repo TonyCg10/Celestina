@@ -68,6 +68,9 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 thiserror = "2"
 
 [dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests
+# only (resolver 2 keeps dev-dependency features out of the normal build).
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }
 # The keyboard events the toolkit's `Interaction` reads: the storage tests
 # press Delete in a focused text field to prove the field, not the page,
 # takes it. Already in the graph through `celestina-app`.

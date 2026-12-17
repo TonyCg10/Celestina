@@ -13,9 +13,9 @@
 //! `cancelled` drops it.
 //!
 //! Without `wl_data_device_manager` both are off, and so are drags. Drag and
-//! drop offers are never accepted; a drag source is made by `dnd.rs` on the
-//! same device, and this module's source handler hands it the events of its
-//! source.
+//! drop offers go to `drop_target.rs`; a drag source is made by `dnd.rs` on
+//! the same device, and this module's source handler hands it the events of
+//! its source.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -484,27 +484,35 @@ impl<S: Shell> Runtime<S> {
     }
 }
 
-/// Only the selection is used; drags are ignored and so refused.
+/// The selection is read on request; drags go to the drop target
+/// (`drop_target.rs`).
 impl<S: Shell> DataDeviceHandler for Runtime<S> {
     fn enter(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
+        x: f64,
+        y: f64,
+        surface: &WlSurface,
     ) {
+        self.drop_enter(surface, x, y);
     }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.drop_leave();
+    }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64) {
+        self.drop_motion(x, y);
+    }
 
     /// The offer is kept by the device's data and read on request.
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.drop_received();
+    }
 }
 
 /// Our copy source and our drag source: `send` and `cancelled` go to the

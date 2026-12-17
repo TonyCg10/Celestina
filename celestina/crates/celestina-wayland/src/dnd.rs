@@ -11,7 +11,7 @@
 //! `InputEvent::DragEnded`: a target that took the drop and then cancelled
 //! (kitty never sends `finish`) still ended it normally, with the drop.
 //!
-//! Offers dragged onto our surfaces are still refused (`data_device.rs`).
+//! Offers dragged onto our surfaces go to `drop_target.rs`.
 #![forbid(unsafe_code)]
 
 use std::{

@@ -3,9 +3,12 @@
 //! loop with workers). Every section of the later units goes through here,
 //! and so does the window's one subscription to the snapshots.
 
-use std::{cell::OnceCell, io, rc::Rc, sync::Arc, thread};
+use std::{io, sync::Arc, thread};
 
-use celestina_app::{worker::spawn_worker, Sender};
+use celestina_app::{
+    worker::{spawn_holding, Delivery, Posts},
+    Sender,
+};
 use hematita_engine::sampler::{self, Snapshot};
 
 use crate::{
@@ -16,12 +19,12 @@ use crate::{
 /// The name of the threads the sections' workers run on.
 const THREAD_NAME: &str = "hematita-worker";
 
-/// What a section holds to start workers: the window's sender, which only
-/// exists once the loop runs (`run`'s setup hands it over through
+/// What a section holds to start workers: the way into the window's loop,
+/// which only exists once the loop runs (`run`'s setup hands it over through
 /// [`Workers::connect`]).
 #[derive(Clone, Debug, Default)]
 pub struct Workers {
-    sender: Rc<OnceCell<Sender<Message>>>,
+    posts: Posts<Message>,
 }
 
 impl Workers {
@@ -31,18 +34,17 @@ impl Workers {
 
     /// Called once by the setup of `run`.
     pub fn connect(&self, sender: Sender<Message>) {
-        // Set once, here: it cannot be set already.
-        let _ = self.sender.set(sender);
+        self.posts.connect(sender);
     }
 
-    /// The window's sender once the loop runs, for a worker that answers
-    /// more than once (a scan's progress, an action's count); `None` before.
-    pub fn sender(&self) -> Option<Sender<Message>> {
-        self.sender.get().cloned()
+    /// A way to post for a worker that answers more than once (a scan's
+    /// progress, an action's count); `None` before the loop runs.
+    pub fn delivery(&self) -> Option<Delivery<Message>> {
+        self.posts.delivery()
     }
 
-    /// Starts `work` as [`spawn_worker`] does; `Ok(false)` before the loop
-    /// runs, when there is nowhere to send the result.
+    /// Starts `work` on a thread of its own and posts `wrap` of its result;
+    /// `Ok(false)` before the loop runs, when there is nowhere to send it.
     ///
     /// # Errors
     ///
@@ -52,8 +54,12 @@ impl Workers {
         work: impl FnOnce() -> T + Send + 'static,
         wrap: fn(T) -> Message,
     ) -> io::Result<bool> {
-        match self.sender.get() {
-            Some(sender) => spawn_worker(THREAD_NAME, sender, work, wrap).map(|()| true),
+        match self.posts.delivery() {
+            Some(delivery) => spawn_holding(THREAD_NAME, (), delivery, move |post| {
+                // A loop that is gone has nobody to tell.
+                let _ = post(wrap(work()));
+            })
+            .map(|()| true),
             None => Ok(false),
         }
     }

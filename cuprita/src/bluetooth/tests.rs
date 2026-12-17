@@ -14,8 +14,8 @@ use std::{
 };
 
 use celestina_app::{ControlSurface, MenuItemKind, Notice, NoticeKind, SurfaceLook};
-use celestina_paint::{Rect, TextStyle, Theme};
-use celestina_ui::{Interaction, Key, Secret, Tree, UiEvent, View, ViewKind};
+use celestina_paint::Theme;
+use celestina_ui::{Interaction, Key, Secret, Tree, UiEvent, View};
 use celestina_wayland::{InputEvent, Modifiers};
 use cuprita_core::{
     agent::{AgentAnswer, AgentRequest},
@@ -39,6 +39,7 @@ use crate::{
     section::{Reaction, Section, SectionMessage, SectionView},
     worker::Workers,
 };
+use celestina_app::controls::testing::{measure, rect_of, texts};
 
 const HEADPHONES: &str = "AA:BB:CC:00:00:01";
 const PHONE: &str = "AA:BB:CC:00:00:02";
@@ -266,10 +267,6 @@ impl Bench {
     }
 }
 
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
 fn look(theme: &Theme) -> SurfaceLook<'_> {
     SurfaceLook {
         theme,
@@ -302,15 +299,6 @@ fn dialog_view(page: &Page) -> Option<View> {
     surface.build(&look(&theme), &tree, Instant::now(), |cx| page.modal(cx))
 }
 
-fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
-}
-
 fn shown_texts(view: &View) -> Vec<String> {
     let mut out = Vec::new();
     texts(view, &mut out);
@@ -330,12 +318,6 @@ fn first_focusable(view: &View) -> Option<Key> {
         return Some(view.key);
     }
     view.children.iter().find_map(first_focusable)
-}
-
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
 }
 
 fn key_event(keysym: u32) -> InputEvent {

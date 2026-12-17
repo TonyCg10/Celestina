@@ -15,8 +15,14 @@ use std::time::Duration;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use crate::lifecycle::{Guard, Owned};
-use crate::mirror_input::{InputQueue, Outbound};
+use magnetita_client::lifecycle::{Guard, Owned};
+use magnetita_client::mirror_input::{InputQueue, Outbound};
+use magnetita_client::mirror_view::{engine_options, parse_link, watch_link, Link};
+use magnetita_client::niri;
+
+/// The start of the mirror window's title (the QML's), which the tile
+/// lookup matches.
+const MIRROR_TITLE: &str = "Espejo";
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -105,120 +111,6 @@ pub mod qobject {
     impl cxx_qt::Threading for MirrorView {}
 }
 
-/// The gap niri keeps around a tile, in logical pixels, as the author's
-/// configuration sets it.
-const NIRI_GAP: i32 = 12;
-
-fn niri_json(what: &str) -> Option<serde_json::Value> {
-    let mut command = std::process::Command::new("niri");
-    command
-        .args(["msg", "--json", what])
-        .stderr(std::process::Stdio::null());
-    // A process the daemon launched may lack the socket variable; the
-    // socket sits in the runtime dir under the display's name.
-    if std::env::var_os("NIRI_SOCKET").is_none() {
-        if let Some(socket) = niri_socket() {
-            command.env("NIRI_SOCKET", socket);
-        }
-    }
-    let out = command.output().ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
-    Some(value)
-}
-
-/// niri's IPC socket for this session's display, found in the runtime dir.
-fn niri_socket() -> Option<std::path::PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from)?;
-    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-1".into());
-    let prefix = format!("niri.{display}.");
-    std::fs::read_dir(runtime)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".sock"))
-        })
-}
-
-/// Where a mirror window lives, or will: the output's logical size and the
-/// height of the tiles on its workspace, so a window can be sized to the
-/// tile before it shows and refitted when it turns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Tile {
-    /// The window's id, when it already exists.
-    id: Option<u64>,
-    output_width: i32,
-    output_height: i32,
-    /// The tallest tiled window on the workspace, the height a new tile
-    /// gets; the window's own height when it is alone.
-    tile_height: i32,
-}
-
-/// The tile of this process's mirror window (title `Espejo`) if it is
-/// mapped, else the tile a new window would get on the focused workspace.
-fn niri_tile(pid: u32) -> Option<Tile> {
-    let windows = niri_json("windows")?;
-    let workspaces = niri_json("workspaces")?;
-    let outputs = niri_json("outputs")?;
-    let list = windows.as_array()?;
-    let mine = list.iter().find(|w| {
-        w["pid"].as_u64() == Some(u64::from(pid))
-            && w["title"].as_str().is_some_and(|t| t.starts_with("Espejo"))
-    });
-    let workspace_id = match mine {
-        Some(w) => w["workspace_id"].as_u64()?,
-        None => workspaces
-            .as_array()?
-            .iter()
-            .find(|ws| ws["is_focused"].as_bool() == Some(true))?["id"]
-            .as_u64()?,
-    };
-    let output_name = workspaces
-        .as_array()?
-        .iter()
-        .find(|ws| ws["id"].as_u64() == Some(workspace_id))?["output"]
-        .as_str()?
-        .to_owned();
-    let logical = &outputs[&output_name]["logical"];
-    let output_width = logical["width"].as_i64()? as i32;
-    let output_height = logical["height"].as_i64()? as i32;
-    let tallest = list
-        .iter()
-        .filter(|w| {
-            w["workspace_id"].as_u64() == Some(workspace_id)
-                && w["is_floating"].as_bool() != Some(true)
-        })
-        .filter_map(|w| w["layout"]["window_size"][1].as_i64())
-        .max()
-        .map(|h| h as i32);
-    Some(Tile {
-        id: mine.and_then(|w| w["id"].as_u64()),
-        output_width,
-        output_height,
-        tile_height: tallest.unwrap_or(output_height - 2 * NIRI_GAP),
-    })
-}
-
-/// The window size that shows the whole picture at its aspect inside the
-/// tile: the tile's height with the width that follows, unless that is
-/// wider than the output, in which case the output's width with the
-/// height that follows.
-fn fitted_size(tile: &Tile, picture_width: i32, picture_height: i32) -> (i32, i32) {
-    if picture_width <= 0 || picture_height <= 0 {
-        return (tile.tile_height, tile.tile_height);
-    }
-    let aspect = f64::from(picture_width) / f64::from(picture_height);
-    let max_width = tile.output_width - 2 * NIRI_GAP;
-    let width = (f64::from(tile.tile_height) * aspect).round() as i32;
-    if width <= max_width {
-        (width, tile.tile_height)
-    } else {
-        (max_width, (f64::from(max_width) / aspect).round() as i32)
-    }
-}
-
 #[derive(Default)]
 pub struct MirrorViewRust {
     streaming: bool,
@@ -261,73 +153,13 @@ impl Drop for MirrorViewRust {
     }
 }
 
-/// How often the daemon's link state is read.
-const WATCH_INTERVAL: Duration = Duration::from_millis(400);
-
-/// libmpv the way the mirror wants it: the raw stream from the FIFO, the
-/// least delay the demuxer and decoder allow, no audio. The core keeps its
-/// own frame timing: the render surface presents on the host's schedule,
-/// and the untimed and latency-hack modes left the output unconfigured
-/// under it (the first frame never reached the surface).
-///
-/// The engine's log goes beside the FIFO the daemon named, in the daemon's
-/// private runtime directory; a FIFO path with no directory means no log,
-/// never a log under `/tmp`.
-fn engine_options(codec: &str, video: &std::path::Path) -> Vec<(&'static str, String)> {
-    let mut options = vec![
-        ("vo", "libmpv".into()),
-        // Software decoding on purpose: the picture is a phone's, which the
-        // CPU decodes with time to spare, and a hardware surface the OpenGL
-        // render cannot show is a black window with no error.
-        ("hwdec", "no".into()),
-        ("ao", "null".into()),
-        ("cache", "no".into()),
-        ("demuxer", "lavf".into()),
-        ("demuxer-lavf-format", codec.into()),
-        // Never `fflags=+nobuffer` here: on a FIFO, which cannot be read
-        // twice, it makes lavf discard the packets it consumed while
-        // probing (a second of them, the key frame included), and the
-        // decoder then starts on a frame whose references it never saw.
-        // Measured offline: 68 missing-reference errors with it, none
-        // without. The probe is kept to the first unit instead.
-        ("demuxer-lavf-o", "flags=+low_delay".into()),
-        ("demuxer-lavf-analyzeduration", "0.02".into()),
-        ("demuxer-lavf-probesize", "32".into()),
-        ("demuxer-readahead-secs", "0".into()),
-        ("vd-lavc-threads", "1".into()),
-        ("vd-lavc-o", "flags=+low_delay".into()),
-        // The stream carries no timestamps: timing by frame rate, as mpv
-        // itself advises for it, and every frame shown as soon as it is
-        // decoded rather than at a clock the stream cannot keep.
-        ("container-fps-override", "60".into()),
-        ("correct-pts", "no".into()),
-        ("untimed", "yes".into()),
-        ("keep-open", "no".into()),
-        ("idle", "yes".into()),
-        // A still phone sends ten frames a second, not sixty: never pause to
-        // fill a cache that a live stream cannot fill.
-        ("cache-pause", "no".into()),
-        ("cache-pause-initial", "no".into()),
-        // The picture fills the surface whatever its shape: the window is
-        // the compositor's to size, and a band would only hide the phone.
-        ("keepaspect", "no".into()),
-    ];
-    // The engine's own log, complete, beside the FIFOs: the one place that
-    // says what the demuxer and the decoder did with each unit.
-    if let Some(dir) = video.parent().filter(|dir| dir.is_absolute()) {
-        let log = dir.join(format!("mirror-window-{}.log", std::process::id()));
-        options.push(("log-file", log.to_string_lossy().into_owned()));
-    }
-    options
-}
-
 impl qobject::MirrorView {
     pub fn start(mut self: Pin<&mut Self>) {
         if self.rust().input.is_some() {
             return;
         }
         // The input worker: one connection, off the GUI thread.
-        match crate::mirror_input::spawn(crate::devices::MirrorBus::open) {
+        match magnetita_client::mirror_input::spawn(magnetita_client::devices::MirrorBus::open) {
             Ok((queue, worker)) => {
                 let state = self.as_mut().rust_mut().get_mut();
                 state.input = Some(queue);
@@ -339,41 +171,23 @@ impl qobject::MirrorView {
         // the GUI thread while this object is alive.
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard: Guard| {
-            let mut last = String::new();
-            let mut bus: Option<crate::devices::MirrorBus> = None;
-            while guard.open() {
-                if bus.is_none() {
-                    bus = crate::devices::MirrorBus::open().ok();
-                }
-                let now = match bus.as_ref().map(crate::devices::MirrorBus::link) {
-                    Some(Ok(now)) => now,
-                    // The bus went away: connect again on the next round.
-                    Some(Err(_)) | None => {
-                        bus = None;
-                        String::new()
-                    }
-                };
-                if now != last {
-                    last = now.clone();
-                    let _ = qt.queue(move |view: Pin<&mut qobject::MirrorView>| {
-                        view.apply_link(now);
-                    });
-                }
-                std::thread::sleep(WATCH_INTERVAL);
-            }
+            watch_link(&guard, |now| {
+                let _ = qt.queue(move |view: Pin<&mut qobject::MirrorView>| {
+                    view.apply_link(now);
+                });
+            });
         });
     }
 
     /// The daemon's link state, `state|video|width height`, applied whole.
     fn apply_link(mut self: Pin<&mut Self>, link: String) {
-        let mut parts = link.split('|');
-        let state = parts.next().unwrap_or("");
-        let video = parts.next().unwrap_or("").to_owned();
-        let picture = parts.next().unwrap_or("");
-        let mut dims = picture
-            .split_whitespace()
-            .filter_map(|n| n.parse::<i32>().ok());
-        let (width, height) = (dims.next().unwrap_or(0), dims.next().unwrap_or(0));
+        let Link {
+            state,
+            video,
+            width,
+            height,
+        } = parse_link(&link);
+        let state = state.as_str();
         match state {
             "streaming" if !video.is_empty() => {
                 self.as_mut().set_picture_width(width);
@@ -401,7 +215,8 @@ impl qobject::MirrorView {
                     let qt = self.as_mut().qt_thread();
                     let pid = std::process::id();
                     self.rust().owned.spawn(move |guard: Guard| {
-                        let size = niri_tile(pid).map(|tile| fitted_size(&tile, width, height));
+                        let size = niri::tile(pid, MIRROR_TITLE)
+                            .map(|tile| niri::fitted_size(&tile, width, height));
                         eprintln!("magnetita: mirror window: tile fit {size:?}");
                         if !guard.open() {
                             return;
@@ -638,7 +453,7 @@ impl qobject::MirrorView {
     }
 
     pub fn key(mut self: Pin<&mut Self>, qt_key: i32, pressed: bool) {
-        if let Some(keycode) = crate::projection::android_keycode(qt_key) {
+        if let Some(keycode) = magnetita_client::projection::android_keycode(qt_key) {
             self.as_mut().send(Outbound::Key { keycode, pressed });
         }
     }
@@ -657,10 +472,10 @@ impl qobject::MirrorView {
         let (picture_width, picture_height) = (*self.picture_width(), *self.picture_height());
         let qt = self.as_mut().qt_thread();
         self.rust().owned.spawn(move |guard: Guard| {
-            let Some(tile) = niri_tile(pid) else {
+            let Some(tile) = niri::tile(pid, MIRROR_TITLE) else {
                 return;
             };
-            let (fit_width, fit_height) = fitted_size(&tile, picture_width, picture_height);
+            let (fit_width, fit_height) = niri::fitted_size(&tile, picture_width, picture_height);
             if !guard.open() {
                 return;
             }
@@ -676,78 +491,5 @@ impl qobject::MirrorView {
         if matches!(action.as_str(), "Back" | "Home" | "Recents") {
             self.as_mut().send(Outbound::Global(action));
         }
-    }
-}
-
-#[cfg(test)]
-mod niri {
-    #[test]
-    fn the_fit_takes_the_tile_height_or_the_output_width() {
-        let tile = super::Tile {
-            id: Some(1),
-            output_width: 1920,
-            output_height: 1080,
-            tile_height: 1010,
-        };
-        assert_eq!(super::fitted_size(&tile, 664, 1440), (466, 1010));
-        assert_eq!(super::fitted_size(&tile, 1440, 664), (1896, 874));
-    }
-}
-
-#[cfg(test)]
-mod probe {
-    /// Feeds the synthetic sample through a FIFO into the engine with the
-    /// window's options but no picture (`vo=null`), and reads what the core
-    /// reports: the demuxer and decoder half of the window, without Qt.
-    #[test]
-    #[ignore]
-    fn the_engine_decodes_the_fifo_without_a_window() {
-        let sample = std::env::var("MIRROR_SAMPLE").expect("MIRROR_SAMPLE");
-        let fifo =
-            std::env::temp_dir().join(format!("magnetita-probe-{}.video", std::process::id()));
-        let _ = std::fs::remove_file(&fifo);
-        std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        let feed = fifo.clone();
-        let sample_path = sample.clone();
-        std::thread::spawn(move || {
-            let bytes = std::fs::read(&sample_path).unwrap();
-            let mut out = std::fs::OpenOptions::new().write(true).open(&feed).unwrap();
-            use std::io::Write;
-            for chunk in bytes.chunks(4096) {
-                if out.write_all(chunk).is_err() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            // Keep the writer open so the stream looks live.
-            std::thread::sleep(std::time::Duration::from_secs(6));
-        });
-        let mut options = super::engine_options("hevc", &fifo);
-        for (name, value) in options.iter_mut() {
-            if *name == "vo" {
-                *value = "null".into();
-            }
-        }
-        let borrowed: Vec<(&str, &str)> = options.iter().map(|(n, v)| (*n, v.as_str())).collect();
-        let engine = fluorita_engine::instance::Instance::new(&borrowed).unwrap();
-        let client = engine.client().unwrap();
-        engine
-            .command("loadfile", &[fifo.to_str().unwrap(), "replace"])
-            .unwrap();
-        for _ in 0..12 {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let time = client.get_property::<f64>("time-pos").unwrap_or(-1.0);
-            let width = client.get_property::<i64>("video-params/w").unwrap_or(-1);
-            let vo = client
-                .get_property::<bool>("vo-configured")
-                .unwrap_or(false);
-            let idle = client.get_property::<bool>("core-idle").unwrap_or(false);
-            let paused = client.get_property::<bool>("pause").unwrap_or(false);
-            eprintln!("probe: time={time:.2} width={width} vo={vo} idle={idle} pause={paused}");
-        }
-        let _ = std::fs::remove_file(&fifo);
     }
 }

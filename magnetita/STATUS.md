@@ -23,6 +23,12 @@
 
 ## Current checkout truth
 
+- `MAG-RUST-1` (suite): Magnetita written in Rust on `celestina-app` lives in
+  `magnetita/rust/` (binary `magnetita-rust`, app id
+  `org.celestina.MagnetitaRust`) beside the Qt build, which stays the
+  installed `magnetita` and the daemon's `--mirror` target until the author
+  validates `VAL-MAG-RUST-1` to `-5` and asks for the switch (`MAG-RUST-2`).
+  Both builds share `magnetita-client`.
 - Suite conventions ([ADR 0012](../docs/decisions/0012-suite-conventions.md),
   `CONV-1`): Magnetita is the suite's send target: `magnetita --send FILE…`
   (the desktop entry's explicit «send» action, never a plain open) and a

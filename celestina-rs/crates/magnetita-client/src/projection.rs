@@ -9,7 +9,7 @@ use magnetita_core::{playback_progress, PlaybackProgress};
 
 use crate::devices::Device;
 
-pub(crate) fn battery_label(device: &Device) -> String {
+pub fn battery_label(device: &Device) -> String {
     if device.battery < 0 {
         String::new()
     } else if device.charging {
@@ -19,7 +19,7 @@ pub(crate) fn battery_label(device: &Device) -> String {
     }
 }
 
-pub(crate) fn media_label(device: &Device) -> String {
+pub fn media_label(device: &Device) -> String {
     if device.media_player.is_empty() {
         return String::new();
     }
@@ -33,7 +33,7 @@ pub(crate) fn media_label(device: &Device) -> String {
     }
 }
 
-pub(crate) fn progress_fields(device: &Device) -> (i64, i64, &'static str) {
+pub fn progress_fields(device: &Device) -> (i64, i64, &'static str) {
     match playback_progress(device.media_position, device.media_length) {
         PlaybackProgress::Unavailable => (-1, -1, "unavailable"),
         PlaybackProgress::Finite {
@@ -44,7 +44,7 @@ pub(crate) fn progress_fields(device: &Device) -> (i64, i64, &'static str) {
     }
 }
 
-pub(crate) fn flag(value: bool) -> &'static str {
+pub fn flag(value: bool) -> &'static str {
     if value {
         "true"
     } else {
@@ -52,13 +52,13 @@ pub(crate) fn flag(value: bool) -> &'static str {
     }
 }
 
-pub(crate) fn next_toggle_value(confirmed: bool, pending: Option<bool>) -> bool {
+pub fn next_toggle_value(confirmed: bool, pending: Option<bool>) -> bool {
     !pending.unwrap_or(confirmed)
 }
 
 /// The mount is the KDE Connect wire's last step; the own wire has none, so
 /// a paired, connected phone is simply connected.
-pub(crate) fn state_label(device: &Device) -> &'static str {
+pub fn state_label(device: &Device) -> &'static str {
     if device.mounted {
         "montado"
     } else if device.connected && device.paired {
@@ -73,7 +73,7 @@ pub(crate) fn state_label(device: &Device) -> &'static str {
 /// The mirror's state in the author's words. The daemon's contract names are
 /// language-neutral by design, so the wording lives here, where it is tested
 /// without a bus and without a phone.
-pub(crate) fn mirror_label(state: &str, reason: &str) -> String {
+pub fn mirror_label(state: &str, reason: &str) -> String {
     match state {
         "idle" => "Activa la depuración inalámbrica en el móvil".to_owned(),
         "available" => "Listo para reflejar".to_owned(),
@@ -89,7 +89,7 @@ pub(crate) fn mirror_label(state: &str, reason: &str) -> String {
 }
 
 /// Why the last attempt failed, phrased as what to do about it.
-pub(crate) fn mirror_reason_label(reason: &str) -> String {
+pub fn mirror_reason_label(reason: &str) -> String {
     match reason {
         "not-advertised" => {
             "No se ve el móvil. Activa la depuración inalámbrica y comprueba que estáis en la misma red".to_owned()
@@ -107,7 +107,7 @@ pub(crate) fn mirror_reason_label(reason: &str) -> String {
 }
 
 /// Whether the Mirror control should offer to start or to stop.
-pub(crate) fn mirror_is_active(state: &str) -> bool {
+pub fn mirror_is_active(state: &str) -> bool {
     matches!(state, "pairing" | "connecting" | "connected" | "mirroring")
 }
 

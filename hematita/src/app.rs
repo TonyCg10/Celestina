@@ -68,6 +68,7 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
         metrics,
         icon_themes: IconThemes::System,
         start_hidden: false,
+        drop_mime: None,
     }
 }
 

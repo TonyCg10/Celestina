@@ -6,7 +6,7 @@
 //! ```text
 //! gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]
 //!         [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]
-//!         [--graph-glide on|off] [--layer-demo]
+//!         [--graph-glide on|off] [--layer-demo] [--drop-demo]
 //! ```
 //!
 //! `--exit-after SECONDS` closes the window after that long (the smoke phase
@@ -29,6 +29,9 @@
 //! opens and when it closes. Dragged, the layer drags the gallery's own
 //! executable out as a file (`text/uri-list`) under a grey icon at half
 //! opacity, and the gallery writes a line when the drag starts and ends.
+//! `--drop-demo` makes the whole window a drop target of `text/uri-list`:
+//! the gallery writes a line when a drag hovers it or leaves, and one line
+//! per URI dropped, its bytes escaped.
 //!
 //! In each section the first control of a row is live: it takes the pointer
 //! and the keyboard. The ones after it are posed in the state their caption
@@ -489,6 +492,8 @@ struct Gallery {
     wake: Rc<OnceCell<Sender<Ask>>>,
     /// The demo layer, while it is open (`--layer-demo`).
     layer: Option<LayerId>,
+    /// `--drop-demo`: the window takes drops.
+    drop_demo: bool,
 }
 
 /// A test picture of `w` by `h` pixels, straight RGBA: a warm gradient with
@@ -1252,6 +1257,10 @@ impl App for Gallery {
             .child(scroll_area(scroll_key(), &self.scroll, cx.size.1, content))
     }
 
+    fn accepts_drop(&self, key: Key) -> bool {
+        self.drop_demo && key == Key::named("gallery-root")
+    }
+
     fn images(&mut self, cx: &mut ImageCx<'_>) {
         if self.picture.is_none() {
             let (w, h) = PICTURE;
@@ -1272,6 +1281,19 @@ impl App for Gallery {
                     (side, side),
                 );
                 eprintln!("gallery: drag started: {started}");
+            }
+            return;
+        }
+        if let UiEvent::DropHover { key } = ev {
+            eprintln!("gallery: drop hover: {}", key.is_some());
+            return;
+        }
+        if let UiEvent::Dropped { bytes, .. } = ev {
+            for line in bytes.split(|b| *b == b'\n') {
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                if !line.is_empty() {
+                    eprintln!("gallery: dropped {}", line.escape_ascii());
+                }
             }
             return;
         }
@@ -1535,12 +1557,14 @@ struct Args {
     graph_glide: Option<bool>,
     /// `--layer-demo`: open the demo layer.
     layer_demo: bool,
+    /// `--drop-demo`: the window takes drops.
+    drop_demo: bool,
 }
 
 fn usage() -> String {
     let names: Vec<&str> = SECTIONS.iter().map(|(name, _)| *name).collect();
     format!(
-        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n               [--graph-glide on|off] [--layer-demo]\n  NAME is one of: {}",
+        "usage: gallery [--exit-after SECONDS] [--page NAME] [--focus NAME] [--flip MILLISECONDS]\n               [--open-menu] [--open-dialog] [--open-notice info|error] [--metrics]\n               [--graph-glide on|off] [--layer-demo] [--drop-demo]\n  NAME is one of: {}",
         names.join(", ")
     )
 }
@@ -1557,6 +1581,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         metrics: false,
         graph_glide: None,
         layer_demo: false,
+        drop_demo: false,
     };
     let section = |flag: &str, name: Option<String>| {
         let name = name.ok_or(format!("{flag} wants a section name"))?;
@@ -1588,6 +1613,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--open-menu" => parsed.open_menu = true,
             "--layer-demo" => parsed.layer_demo = true,
+            "--drop-demo" => parsed.drop_demo = true,
             "--open-dialog" => parsed.open_dialog = true,
             "--open-notice" => {
                 parsed.open_notice = Some(match args.next().as_deref() {
@@ -1656,6 +1682,7 @@ fn main() -> ExitCode {
         metrics: args.metrics,
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden: false,
+        drop_mime: args.drop_demo.then_some(celestina_app::DROP_URI_LIST),
     };
     let wake = Rc::new(OnceCell::new());
     let gallery = Gallery {
@@ -1685,6 +1712,7 @@ fn main() -> ExitCode {
         graph_only: args.graph_glide.is_some(),
         wake: Rc::clone(&wake),
         layer: None,
+        drop_demo: args.drop_demo,
     };
     let focus = args.focus.map(|index| {
         let name = SECTIONS[index].0;

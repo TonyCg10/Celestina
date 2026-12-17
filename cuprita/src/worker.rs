@@ -3,17 +3,17 @@
 //! loop with workers). Every section of the later units goes through here.
 
 use std::{
-    cell::OnceCell,
     io,
-    rc::Rc,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex, PoisonError,
     },
-    thread,
 };
 
-use celestina_app::Sender;
+use celestina_app::{
+    worker::{spawn_holding, Posts},
+    Sender,
+};
 
 use crate::app::Message;
 
@@ -34,6 +34,12 @@ pub struct Gate {
 #[derive(Debug)]
 pub struct Permit {
     running: Arc<AtomicUsize>,
+}
+
+impl Default for Gate {
+    fn default() -> Gate {
+        Gate::new(MAX_RUNNING)
+    }
 }
 
 impl Gate {
@@ -73,10 +79,7 @@ pub type Post = Box<dyn Fn(Message) + Send>;
 
 /// How a worker tells the window something and learns whether the loop is
 /// still there (`false` once it is gone).
-pub type Delivery = Box<dyn Fn(Message) -> bool + Send>;
-
-/// Makes a [`Delivery`] for each worker.
-type DeliveryFactory = Rc<dyn Fn() -> Delivery>;
+pub type Delivery = celestina_app::worker::Delivery<Message>;
 
 /// What starting a worker came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,28 +100,10 @@ pub enum Start {
 /// section's own (a counter the section bumps when it starts a worker or sends
 /// a command, echoed in the worker's message); the section drops what is not
 /// current. A worker that panics publishes nothing and frees its place.
-#[derive(Clone)]
+#[derive(Clone, Debug, Default)]
 pub struct Workers {
-    posts: Rc<OnceCell<DeliveryFactory>>,
+    posts: Posts<Message>,
     gate: Gate,
-}
-
-impl std::fmt::Debug for Workers {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Workers")
-            .field("connected", &self.posts.get().is_some())
-            .field("gate", &self.gate)
-            .finish()
-    }
-}
-
-impl Default for Workers {
-    fn default() -> Workers {
-        Workers {
-            posts: Rc::default(),
-            gate: Gate::new(MAX_RUNNING),
-        }
-    }
 }
 
 impl Workers {
@@ -128,10 +113,7 @@ impl Workers {
 
     /// Called once by the setup of `run`.
     pub fn connect(&self, sender: Sender<Message>) {
-        self.connect_checked_with(move || {
-            let sender = sender.clone();
-            Box::new(move |message| sender.send(message).is_ok())
-        });
+        self.posts.connect(sender);
     }
 
     /// [`Workers::connect`] over any way of posting (the tests').
@@ -148,8 +130,7 @@ impl Workers {
     /// [`Workers::connect_with`] over a way of posting that says whether the
     /// loop took the message.
     pub fn connect_checked_with(&self, factory: impl Fn() -> Delivery + 'static) {
-        // Set once, here: it cannot be set already.
-        let _ = self.posts.set(Rc::new(factory));
+        self.posts.connect_with(factory);
     }
 
     /// How many workers run now.
@@ -161,7 +142,7 @@ impl Workers {
     /// is gone), or `None` while the loop does not run yet: what a section
     /// gives a toolkit part that wakes the window from its own threads.
     pub fn waker(&self, message: fn() -> Message) -> Option<impl Fn() + Send + Sync + 'static> {
-        let delivery = Mutex::new((self.posts.get()?)());
+        let delivery = Mutex::new(self.posts.delivery()?);
         Some(move || {
             let delivery = delivery.lock().unwrap_or_else(PoisonError::into_inner);
             // A loop that is gone has nobody to wake.
@@ -205,20 +186,12 @@ impl Workers {
     ///
     /// The operating system refused the thread.
     pub fn serve_checked(&self, body: impl FnOnce(Delivery) + Send + 'static) -> io::Result<Start> {
-        let Some(factory) = self.posts.get() else {
+        let Some(delivery) = self.posts.delivery() else {
             return Ok(Start::NoLoop);
         };
         let Some(permit) = self.gate.enter() else {
             return Ok(Start::Full);
         };
-        let post = factory();
-        thread::Builder::new()
-            .name("cuprita-worker".to_owned())
-            .spawn(move || {
-                // Held until the thread ends or unwinds.
-                let _permit = permit;
-                body(post);
-            })
-            .map(|_| Start::Running)
+        spawn_holding("cuprita-worker", permit, delivery, body).map(|()| Start::Running)
     }
 }

@@ -4,7 +4,7 @@
 //! states the invariant it relies on.
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
+use std::{ffi::c_void, num::NonZeroU32, rc::Rc};
 
 use glow::HasContext;
 use khronos_egl as egl;
@@ -43,11 +43,13 @@ fn call(call: &'static str) -> impl FnOnce(egl::Error) -> EglError {
 /// The process-wide EGL state: one display, one config, one GLES 3 context
 /// and the `glow` loader bound to it.
 pub struct Egl {
-    api: Api,
+    api: Rc<Api>,
     display: egl::Display,
     config: egl::Config,
     context: egl::Context,
-    gl: glow::Context,
+    gl: Rc<glow::Context>,
+    /// The loader and table a video picture renders with.
+    handle: GlHandle,
 }
 
 /// A `wl_egl_window` plus its `EGLSurface`, sized to the buffer.
@@ -63,7 +65,8 @@ impl Egl {
     pub fn new(conn: &Connection) -> Result<Self, EglError> {
         // SAFETY: loading libEGL.so.1 from the system; the EGL ABI is what the
         // crate expects.
-        let api = unsafe { Api::load_required() }.map_err(|e| EglError::Load(Box::new(e)))?;
+        let api =
+            Rc::new(unsafe { Api::load_required() }.map_err(|e| EglError::Load(Box::new(e)))?);
 
         let native = conn.backend().display_ptr().cast::<c_void>();
         // SAFETY: `native` is the live `wl_display*` of `conn`, which outlives
@@ -119,20 +122,33 @@ impl Egl {
             ))?;
         // SAFETY: eglGetProcAddress resolves GL entry points through libglvnd;
         // the returned pointers are only used while this context is current.
-        let gl = unsafe { glow::Context::from_loader_function(|name| proc_address(&api, name)) };
+        let gl = Rc::new(unsafe {
+            glow::Context::from_loader_function(|name| proc_address(&api, name))
+        });
 
         let vendor = api
             .query_string(Some(display), egl::VENDOR)
             .map(|s| s.to_string_lossy().into_owned());
         tracing::info!(egl = format!("{major}.{minor}"), vendor = ?vendor.ok(), "EGL initialised, GLES 3.0 context created");
 
+        let handle = GlHandle {
+            api: Rc::clone(&api),
+            gl: Rc::clone(&gl),
+            display: native,
+        };
         Ok(Self {
             api,
             display,
             config,
             context,
             gl,
+            handle,
         })
+    }
+
+    /// The shared context's loader and table, for a video picture.
+    pub fn handle(&self) -> &GlHandle {
+        &self.handle
     }
 
     /// `eglGetProcAddress`, for loaders (femtovg) that build their own table.
@@ -264,5 +280,182 @@ fn proc_address(api: &Api, name: &str) -> *const c_void {
     match api.get_proc_address(name) {
         Some(f) => f as *const c_void,
         None => std::ptr::null(),
+    }
+}
+
+/// The shared GLES 3 context as a video renderer (libmpv) and its target
+/// need it: `eglGetProcAddress`, the context's GL table and the
+/// connection's `wl_display*`. Pointers it hands out are only data until
+/// something calls them, with the context current.
+#[derive(Clone)]
+pub struct GlHandle {
+    api: Rc<Api>,
+    gl: Rc<glow::Context>,
+    display: *mut c_void,
+}
+
+impl GlHandle {
+    /// The address of GL entry point `name`; null when there is none.
+    pub fn proc_address(&self, name: &str) -> *const c_void {
+        proc_address(&self.api, name)
+    }
+
+    /// The connection's `wl_display*`, for libmpv's
+    /// `MPV_RENDER_PARAM_WL_DISPLAY` (VA-API without a copy). Valid while
+    /// the runtime runs.
+    pub fn wayland_display(&self) -> *const c_void {
+        self.display
+    }
+}
+
+/// Why a video target could not be made.
+#[derive(Debug, thiserror::Error)]
+pub enum VideoTargetError {
+    #[error("cannot create a GL object: {0}")]
+    Create(String),
+    #[error("the video framebuffer is incomplete ({0:#x})")]
+    Incomplete(u32),
+}
+
+/// The GL side of a video picture: an RGBA8 texture behind a framebuffer
+/// object that a video renderer draws into and the painter adopts
+/// (`Painter::adopt_texture`). Every method needs the shared context
+/// current: call them from a frame. [`VideoTarget::destroy`] deletes the
+/// GL objects; a target dropped without it leaks them until the context
+/// goes.
+pub struct VideoTarget {
+    gl: Rc<glow::Context>,
+    objects: Option<(glow::Framebuffer, glow::Texture)>,
+    size: (u32, u32),
+}
+
+/// Whether a target of `current` size (none yet) must be made anew for
+/// `wanted` px.
+pub fn needs_new_target(current: Option<(u32, u32)>, wanted: (u32, u32)) -> bool {
+    current != Some(wanted)
+}
+
+impl VideoTarget {
+    /// A target with no GL objects yet, on `handle`'s context.
+    pub fn new(handle: &GlHandle) -> Self {
+        Self {
+            gl: Rc::clone(&handle.gl),
+            objects: None,
+            size: (0, 0),
+        }
+    }
+
+    /// Makes the target `size` px (each side at least 1); `Ok(true)` when
+    /// its texture is a new one, which the painter must adopt again (and
+    /// forget the old one).
+    pub fn ensure(&mut self, size: (u32, u32)) -> Result<bool, VideoTargetError> {
+        let size = (size.0.max(1), size.1.max(1));
+        let current = self.objects.map(|_| self.size);
+        if !needs_new_target(current, size) {
+            return Ok(false);
+        }
+        self.destroy();
+        let side = |px: u32| i32::try_from(px).unwrap_or(i32::MAX);
+        // SAFETY: called from a frame, so the shared GLES 3 context is
+        // current on this thread and `self.gl` is its table. Every call
+        // creates, sets up or checks GL names made right here; the two
+        // bindings touched (TEXTURE_2D of the active unit, FRAMEBUFFER)
+        // are reset to none before the block ends, and a failure deletes
+        // what it made.
+        let made = unsafe {
+            let gl = &self.gl;
+            let texture = gl.create_texture().map_err(VideoTargetError::Create)?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                side(size.0),
+                side(size.1),
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            match gl.create_framebuffer() {
+                Ok(framebuffer) => {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+                    gl.framebuffer_texture_2d(
+                        glow::FRAMEBUFFER,
+                        glow::COLOR_ATTACHMENT0,
+                        glow::TEXTURE_2D,
+                        Some(texture),
+                        0,
+                    );
+                    let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    if status == glow::FRAMEBUFFER_COMPLETE {
+                        Ok((framebuffer, texture))
+                    } else {
+                        gl.delete_framebuffer(framebuffer);
+                        gl.delete_texture(texture);
+                        Err(VideoTargetError::Incomplete(status))
+                    }
+                }
+                Err(err) => {
+                    gl.delete_texture(texture);
+                    Err(VideoTargetError::Create(err))
+                }
+            }
+        }?;
+        self.objects = Some(made);
+        self.size = size;
+        Ok(true)
+    }
+
+    /// The framebuffer object's name, as a video renderer takes it; 0 (the
+    /// window's own) without a target.
+    pub fn fbo(&self) -> i32 {
+        self.objects
+            .map_or(0, |(framebuffer, _)| framebuffer.0.get() as i32)
+    }
+
+    /// The texture's name, for `Painter::adopt_texture`.
+    pub fn texture(&self) -> Option<NonZeroU32> {
+        self.objects.map(|(_, texture)| texture.0)
+    }
+
+    /// The target's size, buffer px; (0, 0) without one.
+    pub fn size(&self) -> (u32, u32) {
+        self.objects.map_or((0, 0), |_| self.size)
+    }
+
+    /// Puts back what a video renderer moves and the painter does not set
+    /// itself: the window's framebuffer and its `buffer`-sized viewport.
+    pub fn restore(&self, buffer: (u32, u32)) {
+        let side = |px: u32| i32::try_from(px).unwrap_or(i32::MAX);
+        // SAFETY: called from a frame with the shared context current on
+        // this thread; two state calls on its own table.
+        unsafe {
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            self.gl.viewport(0, 0, side(buffer.0), side(buffer.1));
+        }
+    }
+
+    /// Deletes the framebuffer and the texture; nothing without them.
+    pub fn destroy(&mut self) {
+        if let Some((framebuffer, texture)) = self.objects.take() {
+            // SAFETY: called from a frame with the shared context current
+            // on this thread; the names were made by `ensure` on it, and
+            // `take` leaves none behind to use again.
+            unsafe {
+                self.gl.delete_framebuffer(framebuffer);
+                self.gl.delete_texture(texture);
+            }
+        }
     }
 }

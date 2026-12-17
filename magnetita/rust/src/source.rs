@@ -1,0 +1,211 @@
+//! Where the window's data comes from: the daemon over the bus, or the
+//! scripted fake. The window never names the bus; fake mode never reaches it.
+
+use std::{path::PathBuf, process::Command, sync::Arc};
+
+use celestina_app::mode::Mode;
+use magnetita_client::{
+    devices::{
+        self, Conversation, Device, LogEntry, Message, MirrorSnapshot, RegisteredCommand,
+        SettingsSnapshot,
+    },
+    lifecycle::Guard,
+    send,
+};
+use magnetita_core::MediaAction;
+
+use crate::fake::FakeSource;
+
+/// What the window knows of the daemon.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    /// No answer yet.
+    #[default]
+    Waiting,
+    /// The last read failed: the service is not there.
+    Down(String),
+    /// The devices the daemon confirmed, connected or not.
+    Up(Vec<Device>),
+}
+
+impl Link {
+    /// Devices that are connected.
+    pub fn connected(&self) -> usize {
+        match self {
+            Link::Up(devices) => devices.iter().filter(|device| device.connected).count(),
+            _ => 0,
+        }
+    }
+}
+
+/// One read of the devices, numbered when it started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub seq: u64,
+    pub devices: Result<Vec<Device>, String>,
+}
+
+/// Something the window asks the daemon to do. The window shows only what a
+/// later read confirms, never the ask.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Pair(String),
+    Unpair(String),
+    Ring(String),
+    Call(String, String),
+    Media(String, MediaAction),
+    Forget(String),
+    SetPlugin(String, bool),
+    MirrorStart,
+    MirrorStop,
+    MirrorPair(String),
+    MirrorOption(String, String),
+    SendFiles {
+        device: String,
+        paths: Vec<PathBuf>,
+    },
+    /// Opens the phone's mounted folder in the file manager.
+    OpenMount(String),
+    SmsRefresh(String),
+    SmsSend {
+        device: String,
+        thread: u64,
+        body: String,
+    },
+    SetCommand {
+        id: u32,
+        name: String,
+        program: String,
+        args: Vec<String>,
+    },
+    RemoveCommand(u32),
+}
+
+/// The daemon's reads and asks. Every method blocks: call it on a worker
+/// thread.
+pub trait Source: Send + Sync + 'static {
+    /// The devices the daemon reports.
+    fn devices(&self) -> Result<Vec<Device>, String>;
+
+    /// The recent connection log, oldest first.
+    fn log(&self) -> Result<Vec<LogEntry>, String>;
+
+    /// Paired devices and plugin switches.
+    fn settings(&self) -> Result<SettingsSnapshot, String>;
+
+    /// The commands the phone may run.
+    fn commands(&self) -> Result<Vec<RegisteredCommand>, String>;
+
+    /// The conversations the phone sent for `device`.
+    fn conversations(&self, device: &str) -> Result<Vec<Conversation>, String>;
+
+    /// The messages of one thread.
+    fn thread(&self, device: &str, thread: u64) -> Result<Vec<Message>, String>;
+
+    /// The mirror's confirmed state and options.
+    fn mirror(&self) -> Result<MirrorSnapshot, String>;
+
+    /// Opens the daemon's pairing window; the text the QR shows.
+    fn start_pairing(&self) -> Result<String, String>;
+
+    /// Asks the daemon for something.
+    fn act(&self, action: Action) -> Result<(), String>;
+
+    /// Calls `on_change` after a burst of daemon signals, until `guard`
+    /// closes. Blocks.
+    fn watch(&self, guard: Guard, on_change: Box<dyn Fn() + Send>) -> Result<(), String>;
+}
+
+/// The daemon on the session bus, through `magnetita-client`.
+#[derive(Clone, Copy, Debug)]
+pub struct Bus;
+
+impl Source for Bus {
+    fn devices(&self) -> Result<Vec<Device>, String> {
+        devices::list_devices()
+    }
+
+    fn log(&self) -> Result<Vec<LogEntry>, String> {
+        devices::recent_log()
+    }
+
+    fn settings(&self) -> Result<SettingsSnapshot, String> {
+        devices::settings_snapshot()
+    }
+
+    fn commands(&self) -> Result<Vec<RegisteredCommand>, String> {
+        devices::list_commands()
+    }
+
+    fn conversations(&self, device: &str) -> Result<Vec<Conversation>, String> {
+        devices::sms_conversations(device)
+    }
+
+    fn thread(&self, device: &str, thread: u64) -> Result<Vec<Message>, String> {
+        devices::sms_thread(device, thread)
+    }
+
+    fn mirror(&self) -> Result<MirrorSnapshot, String> {
+        devices::mirror_snapshot()
+    }
+
+    fn start_pairing(&self) -> Result<String, String> {
+        devices::start_pairing()
+    }
+
+    fn act(&self, action: Action) -> Result<(), String> {
+        match action {
+            Action::Pair(id) => devices::request_pair(&id),
+            Action::Unpair(id) => devices::unpair(&id),
+            Action::Ring(id) => devices::ring(&id),
+            Action::Call(id, verb) => devices::call_action(&id, &verb),
+            Action::Media(id, verb) => devices::media_action(&id, verb),
+            Action::Forget(id) => devices::forget(&id),
+            Action::SetPlugin(plugin, on) => devices::set_plugin(&plugin, on),
+            Action::MirrorStart => devices::mirror_start(),
+            Action::MirrorStop => devices::mirror_stop(),
+            Action::MirrorPair(code) => devices::mirror_pair(&code),
+            Action::MirrorOption(key, value) => devices::mirror_set_option(&key, &value),
+            Action::SendFiles { device, paths } => send::send_files(&device, &paths),
+            Action::OpenMount(path) => open_folder(&path),
+            Action::SmsRefresh(id) => devices::sms_refresh(&id),
+            Action::SmsSend {
+                device,
+                thread,
+                body,
+            } => devices::sms_send(&device, thread, &body),
+            Action::SetCommand {
+                id,
+                name,
+                program,
+                args,
+            } => devices::set_command(id, &name, &program, &args).map(|_| ()),
+            Action::RemoveCommand(id) => devices::remove_command(id).map(|_| ()),
+        }
+    }
+
+    fn watch(&self, guard: Guard, on_change: Box<dyn Fn() + Send>) -> Result<(), String> {
+        devices::watch_changes(guard, on_change)
+    }
+}
+
+/// Hands `path` to the file manager; a thread waits for `xdg-open` so no
+/// zombie is left per click.
+fn open_folder(path: &str) -> Result<(), String> {
+    let mut child = Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map_err(|error| format!("xdg-open: {error}"))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// The source `mode` asks for.
+pub fn source_of(mode: Mode) -> Arc<dyn Source> {
+    match mode {
+        Mode::Real => Arc::new(Bus),
+        Mode::Fake => Arc::new(FakeSource::from_env()),
+    }
+}

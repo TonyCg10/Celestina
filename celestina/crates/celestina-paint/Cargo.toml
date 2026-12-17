@@ -25,6 +25,9 @@ celestina-core = { path = "../../../celestina-rs/crates/celestina-core" }
 # femtovg's own `textlayout` and `image-loading` stay off; `ImageSource::Rgba`
 # and the `imgref`/`rgb` re-exports need no feature.
 femtovg = { version = "0.27", default-features = false }
+# Names the GL texture `Painter::adopt_texture` wraps (`glow::NativeTexture`,
+# femtovg's native texture type); the version femtovg itself uses.
+glow = "0.18"
 # Shaping, font fallback over the system's fonts (fontdb with the fontconfig
 # configuration), variable weights, `tnum`, and swash rasterisation through
 # its `SwashCache` re-export: the default features, spelled out.

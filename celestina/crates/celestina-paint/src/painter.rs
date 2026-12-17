@@ -922,8 +922,24 @@ impl Painter {
         id
     }
 
-    /// Frees an uploaded pixmap's texture; drawing it afterwards draws
-    /// nothing.
+    /// Shows the GL texture `texture` of `size` px (straight RGBA8, top row
+    /// first), which the caller owns and deletes, as a pixmap: a video
+    /// frame drawn into it outside the painter. [`Painter::release_pixmap`]
+    /// forgets it without deleting the texture.
+    pub fn adopt_texture(
+        &mut self,
+        texture: std::num::NonZeroU32,
+        size: (u32, u32),
+    ) -> Result<PixmapId, PaintError> {
+        let image = self
+            .backend
+            .adopt_texture(texture, size.0, size.1)
+            .map_err(gpu("adopt a texture"))?;
+        Ok(self.register_pixmap(image))
+    }
+
+    /// Frees an uploaded pixmap's texture (only forgets an adopted one);
+    /// drawing it afterwards draws nothing.
     pub fn release_pixmap(&mut self, id: PixmapId) {
         if let Some(image) = self.pixmaps.remove(&id) {
             self.backend.delete_image(image);

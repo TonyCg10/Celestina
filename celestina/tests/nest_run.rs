@@ -943,7 +943,7 @@ fn only_the_outer_drivers_take_the_lock() {
     );
 }
 
-const PHASES: [&str; 20] = [
+const PHASES: [&str; 21] = [
     "notify",
     "launcher",
     "bar",
@@ -963,6 +963,7 @@ const PHASES: [&str; 20] = [
     "cuprita",
     "hematita",
     "selenita",
+    "magnetita",
     "cutover",
 ];
 

@@ -348,6 +348,8 @@ pub struct Surface {
     /// The size last sent to `layer.set_size` (logical px, as sent: 0 for
     /// a side the compositor gives).
     asked: (u32, u32),
+    /// The one type of drag-and-drop offer this surface takes.
+    drop_mime: Option<&'static str>,
 }
 
 /// User data of the per-surface fractional-scale object.
@@ -415,6 +417,7 @@ impl Surface {
             anchoring: None,
             window: None,
             asked: logical,
+            drop_mime: None,
         };
         if !surface.is_window() {
             surface.send_input_region(protocols.compositor, &[])?;
@@ -769,6 +772,16 @@ impl Surface {
         if let Role::Layer(layer) = &self.role {
             layer.set_exclusive_zone(zone);
         }
+    }
+
+    /// The one type of drag-and-drop offer this surface takes.
+    pub fn drop_mime(&self) -> Option<&'static str> {
+        self.drop_mime
+    }
+
+    /// Takes drops of `mime` from now on; `None` refuses every drop.
+    pub fn set_drop_mime(&mut self, mime: Option<&'static str>) {
+        self.drop_mime = mime;
     }
 
     /// Windows only: the title the compositor shows.

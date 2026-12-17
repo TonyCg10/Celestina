@@ -61,9 +61,19 @@ The study, both spike reports and the design are named in
    ADR 0009); femtovg behind `Painter` (shell ADR 0004); cosmic-text as the
    only text stack (shell ADR 0005); tokens as data (shell ADR 0006); niri
    only, with no client-side decorations.
-7. **`unsafe`.** The first phase adds none. The video picture may need one
-   more `unsafe` site to hand libmpv the GL context; the spike report names
-   where, and this record is amended before that unit starts.
+7. **`unsafe`.** The first phase adds none. The video picture (unit `VIDEO`)
+   adds three `unsafe` blocks, all in
+   `celestina/crates/celestina-wayland/src/egl.rs` and nowhere else: creating
+   and resizing one framebuffer object backed by an RGBA8 texture, rebinding
+   framebuffer 0 and the viewport after libmpv has drawn, and deleting those
+   two GL names. Each runs only inside a frame, with the shared GLES 3
+   context current, and documents that invariant at the block. libmpv itself
+   is reached through the safe render API of the `libmpv2` crate
+   (`create_render_context`, `render`, `report_swap`, `set_update_callback`);
+   the GL symbol loader and the `wl_display` pointer cross to it as plain
+   data. No other toolkit module, no product crate and no application gains
+   `unsafe`. Drag and drop (unit `DND`) adds none. Measured in
+   `docs/informes-spikes/informe-spike-video-dnd-2026-12-05.md`.
 8. **Style.** The base reads tokens and never defines one. A missing token is
    requested from the suite identity's owner.
 

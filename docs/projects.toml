@@ -253,8 +253,8 @@ roadmap = "magnetita/ROADMAP.md"
 validation = "magnetita/VALIDATION.md"
 active_plans = "magnetita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["magnetita/src", "magnetita/qml", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetitad", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-peer", "celestina-rs/crates/magnetita-mobile"]
-commit_roots = ["magnetita/", "celestina-rs/crates/magnetita-core/", "celestina-rs/crates/magnetita-net/", "celestina-rs/crates/magnetitad/", "celestina-rs/crates/magnetita-proto/", "celestina-rs/crates/magnetita-link/", "celestina-rs/crates/magnetita-peer/", "celestina-rs/crates/magnetita-mobile/"]
+source_roots = ["magnetita/src", "magnetita/qml", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetitad", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-peer", "celestina-rs/crates/magnetita-mobile"]
+commit_roots = ["magnetita/", "celestina-rs/crates/magnetita-core/", "celestina-rs/crates/magnetita-client/", "celestina-rs/crates/magnetita-net/", "celestina-rs/crates/magnetitad/", "celestina-rs/crates/magnetita-proto/", "celestina-rs/crates/magnetita-link/", "celestina-rs/crates/magnetita-peer/", "celestina-rs/crates/magnetita-mobile/"]
 include_workspace_manifests = true
 production_role = "desktop-application-and-user-daemon"
 deployable = true
@@ -267,9 +267,10 @@ status_script = "magnetita/scripts/status-production.sh"
 artifact_manifest = "magnetita/target/production-artifact.toml"
 artifact_paths = ["magnetita/target/release/magnetita", "celestina-rs/target/release/magnetitad"]
 cargo_manifests = ["magnetita/Cargo.toml", "celestina-rs/crates/magnetitad/Cargo.toml"]
-production_inputs = ["magnetita/Cargo.toml", "magnetita/Cargo.lock", "magnetita/build.rs", "magnetita/src", "magnetita/qml", "magnetita/org.celestina.Magnetita.desktop", "magnetita/magnetitad.service", "celestina-style/icons/apps/org.celestina.Magnetita.svg", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/fluorita-qt", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetitad", "celestina-rs/crates/siderita-ops"]
+production_inputs = ["magnetita/Cargo.toml", "magnetita/Cargo.lock", "magnetita/build.rs", "magnetita/src", "magnetita/qml", "magnetita/org.celestina.Magnetita.desktop", "magnetita/magnetitad.service", "celestina-style/icons/apps/org.celestina.Magnetita.svg", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/fluorita-qt", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetitad", "celestina-rs/crates/siderita-ops"]
 verification_inputs = ["magnetita/scripts/smoke.sh", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
+  { prefix = "magnetita-client", roots = ["celestina-rs/crates/magnetita-client/"], include_workspace_manifests = true },
   { prefix = "magnetita-core", roots = ["celestina-rs/crates/magnetita-core/"], include_workspace_manifests = true },
   { prefix = "magnetita-net", roots = ["celestina-rs/crates/magnetita-net/"], include_workspace_manifests = true },
   { prefix = "magnetita-proto", roots = ["celestina-rs/crates/magnetita-proto/"], include_workspace_manifests = true },

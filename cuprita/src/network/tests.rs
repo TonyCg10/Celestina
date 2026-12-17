@@ -14,8 +14,8 @@ use std::{
 };
 
 use celestina_app::{App, ControlSurface, Secret, SurfaceLook};
-use celestina_paint::{Rect, TextStyle, Theme};
-use celestina_ui::{Interaction, Key, Tree, UiEvent, View, ViewKind};
+use celestina_paint::Theme;
+use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::{InputEvent, Modifiers};
 use cuprita_core::{
     error::{join_failed_message, NetworkError},
@@ -37,6 +37,7 @@ use crate::{
     section::{Reaction, Section, SectionMessage, SectionView},
     worker::{Gate, Workers},
 };
+use celestina_app::controls::testing::{measure, rect_of, texts};
 
 /// A secret that is plainly a test's, 8 to 63 characters long.
 const TEST_SECRET: &str = "test-only-not-a-real-passphrase";
@@ -308,10 +309,6 @@ impl Bench {
     }
 }
 
-fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
 fn look(theme: &Theme) -> SurfaceLook<'_> {
     SurfaceLook {
         theme,
@@ -330,15 +327,6 @@ fn laid_out(page: &Page) -> (Tree, ControlSurface) {
     tree.apply(view, Instant::now());
     tree.layout_measured((720.0, 900.0), measure);
     (tree, surface)
-}
-
-fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
 }
 
 fn shown_texts(page: &Page) -> Vec<String> {
@@ -364,12 +352,6 @@ fn find(view: &View, key: Key) -> Option<&View> {
         return Some(view);
     }
     view.children.iter().find_map(|child| find(child, key))
-}
-
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
 }
 
 // The plan's tests.

@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use celestina_paint::{PixmapId, Role};
+use celestina_paint::Role;
 use celestina_tokens::generated::{border, icon, radius};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use taffy::{AlignItems, JustifyContent};
@@ -34,20 +34,7 @@ const CHECK_STROKE: f32 = 3.5;
 /// animation goes there and back.
 const PULSE_PERIOD: Duration = Duration::from_millis(2_400);
 
-/// A picture uploaded to the window's painter, and its size in pixels (the
-/// control covers its tile with it and crops what overflows).
-///
-/// It is `Copy`: copies are the same picture, and only [`ImageCx::release`]
-/// frees it, once for all of them (a second release is harmless). The id is
-/// the window's own: the painter is made once per window and never reused, so
-/// a handle is never mistaken for another picture's.
-///
-/// [`ImageCx::release`]: crate::ImageCx::release
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ImageHandle {
-    pub id: PixmapId,
-    pub size: (u32, u32),
-}
+pub use celestina_app_kit::image::ImageHandle;
 
 /// What the app has for a tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -16,7 +16,9 @@ use celestina_ui::{Ink, Key, Motion};
 use crate::{Glide, Lit, ViewCx};
 
 #[cfg(test)]
-pub(crate) mod testing;
+mod bench;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 
 mod button;
 pub(crate) mod field;

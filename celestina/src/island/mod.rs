@@ -2664,7 +2664,9 @@ impl Island {
             | UiEvent::SliderChanged(..)
             | UiEvent::Key(..)
             | UiEvent::DragStart(_)
-            | UiEvent::DragEnded { .. } => Vec::new(),
+            | UiEvent::DragEnded { .. }
+            | UiEvent::DropHover { .. }
+            | UiEvent::Dropped { .. } => Vec::new(),
         }
     }
 
@@ -3015,7 +3017,9 @@ impl Island {
             | UiEvent::SliderChanged(..)
             | UiEvent::Key(..)
             | UiEvent::DragStart(_)
-            | UiEvent::DragEnded { .. } => return None,
+            | UiEvent::DragEnded { .. }
+            | UiEvent::DropHover { .. }
+            | UiEvent::Dropped { .. } => return None,
         };
         match self.activate(key, now)? {
             IslandAction::OpenMenu { more, .. } => Some(IslandAction::OpenMenu { more, keyboard }),

@@ -9,8 +9,8 @@ use taffy::{AlignItems, LengthPercentage};
 
 use crate::nav::{self, NavMode};
 
-/// The inset of the application's name from the window margin: the preview's
-/// 12 px. Token candidate: none names it.
+/// The inset of the application's name (or, with no list, its title) from the
+/// window margin: the preview's 12 px. Token candidate: none names it.
 const BRAND_INSET: f32 = 12.0;
 /// The gap between the title and what follows it: the preview's 10 px. Token
 /// candidate: none names it.
@@ -44,6 +44,35 @@ pub fn top_bar(
             style,
         ));
     }
+    let heading = heading(theme, prefix, title, trailing, spacing::LG);
+    let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
+        .height(spacing::TOP_BAR_HEIGHT)
+        .child(name)
+        .child(heading);
+    bar.style.align_items = AlignItems::CENTER;
+    bar
+}
+
+/// The bar of an application with no side list, keyed `prefix`: `title`
+/// and, when there is one, `trailing`, inset from the window margin as the
+/// preview's title is.
+pub fn title_bar(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>) -> View {
+    let heading = heading(
+        theme,
+        prefix,
+        title,
+        trailing,
+        size::WINDOW_MARGIN + BRAND_INSET,
+    );
+    let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
+        .height(spacing::TOP_BAR_HEIGHT)
+        .child(heading);
+    bar.style.align_items = AlignItems::CENTER;
+    bar
+}
+
+/// `title` and what follows it, `left` in from the bar's start.
+fn heading(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>, left: f32) -> View {
     let title_style = TextStyle {
         size: theme.type_scale.title,
         weight: Weight::Semibold,
@@ -58,16 +87,11 @@ pub fn top_bar(
             title_style,
         ));
     heading.style.align_items = AlignItems::CENTER;
-    heading.style.padding.left = LengthPercentage::length(spacing::LG);
+    heading.style.padding.left = LengthPercentage::length(left);
     if let Some(trailing) = trailing {
         heading = heading.child(trailing);
     }
-    let mut bar = view::row(Key::named(&format!("{prefix}-topbar")))
-        .height(spacing::TOP_BAR_HEIGHT)
-        .child(name)
-        .child(heading);
-    bar.style.align_items = AlignItems::CENTER;
-    bar
+    heading
 }
 
 /// The status line a section shows after its title (what it is doing, or an
@@ -138,5 +162,16 @@ mod tests {
             .children
             .iter()
             .all(|c| c.key != Key::named("other-heading")));
+    }
+
+    #[test]
+    fn the_title_bar_has_no_name_and_the_same_keys() {
+        let theme = Theme::dark();
+        let status = status_line(&theme, "demo", "Listo");
+        let bar = title_bar(&theme, "demo", "Titulo", Some(status));
+        assert_eq!(texts_of(&bar), ["Titulo", "Listo"]);
+        assert_eq!(bar.key, Key::named("demo-topbar"));
+        assert_eq!(bar.children.len(), 1);
+        assert_eq!(bar.children[0].key, Key::named("demo-heading"));
     }
 }

@@ -20,7 +20,9 @@ or grant authority.
   wire belongs to `magnetita-proto`, the QUIC link to `magnetita-link`, the
   phone's side to `magnetita-mobile` (UniFFI for the Android app, with
   `magnetita-peer` as its shell stand-in), what both ends share to
-  `magnetita-core` and `magnetita-net`, and the service to `magnetitad`.
+  `magnetita-core` and `magnetita-net`, the Qt-free client code (bus calls,
+  projections, pairing, send, mirror input) to `magnetita-client`, and the
+  service to `magnetitad`.
 - The UI requests actions and reflects only snapshots confirmed by
   `org.celestina.Devices1`; it does not maintain optimistic parallel truth.
 - Blocking D-Bus never runs on the Qt thread. An owned bounded worker orders

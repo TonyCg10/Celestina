@@ -5,9 +5,9 @@
 use std::{sync::Arc, time::Instant};
 
 use celestina_app::{controls::icon_labels, App, ControlSurface, SurfaceLook};
-use celestina_paint::{Rect, TextStyle, Theme};
+use celestina_paint::Theme;
 use celestina_tokens::generated::control;
-use celestina_ui::{Key, Tree, UiEvent, View, ViewKind};
+use celestina_ui::{Tree, UiEvent, View};
 use hematita_engine::{
     sampler::{Section as Reading, Snapshot, PROCESS_TICKS, SERVICE_TICKS},
     scan::AnalysisEvent,
@@ -43,44 +43,9 @@ pub(crate) mod nav {
         celestina_app::nav::side_list(theme, "hematita", &Section::ALL, current, width)
     }
 }
+pub(crate) use celestina_app::controls::testing::{label_in, laid_out, measure, rect_of, texts};
 use celestina_app::nav::Section as NavSection;
 use nav::NavMode;
-
-/// 7 px per char, 16 px tall.
-pub(crate) fn measure(text: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
-    (7.0 * text.chars().count() as f32, 16.0)
-}
-
-pub(crate) fn laid_out(view: View, size: (f32, f32)) -> Tree {
-    let mut tree = Tree::new(false, &Theme::dark());
-    tree.apply(view, Instant::now());
-    tree.layout_measured(size, measure);
-    tree
-}
-
-pub(crate) fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
-}
-
-/// Every text of the view, in paint order.
-pub(crate) fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
-}
-
-/// The label of the node keyed `key` in `view`, if it has one.
-pub(crate) fn label_in(view: &View, key: Key) -> Option<String> {
-    if view.key == key {
-        return view.label.as_ref().map(|l| l.as_str().to_owned());
-    }
-    view.children.iter().find_map(|child| label_in(child, key))
-}
 
 /// `build`'s view of a window `size` wide, through the real control surface.
 pub(crate) fn surface_view(

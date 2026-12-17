@@ -1085,7 +1085,9 @@ impl LevelCore {
                 | UiEvent::FieldChanged(_)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         // The sliders read the highlight: one under the pointer grows.

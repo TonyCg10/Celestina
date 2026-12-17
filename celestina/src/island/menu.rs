@@ -391,7 +391,9 @@ impl MenuCore {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         Outcome::Keep {

@@ -1247,7 +1247,9 @@ impl Launcher {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         outcome.changed |= self.stale;

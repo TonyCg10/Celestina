@@ -77,6 +77,18 @@ pub enum UiEvent {
         key: Key,
         dropped: bool,
     },
+    /// A drag of the type the window takes is over the node keyed so,
+    /// one the product accepts drops on; `None` when it is over none, or
+    /// left (the app host sends it).
+    DropHover {
+        key: Option<Key>,
+    },
+    /// The bytes dropped on the node keyed so, exactly as the drag's
+    /// source wrote them (the app host sends it).
+    Dropped {
+        key: Key,
+        bytes: Vec<u8>,
+    },
 }
 
 /// The keys a product's list or table answers to when the focused node does
@@ -604,6 +616,38 @@ pub(crate) fn press_hit(tree: &Tree, x: f32, y: f32, now: Instant) -> Option<Nod
 
 fn hit_where(tree: &Tree, x: f32, y: f32, now: Instant, with_hover_only: bool) -> Option<NodeId> {
     let mut found = None;
+    visit_under(tree, x, y, now, |id, slot| {
+        let answers_here = if with_hover_only {
+            slot.interactive || slot.hover_only
+        } else {
+            slot.interactive && !slot.hover_only
+        };
+        if answers_here {
+            found = Some(id);
+        }
+    });
+    found
+}
+
+/// The keys of every node under (`x`, `y`), interactive or not, as [`hit`]
+/// sees them (visible, inside every clip), the topmost first.
+pub(crate) fn keys_under(tree: &Tree, x: f32, y: f32, now: Instant) -> Vec<crate::Key> {
+    let mut keys = Vec::new();
+    visit_under(tree, x, y, now, |_, slot| keys.push(slot.key));
+    keys.reverse();
+    keys
+}
+
+/// Calls `visit` for each node whose hit rectangle holds (`x`, `y`), drawn
+/// with an effective opacity above 0 at `now`, inside every ancestor's clip
+/// and neither hidden nor leaving, in paint order (the topmost last).
+fn visit_under(
+    tree: &Tree,
+    x: f32,
+    y: f32,
+    now: Instant,
+    mut visit: impl FnMut(NodeId, &crate::tree::Slot),
+) {
     let mut stack: Vec<(NodeId, Option<Rect>, f32)> =
         tree.roots.iter().rev().map(|&r| (r, None, 1.0)).collect();
     while let Some((id, clip, parent_opacity)) = stack.pop() {
@@ -621,13 +665,8 @@ fn hit_where(tree: &Tree, x: f32, y: f32, now: Instant, with_hover_only: bool) -
             slot.rect
         };
         let answers = tree.hit_rect_of(slot.key).unwrap_or(rect);
-        let answers_here = if with_hover_only {
-            slot.interactive || slot.hover_only
-        } else {
-            slot.interactive && !slot.hover_only
-        };
-        if answers_here && opacity > 0.0 && inside_clip && answers.contains(x, y) {
-            found = Some(id);
+        if opacity > 0.0 && inside_clip && answers.contains(x, y) {
+            visit(id, slot);
         }
         let child_clip = if slot.clip && matches!(slot.kind, ViewKind::Box { .. }) {
             Some(clip.map_or(rect, |c| intersect(c, rect)))
@@ -641,7 +680,6 @@ fn hit_where(tree: &Tree, x: f32, y: f32, now: Instant, with_hover_only: bool) -
                 .map(|&c| (c, child_clip, opacity)),
         );
     }
-    found
 }
 
 fn intersect(a: Rect, b: Rect) -> Rect {

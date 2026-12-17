@@ -527,6 +527,13 @@ impl Tree {
         matches!(slot.kind, ViewKind::Slider(_)).then_some(slot.key)
     }
 
+    /// The keys of every node under (`x`, `y`), interactive or not, the
+    /// topmost first: where a drop lands, for a target that is a card
+    /// rather than a control.
+    pub fn keys_at(&self, x: f32, y: f32, now: Instant) -> Vec<Key> {
+        crate::input::keys_under(self, x, y, now)
+    }
+
     /// The label of the node keyed `key` (the one [`Tree::node_by_key`]
     /// finds), if its view carried one.
     pub fn label_of(&self, key: Key) -> Option<&crate::view::LabelText> {

@@ -269,6 +269,8 @@ pub(crate) trait Surfaces {
     fn destroy(&mut self, id: SurfaceId);
     /// Asks the surface `id` for its next frame.
     fn redraw_surface(&mut self, id: SurfaceId);
+    /// Sets the title of the window `id`; nothing by default.
+    fn set_surface_title(&mut self, _id: SurfaceId, _title: &str) {}
 }
 
 impl Surfaces for RuntimeFx<'_, '_> {
@@ -292,6 +294,11 @@ impl Surfaces for RuntimeFx<'_, '_> {
     fn redraw_surface(&mut self, id: SurfaceId) {
         if let Some(mut surface) = self.ctl.surface(id) {
             surface.request_redraw();
+        }
+    }
+    fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
+        if let Some(mut surface) = self.ctl.surface(id) {
+            surface.set_title(title);
         }
     }
 }
@@ -572,6 +579,19 @@ struct OpenMenu {
     core: Rc<RefCell<MenuCore>>,
 }
 
+/// The drop type of `WindowOptions::drop_mime` the window takes: only a
+/// URI list (suite ADR 0012).
+fn window_drop_mime(asked: Option<&'static str>) -> Option<&'static str> {
+    let taken = asked.filter(|mime| *mime == crate::app::DROP_URI_LIST);
+    if taken.is_none() && asked.is_some() {
+        tracing::warn!(
+            ?asked,
+            "a window takes drops of text/uri-list only; drops refused"
+        );
+    }
+    taken
+}
+
 /// One app window.
 pub(crate) struct Host<A: App> {
     app: A,
@@ -632,6 +652,16 @@ pub(crate) struct Host<A: App> {
     redraw_all: bool,
     /// The press that may become a drag, and the drag in flight.
     drag: DragWatch,
+    /// The one type of drop the window takes (`WindowOptions::drop_mime`).
+    drop_mime: Option<&'static str>,
+    /// The node a drag of that type is over, one the app accepts drops on.
+    drop_hover: Option<Key>,
+    /// The second windows the app opened, in the order it opened them.
+    windows: Vec<windows::SecondWindow>,
+    /// Wakes the loop for a video renderer; set when the loop starts.
+    video_waker: Option<celestina_app_kit::video::Waker>,
+    /// Video players dropped outside a frame.
+    graveyard: celestina_app_kit::video::Graveyard,
 }
 
 impl<A: App> Host<A> {
@@ -675,6 +705,11 @@ impl<A: App> Host<A> {
             wake: None,
             redraw_all: false,
             drag: DragWatch::default(),
+            drop_mime: window_drop_mime(options.drop_mime),
+            drop_hover: None,
+            windows: Vec::new(),
+            video_waker: None,
+            graveyard: celestina_app_kit::video::Graveyard::default(),
         }
     }
 
@@ -686,11 +721,12 @@ impl<A: App> Host<A> {
         self.apply_surfaces(ops, now);
     }
 
-    /// The surfaces of the app's layers that exist.
+    /// The surfaces of the app's layers and second windows that exist.
     fn layer_surfaces(&self) -> Vec<SurfaceId> {
         self.layers
             .iter()
             .filter_map(|layer| layer.surface)
+            .chain(self.windows.iter().filter_map(|window| window.surface))
             .collect()
     }
 
@@ -702,6 +738,9 @@ impl<A: App> Host<A> {
                 SurfaceAsk::ShowWindow => self.show_window(ops),
                 SurfaceAsk::HideWindow => self.hide_window(ops, now),
                 SurfaceAsk::OpenLayer(id, spec) => self.open_layer(id, spec, ops),
+                SurfaceAsk::OpenWindow(id, spec) => self.open_second_window(id, spec, ops),
+                SurfaceAsk::CloseWindow(id) => self.close_second_window(id, ops),
+                SurfaceAsk::WindowTitle(id, title) => self.second_window_title(id, &title, ops),
                 SurfaceAsk::CloseLayer(id) => {
                     if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
                         if let Some(surface) = self.layers.remove(at).surface {
@@ -822,7 +861,7 @@ impl<A: App> Host<A> {
     /// Hands what a handler run from one surface left over to the loop: the
     /// surfaces it asked for, and a redraw of the other surfaces.
     fn wake(&mut self, redrawn: bool) {
-        let others = self.window.is_some() as usize + self.layers.len() > 1;
+        let others = self.window.is_some() as usize + self.layers.len() + self.windows.len() > 1;
         self.redraw_all |= redrawn && others;
         if self.redraw_all || !self.asks.surfaces.is_empty() {
             if let Some(wake) = &self.wake {
@@ -1435,8 +1474,66 @@ impl<A: App> Host<A> {
                 let before = self.layer.tree.highlight();
                 self.deliver(ended.into_iter().collect(), before, fx);
             }
+            InputEvent::DropMotion { x, y } => {
+                let key = self.drop_key_at(x, y, now);
+                self.drop_hovers(key, fx);
+            }
+            InputEvent::DropLeave => self.drop_hovers(None, fx),
+            InputEvent::Dropped { x, y, bytes } => {
+                self.drop_hovers(None, fx);
+                match self.drop_key_at(x, y, now) {
+                    Some(key) => {
+                        let before = self.layer.tree.highlight();
+                        self.deliver(vec![UiEvent::Dropped { key, bytes }], before, fx);
+                    }
+                    None => tracing::info!("a drop on no node that takes it; ignored"),
+                }
+            }
             InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
         }
+    }
+
+    /// The video step of a frame of the main window (`window` `None`) or a
+    /// second window: what was buried is freed, then the app's players
+    /// render. Nothing before the loop has started.
+    fn video_step(
+        &mut self,
+        painter: &mut Painter,
+        cx: &FrameCx<'_>,
+        window: Option<crate::WindowId>,
+    ) {
+        self.graveyard.empty(painter);
+        if let Some(waker) = &self.video_waker {
+            let mut video = celestina_app_kit::video::VideoCx::new(
+                painter,
+                cx.gl,
+                cx.buffer,
+                window,
+                waker,
+                &self.graveyard,
+            );
+            self.app.video(&mut video);
+        }
+    }
+
+    /// The topmost node under (`x`, `y`) the app accepts drops on.
+    fn drop_key_at(&self, x: f32, y: f32, now: Instant) -> Option<Key> {
+        self.layer
+            .tree
+            .keys_at(x, y, now)
+            .into_iter()
+            .find(|key| self.app.accepts_drop(*key))
+    }
+
+    /// A drag is over `key` now (or over no target): the app hears of a
+    /// change only.
+    fn drop_hovers(&mut self, key: Option<Key>, fx: &mut dyn Effects) {
+        if self.drop_hover == key {
+            return;
+        }
+        self.drop_hover = key;
+        let before = self.layer.tree.highlight();
+        self.deliver(vec![UiEvent::DropHover { key }], before, fx);
     }
 
     /// The label after a pointer event: a press or a scroll hides it, a
@@ -2051,6 +2148,10 @@ impl<A: App> Shell for Host<A> {
         if !self.ensure_painter(cx) {
             return;
         }
+        if let Some(at) = self.second_window_at(cx.surface) {
+            self.window_frame(at, cx);
+            return;
+        }
         if self.window != Some(cx.surface) {
             self.layer_frame(cx);
             return;
@@ -2065,6 +2166,8 @@ impl<A: App> Shell for Host<A> {
             return;
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
+        cx.ctl.set_drop_mime(self.drop_mime);
+        self.video_step(painter, cx, None);
         // The pictures the app decoded go up first, so this frame's view
         // can show them.
         self.app.images(&mut ImageCx::new(painter));
@@ -2116,6 +2219,8 @@ impl<A: App> Shell for Host<A> {
         };
         if self.window == Some(surface) {
             self.handle_input(ev, &mut fx, now);
+        } else if let Some(at) = self.second_window_at(surface) {
+            self.handle_window_input(at, ev, &mut fx);
         } else {
             self.handle_layer_input(surface, ev, &mut fx, now);
         }
@@ -2134,10 +2239,19 @@ impl<A: App> Shell for Host<A> {
         };
         match msg {
             HostMessage::Start(wake) => {
+                let redraw = wake.clone();
+                self.video_waker = Some(celestina_app_kit::video::Waker::new(move || {
+                    // A loop that is gone has nothing to redraw.
+                    let _ = redraw.send(HostMessage::RedrawAll);
+                }));
                 self.wake = Some(wake);
                 self.start(&mut fx, now);
             }
             HostMessage::Surfaces => self.apply_surfaces(&mut fx, now),
+            HostMessage::RedrawAll => {
+                self.redraw_all = true;
+                self.apply_surfaces(&mut fx, now);
+            }
             HostMessage::Appearance(reading) => self.appearance(reading, &mut fx),
             HostMessage::App(msg) => {
                 self.keyboard = false;
@@ -2159,8 +2273,13 @@ fn is_modifier(keysym: u32) -> bool {
     (0xffe1..=0xffee).contains(&keysym) || keysym == 0xfe03
 }
 
+mod windows;
+
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod layer_tests;
+
+#[cfg(test)]
+mod window_tests;

@@ -8,6 +8,7 @@ use celestina_paint::{Role, Theme};
 use celestina_ui::{Key, Tree, UiEvent, View, ViewKind};
 
 use crate::app::{Effect, Selenita};
+pub(crate) use celestina_app::controls::testing::texts;
 
 /// A window as wide as the preview's.
 pub const WIDE: (f32, f32) = (560.0, 620.0);
@@ -42,15 +43,6 @@ pub fn node(view: &View, key: Key) -> &View {
     let found = find(view, key);
     assert!(found.is_some(), "no node keyed {key:?}");
     found.unwrap_or(view)
-}
-
-pub fn texts(view: &View, out: &mut Vec<String>) {
-    if let ViewKind::Text { text, .. } = &view.kind {
-        out.push(text.clone());
-    }
-    for child in &view.children {
-        texts(child, out);
-    }
 }
 
 pub fn texts_of(view: &View) -> Vec<String> {

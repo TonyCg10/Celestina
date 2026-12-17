@@ -197,7 +197,9 @@ impl PageBody {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         BodyOutcome::Keep { changed }
@@ -696,7 +698,9 @@ impl WorkspacesBody {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         let hovered = self
@@ -1245,7 +1249,9 @@ impl TrayOverflowBody {
                 | UiEvent::SliderChanged(..)
                 | UiEvent::Key(..)
                 | UiEvent::DragStart(_)
-                | UiEvent::DragEnded { .. } => {}
+                | UiEvent::DragEnded { .. }
+                | UiEvent::DropHover { .. }
+                | UiEvent::Dropped { .. } => {}
             }
         }
         BodyOutcome::Keep { changed }

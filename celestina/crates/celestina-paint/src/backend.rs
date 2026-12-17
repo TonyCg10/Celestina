@@ -729,6 +729,27 @@ impl Backend {
             .map_err(GpuError::from)
     }
 
+    /// Wraps the GL texture `name` of `width`×`height` RGBA8 texels, which
+    /// the caller owns and deletes, as an image; `delete_image` forgets it
+    /// without deleting the texture.
+    pub(crate) fn adopt_texture(
+        &mut self,
+        name: std::num::NonZeroU32,
+        width: u32,
+        height: u32,
+    ) -> Result<ImageHandle, GpuError> {
+        let info = femtovg::ImageInfo::new(
+            ImageFlags::empty(),
+            width as usize,
+            height as usize,
+            PixelFormat::Rgba8,
+        );
+        self.canvas
+            .create_image_from_native_texture(glow::NativeTexture(name), info)
+            .map(ImageHandle)
+            .map_err(GpuError::from)
+    }
+
     /// An empty `size`×`size` RGBA page for the glyph atlas.
     pub(crate) fn create_atlas(&mut self, size: u32) -> Result<ImageHandle, GpuError> {
         self.canvas

@@ -157,10 +157,10 @@ impl Posting {
     fn post(&self) -> Option<Post> {
         match self {
             Posting::Window(workers) => {
-                let sender = workers.sender()?;
+                let delivery = workers.delivery()?;
                 Some(Box::new(move |msg| {
                     // A loop that is gone has nobody to tell.
-                    let _ = sender.send(Message::Section(SectionMessage::Storage(msg)));
+                    let _ = delivery(Message::Section(SectionMessage::Storage(msg)));
                 }))
             }
             Posting::Channel(tx) => {

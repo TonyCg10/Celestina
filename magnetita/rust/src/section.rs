@@ -1,0 +1,223 @@
+//! The three sections of the window and the page each one fills.
+
+use celestina_app::{nav::Section as NavSection, AppCx, MenuItem, UiEvent, View, ViewCx};
+use celestina_ui::{FieldId, Key};
+
+use crate::{copy, devices, messages, settings, source::Link};
+
+/// A page of the window, in the order of the side list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Section {
+    Devices,
+    Messages,
+    Settings,
+}
+
+impl Section {
+    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+3.
+    pub const ALL: [Section; 3] = [Section::Devices, Section::Messages, Section::Settings];
+
+    /// Where the section stands in [`Section::ALL`].
+    pub const fn index(self) -> usize {
+        match self {
+            Section::Devices => 0,
+            Section::Messages => 1,
+            Section::Settings => 2,
+        }
+    }
+
+    /// The title the side list and the top bar show.
+    pub const fn title(self) -> &'static str {
+        copy::section_title(self)
+    }
+
+    /// An English identifier: node keys and the `--log-sections` line.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Section::Devices => "devices",
+            Section::Messages => "messages",
+            Section::Settings => "settings",
+        }
+    }
+
+    /// The id of the window shortcut Ctrl+`n` (1 to 3) of this section.
+    pub fn shortcut_id(self) -> u16 {
+        u16::try_from(self.index() + 1).unwrap_or(0)
+    }
+
+    /// The section the shortcut `id` of [`Section::shortcut_id`] selects.
+    pub fn from_shortcut(id: u16) -> Option<Section> {
+        let index = usize::from(id).checked_sub(1)?;
+        Section::ALL.get(index).copied()
+    }
+
+    /// The key of the node that marks the section's page.
+    pub fn marker_key(self) -> Key {
+        Key::indexed("magnetita-section-marker", self.index() as u64)
+    }
+}
+
+impl NavSection for Section {
+    fn title(self) -> &'static str {
+        Section::title(self)
+    }
+
+    /// The semantic icon of the side list (`celestina-style/icons`).
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Devices => "phone",
+            Section::Messages => "mail",
+            Section::Settings => "settings",
+        }
+    }
+}
+
+/// What a page may do with the window while it handles an event or a
+/// message. [`AppCx`] is the real one; the tests have a recorder, so a page
+/// is tested with no window.
+pub trait Cx {
+    /// The text of the field `id`, if the window shows it.
+    fn field_text(&self, id: FieldId) -> Option<String>;
+    fn set_field_text(&mut self, id: FieldId, text: &str);
+    /// Opens a menu under `anchor`.
+    fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>);
+    fn focus(&mut self, key: Key);
+    fn redraw(&mut self);
+}
+
+impl Cx for AppCx<'_> {
+    fn field_text(&self, id: FieldId) -> Option<String> {
+        AppCx::field_text(self, id).map(str::to_owned)
+    }
+
+    fn set_field_text(&mut self, id: FieldId, text: &str) {
+        AppCx::set_field_text(self, id, text);
+    }
+
+    fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>) {
+        AppCx::open_menu(self, anchor, items);
+    }
+
+    fn focus(&mut self, key: Key) {
+        AppCx::focus(self, key);
+    }
+
+    fn redraw(&mut self) {
+        AppCx::redraw(self);
+    }
+}
+
+/// What a worker of a page sends back to it.
+#[derive(Debug)]
+pub enum PageMessage {
+    Devices(devices::Msg),
+    Messages(messages::Msg),
+    Settings(settings::Msg),
+}
+
+impl PageMessage {
+    /// The section whose page the message is for.
+    pub fn section(&self) -> Section {
+        match self {
+            PageMessage::Devices(_) => Section::Devices,
+            PageMessage::Messages(_) => Section::Messages,
+            PageMessage::Settings(_) => Section::Settings,
+        }
+    }
+}
+
+/// A page of the window. `devices.rs`, `messages.rs` and `settings.rs` implement
+/// it; [`Placeholder`] stands in for a page not written.
+pub trait Page {
+    /// The page's content.
+    fn view(&self, cx: &ViewCx<'_>) -> View;
+
+    /// A click, an activation, a field change or a key reached the page;
+    /// true when it was the page's (the window is redrawn).
+    fn event(&mut self, _ev: &UiEvent, _cx: &mut dyn Cx) -> bool {
+        false
+    }
+
+    /// A worker's answer for this page; true when the page changed.
+    fn message(&mut self, _msg: PageMessage, _cx: &mut dyn Cx) -> bool {
+        false
+    }
+
+    /// The window's newest confirmed reading of the daemon, given to every
+    /// page, shown or not. True when the page changed.
+    fn link(&mut self, _link: &Link, _cx: &mut dyn Cx) -> bool {
+        false
+    }
+
+    /// The daemon said something changed.
+    fn daemon_changed(&mut self, _cx: &mut dyn Cx) {}
+
+    /// The side list or a shortcut brought this page to the front.
+    fn shown(&mut self, _cx: &mut dyn Cx) {}
+
+    /// Another page was brought to the front.
+    fn hidden(&mut self) {}
+
+    /// The control after the title in the top bar (a button), if any.
+    fn trailing(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// The dialog this page shows over the window, if any.
+    fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
+        None
+    }
+
+    /// Escape with a dialog open: true when the page closed it.
+    fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
+        false
+    }
+
+    /// Item `index` of the menu opened on `anchor` was chosen.
+    fn menu_picked(&mut self, _anchor: Key, _index: usize, _cx: &mut dyn Cx) -> bool {
+        false
+    }
+
+    /// Whether a drag of files may land on the node keyed `key`.
+    fn accepts_drop(&self, _key: Key) -> bool {
+        false
+    }
+
+    /// A count the side list shows on the section's item; zero shows none.
+    fn badge(&self) -> u32 {
+        0
+    }
+
+    /// The device whose mirror window is open, or none (the mirror's chunk
+    /// calls it through [`crate::app::Magnetita::set_mirror_open`]).
+    fn mirror_open(&mut self, _device: Option<String>) {}
+}
+
+/// The page of a section whose chunk has not landed: its title as a marker.
+#[derive(Clone, Copy, Debug)]
+pub struct Placeholder {
+    pub section: Section,
+}
+
+impl Page for Placeholder {
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        use celestina_paint::{Role, TextStyle, Weight};
+        use celestina_ui::view;
+
+        let style = TextStyle {
+            size: cx.theme.type_scale.title,
+            weight: Weight::Semibold,
+            tabular: false,
+            role: Role::TextHi,
+        };
+        view::col(Key::indexed(
+            "magnetita-placeholder",
+            self.section.index() as u64,
+        ))
+        .child(view::text(
+            self.section.marker_key(),
+            self.section.title(),
+            style,
+        ))
+    }
+}

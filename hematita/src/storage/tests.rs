@@ -14,7 +14,7 @@ use std::{
 };
 
 use celestina_app::{App, ControlSurface, SurfaceLook, ViewCx};
-use celestina_paint::{Rect, Theme};
+use celestina_paint::Theme;
 use celestina_ui::{FieldId, Interaction, Key, KeyMods, ListKey, Tree, UiEvent, View, ViewKind};
 use celestina_wayland::{InputEvent, Modifiers};
 use hematita_engine::{
@@ -38,6 +38,7 @@ use crate::{
     processes::table::size_text,
     section::Section,
 };
+use celestina_app::controls::testing::rect_of;
 
 const WINDOW: (f32, f32) = (1000.0, 680.0);
 
@@ -142,12 +143,6 @@ fn laid_out(view: View) -> Tree {
     tree.apply(view, Instant::now());
     tree.layout_measured(WINDOW, measure);
     tree
-}
-
-fn rect_of(tree: &Tree, key: Key) -> Rect {
-    let id = tree.node_by_key(key);
-    assert!(id.is_some(), "no node keyed {key:?}");
-    tree.rect(id.unwrap_or_default())
 }
 
 fn find(view: &View, key: Key) -> Option<&View> {

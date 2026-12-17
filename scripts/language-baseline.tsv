@@ -69,8 +69,7 @@
 2	magnetita/qml/pages/SettingsPage.qml
 3	magnetita/scripts/run.sh
 1	magnetita/scripts/smoke.sh
-4	magnetita/src/controller.rs
-12	magnetita/src/devices.rs
+1	magnetita/src/controller.rs
 5	scripts/test-production-common.sh
 9	siderita/build.rs
 3	siderita/qml/CelestinaPlaceDefs.qml

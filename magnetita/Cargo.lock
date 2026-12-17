@@ -762,6 +762,15 @@ dependencies = [
  "fluorita-engine",
  "fluorita-qt",
  "libmpv2",
+ "magnetita-client",
+ "magnetita-core",
+]
+
+[[package]]
+name = "magnetita-client"
+version = "1.0.0"
+dependencies = [
+ "celestina-core",
  "magnetita-core",
  "qrcode",
  "serde_json",

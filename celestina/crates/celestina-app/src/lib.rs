@@ -38,13 +38,14 @@ pub mod worker;
 
 // The host-free parts live in `celestina-app-kit` (split for the crate size
 // cap); apps keep reaching them through this crate.
-pub use celestina_app_kit::{args, label_clock, mode, nav, topbar};
+pub use celestina_app_kit::{args, label_clock, mode, nav, qr, topbar};
 use celestina_app_kit::{drag, glyph, motion, secret};
 
 pub use app::{
-    run, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, Sender, Shortcut, TickCx, ViewCx,
-    WindowOptions,
+    run, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase, RawInput,
+    SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
 };
+pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
 pub use celestina_wayland::{Anchoring, DragIcon, Margin, RuntimeGone};

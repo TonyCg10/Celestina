@@ -8,11 +8,19 @@
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::{border, control, icon, radius, size, spacing};
 use celestina_ui::{view, Key, Plate, View};
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
 /// The gap between two items: the preview's 2 px. Token candidate: none
 /// names it.
 const ITEM_GAP: f32 = 2.0;
+
+/// The badge's height and least width: a pill the size of a small chip.
+/// Token candidate: none names it.
+const BADGE_SIZE: f32 = 18.0;
+/// The unread dot the rail shows in place of the number. Token candidate.
+const BADGE_DOT: f32 = 8.0;
+/// Counts above this read `99+`.
+const BADGE_MAX: u32 = 99;
 
 /// A page of an application's window, as far as the side list shows it.
 pub trait Section: Copy + Eq {
@@ -87,16 +95,89 @@ pub fn side_list<S: Section>(
     current: S,
     window_width: f32,
 ) -> View {
+    side_list_with_badges(theme, prefix, sections, current, window_width, |_| 0)
+}
+
+/// [`side_list`] where `badge(section)` is a count shown on the item: a
+/// pill with the number beside the title, a dot on the rail's icon. Zero
+/// shows nothing.
+pub fn side_list_with_badges<S: Section>(
+    theme: &Theme,
+    prefix: &str,
+    sections: &[S],
+    current: S,
+    window_width: f32,
+    badge: impl Fn(S) -> u32,
+) -> View {
     let mode = mode(window_width);
-    let items = sections
-        .iter()
-        .enumerate()
-        .map(|(index, section)| item(theme, prefix, mode, index, *section, *section == current));
+    let items = sections.iter().enumerate().map(|(index, section)| {
+        item(
+            theme,
+            prefix,
+            mode,
+            index,
+            *section,
+            *section == current,
+            badge(*section),
+        )
+    });
     view::col(root_key(prefix))
         .width(width(mode))
         .gap(ITEM_GAP)
         .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN)
         .children(items)
+}
+
+/// The key of the badge on the item at `index`.
+pub fn badge_key_at(prefix: &str, index: usize) -> Key {
+    Key::indexed(&format!("{prefix}-nav-badge"), index as u64)
+}
+
+/// The pill with `count`, or the rail's dot.
+fn badge_view(theme: &Theme, prefix: &str, index: usize, count: u32, mode: NavMode) -> View {
+    let key = badge_key_at(prefix, index);
+    match mode {
+        NavMode::List => {
+            let shown = if count > BADGE_MAX {
+                format!("{BADGE_MAX}+")
+            } else {
+                count.to_string()
+            };
+            let style = TextStyle {
+                size: theme.type_scale.mini,
+                weight: Weight::Semibold,
+                tabular: true,
+                role: Role::AccentInk,
+            };
+            let mut pill = view::row(key)
+                .height(BADGE_SIZE)
+                .radius(BADGE_SIZE / 2.0)
+                .fill(Role::Accent)
+                .padding_xy(spacing::SM, 0.0)
+                .child(view::text(
+                    Key::indexed(&format!("{prefix}-nav-badge-text"), index as u64),
+                    &shown,
+                    style,
+                ));
+            pill.style.min_size.width = LengthPercentageAuto::length(BADGE_SIZE);
+            pill.style.align_items = AlignItems::CENTER;
+            pill.style.justify_content = JustifyContent::CENTER;
+            pill.style.margin.left = LengthPercentageAuto::auto();
+            pill
+        }
+        NavMode::Rail => {
+            let mut dot = view::row(key)
+                .size(BADGE_DOT, BADGE_DOT)
+                .radius(BADGE_DOT / 2.0)
+                .fill(Role::Accent)
+                .absolute(0.0, 0.0);
+            dot.style.position = Position::Absolute;
+            dot.style.inset.left = LengthPercentageAuto::auto();
+            dot.style.inset.right = LengthPercentageAuto::length(spacing::SM);
+            dot.style.inset.top = LengthPercentageAuto::length(spacing::SM);
+            dot
+        }
+    }
 }
 
 fn item<S: Section>(
@@ -106,6 +187,7 @@ fn item<S: Section>(
     index: usize,
     section: S,
     current: bool,
+    badge: u32,
 ) -> View {
     let ink = if current { Role::TextHi } else { Role::TextLo };
     let glyph = view::icon(
@@ -126,6 +208,7 @@ fn item<S: Section>(
         item = item.fill(Role::SurfaceSelected);
     }
     item.style.align_items = AlignItems::CENTER;
+    item.style.position = Position::Relative;
     match mode {
         NavMode::List => {
             item = item.padding_xy(spacing::MD, 0.0).gap(spacing::MD);
@@ -139,15 +222,22 @@ fn item<S: Section>(
                 tabular: false,
                 role: ink,
             };
-            item.child(view::text(
+            item = item.child(view::text(
                 Key::indexed(&format!("{prefix}-nav-title"), index as u64),
                 section.title(),
                 style,
-            ))
+            ));
+            if badge > 0 {
+                item = item.child(badge_view(theme, prefix, index, badge, mode));
+            }
+            item
         }
         NavMode::Rail => {
             item.style.justify_content = JustifyContent::CENTER;
             // The rail shows no title: the label popup names the section.
+            if badge > 0 {
+                item = item.child(badge_view(theme, prefix, index, badge, mode));
+            }
             item.label(section.title())
         }
     }
@@ -203,6 +293,40 @@ mod tests {
 
     fn list(width: f32) -> View {
         side_list(&Theme::dark(), "demo", &PAGES, Page::One, width)
+    }
+
+    #[test]
+    fn a_badge_shows_its_count_beside_the_title_and_zero_shows_none() {
+        let badged = |width: f32, count: u32| {
+            side_list_with_badges(&Theme::dark(), "demo", &PAGES, Page::One, width, |p| {
+                if p == Page::Two {
+                    count
+                } else {
+                    0
+                }
+            })
+        };
+        let mut found = Vec::new();
+        texts(&badged(880.0, 3), &mut found);
+        assert_eq!(found, ["Uno", "Dos", "3", "Tres"]);
+        let mut capped = Vec::new();
+        texts(&badged(880.0, 250), &mut capped);
+        assert!(capped.contains(&"99+".to_owned()));
+        let mut none = Vec::new();
+        texts(&badged(880.0, 0), &mut none);
+        assert_eq!(none, ["Uno", "Dos", "Tres"]);
+        // The rail draws a dot, no number.
+        let rail = badged(622.0, 3);
+        let mut words = Vec::new();
+        texts(&rail, &mut words);
+        assert!(words.is_empty());
+        assert!(has(&rail, badge_key_at("demo", 1)));
+        assert!(!has(&badged(622.0, 0), badge_key_at("demo", 1)));
+        assert!(!has(&list(880.0), badge_key_at("demo", 1)));
+    }
+
+    fn has(view: &View, key: Key) -> bool {
+        view.key == key || view.children.iter().any(|child| has(child, key))
     }
 
     #[test]
