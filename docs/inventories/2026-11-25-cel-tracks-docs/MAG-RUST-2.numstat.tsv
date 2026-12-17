@@ -1,0 +1,271 @@
+# MAG-RUST-2 exact change inventory
+
+Base revision	cf0033fe72d7e8fb455425638bb219f46142967f
+Pathspec	.github/workflows/celestina.yml
+Pathspec	README.md
+Pathspec	celestina-rs/crates/magnetita-client/src/lib.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/mirror_view.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/projection.rs
+Pathspec	celestina-rs/crates/magnetita-client/src/send.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/scripts/smoke/magnetita.sh
+Pathspec	docs/evidence/2026-12-17-mag-rust-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	magnetita/AGENTS.md
+Pathspec	magnetita/Cargo.lock
+Pathspec	magnetita/Cargo.toml
+Pathspec	magnetita/README.md
+Pathspec	magnetita/STATUS.md
+Pathspec	magnetita/VALIDATION.md
+Pathspec	magnetita/build.rs
+Pathspec	magnetita/qml/CelestinaAppearance.qml
+Pathspec	magnetita/qml/CelestinaBackdrop.qml
+Pathspec	magnetita/qml/CelestinaButton.qml
+Pathspec	magnetita/qml/CelestinaCapsule.qml
+Pathspec	magnetita/qml/CelestinaDesignTokens.qml
+Pathspec	magnetita/qml/CelestinaFocusRing.qml
+Pathspec	magnetita/qml/CelestinaIcon.qml
+Pathspec	magnetita/qml/CelestinaIconButton.qml
+Pathspec	magnetita/qml/CelestinaIcons.qml
+Pathspec	magnetita/qml/CelestinaRowHighlight.qml
+Pathspec	magnetita/qml/CelestinaSectionLabel.qml
+Pathspec	magnetita/qml/CelestinaShadow.qml
+Pathspec	magnetita/qml/CelestinaSurface.qml
+Pathspec	magnetita/qml/CelestinaSwitch.qml
+Pathspec	magnetita/qml/CelestinaTextField.qml
+Pathspec	magnetita/qml/CelestinaTheme.qml
+Pathspec	magnetita/qml/CelestinaWheelScroll.qml
+Pathspec	magnetita/qml/GlassContextMenu.qml
+Pathspec	magnetita/qml/GlassMenuItem.qml
+Pathspec	magnetita/qml/GlassMenuSection.qml
+Pathspec	magnetita/qml/GlassSurface.qml
+Pathspec	magnetita/qml/ListSection.qml
+Pathspec	magnetita/qml/Main.qml
+Pathspec	magnetita/qml/MirrorWindow.qml
+Pathspec	magnetita/qml/components/ActivityLog.qml
+Pathspec	magnetita/qml/components/AppHeader.qml
+Pathspec	magnetita/qml/components/CommandRow.qml
+Pathspec	magnetita/qml/components/ConnectedDeviceCard.qml
+Pathspec	magnetita/qml/components/ConversationRow.qml
+Pathspec	magnetita/qml/components/DeviceControls.qml
+Pathspec	magnetita/qml/components/MediaCard.qml
+Pathspec	magnetita/qml/components/MediaProgress.qml
+Pathspec	magnetita/qml/components/MessageBubble.qml
+Pathspec	magnetita/qml/components/PairedDeviceRow.qml
+Pathspec	magnetita/qml/components/PairingSheet.qml
+Pathspec	magnetita/qml/components/PluginRow.qml
+Pathspec	magnetita/qml/components/ScrollPage.qml
+Pathspec	magnetita/qml/components/SendChooser.qml
+Pathspec	magnetita/qml/fonts
+Pathspec	magnetita/qml/fonts.qrc
+Pathspec	magnetita/qml/icons
+Pathspec	magnetita/qml/icons.qrc
+Pathspec	magnetita/qml/pages/DevicesPage.qml
+Pathspec	magnetita/qml/pages/MessagesPage.qml
+Pathspec	magnetita/qml/pages/SettingsPage.qml
+Pathspec	magnetita/rust-toolchain.toml
+Pathspec	magnetita/rust/Cargo.lock
+Pathspec	magnetita/rust/Cargo.toml
+Pathspec	magnetita/rust/rust-toolchain.toml
+Pathspec	magnetita/rust/src/app.rs
+Pathspec	magnetita/rust/src/args.rs
+Pathspec	magnetita/rust/src/copy.rs
+Pathspec	magnetita/rust/src/devices.rs
+Pathspec	magnetita/rust/src/devices/view.rs
+Pathspec	magnetita/rust/src/fake.rs
+Pathspec	magnetita/rust/src/lib.rs
+Pathspec	magnetita/rust/src/look.rs
+Pathspec	magnetita/rust/src/main.rs
+Pathspec	magnetita/rust/src/messages.rs
+Pathspec	magnetita/rust/src/mirror.rs
+Pathspec	magnetita/rust/src/mirror/input.rs
+Pathspec	magnetita/rust/src/mirror/link.rs
+Pathspec	magnetita/rust/src/mirror/tests.rs
+Pathspec	magnetita/rust/src/pairing.rs
+Pathspec	magnetita/rust/src/section.rs
+Pathspec	magnetita/rust/src/send.rs
+Pathspec	magnetita/rust/src/settings.rs
+Pathspec	magnetita/rust/src/source.rs
+Pathspec	magnetita/rust/src/tests.rs
+Pathspec	magnetita/scripts/build-production.sh
+Pathspec	magnetita/scripts/deploy-production.sh
+Pathspec	magnetita/scripts/run.sh
+Pathspec	magnetita/scripts/smoke.sh
+Pathspec	magnetita/scripts/status-production.sh
+Pathspec	magnetita/scripts/verify-production.sh
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/appearance.rs
+Pathspec	magnetita/src/args.rs
+Pathspec	magnetita/src/commands.rs
+Pathspec	magnetita/src/controller.rs
+Pathspec	magnetita/src/copy.rs
+Pathspec	magnetita/src/devices.rs
+Pathspec	magnetita/src/devices/view.rs
+Pathspec	magnetita/src/fake.rs
+Pathspec	magnetita/src/lib.rs
+Pathspec	magnetita/src/look.rs
+Pathspec	magnetita/src/main.rs
+Pathspec	magnetita/src/messages.rs
+Pathspec	magnetita/src/mirror.rs
+Pathspec	magnetita/src/mirror/input.rs
+Pathspec	magnetita/src/mirror/link.rs
+Pathspec	magnetita/src/mirror/tests.rs
+Pathspec	magnetita/src/mirror_view.rs
+Pathspec	magnetita/src/pairing.rs
+Pathspec	magnetita/src/section.rs
+Pathspec	magnetita/src/send.rs
+Pathspec	magnetita/src/settings.rs
+Pathspec	magnetita/src/source.rs
+Pathspec	magnetita/src/tests.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/language-baseline.tsv
+Pathspec	scripts/production_artifact.py
+Pathspec	scripts/qml-dev.sh
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	2	69009708d9e808e4960b1484050f0016da825a1d651a13e35c80b7114b430b6c	.github/workflows/celestina.yml
+1	1	c6d42b7c330a9e29bf05910f808dab25bec0945ee2e2f0a4ec05d83f51303aff	README.md
+1	2	c4aaa1b1e4a52021f6e68571c7df580e94c41078ba1fff6c5812b9458971b1e7	celestina-rs/crates/magnetita-client/src/lib.rs
+6	6	9d407a4b5c6498dbabe1401be508415061d5be24e334e3ce1d699f0f5f57dd40	celestina-rs/crates/magnetita-client/src/mirror_view.rs
+1	1	c93829aa877c9c15b6460cdd1aaf17c98eb04317e885abc936739a3f902f5f71	celestina-rs/crates/magnetita-client/src/projection.rs
+3	4	62434433faa6f1130f77e1bf7fa13c7bff575b622299d81a8f2c30ba885916b2	celestina-rs/crates/magnetita-client/src/send.rs
+2	0	53d5c13c6738eb2a7d70764deeeb16b694ffed2eafd5c3686b765cc53f662f46	celestina/crates/celestina-app/src/app.rs
+11	1	e1bbf826d3baf0e3d4f51bda8efd5540642bd2a4aa437ab19e4ebcbbfe68347f	celestina/crates/celestina-app/src/host.rs
+15	1	5f626fda42dc6c14ae9881a1e693497e25e29c1778c9dce2a0a463a018a7cd59	celestina/crates/celestina-app/src/host/window_tests.rs
+13	0	dac74c7eb7d3fd931b1016a31e7089dc09e33a7a14b3749aa2fcf70e5056786a	celestina/crates/celestina-app/src/host/windows.rs
+54	30	6035f0010c5ea470f6f67e61f8ecb74c677765ccad0a8930c6543870a454946b	celestina/scripts/smoke/magnetita.sh
+74	0	e595fc234dcfd22a04bcc26b1ec104c78abfa5f63a5209686e4a1caa1b3c6524	docs/evidence/2026-12-17-mag-rust-2.md
+271	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-2.numstat.tsv
+1	0	f719dbf03199404db5ccf15697af7111df3213e7f09e20cf3a2e1c34ceccd7f8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+7	6	0b2de3b5cdc69ff36ae8e67c99c97e014a12c8fa824c2bdc4bf89b3f7b7d42b3	docs/projects.toml
+10	5	86989f8de0194f608ba0cb120e940681b26699645c5622931361498840edc113	magnetita/AGENTS.md
+1291	332	f74c7e3ad3276f2c432bfbf8d15e85ecc8c1651387a78207944a6d67d489bcab	magnetita/Cargo.lock
+63	42	2c914d35b9238cb40b9ce097b2fa9a48392dd2a037893b33f99ac2426c5b77c1	magnetita/Cargo.toml
+4	8	6b1bc87af3c3ac414fb2d19fcb6851db142f9476bdedb30fce7587fc485e5914	magnetita/README.md
+15	16	de7dfa62d1bb370fc1a0f6d5d884e4dfcdedf0af1579690bd3b088334dc99e2d	magnetita/STATUS.md
+26	17	0135bb1f5e1c3112fa06af0d4c2b46881677ba6454702b44a1e35f63b0988ebd	magnetita/VALIDATION.md
+0	120	deleted	magnetita/build.rs
+0	1	deleted	magnetita/qml/CelestinaAppearance.qml
+0	1	deleted	magnetita/qml/CelestinaBackdrop.qml
+0	1	deleted	magnetita/qml/CelestinaButton.qml
+0	1	deleted	magnetita/qml/CelestinaCapsule.qml
+0	1	deleted	magnetita/qml/CelestinaDesignTokens.qml
+0	1	deleted	magnetita/qml/CelestinaFocusRing.qml
+0	1	deleted	magnetita/qml/CelestinaIcon.qml
+0	1	deleted	magnetita/qml/CelestinaIconButton.qml
+0	1	deleted	magnetita/qml/CelestinaIcons.qml
+0	1	deleted	magnetita/qml/CelestinaRowHighlight.qml
+0	1	deleted	magnetita/qml/CelestinaSectionLabel.qml
+0	1	deleted	magnetita/qml/CelestinaShadow.qml
+0	1	deleted	magnetita/qml/CelestinaSurface.qml
+0	1	deleted	magnetita/qml/CelestinaSwitch.qml
+0	1	deleted	magnetita/qml/CelestinaTextField.qml
+0	1	deleted	magnetita/qml/CelestinaTheme.qml
+0	1	deleted	magnetita/qml/CelestinaWheelScroll.qml
+0	1	deleted	magnetita/qml/GlassContextMenu.qml
+0	1	deleted	magnetita/qml/GlassMenuItem.qml
+0	1	deleted	magnetita/qml/GlassMenuSection.qml
+0	1	deleted	magnetita/qml/GlassSurface.qml
+0	1	deleted	magnetita/qml/ListSection.qml
+0	215	deleted	magnetita/qml/Main.qml
+0	176	deleted	magnetita/qml/MirrorWindow.qml
+0	123	deleted	magnetita/qml/components/ActivityLog.qml
+0	79	deleted	magnetita/qml/components/AppHeader.qml
+0	54	deleted	magnetita/qml/components/CommandRow.qml
+0	190	deleted	magnetita/qml/components/ConnectedDeviceCard.qml
+0	99	deleted	magnetita/qml/components/ConversationRow.qml
+0	285	deleted	magnetita/qml/components/DeviceControls.qml
+0	265	deleted	magnetita/qml/components/MediaCard.qml
+0	42	deleted	magnetita/qml/components/MediaProgress.qml
+0	39	deleted	magnetita/qml/components/MessageBubble.qml
+0	73	deleted	magnetita/qml/components/PairedDeviceRow.qml
+0	147	deleted	magnetita/qml/components/PairingSheet.qml
+0	72	deleted	magnetita/qml/components/PluginRow.qml
+0	78	deleted	magnetita/qml/components/ScrollPage.qml
+0	73	deleted	magnetita/qml/components/SendChooser.qml
+0	1	deleted	magnetita/qml/fonts
+0	1	deleted	magnetita/qml/fonts.qrc
+0	1	deleted	magnetita/qml/icons
+0	1	deleted	magnetita/qml/icons.qrc
+0	279	deleted	magnetita/qml/pages/DevicesPage.qml
+0	157	deleted	magnetita/qml/pages/MessagesPage.qml
+0	164	deleted	magnetita/qml/pages/SettingsPage.qml
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	magnetita/rust-toolchain.toml
+0	2508	deleted	magnetita/rust/Cargo.lock
+0	78	deleted	magnetita/rust/Cargo.toml
+0	5	deleted	magnetita/rust/rust-toolchain.toml
+0	587	deleted	magnetita/rust/src/app.rs
+0	85	deleted	magnetita/rust/src/args.rs
+0	221	deleted	magnetita/rust/src/copy.rs
+0	658	deleted	magnetita/rust/src/devices.rs
+0	854	deleted	magnetita/rust/src/devices/view.rs
+0	384	deleted	magnetita/rust/src/fake.rs
+0	28	deleted	magnetita/rust/src/lib.rs
+0	28	deleted	magnetita/rust/src/look.rs
+0	94	deleted	magnetita/rust/src/main.rs
+0	512	deleted	magnetita/rust/src/messages.rs
+0	548	deleted	magnetita/rust/src/mirror.rs
+0	198	deleted	magnetita/rust/src/mirror/input.rs
+0	254	deleted	magnetita/rust/src/mirror/link.rs
+0	297	deleted	magnetita/rust/src/mirror/tests.rs
+0	73	deleted	magnetita/rust/src/pairing.rs
+0	223	deleted	magnetita/rust/src/section.rs
+0	403	deleted	magnetita/rust/src/send.rs
+0	473	deleted	magnetita/rust/src/settings.rs
+0	211	deleted	magnetita/rust/src/source.rs
+0	1281	deleted	magnetita/rust/src/tests.rs
+4	1	07be189c69bbb4255cd98c6995fe84efada8444a8ce6716ae830f4cbdabb0fce	magnetita/scripts/build-production.sh
+1	1	2ee0b1af27c8ae1546008120bcd1ab7b7e4d843c04d8191681359b0dbba71378	magnetita/scripts/deploy-production.sh
+0	98	deleted	magnetita/scripts/run.sh
+0	50	deleted	magnetita/scripts/smoke.sh
+1	1	08403f3d0b8786005237f3c8cfd714bc222fe92575ff186f3673a63490ba711c	magnetita/scripts/status-production.sh
+12	5	1857dbb56dbd0125156e1f63b369fc9281a2c1f6aa2883e60a8c83f876fc0dbc	magnetita/scripts/verify-production.sh
+638	0	3d61db1624091c5ec8db46c129ef946affd2d1b4049947e55bbf8a2761f90dac	magnetita/src/app.rs
+0	114	deleted	magnetita/src/appearance.rs
+85	0	e356055f7c375e38f31ce481b5dee12de0c5f835886b9db7f2d07fb53bc0f140	magnetita/src/args.rs
+0	127	deleted	magnetita/src/commands.rs
+0	1033	deleted	magnetita/src/controller.rs
+220	0	c322824d4ade489f47381595a16497cb9d7a4173be81d2aa3206fac65f316158	magnetita/src/copy.rs
+658	0	b68e41939cf554c85d550b44551f861c685388e1cbe159be7976204817fa81bf	magnetita/src/devices.rs
+854	0	19fe9aef3e99c1b8e219c372d3281fcac52f6cd150b41cc00c381f7d4e31dc27	magnetita/src/devices/view.rs
+384	0	a13b7e61301b640e8581029e45f4297cf470332ad5b462af6f9cd3db41a394d4	magnetita/src/fake.rs
+28	0	eb47bff7b9c9bac3c6c1b37f91a9e1e82e1bd4740984821fc54112d6d5a130a8	magnetita/src/lib.rs
+28	0	4bd7f4a0f4f11b1a81e5ac06f798468bef93793a9899c6e46e5fbd1ce550d34b	magnetita/src/look.rs
+86	162	251f7e5887357d077de622d422fa3498644191c354b092079635c9fffb1fe231	magnetita/src/main.rs
+470	228	c1fe6e189689015df958cb53a51102ed5d5946152986b691f5d8bb9a420cfc77	magnetita/src/messages.rs
+649	0	94d32586709b49c959112941d1133553f1d7136898cf7c3e459ff1d06abad744	magnetita/src/mirror.rs
+198	0	3359e0eff4a70c03dbeadfebb9d1da1702fc3536880d5058df0274bedc3258e8	magnetita/src/mirror/input.rs
+270	0	4ab67e6bc9e812f65215dbe69650de76daf08d5455e245c2b3708ffbcb845ee5	magnetita/src/mirror/link.rs
+360	0	8701703d84a00dd68610082df322cb20a1f97135c7b240797cc7df3b10a83078	magnetita/src/mirror/tests.rs
+0	495	deleted	magnetita/src/mirror_view.rs
+73	0	87a3492a1a41cf422c0fa65d7f0f66973fef5bd6f47ff96e7bbb1be16d969082	magnetita/src/pairing.rs
+223	0	c4baa8af462e9385c62cdb2ac14a590e9edbe6ab41461ea6a74de06c4332c11f	magnetita/src/section.rs
+403	0	a7408bca7a946a72f09c9fc1d92e525117eb082320e5e132003823264bfcd034	magnetita/src/send.rs
+472	0	24a397b5ae7f83d5b726e4f49017cab591a1d422d7a71c473009f8232a446144	magnetita/src/settings.rs
+211	0	7d692f8f435d65962abc199a4cbe0960e5aaab7d9b89eb850e5c97036c1946bc	magnetita/src/source.rs
+1281	0	2eba65a547798cec61b2868e4027d790e2e1523598151a4588163c02b28933d8	magnetita/src/tests.rs
+2	5	51706c6ab94a3a3577c2253c00906bb4e40a298fc10b70b7b5753df388745e3a	scripts/activation_contract.py
+2	2	1476f16089a5ad7a4802e76e4c21061b9c7a7611b803281130ca3c012e99c80f	scripts/check-lock-alignment.py
+0	1	a99d5b15992db81606814a10318c973500119d2194a0c1deddb5e8ce18d92985	scripts/glass-canvas-baseline.tsv
+0	10	845bd301e1e8f9d816f752df2b5744e7993e698c3f079d2c67d665a1b52301e3	scripts/language-baseline.tsv
+2	2	879e24c08ccd9cd913fb1ba6efe68f68b01f724c2fde108b183b784e771230d6	scripts/production_artifact.py
+1	1	b756c24d83ed1fd258ccc8156aae7eb230adc2320c1100ba799b50dd1648753d	scripts/qml-dev.sh
+0	1	f2feef5602b02c6900c4cd042a7ad70c49cbf03f748ba0e4123a0bed1cc662f3	scripts/qmllint-baseline.tsv
+0	1	182b1ef937cc43646419b2529c8301348d6000f3a9452e524bb028e180a14c5c	scripts/radius-baseline.tsv
+3	11	8ec2df448e04977e02661bb0f58551a7773509f6bf1e1bfede4776d05323adcd	scripts/session-checks.py
+4	4	1ed6b13a5138e960b8719b7f85fbe9123e251a09a76db6977348e67fc11ec6df	scripts/test-lock-alignment.py
+2	5	6fde7dff9344ffb28a58b1d208f05d3f7347581053f0047dde525a70382a6ad4	scripts/test-session-checks.py

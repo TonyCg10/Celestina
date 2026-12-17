@@ -8,5 +8,5 @@ prefix=${HOME}/.local
 if [ "${1:-}" = "--prefix" ]; then shift; prefix=${1:?--prefix necesita un directorio}; shift; fi
 [ "$#" -eq 0 ] || { echo "uso: scripts/status-production.sh [--prefix DIR]" >&2; exit 2; }
 production_status "$suite_root" magnetita \
-    --installed "magnetita/target/release/magnetita=$prefix/bin/magnetita" \
+    --installed "celestina/target/release/magnetita=$prefix/bin/magnetita" \
     --installed "celestina-rs/target/release/magnetitad=$prefix/bin/magnetitad"

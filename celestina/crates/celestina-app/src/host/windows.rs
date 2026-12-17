@@ -116,6 +116,19 @@ impl<A: App> Host<A> {
         }
     }
 
+    /// Asks a frame of the second window `id` alone: its video has a new
+    /// picture, which the other surfaces do not show.
+    pub(super) fn redraw_second_window(&mut self, id: WindowId, ops: &mut impl Surfaces) {
+        let surface = self
+            .windows
+            .iter()
+            .find(|window| window.id == id)
+            .and_then(|window| window.surface);
+        if let Some(surface) = surface {
+            ops.redraw_surface(surface);
+        }
+    }
+
     /// Sets the title of the second window `id`.
     pub(super) fn second_window_title(
         &mut self,

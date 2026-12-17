@@ -153,8 +153,8 @@ def toolchain(root: Path, project: dict[str, Any]) -> dict[str, str]:
     Only the toolchains the project declares are probed. rustup chooses the
     compiler by the directory Cargo runs in, walking up to the nearest
     toolchain file, so the Rust probes run in the directory of each declared
-    Cargo manifest: Magnetita's app on the default toolchain in `magnetita/`,
-    its daemon on the one `celestina-rs/` pins. One directory records `cargo`
+    Cargo manifest: Magnetita's app on the toolchain `magnetita/` pins, its
+    daemon on the one `celestina-rs/` pins. One directory records `cargo`
     and `rustc`; several record `cargo@<dir>` and `rustc@<dir>` for each. The
     other toolchains do not depend on the directory and are probed once.
     """

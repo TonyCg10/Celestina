@@ -3,7 +3,7 @@
 //!
 //! The argument parsing and the device decision are pure and live here so a
 //! test reaches them; the bus calls are [`crate::devices`]'s, and `main` runs
-//! them before Qt starts or after it has stopped — never on the Qt thread.
+//! them before the window loop starts or after it has ended.
 //! Only the desktop entry's explicit send action (`--send %F`) sends: one
 //! connected device takes every file and the process exits; several open the
 //! chooser window with the files already chosen, which sends on a worker while
@@ -119,7 +119,7 @@ pub struct Chooser {
     pub paths: Vec<PathBuf>,
 }
 
-/// The chooser of this launch, set by `main` before Qt starts.
+/// The chooser of this launch, set by `main` before the window opens.
 static CHOOSER: Mutex<Option<Chooser>> = Mutex::new(None);
 /// Whether a send the person chose failed, for the exit code.
 static FAILED: Mutex<bool> = Mutex::new(false);
@@ -249,8 +249,7 @@ pub fn send_dropped(
     send(&dropped.local)
 }
 
-/// The argument parsing and the one-device decision. A test under `tests/`
-/// cannot link the binary's generated Qt archive, so they live here.
+/// The argument parsing and the one-device decision.
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;

@@ -1,24 +1,25 @@
 #!/bin/sh
 set -eu
 
-# Smoke phase `magnetita`: Magnetita in Rust (`magnetita/rust/`, binary
-# `magnetita-rust`) starts in a nest the way the shell starts an application,
+# Smoke phase `magnetita`: Magnetita (`magnetita/`) starts in a nest the way the shell starts an application,
 # by its name on PATH, on the scripted phone (`MAGNETITA_FAKE=1`: the daemon
 # is never asked). The phase builds the package beside the binary under test
 # (as `hematita` builds Hematita), starts
-# `magnetita-rust --log-sections --exit-after 30`, checks through
+# `magnetita --log-sections --exit-after 30`, checks through
 # `niri msg --json windows` that exactly one window with the app id
-# `org.celestina.MagnetitaRust` exists, drives Ctrl+2, Ctrl+3 and Ctrl+1 with
+# `org.celestina.Magnetita` exists, drives Ctrl+2, Ctrl+3 and Ctrl+1 with
 # `wtype` (the window says on standard error which section it shows), and the
-# process must exit 0 on its own. A second run, `magnetita-rust --mirror
+# process must exit 0 on its own. A second run, `magnetita --mirror
 # --exit-after 8`, plays a raw H.264 sample that `ffmpeg` makes and the fake
 # loops into a FIFO: one window titled `Espejo…` must appear, the stream must
-# load and the process must exit 0. No shell runs in this phase, the nest's own
+# load and the process must exit 0. A third run, `magnetita --exit-after 8`
+# with the sample, has the main window open the mirror: two windows, one
+# titled `Espejo…`. No shell runs in this phase, the nest's own
 # bus is the session bus, and it never starts a client whose display is the
 # host's.
 #
 # Run it through the driver: `scripts/smoke.sh --binary PATH --only magnetita`.
-# smoke-paths: magnetita/rust/ celestina-rs/crates/magnetita-client/ celestina/crates/celestina-app/ celestina/crates/celestina-video/
+# smoke-paths: magnetita/ celestina-rs/crates/magnetita-client/ celestina/crates/celestina-app/ celestina/crates/celestina-video/
 SMOKE_PHASE=magnetita
 . "${SMOKE_SCRIPTS:-$(dirname -- "$0")/..}/smoke/common.sh"
 
@@ -28,28 +29,28 @@ command -v wtype >/dev/null 2>&1 ||
 case "$bin" in
     */debug/celestina) profile=debug; profile_flag= ;;
     */release/celestina) profile=release; profile_flag=--release ;;
-    *) fail "the binary is not under a debug or release target directory: magnetita-rust cannot be built beside it" ;;
+    *) fail "the binary is not under a debug or release target directory: magnetita cannot be built beside it" ;;
 esac
-command -v cargo >/dev/null 2>&1 || fail "cargo is absent: magnetita-rust cannot be built"
+command -v cargo >/dev/null 2>&1 || fail "cargo is absent: magnetita cannot be built"
 command -v ffmpeg >/dev/null 2>&1 ||
     fail "ffmpeg is absent: the fake mirror has no stream, so this smoke is not OK"
 target_dir=$(dirname -- "$(dirname -- "$bin")")
 # Its own workspace and lockfile, on the shell's target, like Hematita's.
 # shellcheck disable=SC2086 # profile_flag is one word or none
 nest 3600 CARGO_TARGET_DIR="$target_dir" cargo build --locked --offline $profile_flag \
-    --manifest-path "$here/../../magnetita/rust/Cargo.toml" > "$work/magnetita-build.log" 2>&1 ||
-    { tail -n 40 "$work/magnetita-build.log" >&2; fail "magnetita-rust did not build"; }
+    --manifest-path "$here/../../magnetita/Cargo.toml" > "$work/magnetita-build.log" 2>&1 ||
+    { tail -n 40 "$work/magnetita-build.log" >&2; fail "magnetita did not build"; }
 bindir=$target_dir/$profile
-[ -x "$bindir/magnetita-rust" ] || fail "magnetita-rust is not at $bindir/magnetita-rust"
+[ -x "$bindir/magnetita" ] || fail "magnetita is not at $bindir/magnetita"
 
 run=$work/magnetita
 wrapper=$work/magnetita-run
 {
     printf '#!/bin/sh\n'
     printf "BINDIR='%s'\nRUN='%s'\nNIRI='%s'\nHOST_DISPLAY='%s'\nAPP_ID='%s'\n" \
-        "$bindir" "$run" "$niri_binary" "${WAYLAND_DISPLAY:-}" "org.celestina.MagnetitaRust"
+        "$bindir" "$run" "$niri_binary" "${WAYLAND_DISPLAY:-}" "org.celestina.Magnetita"
     cat <<'WRAPPER'
-# Runs magnetita-rust found by name on PATH, looks for its window through the
+# Runs magnetita found by name on PATH, looks for its window through the
 # nest's niri, drives its sections with wtype once the window is there and
 # writes what it saw to $RUN.magnetita; exits with the process's status.
 if [ -z "${NIRI_SOCKET:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ] ||
@@ -69,7 +70,7 @@ windows = json.load(sys.stdin)
 print(sum(1 for w in windows if w.get("app_id") == os.environ["APP_ID"]))
 ' 2>/dev/null || echo 0
 }
-magnetita-rust "$@" &
+magnetita "$@" &
 first=$!
 seen=no
 n=0
@@ -107,26 +108,26 @@ nest 90 "$here/dev-session.sh" --own-bus --monitor none --binary "$wrapper" \
     --once "$run" -- --log-sections --exit-after 30 \
     > "$work/niri.log" 2>&1 || status=$?
 [ "$status" -eq 0 ] || fail "the nested niri exited with $status (magnetita run)"
-[ -f "$run.status" ] || fail "magnetita-rust never ran inside the nest (magnetita run)"
+[ -f "$run.status" ] || fail "magnetita never ran inside the nest (magnetita run)"
 if grep -q 'smoke-magnetita-' "$run.err"; then
     fail "the magnetita driver failed: $(grep 'smoke-magnetita-' "$run.err" | head -n 3)"
 fi
 if grep -q 'panicked' "$run.err"; then
-    fail "magnetita-rust panicked"
+    fail "magnetita panicked"
 fi
 grep -qx 'window=yes' "$run.magnetita" ||
-    fail "no window with the app id org.celestina.MagnetitaRust appeared in the nest"
+    fail "no window with the app id org.celestina.Magnetita appeared in the nest"
 grep -q 'MAGNETITA_FAKE=1' "$run.err" ||
-    fail "magnetita-rust did not say it runs on the scripted phone"
+    fail "magnetita did not say it runs on the scripted phone"
 for section in messages settings devices; do
-    grep -q "magnetita-rust: section $section" "$run.err" ||
+    grep -q "magnetita: section $section" "$run.err" ||
         fail "Ctrl+2, Ctrl+3 and Ctrl+1 did not show the $section section"
 done
 grep -qx 'windows-after=1' "$run.magnetita" ||
     fail "the window count after the keys was $(sed -n 's/^windows-after=//p' "$run.magnetita"), not 1"
 [ "$(cat "$run.status")" = 0 ] ||
-    fail "magnetita-rust exited with $(cat "$run.status"), not 0 after --exit-after 30"
-echo "smoke: magnetita: magnetita-rust opened one window with the app id org.celestina.MagnetitaRust, Ctrl+2, Ctrl+3 and Ctrl+1 showed Mensajes, Ajustes and Dispositivos, and it exited 0 after --exit-after 30"
+    fail "magnetita exited with $(cat "$run.status"), not 0 after --exit-after 30"
+echo "smoke: magnetita: magnetita opened one window with the app id org.celestina.Magnetita, Ctrl+2, Ctrl+3 and Ctrl+1 showed Mensajes, Ajustes and Dispositivos, and it exited 0 after --exit-after 30"
 
 # The mirror: the fake loops the sample (720x1560, the fake's picture) into a
 # FIFO in $work; the window must show it.
@@ -139,9 +140,9 @@ mirror_wrapper=$work/magnetita-mirror-run
 {
     printf '#!/bin/sh\n'
     printf "BINDIR='%s'\nRUN='%s'\nNIRI='%s'\nHOST_DISPLAY='%s'\nAPP_ID='%s'\nSAMPLE='%s'\nSMOKE_DIR='%s'\n" \
-        "$bindir" "$mirror_run" "$niri_binary" "${WAYLAND_DISPLAY:-}" "org.celestina.MagnetitaRust" "$sample" "$work"
+        "$bindir" "$mirror_run" "$niri_binary" "${WAYLAND_DISPLAY:-}" "org.celestina.Magnetita" "$sample" "$work"
     cat <<'WRAPPER'
-# Runs `magnetita-rust --mirror` on the fake mirror and writes the titles of
+# Runs `magnetita --mirror` on the fake mirror and writes the titles of
 # its windows, seen through the nest's niri, to $RUN.mirror.
 if [ -z "${NIRI_SOCKET:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ] ||
     [ "$WAYLAND_DISPLAY" = "$HOST_DISPLAY" ]; then
@@ -152,7 +153,7 @@ PATH="$BINDIR:$PATH"
 MAGNETITA_FAKE=1
 MAGNETITA_FAKE_MIRROR=$SAMPLE
 export PATH MAGNETITA_FAKE MAGNETITA_FAKE_MIRROR SMOKE_DIR
-magnetita-rust "$@" &
+magnetita "$@" &
 first=$!
 sleep 5
 "$NIRI" msg --json windows 2>/dev/null | APP_ID="$APP_ID" python3 -I -c '
@@ -173,14 +174,37 @@ nest 60 "$here/dev-session.sh" --own-bus --monitor none --binary "$mirror_wrappe
     --once "$mirror_run" -- --mirror --exit-after 8 \
     > "$work/niri-mirror.log" 2>&1 || status=$?
 [ "$status" -eq 0 ] || fail "the nested niri exited with $status (mirror run)"
-[ -f "$mirror_run.status" ] || fail "magnetita-rust --mirror never ran inside the nest"
-grep -q 'panicked' "$mirror_run.err" && fail "magnetita-rust --mirror panicked"
+[ -f "$mirror_run.status" ] || fail "magnetita --mirror never ran inside the nest"
+grep -q 'panicked' "$mirror_run.err" && fail "magnetita --mirror panicked"
 [ "$(grep -c '^title=' "$mirror_run.mirror")" = 1 ] ||
     fail "the mirror run showed $(grep -c '^title=' "$mirror_run.mirror") windows, not 1"
 grep -q '^title=Espejo' "$mirror_run.mirror" ||
     fail "the mirror window's title does not start with Espejo: $(head -n 1 "$mirror_run.mirror")"
-grep -q 'magnetita-rust: mirror: stream loaded' "$mirror_run.err" ||
+grep -q 'magnetita: mirror: stream loaded' "$mirror_run.err" ||
     fail "the mirror never loaded the fake stream"
 [ "$(cat "$mirror_run.status")" = 0 ] ||
-    fail "magnetita-rust --mirror exited with $(cat "$mirror_run.status"), not 0 after --exit-after 8"
-echo "smoke: magnetita: magnetita-rust --mirror opened one window titled Espejo, loaded the fake stream and exited 0"
+    fail "magnetita --mirror exited with $(cat "$mirror_run.status"), not 0 after --exit-after 8"
+echo "smoke: magnetita: magnetita --mirror opened one window titled Espejo, loaded the fake stream and exited 0"
+
+# The main window's own mirror: the daemon launches no `--mirror` while the
+# application runs, so this window must open the second one.
+hosted_run=$work/magnetita-hosted
+hosted_wrapper=$work/magnetita-hosted-run
+sed "s|^RUN=.*|RUN='$hosted_run'|" "$mirror_wrapper" > "$hosted_wrapper"
+chmod +x "$hosted_wrapper"
+status=0
+nest 60 "$here/dev-session.sh" --own-bus --monitor none --binary "$hosted_wrapper" \
+    --once "$hosted_run" -- --exit-after 8 \
+    > "$work/niri-hosted.log" 2>&1 || status=$?
+[ "$status" -eq 0 ] || fail "the nested niri exited with $status (hosted mirror run)"
+[ -f "$hosted_run.status" ] || fail "magnetita never ran inside the nest (hosted mirror run)"
+grep -q 'panicked' "$hosted_run.err" && fail "magnetita panicked with its hosted mirror"
+[ "$(grep -c '^title=' "$hosted_run.mirror")" = 2 ] ||
+    fail "the hosted mirror run showed $(grep -c '^title=' "$hosted_run.mirror") windows, not 2"
+grep -q '^title=Espejo' "$hosted_run.mirror" ||
+    fail "the main window opened no window titled Espejo"
+grep -q 'magnetita: mirror: stream loaded' "$hosted_run.err" ||
+    fail "the hosted mirror never loaded the fake stream"
+[ "$(cat "$hosted_run.status")" = 0 ] ||
+    fail "magnetita exited with $(cat "$hosted_run.status"), not 0 with its hosted mirror"
+echo "smoke: magnetita: the main window opened the Espejo window on the fake stream and exited 0"

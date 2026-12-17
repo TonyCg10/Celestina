@@ -60,16 +60,6 @@
 12	grafita/src/session.rs
 1	grafita/src/url.rs
 3	magnetita/org.celestina.Magnetita.desktop
-1	magnetita/qml/components/ActivityLog.qml
-1	magnetita/qml/components/AppHeader.qml
-3	magnetita/qml/components/ConnectedDeviceCard.qml
-4	magnetita/qml/components/MediaCard.qml
-1	magnetita/qml/components/MediaProgress.qml
-1	magnetita/qml/pages/DevicesPage.qml
-2	magnetita/qml/pages/SettingsPage.qml
-3	magnetita/scripts/run.sh
-1	magnetita/scripts/smoke.sh
-1	magnetita/src/controller.rs
 5	scripts/test-production-common.sh
 9	siderita/build.rs
 3	siderita/qml/CelestinaPlaceDefs.qml

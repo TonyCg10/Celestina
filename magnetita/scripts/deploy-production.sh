@@ -32,7 +32,7 @@ if [ "$prefix" = "$default_prefix" ] && command -v systemctl >/dev/null 2>&1; th
 fi
 
 production_install_xdg_application \
-    "$project_root/target/release/magnetita" magnetita "$app_id" \
+    "$suite_root/celestina/target/release/magnetita" magnetita "$app_id" \
     "$project_root/$app_id.desktop" \
     "$suite_root/celestina-style/icons/apps/$app_id.svg" "$prefix"
 production_install_file "$suite_root/celestina-rs/target/release/magnetitad" \

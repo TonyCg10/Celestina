@@ -1,1 +1,0 @@
-../../celestina-style/CelestinaBackdrop.qml

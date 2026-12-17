@@ -58,12 +58,9 @@ ALLOWED_LITERALS = {
         "client of the Magnetita daemon's interface",
     ("celestina-rs/crates/magnetita-client/src/devices.rs", "org.celestina.Mirror1"):
         "the mirror interface Magnetita serves to its daemon, not a name",
-    ("magnetita/src/main.rs", "org.celestina.Magnetita"):
-        "Magnetita's freedesktop ID; Magnetita has not adopted the shared "
+    ("magnetita/src/app.rs", "org.celestina.Magnetita"):
+        "Magnetita's window app id; Magnetita has not adopted the shared "
         "activation (not part of CONV-1-A)",
-    ("magnetita/rust/src/app.rs", "org.celestina.MagnetitaRust"):
-        "the Rust build's window app id until the switch; like the Qt build, "
-        "Magnetita does not claim the shared activation name",
     ("selenita/src/bus/mod.rs", "org.celestina.Selenita1"):
         "Selenita's own capture and recording interface (`Capture`, "
         "`ToggleRecording`, `RecordFocused`, `StopRecording`, `Pause`, "

@@ -1503,7 +1503,16 @@ impl<A: App> Host<A> {
         window: Option<crate::WindowId>,
     ) {
         self.graveyard.empty(painter);
-        if let Some(waker) = &self.video_waker {
+        // A second window's player wakes that window only; the main
+        // window's one, every surface.
+        let waker = window.and_then(|id| {
+            let wake = self.wake.clone()?;
+            Some(celestina_app_kit::video::Waker::new(move || {
+                // A loop that is gone has nothing to redraw.
+                let _ = wake.send(HostMessage::RedrawWindow(id));
+            }))
+        });
+        if let Some(waker) = waker.as_ref().or(self.video_waker.as_ref()) {
             let mut video = celestina_app_kit::video::VideoCx::new(
                 painter,
                 cx.gl,
@@ -2248,6 +2257,7 @@ impl<A: App> Shell for Host<A> {
                 self.start(&mut fx, now);
             }
             HostMessage::Surfaces => self.apply_surfaces(&mut fx, now),
+            HostMessage::RedrawWindow(id) => self.redraw_second_window(id, &mut fx),
             HostMessage::RedrawAll => {
                 self.redraw_all = true;
                 self.apply_surfaces(&mut fx, now);

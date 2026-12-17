@@ -28,9 +28,8 @@ device/settings application.
 | `../celestina-rs/crates/magnetita-mobile`, `magnetita-peer` | The phone's side of the link (UniFFI for Android) and its shell stand-in |
 | `../celestina-rs/crates/magnetita-core`, `magnetita-net` | What both ends share: clipboard rule, notification and media shapes, the mirror state machine, the certificate, the trust store, the transfer limiter |
 | `../celestina-rs/crates/magnetitad` | Sessions, revocation, the phone's FUSE mount, capabilities, settings and the D-Bus service |
-| `src/controller.rs` | Off-GUI D-Bus coordination and confirmed snapshot application |
-| `src/devices.rs`, `src/projection.rs` | D-Bus decoding and pure UI projection |
-| `qml/Main.qml`, `qml/pages/`, `qml/components/` | Device/settings composition only |
+| `src/` | The window on `celestina-app`: the pages, the mirror window and the send chooser |
+| `../celestina-rs/crates/magnetita-client` | Bus calls, snapshot decoding and projection, pairing, send, mirror input |
 | `magnetitad.service`, desktop entry | User service and application integration |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 
@@ -51,11 +50,8 @@ Build produces both the application and `magnetitad` once. Verify checks those
 exact artifacts without replacing the installed binary, touching trust state or
 restarting the service. Status reports whether the seal still matches the
 current inputs. Deploy consumes the verified manifest without recompiling and
-owns the single stop→copy→start sequence. `scripts/run.sh` remains an
-application-only human convenience, not the canonical workflow. A change to
-`magnetita-core` also completes the Celestina shell because that bundle consumes
-the shared phone projection; shell completion updates disk but does not replace
-the live session.
+owns the single stop→copy→start sequence. The window builds on the shell's
+Cargo target, `../celestina/target`.
 
 After completion, open `magnetita` for pairing, diagnostics and
 settings; the daemon continues to provide devices while the window is closed.

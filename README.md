@@ -18,7 +18,7 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | [celestina-style](celestina-style/) | Shared semantic tokens, assets and QML controls | Qt Quick/QML |
 | [celestina](celestina/) | The niri session's shell, in pure Rust: bar and Island, launcher, notifications, tray, and the session duties (idle, lock, polkit, wallpaper, OSD and others) | Rust |
 | [siderita](siderita/) | File manager and desktop file chooser | Rust · CXX-Qt · QML |
-| [magnetita](magnetita/) | Phone link over its own protocol, daemon and client | Rust · CXX-Qt · QML |
+| [magnetita](magnetita/) | Phone link over its own protocol, daemon and client | Rust |
 | [magnetita-android](magnetita-android/) | The phone side of Magnetita's protocol | Kotlin · Jetpack Compose · Rust (UniFFI) |
 | [grafita](grafita/) | Text editor, standalone and embedded in Siderita | Rust · CXX-Qt · QML |
 | [fluorita](fluorita/) | Local media library/player, standalone and embedded in Siderita | Rust · C++ · CXX-Qt · QML |

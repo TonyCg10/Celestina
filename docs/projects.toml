@@ -240,7 +240,7 @@ component_commit_scopes = [
 id = "magnetita"
 name = "Magnetita"
 path = "magnetita"
-kind = "cxx-qt-application-and-daemon"
+kind = "rust-application"
 commit_prefix = "magnetita"
 version_source = { kind = "cargo-package", path = "magnetita/Cargo.toml", package = "magnetita" }
 version_mirrors = [
@@ -253,22 +253,23 @@ roadmap = "magnetita/ROADMAP.md"
 validation = "magnetita/VALIDATION.md"
 active_plans = "magnetita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["magnetita/src", "magnetita/qml", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetitad", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-peer", "celestina-rs/crates/magnetita-mobile"]
+source_roots = ["magnetita/src", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetitad", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-peer", "celestina-rs/crates/magnetita-mobile"]
 commit_roots = ["magnetita/", "celestina-rs/crates/magnetita-core/", "celestina-rs/crates/magnetita-client/", "celestina-rs/crates/magnetita-net/", "celestina-rs/crates/magnetitad/", "celestina-rs/crates/magnetita-proto/", "celestina-rs/crates/magnetita-link/", "celestina-rs/crates/magnetita-peer/", "celestina-rs/crates/magnetita-mobile/"]
 include_workspace_manifests = true
 production_role = "desktop-application-and-user-daemon"
 deployable = true
 build_script = "magnetita/scripts/build-production.sh"
-toolchains = ["rust", "cxx", "qt"]
+toolchains = ["rust"]
 complete_script = "magnetita/scripts/complete-production.sh"
 verify_script = "magnetita/scripts/verify-production.sh"
 deploy_script = "magnetita/scripts/deploy-production.sh"
 status_script = "magnetita/scripts/status-production.sh"
 artifact_manifest = "magnetita/target/production-artifact.toml"
-artifact_paths = ["magnetita/target/release/magnetita", "celestina-rs/target/release/magnetitad"]
+test_target = "celestina/target/tests"
+artifact_paths = ["celestina/target/release/magnetita", "celestina-rs/target/release/magnetitad"]
 cargo_manifests = ["magnetita/Cargo.toml", "celestina-rs/crates/magnetitad/Cargo.toml"]
-production_inputs = ["magnetita/Cargo.toml", "magnetita/Cargo.lock", "magnetita/build.rs", "magnetita/src", "magnetita/qml", "magnetita/org.celestina.Magnetita.desktop", "magnetita/magnetitad.service", "celestina-style/icons/apps/org.celestina.Magnetita.svg", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/fluorita-qt", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetitad", "celestina-rs/crates/siderita-ops"]
-verification_inputs = ["magnetita/scripts/smoke.sh", "celestina-rs/rust-toolchain.toml"]
+production_inputs = ["magnetita/Cargo.toml", "magnetita/Cargo.lock", "magnetita/rust-toolchain.toml", "magnetita/src", "magnetita/org.celestina.Magnetita.desktop", "magnetita/magnetitad.service", "celestina-style/icons/apps/org.celestina.Magnetita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-video", "celestina/crates/celestina-wayland", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/magnetita-client", "celestina-rs/crates/magnetita-core", "celestina-rs/crates/magnetita-link", "celestina-rs/crates/magnetita-net", "celestina-rs/crates/magnetita-proto", "celestina-rs/crates/magnetitad"]
+verification_inputs = ["celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "magnetita-client", roots = ["celestina-rs/crates/magnetita-client/"], include_workspace_manifests = true },
   { prefix = "magnetita-core", roots = ["celestina-rs/crates/magnetita-core/"], include_workspace_manifests = true },

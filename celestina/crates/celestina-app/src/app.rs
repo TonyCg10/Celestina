@@ -819,6 +819,8 @@ pub(crate) enum HostMessage<M> {
     Appearance(Reading),
     /// A video renderer has a new picture: redraw every surface.
     RedrawAll,
+    /// The same for the player of one second window.
+    RedrawWindow(WindowId),
     /// A message of the app's workers.
     App(M),
 }

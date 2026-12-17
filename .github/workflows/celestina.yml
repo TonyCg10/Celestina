@@ -41,11 +41,12 @@ jobs:
       # The protocol XML is bundled by `wayland-protocols*`, EGL is loaded
       # at run time by `khronos-egl`, and fonts are read in pure Rust.
       # `celestina-lock-verify` links `-lpam` (the PAM verifier), shipped by
-      # libpam0g-dev.
+      # libpam0g-dev. `celestina-video` (`libmpv2`) links `-lmpv`, shipped by
+      # libmpv-dev.
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libpam0g-dev
+          sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libpam0g-dev libmpv-dev
 
       # The job runs the toolchain `celestina/rust-toolchain.toml` pins, the
       # one every local check uses; rustup reads it from the working

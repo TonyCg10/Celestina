@@ -36,8 +36,9 @@ pub fn parse_link(link: &str) -> Link {
 }
 
 /// Blocks reading the daemon's link line while the owner is open and calls
-/// `on_change` with each new one; an empty line means no bus or no link. A
-/// lost bus reconnects on the next round.
+/// `on_change` with each new one; an empty line means no bus or no link. One
+/// connection serves every round, so a daemon that restarts is found again;
+/// only a connection that never opened is retried.
 pub fn watch_link(guard: &Guard, mut on_change: impl FnMut(String)) {
     let mut last = String::new();
     let mut bus: Option<MirrorBus> = None;
@@ -47,10 +48,9 @@ pub fn watch_link(guard: &Guard, mut on_change: impl FnMut(String)) {
         }
         let now = match bus.as_ref().map(MirrorBus::link) {
             Some(Ok(now)) => now,
-            Some(Err(_)) | None => {
-                bus = None;
-                String::new()
-            }
+            // The connection stays: a daemon that is down or restarting is
+            // asked again over it.
+            Some(Err(_)) | None => String::new(),
         };
         if now != last {
             last = now.clone();

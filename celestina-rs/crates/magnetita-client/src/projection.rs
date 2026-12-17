@@ -1,4 +1,4 @@
-//! Pure projection from confirmed daemon snapshots to QML-friendly values.
+//! Pure projection from confirmed daemon snapshots to view values.
 //!
 //! language-contract: product-copy
 //!

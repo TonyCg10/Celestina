@@ -1,6 +1,6 @@
 # Magnetita status
 
-- **Updated:** 2026-09-28
+- **Updated:** 2026-12-17
 - **Implementation:** `MAG-D1`, the design of the two applications, is the
   one open checkpoint since 2026-09-13, when the author closed the
   own-protocol program (`MAG-P0` through `MAG-P7`) with `VAL-MAG-11`, `-12`,
@@ -23,12 +23,12 @@
 
 ## Current checkout truth
 
-- `MAG-RUST-1` (suite): Magnetita written in Rust on `celestina-app` lives in
-  `magnetita/rust/` (binary `magnetita-rust`, app id
-  `org.celestina.MagnetitaRust`) beside the Qt build, which stays the
-  installed `magnetita` and the daemon's `--mirror` target until the author
-  validates `VAL-MAG-RUST-1` to `-5` and asks for the switch (`MAG-RUST-2`).
-  Both builds share `magnetita-client`.
+- `MAG-RUST-2` (suite): the installed `magnetita` is the Rust application on
+  `celestina-app` (`magnetita/src/`, app id `org.celestina.Magnetita`); the Qt
+  build was removed. The daemon's `--mirror` opens its mirror window, and the
+  main window opens the same window itself while it runs. The last Qt binary
+  is kept at `~/.local/share/magnetita-qt-backup/magnetita`.
+  `VAL-MAG-RUST-1` to `-6` are the author's checks.
 - Suite conventions ([ADR 0012](../docs/decisions/0012-suite-conventions.md),
   `CONV-1`): Magnetita is the suite's send target: `magnetita --send FILE…`
   (the desktop entry's explicit «send» action, never a plain open) and a
@@ -43,8 +43,8 @@
   `--send`'s sending and failure notice; a URI that names no local file is
   ignored and reported ([evidence](../docs/evidence/2026-10-09-drag-and-drop.md)).
 - `CONV-1-D` (suite): `magnetita --send FILE…`, the desktop entry's `send`
-  action, sends to the one connected device through `SendFileUri` before Qt
-  starts, or opens a device chooser when several are connected and sends the
+  action, sends to the one connected device through `SendFileUri` before any
+  window opens, or opens a device chooser when several are connected and sends the
   pick on a worker while the window shows the result; a file given without
   `--send` is ignored. The entry gains `MimeType=application/octet-stream;`
   ([evidence](../docs/evidence/2026-10-09-open-with.md)).
@@ -103,17 +103,16 @@
   consumes the mount, device and media contract, the Celestina shell the
   phone and battery state; the application owns pairing, diagnostics and
   settings.
-- **The application** orders actions on one owned bounded worker and
-  reflects only confirmed snapshots. Its device lists are parallel string
-  lists replaced whole on each snapshot (`MAG-22`'s row-level models are
-  not done). The Messages page does not poll: it asks the phone once when
-  it opens (`RefreshSms`) and re-reads the daemon's cache on `Changed`
+- **The application** asks the daemon on worker threads and reflects only
+  confirmed snapshots. The Mensajes page does not poll: it asks the phone once
+  when it opens (`RefreshSms`) and re-reads the daemon's cache on `Changed`
   (`AUD-1-E`).
 
 ## Planned implementation debt
 
-- Row-level models for the device and conversation lists, and position-only
-  media updates kept apart from `Changed` (`MAG-22`; needs a real Qt build).
+- Position-only media updates kept apart from `Changed` (`MAG-22`).
+- The mirror asks the Qt key code of a keysym before mapping it to Android's
+  (`magnetita-client`'s projection); one table would do.
 - The mirror window's link watcher polls `LinkState` every 400 ms over its
   one connection; watching a signal needs the daemon to emit
   `PropertiesChanged` for the link mirror (`MAG-13`).

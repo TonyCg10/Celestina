@@ -1,53 +1,74 @@
+# Magnetita, the suite's phone link, written in Rust on `celestina-app`. This
+# package is its own workspace root with its own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
 [package]
 name = "magnetita"
 version = "2.2.1"
-edition = "2021"
-rust-version = "1.85"
-license = "GPL-3.0-or-later"
-build = "build.rs"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Magnetita, the suite's phone link, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise
+# and the pages of the later chunks extend; the binary only reads its
+# arguments and runs.
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "magnetita"
 path = "src/main.rs"
 
 [dependencies]
-cxx = "=1.0.176"
-cxx-qt = "=0.9.1"
-cxx-qt-lib = { version = "=0.9.1", default-features = false, features = [
-    "qt_gui",
-    "qt_qml",
-    "qt_quickcontrols",
-] }
-# Playback capability and progress classification are pure protocol-domain
-# contracts shared with the daemon; the Qt bridge only projects their result.
-magnetita-core = { path = "../celestina-rs/crates/magnetita-core" }
-# `magnetita --send` names its files to the daemon as `file://` URIs
-# (`SendFileUri`), written by the suite's one byte-exact codec (ADR 0008);
-# already in the closure through celestina-settings.
-celestina-core = { path = "../celestina-rs/crates/celestina-core" }
-# The suite's appearance file (reduced motion, text scale) and its watcher:
-# its one owner, so this window follows the same choice as every other.
-celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
-# The mirror window decodes the phone's picture with the suite's engine
-# (libmpv), the same one Fluorita's window and Siderita's preview use; the
-# app never talks to libmpv, it opens an instance and hands the surface one
-# opaque handle.
-fluorita-engine = { path = "../celestina-rs/crates/fluorita-engine" }
-# The engine's event vocabulary, to say why the picture stopped.
-libmpv2 = "=6.0.0"
-# The Qt-free half of the client: bus calls, projections, pairing, send,
-# mirror input, engine options and the niri tile fit (shared with the Rust app).
+# The window host of the suite's Rust applications: the `App` contract, the
+# side list and top bar, the controls and the drop target. Its `run` follows
+# the appearance file itself. With the picture loader (default feature): the
+# media artwork.
+celestina-app = { path = "../celestina/crates/celestina-app" }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders; the tests lay a view out with it.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The mirror's picture: libmpv rendered into a texture the window shows
+# (ADR 0015 point 7), the one video player of the suite's Rust apps.
+celestina-video = { path = "../celestina/crates/celestina-video" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# Magnetita's Qt-free client: devices, the daemon's reads and signals, the
+# `--send` grammar, the worker lifecycle.
 magnetita-client = { path = "../celestina-rs/crates/magnetita-client" }
+# The media verbs (`MediaAction`) of the transport buttons the daemon takes.
+magnetita-core = { path = "../celestina-rs/crates/magnetita-core" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
 
-[build-dependencies]
-# The render seam: the hand-written `QQuickFramebufferObject` that drives
-# libmpv's render API, compiled from the crate that owns it.
-fluorita-qt = { path = "../celestina-rs/crates/fluorita-qt" }
-cxx-qt-build = "=0.9.1"
-cxx-gen = "=0.7.176"
-
-[profile.release]
-codegen-units = 1
-lto = "thin"
-panic = "abort"
-strip = "symbols"
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests
+# only (resolver 2 keeps dev-dependency features out of the normal build).
+celestina-app = { path = "../celestina/crates/celestina-app", features = ["test-support"] }
+# The `file://` codec: the drop tests write a URI the way a file manager does.
+celestina-core = { path = "../celestina-rs/crates/celestina-core" }

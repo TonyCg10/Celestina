@@ -86,6 +86,7 @@ impl App for Probe {
 struct Runtime {
     windows: Vec<WindowSpec>,
     destroyed: Vec<SurfaceId>,
+    redrawn: Vec<SurfaceId>,
     titles: Vec<(SurfaceId, String)>,
     quits: usize,
     next: u32,
@@ -104,7 +105,9 @@ impl Surfaces for Runtime {
     fn destroy(&mut self, id: SurfaceId) {
         self.destroyed.push(id);
     }
-    fn redraw_surface(&mut self, _id: SurfaceId) {}
+    fn redraw_surface(&mut self, id: SurfaceId) {
+        self.redrawn.push(id);
+    }
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         self.titles.push((id, title.to_owned()));
     }
@@ -209,6 +212,17 @@ fn a_second_window_gets_its_own_view() {
         cx.set_window_title(id, "Espejo · Otro")
     });
     assert_eq!(rt.titles, vec![(surface, "Espejo · Otro".to_owned())]);
+}
+
+#[test]
+fn a_second_windows_video_redraws_only_that_window() {
+    let (mut host, _) = host(false, false);
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    let (id, surface) = opened(&mut host, &mut rt);
+    rt.redrawn.clear();
+    host.redraw_second_window(id, &mut rt);
+    assert_eq!(rt.redrawn, vec![surface]);
 }
 
 #[test]

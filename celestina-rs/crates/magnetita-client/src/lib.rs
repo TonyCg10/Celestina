@@ -2,8 +2,7 @@
 
 //! Magnetita's Qt-free client: the `Devices1`/`Mirror1` bus calls, the
 //! projections the screens read, pairing, send, the mirror's input queue and
-//! engine options, and the worker lifecycle. The Qt app and the Rust app both
-//! build on it, so neither owns a copy.
+//! engine options, and the worker lifecycle.
 
 pub mod commands;
 pub mod controller;
