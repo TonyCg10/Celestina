@@ -143,6 +143,31 @@ once, when every chunk is done.
 The landing prints how many times the checks ran in the unit's worktree; the
 evidence explains a number above 3.
 
+## Session cost
+
+Every turn of a session sends its whole context again, and every subagent
+starts with a fixed context of its own before it reads a line. The cost of a
+delivery is its turns times its context, far more than its builds: measured
+over 47 delivery sessions on 2026-12-16, 41% of the working time was the
+model's turns and 36% was waiting for subagents and background tasks; checks,
+builds, smokes and landings together were 15%.
+
+- Group commands. Independent reads and searches go in one call, and a
+  sequence whose steps do not need a decision between them is one command.
+- Read what the work needs. The mandatory preflight is the list in the root
+  `AGENTS.md`; `docs/contracts/landing.md` is for the session that lands, at
+  the moment it lands.
+- A subagent is for a chunk that writes code, or for the final review. A
+  search, a check or a question the session can answer in a few calls stays
+  in the session.
+- A subagent's brief carries what it needs: the chunk's text from the plan,
+  the files, the rules that apply and the commands to run. It names what not
+  to read: a chunk's subagent does not land, so it reads neither the landing
+  contract nor the ledger, and it writes no plan.
+- A session that implements a delivery with several chunks gives the larger
+  ones to subagents, so its own context holds the plan and the diffs, not
+  every file a chunk read.
+
 ## Text changes
 
 A change that is only text is not a unit. It has no ledger row, evidence

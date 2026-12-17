@@ -163,6 +163,30 @@ protocol decision, and shared control has one canonical owner.
   and tested. A new visual control remains local until two consumers prove the
   same semantics.
 
+## Comments
+
+A reader, a person or an agent, reads every comment together with the code
+under it. A comment that says what the code says is read twice and can go
+stale, so new code carries a comment only for what the code cannot say.
+
+- The file header is one or two lines: what the file is for, in the words
+  someone would search for. `scripts/code_map.py` prints it, and it is the
+  index of the file. It is not a summary of the functions below.
+- Write the reason, not the action: why this order, why this bound, which
+  failure the line prevents, which unit or coordinate space a number is in,
+  which outside behavior the code depends on.
+- A public item of a crate other crates use states its contract when the
+  signature leaves it open: what `None` or an error means, what the caller
+  must do first, what is safe to call twice.
+- Write no comment that repeats a name or a signature (`/// Whether the tick
+  asked for another frame.` over `fn wants_redraw`), that narrates the next
+  lines, or that tells the change's story: that belongs in the commit.
+- A name that needs a comment to be understood is renamed.
+- When a line changes, its comment changes or goes in the same commit.
+
+Existing files keep their comments until they are edited for another reason;
+no unit strips comments alone.
+
 ## Sharing and assets
 
 `celestina-style` is the single style source. Every host declares its supported
