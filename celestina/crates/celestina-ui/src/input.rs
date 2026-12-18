@@ -46,6 +46,8 @@ pub(crate) const XKB_KEY_END: u32 = 0xff57;
 const XKB_KEY_DELETE: u32 = 0xffff;
 const XKB_KEY_LOWER_A: u32 = 0x61;
 const XKB_KEY_UPPER_A: u32 = 0x41;
+const XKB_KEY_CONTROL_L: u32 = 0xffe3;
+const XKB_KEY_CONTROL_R: u32 = 0xffe4;
 
 /// What the user did, naming the node by its key.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +167,7 @@ pub struct Interaction {
     /// Where the pointer last was over this surface; `None` once it left.
     pointer: Option<(f32, f32)>,
     /// Ctrl is held: a wheel over an editor is the product's (text size).
+    /// See [`Interaction::track_ctrl`].
     ctrl: bool,
 }
 
@@ -341,14 +344,8 @@ impl Interaction {
         if reveals_ring(ev) {
             self.ring_hidden = false;
         }
+        self.track_ctrl(ev);
         let mut out = Vec::new();
-        match ev {
-            InputEvent::Modifiers(m) => self.ctrl = m.ctrl,
-            InputEvent::Key { modifiers, .. } | InputEvent::KeyRepeat { modifiers, .. } => {
-                self.ctrl = modifiers.ctrl;
-            }
-            _ => {}
-        }
         if let Some((id, op)) = editor_edit(tree, self.focused, ev) {
             if let Some(editor) = tree.slot_mut(id).and_then(|s| s.editor.as_deref_mut()) {
                 if editor.edit(op) {
@@ -405,10 +402,31 @@ impl Interaction {
     /// [`Interaction::key`] (its shortcuts, a group's arrows, a slider's
     /// keys): the focus they move or use is then seen.
     pub fn note_key(&mut self, tree: &mut Tree, ev: &InputEvent) {
+        self.track_ctrl(ev);
         self.sync(tree);
         if reveals_ring(ev) && self.ring_hidden {
             self.ring_hidden = false;
             self.publish(tree);
+        }
+    }
+
+    /// Whether Ctrl is held after `ev`. A key carries the modifiers from
+    /// before it when the compositor sends `wl_keyboard.key` ahead of
+    /// `modifiers` (smithay at Melibea's pin), so Ctrl's own press and
+    /// release decide, and other keys only confirm. Called from `note_key`
+    /// too: a shortcut such as Ctrl+F stops before [`Interaction::key`].
+    fn track_ctrl(&mut self, ev: &InputEvent) {
+        match ev {
+            InputEvent::Key {
+                keysym: XKB_KEY_CONTROL_L | XKB_KEY_CONTROL_R,
+                pressed,
+                ..
+            } => self.ctrl = *pressed,
+            InputEvent::Modifiers(m)
+            | InputEvent::Key { modifiers: m, .. }
+            | InputEvent::KeyRepeat { modifiers: m, .. } => self.ctrl = m.ctrl,
+            InputEvent::FocusLost => self.ctrl = false,
+            _ => {}
         }
     }
 

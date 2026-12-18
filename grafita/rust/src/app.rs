@@ -4,8 +4,8 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use celestina_app::{
-    controls::text_editor, App, AppCx, Key, Notice, NoticeKind, TickCx, UiEvent, View, ViewCx,
-    WindowOptions, DROP_URI_LIST,
+    controls::text_editor, App, AppCx, Key, Notice, NoticeKind, ScrollState, TickCx, UiEvent, View,
+    ViewCx, WindowOptions, DROP_URI_LIST,
 };
 use celestina_paint::IconThemes;
 use celestina_syntax::Grammars;
@@ -134,6 +134,8 @@ pub struct Grafita {
     recent_store: Option<PathBuf>,
     grammars: Option<Arc<Grammars>>,
     settings: Settings,
+    /// The new-tab page's list of recent documents.
+    recents_scroll: ScrollState,
 }
 
 impl Grafita {
@@ -165,6 +167,7 @@ impl Grafita {
             recent_store,
             grammars: None,
             settings,
+            recents_scroll: ScrollState::new(),
         }
     }
 
@@ -202,6 +205,8 @@ impl Grafita {
     /// answered, newest first, existing files only.
     pub fn set_recents(&mut self, recents: Vec<PathBuf>) {
         self.recents = recents;
+        // A shorter list would show the old offset for one frame.
+        self.recents_scroll = ScrollState::new();
     }
 
     /// Words under the new-tab page's verbs for a file that did not open.
@@ -408,6 +413,19 @@ impl Grafita {
             UiEvent::Scroll(key, _, dy) if self.is_editor_key(*key) => {
                 self.text_size(if *dy < 0.0 { 1 } else { -1 })
             }
+            // The new-tab page scrolls only its list of recent documents: a
+            // wheel over the bar's buttons or the verbs moves nothing.
+            UiEvent::Scroll(key, _, dy)
+                if self.start_shown()
+                    && Action::of(*key).is_none()
+                    && ![start::open_key(), start::new_key()].contains(key) =>
+            {
+                if self.recents_scroll.wheel(*dy) {
+                    vec![Effect::Redraw]
+                } else {
+                    Vec::new()
+                }
+            }
             UiEvent::DragStart(key) => match self.tabs.owner_of(*key) {
                 Some(id) => {
                     self.dragging = Some(id);
@@ -487,6 +505,11 @@ impl Grafita {
         }
     }
 
+    /// The active tab shows the new-tab page.
+    fn start_shown(&self) -> bool {
+        self.tabs.current().is_some_and(|tab| !tab.document)
+    }
+
     fn is_editor_key(&self, key: Key) -> bool {
         self.tabs
             .list()
@@ -536,7 +559,12 @@ impl Grafita {
                     Card::Closed => page,
                 }
             }
-            _ => page.child(start::view(cx, &self.recents, self.refusal.as_deref())),
+            _ => page.child(start::view(
+                cx,
+                &self.recents,
+                self.refusal.as_deref(),
+                &self.recents_scroll,
+            )),
         }
     }
 }
@@ -563,7 +591,11 @@ impl App for Grafita {
             .child(topbar::view(cx, &self.tabs, bar))
             .child(self.page(cx));
         if bar.editing {
-            root = root.child(status::view(cx.theme, &self.status));
+            root = root.child(status::view(
+                cx.theme,
+                &self.status,
+                self.settings.font_size(),
+            ));
         }
         if self.files_hovering {
             root = root.child(drop::hover_view(cx));
@@ -591,6 +623,9 @@ impl App for Grafita {
     }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
+        if self.start_shown() {
+            self.recents_scroll.follow(start::list_key(), cx);
+        }
         if self.colour_tick(cx) {
             cx.redraw();
         }

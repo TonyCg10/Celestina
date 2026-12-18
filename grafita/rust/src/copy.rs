@@ -66,6 +66,11 @@ pub fn caret(line: usize, column: usize) -> String {
     format!("Ln {line}, Col {column}")
 }
 
+/// The text size against the default: «110 %», with a no-break space.
+pub fn zoom(percent: u32) -> String {
+    format!("{percent}\u{a0}%")
+}
+
 /// The dialog of a tab closed with unsaved changes.
 pub const UNSAVED_TITLE: &str = "Cambios sin guardar";
 pub const CANCEL: &str = "Cancelar";

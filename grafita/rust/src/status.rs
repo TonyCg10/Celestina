@@ -1,5 +1,6 @@
-//! The status line under the text: the caret, what the window is doing, and
-//! the container caption of an imported document (spec "Window").
+//! The status line under the text: the caret, what the window is doing, the
+//! container caption of an imported document (spec "Window") and the text
+//! size as a percentage (zoom).
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::spacing;
@@ -64,8 +65,14 @@ fn caption(role: Role, theme: &Theme, mono: bool) -> TextStyle {
     }
 }
 
-/// The line, as wide as its parent.
-pub fn view(theme: &Theme, status: &Status) -> View {
+/// `font_size` against `grafita-core`'s default, rounded to a whole percent.
+fn zoom_percent(font_size: u32) -> u32 {
+    let default = grafita_core::preferences::DEFAULT_FONT_SIZE;
+    (font_size * 100 + default / 2) / default
+}
+
+/// The line, as wide as its parent, for text `font_size` points large.
+pub fn view(theme: &Theme, status: &Status, font_size: u32) -> View {
     let mut row = view::row(Key::named("grafita-status"))
         .height(HEIGHT)
         .padding_xy(spacing::MD, 0.0)
@@ -99,9 +106,72 @@ pub fn view(theme: &Theme, status: &Status) -> View {
                 caption(Role::TextLo, theme, false),
             ));
         end.style.align_items = AlignItems::CENTER;
-        // The caption sits at the line's far end.
+        // The caption and the zoom sit at the line's far end.
         end.style.margin.left = taffy::LengthPercentageAuto::auto();
         row = row.child(end);
     }
-    row
+    let mut zoom = view::text(
+        zoom_key(),
+        &copy::zoom(zoom_percent(font_size)),
+        caption(Role::TextLo, theme, true),
+    );
+    // A long message gives way, never the percentage.
+    zoom.style.flex_shrink = 0.0;
+    if status.container.is_none() {
+        zoom.style.margin.left = taffy::LengthPercentageAuto::auto();
+    }
+    row.child(zoom)
+}
+
+fn zoom_key() -> Key {
+    Key::named("grafita-status-zoom")
+}
+
+#[cfg(test)]
+mod tests {
+    use celestina_app::controls::testing::{laid_out, rect_of};
+    use celestina_paint::Theme;
+    use celestina_ui::View;
+    use grafita_core::preferences::DEFAULT_FONT_SIZE;
+
+    use super::{view, zoom_key, Status};
+    use crate::window_tests;
+
+    fn line(status: &Status, size: u32) -> View {
+        window_tests::surface_view(window_tests::WIDE, |_| view(&Theme::dark(), status, size))
+    }
+
+    #[test]
+    fn the_line_ends_with_the_text_size_against_the_default() {
+        let status = Status::default();
+        for (size, words) in [
+            (DEFAULT_FONT_SIZE, "100\u{a0}%"),
+            (14, "127\u{a0}%"),
+            (9, "82\u{a0}%"),
+        ] {
+            assert!(
+                window_tests::words(&line(&status, size))
+                    .iter()
+                    .any(|w| w == words),
+                "{size}"
+            );
+        }
+        let tree = laid_out(line(&status, 14), window_tests::WIDE);
+        let row = rect_of(&tree, celestina_ui::Key::named("grafita-status"));
+        let zoom = rect_of(&tree, zoom_key());
+        assert!(
+            row.x + row.w - zoom.x - zoom.w <= 12.5,
+            "{zoom:?} at the end of {row:?}"
+        );
+        let imported = Status {
+            container: Some("PDF".into()),
+            ..Status::default()
+        };
+        let tree = laid_out(line(&imported, 14), window_tests::WIDE);
+        let caption = rect_of(&tree, celestina_ui::Key::named("grafita-status-container"));
+        assert!(
+            caption.x + caption.w <= rect_of(&tree, zoom_key()).x,
+            "the container first"
+        );
+    }
 }

@@ -1,0 +1,27 @@
+# GRA-RUST-4 exact change inventory
+
+Base revision	ade3e0b68ff9fef1b1dae583b88040c7ca995230
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/tests/editor.rs
+Pathspec	docs/evidence/2026-12-18-gra-rust-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/GRA-RUST-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	grafita/rust/src/app.rs
+Pathspec	grafita/rust/src/app/documents_tests.rs
+Pathspec	grafita/rust/src/copy.rs
+Pathspec	grafita/rust/src/start.rs
+Pathspec	grafita/rust/src/status.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+25	7	d19b71ed2050aaa3fe06788265f410b519529081279a64286378cfa8cb5e2dbc	celestina/crates/celestina-ui/src/input.rs
+53	0	4838b7ccf9701d5f44f3fd9a29353b015eb29b1cb6bfb1c8ab91723989ec2627	celestina/crates/celestina-ui/tests/editor.rs
+90	0	08fb2324c45f01514829298ed553f07b8953eea5c7adfa48ce3466236dbc3d8b	docs/evidence/2026-12-18-gra-rust-4.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/GRA-RUST-4.numstat.tsv
+1	0	78a67960ba41a8fc64302de96282d52ab90791ba59db39515c1e7ad8b91f791b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+39	4	9f3c193e5e13b9a27a06f87ca8f9b83d5a0be22f99f730458c1e093b990af254	grafita/rust/src/app.rs
+16	0	b49ef63fd0e5763206aab27c09a5d66945f15a1e9996c0c89358ed93ec33886d	grafita/rust/src/app/documents_tests.rs
+5	0	4185fe11eca9681ccf2a680c10129fae29cb08f6a2a0cc2eeaaf91fc69e16f81	grafita/rust/src/copy.rs
+154	38	9cd046c16e6eefa24695efdc672d1c0c1fdc3f29476b699ee9d253643f703af6	grafita/rust/src/start.rs
+76	6	f7135d49df61b5bbcbe2468bdcca963694d9794e85e3f45a923ecefe5ebd7ff1	grafita/rust/src/status.rs

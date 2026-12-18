@@ -281,3 +281,19 @@ fn undo_and_redo_work_only_when_there_is_something_to_take_back() {
     rig.shortcut(keys::REDO);
     assert_eq!(enabled(&rig), (true, false), "after redoing it");
 }
+
+#[test]
+fn the_wheel_on_the_new_tab_page_scrolls_the_recents() {
+    let mut app = Grafita::new(Vec::new());
+    app.recents_scroll.set_extent(20.0 * 40.0, 8.0 * 40.0);
+    let wheel = UiEvent::Scroll(start::recent_key(3), 0.0, 40.0);
+    assert_eq!(app.react_event(&wheel), vec![Effect::Redraw]);
+    assert_eq!(
+        app.react_event(&UiEvent::Scroll(start::recent_key(3), 0.0, -40.0 * 30.0)),
+        vec![Effect::Redraw],
+        "back to the top"
+    );
+    assert!(app
+        .react_event(&UiEvent::Scroll(start::recent_key(3), 0.0, -40.0))
+        .is_empty());
+}

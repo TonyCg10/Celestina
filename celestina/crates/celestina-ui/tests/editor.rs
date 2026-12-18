@@ -297,3 +297,56 @@ fn set_text_keeps_the_controls_of_the_text() {
     ia.key(&mut tree, &typed("c"));
     assert_eq!(lines(&tree), ["ca\u{1b}b"]);
 }
+
+/// What a compositor that sends `wl_keyboard.key` before `modifiers` (smithay
+/// at Melibea's pin) gives: each key carries the modifiers from before it.
+fn stale(keysym: u32, pressed: bool, ctrl_before: bool) -> InputEvent {
+    InputEvent::Key {
+        keysym,
+        utf8: None,
+        modifiers: Modifiers {
+            ctrl: ctrl_before,
+            ..Modifiers::default()
+        },
+        pressed,
+        serial: 1,
+    }
+}
+
+const XKB_KEY_CONTROL_L: u32 = 0xffe3;
+
+#[test]
+fn ctrl_follows_its_own_key_whatever_path_takes_the_others() {
+    let (mut tree, mut ia) = focused("uno\ndos\n", 400.0, false);
+    let editor = tree.node_by_key(editor_key()).expect("editor");
+    let r = tree.rect(editor);
+    let wheel = InputEvent::Axis {
+        x: r.x + r.w / 2.0,
+        y: r.y + 20.0,
+        horizontal: 0.0,
+        vertical: 15.0,
+        notches: 1.0,
+    };
+    let now = Instant::now();
+    let sized = |tree: &mut Tree, ia: &mut Interaction| {
+        ia.pointer(tree, &wheel, now)
+            .contains(&UiEvent::Scroll(editor_key(), 0.0, 15.0))
+    };
+    // Every key passes `note_key`; a shortcut (Ctrl+F) stops there.
+    let both = |tree: &mut Tree, ia: &mut Interaction, ev: InputEvent| {
+        ia.note_key(tree, &ev);
+        ia.key(tree, &ev);
+    };
+    both(&mut tree, &mut ia, stale(XKB_KEY_CONTROL_L, true, false));
+    assert!(sized(&mut tree, &mut ia), "Ctrl held: the text size");
+    ia.note_key(&mut tree, &stale(0x66, true, true));
+    both(&mut tree, &mut ia, stale(0x66, false, true));
+    both(&mut tree, &mut ia, stale(XKB_KEY_CONTROL_L, false, true));
+    assert!(!sized(&mut tree, &mut ia), "Ctrl let go: the text scrolls");
+    both(&mut tree, &mut ia, stale(XKB_KEY_CONTROL_L, true, false));
+    ia.note_key(&mut tree, &InputEvent::FocusLost);
+    assert!(
+        !sized(&mut tree, &mut ia),
+        "the keyboard left: Ctrl's release goes to another window"
+    );
+}
