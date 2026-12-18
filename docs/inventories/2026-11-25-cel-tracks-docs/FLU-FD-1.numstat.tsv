@@ -1,0 +1,15 @@
+# FLU-FD-1 exact change inventory
+
+Base revision	7aa17a5403b233849a1c25d83571837b5a91def3
+Pathspec	celestina-rs/crates/fluorita-engine/tests/real_media.rs
+Pathspec	docs/evidence/2026-12-18-flu-fd-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-FD-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+30	0	fb10cc80a1fd47a3e735524f50b7b7d67d08f92e037cb2b67e8dc1db02f88c2f	celestina-rs/crates/fluorita-engine/tests/real_media.rs
+39	0	a8ea1705c46fc665b9aa225fa75680198a5db9e4caa34bb2325232a1c510008b	docs/evidence/2026-12-18-flu-fd-1.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-FD-1.numstat.tsv
+1	0	1e084ff4a239b91fff76736ebfe5412a78ae34e6a9268137841f85b4f868b36e	docs/plans/active/2026-11-25-cel-tracks-docs.md

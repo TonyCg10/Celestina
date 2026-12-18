@@ -6,6 +6,7 @@
 //! decode contract that is only tested against a fake is not tested.
 
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime};
 
 use celestina_core::{CancellationToken, Generation, GenerationClock};
@@ -30,8 +31,27 @@ fn generation() -> Generation {
     GenerationClock::default().issue().expect("generation")
 }
 
+/// The leak test counts the descriptors of the whole process, and every other
+/// test here starts its own libmpv in a parallel thread of the same process.
+/// Those tests share the read side; the leak test takes the write side and
+/// runs alone. A panicking test must not fail the others, so poison is ignored.
+static PROCESS_DESCRIPTORS: RwLock<()> = RwLock::new(());
+
+fn beside_others() -> RwLockReadGuard<'static, ()> {
+    PROCESS_DESCRIPTORS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+fn alone() -> RwLockWriteGuard<'static, ()> {
+    PROCESS_DESCRIPTORS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn a_video_probes_as_a_moving_picture_with_its_real_shape() {
+    let _descriptors = beside_others();
     let report = MpvEngine::new()
         .probe(
             &fixture("clip.mp4"),
@@ -54,6 +74,7 @@ fn a_video_probes_as_a_moving_picture_with_its_real_shape() {
 
 #[test]
 fn an_audio_file_reads_its_tags_and_marks_its_cover_as_not_video() {
+    let _descriptors = beside_others();
     let report = MpvEngine::new()
         .probe(
             &fixture("tone.mp3"),
@@ -79,6 +100,7 @@ fn an_audio_file_reads_its_tags_and_marks_its_cover_as_not_video() {
 
 #[test]
 fn an_untagged_field_stays_absent_instead_of_being_invented() {
+    let _descriptors = beside_others();
     let report = MpvEngine::new()
         .probe(
             &fixture("clip.mp4"),
@@ -94,6 +116,7 @@ fn an_untagged_field_stays_absent_instead_of_being_invented() {
 
 #[test]
 fn a_video_poster_lands_exactly_where_siderita_looks_for_it() {
+    let _descriptors = beside_others();
     let cache_root = scratch("poster-cache");
     let source = fixture("clip.mp4");
     let mtime = std::fs::metadata(&source)
@@ -143,6 +166,7 @@ fn a_video_poster_lands_exactly_where_siderita_looks_for_it() {
 
 #[test]
 fn an_embedded_cover_is_published_from_an_audio_file() {
+    let _descriptors = beside_others();
     let cache_root = scratch("cover-cache");
     let source = fixture("tone.mp3");
 
@@ -169,6 +193,7 @@ fn an_embedded_cover_is_published_from_an_audio_file() {
 
 #[test]
 fn a_session_moves_state_only_when_the_backend_reports_it() {
+    let _descriptors = beside_others();
     let engine = MpvEngine::new();
     let expected = generation();
     let mut session = engine
@@ -217,6 +242,7 @@ fn a_session_moves_state_only_when_the_backend_reports_it() {
 
 #[test]
 fn a_seek_is_reported_as_completed_only_after_the_backend_restarts() {
+    let _descriptors = beside_others();
     let engine = MpvEngine::new();
     let mut session = engine
         .open_session(SessionRequest::new(fixture("clip.mp4"), generation()).silent())
@@ -257,6 +283,7 @@ fn a_seek_is_reported_as_completed_only_after_the_backend_restarts() {
 
 #[test]
 fn a_closed_session_refuses_further_requests() {
+    let _descriptors = beside_others();
     let engine = MpvEngine::new();
     let mut session = engine
         .open_session(SessionRequest::new(fixture("tone.mp3"), generation()).silent())
@@ -272,6 +299,7 @@ fn a_closed_session_refuses_further_requests() {
 #[cfg(unix)]
 #[test]
 fn a_non_utf8_filename_is_probed_through_a_descriptor_not_a_lossy_name() {
+    let _descriptors = beside_others();
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
@@ -293,6 +321,7 @@ fn a_non_utf8_filename_is_probed_through_a_descriptor_not_a_lossy_name() {
 
 #[test]
 fn the_worker_runs_a_real_probe_off_the_calling_thread() {
+    let _descriptors = beside_others();
     use fluorita_engine::worker::{EngineWorker, Job, JobOutcome};
 
     let expected = generation();
@@ -325,6 +354,7 @@ fn the_worker_runs_a_real_probe_off_the_calling_thread() {
 /// every cycle, not chase allocator bookkeeping).
 #[test]
 fn many_open_close_seek_cycles_leave_no_growing_leak() {
+    let _descriptors = alone();
     let engine = MpvEngine::new();
     let sources = [fixture("clip.mp4"), fixture("tone.mp3")];
     const CYCLES: usize = 150;
