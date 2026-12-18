@@ -5,7 +5,7 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
 ## VAL-MAG-RUST-7 — Messages split into people and automated senders
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-3`, recorded in
   [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
 - **Requires:** the landed `magnetita` and daemon deployed, the S25U
@@ -17,12 +17,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   counts its unread; the side list's Mensajes count is the people's; the
   times and the `"HOY"` / `"ESTA SEMANA"` / `"ANTES"` separators match the
   phone; the page reopens on the last tab
-- **Result:** not run by hand
-- **Evidence:** a screenshot of each tab, any conversation in the wrong tab
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-8 — The whole phone from the PC, with no tap on the phone
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-3`, recorded in
   [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
 - **Requires:** the deployed daemon and `magnetita`, the S25U with wireless
@@ -36,13 +36,13 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   the phone; touches, drags, keys and the three buttons act on the phone;
   closing the window ends the capture; with adb lost the window says the
   stream ended, and the next press mirrors again
-- **Result:** not run by hand
-- **Evidence:** the window's screenshot, `journalctl --user -u magnetitad |
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
   grep 'adb:'`
 
 ## VAL-MAG-RUST-9 — One app from the PC on a separate display
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-3`, recorded in
   [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
 - **Requires:** as `VAL-MAG-RUST-8`
@@ -53,12 +53,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   opens in the window, not on the phone's screen, which stays free; input
   reaches the app; an app that refuses a second display shows the error
   line; Cancel closes the dialog at once
-- **Result:** not run by hand
-- **Evidence:** the dialog's and the window's screenshots
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-10 — One app chosen on the phone
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-3`, recorded in
   [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
 - **Requires:** the deployed daemon and `magnetita`, the S25U connected with
@@ -66,12 +66,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 - **Procedure:** `"Una app"`, then its second entry (choose on the phone); on the phone choose
   `"Una app"` in Android's prompt and pick an app; touch it from the window
 - **Pass condition:** the window shows only that app; touches reach it
-- **Result:** not run by hand
-- **Evidence:** the window's screenshot
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-11 — The window says when the phone refuses touches
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-3`, recorded in
   [the MAG-RUST-3 evidence](../docs/evidence/2026-12-17-mag-rust-3.md)
 - **Requires:** the landed APK installed by the author, the deployed daemon
@@ -82,12 +82,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 - **Pass condition:** the window shows the input-off line
   (`copy::mirror::INPUT_OFF` in `magnetita/src/copy.rs`) after the first touch; turning the
   service on and starting again clears it
-- **Result:** not run by hand
-- **Evidence:** the window's screenshot
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-6 — The daemon's `--mirror` launch opens the Rust mirror
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-2`, recorded in
   [the MAG-RUST-2 evidence](../docs/evidence/2026-12-17-mag-rust-2.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon, the
@@ -101,12 +101,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   shows the phone in both runs; closing it stops the capture; in the second
   run the mirror stays after the main window closes, and the process ends
   with the mirror
-- **Result:** not run by hand
-- **Evidence:** the window's screenshot, the journal lines
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-1 — Devices, call, media and pairing in the Rust window
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-1`, recorded in
   [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon, the S25U connected
@@ -117,13 +117,13 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   `"Conectado"`; every button acts on the phone; the call banner and the
   media row follow the phone within a second; pairing ends with the card
   back
-- **Result:** not run by hand
-- **Evidence:** the card's screenshot at scale 1 and 1.5, any button that
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
   did nothing
 
 ## VAL-MAG-RUST-2 — Messages in the Rust window
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-1`, recorded in
   [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon, the S25U connected with
@@ -132,12 +132,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   one while the window is open
 - **Pass condition:** the conversations match the phone's, the reply arrives
   on the phone, a new message appears without reopening
-- **Result:** not run by hand
-- **Evidence:** the page's screenshot, a message that did not arrive
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-3 — Settings in the Rust window
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-1`, recorded in
   [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon
@@ -145,12 +145,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
   with a name, a program and arguments, then remove it
 - **Pass condition:** each switch holds after closing and reopening the
   window; the command lists with its program line and is gone after removal
-- **Result:** not run by hand
-- **Evidence:** a switch that went back on its own
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-4 — Send and drop from the Rust window
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-1`, recorded in
   [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon, the S25U connected, Siderita
@@ -160,12 +160,12 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 - **Pass condition:** the chooser names the phone, the files arrive
   byte-exact, a URI that names no local file is counted in the notice, the
   second drop is refused with the send-in-progress notice
-- **Result:** not run by hand
-- **Evidence:** the names on the phone beside the names sent
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-5 — The Rust mirror and `--mirror` for 30 minutes
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-1`, recorded in
   [the MAG-RUST-1 evidence](../docs/evidence/2026-12-17-mag-rust-1.md)
 - **Requires:** the landed `magnetita` deployed, the deployed daemon, the S25U with the link
@@ -177,8 +177,8 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 - **Pass condition:** one window titled `"Espejo · NAME"` shows the phone at
   its shape and follows a turn; input lands as in `VAL-MAG-14`; after 30
   minutes the process's RSS stays within 8 MiB of its first minute's; closing the window stops the mirror and ends the process
-- **Result:** not run by hand
-- **Evidence:** `ps -o rss` every minute, the window's screenshot
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-DROP — Files dropped from Siderita onto a phone
 
@@ -527,81 +527,81 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
 ## VAL-MAG-RUST-12 — Devices page and media card on the real phone
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** the deployed daemon and `magnetita`, the landed APK installed by the author, the S25U connected and playing music
 - **Procedure:** open Dispositivos; look at the side list's foot, the device card and the media card; press play/pause, next and previous; open the mirror options
 - **Pass condition:** the card shows the phone's own name and `"Wi-Fi · <ip>"`, never a path; the foot sits inside the window with the phone's name; the cover fills the media card, the title slides after 2 s, the equalizer moves while playing and stops on pause; the buttons drive the phone; the options panel shows the sound segment, the screen-off switch and the wireless mirror row with its pair button, no text cut
-- **Result:** not run by hand
-- **Evidence:** screenshots of the page and the open panel
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-13 — QR pairing from the app, then the whole phone with no tap
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** the deployed daemon and `magnetita`, the S25U on the same Wi-Fi with wireless debugging on and never paired with this PC
 - **Procedure:** Dispositivos, the adb row's pair button, the QR tab; on the phone, Wireless debugging, pair with a QR code, and scan; wait for done; press the whole-phone mirror button and touch the mirror
 - **Pass condition:** the dialog goes waiting, found, done; the adb row no longer says unpaired; the mirror starts with no tap on the phone and touches reach it; a dialog closed mid-wait and opened again shows a new QR
-- **Result:** not run by hand
-- **Evidence:** screenshots of the dialog's states and the mirror
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-14 — Code pairing
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** as VAL-MAG-RUST-13, the phone unpaired again
 - **Procedure:** the code tab; on the phone, Wireless debugging, pair with a pairing code; type the six digits
 - **Pass condition:** the dialog reaches done and the adb row shows the phone paired; a wrong code shows the error state
-- **Result:** not run by hand
-- **Evidence:** screenshots of the dialog
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-15 — Mensajes tabs with real SMS
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** the deployed daemon and `magnetita`, the landed APK, the S25U with contacts and recent verification texts
 - **Procedure:** open Mensajes; look at the contacts, codes and others tabs; press the copy button on a code and paste it elsewhere; search a name
 - **Pass condition:** contacts show their name and photo; business texts from 10-digit numbers are not under contacts; codes show large with a copy button that pastes the digits only; no row has an empty title; numbers read formatted
-- **Result:** not run by hand
-- **Evidence:** screenshots of the three tabs
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-16 — Call history and dialling from the PC
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** the deployed daemon and `magnetita`, the landed APK with `CALL_PHONE` granted, the S25U with a recent missed call
 - **Procedure:** open Llamadas; call a contact from a row's call button and a typed number from the dial button; hang up from the dialling card
 - **Pass condition:** the history matches the phone's, missed calls in red, the side count clears when the page opens; the phone dials and the audio stays on the phone; a refused dial shows its reason and keeps the number
-- **Result:** not run by hand
-- **Evidence:** screenshots of the page and the dialling card
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-17 — Scroll inertia and hover in Magnetita and one other app
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-4`, recorded in
   [the MAG-RUST-4 evidence](../docs/evidence/2026-12-17-mag-rust-4.md)
 - **Requires:** the deployed `magnetita` and another Rust app (Hematita or Cuprita)
 - **Procedure:** scroll a long list with the wheel notch by notch and fast; flick the touchpad and lift; leave the pointer still while a list scrolls under it; turn reduced motion on and repeat
 - **Pass condition:** notches glide and add up; a flick coasts and slows to a stop at the ends; the hover follows the row under the still pointer; with reduced motion lists jump with no glide
-- **Result:** not run by hand
-- **Evidence:** a short screen recording
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## VAL-MAG-RUST-18 — The adb mirror's picture, app icons, accelerated scroll and dialogs that close outside
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `MAG-RUST-5`, recorded in
   [the MAG-RUST-5 evidence](../docs/evidence/2026-12-17-mag-rust-5.md), and
   `MAG-RUST-6`, in [its evidence](../docs/evidence/2026-12-17-mag-rust-6.md)
 - **Requires:** the deployed daemon and `magnetita`, the landed APK, the S25U with adb authorized, `scrcpy` installed
 - **Procedure:** mirror the whole screen and then one app over adb and use touches and keys; open the app picker at the default and the minimum window width and let the icons arrive; scroll a long list with the wheel notch by notch and in bursts, and flick the touchpad; open Mensajes, open a thread, search, and scroll; open a dialog in Magnetita and in Hematita and click outside its card; with the `screenOff` option on, mirror the whole screen and then one app over adb, and toggle the option while each mirror runs
 - **Pass condition:** the adb mirror shows the phone's picture and takes input; the picker grid fills the dialog with no gap on the right, long names end in an ellipsis, and the phone's icons replace the initials; a burst of notches goes further each notch up to four steps and a pause starts over; the title, tabs and search stay fixed while only the list scrolls; a click that begins and ends outside the card closes the dialog and one that ends inside does not; with the option on the phone's panel goes dark when either adb mirror starts while the picture keeps streaming, turning the option off lights it at once, turning it on darkens it, and stopping the mirror leaves the panel lit
-- **Result:** not run by hand
-- **Evidence:** screenshots of the picker at both widths and of Mensajes scrolled, and a short screen recording of the mirror
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-17-rust-validated.md)
 
 ## Closed historical observations
 

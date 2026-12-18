@@ -62,7 +62,7 @@ entries specific to the application are added here as its screens land.
 
 ## VAL-AND-3 — The shrunk release APK on the phone
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `AND-6-E`
 - **Requires:** the release APK of the `AND-6-E` landing installed on the
   S25U and the deployed `magnetitad`
@@ -72,6 +72,6 @@ entries specific to the application are added here as its screens land.
   ways and browse the phone's mount
 - **Pass condition:** every action works as before the landing and the app
   never closes on a call into the Rust core
-- **Result:** not run
-- **Evidence:** pending; the automated half is
+- **Result:** the author reported it working on the S25U on 2026-12-17
+- **Evidence:** [the author's validation record](../magnetita/docs/evidence/2026-12-17-rust-validated.md)
   [the release shrinking record](docs/evidence/2026-12-17-release-shrinking.md)
