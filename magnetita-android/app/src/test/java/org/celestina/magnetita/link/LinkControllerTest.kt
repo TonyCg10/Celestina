@@ -58,6 +58,7 @@ class LinkControllerTest {
         override fun requestMedia(): Boolean { media += "request"; return alive }
         val phone = mutableListOf<String>()
         override fun sendContacts(version: Long, contacts: List<PhoneContact>, removed: List<Long>, complete: Boolean): Boolean { phone += "contacts:${contacts.size}:$complete"; return alive }
+        override fun sendAppIcons(icons: List<AppIcon>): Boolean { phone += "icons:${icons.size}"; return alive }
         override fun sendSmsConversations(list: List<SmsConversation>): Boolean { phone += "conversations:${list.size}"; return alive }
         override fun sendSmsThread(thread: Long, messages: List<SmsMessage>): Boolean { phone += "thread:$thread:${messages.size}"; return alive }
         override fun sendSmsReceived(thread: Long, message: SmsMessage): Boolean { phone += "received:$thread"; return alive }

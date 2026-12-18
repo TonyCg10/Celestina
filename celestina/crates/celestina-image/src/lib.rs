@@ -436,6 +436,101 @@ pub fn decode_png_thumbnail(bytes: &[u8], max_side: u32) -> Result<Decoded, Deco
     guarded(path, || thumbnail_unguarded(path, bytes, max_side))
 }
 
+/// A small picture with its own transparency: straight (not premultiplied)
+/// RGBA8, row-major, exactly `width × height`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Icon {
+    /// `width * height * 4` bytes.
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Decodes the PNG in `bytes` as an icon of at most `max_side` pixels a side,
+/// keeping its alpha and never scaling it: what is drawn over a surface that
+/// is not black, such as a phone app's icon. Every bound of the thumbnail
+/// decode applies, and a PNG that declares a larger side, an EXIF
+/// orientation or more than one frame is refused.
+///
+/// # Errors
+///
+/// A [`DecodeError`] naming the first bound or check the bytes failed. The
+/// error carries no byte of the image.
+pub fn decode_png_icon(bytes: &[u8], max_side: u32) -> Result<Icon, DecodeError> {
+    let path = Path::new(IN_MEMORY);
+    panic::catch_unwind(AssertUnwindSafe(|| icon_unguarded(path, bytes, max_side))).unwrap_or_else(
+        |payload| {
+            Err(DecodeError::Panicked {
+                path: path.to_owned(),
+                message: panic_message(payload.as_ref()),
+            })
+        },
+    )
+}
+
+fn icon_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Icon, DecodeError> {
+    if max_side == 0 || max_side > MAX_TARGET_DIMENSION {
+        return Err(DecodeError::InvalidTarget {
+            width: max_side,
+            height: max_side,
+        });
+    }
+    if bytes.is_empty() {
+        return Err(DecodeError::Empty {
+            path: path.to_owned(),
+        });
+    }
+    let source = read_source_from(
+        path,
+        io::Cursor::new(bytes),
+        bytes.len() as u64,
+        Formats::PngOnly,
+        Budget::THUMBNAIL,
+    )?;
+    if source.width > max_side
+        || source.height > max_side
+        || source.orientation != Orientation::NoTransforms
+    {
+        return Err(DecodeError::Dimensions {
+            path: path.to_owned(),
+            width: source.width,
+            height: source.height,
+        });
+    }
+    let (w, h) = (source.width as usize, source.height as usize);
+    let step = source.channels * if source.wide { 2 } else { 1 };
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for pixel in source.pixels.chunks_exact(step).take(w * h) {
+        // Wide samples are native-endian: the high byte is the 8-bit value.
+        let sample = |k: usize| {
+            if source.wide {
+                u16::from_ne_bytes([pixel[2 * k], pixel[2 * k + 1]]).to_be_bytes()[0]
+            } else {
+                pixel[k]
+            }
+        };
+        let (rgb, alpha) = match source.channels {
+            1 => ([sample(0); 3], u8::MAX),
+            2 => ([sample(0); 3], sample(1)),
+            3 => ([sample(0), sample(1), sample(2)], u8::MAX),
+            _ => ([sample(0), sample(1), sample(2)], sample(3)),
+        };
+        rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
+    }
+    if rgba.len() != w * h * 4 {
+        return Err(DecodeError::Dimensions {
+            path: path.to_owned(),
+            width: source.width,
+            height: source.height,
+        });
+    }
+    Ok(Icon {
+        rgba,
+        width: source.width,
+        height: source.height,
+    })
+}
+
 fn thumbnail_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Decoded, DecodeError> {
     if max_side == 0 || max_side > MAX_TARGET_DIMENSION {
         return Err(DecodeError::InvalidTarget {
@@ -1638,6 +1733,30 @@ mod tests {
         assert_eq!(at(&thumb.rgba, thumb.width, 5, 5), [10, 20, 30, 255]);
         let tall = decode_png_thumbnail(&png_of(100, 1000, [1, 2, 3, 255]), 64).expect("decode");
         assert_eq!((tall.width, tall.height), (6, 64));
+    }
+
+    #[test]
+    fn an_icon_keeps_its_transparency_and_its_size() {
+        let icon = decode_png_icon(&png_of(10, 7, [9, 8, 7, 0]), 96).expect("decode");
+        assert_eq!((icon.width, icon.height), (10, 7));
+        assert_eq!(at(&icon.rgba, icon.width, 3, 3), [9, 8, 7, 0]);
+        let half = decode_png_icon(&png_of(4, 4, [200, 100, 50, 128]), 96).expect("decode");
+        assert_eq!(at(&half.rgba, half.width, 1, 1), [200, 100, 50, 128]);
+    }
+
+    #[test]
+    fn an_icon_over_the_side_or_not_a_png_is_refused() {
+        assert!(matches!(
+            decode_png_icon(&png_of(97, 8, [0, 0, 0, 255]), 96),
+            Err(DecodeError::Dimensions { .. })
+        ));
+        assert!(matches!(
+            decode_png_icon(&[], 96),
+            Err(DecodeError::Empty { .. })
+        ));
+        assert!(decode_png_icon(b"GIF89a not an image", 96).is_err());
+        let png = png_of(8, 8, [0, 0, 0, 255]);
+        assert!(decode_png_icon(&png[..png.len() / 2], 96).is_err());
     }
 
     #[test]

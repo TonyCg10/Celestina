@@ -35,6 +35,11 @@ pub(crate) trait MirrorPlayer: Send + Sync {
 
 pub(crate) trait VideoSink: Send {
     fn write(&mut self, bytes: &[u8]);
+    /// A packet its source already framed (adb): one access unit, or the
+    /// parameter sets. It never goes through the delimiter splitter.
+    fn write_unit(&mut self, _config: bool, _key: bool, bytes: &[u8]) {
+        self.write(bytes);
+    }
     fn close(&mut self);
 }
 
@@ -167,10 +172,6 @@ struct FifoSink {
 
 impl MirrorPlayer for FifoPlayer {
     fn open(&self, started: &MirrorStarted) -> Option<Box<dyn VideoSink>> {
-        let units = std::sync::Arc::new(Mutex::new(super::mirror_stream::AccessUnits::new(
-            started.codec,
-        )));
-        let feed_units = std::sync::Arc::clone(&units);
         let path = match next_video_fifo(started.codec) {
             Ok(path) => path,
             Err(e) => {
@@ -178,22 +179,32 @@ impl MirrorPlayer for FifoPlayer {
                 return None;
             }
         };
-        let _ = std::fs::remove_file(&path);
-        if let Err(e) = rustix::fs::mknodat(
-            rustix::fs::CWD,
-            &path,
-            rustix::fs::FileType::Fifo,
-            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-            0,
-        ) {
-            log("mirror", &format!("video fifo: {e}"));
-            return None;
-        }
-        let (feed, rx) = Feed::new(FEED_QUEUE);
-        let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stop = std::sync::Arc::clone(&stopping);
-        let feed_path = path.clone();
-        std::thread::Builder::new()
+        let sink = open_fifo(path.clone(), started.codec)?;
+        *VIDEO_PATH.lock_ok() = Some(path);
+        Some(Box::new(sink))
+    }
+}
+
+/// Makes the FIFO at `path` and starts the thread that feeds its readers.
+fn open_fifo(path: std::path::PathBuf, codec: Codec) -> Option<FifoSink> {
+    let units = std::sync::Arc::new(Mutex::new(super::mirror_stream::AccessUnits::new(codec)));
+    let feed_units = std::sync::Arc::clone(&units);
+    let _ = std::fs::remove_file(&path);
+    if let Err(e) = rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    ) {
+        log("mirror", &format!("video fifo: {e}"));
+        return None;
+    }
+    let (feed, rx) = Feed::new(FEED_QUEUE);
+    let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = std::sync::Arc::clone(&stopping);
+    let feed_path = path.clone();
+    std::thread::Builder::new()
             .name("magnetita-mirror-feed".into())
             .spawn(move || {
                 'readers: while !stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -275,18 +286,16 @@ impl MirrorPlayer for FifoPlayer {
                 }
             })
             .ok()?;
-        *VIDEO_PATH.lock_ok() = Some(path.clone());
-        Some(Box::new(FifoSink {
-            feed: Some(feed),
-            stopping,
-            path,
-            units,
-            units_in: 0,
-            keys_in: 0,
-            arrived: 0,
-            last_report: std::time::Instant::now(),
-        }))
-    }
+    Some(FifoSink {
+        feed: Some(feed),
+        stopping,
+        path,
+        units,
+        units_in: 0,
+        keys_in: 0,
+        arrived: 0,
+        last_report: std::time::Instant::now(),
+    })
 }
 
 /// Units queued for the feed and not yet written, for the log.
@@ -295,7 +304,35 @@ static QUEUED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(
 impl VideoSink for FifoSink {
     fn write(&mut self, bytes: &[u8]) {
         let complete = self.units.lock_ok().push(bytes);
-        self.arrived += bytes.len() as u64;
+        self.feed_units(complete, bytes.len());
+    }
+
+    fn write_unit(&mut self, config: bool, key: bool, bytes: &[u8]) {
+        if config {
+            self.units.lock_ok().set_params(bytes);
+            return;
+        }
+        // Every key unit carries its parameter sets: the one that follows a
+        // change of them may be the one the queue drops.
+        let unit = if key {
+            let mut unit = self.units.lock_ok().params();
+            unit.extend_from_slice(bytes);
+            unit
+        } else {
+            bytes.to_vec()
+        };
+        self.feed_units(vec![(unit, key)], bytes.len());
+    }
+
+    fn close(&mut self) {
+        self.shut();
+    }
+}
+
+impl FifoSink {
+    /// Queues whole access units for the reader; `arrived` is for the log.
+    fn feed_units(&mut self, complete: Vec<Unit>, arrived: usize) {
+        self.arrived += arrived as u64;
         for unit in &complete {
             self.units_in += 1;
             self.keys_in += u64::from(unit.1);
@@ -330,7 +367,7 @@ impl VideoSink for FifoSink {
         }
     }
 
-    fn close(&mut self) {
+    fn shut(&mut self) {
         self.stopping
             .store(true, std::sync::atomic::Ordering::Relaxed);
         self.feed.take();
@@ -350,7 +387,7 @@ impl VideoSink for FifoSink {
 
 impl Drop for FifoSink {
     fn drop(&mut self) {
-        self.close();
+        self.shut();
     }
 }
 
@@ -826,13 +863,13 @@ impl crate::mirror::adb::Picture for OwnPicture {
         *own.state.lock_ok() = Some(state);
     }
 
-    fn write(&self, bytes: &[u8]) {
+    fn packet(&self, config: bool, key: bool, bytes: &[u8]) {
         let own = own();
         if !own.adb_is(&self.0) {
             return;
         }
         if let Some(sink) = own.sink.lock_ok().as_mut() {
-            sink.write(bytes);
+            sink.write_unit(config, key, bytes);
         }
     }
 
@@ -925,6 +962,51 @@ mod tests {
         assert_eq!(rest, [unit(1, false), unit(2, false), unit(7, true)]);
         drop(rx);
         assert_eq!(feed.push(unit(9, true)), Fed::Closed);
+    }
+
+    /// adb's packets carry no access unit delimiter: each one must reach the
+    /// reader whole, with the config's parameter sets ahead of the key frame.
+    #[test]
+    fn framed_packets_without_delimiters_reach_the_reader() {
+        use std::io::Read;
+        let path =
+            std::env::temp_dir().join(format!("magnetitad-test-{}.h264", std::process::id()));
+        let mut sink = open_fifo(path.clone(), Codec::H264).expect("fifo");
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let reader = {
+            let (seen, path) = (std::sync::Arc::clone(&seen), path.clone());
+            std::thread::spawn(move || {
+                let mut fifo = std::fs::File::open(path).expect("open");
+                let mut buffer = [0u8; 256];
+                while let Ok(read @ 1..) = fifo.read(&mut buffer) {
+                    seen.lock_ok().extend_from_slice(&buffer[..read]);
+                }
+            })
+        };
+        let config = [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2];
+        let key = [0, 0, 0, 1, 0x65, 3];
+        let delta = [0, 0, 0, 1, 0x41, 4];
+        sink.write_unit(true, false, &config);
+        // Units queued before the reader is taken up are dropped, so the key
+        // frame is offered until one arrives.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while seen.lock_ok().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "nothing arrived");
+            sink.write_unit(false, true, &key);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        sink.write_unit(false, false, &delta);
+        while !seen.lock_ok().ends_with(&delta) {
+            assert!(std::time::Instant::now() < deadline, "no delta");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        sink.close();
+        drop(sink);
+        reader.join().expect("reader");
+        let seen = seen.lock_ok().clone();
+        assert!(seen.starts_with(&config), "parameter sets first");
+        let tail = [&config[..], &key, &delta].concat();
+        assert!(seen.ends_with(&tail));
     }
 
     #[test]

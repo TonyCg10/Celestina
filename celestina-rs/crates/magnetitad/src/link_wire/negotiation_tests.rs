@@ -184,3 +184,14 @@ fn the_phone_crate_and_the_daemon_agree_on_every_capability() {
     drop(wire);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_phone_without_app_icons_is_never_asked_for_them() {
+    use magnetita_proto::{CapabilityVersion, Negotiated};
+    let older: Vec<CapabilityVersion> = offered()
+        .into_iter()
+        .filter(|c| c.capability != capability::APP_ICONS)
+        .collect();
+    assert!(!Negotiated::between(&offered(), &older).allows(capability::APP_ICONS));
+    assert!(Negotiated::between(&offered(), &offered()).allows(capability::APP_ICONS));
+}

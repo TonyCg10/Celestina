@@ -87,6 +87,7 @@ interface LiveSession {
     fun requestMedia(): Boolean
 
     fun sendContacts(version: Long, contacts: List<PhoneContact>, removed: List<Long>, complete: Boolean): Boolean
+    fun sendAppIcons(icons: List<AppIcon>): Boolean
     fun sendSmsConversations(list: List<SmsConversation>): Boolean
     fun sendSmsThread(thread: Long, messages: List<SmsMessage>): Boolean
     fun sendSmsReceived(thread: Long, message: SmsMessage): Boolean
@@ -179,6 +180,12 @@ object MirrorStreams {
     const val AUDIO: Int = 0xFFFF0002.toInt()
 }
 
+/** An app and the `versionCode` whose icon the desktop holds, 0 for none. */
+data class AppVersion(val packageName: String, val versionCode: Long)
+
+/** An app's icon as PNG, empty when the desktop's is current or there is none; version 0 when not installed. */
+class AppIcon(val packageName: String, val versionCode: Long, val png: ByteArray)
+
 /** One contact as its vCard, versioned by the phone's last update. */
 /** One call of the log; `kind` is 0 in, 1 out, 2 missed, 3 rejected. */
 data class CallLogEntry(val number: String, val name: String?, val kind: Int, val startMs: Long, val durationS: Int)
@@ -243,6 +250,7 @@ sealed interface Outbound {
     data class StorageState(val available: Boolean) : Outbound
 
     data class Contacts(val version: Long, val contacts: List<PhoneContact>, val removed: List<Long>, val complete: Boolean) : Outbound
+    data class AppIcons(val icons: List<AppIcon>) : Outbound
     data class Conversations(val list: List<SmsConversation>) : Outbound
     data class Thread(val thread: Long, val messages: List<SmsMessage>) : Outbound
     data class Received(val thread: Long, val message: SmsMessage) : Outbound

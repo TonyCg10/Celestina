@@ -183,6 +183,12 @@ pub trait Page {
         None
     }
 
+    /// What stays above the scrolled page (a search field, a thread's
+    /// head) and its height, if any.
+    fn header(&self, _cx: &ViewCx<'_>) -> Option<(View, f32)> {
+        None
+    }
+
     /// The dialog this page shows over the window, if any.
     fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
         None

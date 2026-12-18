@@ -4,7 +4,7 @@
 //! and clamped.
 
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The scroll bar's width.
 pub const THUMB_W: f32 = 4.0;
@@ -17,11 +17,9 @@ pub const THUMB_MIN: f32 = 24.0;
 /// How long the scroll bar stays after the offset last changed.
 pub const THUMB_LINGER: Duration = Duration::from_millis(800);
 
-/// How far one wheel notch scrolls a list, in logical px: two rows,
-/// `CelestinaTheme.compWheelStep` (`rowHeight * 2`) in the style, which has
-/// no token of its own. A fraction of a notch from a high-resolution wheel
+/// How far one wheel notch scrolls a list, in logical px: three rows. A fraction of a notch from a high-resolution wheel
 /// moves the same fraction of it.
-pub const WHEEL_STEP: f32 = 2.0 * celestina_tokens::spacing::ROW_HEIGHT;
+pub const WHEEL_STEP: f32 = 3.0 * celestina_tokens::spacing::ROW_HEIGHT;
 
 /// How far a scroll of `vertical` compositor px with `notches` wheel notches
 /// moves a list, in logical px: a wheel's notches as [`WHEEL_STEP`] each (the
@@ -33,6 +31,48 @@ pub fn wheel_px(vertical: f32, notches: f32) -> f32 {
         notches * WHEEL_STEP
     } else {
         vertical
+    }
+}
+
+/// Notches closer than this are one burst, and each speeds the next up.
+const BURST_GAP: Duration = Duration::from_millis(120);
+/// A rest longer than this starts again at one step.
+const PACE_RESET: Duration = Duration::from_millis(250);
+/// The multiple of [`WHEEL_STEP`] by how many notches the burst has turned.
+const PACE: [f32; 5] = [1.0, 1.5, 2.0, 3.0, 4.0];
+
+/// The acceleration of a wheel: notches turned in quick succession move
+/// further each, up to four steps. A rest or a turn the other way starts
+/// again.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WheelPace {
+    last: Option<(Instant, bool)>,
+    /// The notches the burst has turned before the current one.
+    turned: f32,
+}
+
+impl WheelPace {
+    /// The multiple of the step for `notches` turned at `now`. A
+    /// high-resolution wheel's fractions count as fractions.
+    pub fn factor(&mut self, now: Instant, notches: f32) -> f32 {
+        if notches == 0.0 || !notches.is_finite() {
+            return 1.0;
+        }
+        let down = notches > 0.0;
+        match self.last {
+            Some((at, was)) if was == down => {
+                let gap = now.saturating_duration_since(at);
+                if gap > PACE_RESET {
+                    self.turned = 0.0;
+                } else if gap < BURST_GAP {
+                    self.turned += notches.abs();
+                }
+            }
+            _ => self.turned = 0.0,
+        }
+        self.last = Some((now, down));
+        // `as usize` saturates.
+        PACE[(self.turned as usize).min(PACE.len() - 1)]
     }
 }
 
@@ -109,6 +149,38 @@ mod tests {
             out.push(out.last().copied().unwrap_or(0.0) + h);
         }
         out
+    }
+
+    fn at(t0: Instant, ms: u64) -> Instant {
+        t0 + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_burst_of_notches_speeds_up_to_the_cap() {
+        let (mut pace, t0) = (WheelPace::default(), Instant::now());
+        let factors: Vec<f32> = (0..7).map(|i| pace.factor(at(t0, i * 50), 1.0)).collect();
+        assert_eq!(factors, [1.0, 1.5, 2.0, 3.0, 4.0, 4.0, 4.0]);
+    }
+
+    #[test]
+    fn a_rest_or_a_turn_back_starts_again() {
+        let (mut pace, t0) = (WheelPace::default(), Instant::now());
+        pace.factor(t0, 1.0);
+        assert_eq!(pace.factor(at(t0, 50), 1.0), 1.5);
+        // A short rest keeps the pace without adding to it.
+        assert_eq!(pace.factor(at(t0, 250), 1.0), 1.5);
+        assert_eq!(pace.factor(at(t0, 600), 1.0), 1.0);
+        assert_eq!(pace.factor(at(t0, 650), 1.0), 1.5);
+        assert_eq!(pace.factor(at(t0, 700), -1.0), 1.0);
+    }
+
+    #[test]
+    fn fractions_of_a_notch_count_as_fractions() {
+        let (mut pace, t0) = (WheelPace::default(), Instant::now());
+        for i in 0..8 {
+            assert_eq!(pace.factor(at(t0, i * 10), 0.125), 1.0);
+        }
+        assert_eq!(pace.factor(at(t0, 80), 0.125), 1.5);
     }
 
     #[test]

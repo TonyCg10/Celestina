@@ -28,6 +28,11 @@ use crate::{
     source::{Action, Source},
 };
 
+mod icons;
+
+/// The `versionCode` the script reports for every app icon.
+pub const ICON_VERSION: u64 = icons::VERSION;
+
 /// The environment variable that selects the fakes (only `1` does).
 pub const VARIABLE: &str = "MAGNETITA_FAKE";
 
@@ -635,6 +640,20 @@ impl Source for FakeSource {
         Ok(copy::fake::APPS
             .iter()
             .map(|(label, package)| ((*label).to_owned(), (*package).to_owned()))
+            .collect())
+    }
+
+    fn app_icons(
+        &self,
+        known: &HashMap<String, u64>,
+    ) -> Result<Vec<magnetita_client::devices::AppIconBytes>, String> {
+        self.up(|| ())?;
+        Ok(known
+            .iter()
+            .filter(|(_, version)| **version != icons::VERSION)
+            .filter_map(|(package, _)| {
+                Some((package.clone(), icons::VERSION, icons::png_of(package)?))
+            })
             .collect())
     }
 

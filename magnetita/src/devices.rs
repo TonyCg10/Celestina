@@ -24,9 +24,11 @@ use crate::{
     source::{Action, Link},
 };
 
+mod app_icons;
 mod picker;
 mod view;
 
+pub use app_icons::Fetched;
 pub use picker::{Apps, Picker, SEARCH_FIELD};
 pub use view::clock;
 
@@ -61,6 +63,8 @@ pub enum Msg {
     Poll,
     /// The phone's apps for the picker numbered so, or the daemon's word.
     Apps(u64, Result<Vec<(String, String)>, String>),
+    /// The icons the daemon had for the picker numbered so.
+    Icons(u64, Result<Vec<Fetched>, String>),
     /// The start of the app chosen in the picker numbered so finished.
     Reflected(u64, Result<(), String>),
     /// A start of the whole screen finished.
@@ -202,6 +206,8 @@ pub struct DevicesPage {
     /// The app picker, while it is open.
     picker: Option<Picker>,
     pickers: u64,
+    /// Icon pictures of a closed picker, released on the next frame.
+    icons_stale: Vec<ImageHandle>,
     /// The mirror's options panel is open.
     options: bool,
     /// The device whose bell shakes.
@@ -238,6 +244,7 @@ impl DevicesPage {
             menu: Vec::new(),
             picker: None,
             pickers: 0,
+            icons_stale: Vec::new(),
             options: false,
             ringing: None,
             rings: 0,
@@ -485,7 +492,7 @@ impl DevicesPage {
         }
         // Streaming, or stopped from elsewhere with no failure: done.
         if mirror.state == "mirroring" || mirror.link_reason.is_empty() {
-            self.picker = None;
+            self.close_picker();
             return true;
         }
         picker.accepted = false;
@@ -497,6 +504,43 @@ impl DevicesPage {
         true
     }
 
+    /// Closes the picker; true when one was open. Its icon pictures go back
+    /// on the next frame.
+    fn close_picker(&mut self) -> bool {
+        let Some(mut picker) = self.picker.take() else {
+            return false;
+        };
+        self.icons_stale.extend(picker.icons.take_handles());
+        true
+    }
+
+    /// Asks the daemon for the icons the open picker lacks, on a worker; one
+    /// read at a time, and a change that comes meanwhile reads once more.
+    fn read_icons(&mut self) {
+        let Some(picker) = self.picker.as_mut() else {
+            return;
+        };
+        let Apps::Ready(entries) = &picker.apps else {
+            return;
+        };
+        if picker.icons.reading {
+            picker.icons.again = true;
+            return;
+        }
+        let known = picker
+            .icons
+            .known(entries.iter().map(|entry| entry.package.as_str()));
+        picker.icons.reading = true;
+        let id = picker.id;
+        let started = self.workers.spawn(
+            move |source| (id, app_icons::fetch(source, &known)),
+            |(id, icons)| wrap(Msg::Icons(id, icons)),
+        );
+        if !started {
+            picker.icons.reading = false;
+        }
+    }
+
     fn open_picker(&mut self, device: usize) {
         if self.pairing.is_some() {
             return;
@@ -505,6 +549,7 @@ impl DevicesPage {
             return;
         };
         eprintln!("magnetita: app picker open");
+        self.close_picker();
         self.pickers += 1;
         let id = self.pickers;
         self.picker = Some(Picker::new(id, &name));
@@ -559,7 +604,7 @@ impl DevicesPage {
             _ => None,
         };
         if key == keys::app_cancel() {
-            self.picker = None;
+            self.close_picker();
         } else if key == keys::app_reflect() {
             if let Some(at) = selected {
                 self.reflect(at);
@@ -779,11 +824,33 @@ impl Page for DevicesPage {
             // A late answer for a picker that was closed or replaced is dropped.
             Msg::Apps(id, answer) => match &mut self.picker {
                 Some(picker) if picker.id == id => {
+                    let listed = answer.is_ok();
                     picker.set_apps(answer);
+                    if listed {
+                        self.read_icons();
+                    }
                     true
                 }
                 _ => false,
             },
+            Msg::Icons(id, answer) => {
+                let Some(picker) = self.picker.as_mut().filter(|picker| picker.id == id) else {
+                    return false;
+                };
+                let again = std::mem::take(&mut picker.icons.again);
+                let shown = match answer {
+                    Ok(fetched) => picker.icons.arrive(fetched),
+                    Err(error) => {
+                        picker.icons.reading = false;
+                        eprintln!("magnetita: app icons unavailable: {error}");
+                        false
+                    }
+                };
+                if again {
+                    self.read_icons();
+                }
+                shown
+            }
             Msg::Reflected(id, done) => {
                 let Some(picker) = self.picker.as_mut().filter(|picker| picker.id == id) else {
                     return false;
@@ -837,6 +904,8 @@ impl Page for DevicesPage {
 
     fn daemon_changed(&mut self, _cx: &mut dyn Cx) {
         self.read_log();
+        // Icons reach the daemon after the list, a batch at a time.
+        self.read_icons();
     }
 
     fn shown(&mut self, _cx: &mut dyn Cx) {
@@ -861,12 +930,16 @@ impl Page for DevicesPage {
     }
 
     fn modal_dismissed(&mut self, _cx: &mut dyn Cx) -> bool {
-        self.picker.take().is_some()
-            || std::mem::take(&mut self.options)
-            || self.pairing.take().is_some()
+        self.close_picker() || std::mem::take(&mut self.options) || self.pairing.take().is_some()
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {
+        for stale in self.icons_stale.drain(..) {
+            cx.release(stale);
+        }
+        if let Some(picker) = &mut self.picker {
+            picker.icons.upload(cx);
+        }
         for stale in self.cover.stale.drain(..) {
             cx.release(stale);
         }

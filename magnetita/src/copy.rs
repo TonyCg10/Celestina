@@ -63,8 +63,9 @@ pub mod fake {
     pub const LOCK: &str = "Bloquear";
     pub const MUTE: &str = "Silenciar";
 
-    /// The phone's twelve launchable apps: label and package.
-    pub const APPS: [(&str, &str); 12] = [
+    /// The phone's launchable apps: label and package. The last one's name
+    /// is far longer than a tile, to show the cut.
+    pub const APPS: [(&str, &str); 13] = [
         ("WhatsApp", "com.whatsapp"),
         ("Instagram", "com.instagram.android"),
         ("Gmail", "com.google.android.gm"),
@@ -77,6 +78,10 @@ pub mod fake {
         ("YouTube", "com.google.android.youtube"),
         ("Calendario", "com.google.android.calendar"),
         ("Revolut", "com.revolut.revolut"),
+        (
+            "Gestor de contraseñas y notas seguras con un nombre exageradamente largo",
+            "org.example.gestor",
+        ),
     ];
 }
 

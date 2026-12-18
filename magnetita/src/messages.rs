@@ -8,7 +8,7 @@ use celestina_app::{
     ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::spacing;
+use celestina_tokens::generated::{control, spacing};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{Conversation, Message},
@@ -433,24 +433,6 @@ impl MessagesPage {
     }
 
     fn thread_view(&self, open: &Open, cx: &ViewCx<'_>) -> View {
-        let scale = &cx.theme.type_scale;
-        let header = {
-            let mut header = view::row(Key::named("magnetita-thread-head")).gap(spacing::SM);
-            header.style.align_items = AlignItems::CENTER;
-            header
-                .child(icon_button(
-                    keys::back(),
-                    "chevron-left",
-                    Label::new(copy::messages::BACK),
-                    true,
-                    cx,
-                ))
-                .child(view::text(
-                    Key::named("magnetita-thread-name"),
-                    &open.label,
-                    style(scale.row_title, Weight::Semibold, Role::TextHi),
-                ))
-        };
         let bubble_width = column_width(cx.size.0) * BUBBLE_SHARE - 2.0 * spacing::MD;
         let mut thread = view::col(Key::named("magnetita-thread")).gap(spacing::XS);
         thread.style.size.width = Dimension::percent(1.0);
@@ -484,7 +466,28 @@ impl MessagesPage {
             ));
         let mut page = view::col(Key::named("magnetita-thread-page")).gap(spacing::SM);
         page.style.size.width = Dimension::percent(1.0);
-        page.child(header).child(thread).child(composer)
+        page.child(thread).child(composer)
+    }
+
+    fn thread_head(&self, open: &Open, cx: &ViewCx<'_>) -> View {
+        let scale = &cx.theme.type_scale;
+        let mut header = view::row(Key::named("magnetita-thread-head"))
+            .gap(spacing::SM)
+            .height(control::ICON_BUTTON_SIZE);
+        header.style.align_items = AlignItems::CENTER;
+        header
+            .child(icon_button(
+                keys::back(),
+                "chevron-left",
+                Label::new(copy::messages::BACK),
+                true,
+                cx,
+            ))
+            .child(view::text(
+                Key::named("magnetita-thread-name"),
+                &open.label,
+                style(scale.row_title, Weight::Semibold, Role::TextHi),
+            ))
     }
 }
 
@@ -607,16 +610,6 @@ impl Page for MessagesPage {
         }
         let mut list = view::col(Key::named("magnetita-conversations")).gap(2.0);
         list.style.size.width = Dimension::percent(1.0);
-        if self.searching && self.conversations.is_some() {
-            list = list.child(text_field(
-                keys::search_field(),
-                SEARCH,
-                copy::messages::SEARCH_PLACEHOLDER,
-                None,
-                true,
-                cx,
-            ));
-        }
         match (&self.device, &self.conversations) {
             (None, _) if self.down => {
                 list = list.child(note(copy::messages::DOWN, cx));
@@ -661,6 +654,25 @@ impl Page for MessagesPage {
             (Some(_), None) => {}
         }
         list
+    }
+
+    fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
+        if let Some(open) = &self.open {
+            return Some((self.thread_head(open, cx), control::ICON_BUTTON_SIZE));
+        }
+        if !self.searching || self.conversations.is_none() {
+            return None;
+        }
+        let mut search = view::col(Key::named("magnetita-search-head")).child(text_field(
+            keys::search_field(),
+            SEARCH,
+            copy::messages::SEARCH_PLACEHOLDER,
+            None,
+            true,
+            cx,
+        ));
+        search.style.size.width = Dimension::percent(1.0);
+        Some((search, control::FIELD_HEIGHT))
     }
 
     fn trailing(&self, cx: &ViewCx<'_>) -> Option<View> {

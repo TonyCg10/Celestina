@@ -1,12 +1,12 @@
 //! Where the window's data comes from: the daemon over the bus, or the
 //! scripted fake. The window never names the bus; fake mode never reaches it.
 
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, process::Command, sync::Arc};
 
 use celestina_app::mode::Mode;
 use magnetita_client::{
     devices::{
-        self, CallLogEntry, Conversation, Device, LogEntry, Message, MirrorSnapshot,
+        self, AppIconBytes, CallLogEntry, Conversation, Device, LogEntry, Message, MirrorSnapshot,
         RegisteredCommand, SettingsSnapshot,
     },
     lifecycle::Guard,
@@ -132,6 +132,12 @@ pub trait Source: Send + Sync + 'static {
     /// The phone's launchable apps as `(label, package)`. Slow: seconds.
     fn apps(&self) -> Result<Vec<(String, String)>, String>;
 
+    /// The icons of the phone's apps the daemon holds in a version other
+    /// than the one `known` names (package to version, 0 for none), as
+    /// `(package, versionCode, PNG)`. They reach the daemon after the list,
+    /// so a later read finds more.
+    fn app_icons(&self, known: &HashMap<String, u64>) -> Result<Vec<AppIconBytes>, String>;
+
     /// Opens the daemon's pairing window; the text the QR shows.
     fn start_pairing(&self) -> Result<String, String>;
 
@@ -190,6 +196,10 @@ impl Source for Bus {
 
     fn apps(&self) -> Result<Vec<(String, String)>, String> {
         devices::mirror_list_apps()
+    }
+
+    fn app_icons(&self, known: &HashMap<String, u64>) -> Result<Vec<AppIconBytes>, String> {
+        devices::mirror_app_icons(known)
     }
 
     fn start_pairing(&self) -> Result<String, String> {

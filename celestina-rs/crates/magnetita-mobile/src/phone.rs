@@ -25,6 +25,7 @@ use magnetita_proto::daily::share::{
 };
 use magnetita_proto::mirror::{MirrorInputUnavailable, MirrorStarted, MirrorStop};
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, Pinned, QrPairing, QrPayload};
+use magnetita_proto::phone::app_icons::AppIcons;
 use magnetita_proto::phone::contacts::ContactsSync;
 use magnetita_proto::phone::sms::{SmsConversations, SmsReceived, SmsThread};
 use magnetita_proto::phone::telephony::{CallError, CallEvent, CallLog};
@@ -51,6 +52,7 @@ pub fn offered() -> Vec<CapabilityVersion> {
         capability::CONTACTS,
         capability::TELEPHONY,
         capability::STORAGE,
+        capability::APP_ICONS,
     ]
     .into_iter()
     .map(|capability| CapabilityVersion {
@@ -763,6 +765,12 @@ impl PhoneSession {
             .await
     }
 
+    /// The icons the desktop asked for.
+    pub async fn send_app_icons(&self, icons: &AppIcons) -> Result<(), LinkError> {
+        self.send(capability::APP_ICONS, AppIcons::KIND, icons.encode())
+            .await
+    }
+
     /// Every conversation, newest first.
     pub async fn send_sms_conversations(&self, list: &SmsConversations) -> Result<(), LinkError> {
         self.send(capability::SMS, SmsConversations::KIND, list.encode())
@@ -994,6 +1002,7 @@ pub fn describe(env: &Envelope) -> String {
         (capability::MEDIA, 2) => "media: command".into(),
         (capability::MEDIA, 3) => "media: requested".into(),
         (capability::CONTACTS, 1) => "contacts: requested".into(),
+        (capability::APP_ICONS, 1) => "app icons: requested".into(),
         (capability::SMS, 1) => "sms: conversations requested".into(),
         (capability::SMS, 2) => "sms: thread requested".into(),
         (capability::SMS, 4) => "sms: send".into(),

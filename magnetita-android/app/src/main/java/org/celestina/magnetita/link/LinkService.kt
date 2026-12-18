@@ -44,6 +44,7 @@ class LinkService : LifecycleService() {
     private val clipboardPolicy = ClipboardPolicy(::clipboardSyncable)
     private val media by lazy { org.celestina.magnetita.media.PhoneMedia(applicationContext) }
     private val book by lazy { org.celestina.magnetita.phone.PhoneBook(applicationContext) }
+    private val appIcons by lazy { org.celestina.magnetita.phone.AppIcons(applicationContext) }
     private val messages by lazy { org.celestina.magnetita.phone.Messages(applicationContext) }
     private val calls by lazy { org.celestina.magnetita.phone.Calls(applicationContext) }
     private val storage by lazy { org.celestina.magnetita.storage.PhoneStorage(applicationContext) }
@@ -103,6 +104,7 @@ class LinkService : LifecycleService() {
                         is DesktopSignal.MediaControl -> media.drive(signal.command)
                         DesktopSignal.MediaRequested -> media.report()
                         is DesktopSignal.ContactsRequested -> offMain { book.send(signal.since) }
+                        is DesktopSignal.AppIconsRequested -> offMain { send(this@LinkService, Outbound.AppIcons(appIcons.answer(signal.apps))) }
                         DesktopSignal.ConversationsRequested -> offMain { messages.sendConversations() }
                         is DesktopSignal.ThreadRequested -> offMain { messages.sendThread(signal.thread, signal.beforeMs, signal.limit) }
                         is DesktopSignal.SmsSendRequested -> offMain { messages.send(signal.thread, signal.body) }

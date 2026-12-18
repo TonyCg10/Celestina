@@ -90,8 +90,8 @@ pub trait App: 'static {
     fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
         None
     }
-    /// Escape was pressed with a modal open; the app usually stops showing
-    /// it. The default does nothing.
+    /// Escape, or a click on the scrim outside its card, with a modal open;
+    /// the app usually stops showing it. The default does nothing.
     fn modal_dismissed(&mut self, _cx: &mut AppCx<'_>) {}
     /// The view of the layer `id` the app opened ([`AppCx::open_layer`]),
     /// asked on each of its frames at the layer's size. Its nodes' clicks,

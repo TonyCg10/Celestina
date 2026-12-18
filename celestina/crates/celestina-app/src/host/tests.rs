@@ -982,7 +982,9 @@ fn a_wheel_notch_scrolls_a_whole_step_and_a_touchpad_its_pixels() {
     host.lay_out_measured(SIZE, Instant::now(), &mut Recorder::default(), measure);
     let (x, y) = (100.0, 150.0);
     host.handle_input(InputEvent::PointerMotion { x, y }, &mut fx, Instant::now());
+    let mut at = Instant::now();
     let mut scrolled = |vertical: f32, notches: f32| {
+        at += std::time::Duration::from_secs(1);
         events.borrow_mut().clear();
         host.handle_input(
             InputEvent::Axis {
@@ -993,7 +995,7 @@ fn a_wheel_notch_scrolls_a_whole_step_and_a_touchpad_its_pixels() {
                 notches,
             },
             &mut fx,
-            Instant::now(),
+            at,
         );
         events.borrow().iter().find_map(|ev| match ev {
             UiEvent::Scroll(_, _, dy) => Some(*dy),
@@ -1001,7 +1003,7 @@ fn a_wheel_notch_scrolls_a_whole_step_and_a_touchpad_its_pixels() {
         })
     };
     let step = crate::scroll::WHEEL_STEP;
-    assert_eq!(step, 2.0 * celestina_tokens::spacing::ROW_HEIGHT);
+    assert_eq!(step, 3.0 * celestina_tokens::spacing::ROW_HEIGHT);
     assert_eq!(scrolled(15.0, 1.0), Some(step));
     assert_eq!(scrolled(-15.0, -1.0), Some(-step));
     assert_eq!(scrolled(7.5, 0.5), Some(step / 2.0));

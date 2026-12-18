@@ -53,6 +53,9 @@ sealed interface DesktopSignal {
 
     /** Contacts changed since `since` are wanted (0 for all). */
     data class ContactsRequested(val since: Long) : DesktopSignal
+
+    /** The icons of these apps are wanted. */
+    data class AppIconsRequested(val apps: List<AppVersion>) : DesktopSignal
     data object ConversationsRequested : DesktopSignal
     data class ThreadRequested(val thread: Long, val beforeMs: Long?, val limit: Int) : DesktopSignal
     data class SmsSendRequested(val thread: Long, val body: String) : DesktopSignal

@@ -219,7 +219,7 @@ fn window(app: &Magnetita, width: f32) -> View {
         section: app.section(),
     };
     let page = surface_view((width, 800.0), |cx| page.view(cx));
-    app.frame(&theme, (width, 800.0), page, None)
+    app.frame(&theme, (width, 800.0), page, None, None)
 }
 
 fn reading(seq: u64, devices: Result<Vec<Device>, String>) -> Reading {
@@ -582,6 +582,14 @@ fn the_pages_start_as_placeholders_with_their_title() {
 
 fn has_key(view: &View, key: Key) -> bool {
     view.key == key || view.children.iter().any(|child| has_key(child, key))
+}
+
+/// Whether the area that scrolls holds a node keyed `key`.
+fn scrolls(view: &View, key: Key) -> bool {
+    if view.key == crate::app::scroll_key() {
+        return has_key(view, key);
+    }
+    view.children.iter().any(|child| scrolls(child, key))
 }
 
 fn device(call: &str, paired: bool) -> Device {
@@ -1403,6 +1411,8 @@ fn escape_leaves_the_thread() {
     let thread = rig.view();
     assert!(has_key(&thread, keys::back()));
     assert!(has_key(&thread, keys::composer()));
+    assert!(!scrolls(&thread, keys::back()), "a fixed header");
+    assert!(scrolls(&thread, keys::composer()));
     assert!(texts_of(&thread).contains(&copy::fake::JAVI_TEXT.to_owned()));
     assert!(rig.event(UiEvent::Escape));
     assert!(has_key(&rig.view(), keys::row(0)));
@@ -1597,6 +1607,10 @@ fn the_search_filters_every_tab_and_closes_with_escape() {
     let mut rig = opened(Section::Messages);
     assert!(rig.event(UiEvent::Click(keys::search())));
     assert!(has_key(&rig.view(), keys::search_field()));
+    assert!(
+        !scrolls(&rig.view(), keys::search_field()),
+        "a fixed header"
+    );
     assert_eq!(rig.cx.focus.last(), Some(&keys::search_field()));
     rig.cx.fields.insert(SEARCH.0, "matt".to_owned());
     rig.event(UiEvent::FieldChanged(SEARCH));

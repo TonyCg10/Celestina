@@ -38,6 +38,8 @@ pub mod capability {
     pub const STORAGE: u16 = 13;
     /// The pairing exchange, before any trust exists; see [`crate::pair`].
     pub const PAIRING: u16 = 14;
+    /// The icons of the phone's apps; see [`crate::phone::app_icons`].
+    pub const APP_ICONS: u16 = 15;
 }
 
 /// What kind of device sent the hello — decides which side of an asymmetric

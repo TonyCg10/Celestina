@@ -8,7 +8,7 @@ use celestina_app::{
     ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, radius, spacing};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{CallKind, CallLogEntry, LogEntry},
@@ -28,6 +28,8 @@ use crate::{
 
 /// The dial field.
 pub const NUMBER: FieldId = FieldId(0x7301);
+/// The dial row: as tall as its field or its button, whichever is taller.
+const DIAL_HEIGHT: f32 = control::FIELD_HEIGHT.max(control::CAPSULE_BUTTON_HEIGHT);
 /// A history row's least height (board `Llamadas`). Token candidate.
 const ROW_HEIGHT: f32 = 60.0;
 /// The room a row's time takes. Token candidate.
@@ -470,7 +472,9 @@ impl CallsPage {
     }
 
     fn dial_row(&self, cx: &ViewCx<'_>) -> View {
-        let mut row = view::row(Key::named("magnetita-call-dial")).gap(spacing::SM);
+        let mut row = view::row(Key::named("magnetita-call-dial"))
+            .gap(spacing::SM)
+            .height(DIAL_HEIGHT);
         row.style.align_items = AlignItems::CENTER;
         row.style.size.width = Dimension::percent(1.0);
         let ready = !self.busy() && self.device.is_some() && self.target().is_some();
@@ -537,7 +541,6 @@ impl Page for CallsPage {
         if let Some(dialing) = &self.dialing {
             page = page.child(self.card_view(dialing, cx));
         }
-        page = page.child(self.dial_row(cx));
         if let Some(error) = self.error {
             let mut line = view::text(
                 Key::named("magnetita-call-error"),
@@ -585,6 +588,12 @@ impl Page for CallsPage {
             list = list.child(note(copy::calls::NO_MATCH, cx));
         }
         page.child(list)
+    }
+
+    fn header(&self, cx: &ViewCx<'_>) -> Option<(View, f32)> {
+        self.device
+            .is_some()
+            .then(|| (self.dial_row(cx), DIAL_HEIGHT))
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {

@@ -73,8 +73,9 @@ pub(crate) mod reason {
 pub(crate) trait Picture: Send + Sync + 'static {
     /// A capture session began with this picture size.
     fn session(&self, width: u32, height: u32);
-    /// Encoded bytes, in stream order.
-    fn write(&self, bytes: &[u8]);
+    /// One encoded packet, in stream order: a whole access unit, or with
+    /// `config` the parameter sets the key frames after it need.
+    fn packet(&self, config: bool, key: bool, bytes: &[u8]);
     /// The stream ended: `None` when it was stopped, else the reason.
     fn ended(&self, reason: Option<&str>);
 }
@@ -557,7 +558,7 @@ fn read_video(
                     *size.lock_ok() = (clamp(width), clamp(height));
                     picture.session(width, height);
                 }
-                VideoEvent::Packet { bytes, .. } => picture.write(&bytes),
+                VideoEvent::Packet { config, key, bytes } => picture.packet(config, key, &bytes),
             }
         }
     }
@@ -649,6 +650,7 @@ mod tests {
     struct Recorder {
         sessions: Mutex<Vec<(u32, u32)>>,
         bytes: Mutex<Vec<u8>>,
+        packets: Mutex<Vec<(bool, bool, usize)>>,
         ended: Mutex<Option<Option<String>>>,
     }
 
@@ -656,7 +658,8 @@ mod tests {
         fn session(&self, width: u32, height: u32) {
             self.sessions.lock_ok().push((width, height));
         }
-        fn write(&self, bytes: &[u8]) {
+        fn packet(&self, config: bool, key: bool, bytes: &[u8]) {
+            self.packets.lock_ok().push((config, key, bytes.len()));
             self.bytes.lock_ok().extend_from_slice(bytes);
         }
         fn ended(&self, reason: Option<&str>) {
@@ -717,6 +720,10 @@ mod tests {
         assert!(wait_until(|| picture.bytes.lock_ok().len() == 3));
         assert_eq!(*picture.sessions.lock_ok(), vec![(1080, 2400)]);
         assert_eq!(*picture.bytes.lock_ok(), vec![0xaa, 0xbb, 0xcc]);
+        assert_eq!(
+            *picture.packets.lock_ok(),
+            vec![(true, false, 2), (false, true, 1)]
+        );
 
         let touch = Envelope {
             capability: magnetita_proto::capability::MIRROR,

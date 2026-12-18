@@ -493,31 +493,56 @@ impl Magnetita {
     }
 
     /// The whole window for `size`, with `page` as the content of the
-    /// selected section and `trailing` after the title in the top bar. The
+    /// selected section, `header` fixed above it and `trailing` after the
+    /// title in the top bar. The
     /// page scrolls in a column of at most [`control::CONTENT_COLUMN_MAX`].
     pub fn frame(
         &self,
         theme: &Theme,
         size: (f32, f32),
         page: View,
+        header: Option<(View, f32)>,
         trailing: Option<View>,
     ) -> View {
         let mode = nav::mode(size.0);
         let body_height = (size.1 - spacing::TOP_BAR_HEIGHT).max(0.0);
         let main_width = (size.0 - nav::width(mode)).max(0.0);
-        let mut column = view::col(Key::named("magnetita-column"))
-            .gap(spacing::CARD_GAP)
-            .child(page);
-        column.style.size.width = Dimension::length(column_width(size.0));
-        let mut wrap = view::col(Key::named("magnetita-column-wrap"))
-            .width(main_width)
-            .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .child(column);
-        wrap.style.padding.left = LengthPercentage::length(spacing::SM);
-        wrap.style.align_items = AlignItems::CENTER;
-        let main = view::col(main_key())
-            .size(main_width, body_height)
-            .child(scroll_area(scroll_key(), &self.scroll, body_height, wrap));
+        // The page column, centred with the window's margins.
+        let column = |wrap: &'static str, inner: &'static str, content: View, bottom: f32| {
+            let mut column = view::col(Key::named(inner))
+                .gap(spacing::CARD_GAP)
+                .child(content);
+            column.style.size.width = Dimension::length(column_width(size.0));
+            let mut wrap = view::col(Key::named(wrap))
+                .width(main_width)
+                .padding_sides(0.0, size::WINDOW_MARGIN, bottom)
+                .child(column);
+            wrap.style.padding.left = LengthPercentage::length(spacing::SM);
+            wrap.style.align_items = AlignItems::CENTER;
+            wrap
+        };
+        let mut main = view::col(main_key()).size(main_width, body_height);
+        let mut scrolled = body_height;
+        if let Some((header, height)) = header {
+            let height = height + spacing::CARD_GAP;
+            scrolled = (scrolled - height).max(0.0);
+            main = main.child(
+                column(
+                    "magnetita-head-wrap",
+                    "magnetita-head",
+                    header,
+                    spacing::CARD_GAP,
+                )
+                .height(height),
+            );
+        }
+        let wrap = column(
+            "magnetita-column-wrap",
+            "magnetita-column",
+            page,
+            size::WINDOW_MARGIN,
+        );
+        let main = main.child(scroll_area(scroll_key(), &self.scroll, scrolled, wrap));
         let side = view::col(Key::named("magnetita-side"))
             .size(nav::width(mode), body_height)
             .child(nav::side_list_with_badges(
@@ -650,7 +675,13 @@ impl App for Magnetita {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let page = &self.pages[self.section.index()];
-        self.frame(cx.theme, cx.size, page.view(cx), page.trailing(cx))
+        self.frame(
+            cx.theme,
+            cx.size,
+            page.view(cx),
+            page.header(cx),
+            page.trailing(cx),
+        )
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {

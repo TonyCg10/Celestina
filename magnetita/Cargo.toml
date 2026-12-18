@@ -53,6 +53,8 @@ celestina-ui = { path = "../celestina/crates/celestina-ui" }
 # The mirror's picture: libmpv rendered into a texture the window shows
 # (ADR 0015 point 7), the one video player of the suite's Rust apps.
 celestina-video = { path = "../celestina/crates/celestina-video" }
+# The bounded PNG decode of a phone app's icon, keeping its transparency.
+celestina-image = { path = "../celestina/crates/celestina-image" }
 # The generated style tokens the window's sizes come from.
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 # Magnetita's Qt-free client: devices, the daemon's reads and signals, the

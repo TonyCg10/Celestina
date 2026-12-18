@@ -2,6 +2,7 @@ package org.celestina.magnetita.link
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.magnetita_mobile.MobileAppIcon
 import uniffi.magnetita_mobile.MobileCallEntry
 import uniffi.magnetita_mobile.MobileContact
 import uniffi.magnetita_mobile.MobileEntry
@@ -114,6 +115,10 @@ private class CoreSession(private val inner: MobileSession) : LiveSession {
         inner.sendContacts(version.toULong(), contacts.map { MobileContact(it.id.toULong(), it.version.toULong(), it.vcard) }, removed.map { it.toULong() }, complete)
     }.isSuccess
 
+    override fun sendAppIcons(icons: List<AppIcon>): Boolean = runCatching {
+        inner.sendAppIcons(icons.map { MobileAppIcon(it.packageName, it.versionCode.toULong(), it.png) })
+    }.isSuccess
+
     override fun sendSmsConversations(list: List<SmsConversation>): Boolean = runCatching {
         inner.sendSmsConversations(list.map { MobileConversation(it.thread.toULong(), it.addresses, it.snippet, it.timestampMs.toULong(), it.unread.coerceIn(0, 65535).toUShort()) })
     }.isSuccess
@@ -175,6 +180,7 @@ private fun CoreSignal.toApp(): DesktopSignal = when (this) {
     )
     CoreSignal.MediaRequested -> DesktopSignal.MediaRequested
     is CoreSignal.ContactsRequested -> DesktopSignal.ContactsRequested(since.toLong())
+    is CoreSignal.AppIconsRequested -> DesktopSignal.AppIconsRequested(apps.map { AppVersion(it.`package`, it.versionCode.toLong()) })
     CoreSignal.ConversationsRequested -> DesktopSignal.ConversationsRequested
     is CoreSignal.ThreadRequested -> DesktopSignal.ThreadRequested(thread.toLong(), beforeMs?.toLong(), limit.toInt())
     is CoreSignal.SmsSendRequested -> DesktopSignal.SmsSendRequested(thread.toLong(), body)

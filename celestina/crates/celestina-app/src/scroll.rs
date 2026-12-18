@@ -29,7 +29,10 @@ use std::{
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::{spacing, type_scale};
-use celestina_ui::{scrolling::reveal, view, Glide, Key, Scroll, Velocity, View};
+use celestina_ui::{
+    scrolling::{reveal, WheelPace},
+    view, Glide, Key, Scroll, Velocity, View,
+};
 use celestina_wayland::InputEvent;
 use taffy::LengthPercentageAuto;
 
@@ -39,13 +42,13 @@ use crate::app::TickCx;
 /// [`celestina_ui::scrolling::WHEEL_STEP`], shared with the shell's lists).
 pub use celestina_ui::scrolling::WHEEL_STEP;
 
-/// `ev` with a wheel's notches as whole steps ([`WHEEL_STEP`] each) in
-/// place of the compositor's pixels (15 a notch under libinput, which made
+/// `ev` with a wheel's notches as whole steps ([`WHEEL_STEP`] each, times
+/// the pace of a burst) in place of the compositor's pixels (15 a notch under libinput, which made
 /// every application's wheel feel braked); a touchpad's pixels and every
 /// other event as they are. The window's and the layers' input go through
 /// it before anything reads a scroll, so every [`celestina_ui::UiEvent::Scroll`]
 /// of an application carries steps for a wheel.
-pub(crate) fn in_steps(ev: InputEvent) -> InputEvent {
+pub(crate) fn in_steps(ev: InputEvent, now: Instant, input: &mut ScrollInput) -> InputEvent {
     match ev {
         InputEvent::Axis {
             x,
@@ -57,7 +60,7 @@ pub(crate) fn in_steps(ev: InputEvent) -> InputEvent {
             x,
             y,
             horizontal,
-            vertical: notches * WHEEL_STEP,
+            vertical: notches * WHEEL_STEP * input.wheel.factor(now, notches),
             notches,
         },
         ev => ev,
@@ -70,6 +73,7 @@ pub(crate) fn in_steps(ev: InputEvent) -> InputEvent {
 pub(crate) struct ScrollInput {
     gesture: ScrollGesture,
     velocity: Velocity,
+    wheel: WheelPace,
 }
 
 /// A snapshot of [`ScrollInput`] a tick reads.

@@ -1090,6 +1090,7 @@ version = "2.2.1"
 dependencies = [
  "celestina-app",
  "celestina-core",
+ "celestina-image",
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",

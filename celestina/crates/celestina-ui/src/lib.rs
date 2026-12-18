@@ -26,6 +26,7 @@ mod highlight;
 mod input;
 mod key;
 mod layout;
+mod outside;
 mod paint;
 mod reconcile;
 mod scroll;
@@ -47,6 +48,7 @@ pub use field::{EditOp, Field, FieldId, MAX_CHARS};
 pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
 pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
+pub use outside::OutsideClick;
 pub use scroll::{Glide, Scroll, Velocity};
 pub use secret::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,

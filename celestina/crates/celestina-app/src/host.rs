@@ -52,7 +52,8 @@ use celestina_paint::{Color, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_tokens::{border, control, radius};
 use celestina_ui::{
-    EditOp, FieldId, Interaction, Key, NodeId, SecretKey, Tree, UiEvent, View, ViewKind,
+    EditOp, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent, View,
+    ViewKind,
 };
 use celestina_wayland::{
     CursorShape, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
@@ -609,6 +610,8 @@ pub(crate) struct Host<A: App> {
     layer: Layer,
     /// The dialog open on the window, with the window's content beneath it.
     modal: Option<OpenModal>,
+    /// A left click on the scrim around the open dialog's card.
+    outside: OutsideClick,
     /// A focus the app asked for that the tree could not take yet, and a
     /// menu it asked to open.
     asks: Asks,
@@ -683,6 +686,7 @@ impl<A: App> Host<A> {
             shortcuts: options.shortcuts.clone(),
             layer: Layer::new(appearance.reduced_motion, &theme),
             modal: None,
+            outside: OutsideClick::default(),
             base,
             theme,
             appearance,
@@ -1259,7 +1263,7 @@ impl<A: App> Host<A> {
         if self.scroll_input.record(&ev, now) {
             fx.redraw();
         }
-        let ev = crate::scroll::in_steps(ev);
+        let ev = crate::scroll::in_steps(ev, now, &mut self.scroll_input);
         if ev == InputEvent::LayerClosed {
             // The runtime destroys the surface right after this.
             self.layers[at].surface = None;
@@ -1410,7 +1414,7 @@ impl<A: App> Host<A> {
         if self.scroll_input.record(&ev, now) {
             fx.redraw();
         }
-        let ev = crate::scroll::in_steps(ev);
+        let ev = crate::scroll::in_steps(ev, now, &mut self.scroll_input);
         self.keyboard = matches!(ev, InputEvent::Key { .. } | InputEvent::KeyRepeat { .. });
         match ev {
             InputEvent::CloseRequested => {
@@ -1465,6 +1469,10 @@ impl<A: App> Host<A> {
                     self.asks.held = self.drag.held();
                 }
                 self.focus_clicked_secret(&events);
+                let card = self.card_rect();
+                if self.outside.event(&ev, card) {
+                    events.push(UiEvent::Escape);
+                }
                 self.deliver(events, before, fx);
                 let shape = self.cursor();
                 fx.set_cursor(shape);
@@ -1511,6 +1519,13 @@ impl<A: App> Host<A> {
             }
             InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
         }
+    }
+
+    /// The open dialog's card, if a dialog is open.
+    fn card_rect(&self) -> Option<Rect> {
+        self.modal.as_ref()?;
+        let tree = &self.layer.tree;
+        tree.node_by_key(card_key()).map(|id| tree.rect(id))
     }
 
     /// The video step of a frame of the main window (`window` `None`) or a

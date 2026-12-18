@@ -639,6 +639,19 @@ pub fn mirror_list_apps() -> Result<Vec<(String, String)>, String> {
     mirror_proxy()?.call("ListApps", &()).map_err(bus_reason)
 }
 
+/// The icons the daemon holds, as `(package, versionCode, PNG)`.
+pub type AppIconBytes = (String, u64, Vec<u8>);
+
+/// The icons of the apps `known` names (package to the `versionCode` the
+/// caller holds, 0 for none) that the daemon holds in another version. They
+/// reach the daemon over the own link after `ListApps`, so an empty answer
+/// is not final: the daemon's `Changed` says when to ask again.
+pub fn mirror_app_icons(known: &HashMap<String, u64>) -> Result<Vec<AppIconBytes>, String> {
+    mirror_proxy()?
+        .call("AppIcons", &(known,))
+        .map_err(bus_reason)
+}
+
 /// The daemon's reason word from a failed call, not zbus's wrapping.
 fn bus_reason(error: zbus::Error) -> String {
     match error {

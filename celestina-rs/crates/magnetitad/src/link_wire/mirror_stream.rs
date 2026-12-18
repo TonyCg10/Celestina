@@ -5,6 +5,14 @@
 
 use magnetita_proto::mirror::Codec;
 
+use crate::runtime::log;
+
+/// The most bytes that may wait for a delimiter. No encoded screen frame
+/// comes near it; a stream that never delimits must not grow the daemon.
+const MAX_PENDING: usize = 8 * 1024 * 1024;
+/// What an overflow keeps, so a delimiter split across it is still found.
+const TAIL: usize = 8;
+
 /// Cuts the stream at access unit delimiters and keeps the parameter
 /// sets, which the phone's encoder sends once at its start and a reader
 /// starting later cannot decode without.
@@ -14,6 +22,9 @@ pub(crate) struct AccessUnits {
     /// The parameter sets seen (VPS, SPS, PPS), in order, deduplicated by
     /// their bytes; each with its start code.
     params: Vec<Vec<u8>>,
+    /// Set by an overflow: units are dropped up to the next key frame.
+    resync: bool,
+    overflow_logged: bool,
 }
 
 impl AccessUnits {
@@ -22,7 +33,15 @@ impl AccessUnits {
             codec,
             pending: Vec::new(),
             params: Vec::new(),
+            resync: false,
+            overflow_logged: false,
         }
+    }
+
+    /// The parameter sets of a source that sends them apart from the
+    /// pictures (adb's config packet): they replace whatever was kept.
+    pub(crate) fn set_params(&mut self, config: &[u8]) {
+        self.params = vec![config.to_vec()];
     }
 
     /// Every parameter set seen so far, in order, as one Annex B run.
@@ -53,7 +72,22 @@ impl AccessUnits {
             let unit: Vec<u8> = self.pending.drain(..end).collect();
             let key = self.note(&unit);
             self.remember_params(&unit);
+            if self.resync && !key {
+                continue;
+            }
+            self.resync = false;
             out.push((unit, key));
+        }
+        if self.pending.len() > MAX_PENDING {
+            self.pending.drain(..self.pending.len() - TAIL);
+            self.resync = true;
+            if !self.overflow_logged {
+                self.overflow_logged = true;
+                log(
+                    "mirror",
+                    "link: no access unit delimiter; dropping to the next key frame",
+                );
+            }
         }
         out
     }
@@ -211,6 +245,26 @@ mod tests {
             "the first unit is the key frame"
         );
         assert!(out[1].0.starts_with(&nal(1, b"p-frame")) && !out[1].1);
+    }
+
+    #[test]
+    fn a_stream_that_never_delimits_stays_bounded_and_resumes_at_a_key_frame() {
+        let mut units = AccessUnits::new(Codec::Hevc);
+        let chunk = vec![0x55u8; 1024 * 1024];
+        for _ in 0..24 {
+            assert!(units.push(&chunk).is_empty());
+            assert!(units.pending.len() <= MAX_PENDING);
+        }
+        // The tail of the lost unit and a delta are dropped; the key is not.
+        let mut stream = aud();
+        stream.extend(nal(1, b"delta"));
+        stream.extend(aud());
+        assert!(units.push(&stream).is_empty());
+        let mut stream = nal(19, b"idr");
+        stream.extend(aud());
+        let out = units.push(&stream);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].1);
     }
 
     #[test]

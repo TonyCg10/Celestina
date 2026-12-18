@@ -22,14 +22,15 @@ use magnetita_proto::mirror::{
     Codec, GlobalAction, MirrorGlobal, MirrorKey, MirrorKeyframe, MirrorStart, MirrorStop,
     MirrorTouch, TouchAction,
 };
+use magnetita_proto::phone::app_icons::AppIconsRequest;
 use magnetita_proto::phone::contacts::ContactsRequest;
 use magnetita_proto::phone::sms::{SmsConversations, SmsSend, SmsThreadRequest};
 use magnetita_proto::phone::telephony::{CallAction, CallCommand, CallDial, CallLogRequest};
 use magnetita_proto::{capability, Envelope};
 
 use crate::mobile::{
-    MobileCommand, MobileMediaCommand, MobileMediaState, MobileMirrorStart, MobileStorageRequest,
-    MobileTouch,
+    MobileAppVersion, MobileCommand, MobileMediaCommand, MobileMediaState, MobileMirrorStart,
+    MobileStorageRequest, MobileTouch,
 };
 use crate::storage::StorageRequest;
 
@@ -98,6 +99,11 @@ pub enum DesktopSignal {
     /// Contacts changed since `since` are wanted; 0 for all.
     ContactsRequested {
         since: u64,
+    },
+    /// The icons of these apps are wanted, each with the `versionCode` the
+    /// desktop already holds (0 for none).
+    AppIconsRequested {
+        apps: Vec<MobileAppVersion>,
     },
     ConversationsRequested,
     /// A page of `thread`, at most `limit` messages older than `before_ms`.
@@ -271,6 +277,20 @@ pub fn signal_of(env: &Envelope) -> DesktopSignal {
                 .ok()
                 .map(|r| DesktopSignal::ContactsRequested {
                     since: r.since_version,
+                })
+        }
+        (capability::APP_ICONS, AppIconsRequest::KIND) => {
+            AppIconsRequest::decode(body)
+                .ok()
+                .map(|r| DesktopSignal::AppIconsRequested {
+                    apps: r
+                        .apps
+                        .into_iter()
+                        .map(|a| MobileAppVersion {
+                            package: a.package,
+                            version_code: a.version_code,
+                        })
+                        .collect(),
                 })
         }
         // The desktop asks for the list by sending an empty one.
@@ -692,6 +712,25 @@ mod tests {
                     ContactsRequest { since_version: 7 }.encode(),
                 ),
                 S::ContactsRequested { since: 7 },
+            ),
+            (
+                env(
+                    capability::APP_ICONS,
+                    AppIconsRequest::KIND,
+                    AppIconsRequest {
+                        apps: vec![magnetita_proto::phone::app_icons::AppVersion {
+                            package: "com.whatsapp".into(),
+                            version_code: 9,
+                        }],
+                    }
+                    .encode(),
+                ),
+                S::AppIconsRequested {
+                    apps: vec![MobileAppVersion {
+                        package: "com.whatsapp".into(),
+                        version_code: 9,
+                    }],
+                },
             ),
             (
                 env(

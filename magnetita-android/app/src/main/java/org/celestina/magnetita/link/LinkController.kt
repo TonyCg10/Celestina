@@ -226,6 +226,7 @@ class LinkController(
         Outbound.MediaWanted -> live.requestMedia()
         is Outbound.StorageState -> live.sendStorageState(op.available)
         is Outbound.Contacts -> live.sendContacts(op.version, op.contacts, op.removed, op.complete)
+        is Outbound.AppIcons -> live.sendAppIcons(op.icons)
         is Outbound.Conversations -> live.sendSmsConversations(op.list)
         is Outbound.Thread -> live.sendSmsThread(op.thread, op.messages)
         is Outbound.Received -> live.sendSmsReceived(op.thread, op.message)

@@ -53,6 +53,7 @@ use magnetita_proto::daily::notifications::{
 };
 use magnetita_proto::mirror::{MirrorStarted, MirrorStop};
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, QrPairing};
+use magnetita_proto::phone::app_icons::{AppIcons, AppIconsRequest};
 use magnetita_proto::phone::contacts::ContactsSync;
 use magnetita_proto::phone::sms::{SmsConversations, SmsReceived, SmsThread};
 use magnetita_proto::phone::telephony::{CallEntry, CallError, CallEvent, CallLog, CallState};
@@ -61,6 +62,7 @@ use magnetita_proto::{capability, CapabilityVersion, DeviceKind, Hello, Negotiat
 
 use crate::devices::{command_channel, Command, DeviceEntry};
 mod admission;
+pub(crate) mod app_icons;
 pub(crate) mod commands;
 mod desktop_worker;
 pub(crate) mod discovery;
@@ -142,6 +144,7 @@ pub(crate) fn offered() -> Vec<CapabilityVersion> {
         capability::INPUT,
         capability::MIRROR,
         capability::STORAGE,
+        capability::APP_ICONS,
     ]
     .into_iter()
     .map(|capability| CapabilityVersion {
@@ -149,6 +152,15 @@ pub(crate) fn offered() -> Vec<CapabilityVersion> {
         version: 1,
     })
     .collect()
+}
+
+fn app_icons_request(ask: &AppIconsRequest) -> magnetita_proto::Envelope {
+    magnetita_proto::Envelope {
+        capability: capability::APP_ICONS,
+        kind: AppIconsRequest::KIND,
+        id: 0,
+        body: ask.encode(),
+    }
 }
 
 fn hello(device_id: &str) -> Hello {
@@ -860,6 +872,19 @@ impl Wire {
                         _ => {}
                     },
 
+                    Ok(env) if env.capability == capability::APP_ICONS && env.kind == AppIcons::KIND => {
+                        match AppIcons::decode(&env.body) {
+                            Ok(icons) => {
+                                if app_icons::store().receive(&device_id, icons) {
+                                    daemon.notify_change();
+                                }
+                                if let Some(ask) = app_icons::store().next_request(&device_id, Instant::now()) {
+                                    queue(app_icons_request(&ask), "app icons request");
+                                }
+                            }
+                            Err(e) => log("link", &format!("{name}: app icons: {e}")),
+                        }
+                    }
                     Ok(env) if matches!(env.capability, capability::CONTACTS | capability::SMS | capability::TELEPHONY) => {
                         self.handle_phone(&device_id, &name, &env);
                     }
@@ -954,6 +979,11 @@ impl Wire {
                     for env in mirror::own().tick(&device_id, &outbox) {
                         queue(env, "mirror");
                     }
+                    if allows(capability::APP_ICONS) {
+                        if let Some(ask) = app_icons::store().next_request(&device_id, Instant::now()) {
+                            queue(app_icons_request(&ask), "app icons request");
+                        }
+                    }
                     media.set_active(daemon.settings.lock_ok().media && allows(capability::MEDIA));
                     for state in media.tick() {
                         queue(state, "media");
@@ -1036,6 +1066,7 @@ impl Wire {
             mirror::own().stopped();
         }
         phone::store().forget_device(&device_id);
+        app_icons::store().forget_device(&device_id);
         daemon.pending_clipboards.clear(&device_id);
         let notifications = Arc::clone(&self.adapters.notifications);
         let gone = device_id.clone();

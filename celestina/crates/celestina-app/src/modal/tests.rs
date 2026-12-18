@@ -211,17 +211,22 @@ fn a_click_outside_the_card_reaches_nothing_below() {
         x > card.x + card.w || y > card.y + card.h,
         "outside the card"
     );
-    bench.press_at(x, y);
-    bench.release_at(x, y);
     // On the card's own padding, over nothing of the dialog.
     bench.press_at(card.x + 2.0, card.y + 2.0);
     bench.release_at(card.x + 2.0, card.y + 2.0);
-    assert_eq!(&bench.app().events[before..], &[], "no event at all");
     assert!(bench.modal_open());
     let beneath = bench.beneath().expect("the window's tree");
     assert_eq!(beneath.highlight().hovered, None);
     assert_eq!(beneath.highlight().pressed, None);
+    // Outside, over a button of the window: the dialog goes, the button is
+    // not told.
+    bench.press_at(x, y);
+    bench.release_at(x, y);
+    assert!(!bench.modal_open());
+    assert_eq!(bench.app().dismissed, 1);
+    assert_eq!(&bench.app().events[before..], &[], "no event at all");
     // Inside the card the dialog takes the pointer.
+    bench.click(opener());
     bench.click(cancel());
     assert!(!bench.modal_open());
     assert_eq!(bench.app().events.last(), Some(&UiEvent::Click(cancel())));

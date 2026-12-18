@@ -19,6 +19,7 @@
 //! [`subprocess`], but scrcpy is meant to outlive its spawn and live until the
 //! window closes, so it is polled for exit rather than waited on.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -535,8 +536,11 @@ impl Session {
         let cancelled = Arc::clone(&cancel);
         let handle = thread::spawn(move || {
             let result = adb::list_apps(&serial, &version, push, &cancelled);
-            if let Err(reason) = &result {
-                log("mirror", &format!("adb: no app list: {reason}"));
+            match &result {
+                // The own link, when up, then brings the icons of these apps.
+                Ok(apps) => crate::link_wire::app_icons::store()
+                    .want(apps.iter().map(|(_, package)| package.clone())),
+                Err(reason) => log("mirror", &format!("adb: no app list: {reason}")),
             }
             let _ = reply.try_send(result);
         });
@@ -1408,6 +1412,15 @@ impl MirrorInterface {
             Ok(result) => result.map_err(zbus::fdo::Error::Failed),
             Err(_) => Err(zbus::fdo::Error::Failed("timeout".into())),
         }
+    }
+
+    /// The icons the daemon holds for the packages `known` names, each with
+    /// the `versionCode` the caller already has (0 for none): those whose
+    /// version differs, as `(package, versionCode, png)`. Icons arrive over
+    /// the own link after a `ListApps`, with `Changed` emitted on each batch;
+    /// without a link the answer is empty.
+    fn app_icons(&self, known: HashMap<String, u64>) -> Vec<(String, u64, Vec<u8>)> {
+        crate::link_wire::app_icons::store().newer(&known)
     }
 
     /// True while the phone's adb answers: `StartLink` then mirrors the

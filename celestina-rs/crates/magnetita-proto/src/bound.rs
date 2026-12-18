@@ -22,6 +22,15 @@ pub const MAX_BYTES: usize = 1 << 20;
 pub const MAX_CLIPBOARD: usize = 256 * 1024;
 /// Largest notification icon, PNG bytes.
 pub const MAX_ICON: usize = 64 * 1024;
+/// Longest Android package name, in bytes.
+pub const MAX_PACKAGE: usize = 255;
+/// Most apps one icon request or reply names, so a reply of full-size icons
+/// stays well inside one message.
+pub const MAX_APP_ICONS: usize = 8;
+/// Largest app icon, PNG bytes.
+pub const MAX_APP_ICON_PNG: usize = 64 * 1024;
+/// The longest side an app icon may have, in pixels.
+pub const APP_ICON_SIDE: u32 = 96;
 /// Longest file name offered for transfer, in bytes.
 pub const MAX_FILENAME: usize = 255;
 /// Longest vCard one contact may carry.

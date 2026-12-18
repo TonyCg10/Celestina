@@ -15,11 +15,12 @@ use crate::phone::{button_from_index, describe, Incoming, Phone, PhoneSession};
 use crate::signal::{signal_of, DesktopSignal};
 use crate::storage;
 use magnetita_link::LinkError;
-use magnetita_proto::bound::{MAX_IDENT, MAX_LIST};
+use magnetita_proto::bound::{MAX_APP_ICONS, MAX_IDENT, MAX_LIST};
 use magnetita_proto::control::input::Button;
 use magnetita_proto::daily::media::{MediaButton, MediaCommand, MediaState};
 use magnetita_proto::daily::notifications::{Action, NotificationPosted};
 use magnetita_proto::mirror::{Codec, MirrorStarted};
+use magnetita_proto::phone::app_icons::{is_icon_png, AppIcon, AppIcons};
 use magnetita_proto::phone::contacts::{Contact, ContactsSync};
 use magnetita_proto::phone::sms::{
     Attachment, Conversation, SmsConversations, SmsMessage, SmsReceived, SmsThread,
@@ -254,6 +255,45 @@ pub struct MobileContact {
     pub id: u64,
     pub version: u64,
     pub vcard: String,
+}
+
+/// An app and a `versionCode` of it.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct MobileAppVersion {
+    pub package: String,
+    pub version_code: u64,
+}
+
+/// An app's icon as PNG, empty when the desktop's is current or there is
+/// none; `version_code` 0 when the app is not installed.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct MobileAppIcon {
+    pub package: String,
+    pub version_code: u64,
+    pub png: Vec<u8>,
+}
+
+/// The reply as the wire carries it; an icon that is not a small PNG goes
+/// without its bytes, so one odd app never loses the others.
+fn app_icons(entries: Vec<MobileAppIcon>) -> Result<AppIcons, MobileError> {
+    if entries.len() > MAX_APP_ICONS {
+        return Err(MobileError::Refused(format!(
+            "app icons reply has {} entries, at most {MAX_APP_ICONS}",
+            entries.len()
+        )));
+    }
+    Ok(AppIcons {
+        entries: entries
+            .into_iter()
+            .map(|e| AppIcon {
+                package: e.package,
+                version_code: e.version_code,
+                png: Some(e.png)
+                    .filter(|png| is_icon_png(png))
+                    .unwrap_or_default(),
+            })
+            .collect(),
+    })
 }
 
 /// One conversation in the list.
@@ -576,6 +616,12 @@ impl MobileSession {
             complete,
         };
         Ok(self.handle.block_on(self.inner.send_contacts(&page))?)
+    }
+
+    /// The icons the desktop asked for, at most 8 in one reply.
+    pub fn send_app_icons(&self, entries: Vec<MobileAppIcon>) -> Result<(), MobileError> {
+        let icons = app_icons(entries)?;
+        Ok(self.handle.block_on(self.inner.send_app_icons(&icons))?)
     }
 
     /// Every conversation, newest first.
