@@ -1,0 +1,21 @@
+# MAG-RUST-6 exact change inventory
+
+Base revision	8410fd08894e3ebecff221e8e12685e1fabf6c89
+Pathspec	celestina-rs/crates/magnetitad/src/mirror.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+Pathspec	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+Pathspec	docs/evidence/2026-12-17-mag-rust-6.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-6.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	magnetita/VALIDATION.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	0	1a9da4ff03424312ae52f052d7194fd24354b00d5b1be8f88879f0bb4f16140c	celestina-rs/crates/magnetitad/src/mirror.rs
+66	8	ef31428f8f319aff480644459044146dcfd120d5a5f0cdbcfb1fc0b26b5ac2f5	celestina-rs/crates/magnetitad/src/mirror/adb.rs
+15	0	9f3941e7475f29ae7b9edbe867f18e486c5a49c15928e424a9b7e7c6f1c0fa25	celestina-rs/crates/magnetitad/src/mirror/adb/proto.rs
+53	0	bccbb5caf7b320b78384422af4ac0948ab95d76551a12eb0b10162fe07cbd61c	docs/evidence/2026-12-17-mag-rust-6.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/MAG-RUST-6.numstat.tsv
+1	0	241da5a0c50f80ca43b71c5a82a480988a5d7e7aaa3410aa18e11a6a9df01eb4	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	3	ec2aa09b621ae9155ff69f32b1c28ef05c840eba7e2ba8b9cbf22f96e30591f7	magnetita/VALIDATION.md

@@ -262,6 +262,7 @@ impl AdbSource {
         serial: &str,
         version: &str,
         options: &ServerOptions,
+        screen_off: bool,
         input: AdbInput,
         picture: Arc<dyn Picture>,
         stopping: &AtomicBool,
@@ -334,14 +335,15 @@ impl AdbSource {
                 return fail(&mut server, reason::SERVER_FAILED.to_owned());
             }
         };
-        let mut source = match Self::run(video, control, &options.target, input, picture) {
-            Ok(source) => source,
-            Err(why) => {
-                let result = fail(&mut server, why);
-                let _ = logger.join();
-                return result;
-            }
-        };
+        let mut source =
+            match Self::run(video, control, &options.target, screen_off, input, picture) {
+                Ok(source) => source,
+                Err(why) => {
+                    let result = fail(&mut server, why);
+                    let _ = logger.join();
+                    return result;
+                }
+            };
         source.server = server;
         source.forward = forward;
         source.logger = Some(logger);
@@ -354,6 +356,7 @@ impl AdbSource {
         video: TcpStream,
         control: TcpStream,
         target: &Target,
+        screen_off: bool,
         input: AdbInput,
         picture: Arc<dyn Picture>,
     ) -> Result<Self, String> {
@@ -365,6 +368,9 @@ impl AdbSource {
         let finished = Arc::new(AtomicBool::new(false));
         if let Target::App(package) = target {
             input.queue.push(Control::StartApp(package.clone()));
+        }
+        if screen_off {
+            input.queue.push(Control::SetDisplayPower { on: false });
         }
         let sockets = vec![
             video.try_clone().map_err(failed)?,
@@ -416,6 +422,12 @@ impl AdbSource {
             forward: None,
             logger: None,
         })
+    }
+
+    /// Turns the phone's panel off or back on while the mirror runs. The
+    /// server restores it by itself when the mirror stops.
+    pub(crate) fn set_screen_off(&self, off: bool) {
+        self.input.queue.push(Control::SetDisplayPower { on: !off });
     }
 
     /// Whether the stream ended by itself; the worker then stops it.
@@ -713,6 +725,7 @@ mod tests {
             video,
             control,
             &Target::App("org.example".into()),
+            false,
             input.clone(),
             Arc::clone(&picture) as Arc<dyn Picture>,
         )
@@ -792,6 +805,50 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(3));
     }
 
+    /// Runs a source against the fake server, lets `act` drive it, and
+    /// returns what the control socket received.
+    fn control_bytes(screen_off: bool, act: impl FnOnce(&AdbSource)) -> Vec<u8> {
+        let (addr, server) = fake_server(false);
+        let (video, control) = connect(addr, Instant::now() + Duration::from_secs(5), || None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let picture = Arc::new(Recorder::default());
+        let mut source = AdbSource::run(
+            video,
+            control,
+            &Target::Full,
+            screen_off,
+            AdbInput::new(),
+            Arc::clone(&picture) as Arc<dyn Picture>,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert!(wait_until(|| picture.bytes.lock_ok().len() == 3));
+        act(&source);
+        thread::sleep(Duration::from_millis(100));
+        source.stop();
+        server.join().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_start_with_screen_off_darkens_the_phone() {
+        assert_eq!(control_bytes(true, |_| {}), [10, 0]);
+    }
+
+    #[test]
+    fn a_start_without_screen_off_sends_nothing() {
+        assert_eq!(control_bytes(false, |_| {}), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn the_option_changed_live_darkens_and_restores_the_phone() {
+        assert_eq!(
+            control_bytes(false, |source| {
+                source.set_screen_off(true);
+                source.set_screen_off(false);
+            }),
+            [10, 0, 10, 1]
+        );
+    }
+
     #[test]
     fn adb_source_ends_on_eof() {
         let (addr, server) = fake_server(true);
@@ -802,6 +859,7 @@ mod tests {
             video,
             control,
             &Target::Full,
+            false,
             AdbInput::new(),
             Arc::clone(&picture) as Arc<dyn Picture>,
         )

@@ -196,11 +196,15 @@ pub(crate) enum Control {
     StartApp(String),
     /// `RESET_VIDEO`: restart the encoder, so a key frame follows.
     ResetVideo,
+    /// `SET_DISPLAY_POWER`: the phone's panel on or off; the picture keeps
+    /// streaming while it is dark.
+    SetDisplayPower { on: bool },
 }
 
 const TYPE_INJECT_KEYCODE: u8 = 0;
 const TYPE_INJECT_TOUCH_EVENT: u8 = 2;
 const TYPE_BACK_OR_SCREEN_ON: u8 = 4;
+const TYPE_SET_DISPLAY_POWER: u8 = 10;
 const TYPE_START_APP: u8 = 16;
 const TYPE_RESET_VIDEO: u8 = 17;
 
@@ -272,6 +276,10 @@ impl Control {
                 out.extend_from_slice(&bytes[..len]);
             }
             Control::ResetVideo => out.push(TYPE_RESET_VIDEO),
+            Control::SetDisplayPower { on } => {
+                out.push(TYPE_SET_DISPLAY_POWER);
+                out.push(u8::from(*on));
+            }
         }
         out
     }
@@ -538,6 +546,13 @@ mod tests {
             [16, 3, b'a', b'.', b'b']
         );
         assert_eq!(Control::ResetVideo.encode(), [17]);
+    }
+
+    #[test]
+    fn the_display_power_is_type_ten_with_one_byte() {
+        assert_eq!(Control::SetDisplayPower { on: false }.encode(), [10, 0]);
+        assert_eq!(Control::SetDisplayPower { on: true }.encode(), [10, 1]);
+        assert!(!Control::SetDisplayPower { on: false }.droppable());
     }
 
     #[test]

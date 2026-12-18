@@ -595,10 +595,11 @@ does not contain implementation and does not block [ROADMAP.md](ROADMAP.md).
 
 - **Status:** pending
 - **Related implementation:** `MAG-RUST-5`, recorded in
-  [the MAG-RUST-5 evidence](../docs/evidence/2026-12-17-mag-rust-5.md)
+  [the MAG-RUST-5 evidence](../docs/evidence/2026-12-17-mag-rust-5.md), and
+  `MAG-RUST-6`, in [its evidence](../docs/evidence/2026-12-17-mag-rust-6.md)
 - **Requires:** the deployed daemon and `magnetita`, the landed APK, the S25U with adb authorized, `scrcpy` installed
-- **Procedure:** mirror the whole screen and then one app over adb and use touches and keys; open the app picker at the default and the minimum window width and let the icons arrive; scroll a long list with the wheel notch by notch and in bursts, and flick the touchpad; open Mensajes, open a thread, search, and scroll; open a dialog in Magnetita and in Hematita and click outside its card
-- **Pass condition:** the adb mirror shows the phone's picture and takes input; the picker grid fills the dialog with no gap on the right, long names end in an ellipsis, and the phone's icons replace the initials; a burst of notches goes further each notch up to four steps and a pause starts over; the title, tabs and search stay fixed while only the list scrolls; a click that begins and ends outside the card closes the dialog and one that ends inside does not
+- **Procedure:** mirror the whole screen and then one app over adb and use touches and keys; open the app picker at the default and the minimum window width and let the icons arrive; scroll a long list with the wheel notch by notch and in bursts, and flick the touchpad; open Mensajes, open a thread, search, and scroll; open a dialog in Magnetita and in Hematita and click outside its card; with the `screenOff` option on, mirror the whole screen and then one app over adb, and toggle the option while each mirror runs
+- **Pass condition:** the adb mirror shows the phone's picture and takes input; the picker grid fills the dialog with no gap on the right, long names end in an ellipsis, and the phone's icons replace the initials; a burst of notches goes further each notch up to four steps and a pause starts over; the title, tabs and search stay fixed while only the list scrolls; a click that begins and ends outside the card closes the dialog and one that ends inside does not; with the option on the phone's panel goes dark when either adb mirror starts while the picture keeps streaming, turning the option off lights it at once, turning it on darkens it, and stopping the mirror leaves the panel lit
 - **Result:** not run by hand
 - **Evidence:** screenshots of the picker at both widths and of Mensajes scrolled, and a short screen recording of the mirror
 

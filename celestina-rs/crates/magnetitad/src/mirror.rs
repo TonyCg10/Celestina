@@ -453,6 +453,7 @@ impl Session {
             &serial,
             &version,
             &options,
+            start.screen_off,
             input.clone(),
             picture,
             input.cancelled(),
@@ -773,6 +774,11 @@ impl Session {
         }
         log("mirror", &format!("option {key}={value}"));
         self.publish();
+        if key == "screenOff" {
+            if let Some(source) = &self.adb_source {
+                source.set_screen_off(value == "true");
+            }
+        }
     }
 
     /// Asks the LAN what is advertised and turns the difference into events.
