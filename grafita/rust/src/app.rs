@@ -546,8 +546,14 @@ impl App for Grafita {
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         let current = self.tabs.current();
+        let state = current
+            .filter(|tab| tab.document)
+            .and_then(|tab| self.docs.get(&tab.id))
+            .map(|doc| doc.state());
         let bar = Bar {
             editing: current.is_some_and(|tab| tab.document),
+            can_undo: state.is_some_and(|state| state.can_undo),
+            can_redo: state.is_some_and(|state| state.can_redo),
             find_open: self.find.card == Card::Find,
             dirty: current.is_some_and(|tab| tab.dirty),
             saving: current.is_some_and(|tab| tab.saving),

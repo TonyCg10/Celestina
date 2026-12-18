@@ -58,8 +58,11 @@ impl Action {
 /// What the bar shows besides the tabs.
 #[derive(Clone, Copy, Debug)]
 pub struct Bar {
-    /// The active tab shows an editor: undo, redo and find work.
+    /// The active tab shows an editor: find works.
     pub editing: bool,
+    /// The active document has a change to take back, or one taken back.
+    pub can_undo: bool,
+    pub can_redo: bool,
     pub find_open: bool,
     pub dirty: bool,
     pub saving: bool,
@@ -130,14 +133,14 @@ pub fn view(cx: &ViewCx<'_>, tabs: &Tabs, bar: Bar) -> View {
             key_of(Action::Undo),
             "undo",
             undo,
-            bar.editing,
+            bar.can_undo,
             cx,
         ))
         .child(icon_button(
             key_of(Action::Redo),
             "redo",
             redo,
-            bar.editing,
+            bar.can_redo,
             cx,
         ))
         .child(tinted(

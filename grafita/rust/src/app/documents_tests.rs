@@ -261,3 +261,23 @@ fn control_characters_stay_in_step_with_the_document() {
     assert_eq!(held.as_deref(), Some("a\u{1b}[1mbx\n"));
     assert_eq!(rig.text(), "a\u{1b}[1mbx\n");
 }
+
+#[test]
+fn undo_and_redo_work_only_when_there_is_something_to_take_back() {
+    let mut rig = Rig::new(vec![scratch("undo-redo.txt", b"one\n")]);
+    rig.pump();
+    let enabled = |rig: &Rig| {
+        let view = window_tests::window(&rig.app, window_tests::WIDE);
+        let on = |name: &str| {
+            window_tests::find(&view, Key::named(name)).is_some_and(|node| node.interactive)
+        };
+        (on("grafita-undo"), on("grafita-redo"))
+    };
+    assert_eq!(enabled(&rig), (false, false), "a file just opened");
+    rig.type_text("x");
+    assert_eq!(enabled(&rig), (true, false), "after typing");
+    rig.shortcut(keys::UNDO);
+    assert_eq!(enabled(&rig), (false, true), "after undoing it");
+    rig.shortcut(keys::REDO);
+    assert_eq!(enabled(&rig), (true, false), "after redoing it");
+}

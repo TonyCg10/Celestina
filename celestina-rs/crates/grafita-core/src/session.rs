@@ -23,15 +23,15 @@ use std::path::{Path, PathBuf};
 use celestina_core::{Generation, GenerationClock};
 
 pub use crate::document::{Changed, Edit};
-use crate::document::{Conflict, Document, SaveApplication, SaveIntent};
+use crate::document::{Conflict, Document, EditOutcome, SaveApplication, SaveIntent};
 use crate::encoding::Encoding;
 use crate::history::Revision;
 use crate::open::{Limits, OpenRefusal, OpenedFile, ProbeOutcome};
-use crate::position::PositionError;
+use crate::position::{Position, PositionError};
 use crate::probe::Classification;
 use crate::recent::{self, RecentChange};
 use crate::save::{Durability, SaveRefusal, SaveReport};
-use crate::search::LiveSearch;
+use crate::search::{LineSplice, LiveSearch, Match};
 use crate::worker::{Completion, Job};
 
 /// Finding and replacing reads and writes this module's own private state, so
@@ -153,6 +153,17 @@ impl Outcome {
         }
     }
 }
+
+/// What an undo or a redo changed, for a host that edits it in place: the
+/// span and its view text, and where the caret goes (the document's own
+/// line and byte).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InPlace {
+    pub changed: Changed,
+    pub caret: Position,
+}
+
+type StepResult = Result<Option<(EditOutcome, Changed)>, PositionError>;
 
 /// One open document and the rules around it.
 #[derive(Debug)]
@@ -567,47 +578,53 @@ impl DocumentSession {
     }
 
     pub fn undo(&mut self) -> Outcome {
-        let Some(document) = self.document.as_mut() else {
-            return Outcome::nothing();
-        };
-        let (caret, changed) = match document.undo_reporting() {
-            Ok(Some((outcome, changed))) => (outcome.caret, changed),
-            Ok(None) => return Outcome::nothing(),
-            Err(error) => {
-                self.state.failure = Some(Failure::Edit(error));
-                return Outcome::nothing();
-            }
-        };
-        let caret = document.caret_utf16(caret);
-        let text = document.display_text().to_owned();
-        self.refresh();
-        self.refresh_search();
-        Outcome {
-            event: Some(Event::PushText { text, caret }),
-            changed: Some(changed),
-            ..Outcome::default()
-        }
+        let done = self.undo_in_place();
+        self.with_text(done)
     }
 
     pub fn redo(&mut self) -> Outcome {
-        let Some(document) = self.document.as_mut() else {
-            return Outcome::nothing();
-        };
-        let (caret, changed) = match document.redo_reporting() {
+        let done = self.redo_in_place();
+        self.with_text(done)
+    }
+
+    /// [`DocumentSession::undo`] for a host that edits the span in place:
+    /// the same change, without a copy of the whole text. `None` when there
+    /// was nothing to undo or the undo was refused.
+    pub fn undo_in_place(&mut self) -> Option<InPlace> {
+        self.replay(Document::undo_reporting)
+    }
+
+    /// [`DocumentSession::redo`] for a host that edits the span in place.
+    pub fn redo_in_place(&mut self) -> Option<InPlace> {
+        self.replay(Document::redo_reporting)
+    }
+
+    fn replay(&mut self, step: fn(&mut Document) -> StepResult) -> Option<InPlace> {
+        let document = self.document.as_mut()?;
+        let (caret, changed) = match step(document) {
             Ok(Some((outcome, changed))) => (outcome.caret, changed),
-            Ok(None) => return Outcome::nothing(),
+            Ok(None) => return None,
             Err(error) => {
                 self.state.failure = Some(Failure::Edit(error));
-                return Outcome::nothing();
+                return None;
             }
         };
-        let caret = document.caret_utf16(caret);
-        let text = document.display_text().to_owned();
         self.refresh();
         self.refresh_search();
+        Some(InPlace { changed, caret })
+    }
+
+    /// An undo's or a redo's outcome for a host that takes the whole text.
+    fn with_text(&self, done: Option<InPlace>) -> Outcome {
+        let (Some(done), Some(document)) = (done, self.document.as_ref()) else {
+            return Outcome::nothing();
+        };
         Outcome {
-            event: Some(Event::PushText { text, caret }),
-            changed: Some(changed),
+            event: Some(Event::PushText {
+                text: document.display_text().to_owned(),
+                caret: document.caret_utf16(done.caret),
+            }),
+            changed: Some(done.changed),
             ..Outcome::default()
         }
     }
@@ -974,14 +991,30 @@ impl DocumentSession {
         self.state.conflict = document.conflict().cloned();
     }
 
-    /// Keeps the match list in step with the document after an ordinary edit.
+    /// Brings the search up to the document's edits, searching only the
+    /// lines they wrote. Each splice's lines are those of the buffer it was
+    /// made on, so the splices join into one over the buffer as it is now.
     fn refresh_search(&mut self) {
+        let Some(document) = self.document.as_mut() else {
+            return;
+        };
+        let splices = document.take_splices();
         if self.search.is_idle() {
             return;
         }
-        self.search
-            .rescan(self.document.as_ref().map(Document::buffer));
+        let buffer = document.buffer();
+        match splices.map(|splices| splices.into_iter().reduce(LineSplice::then)) {
+            Some(Some(splice)) => self.search.splice_lines(buffer, splice),
+            Some(None) => {}
+            None => self.search.rescan(Some(buffer)),
+        }
         self.publish_search();
+    }
+
+    /// Every occurrence of the search, in document order.
+    #[must_use]
+    pub fn search_matches(&self) -> &[Match] {
+        self.search.matches()
     }
 
     /// The revision a host can compare a pending save against.

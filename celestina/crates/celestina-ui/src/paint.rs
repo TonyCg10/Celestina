@@ -80,14 +80,22 @@ impl Tree {
 
     /// Whether the focus ring is drawn around node `id`, keyed `key`: the
     /// focused node's own ring, or the one it sends to the node keyed its
-    /// [`crate::View::ring_on`]; none while a pointer press hid it.
+    /// [`crate::View::ring_on`]; none while a pointer press hid it. A
+    /// focused field or editor shows its caret instead: it holds the focus
+    /// whenever its surface takes typing, not only after a key.
     #[must_use]
     pub fn rings(&self, id: NodeId, key: Key) -> bool {
         let h = self.highlight;
         let Some(focused) = h.focused.filter(|_| !h.ring_hidden) else {
             return false;
         };
-        match self.slot(focused).and_then(|slot| slot.ring_on) {
+        let Some(slot) = self.slot(focused) else {
+            return false;
+        };
+        if matches!(slot.kind, ViewKind::Field { .. } | ViewKind::Editor { .. }) {
+            return false;
+        }
+        match slot.ring_on {
             Some(target) => target == key,
             None => focused == id,
         }
@@ -450,10 +458,7 @@ impl Tree {
             if clip_of(&slot.kind, slot.clip, rect).is_some() {
                 painter.pop_clip();
             }
-            // A focused field shows its caret instead: it holds the focus
-            // whenever its surface takes typing, not only after a key.
-            let field = matches!(slot.kind, ViewKind::Field { .. });
-            if self.rings(id, slot.key) && !field {
+            if self.rings(id, slot.key) {
                 let radius = match slot.kind {
                     ViewKind::Box { radius, .. } | ViewKind::Draw { radius, .. } => radius,
                     // A slider's ring is a pill around the whole control.

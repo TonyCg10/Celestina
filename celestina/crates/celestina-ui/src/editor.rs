@@ -389,6 +389,12 @@ impl TextEditor {
         self.jump = Some(line);
     }
 
+    /// Scrolling asked since the last [`TextEditor::prepare`] (a wheel, a
+    /// jump, a caret to reveal): the rows on screen move at the next one.
+    pub fn scroll_pending(&self) -> bool {
+        self.wheel != (0.0, 0.0) || self.jump.is_some() || self.reveal
+    }
+
     /// The rows on screen after the last [`TextEditor::prepare`].
     pub fn visible_rows(&self) -> &[VisibleRow] {
         &self.rows
@@ -1050,6 +1056,21 @@ mod tests {
         e.select((0, 1), (2, 0));
         e.edit(EditorOp::Backspace);
         assert_eq!(e.colour_at(2, 0), Some(Role::CodeKeyword));
+    }
+
+    #[test]
+    fn a_wheel_or_a_jump_waits_for_the_next_prepare() {
+        let mut e = editor("a\nb\nc");
+        e.reveal = false;
+        assert!(!e.scroll_pending());
+        e.edit(EditorOp::Wheel { dx: 0.0, dy: 40.0 });
+        assert!(
+            e.scroll_pending(),
+            "a wheel moves the rows at the next layout"
+        );
+        e.wheel = (0.0, 0.0);
+        e.scroll_to(2);
+        assert!(e.scroll_pending(), "so does a jump");
     }
 
     #[test]

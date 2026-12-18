@@ -1346,3 +1346,104 @@ fn edit_out_of_range_is_refused() {
 
     let _ = fs::remove_dir_all(root);
 }
+
+/// One edit of a session, run in order by a test.
+type Step = Box<dyn Fn(&mut DocumentSession)>;
+
+#[test]
+fn the_matches_follow_every_kind_of_edit() {
+    let root = scratch("session-search-follow");
+    let path = root.join("sigue.txt");
+    fs::write(&path, b"gato uno\nperro\ngato gato\nfin\n").expect("write");
+
+    let (mut session, _) = open_session(&path);
+    let query = grafita_core::search::Query::default();
+    let _ = session.set_search("gato", query);
+    let fresh = |session: &DocumentSession| {
+        session
+            .document()
+            .map(|document| document.find_all("gato", query))
+            .unwrap_or_default()
+    };
+    let at = |line, column| Position::new(line, column);
+    let steps: Vec<Step> = vec![
+        Box::new(move |s| {
+            let _ = s.edit(&[Edit::Insert {
+                at: at(1, 0),
+                text: "gato\nnuevo gato\n".to_owned(),
+            }]);
+        }),
+        Box::new(move |s| {
+            let _ = s.edit(&[Edit::Delete {
+                span: Span::ordered(at(0, 2), at(3, 1)),
+            }]);
+        }),
+        Box::new(|s| drop(s.undo())),
+        Box::new(|s| drop(s.redo())),
+        Box::new(|s| drop(s.replace_current("perro"))),
+        Box::new(|s| drop(s.apply_display_text("gato\ngato\n\ngato"))),
+        Box::new(|s| drop(s.undo())),
+    ];
+    for (n, step) in steps.iter().enumerate() {
+        step(&mut session);
+        assert_eq!(session.search_matches(), fresh(&session), "after step {n}");
+        assert_eq!(session.state().search_matches, fresh(&session).len());
+    }
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_undo_in_place_names_its_span_without_the_whole_text() {
+    let root = scratch("session-undo-in-place");
+    let path = root.join("sitio.txt");
+    fs::write(&path, b"base\n").expect("write");
+
+    let (mut session, _) = open_session(&path);
+    let _ = session.apply_display_text("base\nsegunda\n");
+
+    let undone = session.undo_in_place().expect("an undo");
+    assert_eq!(undone.changed.text, "");
+    assert_eq!(undone.caret, Position::new(1, 0));
+    assert_eq!(session.display_text(), "base\n");
+    assert!(!session.state().dirty);
+    assert!(!session.state().can_undo);
+    assert!(session.state().can_redo);
+
+    let redone = session.redo_in_place().expect("a redo");
+    assert_eq!(redone.changed.text, "segunda\n");
+    assert_eq!(redone.caret, Position::new(2, 0));
+    assert_eq!(session.display_text(), "base\nsegunda\n");
+    assert!(session.state().dirty);
+    assert!(session.redo_in_place().is_none(), "nothing left to redo");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_batch_of_edits_that_moves_lines_keeps_every_match() {
+    let root = scratch("session-search-batch");
+    let path = root.join("lote.txt");
+    fs::write(&path, b"gato\nb\nc\ngato\ne\ngato\n").expect("write");
+
+    let (mut session, _) = open_session(&path);
+    let query = grafita_core::search::Query::default();
+    let _ = session.set_search("gato", query);
+    let _ = session.edit(&[
+        Edit::Insert {
+            at: Position::new(3, 0),
+            text: "x\ny\n".to_owned(),
+        },
+        Edit::Insert {
+            at: Position::new(0, 0),
+            text: "z\n".to_owned(),
+        },
+    ]);
+    let fresh = session
+        .document()
+        .map(|document| document.find_all("gato", query))
+        .unwrap_or_default();
+    assert_eq!(session.search_matches(), fresh);
+
+    let _ = fs::remove_dir_all(root);
+}

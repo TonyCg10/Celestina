@@ -20,7 +20,7 @@ use crate::indent::{self, Indentation};
 use crate::open::OpenedFile;
 use crate::position::{Location, Position, PositionError, Span};
 use crate::save::{SaveRefusal, SaveReport, SaveRequest};
-use crate::search;
+use crate::search::{self, LineSplice};
 use crate::target::Target;
 
 /// A disagreement between the document and the file it came from.
@@ -195,7 +195,15 @@ pub struct Document {
     /// offset question from a walk of the document into a walk of one line
     /// (GRA-P1, docs/evidence/2026-09-02-apps-performance-audit.md).
     map: LineMap,
+    /// The line splices since the session last read them, in order: what a
+    /// live search follows instead of searching the whole document again.
+    /// `None` once more than [`SPLICE_LOG_CAP`] piled up unread.
+    spliced: Option<Vec<LineSplice>>,
 }
+
+/// Unread splices kept before the log gives up and asks for a whole rescan,
+/// so a document nobody searches does not grow a log per keystroke.
+const SPLICE_LOG_CAP: usize = 1024;
 
 impl Document {
     /// Builds a document from a completed read.
@@ -215,6 +223,7 @@ impl Document {
             revision: Revision::INITIAL,
             conflict: None,
             imported: opened.imported,
+            spliced: Some(Vec::new()),
         }
     }
 
@@ -243,6 +252,7 @@ impl Document {
             undone_group: None,
             redone_group: None,
             imported: None,
+            spliced: Some(Vec::new()),
         }
     }
 
@@ -386,7 +396,28 @@ impl Document {
             .collect();
         self.projection
             .replace_range(byte_from..byte_to, &patch.join("\n"));
+        self.log_splice(LineSplice {
+            first: start.line,
+            removed: end.line - start.line + 1,
+            inserted: replacement.inserted_end.line - start.line + 1,
+        });
         Ok(replacement)
+    }
+
+    fn log_splice(&mut self, splice: LineSplice) {
+        if let Some(log) = &mut self.spliced {
+            if log.len() < SPLICE_LOG_CAP {
+                log.push(splice);
+            } else {
+                self.spliced = None;
+            }
+        }
+    }
+
+    /// The line splices since the last call, in the order they were made;
+    /// `None` when too many piled up and only a whole rescan is right.
+    pub(crate) fn take_splices(&mut self) -> Option<Vec<LineSplice>> {
+        self.spliced.replace(Vec::new())
     }
 
     /// Replaces `span` with `text`, recording an undoable change.
@@ -857,7 +888,13 @@ impl Document {
         if opened.generation <= self.generation {
             return Freshness::Stale;
         }
+        let removed = self.buffer.line_count();
         self.buffer = TextBuffer::from_text(&opened.text);
+        self.log_splice(LineSplice {
+            first: 0,
+            removed,
+            inserted: self.buffer.line_count(),
+        });
         self.projection = display::project(&self.buffer);
         self.map = LineMap::of(&self.buffer);
         self.history = History::default();

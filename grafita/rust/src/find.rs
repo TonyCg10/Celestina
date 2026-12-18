@@ -2,11 +2,11 @@
 //! state, keys, view and the match marks in the editor.
 
 use celestina_app::{
-    controls::{card, icon_button, icon_switch, text_field, Label},
+    controls::{icon_button, icon_switch, text_field, Label},
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, spacing};
+use celestina_tokens::generated::{border, control, radius, spacing};
 use celestina_ui::{view, FieldId, Key, Mark, MarkKind, TextEditor, View};
 use grafita_core::Query;
 use taffy::{AlignItems, LengthPercentageAuto, Position};
@@ -135,33 +135,26 @@ pub enum Search {
     Clear,
 }
 
-/// Boxes every match of `pattern` in the editor, the selected one apart;
-/// the bracket boxes stay.
-pub fn mark(doc: &Document, editor: &mut TextEditor, pattern: &str, query: Query) {
+/// Boxes every match of the document's search in the editor, the selected
+/// one apart; the bracket boxes stay.
+pub fn mark(doc: &Document, editor: &mut TextEditor) {
     let mut marks: Vec<Mark> = editor
         .marks()
         .iter()
         .filter(|mark| mark.kind == MarkKind::Bracket)
         .cloned()
         .collect();
-    if !pattern.is_empty() {
-        let current = doc.state().search_index;
-        for (at, found) in doc
-            .matches(pattern, query)
-            .into_iter()
-            .enumerate()
-            .take(MARK_CAP)
-        {
-            marks.push(Mark {
-                line: found.line,
-                range: found.start..found.end,
-                kind: if Some(at) == current {
-                    MarkKind::CurrentMatch
-                } else {
-                    MarkKind::Match
-                },
-            });
-        }
+    let current = doc.state().search_index;
+    for (at, found) in doc.search_matches().iter().enumerate().take(MARK_CAP) {
+        marks.push(Mark {
+            line: found.line,
+            range: found.start..found.end,
+            kind: if Some(at) == current {
+                MarkKind::CurrentMatch
+            } else {
+                MarkKind::Match
+            },
+        });
     }
     editor.set_marks(marks);
 }
@@ -194,8 +187,16 @@ fn boxed(name: &'static str, field: View, over: Option<View>) -> View {
     }
 }
 
-fn floating(mut card: View, width: f32, room: f32) -> View {
-    card = card
+/// A card floating over the text: the floating material inside the
+/// floating hairline. Nothing blurs the text under a node of the window, so
+/// it takes the material's opaque fallback, as a menu does without blur.
+fn floating(key: Key, rows: Vec<View>, width: f32, room: f32) -> View {
+    let mut card = view::col(key)
+        .fill(Role::CompositorGlassFallback)
+        .stroke(Role::HairlineFloating)
+        .stroke_width(border::HAIRLINE)
+        .radius(radius::LG)
+        .children(rows)
         .padding(PADDING)
         .gap(spacing::XS)
         .width(width.min(room));
@@ -331,11 +332,7 @@ pub fn view(cx: &ViewCx<'_>, find: &Find, tally: Tally) -> View {
             ],
         ));
     }
-    floating(
-        card(card_key(), rows, cx),
-        FIND_WIDTH,
-        cx.size.0 - 2.0 * spacing::MD,
-    )
+    floating(card_key(), rows, FIND_WIDTH, cx.size.0 - 2.0 * spacing::MD)
 }
 
 /// The go-to-line card.
@@ -355,7 +352,8 @@ pub fn line_view(cx: &ViewCx<'_>, find: &Find) -> View {
         ],
     );
     floating(
-        card(line_card_key(), vec![line], cx),
+        line_card_key(),
+        vec![line],
         LINE_WIDTH,
         cx.size.0 - 2.0 * spacing::MD,
     )

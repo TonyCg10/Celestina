@@ -22,7 +22,10 @@ type Check = Result<(), Box<dyn Error>>;
 
 pub(crate) const WIDE: (f32, f32) = (900.0, 640.0);
 
-fn surface_view(size: (f32, f32), build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View) -> View {
+pub(crate) fn surface_view(
+    size: (f32, f32),
+    build: impl FnOnce(&celestina_app::ViewCx<'_>) -> View,
+) -> View {
     let theme = Theme::dark();
     let tree = Tree::new(true, &theme);
     let look = SurfaceLook {

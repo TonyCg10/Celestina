@@ -1,7 +1,8 @@
 //! The find, replace and go-to-line cards on real documents: what opening
 //! them leaves alone, what typing and pressing do to the text and the marks.
 
-use celestina_ui::{FieldId, MarkKind, UiEvent};
+use celestina_paint::Role;
+use celestina_ui::{FieldId, MarkKind, UiEvent, ViewKind};
 
 use super::{
     documents_tests::{scratch, Check, Rig},
@@ -165,4 +166,28 @@ fn escape_returns_focus_to_the_text() {
     let view = window(&rig.app, WIDE);
     assert!(node(&view, find::card_key()).is_none());
     assert!(rig.editor().marks().is_empty());
+}
+
+#[test]
+fn the_cards_hide_the_text_under_them() {
+    let mut rig = rig("find-opaque.txt");
+    for (shortcut, card) in [
+        (keys::FIND, find::card_key()),
+        (keys::GO_TO_LINE, find::line_card_key()),
+    ] {
+        rig.shortcut(shortcut);
+        let view = window(&rig.app, WIDE);
+        let kind = node(&view, card).map(|card| card.kind.clone());
+        assert!(
+            matches!(
+                kind,
+                Some(ViewKind::Box {
+                    fill: Some(Role::CompositorGlassFallback),
+                    stroke: Some(Role::HairlineFloating),
+                    ..
+                })
+            ),
+            "{kind:?}"
+        );
+    }
 }

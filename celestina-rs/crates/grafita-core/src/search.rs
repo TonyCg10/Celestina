@@ -180,6 +180,34 @@ fn is_word_character(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
+/// Lines `first..first + removed` of a document became the `inserted` lines
+/// from `first`; every line after them moved by the difference.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LineSplice {
+    pub first: usize,
+    pub removed: usize,
+    pub inserted: usize,
+}
+
+impl LineSplice {
+    /// One splice that does what `self` and then `next` did: from the lines
+    /// before `self` to the lines after `next`. Lines between two far apart
+    /// splices count as rewritten.
+    pub(crate) fn then(self, next: LineSplice) -> LineSplice {
+        let first = self.first.min(next.first);
+        // The end of the covered lines between the two splices, then before
+        // `self` and after `next`.
+        let middle = (self.first + self.inserted).max(next.first + next.removed);
+        let before = middle + self.removed - self.inserted;
+        let after = middle + next.inserted - next.removed;
+        LineSplice {
+            first,
+            removed: before - first,
+            inserted: after - first,
+        }
+    }
+}
+
 /// The live search a host drives: what to look for, what was found, and which
 /// occurrence is selected.
 ///
@@ -192,6 +220,8 @@ pub struct LiveSearch {
     query: Query,
     matches: Vec<Match>,
     index: Option<usize>,
+    /// Lines searched so far, splices included.
+    scanned: usize,
 }
 
 impl LiveSearch {
@@ -208,9 +238,42 @@ impl LiveSearch {
     /// Recomputes the matches against the document as it stands now.
     pub fn rescan(&mut self, buffer: Option<&TextBuffer>) {
         self.matches = match (buffer, self.pattern.is_empty()) {
-            (Some(buffer), false) => find_all(buffer, &self.pattern, self.query),
+            (Some(buffer), false) => {
+                self.scanned += buffer.line_count();
+                find_all(buffer, &self.pattern, self.query)
+            }
             _ => Vec::new(),
         };
+        self.keep_index();
+    }
+
+    /// Follows one splice of `buffer`'s lines, searching only the lines it
+    /// wrote: the matches before it stay, the ones after it move with their
+    /// lines.
+    pub(crate) fn splice_lines(&mut self, buffer: &TextBuffer, splice: LineSplice) {
+        let LineSplice {
+            first,
+            removed,
+            inserted,
+        } = splice;
+        let from = self.matches.partition_point(|found| found.line < first);
+        let to = self
+            .matches
+            .partition_point(|found| found.line < first + removed);
+        let mut fresh = Vec::new();
+        for (line, row) in buffer.lines().iter().enumerate().skip(first).take(inserted) {
+            collect_line(row.text(), &self.pattern, self.query, line, &mut fresh);
+        }
+        self.scanned += inserted;
+        for found in &mut self.matches[to..] {
+            found.line = found.line + inserted - removed;
+        }
+        self.matches.splice(from..to, fresh);
+        self.keep_index();
+    }
+
+    /// The selection clamped to the matches there are now.
+    fn keep_index(&mut self) {
         if self.matches.is_empty() {
             self.index = None;
         } else if let Some(index) = self.index {
@@ -262,6 +325,12 @@ impl LiveSearch {
         self.matches.len()
     }
 
+    /// Every occurrence, in document order.
+    #[must_use]
+    pub fn matches(&self) -> &[Match] {
+        &self.matches
+    }
+
     #[must_use]
     pub const fn index(&self) -> Option<usize> {
         self.index
@@ -277,7 +346,7 @@ impl LiveSearch {
 
 #[cfg(test)]
 mod tests {
-    use super::{count, find_all, index_at, next, previous, LiveSearch, Match, Query};
+    use super::{count, find_all, index_at, next, previous, LineSplice, LiveSearch, Match, Query};
     use crate::buffer::TextBuffer;
     use crate::position::Position;
 
@@ -287,6 +356,43 @@ mod tests {
 
     fn plain() -> Query {
         Query::default()
+    }
+
+    #[test]
+    fn a_splice_rescans_only_the_lines_it_wrote() {
+        let lines: Vec<String> = (0..1000).map(|n| format!("uno {n}")).collect();
+        let before = buffer(&lines.join("\n"));
+        let mut live = LiveSearch::default();
+        live.set("uno", plain(), Some(&before));
+        live.step(1);
+        let scanned = live.scanned;
+
+        // Line 500 becomes two lines, lines 700 and 701 go.
+        let mut edited = lines.clone();
+        edited.splice(500..501, ["dos uno uno".to_owned(), "tres".to_owned()]);
+        let after = buffer(&edited.join("\n"));
+        live.splice_lines(
+            &after,
+            LineSplice {
+                first: 500,
+                removed: 1,
+                inserted: 2,
+            },
+        );
+        edited.drain(701..703);
+        let last = buffer(&edited.join("\n"));
+        live.splice_lines(
+            &last,
+            LineSplice {
+                first: 700,
+                removed: 3,
+                inserted: 1,
+            },
+        );
+
+        assert_eq!(live.matches, find_all(&last, "uno", plain()));
+        assert_eq!(live.index(), Some(1));
+        assert_eq!(live.scanned - scanned, 3, "two lines, then one");
     }
 
     #[test]

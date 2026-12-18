@@ -1521,6 +1521,28 @@ mod tests {
     }
 
     #[test]
+    fn a_focused_editor_shows_its_caret_and_never_the_ring() {
+        let style = crate::EditorStyle {
+            font_px: 14.0,
+            line_height: 1.5,
+            wrap: false,
+            gutter: true,
+        };
+        let text = Key::named("text");
+        let mut tree = Tree::new(false, &Theme::dark());
+        let page = card([view::editor(text, crate::EditorId(1), style).size(260.0, 200.0)]);
+        tree.apply(page, Instant::now());
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let mut ia = Interaction::new();
+        assert!(ia.focus_key(&mut tree, text));
+        let editor = id(&tree, text);
+        ia.key(&mut tree, &key(u32::from(b'a')));
+        ia.key(&mut tree, &key(XKB_KEY_TAB));
+        assert_eq!(tree.highlight().focused, Some(editor));
+        assert!(!tree.rings(editor, text), "typing frames no editor");
+    }
+
+    #[test]
     fn a_key_the_surface_handles_first_still_brings_the_ring_back() {
         // `note_key` stands for a key a host shortcut or a surface takes
         // before `key` sees it: AltGr does not count, a held arrow does.

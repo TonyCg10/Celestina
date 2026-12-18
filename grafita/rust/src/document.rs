@@ -8,8 +8,8 @@ use std::{
 
 use celestina_ui::{EditChange, Pos, TextEditor};
 use grafita_core::{
-    open::Limits, save::Durability, Changed, Completion, DocumentSession, DocumentWorker, Edit,
-    Event, Job, Match, Outcome, Position, Query, SessionState, Span,
+    open::Limits, save::Durability, session::InPlace, Changed, Completion, DocumentSession,
+    DocumentWorker, Edit, Event, Job, Match, Outcome, Position, Query, SessionState, Span,
 };
 
 use crate::{colour::Colouring, copy, encoding};
@@ -145,13 +145,34 @@ impl Document {
     }
 
     pub fn undo(&mut self, editor: &mut TextEditor) -> Vec<Reaction> {
-        let outcome = self.session.undo();
-        self.dispatch(outcome, editor)
+        let done = self.session.undo_in_place();
+        self.in_place(done, editor)
     }
 
     pub fn redo(&mut self, editor: &mut TextEditor) -> Vec<Reaction> {
-        let outcome = self.session.redo();
-        self.dispatch(outcome, editor)
+        let done = self.session.redo_in_place();
+        self.in_place(done, editor)
+    }
+
+    /// Edits an undo's or a redo's span into the editor and puts the caret
+    /// where the core does.
+    fn in_place(&mut self, done: Option<InPlace>, editor: &mut TextEditor) -> Vec<Reaction> {
+        self.declined = None;
+        let Some(InPlace { changed, caret }) = done else {
+            return Vec::new();
+        };
+        let mut reactions = Vec::new();
+        if !self.mirror(&changed, editor) {
+            reactions.push(Reaction::Replaced);
+        }
+        // The core's column counts the document's bytes; the editor's line
+        // is the view text, so the caret goes through the shared UTF-16 offset.
+        let offset = self
+            .session
+            .document()
+            .map_or(0, |document| document.caret_utf16(caret));
+        editor.set_cursor(utf16_to_pos(&self.session, editor, offset));
+        reactions
     }
 
     pub fn save(&mut self, editor: &mut TextEditor) -> Vec<Reaction> {
@@ -204,12 +225,9 @@ impl Document {
         self.dispatch(outcome, editor)
     }
 
-    /// Every occurrence of `pattern` in the document.
-    pub fn matches(&self, pattern: &str, query: Query) -> Vec<Match> {
-        self.session
-            .document()
-            .map(|document| document.find_all(pattern, query))
-            .unwrap_or_default()
+    /// Every occurrence of the search, kept by the core as the text changes.
+    pub fn search_matches(&self) -> &[Match] {
+        self.session.search_matches()
     }
 
     /// Sets the search without selecting anything (a tab that takes over the
@@ -221,17 +239,11 @@ impl Document {
     /// Replaces the selected match; the next one is selected. The core's
     /// answer is the next selection, not the new text, so the editor takes
     /// the edit here.
-    pub fn replace_current(
-        &mut self,
-        replacement: &str,
-        pattern: &str,
-        query: Query,
-        editor: &mut TextEditor,
-    ) -> Vec<Reaction> {
+    pub fn replace_current(&mut self, replacement: &str, editor: &mut TextEditor) -> Vec<Reaction> {
         let found = self
             .state()
             .search_index
-            .and_then(|index| self.matches(pattern, query).get(index).copied());
+            .and_then(|index| self.search_matches().get(index).copied());
         let Outcome {
             job,
             event,

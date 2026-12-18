@@ -3,7 +3,6 @@
 
 use celestina_app::AppCx;
 use celestina_ui::{FieldId, UiEvent};
-use grafita_core::Query;
 
 use super::{documents::Editors, Effect, Grafita};
 use crate::{
@@ -28,10 +27,10 @@ impl Grafita {
         }
     }
 
-    /// The pattern to box in the tab's editor, while the find card is open.
-    pub(super) fn marking(&self, id: u32) -> Option<(String, Query)> {
-        (self.find.card == Card::Find && self.find.tab == Some(id) && !self.find.pattern.is_empty())
-            .then(|| (self.find.pattern.clone(), self.find.query()))
+    /// Whether the tab's editor boxes the matches: the find card is open on
+    /// it with something to look for.
+    pub(super) fn marking(&self, id: u32) -> bool {
+        self.find.card == Card::Find && self.find.tab == Some(id) && !self.find.pattern.is_empty()
     }
 
     fn focus_text(&self) -> Vec<Effect> {
@@ -213,28 +212,27 @@ impl Grafita {
             return Vec::new();
         };
         let query = self.find.query();
-        let pattern = self.find.pattern.clone();
         self.with_document(id, editors, |doc, editor| {
             let reactions = match what {
                 Search::Set(pattern) => {
                     let found = doc.drive(|session| session.set_search(&pattern, query), editor);
-                    find::mark(doc, editor, &pattern, query);
+                    find::mark(doc, editor);
                     return found;
                 }
                 Search::Next => doc.drive(|session| session.find_next(), editor),
                 Search::Previous => doc.drive(|session| session.find_previous(), editor),
-                Search::Replace(with) => doc.replace_current(&with, &pattern, query, editor),
+                Search::Replace(with) => doc.replace_current(&with, editor),
                 Search::ReplaceAll(with) => doc.replace_all(&with, editor),
                 Search::GoToLine(line) => {
                     return doc.drive(|session| session.go_to_line(line), editor);
                 }
                 Search::Clear => {
                     doc.quiet_search("", query);
-                    find::mark(doc, editor, "", query);
+                    find::mark(doc, editor);
                     return Vec::new();
                 }
             };
-            find::mark(doc, editor, &pattern, query);
+            find::mark(doc, editor);
             reactions
         })
     }
@@ -252,7 +250,7 @@ impl Grafita {
         if let Some(old) = old {
             self.with_document(old, editors, |doc, editor| {
                 doc.quiet_search("", query);
-                find::mark(doc, editor, "", query);
+                find::mark(doc, editor);
                 Vec::new()
             });
         }
@@ -263,7 +261,7 @@ impl Grafita {
         {
             self.with_document(id, editors, |doc, editor| {
                 doc.quiet_search(&pattern, query);
-                find::mark(doc, editor, &pattern, query);
+                find::mark(doc, editor);
                 Vec::new()
             });
         }

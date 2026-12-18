@@ -7,7 +7,7 @@ use std::{
 
 use celestina_paint::Role;
 use celestina_syntax::Grammars;
-use celestina_ui::{MarkKind, TextEditor};
+use celestina_ui::{EditorStyle, MarkKind, TextEditor};
 
 use super::Colouring;
 
@@ -78,4 +78,39 @@ fn brackets_box_beside_the_caret() {
     editor.set_cursor((0, 2));
     colouring.brackets(&mut editor);
     assert!(editor.marks().is_empty());
+}
+
+#[test]
+fn a_scroll_asks_one_more_frame_for_the_rows_it_brings() {
+    // The tick runs over the last layout: the rows a wheel or a jump brings
+    // are laid out after it, so it asks for the frame that colours them.
+    let text = "// a comment\n".repeat(200);
+    let mut editor = editor(&text);
+    let mut colouring = Colouring::default();
+    assert!(colouring.start(&grammars(), "main.rs", &editor));
+    while colouring.advance(&editor, Duration::from_millis(50)) {}
+    assert!(
+        !colouring.tick(&mut editor),
+        "an editor never laid out asks nothing"
+    );
+    let dirs = celestina_paint::default_font_dirs();
+    let Ok(mut text) = celestina_paint::TextSystem::new(&dirs) else {
+        unreachable!("Geist in the checkout");
+    };
+    let style = EditorStyle {
+        font_px: 13.0,
+        line_height: 1.5,
+        wrap: false,
+        gutter: true,
+    };
+    editor.prepare(&mut text, (600.0, 400.0), &style, 1.0);
+    assert!(!colouring.tick(&mut editor), "laid out and parsed: done");
+    editor.scroll_to(150);
+    assert!(
+        colouring.tick(&mut editor),
+        "the jump's rows wait for a frame"
+    );
+    editor.prepare(&mut text, (600.0, 400.0), &style, 1.0);
+    assert!(editor.visible_lines().contains(&150));
+    assert!(!colouring.tick(&mut editor), "and get it");
 }

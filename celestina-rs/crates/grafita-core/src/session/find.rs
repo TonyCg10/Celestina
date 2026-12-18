@@ -16,6 +16,11 @@ use super::{DocumentSession, Outcome};
 impl DocumentSession {
     /// Sets what to look for and selects the first occurrence.
     pub fn set_search(&mut self, pattern: &str, query: Query) -> Outcome {
+        // The search starts from the document as it stands: the edits before
+        // it are already in it.
+        if let Some(document) = self.document.as_mut() {
+            let _ = document.take_splices();
+        }
         self.search
             .set(pattern, query, self.document.as_ref().map(Document::buffer));
         self.publish_search();

@@ -119,8 +119,8 @@ impl Grafita {
             let reactions = doc.edited(&changes, editor);
             doc.colouring.brackets(editor);
             // A caret move leaves the matches where they are.
-            if let (Some((pattern, query)), false) = (&marking, changes.is_empty()) {
-                find::mark(doc, editor, pattern, *query);
+            if marking && !changes.is_empty() {
+                find::mark(doc, editor);
             }
             reactions
         });
@@ -229,8 +229,8 @@ impl Grafita {
                 doc.redo(editor)
             };
             doc.colouring.brackets(editor);
-            if let Some((pattern, query)) = &marking {
-                find::mark(doc, editor, pattern, *query);
+            if marking {
+                find::mark(doc, editor);
             }
             reactions
         })

@@ -81,15 +81,27 @@ impl Colouring {
         }
     }
 
-    /// Parses for one budget and colours the visible lines; `true` while
-    /// lines are still waiting, so the caller asks for another frame.
+    /// Parses for one budget and colours the visible lines, and a screen
+    /// of lines above and below them; `true` while lines are still waiting,
+    /// so the caller asks for another frame.
+    ///
+    /// The tick runs over the last layout: the screen around the visible
+    /// lines covers what a wheel step brings in this frame, and a scroll the
+    /// editor has not laid out yet (a jump, a long drag) asks for the frame
+    /// that colours its rows.
     pub fn tick(&mut self, editor: &mut TextEditor) -> bool {
         let more = self.advance(editor, BUDGET);
-        for n in editor.visible_lines() {
+        let visible = editor.visible_lines();
+        let screen = visible.len();
+        let lines =
+            visible.start.saturating_sub(screen)..(visible.end + screen).min(editor.line_count());
+        for n in lines {
             let spans = self.roles(n, editor.line(n));
             editor.set_colours(n, &spans);
         }
-        more
+        // An editor never laid out (no rows) has nobody to clear its scroll.
+        let laid_out = !editor.visible_rows().is_empty();
+        more || (self.colourer.is_some() && laid_out && editor.scroll_pending())
     }
 
     /// Line `n`'s paint roles; empty while it is not parsed or plain.
