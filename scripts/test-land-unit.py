@@ -2573,6 +2573,10 @@ else
 fi
 {{ printf 'dependent=%s\\n' "${{CELESTINA_VERIFY_DEPENDENT:-}}"; cat "${{CELESTINA_CHANGED_PATHS:-/dev/null}}"; }} \\
     > "$LAND_FIXTURE_RECORDS/.{project}-reach"
+# The library's entry narrows its crates, as scripts/affected-crates.py notes them; twice is one.
+if [ '{project}' = lib ] && [ -n "${{CELESTINA_CRATES_NOTE:-}}" ]; then
+    printf '%s\\n' 'lib: -p lib' 'lib: -p lib' 'tools: --workspace' >> "$CELESTINA_CRATES_NOTE"
+fi
 rm -f {project}/target/release/smoke-scope
 printf 'tier=%s\\nlint=%s\\nsmoke=%s\\n' "$tier" "$lint" "$smoke" > {project}/target/release/verify-scope"""
     )
@@ -3098,7 +3102,7 @@ class LandUnitFixture(unittest.TestCase):
         self.assertRegex(
             landing_section,
             r"- \*\*Build:\*\* app build: build-production\.sh exit 0, verify-production\.sh "
-            r"exit 0, manifest "
+            r"exit 0, \d+ s, manifest "
             r"source_fingerprint sha256:[0-9a-f]{64}, verification_fingerprint sha256:[0-9a-f]{64}"
             r"\n- \*\*Deploy:\*\* after the push: app: deploy-production\.sh, status-production\.sh\n$",
         )
@@ -3657,7 +3661,7 @@ class LandUnitFixture(unittest.TestCase):
         self.assertRegex(
             evidence,
             r"- \*\*Build:\*\* app build: build-production\.sh exit 0, verify-production\.sh "
-            r"exit 0, manifest "
+            r"exit 0, \d+ s, manifest "
             r"source_fingerprint sha256:[0-9a-f]{64}, verification_fingerprint sha256:[0-9a-f]{64}"
             r"\n- \*\*Deploy:\*\* after the push: app: deploy-production\.sh, status-production\.sh\n$",
         )
@@ -5364,8 +5368,9 @@ class LandUnitFixture(unittest.TestCase):
         self.assertRegex(
             landed,
             r"- \*\*Build:\*\* lib build: build-production\.sh exit 0, verify-production\.sh "
-            rf"exit 0, {fingerprints}; app build: build-production\.sh exit 0, verify-production\.sh "
-            rf"exit 0, told it only depends on the change, {fingerprints}"
+            rf"exit 0, crates lib: -p lib and tools: --workspace, \d+ s, {fingerprints}; "
+            r"app build: build-production\.sh exit 0, verify-production\.sh "
+            rf"exit 0, told it only depends on the change, \d+ s, {fingerprints}"
             r"\n- \*\*Deploy:\*\* after the push: app: deploy-production\.sh, status-production\.sh\n$",
         )
 
@@ -5837,7 +5842,7 @@ class LandUnitFixture(unittest.TestCase):
         )
         self.assertRegex(
             evidence,
-            r"- \*\*Build:\*\* app verify: verify-production\.sh exit 0, manifest source_fingerprint "
+            r"- \*\*Build:\*\* app verify: verify-production\.sh exit 0, \d+ s, manifest source_fingerprint "
             r"sha256:[0-9a-f]{64}, verification_fingerprint sha256:[0-9a-f]{64}"
             r"\n- \*\*Deploy:\*\* after the push: app: deploy-production\.sh, status-production\.sh\n$",
         )
@@ -5888,7 +5893,7 @@ class LandUnitFixture(unittest.TestCase):
         self.assertEqual(self.records_of(".builds-ran"), [])
         self.assertRegex(
             self.show_main(evidence),
-            r"- \*\*Build:\*\* lib verify: verify-production\.sh exit 0, manifest "
+            r"- \*\*Build:\*\* lib verify: verify-production\.sh exit 0, crates lib: -p lib and tools: --workspace, \d+ s, manifest "
             r"source_fingerprint sha256:[0-9a-f]{64}, verification_fingerprint "
             r"sha256:[0-9a-f]{64}\n$",
         )

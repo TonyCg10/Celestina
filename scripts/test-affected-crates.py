@@ -131,6 +131,21 @@ class CommandLine(unittest.TestCase):
                 "--workspace",
             )
 
+    def test_the_answer_is_noted_for_the_landing(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            note = Path(raw) / "note.txt"
+            workspace = Path(raw) / "shell"
+            workspace.mkdir()
+            environment = {"CELESTINA_CHANGED_PATHS": "", "CELESTINA_CRATES_NOTE": str(note)}
+            self.run_script(environment, str(workspace / "Cargo.toml"))
+            self.run_script(environment, str(workspace / "Cargo.toml"))
+            self.assertEqual(note.read_text(), "shell: --workspace\nshell: --workspace\n")
+            # A note that cannot be written never changes the answer.
+            environment["CELESTINA_CRATES_NOTE"] = str(Path(raw) / "none" / "note.txt")
+            self.assertEqual(
+                self.run_script(environment, str(workspace / "Cargo.toml")), "--workspace"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

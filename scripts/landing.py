@@ -1009,6 +1009,8 @@ TIER_ENV = "CELESTINA_VERIFY_TIER"
 # verifies everything.
 DEPENDENT_ENV = "CELESTINA_VERIFY_DEPENDENT"
 CHANGED_ENV = "CELESTINA_CHANGED_PATHS"
+# The file scripts/affected-crates.py appends each selection to, for the evidence.
+CRATES_NOTE_ENV = "CELESTINA_CRATES_NOTE"
 FULL_SMOKE = "full"
 NO_SMOKE = "none"
 # The file the verify entry wrote before it recorded the tier (DEV-2): one

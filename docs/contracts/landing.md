@@ -422,7 +422,10 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    a changed crate, and answers `--workspace` whenever it cannot narrow. The
    shell's entry always adds `celestina-wayland` and `celestina-lock-verify`,
    whose tests are source guards over crates they do not depend on. A
-   run by hand sets neither and verifies everything. Every entry also runs
+   run by hand sets neither and verifies everything. The evidence's `Build`
+   line ends each project with the selection of each workspace its entries
+   narrowed (`CELESTINA_CRATES_NOTE` names the file `affected-crates.py`
+   notes it in) and the seconds its entries took. Every entry also runs
    with `CELESTINA_VERIFY_TIER` set to the tier and, for a project whose smoke runs in phases, `CELESTINA_SMOKE_ONLY`
    set to the phases the landing waits for: the `--smoke` ids and, for a unit
    that changes a security path, the blocking phases, or `none` (no smoke)

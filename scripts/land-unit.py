@@ -70,6 +70,7 @@ import urllib.request
 
 from landing import (
     CHANGED_ENV,
+    CRATES_NOTE_ENV,
     DEPENDENT_ENV,
     FOLLOWUP_DIR_ENV,
     NO_SMOKE,
@@ -1216,6 +1217,8 @@ def check_and_build(
     The verify entry learns what the unit changed (landing.verification_reach):
     a project that only depends on the change skips formatting and lint, and
     the changed paths that reach it narrow its tests to the crates they touch.
+    The build line ends with the crates each workspace was narrowed to, as the
+    entry's scripts/affected-crates.py noted them, and the seconds the entries took.
     """
     project_id = str(project.get("id"))
     checked = artifact_check(ctx, project_id)
@@ -1260,7 +1263,10 @@ def check_and_build(
         ctx.root, registry, project, changed, unit_of(ctx).project_id
     )
     # Outside the tree, so it is no input and leaves no file behind.
-    with tempfile.NamedTemporaryFile("w", prefix="land-unit-changed-", suffix=".txt") as listed:
+    with (
+        tempfile.NamedTemporaryFile("w", prefix="land-unit-changed-", suffix=".txt") as listed,
+        tempfile.NamedTemporaryFile(prefix="land-unit-crates-", suffix=".txt") as noted,
+    ):
         listed.write("".join(f"{path}\n" for path in reaching))
         listed.flush()
         environment = {
@@ -1268,7 +1274,9 @@ def check_and_build(
             SMOKE_ENV: smoke,
             DEPENDENT_ENV: "1" if dependent else "",
             CHANGED_ENV: listed.name,
+            CRATES_NOTE_ENV: noted.name,
         }
+        started = time.monotonic()
         for entry in entries:
             built = run_process(
                 [str(ctx.root / entry)],
@@ -1281,6 +1289,13 @@ def check_and_build(
                 raise LandingStop(
                     "build_if_stale", f"{entry} failed with exit {built.returncode}", entry
                 )
+        seconds = round(time.monotonic() - started)
+        # One line per selection; an entry may ask twice for the same workspace.
+        try:
+            notes = Path(noted.name).read_text(errors="replace").splitlines()
+        except OSError:
+            notes = []
+        crates = list(dict.fromkeys(line.strip() for line in notes if line.strip()))
     rechecked = artifact_check(ctx, project_id)
     if rechecked.returncode != 0:
         detail = (rechecked.stdout + rechecked.stderr).strip()
@@ -1303,6 +1318,9 @@ def check_and_build(
         ran += f", tier {tier}, " + (
             "no smoke" if smoke == NO_SMOKE else f"smoke phases {smoke} only"
         )
+    if crates:
+        ran += ", crates " + " and ".join(crates)
+    ran += f", {seconds} s"
     # The manifest's git_revision names the temporary detached tip; the
     # fingerprints name the inputs and tests the artifact was made from.
     return check, (

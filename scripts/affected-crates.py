@@ -15,6 +15,9 @@ wider answer is the safe one.
 `--always <crate>` (repeatable) adds a member to every narrowed selection: a
 crate whose tests read the sources of crates it does not depend on, which the
 dependency graph cannot see.
+
+When `CELESTINA_CRATES_NOTE` names a file, each answer is also appended to it
+as `<workspace directory>: <selection>`, for the landing's evidence.
 """
 
 from __future__ import annotations
@@ -27,6 +30,20 @@ import sys
 
 WORKSPACE = "--workspace"
 CHANGED_ENV = "CELESTINA_CHANGED_PATHS"
+NOTE_ENV = "CELESTINA_CRATES_NOTE"
+
+
+def answer(chosen: str, manifest: str | None = None) -> int:
+    """Print the selection and note it for the landing; a note that cannot be written is skipped."""
+    print(chosen)
+    note = os.environ.get(NOTE_ENV, "")
+    if note and manifest:
+        try:
+            with open(note, "a") as notes:
+                notes.write(f"{Path(manifest).resolve().parent.name}: {chosen}\n")
+        except (OSError, ValueError):
+            pass
+    return 0
 
 
 def selection(
@@ -85,14 +102,12 @@ def main() -> int:
             "usage: affected-crates.py <workspace Cargo.toml> [--always <crate>]...",
             file=sys.stderr,
         )
-        print(WORKSPACE)
-        return 0
+        return answer(WORKSPACE)
     listed = os.environ.get(CHANGED_ENV, "")
     try:
         changed = [line for line in Path(listed).read_text().splitlines() if line] if listed else []
         if not changed:
-            print(WORKSPACE)
-            return 0
+            return answer(WORKSPACE, arguments[0])
         raw = subprocess.run(
             ["cargo", "metadata", "--format-version", "1", "--locked", "--offline",
              "--manifest-path", arguments[0]],
@@ -101,11 +116,10 @@ def main() -> int:
             text=True,
         ).stdout
         repo = Path(__file__).resolve().parent.parent
-        print(selection(json.loads(raw), repo, changed, always))
+        return answer(selection(json.loads(raw), repo, changed, always), arguments[0])
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
         print(f"affected-crates: cannot narrow, checking the workspace: {error}", file=sys.stderr)
-        print(WORKSPACE)
-    return 0
+        return answer(WORKSPACE, arguments[0])
 
 
 if __name__ == "__main__":
