@@ -29,6 +29,9 @@ Grafita constraints; it cannot relax the root or grant authority.
   the definition comes from the file's name, then its first line; colours come
   only from `CelestinaTheme` tokens injected from QML, never from a
   KSyntaxHighlighting theme or a literal. Grafita does not grow its own lexer.
+  This holds for the Qt build until the switch; the Rust window
+  (`grafita/rust`) colours with the suite's `celestina-syntax` (grammars
+  compiled in, roles mapped to theme tokens).
 - Grafita opens documents, not projects. Project trees, build runners,
   debuggers, LSP, terminals, and plugin platforms are out of scope.
 

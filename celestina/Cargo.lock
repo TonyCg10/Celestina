@@ -351,17 +351,20 @@ dependencies = [
 name = "celestina-app"
 version = "0.1.0"
 dependencies = [
+ "async-io",
  "celestina-app-kit",
  "celestina-core",
+ "celestina-gallery",
  "celestina-paint",
  "celestina-settings",
  "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
- "hematita-core",
+ "futures-lite",
  "taffy",
  "thiserror 2.0.21",
  "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -390,6 +393,18 @@ name = "celestina-fake-system"
 version = "0.1.0"
 dependencies = [
  "zbus",
+]
+
+[[package]]
+name = "celestina-gallery"
+version = "0.1.0"
+dependencies = [
+ "celestina-app",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "hematita-core",
+ "taffy",
 ]
 
 [[package]]

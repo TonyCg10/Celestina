@@ -32,6 +32,8 @@ mod drop_target;
 pub mod egl;
 #[cfg(feature = "gl")]
 mod exit_signals;
+#[cfg(feature = "gl")]
+mod foreign;
 pub mod geometry;
 #[cfg(feature = "gl")]
 mod handlers;

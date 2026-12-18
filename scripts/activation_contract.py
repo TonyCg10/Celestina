@@ -76,6 +76,9 @@ ALLOWED_LITERALS = {
     ("fluorita/src/adopt.rs", "org.celestina.Selenita1"):
         "client of Selenita's `Adopt`, which the floating editor calls after "
         "saving a copy beside the original; an interface, not a name",
+    ("grafita/rust/src/activation.rs", "org.celestina.GrafitaRust"):
+        "the Rust build's bus name and app id, beside the Qt build's shared "
+        "`GRAFITA` constant until the switch (GRA-RUST-2)",
     ("grafita/src/syntax.rs", "org.celestina.Grafita.desktop"):
         "a desktop-entry file name in a syntax-detection test, not a bus name",
 }

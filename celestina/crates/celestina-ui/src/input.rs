@@ -14,6 +14,8 @@ use celestina_wayland::{InputEvent, Modifiers};
 
 use crate::{
     curve::{Motion, ONE_UI},
+    editor::{EditorId, EditorOp},
+    editor_input::{editor_edit, editor_id, is_editor},
     field::{EditOp, FieldId},
     highlight::{Highlight, Plate},
     key::Key,
@@ -23,6 +25,8 @@ use crate::{
 
 /// Linux `BTN_LEFT`; the only button that presses and clicks.
 pub const BTN_LEFT: u32 = 0x110;
+/// Linux `BTN_MIDDLE`; it clicks ([`UiEvent::MiddleClick`]) but never presses.
+pub const BTN_MIDDLE: u32 = 0x112;
 
 pub(crate) const XKB_KEY_SPACE: u32 = 0x20;
 pub(crate) const XKB_KEY_TAB: u32 = 0xff09;
@@ -48,6 +52,8 @@ const XKB_KEY_UPPER_A: u32 = 0x41;
 pub enum UiEvent {
     /// A left press and release inside the same interactive node.
     Click(Key),
+    /// A middle press and release inside the same interactive node.
+    MiddleClick(Key),
     HoverChanged(Key, bool),
     /// Enter or Space on the focused node.
     Activate(Key),
@@ -60,6 +66,9 @@ pub enum UiEvent {
     /// composition of the field the product named so; the product reads the
     /// text through `Tree::field`.
     FieldChanged(FieldId),
+    /// An edit, a motion, a press or a scroll changed the editor the
+    /// product named so; it drains the edits with `TextEditor::take_changes`.
+    EditorChanged(EditorId),
     /// A press, a drag or a key moved the slider keyed so to this level;
     /// the tree already shows it.
     SliderChanged(Key, u8),
@@ -149,10 +158,14 @@ fn list_key(keysym: u32, m: Modifiers) -> Option<(ListKey, KeyMods)> {
 pub struct Interaction {
     hovered: Option<NodeId>,
     pressed: Option<NodeId>,
+    /// The node a middle press began on.
+    middle: Option<NodeId>,
     focused: Option<NodeId>,
     ring_hidden: bool,
     /// Where the pointer last was over this surface; `None` once it left.
     pointer: Option<(f32, f32)>,
+    /// Ctrl is held: a wheel over an editor is the product's (text size).
+    ctrl: bool,
 }
 
 impl Interaction {
@@ -193,16 +206,26 @@ impl Interaction {
                 if let Some(id) = self.pressed.filter(|&p| is_slider(tree, p)) {
                     slide_to(tree, id, x, &mut out);
                 }
+                if let Some(id) = self.pressed.filter(|&p| is_editor(tree, p)) {
+                    edit_editor_at(tree, id, x, y, |x, y| EditorOp::Drag { x, y }, &mut out);
+                }
             }
             InputEvent::PointerPress { x, y, button, .. } => {
                 self.ring_hidden = true;
                 self.hover(tree, hit(tree, x, y, now), &mut out);
+                if button == BTN_MIDDLE {
+                    self.middle = press_hit(tree, x, y, now);
+                }
                 if button == BTN_LEFT && self.pressed.is_none() {
                     if let Some(id) = press_hit(tree, x, y, now) {
                         self.pressed = Some(id);
                         if is_field(tree, id) {
                             self.focused = Some(id);
                             self.edit_at(tree, id, x, EditOp::PointerDown, &mut out);
+                        } else if is_editor(tree, id) {
+                            self.focused = Some(id);
+                            let press = |x, y| EditorOp::Press { x, y, now };
+                            edit_editor_at(tree, id, x, y, press, &mut out);
                         } else if is_slider(tree, id) {
                             slide_to(tree, id, x, &mut out);
                         } else {
@@ -213,10 +236,20 @@ impl Interaction {
             }
             InputEvent::PointerRelease { x, y, button, .. } => {
                 self.hover(tree, hit(tree, x, y, now), &mut out);
+                if button == BTN_MIDDLE {
+                    if let Some(id) = self.middle.take() {
+                        if press_hit(tree, x, y, now) == Some(id) {
+                            out.push(UiEvent::MiddleClick(tree.key_of(id)));
+                        }
+                    }
+                }
                 if button == BTN_LEFT {
                     if let Some(id) = self.pressed.take() {
                         if is_slider(tree, id) {
                             slide_to(tree, id, x, &mut out);
+                        } else if is_editor(tree, id) {
+                            // A press in an editor placed the cursor: it
+                            // neither recoils nor clicks.
                         } else {
                             recoil(tree, id, 1.0, Motion::Slow, now);
                             if press_hit(tree, x, y, now) == Some(id) {
@@ -228,6 +261,7 @@ impl Interaction {
             }
             InputEvent::PointerLeave => {
                 self.hover(tree, None, &mut out);
+                self.middle = None;
                 if let Some(id) = self.pressed.take().filter(|&p| !is_slider(tree, p)) {
                     recoil(tree, id, 1.0, Motion::Slow, now);
                 }
@@ -241,7 +275,15 @@ impl Interaction {
             } => {
                 self.hover(tree, hit(tree, x, y, now), &mut out);
                 if let Some(id) = press_hit(tree, x, y, now) {
-                    out.push(UiEvent::Scroll(tree.key_of(id), horizontal, vertical));
+                    if is_editor(tree, id) && !self.ctrl {
+                        let wheel = |_, _| EditorOp::Wheel {
+                            dx: horizontal,
+                            dy: vertical,
+                        };
+                        edit_editor_at(tree, id, x, y, wheel, &mut out);
+                    } else {
+                        out.push(UiEvent::Scroll(tree.key_of(id), horizontal, vertical));
+                    }
                 }
             }
             _ => {}
@@ -300,6 +342,22 @@ impl Interaction {
             self.ring_hidden = false;
         }
         let mut out = Vec::new();
+        match ev {
+            InputEvent::Modifiers(m) => self.ctrl = m.ctrl,
+            InputEvent::Key { modifiers, .. } | InputEvent::KeyRepeat { modifiers, .. } => {
+                self.ctrl = modifiers.ctrl;
+            }
+            _ => {}
+        }
+        if let Some((id, op)) = editor_edit(tree, self.focused, ev) {
+            if let Some(editor) = tree.slot_mut(id).and_then(|s| s.editor.as_deref_mut()) {
+                if editor.edit(op) {
+                    out.extend(editor_id(tree, id).map(UiEvent::EditorChanged));
+                }
+            }
+            self.publish(tree);
+            return out;
+        }
         if let Some((id, op)) = field_edit(tree, self.focused, ev) {
             if let Some(field) = tree.slot_mut(id).and_then(|s| s.field.as_mut()) {
                 if field.edit(op) {
@@ -384,6 +442,12 @@ impl Interaction {
     /// surface leaves it alone instead of treating it as a shortcut.
     pub fn field_consumes(&self, tree: &Tree, ev: &InputEvent) -> bool {
         field_edit(tree, tree.highlight().focused, ev).is_some()
+    }
+
+    /// Whether the focused editor edits or moves with the key event `ev`,
+    /// so the surface leaves it alone instead of treating it as a shortcut.
+    pub fn editor_consumes(&self, tree: &Tree, ev: &InputEvent) -> bool {
+        editor_edit(tree, tree.highlight().focused, ev).is_some()
     }
 
     /// Whether the focused slider moves with the key event `ev`, so the
@@ -491,6 +555,27 @@ fn is_modifier(keysym: u32) -> bool {
 
 fn is_field(tree: &Tree, id: NodeId) -> bool {
     tree.slot(id).is_some_and(|s| s.field.is_some())
+}
+
+/// Edits editor node `id` with `op` at window (`x`, `y`) made node-local.
+fn edit_editor_at(
+    tree: &mut Tree,
+    id: NodeId,
+    x: f32,
+    y: f32,
+    op: impl FnOnce(f32, f32) -> EditorOp,
+    out: &mut Vec<UiEvent>,
+) {
+    let Some(slot) = tree.slot_mut(id) else {
+        return;
+    };
+    let (lx, ly) = (x - slot.rect.x, y - slot.rect.y);
+    let Some(editor) = slot.editor.as_deref_mut() else {
+        return;
+    };
+    if editor.edit(op(lx, ly)) {
+        out.extend(editor_id(tree, id).map(UiEvent::EditorChanged));
+    }
 }
 
 fn is_slider(tree: &Tree, id: NodeId) -> bool {
@@ -1223,6 +1308,43 @@ mod tests {
         assert!(tree.is_animating(t1 + Duration::from_millis(300)));
         assert!(!tree.is_animating(t1 + dur(Motion::Slow)));
         assert_eq!(tree.scale(rows[0], t1 + dur(Motion::Slow)), 1.0);
+    }
+
+    #[test]
+    fn a_middle_press_and_release_inside_a_node_middle_clicks_it() {
+        let (mut tree, mut ia, _) = setup();
+        let t0 = Instant::now();
+        let middle = |x, y, press: bool| {
+            let button = BTN_MIDDLE;
+            if press {
+                InputEvent::PointerPress {
+                    x,
+                    y,
+                    button,
+                    serial: 1,
+                }
+            } else {
+                InputEvent::PointerRelease {
+                    x,
+                    y,
+                    button,
+                    serial: 2,
+                }
+            }
+        };
+        ia.pointer(&mut tree, &motion(100.0, 30.0), t0);
+        assert!(ia
+            .pointer(&mut tree, &middle(100.0, 30.0, true), t0)
+            .is_empty());
+        assert_eq!(tree.highlight().pressed, None);
+        assert_eq!(
+            ia.pointer(&mut tree, &middle(110.0, 40.0, false), t0),
+            vec![UiEvent::MiddleClick(row_key(0))]
+        );
+        // Pressed on one node and released over another: no click.
+        ia.pointer(&mut tree, &middle(100.0, 30.0, true), t0);
+        let out = ia.pointer(&mut tree, &middle(100.0, 90.0, false), t0);
+        assert!(!out.iter().any(|e| matches!(e, UiEvent::MiddleClick(_))));
     }
 
     #[test]

@@ -36,3 +36,8 @@ unicode-segmentation = "1"
 # including an unwind, ends in a zero buffer. The release profile unwinds.
 # `std::ptr::write_volatile` would need `unsafe`; this crate forbids it.
 zeroize = "1"
+
+[features]
+# The shape-run cache for very long lines in the editor (`celestina-paint`'s
+# `run-cache`); only Grafita turns it on.
+run-cache = ["celestina-paint/run-cache"]

@@ -17,6 +17,7 @@ use crate::{
     ambient::Ambient,
     anim::{Animated, Reduced},
     curve::{Easing, Motion},
+    editor::{EditorId, TextEditor},
     field::{Field, FieldId},
     highlight::{Highlight, Plate},
     key::Key,
@@ -141,6 +142,8 @@ pub(crate) struct Slot {
     /// The editor of a `Field` node; it outlives every update that keeps
     /// the node's key and field id.
     pub field: Option<Field>,
+    /// The editor of an `Editor` node, kept as the field is.
+    pub editor: Option<Box<TextEditor>>,
 }
 
 impl Slot {
@@ -589,6 +592,33 @@ impl Tree {
     pub fn field_mut(&mut self, id: FieldId) -> Option<&mut Field> {
         let node = self.field_node(id)?;
         self.slot_mut(node)?.field.as_mut()
+    }
+
+    /// The editor the product named `id`: the first such node in paint
+    /// order that is not leaving.
+    pub fn editor(&self, id: EditorId) -> Option<&TextEditor> {
+        let node = self.editor_node(id)?;
+        self.slot(node)?.editor.as_deref()
+    }
+
+    /// [`Tree::editor`], to set its text, colours or marks.
+    pub fn editor_mut(&mut self, id: EditorId) -> Option<&mut TextEditor> {
+        let node = self.editor_node(id)?;
+        self.slot_mut(node)?.editor.as_deref_mut()
+    }
+
+    pub(crate) fn editor_node(&self, id: EditorId) -> Option<NodeId> {
+        let mut stack: Vec<NodeId> = self.roots.iter().rev().copied().collect();
+        while let Some(node) = stack.pop() {
+            let Some(slot) = self.slot(node) else {
+                continue;
+            };
+            if !slot.leaving && matches!(&slot.kind, ViewKind::Editor { id: e, .. } if *e == id) {
+                return Some(node);
+            }
+            stack.extend(slot.children.iter().rev());
+        }
+        None
     }
 
     /// What the slider keyed `key` shows (its level after any press, drag

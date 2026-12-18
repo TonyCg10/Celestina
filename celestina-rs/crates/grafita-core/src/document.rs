@@ -43,6 +43,78 @@ pub struct EditOutcome {
     pub revision: Revision,
 }
 
+/// One change a host asks for, in the document's own coordinates.
+///
+/// `text` uses `\n` for a line break whatever the document ends its lines
+/// with; the document writes its own terminator.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Edit {
+    Insert { at: Position, text: String },
+    Delete { span: Span },
+}
+
+/// What an undo or a redo left behind: the span that now holds `text`, which
+/// is the view text (`\n` line breaks) a widget replaces that range with.
+///
+/// When one action was several splices the span is the smallest one that
+/// covers all of them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Changed {
+    pub span: Span,
+    pub text: String,
+}
+
+/// One splice an undo or redo applied: it replaced `start..old_end` and the
+/// replacement now ends at `new_end`.
+#[derive(Clone, Copy)]
+struct Splice {
+    start: Position,
+    old_end: Position,
+    new_end: Position,
+}
+
+impl Splice {
+    /// Where a position outside the splice moves to.
+    fn shift(self, position: Position) -> Position {
+        if position.line == self.old_end.line {
+            Position::new(
+                self.new_end.line,
+                self.new_end.column + (position.column - self.old_end.column),
+            )
+        } else {
+            Position::new(
+                (position.line + self.new_end.line) - self.old_end.line,
+                position.column,
+            )
+        }
+    }
+
+    /// The splice joined to an earlier covering span, in current coordinates.
+    fn cover(self, earlier: Option<Span>) -> Span {
+        let mine = Span::ordered(self.start, self.new_end);
+        let Some(earlier) = earlier else {
+            return mine;
+        };
+        let start = earlier.start();
+        let start = if start <= self.start {
+            start
+        } else if start < self.old_end {
+            self.start
+        } else {
+            self.shift(start)
+        };
+        let end = earlier.end();
+        let end = if end <= self.start {
+            end
+        } else if end <= self.old_end {
+            self.new_end
+        } else {
+            self.shift(end)
+        };
+        Span::ordered(start.min(mine.start()), end.max(mine.end()))
+    }
+}
+
 /// What saving a document would do, answered before a byte is written.
 ///
 /// The three answers are separate because a host reacts differently to each:
@@ -522,33 +594,57 @@ impl Document {
     /// replace-all — are reversed together, because that is what the user did
     /// once and expects to undo once.
     pub fn undo(&mut self) -> Result<Option<EditOutcome>, PositionError> {
-        let mut outcome = self.undo_one()?;
-        if let Some(group) = self.undone_group {
-            while self.history.peek_undo_group() == Some(group) {
-                match self.undo_one()? {
-                    Some(step) => outcome = Some(step),
-                    None => break,
-                }
-            }
-        }
-        Ok(outcome)
+        Ok(self.undo_reporting()?.map(|(outcome, _)| outcome))
     }
 
-    fn undo_one(&mut self) -> Result<Option<EditOutcome>, PositionError> {
+    /// [`Document::undo`], also saying which span of the view text changed.
+    pub fn undo_reporting(&mut self) -> Result<Option<(EditOutcome, Changed)>, PositionError> {
+        let mut covered = None;
+        let mut outcome = None;
+        let mut first = true;
+        loop {
+            let group = self.undone_group;
+            if !first && (group.is_none() || self.history.peek_undo_group() != group) {
+                break;
+            }
+            first = false;
+            match self.undo_one()? {
+                Some((step, splice)) => {
+                    outcome = Some(step);
+                    covered = Some(splice.cover(covered));
+                }
+                None => break,
+            }
+        }
+        Ok(outcome
+            .zip(covered)
+            .map(|(outcome, span)| (outcome, self.changed_at(span))))
+    }
+
+    fn undo_one(&mut self) -> Result<Option<(EditOutcome, Splice)>, PositionError> {
         let Some(change) = self.history.take_undo() else {
             self.undone_group = None;
             return Ok(None);
         };
         self.undone_group = change.group();
-        match self.apply_to_buffer(change.span_after(), change.removed()) {
-            Ok(_) => {
+        let span = change.span_after();
+        match self.apply_to_buffer(span, change.removed()) {
+            Ok(replacement) => {
                 let caret = change.caret_before();
+                let splice = Splice {
+                    start: span.start(),
+                    old_end: span.end(),
+                    new_end: replacement.inserted_end,
+                };
                 self.history.finish_undo(change);
                 self.revision = self.revision.next();
-                Ok(Some(EditOutcome {
-                    caret,
-                    revision: self.revision,
-                }))
+                Ok(Some((
+                    EditOutcome {
+                        caret,
+                        revision: self.revision,
+                    },
+                    splice,
+                )))
             }
             Err(error) => {
                 self.history.restore_undo(change);
@@ -560,37 +656,134 @@ impl Document {
     /// Reapplies the last reverted change. Returns `None` when there is none.
     /// Replays the last undone action, group and all.
     pub fn redo(&mut self) -> Result<Option<EditOutcome>, PositionError> {
-        let mut outcome = self.redo_one()?;
-        if let Some(group) = self.redone_group {
-            while self.history.peek_redo_group() == Some(group) {
-                match self.redo_one()? {
-                    Some(step) => outcome = Some(step),
-                    None => break,
-                }
-            }
-        }
-        Ok(outcome)
+        Ok(self.redo_reporting()?.map(|(outcome, _)| outcome))
     }
 
-    fn redo_one(&mut self) -> Result<Option<EditOutcome>, PositionError> {
+    /// [`Document::redo`], also saying which span of the view text changed.
+    pub fn redo_reporting(&mut self) -> Result<Option<(EditOutcome, Changed)>, PositionError> {
+        let mut covered = None;
+        let mut outcome = None;
+        let mut first = true;
+        loop {
+            let group = self.redone_group;
+            if !first && (group.is_none() || self.history.peek_redo_group() != group) {
+                break;
+            }
+            first = false;
+            match self.redo_one()? {
+                Some((step, splice)) => {
+                    outcome = Some(step);
+                    covered = Some(splice.cover(covered));
+                }
+                None => break,
+            }
+        }
+        Ok(outcome
+            .zip(covered)
+            .map(|(outcome, span)| (outcome, self.changed_at(span))))
+    }
+
+    fn redo_one(&mut self) -> Result<Option<(EditOutcome, Splice)>, PositionError> {
         let Some(change) = self.history.take_redo() else {
             self.redone_group = None;
             return Ok(None);
         };
         self.redone_group = change.group();
-        match self.apply_to_buffer(change.span_before(), change.inserted()) {
+        let span = change.span_before();
+        match self.apply_to_buffer(span, change.inserted()) {
             Ok(replacement) => {
+                let splice = Splice {
+                    start: span.start(),
+                    old_end: span.end(),
+                    new_end: replacement.inserted_end,
+                };
                 self.history.finish_redo(change);
                 self.revision = self.revision.next();
-                Ok(Some(EditOutcome {
-                    caret: replacement.inserted_end,
-                    revision: self.revision,
-                }))
+                Ok(Some((
+                    EditOutcome {
+                        caret: replacement.inserted_end,
+                        revision: self.revision,
+                    },
+                    splice,
+                )))
             }
             Err(error) => {
                 self.history.restore_redo(change);
                 Err(error)
             }
+        }
+    }
+
+    /// The view text now inside `span`.
+    fn changed_at(&self, span: Span) -> Changed {
+        let (start, end) = (span.start(), span.end());
+        let mut text = String::new();
+        let rows = self.buffer.lines().iter().enumerate();
+        for (line, row) in rows.skip(start.line).take(end.line + 1 - start.line) {
+            let content = row.text();
+            let from = if line == start.line { start.column } else { 0 };
+            let to = if line == end.line {
+                end.column
+            } else {
+                content.len()
+            };
+            text.push_str(content.get(from..to).unwrap_or_default());
+            if line != end.line {
+                text.push('\n');
+            }
+        }
+        Changed { span, text }
+    }
+
+    /// Applies `edits` in order, each in the coordinates the ones before it
+    /// left, as one undoable action. An empty batch is no edit.
+    ///
+    /// A batch that fails partway is taken back out: the buffer, the redo
+    /// branch and the revision are as they were.
+    pub fn edit(&mut self, edits: &[Edit]) -> Result<Option<EditOutcome>, PositionError> {
+        let Some((first, rest)) = edits.split_first() else {
+            return Ok(None);
+        };
+        if rest.is_empty() {
+            return self.apply_edit(first).map(Some);
+        }
+        let redo = self.history.redo_branch();
+        let revision = self.revision;
+        self.history.open_group();
+        let mut applied = 0;
+        let mut last = None;
+        let mut failure = None;
+        for edit in edits {
+            match self.apply_edit(edit) {
+                Ok(outcome) => {
+                    applied += 1;
+                    last = Some(outcome);
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        self.history.close_group();
+        if let Some(error) = failure {
+            for _ in 0..applied {
+                if let Some(change) = self.history.take_undo() {
+                    // The inverse of a change just applied cannot be refused.
+                    let _ = self.apply_to_buffer(change.span_after(), change.removed());
+                }
+            }
+            self.history.restore_redo_branch(redo);
+            self.revision = revision;
+            return Err(error);
+        }
+        Ok(last)
+    }
+
+    fn apply_edit(&mut self, edit: &Edit) -> Result<EditOutcome, PositionError> {
+        match edit {
+            Edit::Insert { at, text } => self.insert(*at, text),
+            Edit::Delete { span } => self.delete(*span),
         }
     }
 

@@ -1,0 +1,26 @@
+[package]
+name = "celestina-gallery"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The gallery of celestina-app's controls: the body of its gallery example, kept apart for the crate-size cap"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The controls, the window host and the list the gallery shows.
+celestina-app = { path = "../celestina-app" }
+# Icons, roles and text styles of the boards.
+celestina-paint = { path = "../celestina-paint" }
+# Window margin and spacing.
+celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
+# Views, draw parts and keys.
+celestina-ui = { path = "../celestina-ui" }
+# The treemap board lays a fixed folder out with the one layout the product
+# uses (`usage::layout::squarify`), so the board shows real tiles.
+hematita-core = { path = "../../../celestina-rs/crates/hematita-core" }
+# Alignment of the boards (`View::style` is a `taffy::Style`).
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }

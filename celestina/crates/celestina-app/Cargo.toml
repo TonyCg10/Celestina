@@ -52,6 +52,15 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # (`View::style` is a `taffy::Style`); the version `celestina-ui` lays out
 # with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# The file chooser (`portal`): `org.freedesktop.portal.FileChooser` on the
+# session bus, called and awaited on a thread of its own. Same features as
+# `celestina-core`'s activation, so no new runtime joins the graph.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# `block_on` and `Timer` for the chooser's wait: the thread polls its cancel
+# flag between bus messages, so closing the window ends it. Already in the
+# lockfile through zbus.
+async-io = "2"
+futures-lite = "2"
 # Diagnostics (a layout fault); the app's binary installs the subscriber, as
 # the toolkit crates log. Already in the lockfile.
 tracing = "0.1"
@@ -59,8 +68,9 @@ tracing = "0.1"
 thiserror = "2"
 
 [dev-dependencies]
-# The gallery's treemap board lays a fixed folder out with the one layout the
-# product uses (`usage::layout::squarify`), so the board shows real tiles
-# rather than hand-placed ones. An example only: the toolkit does not depend
-# on it.
-hematita-core = { path = "../../../celestina-rs/crates/hematita-core" }
+# The chooser's tests talk to a stand-in portal over a socketpair (no bus
+# daemon), as the greeter's power tests do.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+# The body of the `gallery` example, kept in its own crate for the
+# crate-size cap. An example only: the toolkit does not depend on it.
+celestina-gallery = { path = "../celestina-gallery" }

@@ -181,6 +181,7 @@ fn moves(slot: &Slot) -> bool {
 
 impl Tree {
     /// How long until the nodes that move on their own want another frame:
+    /// The time to the focused editor's next caret blink, or
     /// [`AMBIENT_FRAME`] while a node that is shown, not leaving and not fully
     /// transparent at `now` is a playing wave, or a playing marquee wider than
     /// its box; `None` otherwise, and always under reduced motion. A marquee
@@ -190,7 +191,8 @@ impl Tree {
         if self.reduced_motion {
             return None;
         }
-        self.slots
+        let ambient = self
+            .slots
             .iter()
             .enumerate()
             .any(|(id, slot)| {
@@ -198,7 +200,17 @@ impl Tree {
                     && self.is_shown(id)
                     && self.effective_opacity(id, now) > 0.0
             })
-            .then_some(AMBIENT_FRAME)
+            .then_some(AMBIENT_FRAME);
+        let caret = self
+            .highlight
+            .focused
+            .filter(|&id| self.is_shown(id) && self.effective_opacity(id, now) > 0.0)
+            .and_then(|id| self.slot(id)?.editor.as_deref())
+            .map(|editor| editor.blink_wait(now));
+        match (ambient, caret) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Shapes what a marquee lacks: its title on one line and, under reduced

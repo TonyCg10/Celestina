@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, icon, opacity};
+use celestina_tokens::generated::{border, control, icon, opacity, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -110,6 +110,32 @@ fn centred(mut node: View) -> View {
 /// text measure, so the cut keeps what fits if each glyph were as wide as
 /// the type is tall, which is more than any glyph is.
 pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewCx<'_>) -> View {
+    capsule(key, None, label, kind, enabled, cx)
+}
+
+/// The glyph before a capsule's label. Token candidate: none names it.
+pub const CAPSULE_ICON: f32 = 16.0;
+
+/// A [`button`] with the glyph `icon` before its label, in the label's ink.
+pub fn button_with_icon(
+    key: Key,
+    icon: &'static str,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    capsule(key, Some(icon), label, kind, enabled, cx)
+}
+
+fn capsule(
+    key: Key,
+    glyph: Option<&'static str>,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
     let look = look(kind, enabled);
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
     let height = control::CAPSULE_BUTTON_HEIGHT;
@@ -148,7 +174,8 @@ pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewC
     }
     let size = cx.theme.type_scale.row_secondary;
     let pad = control::BUTTON_PADDING_HORIZONTAL;
-    let shown = super::cut_to_fit(label, cx.size.0 - 2.0 * pad, size);
+    let glyph_room = glyph.map_or(0.0, |_| CAPSULE_ICON + spacing::SM);
+    let shown = super::cut_to_fit(label, cx.size.0 - 2.0 * pad - glyph_room, size);
     let text = view::text(
         Key::named("label"),
         &shown,
@@ -160,13 +187,18 @@ pub fn button(key: Key, label: &str, kind: ButtonKind, enabled: bool, cx: &ViewC
         },
     );
     // The padding is the capsule's: a text paints from its node's edge.
-    let node = centred(view::draw(key, parts))
+    let mut node = centred(view::draw(key, parts))
         .padding_xy(pad, 0.0)
         .radius(round)
         .height(height)
         .ring_outside(border::FOCUS)
-        .opacity(look.opacity)
-        .child(text);
+        .opacity(look.opacity);
+    if let Some(glyph) = glyph {
+        node = node
+            .gap(spacing::SM)
+            .child(view::icon(Key::named("icon"), glyph, CAPSULE_ICON).tint(look.ink));
+    }
+    let node = node.child(text);
     if enabled {
         node.interactive().focusable()
     } else {

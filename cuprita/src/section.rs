@@ -3,11 +3,12 @@
 use std::time::Instant;
 
 use celestina_app::{
-    nav::Section as NavSection, AppCx, FieldId, ImageCx, MenuItem, Notice, SecretInput, UiEvent,
-    View, ViewCx,
+    nav::Section as NavSection, ImageCx, MenuItem, Notice, SecretInput, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_ui::{view, Key};
+
+pub use celestina_app::Fields;
 
 use crate::copy;
 
@@ -54,25 +55,12 @@ impl Section {
             Section::Appearance => "appearance",
         }
     }
-
-    /// The id of the window shortcut Ctrl+`n` (1 to 4) of this section.
-    pub fn shortcut_id(self) -> u16 {
-        u16::try_from(self.index() + 1).unwrap_or(0)
-    }
-
-    /// The section the shortcut `id` of [`Section::shortcut_id`] selects.
-    pub fn from_shortcut(id: u16) -> Option<Section> {
-        let index = usize::from(id).checked_sub(1)?;
-        Section::ALL.get(index).copied()
-    }
-
-    /// The key of the node that marks the section's page.
-    pub fn marker_key(self) -> Key {
-        Key::indexed("cuprita-section-marker", self.index() as u64)
-    }
 }
 
 impl NavSection for Section {
+    const LIST: &'static [Section] = &Section::ALL;
+    const MARKER_KEY: &'static str = "cuprita-section-marker";
+
     fn title(self) -> &'static str {
         Section::title(self)
     }
@@ -122,28 +110,6 @@ pub enum Reaction {
     Menu(Key, Vec<MenuItem>),
     /// It was, and the window says something in a notice.
     Notice(Notice),
-}
-
-/// The window's text fields, as far as a page reads and fills them: the text
-/// lives in the toolkit's tree, which only the window's handlers can reach.
-pub trait Fields {
-    /// The text of the field `id`, as typed so far; `None` while no frame
-    /// has shown the field.
-    fn text(&self, id: FieldId) -> Option<String>;
-
-    /// Replaces the text of the field `id`; false while no frame has shown
-    /// it.
-    fn set_text(&mut self, id: FieldId, text: &str) -> bool;
-}
-
-impl Fields for AppCx<'_> {
-    fn text(&self, id: FieldId) -> Option<String> {
-        self.field_text(id).map(str::to_owned)
-    }
-
-    fn set_text(&mut self, id: FieldId, text: &str) -> bool {
-        self.set_field_text(id, text)
-    }
 }
 
 /// A page of the window. The section of each later unit implements this;

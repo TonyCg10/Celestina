@@ -1,0 +1,38 @@
+%YAML 1.2
+---
+# freedesktop.org Desktop Entry files: groups, keys with locales, values.
+name: Desktop Entry
+file_extensions: [desktop]
+scope: source.desktop
+
+contexts:
+  main:
+    - match: '^\s*#.*$'
+      scope: comment.line.number-sign.desktop
+    - match: '^\s*(\[)([^\]]*)(\])'
+      captures:
+        1: punctuation.definition.section.begin.desktop
+        2: entity.name.section.desktop
+        3: punctuation.definition.section.end.desktop
+    - match: '^\s*([A-Za-z0-9-]+)(?:(\[)([^\]]*)(\]))?\s*(=)'
+      captures:
+        1: entity.other.attribute-name.desktop
+        2: punctuation.definition.locale.begin.desktop
+        3: entity.other.attribute-name.locale.desktop
+        4: punctuation.definition.locale.end.desktop
+        5: keyword.operator.assignment.desktop
+      push: value
+
+  value:
+    - match: '$'
+      pop: true
+    - match: '\\[sntr;\\]'
+      scope: constant.character.escape.desktop
+    - match: '%[fFuUdDnNickvm%]'
+      scope: constant.character.escape.desktop
+    - match: ';'
+      scope: punctuation.separator.list.desktop
+    - match: '\b(?:true|false)\b'
+      scope: constant.language.desktop
+    - match: '\b\d+(?:\.\d+)?\b'
+      scope: constant.numeric.desktop

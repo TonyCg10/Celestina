@@ -167,11 +167,19 @@ pub enum Role {
     /// The coral icon accent: a graph's kind colour, a usage tone (the
     /// scheme's `glyph_accent_coral`).
     GlyphAccentCoral,
+    /// Code keywords (the scheme's `code_keyword`).
+    CodeKeyword,
+    /// Code string literals (the scheme's `code_string`).
+    CodeString,
+    /// Code numbers (the scheme's `code_number`).
+    CodeNumber,
+    /// Code comments (the scheme's `code_comment`).
+    CodeComment,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 65] = [
+    pub const ALL: [Role; 69] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -237,6 +245,10 @@ impl Role {
         Role::MediaSurfaceStart,
         Role::MediaSurfaceMid,
         Role::MediaSurfaceEnd,
+        Role::CodeKeyword,
+        Role::CodeString,
+        Role::CodeNumber,
+        Role::CodeComment,
     ];
 }
 
@@ -429,6 +441,10 @@ pub struct Theme {
     pub glyph_accent_amber: Color,
     /// The coral icon accent.
     pub glyph_accent_coral: Color,
+    pub code_keyword: Color,
+    pub code_string: Color,
+    pub code_number: Color,
+    pub code_comment: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -556,6 +572,10 @@ impl From<&Scheme> for Theme {
             glyph_accent_green: color_of(scheme.glyph_accent_green),
             glyph_accent_amber: color_of(scheme.glyph_accent_amber),
             glyph_accent_coral: color_of(scheme.glyph_accent_coral),
+            code_keyword: color_of(scheme.code_keyword),
+            code_string: color_of(scheme.code_string),
+            code_number: color_of(scheme.code_number),
+            code_comment: color_of(scheme.code_comment),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -681,6 +701,10 @@ impl Theme {
             Role::GlyphAccentGreen => self.glyph_accent_green,
             Role::GlyphAccentAmber => self.glyph_accent_amber,
             Role::GlyphAccentCoral => self.glyph_accent_coral,
+            Role::CodeKeyword => self.code_keyword,
+            Role::CodeString => self.code_string,
+            Role::CodeNumber => self.code_number,
+            Role::CodeComment => self.code_comment,
         }
     }
 
@@ -848,7 +872,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 65);
+        assert_eq!(Role::ALL.len(), 69);
     }
 
     #[test]
@@ -938,6 +962,10 @@ mod tests {
                 Role::GlyphAccentGreen => DARK.glyph_accent_green,
                 Role::GlyphAccentAmber => DARK.glyph_accent_amber,
                 Role::GlyphAccentCoral => DARK.glyph_accent_coral,
+                Role::CodeKeyword => DARK.code_keyword,
+                Role::CodeString => DARK.code_string,
+                Role::CodeNumber => DARK.code_number,
+                Role::CodeComment => DARK.code_comment,
             };
             assert_eq!(
                 t.color(role),
@@ -1232,7 +1260,7 @@ mod tests {
                 "{role:?}"
             );
         }
-        assert_eq!(Role::ALL[62..], surface.map(|(role, _)| role));
+        assert_eq!(Role::ALL[62..65], surface.map(|(role, _)| role));
     }
 
     #[test]
@@ -1242,7 +1270,7 @@ mod tests {
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 65);
+        assert_eq!(Role::ALL.len(), 69);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

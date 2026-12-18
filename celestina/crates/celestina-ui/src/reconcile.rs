@@ -120,6 +120,11 @@ impl Tree {
                 (_, ViewKind::Field { .. }) => slot.field = Some(Field::new()),
                 _ => slot.field = None,
             }
+            match (&slot.kind, &kind) {
+                (ViewKind::Editor { id: a, .. }, ViewKind::Editor { id: b, .. }) if a == b => {}
+                (_, ViewKind::Editor { .. }) => slot.editor = Some(Box::default()),
+                _ => slot.editor = None,
+            }
             if text_changed(&slot.kind, &kind) {
                 slot.run = None;
                 slot.cut = None;
@@ -254,6 +259,7 @@ impl Tree {
             children,
         } = view;
         let field = matches!(kind, ViewKind::Field { .. }).then(Field::new);
+        let editor = matches!(kind, ViewKind::Editor { .. }).then(Box::default);
         let fade = fade && !at_once;
         let id = self.next_id();
         let r = self.taffy.new_leaf_with_context(style.clone(), id);
@@ -297,6 +303,7 @@ impl Tree {
             cut: None,
             ambient,
             field,
+            editor,
         };
         let id = self.alloc(slot);
         let mut kids = Vec::with_capacity(children.len());
@@ -374,6 +381,8 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
         (ViewKind::Picture { .. }, ViewKind::Picture { .. }) => false,
         // A slider's height is the theme's; its level moves nothing.
         (ViewKind::Slider(_), ViewKind::Slider(_)) => false,
+        // An editor is as large as the view makes it.
+        (ViewKind::Editor { .. }, ViewKind::Editor { .. }) => false,
         // A shade is as large as the view makes it, whatever its stops.
         (ViewKind::Shade { .. }, ViewKind::Shade { .. }) => false,
         // Waves and a marquee are as large as the view makes them.

@@ -1,6 +1,7 @@
 //! The application: one window, the section list, the top bar and the page of
 //! the selected section.
 
+use celestina_app::nav::Section as _;
 use celestina_app::{
     nav, scroll_area, topbar, App, AppCx, ImageCx, Key, Notice, ScrollState, SecretInput, Shortcut,
     TickCx, UiEvent, View, ViewCx,

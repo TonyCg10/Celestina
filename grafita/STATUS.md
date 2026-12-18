@@ -1,6 +1,6 @@
 # Grafita status
 
-- **Updated:** 2026-11-25
+- **Updated:** 2026-12-18
 - **Implementation:** checkpoints G0-G13 are present and delivered; `GRA-H1`,
   the hardening that follows the 2026-09-26 monorepo audit, closed on
   2026-11-25 with every row, `GRA-H1-A` to `GRA-H1-G`, landed; its
@@ -11,6 +11,13 @@
   excluded coverage is recorded in [VALIDATION.md](VALIDATION.md)
 
 ## Current checkout truth
+
+- `GRA-RUST-1` (suite): Grafita in Rust lives in `grafita/rust` as
+  `grafita-rust` (`org.celestina.GrafitaRust`) beside the Qt build, which stays
+  the installed `grafita` until the author validates `VAL-GRA-RUST-1` to `-5`
+  and asks for the switch. Install it with `scripts/run-rust.sh`. It runs on
+  `celestina-app` with the editor node, the portal chooser and
+  `celestina-syntax`; the document rules stay in `grafita-core`.
 
 - Suite conventions ([ADR 0012](../docs/decisions/0012-suite-conventions.md),
   `CONV-1`): Grafita serves `org.celestina.Grafita` through

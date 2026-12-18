@@ -1,6 +1,7 @@
 //! The application: one window, the side list with the daemon's foot line,
 //! the top bar and the page of the selected section.
 
+use celestina_app::nav::Section as _;
 use std::{io, sync::Arc, time::Duration};
 
 use celestina_app::{

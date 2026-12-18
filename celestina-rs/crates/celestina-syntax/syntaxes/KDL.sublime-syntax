@@ -1,0 +1,141 @@
+%YAML 1.2
+---
+# KDL documents: nodes, arguments, properties, strings, numbers and comments.
+name: KDL
+file_extensions: [kdl]
+scope: source.kdl
+
+variables:
+  ident: '[^\s\\{}()\[\]/;=,"#]+'
+
+contexts:
+  main:
+    - include: trivia
+    - match: ';'
+      scope: punctuation.terminator.statement.kdl
+    - match: '\}'
+      scope: punctuation.section.block.end.kdl
+    - match: '(?=\S)'
+      push: [node-body, node-name]
+
+  trivia:
+    - match: '/\*'
+      scope: comment.block.kdl
+      push: block-comment
+    - match: '//.*$'
+      scope: comment.line.double-slash.kdl
+    - match: '/-'
+      scope: comment.line.slashdash.kdl
+
+  block-comment:
+    - meta_scope: comment.block.kdl
+    - match: '/\*'
+      push: block-comment
+    - match: '\*/'
+      pop: true
+
+  node-name:
+    - include: type-annotation
+    - match: '"'
+      scope: entity.name.tag.kdl
+      set: node-name-string
+    - match: '{{ident}}'
+      scope: entity.name.tag.kdl
+      pop: true
+    - match: '(?=\S)'
+      pop: true
+
+  node-name-string:
+    - meta_content_scope: entity.name.tag.kdl
+    - match: '\\.'
+      scope: constant.character.escape.kdl
+    - match: '"'
+      scope: entity.name.tag.kdl
+      pop: true
+
+  node-body:
+    - include: trivia
+    - match: '\\(?=\s*(?://.*)?$)'
+      scope: punctuation.separator.continuation.kdl
+      push: continued
+    - match: '\{'
+      scope: punctuation.section.block.begin.kdl
+      set: children
+    - match: ';'
+      scope: punctuation.terminator.statement.kdl
+      pop: true
+    - match: '(?=\})'
+      pop: true
+    - match: '$'
+      pop: true
+    - include: value
+    - match: '\S'
+
+  continued:
+    - include: trivia
+    - match: '\s+'
+    - match: '(?=\S)'
+      pop: true
+
+  children:
+    - match: '\}'
+      scope: punctuation.section.block.end.kdl
+      pop: true
+    - include: main
+
+  value:
+    - include: type-annotation
+    - match: '"""'
+      scope: string.quoted.triple.kdl
+      push: multiline-string
+    - match: '"'
+      scope: string.quoted.double.kdl
+      push: string
+    - match: 'r(#*)"'
+      scope: string.quoted.other.kdl
+      push: raw-string
+    - match: '(#+)"'
+      scope: string.quoted.other.kdl
+      push: raw-string
+    - match: '{{ident}}(?==)'
+      scope: entity.other.attribute-name.kdl
+    - match: '"(?:[^"\\]|\\.)*"(?==)'
+      scope: entity.other.attribute-name.kdl
+    - match: '='
+      scope: keyword.operator.assignment.kdl
+    - match: '[+-]?0x[0-9a-fA-F_]+'
+      scope: constant.numeric.hex.kdl
+    - match: '[+-]?0o[0-7_]+'
+      scope: constant.numeric.octal.kdl
+    - match: '[+-]?0b[01_]+'
+      scope: constant.numeric.binary.kdl
+    - match: '[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?'
+      scope: constant.numeric.decimal.kdl
+    - match: '#?(?:true|false|null)(?![^\s;{}()=])'
+      scope: constant.language.kdl
+
+  type-annotation:
+    - match: '\(\s*[^)\s]*\s*\)'
+      scope: storage.type.kdl
+
+  string:
+    - meta_content_scope: string.quoted.double.kdl
+    - match: '\\.'
+      scope: constant.character.escape.kdl
+    - match: '"'
+      scope: string.quoted.double.kdl
+      pop: true
+
+  multiline-string:
+    - meta_content_scope: string.quoted.triple.kdl
+    - match: '\\.'
+      scope: constant.character.escape.kdl
+    - match: '"""'
+      scope: string.quoted.triple.kdl
+      pop: true
+
+  raw-string:
+    - meta_content_scope: string.quoted.other.kdl
+    - match: '"\1'
+      scope: string.quoted.other.kdl
+      pop: true

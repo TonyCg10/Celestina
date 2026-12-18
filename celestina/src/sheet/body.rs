@@ -200,6 +200,8 @@ impl PageBody {
                 | UiEvent::DragStart(_)
                 | UiEvent::DragEnded { .. }
                 | UiEvent::DropHover { .. }
+                | UiEvent::EditorChanged(_)
+                | UiEvent::MiddleClick(_)
                 | UiEvent::Dropped { .. } => {}
             }
         }
@@ -701,6 +703,8 @@ impl WorkspacesBody {
                 | UiEvent::DragStart(_)
                 | UiEvent::DragEnded { .. }
                 | UiEvent::DropHover { .. }
+                | UiEvent::EditorChanged(_)
+                | UiEvent::MiddleClick(_)
                 | UiEvent::Dropped { .. } => {}
             }
         }
@@ -1252,6 +1256,8 @@ impl TrayOverflowBody {
                 | UiEvent::DragStart(_)
                 | UiEvent::DragEnded { .. }
                 | UiEvent::DropHover { .. }
+                | UiEvent::EditorChanged(_)
+                | UiEvent::MiddleClick(_)
                 | UiEvent::Dropped { .. } => {}
             }
         }

@@ -2669,6 +2669,8 @@ impl Island {
             | UiEvent::DragStart(_)
             | UiEvent::DragEnded { .. }
             | UiEvent::DropHover { .. }
+            | UiEvent::EditorChanged(_)
+            | UiEvent::MiddleClick(_)
             | UiEvent::Dropped { .. } => Vec::new(),
         }
     }
@@ -3022,6 +3024,8 @@ impl Island {
             | UiEvent::DragStart(_)
             | UiEvent::DragEnded { .. }
             | UiEvent::DropHover { .. }
+            | UiEvent::EditorChanged(_)
+            | UiEvent::MiddleClick(_)
             | UiEvent::Dropped { .. } => return None,
         };
         match self.activate(key, now)? {

@@ -20,6 +20,9 @@
 mod ambient;
 mod anim;
 mod curve;
+mod editor;
+mod editor_input;
+mod editor_paint;
 mod ellipsis;
 mod field;
 mod highlight;
@@ -42,6 +45,9 @@ pub use ambient::{Clock, AMBIENT_FRAME};
 pub use anim::{Animated, Reduced};
 pub use curve::{
     CubicBezier, Easing, Motion, EXIT, LINEAR, ONE_UI, SINE_IN_OUT_80, SINE_IN_OUT_90,
+};
+pub use editor::{
+    EditChange, EditorId, EditorStyle, Mark, MarkKind, Pos, TextEditor, VisibleRow, GUTTER_PAD,
 };
 pub use ellipsis::{fit_end, fit_middle, ELLIPSIS};
 pub use field::{EditOp, Field, FieldId, MAX_CHARS};

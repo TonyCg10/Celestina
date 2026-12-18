@@ -282,6 +282,17 @@ impl History {
         self.redo.push(change);
     }
 
+    /// The redo branch as it stands, so a batch that fails halfway can put back
+    /// what recording its first change discarded.
+    #[must_use]
+    pub fn redo_branch(&self) -> Vec<Change> {
+        self.redo.clone()
+    }
+
+    pub fn restore_redo_branch(&mut self, branch: Vec<Change>) {
+        self.redo = branch;
+    }
+
     /// Pins the savepoint to the current top of the undo stack.
     pub fn mark_saved(&mut self) {
         self.savepoint = match self.undo.back() {

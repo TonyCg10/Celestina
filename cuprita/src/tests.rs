@@ -1,6 +1,7 @@
 //! The window's layout and navigation, laid out for real with the toolkit's
 //! tree and a fixed-width measure, and the handlers that need no window.
 
+use celestina_app::nav::Section as _;
 use celestina_paint::Theme;
 use celestina_tokens::generated::{control, spacing};
 use celestina_ui::{UiEvent, View};

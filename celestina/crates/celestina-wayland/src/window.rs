@@ -216,7 +216,7 @@ impl<S: Shell> Core<S> {
     ) -> Result<SurfaceId, RuntimeError> {
         let wm = require_wm_base(self.wm_base.as_ref())?;
         let wl_surface = self.compositor.create_surface(&self.qh);
-        let window = wm.create_window(wl_surface, &self.qh);
+        let window = wm.create_window(wl_surface.clone(), &self.qh);
         window.set_app_id(spec.app_id);
         window.set_title(spec.title.as_str());
         let (min, max) = limit_requests(spec.min_size, spec.max_size);
@@ -238,7 +238,12 @@ impl<S: Shell> Core<S> {
             &self.qh,
         )
         .map_err(RuntimeError::Region)?
-        .windowed(model);
+        .windowed(model)
+        .exported(
+            self.exporter
+                .as_ref()
+                .map(|exporter| exporter.export(&wl_surface, &self.qh)),
+        );
         if let Some(metrics) = &mut self.metrics {
             // On no output yet: no refresh period to compare frames with.
             metrics.register(id, format!("window {}", spec.app_id), None);

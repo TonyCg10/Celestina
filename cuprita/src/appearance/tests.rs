@@ -6,6 +6,7 @@
 //! `CELESTINA_REDUCED_MOTION`, `NIRI_SOCKET`) takes a [`Session`], which holds
 //! one lock for them all and gives each its own configuration directory.
 
+use celestina_app::nav::Section as _;
 use std::{
     collections::HashSet,
     fs,

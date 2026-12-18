@@ -23,6 +23,7 @@ pub mod testing;
 #[cfg(test)]
 mod animated_tests;
 mod button;
+mod editor;
 pub(crate) mod field;
 pub(crate) mod label;
 mod layout;
@@ -35,9 +36,12 @@ mod toggle;
 mod treemap;
 mod usage_list;
 
-pub use button::{button, icon_button, ButtonKind};
+pub use button::{button, button_with_icon, icon_button, ButtonKind, CAPSULE_ICON};
 pub use celestina_app_kit::animated::{
     equalizer, pulsing_dot, ringing_bell, ringing_phone, EQUALIZER_SIZE,
+};
+pub use editor::{
+    editor_menu, editor_menu_picked, text_editor, EditorAction, EDITOR_ACTIONS, EDITOR_LINE_HEIGHT,
 };
 pub use field::{secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};

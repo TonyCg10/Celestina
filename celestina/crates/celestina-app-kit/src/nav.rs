@@ -23,13 +23,45 @@ const BADGE_DOT: f32 = 8.0;
 const BADGE_MAX: u32 = 99;
 
 /// A page of an application's window, as far as the side list shows it.
-pub trait Section: Copy + Eq {
+pub trait Section: Copy + Eq + 'static {
     /// The title the list shows beside the icon, and the rail names the item
     /// with.
     fn title(self) -> &'static str;
 
     /// The semantic icon of the item (`celestina-style/icons`).
     fn icon(self) -> &'static str;
+
+    /// Every section in the order of the side list and of Ctrl+1 to Ctrl+9.
+    const LIST: &'static [Self];
+
+    /// The key name of the node that marks a section's page, such as
+    /// `cuprita-section-marker`.
+    const MARKER_KEY: &'static str;
+
+    /// The id of the window shortcut Ctrl+`n` of this section: its place in
+    /// [`Section::LIST`] plus one; 0 for a section the list lacks.
+    fn shortcut_id(self) -> u16 {
+        Self::LIST
+            .iter()
+            .position(|candidate| *candidate == self)
+            .and_then(|index| u16::try_from(index + 1).ok())
+            .unwrap_or(0)
+    }
+
+    /// The section the shortcut `id` of [`Section::shortcut_id`] selects.
+    fn from_shortcut(id: u16) -> Option<Self> {
+        let index = usize::from(id).checked_sub(1)?;
+        Self::LIST.get(index).copied()
+    }
+
+    /// The key of the node that marks the section's page.
+    fn marker_key(self) -> Key {
+        let index = Self::LIST
+            .iter()
+            .position(|candidate| *candidate == self)
+            .unwrap_or(0);
+        Key::indexed(Self::MARKER_KEY, index as u64)
+    }
 }
 
 /// How the list is drawn.
@@ -258,6 +290,9 @@ mod tests {
     const PAGES: [Page; 3] = [Page::One, Page::Two, Page::Three];
 
     impl Section for Page {
+        const LIST: &'static [Page] = &PAGES;
+        const MARKER_KEY: &'static str = "page-section-marker";
+
         fn title(self) -> &'static str {
             match self {
                 Page::One => "Uno",

@@ -1,6 +1,7 @@
 //! The application: one window, the section list, the top bar and the page of
 //! the selected section, fed by the one sampler subscription.
 
+use celestina_app::nav::Section as _;
 use std::{path::PathBuf, sync::Arc};
 
 use std::time::Duration;

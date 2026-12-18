@@ -132,6 +132,21 @@ class Alignment(unittest.TestCase):
             "magnetita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 
+    def test_the_grafita_rust_lock_is_checked_when_it_exists(self) -> None:
+        root = self.root
+        (root / "celestina").mkdir()
+        (root / "grafita/rust").mkdir(parents=True)
+        (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
+        (root / "grafita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(ran.returncode, 1, ran.stderr)
+        self.assertEqual(ran.stdout.strip().splitlines(), [
+            "grafita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,6 +74,11 @@ pub trait App: 'static {
     /// keyboard left the window and wiped it. The window is redrawn after
     /// it. The default does nothing.
     fn secret_changed(&mut self, _key: Key, _cx: &mut AppCx<'_>) {}
+    /// The line terminator a copy from the editor `id` puts between lines:
+    /// its document's. The default is `"\n"`.
+    fn editor_newline(&self, _id: celestina_ui::EditorId) -> &'static str {
+        "\n"
+    }
     /// Item `index` of the menu opened on `anchor` ([`AppCx::open_menu`])
     /// was chosen. The menu is already closed and the focus is back on
     /// `anchor`. The default does nothing.
@@ -124,6 +129,11 @@ pub trait App: 'static {
     /// hidden quits here when nothing else is left to show. The default
     /// does nothing.
     fn window_closed(&mut self, _id: WindowId, _cx: &mut AppCx<'_>) {}
+    /// The file dialog asked with [`AppCx::choose_open`] or
+    /// [`AppCx::choose_save`] under `tag` is over: the local paths chosen,
+    /// none when the user dismissed it or it failed. The default does
+    /// nothing.
+    fn chosen(&mut self, _tag: u32, _paths: Vec<std::path::PathBuf>, _cx: &mut AppCx<'_>) {}
 }
 
 /// What an app may do with the window's painter at the start of a frame
@@ -173,7 +183,7 @@ impl<'a> ImageCx<'a> {
 pub struct TickCx<'a> {
     now: Instant,
     reduced_motion: bool,
-    tree: &'a Tree,
+    tree: &'a mut Tree,
     /// The view the tree last laid out; `None` before the first layout.
     laid_out: Option<&'a View>,
     redraw: bool,
@@ -188,7 +198,7 @@ impl<'a> TickCx<'a> {
     pub(crate) fn new(
         now: Instant,
         reduced_motion: bool,
-        tree: &'a Tree,
+        tree: &'a mut Tree,
         laid_out: Option<&'a View>,
     ) -> TickCx<'a> {
         TickCx {
@@ -224,6 +234,15 @@ impl<'a> TickCx<'a> {
 }
 
 impl TickCx<'_> {
+    /// The editor `id`, to colour and mark what moved since the last frame
+    /// ([`AppCx::editor`]); the frame being built shows it.
+    pub fn editor_mut(
+        &mut self,
+        id: celestina_ui::EditorId,
+    ) -> Option<&mut celestina_ui::TextEditor> {
+        self.tree.editor_mut(id)
+    }
+
     /// The time of the frame being built.
     pub fn now(&self) -> Instant {
         self.now
@@ -426,6 +445,11 @@ pub(crate) trait Effects {
     fn move_popup(&mut self, _id: PopupId, _placement: Placement, _size: (f32, f32)) {}
     /// Asks the popup `id` for its next frame.
     fn redraw_popup(&mut self, _id: PopupId) {}
+    /// The window's xdg-foreign handle, the parent of a file dialog; `None`
+    /// by default (a recorder, or a compositor without the protocol).
+    fn export_handle(&mut self) -> Option<String> {
+        None
+    }
     /// Starts a drag from this surface (see
     /// `celestina_wayland::SurfaceCtl::start_drag`). Nothing by default: only
     /// the effects of a surface's own input can start one.
@@ -462,6 +486,8 @@ pub(crate) struct Asks {
     pub held: Option<Key>,
     /// The drag to start once the handler returns.
     pub drag: Option<crate::drag::DragAsk>,
+    /// The file dialog to open once the handler returns, and its tag.
+    pub choose: Option<(u32, crate::portal::Ask)>,
 }
 
 /// A change of the app's surfaces, applied by the host from its loop, where
@@ -568,6 +594,12 @@ impl AppCx<'_> {
         self.fx.copy(text)
     }
 
+    /// Asks for the clipboard's text, which arrives as typed into the
+    /// focused field or editor (`InputEvent::Paste`).
+    pub fn paste(&mut self) {
+        self.fx.paste();
+    }
+
     /// Drags `bytes` out of the window or a layer, offered as `mime` only
     /// and as a copy (`text/uri-list` for files). Only while a left press
     /// holds the node keyed `key`, as after its `UiEvent::DragStart`;
@@ -648,6 +680,21 @@ impl AppCx<'_> {
         true
     }
 
+    /// The editor `id` once a view showed it: its text, cursor, colours and
+    /// marks. `UiEvent::EditorChanged(id)` says when to drain its changes.
+    pub fn editor(&self, id: celestina_ui::EditorId) -> Option<&celestina_ui::TextEditor> {
+        self.tree.editor(id)
+    }
+
+    /// [`AppCx::editor`], to change it; the window is redrawn.
+    pub fn editor_mut(
+        &mut self,
+        id: celestina_ui::EditorId,
+    ) -> Option<&mut celestina_ui::TextEditor> {
+        self.fx.redraw();
+        self.tree.editor_mut(id)
+    }
+
     /// The key of the node holding the keyboard focus, in the open dialog
     /// when there is one; `None` when nothing has it. A shortcut's handler
     /// reads it to leave a key such as Enter to the focused control.
@@ -674,6 +721,25 @@ impl AppCx<'_> {
     /// a menu.
     pub fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>) {
         self.asks.menu = Some((anchor, items));
+    }
+
+    /// Opens the system's file dialog to choose a file (several when
+    /// `multiple`) once the handler returns; the answer reaches
+    /// [`App::chosen`] with `tag`. One dialog at a time: asking while one is
+    /// open is refused and logged.
+    pub fn choose_open(&mut self, multiple: bool, tag: u32) {
+        self.asks.choose = Some((tag, crate::portal::Ask::Open { multiple }));
+    }
+
+    /// Opens the system's save dialog, proposing `current_name` in `folder`
+    /// when given; the answer reaches [`App::chosen`] with `tag`, as for
+    /// [`AppCx::choose_open`].
+    pub fn choose_save(&mut self, current_name: &str, folder: Option<&std::path::Path>, tag: u32) {
+        let ask = crate::portal::Ask::Save {
+            current_name: current_name.to_owned(),
+            folder: folder.map(std::path::Path::to_path_buf),
+        };
+        self.asks.choose = Some((tag, ask));
     }
 
     /// Shows a notice over the window's lower edge; a new one replaces the
@@ -855,6 +921,8 @@ pub(crate) enum HostMessage<M> {
     RedrawWindow(WindowId),
     /// A message of the app's workers.
     App(M),
+    /// The file dialog of that tag ended: the paths chosen.
+    Chosen(u32, Vec<std::path::PathBuf>),
 }
 
 /// Runs one window until the app quits. `setup` starts the app's workers.

@@ -1,0 +1,56 @@
+%YAML 1.2
+---
+# Meson build definitions: keywords, functions, strings, comments.
+name: Meson
+file_extensions: [meson.build, meson.options, meson_options.txt]
+scope: source.meson
+
+contexts:
+  main:
+    - match: '#.*$'
+      scope: comment.line.number-sign.meson
+    - match: "'''"
+      scope: string.quoted.triple.meson
+      push: multiline-string
+    - match: "f'"
+      scope: string.quoted.single.meson
+      push: format-string
+    - match: "'"
+      scope: string.quoted.single.meson
+      push: string
+    - match: '\b(?:if|elif|else|endif|foreach|endforeach|break|continue|and|or|not|in)\b'
+      scope: keyword.control.meson
+    - match: '\b(?:true|false)\b'
+      scope: constant.language.meson
+    - match: '\b(?:meson|build_machine|host_machine|target_machine)\b'
+      scope: support.constant.meson
+    - match: '\b0[xX][0-9a-fA-F]+\b|\b0[oO][0-7]+\b|\b0[bB][01]+\b|\b\d+\b'
+      scope: constant.numeric.meson
+    - match: '[A-Za-z_][A-Za-z0-9_]*(?=\s*\()'
+      scope: entity.name.function.meson
+    - match: '==|!=|<=|>=|<|>|\+=|[-+*/%=?:]'
+      scope: keyword.operator.meson
+
+  string:
+    - meta_content_scope: string.quoted.single.meson
+    - match: '\\.'
+      scope: constant.character.escape.meson
+    - match: "'"
+      scope: string.quoted.single.meson
+      pop: true
+
+  format-string:
+    - meta_content_scope: string.quoted.single.meson
+    - match: '\\.'
+      scope: constant.character.escape.meson
+    - match: '@[A-Za-z_][A-Za-z0-9_]*@'
+      scope: constant.other.placeholder.meson
+    - match: "'"
+      scope: string.quoted.single.meson
+      pop: true
+
+  multiline-string:
+    - meta_content_scope: string.quoted.triple.meson
+    - match: "'''"
+      scope: string.quoted.triple.meson
+      pop: true

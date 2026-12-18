@@ -61,6 +61,11 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "hematita": PACKAGE_CHECKS,
     "selenita": PACKAGE_CHECKS,
     "magnetita": PACKAGE_CHECKS,
+    # The Qt build, then the Rust build beside it (`grafita/rust`, its own workspace).
+    "grafita": PACKAGE_CHECKS + tuple(
+        (*command[:2], "--manifest-path", "rust/Cargo.toml", *command[2:])
+        for command in PACKAGE_CHECKS
+    ),
 }
 # Fixtures replace the commands with a JSON list of argument lists; honoured
 # only together with a fixture stamp store other than the real one, so a stray

@@ -2,6 +2,7 @@
 //! page's handlers and the worker's engine run in the test's thread, one
 //! `pump` standing for the worker's turn.
 
+use celestina_app::nav::Section as _;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},

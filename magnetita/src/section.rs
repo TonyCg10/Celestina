@@ -47,25 +47,12 @@ impl Section {
             Section::Settings => "settings",
         }
     }
-
-    /// The id of the window shortcut Ctrl+`n` (1 to 4) of this section.
-    pub fn shortcut_id(self) -> u16 {
-        u16::try_from(self.index() + 1).unwrap_or(0)
-    }
-
-    /// The section the shortcut `id` of [`Section::shortcut_id`] selects.
-    pub fn from_shortcut(id: u16) -> Option<Section> {
-        let index = usize::from(id).checked_sub(1)?;
-        Section::ALL.get(index).copied()
-    }
-
-    /// The key of the node that marks the section's page.
-    pub fn marker_key(self) -> Key {
-        Key::indexed("magnetita-section-marker", self.index() as u64)
-    }
 }
 
 impl NavSection for Section {
+    const LIST: &'static [Section] = &Section::ALL;
+    const MARKER_KEY: &'static str = "magnetita-section-marker";
+
     fn title(self) -> &'static str {
         Section::title(self)
     }

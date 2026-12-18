@@ -44,6 +44,7 @@ pub(crate) struct Recorder {
     pub redraws: usize,
     pub copies: Vec<String>,
     pub pastes: usize,
+    pub text_input_rects: Vec<Rect>,
     /// The popups opened, with their placement and size; the id of each
     /// is its place in this list.
     pub popups: Vec<(Placement, (f32, f32))>,
@@ -66,7 +67,9 @@ impl Effects for Recorder {
         self.pastes += 1;
     }
     fn set_text_input(&mut self, _enabled: bool) {}
-    fn set_text_input_rect(&mut self, _rect: Rect) {}
+    fn set_text_input_rect(&mut self, rect: Rect) {
+        self.text_input_rects.push(rect);
+    }
     fn set_cursor(&mut self, _shape: CursorShape) {}
     fn open_popup(
         &mut self,
@@ -352,6 +355,29 @@ impl<A: App> Bench<A> {
     pub(crate) fn focused(&self) -> Option<Key> {
         let tree = self.tree();
         tree.highlight().focused.map(|id| tree.key_of(id))
+    }
+
+    /// Lays out the editors' visible lines with the real text system, as a
+    /// painted frame does (the bench measures with a fixed advance).
+    pub(crate) fn prepare_editors(&mut self) {
+        use std::sync::{Mutex, OnceLock};
+        static SYSTEM: OnceLock<Mutex<celestina_paint::TextSystem>> = OnceLock::new();
+        let lock = SYSTEM.get_or_init(|| {
+            let dirs = celestina_paint::default_font_dirs();
+            Mutex::new(celestina_paint::TextSystem::new(&dirs).expect("Geist in the checkout"))
+        });
+        let mut text = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.host.tree_mut().prepare_editors(&mut text, 1.0);
+    }
+
+    /// The window's tree, to set what the app would through `AppCx`.
+    pub(crate) fn host_tree_mut(&mut self) -> &mut Tree {
+        self.host.tree_mut()
+    }
+
+    /// Tells the input method where the caret is, as a frame does.
+    pub(crate) fn place_caret(&mut self) {
+        self.host.place_caret(&mut self.fx);
     }
 
     /// One input event, then a frame.

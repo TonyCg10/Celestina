@@ -214,6 +214,11 @@ impl Tree {
                         field.reveal_caret(slot.rect.w);
                     }
                 }
+                ViewKind::Editor { style, .. } => {
+                    if let Some(editor) = &mut slot.editor {
+                        editor.prepare(painter.text(), (slot.rect.w, slot.rect.h), style, dpr);
+                    }
+                }
                 _ => {}
             }
         }
@@ -365,6 +370,15 @@ impl Tree {
             }
             ViewKind::Field { .. } => {
                 paint_field(slot, painter, rect, self.highlight.focused == Some(id));
+            }
+            ViewKind::Editor { .. } => {
+                let focused = self.highlight.focused == Some(id);
+                let caret = focused
+                    && slot
+                        .editor
+                        .as_deref()
+                        .is_some_and(|e| e.caret_on(now, self.reduced_motion));
+                crate::editor_paint::paint_editor(slot, painter, rect, caret, self.dpr);
             }
             ViewKind::Icon { key, tint, .. } => {
                 painter.icon(key, rect, tint.map(|r| painter.color(r)));

@@ -23,21 +23,27 @@ use crate::theme::Role;
 /// The face the style ships (`celestina-style/fonts`).
 const FONT_FILE: &str = "Geist-Variable.ttf";
 
+/// Its monospaced sibling, beside it: [`Weight::Mono`] text and the editor.
+/// Without it the system's monospace family stands in.
+const MONO_FILE: &str = "GeistMono-Variable.ttf";
+
 /// Line height as a multiple of the font size; a view that clamps text to
 /// whole lines sizes its clip with it.
 pub const LINE_HEIGHT: f32 = 1.25;
 
-/// The two weights of the style: 400 for body, 600 for titles.
+/// The two weights of the style, 400 for body and 600 for titles, and the
+/// monospaced face at 400 for code, line numbers and paths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
     Regular,
     Semibold,
+    Mono,
 }
 
 impl Weight {
     fn wght(self) -> cosmic_text::Weight {
         match self {
-            Weight::Regular => cosmic_text::Weight::NORMAL,
+            Weight::Regular | Weight::Mono => cosmic_text::Weight::NORMAL,
             Weight::Semibold => cosmic_text::Weight::SEMIBOLD,
         }
     }
@@ -151,6 +157,24 @@ impl TextRun {
     }
 }
 
+/// Loads Geist Mono from `path` and makes it the monospace family; a missing
+/// or broken file leaves the system's.
+fn load_mono(fonts: &mut FontSystem, path: &std::path::Path) {
+    let before: HashSet<fontdb::ID> = fonts.db().faces().map(|face| face.id).collect();
+    if let Err(error) = fonts.db_mut().load_font_file(path) {
+        tracing::warn!(?path, %error, "no Geist Mono; the system's monospace stands in");
+        return;
+    }
+    let name = fonts
+        .db()
+        .faces()
+        .filter(|face| !before.contains(&face.id))
+        .find_map(|face| face.families.first().map(|(name, _)| name.clone()));
+    if let Some(name) = name {
+        fonts.db_mut().set_monospace_family(name);
+    }
+}
+
 /// `index` clamped to `text` and moved down to a character boundary.
 fn boundary(text: &str, index: usize) -> usize {
     let mut i = index.min(text.len());
@@ -195,8 +219,12 @@ pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str) -> Attrs<'a> {
     if style.tabular {
         features.enable(FeatureTag::new(b"tnum"));
     }
+    let family = match style.weight {
+        Weight::Mono => Family::Monospace,
+        Weight::Regular | Weight::Semibold => Family::Name(family),
+    };
     Attrs::new()
-        .family(Family::Name(family))
+        .family(family)
         .weight(style.weight.wght())
         .font_features(features)
 }
@@ -240,13 +268,19 @@ impl TextSystem {
             .faces()
             .filter(|face| !system.contains(&face.id))
             .find_map(|face| face.families.first().map(|(name, _)| name.clone()))
-            .ok_or(TextError::NoFace { path })?;
+            .ok_or_else(|| TextError::NoFace { path: path.clone() })?;
+        load_mono(&mut fonts, &path.with_file_name(MONO_FILE));
         tracing::debug!(%family, faces = system.len(), "fonts loaded");
         Ok(TextSystem {
             fonts,
             swash: SwashCache::new(),
             family,
         })
+    }
+
+    /// The font system, for the editor's lines (`crate::lines`).
+    pub(crate) fn fonts(&mut self) -> &mut FontSystem {
+        &mut self.fonts
     }
 
     /// Shapes and lays out `text` at `dpr`, wrapping at `max_width` logical

@@ -330,8 +330,8 @@ roadmap = "grafita/ROADMAP.md"
 validation = "grafita/VALIDATION.md"
 active_plans = "grafita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["grafita/src", "grafita/cpp", "grafita/qml", "celestina-rs/crates/grafita-core"]
-commit_roots = ["grafita/", "celestina-rs/crates/grafita-core/"]
+source_roots = ["grafita/src", "grafita/cpp", "grafita/qml", "grafita/rust/src", "celestina-rs/crates/grafita-core", "celestina-rs/crates/celestina-syntax"]
+commit_roots = ["grafita/", "celestina-rs/crates/grafita-core/", "celestina-rs/crates/celestina-syntax/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
@@ -348,6 +348,7 @@ production_inputs = ["grafita/Cargo.toml", "grafita/Cargo.lock", "grafita/build.
 verification_inputs = ["grafita/scripts/smoke.sh", "celestina-rs/crates/grafita-core/tests", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "grafita-core", roots = ["celestina-rs/crates/grafita-core/"], include_workspace_manifests = true },
+  { prefix = "celestina-syntax", roots = ["celestina-rs/crates/celestina-syntax/"], include_workspace_manifests = true },
 ]
 
 [[projects]]

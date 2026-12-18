@@ -52,8 +52,8 @@ use celestina_paint::{Color, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_settings::Appearance;
 use celestina_tokens::{border, control, radius};
 use celestina_ui::{
-    EditOp, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent, View,
-    ViewKind,
+    EditOp, EditorId, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent,
+    View, ViewKind,
 };
 use celestina_wayland::{
     CursorShape, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
@@ -239,6 +239,9 @@ impl Effects for SurfaceCtl<'_> {
     ) {
         SurfaceCtl::start_drag(self, serial, mime, payload, icon);
     }
+    fn export_handle(&mut self) -> Option<String> {
+        SurfaceCtl::export_handle(self)
+    }
 }
 
 /// The window's effects from a worker's message, where the runtime's
@@ -330,6 +333,9 @@ impl Effects for RuntimeFx<'_, '_> {
             window.request_activation();
         }
     }
+    fn export_handle(&mut self) -> Option<String> {
+        self.window()?.export_handle()
+    }
     fn copy(&mut self, text: String) -> bool {
         self.window()
             .is_some_and(|mut window| window.set_clipboard_text(text))
@@ -410,6 +416,9 @@ impl Effects for Watched<'_> {
     }
     fn activate(&mut self) {
         self.inner.activate();
+    }
+    fn export_handle(&mut self) -> Option<String> {
+        self.inner.export_handle()
     }
     fn copy(&mut self, text: String) -> bool {
         self.inner.copy(text)
@@ -668,6 +677,8 @@ pub(crate) struct Host<A: App> {
     video_waker: Option<celestina_app_kit::video::Waker>,
     /// Video players dropped outside a frame.
     graveyard: celestina_app_kit::video::Graveyard,
+    /// The file dialog of the window, when one is open.
+    chooser: crate::portal::Chooser,
 }
 
 impl<A: App> Host<A> {
@@ -718,6 +729,7 @@ impl<A: App> Host<A> {
             windows: Vec::new(),
             video_waker: None,
             graveyard: celestina_app_kit::video::Graveyard::default(),
+            chooser: crate::portal::Chooser::default(),
         }
     }
 
@@ -1157,6 +1169,11 @@ impl<A: App> Host<A> {
         &self.layer.tree
     }
 
+    #[cfg(test)]
+    pub(crate) fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.layer.tree
+    }
+
     /// The window's tree under an open dialog.
     #[cfg(test)]
     pub(crate) fn beneath(&self) -> Option<&Tree> {
@@ -1225,12 +1242,12 @@ impl<A: App> Host<A> {
     fn tick(&mut self, now: Instant) -> bool {
         let content = self
             .modal
-            .as_ref()
-            .map_or(&self.layer, |open| &open.beneath);
+            .as_mut()
+            .map_or(&mut self.layer, |open| &mut open.beneath);
         let mut cx = TickCx::new(
             now,
             self.appearance.reduced_motion,
-            &content.tree,
+            &mut content.tree,
             content.view.as_ref(),
         )
         .with_scroll(self.scroll_input.gesture());
@@ -1728,9 +1745,9 @@ impl<A: App> Host<A> {
         let Some(node) = self.layer.tree.highlight().hovered else {
             return CursorShape::Default;
         };
-        let field = self
-            .view_of(node)
-            .is_some_and(|view| matches!(view.kind, ViewKind::Field { .. }));
+        let field = self.view_of(node).is_some_and(|view| {
+            matches!(view.kind, ViewKind::Field { .. } | ViewKind::Editor { .. })
+        });
         if field || self.app.secret(self.layer.tree.key_of(node)).is_some() {
             CursorShape::Text
         } else {
@@ -1741,7 +1758,7 @@ impl<A: App> Host<A> {
     /// Turns the input method on while a text field has the focus and off
     /// otherwise, sending only a change. A password field never takes it.
     fn sync_text_input(&mut self, fx: &mut dyn Effects) {
-        let wanted = self.focused_field().is_some();
+        let wanted = self.focused_field().is_some() || self.focused_editor().is_some();
         if wanted != self.text_input {
             self.text_input = wanted;
             fx.set_text_input(wanted);
@@ -1754,6 +1771,19 @@ impl<A: App> Host<A> {
         let Some(node) = self.layer.tree.highlight().focused else {
             return;
         };
+        if let Some(editor) = self.focused_editor() {
+            let rect = self.layer.tree.rect(node);
+            let caret = self.layer.tree.editor(editor).and_then(|e| e.cursor_rect());
+            if let Some(caret) = caret {
+                fx.set_text_input_rect(Rect {
+                    x: rect.x + caret.x,
+                    y: rect.y + caret.y,
+                    w: 0.0,
+                    h: caret.h,
+                });
+            }
+            return;
+        }
         let Some(field) = self
             .focused_field()
             .and_then(|id| self.layer.tree.field(id))
@@ -1813,6 +1843,9 @@ impl<A: App> Host<A> {
         }
         if let Some((anchor, items)) = self.asks.menu.take() {
             self.open_menu(anchor, items, fx);
+        }
+        if let Some((tag, ask)) = self.asks.choose.take() {
+            self.open_chooser(tag, ask, fx);
         }
         // The notice appears with the next frame.
         if self.asks.notice.is_some() {
@@ -1937,6 +1970,10 @@ impl<A: App> Host<A> {
             XKB_KEY_LOWER_V | XKB_KEY_UPPER_V => Clip::Paste,
             _ => return false,
         };
+        if let Some(id) = self.focused_editor() {
+            self.editor_clipboard(id, clip, fx);
+            return true;
+        }
         let Some(id) = self.focused_field() else {
             return false;
         };
@@ -1962,6 +1999,44 @@ impl<A: App> Host<A> {
             }
         }
         true
+    }
+
+    /// Ctrl+C, Ctrl+X and Ctrl+V on the focused editor: the copy carries
+    /// the document's terminators ([`App::editor_newline`]); the paste
+    /// comes back as `InputEvent::Paste` and inserts through the tree.
+    fn editor_clipboard(&mut self, id: EditorId, clip: Clip, fx: &mut dyn Effects) {
+        if clip == Clip::Paste {
+            fx.paste();
+            return;
+        }
+        let newline = self.app.editor_newline(id);
+        let Some(selected) = self
+            .layer
+            .tree
+            .editor(id)
+            .and_then(|e| e.selected_text(newline))
+        else {
+            return;
+        };
+        if fx.copy(selected) && clip == Clip::Cut {
+            let cut = self
+                .layer
+                .tree
+                .editor_mut(id)
+                .is_some_and(|e| e.delete_selection());
+            if cut {
+                let before = self.layer.tree.highlight();
+                self.deliver(vec![UiEvent::EditorChanged(id)], before, fx);
+            }
+        }
+    }
+
+    /// The editor that has the keyboard focus.
+    fn focused_editor(&self) -> Option<EditorId> {
+        match self.view_of(self.layer.tree.highlight().focused?)?.kind {
+            ViewKind::Editor { id, .. } => Some(id),
+            _ => None,
+        }
     }
 
     /// The text field that has the keyboard focus. A password field is
@@ -2298,6 +2373,16 @@ impl<A: App> Shell for Host<A> {
                 self.apply_surfaces(&mut fx, now);
             }
             HostMessage::Appearance(reading) => self.appearance(reading, &mut fx),
+            HostMessage::Chosen(tag, paths) => {
+                self.chooser.finished();
+                self.app.chosen(
+                    tag,
+                    paths,
+                    &mut app_cx(&mut fx, &mut self.asks, &mut self.layer, &mut self.modal),
+                );
+                self.settle(&mut fx);
+                self.apply_surfaces(&mut fx, now);
+            }
             HostMessage::App(msg) => {
                 self.keyboard = false;
                 self.app.message(
@@ -2318,6 +2403,7 @@ fn is_modifier(keysym: u32) -> bool {
     (0xffe1..=0xffee).contains(&keysym) || keysym == 0xfe03
 }
 
+mod chooser;
 mod windows;
 
 #[cfg(test)]

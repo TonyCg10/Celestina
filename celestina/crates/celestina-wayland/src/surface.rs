@@ -350,6 +350,8 @@ pub struct Surface {
     asked: (u32, u32),
     /// The one type of drag-and-drop offer this surface takes.
     drop_mime: Option<&'static str>,
+    /// A window's xdg-foreign export, when the compositor has the global.
+    exported: Option<crate::foreign::Exported>,
 }
 
 /// User data of the per-surface fractional-scale object.
@@ -418,6 +420,7 @@ impl Surface {
             window: None,
             asked: logical,
             drop_mime: None,
+            exported: None,
         };
         if !surface.is_window() {
             surface.send_input_region(protocols.compositor, &[])?;
@@ -443,6 +446,21 @@ impl Surface {
             self.window = Some(model);
         }
         self
+    }
+
+    /// A window's export, given right after [`Surface::new`].
+    #[must_use]
+    pub(crate) fn exported(mut self, exported: Option<crate::foreign::Exported>) -> Self {
+        self.exported = exported;
+        self
+    }
+
+    /// The xdg-foreign handle of a window: `None` for another role, without
+    /// the compositor's global, or before it sent the handle.
+    pub fn export_handle(&self) -> Option<&str> {
+        self.exported
+            .as_ref()
+            .and_then(crate::foreign::Exported::handle)
     }
 
     pub fn wl_surface(&self) -> &WlSurface {
@@ -873,6 +891,7 @@ no_events!(
     WpViewporter,
     WpViewport,
     ZwpTextInputManagerV3,
+    wayland_protocols::xdg::foreign::zv2::client::zxdg_exporter_v2::ZxdgExporterV2,
 );
 
 #[cfg(test)]

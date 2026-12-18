@@ -1,0 +1,33 @@
+%YAML 1.2
+---
+# systemd unit and network files: sections, directives, specifiers.
+name: systemd unit
+file_extensions: [service, socket, timer, mount, automount, swap, target, path, slice, scope, network, netdev, link]
+scope: source.systemd
+
+contexts:
+  main:
+    - match: '^\s*[#;].*$'
+      scope: comment.line.number-sign.systemd
+    - match: '^\s*(\[)([^\]]*)(\])'
+      captures:
+        1: punctuation.definition.section.begin.systemd
+        2: entity.name.section.systemd
+        3: punctuation.definition.section.end.systemd
+    - match: '^\s*([A-Za-z0-9._-]+)\s*(=)'
+      captures:
+        1: entity.other.attribute-name.systemd
+        2: keyword.operator.assignment.systemd
+      push: value
+
+  value:
+    - match: '$'
+      pop: true
+    - match: '%[A-Za-z%]'
+      scope: constant.character.escape.systemd
+    - match: '\$\{?[A-Za-z_][A-Za-z0-9_]*\}?'
+      scope: variable.other.systemd
+    - match: '\b(?:yes|no|true|false|on|off)\b'
+      scope: constant.language.systemd
+    - match: '\b\d+(?:\.\d+)?\b'
+      scope: constant.numeric.systemd

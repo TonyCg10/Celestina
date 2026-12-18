@@ -193,6 +193,91 @@ This manual lane does not contain implementation and does not block
 - **Evidence:** the agent lane covered the rules in `grafita-core` tests only;
   no chooser, portal or compositor was exercised
 
+## VAL-GRA-RUST-1 — Rust window: tabs, new tab, recents, closing
+
+- **Status:** pending
+- **Related implementation:** `GRA-RUST-1` (chunks 7–9), plan
+  `docs/superpowers/plans/2026-12-18-grafita-rust-plan.md`
+- **Requires:** `grafita/scripts/run-rust.sh` run by the author; the real
+  session (niri, scale 1 and 1.5)
+- **Procedure:** start `grafita-rust` with no file and with three files; open
+  tabs with `Ctrl+T` until they shrink, scroll the strip, drag a tab to a new
+  place, middle-click one, cycle with `Ctrl+Tab`; on a new tab use `"Abrir archivo…"`,
+  `"Documento nuevo"` and a recent row; dirty two tabs and quit,
+  answering `"Cancelar"`, `"Descartar"` and `"Guardar"` in
+  turn
+- **Pass condition:** tabs keep 72 px at the narrowest and the strip scrolls;
+  the dirty dot turns into the close mark on hover; recents list only files
+  that exist; the quit asks per dirty tab in order and `"Cancelar"` or a dismissed
+  chooser leaves every tab open
+- **Result:** not run by hand
+- **Evidence:** the tab, page or question that behaved otherwise
+
+## VAL-GRA-RUST-2 — Rust window: editing
+
+- **Status:** pending
+- **Related implementation:** `GRA-RUST-1` (chunks 3–5, 9)
+- **Requires:** as `VAL-GRA-RUST-1`; an input method (fcitx5 or ibus)
+- **Procedure:** open a CRLF file and a Windows-1252 file; type, press Enter,
+  paste two lines, undo everything and save; compose text with the input
+  method; select by drag, double and triple click; copy to another app and
+  paste from it; open a file of tens of megabytes with very long lines and
+  type in a short line
+- **Pass condition:** after undoing everything the saved bytes equal the
+  original; Enter and paste use the file's own line break; the preedit is
+  underlined at the caret and commits as one undo step; text copied out keeps
+  the file's line breaks; typing in the large file stays immediate
+- **Result:** not run by hand
+- **Evidence:** a byte difference, a lost preedit or a slow keystroke
+
+## VAL-GRA-RUST-3 — Rust window: colours and brackets
+
+- **Status:** pending
+- **Related implementation:** `GRA-RUST-1` (chunks 2, 9); `celestina-syntax`
+- **Requires:** as `VAL-GRA-RUST-1`
+- **Procedure:** open `~/.config/niri/config.kdl`, a `.desktop` file, a
+  Markdown file, a `Cargo.toml` and a shell script with a shebang and no
+  extension; put the caret beside brackets inside and outside strings; type
+  `/*` at the top of a Rust file
+- **Pass condition:** each file is coloured by its kind with the suite's code
+  colours, in light and dark; brackets and their partners are boxed, and
+  brackets inside strings or comments are not paired with code; an opening
+  comment recolours the visible lines below it
+- **Result:** not run by hand
+- **Evidence:** a plain or wrongly coloured file, a wrong pair
+
+## VAL-GRA-RUST-4 — Rust window: find, replace, go to line
+
+- **Status:** pending
+- **Related implementation:** `GRA-RUST-1` (chunk 10)
+- **Requires:** as `VAL-GRA-RUST-1`
+- **Procedure:** `Ctrl+F` and search a word with several matches; step with
+  Enter and Shift+Enter; search something absent; `Ctrl+H`, replace one and
+  then all, and undo; `Ctrl+G` to a line; Escape
+- **Pass condition:** opening the card does not move the text; matches and
+  the current one are marked; an absent word marks the field and turns the
+  steps off; replace all is undone in one step; Escape gives the keys back to
+  the text
+- **Result:** not run by hand
+- **Evidence:** the step that misbehaved
+
+## VAL-GRA-RUST-5 — Rust window: portal, drop, second launch
+
+- **Status:** pending
+- **Related implementation:** `GRA-RUST-1` (chunks 6, 7, 9)
+- **Requires:** as `VAL-GRA-RUST-1`; the session's file-chooser portal
+- **Procedure:** `"Abrir archivo…"` with two files; save a new document with a
+  name holding `#` and `%`, then dismiss the chooser once; drag a text file,
+  two files and a web link from Siderita onto the window; run
+  `grafita-rust OTHER_FILE` and a bare `grafita-rust` while it runs
+- **Pass condition:** the chooser is parented to the window; the saved file
+  carries the literal name; a dismissed chooser saves nothing; dropped local
+  files open as tabs (an open one is focused) and the link raises the notice
+  `"Solo se abren archivos locales…"`; a second launch opens its file in a tab
+  of the running window, a bare one raises it
+- **Result:** not run by hand
+- **Evidence:** a second window, a wrong name, a drop that opened nothing
+
 ## Closed historical observations
 
 `VAL-GRA-EMBEDDED`, `VAL-GRA-STANDALONE` and `VAL-GRA-COMFORT` are preserved in

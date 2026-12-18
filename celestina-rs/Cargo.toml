@@ -20,6 +20,7 @@ members = [
     "crates/fluorita-engine",
     "crates/fluorita-qt",
     "crates/grafita-core",
+    "crates/celestina-syntax",
     "crates/hematita-core",
     "crates/hematita-engine",
     "crates/magnetita-core",

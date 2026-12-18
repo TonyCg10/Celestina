@@ -3,6 +3,7 @@
 //! `pump` standing for the worker's turn; the wiring tests run the worker's
 //! real thread and the window.
 
+use celestina_app::nav::Section as _;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},

@@ -32,6 +32,19 @@ impl Tree {
         });
         // After the rects: a marquee's cut line follows its box.
         self.shape_marquees(text, dpr);
+        self.prepare_editors(text, dpr);
+    }
+
+    /// Lays out the visible lines of every editor for its rect, so a
+    /// pointer or a vertical key between two paints finds the rows on
+    /// screen. [`Tree::layout`] does it; a host that lays out with a
+    /// measure of its own calls it after.
+    pub fn prepare_editors(&mut self, text: &mut TextSystem, dpr: f32) {
+        for slot in self.slots.iter_mut().flatten() {
+            if let (ViewKind::Editor { style, .. }, Some(editor)) = (&slot.kind, &mut slot.editor) {
+                editor.prepare(text, (slot.rect.w, slot.rect.h), style, dpr);
+            }
+        }
     }
 
     /// [`Tree::layout`] with any text measure: `(text, style, max_width)`

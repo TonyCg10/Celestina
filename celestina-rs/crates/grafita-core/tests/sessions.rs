@@ -12,9 +12,10 @@ use celestina_core::{CancellationToken, Generation, GenerationClock};
 use grafita_core::open::{open, open_with, probe, Limits, OpenRefusal};
 use grafita_core::recent::{self, RecentChange};
 use grafita_core::save::perform;
-use grafita_core::session::{DeclineReason, DocumentSession, Event, Failure};
+use grafita_core::session::{DeclineReason, DocumentSession, Edit, Event, Failure};
 use grafita_core::worker::{Completion, DocumentWorker, Job};
 use grafita_core::{Encoding, SingleByte};
+use grafita_core::{Position, PositionError, Span};
 
 static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(1);
 
@@ -1136,6 +1137,212 @@ fn a_session_that_keeps_no_list_asks_no_recent_work() {
     let outcome = session.receive(complete(open));
     assert!(outcome.job.is_none());
     assert!(matches!(outcome.event, Some(Event::PushText { .. })));
+
+    let _ = fs::remove_dir_all(root);
+}
+
+fn save_now(session: &mut DocumentSession) {
+    let outcome = session.save();
+    let job = outcome.job.expect("a save job");
+    let _ = pump(session, job);
+}
+
+#[test]
+fn edits_keep_terminators() {
+    let root = scratch("session-edit-terminators");
+    let path = root.join("crlf.txt");
+    fs::write(&path, b"uno\r\ndos\r\n").expect("write");
+    let (mut session, _) = open_session(&path);
+
+    let _ = session.edit(&[Edit::Insert {
+        at: Position::new(0, 3),
+        text: "a\nb".to_owned(),
+    }]);
+    assert!(session.state().failure.is_none());
+    save_now(&mut session);
+    assert_eq!(fs::read(&path).expect("read"), b"unoa\r\nb\r\ndos\r\n");
+
+    // A delete across a line break takes the terminator inside it too.
+    let _ = session.edit(&[Edit::Delete {
+        span: Span::ordered(Position::new(0, 4), Position::new(1, 0)),
+    }]);
+    save_now(&mut session);
+    assert_eq!(fs::read(&path).expect("read"), b"unoab\r\ndos\r\n");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_edit_batch_is_one_undo_step() {
+    let root = scratch("session-edit-batch");
+    let path = root.join("lote.txt");
+    fs::write(&path, b"uno\ndos\n").expect("write");
+    let (mut session, _) = open_session(&path);
+
+    // The second edit is in the coordinates the first left.
+    let _ = session.edit(&[
+        Edit::Insert {
+            at: Position::new(0, 0),
+            text: "x\ny".to_owned(),
+        },
+        Edit::Insert {
+            at: Position::new(2, 0),
+            text: "z".to_owned(),
+        },
+    ]);
+    assert_eq!(session.display_text(), "x\nyuno\nzdos\n");
+    assert!(session.state().dirty);
+
+    let _ = session.undo();
+    assert_eq!(session.display_text(), "uno\ndos\n");
+    assert!(!session.state().dirty);
+    assert!(!session.state().can_undo);
+
+    let _ = session.redo();
+    assert_eq!(session.display_text(), "x\nyuno\nzdos\n");
+
+    // An empty batch is nothing at all.
+    let before = session.revision();
+    let _ = session.edit(&[]);
+    assert_eq!(session.revision(), before);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn undo_reports_what_it_changed() {
+    let root = scratch("session-edit-changed");
+    let path = root.join("cambio.txt");
+    fs::write(&path, b"uno\r\ndos\r\n").expect("write");
+    let (mut session, _) = open_session(&path);
+
+    let _ = session.edit(&[Edit::Delete {
+        span: Span::ordered(Position::new(0, 1), Position::new(1, 1)),
+    }]);
+    assert_eq!(session.display_text(), "uos\n");
+
+    let changed = session.undo().changed.expect("undo reports");
+    assert_eq!(
+        changed.span,
+        Span::ordered(Position::new(0, 1), Position::new(1, 1))
+    );
+    assert_eq!(changed.text, "no\nd");
+
+    let changed = session.redo().changed.expect("redo reports");
+    assert_eq!(changed.span, Span::empty(Position::new(0, 1)));
+    assert_eq!(changed.text, "");
+
+    // A batch undone as one reports the span that covers all its pieces.
+    let _ = session.undo();
+    let _ = session.edit(&[
+        Edit::Insert {
+            at: Position::new(0, 0),
+            text: "A".to_owned(),
+        },
+        Edit::Insert {
+            at: Position::new(1, 0),
+            text: "B".to_owned(),
+        },
+    ]);
+    let changed = session.undo().changed.expect("undo reports");
+    assert_eq!(
+        changed.span,
+        Span::ordered(Position::new(0, 0), Position::new(1, 0))
+    );
+    assert_eq!(changed.text, "uno\n");
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn undo_all_restores_the_bytes() {
+    let root = scratch("session-edit-undo-all");
+    let path = root.join("mezcla.txt");
+    let original: &[u8] = b"caf\xe9\r\nuno\ndos\r\ntres\r\n";
+    fs::write(&path, original).expect("write");
+    let encoding = Encoding::SingleByte(SingleByte::Windows1252);
+    let mut session = new_session();
+    let job = session.open_with(&path, encoding).job.expect("an open job");
+    let _ = pump(&mut session, job);
+    assert_eq!(session.state().encoding, Some(encoding));
+
+    let _ = session.edit(&[Edit::Insert {
+        at: Position::new(0, 4),
+        text: "\u{f1}".to_owned(),
+    }]);
+    let _ = session.edit(&[Edit::Insert {
+        at: Position::new(1, 3),
+        text: "\n".to_owned(),
+    }]);
+    let _ = session.edit(&[
+        Edit::Insert {
+            at: Position::new(3, 0),
+            text: "a\nb".to_owned(),
+        },
+        Edit::Delete {
+            span: Span::ordered(Position::new(0, 0), Position::new(1, 0)),
+        },
+    ]);
+    assert!(session.state().dirty);
+    while session.state().can_undo {
+        let _ = session.undo();
+    }
+    assert!(!session.state().dirty);
+
+    let bytes = session
+        .document()
+        .expect("open document")
+        .to_bytes()
+        .expect("encodable");
+    assert_eq!(bytes, original);
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn edit_out_of_range_is_refused() {
+    let root = scratch("session-edit-refused");
+    let path = root.join("limite.txt");
+    fs::write(&path, "uno\n\u{e9}a\n".as_bytes()).expect("write");
+    let (mut session, _) = open_session(&path);
+    let before = session.display_text().to_owned();
+
+    let _ = session.edit(&[Edit::Insert {
+        at: Position::new(9, 0),
+        text: "x".to_owned(),
+    }]);
+    assert!(matches!(
+        session.state().failure,
+        Some(Failure::Edit(PositionError::LineOutOfRange { .. }))
+    ));
+
+    let _ = session.edit(&[Edit::Insert {
+        at: Position::new(1, 1),
+        text: "x".to_owned(),
+    }]);
+    assert!(matches!(
+        session.state().failure,
+        Some(Failure::Edit(PositionError::NotCharBoundary { .. }))
+    ));
+
+    // The second edit of a batch is refused: the first is taken back out.
+    let revision = session.revision();
+    let _ = session.edit(&[
+        Edit::Insert {
+            at: Position::new(0, 0),
+            text: "x".to_owned(),
+        },
+        Edit::Delete {
+            span: Span::ordered(Position::new(0, 0), Position::new(0, 40)),
+        },
+    ]);
+    assert!(matches!(
+        session.state().failure,
+        Some(Failure::Edit(PositionError::ColumnOutOfRange { .. }))
+    ));
+    assert_eq!(session.display_text(), before);
+    assert_eq!(session.revision(), revision);
+    assert!(!session.state().dirty);
+    assert!(!session.state().can_undo);
 
     let _ = fs::remove_dir_all(root);
 }

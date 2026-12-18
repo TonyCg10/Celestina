@@ -53,7 +53,9 @@ pub mod worker;
 mod testing;
 
 pub use buffer::{Fragment, Line, Replacement, TextBuffer};
-pub use document::{Conflict, Document, EditOutcome, Freshness, SaveApplication, SaveIntent};
+pub use document::{
+    Changed, Conflict, Document, Edit, EditOutcome, Freshness, SaveApplication, SaveIntent,
+};
 pub use encoding::{DecodeError, EncodeError, Encoding, EncodingGuess, MultiByte, SingleByte};
 pub use history::{History, Revision};
 pub use indent::Indentation;

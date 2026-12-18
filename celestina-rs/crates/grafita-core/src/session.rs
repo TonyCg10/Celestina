@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use celestina_core::{Generation, GenerationClock};
 
+pub use crate::document::{Changed, Edit};
 use crate::document::{Conflict, Document, SaveApplication, SaveIntent};
 use crate::encoding::Encoding;
 use crate::history::Revision;
@@ -128,6 +129,9 @@ pub struct Outcome {
     pub job: Option<Job>,
     /// A one-off action beyond mirroring state.
     pub event: Option<Event>,
+    /// What an undo or a redo changed, for a host that edits the span in place
+    /// instead of taking the whole text again.
+    pub changed: Option<Changed>,
 }
 
 impl Outcome {
@@ -138,14 +142,14 @@ impl Outcome {
     fn job(job: Job) -> Self {
         Self {
             job: Some(job),
-            event: None,
+            ..Self::default()
         }
     }
 
     fn event(event: Event) -> Self {
         Self {
-            job: None,
             event: Some(event),
+            ..Self::default()
         }
     }
 }
@@ -251,7 +255,7 @@ impl DocumentSession {
             job: self.recent_store.as_ref().map(|store| Job::RecentList {
                 store: store.clone(),
             }),
-            event: None,
+            ..Outcome::default()
         }
     }
 
@@ -540,12 +544,34 @@ impl DocumentSession {
         }
     }
 
+    /// Applies `edits` in order as one undo step, each in the coordinates the
+    /// ones before it left. Positions are the document's own: a line and a byte
+    /// of that line's content. A refused position leaves the document as it
+    /// was and is reported in [`SessionState::failure`].
+    pub fn edit(&mut self, edits: &[Edit]) -> Outcome {
+        let Some(document) = self.document.as_mut() else {
+            return Outcome::nothing();
+        };
+        match document.edit(edits) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                self.refresh();
+                self.refresh_search();
+            }
+            Err(error) => {
+                self.state.failure = Some(Failure::Edit(error));
+                self.refresh();
+            }
+        }
+        Outcome::nothing()
+    }
+
     pub fn undo(&mut self) -> Outcome {
         let Some(document) = self.document.as_mut() else {
             return Outcome::nothing();
         };
-        let caret = match document.undo() {
-            Ok(Some(outcome)) => outcome.caret,
+        let (caret, changed) = match document.undo_reporting() {
+            Ok(Some((outcome, changed))) => (outcome.caret, changed),
             Ok(None) => return Outcome::nothing(),
             Err(error) => {
                 self.state.failure = Some(Failure::Edit(error));
@@ -556,15 +582,19 @@ impl DocumentSession {
         let text = document.display_text().to_owned();
         self.refresh();
         self.refresh_search();
-        Outcome::event(Event::PushText { text, caret })
+        Outcome {
+            event: Some(Event::PushText { text, caret }),
+            changed: Some(changed),
+            ..Outcome::default()
+        }
     }
 
     pub fn redo(&mut self) -> Outcome {
         let Some(document) = self.document.as_mut() else {
             return Outcome::nothing();
         };
-        let caret = match document.redo() {
-            Ok(Some(outcome)) => outcome.caret,
+        let (caret, changed) = match document.redo_reporting() {
+            Ok(Some((outcome, changed))) => (outcome.caret, changed),
             Ok(None) => return Outcome::nothing(),
             Err(error) => {
                 self.state.failure = Some(Failure::Edit(error));
@@ -575,7 +605,11 @@ impl DocumentSession {
         let text = document.display_text().to_owned();
         self.refresh();
         self.refresh_search();
-        Outcome::event(Event::PushText { text, caret })
+        Outcome {
+            event: Some(Event::PushText { text, caret }),
+            changed: Some(changed),
+            ..Outcome::default()
+        }
     }
 
     /// Queues a write. Nothing about the document changes here: it is clean
@@ -814,6 +848,7 @@ impl DocumentSession {
                 Outcome {
                     job: self.recent_change(RecentChange::Record(self.state.path.clone())),
                     event: Some(Event::PushText { text, caret: 0 }),
+                    changed: None,
                 }
             }
             Err(refusal) => {
@@ -831,6 +866,7 @@ impl DocumentSession {
                 Outcome {
                     job,
                     event: Some(Event::Declined { path, reason }),
+                    changed: None,
                 }
             }
         }

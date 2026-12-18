@@ -42,3 +42,10 @@ freedesktop-icons = "0.4"
 thiserror = "2"
 # Diagnostics; the binary installs the subscriber.
 tracing = "0.1"
+
+[features]
+# Caches the shaping of each word so a keystroke in a very long line reshapes
+# only what changed (the editor spike: 607 ms → 16 ms on a 215 000-char line).
+# Only Grafita turns it on, through `celestina-ui/run-cache`; the shell, the
+# greeter and the lock never do.
+run-cache = ["cosmic-text/shape-run-cache"]

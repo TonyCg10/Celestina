@@ -19,6 +19,7 @@ use crate::icon::{
     default_icon_dirs, device_size, file_path, rasterise_file, semantic_path, theme_path,
     IconCache, IconKey, PixmapId,
 };
+use crate::lines::TextLines;
 use crate::marquee::by_alpha;
 use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
@@ -608,15 +609,73 @@ impl Painter {
     /// The atlas quads of `run` with its top-left corner at (`x`, `y`): the
     /// coverage glyphs and the colour ones.
     fn glyph_quads(&mut self, run: &TextRun, x: f32, y: f32) -> (Vec<GlyphQuad>, Vec<GlyphQuad>) {
-        let dpr = run.dpr;
-        let (ox, oy) = ((x * dpr).round(), (y * dpr).round());
         let mut coverage = Vec::new();
         let mut colored = Vec::new();
         for glyph in run.glyphs() {
-            let key = GlyphKey::from_cache_key(&glyph.cache_key);
-            let Some((slot, meta)) = self.glyph_slot(key, glyph.cache_key) else {
+            if let Some((quad, color)) = self.glyph_quad(glyph, run.dpr, x, y) {
+                if color {
+                    colored.push(quad);
+                } else {
+                    coverage.push(quad);
+                }
+            }
+        }
+        (coverage, colored)
+    }
+
+    /// Draws line `line` of `lines` with its top-left corner at (`x`, `y`),
+    /// each glyph in the colour `ink` gives its byte; only glyphs whose x
+    /// from the line's left edge lies in `xs` (logical px) are drawn. One
+    /// draw per colour.
+    pub fn text_line(
+        &mut self,
+        lines: &TextLines,
+        line: usize,
+        (x, y): (f32, f32),
+        xs: (f32, f32),
+        ink: &mut dyn FnMut(usize) -> Color,
+    ) {
+        let dpr = lines.dpr();
+        let mut groups: Vec<(Color, Vec<GlyphQuad>, Vec<GlyphQuad>)> = Vec::new();
+        for (byte, glyph) in lines.glyphs(line, (xs.0 * dpr, xs.1 * dpr)) {
+            let Some((quad, colored)) = self.glyph_quad(glyph, dpr, x, y) else {
                 continue;
             };
+            let color = ink(byte);
+            let at = match groups.iter().position(|g| g.0 == color) {
+                Some(at) => at,
+                None => {
+                    groups.push((color, Vec::new(), Vec::new()));
+                    groups.len() - 1
+                }
+            };
+            if let Some(group) = groups.get_mut(at) {
+                if colored {
+                    group.2.push(quad);
+                } else {
+                    group.1.push(quad);
+                }
+            }
+        }
+        for (color, coverage, colored) in groups {
+            self.backend
+                .draw_glyphs(self.atlas_page, coverage, colored, color);
+        }
+    }
+
+    /// The atlas quad of one glyph positioned from (`x`, `y`) and whether
+    /// it is a colour glyph.
+    fn glyph_quad(
+        &mut self,
+        glyph: crate::text::RunGlyph,
+        dpr: f32,
+        x: f32,
+        y: f32,
+    ) -> Option<(GlyphQuad, bool)> {
+        let (ox, oy) = ((x * dpr).round(), (y * dpr).round());
+        {
+            let key = GlyphKey::from_cache_key(&glyph.cache_key);
+            let (slot, meta) = self.glyph_slot(key, glyph.cache_key)?;
             let x0 = (ox + (glyph.x + meta.left) as f32) / dpr;
             let y0 = (oy + (glyph.y - meta.top) as f32) / dpr;
             let page = PAGE as f32;
@@ -631,13 +690,8 @@ impl Painter {
                 s1: (sx + meta.width) as f32 / page,
                 t1: (sy + meta.height) as f32 / page,
             };
-            if meta.color {
-                colored.push(quad);
-            } else {
-                coverage.push(quad);
-            }
+            Some((quad, meta.color))
         }
-        (coverage, colored)
     }
 
     /// The atlas slot of a glyph, rasterising and uploading it on a miss.

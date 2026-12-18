@@ -250,6 +250,8 @@ impl CaptureCore {
                 | UiEvent::DragStart(_)
                 | UiEvent::DragEnded { .. }
                 | UiEvent::DropHover { .. }
+                | UiEvent::EditorChanged(_)
+                | UiEvent::MiddleClick(_)
                 | UiEvent::Dropped { .. } => {}
             }
         }

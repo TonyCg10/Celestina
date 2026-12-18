@@ -10,7 +10,13 @@ use taffy::{
     Position,
 };
 
-use crate::{field::FieldId, highlight::Plate, key::Key, slider::Slider};
+use crate::{
+    editor::{EditorId, EditorStyle},
+    field::FieldId,
+    highlight::Plate,
+    key::Key,
+    slider::Slider,
+};
 
 /// The text a node carries for the host to show on hover or focus (an icon
 /// control's name, its reason when switched off, its shortcut). The toolkit
@@ -95,6 +101,11 @@ pub enum ViewKind {
         placeholder: String,
         style: TextStyle,
     },
+    /// A multi-line editor. Its text, cursor, selection, colours and
+    /// scrolling live in the node's [`crate::TextEditor`] (`Tree::editor`),
+    /// which survives every update that keeps the node's key and `id`. It
+    /// measures nothing: the view sizes the node.
+    Editor { id: EditorId, style: EditorStyle },
     /// A horizontal slider at the level its [`Slider`] carries
     /// (`crate::slider`); `Tree::slider` reads the level it shows.
     Slider(Slider),
@@ -610,6 +621,17 @@ pub fn field(key: Key, id: FieldId, placeholder: &str, style: TextStyle) -> View
     )
     .interactive()
     .focusable()
+}
+
+/// A multi-line editor named `id` by the product, set in `style`.
+/// Interactive, focusable and clipped: a press focuses it and places the
+/// cursor; Escape, Ctrl+Tab and the product's shortcuts pass through it.
+/// Size it with `.grow()` or `.size(w, h)`.
+pub fn editor(key: Key, id: EditorId, style: EditorStyle) -> View {
+    View::new(key, ViewKind::Editor { id, style })
+        .interactive()
+        .focusable()
+        .clip()
 }
 
 /// A slider showing `slider`: interactive and focusable unless it is

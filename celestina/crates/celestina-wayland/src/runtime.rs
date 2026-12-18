@@ -286,6 +286,13 @@ impl SurfaceCtl<'_> {
         self.surface.id
     }
 
+    /// The xdg-foreign handle of this window, valid while it lives, for a
+    /// dialog's parent (`wayland:<handle>`); `None` for another surface, when
+    /// the compositor has no `zxdg_exporter_v2`, or before it sent the handle.
+    pub fn export_handle(&mut self) -> Option<String> {
+        self.surface.export_handle().map(str::to_owned)
+    }
+
     /// Name of the output this surface was created on (a popup reports its
     /// parent's, as it was when the popup opened). A window reports the
     /// output it entered last and is still on, and `""` while it is on none;
@@ -743,6 +750,8 @@ pub(crate) struct Core<S: Shell> {
     /// start is what the first `create_layer_surface` then answers with.
     layer_shell: Result<LayerShell, BindError>,
     pub(crate) wm_base: Option<WmBase>,
+    /// Optional `zxdg_exporter_v2`: the handle a dialog takes as its parent.
+    pub(crate) exporter: Option<crate::foreign::Exporter>,
     pub(crate) viewporter: WpViewporter,
     pub(crate) fractional_scale: WpFractionalScaleManagerV1,
     pub(crate) blur: Blur,
@@ -897,6 +906,7 @@ impl<S: Shell> Core<S> {
         let wm_base = WmBase::bind(globals, qh)
             .inspect_err(|err| tracing::warn!(%err, "no xdg_wm_base: popups and windows disabled"))
             .ok();
+        let exporter = crate::foreign::Exporter::bind(globals, qh);
         let cursor_shape = CursorShapeManager::bind(globals, qh)
             .inspect_err(|err| tracing::info!(%err, "no wp_cursor_shape_v1: set_cursor is a no-op"))
             .ok();
@@ -936,6 +946,7 @@ impl<S: Shell> Core<S> {
             compositor,
             layer_shell,
             wm_base,
+            exporter,
             viewporter,
             fractional_scale,
             blur,

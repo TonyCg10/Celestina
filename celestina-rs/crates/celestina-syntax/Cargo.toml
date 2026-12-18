@@ -1,0 +1,24 @@
+[package]
+name = "celestina-syntax"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Incremental, budgeted syntax colouring and bracket pairing for the suite's text editors"
+
+[dependencies]
+# The grammar engine: the Sublime `.sublime-syntax` parser behind bat. It is the
+# one piece worth taking, since a regex-driven context-stack parser with
+# checkpointable state is what the editor needs and nothing smaller offers it.
+# `parsing` is the engine, `regex-fancy` keeps it pure Rust (the default
+# Oniguruma backend is a C build), and `yaml-load` is what `load_from_str`
+# needs to read the suite's own grammars embedded in this crate. No themes, no
+# HTML output, no plist, no dump creation: roles come from scope selectors here.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }
+# bat's grammar set, already compiled, embedded in the binary: the suite then
+# reads no grammar file at runtime. Only the syntax set, on the same pure-Rust
+# regex backend; its themes and acknowledgements are not used.
+two-face = { version = "0.5.2", default-features = false, features = ["syntect-fancy"] }
+
+[lints]
+workspace = true

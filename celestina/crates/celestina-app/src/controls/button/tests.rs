@@ -421,3 +421,40 @@ fn a_button_label_sits_inside_the_capsule_padding() {
     assert_eq!(label.x - capsule.x, pad);
     assert_eq!(capsule.x + capsule.w - (label.x + label.w), pad);
 }
+
+#[test]
+fn a_capsule_with_an_icon_puts_it_before_the_label_in_its_ink() {
+    for kind in KINDS {
+        let mut bench = Bench::new(Stage::new(move |cx| {
+            button_with_icon(key(), "folder-open", "Open", kind, true, cx)
+        }));
+        bench.frame();
+        let view = bench.view();
+        let (glyph, label) = match view.children.as_slice() {
+            [glyph, label] => (glyph, label),
+            other => panic!("{kind:?}: {} children", other.len()),
+        };
+        let ViewKind::Icon {
+            key: icon,
+            tint,
+            size,
+        } = &glyph.kind
+        else {
+            panic!("{kind:?}: the first child is not an icon");
+        };
+        let ViewKind::Text { style, .. } = &label.kind else {
+            panic!("{kind:?}: the second child is not the label");
+        };
+        assert_eq!(
+            *icon,
+            celestina_paint::IconKey::Semantic("folder-open"),
+            "{kind:?}"
+        );
+        assert_eq!((*tint, *size), (Some(style.role), CAPSULE_ICON), "{kind:?}");
+        assert_eq!(
+            bench.rect(key()).h,
+            control::CAPSULE_BUTTON_HEIGHT,
+            "{kind:?}"
+        );
+    }
+}
