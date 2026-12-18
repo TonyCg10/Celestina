@@ -1,7 +1,8 @@
 # Grafita
 
 Celestina's general text editor: one loss-free document core with a complete
-standalone application and a bounded editor embedded in Siderita.
+standalone application, written in Rust on `celestina-app`, and a bounded
+editor embedded in Siderita.
 
 ## User contract
 
@@ -28,28 +29,21 @@ silently reinterpreted.
 | Area | Responsibility |
 |---|---|
 | `../celestina-rs/crates/grafita-core` | Text probing, byte/newline-preserving document, edit history, search, tabs/session outcomes and safe file IO; no Qt |
-| `src/` | Standalone CXX-Qt adapter, the adapter of the shared activation (`celestina_core::activation`), bounded workers and desktop integration |
-| `cpp/` | Syntax colouring through KDE's KSyntaxHighlighting, painted from `CelestinaTheme` colours, and bracket matching beside the caret |
-| `qml/` | Standalone window, document tabs and editor presentation |
+| `src/` | The window on `celestina-app`: tabs, the editor surface, find, the portal chooser, the shared activation (`celestina_core::activation`) and the document worker |
+| `../celestina-rs/crates/celestina-syntax` | Syntax colouring (grammars compiled in), painted from the theme's code colours |
 | `../siderita/src/editor.rs` | Thin Siderita adapter over the same core |
 | `../siderita/qml/dialogs/` | Bounded embedded editing surface |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 | `org.celestina.Grafita.desktop` | Desktop discovery and `Abrir con`; never text classification |
 
-The two hosts do not import each other's QML. Qt text is a projection of the
-core document, so untouched CRLF/mixed-newline content does not get normalized
-by a widget. Open and save results are generation/revision stamped before they
-are applied on the GUI thread.
+The two hosts share the core and nothing else. The editor shows a projection of
+the core document, so untouched CRLF/mixed-newline content does not get
+normalized. Open and save results are generation/revision stamped before they
+are applied on the window loop.
 
 ## Build and use
 
-Grafita needs Rust, a compatible Qt 6 development environment visible to
-CXX-Qt, and KDE's KSyntaxHighlighting (KF6) for syntax colouring — on Arch and
-CachyOS the `syntax-highlighting` package (`pacman -S syntax-highlighting`),
-which provides the headers and the CMake package at build time and
-`libKF6SyntaxHighlighting.so.6` with its several hundred language definitions
-at run time. `build.rs` looks for it under `/usr`, or under `KF6_PREFIX` when
-that is set. The canonical production workflow is:
+Grafita needs Rust only: no Qt, no KDE libraries. The canonical production workflow is:
 
 ```sh
 scripts/build-production.sh
@@ -61,8 +55,7 @@ scripts/complete-production.sh # canonical agent completion; updates ~/.local
 Build creates the release artifact once; verify tests that exact artifact
 without replacing the installed binary; status reports whether the verification
 seal still matches the current inputs; deploy installs the already verified
-binary, desktop entry and icons without recompiling. `scripts/run.sh` remains a
-human convenience, not the canonical agent verification entry. A change to
+binary, desktop entry and icons without recompiling. A change to
 `grafita-core` also completes Siderita because its embedded editor consumes the
 same crate; verifying the second host without completing it would leave the
 author's installed file manager stale.

@@ -57,7 +57,7 @@ fn text(editor: &TextEditor) -> String {
 }
 
 fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("grafita-rust-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("grafita-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join(name);
     std::fs::write(&path, bytes).ok();

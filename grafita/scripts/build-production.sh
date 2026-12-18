@@ -14,6 +14,9 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-(cd "$project_root" && cargo build --release --locked --bin grafita)
+# The window builds on the shell's target, so the dependencies the shell
+# already compiled are reused (BLD-1-C).
+(cd "$project_root" && CARGO_TARGET_DIR="$suite_root/celestina/target" \
+    cargo build --release --locked --bin grafita)
 
 echo ">> Grafita release build steps completed (not installed)"

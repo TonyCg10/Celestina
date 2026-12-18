@@ -4,8 +4,8 @@
 `python3 scripts/session-checks.py celestina` runs the shell's three fast
 checks from `celestina/` (fmt, clippy, the tests, in the dev profile) and
 `... cuprita`, `... hematita` and `... selenita` the same three from
-`cuprita/`, `hematita/` and `selenita/` (and `... magnetita` from
-`magnetita/`), in the worktree's own
+`cuprita/`, `hematita/` and `selenita/` (and `... magnetita` and `... grafita`
+from `magnetita/` and `grafita/`), in the worktree's own
 `target/session-checks` and without inherited Rust flags. When every one exits 0 and the inputs did not move while they ran, it writes an
 empty stamp named by the inputs' digest (`production_artifact.stamp_digest`)
 under `$XDG_STATE_HOME/celestina/check-stamps/<project>/`. A small landing
@@ -61,11 +61,7 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     "hematita": PACKAGE_CHECKS,
     "selenita": PACKAGE_CHECKS,
     "magnetita": PACKAGE_CHECKS,
-    # The Qt build, then the Rust build beside it (`grafita/rust`, its own workspace).
-    "grafita": PACKAGE_CHECKS + tuple(
-        (*command[:2], "--manifest-path", "rust/Cargo.toml", *command[2:])
-        for command in PACKAGE_CHECKS
-    ),
+    "grafita": PACKAGE_CHECKS,
 }
 # Fixtures replace the commands with a JSON list of argument lists; honoured
 # only together with a fixture stamp store other than the real one, so a stray

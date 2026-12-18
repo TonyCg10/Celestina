@@ -1,0 +1,271 @@
+# GRA-RUST-2 exact change inventory
+
+Base revision	4ed696828b594efb70593a595f3b9e699a8fe5a0
+Pathspec	.github/workflows/README.md
+Pathspec	README.md
+Pathspec	docs/evidence/2026-12-18-gra-rust-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/GRA-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	grafita/AGENTS.md
+Pathspec	grafita/Cargo.lock
+Pathspec	grafita/Cargo.toml
+Pathspec	grafita/README.md
+Pathspec	grafita/STATUS.md
+Pathspec	grafita/VALIDATION.md
+Pathspec	grafita/build.rs
+Pathspec	grafita/cpp/highlighter.cpp
+Pathspec	grafita/cpp/highlighter.h
+Pathspec	grafita/docs/evidence/2026-12-18-rust-validated.md
+Pathspec	grafita/org.celestina.Grafita.desktop
+Pathspec	grafita/qml/CelestinaAppearance.qml
+Pathspec	grafita/qml/CelestinaBackdrop.qml
+Pathspec	grafita/qml/CelestinaButton.qml
+Pathspec	grafita/qml/CelestinaCapsule.qml
+Pathspec	grafita/qml/CelestinaDesignTokens.qml
+Pathspec	grafita/qml/CelestinaFocusRing.qml
+Pathspec	grafita/qml/CelestinaIcon.qml
+Pathspec	grafita/qml/CelestinaIconButton.qml
+Pathspec	grafita/qml/CelestinaIcons.qml
+Pathspec	grafita/qml/CelestinaInputShield.qml
+Pathspec	grafita/qml/CelestinaLineGutter.qml
+Pathspec	grafita/qml/CelestinaModalLayer.qml
+Pathspec	grafita/qml/CelestinaRowHighlight.qml
+Pathspec	grafita/qml/CelestinaScrollBar.qml
+Pathspec	grafita/qml/CelestinaSectionLabel.qml
+Pathspec	grafita/qml/CelestinaShadow.qml
+Pathspec	grafita/qml/CelestinaSurface.qml
+Pathspec	grafita/qml/CelestinaTextField.qml
+Pathspec	grafita/qml/CelestinaTheme.qml
+Pathspec	grafita/qml/CelestinaWheelScroll.qml
+Pathspec	grafita/qml/GlassCard.qml
+Pathspec	grafita/qml/GlassContextMenu.qml
+Pathspec	grafita/qml/GlassMenuItem.qml
+Pathspec	grafita/qml/GlassSurface.qml
+Pathspec	grafita/qml/Main.qml
+Pathspec	grafita/qml/components/DocumentFooter.qml
+Pathspec	grafita/qml/components/DocumentHeader.qml
+Pathspec	grafita/qml/components/DocumentView.qml
+Pathspec	grafita/qml/components/FindBar.qml
+Pathspec	grafita/qml/components/TabStrip.qml
+Pathspec	grafita/qml/components/UnsavedDialog.qml
+Pathspec	grafita/qml/fonts
+Pathspec	grafita/qml/fonts.qrc
+Pathspec	grafita/qml/icons
+Pathspec	grafita/qml/icons.qrc
+Pathspec	grafita/rust-toolchain.toml
+Pathspec	grafita/rust/Cargo.lock
+Pathspec	grafita/rust/Cargo.toml
+Pathspec	grafita/rust/org.celestina.GrafitaRust.desktop
+Pathspec	grafita/rust/rust-toolchain.toml
+Pathspec	grafita/rust/src/activation.rs
+Pathspec	grafita/rust/src/app.rs
+Pathspec	grafita/rust/src/app/documents.rs
+Pathspec	grafita/rust/src/app/documents_tests.rs
+Pathspec	grafita/rust/src/app/finding.rs
+Pathspec	grafita/rust/src/app/finding_tests.rs
+Pathspec	grafita/rust/src/args.rs
+Pathspec	grafita/rust/src/banner.rs
+Pathspec	grafita/rust/src/close.rs
+Pathspec	grafita/rust/src/colour.rs
+Pathspec	grafita/rust/src/colour/tests.rs
+Pathspec	grafita/rust/src/copy.rs
+Pathspec	grafita/rust/src/document.rs
+Pathspec	grafita/rust/src/document/tests.rs
+Pathspec	grafita/rust/src/drop.rs
+Pathspec	grafita/rust/src/encoding.rs
+Pathspec	grafita/rust/src/find.rs
+Pathspec	grafita/rust/src/keys.rs
+Pathspec	grafita/rust/src/lib.rs
+Pathspec	grafita/rust/src/main.rs
+Pathspec	grafita/rust/src/preferences.rs
+Pathspec	grafita/rust/src/start.rs
+Pathspec	grafita/rust/src/status.rs
+Pathspec	grafita/rust/src/tabs.rs
+Pathspec	grafita/rust/src/tests.rs
+Pathspec	grafita/rust/src/topbar.rs
+Pathspec	grafita/rust/src/window_tests.rs
+Pathspec	grafita/scripts/build-production.sh
+Pathspec	grafita/scripts/deploy-production.sh
+Pathspec	grafita/scripts/run-rust.sh
+Pathspec	grafita/scripts/run.sh
+Pathspec	grafita/scripts/smoke.sh
+Pathspec	grafita/scripts/status-production.sh
+Pathspec	grafita/scripts/verify-production.sh
+Pathspec	grafita/src/activation.rs
+Pathspec	grafita/src/app.rs
+Pathspec	grafita/src/app/documents.rs
+Pathspec	grafita/src/app/documents_tests.rs
+Pathspec	grafita/src/app/finding.rs
+Pathspec	grafita/src/app/finding_tests.rs
+Pathspec	grafita/src/appearance.rs
+Pathspec	grafita/src/args.rs
+Pathspec	grafita/src/banner.rs
+Pathspec	grafita/src/close.rs
+Pathspec	grafita/src/colour.rs
+Pathspec	grafita/src/colour/tests.rs
+Pathspec	grafita/src/copy.rs
+Pathspec	grafita/src/document.rs
+Pathspec	grafita/src/document/tests.rs
+Pathspec	grafita/src/drop.rs
+Pathspec	grafita/src/encoding.rs
+Pathspec	grafita/src/find.rs
+Pathspec	grafita/src/keys.rs
+Pathspec	grafita/src/lib.rs
+Pathspec	grafita/src/main.rs
+Pathspec	grafita/src/preferences.rs
+Pathspec	grafita/src/session.rs
+Pathspec	grafita/src/start.rs
+Pathspec	grafita/src/status.rs
+Pathspec	grafita/src/syntax.rs
+Pathspec	grafita/src/tabs.rs
+Pathspec	grafita/src/tests.rs
+Pathspec	grafita/src/topbar.rs
+Pathspec	grafita/src/url.rs
+Pathspec	grafita/src/window_tests.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/language-baseline.tsv
+Pathspec	scripts/qml-dev.sh
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	6dd64611a2c4cc5828a3f2a4bfb60694caf42e4b4390dc754a0038b560c5f653	.github/workflows/README.md
+1	1	27490997f11c19aae28bc66e4908a674776a6dfecba789fa85aa167deecd74f9	README.md
+60	0	158ca7d975e859ba92455aa04ffeee97efd15368e0b962246606d3d1f506aef2	docs/evidence/2026-12-18-gra-rust-2.md
+271	0	self	docs/inventories/2026-11-25-cel-tracks-docs/GRA-RUST-2.numstat.tsv
+1	0	0e3451f4df4fff6a091d9eb7eadfa2e2ed401d603660578ac859662d3f514cf6	docs/plans/active/2026-11-25-cel-tracks-docs.md
+7	6	9f64f09ee6823c60f7ef2dc6f48fc45ba2c1df852f968f7199d2f2e1570f3a35	docs/projects.toml
+16	19	8514320999ebed097799d6b3d746443e376cb702c1b97386a53ecd346dfc36ba	grafita/AGENTS.md
+1302	323	1bebbdf2eb2b835441a7be396866fcda484c9fdb99ed3c572893d73a4a4d38d3	grafita/Cargo.lock
+64	40	dbff0610ad68b0bd214c563a53b3b92ce1c7213fbedbeca928d72b4c1048ca70	grafita/Cargo.toml
+10	17	96708cc4b9a578a9d2f0810b2bc98b09852454ffc7b0c7dfae6477e5d3c6e517	grafita/README.md
+35	179	9d0eed22955ad4aaa251852882c3bd7859f69b5ef850866fb61767fd68ac869e	grafita/STATUS.md
+42	67	2ac5d14718bf5b2b91c411555058e169e7694218bc23a10d2e10c08a81a436bf	grafita/VALIDATION.md
+0	150	deleted	grafita/build.rs
+0	603	deleted	grafita/cpp/highlighter.cpp
+0	235	deleted	grafita/cpp/highlighter.h
+20	0	9771b8989302be11b791cdb77e092f94c835199c42ced33e2f109308a2237df1	grafita/docs/evidence/2026-12-18-rust-validated.md
+1	1	8e58d9abf76009a26541e2cd41e1d61b3f153ec8f4ef999569de38b74e2dd0d7	grafita/org.celestina.Grafita.desktop
+0	1	deleted	grafita/qml/CelestinaAppearance.qml
+0	1	deleted	grafita/qml/CelestinaBackdrop.qml
+0	1	deleted	grafita/qml/CelestinaButton.qml
+0	1	deleted	grafita/qml/CelestinaCapsule.qml
+0	1	deleted	grafita/qml/CelestinaDesignTokens.qml
+0	1	deleted	grafita/qml/CelestinaFocusRing.qml
+0	1	deleted	grafita/qml/CelestinaIcon.qml
+0	1	deleted	grafita/qml/CelestinaIconButton.qml
+0	1	deleted	grafita/qml/CelestinaIcons.qml
+0	1	deleted	grafita/qml/CelestinaInputShield.qml
+0	1	deleted	grafita/qml/CelestinaLineGutter.qml
+0	1	deleted	grafita/qml/CelestinaModalLayer.qml
+0	1	deleted	grafita/qml/CelestinaRowHighlight.qml
+0	1	deleted	grafita/qml/CelestinaScrollBar.qml
+0	1	deleted	grafita/qml/CelestinaSectionLabel.qml
+0	1	deleted	grafita/qml/CelestinaShadow.qml
+0	1	deleted	grafita/qml/CelestinaSurface.qml
+0	1	deleted	grafita/qml/CelestinaTextField.qml
+0	1	deleted	grafita/qml/CelestinaTheme.qml
+0	1	deleted	grafita/qml/CelestinaWheelScroll.qml
+0	1	deleted	grafita/qml/GlassCard.qml
+0	1	deleted	grafita/qml/GlassContextMenu.qml
+0	1	deleted	grafita/qml/GlassMenuItem.qml
+0	1	deleted	grafita/qml/GlassSurface.qml
+0	487	deleted	grafita/qml/Main.qml
+0	125	deleted	grafita/qml/components/DocumentFooter.qml
+0	60	deleted	grafita/qml/components/DocumentHeader.qml
+0	704	deleted	grafita/qml/components/DocumentView.qml
+0	226	deleted	grafita/qml/components/FindBar.qml
+0	321	deleted	grafita/qml/components/TabStrip.qml
+0	86	deleted	grafita/qml/components/UnsavedDialog.qml
+0	1	deleted	grafita/qml/fonts
+0	1	deleted	grafita/qml/fonts.qrc
+0	1	deleted	grafita/qml/icons
+0	1	deleted	grafita/qml/icons.qrc
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	grafita/rust-toolchain.toml
+0	2560	deleted	grafita/rust/Cargo.lock
+0	77	deleted	grafita/rust/Cargo.toml
+0	13	deleted	grafita/rust/org.celestina.GrafitaRust.desktop
+0	5	deleted	grafita/rust/rust-toolchain.toml
+0	29	deleted	grafita/rust/src/activation.rs
+0	686	deleted	grafita/rust/src/app.rs
+0	385	deleted	grafita/rust/src/app/documents.rs
+0	299	deleted	grafita/rust/src/app/documents_tests.rs
+0	269	deleted	grafita/rust/src/app/finding.rs
+0	193	deleted	grafita/rust/src/app/finding_tests.rs
+0	69	deleted	grafita/rust/src/args.rs
+0	32	deleted	grafita/rust/src/banner.rs
+0	252	deleted	grafita/rust/src/close.rs
+0	164	deleted	grafita/rust/src/colour.rs
+0	116	deleted	grafita/rust/src/colour/tests.rs
+0	172	deleted	grafita/rust/src/copy.rs
+0	453	deleted	grafita/rust/src/document.rs
+0	191	deleted	grafita/rust/src/document/tests.rs
+0	128	deleted	grafita/rust/src/drop.rs
+0	48	deleted	grafita/rust/src/encoding.rs
+0	360	deleted	grafita/rust/src/find.rs
+0	87	deleted	grafita/rust/src/keys.rs
+0	32	deleted	grafita/rust/src/lib.rs
+0	101	deleted	grafita/rust/src/main.rs
+0	97	deleted	grafita/rust/src/preferences.rs
+0	351	deleted	grafita/rust/src/start.rs
+0	177	deleted	grafita/rust/src/status.rs
+0	424	deleted	grafita/rust/src/tabs.rs
+0	116	deleted	grafita/rust/src/tests.rs
+0	156	deleted	grafita/rust/src/topbar.rs
+0	461	deleted	grafita/rust/src/window_tests.rs
+4	1	cc34b2715c0be68712948aec413e6793b2f6715ff26e0a647260920faec09fc1	grafita/scripts/build-production.sh
+1	1	9d36b5af90f541871ab29f00ee6c2763c1a1f8403c547dd9d57b8b53ee38e5b6	grafita/scripts/deploy-production.sh
+0	78	deleted	grafita/scripts/run-rust.sh
+0	109	deleted	grafita/scripts/run.sh
+0	120	deleted	grafita/scripts/smoke.sh
+1	1	f568a8522bc4fd4750155efa265cd9108278eb41e913e0c0d134ccd4ed935a71	grafita/scripts/status-production.sh
+27	10	6ed63e80af297c283bad26302ac4f1ef497a826a9db223f96a50a7ceb68d57f0	grafita/scripts/verify-production.sh
+19	232	8aa701e9c86a7e12407d90b13cb27e538762f779884278ba1d0ec0934a88434c	grafita/src/activation.rs
+686	0	9f3c193e5e13b9a27a06f87ca8f9b83d5a0be22f99f730458c1e093b990af254	grafita/src/app.rs
+385	0	8845c1adb6efe538242d58b852a5bdf3dc4e2d398ebb8c5995f81372cdcdf96b	grafita/src/app/documents.rs
+299	0	841f1e503c84e6bac87c85f688231ee9065285641b1f12c2f04f6b45ec107212	grafita/src/app/documents_tests.rs
+269	0	7e23970196587168b6ea275ca17478f4b8dd535e104cff86604ef45f7f2548b3	grafita/src/app/finding.rs
+193	0	ef70fddeb600049f173baf2f25e6a0fd53cb1db085144eeaa0a3edb0c457e984	grafita/src/app/finding_tests.rs
+0	114	deleted	grafita/src/appearance.rs
+69	0	228a6e7878f8f8e21c8ed9e56ea729935a94f4a6c7f58ef808e7e73427486058	grafita/src/args.rs
+32	0	916aa5a9ee15a5f4f747231eb3661e132811163f93b720cdbb5107ae7b2c6ffa	grafita/src/banner.rs
+252	0	8fe90c0ae15e41a73b462a284f6f791bb866ecb54204058f3c38ca4d747f0ff3	grafita/src/close.rs
+164	0	dbe63eaea2b94a98d6c67be36556d35e84c4df779f44faf37deaf1cfeefc25dd	grafita/src/colour.rs
+116	0	ae40a034293ae259f801f48dbf1b4842dc53e8a096874d199a6606b110be85af	grafita/src/colour/tests.rs
+171	0	6148f41b3e5220bb1ef9ef3b430d02ad2e988814c7a3cc426215d0618ca0d88c	grafita/src/copy.rs
+453	0	f6c2db4fc84f446a6ceeed7934e554e61678c49045fc80aa6d315f265bb66bb8	grafita/src/document.rs
+191	0	6a20352a3b6b1631ed6192bbf6538812880c1e2d6efad28baf183c6168d75336	grafita/src/document/tests.rs
+128	0	440b200c7a872e71c23189e9f407dedfd86542f41bf9e9aca315ff71c5a0fb53	grafita/src/drop.rs
+8	12	a049e2f3823a281eb1ed280596bcb2e9a20979d4f159217c8672695ad7e783e1	grafita/src/encoding.rs
+360	0	f10bbd67581884ac734ecdd632d13deb8729b70709cb02146a627921b711ae9e	grafita/src/find.rs
+87	0	5ded89c79ac4e7509acdeb79b33d7afbad8e7853fd0a1e1c546199136109350f	grafita/src/keys.rs
+32	0	f227109ebcfe0c1851c242e952d09656184b0b487132afa7aef6b9f267049866	grafita/src/lib.rs
+93	106	01e0bf8d65516f33ef0a33aee43ccb1848589f187180bdd1b098809592c51025	grafita/src/main.rs
+70	101	29f30297f0308a3281dbfd16b69ad1c44ccafb2ea58e4ece80130168cf8134a5	grafita/src/preferences.rs
+0	842	deleted	grafita/src/session.rs
+351	0	9cd046c16e6eefa24695efdc672d1c0c1fdc3f29476b699ee9d253643f703af6	grafita/src/start.rs
+177	0	f7135d49df61b5bbcbe2468bdcca963694d9794e85e3f45a923ecefe5ebd7ff1	grafita/src/status.rs
+0	190	deleted	grafita/src/syntax.rs
+424	0	027bd4ea4aef5f4a4d3d089c06e5e960cb1be749f5f7a1a461f2bb082353f202	grafita/src/tabs.rs
+116	0	c06c577ed5e2b86242f5a667297eb11240584d68b22cdf4317baa44d4224a5c3	grafita/src/tests.rs
+156	0	c0767eca54877a5600cca651f7e46e2f3ca0d556d6edde9330980009838954fb	grafita/src/topbar.rs
+0	220	deleted	grafita/src/url.rs
+461	0	9452d7dd1830a0a136e73ab644b095649f19cf32edd384768455acff9e73ba30	grafita/src/window_tests.rs
+0	5	c6934eb2f7a218e91401665fed46edf1aa076bd66a186aede8b9280dfd6367dd	scripts/activation_contract.py
+2	2	4a8bebb8a4dc00882c58f5e225a28eb172ce7849b5a1a116020a4c52bb65bf0b	scripts/check-lock-alignment.py
+0	1	fb621e3fc4706ad0d543c4250ace62d839ca1551af2abf5e0acef1bdc135ec42	scripts/glass-canvas-baseline.tsv
+0	8	47f1e2aee1af11bd1cb0e174f3dcb8aa3e064a2376e75754b9b2a70b2a9e1b45	scripts/language-baseline.tsv
+1	1	347dbcac9a95ec8c3d2e9222e23457495d02cb8ee7780f68c6156bcf5c702910	scripts/qml-dev.sh
+0	1	b70be7b0adb2a887612e22bc98b72b4c2709c408b1a895fca1d1cc6e272bff04	scripts/qmllint-baseline.tsv
+0	1	61e50598bdfb63c0bf30a2e76af179693a2bf42b1209fde951e7f384a3af0e09	scripts/radius-baseline.tsv
+3	7	c1e66364d3959f3d78cad0057463f10d78f7aba7762ae33b038fd2de5f60477c	scripts/session-checks.py
+4	4	71c132b95330333f0e14b3f4913c422aacb5fdabd2c776bdb6c26fbfff58d860	scripts/test-lock-alignment.py
+2	11	0da12be44d639e35052cc71ee5c8a314786047c8ac90c11ac6583664a2703ede	scripts/test-session-checks.py

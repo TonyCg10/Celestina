@@ -20,7 +20,7 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | [siderita](siderita/) | File manager and desktop file chooser | Rust · CXX-Qt · QML |
 | [magnetita](magnetita/) | Phone link over its own protocol, daemon and client | Rust |
 | [magnetita-android](magnetita-android/) | The phone side of Magnetita's protocol | Kotlin · Jetpack Compose · Rust (UniFFI) |
-| [grafita](grafita/) | Text editor, standalone and embedded in Siderita | Rust · CXX-Qt · QML |
+| [grafita](grafita/) | Text editor, standalone and embedded in Siderita | Rust |
 | [fluorita](fluorita/) | Local media library/player, standalone and embedded in Siderita | Rust · C++ · CXX-Qt · QML |
 | [hematita](hematita/) | Resource monitor: performance, processes, sensors | Rust |
 | [cuprita](cuprita/) | Control centre: network, Bluetooth, audio and appearance | Rust |

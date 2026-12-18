@@ -5,7 +5,7 @@ This manual lane does not contain implementation and does not block
 
 ## VAL-GRA-OPEN — A second file from Siderita into a running Grafita
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** `CONV-1-A`, `CONV-1-D`, recorded in
   [the suite evidence](../docs/evidence/2026-10-09-open-with.md)
 - **Requires:** the deployed Grafita and Siderita on the real session
@@ -14,12 +14,12 @@ This manual lane does not contain implementation and does not block
   from a terminal
 - **Pass condition:** no second Grafita window appears; each file opens in a
   new tab of the running window, which comes forward
-- **Result:** not run by hand
-- **Evidence:** a second window, or a file that did not open
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-5` covers the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-DROP — Files dropped from Siderita
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** `CONV-1-E`, recorded in
   [the suite evidence](../docs/evidence/2026-10-09-drag-and-drop.md)
 - **Requires:** the deployed Grafita and Siderita on the real session
@@ -29,12 +29,12 @@ This manual lane does not contain implementation and does not block
   each text file opens in its own tab (one already open is focused, not
   duplicated); the image shows the usual refusal; the non-UTF-8 name opens
   the right file
-- **Result:** not run by hand
-- **Evidence:** any drop that opened the wrong file or none
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-5` covers the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-FEEDBACK — Tabs, footer and find bar as glyphs
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** `FEEDBACK-1-GRA` (1.2.3), recorded in
   [the suite evidence](../docs/evidence/2026-09-03-apps-feedback-and-icon-first.md)
 - **Requires:** the deployed Grafita on the real session, two documents open
@@ -46,12 +46,12 @@ This manual lane does not contain implementation and does not block
   on hover while the tab stays lit; a held tab darkens and sinks; toggles read
   as Selected while on; the bar does not resize when replace opens; every
   glyph is legible without a label and none paints a hover card
-- **Result:** not run by hand
-- **Evidence:** any glyph whose meaning was not clear from the glyph alone
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-1 and 4` cover the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-G7 — Numbered surface and remembered text size
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** checkpoint G7,
   [plan](docs/plans/archive/2026-08-04-g7-reading-comfort.md)
 - **Requires:** the author's own compositor, keyboard layout and display scale
@@ -72,19 +72,12 @@ This manual lane does not contain implementation and does not block
   mode
 - **Scope:** Grafita's own window only. Siderita shows the same surface and has
   its own row, `VAL-SID-G7`
-- **Result:** pending
-- **Evidence:** the agent lane checked, in a nested compositor at a display
-  scale and window size that are not the author's: the gutter against a wrapped
-  line and against sideways scrolling, single-press size changes with their
-  stored file, `F10` with its stored file, a caret column of 455 matching a
-  line of exactly 454 characters, and both bars appearing only on the axis that
-  can scroll. Not covered there: the `Ctrl` wheel gesture and bar dragging,
-  which the synthetic-input tool cannot produce, and `Alt + Z`, which the
-  author's compositor claims for itself
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-1 and 2` cover the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-G8 — Legacy encodings, detected automatically
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** checkpoint G8, unit `G8-A` in the
   [plan](docs/plans/archive/2026-08-19-g8-text-already-refused.md), and unit
   `GRA-H1-E` (the author's request to drop the encoding button);
@@ -103,16 +96,12 @@ This manual lane does not contain implementation and does not block
   encoding cannot carry is refused at save
 - **Scope:** Grafita's own window. Siderita's embedded editor reads what the
   core decides
-- **Result:** pending
-- **Evidence:** the agent lane checked, headlessly and without a window, that a
-  `windows-1252` note opens as text and re-encodes exactly, that UTF-8 and BOM
-  files are untouched, and that bytes no reversible encoding reproduces keep
-  being refused. Not covered there: what a wrong-but-valid guess looks like on
-  screen
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-2` covers the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-SYNTAX — Colour by file type and matching brackets
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** unit `GRA-H1-G` in the
   [plan](docs/plans/archive/2026-09-26-hardening.md);
   [evidence](docs/evidence/2026-10-07-syntax-colouring.md)
@@ -127,17 +116,12 @@ This manual lane does not contain implementation and does not block
   as quieter than code; a brace and its partner are boxed together and nothing
   else is; the text never changes and undo has nothing new to undo; the
   renamed note turns Markdown without reopening it
-- **Result:** not run by hand
-- **Evidence:** the agent lane checked, without a window, that `.kdl`,
-  `.desktop`, `Cargo.toml`, `README.md` and an extension-less shell script pick
-  their definitions and an unknown name stays plain, that brackets pair by
-  depth across lines and past quoted ones, and that the binary starts with a
-  `.kdl` file open. Not covered there: what the colours look like on screen
-- **Scope:** Grafita's own window. Siderita's embedded editor does not colour
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-3` covers the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-G9 — The documents Grafita used to refuse
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** checkpoints G9-G13, unit `G9-A` in the
   [plan](docs/plans/archive/2026-08-19-g9-imported-document.md);
   [evidence](docs/evidence/2026-08-19-documents-grafita-used-to-refuse.md)
@@ -157,20 +141,12 @@ This manual lane does not contain implementation and does not block
   what it will not do and the file on disk is unchanged
 - **Scope:** Grafita's own window. Siderita reads the same core and shows the
   same refusals but gained no gesture here
-- **Result:** pending
-- **Evidence:** the agent lane checked, headlessly: the byte-for-byte container
-  rewrite, the untouched styles of a corrected `.docx` and `.odt`, spine order
-  in an `.epub`, rich text's markup after a save, PDF reading over every
-  document on the machine with `qpdf` and `pdftotext` confirming the corrected
-  files, the glyph refusal on a real document, a form field written and read
-  back, and gzip round-tripping its text. Not covered there: whether Word,
-  LibreOffice or a reading application is happy with the saved files, whether
-  a PDF correction looks right on the page rather than merely reading right,
-  and how any of it appears at the author's display scale
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); no Rust row walks imported documents (`.docx`, `.odt`, `.epub`, `.rtf`, PDF, gzip) by hand, and none is pending
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-SAVEAS — "Guardar como" against the session's file chooser
 
-- **Status:** pending
+- **Status:** obsolete
 - **Related implementation:** checkpoint G7, unit `G7-C` in the
   [plan](docs/plans/archive/2026-08-04-g7-reading-comfort.md);
   [evidence](docs/evidence/2026-08-05-loss-free-save-as.md)
@@ -189,18 +165,17 @@ This manual lane does not contain implementation and does not block
   symlinked destination is still a symlink afterwards and the file it names
   holds the new bytes
 - **Scope:** Grafita's own window. Siderita's embedded editor has no "save as"
-- **Result:** pending
-- **Evidence:** the agent lane covered the rules in `grafita-core` tests only;
-  no chooser, portal or compositor was exercised
+- **Result:** the Qt window was removed on 2026-12-18 (`GRA-RUST-2`); the Rust window's `VAL-GRA-RUST-5` covers the same area in part
+- **Evidence:** [the Qt window's removal and the Rust rows' validation](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-RUST-1 — Rust window: tabs, new tab, recents, closing
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `GRA-RUST-1` (chunks 7–9), plan
   `docs/superpowers/plans/2026-12-18-grafita-rust-plan.md`
-- **Requires:** `grafita/scripts/run-rust.sh` run by the author; the real
+- **Requires:** the real
   session (niri, scale 1 and 1.5)
-- **Procedure:** start `grafita-rust` with no file and with three files; open
+- **Procedure:** start `grafita` with no file and with three files; open
   tabs with `Ctrl+T` until they shrink, scroll the strip, drag a tab to a new
   place, middle-click one, cycle with `Ctrl+Tab`; on a new tab use `"Abrir archivo…"`,
   `"Documento nuevo"` and a recent row; dirty two tabs and quit,
@@ -210,12 +185,12 @@ This manual lane does not contain implementation and does not block
   the dirty dot turns into the close mark on hover; recents list only files
   that exist; the quit asks per dirty tab in order and `"Cancelar"` or a dismissed
   chooser leaves every tab open
-- **Result:** not run by hand
-- **Evidence:** the tab, page or question that behaved otherwise
+- **Result:** the author validated it in `grafita-rust` on 2026-12-18 and reported it working
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-RUST-2 — Rust window: editing
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `GRA-RUST-1` (chunks 3–5, 9)
 - **Requires:** as `VAL-GRA-RUST-1`; an input method (fcitx5 or ibus)
 - **Procedure:** open a CRLF file and a Windows-1252 file; type, press Enter,
@@ -227,12 +202,12 @@ This manual lane does not contain implementation and does not block
   original; Enter and paste use the file's own line break; the preedit is
   underlined at the caret and commits as one undo step; text copied out keeps
   the file's line breaks; typing in the large file stays immediate
-- **Result:** not run by hand
-- **Evidence:** a byte difference, a lost preedit or a slow keystroke
+- **Result:** the author validated it in `grafita-rust` on 2026-12-18 and reported it working
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-RUST-3 — Rust window: colours and brackets
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `GRA-RUST-1` (chunks 2, 9); `celestina-syntax`
 - **Requires:** as `VAL-GRA-RUST-1`
 - **Procedure:** open `~/.config/niri/config.kdl`, a `.desktop` file, a
@@ -243,12 +218,12 @@ This manual lane does not contain implementation and does not block
   colours, in light and dark; brackets and their partners are boxed, and
   brackets inside strings or comments are not paired with code; an opening
   comment recolours the visible lines below it
-- **Result:** not run by hand
-- **Evidence:** a plain or wrongly coloured file, a wrong pair
+- **Result:** the author validated it in `grafita-rust` on 2026-12-18 and reported it working
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-RUST-4 — Rust window: find, replace, go to line
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `GRA-RUST-1` (chunk 10)
 - **Requires:** as `VAL-GRA-RUST-1`
 - **Procedure:** `Ctrl+F` and search a word with several matches; step with
@@ -258,25 +233,25 @@ This manual lane does not contain implementation and does not block
   the current one are marked; an absent word marks the field and turns the
   steps off; replace all is undone in one step; Escape gives the keys back to
   the text
-- **Result:** not run by hand
-- **Evidence:** the step that misbehaved
+- **Result:** the author validated it in `grafita-rust` on 2026-12-18 and reported it working
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-18-rust-validated.md)
 
 ## VAL-GRA-RUST-5 — Rust window: portal, drop, second launch
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `GRA-RUST-1` (chunks 6, 7, 9)
 - **Requires:** as `VAL-GRA-RUST-1`; the session's file-chooser portal
 - **Procedure:** `"Abrir archivo…"` with two files; save a new document with a
   name holding `#` and `%`, then dismiss the chooser once; drag a text file,
   two files and a web link from Siderita onto the window; run
-  `grafita-rust OTHER_FILE` and a bare `grafita-rust` while it runs
+  `grafita OTHER_FILE` and a bare `grafita` while it runs
 - **Pass condition:** the chooser is parented to the window; the saved file
   carries the literal name; a dismissed chooser saves nothing; dropped local
   files open as tabs (an open one is focused) and the link raises the notice
   `"Solo se abren archivos locales…"`; a second launch opens its file in a tab
   of the running window, a bare one raises it
-- **Result:** not run by hand
-- **Evidence:** a second window, a wrong name, a drop that opened nothing
+- **Result:** the author validated it in `grafita-rust` on 2026-12-18 and reported it working
+- **Evidence:** [the author's validation record](docs/evidence/2026-12-18-rust-validated.md)
 
 ## Closed historical observations
 

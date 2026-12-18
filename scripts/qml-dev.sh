@@ -7,7 +7,7 @@ set -eu
 #
 #   scripts/qml-dev.sh APP [--binary PATH] [-- ARGUMENTS...]
 #
-# APP is the application directory (siderita, grafita, fluorita).
+# APP is the application directory (siderita, fluorita).
 # The script takes the qmldir and plugin.qmltypes of the release module the
 # last build generated, which scripts/qmllint-cxxqt.sh locates, and
 # lays them out under $XDG_RUNTIME_DIR/celestina-qml-dev/APP/ with `qml`

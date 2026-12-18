@@ -1,10 +1,5 @@
-//! The statistical half of automatic encoding detection.
-//!
-//! `grafita-core` decides what is safe: it maps a WHATWG encoding name onto an
-//! encoding it can write back byte for byte, and discards the guess unless
-//! re-encoding reproduces the file. What it does not carry is the detector,
-//! because Siderita's embedded editor shares that crate and has no use for one.
-//! This module is Grafita's guesser, handed to the core through `Limits`.
+//! The statistical half of automatic encoding detection, copied unchanged
+//! from the Qt build this window replaced.
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 
@@ -31,11 +26,12 @@ mod tests {
         let table = Encoding::SingleByte(SingleByte::Windows1252);
         let note =
             "Test: \u{e9} \u{f1} \u{fc}, se\u{f1}or Mu\u{f1}oz, pingu\u{fc}ino, cami\u{f3}n.\n";
-        let bytes = table.encode(note).expect("1252 carries these");
-
-        let Classification::EditableText { encoding } = classify_with(&bytes, true, Some(guess))
-        else {
-            panic!("a Windows-1252 note must be read as text");
+        let Ok(bytes) = table.encode(note) else {
+            unreachable!("1252 carries these");
+        };
+        let classification = classify_with(&bytes, true, Some(guess));
+        let Classification::EditableText { encoding } = classification else {
+            unreachable!("a Windows-1252 note must be read as text: {classification:?}");
         };
         assert_eq!(encoding.decode(&bytes).as_deref(), Ok(note));
         assert_eq!(encoding.encode(note), Ok(bytes));

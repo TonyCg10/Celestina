@@ -248,7 +248,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Scratch> {
-        let dir = std::env::temp_dir().join(format!("grafita-rust-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("grafita-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         Ok(Scratch(dir))
     }

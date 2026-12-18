@@ -14,7 +14,7 @@ workflow. Building them in CI needs Qt, and their registered
 `verify-production.sh` runs the corresponding matrices locally against the
 exact release artifact. Until such workflows exist, their compilation evidence
 is local only; do not read a green `contracts` run as proof that
-Siderita, Magnetita, Grafita, Fluorita or the style module
+Siderita, Fluorita or the style module
 builds.
 
 `scripts/check-architecture-contract.sh` checks dependency direction, QML

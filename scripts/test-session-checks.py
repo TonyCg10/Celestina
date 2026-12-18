@@ -329,18 +329,9 @@ class SessionChecksFixture(unittest.TestCase):
         tool = load_tool()
         self.assertEqual(tool.FAST_CHECKS["magnetita"], tool.FAST_CHECKS["cuprita"])
 
-    def test_grafita_checks_the_rust_build_beside_the_qt_one(self) -> None:
+    def test_grafita_runs_the_same_checks_as_cuprita(self) -> None:
         tool = load_tool()
-        checks = tool.FAST_CHECKS["grafita"]
-        self.assertEqual(checks[:3], tool.PACKAGE_CHECKS)
-        self.assertEqual(
-            checks[3:],
-            (
-                ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
-                ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--all-targets", "--locked", "--", "-D", "warnings"),
-                ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--locked"),
-            ),
-        )
+        self.assertEqual(tool.FAST_CHECKS["grafita"], tool.FAST_CHECKS["cuprita"])
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

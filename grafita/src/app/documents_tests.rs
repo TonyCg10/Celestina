@@ -104,7 +104,7 @@ impl Rig {
 }
 
 pub(super) fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("grafita-rust-app-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("grafita-app-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(name);
     let _ = std::fs::write(&path, bytes);

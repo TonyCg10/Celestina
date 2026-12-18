@@ -319,7 +319,7 @@ verification_inputs = ["magnetita-android/app/src/test", "magnetita-android/app/
 id = "grafita"
 name = "Grafita"
 path = "grafita"
-kind = "cxx-qt-application"
+kind = "rust-application"
 commit_prefix = "grafita"
 version_source = { kind = "cargo-package", path = "grafita/Cargo.toml", package = "grafita" }
 version_mirrors = [
@@ -332,22 +332,23 @@ roadmap = "grafita/ROADMAP.md"
 validation = "grafita/VALIDATION.md"
 active_plans = "grafita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["grafita/src", "grafita/cpp", "grafita/qml", "grafita/rust/src", "celestina-rs/crates/grafita-core", "celestina-rs/crates/celestina-syntax"]
+source_roots = ["grafita/src", "celestina-rs/crates/grafita-core", "celestina-rs/crates/celestina-syntax"]
 commit_roots = ["grafita/", "celestina-rs/crates/grafita-core/", "celestina-rs/crates/celestina-syntax/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
 build_script = "grafita/scripts/build-production.sh"
-toolchains = ["rust", "cxx", "qt"]
+toolchains = ["rust"]
 complete_script = "grafita/scripts/complete-production.sh"
 verify_script = "grafita/scripts/verify-production.sh"
 deploy_script = "grafita/scripts/deploy-production.sh"
 status_script = "grafita/scripts/status-production.sh"
 artifact_manifest = "grafita/target/production-artifact.toml"
-artifact_paths = ["grafita/target/release/grafita"]
+test_target = "celestina/target/tests"
+artifact_paths = ["celestina/target/release/grafita"]
 cargo_manifests = ["grafita/Cargo.toml"]
-production_inputs = ["grafita/Cargo.toml", "grafita/Cargo.lock", "grafita/build.rs", "grafita/src", "grafita/cpp", "grafita/qml", "grafita/org.celestina.Grafita.desktop", "celestina-style/icons/apps/org.celestina.Grafita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/grafita-core"]
-verification_inputs = ["grafita/scripts/smoke.sh", "celestina-rs/crates/grafita-core/tests", "celestina-rs/rust-toolchain.toml"]
+production_inputs = ["grafita/Cargo.toml", "grafita/Cargo.lock", "grafita/rust-toolchain.toml", "grafita/src", "grafita/org.celestina.Grafita.desktop", "celestina-style/icons/apps/org.celestina.Grafita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-syntax", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/grafita-core"]
+verification_inputs = ["celestina-rs/crates/grafita-core/tests", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "grafita-core", roots = ["celestina-rs/crates/grafita-core/"], include_workspace_manifests = true },
   { prefix = "celestina-syntax", roots = ["celestina-rs/crates/celestina-syntax/"], include_workspace_manifests = true },

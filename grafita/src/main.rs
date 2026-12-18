@@ -1,114 +1,101 @@
-mod activation;
-mod appearance;
-mod encoding;
-mod preferences;
-mod session;
-mod syntax;
-mod url;
+//! `grafita`: the text editor written in Rust (plan
+//! `2026-12-18-grafita-rust-plan.md`). Never run it against the real session
+//! from a development session: use a nested niri.
 
-use cxx_qt_lib::{
-    QGuiApplication, QMap, QMapPair_QString_QVariant, QQmlApplicationEngine, QQuickStyle, QString,
-    QUrl, QVariant,
+use std::{
+    process::ExitCode,
+    sync::{Arc, Mutex},
 };
 
-/// The freedesktop application ID: the installed `.desktop` basename, the icon
-/// name, and — because Qt reports it as the Wayland `app_id` — what the
-/// compositor matches a window against. All three must be this one string.
-const APP_ID: &str = celestina_core::activation::GRAFITA.0;
+use celestina_app::{activation::Handoff, run, Sender};
+use celestina_core::CancellationToken;
+use celestina_syntax::Grammars;
+use grafita::{
+    activation,
+    app::{window_options, Grafita, Message, Poster},
+    args::Args,
+    preferences::Settings,
+};
+use grafita_core::recent;
 
-fn main() {
-    // The name is claimed before anything else exists: a Grafita already
-    // running takes this document into a tab (or comes to the front when there
-    // is none), and this launch leaves without building a window.
-    let argv_paths: Vec<std::path::PathBuf> = initial_path_buf().into_iter().collect();
-    activation::claim(&argv_paths);
-
-    // Without a platform theme Qt has nobody to ask for a file dialog and
-    // draws its own floating window outside this session's portal route. The
-    // portal theme sends `FileDialog` through
-    // `org.freedesktop.impl.portal.FileChooser`, which this session routes to
-    // Siderita. An explicit environment choice still wins.
-    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    }
-
-    let mut app = QGuiApplication::new();
-
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut().set_application_name(&QString::from("Grafita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Grafita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    // The syntax highlighter is a hand-written C++ QObject (see
-    // cpp/highlighter.h for why), registered before the QML that uses it loads.
-    syntax::register_highlighter();
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        let mut initial_properties = QMap::<QMapPair_QString_QVariant>::default();
-        // The document to open, resolved here so the window never has to parse
-        // a command line. Whether it is *editable* is decided later, by its
-        // bytes — a name Grafita cannot classify is still opened and answered
-        // honestly.
-        initial_properties.insert(
-            QString::from("initialPath"),
-            QVariant::from(&QString::from(initial_path().as_str())),
-        );
-        engine.as_mut().set_initial_properties(&initial_properties);
-        // Development only: scripts/qml-dev.sh lays the source QML out as an
-        // import tree, so a QML change needs a restart instead of a build.
-        // The tree goes first, ahead of the module compiled in.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "grafita: {problem}\nusage: grafita [--exit-after SECONDS] [--metrics] [FILE|URI…]"
+            );
+            return ExitCode::from(2);
         }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN")
-            .unwrap_or_else(|_| "qrc:/qt/qml/org/celestina/grafita/qml/Main.qml".to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
+    };
+    // Absolute paths, so a running window they are handed to reads the same
+    // files whatever its own working directory.
+    let paths: Vec<_> = args
+        .paths
+        .iter()
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+        .collect();
+    // Claim the name before any window exists: a second launch hands its
+    // paths over to the first and exits 0 here.
+    let raise: Handoff<Message> = Handoff::new();
+    let owner = activation::claim(&raise, &paths);
+
+    // Workers start before the loop does; what they post before it runs is
+    // dropped, which only happens to a window that never opened.
+    let loop_sender: Arc<Mutex<Option<Sender<Message>>>> = Arc::default();
+    let slot = Arc::clone(&loop_sender);
+    let post: Poster = Arc::new(move |message| {
+        if let Some(sender) = slot.lock().ok().as_ref().and_then(|held| held.as_ref()) {
+            // A loop that is gone has nobody to tell.
+            let _ = sender.send(message);
+        }
+    });
+    let app = Grafita::with(
+        paths,
+        Arc::clone(&post),
+        Settings::load(),
+        recent::storage(),
+    );
+    let options = window_options(args.common.exit_after, args.common.metrics);
+    let outcome = run(app, options, |sender| {
+        if let Ok(mut held) = loop_sender.lock() {
+            *held = Some(sender.clone());
+        }
+        // Off the loop: the grammars take a while to build, and the recent
+        // list checks each file still exists.
+        let spawned = std::thread::Builder::new()
+            .name("grafita-start".to_owned())
+            .spawn(move || {
+                if let Some(store) = recent::storage() {
+                    post(Message::Recents(recent::list(
+                        &store,
+                        &CancellationToken::new(),
+                    )));
+                }
+                match Grammars::load() {
+                    Ok(grammars) => post(Message::Grammars(Arc::new(grammars))),
+                    Err(error) => eprintln!("grafita: no syntax colours: {error}"),
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("grafita: no syntax colours or recents: {error}");
+        }
+        raise.connect_sender(sender);
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("grafita: {error}");
+            ExitCode::FAILURE
+        }
     }
-
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
-}
-
-/// The first argument that names a local file, in the form the window's
-/// `openPath` reads back unchanged, or an empty string.
-///
-/// A name that is not UTF-8 is made absolute first, because only an absolute
-/// path has the `file://` form that carries its bytes through a QString.
-fn initial_path() -> String {
-    initial_path_buf()
-        .map(|path| match std::env::current_dir() {
-            Ok(directory) if path.is_relative() => directory.join(path),
-            _ => path,
-        })
-        .and_then(|path| url::qml_argument(&path))
-        .unwrap_or_default()
-}
-
-/// The first argument that names a local file.
-///
-/// Options are skipped rather than treated as filenames, and only the first
-/// document is taken: Grafita opens one document per launch, and silently
-/// ignoring the rest would be worse than a window the user can see.
-///
-/// Read as `OsString`s: `std::env::args` panics on an argument that is not
-/// UTF-8, and a file name that is not UTF-8 is still a file Grafita can edit.
-fn initial_path_buf() -> Option<std::path::PathBuf> {
-    std::env::args_os()
-        .skip(1)
-        .find(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
-        .and_then(|argument| url::local_path_os(&argument))
 }

@@ -88,12 +88,12 @@ fn a_second_launch_hands_its_paths_over() {
 
 #[test]
 fn the_desktop_entry_names_the_app_id() {
-    let entry = include_str!("../org.celestina.GrafitaRust.desktop");
+    let entry = include_str!("../org.celestina.Grafita.desktop");
     let class = entry
         .lines()
         .find_map(|line| line.strip_prefix("StartupWMClass="));
     assert_eq!(class, Some(activation::NAME.0));
-    assert!(entry.contains("\nExec=grafita-rust %U\n"));
+    assert!(entry.contains("\nExec=grafita %U\n"));
     let options = app::window_options(None, false);
     assert_eq!(options.app_id, activation::NAME.0);
     assert_eq!(options.size, (900, 640));

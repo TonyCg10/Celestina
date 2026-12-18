@@ -1,7 +1,6 @@
 // language-contract: product-copy
 //! The words a person reads in Grafita's window: the one file of product copy
-//! (Spanish), from the Qt build's strings unless the approved spec changes
-//! them. Every other file is English.
+//! (Spanish). Every other file is English.
 
 use grafita_core::{document::Conflict, session::DeclineReason, Failure, OpenRefusal, SaveRefusal};
 
@@ -81,7 +80,7 @@ pub fn unsaved_text(name: &str) -> String {
     format!("«{name}» tiene cambios sin guardar.")
 }
 
-// Document messages, as the Qt build words them (`grafita/src/session.rs`).
+// Document messages.
 
 /// A path that was offered but is not editable here, after its file name.
 pub const fn decline_text(reason: DeclineReason) -> &'static str {

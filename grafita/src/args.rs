@@ -27,7 +27,7 @@ pub enum ArgsError {
 
 impl Args {
     /// Reads the arguments after the program name. A word that is no option
-    /// is a file: a `file://` URI (`Exec=grafita-rust %U`) is decoded, any
+    /// is a file: a `file://` URI (`Exec=grafita %U`) is decoded, any
     /// other word is kept byte for byte, so a name that is not UTF-8 opens.
     ///
     /// # Errors

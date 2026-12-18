@@ -51,14 +51,6 @@
 3	fluorita/src/library/work.rs
 2	fluorita/src/mpris.rs
 1	fluorita/src/player.rs
-2	grafita/build.rs
-1	grafita/qml/Main.qml
-3	grafita/qml/components/FindBar.qml
-1	grafita/qml/components/TabStrip.qml
-3	grafita/scripts/run.sh
-13	grafita/scripts/smoke.sh
-12	grafita/src/session.rs
-1	grafita/src/url.rs
 3	magnetita/org.celestina.Magnetita.desktop
 5	scripts/test-production-common.sh
 9	siderita/build.rs
