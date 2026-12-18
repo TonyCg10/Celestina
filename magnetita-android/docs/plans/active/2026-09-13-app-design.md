@@ -38,6 +38,8 @@ An application the author calls finished.
   The audit finding named AND-6 (keys with no mirror session) is unrelated to
   this checkpoint's name; the findings are in
   [the Magnetita audit record](../../../../docs/evidence/2026-09-26-monorepo-audit-magnetita.md).
+- `AND-6-E` — the author found the release APK too heavy: R8 and resource
+  shrinking on for the release build.
 
 ## Exclusions
 
@@ -49,6 +51,7 @@ An application the author calls finished.
 1. `AND-6-A`, `-B`, then `-C` for as long as the author asks.
 2. `AND-6-D` from `main`, landed after the suite plan's `AUD-1-D` (P-2); the
    suite plan's `AUD-1-E` (P-13) follows it.
+3. `AND-6-E` from `main`, after `AND-6-D`.
 
 ## Implementation exit
 
@@ -63,3 +66,4 @@ row's automated evidence and Magnetita Android's build and verify entries.
 | AND-6-B | `magnetita-android:` | planned | `app/src/main/java/org/celestina/magnetita/ui/` | — | The screens reviewed against MilaHub's language | record | none |
 | AND-6-C | `magnetita-android:` | planned | `app/src/main/` | — | The author's refinements | record | none |
 | AND-6-D | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-D.numstat.tsv) | 25 files, +1312/-48 | Pair from an intent only after a confirmation screen showing id, fingerprint and address, and refuse non-LAN addresses. Gate `MirrorKey`/`MirrorGlobal` on `Streaming`. Answer ENOTEMPTY for non-empty document-tree deletes. Exclude keys and pins from backup and transfer. (P-3: AND-1, AND-6, AND-4 (phone half), AND-8) | [evidence](../../evidence/2026-09-26-pairing-consent.md) | `VAL-AND-1` |
+| AND-6-E | `magnetita-android:` | done | [inventory](../../inventories/2026-09-13-app-design/AND-6-E.numstat.tsv) | 6 files, +101/-1 | Enable R8 and resource shrinking for the release APK, keeping JNA and the generated bindings | [evidence](../../evidence/2026-12-17-release-shrinking.md) | `VAL-AND-3` |

@@ -1,0 +1,19 @@
+# AND-6-E exact change inventory
+
+Base revision	140277cb0dbb1264db60d0bb0d9d72eeb7e1bc0f
+Pathspec	magnetita-android/VALIDATION.md
+Pathspec	magnetita-android/app/build.gradle.kts
+Pathspec	magnetita-android/app/src/main/keepRules/native-core.keep
+Pathspec	magnetita-android/docs/evidence/2026-12-17-release-shrinking.md
+Pathspec	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-E.numstat.tsv
+Pathspec	magnetita-android/docs/plans/active/2026-09-13-app-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+16	0	593cc4b7cf2c87b3545d7dd67346f30f49962f21d28e46cb9c0c92d60980cfdc	magnetita-android/VALIDATION.md
+3	1	8f132578ff9170631fd23e2c95a675877cbca081d1f754322f2a50e152c4ac0b	magnetita-android/app/build.gradle.kts
+18	0	b77d8a8edcc66220d90c62a31293408e5638cdb97c09446bc0c9cfdd370884e2	magnetita-android/app/src/main/keepRules/native-core.keep
+41	0	04cf859b2ca37a83c5bc20a2fbff56d56d8f0d5f8ecd7d62d62a3953f4cf0a5a	magnetita-android/docs/evidence/2026-12-17-release-shrinking.md
+19	0	self	magnetita-android/docs/inventories/2026-09-13-app-design/AND-6-E.numstat.tsv
+4	0	e78f3d5377a932dc753ca5a51824adde87eccb1a1853c6f043f806d30273666d	magnetita-android/docs/plans/active/2026-09-13-app-design.md

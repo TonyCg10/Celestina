@@ -57,8 +57,10 @@ android {
 
     buildTypes {
         release {
+            // R8 and resource shrinking; the app's keep rules are in
+            // src/main/keepRules/.
             optimization {
-                enable = false
+                enable = true
             }
             signingConfig = if (keystoreProperties != null) signingConfigs.getByName("author") else signingConfigs.getByName("debug")
         }

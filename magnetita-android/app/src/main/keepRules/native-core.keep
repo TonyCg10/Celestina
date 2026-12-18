@@ -1,0 +1,18 @@
+# R8 rules of the release build: the Rust core's JNI bridge (JNA and UniFFI) and readable names.
+# R8 cannot see these uses: they are made by name from native code or through
+# reflection, so a renamed or removed member crashes at the first core call.
+
+# libjnidispatch.so looks up JNA's classes, fields and methods by name, and the
+# JNA AAR ships no consumer rules.
+-keep class com.sun.jna.** { *; }
+# JNA's desktop-only window helpers refer to AWT, which Android does not have.
+-dontwarn java.awt.**
+
+# The generated bindings: Library method names are the native symbol names,
+# Structure fields are read by name in @FieldOrder, and Callback methods are
+# called from Rust.
+-keep class uniffi.magnetita_mobile.** { *; }
+
+# Names stay readable: nothing archives mapping.txt, so a crash trace from the
+# phone could not be decoded after the next build.
+-dontobfuscate

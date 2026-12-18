@@ -59,3 +59,19 @@ entries specific to the application are added here as its screens land.
 - **Result:** not run
 - **Evidence:** pending; the automated half is
   [the negotiated capabilities record](../docs/evidence/2026-09-26-negotiated-capabilities.md)
+
+## VAL-AND-3 — The shrunk release APK on the phone
+
+- **Status:** pending
+- **Related implementation:** `AND-6-E`
+- **Requires:** the release APK of the `AND-6-E` landing installed on the
+  S25U and the deployed `magnetitad`
+- **Procedure:** open the app; pair by scanning Magnetita's pairing QR; start
+  the mirror from the desktop and stop it; open the Messages page and receive
+  an SMS; open the calls section and receive a call; send the clipboard both
+  ways and browse the phone's mount
+- **Pass condition:** every action works as before the landing and the app
+  never closes on a call into the Rust core
+- **Result:** not run
+- **Evidence:** pending; the automated half is
+  [the release shrinking record](docs/evidence/2026-12-17-release-shrinking.md)
