@@ -1,0 +1,21 @@
+# PHONE-BAR-2 exact change inventory
+
+Base revision	9bafc5f5258936ab3be6e4e65f985bbb361b35dd
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	docs/evidence/2026-12-18-phone-bar-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PHONE-BAR-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	3	e467ddd2b88e4240c446cae5f3bcc2cce9cadc99413a48c895764995c6d4a5a9	celestina/VALIDATION.md
+4	2	9ffbe4307a6a83c1bee9914f84d786b73952f4d571d5d5ab805e19d1d2f6732f	celestina/src/app.rs
+10	3	2095853df7d4100becba84ba727c27a8a74661056e95546d1149c4442e1d0aa9	celestina/src/bar/view.rs
+182	36	bbe47ddef12df6095acf5b32d362a2af4b14917ba947cf063fb0d33ede81d8de	celestina/src/pieces/phone.rs
+52	0	5b083bdf72293338c7c957d86f0148fa51fe184cf723df8aa0dc291b9f9416ae	docs/evidence/2026-12-18-phone-bar-2.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PHONE-BAR-2.numstat.tsv
+1	0	5cb49f743df90190fc5c5fbd5db0e0cdc2671387fcb7ac4b118a4f0aea659ad8	docs/plans/active/2026-11-25-cel-tracks-docs.md

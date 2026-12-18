@@ -725,9 +725,11 @@ struct PendingMenu {
     until: Option<Instant>,
 }
 
-/// Magnetita's program, and its desktop id and window app id (PHONE-BAR-1).
+/// Magnetita's program, its window app id and its desktop id, which the
+/// application index keeps with the `.desktop` suffix (PHONE-BAR-1).
 const MAGNETITA: &str = "magnetita";
 const MAGNETITA_ID: &str = "org.celestina.Magnetita";
+const MAGNETITA_DESKTOP: &str = "org.celestina.Magnetita.desktop";
 
 /// How long an empty menu root waits for the `LayoutUpdated` that fills it.
 const MENU_LATE_LAYOUT: Duration = Duration::from_millis(500);
@@ -2155,7 +2157,7 @@ impl App {
         });
         match window {
             Some(id) => self.request(NiriRequest::FocusWindow(id)),
-            None => self.open_app(MAGNETITA_ID),
+            None => self.open_app(MAGNETITA_DESKTOP),
         }
     }
 

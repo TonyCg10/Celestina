@@ -213,7 +213,12 @@ impl Zones {
             .flatten()
             .map(|piece| {
                 own(&mut owners, &piece, PHONE_PIECE, &mut clashed);
-                fixed_capsule(cx.theme, PHONE_ZONE, pieces::phone::COMPACT_W, piece)
+                fixed_capsule(
+                    cx.theme,
+                    PHONE_ZONE,
+                    pieces::phone::compact_width(cx),
+                    piece,
+                )
             });
         let phone_w = if phone.is_some() {
             pieces::phone::width(cx)
@@ -230,7 +235,7 @@ impl Zones {
             phone: phone.map(|piece| fixed_capsule(cx.theme, PHONE_ZONE, phone_w, piece)),
             phone_compact_w: phone_compact
                 .as_ref()
-                .map_or(0.0, |_| pieces::phone::COMPACT_W),
+                .map_or(0.0, |_| pieces::phone::compact_width(cx)),
             phone_compact,
             phone_w,
             owners,
@@ -646,7 +651,9 @@ mod tests {
                 assert_eq!(phone.key, zone_key(PHONE_ZONE as u64));
                 let compact = z.phone_compact.as_ref().expect("the compact form");
                 assert_eq!(compact.key, phone.key);
-                assert_eq!((z.phone_w, z.phone_compact_w), (COMPACT_W, COMPACT_W));
+                let w = crate::pieces::phone::compact_width(&cx);
+                assert!(w > COMPACT_W, "the charge widens it");
+                assert_eq!((z.phone_w, z.phone_compact_w), (w, w));
                 assert_eq!(z.owner(open), Some("phone"));
                 assert!(z.cells(PHONE_ZONE).contains(&open));
                 for zone in 0..PHONE_ZONE {

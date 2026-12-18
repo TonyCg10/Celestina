@@ -48,12 +48,17 @@ const RULE_H: f32 = 20.0;
 /// The space between two of the capsule's parts, and at its ends.
 const GAP: f32 = 4.0;
 const PAD: f32 = 2.0;
+/// The charge after the disc, room for `"100 %"` (PHONE-BAR-2).
+const CHARGE_W: f32 = 36.0;
 /// The open area with a player: its padding, the disc, the title.
 const OPEN_W: f32 = PAD + DISC + OPEN_GAP + TITLE_W + OPEN_TAIL;
+/// What the charge adds to an open area: its room and the gap after it.
+const CHARGE_ROOM: f32 = CHARGE_W + OPEN_GAP;
 /// The rule and the two mirror buttons, with the gap before each.
 const MIRROR_W: f32 = GAP + 1.0 + 2.0 * (GAP + BUTTON);
-/// The whole capsule and the compact one: their parts are fixed, so the bar
-/// places them without measuring.
+/// The whole capsule and the compact one with no charge known: their parts
+/// are fixed, so the bar places them without measuring. A known charge adds
+/// [`CHARGE_ROOM`] to either ([`width`], [`compact_width`]).
 pub const FULL_W: f32 = PAD + OPEN_W + GAP + BUTTON + MIRROR_W + PAD;
 pub const COMPACT_W: f32 = PAD + BUTTON + MIRROR_W + PAD;
 
@@ -109,15 +114,65 @@ fn round(key: Key, size: f32) -> View {
     node
 }
 
-fn disc() -> View {
+/// The disc: the phone, or the charging battery in the accent while it
+/// charges.
+fn disc(phone: &Device) -> View {
+    let (glyph, role) = if phone.charging {
+        ("battery-charging", Role::Accent)
+    } else {
+        ("phone", Role::GlyphDevice)
+    };
     let mut disc = centred(view::row(Key::named("phone-disc")))
         .size(DISC, DISC)
         .radius(DISC / 2.0)
         .fill(Role::ControlFill);
     disc.style.justify_content = JustifyContent::CENTER;
-    disc.child(
-        view::icon(Key::named("phone-disc-icon"), "phone", DISC_ICON).tint(Role::GlyphDevice),
+    disc.child(view::icon(Key::named("phone-disc-icon"), glyph, DISC_ICON).tint(role))
+}
+
+/// The charge after the disc, `None` while the phone has not said it.
+fn charge(cx: &BarCx<'_>, phone: &Device) -> Option<View> {
+    let level = phone.battery?;
+    Some(
+        view::text(
+            Key::named("phone-charge"),
+            &copy::charge_percent(level),
+            text_style(
+                cx.theme.type_scale.caption,
+                Weight::Regular,
+                true,
+                Role::TextHi,
+            ),
+        )
+        .width(CHARGE_W),
     )
+}
+
+/// The disc and the charge, then `rest`, in the open area's row.
+fn open_area(cx: &BarCx<'_>, phone: &Device, w: f32, tail: f32, rest: Option<View>) -> View {
+    let mut open = centred(view::row(open_key()))
+        .size(w, BUTTON)
+        .gap(OPEN_GAP)
+        .radius(BUTTON / 2.0)
+        .interactive()
+        .plate(Plate::Piece)
+        .focusable()
+        .label(copy::PHONE_OPEN_MAGNETITA)
+        .child(disc(phone))
+        .children(charge(cx, phone))
+        .children(rest);
+    open.style.padding.left = taffy::LengthPercentage::length(PAD);
+    open.style.padding.right = taffy::LengthPercentage::length(tail);
+    open
+}
+
+/// What a known charge adds to the capsule.
+fn charge_room(phone: &Device) -> f32 {
+    if phone.battery.is_some() {
+        CHARGE_ROOM
+    } else {
+        0.0
+    }
 }
 
 /// The two mirror buttons after their rule.
@@ -158,13 +213,23 @@ fn row(w: f32, children: impl IntoIterator<Item = View>) -> View {
 }
 
 /// The width of what [`Phone::bar`] draws for `cx`: [`FULL_W`] with a
-/// player, [`COMPACT_W`] without, `0.0` without a phone.
+/// player, [`compact_width`] without, `0.0` without a phone.
 #[must_use]
 pub fn width(cx: &BarCx<'_>) -> f32 {
     match cx.phone {
         PhoneState::Absent => 0.0,
-        PhoneState::Present(phone) if phone.media.is_some() => FULL_W,
-        PhoneState::Present(_) => COMPACT_W,
+        PhoneState::Present(phone) if phone.media.is_some() => FULL_W + charge_room(phone),
+        PhoneState::Present(_) => compact_width(cx),
+    }
+}
+
+/// The width of [`compact`] for `cx`: [`COMPACT_W`], plus the charge when
+/// it is known; `0.0` without a phone.
+#[must_use]
+pub fn compact_width(cx: &BarCx<'_>) -> f32 {
+    match cx.phone {
+        PhoneState::Absent => 0.0,
+        PhoneState::Present(phone) => COMPACT_W + charge_room(phone),
     }
 }
 
@@ -175,11 +240,16 @@ pub fn compact(cx: &BarCx<'_>) -> Option<View> {
     let PhoneState::Present(phone) = cx.phone else {
         return None;
     };
-    let open = round(open_key(), BUTTON)
-        .label(copy::PHONE_OPEN_MAGNETITA)
-        .child(disc());
+    let open = if phone.battery.is_some() {
+        // PAD + DISC + OPEN_GAP + CHARGE_W + PAD is BUTTON + CHARGE_ROOM.
+        open_area(cx, phone, BUTTON + CHARGE_ROOM, PAD, None)
+    } else {
+        round(open_key(), BUTTON)
+            .label(copy::PHONE_OPEN_MAGNETITA)
+            .child(disc(phone))
+    };
     Some(row(
-        COMPACT_W,
+        compact_width(cx),
         std::iter::once(open).chain(mirror_buttons(phone)),
     ))
 }
@@ -218,18 +288,13 @@ impl Piece for Phone {
             media.playing,
         )
         .size(TITLE_W, line(size));
-        let mut open = centred(view::row(open_key()))
-            .size(OPEN_W, BUTTON)
-            .gap(OPEN_GAP)
-            .radius(BUTTON / 2.0)
-            .interactive()
-            .plate(Plate::Piece)
-            .focusable()
-            .label(copy::PHONE_OPEN_MAGNETITA)
-            .child(disc())
-            .child(title);
-        open.style.padding.left = taffy::LengthPercentage::length(PAD);
-        open.style.padding.right = taffy::LengthPercentage::length(OPEN_TAIL);
+        let open = open_area(
+            cx,
+            phone,
+            OPEN_W + charge_room(phone),
+            OPEN_TAIL,
+            Some(title),
+        );
         let play = round(play_key(), BUTTON)
             .label(if media.playing {
                 copy::MEDIA_PAUSE
@@ -245,13 +310,13 @@ impl Piece for Phone {
                 .tint(Role::TextHi),
             );
         Some(row(
-            FULL_W,
+            width(cx),
             [open, play].into_iter().chain(mirror_buttons(phone)),
         ))
     }
 
     /// The page's subtitle: the phone glyph (the charging battery while it
-    /// charges) and what the capsule shows playing; the charge is on the page.
+    /// charges) and the charge, as the capsule shows them.
     fn face(&self, cx: &BarCx<'_>) -> Option<Face> {
         let PhoneState::Present(phone) = cx.phone else {
             return Face::of_page(PageId::PHONE, None);
@@ -262,7 +327,7 @@ impl Piece for Phone {
             } else {
                 "phone"
             },
-            text: phone.media.as_ref().map(playing_line),
+            text: phone.battery.map(copy::charge_percent),
         })
     }
 
@@ -415,9 +480,13 @@ mod tests {
             assert!(ks.contains(&k), "{k:?}");
             assert!(node(&v, k).interactive && node(&v, k).focusable, "{k:?}");
         }
-        assert_eq!(texts(&v), ["Artist - Title"]);
-        assert_eq!(with(&playing(true), width), FULL_W);
+        assert_eq!(
+            texts(&v),
+            [copy::charge_percent(80), "Artist - Title".to_owned()]
+        );
+        assert_eq!(with(&playing(true), width), FULL_W + CHARGE_ROOM);
         assert!((FULL_W - 297.0).abs() < 0.5 && (COMPACT_W - 113.0).abs() < 0.5);
+        assert!((CHARGE_ROOM - 44.0).abs() < 0.5);
     }
 
     #[test]
@@ -426,7 +495,17 @@ mod tests {
         let ks = keys(&v);
         assert!(!ks.contains(&play_key()));
         assert!(ks.contains(&open_key()) && ks.contains(&mirror_key()) && ks.contains(&apps_key()));
-        assert!(texts(&v).is_empty());
+        assert_eq!(texts(&v), [copy::charge_percent(80)]);
+        assert_eq!(
+            with(&device(Some(80), false), width),
+            COMPACT_W + CHARGE_ROOM
+        );
+        assert_eq!(
+            with(&device(Some(80), false), compact_width),
+            COMPACT_W + CHARGE_ROOM
+        );
+        let unknown = with(&device(None, false), |cx| Phone.bar(cx)).expect("phone");
+        assert!(texts(&unknown).is_empty());
         assert_eq!(with(&device(None, false), width), COMPACT_W);
     }
 
@@ -471,7 +550,7 @@ mod tests {
             media.title = "😀\u{202e}\n".repeat(400);
         }
         let v = with(&PhoneState::Present(phone), |cx| Phone.bar(cx)).expect("phone");
-        let [line] = texts(&v).try_into().expect("one line");
+        let [_, line] = texts(&v).try_into().expect("the charge and one line");
         assert!(!line.contains('\n'));
         assert!(line.graphemes(true).count() <= MARQUEE_GRAPHEMES + 1);
     }
@@ -519,12 +598,79 @@ mod tests {
         );
     }
 
+    fn disc_glyph(v: &View) -> (String, Option<Role>) {
+        match &node(v, Key::named("phone-disc-icon")).kind {
+            ViewKind::Icon { key, tint, .. } => (format!("{key:?}"), *tint),
+            other => panic!("not an icon: {other:?}"),
+        }
+    }
+
     #[test]
-    fn the_face_says_what_the_capsule_plays() {
-        let face = with(&playing(true), |cx| Phone.face(cx)).expect("face");
-        assert_eq!(face.text.as_deref(), Some("Artist - Title"));
-        let bare = with(&device(Some(80), true), |cx| Phone.face(cx)).expect("face");
-        assert_eq!((bare.icon, bare.text), ("battery-charging", None));
+    fn every_part_fits_inside_the_fixed_width() {
+        let fake = |s: &str, _: &celestina_paint::TextStyle, _: Option<f32>| {
+            (7.0 * s.chars().count() as f32, 16.0)
+        };
+        for state in [playing(true), device(Some(100), true), device(None, false)] {
+            with(&state, |cx| {
+                for (v, w) in [(Phone.bar(cx), width(cx)), (compact(cx), compact_width(cx))] {
+                    let v = v.expect("phone");
+                    let mut tree = celestina_ui::Tree::new(true, cx.theme);
+                    tree.apply(v, std::time::Instant::now());
+                    tree.layout_measured((w, CAPSULE_H), fake);
+                    let rect = |k| tree.node_by_key(k).map(|id| tree.rect(id)).expect("drawn");
+                    let apps = rect(apps_key());
+                    assert!(apps.x + apps.w <= w + 0.01, "{state:?}: {apps:?} past {w}");
+                    let open = rect(open_key());
+                    let mirror = rect(mirror_key());
+                    assert!(open.x + open.w <= mirror.x, "{state:?}: open overlaps");
+                    // Nothing was shrunk to fit: each part keeps its own size.
+                    assert!((mirror.w - BUTTON).abs() < 0.01 && (apps.w - BUTTON).abs() < 0.01);
+                    let PhoneState::Present(phone) = &state else {
+                        unreachable!()
+                    };
+                    let full = phone.media.is_some()
+                        && (w - width(cx)).abs() < 0.01
+                        && w > compact_width(cx);
+                    let want = match (full, phone.battery.is_some()) {
+                        (true, _) => OPEN_W + charge_room(phone),
+                        (false, true) => BUTTON + CHARGE_ROOM,
+                        (false, false) => BUTTON,
+                    };
+                    assert!(
+                        (open.w - want).abs() < 0.01,
+                        "{state:?}: open {} not {want}",
+                        open.w
+                    );
+                    if let Some(id) = tree.node_by_key(Key::named("phone-charge")) {
+                        let c = tree.rect(id);
+                        assert!(
+                            c.x + c.w <= open.x + open.w + 0.01,
+                            "{state:?}: charge past the open area"
+                        );
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn charging_turns_the_disc_to_the_accent_battery() {
+        let on = with(&device(Some(50), true), |cx| Phone.bar(cx)).expect("phone");
+        let off = with(&device(Some(50), false), |cx| Phone.bar(cx)).expect("phone");
+        let (on_glyph, on_tint) = disc_glyph(&on);
+        assert!(on_glyph.contains("battery-charging"), "{on_glyph}");
+        assert_eq!(on_tint, Some(Role::Accent));
+        assert_eq!(disc_glyph(&off).1, Some(Role::GlyphDevice));
+        assert_eq!(texts(&on), [copy::charge_percent(50)]);
+    }
+
+    #[test]
+    fn the_face_gives_the_glyph_and_the_charge_the_capsule_shows() {
+        let face = with(&device(Some(80), true), |cx| Phone.face(cx)).expect("face");
+        assert_eq!(face.icon, "battery-charging");
+        assert_eq!(face.text, Some(copy::charge_percent(80)));
+        let unknown = with(&device(None, false), |cx| Phone.face(cx)).expect("face");
+        assert_eq!((unknown.icon, unknown.text), ("phone", None));
     }
 
     #[test]
