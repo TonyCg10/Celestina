@@ -3670,7 +3670,7 @@ None has been run and none is closed by an agent.
 ## VAL-PHONE-BAR-1 — The phone capsule in the bar
 
 - **Status:** pending
-- **Related implementation:** PHONE-BAR-1, PHONE-BAR-2 and PHONE-BAR-3 (the phone piece as its own capsule
+- **Related implementation:** PHONE-BAR-1 to PHONE-BAR-4 (the phone piece as its own capsule
   after the Now Bar, with the phone's player, `"Pantalla completa"` and the
   `"Una app"` menu; `magnetita --pick-app`)
 - **Requires:** the deployed shell and `magnetita` after the landing, a restart
@@ -3693,8 +3693,8 @@ None has been run and none is closed by an agent.
   compact (disc, charge and mirror buttons) and never covers another capsule;
   the charge follows the disc in both forms, and while the phone charges the
   disc shows the charging battery in the accent; with a player the capsule
-  shows a music mark, never the title; without
+  shows the play button with the Now Bar's waves behind it, never the title; without
   a phone or with the duty off there is no capsule; `island open phone` still
   opens the Phone page
 - **Result:** pending
-- **Evidence:** [PHONE-BAR-1](../docs/evidence/2026-12-17-phone-bar-1.md), [PHONE-BAR-2](../docs/evidence/2026-12-18-phone-bar-2.md), [PHONE-BAR-3](../docs/evidence/2026-12-18-phone-bar-3.md)
+- **Evidence:** [PHONE-BAR-1](../docs/evidence/2026-12-17-phone-bar-1.md), [PHONE-BAR-2](../docs/evidence/2026-12-18-phone-bar-2.md), [PHONE-BAR-3](../docs/evidence/2026-12-18-phone-bar-3.md), [PHONE-BAR-4](../docs/evidence/2026-12-18-phone-bar-4.md)

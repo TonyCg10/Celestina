@@ -1,5 +1,5 @@
 //! The Phone piece (PHONE-BAR-1): the author's phone as a capsule of its
-//! own after the Now Bar, with a mark while it plays, a play-pause button and
+//! own after the Now Bar, with a play-pause button and waves behind it while it plays and
 //! Magnetita's two mirror buttons, `"Pantalla completa"` and `"Una app"`. The
 //! disc and the player's mark open Magnetita. It draws nothing while no phone is
 //! connected, which is also what a duty that is off reads. Without a player,
@@ -8,7 +8,7 @@
 
 use celestina_paint::{Role, Weight};
 use celestina_shell::phone::{Phone as Device, PhoneState};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, Plate, View, WaveShape};
 use taffy::JustifyContent;
 
 use super::{
@@ -29,11 +29,12 @@ const BUTTON: f32 = 32.0;
 /// The disc that stands for the phone, and its glyph.
 const DISC: f32 = 28.0;
 const DISC_ICON: f32 = 16.0;
-/// The player's mark: a music glyph, no text.
-const MARK: f32 = 16.0;
-/// The space between the disc and the mark, and after the mark.
+/// The space between the disc and the charge.
 const OPEN_GAP: f32 = 8.0;
-const OPEN_TAIL: f32 = 10.0;
+/// The waves behind the play button: the Now Bar's band, narrowed to the
+/// button, and its height above the capsule's bottom edge.
+const WAVES_W: f32 = 48.0;
+const WAVE_AMPLITUDE: f32 = 8.0;
 /// A button's glyph.
 const GLYPH: f32 = 16.0;
 /// The rule between the player and the mirror buttons.
@@ -43,8 +44,6 @@ const GAP: f32 = 4.0;
 const PAD: f32 = 2.0;
 /// The charge after the disc, room for `"100 %"` (PHONE-BAR-2).
 const CHARGE_W: f32 = 36.0;
-/// The open area with a player: its padding, the disc, the mark.
-const OPEN_W: f32 = PAD + DISC + OPEN_GAP + MARK + OPEN_TAIL;
 /// What the charge adds to an open area: its room and the gap after it.
 const CHARGE_ROOM: f32 = CHARGE_W + OPEN_GAP;
 /// The rule and the two mirror buttons, with the gap before each.
@@ -52,14 +51,14 @@ const MIRROR_W: f32 = GAP + 1.0 + 2.0 * (GAP + BUTTON);
 /// The whole capsule and the compact one with no charge known: their parts
 /// are fixed, so the bar places them without measuring. A known charge adds
 /// [`CHARGE_ROOM`] to either ([`width`], [`compact_width`]).
-pub const FULL_W: f32 = PAD + OPEN_W + GAP + BUTTON + MIRROR_W + PAD;
 pub const COMPACT_W: f32 = PAD + BUTTON + MIRROR_W + PAD;
+pub const FULL_W: f32 = COMPACT_W + GAP + BUTTON;
 
 /// The Phone piece.
 #[derive(Clone, Copy, Debug)]
 pub struct Phone;
 
-/// The disc, with the mark when a player is listed: opens Magnetita.
+/// The disc, with the charge when it is known: opens Magnetita.
 #[must_use]
 pub fn open_key() -> Key {
     Key::named("phone-open")
@@ -213,6 +212,19 @@ pub fn compact_width(cx: &BarCx<'_>) -> f32 {
     }
 }
 
+/// The disc, with the charge when it is known: [`BUTTON`] wide plus
+/// [`charge_room`].
+fn open_part(cx: &BarCx<'_>, phone: &Device) -> View {
+    if phone.battery.is_some() {
+        // PAD + DISC + OPEN_GAP + CHARGE_W + PAD is BUTTON + CHARGE_ROOM.
+        open_area(cx, phone, BUTTON + CHARGE_ROOM, PAD, None)
+    } else {
+        round(open_key(), BUTTON)
+            .label(copy::PHONE_OPEN_MAGNETITA)
+            .child(disc(phone))
+    }
+}
+
 /// The capsule without the player: the disc and the mirror buttons. What the
 /// bar draws when the whole capsule has no room. `None` without a phone.
 #[must_use]
@@ -220,14 +232,7 @@ pub fn compact(cx: &BarCx<'_>) -> Option<View> {
     let PhoneState::Present(phone) = cx.phone else {
         return None;
     };
-    let open = if phone.battery.is_some() {
-        // PAD + DISC + OPEN_GAP + CHARGE_W + PAD is BUTTON + CHARGE_ROOM.
-        open_area(cx, phone, BUTTON + CHARGE_ROOM, PAD, None)
-    } else {
-        round(open_key(), BUTTON)
-            .label(copy::PHONE_OPEN_MAGNETITA)
-            .child(disc(phone))
-    };
+    let open = open_part(cx, phone);
     Some(row(
         compact_width(cx),
         std::iter::once(open).chain(mirror_buttons(phone)),
@@ -251,19 +256,17 @@ impl Piece for Phone {
         let Some(media) = &phone.media else {
             return compact(cx);
         };
-        let mark =
-            view::icon(Key::named("phone-playing-icon"), "music", MARK).tint(if media.playing {
-                Role::TextHi
-            } else {
-                Role::TextLo
-            });
-        let open = open_area(
-            cx,
-            phone,
-            OPEN_W + charge_room(phone),
-            OPEN_TAIL,
-            Some(mark),
-        );
+        let open = open_part(cx, phone);
+        let centre = PAD + BUTTON + charge_room(phone) + GAP + BUTTON / 2.0;
+        let waves = view::waves(
+            Key::named("phone-waves"),
+            media.playing,
+            WaveShape::Band {
+                amplitude: WAVE_AMPLITUDE,
+            },
+        )
+        .size(WAVES_W, CAPSULE_H)
+        .absolute(centre - WAVES_W / 2.0, 0.0);
         let play = round(play_key(), BUTTON)
             .label(if media.playing {
                 copy::MEDIA_PAUSE
@@ -280,7 +283,7 @@ impl Piece for Phone {
             );
         Some(row(
             width(cx),
-            [open, play].into_iter().chain(mirror_buttons(phone)),
+            [waves, open, play].into_iter().chain(mirror_buttons(phone)),
         ))
     }
 
@@ -309,7 +312,7 @@ impl Piece for Phone {
         })
     }
 
-    /// Primary: the disc and mark open Magnetita, the buttons do what they
+    /// Primary: the disc and charge open Magnetita, the buttons do what they
     /// show. Middle anywhere plays or pauses while a player is listed.
     fn activate(&self, input: &PieceInput<'_>) -> PieceAction {
         let PhoneState::Present(phone) = input.cx.phone else {
@@ -452,11 +455,21 @@ mod tests {
         assert_eq!(
             texts(&v),
             [copy::charge_percent(80)],
-            "no title text, only the mark"
+            "no title text, only the charge"
         );
-        assert!(keys(&v).contains(&Key::named("phone-playing-icon")));
+        assert!(keys(&v).contains(&Key::named("phone-waves")));
+        assert!(!keys(&v).contains(&Key::named("phone-line")));
+        let paused = with(&playing(false), |cx| Phone.bar(cx)).expect("phone");
+        assert!(matches!(
+            node(&paused, Key::named("phone-waves")).kind,
+            ViewKind::Waves { playing: false, .. }
+        ));
+        assert!(matches!(
+            node(&v, Key::named("phone-waves")).kind,
+            ViewKind::Waves { playing: true, .. }
+        ));
         assert_eq!(with(&playing(true), width), FULL_W + CHARGE_ROOM);
-        assert!((FULL_W - 181.0).abs() < 0.5 && (COMPACT_W - 113.0).abs() < 0.5);
+        assert!((FULL_W - 149.0).abs() < 0.5 && (COMPACT_W - 113.0).abs() < 0.5);
         assert!((CHARGE_ROOM - 44.0).abs() < 0.5);
     }
 
@@ -588,11 +601,19 @@ mod tests {
                     let full = phone.media.is_some()
                         && (w - width(cx)).abs() < 0.01
                         && w > compact_width(cx);
-                    let want = match (full, phone.battery.is_some()) {
-                        (true, _) => OPEN_W + charge_room(phone),
-                        (false, true) => BUTTON + CHARGE_ROOM,
-                        (false, false) => BUTTON,
-                    };
+                    let want = BUTTON + charge_room(phone);
+                    if full {
+                        let play = rect(play_key());
+                        let waves = rect(Key::named("phone-waves"));
+                        assert!(
+                            (waves.x + waves.w / 2.0 - (play.x + play.w / 2.0)).abs() < 0.01
+                                && (waves.w - WAVES_W).abs() < 0.01
+                                && waves.x >= 0.0
+                                && waves.x + waves.w <= w,
+                            "{state:?}: waves {waves:?} behind {play:?}"
+                        );
+                        assert!(play.x >= open.x + open.w, "{state:?}: play overlaps open");
+                    }
                     assert!(
                         (open.w - want).abs() < 0.01,
                         "{state:?}: open {} not {want}",
