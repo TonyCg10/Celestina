@@ -347,7 +347,9 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    `test-architecture-scanners.sh`, `test-version-contract.py` and
    `test-production-artifacts.sh`; the last one also when the unit changes a
    project's `*-production.sh` entry or `celestina/clippy.toml`, which it
-   reads. No verify entry runs these guards or tests: they run here, once
+   reads; and `test-affected-crates.py` when the unit changes a path under
+   `scripts/`, a `Cargo.toml` or a `Cargo.lock`, since it reads the dependency
+   graph of the real workspaces. No verify entry runs these guards or tests: they run here, once
    for the whole tree. The first failure stops the
    landing with its output.
 7. **`build_if_stale`.** The registry is the rebased tip's, so a unit that

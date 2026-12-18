@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -1386,6 +1387,25 @@ class CupritaScriptText(unittest.TestCase):
         self.assertEqual(cuprita["artifact_paths"], ["celestina/target/release/cuprita"])
         self.assertEqual(cuprita["test_target"], "celestina/target/tests")
         self.assertEqual(cuprita["artifact_manifest"], "cuprita/target/production-artifact.toml")
+
+
+class ShellScopeText(unittest.TestCase):
+    """The lint values the shell's verify entry records are the ones the landing reads."""
+
+    def test_every_lint_value_the_entry_writes_is_one_the_landing_parses(self) -> None:
+        # A value the landing cannot read would verify the shell again on every landing.
+        sys.path.insert(0, str(TOOL.parent))
+        import landing
+
+        entry = SUITE_ROOT / "celestina/scripts/verify-production.sh"
+        written = set(re.findall(r"^\s*lint=(\S+)$", entry.read_text(encoding="utf-8"), re.M))
+        self.assertEqual(written, {"ran", "$stamp", "dependent", "narrowed"})
+        for value in written - {"$stamp"}:
+            self.assertNotEqual(
+                landing.parse_verify_scope(f"tier=critical\nlint={value}\nsmoke=none\n"),
+                landing.UNREADABLE_SCOPE,
+                value,
+            )
 
 
 if __name__ == "__main__":

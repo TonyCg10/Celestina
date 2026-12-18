@@ -933,6 +933,42 @@ if ! python3 "$context" --full --root "$frozen_owner" core/README.md \
 elif grep -F 'FROZEN:' "$temporary/frozen-other-context.txt" >/dev/null; then
     fail "agent-context announced a freeze for a path the frozen project does not own"
 fi
+# The tiered order opens with it too, and JSON keeps its array with the notice on stderr.
+if ! python3 "$context" --root "$frozen_owner" app/src/main.rs \
+    > "$temporary/frozen-app-tiers.txt" ||
+    [ "$(head -n 1 "$temporary/frozen-app-tiers.txt")" != "$frozen_notice" ]; then
+    fail "agent-context did not open the tiered order with the frozen notice"
+fi
+if ! python3 "$context" --full --root "$frozen_owner" --json app/src/main.rs \
+    > "$temporary/frozen-app-context.json" 2> "$temporary/frozen-app-context.err"; then
+    fail "agent-context --json failed for a frozen owner"
+elif ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' \
+    "$temporary/frozen-app-context.json" ||
+    [ "$(cat "$temporary/frozen-app-context.err")" != "$frozen_notice" ]; then
+    fail "agent-context --json did not keep its array and announce the freeze on stderr"
+fi
+# A project that is halted as well is announced once, as halted.
+frozen_halted=$temporary/frozen-halted
+cp -R "$frozen_owner" "$frozen_halted"
+sed -i '/^commit_prefix = "app"$/a halted = "2026-09-27"' \
+    "$frozen_halted/docs/projects.toml"
+if ! python3 "$context" --full --root "$frozen_halted" app/src/main.rs \
+    > "$temporary/frozen-halted-context.txt" ||
+    [ "$(head -n 1 "$temporary/frozen-halted-context.txt")" != "$halted_notice" ] ||
+    grep -F 'FROZEN:' "$temporary/frozen-halted-context.txt" >/dev/null; then
+    fail "agent-context did not announce a halted and frozen owner once, as halted"
+fi
+# A freeze that is not a date is an error, as it is for the landing.
+frozen_wrong=$temporary/frozen-wrong
+cp -R "$valid" "$frozen_wrong"
+sed -i '/^commit_prefix = "app"$/a frozen = "soon"' \
+    "$frozen_wrong/docs/projects.toml"
+if python3 "$context" --full --root "$frozen_wrong" app/src/main.rs \
+    > "$temporary/frozen-wrong.out" 2>&1; then
+    fail "agent-context accepted a freeze that is not a date"
+elif ! grep -F 'app.frozen must be a date string "YYYY-MM-DD"' "$temporary/frozen-wrong.out" >/dev/null; then
+    fail "agent-context refused a wrong freeze without a stable diagnostic"
+fi
 
 # Tiers: the owner's STATUS is read now, everything else waits for its trigger.
 if ! python3 "$context" --root "$valid" app/src/main.rs \

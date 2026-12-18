@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
 import fnmatch
-import re
 import hashlib
 import json
 import os
@@ -41,7 +40,7 @@ from production_artifact import (
     production_input_patterns,
     verification_input_patterns,
 )
-from project_registry import build_commit_scopes, halted_projects, path_allowed
+from project_registry import build_commit_scopes, frozen_since, halted_projects, path_allowed
 from repo_git import GitError
 import repo_git
 from version_contract import (
@@ -926,9 +925,6 @@ def scope_violations(
     return sorted(path for path in changed_paths if not path_allowed(path, scope))
 
 
-FROZEN_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
 def affected_projects(
     root: Path,
     registry: Mapping[str, object],
@@ -966,20 +962,17 @@ def affected_projects(
     for project in projects if isinstance(projects, list) else []:
         if not isinstance(project, dict) or project.get("id") in halted:
             continue
+        try:
+            frozen = frozen_since(project) is not None
+        except ValueError as error:
+            raise LandingStop(
+                "build_if_stale", f"docs/projects.toml: {error}", "docs/projects.toml"
+            ) from error
         if project.get("id") == owner_id:
             owner.append(project)
             continue
-        if "frozen" in project:
-            since = project["frozen"]
-            if not isinstance(since, str) or FROZEN_DATE.fullmatch(since) is None:
-                raise LandingStop(
-                    "build_if_stale",
-                    f'docs/projects.toml: {project.get("id")}.frozen must be a date '
-                    'string "YYYY-MM-DD"',
-                    "docs/projects.toml",
-                )
-            if not any(owned_by(path, project) for path in changed_paths):
-                continue
+        if frozen and not any(owned_by(path, project) for path in changed_paths):
+            continue
         try:
             changed = inputs_changed(root, dict(registry), project, changed_paths, read_base)
         except ContractError as error:

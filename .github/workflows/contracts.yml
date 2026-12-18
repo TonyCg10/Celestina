@@ -61,6 +61,16 @@ jobs:
           bash scripts/test-land-unit.sh
           bash scripts/test-qmllint-target.sh
 
+      # test-affected-crates.py reads the real workspaces with
+      # `cargo metadata --offline` and skips them where cargo cannot resolve.
+      # The fetch lets them run here; a failed fetch only brings the skip back.
+      - name: Fetch the workspaces for the crate selection
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          cargo fetch --locked --manifest-path celestina/Cargo.toml
+          cargo fetch --locked --manifest-path celestina-rs/Cargo.toml
+
       # Hermetic fixtures of guards and helpers that no hook runs. The
       # production-artifact entry also runs the production-common fixtures.
       - name: Hermetic fixtures

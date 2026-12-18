@@ -1152,6 +1152,8 @@ REGISTRY_COUPLED_TESTS = (
         ("test-production-artifacts.sh", "sh"),
         (*REGISTRY_READERS, "*/scripts/*-production.sh", "celestina/clippy.toml"),
     ),
+    # The crate selection on the real workspaces reads their dependency graph.
+    (("test-affected-crates.py", "python"), ("scripts/*", "*Cargo.toml", "*Cargo.lock")),
 )
 
 

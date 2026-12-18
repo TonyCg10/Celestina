@@ -1,0 +1,31 @@
+# BLD-2-D exact change inventory
+
+Base revision	49fcf269ec637877425f2bc69b11b5e2cd931fbe
+Pathspec	.github/workflows/README.md
+Pathspec	.github/workflows/contracts.yml
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-18-bld-2-d-review-leftovers.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-D.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/agent-context.py
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing.py
+Pathspec	scripts/project_registry.py
+Pathspec	scripts/test-documentation-contract.sh
+Pathspec	scripts/test-production-artifacts.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	1	b67059cd250c625236f6aea2114c090dd60cab9beadfacb76984b7226fefeb5b	.github/workflows/README.md
+10	0	b8c862e0f136fa8267aadfcf5e22a4487532e1d1fef60bfba57f3d2fc6144472	.github/workflows/contracts.yml
+3	1	da1427eb472be927cf069bed3841225567a7e5f4d0d958b9795061b0d45f3d28	docs/contracts/landing.md
+58	0	64b994487b67beaed11233565840cb703a1c0ea90c8e2aeb64cdd1f1d5c5b3a6	docs/evidence/2026-12-18-bld-2-d-review-leftovers.md
+31	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-D.numstat.tsv
+1	0	a79ade90cc320f7cb3842158a300410af56445903c5c2d08242e9cb8a75f3d79	docs/plans/active/2026-11-25-cel-tracks-docs.md
+21	9	7bf4257b9907f2000be2dcf5a48e3372572a6809df51c425204810fb16503b33	scripts/agent-context.py
+2	0	6aded0e0836dc2c022782c7c7486709886ae0aaac04392d2ef4252443856f750	scripts/land-unit.py
+9	16	031c577c07bc2b639c4daef8eef7749e71aba0f3cbc5434f4fde01b24f4df337	scripts/landing.py
+14	0	0e7b6befec2d5d026d5c2d8efed087ec74bc3409f81475d347177aed5263fc6f	scripts/project_registry.py
+36	0	84ca09124f2ebec2094e64b515a21d52be42c5df61b6c08f1318933c9a1a5acf	scripts/test-documentation-contract.sh
+20	0	d91b82a4baeeec8a778a32a37824771bfa4591625d3ae51804012bc6bd6a80f3	scripts/test-production-artifacts.py

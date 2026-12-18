@@ -24,7 +24,7 @@ from production_artifact import (
     path_reaches,
     production_input_patterns,
 )
-from project_registry import HaltedProject, halted_projects
+from project_registry import HaltedProject, frozen_since, halted_projects
 
 
 DOCUMENT_FIELDS = ("readme", "status", "roadmap", "validation")
@@ -371,15 +371,27 @@ def halt_notice(project: HaltedProject) -> str:
     )
 
 
-def frozen_notices(projects: list[dict[str, object]], halted: list[HaltedProject]) -> list[str]:
+def frozen_notices(
+    projects: list[dict[str, object]], halted: list[HaltedProject], errors: list[str]
+) -> list[str]:
     """One notice per frozen owner of the path that is not halted, in owner order."""
     stopped = {project.id for project in halted}
-    return [
-        f"FROZEN: {project.get('name', project.get('id'))} is frozen since {project['frozen']}; "
-        'a landing builds it only for a change of its own; see docs/contracts/landing.md "Frozen projects".'
-        for project in projects
-        if isinstance(project.get("frozen"), str) and project.get("id") not in stopped
-    ]
+    notices = []
+    for project in projects:
+        if project.get("id") in stopped:
+            continue
+        try:
+            since = frozen_since(project)
+        except ValueError as error:
+            errors.append(f"docs/projects.toml: {error}")
+            continue
+        if since is not None:
+            notices.append(
+                f"FROZEN: {project.get('name', project.get('id'))} is frozen since {since}; "
+                "a landing builds it only for a change of its own; "
+                'see docs/contracts/landing.md "Frozen projects".'
+            )
+    return notices
 
 
 def halted_owners(
@@ -420,7 +432,7 @@ def resolve_context(
     relative_targets = [target.relative_to(root) for target in targets]
     projects = projects_for_targets(relative_targets, registry)
     halted = halted_owners(registry, projects, errors)
-    notices = [halt_notice(project) for project in halted] + frozen_notices(projects, halted)
+    notices = [halt_notice(project) for project in halted] + frozen_notices(projects, halted, errors)
     owners = {id(project) for project in projects}
     projects.extend(
         project

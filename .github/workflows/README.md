@@ -29,7 +29,10 @@ legacy language debt from growing.
 Commit-scope tests validate prefixes and staged-unit inventory unions. Local
 hooks are repeated in CI because `core.hooksPath` does not travel with Git.
 A separate "Hermetic fixtures" step runs the fixtures of the language guard
-and of the shared production-artifact helpers, which no hook runs. Every step
+and of the shared production-artifact helpers, which no hook runs. A step before it
+fetches the dependencies of the `celestina` and `celestina-rs` workspaces, so
+the crate selection is tested on them; when the fetch fails, the step is
+allowed to fail and those tests are skipped. Every step
 after the first runs even when an earlier step failed, so one red step does
 not hide the verdict of the others; the job still fails.
 The version contract checks registered Cargo/CMake declarations, mirrors,

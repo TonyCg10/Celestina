@@ -77,6 +77,20 @@ class HaltedProject:
 HALTED_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+def frozen_since(project: dict[str, Any]) -> str | None:
+    """The date of a project's `frozen = "YYYY-MM-DD"`, None without the key.
+
+    docs/contracts/landing.md "Frozen projects" is the rule; every reader of
+    the marker refuses anything but a date string.
+    """
+    if "frozen" not in project:
+        return None
+    since = project["frozen"]
+    if not isinstance(since, str) or HALTED_DATE.fullmatch(since) is None:
+        raise ValueError(f'{project.get("id")}.frozen must be a date string "YYYY-MM-DD"')
+    return since
+
+
 def halted_projects(registry: dict[str, Any]) -> tuple[HaltedProject, ...]:
     """Return every project whose registry entry carries `halted = "YYYY-MM-DD"`.
 
