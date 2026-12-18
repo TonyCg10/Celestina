@@ -19,8 +19,8 @@ fi
 python3 "$suite_root/celestina-style/scripts/gen-tokens.py" --check
 python3 "$project_root/scripts/test-gen-tokens.py"
 python3 "$project_root/scripts/test-contrast-contract.py"
-"$suite_root/scripts/test-production-artifacts.sh"
-bash "$suite_root/scripts/check-architecture-contract.sh"
+# The suite's guards and the artifact tool's tests run once per landing
+# (land-unit.py pre_guards), not here.
 bash "$project_root/scripts/check-style-contract.sh"
 cmake --build "$build_dir" --target all_qmllint
 ctest --test-dir "$build_dir" --output-on-failure

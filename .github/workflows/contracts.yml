@@ -73,6 +73,7 @@ jobs:
           python3 scripts/test-check-smoke-paths.py
           python3 scripts/test-land-text.py
           python3 scripts/test-session-checks.py
+          python3 scripts/test-affected-crates.py
           sh scripts/test-followup-verify.sh
           sh scripts/test-qml-dev.sh
           sh scripts/test-production-artifacts.sh

@@ -57,16 +57,20 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import fnmatch
 import posixpath
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.parse
 import urllib.request
 
 from landing import (
+    CHANGED_ENV,
+    DEPENDENT_ENV,
     FOLLOWUP_DIR_ENV,
     NO_SMOKE,
     PLACEHOLDER_DIFFSTAT,
@@ -123,6 +127,7 @@ from landing import (
     tier_rules,
     unbumped_files,
     verification_only,
+    verification_reach,
     verify_scope,
 )
 from build_trees import PruneError, prune as prune_build_trees
@@ -1135,9 +1140,17 @@ def run_guard_chain(ctx: LandContext, guards: tuple, remedy: str | None = None) 
 
 # The fixture tests that read the registry or the guards' own code: a unit
 # that changes either runs them before anything is built (TOOL-13).
+# Each fixture test with the changed paths (`fnmatch`, `*` crosses `/`) it runs for.
+REGISTRY_READERS = ("docs/projects.toml", "scripts/*")
 REGISTRY_COUPLED_TESTS = (
-    ("test-architecture-scanners.sh", "bash"),
-    ("test-version-contract.py", "python"),
+    (("test-architecture-scanners.sh", "bash"), REGISTRY_READERS),
+    (("test-version-contract.py", "python"), REGISTRY_READERS),
+    # The artifact tool's own tests: here once, not in every verify entry.
+    # They also read every project's registered entries and the shell's lint rules.
+    (
+        ("test-production-artifacts.sh", "sh"),
+        (*REGISTRY_READERS, "*/scripts/*-production.sh", "celestina/clippy.toml"),
+    ),
 )
 
 
@@ -1152,10 +1165,14 @@ def pre_guards(ctx: LandContext) -> None:
         ("check-language-contract.py", python, [], None),
         ("check-architecture-contract.sh", "bash", [], None),
     ]
-    if any(path == "docs/projects.toml" or path.startswith("scripts/") for path in paths):
-        for name, interpreter in REGISTRY_COUPLED_TESTS:
-            if (ctx.root / "scripts" / name).is_file():
-                guards.append((name, python if interpreter == "python" else interpreter, [], None))
+    coupled = [
+        test
+        for test, reads in REGISTRY_COUPLED_TESTS
+        if any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in reads)
+    ]
+    for name, interpreter in coupled:
+        if (ctx.root / "scripts" / name).is_file():
+            guards.append((name, python if interpreter == "python" else interpreter, [], None))
     run_guard_chain(ctx, tuple(guards))
 
 
@@ -1177,7 +1194,9 @@ def registered_entries(project: dict, keys: tuple[str, ...]) -> list[str]:
     return entries
 
 
-def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, bool]:
+def check_and_build(
+    ctx: LandContext, project: dict, registry: dict, changed: set[str]
+) -> tuple[str, str | None, bool]:
     """Ask the artifact tool whether `project` is current; build only when it must.
 
     When the check fails only because the artifact is not verified for the
@@ -1193,6 +1212,10 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     deployable project does, built or not: an artifact that is already
     current may never have been installed, as after a lost push race or an
     abort before the push, and deploying verified bytes again is harmless.
+
+    The verify entry learns what the unit changed (landing.verification_reach):
+    a project that only depends on the change skips formatting and lint, and
+    the changed paths that reach it narrow its tests to the crates they touch.
     """
     project_id = str(project.get("id"))
     checked = artifact_check(ctx, project_id)
@@ -1233,19 +1256,31 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     entries = registered_entries(project, keys)
     # Always set, so a stray value in the author's shell never lowers the
     # tier or narrows the smoke.
-    environment = {TIER_ENV: tier, SMOKE_ENV: smoke}
-    for entry in entries:
-        built = run_process(
-            [str(ctx.root / entry)],
-            ctx.root,
-            environment=environment,
-            check=False,
-            capture=False,
-        )
-        if built.returncode != 0:
-            raise LandingStop(
-                "build_if_stale", f"{entry} failed with exit {built.returncode}", entry
+    dependent, reaching = verification_reach(
+        ctx.root, registry, project, changed, unit_of(ctx).project_id
+    )
+    # Outside the tree, so it is no input and leaves no file behind.
+    with tempfile.NamedTemporaryFile("w", prefix="land-unit-changed-", suffix=".txt") as listed:
+        listed.write("".join(f"{path}\n" for path in reaching))
+        listed.flush()
+        environment = {
+            TIER_ENV: tier,
+            SMOKE_ENV: smoke,
+            DEPENDENT_ENV: "1" if dependent else "",
+            CHANGED_ENV: listed.name,
+        }
+        for entry in entries:
+            built = run_process(
+                [str(ctx.root / entry)],
+                ctx.root,
+                environment=environment,
+                check=False,
+                capture=False,
             )
+            if built.returncode != 0:
+                raise LandingStop(
+                    "build_if_stale", f"{entry} failed with exit {built.returncode}", entry
+                )
     rechecked = artifact_check(ctx, project_id)
     if rechecked.returncode != 0:
         detail = (rechecked.stdout + rechecked.stderr).strip()
@@ -1262,6 +1297,8 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     except tomllib.TOMLDecodeError as error:
         raise LandingError(f"cannot read the manifest {manifest_path}: {error}") from error
     ran = ", ".join(f"{posixpath.basename(entry)} exit 0" for entry in entries)
+    if dependent:
+        ran += ", told it only depends on the change"
     if scope is not None:
         ran += f", tier {tier}, " + (
             "no smoke" if smoke == NO_SMOKE else f"smoke phases {smoke} only"
@@ -1303,10 +1340,11 @@ def build_if_stale(ctx: LandContext) -> None:
         state.build = "none"
         return
     registry = registry_at(ctx, state.tip)
+    changed = landed_paths(ctx)
     projects = affected_projects(
         ctx.root,
         registry,
-        landed_paths(ctx),
+        changed,
         unit_of(ctx).project_id,
         lambda path: blob(ctx, f"{state.base}:{path}"),
     )
@@ -1321,7 +1359,7 @@ def build_if_stale(ctx: LandContext) -> None:
     builds: list[str] = []
     deploys: list[str] = []
     for project in projects:
-        check, build, deploy = check_and_build(ctx, project)
+        check, build, deploy = check_and_build(ctx, project, registry, changed)
         checks.append(check)
         if build is not None:
             builds.append(build)

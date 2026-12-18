@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
 import fnmatch
+import re
 import hashlib
 import json
 import os
@@ -35,6 +36,10 @@ from production_artifact import (
     ERROR_PREFIX,
     VERIFICATION_ERRORS,
     inputs_changed,
+    owned_by,
+    pattern_covers,
+    production_input_patterns,
+    verification_input_patterns,
 )
 from project_registry import build_commit_scopes, halted_projects, path_allowed
 from repo_git import GitError
@@ -921,6 +926,9 @@ def scope_violations(
     return sorted(path for path in changed_paths if not path_allowed(path, scope))
 
 
+FROZEN_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def affected_projects(
     root: Path,
     registry: Mapping[str, object],
@@ -941,7 +949,10 @@ def affected_projects(
     at `root`: an input it names that does not exist there stops the landing.
 
     A halted project is never affected, not even as the owner: no landing
-    builds, verifies or deploys it (AGENTS.md "Halted projects").
+    builds, verifies or deploys it (AGENTS.md "Halted projects"). A frozen
+    project is affected only as the owner or when a changed path is under its
+    own `commit_roots`: a shared change never rebuilds it (docs/contracts/landing.md,
+    "Frozen projects").
     """
     try:
         halted = {project.id for project in halted_projects(dict(registry))}
@@ -958,6 +969,17 @@ def affected_projects(
         if project.get("id") == owner_id:
             owner.append(project)
             continue
+        if "frozen" in project:
+            since = project["frozen"]
+            if not isinstance(since, str) or FROZEN_DATE.fullmatch(since) is None:
+                raise LandingStop(
+                    "build_if_stale",
+                    f'docs/projects.toml: {project.get("id")}.frozen must be a date '
+                    'string "YYYY-MM-DD"',
+                    "docs/projects.toml",
+                )
+            if not any(owned_by(path, project) for path in changed_paths):
+                continue
         try:
             changed = inputs_changed(root, dict(registry), project, changed_paths, read_base)
         except ContractError as error:
@@ -981,6 +1003,12 @@ SMOKE_PHASES = {
 }
 SMOKE_ENV = "CELESTINA_SMOKE_ONLY"
 TIER_ENV = "CELESTINA_VERIFY_TIER"
+# What the landing tells every verify entry about the change (verification_reach):
+# `1` when the project only depends on it, and a file with the changed paths
+# that reach the project, one per line. Empty for a run by hand, which
+# verifies everything.
+DEPENDENT_ENV = "CELESTINA_VERIFY_DEPENDENT"
+CHANGED_ENV = "CELESTINA_CHANGED_PATHS"
 FULL_SMOKE = "full"
 NO_SMOKE = "none"
 # The file the verify entry wrote before it recorded the tier (DEV-2): one
@@ -2105,3 +2133,39 @@ def landing_section(
             "landed with `--accept-red-ci`\n"
         )
     return "".join(lines)
+
+
+def verification_reach(
+    root: Path,
+    registry: Mapping[str, object],
+    project: Mapping[str, object],
+    changed_paths: set[str],
+    owner_id: str,
+) -> tuple[bool, list[str]]:
+    """Whether `project` only depends on the change, and the changed paths that reach it.
+
+    A project depends on a change when it is not the unit's owner and no
+    changed path is under its `commit_roots` or is a verification input: its
+    own code, tests and rules are the ones its last verification passed, so
+    its verify entry skips formatting and lint (CELESTINA_VERIFY_DEPENDENT).
+    The paths are the changed ones a production or verification input of the
+    project covers or that are under its `commit_roots` (an example or a
+    bench is no input, yet lint compiles it; its documents are left out,
+    which no crate reads), sorted; a verify entry narrows
+    its tests to the crates they touch (scripts/affected-crates.py).
+    """
+    table = dict(project)
+    verification = verification_input_patterns(root, table)
+    patterns = [*production_input_patterns(dict(registry), table), *verification]
+    reaching = sorted(
+        path
+        for path in changed_paths
+        if any(pattern_covers(path, p) for p in patterns)
+        or (owned_by(path, table) and "/docs/" not in path and not path.endswith(".md"))
+    )
+    dependent = (
+        project.get("id") != owner_id
+        and not any(owned_by(path, table) for path in changed_paths)
+        and not any(pattern_covers(path, p) for path in changed_paths for p in verification)
+    )
+    return dependent, reaching

@@ -15,8 +15,8 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-"$suite_root/scripts/test-production-artifacts.sh"
-bash "$suite_root/scripts/check-architecture-contract.sh"
+# The suite's guards and the artifact tool's tests run once per landing
+# (land-unit.py pre_guards), not here.
 (cd "$project_root" && cargo fmt --all --check)
 # Release profile here so clippy and tests share the release artifact cache
 # built above; CXX-Qt is expensive enough to compile once, let alone twice.

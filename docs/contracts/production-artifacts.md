@@ -69,10 +69,12 @@ itself. A nonzero child or changed interval leaves no new build seal.
 shared QML change invalidates consumers, ignores targets/builds/VCS caches, and
 never uses mtimes for artifact identity.
 
-Three shared verification inputs are hashed by the project's slice, not whole:
-`docs/projects.toml` by the project's own table and `[commit_policy]`,
-`scripts/architecture-baseline.tsv` by the rows of paths under the project's
-`commit_roots`, and `scripts/qmllint-baseline.tsv` by the project's row. Bytes
+Two shared verification inputs are hashed by the project's slice, not whole:
+`docs/projects.toml` by the project's own table and `[commit_policy]`, and
+`scripts/qmllint-baseline.tsv` by the project's row. The architecture guard,
+its scanners and baseline, and this tool with its tests are no verification
+input: the landing runs them once over the whole tree, and no verify entry
+does. Bytes
 that cannot be read as that format count whole. A unit that lowers one
 project's ratchet row or edits one project's table therefore re-verifies that
 project, not every registered one; the guards themselves still judge the whole

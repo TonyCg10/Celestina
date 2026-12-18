@@ -1103,6 +1103,63 @@ class LandingFunctions(unittest.TestCase):
             self.assertEqual(affected({"scripts/production-common.sh"}, "suite"), ["app", "lib"])
             self.assertEqual(affected({"app/scripts/deploy-production.sh"}, "suite"), ["app"])
             self.assertEqual(affected({"scripts/complete-production.py"}, "suite"), ["app"])
+            # The suite's guards and the artifact tool are the landing's own
+            # checks, so a change to one verifies no project again.
+            for guard in (
+                "scripts/check-architecture-contract.sh",
+                "scripts/architecture_scanners.py",
+                "scripts/production_artifact.py",
+                "scripts/test-production-artifacts.py",
+            ):
+                (root / guard).write_text("fixture\n", encoding="utf-8")
+                self.assertEqual(affected({guard}, "suite"), [], guard)
+
+            # A frozen project is left out of a shared change and built only
+            # as the owner or for a path under its own roots.
+            frozen = tomllib.loads(
+                REGISTRY_TOML.replace('id = "app"\n', 'id = "app"\nfrozen = "2026-12-18"\n', 1)
+            )
+
+            def frozen_affected(paths: set[str], owner: str) -> list[str]:
+                projects = landing.affected_projects(root, frozen, paths, owner, no_base)
+                return [str(project["id"]) for project in projects]
+
+            self.assertEqual(frozen_affected({"lib/src/lib.rs"}, "lib"), ["lib"])
+            self.assertEqual(frozen_affected({"scripts/production-common.sh"}, "suite"), ["lib"])
+            self.assertEqual(frozen_affected({"app/src/main.rs"}, "suite"), ["app"])
+            self.assertEqual(frozen_affected({"lib/src/lib.rs"}, "app"), ["app", "lib"])
+
+            # What each verify entry is told about the unit.
+            by_id = {str(project["id"]): project for project in REGISTRY["projects"]}
+
+            def reach(paths: set[str], project: str, owner: str) -> tuple[bool, list[str]]:
+                return landing.verification_reach(root, REGISTRY, by_id[project], paths, owner)
+
+            self.assertEqual(
+                reach({"lib/src/lib.rs", "docs/notes.md"}, "app", "lib"), (True, ["lib/src/lib.rs"])
+            )
+            self.assertEqual(reach({"lib/src/lib.rs"}, "lib", "lib"), (False, ["lib/src/lib.rs"]))
+            # Its own code, a verification input or the ownership of the unit
+            # make the verification whole.
+            self.assertFalse(reach({"lib/src/lib.rs", "app/src/main.rs"}, "app", "lib")[0])
+            self.assertFalse(reach({"lib/src/lib.rs", "app/tests/case.txt"}, "app", "lib")[0])
+            self.assertFalse(reach({"lib/src/lib.rs", "scripts/production-common.sh"}, "app", "lib")[0])
+            self.assertFalse(reach({"lib/src/lib.rs"}, "app", "app")[0])
+            # A path under the project's roots reaches it even when it is no input.
+            self.assertEqual(
+                reach({"app/examples/demo.rs", "lib/docs/a.md"}, "app", "app")[1],
+                ["app/examples/demo.rs"],
+            )
+            with self.assertRaisesRegex(landing.LandingStop, "app.frozen must be a date"):
+                landing.affected_projects(
+                    root,
+                    tomllib.loads(
+                        REGISTRY_TOML.replace('id = "app"\n', 'id = "app"\nfrozen = true\n', 1)
+                    ),
+                    {"lib/src/lib.rs"},
+                    "lib",
+                    no_base,
+                )
 
             # A deleted file under a glob input no longer expands, yet still
             # marks its projects.
@@ -1198,12 +1255,13 @@ class LandingFunctions(unittest.TestCase):
                 )
                 return [str(project["id"]) for project in projects]
 
+            # The architecture ratchet is the landing's guard, no project's input.
             lib_row = {
                 "scripts/architecture-baseline.tsv": base[
                     "scripts/architecture-baseline.tsv"
                 ].replace(b"lib.rs\t30", b"lib.rs\t29")
             }
-            self.assertEqual(affected(lib_row, REGISTRY), ["lib"])
+            self.assertEqual(affected(lib_row, REGISTRY), [])
             app_lint = {"scripts/qmllint-baseline.tsv": b"# warnings\n3\tapp\n2\tlib\n"}
             self.assertEqual(affected(app_lint, REGISTRY), ["app"])
             comment = {"scripts/qmllint-baseline.tsv": b"# lint\n4\tapp\n2\tlib\n"}
@@ -2513,6 +2571,8 @@ if [ "$tier" = small ] && stamp=$(python3 scripts/production_artifact.py stamp {
 else
     printf '%s\\n' clippy test >> "$LAND_FIXTURE_RECORDS/.{project}-lint-ran"
 fi
+{{ printf 'dependent=%s\\n' "${{CELESTINA_VERIFY_DEPENDENT:-}}"; cat "${{CELESTINA_CHANGED_PATHS:-/dev/null}}"; }} \\
+    > "$LAND_FIXTURE_RECORDS/.{project}-reach"
 rm -f {project}/target/release/smoke-scope
 printf 'tier=%s\\nlint=%s\\nsmoke=%s\\n' "$tier" "$lint" "$smoke" > {project}/target/release/verify-scope"""
     )
@@ -5287,6 +5347,10 @@ class LandUnitFixture(unittest.TestCase):
         self.assert_landed(result, before)
         self.assertEqual(self.records_of(".lib-entries-ran"), ["build", "verify"])
         self.assertEqual(len(self.records_of(".builds-ran")), 1)
+        # Each verify entry is told whether its project only depends on the
+        # unit and which changed paths reach it.
+        self.assertEqual(self.records_of(".lib-reach"), ["dependent=", "lib/src/lib.rs"])
+        self.assertEqual(self.records_of(".app-reach"), ["dependent=1", "lib/src/lib.rs"])
         landed = self.show_main(evidence)
         self.assertRegex(
             landed,
@@ -5301,7 +5365,7 @@ class LandUnitFixture(unittest.TestCase):
             landed,
             r"- \*\*Build:\*\* lib build: build-production\.sh exit 0, verify-production\.sh "
             rf"exit 0, {fingerprints}; app build: build-production\.sh exit 0, verify-production\.sh "
-            rf"exit 0, {fingerprints}"
+            rf"exit 0, told it only depends on the change, {fingerprints}"
             r"\n- \*\*Deploy:\*\* after the push: app: deploy-production\.sh, status-production\.sh\n$",
         )
 

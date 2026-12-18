@@ -349,9 +349,14 @@ records `lint=stamp:<digest>`, so the next landing whose tier needs more
 (medium and above) verifies again with clippy in release and the tests, and
 the `celestina` CI workflow runs the three checks on `main`.
 
-Only the shell's verification reads the tier; every other affected project
-runs its own verification as before, except under the documents tier, which
-runs none. What the shell's verification ran is recorded beside the
+Only the shell's verification reads the tier; under the documents tier no
+project's verification runs. A landing verifies what the unit reaches and no more: a project
+that only depends on the change skips formatting and lint, the shell and the
+`celestina-rs` workspace lint and test the crates the change touches and the
+crates that depend on them,
+a frozen project is left alone unless the unit changes its own roots, and
+the suite's guards run once per landing, not once per project
+([landing contract](../contracts/landing.md), steps 6 and 7). What the shell's verification ran is recorded beside the
 artifact, and a later landing whose tier needs more verifies again. The
 manifest still says `verified` after a partial verification, so a
 `complete-production.sh` run by hand accepts it; only `land-unit.py` reads

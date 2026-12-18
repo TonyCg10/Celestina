@@ -16,10 +16,17 @@ fi
 
 # The generated token outputs must match tokens.toml before anything else runs.
 python3 "$suite_root/celestina-style/scripts/gen-tokens.py" --check
-"$suite_root/scripts/test-production-artifacts.sh"
-bash "$suite_root/scripts/check-architecture-contract.sh"
+# The suite's guards and the artifact tool's tests run once per landing
+# (land-unit.py pre_guards), not here.
 (cd "$project_root" && cargo fmt --all --check)
-(cd "$project_root" && cargo clippy --workspace --all-targets --locked -- -D warnings)
-(cd "$project_root" && cargo test --workspace --locked)
+# The landing names the changed paths that reach the workspace
+# (CELESTINA_CHANGED_PATHS): lint and tests cover the crates they touch and
+# the crates that depend on those. A run by hand checks the workspace.
+crates=$(python3 "$suite_root/scripts/affected-crates.py" "$project_root/Cargo.toml")
+echo ">> crates: $crates"
+# shellcheck disable=SC2086
+(cd "$project_root" && cargo clippy $crates --all-targets --locked -- -D warnings)
+# shellcheck disable=SC2086
+(cd "$project_root" && cargo test $crates --locked)
 
 echo ">> Rust workspace verification steps completed"

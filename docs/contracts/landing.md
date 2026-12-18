@@ -343,9 +343,13 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    stdin, `version_tool.py check`, `check-language-contract.py` and
    `check-architecture-contract.sh`; then, when the unit changes
    `docs/projects.toml` or a path under `scripts/`, the fixture tests that read
-   the registry or the guards' own code, `test-architecture-scanners.sh` and
-   `test-version-contract.py`. The first failure stops the landing with its
-   output.
+   the registry, the guards' own code or the artifact tool,
+   `test-architecture-scanners.sh`, `test-version-contract.py` and
+   `test-production-artifacts.sh`; the last one also when the unit changes a
+   project's `*-production.sh` entry or `celestina/clippy.toml`, which it
+   reads. No verify entry runs these guards or tests: they run here, once
+   for the whole tree. The first failure stops the
+   landing with its output.
 7. **`build_if_stale`.** The registry is the rebased tip's, so a unit that
    renames an input and registers the new name is read with the new name.
    The affected projects are the owning project first (a `suite` unit has
@@ -361,20 +365,24 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    verification fingerprint, which `verification_input_patterns` returns: the
    project's `verification_inputs`, its registered verify, status, activate,
    complete and deploy entries, `scripts/complete-production.py` for a
-   deployable project, and the shared paths such as
-   `scripts/production_artifact.py`, `scripts/production-common.sh` and
-   `scripts/qmllint-cxxqt.sh`. Three shared files count per project, for the
-   fingerprint as for this matching: `docs/projects.toml` through the
-   project's own table and the commit policy, `scripts/architecture-baseline.tsv`
-   through the rows of paths under the project's `commit_roots`, and
+   deployable project, and the shared paths a verify entry reads:
+   `scripts/production-common.sh`, `scripts/qmllint-cxxqt.sh` and the two
+   style guards. The suite's guards and the artifact tool with its tests are
+   no input of any project: step 6 runs them over the whole tree, so a unit
+   that changes one verifies no project again. Two shared files count per
+   project, for the fingerprint as for this matching: `docs/projects.toml`
+   through the project's own table and the commit policy, and
    `scripts/qmllint-baseline.tsv` through the project's row. A unit that edits
    one project's table or lowers one project's ratchet row therefore affects
-   that project only, while a change to a shared script still marks every
-   registered project, and each one whose production inputs and artifacts are
-   current takes the verification-only path below, with no build. A project the
-   registry marks `halted` is never affected, not even as the owner: no landing
-   builds, verifies or deploys it (see
-   [Halted projects](../../AGENTS.md#halted-projects)).
+   that project only, while a change to `production-common.sh` still marks
+   every registered project, and each one whose production inputs and
+   artifacts are current takes the verification-only path below, with no
+   build. A project the registry marks `halted` is never affected, not even
+   as the owner: no landing builds, verifies or deploys it (see
+   [Halted projects](../../AGENTS.md#halted-projects)). A project it marks
+   `frozen` is affected only as the owner or when the unit changes a path
+   under its `commit_roots` (see
+   [Frozen projects](#frozen-projects)).
    A production input the tip's registry names but the tip lacks stops the
    landing at `build_if_stale`, naming the project and the pattern. For each
    affected project, it runs
@@ -394,8 +402,28 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    changes no registered production or verification input runs nothing.
    Under the documents tier no entry runs and nothing is deployed: the
    evidence's `Check` line says the documents tier changed no production
-   input. Otherwise every entry runs with `CELESTINA_VERIFY_TIER` set to the
-   tier and, for a project whose smoke runs in phases, `CELESTINA_SMOKE_ONLY`
+   input. Otherwise every entry runs with two facts about the unit.
+   `CELESTINA_VERIFY_DEPENDENT` is `1` when the project only depends on the
+   change: it is not the owner, and no changed path is under its
+   `commit_roots` or is one of its verification inputs. Its own code, tests
+   and rules are then the ones its last verification passed, so the entries
+   of the shell and of the Rust applications skip formatting and lint, and
+   the applications the lint and tests of their own `celestina-rs` crates,
+   and run their tests against the changed dependency; every other entry
+   ignores the variable. A dependency change that makes untouched code fail
+   lint (a deprecation, a new `must_use`) is therefore found by the project's
+   next own landing. The evidence's `Build` line says the project was told it
+   only depends on the change.
+   `CELESTINA_CHANGED_PATHS` names a file with the changed paths that reach
+   the project (its inputs, and any path under its `commit_roots` but its documents), one per
+   line; the entries of the shell and of the
+   `celestina-rs` workspace give it to `scripts/affected-crates.py`, which narrows lint and tests to the
+   workspace members that hold a changed path and the members that depend on
+   a changed crate, and answers `--workspace` whenever it cannot narrow. The
+   shell's entry always adds `celestina-wayland` and `celestina-lock-verify`,
+   whose tests are source guards over crates they do not depend on. A
+   run by hand sets neither and verifies everything. Every entry also runs
+   with `CELESTINA_VERIFY_TIER` set to the tier and, for a project whose smoke runs in phases, `CELESTINA_SMOKE_ONLY`
    set to the phases the landing waits for: the `--smoke` ids and, for a unit
    that changes a security path, the blocking phases, or `none` (no smoke)
    when there are none. It is never empty, so no landing runs the full smoke. The shell's
@@ -614,6 +642,21 @@ failed; an inconclusive result of that commit is removed and the run starts agai
   the lock (it probes the lock) and every result; `--followup-ack SHA` (the
   full sha or a unique prefix of at least seven characters of a commit with a
   result) appends it to `acknowledged`.
+
+## Frozen projects
+
+A project marked `frozen = "YYYY-MM-DD"` in `docs/projects.toml` is built,
+verified and deployed by a landing only when the unit is its own or changes a
+path under its `commit_roots`. A change to a shared crate, a shared asset or
+a shared script never rebuilds it: its installed binary keeps the
+dependencies it was last built with. Work on a frozen project is allowed as
+on any other, and its next own landing builds it against the shared code of
+that day.
+
+Frozen since 2026-12-18, each until its Rust replacement becomes the
+installed binary: `siderita`, `fluorita` and `calcita`, the Qt applications
+that still wait for one. Only the author freezes a project or ends a freeze,
+by editing the registry and this list in the same commit.
 
 ## Text changes
 

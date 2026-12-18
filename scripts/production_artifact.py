@@ -368,9 +368,8 @@ def digest_paths(
 # edits another project's registry table does not re-verify and redeploy
 # every project (TOOL-9).
 REGISTRY_INPUT = "docs/projects.toml"
-ARCHITECTURE_BASELINE = "scripts/architecture-baseline.tsv"
 QMLLINT_BASELINE = "scripts/qmllint-baseline.tsv"
-SCOPED_VERIFICATION_INPUTS = (REGISTRY_INPUT, ARCHITECTURE_BASELINE, QMLLINT_BASELINE)
+SCOPED_VERIFICATION_INPUTS = (REGISTRY_INPUT, QMLLINT_BASELINE)
 # The shared QML module's verification runs the style guard over every QML
 # root the registry declares, so its registry slice also holds each project's
 # `id`, `kind`, `path` and `source_roots`: the fields that guard derives the
@@ -479,8 +478,7 @@ def input_slice(logical: str, raw: bytes, project: dict[str, Any]) -> bytes:
 
     The registry contributes the project's own table and the commit policy
     that names the ratchets, and for the shared QML module the QML-root fields
-    of every project; the architecture baseline the rows of paths the
-    project owns (its `commit_roots`); the qmllint baseline the project's row.
+    of every project; the qmllint baseline the project's row.
     Bytes that cannot be read as that format count whole, so no change hides.
     """
     try:
@@ -510,16 +508,6 @@ def input_slice(logical: str, raw: bytes, project: dict[str, Any]) -> bytes:
             ]
         return json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode("utf-8")
     rows = [line for line in text.splitlines() if line and not line.startswith("#")]
-    if logical == ARCHITECTURE_BASELINE:
-        kept = []
-        for row in rows:
-            cells = row.split("\t")
-            if len(cells) != 3:
-                return raw
-            source = cells[1].rsplit(":", 1)[0] if cells[0] == "control" else cells[1]
-            if owned_by(source, project):
-                kept.append(row)
-        return "\n".join(kept).encode("utf-8")
     if logical == QMLLINT_BASELINE:
         kept = []
         for row in rows:
@@ -647,22 +635,17 @@ def verification_input_patterns(root: Path, project: dict[str, Any]) -> list[str
         deploy_script = registered_script(project, "deploy_script", required=True)
         inputs.extend((complete_script, deploy_script, "scripts/complete-production.py"))
 
+    # Only what a verify entry reads to reach its verdict. The suite's guards
+    # and the artifact tool with its tests are no input: the landing runs them
+    # once over the whole tree (land-unit.py pre_guards), so a change to one
+    # verifies no project again.
     for path in (
-        "scripts/production_artifact.py",
         "scripts/production-common.sh",
         "scripts/qmllint-cxxqt.sh",
-        # The qmllint verdict now depends on the recorded warning ratchet, so a
-        # change to it is a change to the verification.
+        # The qmllint verdict depends on the recorded warning ratchet.
         "scripts/qmllint-baseline.tsv",
-        # The architecture guard now derives the set of projects it inspects
-        # from the registry, so the registry decides what gets verified.
+        # The project's own table: its entries, inputs and roots.
         "docs/projects.toml",
-        "scripts/test-production-artifacts.py",
-        "scripts/test-production-artifacts.sh",
-        "scripts/test-production-common.sh",
-        "scripts/check-architecture-contract.sh",
-        "scripts/architecture_scanners.py",
-        "scripts/architecture-baseline.tsv",
         "celestina-style/scripts/check-style-contract.sh",
         "celestina-style/scripts/check-contrast-contract.py",
     ):
@@ -705,6 +688,8 @@ STAMP_VERSION_PLACEHOLDER = "0.0.0"
 # the version slice. Their bytes count, so a changed command list or slice
 # never accepts an older stamp.
 STAMP_SCRIPTS = (
+    # No verification input any more, yet it computes the digests a stamp trusts.
+    "scripts/production_artifact.py",
     "scripts/session-checks.py",
     "scripts/version_tool.py",
     "scripts/version_contract.py",

@@ -16,12 +16,19 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-"$suite_root/scripts/test-production-artifacts.sh"
-bash "$suite_root/scripts/check-architecture-contract.sh"
-(cd "$project_root" && cargo fmt --all --check)
-# Clippy stays in release, the profile the artifact is built in, on the
-# shell's target like the build (BLD-1-C).
-(cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --all-targets --locked -- -D warnings)
+# The suite's guards and the artifact tool's tests run once per landing
+# (land-unit.py pre_guards), not here.
+# A landing whose unit changed nothing of this project's own (its folder, its
+# crates, its tests and rules) sets CELESTINA_VERIFY_DEPENDENT: the code that
+# passed formatting, lint and its crates' tests is the same, so only the
+# window's tests run again, against the changed dependency.
+dependent=${CELESTINA_VERIFY_DEPENDENT:-}
+if [ -z "$dependent" ]; then
+    (cd "$project_root" && cargo fmt --all --check)
+    # Clippy stays in release, the profile the artifact is built in, on the
+    # shell's target like the build (BLD-1-C).
+    (cd "$project_root" && CARGO_TARGET_DIR="$shared_target" cargo clippy --release --all-targets --locked -- -D warnings)
+fi
 # The tests build in the dev profile in the shell's test target (BLD-1-E), with
 # the dev-dependencies' features; nothing
 # they build lands at the artifact's path, which the runner seals as the
@@ -30,10 +37,12 @@ bash "$suite_root/scripts/check-architecture-contract.sh"
     --config 'profile.dev.debug="line-tables-only"' \
     --config 'profile.dev.package."*".debug=false' \
     test --locked)
-(cd "$suite_root/celestina-rs" && cargo fmt --all --check)
-(cd "$suite_root/celestina-rs" && \
-    cargo clippy --locked -p selenita-core -p selenita-engine --all-targets -- -D warnings)
-(cd "$suite_root/celestina-rs" && cargo test --locked -p selenita-core -p selenita-engine)
+if [ -z "$dependent" ]; then
+    (cd "$suite_root/celestina-rs" && cargo fmt --all --check)
+    (cd "$suite_root/celestina-rs" && \
+        cargo clippy --locked -p selenita-core -p selenita-engine --all-targets -- -D warnings)
+    (cd "$suite_root/celestina-rs" && cargo test --locked -p selenita-core -p selenita-engine)
+fi
 # The window's own smoke is the `selenita` phase of the shell's smoke
 # (`celestina/scripts/smoke/selenita.sh`): it needs the shell's artifact, so the
 # shell's verification runs it, not this one.

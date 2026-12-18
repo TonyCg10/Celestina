@@ -200,6 +200,8 @@ id = "siderita"
 name = "Siderita"
 path = "siderita"
 kind = "cxx-qt-application"
+# Built and verified only when its own roots change (docs/contracts/landing.md, "Frozen projects").
+frozen = "2026-12-18"
 commit_prefix = "siderita"
 version_source = { kind = "cargo-package", path = "siderita/Cargo.toml", package = "siderita" }
 version_mirrors = [
@@ -356,6 +358,8 @@ id = "fluorita"
 name = "Fluorita"
 path = "fluorita"
 kind = "cxx-qt-media-application"
+# Built and verified only when its own roots change (docs/contracts/landing.md, "Frozen projects").
+frozen = "2026-12-18"
 commit_prefix = "fluorita"
 version_source = { kind = "cargo-package", path = "fluorita/Cargo.toml", package = "fluorita" }
 version_mirrors = [
@@ -472,6 +476,8 @@ id = "calcita"
 name = "Calcita"
 path = "calcita"
 kind = "cxx-qt-application"
+# Built and verified only when its own roots change (docs/contracts/landing.md, "Frozen projects").
+frozen = "2026-12-18"
 commit_prefix = "calcita"
 version_source = { kind = "cargo-package", path = "calcita/Cargo.toml", package = "calcita" }
 version_mirrors = [

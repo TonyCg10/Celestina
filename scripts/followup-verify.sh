@@ -173,6 +173,7 @@ fv_step() {
         (
             cd "$fv_tree" || exit 1
             CELESTINA_VERIFY_TIER=critical CELESTINA_SMOKE_ONLY= \
+                CELESTINA_VERIFY_DEPENDENT= CELESTINA_CHANGED_PATHS= \
                 exec python3 "$fv_tree/scripts/production_artifact.py" "$1" "$fv_project"
         ) >> "$fv_log" 2>&1
         fv_rc=$?

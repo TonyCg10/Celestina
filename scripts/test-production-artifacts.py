@@ -417,7 +417,6 @@ esac
             "docs/projects.toml",
             "scripts/complete-production.py",
             "scripts/production-common.sh",
-            "scripts/production_artifact.py",
         ]
         self.assertEqual(
             production_artifact.verification_input_patterns(self.root, demo), expected
@@ -430,12 +429,8 @@ esac
             "deploy_script": "demo/scripts/deploy-production.sh",
             "activate_script": "demo/scripts/activate-production.sh",
             "inputs": expected,
-            # The registry and the debt ratchets count by the project's slice.
-            "scoped": [
-                "docs/projects.toml",
-                "scripts/architecture-baseline.tsv",
-                "scripts/qmllint-baseline.tsv",
-            ],
+            # The registry and the lint ratchet count by the project's slice.
+            "scoped": ["docs/projects.toml", "scripts/qmllint-baseline.tsv"],
         }
         self.assertEqual(
             production_artifact.verification_fingerprint(self.root, demo),
@@ -1077,13 +1072,18 @@ dbg_macro = "warn"
         )
         self.run_tool("check", "demo", "--require-verified")
 
+        # The architecture ratchet is the landing's guard, no project's
+        # verification input: not even the project's own row counts.
         baseline.write_text(
             "# debt\nlines\tdemo/src/main.rs\t39\nlines\tlibrary/src/lib.rs\t29\n",
             encoding="utf-8",
         )
+        self.run_tool("check", "demo", "--require-verified")
+
+        lint.write_text("# warnings\n3\tdemo\n1\tlibrary\n", encoding="utf-8")
         stale = self.run_tool("check", "demo", "--require-verified", expect=1)
         self.assertIn("tests or rules changed", stale.stderr)
-        self.assertIn("changed verification input: scripts/architecture-baseline.tsv", stale.stderr)
+        self.assertIn("changed verification input: scripts/qmllint-baseline.tsv", stale.stderr)
 
     def test_the_shared_qml_module_reads_every_qml_root(self) -> None:
         # The style guard the shared module's verification runs derives its

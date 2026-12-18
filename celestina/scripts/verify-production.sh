@@ -133,26 +133,53 @@ if [ "$tier" = small ] && stamp=$(python3 "$artifact_tool" stamp celestina); the
     echo ">> lint: the session's check stamp matches these inputs ($lint); clippy and the tests skipped"
 fi
 
-# The artifact tool's own tests: any change they cover is critical.
-if [ "$tier" = critical ]; then
-    "$suite_root/scripts/test-production-artifacts.sh"
+# The suite's guards and the artifact tool's tests run once per landing
+# (land-unit.py pre_guards), not here.
+# What the landing says about the unit: CELESTINA_VERIFY_DEPENDENT when it
+# changed nothing of the shell's own (formatting and lint already passed on
+# this code), and CELESTINA_CHANGED_PATHS, the changed paths that reach the
+# shell, which narrow lint and tests to the crates they touch and the crates
+# that depend on those. A run by hand sets neither and checks the workspace.
+# Two crates join every narrowed selection, because their tests are source
+# guards over crates they do not depend on: `celestina-wayland`
+# (tests/lock_profile.rs reads every crate's sources) and
+# `celestina-lock-verify` (tests/source_guards.rs includes the gates of
+# celestina-wayland/tests/support).
+dependent=${CELESTINA_VERIFY_DEPENDENT:-}
+crates=$(python3 "$suite_root/scripts/affected-crates.py" "$project_root/Cargo.toml" \
+    --always celestina-wayland --always celestina-lock-verify)
+echo ">> crates: $crates"
+if [ -z "$dependent" ]; then
+    (cd "$project_root" && cargo fmt --all --check)
 fi
-bash "$suite_root/scripts/check-architecture-contract.sh"
-(cd "$project_root" && cargo fmt --all --check)
-if [ "$lint" = ran ]; then
+if [ "$lint" = ran ] && [ -z "$dependent" ]; then
     # Clippy stays in release, the profile the artifact is built in.
-    (cd "$project_root" && cargo clippy --workspace --release --all-targets --locked -- -D warnings)
+    # shellcheck disable=SC2086
+    (cd "$project_root" && cargo clippy $crates --release --all-targets --locked -- -D warnings)
+fi
+if [ "$lint" = ran ]; then
     # The tests build in the sessions' dev profile (scripts/worktree.sh) in a
     # target of their own (BLD-1-E): seconds instead of minutes, and the
     # session's check stamp proves the same. `cargo test --workspace` unifies
-    # features across the workspace (`gl` on for the lock); in its own target
+    # features across the workspace (`gl` on for the lock), and a narrowed
+    # selection over its crates only; in its own target
     # it writes nothing at the artifacts' paths, so the binaries below are
     # still the build step's. The release bytes are proved by the build,
     # clippy, T-D1, the checks and the smoke.
-    (cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
-        --config 'profile.dev.debug="line-tables-only"' \
-        --config 'profile.dev.package."*".debug=false' \
-        test --workspace --locked)
+    # The source guards read the whole-workspace command below by its text
+    # (tests/lock_scripts.rs, tests/greeter_scripts.rs), so it stays literal.
+    if [ "$crates" = --workspace ]; then
+        (cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
+            --config 'profile.dev.debug="line-tables-only"' \
+            --config 'profile.dev.package."*".debug=false' \
+            test --workspace --locked)
+    else
+        # shellcheck disable=SC2086
+        (cd "$project_root" && CARGO_TARGET_DIR="$test_target" cargo \
+            --config 'profile.dev.debug="line-tables-only"' \
+            --config 'profile.dev.package."*".debug=false' \
+            test $crates --locked)
+    fi
 fi
 # The closure of exactly that command against the checked-in allowlist (T-D1),
 # by name, so a verification that skipped it would say so.

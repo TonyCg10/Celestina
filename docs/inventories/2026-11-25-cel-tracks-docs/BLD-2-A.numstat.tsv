@@ -1,0 +1,61 @@
+# BLD-2-A exact change inventory
+
+Base revision	5b5f67bbf736d1d19d68b40becc5bebaa2637281
+Pathspec	.github/workflows/contracts.yml
+Pathspec	calcita/scripts/verify-production.sh
+Pathspec	celestina-rs/scripts/verify-production.sh
+Pathspec	celestina-style/scripts/verify-production.sh
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	cuprita/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/contracts/production-artifacts.md
+Pathspec	docs/evidence/2026-12-18-bld-2-a-landing-reach.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/verification.md
+Pathspec	fluorita/scripts/verify-production.sh
+Pathspec	grafita/scripts/verify-production.sh
+Pathspec	hematita/scripts/verify-production.sh
+Pathspec	magnetita/scripts/verify-production.sh
+Pathspec	scripts/affected-crates.py
+Pathspec	scripts/followup-verify.sh
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing.py
+Pathspec	scripts/production_artifact.py
+Pathspec	scripts/test-affected-crates.py
+Pathspec	scripts/test-land-unit.py
+Pathspec	scripts/test-production-artifacts.py
+Pathspec	selenita/scripts/verify-production.sh
+Pathspec	siderita/scripts/verify-production.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	c4eecc62f15a1f2514bec683d44d69b7ef9f554b6d53a91712f31934b2d65da8	.github/workflows/contracts.yml
+2	2	ae96b9a26e7a3f86951eaff1b1c50c02d1008b34ebcdd5fb53d038c1c3412050	calcita/scripts/verify-production.sh
+11	4	3c77dba831f40effb835ae0d777b4cb46a79174d2eae8e1ea0f9b7017f2fc235	celestina-rs/scripts/verify-production.sh
+2	2	20aefa5908300421ce80e3102ea5ec21159263f4a779b2cd25a045b9bda6c0d7	celestina-style/scripts/verify-production.sh
+39	12	fca2e4a7965bdc7217d1e5be485dc7e6ca2b9eb669ceeb1c9eca3e58d3b8cf3a	celestina/scripts/verify-production.sh
+19	10	ed4982383da2ebdc2c7dcfef821d9262b315a38913bf66a1112c74867526b27e	cuprita/scripts/verify-production.sh
+60	17	58b1689098ccd63e9bf4e32084ee1ae1a1e2b706ae1ca41ba46413f7af97dbe0	docs/contracts/landing.md
+6	4	3d7c827f2aa16e1436f8760161c462e8af2c8a0cc9df40924b2e83b1d94d02fd	docs/contracts/production-artifacts.md
+103	0	77b72575516962db38ce642cef98262dcba4277a97c7e67b92de1427ca45084a	docs/evidence/2026-12-18-bld-2-a-landing-reach.md
+61	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-A.numstat.tsv
+1	0	2c24b3023361af48b60f115fecb7b18240aa86e258540a289703e2ef1e3c6e45	docs/plans/active/2026-11-25-cel-tracks-docs.md
+6	0	540696821c2e0f00869b78fdf27affb56285d1442f0b7a3112f43b4f76027433	docs/projects.toml
+8	3	5df677310799a5c812fc1785a7c0ff39f60bb3cd627ee4e2e5e7d18b37332d26	docs/standards/verification.md
+2	2	81ed956964b7a28d80d203c8906e497ede9f4831e7d551988f3c843b3d8d6c13	fluorita/scripts/verify-production.sh
+2	2	51942881a835bd98d023f6d4ba9a7b349c19fa63b51f297041da9e0b0fa40de1	grafita/scripts/verify-production.sh
+19	10	099855e2b1ea5a03d3416e2d836a52f75a3dc4582526b931b244125cd3120a58	hematita/scripts/verify-production.sh
+24	15	252be71444e6ef9ffbc54ffcd3b7b707e10a1d7559bc981487eee0f4f8520251	magnetita/scripts/verify-production.sh
+112	0	a04491884c15d27f4de51fc130e4d018478dfa30619e5db3fe4def2fc64cfe27	scripts/affected-crates.py
+1	0	ae824f59d00fb5736b4a789d2630dbf09929cfe2e4d048ada7c5d50ecd502a24	scripts/followup-verify.sh
+59	21	22e6086280805332ac91034102c78fabbf503222738989731dd0e8ce5733b14c	scripts/land-unit.py
+65	1	20f8fa699a25e951e3425d788fbca4fbfc2e43897415540e384a7389bc24f4bf	scripts/landing.py
+10	25	fe99ef67caa63327a25db789c7c09ca116388089358ef252a4ffadaeb9c40f31	scripts/production_artifact.py
+136	0	5617d2c16f46ff59275a4c2d0c85f8959c992d01f448cc034a1994f1d70e67b3	scripts/test-affected-crates.py
+66	2	0af39028dbc609a269e42ceea1f8f87830ee19e71b9184a5fc5c1dac71a0b3f3	scripts/test-land-unit.py
+8	8	86f77ac1ee9e737f0e156df9d02171a50d836cd6d1183516a9c5d03c57758a01	scripts/test-production-artifacts.py
+19	10	bdecd3b6fdd0827199363d516abbbb5ab75afc0cc44d5169d31c24e841fafbd7	selenita/scripts/verify-production.sh
+2	2	ab974edce9bb3f03355ccd07ded619cbe942ab9aa71823ca873a56fcc21253df	siderita/scripts/verify-production.sh
