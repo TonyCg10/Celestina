@@ -1,6 +1,6 @@
 # Calcita in Rust: design
 
-- **Status:** look approved 2026-12-18 by the author ("apruebo", without naming variants: the recommended ones are taken, see Approaches; the coordinator confirms). Spec for review; the calls under "Calls made" wait on the author.
+- **Status:** approved 2026-12-18 by the author: look (`"apruebo"`, the recommended variants, see Approaches) and spec (approval relayed by the coordinator: the three calls and the `hayro` dependency accepted). Real PDFs: no folder given, so text layer, fonts and scans stay untested on real files until VAL-CAL-RUST-7.
 - **Look reference:** preview page `"Calcita en Rust · vista previa"`, <https://claude.ai/artifact/D6nGFEpcvy7xQPCNditPSF>; generator and sources in `/home/toni/CODIGO/docs/planes/2026-12-18-calcita-preview-artefactos/` (outside the repository). Boards: section 1 (A, live), 2 A, 3 S2, 4 (outline), 5 (reading), 6 E2 and its menu, 7 (forms, notes), 8 (states). Rejected: B (floating bar), C (docked outline), S1 (pill under the bar), E1 (bottom pill).
 - **Inputs:** app base design [`2026-12-06-app-base-design.md`](2026-12-06-app-base-design.md); Grafita and Fluorita precedents ([`2026-12-18-grafita-rust-design.md`](2026-12-18-grafita-rust-design.md); [`2026-12-18-fluorita-rust-design.md`](2026-12-18-fluorita-rust-design.md): pointer area and second windows with controls); `calcita/AGENTS.md`, `STATUS.md`, `VALIDATION.md`; PDF spike report `/home/toni/CODIGO/docs/informes-spikes/informe-spike-pdf-2026-10-16.md` (addendum 2026-12-18, hayro 0.10) and `/home/toni/.config/Claude/side-session-notes/local_c4cca705-baa3-4494-9693-699f34d395a6/calcita-pdf-probe.md`; code `/home/toni/CODIGO/spikes/pdf-spike`.
 
@@ -98,7 +98,7 @@ Calcita is the suite's PDF reader and light annotator: one window per document, 
 | Worker restarts lose the password | the app keeps it in memory for the window's life (zeroed on close) to reopen once |
 | Pointer area not yet on `main` | chunks written against the contract in the plan; the canvas is host-free and tested on the bench with synthetic pointer events |
 
-## Calls made (author can overrule)
+## Calls made (1–3 and the `hayro` dependency decided by the author 2026-12-18)
 
 1. **Foreign Multiply highlights:** strip `/Group` from their appearance in the in-memory copy (fix) rather than ship `pdfium`; the preview's decision was pending.
 2. **Note editing in a card** over the toolkit editor (monospace), not the typed-on-the-page caret the preview drew; the committed box shows in Helvetica.
