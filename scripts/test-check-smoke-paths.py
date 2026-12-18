@@ -21,6 +21,7 @@ zone_roots = ["celestina/src/*"]
 zoneless = ["celestina/tests/**"]
 not_small = ["**/Cargo.lock"]
 shared = {shared}
+security = ["celestina/src/lock/"]
 blocking_phases = {blocking}
 full_smoke = ["celestina/scripts/smoke*.sh", "celestina/scripts/smoke/"]
 """

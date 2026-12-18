@@ -1,0 +1,33 @@
+# SMK-2-A exact change inventory
+
+Base revision	7a19b9a2386cc7e9e974bb0c77a9610884136064
+Pathspec	celestina/AGENTS.md
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-17-smk-2-a-no-smoke-in-landings.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SMK-2-A.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/verification.md
+Pathspec	scripts/check-smoke-paths.py
+Pathspec	scripts/followup-verify.sh
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-check-smoke-paths.py
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+7	8	b64e7a7cc187261b399428558a033d855281365d3a00383570c2dbd2f15e658e	celestina/AGENTS.md
+38	55	3dc0c87cc4190b19c733bd71fc8cdc7e359c6271c56c57f71c73feb9428acea2	docs/contracts/landing.md
+102	0	8b0b5ca45e4ded8e93a479d6603cf507621e4aca34348b509865fb29f1099b68	docs/evidence/2026-12-17-smk-2-a-no-smoke-in-landings.md
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SMK-2-A.numstat.tsv
+1	0	057a972e66c5e11ee397d1107cd2bd1f54d5c8d5b406aaff6c16e8eb36ed8792	docs/plans/active/2026-11-25-cel-tracks-docs.md
+65	65	92518c6ec5b27e2f1af84fb98de1786af9143a31fe380829fa2816cf824c3229	docs/standards/verification.md
+6	7	736e739cb9b56d2b65515c8dd73acb85f82b9340618efa4f7c2619a93a111028	scripts/check-smoke-paths.py
+5	6	2b47a3627b09bbbd7ae1725badac79054bdae389e690c6165b62589cf88d6767	scripts/followup-verify.sh
+71	90	92828ca32ee68abd1d40af0659e58893983099882e9eb1ab0a795fd9e719cdbb	scripts/land-unit.py
+44	14	c4986f85a073d22b1490982d0c56e889cc7df2da205546f9ef25a199d404e09c	scripts/landing-tiers.toml
+19	44	dec8f1bf6a98802ee14181d5652f79c0023b72e8d0289635dd00b66cc462ffbf	scripts/landing.py
+1	0	1253a3aa57cd31e9b3d0f5c2c9f4ced60404a1ad29de531345dc932919a7204e	scripts/test-check-smoke-paths.py
+135	258	cc2b65b946290ac7e3b823ec6ff1ee6eaadc2648db22c8760de29a6259732d5f	scripts/test-land-unit.py

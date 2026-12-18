@@ -7,6 +7,7 @@
     land-unit.py --continue
     land-unit.py --abort
     land-unit.py --followup
+    land-unit.py --followup-start
     land-unit.py --followup-ack SHA
 
 The steps follow docs/contracts/landing.md: preflight, unbump, rebase,
@@ -32,18 +33,18 @@ below the computed one stops at preflight. The tier is printed, kept in the
 landing state and passed to the verify entries; a project whose smoke runs in
 phases (landing.SMOKE_PHASES) records what it ran in its verify scope, and a
 current artifact whose scope does not cover the tier is verified again.
-`--smoke` adds phases; for small they are its smoke.
+A landing runs no smoke of its own accord. `--smoke` names phases it waits
+for, and a unit that changes a security path (`security` in
+scripts/landing-tiers.toml) waits for the blocking phases.
 
-Once deployed, a landing that left the shell verified without the full
-critical verification (below the critical tier, or at critical with the
-blocking phases and the phases its paths reach) requests the follow-up
-verification of main: it writes the sealed commit to
-`requested` in $CELESTINA_FOLLOWUP_DIR ($XDG_STATE_HOME/celestina/followup) and
-starts scripts/followup-verify.sh through systemd-run at low priority, or
-prints the command when that fails. CELESTINA_FOLLOWUP_LAUNCH replaces the
-systemd-run prefix, only with CELESTINA_FOLLOWUP_DIR naming another directory
-(fixtures). `preflight` prints every failed result not acknowledged;
-`--followup` prints the state and `--followup-ack SHA` acknowledges a failure.
+No landing starts the full verification of main either. `--followup-start`
+does, on the author's word: it writes the commit of main to `requested` in
+$CELESTINA_FOLLOWUP_DIR ($XDG_STATE_HOME/celestina/followup) and starts
+scripts/followup-verify.sh through systemd-run at low priority, or prints the
+command when that fails. CELESTINA_FOLLOWUP_LAUNCH replaces the systemd-run
+prefix, only with CELESTINA_FOLLOWUP_DIR naming another directory (fixtures).
+`preflight` prints every failed result not acknowledged; `--followup` prints
+the state and `--followup-ack SHA` acknowledges a failure.
 """
 
 from __future__ import annotations
@@ -126,8 +127,6 @@ from landing import (
 )
 from build_trees import PruneError, prune as prune_build_trees
 from production_artifact import (
-    pattern_covers,
-    production_input_patterns,
     session_worktree_marker,
 )
 
@@ -682,22 +681,15 @@ def unit_tier(ctx: LandContext, rev: str) -> Tier:
     )
 
 
-def smoke_selection(ctx: LandContext, project: dict, driver: str, tier: str) -> frozenset[str] | None:
-    """The smoke phases `tier` runs for the unit's own paths, None for the full smoke.
-
-    The shell inputs are the project's production inputs on the rebased tip,
-    matched on the raw patterns so a deleted path still counts; the phases are
-    those the checked-out phase files declare (landing.smoke_phases_for).
-    """
-    patterns = production_input_patterns(registry_at(ctx, ctx.state.tip), project)
+def smoke_selection(ctx: LandContext, driver: str) -> frozenset[str]:
+    """The smoke phases the landing waits for: `--smoke`'s, and the blocking
+    phases when the unit's own paths touch a security path (landing.smoke_phases_for)."""
     own, _numstat, _fork = unit_change(ctx, ctx.state.tip)
     try:
         return smoke_phases_for(
             own,
-            tier,
             phase_paths(ctx.root, driver),
             tier_rules(ctx.root),
-            lambda path: any(pattern_covers(path, pattern) for pattern in patterns),
             frozenset(ctx.state.smoke.split(",")) if ctx.state.smoke else frozenset(),
         )
     except LandingError as error:
@@ -1213,17 +1205,15 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     if deployable:
         registered_entries(project, ("deploy_script", "status_script"))
     tier = ctx.state.tier or "critical"
-    # Small smokes only --smoke's phases. Medium, large and critical smoke the
-    # phases their paths reach (the path map), critical with its blocking
-    # phases: `none` when no phase is reached, which the verify entry takes as
-    # no smoke, and an empty value, the full smoke, when a shared or unclaimed
-    # shell input changed, or at critical the smoke itself.
-    smoke = ctx.state.smoke if tier == "small" else ""
-    needed = frozenset(smoke.split(",")) if smoke else (frozenset() if tier == "small" else None)
+    # No landing smokes of its own accord: the verify entry of a phased
+    # project always gets the phases to run, `none` for no smoke. They are
+    # `--smoke`'s and, for a unit that touches a security path, the blocking ones.
     phased = smoke_phases().get(project_id)
-    if tier in ("medium", "large", "critical") and phased is not None:
-        needed = smoke_selection(ctx, project, phased[0], tier)
-        smoke = "" if needed is None else ",".join(sorted(needed)) or NO_SMOKE
+    needed: frozenset[str] = frozenset()
+    smoke = ""
+    if phased is not None:
+        needed = smoke_selection(ctx, phased[0])
+        smoke = ",".join(sorted(needed)) or NO_SMOKE
     scope = verify_scope(ctx.root, project_id)
     if checked.returncode == 0:
         if scope is None or scope_covers(scope, tier, needed):
@@ -1274,11 +1264,7 @@ def check_and_build(ctx: LandContext, project: dict) -> tuple[str, str | None, b
     ran = ", ".join(f"{posixpath.basename(entry)} exit 0" for entry in entries)
     if scope is not None:
         ran += f", tier {tier}, " + (
-            "no smoke"
-            if smoke == NO_SMOKE or (tier == "small" and not smoke)
-            else f"smoke phases {smoke} only"
-            if smoke
-            else "full smoke"
+            "no smoke" if smoke == NO_SMOKE else f"smoke phases {smoke} only"
         )
     # The manifest's git_revision names the temporary detached tip; the
     # fingerprints name the inputs and tests the artifact was made from.
@@ -1334,7 +1320,6 @@ def build_if_stale(ctx: LandContext) -> None:
     checks: list[str] = []
     builds: list[str] = []
     deploys: list[str] = []
-    state.followup = ""
     for project in projects:
         check, build, deploy = check_and_build(ctx, project)
         checks.append(check)
@@ -1342,12 +1327,6 @@ def build_if_stale(ctx: LandContext) -> None:
             builds.append(build)
         if deploy:
             deploys.append(str(project.get("id")))
-        # What the shell's artifact records now, verified here or before:
-        # anything short of a critical one with the full smoke, a critical
-        # landing's blocking phases included, asks for the follow-up.
-        scope = verify_scope(ctx.root, str(project.get("id")))
-        if scope is not None and not scope_covers(scope, "critical", None):
-            state.followup = "yes"
     state.check = "; ".join(checks)
     state.build = "; ".join(builds)
     state.deploy = " ".join(deploys)
@@ -1537,8 +1516,6 @@ def deploy(ctx: LandContext) -> None:
                 )
         state.deploy = " ".join(item for item in state.deploy.split() if item != project_id)
         save_state(ctx)
-    if state.followup:
-        request_followup(state.sealed, ctx.root)
 
 
 # The follow-up verification (docs/contracts/landing.md).
@@ -1575,24 +1552,20 @@ def followup_command(root: Path, sealed: str) -> list[str]:
     return [*command, script]
 
 
-def request_followup(sealed: str, root: Path, *, write_request: bool = True) -> None:
-    """Request the full verification of main at `sealed` and start it.
+def request_followup(sealed: str, root: Path) -> None:
+    """Request the full verification of main at `sealed` and start it (`--followup-start`).
 
-    Nothing here stops the landing: the unit is on main and deployed, so a
-    request that cannot be written or started only warns. A restart passes
-    `write_request=False`: it only launches, so it never overwrites a newer
-    request a landing wrote in the meantime.
+    A request that cannot be written or started only warns, with the command.
     """
     directory = followup_directory()
     temporary = directory / ".requested.tmp"
-    if write_request:
-        try:
-            directory.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(f"{sealed}\n", encoding="utf-8")
-            os.replace(temporary, directory / "requested")
-        except OSError as error:
-            say(f"warning: the full verification of main was not requested: {error}")
-            return
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(f"{sealed}\n", encoding="utf-8")
+        os.replace(temporary, directory / "requested")
+    except OSError as error:
+        say(f"warning: the full verification of main was not requested: {error}")
+        return
     command = followup_command(root, sealed)
     try:
         started = subprocess.run(
@@ -1619,14 +1592,13 @@ def request_followup(sealed: str, root: Path, *, write_request: bool = True) -> 
         )
         return
     print(
-        f"land-unit: requested a full verification of main {sealed} in the background; "
+        f"land-unit: started a full verification of main {sealed} in the background; "
         f"land-unit.py --followup shows its state"
     )
 
 
 def report_followup(root: Path) -> None:
-    """Print the follow-up results the author has not dealt with, and start
-    again a requested run that never finished; never stops."""
+    """Print the follow-up results the author has not dealt with; never stops or starts one."""
     directory = followup_directory()
     try:
         lines = followup_report(directory)
@@ -1635,32 +1607,13 @@ def report_followup(root: Path) -> None:
         lines = []
     for line in lines:
         print(f"land-unit: {line}")
-    restart_followup(directory, root)
-
-
-def restart_followup(directory: Path, root: Path) -> None:
-    """Launch again a request with no result while no run holds the lock.
-
-    A run killed outright (SIGKILL, power loss, a launch that never
-    started) leaves `requested` without a result, and a landing that needs
-    no follow-up would request nothing again.
-    """
-    sha = followup_requested(directory)
-    if sha is None or (directory / f"{sha}.result").exists() or followup_running(directory):
-        return
-    print(
-        f"land-unit: main {sha} was requested for a full verification that never "
-        "finished; starting it again"
-    )
-    request_followup(sha, root, write_request=False)
 
 
 def followup_running(directory: Path) -> bool:
     """Whether a run holds the state directory's lock.
 
     The probe takes the lock for an instant when it is free; a launch that
-    meets it then exits and leaves the request, which the caller starts
-    again whenever the request has no result.
+    meets it then exits and leaves the request without a result.
     """
     try:
         descriptor = os.open(directory / "lock", os.O_RDONLY | os.O_CLOEXEC)
@@ -1694,7 +1647,27 @@ def show_followup(root: Path) -> None:
             f"{sha} {data['status']}{step}, finished {data.get('finished', '?')}, "
             f"log {data.get('log', '?')}{mark}"
         )
-    restart_followup(directory, root)
+
+
+def start_followup(ctx: LandContext) -> None:
+    """Request the full verification of the canonical `main`, on the author's word.
+
+    The runner skips a commit that has a result, so an inconclusive one is
+    removed first; a commit that passed or failed is not verified again.
+    """
+    sha = revision(ctx, "main")
+    directory = followup_directory()
+    if followup_running(directory):
+        raise LandingError("a full verification of main is running; land-unit.py --followup shows it")
+    status = dict(followup_results(directory)).get(sha, {}).get("status")
+    if status == "inconclusive":
+        remove_file(directory / f"{sha}.result")
+    elif (directory / f"{sha}.result").exists():
+        raise LandingError(
+            f"main {sha} already has a full verification result ({status or 'unreadable'}); "
+            "land-unit.py --followup prints it"
+        )
+    request_followup(sha, ctx.root)
 
 
 def acknowledge_followup(value: str) -> None:
@@ -2002,7 +1975,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--smoke",
         metavar="ID[,ID...]",
-        help="add these smoke phases (for small, its whole smoke)",
+        help="wait for these smoke phases; without it a landing runs no smoke",
     )
     parser.add_argument(
         "--tier",
@@ -2018,12 +1991,17 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         help="print the state of the background full verification of main",
     )
     modes.add_argument(
+        "--followup-start",
+        action="store_true",
+        help="start the full verification of main, the whole smoke included, in the background",
+    )
+    modes.add_argument(
         "--followup-ack",
         metavar="SHA",
         help="acknowledge a failed full verification once its corrective unit exists",
     )
     args = parser.parse_args(argv)
-    if args.followup or args.followup_ack:
+    if args.followup or args.followup_ack or args.followup_start:
         if (
             args.branch
             or args.kind
@@ -2033,7 +2011,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
             or args.tier
         ):
             parser.error(
-                "--followup and --followup-ack take no branch, --kind, --summary, "
+                "--followup, --followup-start and --followup-ack take no branch, --kind, --summary, "
                 "--accept-red-ci, --smoke or --tier"
             )
     elif args.resume or args.abort:
@@ -2052,7 +2030,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     elif not args.branch or not args.kind:
         parser.error("a landing needs BRANCH and --kind")
     if args.smoke == "":
-        parser.error("--smoke needs at least one phase id; omit it for the full smoke")
+        parser.error("--smoke needs at least one phase id; omit it for no smoke")
     return args
 
 
@@ -2076,6 +2054,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if session_worktree_marker(root) is not None:
             raise LandingError("this is a session worktree; land from the canonical checkout")
+        if args.followup_start:
+            start_followup(ctx)
+            return 0
         if args.abort:
             abort(ctx)
             return 0

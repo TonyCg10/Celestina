@@ -119,11 +119,44 @@ zoneless = ["celestina/tests/**", "celestina/examples/**", "scripts/*-baseline.t
 # dependency change.
 not_small = ["**/Cargo.lock"]
 
-# What every smoke phase may exercise (design §4, the path to phase map in the
-# `# smoke-paths:` head line of each celestina/scripts/smoke/ID.sh): a unit that
-# changes one of these runs the full smoke at medium, large and critical. Each
-# zone under celestina/src and celestina/crates is claimed by a phase or listed
-# here (scripts/check-smoke-paths.py).
+# No landing runs a smoke of its own accord (docs/standards/verification.md,
+# "Landing tiers"): `--smoke` names phases, and a unit that changes a
+# `security` path waits for `blocking_phases`. The author starts the smoke or
+# the full verification of main by hand.
+
+# The security paths: the lock, polkit, PAM, the keyring, secrets and the
+# greeter, with their source guards. They are the first three groups of
+# `sensitive`; a test of scripts/test-land-unit.py keeps each one sensitive.
+security = [
+    "celestina/crates/celestina-lock/",
+    "celestina/crates/celestina-lock-verify/",
+    "celestina-rs/crates/celestina-lock-proto/",
+    "celestina/src/lock/",
+    "celestina/crates/celestina-wayland/src/lock.rs",
+    "celestina/crates/celestina-wayland/src/lock/",
+    "celestina-rs/crates/celestina-shell/src/lock.rs",
+    "celestina/scripts/lock-rehearsal.sh",
+    "celestina/src/polkit/",
+    "celestina/src/providers/polkit/",
+    "celestina-rs/crates/celestina-shell/src/polkit.rs",
+    "celestina/crates/celestina-ui/src/secret.rs",
+    "celestina/src/keyring/",
+    "celestina/src/providers/keyring/",
+    "celestina-rs/crates/celestina-shell/src/keyring.rs",
+    "celestina-rs/crates/celestina-shell/src/keyring/",
+    "celestina/contrib/pam.d/",
+    "celestina/crates/celestina-greeter/",
+    "celestina-rs/crates/celestina-greetd/",
+    "celestina/contrib/greetd/",
+    "celestina/tests/lock_*.rs",
+    "celestina/tests/polkit_*.rs",
+]
+
+# What every smoke phase may exercise (the path to phase map in the
+# `# smoke-paths:` head line of each celestina/scripts/smoke/ID.sh). No landing
+# reads this list: scripts/check-smoke-paths.py requires each zone under
+# celestina/src and celestina/crates to be claimed by a phase or listed here,
+# so the map stays whole for a smoke run by hand.
 shared = [
     "celestina/src/app.rs",
     "celestina/src/main.rs",
@@ -154,17 +187,14 @@ shared = [
     "celestina-style/",
 ]
 
-# The smoke phases a critical landing always waits for: the ones that guard
-# security and startup. The other phases run at critical only when the unit's
-# paths reach them (`# smoke-paths:`) or `--smoke` names them; the follow-up
-# verification of the new main runs the full smoke in the background.
-# scripts/check-smoke-paths.py requires each id to be a phase file.
+# The smoke phases a landing that changes a `security` path waits for: the
+# ones that guard security and startup. scripts/check-smoke-paths.py requires
+# each id to be a phase file.
 blocking_phases = ["polkit", "keyring", "clipboard", "energy", "cutover", "notify", "bar"]
 
-# The smoke itself and every helper it runs: a critical landing that changes
-# one of these runs the full smoke, as one that changes a shared or unclaimed
-# shell input does. scripts/check-smoke-paths.py requires each file of
-# celestina/scripts that these files name to be listed here.
+# The smoke itself and every helper it runs. No landing reads this list:
+# scripts/check-smoke-paths.py requires each file of celestina/scripts that
+# these files name to be listed here.
 full_smoke = [
     "celestina/scripts/smoke*.sh",
     "celestina/scripts/smoke/",

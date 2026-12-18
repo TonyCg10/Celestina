@@ -119,13 +119,14 @@ a feature, a change to the shell. It is split into chunks, and it lands
 once, when every chunk is done.
 
 - Only a delivery has a ledger row, the full checks
-  (`scripts/session-checks.py`), a smoke, nest captures, a final review and a
-  landing. Each happens once, with every chunk of the delivery done.
+  (`scripts/session-checks.py`), a final review and a landing. Each happens
+  once, with every chunk of the delivery done.
 - A chunk is a commit on the delivery's branch, in one session worktree. It is
   checked with `cargo check -p <crate>` and the filtered tests of the module
-  it touches. It has no checks run, no smoke, no nest, no reviewer and no
-  landing of its own. A look at a screen in the middle of a delivery is a nest
-  run from the branch.
+  it touches. It has no checks run, no reviewer and no landing of its own.
+- No smoke, nest or nest capture is part of a chunk, a delivery or a landing.
+  A nest is for a spike or a design prototype; anything else of the kind
+  waits for the author to ask ([Landing tiers](#landing-tiers)).
 - There is no landing in the middle. What the toolkit lacks and the
   application that needs it are chunks of the same delivery, on the same
   branch: the base is not a delivery of its own.
@@ -248,46 +249,49 @@ never lowers it. The first rule that holds decides:
 
 | Tier | When | The shell's verification |
 |---|---|---|
-| critical | any changed path is sensitive | everything; the smoke's blocking phases and the phases the paths reach, or the full smoke when the smoke itself or a shared or unclaimed shell input changed; the full verification of `main` follows in the background |
+| critical | any changed path is sensitive | build, fmt, guards, clippy, tests, the lock checks and the artifact tool's tests |
 | documents | only documents, and no registered project's production or verification input | no build, no verification, no deploy |
-| small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | build, fmt, guards, clippy, tests and the lock checks; clippy and the tests skipped when the session's check stamp matches the tip; no smoke |
-| large | kind `milestone` or `release`, and a zone new to the base or three zones or more | everything but the artifact tool's tests; the smoke phases the paths reach, plus `bar` and `overview`, or the full smoke when a shared or unclaimed shell input changed |
-| medium | everything else | everything but the artifact tool's tests; the smoke phases the paths reach (none when they reach no phase), or the full smoke when a shared or unclaimed shell input changed |
+| small | kind `bug` or `maintenance`, at most 150 counted lines, at most one zone | as critical without the artifact tool's tests; clippy and the tests skipped when the session's check stamp matches the tip |
+| large | kind `milestone` or `release`, and a zone new to the base or three zones or more | as critical without the artifact tool's tests |
+| medium | everything else | as large |
 
 Lines are counted as for a light unit, every document left out. A zone is a module under
 `celestina/src`, a crate under `celestina/crates` or `celestina-rs/crates`,
 the style's icons, fonts or tokens, or else a path's first two segments; tests,
 examples and ratchet baselines add none. A change to a `Cargo.lock` is a
 dependency change, so the unit is at least medium. `scripts/landing-tiers.toml`
-holds the lists. `--smoke ID[,ID...]` adds phases at any tier but documents,
-also to a small unit.
+holds the lists.
 
-The phases a medium, large or critical unit smokes come from a map of paths to phases.
-Each `celestina/scripts/smoke/ID.sh` declares its paths in a `# smoke-paths:`
-line of its head, and `shared` in `scripts/landing-tiers.toml` lists the paths
-that every phase may exercise (the toolkit crates, `app.rs`, `main.rs`,
-`lib.rs`, the style). The unit's own paths that are production inputs of the
-shell decide: a path a phase claims adds that phase, and a shared path or a path
-no phase claims makes the smoke full. A path a phase claims selects it even when it is no
-production input (a phase's own test double); any other path that is no
-production input, such as a document or a test, reaches no phase. Large adds `bar` and `overview`.
-Critical adds the blocking phases, `blocking_phases` in
-`scripts/landing-tiers.toml` (`polkit`, `keyring`, `clipboard`, `energy`,
-`cutover`, `notify`, `bar`: security and startup), and smokes fully when a
-path matches `full_smoke` there (the driver, its phase files and
-`common.sh`, and every file of `celestina/scripts` they name), whether or not it is a
-production input. The other phases stop holding a critical landing: the
-follow-up verification runs them minutes later, and the author watches them
-with `land-unit.py --followup`. A critical verification records its phases
-in its scope, so a later critical landing that needs a phase outside them
-verifies again.
-`scripts/check-smoke-paths.py`, part of `check-architecture-contract.sh`,
-requires every id of `blocking_phases` to be a phase file, every file of
-`celestina/scripts` that a `full_smoke` file names to be in `full_smoke`, every zone under `celestina/src` and `celestina/crates` to be claimed
-by a phase or listed in `shared`, and every phase that runs a module to claim
-whole each module it uses (`crate::other`, grouped imports included, test code
-left out), so a change to a helper runs the phases of its users. The landing hands the phases to the shell's
-verification in `CELESTINA_SMOKE_ONLY`, with `none` for no phase.
+No tier runs a smoke, and no landing starts anything in the background. A
+landing waits for smoke phases in two cases only:
+
+- `--smoke ID[,ID...]` names them, at any tier but documents;
+- the unit changes a security path: it waits for the blocking phases.
+
+The security paths are `security` in `scripts/landing-tiers.toml`: the lock,
+polkit, PAM, the keyring, secrets and the greeter, with their source guards
+(the first three groups of the sensitive paths above). The blocking phases
+are `blocking_phases` there (`polkit`, `keyring`, `clipboard`, `energy`,
+`cutover`, `notify`, `bar`: security and startup). The landing hands the
+phases to the shell's verification in `CELESTINA_SMOKE_ONLY`, with `none` for
+no phase.
+
+Nothing else starts a smoke or a nest: not a session, not a delivery, not a
+landing. The author asks for one by name: some phases
+(`celestina/scripts/smoke.sh --binary PATH --only ID[,ID...]`), the full
+smoke, or the full verification of `main` (below). A session that was not
+asked says in its evidence that no smoke ran.
+
+Each `celestina/scripts/smoke/ID.sh` still declares the paths it exercises in
+a `# smoke-paths:` line of its head, and `shared` in
+`scripts/landing-tiers.toml` lists the paths every phase may exercise. No
+landing reads this map. `scripts/check-smoke-paths.py`, part of
+`check-architecture-contract.sh`, keeps it whole for a smoke run by hand:
+every id of `blocking_phases` is a phase file, every file of
+`celestina/scripts` that a `full_smoke` file names is in `full_smoke`, every
+zone under `celestina/src` and `celestina/crates` is claimed by a phase or
+listed in `shared`, and every phase that runs a module claims whole each
+module it uses (`crate::other`, grouped imports included, test code left out).
 
 A session runs the shell's fast checks with
 `python3 scripts/session-checks.py celestina` (`celestina/AGENTS.md`, "Local
@@ -338,10 +342,9 @@ not seen. The checks drop the environment variables that change the
 compiler, its flags, the profile, the target, the test runner or the clippy
 configuration, but the worktree's own `.cargo/config.toml`, which
 `scripts/worktree.sh` writes, is read and is not in the digest. The stamp is a local file, trusted as the artifact manifest is:
-anything that can write the state directory can forge one. The follow-up
-verification covers these limits after the fact: every landing that leaves
-the shell verified below critical asks for a full verification of the new
-`main` in the background (below). A stamped small landing's artifact also
+anything that can write the state directory can forge one. Nothing
+checks these limits after the fact unless the author starts the full
+verification of `main` (below). A stamped small landing's artifact also
 records `lint=stamp:<digest>`, so the next landing whose tier needs more
 (medium and above) verifies again with clippy in release and the tests, and
 the `celestina` CI workflow runs the three checks on `main`.
@@ -354,36 +357,33 @@ manifest still says `verified` after a partial verification, so a
 `complete-production.sh` run by hand accepts it; only `land-unit.py` reads
 the difference.
 
-### The follow-up verification
+### The full verification of `main`
 
-Once a landing whose shell verification was not the full critical one (a
-lower tier, or the critical tier with its blocking phases and the phases its
-paths reach) is pushed and deployed, `land-unit.py` writes the landed commit to `requested` in
+No landing starts it. On the author's word, `land-unit.py --followup-start`
+writes the commit of `main` to `requested` in
 `$XDG_STATE_HOME/celestina/followup/` and starts
 `scripts/followup-verify.sh` with
 `systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle`. The script
-builds and verifies that commit at the critical tier (the full smoke, clippy
-in release, the tests, the artifact tool's tests) in its own persistent
-worktree, `<parent>/CELESTINA.followup/`, and never deploys. It waits while
-a landing runs before its smoke; a landing that starts after that smoke began
-waits for the nest lock as for any other smoke. The nest opens as a window in
-the live session. A burst of landings verifies only the newest `main`. A step
-that fails runs once more; a second failure is `failed`. A missing
-environment (`niri` not on `PATH`, no Wayland socket), a missing tool, the
-nest lock's timeout or lost holder, or a signal is `inconclusive`, which
-proves nothing either way. Each result names its reason.
+builds and verifies that commit at the critical tier with the full smoke
+(clippy in release, the tests, the artifact tool's tests) in its own
+persistent worktree, `<parent>/CELESTINA.followup/`, and never deploys. It
+waits while a landing runs before its smoke; a landing that starts after that
+smoke began waits for the nest lock when it has phases to smoke. The nest
+opens as a window in the live session. A step that fails runs once more; a
+second failure is `failed`. A missing environment (`niri` not on `PATH`, no
+Wayland socket), a missing tool, the nest lock's timeout or lost holder, or a
+signal is `inconclusive`, which proves nothing either way. Each result names
+its reason.
 
 The next landing's `preflight` prints every `failed` result not yet
 acknowledged, and the landing goes on. A failure means `main` is broken in a
-way the partial verification did not see: open a corrective unit, then run
-`land-unit.py --followup-ack <sha>`. A request whose run died without a
-result is started again by the next `preflight` or `land-unit.py
---followup`, which also prints the state. The tree's `celestina/target`
-costs up to a second shell cache: a target over 80 GiB is removed after the
-run and copied again (by reflink) on the next. The contract is in
-[the landing contract](../contracts/landing.md#the-follow-up-verification).
-Between a landing and its follow-up result, `main` and the installed shell
-carry bytes that only the partial verification checked.
+way the landings did not see: open a corrective unit, then run
+`land-unit.py --followup-ack <sha>`. `land-unit.py --followup` prints the
+state; a request whose run died without a result is not started again. The
+tree's `celestina/target` costs up to a second shell cache: a target over
+80 GiB is removed after the run and copied again (by reflink) on the next.
+The contract is in
+[the landing contract](../contracts/landing.md#the-full-verification-of-main).
 
 ## Review rounds
 

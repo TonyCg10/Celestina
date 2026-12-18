@@ -63,14 +63,13 @@ the shell's constraints; it cannot relax the root or grant authority.
 - `celestina/scripts/greeter-rehearsal.sh` (the greeter's steps G-1 to G-7;
   a measuring run, so it holds the nest lock; fake greetd and logind, no PAM)
 
-A session runs the smoke phases of the area it touched; the landing runs the
-smoke its tier needs, plus any `--smoke` phases
-(`docs/standards/verification.md`, "Landing tiers"). A critical landing waits
-for the blocking phases (`polkit`, `keyring`, `clipboard`, `energy`,
-`cutover`, `notify`, `bar`) and the phases its paths reach, or for the full
-smoke when the smoke itself or a shared or unclaimed shell input changed; the
-follow-up verification runs the full smoke afterwards, and
-`land-unit.py --followup` shows its result. A
+No session and no landing runs a smoke or a nest of its own accord
+(`docs/standards/verification.md`, "Landing tiers"). The author asks for one;
+`land-unit.py --smoke ID` names phases a landing waits for, and a unit that
+changes a security path (the lock, polkit, PAM, the keyring, secrets, the
+greeter) waits for the blocking phases (`polkit`, `keyring`, `clipboard`,
+`energy`, `cutover`, `notify`, `bar`). `land-unit.py --followup-start` starts
+the full verification of `main`, the full smoke included, in the background. A
 phase whose rest-frame check is inconclusive is retried
 alone, up to three attempts.
 

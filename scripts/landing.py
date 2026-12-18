@@ -137,17 +137,15 @@ class LandState:
     # The commit of refs/heads/<branch> that unbump snapshotted; the prune
     # step closes the session only while the branch still points at it.
     snapshot: str = ""
-    # The smoke phases (`--smoke`, comma-separated) the landing adds below
-    # the critical tier; for small, its whole smoke.
+    # The smoke phases `--smoke` names, comma-separated.
     smoke: str = ""
     # The landing's tier (TIERS) and why: `--tier` and the preflight's at
     # first, raised by the rebased tip's; empty in a state written before
     # tiers, which build_if_stale computes again.
     tier: str = ""
     tier_reason: str = ""
-    # "yes" when build_if_stale left the shell (a project of SMOKE_PHASES)
-    # without a critical verification with the full smoke: once deployed, the
-    # landing requests the follow-up verification of main.
+    # Unused since no landing requests the full verification of main; kept
+    # so that a state file written before still loads.
     followup: str = ""
 
     def dump(self) -> str:
@@ -1047,12 +1045,13 @@ class TierRules:
     zoneless: tuple[str, ...]
     # Paths that make a unit at least medium, such as a lockfile (a dependency change).
     not_small: tuple[str, ...]
-    # Paths every smoke phase may exercise: a unit that changes one of them
-    # runs the full smoke (design §4).
+    # Paths every smoke phase may exercise; only scripts/check-smoke-paths.py reads it.
     shared: tuple[str, ...]
-    # The phase ids a critical landing always smokes (SMK-1-B).
+    # The security paths: the only ones whose landing waits for a smoke (SMK-2-A).
+    security: tuple[str, ...]
+    # The phase ids a landing that changes a security path smokes.
     blocking_phases: tuple[str, ...]
-    # The smoke's own files: a critical landing that changes one smokes fully.
+    # The smoke's own files; only scripts/check-smoke-paths.py reads it.
     full_smoke: tuple[str, ...]
 
 
@@ -1197,9 +1196,6 @@ def landing_tier(
 # The path to phase map (design §4): each smoke phase file declares the paths
 # it exercises in its head, `# smoke-paths: GLOB GLOB`.
 SMOKE_PATHS_MARK = "# smoke-paths:"
-# A large unit also runs these two phases, whatever its paths reach.
-LARGE_PHASES = frozenset({"bar", "overview"})
-
 
 def phase_claims(root: Path, driver: str) -> dict[str, tuple[str, ...] | None]:
     """Each phase file beside `driver` (`smoke/ID.sh`, `common.sh` aside) and its claim.
@@ -1234,29 +1230,19 @@ def phase_paths(root: Path, driver: str) -> dict[str, tuple[str, ...]]:
 
 def smoke_phases_for(
     changed: Collection[str],
-    tier: str,
     phase_map: Mapping[str, tuple[str, ...]],
     rules: TierRules,
-    shell_inputs: Callable[[str], bool],
     extra: frozenset[str] = frozenset(),
-) -> frozenset[str] | None:
-    """The smoke phases a landing of `tier` runs for `changed`; None is the full smoke.
+) -> frozenset[str]:
+    """The smoke phases a landing that changes `changed` waits for; empty is no smoke.
 
-    A tier this does not know runs the full smoke. Small runs only `extra`, the
-    phases `--smoke` added. Medium, large and critical run the phases whose
-    globs a changed path matches (a claimed path selects its phases even when
-    it is no shell input, as a phase's own test double is), and `extra`; large
-    adds LARGE_PHASES and critical the rules' `blocking_phases`, each of which
-    must be a phase of `phase_map`. A changed shell input (`shell_inputs`)
-    that is shared or that no phase claims makes the smoke full: a path nobody
-    maps may reach anything. At critical, so does any path of the smoke itself
-    (the rules' `full_smoke`). A path that is no shell input and no phase
-    claims reaches no phase.
+    A landing runs no smoke of its own accord, whatever its tier. `extra`,
+    the phases `--smoke` names, always run. A changed path on the rules'
+    `security` list adds the rules' `blocking_phases`, each of which must be
+    a phase of `phase_map`.
     """
-    if tier not in ("documents", "small", "medium", "large", "critical"):
-        return None
     phases = set(extra)
-    if tier == "critical":
+    if any(matches_any(path, rules.security) for path in changed):
         unknown = [phase for phase in rules.blocking_phases if phase not in phase_map]
         if unknown:
             raise LandingError(
@@ -1264,16 +1250,6 @@ def smoke_phases_for(
                 f"{', '.join(f'`{phase}`' for phase in unknown)}, which no phase file declares"
             )
         phases |= set(rules.blocking_phases)
-    if tier in ("medium", "large", "critical"):
-        for path in sorted(changed):
-            if tier == "critical" and matches_any(path, rules.full_smoke):
-                return None
-            claimed = {phase for phase, globs in phase_map.items() if matches_any(path, globs)}
-            if shell_inputs(path) and (matches_any(path, rules.shared) or not claimed):
-                return None
-            phases |= claimed
-    if tier == "large":
-        phases |= LARGE_PHASES
     return frozenset(phases)
 
 
@@ -1431,9 +1407,8 @@ def verification_only(check_output: str) -> bool:
     return found and not any(part.strip() for part in rest.split(";"))
 
 
-# The follow-up verification (scripts/followup-verify.sh, design §6): the
-# full verification of main after a landing whose shell verification was
-# not the full critical one, in the background. Its state directory holds
+# The full verification of main (scripts/followup-verify.sh), which only
+# `land-unit.py --followup-start` starts, in the background. Its state directory holds
 # `requested` (one sha), `lock`, `<sha>.result`, `<sha>.log` and
 # `acknowledged` (one sha per line).
 
@@ -1518,7 +1493,7 @@ def followup_report(directory: Path) -> list[str]:
             lines.append(
                 f"main {sha} full verification inconclusive at {step}: "
                 f"{data.get('reason') or 'no reason recorded'} (log {log}); to try again, "
-                f"remove {directory / (sha + '.result')} and the next landing starts it"
+                f"run land-unit.py --followup-start"
             )
     return lines
 

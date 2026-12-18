@@ -2,9 +2,9 @@
 """Guards the smoke's path to phase map (landing tiers design §4).
 
 Each smoke phase file (`celestina/scripts/smoke/ID.sh`) declares in its head
-the paths it exercises, `# smoke-paths: GLOB GLOB`. A medium or large landing
-runs only the phases its paths reach, so a zone nobody claims would reach no
-phase at all. This guard refuses:
+the paths it exercises, `# smoke-paths: GLOB GLOB`. No landing reads the map
+(docs/standards/verification.md, "Landing tiers"); it stays whole so that a
+smoke run by hand can pick the phases of a path. This guard refuses:
 
 - a phase the driver lists whose file is missing, and a phase file the driver
   does not list;
@@ -12,12 +12,11 @@ phase at all. This guard refuses:
 - an id of `blocking_phases` in `scripts/landing-tiers.toml` that is no
   phase file the driver lists;
 - a zone under `celestina/src` or `celestina/crates` that no phase claims and
-  `shared` in `scripts/landing-tiers.toml` does not list (a shared path runs
-  the full smoke);
+  `shared` in `scripts/landing-tiers.toml` does not list (a shared path may
+  reach every phase);
 - a claimed or shared path that names nothing in the tree;
 - a file of `celestina/scripts` that a `full_smoke` file names (a helper the
-  smoke runs) and `full_smoke` does not list: a critical landing that changes
-  it would skip the phases that run it;
+  smoke runs) and `full_smoke` does not list;
 - a module under `celestina/src` that uses another (`crate::other`, also in a
   grouped `use crate::{...}`, test code left out) while some phase that
   claims a file of the first does not claim the second whole, unless either

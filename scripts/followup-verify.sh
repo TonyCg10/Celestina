@@ -1,11 +1,10 @@
 #!/bin/sh
-# The full verification of main after a landing that verified the shell
-# without the full critical verification: below the critical tier, or at
-# critical with its blocking smoke phases (docs/contracts/landing.md, "The
-# follow-up verification").
+# The full verification of main, the full smoke included, on the author's
+# word (docs/contracts/landing.md, "The full verification of main"). No
+# landing starts it.
 #
-# scripts/land-unit.py writes the landed commit to `requested` in the state
-# directory, then starts this script at low priority:
+# `scripts/land-unit.py --followup-start` writes the commit of main to
+# `requested` in the state directory, then starts this script at low priority:
 #
 #     systemd-run --user --collect --nice=19 -p IOSchedulingClass=idle \
 #         --unit=celestina-followup-<short sha> \
