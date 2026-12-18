@@ -1,16 +1,13 @@
 //! The Phone piece (PHONE-BAR-1): the author's phone as a capsule of its
-//! own after the Now Bar, with what it plays, a play-pause button and
+//! own after the Now Bar, with a mark while it plays, a play-pause button and
 //! Magnetita's two mirror buttons, `"Pantalla completa"` and `"Una app"`. The
-//! disc and the title open Magnetita. It draws nothing while no phone is
+//! disc and the player's mark open Magnetita. It draws nothing while no phone is
 //! connected, which is also what a duty that is off reads. Without a player,
 //! or when the bar has no room for the whole capsule, [`compact`] is drawn:
 //! the disc and the mirror buttons.
 
 use celestina_paint::{Role, Weight};
-use celestina_shell::{
-    media::now_playing_line,
-    phone::{Media, Phone as Device, PhoneState},
-};
+use celestina_shell::phone::{Phone as Device, PhoneState};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::JustifyContent;
 
@@ -20,14 +17,10 @@ use super::{
 use crate::{
     copy,
     island::{
-        pages::{
-            media::{flat_line, MARQUEE_GRAPHEMES},
-            phone::Phone as Page,
-        },
+        pages::phone::Phone as Page,
         state::CAPSULE_H,
         view::{centred, text_style},
     },
-    notifications::banners::line,
     phone::PhoneAction,
 };
 
@@ -36,9 +29,9 @@ const BUTTON: f32 = 32.0;
 /// The disc that stands for the phone, and its glyph.
 const DISC: f32 = 28.0;
 const DISC_ICON: f32 = 16.0;
-/// The title's fixed width.
-const TITLE_W: f32 = 132.0;
-/// The space between the disc and the title, and after the title.
+/// The player's mark: a music glyph, no text.
+const MARK: f32 = 16.0;
+/// The space between the disc and the mark, and after the mark.
 const OPEN_GAP: f32 = 8.0;
 const OPEN_TAIL: f32 = 10.0;
 /// A button's glyph.
@@ -50,8 +43,8 @@ const GAP: f32 = 4.0;
 const PAD: f32 = 2.0;
 /// The charge after the disc, room for `"100 %"` (PHONE-BAR-2).
 const CHARGE_W: f32 = 36.0;
-/// The open area with a player: its padding, the disc, the title.
-const OPEN_W: f32 = PAD + DISC + OPEN_GAP + TITLE_W + OPEN_TAIL;
+/// The open area with a player: its padding, the disc, the mark.
+const OPEN_W: f32 = PAD + DISC + OPEN_GAP + MARK + OPEN_TAIL;
 /// What the charge adds to an open area: its room and the gap after it.
 const CHARGE_ROOM: f32 = CHARGE_W + OPEN_GAP;
 /// The rule and the two mirror buttons, with the gap before each.
@@ -66,7 +59,7 @@ pub const COMPACT_W: f32 = PAD + BUTTON + MIRROR_W + PAD;
 #[derive(Clone, Copy, Debug)]
 pub struct Phone;
 
-/// The disc, with the title when a player is listed: opens Magnetita.
+/// The disc, with the mark when a player is listed: opens Magnetita.
 #[must_use]
 pub fn open_key() -> Key {
     Key::named("phone-open")
@@ -88,19 +81,6 @@ pub fn mirror_key() -> Key {
 #[must_use]
 pub fn apps_key() -> Key {
     Key::named("phone-apps")
-}
-
-/// What plays, on one line: `"Artist - Title"`, else the player's name.
-fn playing_line(media: &Media) -> String {
-    let line = now_playing_line(&media.artist, &media.title);
-    flat_line(
-        if line.is_empty() {
-            &media.player
-        } else {
-            &line
-        },
-        MARQUEE_GRAPHEMES,
-    )
 }
 
 fn round(key: Key, size: f32) -> View {
@@ -271,29 +251,18 @@ impl Piece for Phone {
         let Some(media) = &phone.media else {
             return compact(cx);
         };
-        let size = cx.theme.type_scale.body;
-        let title = view::marquee(
-            Key::named("phone-line"),
-            &playing_line(media),
-            text_style(
-                size,
-                Weight::Regular,
-                false,
-                if media.playing {
-                    Role::TextHi
-                } else {
-                    Role::TextLo
-                },
-            ),
-            media.playing,
-        )
-        .size(TITLE_W, line(size));
+        let mark =
+            view::icon(Key::named("phone-playing-icon"), "music", MARK).tint(if media.playing {
+                Role::TextHi
+            } else {
+                Role::TextLo
+            });
         let open = open_area(
             cx,
             phone,
             OPEN_W + charge_room(phone),
             OPEN_TAIL,
-            Some(title),
+            Some(mark),
         );
         let play = round(play_key(), BUTTON)
             .label(if media.playing {
@@ -340,7 +309,7 @@ impl Piece for Phone {
         })
     }
 
-    /// Primary: the disc and title open Magnetita, the buttons do what they
+    /// Primary: the disc and mark open Magnetita, the buttons do what they
     /// show. Middle anywhere plays or pauses while a player is listed.
     fn activate(&self, input: &PieceInput<'_>) -> PieceAction {
         let PhoneState::Present(phone) = input.cx.phone else {
@@ -366,8 +335,8 @@ impl Piece for Phone {
 #[cfg(test)]
 mod tests {
     use celestina_paint::Theme;
+    use celestina_shell::phone::Media;
     use celestina_ui::ViewKind;
-    use unicode_segmentation::UnicodeSegmentation;
 
     use super::*;
     use crate::{
@@ -482,10 +451,12 @@ mod tests {
         }
         assert_eq!(
             texts(&v),
-            [copy::charge_percent(80), "Artist - Title".to_owned()]
+            [copy::charge_percent(80)],
+            "no title text, only the mark"
         );
+        assert!(keys(&v).contains(&Key::named("phone-playing-icon")));
         assert_eq!(with(&playing(true), width), FULL_W + CHARGE_ROOM);
-        assert!((FULL_W - 297.0).abs() < 0.5 && (COMPACT_W - 113.0).abs() < 0.5);
+        assert!((FULL_W - 181.0).abs() < 0.5 && (COMPACT_W - 113.0).abs() < 0.5);
         assert!((CHARGE_ROOM - 44.0).abs() < 0.5);
     }
 
@@ -539,20 +510,6 @@ mod tests {
             ),
             "accent while it runs"
         );
-    }
-
-    #[test]
-    fn a_hostile_title_is_cut_to_one_line() {
-        let PhoneState::Present(mut phone) = playing(true) else {
-            unreachable!()
-        };
-        if let Some(media) = phone.media.as_mut() {
-            media.title = "😀\u{202e}\n".repeat(400);
-        }
-        let v = with(&PhoneState::Present(phone), |cx| Phone.bar(cx)).expect("phone");
-        let [_, line] = texts(&v).try_into().expect("the charge and one line");
-        assert!(!line.contains('\n'));
-        assert!(line.graphemes(true).count() <= MARQUEE_GRAPHEMES + 1);
     }
 
     fn act(state: &PhoneState, key: Key, gesture: Gesture) -> PieceAction {
