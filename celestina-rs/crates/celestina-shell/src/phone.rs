@@ -73,6 +73,38 @@ pub struct Media {
     pub can_previous: bool,
 }
 
+/// How Magnetita's screen mirror (`org.celestina.Mirror1`) stands. All
+/// false when it could not be read: the buttons stay, at rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MirrorView {
+    /// The mirror streams.
+    pub running: bool,
+    /// The mirror is starting.
+    pub connecting: bool,
+    /// The phone's adb answers, so an app can be chosen on the PC.
+    pub adb_ready: bool,
+}
+
+impl MirrorView {
+    /// The view of `Mirror1`'s `State`, `LinkState` and `AdbReady`, mapped
+    /// as Magnetita's window maps them: the link mirror, when up, is the
+    /// mirror.
+    #[must_use]
+    pub fn from_properties(state: &str, link: &str, adb_ready: bool) -> Self {
+        Self {
+            running: link == "streaming" || state == "mirroring",
+            connecting: link == "starting" || state == "connecting",
+            adb_ready,
+        }
+    }
+
+    /// Whether a press on the mirror button stops it rather than starts it.
+    #[must_use]
+    pub const fn active(self) -> bool {
+        self.running || self.connecting
+    }
+}
+
 /// The phone the bar shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Phone {
@@ -86,6 +118,8 @@ pub struct Phone {
     pub charging: bool,
     /// The media state, when the device has a player.
     pub media: Option<Media>,
+    /// The screen mirror; the worker reads it after the listing.
+    pub mirror: MirrorView,
 }
 
 /// The bar's view of the phone.
@@ -120,6 +154,7 @@ fn reduce_one(row: &DeviceRow) -> Phone {
         battery: clean_battery(row.battery),
         charging: row.charging,
         media,
+        mirror: MirrorView::default(),
     }
 }
 
@@ -258,5 +293,17 @@ mod tests {
             .collect();
         rows.push(row("late", "phone", true));
         assert_eq!(reduce(&rows), PhoneState::Absent);
+    }
+
+    #[test]
+    fn the_mirror_view_follows_the_link_first() {
+        let view = MirrorView::from_properties;
+        assert!(view("idle", "streaming", false).running);
+        assert!(view("mirroring", "", false).running);
+        assert!(view("available", "starting", true).connecting);
+        assert!(view("connecting", "", true).active());
+        let rest = view("available", "failed", true);
+        assert!(!rest.active() && rest.adb_ready);
+        assert_eq!(view("", "", false), MirrorView::default());
     }
 }

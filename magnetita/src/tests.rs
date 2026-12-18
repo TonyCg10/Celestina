@@ -2605,3 +2605,56 @@ fn long_names_shorten_instead_of_cutting_in_messages_and_calls() {
         assert_no_cut_labels(view_at(&rig, width), width, &paragraphs());
     }
 }
+
+#[test]
+fn pick_app_is_a_flag_of_its_own() {
+    assert!(matches!(
+        parse(&["--pick-app"]),
+        Ok(Args {
+            pick_app: true,
+            mirror: false,
+            send: None,
+            ..
+        })
+    ));
+    assert!(matches!(
+        parse(&[]),
+        Ok(Args {
+            pick_app: false,
+            ..
+        })
+    ));
+}
+
+/// `--pick-app` (the shell's phone capsule): the picker opens once the
+/// phone is listed and its adb answers, once.
+#[test]
+fn pick_app_opens_the_picker_once_the_phone_answers() {
+    use crate::devices::keys;
+    let mut rig = Rig::new();
+    rig.fake.set_adb(false);
+    rig.app = Magnetita::new(rig.workers.clone()).picking_app(true);
+    rig.app.update(Message::Started, &mut rig.cx);
+    rig.pump();
+    assert!(
+        !has_key(&modal_of(&rig), keys::app_cancel()),
+        "no adb: no picker"
+    );
+    rig.fake.set_adb(true);
+    rig.pump_for(Duration::from_millis(2300));
+    assert!(
+        has_key(&modal_of(&rig), keys::app_cancel()),
+        "the picker opened"
+    );
+    rig.event(UiEvent::Click(keys::app_cancel()));
+    rig.pump_for(Duration::from_millis(2300));
+    assert!(!has_key(&modal_of(&rig), keys::app_cancel()), "not again");
+}
+
+#[test]
+fn without_pick_app_the_picker_stays_closed() {
+    use crate::devices::keys;
+    let mut rig = Rig::started();
+    rig.pump_for(Duration::from_millis(300));
+    assert!(!has_key(&modal_of(&rig), keys::app_cancel()));
+}

@@ -7,7 +7,8 @@
 //! inner capsules keep their width and the outer ones give way, down to
 //! nothing, so no capsule ever overlaps its neighbour or leaves the output.
 //! The media capsule follows `start` and never narrows: without room for its
-//! whole width it has no rect.
+//! whole width it has no rect. The phone capsule follows it the same way,
+//! in its compact form when only that fits (PHONE-BAR-1).
 
 use celestina_paint::{Rect, Theme};
 use celestina_wayland::Anchoring;
@@ -31,6 +32,9 @@ pub struct ZoneWidths {
     pub media: f32,
     /// The recording capsule's width; `0.0` while nothing records.
     pub recording: f32,
+    /// The phone capsule's width, whole and compact; `0.0` without a phone.
+    pub phone: f32,
+    pub phone_compact: f32,
 }
 
 /// Where each capsule sits. `None` is a zone that draws no capsule.
@@ -44,6 +48,10 @@ pub struct Placement {
     pub media: Option<Rect>,
     /// The recording capsule, left of the Island.
     pub recording: Option<Rect>,
+    /// The phone capsule, after the media one; `phone_compact` when it is
+    /// the compact form's rect.
+    pub phone: Option<Rect>,
+    pub phone_compact: bool,
 }
 
 impl Placement {
@@ -59,6 +67,7 @@ impl Placement {
             self.end,
             self.media,
             self.recording,
+            self.phone,
         ];
         zones.get(zone).copied().flatten()
     }
@@ -69,6 +78,7 @@ impl Placement {
         [
             self.start,
             self.media,
+            self.phone,
             self.centre_left,
             self.recording,
             Some(self.island),
@@ -191,6 +201,14 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         let x = start.map_or(margin, |r| r.x + r.w + gap);
         capsule(x, sane(widths.media)).filter(|r| r.x + r.w <= left_edge - gap)
     };
+    let (phone, phone_compact) = {
+        let x = media.or(start).map_or(margin, |r| r.x + r.w + gap);
+        let fits = |w: f32| capsule(x, sane(w)).filter(|r| r.x + r.w <= left_edge - gap);
+        match fits(widths.phone) {
+            Some(rect) => (Some(rect), false),
+            None => (fits(widths.phone_compact), true),
+        }
+    };
 
     // The right side, mirrored.
     let centre_right = {
@@ -216,6 +234,8 @@ pub fn place(theme: &Theme, output_w: f32, widths: ZoneWidths) -> Placement {
         end,
         media,
         recording,
+        phone,
+        phone_compact: phone.is_some() && phone_compact,
     }
 }
 
@@ -237,6 +257,8 @@ mod tests {
             end,
             media: 0.0,
             recording: 0.0,
+            phone: 0.0,
+            phone_compact: 0.0,
         }
     }
 
@@ -365,6 +387,8 @@ mod tests {
                     end: 1e9,
                     media: 1e9,
                     recording: 1e9,
+                    phone: 1e9,
+                    phone_compact: 1e9,
                 },
             );
             assert!(p.island.w <= w.max(0.0));
@@ -440,6 +464,73 @@ mod tests {
                 let x = p.start.map_or(edge_margin(&t), |r| r.x + r.w + gap);
                 let fits = x + NOW_BAR_W <= left_edge - gap;
                 assert_eq!(p.media.is_some(), fits, "on {w}: {p:?}");
+            }
+        }
+    }
+
+    /// [`with_now`] with a phone: its whole capsule 297 wide, compact 113.
+    fn with_phone(start: f32, cl: f32) -> ZoneWidths {
+        ZoneWidths {
+            phone: 297.0,
+            phone_compact: 113.0,
+            ..with_now(start, cl, 0.0, 0.0)
+        }
+    }
+
+    #[test]
+    fn the_phone_capsule_follows_the_now_bar_and_falls_back_to_compact() {
+        let t = theme();
+        let p = place(&t, 2560.0, with_phone(150.0, 90.0));
+        let (media, phone) = (p.media.expect("media"), p.phone.expect("phone"));
+        assert_eq!(phone.x, media.x + media.w + 12.0);
+        assert_eq!((phone.w, p.phone_compact), (297.0, false));
+        assert_eq!(p.zone(crate::bar::view::PHONE_ZONE), Some(phone));
+        assert_eq!(p.rects()[2], phone, "third from the left");
+        assert_clear(&p, 2560.0, min_gap(&t));
+        // Without a Now Bar it follows start; without start, the margin.
+        let alone = ZoneWidths {
+            media: 0.0,
+            ..with_phone(150.0, 0.0)
+        };
+        assert_eq!(
+            place(&t, 2560.0, alone).phone.map(|r| r.x),
+            Some(16.0 + 150.0 + 12.0)
+        );
+        let bare = ZoneWidths {
+            start: 0.0,
+            ..alone
+        };
+        assert_eq!(
+            place(&t, 2560.0, bare).phone.map(|r| r.x),
+            Some(edge_margin(&t))
+        );
+        // The Island (140) is at (w - 140) / 2; the media capsule ends at
+        // 16 + 150 + 12 + 282 = 460, so the whole phone capsule needs
+        // 460 + 12 + 297 + 12 = 781 to the Island's left, w >= 1702.
+        let at = |w: f32| place(&t, w, with_phone(150.0, 0.0));
+        assert_eq!(at(1702.0).phone.map(|r| r.w), Some(297.0));
+        let squeezed = at(1701.0);
+        assert_eq!(
+            (squeezed.phone.map(|r| r.w), squeezed.phone_compact),
+            (Some(113.0), true)
+        );
+        assert!(squeezed.media.is_some(), "the Now Bar keeps its place");
+        // Compact needs 460 + 12 + 113 + 12 = 597, w >= 1334.
+        assert!(at(1334.0).phone.is_some());
+        let gone = at(1333.0);
+        assert!(gone.phone.is_none() && !gone.phone_compact);
+    }
+
+    #[test]
+    fn no_capsules_overlap_on_any_output_width_with_a_phone() {
+        let t = theme();
+        for w in (0..=4000_u16).map(f32::from).chain(outputs()) {
+            for widths in [
+                with_phone(150.0, 90.0),
+                with_phone(0.0, 0.0),
+                with_phone(900.0, 0.0),
+            ] {
+                assert_clear(&place(&t, w, widths), w, min_gap(&t));
             }
         }
     }

@@ -30,6 +30,7 @@ use crate::{
         workspaces::MissionWindow,
     },
     osd::popup::{LevelCore, Outcome},
+    phone::apps_menu::{self, AppsCore},
     pieces::PageId,
     screenshot::{self, CaptureAction, CaptureCore},
     session_menu::{self, SessionAction, SessionCore},
@@ -1472,6 +1473,8 @@ pub enum SheetBody {
     Session(Box<SessionCore>),
     /// The capture menu (CEL-I-032).
     Screenshot(Box<CaptureCore>),
+    /// The phone capsule's `"Una app"` menu (PHONE-BAR-1).
+    PhoneApps(Box<AppsCore>),
     /// The removable devices' sheet (CEL-I-044).
     Storage(Box<StorageCore>),
     /// An Island page: its content under the subtitle, with the overflow button.
@@ -1509,6 +1512,8 @@ pub enum BodyOutcome {
     UpdateFlatpakInTerminal,
     /// The capture menu closes with this choice (CEL-I-032).
     Capture(CaptureAction),
+    /// The phone's `"Una app"` menu closes with this choice (PHONE-BAR-1).
+    Phone(crate::phone::PhoneAction),
     /// A device row or its eject button was chosen (CEL-I-044): the Island
     /// hands it on, and closes the sheet for the ones that open a folder.
     Storage(StorageAction),
@@ -1553,6 +1558,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.size(),
             SheetBody::Session(core) => core.size(),
             SheetBody::Screenshot(core) => core.size(),
+            SheetBody::PhoneApps(core) => core.size(),
             SheetBody::Storage(core) => core.size(),
             SheetBody::Page(body) => body.size,
             SheetBody::Workspaces(body) => body.size,
@@ -1572,6 +1578,7 @@ impl SheetBody {
             SheetBody::Session(core) => core.takes_wheel(x, y),
             SheetBody::TrayOverflow(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1587,6 +1594,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.held(),
             SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1605,6 +1613,7 @@ impl SheetBody {
             }
             SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1620,6 +1629,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.layout_in(lay),
             SheetBody::Session(core) => core.layout_in(lay),
             SheetBody::Screenshot(core) => core.layout_in(lay),
+            SheetBody::PhoneApps(core) => core.layout_in(lay),
             SheetBody::Storage(core) => core.layout_in(lay),
             SheetBody::Page(body) => {
                 let size = body.size;
@@ -1641,6 +1651,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.paint(painter, now),
             SheetBody::Session(core) => core.paint(painter, now),
             SheetBody::Screenshot(core) => core.paint(painter, now),
+            SheetBody::PhoneApps(core) => core.paint(painter, now),
             SheetBody::Storage(core) => core.paint(painter, now),
             SheetBody::Page(body) => body.tree.paint(painter, now),
             SheetBody::Workspaces(body) => body.paint(painter, now),
@@ -1658,6 +1669,7 @@ impl SheetBody {
             SheetBody::Level(core) => Some(core.tree()),
             SheetBody::Session(core) => Some(core.tree()),
             SheetBody::Screenshot(core) => Some(core.tree()),
+            SheetBody::PhoneApps(core) => Some(core.tree()),
             SheetBody::Storage(core) => Some(core.tree()),
             SheetBody::Page(body) => Some(&body.tree),
             SheetBody::Workspaces(body) => Some(&body.tree),
@@ -1691,6 +1703,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.is_animating(now),
             SheetBody::Session(core) => core.is_animating(now),
             SheetBody::Screenshot(core) => core.is_animating(now),
+            SheetBody::PhoneApps(core) => core.is_animating(now),
             SheetBody::Storage(core) => core.is_animating(now),
             SheetBody::Page(body) => body.tree.is_animating(now) || body.controls.is_animating(now),
             SheetBody::Workspaces(body) => body.is_animating(now),
@@ -1712,6 +1725,7 @@ impl SheetBody {
             SheetBody::Storage(core) => core.wait(now),
             SheetBody::Session(core) => core.wait(now),
             SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1728,6 +1742,7 @@ impl SheetBody {
             SheetBody::Level(core) => core.node_rect(key),
             SheetBody::Session(core) => core.node_rect(key),
             SheetBody::Screenshot(core) => core.node_rect(key),
+            SheetBody::PhoneApps(core) => core.node_rect(key),
             SheetBody::Storage(core) => core.node_rect(key),
             SheetBody::Page(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
             SheetBody::Workspaces(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
@@ -1751,7 +1766,7 @@ impl SheetBody {
         match self {
             SheetBody::Level(_) => false,
             SheetBody::Session(core) => core.takes_escape(),
-            SheetBody::Screenshot(_) | SheetBody::Storage(_) => false,
+            SheetBody::Screenshot(_) | SheetBody::PhoneApps(_) | SheetBody::Storage(_) => false,
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
             SheetBody::Workspaces(body) => body.takes_escape(),
@@ -1770,6 +1785,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
@@ -1787,6 +1803,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1819,6 +1836,7 @@ impl SheetBody {
             | SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1836,6 +1854,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1851,6 +1870,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1867,6 +1887,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1882,6 +1903,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1897,6 +1919,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
@@ -1915,6 +1938,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
@@ -1930,6 +1954,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
@@ -1944,6 +1969,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1959,6 +1985,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1974,6 +2001,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1990,6 +2018,7 @@ impl SheetBody {
             SheetBody::Level(_)
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -2056,6 +2085,11 @@ impl SheetBody {
                 }
                 session_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
             },
+            SheetBody::PhoneApps(core) => match core.input(ev, now) {
+                apps_menu::Outcome::Close(Some(action)) => BodyOutcome::Phone(action),
+                apps_menu::Outcome::Close(None) => BodyOutcome::Close,
+                apps_menu::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
+            },
             SheetBody::Screenshot(core) => match core.input(ev, now) {
                 screenshot::Outcome::Close(Some(action)) => BodyOutcome::Capture(action),
                 screenshot::Outcome::Close(None) => BodyOutcome::Close,
@@ -2098,6 +2132,7 @@ impl SheetBody {
                 themed || turned || cut
             }
             SheetBody::Screenshot(core) => core.set_theme(theme, now),
+            SheetBody::PhoneApps(core) => core.set_theme(theme, now),
             SheetBody::Storage(core) => core.sync(theme, now, measure),
             SheetBody::Page(body) => body.set_theme(theme),
             SheetBody::Workspaces(body) => body.sync(theme, now, measure),

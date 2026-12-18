@@ -725,6 +725,10 @@ struct PendingMenu {
     until: Option<Instant>,
 }
 
+/// Magnetita's program, and its desktop id and window app id (PHONE-BAR-1).
+const MAGNETITA: &str = "magnetita";
+const MAGNETITA_ID: &str = "org.celestina.Magnetita";
+
 /// How long an empty menu root waits for the `LayoutUpdated` that fills it.
 const MENU_LATE_LAYOUT: Duration = Duration::from_millis(500);
 
@@ -2108,6 +2112,53 @@ impl App {
         }
     }
 
+    /// What the phone capsule or its `"Una app"` menu asked (PHONE-BAR-1).
+    fn phone_action(&mut self, action: phone::PhoneAction) {
+        use phone::PhoneAction;
+        let request = match action {
+            PhoneAction::PlayPause => return self.phone_media(MediaKind::PlayPause),
+            PhoneAction::OpenMagnetita => return self.open_magnetita(),
+            PhoneAction::PickOnPc => {
+                match launcher::spawn::spawn_command(&[MAGNETITA, "--pick-app"]) {
+                    Ok(()) => tracing::info!("phone: Magnetita opens on the app list"),
+                    Err(err) => tracing::warn!("phone: {}", error_chain(&err)),
+                }
+                return;
+            }
+            PhoneAction::Mirror => phone::mirror_request(&self.phone_state),
+            PhoneAction::MirrorFromPhone => phone::mirror_request(&self.phone_state)
+                .map(|_| crate::providers::magnetita::PhoneRequest::MirrorFromPhone),
+        };
+        let Some(request) = request else {
+            tracing::info!("phone mirror: no phone is connected; nothing was done");
+            return;
+        };
+        let Some(handle) = self.phone.get() else {
+            tracing::info!("phone mirror: no phone handle; nothing was done");
+            return;
+        };
+        let asked = format!("{request:?}");
+        match handle.request(request) {
+            Ok(()) => tracing::info!(request = %asked, "phone mirror: asked Magnetita"),
+            Err(why) => tracing::info!("phone mirror: nothing was done: {why}"),
+        }
+    }
+
+    /// Focuses Magnetita's window when niri lists one, else starts it.
+    fn open_magnetita(&mut self) {
+        let window = self.model.as_ref().and_then(|model| {
+            model
+                .windows
+                .iter()
+                .find(|w| w.app_id.as_deref() == Some(MAGNETITA_ID))
+                .map(|w| w.id)
+        });
+        match window {
+            Some(id) => self.request(NiriRequest::FocusWindow(id)),
+            None => self.open_app(MAGNETITA_ID),
+        }
+    }
+
     /// Asks Melibea to bring the minimised window `window_id` back, with
     /// the transition `bubbles::restore_action` chooses.
     fn restore_window(&self, window_id: u64, output: &str, bubble: Option<Rect>) {
@@ -3135,6 +3186,7 @@ impl App {
                 IslandAction::ChoosePlace(place) => self.post(Message::PlaceChosen(place)),
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
                 IslandAction::PhoneMedia(kind) => self.phone_media(kind),
+                IslandAction::Phone(action) => self.phone_action(action),
                 IslandAction::Media(command) => match self.media.get() {
                     Some(media) => media.command(command),
                     None => tracing::debug!(?command, "no media control: the command is dropped"),

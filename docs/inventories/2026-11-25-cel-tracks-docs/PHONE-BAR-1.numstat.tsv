@@ -1,0 +1,67 @@
+# PHONE-BAR-1 exact change inventory
+
+Base revision	f53dd1f954f9e9130992ea1ec7eb08f39e86aa27
+Pathspec	celestina-rs/crates/celestina-shell/src/phone.rs
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/layout.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/phone.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/phone/apps_menu.rs
+Pathspec	celestina/src/phone/mod.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/providers/magnetita.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/geometry.rs
+Pathspec	docs/evidence/2026-12-17-phone-bar-1.md
+Pathspec	docs/evidence/2026-12-17-phone-bar-1/today-bar.png
+Pathspec	docs/evidence/2026-12-17-phone-bar-1/today-sheet.png
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PHONE-BAR-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-17-phone-bar-capsule-plan.md
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/args.rs
+Pathspec	magnetita/src/devices.rs
+Pathspec	magnetita/src/main.rs
+Pathspec	magnetita/src/section.rs
+Pathspec	magnetita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+47	0	639c6b4d2a744486d97d0c5909c7617e5d741d1cf8cef34e4f2c17ac3503792b	celestina-rs/crates/celestina-shell/src/phone.rs
+29	0	cdd08b615d1a82e7ae565deb30ac944360bba8986996a562587c7c823c5da99b	celestina/VALIDATION.md
+52	0	8a7b4b8a93e4d6aa9f57ce9261a804e5cc5a2f06a7e9f0f6663e59c340b3a7b8	celestina/src/app.rs
+92	1	9ad2faecf880e5b4b1c87a24bfe5e789b12676aa6f7afd068da95b9331a94707	celestina/src/bar/layout.rs
+85	8	8549222dcd0e70abae3187d45a186211324278ac204812f7f2c413fa9dfabb45	celestina/src/bar/view.rs
+20	15	a919561128105f8e3946eea48d79aec71d7cfce9a1af04e917cecb0efa3be457	celestina/src/copy.rs
+18	3	9fbd70ceab6c5df8d974666d6a019a7e27de3340139816393da76a80576095d0	celestina/src/island/bar_tree.rs
+3	0	296eb67ba474d01f53d54b463399977e7a8b42d1a74e3f047e45795fb0a50eb1	celestina/src/island/mod.rs
+2	0	a5a93e8d6fc7b910bf6e7c06fbf4b3f4d9f4727a0196d3a546383b2cfbdb46e1	celestina/src/island/pages/phone.rs
+19	0	5c6d30884704cad540877add8903ea5cfb1ab6c25d4d4b664d45d8d869ef7740	celestina/src/island/sheets.rs
+328	0	e35a13a7aae57dedf54913c47f6d0a36f5c2ff599bb3320aa7f1bcb41b1d2089	celestina/src/phone/apps_menu.rs
+46	0	e2369cb592fefa9d42675a1485c1c215ab34caa20c9c167b9e24ebdb571a7503	celestina/src/phone/mod.rs
+1	1	93245b56698a6f14482707596b5a05cd29f6d28abc26e6e7c7893e5aad056e7b	celestina/src/pieces/media.rs
+6	0	cf59a7c53a07e40c53c09848615787655fec5cea63d12b4800222f4d2b5940d1	celestina/src/pieces/mod.rs
+386	131	daca30f3eae6618a2ed560c12aa990cf7c2d3a332feb7900e9b34c308396b924	celestina/src/pieces/phone.rs
+223	24	f2ef3b6e374aed4ccb8ed7caadd3d0d46401d718407d71e4d183d9ea9000f838	celestina/src/providers/magnetita.rs
+36	1	40b077c3598d33a6f69f601635e6f6e062ef387ba5343cb74a42fc4e63e6392e	celestina/src/sheet/body.rs
+2	2	b1114b2e04b24988a597be41aa352ef77c4b8b8905eb1b335d2642c3de8c5b6a	celestina/src/sheet/geometry.rs
+75	0	5bcea45b501949116fadf080c69e1f693803b0d68e6e6140d092fe5bcde907c7	docs/evidence/2026-12-17-phone-bar-1.md
+-	-	3c022b72c5a4f538082643db7db588461d294cb5d5c5c4cf4f1a6d68676f71a6	docs/evidence/2026-12-17-phone-bar-1/today-bar.png
+-	-	3d123af524ad5fa040bcf563d159ed341f373cb047cdfc0a53138d819c1f5103	docs/evidence/2026-12-17-phone-bar-1/today-sheet.png
+67	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PHONE-BAR-1.numstat.tsv
+1	0	a98cae751e7cba0b1bb82335ca6b9648e0957d08933d0c1e603d1013b8bc3185	docs/plans/active/2026-11-25-cel-tracks-docs.md
+76	0	a75ca2a395dd2d89181a92554d531c3814d92b080bfa3a4ed581d71b62dfdd4c	docs/superpowers/plans/2026-12-17-phone-bar-capsule-plan.md
+10	0	136c6f26fdbf680d682f3bf14892a8af3df9add823b5250dff8c9f4f3a867d16	magnetita/src/app.rs
+12	1	62dc53533ed275addb3f41d31c1786c5cb4407ec005139e7127d11610c7fb793	magnetita/src/args.rs
+28	1	4e8d7719f818b9063735e02cc95244aeb0c64b23318becb2f202cf1beea18cb8	magnetita/src/devices.rs
+2	1	c324d3c77d651ddef2c28721b6d700e65814ee6b257fa58c1957626166b40521	magnetita/src/main.rs
+3	0	2fbde1793f8215ce17ea662783f4c9cdd427f1f5fc5d0848599108e78f102f95	magnetita/src/section.rs
+53	0	eb5a7d975a93b074f57d4800b9e022c77c12ac7de68f3a492d1c372ba2a91bfd	magnetita/src/tests.rs

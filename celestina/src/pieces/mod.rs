@@ -307,6 +307,8 @@ pub enum SheetKind {
     MissionControl,
     /// The tray's hidden apps, from its chevron (CEL-I-012).
     TrayOverflow,
+    /// The phone capsule's `"Una app"` menu (PHONE-BAR-1).
+    PhoneApps,
     /// A tray app's menu, from its bar icon (CEL-D-016): the window opens
     /// as a held drop and shows the menu once the app answers. It is opened
     /// by [`PieceAction::TrayMenu`], never by [`PieceAction::Sheet`].
@@ -415,6 +417,9 @@ pub enum PieceAction {
     /// A press on a button of the recording capsule: the Island asks its
     /// capsule what it means (a first press on discard only arms it).
     Recording(crate::recording::Button),
+    /// A press on the phone capsule (PHONE-BAR-1): the Island forwards it as
+    /// [`crate::island::IslandAction::Phone`].
+    Phone(crate::phone::PhoneAction),
 }
 
 /// What a piece shows of itself when its sheet opens: the icon and the text
@@ -1137,6 +1142,7 @@ pub(crate) mod tests_support {
             battery,
             charging,
             media: None,
+            mirror: Default::default(),
         })
     }
 

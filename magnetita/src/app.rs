@@ -295,6 +295,16 @@ impl Magnetita {
         self
     }
 
+    /// With `on`, the Devices page opens the phone's app picker once a
+    /// connected phone is listed and its adb answers (`--pick-app`).
+    #[must_use]
+    pub fn picking_app(mut self, on: bool) -> Magnetita {
+        if on {
+            self.pages[Section::Devices.index()].pick_app();
+        }
+        self
+    }
+
     /// Says on stderr which section is shown whenever it changes.
     #[must_use]
     pub fn logging_sections(mut self, on: bool) -> Magnetita {

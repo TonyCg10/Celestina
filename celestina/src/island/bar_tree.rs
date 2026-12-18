@@ -62,6 +62,9 @@ use crate::{
 
 /// The bar's band of the surface: the capsules and the gap above them.
 const BAR_H: f32 = TOP_GAP + CAPSULE_H;
+/// The phone capsule's piece, whose buttons are labelled too (PHONE-BAR-1).
+const PHONE_PIECE: &str = "phone";
+
 /// The space between the recording capsule and its labels, logical px (the
 /// icon labels design's `LABEL_GAP`). Token candidate.
 const LABEL_GAP: f32 = 6.0;
@@ -476,7 +479,7 @@ impl BarTree {
                 .node_by_key(key)
                 .map_or(0.0, |id| self.measure.rect(id).w)
         };
-        let [start, centre_left, centre_right, end, media, recording] = zone_keys();
+        let [start, centre_left, centre_right, end, media, recording, _phone] = zone_keys();
         self.widths = ZoneWidths {
             start: width(&self.views.start, start),
             centre_left: width(&self.views.centre_left, centre_left),
@@ -485,6 +488,8 @@ impl BarTree {
             end: width(&self.views.end, end),
             media: width(&self.views.media, media),
             recording: width(&self.views.recording, recording),
+            phone: self.views.phone_w,
+            phone_compact: self.views.phone_compact_w,
         };
     }
 
@@ -496,10 +501,16 @@ impl BarTree {
             _ => None,
         };
         let label = self.label_view(placement);
+        let phone = if placement.phone_compact {
+            &self.views.phone_compact
+        } else {
+            &self.views.phone
+        };
         view::row(root_key()).size(surface_w, TREE_H).children(
             [
                 at(&self.views.start, placement.start),
                 at(&self.views.media, placement.media),
+                at(phone, placement.phone),
                 at(&self.views.centre_left, placement.centre_left),
                 at(&self.views.recording, placement.recording),
                 at(&self.views.centre_right, placement.centre_right),
@@ -531,7 +542,10 @@ impl BarTree {
     /// name, which takes no pointer.
     fn label_view(&self, placement: &Placement) -> Option<View> {
         let (key, text) = self.label.as_ref()?;
-        placement.recording?;
+        match self.views.owner(*key) {
+            Some(PHONE_PIECE) => placement.phone?,
+            _ => placement.recording?,
+        };
         let control = self.node_rect(*key)?;
         let theme = &self.theme;
         let style = text_style(
@@ -970,7 +984,8 @@ impl BarTree {
             }
         }
         let labelled = hovered.filter(|&key| {
-            self.views.owner(key) == Some(RECORDING_PIECE) && self.tree.label_of(key).is_some()
+            matches!(self.views.owner(key), Some(RECORDING_PIECE | PHONE_PIECE))
+                && self.tree.label_of(key).is_some()
         });
         match ev {
             InputEvent::PointerPress { .. } | InputEvent::PointerLeave => self.labels.hide(now),

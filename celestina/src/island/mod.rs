@@ -198,6 +198,8 @@ pub enum IslandAction {
     /// A transport button of the Phone page: the app asks Magnetita for
     /// the same request `phone media` makes.
     PhoneMedia(MediaKind),
+    /// The phone capsule or its `"Una app"` menu (PHONE-BAR-1).
+    Phone(crate::phone::PhoneAction),
     /// A Media page button or player row, or the Media piece's button or
     /// middle click: the media worker runs the command on the shown player.
     Media(MediaCommand),
@@ -2553,6 +2555,7 @@ impl Island {
                 PieceAction::Notification(command) => out.push(IslandAction::Notification(command)),
                 PieceAction::Connectivity(action) => out.push(IslandAction::Connectivity(action)),
                 PieceAction::Media(command) => out.push(IslandAction::Media(command)),
+                PieceAction::Phone(action) => out.push(IslandAction::Phone(action)),
                 PieceAction::Storage(action) => out.push(IslandAction::Storage(action)),
                 PieceAction::Recording(button) => {
                     out.extend(

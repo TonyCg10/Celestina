@@ -217,6 +217,8 @@ pub struct DevicesPage {
     cover: Cover,
     /// A mirror start is on its way to the daemon.
     starting: bool,
+    /// `--pick-app`: the picker opens once it can, then this is cleared.
+    pick_app: bool,
     /// A drop is being sent.
     sending: bool,
     /// The card a file drag is over.
@@ -250,6 +252,7 @@ impl DevicesPage {
             rings: 0,
             cover: Cover::default(),
             starting: false,
+            pick_app: false,
             sending: false,
             hover: None,
             notice: None,
@@ -541,6 +544,24 @@ impl DevicesPage {
         }
     }
 
+    /// Opens the picker `--pick-app` asked for, for the media card's phone,
+    /// once that phone is listed connected and its adb answers; true when it
+    /// opened.
+    fn follow_pick_app(&mut self) -> bool {
+        if !self.pick_app || self.pairing.is_some() || !self.adb_ready() {
+            return false;
+        }
+        let Some(id) = self.media_device().map(|device| device.id.clone()) else {
+            return false;
+        };
+        let Some(at) = self.devices().iter().position(|device| device.id == id) else {
+            return false;
+        };
+        self.pick_app = false;
+        self.open_picker(at);
+        true
+    }
+
     fn open_picker(&mut self, device: usize) {
         if self.pairing.is_some() {
             return;
@@ -734,7 +755,8 @@ impl Page for DevicesPage {
                     .map_err(|error| eprintln!("magnetita: mirror unavailable: {error}"))
                     .ok();
                 let settled = self.settle_picker(read.as_ref());
-                std::mem::replace(&mut self.mirror, read) != self.mirror || settled
+                let changed = std::mem::replace(&mut self.mirror, read) != self.mirror;
+                self.follow_pick_app() || changed || settled
             }
             Msg::Log(read) => {
                 let read = read
@@ -899,7 +921,12 @@ impl Page for DevicesPage {
         if let (Some(pairing), Link::Up(devices)) = (&mut self.pairing, link) {
             pairing.devices_changed(devices);
         }
+        self.follow_pick_app();
         true
+    }
+
+    fn pick_app(&mut self) {
+        self.pick_app = true;
     }
 
     fn daemon_changed(&mut self, _cx: &mut dyn Cx) {

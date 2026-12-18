@@ -5,7 +5,7 @@
 use celestina_paint::Rect;
 
 use crate::{
-    bar::view::MEDIA_ZONE,
+    bar::view::{MEDIA_ZONE, PHONE_ZONE},
     island::state::{
         BASE_SURFACE_H, CAPSULE_H, LIST_ROOM_SHARE, PAGE_MARGIN, SURFACE_SLACK, TOP_GAP,
     },
@@ -48,7 +48,7 @@ impl Edge {
         match zone {
             0 => Edge::Start,
             3 => Edge::End,
-            MEDIA_ZONE => Edge::Lead,
+            MEDIA_ZONE | PHONE_ZONE => Edge::Lead,
             _ => Edge::Centre,
         }
     }

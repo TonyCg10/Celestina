@@ -9,7 +9,8 @@
 //! before it flank the Island on the left, ids after it (or all of them,
 //! with no mark) on the right. The `media` piece is the exception: whichever
 //! zone lists it, it has a capsule of its own, the Now Bar's, in
-//! [`MEDIA_ZONE`] (CEL-D-035).
+//! [`MEDIA_ZONE`] (CEL-D-035). So is the `phone` piece, in [`PHONE_ZONE`]
+//! after it (PHONE-BAR-1), with a compact form the layout falls back to.
 
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 
@@ -39,8 +40,14 @@ pub const MEDIA_ZONE: usize = 4;
 /// records, left of the Island, never named by the layout.
 pub const RECORDING_ZONE: usize = 5;
 
+/// The phone capsule's zone (PHONE-BAR-1).
+pub const PHONE_ZONE: usize = 6;
+
+/// The id of the piece with the phone capsule.
+const PHONE_PIECE: &str = "phone";
+
 /// How many zones there are, so how many capsules at most.
-pub const ZONE_COUNT: usize = RECORDING_ZONE + 1;
+pub const ZONE_COUNT: usize = PHONE_ZONE + 1;
 
 /// The media capsule's width, logical px.
 pub const NOW_BAR_W: f32 = 282.0;
@@ -57,6 +64,12 @@ pub struct ZoneViews {
     pub media: Option<View>,
     /// The recording capsule, while Selenita records.
     pub recording: Option<View>,
+    /// The phone capsule, whole, and its compact form (the same keys less
+    /// the player's), with their widths.
+    pub phone: Option<View>,
+    pub phone_compact: Option<View>,
+    pub phone_w: f32,
+    pub phone_compact_w: f32,
     /// Every key of a piece's view, with the id of the piece that drew it;
     /// a key two pieces draw is the first one's.
     owners: HashMap<Key, String>,
@@ -149,6 +162,7 @@ impl Zones {
         let (centre_left, centre_right) = split_centre(&layout.centre);
         let mut cells: [Vec<Key>; ZONE_COUNT] = Default::default();
         let mut media = None;
+        let mut phone = None;
         // The recording capsule first: no layout id can take its keys.
         let recording = RecordingPiece.bar(cx).map(|piece| {
             own(&mut owners, &piece, PIECE_ID, &mut clashed);
@@ -167,6 +181,11 @@ impl Zones {
                         if id == MEDIA_PIECE {
                             hit_nodes(&mut cells[MEDIA_ZONE], &piece);
                             media = Some(media_capsule(cx.theme, piece));
+                        } else if id == PHONE_PIECE {
+                            // The whole capsule's hit nodes cover the
+                            // compact one's: a node not drawn takes no cell.
+                            hit_nodes(&mut cells[PHONE_ZONE], &piece);
+                            phone = Some(piece);
                         } else {
                             hit_nodes(&mut cells[zone_index(name)], &piece);
                             children.push(piece);
@@ -188,6 +207,19 @@ impl Zones {
             zone("centre-right", centre_right),
             zone("end", &layout.end),
         );
+        let phone_compact = phone
+            .is_some()
+            .then(|| pieces::phone::compact(cx))
+            .flatten()
+            .map(|piece| {
+                own(&mut owners, &piece, PHONE_PIECE, &mut clashed);
+                fixed_capsule(cx.theme, PHONE_ZONE, pieces::phone::COMPACT_W, piece)
+            });
+        let phone_w = if phone.is_some() {
+            pieces::phone::width(cx)
+        } else {
+            0.0
+        };
         ZoneViews {
             start,
             centre_left,
@@ -195,6 +227,12 @@ impl Zones {
             end,
             media,
             recording,
+            phone: phone.map(|piece| fixed_capsule(cx.theme, PHONE_ZONE, phone_w, piece)),
+            phone_compact_w: phone_compact
+                .as_ref()
+                .map_or(0.0, |_| pieces::phone::COMPACT_W),
+            phone_compact,
+            phone_w,
             owners,
             cells,
         }
@@ -232,10 +270,16 @@ fn capsule(theme: &Theme, name: &str, pieces: Vec<View>) -> Option<View> {
 /// The media capsule around the media piece's view: [`NOW_BAR_W`] by
 /// [`CAPSULE_H`] with no padding, the piece filling it.
 fn media_capsule(theme: &Theme, piece: View) -> View {
-    view::row(zone_key(MEDIA_ZONE as u64))
-        .size(NOW_BAR_W, CAPSULE_H)
+    fixed_capsule(theme, MEDIA_ZONE, NOW_BAR_W, piece)
+}
+
+/// Zone `zone`'s capsule, `w` by [`CAPSULE_H`] with no padding, around a
+/// piece that fills it.
+fn fixed_capsule(theme: &Theme, zone: usize, w: f32, piece: View) -> View {
+    view::row(zone_key(zone as u64))
+        .size(w, CAPSULE_H)
         .haze(theme.radius_lg)
-        .child(piece.size(NOW_BAR_W, CAPSULE_H))
+        .child(piece.size(w, CAPSULE_H))
 }
 
 /// The recording capsule around its piece's row, padded as a zone capsule.
@@ -248,7 +292,8 @@ fn recording_capsule(theme: &Theme, piece: View) -> View {
 }
 
 /// The key of zone capsule `index` (0 start, 1 centre left, 2 centre right,
-/// 3 end, [`MEDIA_ZONE`] media, [`RECORDING_ZONE`] recording): what the
+/// 3 end, [`MEDIA_ZONE`] media, [`RECORDING_ZONE`] recording, [`PHONE_ZONE`]
+/// phone): what the
 /// Island finds the capsules by.
 #[must_use]
 pub fn zone_key(index: u64) -> Key {
@@ -271,7 +316,7 @@ mod tests {
     use celestina_ui::ViewKind;
 
     use super::*;
-    use crate::island::pages::NameOwner;
+    use crate::{island::pages::NameOwner, pieces::phone::COMPACT_W};
 
     fn ids(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
@@ -522,7 +567,7 @@ mod tests {
                 [Key::named("a"), Key::named("b1"), Key::named("b2")]
             );
             // A zone with no capsule, and one there is not, have none.
-            for zone in [1, 2, 3, 4, 5] {
+            for zone in [1, 2, 3, 4, 5, PHONE_ZONE] {
                 assert!(z.cells(zone).is_empty(), "zone {zone}");
             }
         });
@@ -580,6 +625,38 @@ mod tests {
             };
             let z = Zones::new().build_with(&layout(&["media"], &[], &[]), cx, &quiet);
             assert!(z.start.is_none() && z.media.is_none());
+        });
+    }
+
+    #[test]
+    fn the_phone_piece_takes_its_own_capsule_with_a_compact_form() {
+        with_cx(|base| {
+            let state = crate::pieces::tests_support::phone_device(Some(80), false);
+            let cx = BarCx {
+                phone: &state,
+                ..*base
+            };
+            let open = crate::pieces::phone::open_key();
+            for l in [
+                layout(&["phone"], &[], &[]),
+                layout(&[], &["island"], &["clock", "phone"]),
+            ] {
+                let z = Zones::new().build(&l, &cx);
+                let phone = z.phone.as_ref().expect("the phone capsule");
+                assert_eq!(phone.key, zone_key(PHONE_ZONE as u64));
+                let compact = z.phone_compact.as_ref().expect("the compact form");
+                assert_eq!(compact.key, phone.key);
+                assert_eq!((z.phone_w, z.phone_compact_w), (COMPACT_W, COMPACT_W));
+                assert_eq!(z.owner(open), Some("phone"));
+                assert!(z.cells(PHONE_ZONE).contains(&open));
+                for zone in 0..PHONE_ZONE {
+                    assert!(!z.cells(zone).contains(&open), "zone {zone}: {l:?}");
+                }
+            }
+            // No phone: no capsule, no width.
+            let z = Zones::new().build(&layout(&["phone"], &[], &[]), base);
+            assert!(z.phone.is_none() && z.phone_compact.is_none());
+            assert_eq!((z.phone_w, z.phone_compact_w), (0.0, 0.0));
         });
     }
 

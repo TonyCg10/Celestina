@@ -290,6 +290,7 @@ mod tests {
             battery,
             charging,
             media,
+            mirror: Default::default(),
         })
     }
 
@@ -407,6 +408,7 @@ mod tests {
             battery: Some(1),
             charging: false,
             media: Some(m),
+            mirror: Default::default(),
         });
         let v = page_of(&state);
         for s in texts(&v) {

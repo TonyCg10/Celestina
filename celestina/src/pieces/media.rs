@@ -121,7 +121,7 @@ fn art(cover: Option<PixmapId>) -> View {
 }
 
 /// The button's glyph for a player that plays or not.
-fn button_glyph(playing: bool) -> &'static str {
+pub(crate) fn button_glyph(playing: bool) -> &'static str {
     if playing {
         "media-pause-fill"
     } else {

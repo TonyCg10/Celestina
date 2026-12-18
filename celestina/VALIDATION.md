@@ -3666,3 +3666,32 @@ None has been run and none is closed by an agent.
 
 - **Result:** pending
 - **Evidence:** [CEL-I-068](docs/evidence/2026-12-12-cel-i-068-shell-fields.md)
+
+## VAL-PHONE-BAR-1 — The phone capsule in the bar
+
+- **Status:** pending
+- **Related implementation:** PHONE-BAR-1 (the phone piece as its own capsule
+  after the Now Bar, with the phone's player, `"Pantalla completa"` and the
+  `"Una app"` menu; `magnetita --pick-app`)
+- **Requires:** the deployed shell and `magnetita` after the landing, a restart
+  of the shell by the author, the phone duty on, `magnetitad` running and the
+  S25U connected with wireless debugging
+- **Procedure:** (1) With music playing on the phone, look at the bar: the
+  capsule sits after the Now Bar (or after the start capsule without one) and
+  shows the disc, the title, play-pause and the two mirror buttons. (2) Pause
+  and play from the capsule, and with a middle click on it. (3) Hover each
+  button and read its label. (4) Press the screen button: the whole screen
+  mirrors and the button turns accent; press it again: the mirror stops. (5)
+  Open the app menu and pick each row: the PC row opens Magnetita on its app
+  list, the phone row makes Android ask which app to share. (6) Turn wireless
+  debugging off: the PC row is off and the note says why. (7) Click the disc
+  with Magnetita closed, then with it open behind other windows. (8) Stop the
+  music, then narrow the bar (a 1440 px wide output or a wide Island page)
+- **Pass condition:** every button does what its label says; the screen button
+  is accent while the mirror runs or connects; the disc starts Magnetita or
+  brings its window forward; without a player, or without room, the capsule is
+  compact (disc and mirror buttons) and never covers another capsule; without
+  a phone or with the duty off there is no capsule; `island open phone` still
+  opens the Phone page
+- **Result:** pending
+- **Evidence:** [PHONE-BAR-1](../docs/evidence/2026-12-17-phone-bar-1.md)

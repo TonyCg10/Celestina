@@ -1,4 +1,4 @@
-//! The binary's command line: `--send PATH…`, `--mirror` and the words every
+//! The binary's command line: `--send PATH…`, `--mirror`, `--pick-app` and the words every
 //! application shares (`celestina_app::args`).
 
 use std::{
@@ -13,6 +13,10 @@ use thiserror::Error;
 /// The word that opens only the phone's screen, with no main window.
 pub const MIRROR_FLAG: &str = "--mirror";
 
+/// The word that opens the window on the phone's app list, to mirror one
+/// app (the shell's phone capsule, PHONE-BAR-1).
+pub const PICK_APP_FLAG: &str = "--pick-app";
+
 /// What the command line asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Args {
@@ -20,6 +24,8 @@ pub struct Args {
     pub common: CommonArgs,
     /// `--mirror`: no main window; the process ends with the mirror.
     pub mirror: bool,
+    /// `--pick-app`: the window opens the app picker once the phone answers.
+    pub pick_app: bool,
     /// `--send PATH…`: the files, absolute, byte for byte as given.
     pub send: Option<SendRequest>,
     /// Files given without `--send`: ignored, so nothing reaches a phone
@@ -52,6 +58,7 @@ impl Args {
         let mut rest: Vec<OsString> = Vec::new();
         let mut sending = false;
         let mut mirror = false;
+        let mut pick_app = false;
         let common = CommonArgs::take_with(&mut args.into_iter().map(Into::into), |word| {
             if word == SEND_FLAG {
                 sending = true;
@@ -59,6 +66,9 @@ impl Args {
                 // After the flag every word is a file.
             } else if word == MIRROR_FLAG {
                 mirror = true;
+                return Ok(());
+            } else if word == PICK_APP_FLAG {
+                pick_app = true;
                 return Ok(());
             } else if word != DRY_RUN_FLAG && word.as_encoded_bytes().starts_with(b"--") {
                 return Err(CommonError::Unknown(word.to_string_lossy().into_owned()).into());
@@ -78,6 +88,7 @@ impl Args {
         Ok(Args {
             common,
             mirror,
+            pick_app,
             send,
             ignored,
         })

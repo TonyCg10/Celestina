@@ -24,7 +24,7 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(problem) => {
             eprintln!(
-                "magnetita: {problem}\nusage: magnetita [--send PATH…] [--mirror] [--exit-after SECONDS] [--metrics] [--log-sections]"
+                "magnetita: {problem}\nusage: magnetita [--send PATH…] [--mirror] [--pick-app] [--exit-after SECONDS] [--metrics] [--log-sections]"
             );
             return ExitCode::from(2);
         }
@@ -70,6 +70,7 @@ fn main() -> ExitCode {
     let jobs = mirror.jobs();
     let app = Magnetita::new(workers.clone())
         .logging_sections(args.common.log_sections)
+        .picking_app(args.pick_app)
         .hosting_mirror(mirror);
     let options = window_options(false, args.common.exit_after, args.common.metrics);
     let outcome = run(app, options, |sender| {

@@ -172,6 +172,9 @@ pub trait Page {
     /// The daemon said something changed.
     fn daemon_changed(&mut self, _cx: &mut dyn Cx) {}
 
+    /// `--pick-app`: open the phone's app picker as soon as it can.
+    fn pick_app(&mut self) {}
+
     /// The side list or a shortcut brought this page to the front.
     fn shown(&mut self, _cx: &mut dyn Cx) {}
 

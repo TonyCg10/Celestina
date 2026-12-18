@@ -19,6 +19,8 @@ use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::phone::PhoneState;
 use celestina_wayland::Sender;
 
+pub mod apps_menu;
+
 use crate::message::Message;
 use crate::providers::duty::DutyWorker;
 use crate::providers::magnetita::{
@@ -181,6 +183,34 @@ pub fn reduce(state: &mut PhoneState, event: MagnetitaEvent) -> bool {
     true
 }
 
+/// What the phone capsule and its `"Una app"` menu ask of the app
+/// (PHONE-BAR-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhoneAction {
+    /// Play or pause the phone's player.
+    PlayPause,
+    /// `"Pantalla completa"`: start the whole-screen mirror, or stop the
+    /// mirror that runs.
+    Mirror,
+    /// The choose-on-the-phone row: the phone asks which app to mirror.
+    MirrorFromPhone,
+    /// The choose-on-the-PC row: Magnetita opens on its list of the phone's apps.
+    PickOnPc,
+    /// Focus Magnetita's window, or start Magnetita.
+    OpenMagnetita,
+}
+
+/// The request a press on the mirror button makes with `state`: stop the
+/// mirror that runs or connects, else start one; `None` without a phone.
+#[must_use]
+pub fn mirror_request(state: &PhoneState) -> Option<PhoneRequest> {
+    match state {
+        PhoneState::Absent => None,
+        PhoneState::Present(phone) if phone.mirror.active() => Some(PhoneRequest::MirrorStop),
+        PhoneState::Present(_) => Some(PhoneRequest::MirrorStart),
+    }
+}
+
 /// The request `phone media <kind>` makes: the connected device's media
 /// action, or `None` while no phone is connected.
 #[must_use]
@@ -210,6 +240,7 @@ mod tests {
             battery: Some(battery),
             charging: false,
             media: None,
+            mirror: Default::default(),
         })
     }
 
@@ -347,5 +378,20 @@ mod tests {
         fake.fail.store(false, Ordering::Relaxed);
         assert!(handle.apply(&settings(Duty::On)));
         assert!(handle.running());
+    }
+
+    #[test]
+    fn the_mirror_button_starts_or_stops_the_mirror() {
+        assert_eq!(mirror_request(&PhoneState::Absent), None);
+        let mut phone = present("dev", 50);
+        assert_eq!(mirror_request(&phone), Some(PhoneRequest::MirrorStart));
+        if let PhoneState::Present(device) = &mut phone {
+            device.mirror = celestina_shell::phone::MirrorView::from_properties(
+                "connecting",
+                "starting",
+                false,
+            );
+        }
+        assert_eq!(mirror_request(&phone), Some(PhoneRequest::MirrorStop));
     }
 }

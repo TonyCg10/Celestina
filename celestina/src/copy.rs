@@ -1386,21 +1386,6 @@ pub fn charge_percent(level: u8) -> String {
     format!("{level}\u{a0}%")
 }
 
-/// The accessible state of the bar's phone piece: the name of the page,
-/// the charge when it is known and whether it is charging.
-#[must_use]
-pub fn bar_phone_state(battery: Option<u8>, charging: bool) -> String {
-    let mut state = PAGE_PHONE.to_owned();
-    if let Some(level) = battery {
-        state.push_str(", ");
-        state.push_str(&charge_percent(level));
-    }
-    if charging {
-        state.push_str(", cargando");
-    }
-    state
-}
-
 /// The Phone page's only row while no phone is connected
 /// ("No phone is connected.").
 pub const PHONE_NONE: &str = "No hay ningún teléfono conectado.";
@@ -1424,6 +1409,26 @@ pub const PHONE_PLAYING: &str = "Reproduciendo";
 
 /// The heading of the media section while the player is paused ("Paused").
 pub const PHONE_PAUSED: &str = "En pausa";
+
+/// The phone capsule's mirror button and its label ("Whole screen").
+pub const PHONE_MIRROR_FULL: &str = "Pantalla completa";
+/// The same button while the mirror runs ("Stop the mirror").
+pub const PHONE_MIRROR_STOP: &str = "Detener el espejo";
+/// The phone capsule's app button and its menu ("One app").
+pub const PHONE_MIRROR_APP: &str = "Una app";
+/// The label of the capsule's disc and title ("Open Magnetita").
+pub const PHONE_OPEN_MAGNETITA: &str = "Abrir Magnetita";
+/// The `"Una app"` menu's rows and their details ("Choose on the PC", "Opens
+/// Magnetita with the list of apps", "Choose on the phone", "Android asks
+/// which app to share").
+pub const PHONE_PICK_ON_PC: &str = "Elegir en el PC";
+pub const PHONE_PICK_ON_PC_DETAIL: &str = "Abre Magnetita con la lista de apps";
+pub const PHONE_PICK_ON_PHONE: &str = "Elegir en el móvil";
+pub const PHONE_PICK_ON_PHONE_DETAIL: &str = "Android pregunta qué app compartir";
+/// Why `"Elegir en el PC"` is off ("No wireless debugging: turn it on in the
+/// phone's developer options").
+pub const PHONE_NO_ADB: &str =
+    "Sin depuración inalámbrica: actívala en el móvil, en Opciones de desarrollador.";
 
 /// The accessible name of one bubble: it restores the window titled
 /// `title`, or the untitled word ("Restore {title}").

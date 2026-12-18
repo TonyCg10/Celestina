@@ -25,6 +25,7 @@ use super::{
 };
 use crate::{
     osd::popup::{Kind, LevelCore},
+    phone::apps_menu::AppsCore,
     pieces::{tray as tray_piece, Gesture, PageId, PieceAction, SheetKind},
     screenshot::{CaptureAction, CaptureCore},
     session_menu::SessionCore,
@@ -501,6 +502,19 @@ impl Island {
                     key,
                     SheetKind::Screenshot,
                     SheetBody::Screenshot(Box::new(core)),
+                    now,
+                );
+                return None;
+            }
+            SheetKind::PhoneApps => {
+                let celestina_shell::phone::PhoneState::Present(phone) = &self.phone else {
+                    return None;
+                };
+                let core = AppsCore::new(&self.theme, self.reduced, phone.mirror.adb_ready, now);
+                self.open_sheet_at(
+                    key,
+                    SheetKind::PhoneApps,
+                    SheetBody::PhoneApps(Box::new(core)),
                     now,
                 );
                 return None;
@@ -1337,6 +1351,11 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::UpdateFlatpakInTerminal]
+            }
+            BodyOutcome::Phone(action) => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::Phone(action)]
             }
             // The command waits until the window is off the screen
             // (`take_capture`): a capture never shows its own menu.

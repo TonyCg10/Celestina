@@ -7,7 +7,11 @@
 //! `charging`, `mediaPlayer`, `mediaTitle`, `mediaArtist`, `mediaPlaying`,
 //! `mediaCanPause`, `mediaCanNext`, `mediaCanPrevious`), the `Changed` signal
 //! says the listing is stale, and `MediaAction(device_id, action)` and
-//! `Ring(device_id)` act on a device.
+//! `Ring(device_id)` act on a device. While a phone is connected the
+//! worker also reads `org.celestina.Mirror1` at `/org/celestina/Mirror1`
+//! (`State`, `LinkState`, `AdbReady`) after each listing and every
+//! [`MIRROR_POLL`]: `magnetitad` signals no change of its mirror. The three
+//! mirror requests call `StartLink`, `StopLink` and `StartLinkFrom`.
 //!
 //! **Comparison with Siderita's reader** (`siderita/src/devices.rs`). Same
 //! interface, same dictionary keys, same reading of `Changed` as "read again";
@@ -68,7 +72,8 @@ use std::time::{Duration, Instant};
 
 use celestina_shell::bounded::bounded;
 use celestina_shell::phone::{
-    self, DeviceRow, PhoneState, MAX_DEVICES, MAX_MEDIA_UNITS, MAX_NAME_UNITS, MAX_PLAYER_UNITS,
+    self, DeviceRow, MirrorView, PhoneState, MAX_DEVICES, MAX_MEDIA_UNITS, MAX_NAME_UNITS,
+    MAX_PLAYER_UNITS,
 };
 use zbus::blocking::connection::Builder;
 use zbus::blocking::{fdo::DBusProxy, Connection, MessageIterator};
@@ -84,6 +89,13 @@ pub const SERVICE: &str = "org.celestina.Magnetita";
 pub const OBJECT_PATH: &str = "/org/celestina/Devices1";
 /// The stable interface of the contract.
 pub const INTERFACE: &str = "org.celestina.Devices1";
+/// The object of the screen mirror.
+pub const MIRROR_PATH: &str = "/org/celestina/Mirror1";
+/// The screen mirror's interface.
+pub const MIRROR_INTERFACE: &str = "org.celestina.Mirror1";
+/// How often the mirror is read again while a phone is connected: Magnetita's
+/// window polls at the same pace.
+pub const MIRROR_POLL: Duration = Duration::from_secs(2);
 /// The signal that says the listing is stale.
 pub const CHANGED_SIGNAL: &str = "Changed";
 /// The first wait before reading or connecting again.
@@ -181,14 +193,22 @@ pub enum PhoneRequest {
     },
     /// Make the device ring.
     Ring { device_id: String },
+    /// Start the whole-screen mirror; the daemon picks adb when it answers.
+    MirrorStart,
+    /// Stop the mirror.
+    MirrorStop,
+    /// Mirror one app the phone itself asks for.
+    MirrorFromPhone,
 }
 
 impl PhoneRequest {
-    /// The device the request is for.
+    /// The device the request is for; `None` for the mirror, which acts on
+    /// the daemon's one phone.
     #[must_use]
-    pub fn device_id(&self) -> &str {
+    pub fn device_id(&self) -> Option<&str> {
         match self {
-            Self::MediaAction { device_id, .. } | Self::Ring { device_id } => device_id,
+            Self::MediaAction { device_id, .. } | Self::Ring { device_id } => Some(device_id),
+            Self::MirrorStart | Self::MirrorStop | Self::MirrorFromPhone => None,
         }
     }
 
@@ -196,6 +216,18 @@ impl PhoneRequest {
         match self {
             Self::MediaAction { .. } => "MediaAction",
             Self::Ring { .. } => "Ring",
+            Self::MirrorStart => "StartLink",
+            Self::MirrorStop => "StopLink",
+            Self::MirrorFromPhone => "StartLinkFrom",
+        }
+    }
+
+    /// Whether the last listing allows it: its device, or for the mirror
+    /// any device, is listed.
+    fn listed(&self, known: &BTreeSet<String>) -> bool {
+        match self.device_id() {
+            Some(id) => known.contains(id),
+            None => !known.is_empty(),
         }
     }
 }
@@ -227,7 +259,7 @@ impl MagnetitaHandle {
     /// the device, [`RequestError::Full`] when [`ACTION_QUEUE`] requests wait
     /// already, [`RequestError::Stopped`] when the worker has stopped.
     pub fn request(&self, request: PhoneRequest) -> Result<(), RequestError> {
-        if !lock(&self.known).contains(request.device_id()) {
+        if !request.listed(&lock(&self.known)) {
             return Err(RequestError::UnknownDevice);
         }
         self.actions.try_send(request).map_err(|err| match err {
@@ -256,6 +288,7 @@ pub fn spawn(
         stopped: AtomicBool::new(false),
         connection: Mutex::new(None),
         known: Arc::clone(&known),
+        reread: AtomicBool::new(false),
     });
     let (actions, queue) = mpsc::sync_channel(ACTION_QUEUE);
     let handle = MagnetitaHandle { actions, known };
@@ -286,6 +319,9 @@ struct Shared {
     connection: Mutex<Option<Connection>>,
     /// The ids of the last listing.
     known: Arc<Mutex<BTreeSet<String>>>,
+    /// A mirror request was sent: the reader reads again at once rather
+    /// than at the next [`MIRROR_POLL`], so a second press sees the change.
+    reread: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -554,12 +590,12 @@ fn serve(
     let mut read_now = true;
     while shared.running() && report.listening {
         if read_now {
-            let healthy = read_and_report(shared, connection, dbus, report);
-            due = if healthy {
-                retry = Backoff::new();
-                None
-            } else {
-                Some(Instant::now() + retry.step())
+            due = match read_and_report(shared, connection, dbus, report) {
+                Health::Healthy { phone } => {
+                    retry = Backoff::new();
+                    phone.then(|| Instant::now() + MIRROR_POLL)
+                }
+                Health::Failing => Some(Instant::now() + retry.step()),
             };
             read_now = false;
             continue;
@@ -569,7 +605,10 @@ fn serve(
                 settle(woken);
                 read_now = true;
             }
-            Err(RecvTimeoutError::Timeout) => read_now = due.is_some_and(|at| at <= Instant::now()),
+            Err(RecvTimeoutError::Timeout) => {
+                read_now = shared.reread.swap(false, Ordering::AcqRel)
+                    || due.is_some_and(|at| at <= Instant::now());
+            }
             Err(RecvTimeoutError::Disconnected) => return Err(SessionError::Lost),
         }
     }
@@ -587,19 +626,27 @@ fn settle(woken: &Receiver<()>) {
     }
 }
 
-/// One reading and its report. Returns whether the state is healthy (the
-/// listing was read), which stops the retry timer.
+/// How one reading went, for the next one's timing.
+enum Health {
+    /// The listing was read; `phone` says whether a phone is connected,
+    /// which keeps the mirror poll going.
+    Healthy { phone: bool },
+    /// The listing failed: read again after the backoff.
+    Failing,
+}
+
+/// One reading and its report.
 fn read_and_report(
     shared: &Shared,
     connection: &Connection,
     dbus: &DBusProxy<'_>,
     report: &mut Reporter,
-) -> bool {
+) -> Health {
     let reading = read(connection, dbus);
     // Only what is current is published: a shutdown raised during the call
     // drops its answer.
     if !shared.running() {
-        return true;
+        return Health::Healthy { phone: false };
     }
     match reading {
         Ok(Reading::Devices(rows)) => {
@@ -609,20 +656,25 @@ fn read_and_report(
                 .filter(|id| !id.is_empty())
                 .collect();
             report.link(Link::Up);
-            report.emit(MagnetitaEvent::State(phone::reduce(&rows)));
-            true
+            let mut state = phone::reduce(&rows);
+            let present = matches!(state, PhoneState::Present(_));
+            if let PhoneState::Present(phone) = &mut state {
+                phone.mirror = read_mirror(connection);
+            }
+            report.emit(MagnetitaEvent::State(state));
+            Health::Healthy { phone: present }
         }
         Ok(Reading::NameAbsent) => {
             lock(&shared.known).clear();
             report.link(Link::NameAbsent);
             report.emit(MagnetitaEvent::Absent);
-            false
+            Health::Failing
         }
         Err(err) => {
             lock(&shared.known).clear();
             report.link(Link::Failing(reason(&err)));
             report.emit(MagnetitaEvent::Absent);
-            false
+            Health::Failing
         }
     }
 }
@@ -650,6 +702,35 @@ fn read(connection: &Connection, dbus: &DBusProxy<'_>) -> Result<Reading, ReadEr
     let listing: Vec<HashMap<String, OwnedValue>> =
         reply.body().deserialize().map_err(ReadError::Body)?;
     Ok(Reading::Devices(parse_listing(&listing)))
+}
+
+/// The mirror's three properties in one `GetAll`; a daemon without
+/// `Mirror1`, or an answer of the wrong shape, reads as a mirror at rest
+/// with no adb.
+fn read_mirror(connection: &Connection) -> MirrorView {
+    let reply = connection.call_method(
+        Some(SERVICE),
+        MIRROR_PATH,
+        Some("org.freedesktop.DBus.Properties"),
+        "GetAll",
+        &(MIRROR_INTERFACE,),
+    );
+    let props: HashMap<String, OwnedValue> =
+        match reply.and_then(|reply| reply.body().deserialize()) {
+            Ok(props) => props,
+            Err(err) => {
+                tracing::debug!("magnetita: mirror read failed: {}", reason(&err));
+                return MirrorView::default();
+            }
+        };
+    MirrorView::from_properties(
+        &text(&props, "State", MAX_KIND_UNITS),
+        &text(&props, "LinkState", MAX_KIND_UNITS),
+        props
+            .get("AdbReady")
+            .and_then(|value| value.downcast_ref::<bool>().ok())
+            .unwrap_or(false),
+    )
 }
 
 /// The rows of a listing: at most [`MAX_DEVICES`], each usable one parsed.
@@ -726,7 +807,7 @@ fn run_actions(shared: &Shared, queue: &Receiver<PhoneRequest>) {
 /// and there is a connection. A failure is journalled, bounded, and nothing
 /// else: the next `Changed` shows whatever really happened.
 fn perform(shared: &Shared, request: &PhoneRequest) {
-    if !lock(&shared.known).contains(request.device_id()) {
+    if !request.listed(&lock(&shared.known)) {
         tracing::info!(
             "magnetita: {} dropped: the device left the listing",
             request.method()
@@ -752,9 +833,26 @@ fn perform(shared: &Shared, request: &PhoneRequest) {
             "Ring",
             &(device_id.as_str(),),
         ),
+        PhoneRequest::MirrorStart | PhoneRequest::MirrorStop => connection.call_method(
+            Some(SERVICE),
+            MIRROR_PATH,
+            Some(MIRROR_INTERFACE),
+            request.method(),
+            &(),
+        ),
+        PhoneRequest::MirrorFromPhone => connection.call_method(
+            Some(SERVICE),
+            MIRROR_PATH,
+            Some(MIRROR_INTERFACE),
+            request.method(),
+            &("phone", ""),
+        ),
     };
     if let Err(err) = sent {
         tracing::warn!("magnetita: {} failed: {}", request.method(), reason(&err));
+    }
+    if request.device_id().is_none() {
+        shared.reread.store(true, Ordering::Release);
     }
 }
 
@@ -895,6 +993,44 @@ mod tests {
         listings: usize,
         media: Vec<(String, String)>,
         rings: Vec<String>,
+        /// `Mirror1`'s `State`, `LinkState` and `AdbReady`.
+        mirror: (String, String, bool),
+        mirror_calls: Vec<String>,
+    }
+
+    /// The fake's `Mirror1`.
+    struct FakeMirror(Arc<Mutex<FakeState>>);
+
+    #[zbus::interface(name = "org.celestina.Mirror1")]
+    impl FakeMirror {
+        #[zbus(property)]
+        fn state(&self) -> String {
+            lock(&self.0).mirror.0.clone()
+        }
+
+        #[zbus(property)]
+        fn link_state(&self) -> String {
+            lock(&self.0).mirror.1.clone()
+        }
+
+        #[zbus(property)]
+        fn adb_ready(&self) -> bool {
+            lock(&self.0).mirror.2
+        }
+
+        fn start_link(&self) {
+            lock(&self.0).mirror_calls.push("StartLink".to_owned());
+        }
+
+        fn stop_link(&self) {
+            lock(&self.0).mirror_calls.push("StopLink".to_owned());
+        }
+
+        fn start_link_from(&self, source: String, package: String) {
+            lock(&self.0)
+                .mirror_calls
+                .push(format!("StartLinkFrom {source} {package}"));
+        }
     }
 
     /// A Magnetita that is only the contract.
@@ -925,13 +1061,27 @@ mod tests {
     impl Service {
         /// Serves the object and claims the name.
         fn start(bus: &PrivateBus, devices: Vec<HashMap<String, OwnedValue>>) -> Self {
+            Self::serve(bus, devices, true)
+        }
+
+        /// [`Service::start`], with `Mirror1` only when `mirror`.
+        fn serve(
+            bus: &PrivateBus,
+            devices: Vec<HashMap<String, OwnedValue>>,
+            mirror: bool,
+        ) -> Self {
             let state = Arc::new(Mutex::new(FakeState {
                 devices,
                 ..FakeState::default()
             }));
-            let connection = bus
+            let mut builder = bus
                 .builder()
-                .serve_at(OBJECT_PATH, Fake(Arc::clone(&state)))
+                .serve_at(OBJECT_PATH, Fake(Arc::clone(&state)));
+            if mirror {
+                builder =
+                    builder.and_then(|b| b.serve_at(MIRROR_PATH, FakeMirror(Arc::clone(&state))));
+            }
+            let connection = builder
                 .and_then(|builder| builder.name(SERVICE))
                 .and_then(Builder::build)
                 .expect("the fake Magnetita starts");
@@ -1164,6 +1314,55 @@ mod tests {
             device_id: "p1".to_owned(),
         };
         assert!(handle.request(ring).is_err());
+    }
+
+    #[test]
+    fn the_mirror_is_read_polled_and_driven_while_a_phone_is_connected() {
+        let bus = bus_or_skip!("magnetita-mirror");
+        let service = Service::start(&bus, vec![phone_dict("p1", 90)]);
+        lock(&service.state).mirror = ("available".to_owned(), String::new(), true);
+        let harness = Harness::start(bus.address());
+        let first = harness.until(|event| present(event).is_some());
+        let mirror = present(&first).expect("phone").mirror;
+        assert!(mirror.adb_ready && !mirror.active(), "{mirror:?}");
+
+        // No signal: the poll alone brings the change.
+        lock(&service.state).mirror = ("idle".to_owned(), "streaming".to_owned(), true);
+        harness.until(|event| present(event).is_some_and(|p| p.mirror.running));
+
+        for request in [
+            PhoneRequest::MirrorStart,
+            PhoneRequest::MirrorStop,
+            PhoneRequest::MirrorFromPhone,
+        ] {
+            assert_eq!(harness.handle.request(request), Ok(()));
+        }
+        eventually("the three mirror calls reach the service", || {
+            lock(&service.state).mirror_calls == ["StartLink", "StopLink", "StartLinkFrom phone "]
+        });
+
+        // Without a phone the mirror is not asked for.
+        service.set(Vec::new());
+        service.changed();
+        harness.until(|event| *event == MagnetitaEvent::State(PhoneState::Absent));
+        assert_eq!(
+            harness.handle.request(PhoneRequest::MirrorStart),
+            Err(RequestError::UnknownDevice)
+        );
+        assert!(harness.stops_within(Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn a_daemon_without_a_mirror_still_lists_the_phone() {
+        let bus = bus_or_skip!("magnetita-nomirror");
+        let _service = Service::serve(&bus, vec![phone_dict("p1", 40)], false);
+        let harness = Harness::start(bus.address());
+        let first = harness.until(|event| present(event).is_some());
+        assert_eq!(
+            present(&first).expect("phone").mirror,
+            MirrorView::default()
+        );
+        assert!(harness.stops_within(Duration::from_secs(3)));
     }
 
     #[test]
