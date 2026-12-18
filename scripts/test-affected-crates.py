@@ -147,5 +147,51 @@ class CommandLine(unittest.TestCase):
             )
 
 
+SUITE = SCRIPT.parent.parent
+
+
+class RealWorkspaces(unittest.TestCase):
+    """The selection over the suite's own workspaces; skipped where cargo cannot resolve them offline."""
+
+    def select(self, workspace: str, changed: str, *always: str) -> set[str]:
+        manifest = SUITE / workspace / "Cargo.toml"
+        try:
+            resolved = subprocess.run(
+                ["cargo", "metadata", "--format-version", "1", "--locked", "--offline",
+                 "--manifest-path", str(manifest)],
+                capture_output=True, check=False,
+            ).returncode == 0
+        except OSError:
+            resolved = False
+        if not resolved:
+            self.skipTest(f"cargo cannot resolve {workspace} offline")
+        with tempfile.TemporaryDirectory() as raw:
+            listed = Path(raw) / "changed.txt"
+            listed.write_text(changed + "\n")
+            flags = [part for crate in always for part in ("--always", crate)]
+            answer = CommandLine.run_script(
+                self,
+                {"CELESTINA_CHANGED_PATHS": str(listed), "CELESTINA_CRATES_NOTE": ""},
+                str(manifest),
+                *flags,
+            )
+        return set(answer.split()) - {"-p"}
+
+    def test_the_shell_narrows_to_the_crate_its_dependents_and_the_source_guards(self) -> None:
+        guards = ("celestina-wayland", "celestina-lock-verify")
+        own = self.select("celestina", "celestina/src/lock/mod.rs", *guards)
+        self.assertEqual(own, {"celestina", *guards})
+        toolkit = self.select("celestina", "celestina/crates/celestina-paint/src/lib.rs", *guards)
+        self.assertLessEqual({"celestina-paint", "celestina-ui", "celestina-app", "celestina", *guards}, toolkit)
+        self.assertNotIn("--workspace", toolkit)
+        self.assertEqual(self.select("celestina", "celestina/Cargo.lock", *guards), {"--workspace"})
+
+    def test_the_shared_workspace_leaves_out_the_crates_a_change_does_not_reach(self) -> None:
+        chosen = self.select("celestina-rs", "celestina-rs/crates/grafita-core/src/lib.rs")
+        self.assertIn("grafita-core", chosen)
+        self.assertNotIn("fluorita-engine", chosen)
+        self.assertNotIn("--workspace", chosen)
+
+
 if __name__ == "__main__":
     unittest.main()

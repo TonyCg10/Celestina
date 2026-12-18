@@ -432,7 +432,7 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    when there are none. It is never empty, so no landing runs the full smoke. The shell's
    `verify-production.sh` runs that tier's steps and, once they passed,
    writes what it ran to `celestina/target/release/verify-scope`: three lines,
-   `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases).
+   `tier=`, `lint=` (`ran`; `narrowed` or `dependent` when the landing narrowed the crates or told the project it only depends on the change, which cover what `ran` covers; or `stamp:<digest>`) and `smoke=` (`full`, `none` or the phase ids; `none` is the empty set of phases).
    At small, when `production_artifact.py stamp celestina` finds the check
    stamp a session's `scripts/session-checks.py celestina` left for the tip's
    digest, the entry skips clippy and the tests
@@ -441,8 +441,8 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    current, verified shell artifact whose scope does not cover the landing's
    tier is treated as unverified and runs the `verify_script` alone; the
    evidence's `Check` line says so. Critical needs `tier=critical`,
-   `lint=ran` and its phases (`smoke=full` covers every set); medium and large need `lint=ran` and their phases;
-   small needs `lint=ran` or a stamp, and its phases; a landing with no phase needs no smoke of the artifact. A missing scope file reads as a critical
+   `lint=ran` and its phases (`smoke=full` covers every set); medium and large need a run lint (`ran`, `narrowed` or `dependent`) and their phases;
+   small needs a run lint or a stamp, and its phases; a landing with no phase needs no smoke of the artifact. A missing scope file reads as a critical
    verification; the one-line `smoke-scope` of earlier verifications reads as
    critical with that smoke; an unreadable or incomplete file covers nothing.
    A missing or unknown `CELESTINA_VERIFY_TIER` is critical, so a run by hand
@@ -654,7 +654,8 @@ path under its `commit_roots`. A change to a shared crate, a shared asset or
 a shared script never rebuilds it: its installed binary keeps the
 dependencies it was last built with. Work on a frozen project is allowed as
 on any other, and its next own landing builds it against the shared code of
-that day.
+that day. `scripts/agent-context.py` opens the reading order of a path
+a frozen project owns with a `FROZEN:` line.
 
 Frozen since 2026-12-18, each until its Rust replacement becomes the
 installed binary: `siderita`, `fluorita` and `calcita`, the Qt applications

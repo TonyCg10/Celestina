@@ -1315,7 +1315,14 @@ def inputs_touched(
 
 @dataclass(frozen=True)
 class VerifyScope:
-    """The tier a verification ran for, its lint (`ran` or `stamp:<digest>`) and its smoke.
+    """The tier a verification ran for, its lint and its smoke.
+
+    The lint is `ran`; `narrowed`, on the changed crates and their dependents
+    only; `dependent`, tests alone because the unit changed nothing of the
+    project's own; or `stamp:<digest>`, a session's check stamp. The first
+    three cover the same: what a narrowed or dependent run left out passed in
+    the verification of that code, which is unchanged while the artifact is
+    current.
 
     The smoke is `full`, `none` or comma-separated phase ids. An empty scope
     is one that could not be read, which covers nothing.
@@ -1328,6 +1335,7 @@ class VerifyScope:
 
 UNREADABLE_SCOPE = VerifyScope("", "", "")
 SCOPE_KEYS = ("tier", "lint", "smoke")
+LINT_RUN = ("ran", "narrowed", "dependent")
 
 
 def _smoke_value(value: str) -> bool:
@@ -1349,7 +1357,7 @@ def parse_verify_scope(text: str) -> VerifyScope:
     lint = values["lint"]
     if (
         values["tier"] not in TIERS
-        or not (lint == "ran" or (lint.startswith("stamp:") and len(lint) > len("stamp:")))
+        or not (lint in LINT_RUN or (lint.startswith("stamp:") and len(lint) > len("stamp:")))
         or not _smoke_value(values["smoke"])
     ):
         return UNREADABLE_SCOPE
@@ -1404,9 +1412,9 @@ def scope_covers(recorded: VerifyScope, tier: str, phases: frozenset[str] | None
     else:
         smoked = frozenset() if recorded.smoke == NO_SMOKE else frozenset(recorded.smoke.split(","))
     if tier == "small":
-        lint = recorded.lint == "ran" or recorded.lint.startswith("stamp:")
+        lint = recorded.lint in LINT_RUN or recorded.lint.startswith("stamp:")
     else:
-        lint = recorded.lint == "ran"
+        lint = recorded.lint in LINT_RUN
     if tier not in ("small", "medium", "large"):
         # Only a critical verification ran the artifact tool's own tests.
         if recorded.tier != "critical":

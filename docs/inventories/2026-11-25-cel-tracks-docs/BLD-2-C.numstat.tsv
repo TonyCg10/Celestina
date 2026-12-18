@@ -1,0 +1,27 @@
+# BLD-2-C exact change inventory
+
+Base revision	976794538c94d1908f8f08acbe3ae3ca93d76f79
+Pathspec	celestina/scripts/verify-production.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-18-bld-2-c-follow-ups.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-C.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/agent-context.py
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-affected-crates.py
+Pathspec	scripts/test-documentation-contract.sh
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+8	1	fe98b6494051597b1abf1c6cb7a425abb790c735d7eae8c1b4bd55be6b7a9eed	celestina/scripts/verify-production.sh
+5	4	21e5ff8ae4806b96d84cf0118d03d6f52ddcec0d5490faa32adf279a0da20127	docs/contracts/landing.md
+64	0	3673eed0b4f74230d9d8bc153cf03d96b96a896a96a68ddea98568e9112639c1	docs/evidence/2026-12-18-bld-2-c-follow-ups.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BLD-2-C.numstat.tsv
+1	0	83e224869a9b287e677b4cda2c1db21433e531f0f70d93e468fe75c68de256c9	docs/plans/active/2026-11-25-cel-tracks-docs.md
+16	4	5449625ee3fc66156ef3e655c363c389c1d219d15bf0c34493ea526663f92218	scripts/agent-context.py
+12	4	ce89bdacd887c65f061fcdaad9a4fe072a15894468101f19084ec78c45a4c8c1	scripts/landing.py
+46	0	09d2b3fc0f82f7463417224bad6b4bcf52d398b858ea19a9bac62b00001b7a9c	scripts/test-affected-crates.py
+24	0	0b6bd6b81020dd874e17931596803d00e8e722028383b92402ef510a1d375763	scripts/test-documentation-contract.sh
+12	0	10d16d369e8109f0d4f6100c187c61401f6f3129782af7f199246c61d7c5f7de	scripts/test-land-unit.py

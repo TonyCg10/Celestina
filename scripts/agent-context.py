@@ -371,6 +371,17 @@ def halt_notice(project: HaltedProject) -> str:
     )
 
 
+def frozen_notices(projects: list[dict[str, object]], halted: list[HaltedProject]) -> list[str]:
+    """One notice per frozen owner of the path that is not halted, in owner order."""
+    stopped = {project.id for project in halted}
+    return [
+        f"FROZEN: {project.get('name', project.get('id'))} is frozen since {project['frozen']}; "
+        'a landing builds it only for a change of its own; see docs/contracts/landing.md "Frozen projects".'
+        for project in projects
+        if isinstance(project.get("frozen"), str) and project.get("id") not in stopped
+    ]
+
+
 def halted_owners(
     registry: dict[str, object], projects: list[dict[str, object]], errors: list[str]
 ) -> list[HaltedProject]:
@@ -385,7 +396,8 @@ def halted_owners(
 
 def resolve_context(
     root: Path, raw_target: str
-) -> tuple[list[Entry], list[str], list[HaltedProject]]:
+) -> tuple[list[Entry], list[str], list[str]]:
+    """The reading order of a path, the errors, and the halt and frozen notices of its owners."""
     errors: list[str] = []
     try:
         registry = load_registry(root)
@@ -408,6 +420,7 @@ def resolve_context(
     relative_targets = [target.relative_to(root) for target in targets]
     projects = projects_for_targets(relative_targets, registry)
     halted = halted_owners(registry, projects, errors)
+    notices = [halt_notice(project) for project in halted] + frozen_notices(projects, halted)
     owners = {id(project) for project in projects}
     projects.extend(
         project
@@ -494,18 +507,17 @@ def resolve_context(
             seen.add(plan)
             result.append(plan)
     tier(mark, default("plan"))
-    return [(path, tiers.get(path)) for path in result], errors, halted
+    return [(path, tiers.get(path)) for path in result], errors, notices
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = parse_args(sys.argv[1:] if argv is None else argv)
     root = arguments.root.resolve()
-    context, errors, halted = resolve_context(root, arguments.path)
+    context, errors, notices = resolve_context(root, arguments.path)
     if errors:
         for error in errors:
             print(f"agent-context: {error}", file=sys.stderr)
         return 1
-    notices = [halt_notice(project) for project in halted]
     relative_context = [(path.relative_to(root).as_posix(), trigger) for path, trigger in context]
     # `--full` is the flat list: every document, as if all were read now.
     now = [path for path, trigger in relative_context if arguments.full or trigger is None]

@@ -117,7 +117,7 @@ else
     smoke=full
 fi
 # What this verification ran, written only once everything passed:
-# `tier=`, `lint=` (`ran`, or `stamp:<digest>`) and `smoke=` (full, none or
+# `tier=`, `lint=` (`ran`, `narrowed`, `dependent` or `stamp:<digest>`) and `smoke=` (full, none or
 # the phase ids). A landing verifies again a current artifact whose scope does
 # not cover its tier. The one-line `smoke-scope` of earlier verifications goes
 # with it.
@@ -202,6 +202,13 @@ case $smoke in
     full) "$project_root/scripts/smoke.sh" --binary "$binary" ;;
     *) "$project_root/scripts/smoke.sh" --binary "$binary" --only "$smoke" ;;
 esac
+# The record says how much of the lint this run made itself: the rest passed
+# in the verification of the code it left out, which has not changed since.
+if [ "$lint" = ran ] && [ -n "$dependent" ]; then
+    lint=dependent
+elif [ "$lint" = ran ] && [ "$crates" != --workspace ]; then
+    lint=narrowed
+fi
 printf 'tier=%s\nlint=%s\nsmoke=%s\n' "$tier" "$lint" "$smoke" > "$scope_file"
 
 echo ">> Celestina verification steps completed; awaiting the runner seal"

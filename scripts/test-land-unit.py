@@ -1912,6 +1912,18 @@ class LandingFunctions(unittest.TestCase):
         # A landing that needs the full smoke needs a full one recorded.
         self.assertFalse(landing.scope_covers(partial, "critical", None))
         self.assertTrue(landing.scope_covers(scope("critical", "ran", "full"), "critical", None))
+        # A narrowed or dependent run covers what a whole one does: the rest
+        # passed in the verification of the code it left out.
+        for lint in ("narrowed", "dependent"):
+            self.assertEqual(
+                landing.parse_verify_scope(f"tier=medium\nlint={lint}\nsmoke=none\n"),
+                scope("medium", lint, "none"),
+            )
+            for tier in ("small", "medium", "large", "critical"):
+                self.assertTrue(landing.scope_covers(scope("critical", lint, "full"), tier, None), tier)
+        self.assertEqual(
+            landing.parse_verify_scope("tier=medium\nlint=some\nsmoke=none\n"), landing.UNREADABLE_SCOPE
+        )
         self.assertTrue(
             landing.scope_covers(scope("critical", "ran", "full"), "critical", frozenset({"bar"}))
         )

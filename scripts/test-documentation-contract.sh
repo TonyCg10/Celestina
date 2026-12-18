@@ -910,6 +910,30 @@ elif ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' \
     fail "agent-context --json did not keep its array and announce the halt on stderr"
 fi
 
+# A frozen owner is announced the same way, without the stop, and only for its own paths.
+frozen_owner=$temporary/frozen-owner
+cp -R "$valid" "$frozen_owner"
+sed -i '/^commit_prefix = "app"$/a frozen = "2026-12-18"' \
+    "$frozen_owner/docs/projects.toml"
+frozen_notice='FROZEN: App is frozen since 2026-12-18; a landing builds it only for a change of its own; see docs/contracts/landing.md "Frozen projects".'
+if ! python3 "$context" --full --root "$frozen_owner" app/src/main.rs \
+    > "$temporary/frozen-app-context.txt"; then
+    fail "agent-context failed for a frozen owner"
+else
+    { printf '%s\n' "$frozen_notice"; cat "$expected/app-context.txt"; } \
+        > "$temporary/frozen-app-expected.txt"
+    if ! diff -u "$temporary/frozen-app-expected.txt" \
+        "$temporary/frozen-app-context.txt"; then
+        fail "agent-context did not announce the frozen owner first"
+    fi
+fi
+if ! python3 "$context" --full --root "$frozen_owner" core/README.md \
+    > "$temporary/frozen-other-context.txt"; then
+    fail "agent-context failed for a path outside the frozen project"
+elif grep -F 'FROZEN:' "$temporary/frozen-other-context.txt" >/dev/null; then
+    fail "agent-context announced a freeze for a path the frozen project does not own"
+fi
+
 # Tiers: the owner's STATUS is read now, everything else waits for its trigger.
 if ! python3 "$context" --root "$valid" app/src/main.rs \
     > "$temporary/app-context-tiers.txt"; then
