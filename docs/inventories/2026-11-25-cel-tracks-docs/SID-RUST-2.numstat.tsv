@@ -1,0 +1,1059 @@
+# SID-RUST-2 exact change inventory
+
+Base revision	1210c41780cfdea98a78626a24af73ce7215ac25
+Pathspec	.github/workflows/README.md
+Pathspec	AGENTS.md
+Pathspec	README.md
+Pathspec	celestina-rs/AGENTS.md
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/README.md
+Pathspec	celestina-rs/ROADMAP.md
+Pathspec	celestina-rs/crates/fluorita-core/src/media.rs
+Pathspec	celestina-rs/crates/fluorita-engine/src/artwork.rs
+Pathspec	celestina-rs/crates/fluorita-qt/Cargo.toml
+Pathspec	celestina-rs/crates/fluorita-qt/cpp/fluorita/mpvvideoitem.h
+Pathspec	celestina-rs/crates/fluorita-qt/cpp/fluorita/thumbnailprovider.h
+Pathspec	celestina-rs/crates/fluorita-qt/cpp/mpvvideoitem.cpp
+Pathspec	celestina-rs/crates/fluorita-qt/cpp/thumbnailprovider.cpp
+Pathspec	celestina-rs/crates/fluorita-qt/lint/org/celestina/fluorita/render/plugin.qmltypes
+Pathspec	celestina-rs/crates/fluorita-qt/lint/org/celestina/fluorita/render/qmldir
+Pathspec	celestina-rs/crates/fluorita-qt/src/lib.rs
+Pathspec	celestina-rs/crates/siderita-embedded/Cargo.toml
+Pathspec	celestina-rs/crates/siderita-embedded/src/audio.rs
+Pathspec	celestina-rs/crates/siderita-embedded/src/lib.rs
+Pathspec	celestina-rs/crates/siderita-embedded/src/packaged.rs
+Pathspec	celestina-rs/crates/siderita-embedded/src/pe.rs
+Pathspec	celestina-rs/crates/siderita-qt/Cargo.toml
+Pathspec	celestina-rs/crates/siderita-qt/src/lib.rs
+Pathspec	celestina-rs/crates/siderita-qt/src/view.rs
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-19-sid-rust-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/architecture.md
+Pathspec	fluorita/AGENTS.md
+Pathspec	fluorita/README.md
+Pathspec	fluorita/STATUS.md
+Pathspec	fluorita/docs/history/roadmap-through-2026-08-03.md
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/architecture-baseline.tsv
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/language-baseline.tsv
+Pathspec	scripts/qml-dev.sh
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/qmllint-cxxqt.sh
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-commit-scope.sh
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Pathspec	siderita/.gitignore
+Pathspec	siderita/AGENTS.md
+Pathspec	siderita/Cargo.lock
+Pathspec	siderita/Cargo.toml
+Pathspec	siderita/README.md
+Pathspec	siderita/STATUS.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/build.rs
+Pathspec	siderita/clippy.toml
+Pathspec	siderita/cpp/clipboard.cpp
+Pathspec	siderita/cpp/entrymodel.cpp
+Pathspec	siderita/cpp/siderita/clipboard.h
+Pathspec	siderita/cpp/siderita/entrymodel.h
+Pathspec	siderita/cpp/siderita/thumbnailprovider.h
+Pathspec	siderita/cpp/siderita/windowparent.h
+Pathspec	siderita/cpp/thumbnailprovider.cpp
+Pathspec	siderita/cpp/windowparent.cpp
+Pathspec	siderita/docs/history/status-qt-build-through-2026-12-19.md
+Pathspec	siderita/model/Cargo.toml
+Pathspec	siderita/model/src/actions.rs
+Pathspec	siderita/model/src/apps.rs
+Pathspec	siderita/model/src/bookmarks.rs
+Pathspec	siderita/model/src/copy.rs
+Pathspec	siderita/model/src/devices.rs
+Pathspec	siderita/model/src/display.rs
+Pathspec	siderita/model/src/drives.rs
+Pathspec	siderita/model/src/entry.rs
+Pathspec	siderita/model/src/favorites.rs
+Pathspec	siderita/model/src/folder_views.rs
+Pathspec	siderita/model/src/format.rs
+Pathspec	siderita/model/src/fsformat.rs
+Pathspec	siderita/model/src/icons.rs
+Pathspec	siderita/model/src/lib.rs
+Pathspec	siderita/model/src/localzone.rs
+Pathspec	siderita/model/src/location.rs
+Pathspec	siderita/model/src/marks.rs
+Pathspec	siderita/model/src/ownicon.rs
+Pathspec	siderita/model/src/pathkey.rs
+Pathspec	siderita/model/src/pendingnav.rs
+Pathspec	siderita/model/src/phones.rs
+Pathspec	siderita/model/src/places.rs
+Pathspec	siderita/model/src/recent.rs
+Pathspec	siderita/model/src/search.rs
+Pathspec	siderita/model/src/settings.rs
+Pathspec	siderita/model/src/shell.rs
+Pathspec	siderita/model/src/sidedata.rs
+Pathspec	siderita/model/src/sorting.rs
+Pathspec	siderita/model/src/suite.rs
+Pathspec	siderita/model/src/trash.rs
+Pathspec	siderita/model/src/usage_session.rs
+Pathspec	siderita/model/src/view_options.rs
+Pathspec	siderita/model/src/volumes.rs
+Pathspec	siderita/parts/Cargo.toml
+Pathspec	siderita/parts/src/dialogs/batch.rs
+Pathspec	siderita/parts/src/dialogs/compress.rs
+Pathspec	siderita/parts/src/dialogs/conflict.rs
+Pathspec	siderita/parts/src/dialogs/format.rs
+Pathspec	siderita/parts/src/dialogs/icon.rs
+Pathspec	siderita/parts/src/dialogs/mod.rs
+Pathspec	siderita/parts/src/dialogs/name.rs
+Pathspec	siderita/parts/src/dialogs/open_with.rs
+Pathspec	siderita/parts/src/dialogs/password.rs
+Pathspec	siderita/parts/src/dialogs/properties.rs
+Pathspec	siderita/parts/src/dialogs/purge.rs
+Pathspec	siderita/parts/src/dialogs/tests.rs
+Pathspec	siderita/parts/src/editor.rs
+Pathspec	siderita/parts/src/folder.rs
+Pathspec	siderita/parts/src/icon.rs
+Pathspec	siderita/parts/src/lib.rs
+Pathspec	siderita/parts/src/menus.rs
+Pathspec	siderita/parts/src/menus/tests.rs
+Pathspec	siderita/parts/src/message.rs
+Pathspec	siderita/parts/src/navigation.rs
+Pathspec	siderita/parts/src/ops/archive.rs
+Pathspec	siderita/parts/src/ops/clipboard.rs
+Pathspec	siderita/parts/src/ops/clipboard/tests.rs
+Pathspec	siderita/parts/src/ops/disk.rs
+Pathspec	siderita/parts/src/ops/drag.rs
+Pathspec	siderita/parts/src/ops/jobs.rs
+Pathspec	siderita/parts/src/ops/mod.rs
+Pathspec	siderita/parts/src/ops/paste.rs
+Pathspec	siderita/parts/src/ops/paste/tests.rs
+Pathspec	siderita/parts/src/ops/undo.rs
+Pathspec	siderita/parts/src/phone.rs
+Pathspec	siderita/parts/src/pick.rs
+Pathspec	siderita/parts/src/quicklook/media.rs
+Pathspec	siderita/parts/src/quicklook/media/tests.rs
+Pathspec	siderita/parts/src/quicklook/mod.rs
+Pathspec	siderita/parts/src/quicklook/text.rs
+Pathspec	siderita/parts/src/quicklook/usage.rs
+Pathspec	siderita/parts/src/scan.rs
+Pathspec	siderita/parts/src/selection.rs
+Pathspec	siderita/parts/src/thumbnails.rs
+Pathspec	siderita/parts/src/watch.rs
+Pathspec	siderita/qml/CelestinaAppearance.qml
+Pathspec	siderita/qml/CelestinaBackdrop.qml
+Pathspec	siderita/qml/CelestinaButton.qml
+Pathspec	siderita/qml/CelestinaCapsule.qml
+Pathspec	siderita/qml/CelestinaDesignTokens.qml
+Pathspec	siderita/qml/CelestinaFileIcon.qml
+Pathspec	siderita/qml/CelestinaFocusRing.qml
+Pathspec	siderita/qml/CelestinaFolderIcon.qml
+Pathspec	siderita/qml/CelestinaFolderTypeIcons.qml
+Pathspec	siderita/qml/CelestinaIcon.qml
+Pathspec	siderita/qml/CelestinaIconButton.qml
+Pathspec	siderita/qml/CelestinaIconShapes.qml
+Pathspec	siderita/qml/CelestinaIcons.qml
+Pathspec	siderita/qml/CelestinaInputShield.qml
+Pathspec	siderita/qml/CelestinaLineGutter.qml
+Pathspec	siderita/qml/CelestinaModalLayer.qml
+Pathspec	siderita/qml/CelestinaPlaceDefs.qml
+Pathspec	siderita/qml/CelestinaRowHighlight.qml
+Pathspec	siderita/qml/CelestinaScrollBar.qml
+Pathspec	siderita/qml/CelestinaSectionLabel.qml
+Pathspec	siderita/qml/CelestinaShadow.qml
+Pathspec	siderita/qml/CelestinaSlider.qml
+Pathspec	siderita/qml/CelestinaSurface.qml
+Pathspec	siderita/qml/CelestinaSwitch.qml
+Pathspec	siderita/qml/CelestinaTextField.qml
+Pathspec	siderita/qml/CelestinaTheme.qml
+Pathspec	siderita/qml/CelestinaTreemap.qml
+Pathspec	siderita/qml/CelestinaUsageList.qml
+Pathspec	siderita/qml/CelestinaWheelScroll.qml
+Pathspec	siderita/qml/GlassCard.qml
+Pathspec	siderita/qml/GlassContextMenu.qml
+Pathspec	siderita/qml/GlassMenuItem.qml
+Pathspec	siderita/qml/GlassMenuSection.qml
+Pathspec	siderita/qml/GlassSurface.qml
+Pathspec	siderita/qml/Main.qml
+Pathspec	siderita/qml/PickerWindow.qml
+Pathspec	siderita/qml/components/PropRow.qml
+Pathspec	siderita/qml/components/SizeRow.qml
+Pathspec	siderita/qml/components/chrome/ActivationRoute.qml
+Pathspec	siderita/qml/components/chrome/BottomControls.qml
+Pathspec	siderita/qml/components/chrome/DetailsHeader.qml
+Pathspec	siderita/qml/components/chrome/FloatingButton.qml
+Pathspec	siderita/qml/components/chrome/GlassPill.qml
+Pathspec	siderita/qml/components/chrome/HiddenToggleDefs.qml
+Pathspec	siderita/qml/components/chrome/HiddenTogglePill.qml
+Pathspec	siderita/qml/components/chrome/HistoryMouseArea.qml
+Pathspec	siderita/qml/components/chrome/InfoPill.qml
+Pathspec	siderita/qml/components/chrome/RecentHeader.qml
+Pathspec	siderita/qml/components/chrome/RouteReveal.qml
+Pathspec	siderita/qml/components/chrome/SearchBar.qml
+Pathspec	siderita/qml/components/chrome/TabStrip.qml
+Pathspec	siderita/qml/components/chrome/TopBar.qml
+Pathspec	siderita/qml/components/chrome/TrashHeader.qml
+Pathspec	siderita/qml/components/entry/DragScrollEdge.qml
+Pathspec	siderita/qml/components/entry/EntryGlyph.qml
+Pathspec	siderita/qml/components/entry/EntryIconRules.qml
+Pathspec	siderita/qml/components/entry/FavoriteBadge.qml
+Pathspec	siderita/qml/components/entry/FolderCellDelegate.qml
+Pathspec	siderita/qml/components/entry/FolderRowDelegate.qml
+Pathspec	siderita/qml/components/folder/ActivityNotice.qml
+Pathspec	siderita/qml/components/folder/ActivityStack.qml
+Pathspec	siderita/qml/components/folder/EntryNameEditor.qml
+Pathspec	siderita/qml/components/folder/FolderActions.qml
+Pathspec	siderita/qml/components/folder/FolderBottomChrome.qml
+Pathspec	siderita/qml/components/folder/FolderBottomStatus.qml
+Pathspec	siderita/qml/components/folder/FolderContentChrome.qml
+Pathspec	siderita/qml/components/folder/FolderContentFrame.qml
+Pathspec	siderita/qml/components/folder/FolderEmptyState.qml
+Pathspec	siderita/qml/components/folder/FolderGridView.qml
+Pathspec	siderita/qml/components/folder/FolderHeading.qml
+Pathspec	siderita/qml/components/folder/FolderListView.qml
+Pathspec	siderita/qml/components/folder/FolderShortcuts.qml
+Pathspec	siderita/qml/components/folder/FolderWheelHandler.qml
+Pathspec	siderita/qml/components/folder/HeadingScroll.qml
+Pathspec	siderita/qml/components/folder/OperationCallout.qml
+Pathspec	siderita/qml/components/folder/OperationRing.qml
+Pathspec	siderita/qml/components/folder/OperationsDock.qml
+Pathspec	siderita/qml/components/folder/OperationsListRow.qml
+Pathspec	siderita/qml/components/folder/PhoneMediaButton.qml
+Pathspec	siderita/qml/components/folder/PhoneMediaUnderBar.qml
+Pathspec	siderita/qml/components/picker/PickerCellDelegate.qml
+Pathspec	siderita/qml/components/picker/PickerChrome.qml
+Pathspec	siderita/qml/components/picker/PickerFilterMenu.qml
+Pathspec	siderita/qml/components/picker/PickerIconRules.qml
+Pathspec	siderita/qml/components/picker/PickerOverwriteDialog.qml
+Pathspec	siderita/qml/components/picker/PickerSidebar.qml
+Pathspec	siderita/qml/components/sidebar/SidebarBookmarkRow.qml
+Pathspec	siderita/qml/components/sidebar/SidebarChevron.qml
+Pathspec	siderita/qml/components/sidebar/SidebarContextMenus.qml
+Pathspec	siderita/qml/components/sidebar/SidebarFavoriteRow.qml
+Pathspec	siderita/qml/components/sidebar/SidebarInfo.qml
+Pathspec	siderita/qml/components/sidebar/SidebarPhoneSection.qml
+Pathspec	siderita/qml/components/sidebar/SidebarSavedSections.qml
+Pathspec	siderita/qml/components/sidebar/SidebarSectionHeader.qml
+Pathspec	siderita/qml/components/sidebar/SidebarVolumeRow.qml
+Pathspec	siderita/qml/dialogs/BatchRenameDialog.qml
+Pathspec	siderita/qml/dialogs/CompressDialog.qml
+Pathspec	siderita/qml/dialogs/ConflictDialog.qml
+Pathspec	siderita/qml/dialogs/FolderUsage.qml
+Pathspec	siderita/qml/dialogs/FormatDialog.qml
+Pathspec	siderita/qml/dialogs/GrafitaEditorDialog.qml
+Pathspec	siderita/qml/dialogs/IconPickerDialog.qml
+Pathspec	siderita/qml/dialogs/MediaPreview.qml
+Pathspec	siderita/qml/dialogs/NamePromptDialog.qml
+Pathspec	siderita/qml/dialogs/OpenWithDialog.qml
+Pathspec	siderita/qml/dialogs/PasswordDialog.qml
+Pathspec	siderita/qml/dialogs/PhoneMediaDialog.qml
+Pathspec	siderita/qml/dialogs/PropertiesDialog.qml
+Pathspec	siderita/qml/dialogs/QuickLookView.qml
+Pathspec	siderita/qml/fonts
+Pathspec	siderita/qml/fonts.qrc
+Pathspec	siderita/qml/icons
+Pathspec	siderita/qml/icons.qrc
+Pathspec	siderita/qml/menus/EntryContextMenu.qml
+Pathspec	siderita/qml/menus/FolderMenu.qml
+Pathspec	siderita/qml/menus/IconAccentMenu.qml
+Pathspec	siderita/qml/menus/PathMenu.qml
+Pathspec	siderita/qml/menus/SizePopup.qml
+Pathspec	siderita/qml/menus/ViewSortMenu.qml
+Pathspec	siderita/qml/views/FolderView.qml
+Pathspec	siderita/qml/views/Sidebar.qml
+Pathspec	siderita/rust-toolchain.toml
+Pathspec	siderita/rust/Cargo.lock
+Pathspec	siderita/rust/Cargo.toml
+Pathspec	siderita/rust/model/Cargo.toml
+Pathspec	siderita/rust/model/src/actions.rs
+Pathspec	siderita/rust/model/src/apps.rs
+Pathspec	siderita/rust/model/src/bookmarks.rs
+Pathspec	siderita/rust/model/src/copy.rs
+Pathspec	siderita/rust/model/src/devices.rs
+Pathspec	siderita/rust/model/src/display.rs
+Pathspec	siderita/rust/model/src/drives.rs
+Pathspec	siderita/rust/model/src/entry.rs
+Pathspec	siderita/rust/model/src/favorites.rs
+Pathspec	siderita/rust/model/src/folder_views.rs
+Pathspec	siderita/rust/model/src/format.rs
+Pathspec	siderita/rust/model/src/fsformat.rs
+Pathspec	siderita/rust/model/src/icons.rs
+Pathspec	siderita/rust/model/src/lib.rs
+Pathspec	siderita/rust/model/src/localzone.rs
+Pathspec	siderita/rust/model/src/location.rs
+Pathspec	siderita/rust/model/src/marks.rs
+Pathspec	siderita/rust/model/src/ownicon.rs
+Pathspec	siderita/rust/model/src/pathkey.rs
+Pathspec	siderita/rust/model/src/pendingnav.rs
+Pathspec	siderita/rust/model/src/phones.rs
+Pathspec	siderita/rust/model/src/places.rs
+Pathspec	siderita/rust/model/src/recent.rs
+Pathspec	siderita/rust/model/src/search.rs
+Pathspec	siderita/rust/model/src/settings.rs
+Pathspec	siderita/rust/model/src/shell.rs
+Pathspec	siderita/rust/model/src/sidedata.rs
+Pathspec	siderita/rust/model/src/sorting.rs
+Pathspec	siderita/rust/model/src/suite.rs
+Pathspec	siderita/rust/model/src/trash.rs
+Pathspec	siderita/rust/model/src/usage_session.rs
+Pathspec	siderita/rust/model/src/view_options.rs
+Pathspec	siderita/rust/model/src/volumes.rs
+Pathspec	siderita/rust/org.celestina.SideritaRust.desktop
+Pathspec	siderita/rust/parts/Cargo.toml
+Pathspec	siderita/rust/parts/src/dialogs/batch.rs
+Pathspec	siderita/rust/parts/src/dialogs/compress.rs
+Pathspec	siderita/rust/parts/src/dialogs/conflict.rs
+Pathspec	siderita/rust/parts/src/dialogs/format.rs
+Pathspec	siderita/rust/parts/src/dialogs/icon.rs
+Pathspec	siderita/rust/parts/src/dialogs/mod.rs
+Pathspec	siderita/rust/parts/src/dialogs/name.rs
+Pathspec	siderita/rust/parts/src/dialogs/open_with.rs
+Pathspec	siderita/rust/parts/src/dialogs/password.rs
+Pathspec	siderita/rust/parts/src/dialogs/properties.rs
+Pathspec	siderita/rust/parts/src/dialogs/purge.rs
+Pathspec	siderita/rust/parts/src/dialogs/tests.rs
+Pathspec	siderita/rust/parts/src/editor.rs
+Pathspec	siderita/rust/parts/src/folder.rs
+Pathspec	siderita/rust/parts/src/icon.rs
+Pathspec	siderita/rust/parts/src/lib.rs
+Pathspec	siderita/rust/parts/src/menus.rs
+Pathspec	siderita/rust/parts/src/menus/tests.rs
+Pathspec	siderita/rust/parts/src/message.rs
+Pathspec	siderita/rust/parts/src/navigation.rs
+Pathspec	siderita/rust/parts/src/ops/archive.rs
+Pathspec	siderita/rust/parts/src/ops/clipboard.rs
+Pathspec	siderita/rust/parts/src/ops/clipboard/tests.rs
+Pathspec	siderita/rust/parts/src/ops/disk.rs
+Pathspec	siderita/rust/parts/src/ops/drag.rs
+Pathspec	siderita/rust/parts/src/ops/jobs.rs
+Pathspec	siderita/rust/parts/src/ops/mod.rs
+Pathspec	siderita/rust/parts/src/ops/paste.rs
+Pathspec	siderita/rust/parts/src/ops/paste/tests.rs
+Pathspec	siderita/rust/parts/src/ops/undo.rs
+Pathspec	siderita/rust/parts/src/phone.rs
+Pathspec	siderita/rust/parts/src/pick.rs
+Pathspec	siderita/rust/parts/src/quicklook/media.rs
+Pathspec	siderita/rust/parts/src/quicklook/media/tests.rs
+Pathspec	siderita/rust/parts/src/quicklook/mod.rs
+Pathspec	siderita/rust/parts/src/quicklook/text.rs
+Pathspec	siderita/rust/parts/src/quicklook/usage.rs
+Pathspec	siderita/rust/parts/src/scan.rs
+Pathspec	siderita/rust/parts/src/selection.rs
+Pathspec	siderita/rust/parts/src/thumbnails.rs
+Pathspec	siderita/rust/parts/src/watch.rs
+Pathspec	siderita/rust/rust-toolchain.toml
+Pathspec	siderita/rust/src/activation.rs
+Pathspec	siderita/rust/src/app.rs
+Pathspec	siderita/rust/src/app/context.rs
+Pathspec	siderita/rust/src/app/context/tests.rs
+Pathspec	siderita/rust/src/app/devices.rs
+Pathspec	siderita/rust/src/app/devices/tests.rs
+Pathspec	siderita/rust/src/app/dialogs.rs
+Pathspec	siderita/rust/src/app/dialogs/tests.rs
+Pathspec	siderita/rust/src/app/keys.rs
+Pathspec	siderita/rust/src/app/keys/tests.rs
+Pathspec	siderita/rust/src/app/listing.rs
+Pathspec	siderita/rust/src/app/listing/tests.rs
+Pathspec	siderita/rust/src/app/pick.rs
+Pathspec	siderita/rust/src/app/quick.rs
+Pathspec	siderita/rust/src/app/quick/tests.rs
+Pathspec	siderita/rust/src/app/transfer.rs
+Pathspec	siderita/rust/src/app/transfer/tests.rs
+Pathspec	siderita/rust/src/app/writes.rs
+Pathspec	siderita/rust/src/app/writes/archive_tests.rs
+Pathspec	siderita/rust/src/app/writes/tests.rs
+Pathspec	siderita/rust/src/args.rs
+Pathspec	siderita/rust/src/devicemodel.rs
+Pathspec	siderita/rust/src/devicemodel/tests.rs
+Pathspec	siderita/rust/src/fakes.rs
+Pathspec	siderita/rust/src/folder_tests.rs
+Pathspec	siderita/rust/src/lib.rs
+Pathspec	siderita/rust/src/main.rs
+Pathspec	siderita/rust/src/picker/mod.rs
+Pathspec	siderita/rust/src/picker/rows.rs
+Pathspec	siderita/rust/src/picker/service.rs
+Pathspec	siderita/rust/src/picker/tests.rs
+Pathspec	siderita/rust/src/picker/window.rs
+Pathspec	siderita/rust/src/services.rs
+Pathspec	siderita/rust/src/services/tests.rs
+Pathspec	siderita/rust/src/tests.rs
+Pathspec	siderita/rust/src/window/bar.rs
+Pathspec	siderita/rust/src/window/capsule.rs
+Pathspec	siderita/rust/src/window/card.rs
+Pathspec	siderita/rust/src/window/heading.rs
+Pathspec	siderita/rust/src/window/info.rs
+Pathspec	siderita/rust/src/window/layout.rs
+Pathspec	siderita/rust/src/window/menu_target.rs
+Pathspec	siderita/rust/src/window/mod.rs
+Pathspec	siderita/rust/src/window/side.rs
+Pathspec	siderita/rust/src/window/tabs.rs
+Pathspec	siderita/rust/src/window/tests.rs
+Pathspec	siderita/rust/src/window/views.rs
+Pathspec	siderita/scripts/build-production.sh
+Pathspec	siderita/scripts/deploy-production.sh
+Pathspec	siderita/scripts/qml-tests.sh
+Pathspec	siderita/scripts/run-rust.sh
+Pathspec	siderita/scripts/run.sh
+Pathspec	siderita/scripts/smoke.sh
+Pathspec	siderita/scripts/status-production.sh
+Pathspec	siderita/scripts/verify-production.sh
+Pathspec	siderita/src/activation.rs
+Pathspec	siderita/src/app.rs
+Pathspec	siderita/src/app/context.rs
+Pathspec	siderita/src/app/context/tests.rs
+Pathspec	siderita/src/app/devices.rs
+Pathspec	siderita/src/app/devices/tests.rs
+Pathspec	siderita/src/app/dialogs.rs
+Pathspec	siderita/src/app/dialogs/tests.rs
+Pathspec	siderita/src/app/keys.rs
+Pathspec	siderita/src/app/keys/tests.rs
+Pathspec	siderita/src/app/listing.rs
+Pathspec	siderita/src/app/listing/tests.rs
+Pathspec	siderita/src/app/pick.rs
+Pathspec	siderita/src/app/quick.rs
+Pathspec	siderita/src/app/quick/tests.rs
+Pathspec	siderita/src/app/transfer.rs
+Pathspec	siderita/src/app/transfer/tests.rs
+Pathspec	siderita/src/app/writes.rs
+Pathspec	siderita/src/app/writes/archive_tests.rs
+Pathspec	siderita/src/app/writes/tests.rs
+Pathspec	siderita/src/appearance.rs
+Pathspec	siderita/src/apps.rs
+Pathspec	siderita/src/args.rs
+Pathspec	siderita/src/bookmarks.rs
+Pathspec	siderita/src/controller.rs
+Pathspec	siderita/src/controller/actions.rs
+Pathspec	siderita/src/controller/archive.rs
+Pathspec	siderita/src/controller/display.rs
+Pathspec	siderita/src/controller/drives.rs
+Pathspec	siderita/src/controller/fileops.rs
+Pathspec	siderita/src/controller/find.rs
+Pathspec	siderita/src/controller/glyphs.rs
+Pathspec	siderita/src/controller/jobs.rs
+Pathspec	siderita/src/controller/keys.rs
+Pathspec	siderita/src/controller/marks.rs
+Pathspec	siderita/src/controller/mounts.rs
+Pathspec	siderita/src/controller/navigation.rs
+Pathspec	siderita/src/controller/notices.rs
+Pathspec	siderita/src/controller/paste.rs
+Pathspec	siderita/src/controller/pendingnav.rs
+Pathspec	siderita/src/controller/scan.rs
+Pathspec	siderita/src/controller/selection.rs
+Pathspec	siderita/src/controller/session.rs
+Pathspec	siderita/src/controller/shell.rs
+Pathspec	siderita/src/controller/sorting.rs
+Pathspec	siderita/src/controller/state.rs
+Pathspec	siderita/src/controller/trash.rs
+Pathspec	siderita/src/controller/view_options.rs
+Pathspec	siderita/src/controller/watchreg.rs
+Pathspec	siderita/src/dbus.rs
+Pathspec	siderita/src/devicemodel.rs
+Pathspec	siderita/src/devicemodel/tests.rs
+Pathspec	siderita/src/devices.rs
+Pathspec	siderita/src/drives.rs
+Pathspec	siderita/src/editor.rs
+Pathspec	siderita/src/embedded.rs
+Pathspec	siderita/src/fakes.rs
+Pathspec	siderita/src/favorites.rs
+Pathspec	siderita/src/folder_tests.rs
+Pathspec	siderita/src/folder_views.rs
+Pathspec	siderita/src/format.rs
+Pathspec	siderita/src/fsformat.rs
+Pathspec	siderita/src/icons.rs
+Pathspec	siderita/src/lib.rs
+Pathspec	siderita/src/localzone.rs
+Pathspec	siderita/src/main.rs
+Pathspec	siderita/src/media.rs
+Pathspec	siderita/src/ownicon.rs
+Pathspec	siderita/src/pathkey.rs
+Pathspec	siderita/src/picker/mod.rs
+Pathspec	siderita/src/picker/rows.rs
+Pathspec	siderita/src/picker/service.rs
+Pathspec	siderita/src/picker/tests.rs
+Pathspec	siderita/src/picker/window.rs
+Pathspec	siderita/src/places.rs
+Pathspec	siderita/src/portal.rs
+Pathspec	siderita/src/preferences.rs
+Pathspec	siderita/src/properties.rs
+Pathspec	siderita/src/recent.rs
+Pathspec	siderita/src/search.rs
+Pathspec	siderita/src/services.rs
+Pathspec	siderita/src/services/tests.rs
+Pathspec	siderita/src/settings.rs
+Pathspec	siderita/src/suite.rs
+Pathspec	siderita/src/tests.rs
+Pathspec	siderita/src/thumbnails.rs
+Pathspec	siderita/src/usage.rs
+Pathspec	siderita/src/usage_session.rs
+Pathspec	siderita/src/volumes.rs
+Pathspec	siderita/src/window/bar.rs
+Pathspec	siderita/src/window/capsule.rs
+Pathspec	siderita/src/window/card.rs
+Pathspec	siderita/src/window/heading.rs
+Pathspec	siderita/src/window/info.rs
+Pathspec	siderita/src/window/layout.rs
+Pathspec	siderita/src/window/menu_target.rs
+Pathspec	siderita/src/window/mod.rs
+Pathspec	siderita/src/window/side.rs
+Pathspec	siderita/src/window/tabs.rs
+Pathspec	siderita/src/window/tests.rs
+Pathspec	siderita/src/window/views.rs
+Pathspec	siderita/tests/qml/tst_activation_route.qml
+Pathspec	siderita/tests/qml/tst_activity_notice.qml
+Pathspec	siderita/tests/qml/tst_activity_stack.qml
+Pathspec	siderita/tests/qml/tst_appearance.qml
+Pathspec	siderita/tests/qml/tst_bottom_capsule.qml
+Pathspec	siderita/tests/qml/tst_celestina_input_shield.qml
+Pathspec	siderita/tests/qml/tst_compress_dialog.qml
+Pathspec	siderita/tests/qml/tst_entry_glyph.qml
+Pathspec	siderita/tests/qml/tst_entry_menu_suite.qml
+Pathspec	siderita/tests/qml/tst_floating_surfaces.qml
+Pathspec	siderita/tests/qml/tst_folder_usage.qml
+Pathspec	siderita/tests/qml/tst_format_dialog.qml
+Pathspec	siderita/tests/qml/tst_heading_scroll.qml
+Pathspec	siderita/tests/qml/tst_history_mouse_area.qml
+Pathspec	siderita/tests/qml/tst_inline_rename.qml
+Pathspec	siderita/tests/qml/tst_media_button_place.qml
+Pathspec	siderita/tests/qml/tst_modal_and_pill_drag.qml
+Pathspec	siderita/tests/qml/tst_operations_dock.qml
+Pathspec	siderita/tests/qml/tst_password_dialog.qml
+Pathspec	siderita/tests/qml/tst_paste_shortcut.qml
+Pathspec	siderita/tests/qml/tst_path_pill.qml
+Pathspec	siderita/tests/qml/tst_sidebar_menus.qml
+Pathspec	siderita/tests/qml/tst_sidebar_rows.qml
+Pathspec	siderita/tests/qml/tst_sidebar_volume_row.qml
+Pathspec	siderita/tests/qml/tst_size_row.qml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	802c29acadc6811972b7af6f559d891adcdcb6ad58a206472fbba44d09ec67bc	.github/workflows/README.md
+3	3	43ea3e22aaa64603bb67f3bf84ccb90c5b39f3658e03dc5c6ded23e7c4a63ccc	AGENTS.md
+1	1	d588ac5ca77062a5be6ece296181556a492d533b7f8bd670cece0b200ac89eb0	README.md
+3	4	0753626df43213e985f9acb00283b11ace1146dd938afdcef2e0ec08c72800a3	celestina-rs/AGENTS.md
+0	19	77e91f7b326e75c8a2e7c7b44e355791af282593177b3065c32e2af7da336b29	celestina-rs/Cargo.lock
+0	3	9f1228684645edf02d7c675c38d6d0bcd3744904e8017fba94148292f5530c2b	celestina-rs/Cargo.toml
+1	2	c1839baa8e860fac86538a13e26372a8d8f74d6ed668e6bd358710f86bf7d0ca	celestina-rs/README.md
+1	1	42a878032f53da2553ee46f31cd71a736d839a954f29d792349204eb19904002	celestina-rs/ROADMAP.md
+0	1	ac038f5f54adde713fd7cf73c6e43c1e2823c2f96a6c2ccf39945fd38cc362d7	celestina-rs/crates/fluorita-core/src/media.rs
+1	1	3aad682e3ea1322516f5107003e80a8ea917fdc8f9d8766799600aecd480b3c4	celestina-rs/crates/fluorita-engine/src/artwork.rs
+0	14	deleted	celestina-rs/crates/fluorita-qt/Cargo.toml
+0	140	deleted	celestina-rs/crates/fluorita-qt/cpp/fluorita/mpvvideoitem.h
+0	91	deleted	celestina-rs/crates/fluorita-qt/cpp/fluorita/thumbnailprovider.h
+0	343	deleted	celestina-rs/crates/fluorita-qt/cpp/mpvvideoitem.cpp
+0	441	deleted	celestina-rs/crates/fluorita-qt/cpp/thumbnailprovider.cpp
+0	21	deleted	celestina-rs/crates/fluorita-qt/lint/org/celestina/fluorita/render/plugin.qmltypes
+0	3	deleted	celestina-rs/crates/fluorita-qt/lint/org/celestina/fluorita/render/qmldir
+0	236	deleted	celestina-rs/crates/fluorita-qt/src/lib.rs
+0	14	deleted	celestina-rs/crates/siderita-embedded/Cargo.toml
+0	285	deleted	celestina-rs/crates/siderita-embedded/src/audio.rs
+0	133	deleted	celestina-rs/crates/siderita-embedded/src/lib.rs
+0	109	deleted	celestina-rs/crates/siderita-embedded/src/packaged.rs
+0	490	deleted	celestina-rs/crates/siderita-embedded/src/pe.rs
+0	14	deleted	celestina-rs/crates/siderita-qt/Cargo.toml
+0	5	deleted	celestina-rs/crates/siderita-qt/src/lib.rs
+0	387	deleted	celestina-rs/crates/siderita-qt/src/view.rs
+2	2	f4ce8df7dfe7f81258c2a650a736e3c595b5fc2de92f8d167e9605ad8edcc1b8	docs/contracts/landing.md
+80	0	2e7796166683b7d94e3d4dc8e850495f52514dbbf1bd1f1050d8c4151d462d15	docs/evidence/2026-12-19-sid-rust-2.md
+1059	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-2.numstat.tsv
+1	0	adbcf69fef38530014910eded41e0f47e8bdfe356f993427aa589c9a2c013d0e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+9	13	1975bb2ef809c61c7c4d69bf2b73f1e97fd36deedca9f98db396e51641c170de	docs/projects.toml
+2	4	02c65b604dfc0efab8ea4ec4cb4a2876ef575b55299bbd3d37cb202dee6c25f7	docs/standards/architecture.md
+1	3	62e87b58607c3a29457791757da5ef514abed84d0be9f377eb2e6dacd007d79f	fluorita/AGENTS.md
+1	1	3ff7eaac3f96d62871b2289786bd6f9a4b50c7e2c052522598e93b6f2edf403b	fluorita/README.md
+2	2	06c0f63217cc4790f8fbfcf6549c3f617272dfac9438b2abc007046ae8669e39	fluorita/STATUS.md
+2	2	068427b1519718ab3eab43e066b0693d9f47044179469db9d55ae08cf794d5d2	fluorita/docs/history/roadmap-through-2026-08-03.md
+9	22	dbcc3014adedf4ade67ae12c2728b4cb37fc3ba00c6112c169e06ba4e1c50b9e	scripts/activation_contract.py
+0	10	53a2fe75d133c55ef688bc2b45ea2137f87e77bdfcec18ccf2eacaf264f544ea	scripts/architecture-baseline.tsv
+3	3	c2e15489d1d9de2e86aabb47e229d0c2356a779ddb84ef7907c1349e5d4b824c	scripts/check-lock-alignment.py
+0	1	2406e927932b20fe9973b9228361f1f9946e4aff057081877694d6c44ceff2d6	scripts/glass-canvas-baseline.tsv
+0	56	83e858cd7fb565b110204160e536410b183a40694e26cb6b73ab0e37e92a679f	scripts/language-baseline.tsv
+1	1	b9e6098b8a1bda21490cdc6675b2537be3bf7cd7be9575009643e6e4e04f2e8a	scripts/qml-dev.sh
+0	1	e4fbb69d37dcbcfca88db44a8794c2c6e3a8cf33fb729130c155ed80dc5352d8	scripts/qmllint-baseline.tsv
+0	6	495a0d4da68d92f1e29f8db54fbef22eaff51c8c853fcc979a4f43590c1b0dd3	scripts/qmllint-cxxqt.sh
+0	1	25d9fea8eecf8238fdd1ecf97bc71ecb431c1c95e6974522bebb070de764a802	scripts/radius-baseline.tsv
+5	7	111af57b045770b1962e926fc4219f84cfb01f586f9a6fb8a2d0af25f73c6be5	scripts/session-checks.py
+4	4	4d352516347c5404c8152a0ad9f11da7892b18b1ab8b84a5b767904e6e0cb33a	scripts/test-commit-scope.sh
+5	5	91b5ae0b8565af18db62a1b1d6dff8b5320f063f5c5858394f57ff9bd6da1f69	scripts/test-lock-alignment.py
+5	7	9ffdad50d79df9d84c046d48ed283f1f3b5460018be2c0f635d5adf30fa35054	scripts/test-session-checks.py
+0	7	1c6b69999a61a1cfbb7fefd24a5df2dba84cca2789eb57fbe741f4fec81ea121	siderita/.gitignore
+16	24	597bbdd5bbf2257a390e94b0aa4b2f3c22ab297d0af8f68ba0ca13541641a442	siderita/AGENTS.md
+1076	1432	6169e35822c55bf796eb08d37a14757fa46eafc3689c9800013a53db639013cf	siderita/Cargo.lock
+93	68	3f97b34d33455b4534540d74c56434442175b2bcc274d338943fd0ddf3a0f3dd	siderita/Cargo.toml
+8	13	66dd376cac191a690c2fc5bd2a693155dd8a1ddaf2eda9d241900fa8369b3826	siderita/README.md
+27	150	a9c4aa9ac6466ff47707d35e255e92085bb6fc99b71739c5d8ca187dd7de4eec	siderita/STATUS.md
+8	8	64adb61077e1447052938eb633035ba58ae1d1a26ce7839e22e2ef3b64f5a856	siderita/VALIDATION.md
+0	410	deleted	siderita/build.rs
+2	4	4c7b6be313905be126eca0d7298f079e885269f445931ef11662cb8013169a36	siderita/clippy.toml
+0	97	deleted	siderita/cpp/clipboard.cpp
+0	205	deleted	siderita/cpp/entrymodel.cpp
+0	34	deleted	siderita/cpp/siderita/clipboard.h
+0	74	deleted	siderita/cpp/siderita/entrymodel.h
+0	19	deleted	siderita/cpp/siderita/thumbnailprovider.h
+0	51	deleted	siderita/cpp/siderita/windowparent.h
+0	106	deleted	siderita/cpp/thumbnailprovider.cpp
+0	131	deleted	siderita/cpp/windowparent.cpp
+161	0	91600f637d066e32a1f536b56c4658b7e560b98489599758fbf1e8b49b4078c3	siderita/docs/history/status-qt-build-through-2026-12-19.md
+38	0	c3c1c6368a3f2fae5c6ba935aaf30417423ca58d8acc0bc91e249a9f507d40e1	siderita/model/Cargo.toml
+385	0	98703459c8856bda1179657b5891e67a141f37a5d488cb5731c7657b32ff2bc1	siderita/model/src/actions.rs
+634	0	760546b70354568e2e55a57b10b1dbe0e24cd7d2d19c807baa986e2efdec7e16	siderita/model/src/apps.rs
+220	0	aad5245ba48d59f64facf1f157cfff9b759ddb0e0d47311d95c970e1b9d73151	siderita/model/src/bookmarks.rs
+951	0	58153eed8358ecb107f5988aa719e9ca69a984816cba61786acd2e696c389c84	siderita/model/src/copy.rs
+226	0	1c10ff7175535882f79f5f2b25b32f1770ca0678636a521d51e1ae98b82d6d86	siderita/model/src/devices.rs
+120	0	5fe3db1ec52b7817f384003acebf2b0592967d82a15333e2a94d172e7040d4db	siderita/model/src/display.rs
+1128	0	a9bd4cdc3b76d61d315332f2ecc6d2ba3006dac8f594475325005f32a692ba42	siderita/model/src/drives.rs
+209	0	fd4cfe4fb8050ed46d89347873aaba27de7152a4595e37038ddbe4cc7e7e4743	siderita/model/src/entry.rs
+137	0	5b8c417ca7f0715c02f969ac964516731691cd073cb3f0d6ac4600673c91627c	siderita/model/src/favorites.rs
+223	0	0e6835dfd9f0db72a9d67a24eeaf0ca70dfedb136bd0a5008281675226c81443	siderita/model/src/folder_views.rs
+128	0	98021bde43f1bbc35220f4dba51284b8effcc810aedb476d4913553380826fc5	siderita/model/src/format.rs
+409	0	ff6f790f494631bd2b1fad8c3de2a449bf7e9ec033495631b2607d6bc4705b17	siderita/model/src/fsformat.rs
+214	0	b018ccbf6f1f18931ab6ad1cf8b96f84289613222fe54fb64d05859ff0dc5f88	siderita/model/src/icons.rs
+42	0	db741166a6a7d996269bef9cb575ed9b1f77dc30b413bc4793d6594a8796599e	siderita/model/src/lib.rs
+95	0	18f9b884e0879b3f7017bdbabf7b7293e368d248789fef1ac2bbf57100aec055	siderita/model/src/localzone.rs
+17	0	91d583ed394d3b1744317ede7ef89ca3c2f735df48daa6388ad1d51b029dbb5e	siderita/model/src/location.rs
+122	0	d585e0ee8f7dec03f251d2b31f66c3f4b026f8f25359fec698a2df46c19a8f62	siderita/model/src/marks.rs
+294	0	1188888aa669f1318b9262d4d5f149e3ba7672ffa2c785d357e1c79464fd4e97	siderita/model/src/ownicon.rs
+156	0	28736213903c4fab0b4009f9d117f76472d5f42191e312ca8cdcae564a0b3dac	siderita/model/src/pathkey.rs
+44	0	c9118fbad9dd4b80e58ab1ee73644824e503b7d3a4ae6631dc3b81ea1fe29120	siderita/model/src/pendingnav.rs
+51	0	f6fbcf9e576d012fada396c14a4a58048f507248ece1906c7e58692f2cc4b6ee	siderita/model/src/phones.rs
+115	0	780b340c1a8d3c5146c6a401171c585705522fb26212b00d1671045c799dfe79	siderita/model/src/places.rs
+329	0	eb5614fc1f1ba20373a44b8cc2528aaa58c8de135682398e72beae012aead690	siderita/model/src/recent.rs
+192	0	6833dae628fa399844c3aaac1364420943537e7a08746d7e61d7795ed7f63731	siderita/model/src/search.rs
+531	0	e4be13fdb4933ee4c80a83452503399b42c6036301696b727f21102c9f910a4f	siderita/model/src/settings.rs
+116	0	b46b2ae91bfd606a8cd17e7da057bea51f4a375e94346b5ad8bf70ec17b8eb97	siderita/model/src/shell.rs
+134	0	615c43aa3499791a7b50817dfe0aaf79a4274a84e9fbcfc5e5afd3803cf431a0	siderita/model/src/sidedata.rs
+34	0	9a5026eb303f0f6342f764b2dd5697b4ec78d2f78f2686e8ea35bdc6e76627dc	siderita/model/src/sorting.rs
+165	0	2a9f746e654cc8972f45786e0f4bc369d703f5131c825bc7752134d11cd8f706	siderita/model/src/suite.rs
+89	0	6d36d34ebdae6c62fe4ef3fb29462e487c71864efdcc976c550c8680852a564a	siderita/model/src/trash.rs
+541	0	39a24c9b07faf748a88c9d232f73083a80784c74b30df9b889a79c40550134a1	siderita/model/src/usage_session.rs
+129	0	81aec0fc814ea4f47afda30e1134cc8504e42ade90815bc630acecbe766f5b99	siderita/model/src/view_options.rs
+279	0	96845f9f628a2dc65d4afdbd2983be8e3262c3fe63bf7d2f4cc095451beb7b46	siderita/model/src/volumes.rs
+68	0	c7dc45e06ae6dc8c7f7beab6f8209cdaf069984d144f8b92eadb6e5df9190c0e	siderita/parts/Cargo.toml
+331	0	52c23d435d871e07879e822ac459d51bb982e5480eb825743bc252b3e6df1795	siderita/parts/src/dialogs/batch.rs
+223	0	d96b0277a2cc8c2dead6221cb9a7fc3a30dc2510e1c0a42a3120416cbeb8b1d7	siderita/parts/src/dialogs/compress.rs
+138	0	fd3016c6a86c5cd7f02eed3fbd3c5f3b9541b8b871c05b49e376aae3f364daff	siderita/parts/src/dialogs/conflict.rs
+431	0	2cb21aaa5ad94b4516032d7dbd60627328a82d01d5ecdfd9807d78a41857f1fa	siderita/parts/src/dialogs/format.rs
+180	0	6bb003817e765cdbde8073b69eca09de1321d6dc8ae0ea26896797f55f51d27d	siderita/parts/src/dialogs/icon.rs
+383	0	7231ddfcddc029d32fb1a51f760bb2b14a62cf10fdcca2fe497993179a7bdfa4	siderita/parts/src/dialogs/mod.rs
+153	0	dd7075f43b21bc0361cb4095626219030908c156aeeb19722e8c31ca43712845	siderita/parts/src/dialogs/name.rs
+236	0	2555d16adeb35b79ab0f64ca108fafb5c5ae8de59e01dd57bc2420fd4f1fcb28	siderita/parts/src/dialogs/open_with.rs
+131	0	d38a4db77ca91b916b40e0c4c3afeb595e17774468070148bac72689311acd8e	siderita/parts/src/dialogs/password.rs
+503	0	13769e435ee406990cc04b3837b8fc3209696f0fb503ed8abae3be214cd0640d	siderita/parts/src/dialogs/properties.rs
+71	0	568ec384e8595aa0c67923f881e8247e9cffd2498c7b7ac28523bc9fbd3e0c5d	siderita/parts/src/dialogs/purge.rs
+507	0	1984d6408a8ed26ff7da6a0ef025957c993a61ae21b28d1e6f4131121e5dcb18	siderita/parts/src/dialogs/tests.rs
+650	0	c5ef9fcf325380eb0c199f35d159a9eb1617967e9bdd70622dfcf94e7bb2f03a	siderita/parts/src/editor.rs
+310	0	7cc0fdb2f766ea8d1b7d1e750ab6b0d45c3ce40ed43fc4eaa4daca46ebe2e150	siderita/parts/src/folder.rs
+167	0	f21904e518b552be620ef41ccfc993fc4412455e8e4f01c8cf6f8ffc32b44c73	siderita/parts/src/icon.rs
+32	0	05c34797364aad41ad6bac667eba3a8c12b2f242595e6325a05274fd16088857	siderita/parts/src/lib.rs
+754	0	a284416063c892f8ee1d612b78987d7fe85b471d6d5ca441d5e2d98c9e40b697	siderita/parts/src/menus.rs
+490	0	5951b8307f4a4f3691fd81a90270dd6829dd204beaa7653cfa595e22c031e2a6	siderita/parts/src/menus/tests.rs
+69	0	82f04f3226b05a437741f2777840b53e0b4a5ba472a4fc9a37da3d90b4c7e4d1	siderita/parts/src/message.rs
+161	0	5daa11815efce59f14e8ba8e2349155233165dc476c1516ec8f7b2c920b345c4	siderita/parts/src/navigation.rs
+263	0	1ceec0929884c969087244a50b34ecfadc3ff8debc5651c97c5d4a5f44950a4c	siderita/parts/src/ops/archive.rs
+138	0	bfd8836a1cb972b313e4a91ca30ba3f00f664cb501213a1f83f54139974e401d	siderita/parts/src/ops/clipboard.rs
+93	0	05bc943a50c8e7ce15a5d857024c47bfee4e1fe7e1252ca54330a70a5f12d0d9	siderita/parts/src/ops/clipboard/tests.rs
+125	0	b8f569e54ccf3c32a5772dde82f39042a6cb38616afab7b327b2ef546d21b8fa	siderita/parts/src/ops/disk.rs
+71	0	a89b078130551a9b75f2b1448b8edaa503d90f1cccdd9fd7686bf4bb3ada6f4a	siderita/parts/src/ops/drag.rs
+174	0	5ae69e78d6a21f5840b19e74884ac7ad74b836f3cdd555e4742990fe68d894c9	siderita/parts/src/ops/jobs.rs
+492	0	61531a788103bfb20f9f173a65e25733be6230371df7a3293ba88c53927d6550	siderita/parts/src/ops/mod.rs
+364	0	1a002adb1b01f0334c11be67343c6dfa76f7a4ad97801e70699f63a6ce91204c	siderita/parts/src/ops/paste.rs
+85	0	ed334148f052acfc0584962376a9d7c01f89f6f679dc9a6b4c4392615aac0a05	siderita/parts/src/ops/paste/tests.rs
+95	0	ec523350b9e240b547cd2f6cacf693fa469eb13320ff576c423cd2472ef04d78	siderita/parts/src/ops/undo.rs
+246	0	d51e4c24d2bf6ed8d5859487bead098989a4e0b363afae06dfc2f6c23c7c4295	siderita/parts/src/phone.rs
+243	0	5a703aa383c58c43da1e6a9b66e9a698a55d0dd5826bb91e6439d8aa31799006	siderita/parts/src/pick.rs
+839	0	11b33b3f39dd507ab3eec14f024b3f51c046259f2a39e1e75e2abdda29a5e3cc	siderita/parts/src/quicklook/media.rs
+337	0	dc7d0b0aea557b424e74892ab0e081a43ac70481b93832c5825edad9efb1a59a	siderita/parts/src/quicklook/media/tests.rs
+365	0	41a467998ade5e18276cdd799281dc7106416216d27ee210b82610741f50f8da	siderita/parts/src/quicklook/mod.rs
+145	0	8bd6b528cc4479826af723830a497dfb61757da926c5639682e4f39c34b32325	siderita/parts/src/quicklook/text.rs
+665	0	ce227c32b97e8de3394e7ec45aa48b2c085e9d4ca1caeda52ac50abfb58bf982	siderita/parts/src/quicklook/usage.rs
+112	0	45d0b296479e89345b197545571ea99d0557c17b4b3f7100d62b6aa595f9f80c	siderita/parts/src/scan.rs
+208	0	3ffdd2c33a6dc885a38d8b518271e0f2b9423aaaaf560ca43a4f6c51cc441929	siderita/parts/src/selection.rs
+549	0	74156100a5665dd9c75a2288aed75aaaa7f5fb425175f0e35ba851ed64b806eb	siderita/parts/src/thumbnails.rs
+190	0	76c0c77f1d70686c998ae670427b8cf41db78667f36337e386c2f9da725c4540	siderita/parts/src/watch.rs
+0	1	deleted	siderita/qml/CelestinaAppearance.qml
+0	1	deleted	siderita/qml/CelestinaBackdrop.qml
+0	1	deleted	siderita/qml/CelestinaButton.qml
+0	1	deleted	siderita/qml/CelestinaCapsule.qml
+0	1	deleted	siderita/qml/CelestinaDesignTokens.qml
+0	1	deleted	siderita/qml/CelestinaFileIcon.qml
+0	1	deleted	siderita/qml/CelestinaFocusRing.qml
+0	1	deleted	siderita/qml/CelestinaFolderIcon.qml
+0	21	deleted	siderita/qml/CelestinaFolderTypeIcons.qml
+0	1	deleted	siderita/qml/CelestinaIcon.qml
+0	1	deleted	siderita/qml/CelestinaIconButton.qml
+0	1	deleted	siderita/qml/CelestinaIconShapes.qml
+0	1	deleted	siderita/qml/CelestinaIcons.qml
+0	1	deleted	siderita/qml/CelestinaInputShield.qml
+0	1	deleted	siderita/qml/CelestinaLineGutter.qml
+0	1	deleted	siderita/qml/CelestinaModalLayer.qml
+0	21	deleted	siderita/qml/CelestinaPlaceDefs.qml
+0	1	deleted	siderita/qml/CelestinaRowHighlight.qml
+0	1	deleted	siderita/qml/CelestinaScrollBar.qml
+0	1	deleted	siderita/qml/CelestinaSectionLabel.qml
+0	1	deleted	siderita/qml/CelestinaShadow.qml
+0	1	deleted	siderita/qml/CelestinaSlider.qml
+0	1	deleted	siderita/qml/CelestinaSurface.qml
+0	1	deleted	siderita/qml/CelestinaSwitch.qml
+0	1	deleted	siderita/qml/CelestinaTextField.qml
+0	1	deleted	siderita/qml/CelestinaTheme.qml
+0	1	deleted	siderita/qml/CelestinaTreemap.qml
+0	1	deleted	siderita/qml/CelestinaUsageList.qml
+0	1	deleted	siderita/qml/CelestinaWheelScroll.qml
+0	1	deleted	siderita/qml/GlassCard.qml
+0	1	deleted	siderita/qml/GlassContextMenu.qml
+0	1	deleted	siderita/qml/GlassMenuItem.qml
+0	1	deleted	siderita/qml/GlassMenuSection.qml
+0	1	deleted	siderita/qml/GlassSurface.qml
+0	693	deleted	siderita/qml/Main.qml
+0	876	deleted	siderita/qml/PickerWindow.qml
+0	58	deleted	siderita/qml/components/PropRow.qml
+0	84	deleted	siderita/qml/components/SizeRow.qml
+0	36	deleted	siderita/qml/components/chrome/ActivationRoute.qml
+0	115	deleted	siderita/qml/components/chrome/BottomControls.qml
+0	116	deleted	siderita/qml/components/chrome/DetailsHeader.qml
+0	161	deleted	siderita/qml/components/chrome/FloatingButton.qml
+0	52	deleted	siderita/qml/components/chrome/GlassPill.qml
+0	18	deleted	siderita/qml/components/chrome/HiddenToggleDefs.qml
+0	24	deleted	siderita/qml/components/chrome/HiddenTogglePill.qml
+0	25	deleted	siderita/qml/components/chrome/HistoryMouseArea.qml
+0	72	deleted	siderita/qml/components/chrome/InfoPill.qml
+0	55	deleted	siderita/qml/components/chrome/RecentHeader.qml
+0	85	deleted	siderita/qml/components/chrome/RouteReveal.qml
+0	62	deleted	siderita/qml/components/chrome/SearchBar.qml
+0	200	deleted	siderita/qml/components/chrome/TabStrip.qml
+0	657	deleted	siderita/qml/components/chrome/TopBar.qml
+0	94	deleted	siderita/qml/components/chrome/TrashHeader.qml
+0	38	deleted	siderita/qml/components/entry/DragScrollEdge.qml
+0	119	deleted	siderita/qml/components/entry/EntryGlyph.qml
+0	145	deleted	siderita/qml/components/entry/EntryIconRules.qml
+0	39	deleted	siderita/qml/components/entry/FavoriteBadge.qml
+0	291	deleted	siderita/qml/components/entry/FolderCellDelegate.qml
+0	377	deleted	siderita/qml/components/entry/FolderRowDelegate.qml
+0	224	deleted	siderita/qml/components/folder/ActivityNotice.qml
+0	176	deleted	siderita/qml/components/folder/ActivityStack.qml
+0	410	deleted	siderita/qml/components/folder/EntryNameEditor.qml
+0	236	deleted	siderita/qml/components/folder/FolderActions.qml
+0	49	deleted	siderita/qml/components/folder/FolderBottomChrome.qml
+0	41	deleted	siderita/qml/components/folder/FolderBottomStatus.qml
+0	120	deleted	siderita/qml/components/folder/FolderContentChrome.qml
+0	33	deleted	siderita/qml/components/folder/FolderContentFrame.qml
+0	35	deleted	siderita/qml/components/folder/FolderEmptyState.qml
+0	170	deleted	siderita/qml/components/folder/FolderGridView.qml
+0	154	deleted	siderita/qml/components/folder/FolderHeading.qml
+0	188	deleted	siderita/qml/components/folder/FolderListView.qml
+0	130	deleted	siderita/qml/components/folder/FolderShortcuts.qml
+0	51	deleted	siderita/qml/components/folder/FolderWheelHandler.qml
+0	105	deleted	siderita/qml/components/folder/HeadingScroll.qml
+0	183	deleted	siderita/qml/components/folder/OperationCallout.qml
+0	191	deleted	siderita/qml/components/folder/OperationRing.qml
+0	294	deleted	siderita/qml/components/folder/OperationsDock.qml
+0	86	deleted	siderita/qml/components/folder/OperationsListRow.qml
+0	26	deleted	siderita/qml/components/folder/PhoneMediaButton.qml
+0	42	deleted	siderita/qml/components/folder/PhoneMediaUnderBar.qml
+0	235	deleted	siderita/qml/components/picker/PickerCellDelegate.qml
+0	198	deleted	siderita/qml/components/picker/PickerChrome.qml
+0	35	deleted	siderita/qml/components/picker/PickerFilterMenu.qml
+0	35	deleted	siderita/qml/components/picker/PickerIconRules.qml
+0	97	deleted	siderita/qml/components/picker/PickerOverwriteDialog.qml
+0	388	deleted	siderita/qml/components/picker/PickerSidebar.qml
+0	237	deleted	siderita/qml/components/sidebar/SidebarBookmarkRow.qml
+0	31	deleted	siderita/qml/components/sidebar/SidebarChevron.qml
+0	326	deleted	siderita/qml/components/sidebar/SidebarContextMenus.qml
+0	109	deleted	siderita/qml/components/sidebar/SidebarFavoriteRow.qml
+0	95	deleted	siderita/qml/components/sidebar/SidebarInfo.qml
+0	167	deleted	siderita/qml/components/sidebar/SidebarPhoneSection.qml
+0	185	deleted	siderita/qml/components/sidebar/SidebarSavedSections.qml
+0	133	deleted	siderita/qml/components/sidebar/SidebarSectionHeader.qml
+0	310	deleted	siderita/qml/components/sidebar/SidebarVolumeRow.qml
+0	276	deleted	siderita/qml/dialogs/BatchRenameDialog.qml
+0	170	deleted	siderita/qml/dialogs/CompressDialog.qml
+0	143	deleted	siderita/qml/dialogs/ConflictDialog.qml
+0	324	deleted	siderita/qml/dialogs/FolderUsage.qml
+0	430	deleted	siderita/qml/dialogs/FormatDialog.qml
+0	436	deleted	siderita/qml/dialogs/GrafitaEditorDialog.qml
+0	175	deleted	siderita/qml/dialogs/IconPickerDialog.qml
+0	222	deleted	siderita/qml/dialogs/MediaPreview.qml
+0	104	deleted	siderita/qml/dialogs/NamePromptDialog.qml
+0	176	deleted	siderita/qml/dialogs/OpenWithDialog.qml
+0	117	deleted	siderita/qml/dialogs/PasswordDialog.qml
+0	308	deleted	siderita/qml/dialogs/PhoneMediaDialog.qml
+0	234	deleted	siderita/qml/dialogs/PropertiesDialog.qml
+0	363	deleted	siderita/qml/dialogs/QuickLookView.qml
+0	1	deleted	siderita/qml/fonts
+0	1	deleted	siderita/qml/fonts.qrc
+0	1	deleted	siderita/qml/icons
+0	1	deleted	siderita/qml/icons.qrc
+0	373	deleted	siderita/qml/menus/EntryContextMenu.qml
+0	105	deleted	siderita/qml/menus/FolderMenu.qml
+0	49	deleted	siderita/qml/menus/IconAccentMenu.qml
+0	29	deleted	siderita/qml/menus/PathMenu.qml
+0	109	deleted	siderita/qml/menus/SizePopup.qml
+0	114	deleted	siderita/qml/menus/ViewSortMenu.qml
+0	738	deleted	siderita/qml/views/FolderView.qml
+0	675	deleted	siderita/qml/views/Sidebar.qml
+1	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	siderita/rust-toolchain.toml
+0	2934	deleted	siderita/rust/Cargo.lock
+0	107	deleted	siderita/rust/Cargo.toml
+0	38	deleted	siderita/rust/model/Cargo.toml
+0	385	deleted	siderita/rust/model/src/actions.rs
+0	634	deleted	siderita/rust/model/src/apps.rs
+0	220	deleted	siderita/rust/model/src/bookmarks.rs
+0	951	deleted	siderita/rust/model/src/copy.rs
+0	226	deleted	siderita/rust/model/src/devices.rs
+0	120	deleted	siderita/rust/model/src/display.rs
+0	1128	deleted	siderita/rust/model/src/drives.rs
+0	209	deleted	siderita/rust/model/src/entry.rs
+0	137	deleted	siderita/rust/model/src/favorites.rs
+0	223	deleted	siderita/rust/model/src/folder_views.rs
+0	128	deleted	siderita/rust/model/src/format.rs
+0	409	deleted	siderita/rust/model/src/fsformat.rs
+0	214	deleted	siderita/rust/model/src/icons.rs
+0	42	deleted	siderita/rust/model/src/lib.rs
+0	95	deleted	siderita/rust/model/src/localzone.rs
+0	17	deleted	siderita/rust/model/src/location.rs
+0	122	deleted	siderita/rust/model/src/marks.rs
+0	294	deleted	siderita/rust/model/src/ownicon.rs
+0	156	deleted	siderita/rust/model/src/pathkey.rs
+0	44	deleted	siderita/rust/model/src/pendingnav.rs
+0	51	deleted	siderita/rust/model/src/phones.rs
+0	115	deleted	siderita/rust/model/src/places.rs
+0	329	deleted	siderita/rust/model/src/recent.rs
+0	192	deleted	siderita/rust/model/src/search.rs
+0	531	deleted	siderita/rust/model/src/settings.rs
+0	116	deleted	siderita/rust/model/src/shell.rs
+0	134	deleted	siderita/rust/model/src/sidedata.rs
+0	34	deleted	siderita/rust/model/src/sorting.rs
+0	165	deleted	siderita/rust/model/src/suite.rs
+0	89	deleted	siderita/rust/model/src/trash.rs
+0	541	deleted	siderita/rust/model/src/usage_session.rs
+0	129	deleted	siderita/rust/model/src/view_options.rs
+0	279	deleted	siderita/rust/model/src/volumes.rs
+0	17	deleted	siderita/rust/org.celestina.SideritaRust.desktop
+0	68	deleted	siderita/rust/parts/Cargo.toml
+0	331	deleted	siderita/rust/parts/src/dialogs/batch.rs
+0	223	deleted	siderita/rust/parts/src/dialogs/compress.rs
+0	138	deleted	siderita/rust/parts/src/dialogs/conflict.rs
+0	431	deleted	siderita/rust/parts/src/dialogs/format.rs
+0	180	deleted	siderita/rust/parts/src/dialogs/icon.rs
+0	383	deleted	siderita/rust/parts/src/dialogs/mod.rs
+0	153	deleted	siderita/rust/parts/src/dialogs/name.rs
+0	236	deleted	siderita/rust/parts/src/dialogs/open_with.rs
+0	131	deleted	siderita/rust/parts/src/dialogs/password.rs
+0	503	deleted	siderita/rust/parts/src/dialogs/properties.rs
+0	71	deleted	siderita/rust/parts/src/dialogs/purge.rs
+0	507	deleted	siderita/rust/parts/src/dialogs/tests.rs
+0	650	deleted	siderita/rust/parts/src/editor.rs
+0	310	deleted	siderita/rust/parts/src/folder.rs
+0	167	deleted	siderita/rust/parts/src/icon.rs
+0	32	deleted	siderita/rust/parts/src/lib.rs
+0	754	deleted	siderita/rust/parts/src/menus.rs
+0	490	deleted	siderita/rust/parts/src/menus/tests.rs
+0	67	deleted	siderita/rust/parts/src/message.rs
+0	161	deleted	siderita/rust/parts/src/navigation.rs
+0	263	deleted	siderita/rust/parts/src/ops/archive.rs
+0	138	deleted	siderita/rust/parts/src/ops/clipboard.rs
+0	93	deleted	siderita/rust/parts/src/ops/clipboard/tests.rs
+0	125	deleted	siderita/rust/parts/src/ops/disk.rs
+0	71	deleted	siderita/rust/parts/src/ops/drag.rs
+0	174	deleted	siderita/rust/parts/src/ops/jobs.rs
+0	492	deleted	siderita/rust/parts/src/ops/mod.rs
+0	364	deleted	siderita/rust/parts/src/ops/paste.rs
+0	85	deleted	siderita/rust/parts/src/ops/paste/tests.rs
+0	95	deleted	siderita/rust/parts/src/ops/undo.rs
+0	246	deleted	siderita/rust/parts/src/phone.rs
+0	243	deleted	siderita/rust/parts/src/pick.rs
+0	839	deleted	siderita/rust/parts/src/quicklook/media.rs
+0	337	deleted	siderita/rust/parts/src/quicklook/media/tests.rs
+0	365	deleted	siderita/rust/parts/src/quicklook/mod.rs
+0	145	deleted	siderita/rust/parts/src/quicklook/text.rs
+0	665	deleted	siderita/rust/parts/src/quicklook/usage.rs
+0	112	deleted	siderita/rust/parts/src/scan.rs
+0	208	deleted	siderita/rust/parts/src/selection.rs
+0	549	deleted	siderita/rust/parts/src/thumbnails.rs
+0	190	deleted	siderita/rust/parts/src/watch.rs
+0	5	deleted	siderita/rust/rust-toolchain.toml
+0	29	deleted	siderita/rust/src/activation.rs
+0	946	deleted	siderita/rust/src/app.rs
+0	276	deleted	siderita/rust/src/app/context.rs
+0	254	deleted	siderita/rust/src/app/context/tests.rs
+0	429	deleted	siderita/rust/src/app/devices.rs
+0	274	deleted	siderita/rust/src/app/devices/tests.rs
+0	262	deleted	siderita/rust/src/app/dialogs.rs
+0	164	deleted	siderita/rust/src/app/dialogs/tests.rs
+0	228	deleted	siderita/rust/src/app/keys.rs
+0	279	deleted	siderita/rust/src/app/keys/tests.rs
+0	283	deleted	siderita/rust/src/app/listing.rs
+0	392	deleted	siderita/rust/src/app/listing/tests.rs
+0	225	deleted	siderita/rust/src/app/pick.rs
+0	721	deleted	siderita/rust/src/app/quick.rs
+0	496	deleted	siderita/rust/src/app/quick/tests.rs
+0	248	deleted	siderita/rust/src/app/transfer.rs
+0	250	deleted	siderita/rust/src/app/transfer/tests.rs
+0	772	deleted	siderita/rust/src/app/writes.rs
+0	169	deleted	siderita/rust/src/app/writes/archive_tests.rs
+0	468	deleted	siderita/rust/src/app/writes/tests.rs
+0	101	deleted	siderita/rust/src/args.rs
+0	209	deleted	siderita/rust/src/devicemodel.rs
+0	100	deleted	siderita/rust/src/devicemodel/tests.rs
+0	330	deleted	siderita/rust/src/fakes.rs
+0	508	deleted	siderita/rust/src/folder_tests.rs
+0	36	deleted	siderita/rust/src/lib.rs
+0	72	deleted	siderita/rust/src/main.rs
+0	420	deleted	siderita/rust/src/picker/mod.rs
+0	96	deleted	siderita/rust/src/picker/rows.rs
+0	283	deleted	siderita/rust/src/picker/service.rs
+0	1025	deleted	siderita/rust/src/picker/tests.rs
+0	1526	deleted	siderita/rust/src/picker/window.rs
+0	187	deleted	siderita/rust/src/services.rs
+0	144	deleted	siderita/rust/src/services/tests.rs
+0	155	deleted	siderita/rust/src/tests.rs
+0	298	deleted	siderita/rust/src/window/bar.rs
+0	384	deleted	siderita/rust/src/window/capsule.rs
+0	269	deleted	siderita/rust/src/window/card.rs
+0	105	deleted	siderita/rust/src/window/heading.rs
+0	523	deleted	siderita/rust/src/window/info.rs
+0	217	deleted	siderita/rust/src/window/layout.rs
+0	115	deleted	siderita/rust/src/window/menu_target.rs
+0	1209	deleted	siderita/rust/src/window/mod.rs
+0	356	deleted	siderita/rust/src/window/side.rs
+0	127	deleted	siderita/rust/src/window/tabs.rs
+0	733	deleted	siderita/rust/src/window/tests.rs
+0	812	deleted	siderita/rust/src/window/views.rs
+4	1	dd3ce0dd0966f4c97c3b546a137527ac0d573879912a29df92e42d38f3503efa	siderita/scripts/build-production.sh
+1	1	d2704725246b606053999df447abf2750d2fe153f75c34afb58ecd7885838cf2	siderita/scripts/deploy-production.sh
+0	63	deleted	siderita/scripts/qml-tests.sh
+0	79	deleted	siderita/scripts/run-rust.sh
+0	152	deleted	siderita/scripts/run.sh
+0	154	deleted	siderita/scripts/smoke.sh
+1	1	3605104871dfc12bb87c67f651fe496bdbcb90a0ce0dd9cb9a4cfc63a2c90c33	siderita/scripts/status-production.sh
+30	15	d0316931263accd6ce70d0b7563620c8482f790c0f4cedc2621e3c919765602b	siderita/scripts/verify-production.sh
+20	249	7dd908824bc0755a6aa31168eec7d7d015b653ccfd26302e228a036028383936	siderita/src/activation.rs
+981	0	475698693c2e009789999c1a4b57b72072b1f6938bab0846f78ea0d338f31120	siderita/src/app.rs
+276	0	8e96bc0dfcb32021bf06d39ca1898dbe5585e9806f45567c17706fd27ac5f131	siderita/src/app/context.rs
+254	0	9b6ec8899c2d99a0dcc6dba8e1c08cb155281171750323995365bfadbbf46ead	siderita/src/app/context/tests.rs
+429	0	ea893da3ae72c5a2221ef68e169ced807bae96e86386938aaefa7cf1e7940a39	siderita/src/app/devices.rs
+274	0	cf43e34eea92cd2cf32fd756c98165719b8dbb444ff27f93ea9a7ace57367f61	siderita/src/app/devices/tests.rs
+262	0	93fae4196a77df558bfa3e9c81e4879520c58f1c17725c49bfed96a7c5c40d9e	siderita/src/app/dialogs.rs
+164	0	52b92e82e2ecb9a7c748360cf268425c8c449aed7668f6ed2c1f4a0c3483fb76	siderita/src/app/dialogs/tests.rs
+228	0	f05110080360c097d8ef876b309443386d8995f79b91a90bfae11878b5e49431	siderita/src/app/keys.rs
+279	0	fa89f47d751d0001b7111a48c0cf13507b4cb0f8a85670bcee93ce7f0e3be00f	siderita/src/app/keys/tests.rs
+283	0	422466a58bb673f18c9d147ae0a0594a004163d18188e0da825fa58c2cbc593e	siderita/src/app/listing.rs
+392	0	4fdd3dbae1853c97c229bc340cb33027cbef2c71374c234b3975b49ddc1b45ec	siderita/src/app/listing/tests.rs
+225	0	0da9a4ae1cdb1c846ff93bf0862bc51dacba50d0c4aa870cea9c174b56286626	siderita/src/app/pick.rs
+721	0	027f7c8973bcb2a18c8fbd8e3a4f33e6fc5fe64a294395e87125048e71c1749d	siderita/src/app/quick.rs
+496	0	eabc74e066abfae437c235cf0fd90d4729d7762ee4367b7d5a45bf991ef029ed	siderita/src/app/quick/tests.rs
+248	0	2cfd6dbd633233622dfbf7d8037ea611de6a8c3a98eb3f0e0171a3a1a6c91125	siderita/src/app/transfer.rs
+250	0	9f00cc2372f3fe233f7177343b93a8bd3e28848cffbcdbb9494cd52a872b5de8	siderita/src/app/transfer/tests.rs
+772	0	f960e237650ad636b015d112950c8aac348d714b712cece7bb258ea2abe99e37	siderita/src/app/writes.rs
+169	0	ba945de62e09ab03893ce8994cea53dd3309f82f8028d839863bcbcdcf607fa6	siderita/src/app/writes/archive_tests.rs
+468	0	e13338a5ceeca049ca290860c4d9060379764116c601485d522f073e042b9db7	siderita/src/app/writes/tests.rs
+0	114	deleted	siderita/src/appearance.rs
+0	621	deleted	siderita/src/apps.rs
+108	0	4d395d34bdf349599394005e3dd54e3ebfb32d5e48ea77c125595aeae1a815bc	siderita/src/args.rs
+0	214	deleted	siderita/src/bookmarks.rs
+0	744	deleted	siderita/src/controller.rs
+0	59	deleted	siderita/src/controller/actions.rs
+0	599	deleted	siderita/src/controller/archive.rs
+0	134	deleted	siderita/src/controller/display.rs
+0	229	deleted	siderita/src/controller/drives.rs
+0	986	deleted	siderita/src/controller/fileops.rs
+0	223	deleted	siderita/src/controller/find.rs
+0	227	deleted	siderita/src/controller/glyphs.rs
+0	560	deleted	siderita/src/controller/jobs.rs
+0	58	deleted	siderita/src/controller/keys.rs
+0	487	deleted	siderita/src/controller/marks.rs
+0	453	deleted	siderita/src/controller/mounts.rs
+0	406	deleted	siderita/src/controller/navigation.rs
+0	331	deleted	siderita/src/controller/notices.rs
+0	414	deleted	siderita/src/controller/paste.rs
+0	43	deleted	siderita/src/controller/pendingnav.rs
+0	758	deleted	siderita/src/controller/scan.rs
+0	472	deleted	siderita/src/controller/selection.rs
+0	141	deleted	siderita/src/controller/session.rs
+0	322	deleted	siderita/src/controller/shell.rs
+0	34	deleted	siderita/src/controller/sorting.rs
+0	402	deleted	siderita/src/controller/state.rs
+0	605	deleted	siderita/src/controller/trash.rs
+0	155	deleted	siderita/src/controller/view_options.rs
+0	186	deleted	siderita/src/controller/watchreg.rs
+0	223	deleted	siderita/src/dbus.rs
+101	192	86f99db0db72eb012c33bdd2de1be203aad75e9e7cbc9239ac85425479bfe1f1	siderita/src/devicemodel.rs
+100	0	27ef325bb2ebf678221172165778b205489ee017975867816c316b61b3819ccc	siderita/src/devicemodel/tests.rs
+0	224	deleted	siderita/src/devices.rs
+0	1078	deleted	siderita/src/drives.rs
+0	520	deleted	siderita/src/editor.rs
+0	57	deleted	siderita/src/embedded.rs
+330	0	e40436814378d34452ee1b04eed7eb15924e6c9cd470b9151527acec313c173b	siderita/src/fakes.rs
+0	131	deleted	siderita/src/favorites.rs
+506	0	04154b9d6d2849ec3615d3e678439b784045b600575b9368be7556a5c79ce159	siderita/src/folder_tests.rs
+0	219	deleted	siderita/src/folder_views.rs
+0	149	deleted	siderita/src/format.rs
+0	403	deleted	siderita/src/fsformat.rs
+0	211	deleted	siderita/src/icons.rs
+36	0	1f8d8e9ab98a5f4a5844b928c615eff7f5581744814e013df7774bcb518bc9e6	siderita/src/lib.rs
+0	56	deleted	siderita/src/localzone.rs
+78	114	ecf76b0ca7f079e8f6949f54cc4933b268958f4dd778fd5527abf3ccfcba199a	siderita/src/main.rs
+0	535	deleted	siderita/src/media.rs
+0	295	deleted	siderita/src/ownicon.rs
+0	186	deleted	siderita/src/pathkey.rs
+420	0	2308ca2e85f2b46a03770ae96db6573194aae6a31190e5cb356a2ac9f0a6d396	siderita/src/picker/mod.rs
+96	0	22140bc203ba2f110752d11beef2195cd57368193d4ad02d00dad32d1187ea65	siderita/src/picker/rows.rs
+283	0	c049297bd0cfb5f0b874b37c5641af154e18854d7f2cf2c6c39825ea7f3c5abc	siderita/src/picker/service.rs
+1025	0	8228804fe2f51b64dff9bc63dc5b78f6dd8e46baea8fb63ab00d76dd90a3a017	siderita/src/picker/tests.rs
+1526	0	19da87f57bff9db411acf04a0b1cbc1ac247591ecab9e9f5eaf4e52037d4df5a	siderita/src/picker/window.rs
+0	112	deleted	siderita/src/places.rs
+0	812	deleted	siderita/src/portal.rs
+0	125	deleted	siderita/src/preferences.rs
+0	270	deleted	siderita/src/properties.rs
+0	280	deleted	siderita/src/recent.rs
+0	163	deleted	siderita/src/search.rs
+189	0	c0ac9da9eb5ec7ed2e3ff8a939e8344d64af04461c26c25738978e63cb3993e7	siderita/src/services.rs
+149	0	a03bd0fddc904aa1a42004d5f130eca28b2950d8e28b4968c633adb2640a6efc	siderita/src/services/tests.rs
+0	500	deleted	siderita/src/settings.rs
+0	216	deleted	siderita/src/suite.rs
+162	0	625fffdd7fbbfba813af7733af5cee25fde5920c07b3003f3f703b017d169b17	siderita/src/tests.rs
+0	205	deleted	siderita/src/thumbnails.rs
+0	470	deleted	siderita/src/usage.rs
+0	530	deleted	siderita/src/usage_session.rs
+0	269	deleted	siderita/src/volumes.rs
+298	0	1df9908bf1d8be780a6f269757189c8dcc3a511c348e2fb7e3178731c80a7f55	siderita/src/window/bar.rs
+384	0	11dd34f85f5c288c113838869d1ce8dc76984e448b1775f4a5e5b46a1cef0278	siderita/src/window/capsule.rs
+269	0	059beb7b7841cbc0da0ade20b603f58c791f120d02904f95dc6d9afdcf87e581	siderita/src/window/card.rs
+105	0	8c9ea266b307c654d3553bf2d1a81f8216ddc79afcef0c60832150301705e9b2	siderita/src/window/heading.rs
+523	0	f6eaa8b04567a27606521e3363a8dac74dc699370e943b51c4ac8f3dd2f63cc8	siderita/src/window/info.rs
+217	0	24e694144b28671e555b19e012d854226e7b346d776f13049f497df3a74f5cf2	siderita/src/window/layout.rs
+115	0	91eee3d5e445be792451ccbc5ea8e0df89ccbcb472c2942774fd46d0538f147a	siderita/src/window/menu_target.rs
+1209	0	b72275c5dca296746d35ab5b50c43bf7967700db1e975b12d0e4bdcad33d4f90	siderita/src/window/mod.rs
+356	0	23ea76d74c266bb3add21a276c00a186285e6fbce6089bde9ac22497cf007ece	siderita/src/window/side.rs
+127	0	415dafbfd9acbfa8e9045cd5140506ee9e113b37fa3a8f552954bf9f4ae4e237	siderita/src/window/tabs.rs
+733	0	7868142b60beaa5959f42884bf0488f0344d877592f3ee95696edc081903e5cb	siderita/src/window/tests.rs
+812	0	36a4d780e8e96550b1b0c97d9e732938c07125f5b02c98a269f4176339e59e1e	siderita/src/window/views.rs
+0	58	deleted	siderita/tests/qml/tst_activation_route.qml
+0	120	deleted	siderita/tests/qml/tst_activity_notice.qml
+0	205	deleted	siderita/tests/qml/tst_activity_stack.qml
+0	37	deleted	siderita/tests/qml/tst_appearance.qml
+0	142	deleted	siderita/tests/qml/tst_bottom_capsule.qml
+0	164	deleted	siderita/tests/qml/tst_celestina_input_shield.qml
+0	121	deleted	siderita/tests/qml/tst_compress_dialog.qml
+0	111	deleted	siderita/tests/qml/tst_entry_glyph.qml
+0	172	deleted	siderita/tests/qml/tst_entry_menu_suite.qml
+0	267	deleted	siderita/tests/qml/tst_floating_surfaces.qml
+0	256	deleted	siderita/tests/qml/tst_folder_usage.qml
+0	242	deleted	siderita/tests/qml/tst_format_dialog.qml
+0	231	deleted	siderita/tests/qml/tst_heading_scroll.qml
+0	115	deleted	siderita/tests/qml/tst_history_mouse_area.qml
+0	597	deleted	siderita/tests/qml/tst_inline_rename.qml
+0	53	deleted	siderita/tests/qml/tst_media_button_place.qml
+0	197	deleted	siderita/tests/qml/tst_modal_and_pill_drag.qml
+0	340	deleted	siderita/tests/qml/tst_operations_dock.qml
+0	116	deleted	siderita/tests/qml/tst_password_dialog.qml
+0	65	deleted	siderita/tests/qml/tst_paste_shortcut.qml
+0	160	deleted	siderita/tests/qml/tst_path_pill.qml
+0	208	deleted	siderita/tests/qml/tst_sidebar_menus.qml
+0	201	deleted	siderita/tests/qml/tst_sidebar_rows.qml
+0	319	deleted	siderita/tests/qml/tst_sidebar_volume_row.qml
+0	79	deleted	siderita/tests/qml/tst_size_row.qml

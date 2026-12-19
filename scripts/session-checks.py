@@ -73,13 +73,11 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),
     ),
-    # The Qt build, then the Rust build beside it (`siderita/rust`, its own
-    # workspace: the window, the `model` and the `parts` packages, so
-    # `--workspace`).
-    "siderita": PACKAGE_CHECKS + (
-        ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
-        ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
-        ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--workspace", "--locked"),
+    # The window, the `model` and the `parts` packages, so `--workspace`.
+    "siderita": (
+        ("cargo", "fmt", "--all", "--", "--check"),
+        ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+        ("cargo", "test", "--workspace", "--locked"),
     ),
 }
 # Fixtures replace the commands with a JSON list of argument lists; honoured

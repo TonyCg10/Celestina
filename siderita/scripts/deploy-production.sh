@@ -16,7 +16,7 @@ fi
 app_id=org.celestina.Siderita
 production_require_verified "$suite_root" siderita
 production_install_xdg_application \
-    "$project_root/target/release/siderita" siderita "$app_id" \
+    "$suite_root/celestina/target/release/siderita" siderita "$app_id" \
     "$project_root/$app_id.desktop" \
     "$suite_root/celestina-style/icons/apps/$app_id.svg" "$prefix"
 

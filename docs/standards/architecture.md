@@ -5,7 +5,7 @@
 | Responsibility | Canonical destination | Boundary |
 |---|---|---|
 | Pure domain, operations, protocol, and testable IO | core/ops/engine/net crates in `celestina-rs/` | no Qt, QML, or visual composition |
-| Shared Qt/C++ seam CXX-Qt cannot express | `fluorita-qt` or a future approved exception in `celestina-rs/` | no domain, QML, or app composition |
+| Shared Qt/C++ seam CXX-Qt cannot express | a future approved exception in `celestina-rs/` | no domain, QML, or app composition |
 | UI state and Qt/D-Bus/XDG adaptation | application `src/` | no extractable domain rules |
 | Surface presentation | application `qml/` | no IO or domain decisions |
 | Common visual tokens and controls | `celestina-style/` | no application state or workflow |
@@ -34,9 +34,7 @@ narrower action type, and never edits them.
 
 [ADR 0005](../decisions/0005-bounded-qt-bridge-crates.md)
 bounds the real Qt exception: it exists only for a stable shared host seam or a
-CXX-Qt gap and never turns `celestina-rs` into presentation. The historical
-name `siderita-qt` is not such an exception; it is safe Rust with opaque view
-contracts and no Qt linkage.
+CXX-Qt gap and never turns `celestina-rs` into presentation.
 
 ## Decide location before writing
 

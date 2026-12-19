@@ -1,0 +1,68 @@
+# Siderita's window parts below the application value: the folder a tab reads
+# and its scans and watch, the file-operation workers, the dialogs, the quick
+# look, the embedded editor, the menus and the loop's message. A member of the
+# workspace in `../Cargo.toml`: same lockfile, same lints; a package of its own
+# so the application's crate stays under the crate-size cap.
+[package]
+name = "siderita-parts"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Siderita's window parts: folders, file operations, dialogs, quick look, editor and menus"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Siderita's host-free model: copy, places, settings, devices and entries.
+siderita-model = { path = "../model" }
+# The window host: the controls, the view context and the workers' delivery.
+celestina-app = { path = "../../celestina/crates/celestina-app" }
+# The painter's theme, text roles and pixmaps the parts draw with.
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+# The path-key codec and the cancellation token the workers use.
+celestina-core = { path = "../../celestina-rs/crates/celestina-core" }
+# The generated style tokens the parts' sizes come from.
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`).
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# The folder domain: scans with generations, navigation history, freshness.
+siderita-core = { path = "../../celestina-rs/crates/siderita-core" }
+# One inotify watch per folder with burst coalescing.
+notify-debouncer-full = "0.5"
+# Media by name for the quick look.
+fluorita-core = { path = "../../celestina-rs/crates/fluorita-core" }
+# `statvfs` for the free and total space the properties dialog shows.
+rustix = { version = "1.1.4", default-features = false, features = ["std", "fs"] }
+# The write side every file operation runs on.
+siderita-ops = { path = "../../celestina-rs/crates/siderita-ops" }
+# Extract and compress: zip, tar and tar.gz in Rust, RAR and 7z by tool.
+siderita-archive = { path = "../../celestina-rs/crates/siderita-archive" }
+# The disk actions (mount, unmount, eject, rename, format) over UDisks2.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# Folder usage for the quick look and the folder properties.
+hematita-core = { path = "../../celestina-rs/crates/hematita-core" }
+# The embedded editor's document session and worker.
+grafita-core = { path = "../../celestina-rs/crates/grafita-core" }
+
+# Films' posters and tracks' covers, made on a worker by the artwork pass
+# Fluorita runs (the same engine, cache and keys).
+fluorita-engine = { path = "../../celestina-rs/crates/fluorita-engine" }
+# Bounded decoding of the pictures a thumbnail is made from.
+celestina-image = { path = "../../celestina/crates/celestina-image" }
+# The writer of the PNG thumbnail entries; the pin and features Fluorita uses.
+image = { version = "=0.25.6", default-features = false, features = ["png"] }
+# The stage and transport the quick look plays and shows media with.
+celestina-media = { path = "../../celestina/crates/celestina-media" }
+# The libmpv picture a film's quick look attaches to the engine's core.
+celestina-video = { path = "../../celestina/crates/celestina-video" }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+
+[dev-dependencies]
+# The tests' shared measure and lookups; on for tests only.
+celestina-app = { path = "../../celestina/crates/celestina-app", features = ["test-support"] }

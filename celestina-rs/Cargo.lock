@@ -1083,10 +1083,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fluorita-qt"
-version = "0.1.0"
-
-[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2791,25 +2787,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "siderita-embedded"
-version = "0.1.0"
-dependencies = [
- "zip",
-]
-
-[[package]]
 name = "siderita-ops"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
-]
-
-[[package]]
-name = "siderita-qt"
-version = "0.1.0"
-dependencies = [
- "celestina-core",
- "siderita-core",
 ]
 
 [[package]]

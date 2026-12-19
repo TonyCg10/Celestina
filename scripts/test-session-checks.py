@@ -355,16 +355,14 @@ class SessionChecksFixture(unittest.TestCase):
             ),
         )
 
-    def test_siderita_checks_the_rust_build_beside_the_qt_one(self) -> None:
+    def test_siderita_checks_its_whole_workspace(self) -> None:
         tool = load_tool()
-        checks = tool.FAST_CHECKS["siderita"]
-        self.assertEqual(checks[:3], tool.PACKAGE_CHECKS)
         self.assertEqual(
-            checks[3:],
+            tool.FAST_CHECKS["siderita"],
             (
-                ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
-                ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
-                ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--workspace", "--locked"),
+                ("cargo", "fmt", "--all", "--", "--check"),
+                ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+                ("cargo", "test", "--workspace", "--locked"),
             ),
         )
 

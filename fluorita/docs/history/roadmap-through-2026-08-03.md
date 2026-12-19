@@ -343,7 +343,7 @@ The app now hosts a real player: `MpvVideo` is a `QQuickFramebufferObject` that
 drives libmpv's render API on Qt's render thread, and `FluoritaPlayer` is the
 Rust QObject that owns the session off the GUI thread.
 
-- [x] **Hand-written C++ where CXX-Qt cannot reach** — [`cpp/mpvvideoitem.cpp`](../../../celestina-rs/crates/fluorita-qt/cpp/mpvvideoitem.cpp)
+- [x] **Hand-written C++ where CXX-Qt cannot reach** — `cpp/mpvvideoitem.cpp` (removed with the Qt build)
       subclasses `QQuickFramebufferObject` and overrides `createRenderer()`,
       neither of which CXX-Qt 0.9 can express, and it is the only place that
       touches the render API. It pins the scene graph to OpenGL, which that API
@@ -684,7 +684,7 @@ already lists as unproven and a screen reader would settle.
       not the moment the frame reaches the screen, and a timing model fed wrong
       timestamps starts discarding frames it believes are late. Advanced control
       on top of it made it 19. Both are gone, and the reason is a comment in
-      [`mpvvideoitem.cpp`](../../../celestina-rs/crates/fluorita-qt/cpp/mpvvideoitem.cpp)
+      `mpvvideoitem.cpp` (removed with the Qt build)
       so the next person does not rediscover it as a good idea. Doing it right
       means hooking `QQuickWindow::frameSwapped`, which belongs to the item
       rather than the renderer — worth doing when something actually judders,

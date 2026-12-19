@@ -100,7 +100,7 @@ bounded session, never a file; showing a row never starts playback.
 | `../celestina-rs/crates/fluorita-engine` | Bounded scan/watch, persisted catalogue and edit recipes, metadata, artwork and the libmpv playback session loop |
 | `src/` | The window on `celestina-app` (`../celestina/crates/celestina-app`, `celestina-media`, `celestina-video`): sidebar, Gallery, Music, viewer and player, the folder chooser, argv reading, the shared single-instance activation (`celestina_core::activation`) with Fluorita's own `Fluorita1` interface, the adoption of an edited capture into Selenita's history, the video trim and its `ffmpeg` worker, and MPRIS2 |
 | `edit/` | `fluorita-edit`: the image editor, its marks, crop, raster and save |
-| `../siderita/src/media.rs`, `../siderita/qml/dialogs/` | Separate thin adapter and minimal embedded player in Siderita's Qt build, over the same core and engine |
+| `../siderita/parts/src/quicklook/media.rs` | Siderita's quick look player, over the same core and engine |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 
 Requests remain pending until the engine confirms them. Scan, extraction,

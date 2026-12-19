@@ -35,30 +35,17 @@ SKIPPED_DIRS = {"target", "build", ".git"}
 
 # (file, first argument as written) -> why that file may claim that name.
 ALLOWED_CLAIMS = {
-    ("siderita/src/dbus.rs", '"org.freedesktop.FileManager1"'):
-        "the freedesktop 'show in file manager' service, which Siderita serves "
-        "for other programs",
-    ("siderita/src/portal.rs", '"org.freedesktop.impl.portal.desktop.celestina"'):
-        "the xdg-desktop-portal FileChooser backend the portal front-end "
-        "activates Siderita for",
     ("fluorita/src/mpris.rs", "name"):
         "MPRIS2 (`org.mpris.MediaPlayer2.fluorita`), a separate connection "
         "beside Fluorita's activation claim",
-    ("siderita/rust/src/services.rs", "name"):
-        "the portal FileChooser backend and FileManager1 of the Rust build, "
-        "claimed only on the private bus given with `--portal-bus` until "
-        "the switch (SID-RUST-2)",
+    ("siderita/src/services.rs", "name"):
+        "the xdg-desktop-portal FileChooser backend the portal front-end "
+        "activates Siderita for, and the freedesktop 'show in file manager' "
+        "service Siderita serves for other programs",
 }
 
 # (file, literal) -> why that file may spell a suite bus name.
 ALLOWED_LITERALS = {
-    ("siderita/rust/src/activation.rs", "org.celestina.SideritaRust"):
-        "the Rust build's bus name and app id, beside the Qt build's shared "
-        "`SIDERITA` constant until the switch (SID-RUST-2)",
-    ("siderita/src/devices.rs", "org.celestina.Magnetita"):
-        "client of the Magnetita daemon's name, which magnetitad owns",
-    ("siderita/src/devices.rs", "org.celestina.Devices1"):
-        "client of the Magnetita daemon's interface",
     ("celestina-rs/crates/magnetita-client/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, which magnetitad owns",
     ("celestina-rs/crates/magnetita-client/src/devices.rs", "org.celestina.Devices1"):
@@ -87,11 +74,11 @@ ALLOWED_LITERALS = {
         "the Rust build's own bus name and app id, distinct from the Qt "
         "build's `CALCITA` until the switch (CAL-RUST-2) renames it; "
         "celestina-core cannot carry it in this unit",
-    ("siderita/rust/model/src/devices.rs", "org.celestina.Magnetita"):
-        "client of the Magnetita daemon's name, as in the Qt build",
-    ("siderita/rust/model/src/devices.rs", "org.celestina.Devices1"):
-        "client of the Magnetita daemon's interface, as in the Qt build",
-    ("siderita/rust/src/fakes.rs", "org.celestina.Devices1"):
+    ("siderita/model/src/devices.rs", "org.celestina.Magnetita"):
+        "client of the Magnetita daemon's name, which magnetitad owns",
+    ("siderita/model/src/devices.rs", "org.celestina.Devices1"):
+        "client of the Magnetita daemon's interface",
+    ("siderita/src/fakes.rs", "org.celestina.Devices1"):
         "the test fake of the Magnetita daemon's interface, served on p2p "
         "pairs only; an interface, not a name",
 }

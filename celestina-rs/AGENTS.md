@@ -27,10 +27,9 @@ constraints for `celestina-rs/`; it cannot relax the root or grant authority.
   small-file reads and `.desktop` reading and scanning. Use those owners
   instead of writing another copy.
 - `fluorita-engine` owns multimedia IO and decoding behind the narrow
-  `fluorita-core` contract. `fluorita-qt` only owns the shared C++ rendering seam
-  CXX-Qt cannot express; it contains no domain or application composition.
-- `siderita-qt` only exposes opaque view contracts. File rules belong in
-  `siderita-core` and `siderita-ops`.
+  `fluorita-core` contract; it contains no application composition.
+- File rules belong in `siderita-core` and `siderita-ops`; Siderita's window
+  only presents them.
 - Add a dependency only to the layer that needs it and justify it next to the
   manifest. Treat network data, declared sizes, names, and paths as hostile and
   bounded.

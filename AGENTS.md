@@ -102,7 +102,7 @@ See [docs/standards/rust-cpp-qt-qml.md](docs/standards/rust-cpp-qt-qml.md).
 | Responsibility | Canonical destination |
 |---|---|
 | Pure domain, protocol, operations, and testable IO | `celestina-rs/` |
-| Reusable Qt/C++ seam that CXX-Qt cannot cover | `fluorita-qt` or a future approved exception in `celestina-rs/` |
+| Reusable Qt/C++ seam that CXX-Qt cannot cover | a future approved exception in `celestina-rs/` |
 | Qt/D-Bus/XDG state and adaptation | application `src/` |
 | Surface presentation | application `qml/` |
 | Reusable tokens and controls | `celestina-style/` |
@@ -115,8 +115,8 @@ See [docs/standards/rust-cpp-qt-qml.md](docs/standards/rust-cpp-qt-qml.md).
 
 Pure crates never depend on adapters or UI. One application never imports
 another application's UI. Siderita may consume narrow Grafita, Fluorita and
-Hematita domain/seams while retaining its own Qt state and composition. Accepted details
-and exceptions, including the bounded `fluorita-qt` bridge, live in
+Hematita domain/seams while retaining its own state and composition. Accepted details
+and exceptions live in
 [docs/standards/architecture.md](docs/standards/architecture.md).
 
 If a piece has no clear destination, stop and record the decision before

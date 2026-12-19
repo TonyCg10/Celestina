@@ -364,7 +364,7 @@ pub struct PendingArtwork {
 /// expensive as the work — and it runs on a worker, never on the GUI thread.
 ///
 /// Images are excluded on purpose. Qt's image reader produces those, through
-/// the shared thumbnail provider in `fluorita-qt`; routing them through the
+/// the Qt thumbnail provider that was removed; routing them through the
 /// media backend is the cost the suite's contract keeps out.
 #[must_use]
 pub fn pending(

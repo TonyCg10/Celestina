@@ -10,33 +10,25 @@ Siderita constraints; it cannot relax the root or grant authority.
 - [Content activation](../docs/contracts/content-activation.md)
 - [Production artifacts](../docs/contracts/production-artifacts.md)
 - [Architecture](../docs/standards/architecture.md)
-- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md)
+- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md) (its Rust rules)
 - [Verification](../docs/standards/verification.md)
 - [Visual design](../celestina-style/DESIGN.md) for visual changes
 
 ## Local boundary
 
-- `src/` adapts domain to Qt/CXX-Qt and the desktop; `qml/` presents; `cpp/`
-  covers only a named CXX-Qt limitation. Pure file domain belongs in
-  `celestina-rs/crates/siderita-*`.
-- `Main.qml`, `PickerWindow.qml`, and `qml/views/` coordinate. Extract a region
-  with its own state/lifecycle behind typed properties and signals; it never
-  reaches parent IDs.
-- Added, moved, or removed QML stays in parity across the single `QML_FILES`
-  list, QRC, and `rerun-if-changed`. Consume shared style through canonical
-  relative links and explicit registration, never a copy.
-- IO, processes, and D-Bus never block the Qt thread. Workers publish only
+- `src/` is the window and app on `celestina-app` (the Rust build, the only
+  one since `SID-RUST-2`; the Qt build was deleted on 2026-12-19: do not
+  recover it from the Git history). `parts/` holds the window's pieces,
+  `model/` what needs no host. Pure file domain belongs in
+  `celestina-rs/crates/siderita-*`; each package stays under the crate-size
+  cap.
+- Spanish copy lives only in `model/src/copy.rs`.
+- IO, processes and D-Bus never run on the window loop. Workers publish only
   current snapshots and cancel/join deterministically.
-- The Rust build (`rust/`, beside the Qt one until the switch) adapts on
-  `celestina-app`: `rust/` holds the window and app, `rust/parts` the window's
-  pieces, `rust/model` what needs no host; file domain stays in
-  `celestina-rs/crates/siderita-*`. Spanish copy lives only in
-  `rust/model/src/copy.rs`. Each package stays under the crate-size cap. The
-  QML rules above hold for the Qt build until the switch.
-- Until `SID-RUST-2` the Rust build never claims
-  `org.freedesktop.impl.portal.desktop.celestina` or
-  `org.freedesktop.FileManager1` on the session bus and never installs portal
-  files; tests serve them on private p2p buses.
+- The process serves the portal's file chooser and `FileManager1` on the
+  session bus. A process the bus started (`--portal`, `--file-manager`) never
+  claims `org.celestina.Siderita`, or a launch would hand its folders to a
+  hidden window.
 
 ## Content activation
 
@@ -48,7 +40,7 @@ Siderita constraints; it cannot relax the root or grant authority.
   not construct the engine.
 - Directories retain navigation; unsupported types retain Quick Look or the
   desktop handler. Never swap the two actions.
-- Embedded modals own local Qt/QML state, block the folder and lower shortcuts,
+- Embedded modals own local state, block the folder and lower shortcuts,
   contain/restore focus, and publish only core/engine-confirmed state.
 
 ## Local verification
@@ -56,10 +48,10 @@ Siderita constraints; it cannot relax the root or grant authority.
 - `siderita/scripts/build-production.sh`
 - `siderita/scripts/verify-production.sh`
 - `siderita/scripts/status-production.sh`
-- `siderita/scripts/qml-tests.sh` when floating-surface event delivery changes
+- `python3 scripts/session-checks.py siderita`, once, when the code is finished
 
 Isolated verification does not install the portal or alter `portals.conf`.
 Closing a bug or milestone runs `complete-production.sh`, updating the author's
 normal binary without recompilation. Wayland, blur, live portal routing,
 physical keyboard, and AT-SPI belong in `VALIDATION.md`. Review ownership,
-thread affinity, Qt models, QML registration, and both integrated consumers.
+thread affinity, byte-exact path keys, and both integrated consumers.

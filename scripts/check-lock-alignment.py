@@ -31,7 +31,7 @@ PAIRS = (
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
     ("celestina/Cargo.lock", "calcita/rust/Cargo.lock"),
     ("celestina/Cargo.lock", "fluorita/Cargo.lock"),
-    ("celestina/Cargo.lock", "siderita/rust/Cargo.lock"),
+    ("celestina/Cargo.lock", "siderita/Cargo.lock"),
 )
 
 # `(other lockfile, package, version)` held on purpose. Calcita: the version is
@@ -40,9 +40,9 @@ PAIRS = (
 # and `weezl` 0.1. `hayro` 0.10 (via `calcita-render`) needs `read-fonts`
 # 0.46/0.47, `skrifa` 0.49/0.50 and `zune-jpeg` 0.5 with `zune-core` 0.5; the
 # shell's tree holds older lines of each. Siderita's archives (`siderita-archive`,
-# zip 2.4.2 with `aes-crypto`, as the Qt lock has it) hold ten rows the shell's
+# zip 2.4.2 with `aes-crypto`) hold ten rows the shell's
 # tree lacks. Author approval 2026-12-18: the duplicate build cost is accepted.
-_SIDERITA = "siderita/rust/Cargo.lock"
+_SIDERITA = "siderita/Cargo.lock"
 KNOWN = {
     (_SIDERITA, name, version)
     for name, version in (

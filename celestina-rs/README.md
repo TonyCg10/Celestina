@@ -18,13 +18,12 @@ the deliberately contained Magnetita transport/daemon and Fluorita render seam.
 | Area | Responsibility |
 |---|---|
 | `crates/celestina-core` | Generations and cancellation; small-file IO (state replacement, private state, media landing, bounded reads); XDG base, runtime and private directories; percent encoding, path keys and `file://` URIs; `.desktop` parsing and scanning; cover-art plausibility |
-| `crates/siderita-*` | Read models, loss-free file operations, archives, the pictures files carry inside themselves, and the opaque Qt-facing view contract |
+| `crates/siderita-*` | Read models, loss-free file operations, archives and the pictures files carry inside themselves |
 | `crates/grafita-core` | Text classification, document/edit history, safe save, workers and host-neutral session state |
 | `crates/hematita-core` | `/proc` and `/sys` readings as typed values, and the storage analyzer's walk, check and removal |
 | `crates/hematita-engine` | Hematita without a window: the sampling thread, publication rules, the signal gate, unit actions, the privilege path and the storage workers |
 | `crates/fluorita-core` | Media identity, catalogue projections, artwork requests and confirmed playback state |
 | `crates/fluorita-engine` | Bounded scanning, metadata, derived artwork, trailers and libmpv sessions |
-| `crates/fluorita-qt` | Shared C++ `QQuickFramebufferObject` render seam; no domain behaviour |
 | `crates/magnetita-core` | KDE Connect wire domain and typed plugin contracts |
 | `crates/magnetita-net` | Discovery, TCP/TLS, trust and bounded payload transport for the KDE Connect wire |
 | `crates/magnetita-proto` | Magnetita's own protocol (ADR 0001): pure, offline, shared by the daemon and the phone |

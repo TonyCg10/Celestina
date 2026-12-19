@@ -70,9 +70,9 @@ class Alignment(unittest.TestCase):
     def test_siderita_holds_zips_crypto_rows_and_only_those(self) -> None:
         base = self.write("a", lock(("aes", "0.9.0", REGISTRY), ("serde", "1.0.1", REGISTRY)))
         other = self.write("b", lock(("aes", "0.8.4", REGISTRY), ("serde", "1.0.2", REGISTRY)))
-        self.assertEqual(guard.misaligned(base, other, "siderita/rust/Cargo.lock"), [("serde", "1.0.1", "1.0.2")])
+        self.assertEqual(guard.misaligned(base, other, "siderita/Cargo.lock"), [("serde", "1.0.1", "1.0.2")])
         self.assertEqual(guard.misaligned(base, other, "cuprita/Cargo.lock")[0][0], "aes")
-        self.assertEqual(len([k for k in guard.KNOWN if k[0] == "siderita/rust/Cargo.lock"]), 10)
+        self.assertEqual(len([k for k in guard.KNOWN if k[0] == "siderita/Cargo.lock"]), 10)
 
     def test_a_path_package_is_not(self) -> None:
         base = self.write("a", lock(("cuprita", "1.1.0", None)))
@@ -176,16 +176,16 @@ class Alignment(unittest.TestCase):
     def test_the_siderita_lock_is_checked_when_it_exists(self) -> None:
         root = self.root
         (root / "celestina").mkdir()
-        (root / "siderita/rust").mkdir(parents=True)
+        (root / "siderita").mkdir(parents=True)
         (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
-        (root / "siderita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        (root / "siderita/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
         ran = subprocess.run(
             [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(ran.returncode, 1, ran.stderr)
         self.assertEqual(ran.stdout.strip().splitlines(), [
-            "siderita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+            "siderita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 
 

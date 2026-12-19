@@ -1,121 +1,85 @@
-mod activation;
-mod appearance;
-mod apps;
-mod bookmarks;
-mod controller;
-mod dbus;
-mod devicemodel;
-mod devices;
-mod drives;
-mod editor;
-mod embedded;
-mod favorites;
-mod folder_views;
-mod format;
-mod fsformat;
-mod icons;
-mod localzone;
-mod media;
-mod ownicon;
-mod pathkey;
-mod places;
-mod portal;
-mod preferences;
-mod properties;
-mod recent;
-mod search;
-mod settings;
-mod suite;
-// The C++ thumbnail provider's cache-key spelling, bound only where it is
-// checked. Nothing in Rust computes a thumbnail, but that spelling must equal
-// `celestina_core::percent::encode_qt_path` byte for byte or the shared
-// freedesktop cache stops being shared — a rule that deserves a test rather
-// than a comment in two languages.
-#[cfg(test)]
-mod thumbnails;
-mod usage;
-mod usage_session;
-mod volumes;
+//! `siderita`: the suite's file manager, its portal file chooser and its
+//! `FileManager1` service.
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use std::process::ExitCode;
 
-/// The freedesktop application ID: the basename of the installed `.desktop`
-/// entry, the name of the installed icon, and — because Qt reports it as the
-/// Wayland `app_id` — what the compositor matches a window against. All three
-/// must be this one string or the launcher shows a generic icon for a window it
-/// cannot tie back to its entry.
-const APP_ID: &str = celestina_core::activation::SIDERITA.0;
+use celestina_app::{activation::Handoff, run};
+use siderita::{
+    activation,
+    app::{window_options, Message, Siderita},
+    args::{Args, Mode},
+    services,
+};
 
-fn main() {
-    // One Siderita window per session: a launch claims the name before
-    // anything exists, and a later one hands its folders (or files, shown
-    // selected in their folder) to it and leaves. A process the bus started
-    // for the portal or for `FileManager1` serves those names only and never
-    // claims this one, or a normal launch would hand off to a hidden window.
-    if !portal::portal_mode() && !dbus::file_manager_mode() {
-        activation::claim(&activation::argv_paths());
-    }
-
-    // Which suite applications the «Abrir en» menu may offer: looked up once,
-    // on a worker, before any menu opens.
-    apps::probe_installed();
-
-    let mut app = QGuiApplication::new();
-
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut()
-            .set_application_name(&QString::from("Siderita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Siderita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    // Register the native list model type before any QML is loaded.
-    controller::qobject::register_entry_model();
-    // Same for the picker's transient-parent shim: the QML that opens a picker
-    // declares one, so the type has to exist before that QML is read.
-    portal::qobject::register_window_parent();
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        // The thumbnail image provider must be on the engine before the QML that
-        // references image://thumb/… is loaded.
-        controller::qobject::register_thumbnail_provider(engine.as_mut());
-        // The media surface registers its own QML type and pins the scene
-        // graph to OpenGL, which libmpv's render API needs; both must happen
-        // before any window exists.
-        media::qobject::register_video_item(engine.as_mut());
-        // Development only: scripts/qml-dev.sh lays the source QML out as an
-        // import tree, so a QML change needs a restart instead of a build.
-        // The tree goes first, ahead of the module compiled in.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "siderita: {problem}\nusage: siderita [--exit-after SECONDS] [--metrics] [--portal | --file-manager] [PATH|URI]..."
+            );
+            return ExitCode::from(2);
         }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN")
-            .unwrap_or_else(|_| "qrc:/qt/qml/org/celestina/siderita/qml/Main.qml".to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
+    };
+    // Absolute paths, so a running window they are handed to reads the same
+    // folders whatever its own working directory.
+    let paths: Vec<_> = args
+        .paths
+        .iter()
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+        .collect();
+    // Claim the name before any window exists: a second launch hands its
+    // paths over to the first and exits 0 here. A process the bus started
+    // for a service never claims it, or a launch would hand its folders to a
+    // window nobody sees.
+    let raise: Handoff<Message> = Handoff::new();
+    let owner = (args.mode == Mode::Window)
+        .then(|| activation::claim(&raise, &paths))
+        .flatten();
+    // The services start once the loop can hear them, and live as long as it
+    // does.
+    let mut services = None;
+    let mut app = Siderita::new(paths);
+    let hidden = args.mode != Mode::Window;
+    if hidden {
+        app = app.hidden_until_shown();
     }
-
-    if let Some(app) = app.as_mut() {
-        app.exec();
+    let posts = app.posts();
+    let writes = app.write_shutdown();
+    let options = window_options(args.common.exit_after, args.common.metrics, hidden);
+    let outcome = run(app, options, |sender| {
+        posts.connect(sender.clone());
+        // The first folders are read once the loop can hear their scans, and
+        // before a service can post a request that depends on them.
+        let _ = sender.send(Message::Start);
+        if let Some(post) = posts.delivery() {
+            services = services::start(args.mode, post);
+        }
+        // Started for a name another process holds: nothing to serve and no
+        // window to show, so leave instead of parking until logout.
+        if hidden && services.is_none() {
+            let _ = sender.send(Message::Quit);
+        }
+        raise.connect_sender(sender);
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    drop(services);
+    // The window is gone but a write may still run: each is cancelled and
+    // given time to roll its partial destination back.
+    writes.wait(std::time::Duration::from_secs(10));
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("siderita: {error}");
+            ExitCode::FAILURE
+        }
     }
-
-    // The window is gone but a copy, a move or an extraction may still be
-    // writing. Each is cancelled and given time to roll its partial
-    // destination back, so quitting never leaves a truncated file under its
-    // final name.
-    controller::jobs::shutdown(std::time::Duration::from_secs(10));
-    // Thumbnail decodes hold no half-written file, so they get a short wait:
-    // what is queued is dropped, and a read stuck on a dead mount is left.
-    embedded::ffi::thumbnail_shutdown(1000);
 }

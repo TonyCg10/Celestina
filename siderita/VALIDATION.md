@@ -545,11 +545,11 @@ and is not a Siderita defect.
 - **Status:** pending
 - **Related implementation:** `SID-RUST-1` (chunks 8, 9, 15, 17), plan
   `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
-- **Requires:** `siderita/scripts/run-rust.sh` run by the author; the real session
-  (niri, scale 1 and 1.5) with the Qt `siderita` still installed; a scratch
+- **Requires:** the installed `siderita` (the Rust build); the real session
+  (niri, scale 1 and 1.5); a scratch
   folder with files, folders, hidden entries, images, films and music, and a
   file named in Latin-1
-- **Procedure:** start `siderita-rust` on the scratch folder; switch list and grid; sort by each
+- **Procedure:** start `siderita` on the scratch folder; switch list and grid; sort by each
   column; open, close and reorder tabs; type a path with `Ctrl`+`L`; search with
   `Ctrl`+`F`; toggle hidden entries with `Ctrl`+`H`; select with a click,
   `Ctrl`+click, `Shift`+click and a rubber band over empty space in both views;
@@ -585,8 +585,8 @@ and is not a Siderita defect.
 - **Related implementation:** `SID-RUST-1` (chunks 12, 12b, 16), plan
   `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
 - **Requires:** as `VAL-SID-RUST-1`
-- **Procedure:** copy and cut files in Siderita and paste in the Qt `siderita` and in another
-  file manager, then the reverse; drag files out to another app and in from it,
+- **Procedure:** copy and cut files in Siderita and paste in another file manager, then the
+  reverse; drag files out to another app and in from it,
   with and without `Ctrl` and `Shift`; hover a folder while dragging; drop a
   folder on the side panel; copy a large folder, cancel one, undo a move; extract
   a password archive
@@ -635,10 +635,10 @@ and is not a Siderita defect.
 ## VAL-SID-RUST-6 — Rust window: portal picker and FileManager1
 
 - **Status:** pending
-- **Related implementation:** `SID-RUST-1` (chunks 13, 19, after `SID-RUST-2` claims the names), plan
+- **Related implementation:** `SID-RUST-1` (chunks 13, 19, 21), plan
   `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
-- **Requires:** `SID-RUST-2` landed and the names claimed by `siderita-rust`; the Qt build as
-  rollback
+- **Requires:** `SID-RUST-2` landed and `complete-production.sh` run; the last
+  Qt release artifact and the portal files as rollback (see the `SID-RUST-2` evidence)
 - **Procedure:** after the switch, open and save files from a GTK app, a Qt app and a
   Flatpak; pick a folder; filter by type; save over an existing name; close the
   app's dialog while the picker is open; run `Mostrar en la carpeta` from

@@ -208,7 +208,6 @@ mod tests {
 
     #[test]
     fn every_image_kind_siderita_generates_for_is_media_here() {
-        // Mirrors the list in siderita/cpp/thumbnailprovider.cpp.
         for extension in [
             "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "jxl",
             "heic", "heif",

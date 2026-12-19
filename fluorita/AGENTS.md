@@ -24,9 +24,7 @@ Fluorita constraints; it cannot relax the root or grant authority.
   crate-size cap) the image editor. It renders video with `celestina-video` on
   a client handle of the engine's core, thumbnails images with
   `celestina-image` and rasterises edits over `celestina-paint`.
-- `fluorita-qt` (`celestina-rs/crates/fluorita-qt`) is the C++/Qt Quick render
-  seam of Siderita's Qt build, which still embeds Fluorita; no Fluorita code
-  uses it. Siderita owns its own adapter/modal and duplicates no core/engine
+- Siderita embeds Fluorita through its own adapter and duplicates no core/engine
   rules.
 - Gallery and Music project configured local roots; they are not file managers
   and do not authorize scanning the whole system.

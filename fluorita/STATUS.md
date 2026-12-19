@@ -32,8 +32,8 @@
   binary `celestina/target/release/fluorita`). The Qt window (`qml/`, `cpp/`,
   the CXX-Qt adapters, `build.rs`, the QML tests and the Qt smoke) is deleted,
   and the freeze of 2026-12-18 ends. `VAL-FLU-RUST-1` to `-7` are still the
-  author's, now on the installed binary. `celestina-rs/crates/fluorita-qt`
-  stays for Siderita's Qt build until its own switch. Last Qt release artifact
+  author's, now on the installed binary. `celestina-rs/crates/fluorita-qt` was
+  deleted with Siderita's switch (`SID-RUST-2`). Last Qt release artifact
   for a rollback: `fluorita/target/release/fluorita` of the checkout that
   landed `1b0fef47`, if it still exists; otherwise `git revert` of the switch.
 - `FLU-RUST-1` (suite): Fluorita in Rust (`fluorita` and `fluorita-edit` in

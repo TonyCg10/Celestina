@@ -880,11 +880,11 @@ fi
 rm -f "$message"
 
 # The registry, not a copied test table, knows newly registered seams.
-expect_scope pass 'fluorita-qt: keep the render seam narrow' \
-    'celestina-rs/crates/fluorita-qt/src/renderitem.cpp' \
+expect_scope pass 'siderita-ops: keep the trash rules narrow' \
+    'celestina-rs/crates/siderita-ops/src/lib.rs' \
     'celestina-rs/Cargo.toml' 'celestina-rs/Cargo.lock'
-expect_scope fail 'fluorita-qt: cross a project boundary' \
-    'celestina-rs/crates/fluorita-qt/src/renderitem.cpp' 'fluorita/qml/Main.qml'
+expect_scope fail 'siderita-ops: cross a project boundary' \
+    'celestina-rs/crates/siderita-ops/src/lib.rs' 'hematita/src/main.rs'
 expect_scope fail 'celestina-shell-core: extend the command vocabulary' \
     'celestina-rs/crates/celestina-shell-core/src/lib.rs' \
     'celestina-rs/Cargo.toml' 'celestina-rs/Cargo.lock'

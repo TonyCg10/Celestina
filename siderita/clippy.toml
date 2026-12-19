@@ -1,5 +1,3 @@
-# The CXX-Qt bridge signals (rows_ready, pick_requested) carry up to 12 flat
-# arguments because a Qt signal's arity IS the QML contract — there is no
-# struct to pass across the bridge. Raising the threshold here keeps the
-# source free of inline #[allow] while still catching a 13th argument.
+# The window's views take their measures and state as flat arguments (the
+# menu and dialog builders carry up to 12); a 13th is still reported.
 too-many-arguments-threshold = 12

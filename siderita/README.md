@@ -46,22 +46,18 @@ and bounded in-place Grafita/Fluorita actions.
 
 | Area | Responsibility |
 |---|---|
-| `src/controller/`, `src/controller.rs` | Qt-facing file-manager state, desktop adaptation and bounded workers |
-| `src/editor.rs` | Siderita's Qt adapter over `grafita-core` |
-| `src/media.rs` | Siderita's minimal-player adapter over Fluorita contracts |
-| `src/portal.rs` | `org.freedesktop.impl.portal.FileChooser` backend and request lifecycle |
-| `cpp/` | CXX-Qt gaps such as the native model, the clipboard and the own-picture hook on the shared `fluorita-qt` thumbnail provider |
-| `qml/Main.qml`, `qml/PickerWindow.qml`, `qml/views/` | Window and view coordinators |
-| `qml/components/`, `qml/dialogs/`, `qml/menus/` | Local presentation regions and modal/menu composition |
-| `../celestina-rs/crates/siderita-*` | Pure read models, loss-free operations and opaque view tokens |
+| `src/` | The window and app on `celestina-app`: window, folder tabs, menus, dialogs, quick look, the portal picker and the bus services |
+| `parts/` | The window's pieces below the app value: folders and scans, file-operation workers, dialogs, quick look, embedded editor, menus |
+| `model/` | Host-free model: Spanish copy, places, marks, settings, devices, entries |
+| `portal/` | The portal definition and the two D-Bus service files `deploy` installs |
+| `../celestina-rs/crates/siderita-*` | Pure read models, loss-free operations and archives |
 | `../celestina-rs/crates/grafita-core` | Shared document acceptance, editing and safe-save truth |
-| `../celestina-rs/crates/fluorita-*` | Shared media/playback engine and render seam |
+| `../celestina-rs/crates/fluorita-*`, `../celestina/crates/celestina-media` | Shared media/playback engine and controls |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 
 ## Build and use
 
-Siderita needs Rust and a compatible Qt 6 development environment visible to
-CXX-Qt. The canonical production workflow is:
+Siderita needs Rust. The canonical production workflow is:
 
 ```sh
 scripts/build-production.sh
@@ -79,8 +75,7 @@ the session bus: `org.freedesktop.impl.portal.desktop.celestina.service`
 starts `siderita --portal` for the file chooser, and
 `org.freedesktop.FileManager1.service` starts `siderita --file-manager` when
 an application asks to show a folder and no Siderita is running; that window
-stays hidden until the request opens its folder. `scripts/run.sh` remains a
-human convenience, not the canonical agent verification entry.
+stays hidden until the request opens its folder.
 
 After completion, launch `siderita [PATH]` or use the desktop entry. An already
 running process must be reopened. Portal routing remains an explicit

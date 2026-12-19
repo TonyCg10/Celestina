@@ -199,9 +199,7 @@ component_commit_scopes = [
 id = "siderita"
 name = "Siderita"
 path = "siderita"
-kind = "cxx-qt-application"
-# Built and verified only when its own roots change (docs/contracts/landing.md, "Frozen projects").
-frozen = "2026-12-18"
+kind = "rust-application"
 commit_prefix = "siderita"
 version_source = { kind = "cargo-package", path = "siderita/Cargo.toml", package = "siderita" }
 version_mirrors = [
@@ -214,28 +212,27 @@ roadmap = "siderita/ROADMAP.md"
 validation = "siderita/VALIDATION.md"
 active_plans = "siderita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["siderita/src", "siderita/cpp", "siderita/qml", "siderita/portal", "siderita/rust/src", "siderita/rust/model/src", "siderita/rust/parts/src", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-embedded", "celestina-rs/crates/siderita-core", "celestina-rs/crates/siderita-ops", "celestina-rs/crates/siderita-qt"]
-commit_roots = ["siderita/", "celestina-rs/crates/siderita-archive/", "celestina-rs/crates/siderita-embedded/", "celestina-rs/crates/siderita-core/", "celestina-rs/crates/siderita-ops/", "celestina-rs/crates/siderita-qt/"]
+source_roots = ["siderita/src", "siderita/model/src", "siderita/parts/src", "siderita/portal", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-core", "celestina-rs/crates/siderita-ops"]
+commit_roots = ["siderita/", "celestina-rs/crates/siderita-archive/", "celestina-rs/crates/siderita-core/", "celestina-rs/crates/siderita-ops/", "celestina-rs/crates/siderita-embedded/", "celestina-rs/crates/siderita-qt/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
 build_script = "siderita/scripts/build-production.sh"
-toolchains = ["rust", "cxx", "qt"]
+toolchains = ["rust"]
 complete_script = "siderita/scripts/complete-production.sh"
 verify_script = "siderita/scripts/verify-production.sh"
 deploy_script = "siderita/scripts/deploy-production.sh"
 status_script = "siderita/scripts/status-production.sh"
 artifact_manifest = "siderita/target/production-artifact.toml"
-artifact_paths = ["siderita/target/release/siderita"]
+test_target = "celestina/target/tests"
+artifact_paths = ["celestina/target/release/siderita"]
 cargo_manifests = ["siderita/Cargo.toml"]
-production_inputs = ["siderita/Cargo.toml", "siderita/Cargo.lock", "siderita/rust-toolchain.toml", "siderita/build.rs", "siderita/src", "siderita/cpp", "siderita/qml", "siderita/portal", "siderita/org.celestina.Siderita.desktop", "celestina-style/icons/apps/org.celestina.Siderita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-embedded", "celestina-rs/crates/siderita-core", "celestina-rs/crates/siderita-ops", "celestina-rs/crates/siderita-qt", "celestina-rs/crates/grafita-core", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/fluorita-qt", "celestina-rs/crates/hematita-core"]
-verification_inputs = ["siderita/tests", "siderita/scripts/qml-tests.sh", "siderita/scripts/smoke.sh", "celestina-rs/rust-toolchain.toml"]
+production_inputs = ["siderita/Cargo.toml", "siderita/Cargo.lock", "siderita/rust-toolchain.toml", "siderita/src", "siderita/model", "siderita/parts", "siderita/portal", "siderita/org.celestina.Siderita.desktop", "celestina-style/icons/apps/org.celestina.Siderita.svg", "celestina-style/icons/haze-noise.png", "celestina-style/tokens.toml", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-media", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-video", "celestina/crates/celestina-wayland", "celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock", "celestina-rs/rust-toolchain.toml", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/grafita-core", "celestina-rs/crates/hematita-core", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-core", "celestina-rs/crates/siderita-ops"]
+verification_inputs = ["celestina-rs/crates/siderita-archive/tests", "celestina-rs/crates/siderita-core/tests", "celestina-rs/crates/siderita-ops/tests", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "siderita-archive", roots = ["celestina-rs/crates/siderita-archive/"], include_workspace_manifests = true },
-  { prefix = "siderita-embedded", roots = ["celestina-rs/crates/siderita-embedded/"], include_workspace_manifests = true },
   { prefix = "siderita-core", roots = ["celestina-rs/crates/siderita-core/"], include_workspace_manifests = true },
   { prefix = "siderita-ops", roots = ["celestina-rs/crates/siderita-ops/"], include_workspace_manifests = true },
-  { prefix = "siderita-qt", roots = ["celestina-rs/crates/siderita-qt/"], include_workspace_manifests = true },
 ]
 
 [[projects]]
@@ -371,7 +368,7 @@ roadmap = "fluorita/ROADMAP.md"
 validation = "fluorita/VALIDATION.md"
 active_plans = "fluorita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
-source_roots = ["fluorita/src", "fluorita/edit/src", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine", "celestina-rs/crates/fluorita-qt"]
+source_roots = ["fluorita/src", "fluorita/edit/src", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine"]
 commit_roots = ["fluorita/", "celestina-rs/crates/fluorita-core/", "celestina-rs/crates/fluorita-engine/", "celestina-rs/crates/fluorita-qt/"]
 include_workspace_manifests = true
 production_role = "desktop-media-application"
@@ -391,7 +388,6 @@ verification_inputs = ["celestina-rs/crates/fluorita-engine/tests", "celestina-r
 component_commit_scopes = [
   { prefix = "fluorita-core", roots = ["celestina-rs/crates/fluorita-core/"], include_workspace_manifests = true },
   { prefix = "fluorita-engine", roots = ["celestina-rs/crates/fluorita-engine/"], include_workspace_manifests = true },
-  { prefix = "fluorita-qt", roots = ["celestina-rs/crates/fluorita-qt/"], include_workspace_manifests = true },
 ]
 
 [[projects]]
