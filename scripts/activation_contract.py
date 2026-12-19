@@ -86,6 +86,10 @@ ALLOWED_LITERALS = {
     ("fluorita/src/adopt.rs", "org.celestina.Selenita1"):
         "client of Selenita's `Adopt`, which the floating editor calls after "
         "saving a copy beside the original; an interface, not a name",
+    ("calcita/rust/src/activation.rs", "org.celestina.CalcitaRust"):
+        "the Rust build's own bus name and app id, distinct from the Qt "
+        "build's `CALCITA` until the switch (CAL-RUST-2) renames it; "
+        "celestina-core cannot carry it in this unit",
     ("fluorita/rust/src/activation.rs", "org.celestina.FluoritaRust"):
         "the Rust build's bus name and app id, beside the Qt build's "
         "`org.celestina.Fluorita` until the switch (FLU-RUST-2)",

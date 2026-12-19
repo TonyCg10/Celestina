@@ -756,7 +756,7 @@ fn cross(a: Point, b: Point, c: Point, d: Point) -> bool {
 /// counter-clockwise, and some programs write them so; read as Acrobat's
 /// order, that outline would cross itself (an hourglass), so the order is
 /// the one of the three ways round four points whose outline does not.
-fn outline_order(points: [Point; 4]) -> [Point; 4] {
+pub(crate) fn outline_order(points: [Point; 4]) -> [Point; 4] {
     let simple = |[a, b, c, d]: [Point; 4]| !cross(a, b, d, c) && !cross(b, d, c, a);
     [[0, 1, 2, 3], [0, 1, 3, 2], [0, 2, 1, 3]]
         .into_iter()
@@ -767,7 +767,7 @@ fn outline_order(points: [Point; 4]) -> [Point; 4] {
 
 /// An ink's line width: `/BS /W`, else the third number of `/Border`, else
 /// 1 (ISO 32000-1, 12.5.2 and 12.5.4).
-fn ink_width(document: &Document, dictionary: &Dictionary) -> f64 {
+pub(crate) fn ink_width(document: &Document, dictionary: &Dictionary) -> f64 {
     let border_style = dictionary
         .get(b"BS")
         .ok()

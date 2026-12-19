@@ -12,6 +12,7 @@ members = [
     "crates/siderita-ops",
     "crates/siderita-qt",
     "crates/calcita-core",
+    "crates/calcita-render",
     "crates/selenita-core",
     "crates/selenita-engine",
     "crates/cuprita-core",

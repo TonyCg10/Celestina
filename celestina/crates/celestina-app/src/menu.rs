@@ -240,6 +240,7 @@ impl MenuCore {
             text_scale: self.text_scale,
             reduced_motion: self.reduced_motion,
             activated: true,
+            scale: 1.0,
             now,
             window: None,
             lit: LitKeys::of(&self.tree, self.tree.highlight()),

@@ -15,7 +15,7 @@ use std::{
 
 use celestina_core::activation::{self, Activatable, ActivationName, Owner};
 
-use crate::Sender;
+use crate::worker::Poster;
 
 /// How a request reaches the window's loop.
 type Post<M> = Box<dyn Fn(M) + Send>;
@@ -59,10 +59,10 @@ impl<M: Send + 'static> Handoff<M> {
     }
 
     /// [`Handoff::connect`] to the loop's own sender.
-    pub fn connect_sender(&self, sender: Sender<M>) {
+    pub fn connect_sender(&self, sender: impl Poster<M>) {
         self.connect(move |message| {
             // A loop that is gone has nobody to raise.
-            let _ = sender.send(message);
+            let _ = sender.post(message);
         });
     }
 

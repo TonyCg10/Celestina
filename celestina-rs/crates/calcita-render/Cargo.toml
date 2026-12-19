@@ -1,0 +1,27 @@
+[package]
+name = "calcita-render"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Calcita's page raster: a PDF opened with a password and drawn into straight RGBA8 tiles of at most 1024 px, over a pure-Rust renderer"
+
+[dependencies]
+# The one new dependency (spec "Dependencies", needs the author's approval):
+# a pure-Rust PDF parser and renderer that decodes the
+# JBIG2, CCITT and JPEG 2000 scans, decrypts RC4 and AES documents and draws
+# into a caller-sized region (`render_into`). Default features only: the
+# embedded standard fonts and cmaps. Its re-exports (`hayro::hayro_syntax`,
+# `hayro::vello_cpu`, `hayro::kurbo`) name every type used, so no sub-crate is
+# a dependency here. hayro-interpret 0.10 hard-codes the `unsafe` feature of
+# hayro-syntax, which pulls zlib-rs and SIMD code into the build; no default
+# feature of hayro turns it off. The author accepted this on 2026-12-18; this
+# crate's own code stays `forbid(unsafe_code)`.
+hayro = "0.10"
+# The text layer's rectangles are in the displayed page's points; Calcita's
+# domain owns the one conversion from PDF user space (`annot::coords`) and the
+# `Point` and `Rect` types the app already uses for annotations.
+calcita-core = { path = "../calcita-core" }
+
+[lints]
+workspace = true

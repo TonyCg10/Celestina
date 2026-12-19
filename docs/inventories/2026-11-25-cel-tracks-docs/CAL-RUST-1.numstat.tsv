@@ -1,0 +1,205 @@
+# CAL-RUST-1 exact change inventory
+
+Base revision	5524c4cbbdb91e69da684b3d983abd7c381045a8
+Pathspec	calcita/AGENTS.md
+Pathspec	calcita/STATUS.md
+Pathspec	calcita/VALIDATION.md
+Pathspec	calcita/rust/Cargo.lock
+Pathspec	calcita/rust/Cargo.toml
+Pathspec	calcita/rust/org.celestina.CalcitaRust.desktop
+Pathspec	calcita/rust/rust-toolchain.toml
+Pathspec	calcita/rust/src/activation.rs
+Pathspec	calcita/rust/src/app.rs
+Pathspec	calcita/rust/src/args.rs
+Pathspec	calcita/rust/src/bar.rs
+Pathspec	calcita/rust/src/canvas.rs
+Pathspec	calcita/rust/src/canvas_tests.rs
+Pathspec	calcita/rust/src/copy.rs
+Pathspec	calcita/rust/src/doc.rs
+Pathspec	calcita/rust/src/edit.rs
+Pathspec	calcita/rust/src/edit_tests.rs
+Pathspec	calcita/rust/src/empty.rs
+Pathspec	calcita/rust/src/errors.rs
+Pathspec	calcita/rust/src/forms.rs
+Pathspec	calcita/rust/src/forms_tests.rs
+Pathspec	calcita/rust/src/lib.rs
+Pathspec	calcita/rust/src/links.rs
+Pathspec	calcita/rust/src/main.rs
+Pathspec	calcita/rust/src/note.rs
+Pathspec	calcita/rust/src/open.rs
+Pathspec	calcita/rust/src/outline.rs
+Pathspec	calcita/rust/src/paging.rs
+Pathspec	calcita/rust/src/paging_tests.rs
+Pathspec	calcita/rust/src/password.rs
+Pathspec	calcita/rust/src/reading.rs
+Pathspec	calcita/rust/src/recents.rs
+Pathspec	calcita/rust/src/save.rs
+Pathspec	calcita/rust/src/search.rs
+Pathspec	calcita/rust/src/search_tests.rs
+Pathspec	calcita/rust/src/selection.rs
+Pathspec	calcita/rust/src/tests.rs
+Pathspec	calcita/rust/src/tiles.rs
+Pathspec	calcita/rust/src/tools.rs
+Pathspec	calcita/rust/src/window_tests.rs
+Pathspec	calcita/rust/src/windows.rs
+Pathspec	calcita/rust/src/windows_tests.rs
+Pathspec	calcita/rust/src/worker.rs
+Pathspec	calcita/scripts/make-fixture-pdf.py
+Pathspec	calcita/scripts/run-rust.sh
+Pathspec	calcita/scripts/verify-production.sh
+Pathspec	calcita/tests/fixtures/encrypted-aesv2.pdf
+Pathspec	calcita/tests/fixtures/encrypted-rc4.pdf
+Pathspec	calcita/tests/fixtures/encrypted-userpw.pdf
+Pathspec	calcita/tests/fixtures/groff-ms-long.pdf
+Pathspec	calcita/tests/fixtures/highlight-group-multiply.pdf
+Pathspec	calcita/tests/fixtures/jbig2-mmr.pdf
+Pathspec	calcita/tests/fixtures/scan-like.pdf
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/calcita-core/Cargo.toml
+Pathspec	celestina-rs/crates/calcita-core/src/annot/mod.rs
+Pathspec	celestina-rs/crates/calcita-core/src/annot/read.rs
+Pathspec	celestina-rs/crates/calcita-core/src/annot/synth.rs
+Pathspec	celestina-rs/crates/calcita-core/src/annot/view.rs
+Pathspec	celestina-rs/crates/calcita-core/src/annot/write.rs
+Pathspec	celestina-rs/crates/calcita-core/tests/annot_view.rs
+Pathspec	celestina-rs/crates/calcita-render/Cargo.toml
+Pathspec	celestina-rs/crates/calcita-render/src/document.rs
+Pathspec	celestina-rs/crates/calcita-render/src/error.rs
+Pathspec	celestina-rs/crates/calcita-render/src/lib.rs
+Pathspec	celestina-rs/crates/calcita-render/src/links.rs
+Pathspec	celestina-rs/crates/calcita-render/src/outline.rs
+Pathspec	celestina-rs/crates/calcita-render/src/search.rs
+Pathspec	celestina-rs/crates/calcita-render/src/text.rs
+Pathspec	celestina-rs/crates/calcita-render/src/tiles.rs
+Pathspec	celestina-rs/crates/calcita-render/tests/outline.rs
+Pathspec	celestina-rs/crates/calcita-render/tests/render.rs
+Pathspec	celestina-rs/crates/calcita-render/tests/text.rs
+Pathspec	celestina/crates/celestina-app-kit/Cargo.toml
+Pathspec	celestina/crates/celestina-app-kit/src/activation.rs
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal/tests.rs
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/src/activation.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/menu.rs
+Pathspec	celestina/crates/celestina-app/src/surface.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	docs/evidence/2026-12-19-cal-rust-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CAL-RUST-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	57d21aa076f6affb539189570af302ddb2c9c910a89c4305795ad16cadd36203	calcita/AGENTS.md
+35	2	43ee530a67538ea2a5c5c732e279f330e6efe6515ffb05c3d5289f92bb67b771	calcita/STATUS.md
+144	0	e18a257ace798424cab81b3fc9239ba2b00efff1f0363cf04271b520eaa34dfe	calcita/VALIDATION.md
+3137	0	78c17b0444976953a4006dbb97ad968439e3d739e5d0d55a28573e50f0a89b66	calcita/rust/Cargo.lock
+76	0	23ad83561a9a489e47dafaec7b2c49afabee94e2b22251fe2d86d5c8f655f6d2	calcita/rust/Cargo.toml
+12	0	dde535f8669dde7a7d3a5075989055462b66129c2fa8427021efed68273424aa	calcita/rust/org.celestina.CalcitaRust.desktop
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	calcita/rust/rust-toolchain.toml
+29	0	d7dfe48539ec71c711ee2b4b0fccdceee9f7dd4760703cace30b3ce508f74b0f	calcita/rust/src/activation.rs
+619	0	675551e7f7a1121cb3250d1c8bd4f395de6f0f60587bc5fd495afef1c97e1b47	calcita/rust/src/app.rs
+69	0	477143c839196e9bc79fcdfa43bd20e04a207363c609534e530f3bbc34a8c52c	calcita/rust/src/args.rs
+315	0	c5f6bb779ffc5298eb228598174d861467c2e5dae3559496b1813320ad78af5d	calcita/rust/src/bar.rs
+569	0	5c49deef4fdf668f2d637b5d33c54dca46d94bebb9c87b973813ea82fdde1b07	calcita/rust/src/canvas.rs
+672	0	e39eb3e98b200c0e8d26b729a53ab5e1f6dd0f9b3de8ebf461f618608bfeddf3	calcita/rust/src/canvas_tests.rs
+136	0	4ae516ae9eef6c4b917afde0392d1ba147d8c65d588a919a8afa79910a1037d1	calcita/rust/src/copy.rs
+1262	0	12fd989f8b90aa4a9a7bb1dd7b06695510c8c2e11c787b3dcfaec30df2394d19	calcita/rust/src/doc.rs
+742	0	708ea8103380627ad876e3c808f5374bbb31e0e3277535ce7fbe31de768e4b2e	calcita/rust/src/edit.rs
+673	0	ab675c23cb5df088d1ce892c3642596ab5587b7aa73942e3bc9755712d6d8a46	calcita/rust/src/edit_tests.rs
+232	0	71cc535534da8c0d935dd4d08d10d4d5b8b4e584d63dc6192d77ab22149f55e9	calcita/rust/src/empty.rs
+112	0	893bedd49b58293e60673ec5df1d9d6f4e91a1a461772c5fa4f655401c69ba98	calcita/rust/src/errors.rs
+404	0	0d97c5049c6a23f06c84f2c5d2a95873927df9c012cfd932fee32de7106e3ff0	calcita/rust/src/forms.rs
+299	0	84142bdf95219176364d9e9d5d6aac388fdf637410cb4bb8e3a261a04d634c7a	calcita/rust/src/forms_tests.rs
+57	0	8ce23eda682b68f383268976a61ceb010375ebf231ade7983804a22415c0b02e	calcita/rust/src/lib.rs
+307	0	6d2c5349ec876dde64a3174c0d88cf6ef6535f1378633cdf3575e3ff89375f7c	calcita/rust/src/links.rs
+62	0	eebadfe12e7ab2f80453ad8189f784cdaa53db76e32ba156e33f3e913e4d0f73	calcita/rust/src/main.rs
+88	0	ecaffa9e88538fa4f23542b1a14cc9007a7bc1cd77880289c79c82f129c03a05	calcita/rust/src/note.rs
+129	0	9ae6f9502bfa49a6b931dec43f2480149fc0af86d10b271a68b1db006c32edcc	calcita/rust/src/open.rs
+223	0	5cad4b0ff2b629863af64f4eb93493121852e7a1ad47490af97ff0ef0b9a2c30	calcita/rust/src/outline.rs
+121	0	dbfd7a19b41464f0ef45dc9082f5e5886c14787fc60fa33fcac9fdf1361bec88	calcita/rust/src/paging.rs
+378	0	d176c8d52acd64435da2dd80ed4f8facf7d5e950d5dfbca8f3fb5e9f6d0f0610	calcita/rust/src/paging_tests.rs
+133	0	c4fadb4fb125604261d1150efbfca597adee9b3dd03a399f20cd55ab0e8f17d6	calcita/rust/src/password.rs
+56	0	b938ef0a24fa041d520d1d8a07546a874f4d7c1cbad0144b2efde80976d2981f	calcita/rust/src/reading.rs
+94	0	dbb5c43d4bd72c2fe9d06dcb4eb2d99890095916e22cdaf2989b54a7368fb864	calcita/rust/src/recents.rs
+295	0	46b942a44c2eb91394c3fd87f7e1ff2b0f395eb22ce1ed99f00a376242ba3589	calcita/rust/src/save.rs
+243	0	b5fe26a3fd0ecf7df76ea323902ecc83dda2f2eea56d72fcbc2fa764b9298d74	calcita/rust/src/search.rs
+757	0	e00ba33fb4e2d73876368dc7bd9814e04f0290122c09bb212fc1f1fea6f787d4	calcita/rust/src/search_tests.rs
+145	0	071cb7e83969cc74bad40f2a74992ac3e3caebfd54d6faf8776423f0d9f46488	calcita/rust/src/selection.rs
+104	0	03e8007d6b8b1075396bf0319b4d67f7a24485f8fd51dd9fccc599d7c56c0720	calcita/rust/src/tests.rs
+231	0	152c1a819b5c17590e44095b2292382c396fa71c6deaf48bea9c0e267192bdaf	calcita/rust/src/tiles.rs
+735	0	5708ddc6399dd50db47ba78bf8b16767ba86e363fba94f5c217cf15677911f62	calcita/rust/src/tools.rs
+491	0	3bf6bd5da452c94f5553820099f2274af0ce11317a07cd6807cb0b9ee9cdce01	calcita/rust/src/window_tests.rs
+687	0	afacaa6a91e438d1d5f98354317c19499a0b579578cea0b95ac1f16a7038c077	calcita/rust/src/windows.rs
+608	0	1570cecc7f2583dec8a9e11e4055f620465af2cf4adf02948bd1b116f2826434	calcita/rust/src/windows_tests.rs
+493	0	5132cb022336ff44ae708d72b98a46eb4d4cf453b31066aa396f51a4a182a89b	calcita/rust/src/worker.rs
+267	1	97bb79f9eca642d8ddf97e6c33ef4cbe53239568cc7247667f4d0c65c75a410d	calcita/scripts/make-fixture-pdf.py
+78	0	bade69749979d1fb70cb1b6aabe8661c5edbbacb066b4075cd2ae9ca0c39744d	calcita/scripts/run-rust.sh
+23	8	03cde747addd384b3ef3b90f4c80d8a30841b04d8ac3e13e3eb24be712f74076	calcita/scripts/verify-production.sh
+-	-	d3c2600ccd214fedb23fbd0e708ded25fa4138bfb9398a502235f271ba6df9b6	calcita/tests/fixtures/encrypted-aesv2.pdf
+60	0	c6151409aafb126f35f158d75e077f75b2e2f73bcc5750a630464d5cb6597965	calcita/tests/fixtures/encrypted-rc4.pdf
+-	-	ac1fe92d1ff948a54c824f62e873332611f58e7441c5d552f3b80fc994113d86	calcita/tests/fixtures/encrypted-userpw.pdf
+-	-	af927be0a8247d42b6413c6a24e07f34f39ab3979d1d42f525558eca333e607a	calcita/tests/fixtures/groff-ms-long.pdf
+47	0	5705649e80284af0c5e5b2468a4c59affc163d56855a1c150bd66509a21f59df	calcita/tests/fixtures/highlight-group-multiply.pdf
+-	-	9d6ca0fa35746936551f8517314447b6a26d9af2bd9ae43cc259fe5ccb85e538	calcita/tests/fixtures/jbig2-mmr.pdf
+-	-	e00ace53f4906fdf115db348190bc4f71f2a76e9c6b78b40b36e1da75d2fa4e6	calcita/tests/fixtures/scan-like.pdf
+556	13	9efd2a8a69dfb8143e12f14cd8fe798037aadb8e4bd4ca015b378efe3b0ed383	celestina-rs/Cargo.lock
+1	0	d94fc5898ca336ca505b8417fbadcc0b5759864fb9808b3b5186d0ab3187ab45	celestina-rs/Cargo.toml
+7	0	eef7d578d1bccd1df2c09aed584690ab0bbf8ac72ecacac4c0ebcf42dd411dae	celestina-rs/crates/calcita-core/Cargo.toml
+5	1	c282cfefcbc106fba4e496918d681af8a3012a67db590e1e55ce60c455919231	celestina-rs/crates/calcita-core/src/annot/mod.rs
+2	2	2aec224985c1f7823a544d61796cc09c98a9e63b54e06f80201d460c489f3c29	celestina-rs/crates/calcita-core/src/annot/read.rs
+399	0	53f3f71ffa5a28d4aa131a95811c66fbea3c317a9226b5acb9a79a35f0e90211	celestina-rs/crates/calcita-core/src/annot/synth.rs
+73	0	77115950e0b4395e39b1ea6f9bc01130f77b459a9db7eda741bcc465f93778dc	celestina-rs/crates/calcita-core/src/annot/view.rs
+139	58	8b81c1ad61f727fa5c1aae082ad92e52dc2fd27f9f9d341cb6d489929bab83c3	celestina-rs/crates/calcita-core/src/annot/write.rs
+273	0	49eef2626abedfe8ef4dd6d38d88bce658bd026f7241eb01191528fe8a2adf2e	celestina-rs/crates/calcita-core/tests/annot_view.rs
+27	0	da4f5c06e99067dfb981e3e65cbfe4ee1cd4762f3f05bb21d6f69741a2fea0c5	celestina-rs/crates/calcita-render/Cargo.toml
+227	0	641908cac15c2adf91e9eeddc0bb9fe65e9d6552926f80d7c59b5eb0e938c137	celestina-rs/crates/calcita-render/src/document.rs
+52	0	8cadb13fbc2348a9d014c31210faeaffbfe63b0e7c3b6c68231306027bcddc41	celestina-rs/crates/calcita-render/src/error.rs
+17	0	87697fcb9115abf78c52c998debb35f4ff2e07e21145a20d68681ff5e2479024	celestina-rs/crates/calcita-render/src/lib.rs
+234	0	839707d03eec9cf69b5299705347606440cfe0cdc060b08ffbdaa9fc180c97ae	celestina-rs/crates/calcita-render/src/links.rs
+86	0	0c68339de42a2924d7c3ecc9a579120a711fc95e6400cb4440e7cb9247173ef0	celestina-rs/crates/calcita-render/src/outline.rs
+75	0	1d64a2a083581425f2945ba2cd99310fa1227aa1d1af37fa3ebf8a13c28a7d02	celestina-rs/crates/calcita-render/src/search.rs
+519	0	7ec9255b372d7b50d5384f1af5c87f5bc62aed898cee8cf0088fec9609be9dbc	celestina-rs/crates/calcita-render/src/text.rs
+63	0	ad0a15cf25108167c16a66e10f20f9c9249858333b22127830afe136101740ec	celestina-rs/crates/calcita-render/src/tiles.rs
+281	0	69bb540b78c524040f33362c150657f2938b620bba8d7bf27abe5e7b38320643	celestina-rs/crates/calcita-render/tests/outline.rs
+283	0	f8160199a3f747fec7d0360344fd37aa63af4528e381009590236d135efb5489	celestina-rs/crates/calcita-render/tests/render.rs
+330	0	eee42f0947a2e33d24fbcf7cea867ba95016f93578e60d68613816c6134f0352	celestina-rs/crates/calcita-render/tests/text.rs
+4	0	f5e541530c8343194cb6bc4155d468ee3cc6c181f121183a165a133e48916ea1	celestina/crates/celestina-app-kit/Cargo.toml
+175	0	7ecb42fa07436b09a7499a2ad7e455d041e0c499311b160458e1096f7bdd5174	celestina/crates/celestina-app-kit/src/activation.rs
+2	0	651474acb9c9e076ea70acac192584ca9750f3208a89669849435bab458436c7	celestina/crates/celestina-app-kit/src/lib.rs
+21	1	f1b935f4d02d2c55fca5e17473c1132f7eaef363329d28f28466bbf76e41ea25	celestina/crates/celestina-app-kit/src/portal.rs
+68	6	31c2bf588ac270c3e3a7d648a707225f98c8c42d0c11990a79daaee0bcc2a794	celestina/crates/celestina-app-kit/src/portal/tests.rs
+1	1	74a044ccc1efb31a29b3562a63716bb1840ffd26f3b62f3bdc8421dfdd06d408	celestina/crates/celestina-app/Cargo.toml
+0	175	deleted	celestina/crates/celestina-app/src/activation.rs
+49	1	b91c178c068777424cf09666d5ed8b5304c6bce050dbf8f2dfd7d0975502d8a6	celestina/crates/celestina-app/src/app.rs
+49	7	f4b9a8c6c8e16c338696973d98b94f5a243ee9a5bf46dcc794cb4fcbd9ccdfbb	celestina/crates/celestina-app/src/host.rs
+48	0	5cc60799584e523b824ddb7d61caff6ef8cd0d680bf57c3eff3e55f7dac5c26b	celestina/crates/celestina-app/src/host/tests.rs
+20	0	f08a8ce776cd57208aca93ccf821a1e011aafae0431e04611e91217adf766cbf	celestina/crates/celestina-app/src/host/window_tests.rs
+9	1	4215ea5e74901fb021f52f75424bb70831b8417d3552a515da5ac0ebb26c8915	celestina/crates/celestina-app/src/host/windows.rs
+2	1	a619ff4508dfbe8b11c9ad50c593693ed870a78dc95f63d8372ef50d1d297941	celestina/crates/celestina-app/src/lib.rs
+1	0	7eeeafb09ff6274ea8150307fd431f7b272cb90088e22337cc2aed12655887ec	celestina/crates/celestina-app/src/menu.rs
+6	3	7f26137435e73604e6776b1d7b4ec28ce01fbbc9f7b5c1b58f48c51725e03341	celestina/crates/celestina-app/src/surface.rs
+7	0	aaa61eda98cca82c1d1ae7b691566315800a8e47068d1d186efacb695a57a093	celestina/crates/celestina-ui/src/input.rs
+130	0	a6d1d61d9aa30cf38fe834b7cea141f7c8ecf46120f9cfd14f84547576c5e55c	docs/evidence/2026-12-19-cal-rust-1.md
+205	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CAL-RUST-1.numstat.tsv
+1	0	392a1789ca1431ae436037a2020d9ed1c7a7d5cb42e88a3ca7e4bff7ad8e2e6a	docs/plans/active/2026-11-25-cel-tracks-docs.md
+5	4	608c268a88c5209abe47204795a5812dc5e58400e27f1eda56c531c4a4cce368	docs/projects.toml
+4	0	21ec73ba9abd9faaa871072ee140591b368feeafa8f743ac360f1ea4fc17f34b	scripts/activation_contract.py
+18	4	a2fe473fd85c71473080074ee72612cc96d8c7a0ed79a83f77a9fda44c33c82d	scripts/check-lock-alignment.py
+7	3	610316c681f2e96ba6874b008bcb46d0384c55097a0ed19bfb20aaef6f5116d9	scripts/session-checks.py
+5	2	dbc44fde9cadf510bb8f73e012ab564478f9d206c0f93c5739deca5ae3e657ed	scripts/test-lock-alignment.py
+12	1	80ba0946ee0b0cbf2248cbcaf3e3af643d0619730b943922a903f3f228a8493b	scripts/test-session-checks.py

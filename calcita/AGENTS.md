@@ -47,6 +47,10 @@ Calcita's constraints; it cannot relax the root or grant authority.
   incremental update (the original's bytes a prefix), landed as a copy
   beside it or replacing it with the original sent to the Trash, never in
   place. It needs no privilege.
+- The Rust window (`calcita/rust`, until the switch) has no Qt, QML, C++ or
+  QtPdf: it renders pages with `calcita-render` over hayro and runs on
+  `celestina-app`. The QtPdf and Qt rules here hold for the Qt build until the
+  switch.
 - The Qt shell (`celestina-qt/`, `celestina-shell-core`) was removed from the
   tree (AGENTS.md "Halted projects"); do not recover or reuse its code from
   the Git history.

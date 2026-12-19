@@ -26,12 +26,35 @@ dates, no IDs):
   «zip» a comb of five cells, a multiline field «copy» reading «Twice» on
   two widgets (one per page, one appearance boxed in page space), a radio
   group «choice», a combo box «color» reading «Red» and a signature
-  field «sign».
+  field «sign»;
+- tests/fixtures/encrypted-rc4.pdf, encrypted-aesv2.pdf: three Letter
+  pages, standard security handler (RC4-128 revision 3, AESV2 revision 4),
+  empty user password;
+- tests/fixtures/encrypted-userpw.pdf: the AESV2 file with the user password
+  «calcita»;
+- tests/fixtures/jbig2-mmr.pdf: one A4 page, a 1240x1754 JBIG2 generic
+  region coded MMR, embedded organisation;
+- tests/fixtures/scan-like.pdf: three A4 pages, each one grey JPEG at 150 dpi
+  as a scanner leaves it;
+- tests/fixtures/highlight-group-multiply.pdf: a Highlight whose appearance
+  is a transparency group blended with Multiply over a line of text.
+
+The last five need the `cryptography` and `PIL` modules (the first two only
+for the encrypted files, the others only PIL).
 
 The fixtures are committed; this script records how they were made.
+
+Not written here: tests/fixtures/groff-ms-long.pdf is the PDF spike's
+(spikes/pdf-spike, gen/make_pdfs.py, make_groff), 14 pages of groff -ms
+-Tpdf output in embedded Type1 Times whose first line reads «Un documento
+largo para medir: groff -ms con tbl, eqn y pic»; the text layer's tests
+read it as a real document's text.
 """
 
+import hashlib
+import io
 import pathlib
+import struct
 import sys
 
 PAGES = 3
@@ -267,6 +290,241 @@ def build_form() -> bytes:
     return serialize([objects.get(number, b"<< >>") for number in range(1, last + 1)])
 
 
+PAD = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
+
+
+def rc4(key: bytes, data: bytes) -> bytes:
+    state = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + state[i] + key[i % len(key)]) & 255
+        state[i], state[j] = state[j], state[i]
+    out = bytearray()
+    i = j = 0
+    for byte in data:
+        i = (i + 1) & 255
+        j = (j + state[i]) & 255
+        state[i], state[j] = state[j], state[i]
+        out.append(byte ^ state[(state[i] + state[j]) & 255])
+    return bytes(out)
+
+
+def padded(password: str) -> bytes:
+    return (password.encode("latin1") + PAD)[:32]
+
+
+def security_values(user: str, owner: str, permissions: int, file_id: bytes):
+    """Algorithms 3 and 2 of ISO 32000-1 for a 128-bit key: key, /O and /U."""
+    digest = hashlib.md5(padded(owner)).digest()
+    for _ in range(50):
+        digest = hashlib.md5(digest).digest()
+    owner_key = digest
+    owner_entry = rc4(owner_key, padded(user))
+    for i in range(1, 20):
+        owner_entry = rc4(bytes(b ^ i for b in owner_key), owner_entry)
+    digest = hashlib.md5(
+        padded(user) + owner_entry + struct.pack("<i", permissions) + file_id
+    ).digest()
+    for _ in range(50):
+        digest = hashlib.md5(digest).digest()
+    key = digest
+    user_entry = rc4(key, hashlib.md5(PAD + file_id).digest())
+    for i in range(1, 20):
+        user_entry = rc4(bytes(b ^ i for b in key), user_entry)
+    return key, owner_entry, user_entry + bytes(16)
+
+
+def encrypt_stream(key: bytes, number: int, data: bytes, aes: bool) -> bytes:
+    object_key = hashlib.md5(
+        key + struct.pack("<I", number)[:3] + b"\0\0" + (b"sAlT" if aes else b"")
+    ).digest()[:16]
+    if not aes:
+        return rc4(object_key, data)
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    iv = hashlib.md5(object_key + data).digest()
+    padder = padding.PKCS7(128).padder()
+    encryptor = Cipher(algorithms.AES(object_key), modes.CBC(iv)).encryptor()
+    return iv + encryptor.update(padder.update(data) + padder.finalize()) + encryptor.finalize()
+
+
+def build_encrypted(name: str, aes: bool, user: str = "") -> bytes:
+    """Objects: 1 catalog, 2 pages, 3 the font, 4-6 the pages, 7-9 their
+    contents (encrypted), 10 the /Encrypt dictionary."""
+    file_id = hashlib.md5(name.encode()).digest()
+    permissions = -44
+    key, owner_entry, user_entry = security_values(user, "owner", permissions, file_id)
+    crypt = (
+        "/V 4 /CF << /StdCF << /CFM /AESV2 /AuthEvent /DocOpen /Length 16 >> >> "
+        "/StmF /StdCF /StrF /StdCF"
+        if aes
+        else "/V 2"
+    )
+    hexed = lambda raw: "<" + raw.hex() + ">"
+    bodies = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [4 0 R 5 0 R 6 0 R] /Count 3 >>",
+        3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        10: (
+            f"<< /Filter /Standard {crypt} /R {4 if aes else 3} /Length 128 "
+            f"/P {permissions} /O {hexed(owner_entry)} /U {hexed(user_entry)} >>"
+        ).encode(),
+    }
+    contents = {}
+    for index in range(3):
+        bodies[4 + index] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {7 + index} 0 R "
+            "/Resources << /Font << /F1 3 0 R >> >> >>"
+        ).encode()
+        contents[7 + index] = (
+            f"BT /F1 24 Tf 72 700 Td (Encrypted page {index + 1}) Tj ET"
+        ).encode()
+    out = bytearray(b"%PDF-1.6\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    for number in range(1, 11):
+        offsets[number] = len(out)
+        if number in contents:
+            data = encrypt_stream(key, number, contents[number], aes)
+            out += f"{number} 0 obj\n<< /Length {len(data)} >>\nstream\n".encode()
+            out += data + b"\nendstream\nendobj\n"
+        else:
+            out += f"{number} 0 obj\n".encode() + bodies[number] + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 11\n0000000000 65535 f \n"
+    for number in range(1, 11):
+        out += f"{offsets[number]:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size 11 /Root 1 0 R /Encrypt 10 0 R "
+        f"/ID [{hexed(file_id)} {hexed(file_id)}] >>\nstartxref\n{xref}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+def bundled_font(size: int):
+    from PIL import ImageFont
+
+    return ImageFont.load_default(size=size)
+
+
+def build_jbig2() -> bytes:
+    """A bilevel page of text lines in a box, as one MMR generic region."""
+    from PIL import Image, ImageDraw, ImageOps
+
+    width, height = 1240, 1754
+    image = Image.new("1", (width, height), 1)
+    draw = ImageDraw.Draw(image)
+    font = bundled_font(24)
+    for line in range(40):
+        draw.text((100, 100 + line * 38), f"Line {line + 1}: scanned text in JBIG2 with MMR", fill=0, font=font)
+    draw.rectangle((90, 80, width - 90, height - 80), outline=0, width=4)
+    tiff = io.BytesIO()
+    ImageOps.invert(image.convert("L")).convert("1").save(
+        tiff, "TIFF", compression="group4", tiffinfo={278: height}
+    )
+    raw = tiff.getvalue()
+    order = "<" if raw[:2] == b"II" else ">"
+    ifd = struct.unpack(order + "I", raw[4:8])[0]
+    count = struct.unpack(order + "H", raw[ifd : ifd + 2])[0]
+    tags = {}
+    for i in range(count):
+        tag, kind, n, value = struct.unpack(order + "HHII", raw[ifd + 2 + 12 * i : ifd + 14 + 12 * i])
+        tags[tag] = value
+    coded = raw[tags[273] : tags[273] + tags[279]]
+
+    def segment(number: int, kind: int, data: bytes) -> bytes:
+        return struct.pack(">IBBBI", number, kind, 0, 1, len(data)) + data
+
+    page_info = struct.pack(">IIIIBH", width, height, 0, 0, 0, 0)
+    region = struct.pack(">IIIIB", width, height, 0, 0, 0) + bytes([1]) + coded
+    stream = segment(0, 48, page_info) + segment(1, 38, region)
+    image_dict = (
+        f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} "
+        f"/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode /Length {len(stream)} >>\n"
+        "stream\n"
+    ).encode() + stream + b"\nendstream"
+    return serialize(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R "
+            b"/Resources << /XObject << /Im 4 0 R >> >> >>",
+            image_dict,
+            stream_object("q 595 0 0 842 0 0 cm /Im Do Q"),
+        ]
+    )
+
+
+def stream_object(text: str) -> bytes:
+    return stream(text)
+
+
+def build_scan_like() -> bytes:
+    """Three grey JPEG pages with text, a smudge and a slight skew."""
+    import random
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    words = "the of and to in is that for with as on by this from are be at or an".split()
+    random.seed(11)
+    title, body = bundled_font(36), bundled_font(20)
+    objects = [b"", b""]
+    kids = []
+    for n in range(3):
+        image = Image.new("L", (1240, 1754), 235 + n * 5)
+        draw = ImageDraw.Draw(image)
+        draw.text((150, 90), f"Scanned page {n + 1}", fill=20, font=title)
+        y = 150
+        while y < 1600:
+            line = " ".join(random.choice(words) for _ in range(9))
+            draw.text((150 + random.randint(-2, 2), y), line, fill=random.randint(10, 60), font=body)
+            y += 32
+        draw.ellipse((900, 1400, 1050, 1500), fill=200)
+        image = image.rotate(0.4 * (1 if n % 2 else -1), resample=Image.BICUBIC, fillcolor=240)
+        image = image.filter(ImageFilter.GaussianBlur(0.4))
+        jpeg = io.BytesIO()
+        image.save(jpeg, "JPEG", quality=55)
+        data = jpeg.getvalue()
+        number = len(objects) + 1
+        kids.append(f"{number} 0 R")
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {number + 1} 0 R "
+            f"/Resources << /XObject << /Im0 {number + 2} 0 R >> >> >>".encode()
+        )
+        objects.append(stream("q 595 0 0 842 0 0 cm /Im0 Do Q"))
+        objects.append(
+            f"<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceGray "
+            f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(data)} >>\nstream\n".encode()
+            + data
+            + b"\nendstream"
+        )
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count 3 >>".encode()
+    return serialize(objects)
+
+
+def build_highlight_group_multiply() -> bytes:
+    """A Highlight whose appearance is a Multiply transparency group."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 5 0 R "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Annots [7 0 R] >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        stream("BT /F1 16 Tf 72 215 Td (Highlighted with a Multiply group) Tj ET"),
+        b"<< /Type /ExtGState /BM /Multiply /CA 1 /ca 1 >>",
+        b"<< /Type /Annot /Subtype /Highlight /Rect [70 207 330 237] "
+        b"/QuadPoints [70 237 330 237 70 207 330 207] /C [1 1 0] /F 4 /P 3 0 R "
+        b"/AP << /N 8 0 R >> >>",
+        form_stream(
+            "70 207 330 237",
+            "/ExtGState << /GS0 6 0 R >>",
+            "/GS0 gs 1 1 0 rg 70 207 260 30 re f",
+        ).replace(b"/Subtype /Form", b"/Subtype /Form /Group << /S /Transparency /CS /DeviceRGB >>"),
+    ]
+    return serialize(objects)
+
+
 def serialize(objects: list) -> bytes:
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
@@ -291,6 +549,14 @@ def main() -> int:
     (fixtures / "annotated.pdf").write_bytes(build_annotated())
     (fixtures / "rotated.pdf").write_bytes(build_rotated())
     (fixtures / "form.pdf").write_bytes(build_form())
+    (fixtures / "encrypted-rc4.pdf").write_bytes(build_encrypted("encrypted-rc4.pdf", False))
+    (fixtures / "encrypted-aesv2.pdf").write_bytes(build_encrypted("encrypted-aesv2.pdf", True))
+    (fixtures / "encrypted-userpw.pdf").write_bytes(
+        build_encrypted("encrypted-userpw.pdf", True, user="calcita")
+    )
+    (fixtures / "jbig2-mmr.pdf").write_bytes(build_jbig2())
+    (fixtures / "scan-like.pdf").write_bytes(build_scan_like())
+    (fixtures / "highlight-group-multiply.pdf").write_bytes(build_highlight_group_multiply())
     return 0
 
 

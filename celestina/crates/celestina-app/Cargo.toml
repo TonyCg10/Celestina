@@ -22,7 +22,7 @@ test-support = ["celestina-app-kit/test-support"]
 # The host-free parts of the toolkit (top bar, side list, mode and argument
 # helpers, glyphs, motion, the password field's node, the drag watch), split
 # out to keep this crate under the size cap; re-exported from here.
-celestina-app-kit = { path = "../celestina-app-kit", features = ["portal"] }
+celestina-app-kit = { path = "../celestina-app-kit", features = ["portal", "activation"] }
 # The runtime: the window role (`create_window`, `WindowSpec`), its input,
 # close request and state, the clipboard offer, activation, the blur region
 # and the loop's `Sender`, which the app's workers publish through.

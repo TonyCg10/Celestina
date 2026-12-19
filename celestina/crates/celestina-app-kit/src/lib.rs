@@ -7,6 +7,8 @@
 //! workspace's size cap.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "activation")]
+pub mod activation;
 pub mod animated;
 pub mod args;
 pub mod dialog;

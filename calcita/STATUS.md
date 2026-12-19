@@ -1,6 +1,6 @@
 # Calcita status
 
-- **Updated:** 2026-10-11
+- **Updated:** 2026-12-19
 - **Implementation:** no checkpoint is active. CAL-2, editing
   (annotations and forms), is closed and its
   [plan](docs/plans/archive/2026-10-11-cal-2-editing.md) archived: CAL-2-A
@@ -15,9 +15,19 @@
   the accessibility pass) as 1.0.0, and the bug unit CAL-1-D (every page
   on opaque paper over the glass) as 1.0.1
 - **Author validation:** VAL-CAL-OPEN, VAL-CAL-SEARCH, VAL-CAL-DARK,
-  VAL-CAL-ANNOT, VAL-CAL-EDIT and VAL-CAL-FORM pending
+  VAL-CAL-ANNOT, VAL-CAL-EDIT and VAL-CAL-FORM pending;
+  VAL-CAL-RUST-1 to -7 (the Rust window) pending
 
 ## Current checkout truth
+
+- `CAL-RUST-1` (suite): Calcita in Rust lives in `calcita/rust` as
+  `calcita-rust` (`org.celestina.CalcitaRust`) beside the Qt build, which stays
+  the installed `calcita` until the author validates `VAL-CAL-RUST-1` to `-7`
+  and asks for the switch (`CAL-RUST-2`). Install it with
+  `scripts/run-rust.sh`. It runs on `celestina-app`, renders pages with
+  `calcita-render` over hayro (no QtPdf), and keeps the domain in
+  `calcita-core`. It reads and writes the same recents and saves edits the same
+  way as the Qt build.
 
 - Version 1.3.0 in the checkout, installed under the author's prefix
   (`~/.local/bin/calcita`) by CAL-2-C's landing. The empty window «Sin documento» offers
@@ -89,6 +99,29 @@
   Calcita as the PDF handler by hand after VAL-CAL-DARK.
 - Every control of the bar, the page field, the search card, the outline
   rows and the recent rows carries a Spanish accessible name.
+
+## Known gaps of the Rust window
+
+Left by `CAL-RUST-1`; each is open work, not a validation failure.
+
+1. Typing in the page field starts after a click, `Enter`, `Space` or
+   `Ctrl+G` on it; a key typed right after `Tab` lands on it does nothing.
+2. `hayro-syntax` is built with its `unsafe` feature, accepted by the author on
+   2026-12-18.
+3. The JBIG2 memory cap cannot be enforced.
+4. Type3 and CID text, and real-world PDFs generally, are untested: only
+   generated fixtures ran (`VAL-CAL-RUST-7`).
+5. The recents' right click rests on the toolkit's `right_area` routing, which
+   no test here drives end to end (the app side is tested); `VAL-CAL-RUST-1`
+   checks it by hand.
+
+Closed in `CAL-RUST-1`'s second round: `Tab`/`Shift+Tab` in a form,
+`Space`, `Shift+Space`, `Home`, `End`, `PageUp` and `PageDown` as window
+shortcuts the app claims only when no control wants the key
+(`App::claims_shortcut`); `Enter` on the pages no longer turns the page;
+`Ctrl+C` in a field is left to the field, which copies its selection;
+HiDPI tiles render at `zoom * scale`; a changed file is checked on
+`window_activated`; the chooser carries the PDF filter.
 
 ## Known issues
 

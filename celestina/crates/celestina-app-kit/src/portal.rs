@@ -33,11 +33,27 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 /// the window closes with a dialog open.
 const POLL: Duration = Duration::from_millis(200);
 
+/// A named set of glob patterns the open dialog offers (`*.pdf`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileFilter {
+    pub name: String,
+    pub globs: Vec<String>,
+}
+
+impl FileFilter {
+    /// The portal's `(sa(us))`; every pattern is a glob (kind 0).
+    fn wire(&self) -> (String, Vec<(u32, String)>) {
+        let globs = self.globs.iter().map(|g| (0, g.clone())).collect();
+        (self.name.clone(), globs)
+    }
+}
+
 /// What the dialog is asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     Open {
         multiple: bool,
+        filter: Option<FileFilter>,
     },
     Save {
         current_name: String,
@@ -142,8 +158,12 @@ fn request_path(unique_name: Option<&str>, token: &str) -> String {
 fn options<'a>(ask: &'a Ask, token: &'a str) -> HashMap<&'static str, Value<'a>> {
     let mut options = HashMap::from([("handle_token", Value::from(token))]);
     match ask {
-        Ask::Open { multiple } => {
+        Ask::Open { multiple, filter } => {
             options.insert("multiple", Value::from(*multiple));
+            if let Some(filter) = filter {
+                options.insert("filters", Value::from(vec![filter.wire()]));
+                options.insert("current_filter", Value::from(filter.wire()));
+            }
         }
         Ask::Save {
             current_name,

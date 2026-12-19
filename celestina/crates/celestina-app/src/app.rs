@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use celestina_app_kit::portal::FileFilter;
 use celestina_paint::{default_font_dirs, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
@@ -136,6 +137,28 @@ pub trait App: 'static {
     fn shortcut_in_modal(&self, _id: u16) -> bool {
         false
     }
+    /// Whether the registered shortcut `id` takes its key now, in `window`
+    /// (`None`: the main one) with `focused` holding the focus and
+    /// `text_focused` set when that is a field or an editor. When it does
+    /// not, the key goes on to the focused control as if unregistered (Tab
+    /// traversal, a field's Space, Delete). The default takes every key.
+    fn claims_shortcut(
+        &self,
+        _id: u16,
+        _window: Option<WindowId>,
+        _focused: Option<Key>,
+        _text_focused: bool,
+    ) -> bool {
+        true
+    }
+    /// The keyboard focus came to or left `window` (`None`: the main one).
+    fn window_activated(
+        &mut self,
+        _window: Option<WindowId>,
+        _activated: bool,
+        _cx: &mut AppCx<'_>,
+    ) {
+    }
     /// The view of the second window `id` the app opened
     /// ([`AppCx::open_window`]), asked on each of its frames at its size;
     /// `None` draws only the window's backdrop. A `Raw` window's nodes take
@@ -236,6 +259,7 @@ pub struct TickCx<'a> {
     /// The window's scrolls, for the scroll areas.
     scroll: ScrollGesture,
     window: Option<WindowId>,
+    scale: f32,
 }
 
 impl<'a> TickCx<'a> {
@@ -255,7 +279,13 @@ impl<'a> TickCx<'a> {
             closed: Vec::new(),
             scroll: ScrollGesture::default(),
             window: None,
+            scale: 1.0,
         }
+    }
+
+    pub(crate) fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
     }
 
     /// A tick of the `Controls` second `window`'s frame.
@@ -286,6 +316,11 @@ impl<'a> TickCx<'a> {
 }
 
 impl TickCx<'_> {
+    /// Device pixels per logical pixel of the frame the tick runs before.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
     /// The editor `id`, to colour and mark what moved since the last frame
     /// ([`AppCx::editor`]); the frame being built shows it.
     pub fn editor_mut(
@@ -375,6 +410,9 @@ pub struct ViewCx<'a> {
     pub reduced_motion: bool,
     /// The window holds the keyboard focus.
     pub activated: bool,
+    /// Device pixels per logical pixel of the frame; 1.0 where a surface is
+    /// built outside a window.
+    pub scale: f32,
     /// The time of the frame the view is built for.
     pub(crate) now: Instant,
     /// The second window the view is for; `None` for the main window.
@@ -881,7 +919,17 @@ impl AppCx<'_> {
     /// [`App::chosen`] with `tag`. One dialog at a time: asking while one is
     /// open is refused and logged.
     pub fn choose_open(&mut self, multiple: bool, tag: u32) {
-        self.asks.choose = Some((tag, crate::portal::Ask::Open { multiple }));
+        let ask = crate::portal::Ask::Open {
+            multiple,
+            filter: None,
+        };
+        self.asks.choose = Some((tag, ask));
+    }
+
+    /// [`AppCx::choose_open`] with `filter` chosen in the dialog at first.
+    pub fn choose_open_filtered(&mut self, multiple: bool, filter: FileFilter, tag: u32) {
+        let filter = Some(filter);
+        self.asks.choose = Some((tag, crate::portal::Ask::Open { multiple, filter }));
     }
 
     /// Opens the system's save dialog, proposing `current_name` in `folder`

@@ -66,6 +66,11 @@ struct Log {
     drop_points: Vec<DropPoint>,
     /// The modifiers each event was handled with.
     held: Vec<Modifiers>,
+    /// The app declines every shortcut, noting what it was asked.
+    declines: bool,
+    claims: Vec<(Option<Key>, bool)>,
+    /// The scale each view and tick saw.
+    scales: Vec<f32>,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -90,6 +95,7 @@ impl App for Probe {
     type Message = ();
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
+        self.log.borrow_mut().scales.push(cx.scale);
         self.log.borrow_mut().viewed =
             Some((cx.text_scale, cx.reduced_motion, cx.theme.type_scale.body));
         let style = TextStyle {
@@ -155,8 +161,21 @@ impl App for Probe {
         cx.redraw();
     }
 
+    fn claims_shortcut(
+        &self,
+        _id: u16,
+        _w: Option<WindowId>,
+        focused: Option<Key>,
+        text: bool,
+    ) -> bool {
+        let mut log = self.log.borrow_mut();
+        log.claims.push((focused, text));
+        !log.declines
+    }
+
     fn tick(&mut self, cx: &mut TickCx<'_>) {
         let mut log = self.log.borrow_mut();
+        log.scales.push(cx.scale());
         log.ticks.push(Ticked {
             button: cx.rect_of(button()),
             missing: cx.rect_of(Key::named("missing")),
@@ -452,6 +471,35 @@ fn a_shortcut_fires_before_the_tree_sees_the_key() {
         !log.events.contains(&UiEvent::Activate(button())),
         "the tree never saw Return"
     );
+}
+
+#[test]
+fn a_declined_shortcut_leaves_the_key_to_the_focused_control() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().declines = true;
+    tab(&mut host, &mut fx, 1);
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    tab(&mut host, &mut fx, 1);
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    let log = log.borrow();
+    assert!(log.shortcuts.is_empty());
+    assert!(log.events.contains(&UiEvent::Activate(button())));
+    assert_eq!(
+        log.claims,
+        vec![(Some(button()), false), (Some(Key::named("field")), true)]
+    );
+}
+
+#[test]
+fn views_and_ticks_see_the_frames_scale() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().scales.clear();
+    host.prepare(SIZE, 2.0, Instant::now(), &mut fx, |tree| {
+        tree.layout_measured(SIZE, &mut measure);
+    });
+    assert_eq!(log.borrow().scales, vec![2.0, 2.0]);
 }
 
 #[test]

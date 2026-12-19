@@ -572,8 +572,15 @@ impl Layer {
         build: impl FnOnce(&ViewCx<'_>) -> Option<View>,
     ) -> Option<View> {
         let lit = LitKeys::of(&self.tree, self.tree.highlight());
-        self.surface
-            .build_lit(&look.surface, look.activated, lit, now, look.window, build)
+        self.surface.build_lit(
+            &look.surface,
+            look.activated,
+            look.scale,
+            lit,
+            now,
+            look.window,
+            build,
+        )
     }
 
     /// Applies `view` at `now`; whether it differs from the one before.
@@ -596,6 +603,7 @@ struct Look<'a> {
     surface: SurfaceLook<'a>,
     activated: bool,
     window: Option<WindowId>,
+    scale: f32,
 }
 
 impl Look<'_> {
@@ -607,9 +615,11 @@ impl Look<'_> {
         activated: bool,
         size: (f32, f32),
         window: Option<WindowId>,
+        scale: f32,
     ) -> Look<'_> {
         Look {
             window,
+            scale,
             surface: SurfaceLook {
                 theme,
                 size,
@@ -702,6 +712,8 @@ pub(crate) struct Host<A: App> {
     keyboard: bool,
     /// The logical size and scale of the last layout.
     geometry: Option<((f32, f32), f32)>,
+    /// The scale of the frame being prepared, for `ViewCx::scale`.
+    scale: f32,
     /// The theme was rescaled since the last layout.
     rescaled: bool,
     /// The input method was last turned on (it starts off).
@@ -774,6 +786,7 @@ impl<A: App> Host<A> {
             scroll_input: ScrollInput::default(),
             keyboard: false,
             geometry: None,
+            scale: 1.0,
             rescaled: false,
             text_input: false,
             window: None,
@@ -980,7 +993,14 @@ impl<A: App> Host<A> {
     /// differs from the one before.
     fn rebuild(&mut self, size: (f32, f32), now: Instant, fx: &mut dyn Effects) -> bool {
         let (activated, window) = (self.activated, self.asks.window);
-        let look = Look::of(&self.theme, self.appearance, activated, size, window);
+        let look = Look::of(
+            &self.theme,
+            self.appearance,
+            activated,
+            size,
+            window,
+            self.scale,
+        );
         let app = &self.app;
         let content = match &mut self.modal {
             Some(open) => &mut open.beneath,
@@ -999,6 +1019,7 @@ impl<A: App> Host<A> {
             None => ControlSurface::new().build_lit(
                 &look.surface,
                 look.activated,
+                look.scale,
                 LitKeys::default(),
                 now,
                 window,
@@ -1012,7 +1033,14 @@ impl<A: App> Host<A> {
                 // Again over the new layer, so its glides, poses and groups
                 // are the layer's own.
                 let (activated, window) = (self.activated, self.asks.window);
-                let look = Look::of(&self.theme, self.appearance, activated, size, window);
+                let look = Look::of(
+                    &self.theme,
+                    self.appearance,
+                    activated,
+                    size,
+                    window,
+                    self.scale,
+                );
                 let app = &self.app;
                 if let Some(dialog) = self.layer.build(&look, now, |cx| app.modal(cx)) {
                     let first = first_focusable(&dialog);
@@ -1145,6 +1173,7 @@ impl<A: App> Host<A> {
         fx: &mut dyn Effects,
         mut lay_out: impl FnMut(&mut Tree),
     ) -> bool {
+        self.scale = scale;
         let again = self.tick(now);
         let changed = self.rebuild(size, now, fx);
         if let Some(open) = &mut self.modal {
@@ -1342,7 +1371,8 @@ impl<A: App> Host<A> {
             content.view.as_ref(),
         )
         .with_scroll(self.scroll_input.gesture())
-        .in_window(self.asks.window);
+        .in_window(self.asks.window)
+        .with_scale(self.scale);
         self.app.tick(&mut cx);
         let again = cx.wants_redraw();
         let closed = cx.take_closed();
@@ -1460,7 +1490,7 @@ impl<A: App> Host<A> {
         now: Instant,
         lay_out: impl FnOnce(&mut Tree),
     ) -> bool {
-        let look = Look::of(&self.theme, self.appearance, false, size, None);
+        let look = Look::of(&self.theme, self.appearance, false, size, None, self.scale);
         let app = &self.app;
         let layer = &mut self.layers[at];
         let id = layer.id;
@@ -1552,6 +1582,11 @@ impl<A: App> Host<A> {
                     if !state.activated {
                         self.labels.hide(now, fx);
                     }
+                    self.app.window_activated(
+                        self.asks.window,
+                        state.activated,
+                        &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
+                    );
                     fx.redraw();
                 }
             }
@@ -1779,7 +1814,13 @@ impl<A: App> Host<A> {
         // An open dialog takes every key: no shortcut fires under it.
         let shortcut = self
             .shortcut_of(&ev)
-            .filter(|id| self.modal.is_none() || self.app.shortcut_in_modal(*id));
+            .filter(|id| self.modal.is_none() || self.app.shortcut_in_modal(*id))
+            .filter(|id| {
+                let tree = &self.layer.tree;
+                let focused = tree.highlight().focused.map(|f| tree.key_of(f));
+                self.app
+                    .claims_shortcut(*id, self.asks.window, focused, tree.text_focused())
+            });
         if let Some(id) = shortcut {
             if secret.is_some() {
                 discard(ev);
@@ -2294,6 +2335,7 @@ impl<A: App> Host<A> {
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
         self.app.images(&mut ImageCx::new(painter));
+        self.scale = dpr;
         // The app's clock runs on the layers' frames too, so it moves
         // while the window is hidden or not drawing.
         let again = self.tick(now);

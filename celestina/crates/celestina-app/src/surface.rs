@@ -73,7 +73,7 @@ impl ControlSurface {
         f: impl FnOnce(&ViewCx<'_>) -> R,
     ) -> R {
         let lit = LitKeys::of(tree, tree.highlight());
-        self.build_lit(look, true, lit, now, None, f)
+        self.build_lit(look, true, 1.0, lit, now, None, f)
     }
 
     /// [`ControlSurface::build`] with the focus on `focused` rather than on
@@ -89,15 +89,17 @@ impl ControlSurface {
         f: impl FnOnce(&ViewCx<'_>) -> R,
     ) -> R {
         let lit = LitKeys::of(tree, tree.highlight()).focused_on(focused);
-        self.build_lit(look, true, lit, now, None, f)
+        self.build_lit(look, true, 1.0, lit, now, None, f)
     }
 
     /// [`ControlSurface::build`] with the window's `activated`, the
-    /// highlight's keys and the second window it is for given.
+    /// highlight's keys, the frame's `scale` and the second window it is
+    /// for given.
     pub(crate) fn build_lit<R>(
         &self,
         look: &SurfaceLook<'_>,
         activated: bool,
+        scale: f32,
         lit: LitKeys,
         now: Instant,
         window: Option<crate::WindowId>,
@@ -110,6 +112,7 @@ impl ControlSurface {
             text_scale: look.text_scale,
             reduced_motion: look.reduced_motion,
             activated,
+            scale,
             now,
             lit,
             motions: &self.motions,

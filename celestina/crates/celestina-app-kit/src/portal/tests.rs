@@ -132,7 +132,13 @@ impl Rig {
 #[test]
 fn open_returns_local_paths() {
     let mut rig = rig();
-    let (started, posted) = rig.ask(Ask::Open { multiple: true }, None);
+    let (started, posted) = rig.ask(
+        Ask::Open {
+            multiple: true,
+            filter: None,
+        },
+        None,
+    );
     assert!(started);
     let call = rig.calls.recv_timeout(PATIENCE).unwrap();
     assert_eq!(call.member, "OpenFile");
@@ -159,7 +165,13 @@ fn open_returns_local_paths() {
 #[test]
 fn dismiss_returns_nothing() {
     let mut rig = rig();
-    let (_, posted) = rig.ask(Ask::Open { multiple: false }, None);
+    let (_, posted) = rig.ask(
+        Ask::Open {
+            multiple: false,
+            filter: None,
+        },
+        None,
+    );
     rig.calls.recv_timeout(PATIENCE).unwrap();
     rig.answers.send((1, Vec::new())).unwrap();
     assert!(posted.recv_timeout(PATIENCE).unwrap().is_empty());
@@ -204,10 +216,22 @@ fn non_local_uris_are_dropped() {
 #[test]
 fn a_second_request_is_refused() {
     let mut rig = rig();
-    let (first, posted) = rig.ask(Ask::Open { multiple: false }, None);
+    let (first, posted) = rig.ask(
+        Ask::Open {
+            multiple: false,
+            filter: None,
+        },
+        None,
+    );
     assert!(first);
     rig.calls.recv_timeout(PATIENCE).unwrap();
-    let (second, _) = rig.ask(Ask::Open { multiple: false }, None);
+    let (second, _) = rig.ask(
+        Ask::Open {
+            multiple: false,
+            filter: None,
+        },
+        None,
+    );
     assert!(!second);
     rig.answers.send((0, vec!["file:///a"])).unwrap();
     assert_eq!(
@@ -221,7 +245,13 @@ fn a_second_request_is_refused() {
 #[test]
 fn the_parent_handle_is_sent_when_exported() {
     let mut rig = rig();
-    let (_, posted) = rig.ask(Ask::Open { multiple: false }, Some("abc123"));
+    let (_, posted) = rig.ask(
+        Ask::Open {
+            multiple: false,
+            filter: None,
+        },
+        Some("abc123"),
+    );
     let call = rig.calls.recv_timeout(PATIENCE).unwrap();
     assert_eq!(call.parent, "wayland:abc123");
     rig.answers.send((1, Vec::new())).unwrap();
@@ -229,7 +259,13 @@ fn the_parent_handle_is_sent_when_exported() {
     rig.chooser.finished();
 
     let mut rig = self::rig();
-    let (_, posted) = rig.ask(Ask::Open { multiple: false }, None);
+    let (_, posted) = rig.ask(
+        Ask::Open {
+            multiple: false,
+            filter: None,
+        },
+        None,
+    );
     assert_eq!(rig.calls.recv_timeout(PATIENCE).unwrap().parent, "");
     rig.answers.send((1, Vec::new())).unwrap();
     posted.recv_timeout(PATIENCE).unwrap();
@@ -241,4 +277,30 @@ fn the_request_path_follows_the_portal_rule() {
         request_path(Some(":1.42"), "tok"),
         "/org/freedesktop/portal/desktop/request/1_42/tok"
     );
+}
+
+#[test]
+fn an_open_filter_is_sent_as_filters_and_current_filter() {
+    let filter = FileFilter {
+        name: "PDF".to_owned(),
+        globs: vec!["*.pdf".to_owned()],
+    };
+    let ask = Ask::Open {
+        multiple: false,
+        filter: Some(filter.clone()),
+    };
+    let sent = super::options(&ask, "t");
+    let wire = ("PDF".to_owned(), vec![(0u32, "*.pdf".to_owned())]);
+    assert_eq!(filter.wire(), wire);
+    assert!(sent.contains_key("filters") && sent.contains_key("current_filter"));
+    assert_eq!(sent["filters"].value_signature().to_string(), "a(sa(us))");
+    assert_eq!(
+        sent["current_filter"].value_signature().to_string(),
+        "(sa(us))"
+    );
+    let plain = Ask::Open {
+        multiple: false,
+        filter: None,
+    };
+    assert!(!super::options(&plain, "t").contains_key("filters"));
 }

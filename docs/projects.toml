@@ -491,8 +491,8 @@ roadmap = "calcita/ROADMAP.md"
 validation = "calcita/VALIDATION.md"
 active_plans = "calcita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md", "docs/superpowers/specs/2026-10-09-reading-and-capture-design.md"]
-source_roots = ["calcita/src", "calcita/qml", "celestina-rs/crates/calcita-core"]
-commit_roots = ["calcita/", "celestina-rs/crates/calcita-core/"]
+source_roots = ["calcita/src", "calcita/qml", "calcita/rust/src", "celestina-rs/crates/calcita-core", "celestina-rs/crates/calcita-render"]
+commit_roots = ["calcita/", "celestina-rs/crates/calcita-core/", "celestina-rs/crates/calcita-render/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
 deployable = true
@@ -504,11 +504,12 @@ deploy_script = "calcita/scripts/deploy-production.sh"
 status_script = "calcita/scripts/status-production.sh"
 artifact_manifest = "calcita/target/production-artifact.toml"
 artifact_paths = ["calcita/target/release/calcita"]
-cargo_manifests = ["calcita/Cargo.toml"]
-production_inputs = ["calcita/Cargo.toml", "calcita/Cargo.lock", "calcita/build.rs", "calcita/src", "calcita/cpp", "calcita/qml", "calcita/org.celestina.Calcita.desktop", "celestina-style/icons/apps/org.celestina.Calcita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/calcita-core", "celestina-rs/crates/siderita-ops"]
+cargo_manifests = ["calcita/Cargo.toml", "calcita/rust/Cargo.toml"]
+production_inputs = ["calcita/Cargo.toml", "calcita/Cargo.lock", "calcita/build.rs", "calcita/src", "calcita/cpp", "calcita/qml", "calcita/org.celestina.Calcita.desktop", "celestina-style/icons/apps/org.celestina.Calcita.svg", "celestina-rs/crates/celestina-core", "celestina-rs/crates/celestina-settings", "celestina-rs/crates/calcita-core", "celestina-rs/crates/siderita-ops", "calcita/rust/Cargo.toml", "calcita/rust/Cargo.lock", "calcita/rust/rust-toolchain.toml", "calcita/rust/src", "calcita/rust/org.celestina.CalcitaRust.desktop", "celestina/Cargo.toml", "celestina/crates/celestina-app", "celestina/crates/celestina-app-kit", "celestina/crates/celestina-image", "celestina/crates/celestina-paint", "celestina/crates/celestina-ui", "celestina/crates/celestina-wayland", "celestina-rs/crates/celestina-tokens", "celestina-rs/crates/celestina-lock-proto", "celestina-rs/crates/calcita-render"]
 verification_inputs = ["calcita/scripts/smoke.sh", "celestina-rs/rust-toolchain.toml"]
 component_commit_scopes = [
   { prefix = "calcita-core", roots = ["celestina-rs/crates/calcita-core/"], include_workspace_manifests = true },
+  { prefix = "calcita-render", roots = ["celestina-rs/crates/calcita-render/"], include_workspace_manifests = true },
 ]
 
 [[projects]]

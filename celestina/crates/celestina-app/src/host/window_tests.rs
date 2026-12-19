@@ -391,6 +391,7 @@ struct DeskLog {
     /// The second window that shows a dialog.
     dialog: Option<WindowId>,
     refuse_close: bool,
+    activated: Vec<(Option<WindowId>, bool)>,
 }
 
 impl DeskLog {
@@ -472,6 +473,9 @@ impl App for Desk {
     }
     fn window_closed(&mut self, id: WindowId, _cx: &mut AppCx<'_>) {
         self.log.borrow_mut().closed.push(id);
+    }
+    fn window_activated(&mut self, window: Option<WindowId>, activated: bool, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().activated.push((window, activated));
     }
 }
 
@@ -630,6 +634,22 @@ fn focus_and_keys_stay_in_their_window() {
     );
     feed(&mut host, surface, &mut fx, key(XKB_KEY_RETURN));
     assert!(log.borrow().saw(Some(id), UiEvent::Activate(button())));
+}
+
+#[test]
+fn activation_reaches_the_app_per_window() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let state = celestina_wayland::WindowState {
+        activated: true,
+        maximized: false,
+        fullscreen: false,
+        tiled: false,
+    };
+    feed(&mut host, surface, &mut rt, InputEvent::WindowState(state));
+    feed(&mut host, surface, &mut rt, InputEvent::WindowState(state));
+    host.handle_input(InputEvent::WindowState(state), &mut rt, Instant::now());
+    assert_eq!(log.borrow().activated, vec![(Some(id), true), (None, true)]);
 }
 
 #[test]

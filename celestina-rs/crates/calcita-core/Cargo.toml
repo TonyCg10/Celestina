@@ -20,3 +20,10 @@ celestina-core.workspace = true
 # decoder, no font parser and no thread pool (`chrono`, `jiff`, `time`,
 # `image`, `skrifa`, `rayon`, `tokio`, `serde` all stay out).
 lopdf = { version = "=0.45.0", default-features = false }
+
+[dev-dependencies]
+# The view copy's tests draw it: its point is what the renderer shows (the
+# text under a multiply highlight, the screen equal to the saved file). A
+# dev-dependency cycle (calcita-render depends on this crate) is allowed by
+# cargo and adds nothing to the shipped crate.
+calcita-render = { path = "../calcita-render" }

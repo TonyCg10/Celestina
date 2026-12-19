@@ -1,0 +1,47 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> /Annots [7 0 R] >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 64 >>
+stream
+BT /F1 16 Tf 72 215 Td (Highlighted with a Multiply group) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /ExtGState /BM /Multiply /CA 1 /ca 1 >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Highlight /Rect [70 207 330 237] /QuadPoints [70 237 330 237 70 207 330 207] /C [1 1 0] /F 4 /P 3 0 R /AP << /N 8 0 R >> >>
+endobj
+8 0 obj
+<< /Type /XObject /Subtype /Form /Group << /S /Transparency /CS /DeviceRGB >> /BBox [70 207 330 237] /Resources << /ExtGState << /GS0 6 0 R >> >> /Length 35 >>
+stream
+/GS0 gs 1 1 0 rg 70 207 260 30 re f
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000257 00000 n 
+0000000327 00000 n 
+0000000441 00000 n 
+0000000505 00000 n 
+0000000670 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+898
+%%EOF

@@ -19,6 +19,10 @@ pictures = ["dep:celestina-image"]
 # cap; only `celestina-app` turns it on, so no other crate links zbus for it.
 portal = ["dep:zbus", "dep:async-io", "dep:futures-lite", "dep:celestina-core"]
 
+# The single-instance hand-off adapter (`activation`), moved here from
+# `celestina-app` for its size cap; only `celestina-app` turns it on.
+activation = ["dep:celestina-core", "celestina-core/activation"]
+
 [dependencies]
 # The bounded decoder of untrusted picture files, which `pictures::Loader`
 # runs on its workers (the one decoder of the suite's thumbnails). Optional

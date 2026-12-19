@@ -292,7 +292,14 @@ impl<A: App> Host<A> {
         lay_out: impl FnOnce(&mut Tree),
     ) -> bool {
         let id = self.windows[at].id;
-        let look = Look::of(&self.theme, self.appearance, false, size, Some(id));
+        let look = Look::of(
+            &self.theme,
+            self.appearance,
+            self.windows[at].pane.activated,
+            size,
+            Some(id),
+            self.scale,
+        );
         let app = &self.app;
         let content = &mut self.windows[at].pane.layer;
         let view = content
@@ -321,6 +328,7 @@ impl<A: App> Host<A> {
         let id = self.windows[at].id;
         self.video_step(painter, cx, Some(id));
         self.app.images(&mut ImageCx::new(painter));
+        self.scale = dpr;
         let again = self.tick(now);
         let changed = self.prepare_window(at, size, now, |tree| {
             tree.layout(size, painter.text(), dpr);

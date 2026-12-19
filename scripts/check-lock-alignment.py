@@ -29,14 +29,19 @@ PAIRS = (
     ("celestina/Cargo.lock", "selenita/Cargo.lock"),
     ("celestina/Cargo.lock", "magnetita/Cargo.lock"),
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
+    ("celestina/Cargo.lock", "calcita/rust/Cargo.lock"),
     ("celestina/Cargo.lock", "fluorita/rust/Cargo.lock"),
     ("celestina/Cargo.lock", "siderita/rust/Cargo.lock"),
 )
 
-# `(other lockfile, package, version)` held on purpose. Siderita's archives
-# (`siderita-archive`, zip 2.4.2 with `aes-crypto`, as the Qt lock has it) hold
-# these ten rows the shell's tree lacks. Author approval 2026-12-18: the
-# duplicate build cost is accepted.
+# `(other lockfile, package, version)` held on purpose. Calcita: the version is
+# the only one its dependent accepts, so aligning is impossible. `lopdf` (via
+# `calcita-core`) needs `nom` 8 and `weezl` 0.2; the shell's tree holds `nom` 7
+# and `weezl` 0.1. `hayro` 0.10 (via `calcita-render`) needs `read-fonts`
+# 0.46/0.47, `skrifa` 0.49/0.50 and `zune-jpeg` 0.5 with `zune-core` 0.5; the
+# shell's tree holds older lines of each. Siderita's archives (`siderita-archive`,
+# zip 2.4.2 with `aes-crypto`, as the Qt lock has it) hold ten rows the shell's
+# tree lacks. Author approval 2026-12-18: the duplicate build cost is accepted.
 _SIDERITA = "siderita/rust/Cargo.lock"
 KNOWN = {
     (_SIDERITA, name, version)
@@ -52,6 +57,15 @@ KNOWN = {
         ("getrandom", "0.3.4"),
         ("r-efi", "5.3.0"),
     )
+} | {
+    ("calcita/rust/Cargo.lock", "nom", "8.0.0"),
+    ("calcita/rust/Cargo.lock", "weezl", "0.2.1"),
+    ("calcita/rust/Cargo.lock", "read-fonts", "0.46.0"),
+    ("calcita/rust/Cargo.lock", "read-fonts", "0.47.0"),
+    ("calcita/rust/Cargo.lock", "skrifa", "0.49.0"),
+    ("calcita/rust/Cargo.lock", "skrifa", "0.50.0"),
+    ("calcita/rust/Cargo.lock", "zune-core", "0.5.5"),
+    ("calcita/rust/Cargo.lock", "zune-jpeg", "0.5.17"),
 }
 
 

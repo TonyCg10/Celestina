@@ -723,6 +723,13 @@ impl Tree {
     pub fn field_focused(&self) -> bool {
         self.highlight().focused.is_some_and(|f| is_field(self, f))
     }
+
+    /// Whether the focused node is a text field or an editor.
+    pub fn text_focused(&self) -> bool {
+        self.highlight()
+            .focused
+            .is_some_and(|f| is_field(self, f) || is_editor(self, f))
+    }
 }
 
 /// Edits editor node `id` with `op` at window (`x`, `y`) made node-local.

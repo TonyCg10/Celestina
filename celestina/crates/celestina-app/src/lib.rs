@@ -19,7 +19,7 @@
 //! comes from the app.
 #![forbid(unsafe_code)]
 
-pub mod activation;
+pub use celestina_app_kit::activation;
 mod app;
 mod appearance;
 pub mod controls;
@@ -47,6 +47,7 @@ pub use app::{
     SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowInput, WindowOptions,
     DROP_URI_LIST,
 };
+pub use celestina_app_kit::portal::FileFilter;
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};

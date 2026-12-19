@@ -44,6 +44,7 @@ use super::model::{AnnotId, Annotation, Kind, Rect, Rgb};
 use super::read::{
     load_for_edit, locations, model_of, page_annotations, pages, AnnotError, Loaded, Location,
 };
+use super::synth::{Drawing, OPACITY_RESOURCE};
 
 /// The annotation flag that hides an annotation (ISO 32000-1, table 165).
 const FLAG_HIDDEN: i64 = 1 << 1;
@@ -81,48 +82,33 @@ pub fn apply(original: &Path, edits: &EditSet, out: &Path) -> Result<(), AnnotEr
 /// cannot write the update.
 pub fn apply_to_bytes(original: &Path, edits: &EditSet) -> Result<Vec<u8>, AnnotError> {
     let loaded = load_for_edit(original)?;
-    let (annotations, boxes) = model_of(&loaded.document);
-    let fields = fields_of(&loaded.document);
-    let base = Base {
-        annotations,
-        boxes,
-        fields,
-    };
-    let resolved = edits.resolve(&base);
-    let places = locations(&loaded.document);
-    let page_ids: Vec<ObjectId> = pages(&loaded.document)
-        .into_iter()
-        .map(|(_, id)| id)
-        .collect();
+    let plan = Plan::of(&loaded.document);
     let mut update = Update::new(loaded);
-    for annotation in &resolved.changed {
-        let original = base
-            .annotations
-            .iter()
-            .find(|original| original.id == annotation.id)
-            .ok_or(AnnotError::NotEditable)?;
-        let place = places.get(&annotation.id).ok_or(AnnotError::NotEditable)?;
-        let page = base
-            .page_box(annotation.page)
-            .ok_or(AnnotError::NotEditable)?;
-        update.change(original, annotation, *place, page)?;
-    }
-    update.delete(&resolved.deleted, &places)?;
-    for annotation in &resolved.added {
-        let page_id = usize::try_from(annotation.page)
-            .ok()
-            .and_then(|page| page_ids.get(page))
-            .copied()
-            .ok_or(AnnotError::NotEditable)?;
-        let page = base
-            .page_box(annotation.page)
-            .ok_or(AnnotError::NotEditable)?;
-        update.add(annotation, page_id, page)?;
-    }
-    for field in &resolved.filled {
-        update.fill(field)?;
-    }
+    update.write_edits(&plan, edits)?;
     update.finish()
+}
+
+/// What an edit set is resolved against, read from the document before an
+/// update takes it over.
+pub(super) struct Plan {
+    base: Base,
+    places: HashMap<AnnotId, Location>,
+    page_ids: Vec<ObjectId>,
+}
+
+impl Plan {
+    pub(super) fn of(document: &lopdf::Document) -> Self {
+        let (annotations, boxes) = model_of(document);
+        Self {
+            base: Base {
+                annotations,
+                boxes,
+                fields: fields_of(document),
+            },
+            places: locations(document),
+            page_ids: pages(document).into_iter().map(|(_, id)| id).collect(),
+        }
+    }
 }
 
 /// The bytes of `original` with each annotation of `ids` marked hidden and
@@ -163,8 +149,8 @@ pub fn hidden_copy(original: &Path, ids: &[AnnotId]) -> Result<Vec<u8>, AnnotErr
 }
 
 /// One incremental update being built.
-struct Update {
-    document: IncrementalDocument,
+pub(super) struct Update {
+    pub(super) document: IncrementalDocument,
     /// The Helvetica font object every text appearance of this update
     /// shares, once one needs it.
     font: Option<ObjectId>,
@@ -230,14 +216,14 @@ fn default_appearance(size: f64, color: Rgb) -> Object {
 }
 
 impl Update {
-    fn new(loaded: Loaded) -> Self {
+    pub(super) fn new(loaded: Loaded) -> Self {
         Self {
             document: IncrementalDocument::create_from(loaded.bytes, loaded.document),
             font: None,
         }
     }
 
-    fn finish(mut self) -> Result<Vec<u8>, AnnotError> {
+    pub(super) fn finish(mut self) -> Result<Vec<u8>, AnnotError> {
         let mut bytes = Vec::new();
         self.document
             .save_to(&mut bytes)
@@ -259,6 +245,112 @@ impl Update {
         font
     }
 
+    /// Writes `edits` as this update, resolved against `plan`.
+    pub(super) fn write_edits(&mut self, plan: &Plan, edits: &EditSet) -> Result<(), AnnotError> {
+        let Plan {
+            base,
+            places,
+            page_ids,
+        } = plan;
+        let resolved = edits.resolve(base);
+        for annotation in &resolved.changed {
+            let original = base
+                .annotations
+                .iter()
+                .find(|original| original.id == annotation.id)
+                .ok_or(AnnotError::NotEditable)?;
+            let place = places.get(&annotation.id).ok_or(AnnotError::NotEditable)?;
+            let page = base
+                .page_box(annotation.page)
+                .ok_or(AnnotError::NotEditable)?;
+            self.change(original, annotation, *place, page)?;
+        }
+        self.delete(&resolved.deleted, places)?;
+        for annotation in &resolved.added {
+            let page_id = usize::try_from(annotation.page)
+                .ok()
+                .and_then(|page| page_ids.get(page))
+                .copied()
+                .ok_or(AnnotError::NotEditable)?;
+            let page = base
+                .page_box(annotation.page)
+                .ok_or(AnnotError::NotEditable)?;
+            self.add(annotation, page_id, page)?;
+        }
+        for field in &resolved.filled {
+            self.fill(field)?;
+        }
+        Ok(())
+    }
+
+    /// Adds a synthesised `drawing` as a form XObject and gives its id.
+    pub(super) fn drawing(&mut self, drawing: Drawing) -> ObjectId {
+        let mut resources = Dictionary::new();
+        if drawing.font {
+            let font = self.font();
+            resources.set(
+                "Font",
+                dictionary! { FONT_RESOURCE => Object::Reference(font) },
+            );
+        }
+        let opacity = real(drawing.opacity);
+        if drawing.multiply {
+            resources.set(
+                "ExtGState",
+                dictionary! {
+                    MULTIPLY_RESOURCE => dictionary! {
+                        "Type" => "ExtGState",
+                        "BM" => "Multiply",
+                        "ca" => opacity.clone(),
+                        "CA" => opacity,
+                    },
+                },
+            );
+        } else if drawing.opacity < 1.0 {
+            resources.set(
+                "ExtGState",
+                dictionary! {
+                    OPACITY_RESOURCE => dictionary! {
+                        "Type" => "ExtGState",
+                        "ca" => opacity.clone(),
+                        "CA" => opacity,
+                    },
+                },
+            );
+        }
+        self.form(drawing.bbox, resources, drawing.content)
+    }
+
+    /// Takes `/Group` out of the form XObject `id`, as this update writes it.
+    pub(super) fn ungroup(&mut self, id: ObjectId) -> Result<(), AnnotError> {
+        self.document
+            .opt_clone_object_to_new_document(id)
+            .map_err(structure)?;
+        let stream = self
+            .document
+            .new_document
+            .get_object_mut(id)
+            .and_then(Object::as_stream_mut)
+            .map_err(structure)?;
+        stream.dict.remove(b"Group");
+        Ok(())
+    }
+
+    fn form(&mut self, bbox: Rect, resources: Dictionary, content: Vec<u8>) -> ObjectId {
+        let stream = Stream::new(
+            dictionary! {
+                "Type" => "XObject",
+                "Subtype" => "Form",
+                "FormType" => 1,
+                "BBox" => rect_object(bbox),
+                "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 0.into(), 0.into()],
+                "Resources" => resources,
+            },
+            content,
+        );
+        self.document.new_document.add_object(stream)
+    }
+
     /// Adds `appearance` as a form XObject and gives its id.
     fn appearance(&mut self, appearance: Appearance) -> ObjectId {
         let resources = match appearance.resources {
@@ -273,18 +365,7 @@ impl Update {
                 },
             },
         };
-        let stream = Stream::new(
-            dictionary! {
-                "Type" => "XObject",
-                "Subtype" => "Form",
-                "FormType" => 1,
-                "BBox" => rect_object(appearance.bbox),
-                "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 0.into(), 0.into()],
-                "Resources" => resources,
-            },
-            appearance.content,
-        );
-        self.document.new_document.add_object(stream)
+        self.form(appearance.bbox, resources, appearance.content)
     }
 
     /// The appearance `annotation` is drawn with, as Calcita lays it out.
@@ -366,7 +447,7 @@ impl Update {
     /// Runs `change` on the annotation at `place` as this update writes it:
     /// its own object copied into the update, or its inline dictionary in
     /// the page's `/Annots`.
-    fn rewrite(
+    pub(super) fn rewrite(
         &mut self,
         place: Location,
         change: impl FnOnce(&mut Dictionary),
@@ -390,7 +471,7 @@ impl Update {
     }
 
     /// Runs `change` on the object `id` as this update writes it.
-    fn rewrite_object(
+    pub(super) fn rewrite_object(
         &mut self,
         id: ObjectId,
         change: impl FnOnce(&mut Dictionary),
