@@ -225,6 +225,9 @@ pub(crate) struct Backend {
     /// Images freed after the next flush: commands recorded this frame may
     /// still read them.
     retired: Vec<ImageId>,
+    /// Where drawing goes back to after a layer: the window, or the picture
+    /// of `begin_picture`.
+    base: RenderTarget,
 }
 
 /// The offscreen images of one layer: the content and its blurred copy, which
@@ -289,6 +292,7 @@ impl Backend {
             blurs: Vec::new(),
             blur_failed: Vec::new(),
             retired: Vec::new(),
+            base: RenderTarget::Screen,
         })
     }
 
@@ -454,7 +458,58 @@ impl Backend {
 
     fn end_offscreen(&mut self) {
         self.canvas.restore();
+        self.canvas.set_render_target(self.base);
+    }
+
+    /// Redirects drawing into a new `w`×`h` px picture, cleared, with picture
+    /// px (`ox`, `oy`) at its top-left; ends with `end_picture`.
+    pub(crate) fn begin_picture(
+        &mut self,
+        (w, h): (u32, u32),
+        origin: (f32, f32),
+    ) -> Result<ImageHandle, GpuError> {
+        let image = self.canvas.create_image_empty(
+            w as usize,
+            h as usize,
+            PixelFormat::Rgba8,
+            ImageFlags::FLIP_Y | ImageFlags::PREMULTIPLIED,
+        )?;
+        self.base = RenderTarget::Image(image);
+        self.begin_offscreen(image, (w, h), origin, 1.0);
+        Ok(ImageHandle(image))
+    }
+
+    /// Runs the picture's commands and reads it back: `w`×`h` premultiplied
+    /// RGBA8 texels, rows top first. Drawing goes back to the window and the
+    /// picture is freed.
+    pub(crate) fn end_picture(
+        &mut self,
+        picture: ImageHandle,
+        (w, h): (u32, u32),
+    ) -> Result<Vec<u8>, GpuError> {
+        self.canvas.restore();
+        self.flush();
+        // The picture's framebuffer is still bound after the flush, which is
+        // what femtovg's screenshot reads.
+        let shot = self.canvas.screenshot();
+        self.base = RenderTarget::Screen;
         self.canvas.set_render_target(RenderTarget::Screen);
+        self.retired.push(picture.0);
+        let shot = shot?;
+        let (got_w, got_h) = (shot.width(), shot.height());
+        let rgba: Vec<u8> = shot
+            .into_buf()
+            .into_iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+        if (got_w, got_h) != (w as usize, h as usize) {
+            return Err(GpuError(Fault::Texels {
+                width: w,
+                height: h,
+                len: rgba.len(),
+            }));
+        }
+        Ok(rgba)
     }
 
     /// Starts drawing the row into the source image.
@@ -524,7 +579,7 @@ impl Backend {
             );
         }
         self.canvas.restore();
-        self.canvas.set_render_target(RenderTarget::Screen);
+        self.canvas.set_render_target(self.base);
     }
 
     /// Draws the summed row over `rect` (logical px) as it is.

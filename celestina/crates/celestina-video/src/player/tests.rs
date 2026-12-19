@@ -52,3 +52,45 @@ fn the_target_is_resized_only_on_size_change() {
     assert!(!needs_new_target(Some((360, 780)), (360, 780)));
     assert!(needs_new_target(Some((360, 780)), (540, 1170)));
 }
+
+/// Stands for an attached player's session: its render context, then the
+/// client handle it was made on.
+struct FakeAttached(Log);
+
+impl Drop for FakeAttached {
+    fn drop(&mut self) {
+        self.0.borrow_mut().extend(["render context", "client"]);
+    }
+}
+
+#[test]
+fn closing_drops_render_context_before_client() {
+    // The player takes the client it renders on; the core stays the engine's.
+    let attach: fn(Mpv, &VideoCx<'_>) -> Result<Player, VideoError> = Player::attach;
+    let _ = attach;
+    let log = Log::default();
+    drop(Parts {
+        session: Some(FakeAttached(Rc::clone(&log))),
+        target: FakeTarget(Rc::clone(&log)),
+    });
+    assert_eq!(*log.borrow(), ["render context", "client", "gl objects"]);
+
+    // libmpv itself: the engine closing its core (its handle destroyed)
+    // leaves a client a player holds answered, and the client going last
+    // ends the core.
+    let core = Mpv::with_initializer(|init| {
+        init.set_property("vo", "libmpv".to_owned())?;
+        init.set_property("ao", "null".to_owned())?;
+        init.set_property("config", "no".to_owned())
+    })
+    .expect("libmpv must be present to run the player tests");
+    let client = core.create_client(None).expect("a client handle");
+    core.command("stop", &[]).expect("the engine stops it");
+    drop(core);
+    assert_eq!(
+        client.get_property::<String>("vo").ok().as_deref(),
+        Some("libmpv"),
+        "the client outlives the engine's handle"
+    );
+    drop(client);
+}

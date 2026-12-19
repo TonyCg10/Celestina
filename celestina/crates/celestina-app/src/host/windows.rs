@@ -1,21 +1,78 @@
-//! The second toplevel windows of an app (a phone mirror): opened from a
-//! handler, drawn from `App::window_view`, their input handed to the app raw.
+//! The second toplevel windows of an app: opened from a handler, drawn from
+//! `App::window_view`; a `Raw` one (a phone mirror) hands its input to the app
+//! unmapped, a `Controls` one (a document, an editor) runs the main window's
+//! routing over a `Pane` of its own.
 
 use std::{rc::Rc, time::Instant};
 
-use celestina_paint::Rect;
-use celestina_ui::{Key, Tree};
+use celestina_paint::{Rect, Theme};
+use celestina_ui::{Key, OutsideClick, Tree};
 use celestina_wayland::{FrameCx, InputEvent, SurfaceId, WindowSpec};
 
-use super::{app_cx, Backdrop, Host, Layer, Look, Surfaces};
-use crate::app::{App, Effects, ImageCx, PointerPhase, RawInput, SecondWindowSpec, WindowId};
+use super::{app_cx, Backdrop, Host, Layer, Look, OpenMenu, OpenModal, Surfaces};
+use crate::app::{
+    App, Effects, ImageCx, PointerPhase, RawInput, SecondWindowSpec, WindowId, WindowInput,
+};
+use crate::label_popup::Labels;
+use crate::notice::{Notice, NoticeLayer};
+use crate::scroll::ScrollInput;
 
 /// A second window the app opened.
 pub(super) struct SecondWindow {
     pub(super) id: WindowId,
     /// `None` when the compositor could not make it.
     pub(super) surface: Option<SurfaceId>,
-    pub(super) content: Layer,
+    pub(super) input: WindowInput,
+    /// A `Raw` window draws only `pane.layer`.
+    pub(super) pane: Pane,
+}
+
+/// The routing state the host keeps for one window, under the names of its
+/// own fields (`Host::layer`, `Host::modal`, …): the main window's lives in
+/// the host, a `Controls` window's here, swapped in while its input or frame
+/// is handled ([`Host::in_window`]).
+pub(super) struct Pane {
+    activated: bool,
+    pub(super) layer: Layer,
+    modal: Option<OpenModal>,
+    outside: OutsideClick,
+    menu: Option<OpenMenu>,
+    pub(super) notice: Option<NoticeLayer>,
+    labels: Labels,
+    scroll_input: ScrollInput,
+    geometry: Option<((f32, f32), f32)>,
+    text_input: bool,
+    /// `Asks::focus` and `Asks::notice` waiting for this window's frame.
+    focus: Option<Key>,
+    notice_ask: Option<Notice>,
+}
+
+impl Pane {
+    fn new(reduced_motion: bool, theme: &Theme) -> Pane {
+        Pane {
+            activated: false,
+            layer: Layer::new(reduced_motion, theme),
+            modal: None,
+            outside: OutsideClick::default(),
+            menu: None,
+            notice: None,
+            labels: Labels::default(),
+            scroll_input: ScrollInput::default(),
+            geometry: None,
+            text_input: false,
+            focus: None,
+            notice_ask: None,
+        }
+    }
+
+    /// Its trees, which follow the theme.
+    pub(super) fn trees(&mut self) -> impl Iterator<Item = &mut Tree> {
+        let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
+        let notice = self.notice.as_mut().map(|layer| &mut layer.tree);
+        std::iter::once(&mut self.layer.tree)
+            .chain(beneath)
+            .chain(notice)
+    }
 }
 
 /// The raw form of a window's input event; `None` for what the app is not
@@ -64,6 +121,53 @@ pub(super) fn raw(ev: &InputEvent) -> Option<RawInput> {
 }
 
 impl<A: App> Host<A> {
+    /// Runs `f` as the `Controls` second window at `at`'s: `Asks::window`
+    /// names it and its pane is swapped with the main window's state, so the
+    /// main window's routing runs over it. `f` must not open or close a
+    /// second window: the pane goes back to `at`.
+    pub(super) fn in_window<R>(&mut self, at: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.swap_pane(at);
+        self.asks.window = Some(self.windows[at].id);
+        let out = f(self);
+        self.asks.window = None;
+        self.swap_pane(at);
+        out
+    }
+
+    fn swap_pane(&mut self, at: usize) {
+        use std::mem::swap;
+        let pane = &mut self.windows[at].pane;
+        swap(&mut self.activated, &mut pane.activated);
+        swap(&mut self.layer, &mut pane.layer);
+        swap(&mut self.modal, &mut pane.modal);
+        swap(&mut self.outside, &mut pane.outside);
+        swap(&mut self.menu, &mut pane.menu);
+        swap(&mut self.notice, &mut pane.notice);
+        swap(&mut self.labels, &mut pane.labels);
+        swap(&mut self.scroll_input, &mut pane.scroll_input);
+        swap(&mut self.geometry, &mut pane.geometry);
+        swap(&mut self.text_input, &mut pane.text_input);
+        swap(&mut self.asks.focus, &mut pane.focus);
+        swap(&mut self.asks.notice, &mut pane.notice_ask);
+    }
+
+    /// The surface the input being handled came from: the second window's
+    /// inside [`Host::in_window`], else the main window's.
+    pub(super) fn input_surface(&self) -> Option<SurfaceId> {
+        match self.asks.window {
+            Some(id) => self.second_window_surface(id),
+            None => self.window,
+        }
+    }
+
+    /// The surface of the second window `id`, while it has one.
+    pub(super) fn second_window_surface(&self, id: WindowId) -> Option<SurfaceId> {
+        self.windows
+            .iter()
+            .find(|window| window.id == id)
+            .and_then(|window| window.surface)
+    }
+
     /// The index of the second window on `surface`.
     pub(super) fn second_window_at(&self, surface: SurfaceId) -> Option<usize> {
         self.windows
@@ -90,7 +194,8 @@ impl<A: App> Host<A> {
             Ok(surface) => self.windows.push(SecondWindow {
                 id,
                 surface: Some(surface),
-                content: Layer::new(self.appearance.reduced_motion, &self.theme),
+                input: spec.input,
+                pane: Pane::new(self.appearance.reduced_motion, &self.theme),
             }),
             Err(error) => {
                 tracing::warn!(%error, "cannot create a second window");
@@ -119,12 +224,7 @@ impl<A: App> Host<A> {
     /// Asks a frame of the second window `id` alone: its video has a new
     /// picture, which the other surfaces do not show.
     pub(super) fn redraw_second_window(&mut self, id: WindowId, ops: &mut impl Surfaces) {
-        let surface = self
-            .windows
-            .iter()
-            .find(|window| window.id == id)
-            .and_then(|window| window.surface);
-        if let Some(surface) = surface {
+        if let Some(surface) = self.second_window_surface(id) {
             ops.redraw_surface(surface);
         }
     }
@@ -136,37 +236,49 @@ impl<A: App> Host<A> {
         title: &str,
         ops: &mut impl Surfaces,
     ) {
-        let surface = self
-            .windows
-            .iter()
-            .find(|window| window.id == id)
-            .and_then(|window| window.surface);
-        if let Some(surface) = surface {
+        if let Some(surface) = self.second_window_surface(id) {
             ops.set_surface_title(surface, title);
         }
     }
 
-    /// One input event of the second window at `at`: a close request goes
-    /// to [`App::window_closed`] and the window is destroyed; the rest
-    /// reaches [`App::window_input`] raw.
-    pub(super) fn handle_window_input(&mut self, at: usize, ev: InputEvent, fx: &mut dyn Effects) {
+    /// One input event of the second window at `at`: a close request asks
+    /// [`App::window_close_requested`], and one granted reaches
+    /// [`App::window_closed`] and destroys the window. The rest reaches a
+    /// `Raw` window's [`App::window_input`], or a `Controls` window's
+    /// controls as the main window's input reaches its own.
+    pub(super) fn handle_window_input(
+        &mut self,
+        at: usize,
+        ev: InputEvent,
+        fx: &mut dyn Effects,
+        now: Instant,
+    ) {
         let id = self.windows[at].id;
-        if ev == InputEvent::CloseRequested {
-            self.asks
-                .surfaces
-                .push(crate::app::SurfaceAsk::CloseWindow(id));
-            self.app.window_closed(
-                id,
-                &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
-            );
-            return;
+        let close = ev == InputEvent::CloseRequested;
+        if self.windows[at].input == WindowInput::Controls {
+            return self.in_window(at, |host| {
+                if !close {
+                    return host.handle_input(ev, fx, now);
+                }
+                host.dismiss_menu(fx);
+                host.close_request(id, fx);
+                host.settle(fx);
+            });
         }
-        if let Some(raw) = raw(&ev) {
-            self.app.window_input(
-                id,
-                raw,
-                &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
-            );
+        if close {
+            self.close_request(id, fx);
+        } else if let Some(raw) = raw(&ev) {
+            let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+            self.app.window_input(id, raw, cx);
+        }
+    }
+
+    /// The compositor asked to close the second window `id`.
+    fn close_request(&mut self, id: WindowId, fx: &mut dyn Effects) {
+        let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+        if self.app.window_close_requested(id, cx) {
+            cx.close_window(id);
+            self.app.window_closed(id, cx);
         }
     }
 
@@ -179,17 +291,16 @@ impl<A: App> Host<A> {
         now: Instant,
         lay_out: impl FnOnce(&mut Tree),
     ) -> bool {
-        let look = Look::of(&self.theme, self.appearance, false, size);
+        let id = self.windows[at].id;
+        let look = Look::of(&self.theme, self.appearance, false, size, Some(id));
         let app = &self.app;
-        let window = &mut self.windows[at];
-        let id = window.id;
-        let view = window
-            .content
+        let content = &mut self.windows[at].pane.layer;
+        let view = content
             .build(&look, now, |cx| app.window_view(id, cx))
             .unwrap_or_else(|| celestina_ui::view::col(Key::named("celestina-app-no-window-view")));
-        let changed = window.content.apply(view, now);
-        lay_out(&mut window.content.tree);
-        if let Some(fault) = window.content.tree.take_fault() {
+        let changed = content.apply(view, now);
+        lay_out(&mut content.tree);
+        if let Some(fault) = content.tree.take_fault() {
             tracing::warn!(%fault, "second window: layout fault");
         }
         changed
@@ -214,7 +325,7 @@ impl<A: App> Host<A> {
         let changed = self.prepare_window(at, size, now, |tree| {
             tree.layout(size, painter.text(), dpr);
         });
-        let content = &mut self.windows[at].content;
+        let content = &mut self.windows[at].pane.layer;
         painter.begin(size, dpr, false);
         Backdrop::of(&self.theme, false, size).paint(painter, size);
         content.tree.paint(painter, now);
@@ -236,21 +347,25 @@ impl<A: App> Host<A> {
         surface: SurfaceId,
         size: (f32, f32),
         now: Instant,
+        fx: &mut dyn Effects,
         mut measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
     ) -> bool {
         let Some(at) = self.second_window_at(surface) else {
             return false;
         };
-        self.prepare_window(at, size, now, |tree| {
-            tree.layout_measured(size, &mut measure);
-        })
+        if self.windows[at].input == WindowInput::Raw {
+            return self.prepare_window(at, size, now, |tree| {
+                tree.layout_measured(size, &mut measure);
+            });
+        }
+        self.in_window(at, |host| host.lay_out_measured(size, now, fx, measure))
     }
 
     /// The tree of the second window on `surface`.
     #[cfg(test)]
     pub(crate) fn window_tree(&self, surface: SurfaceId) -> Option<&Tree> {
         self.second_window_at(surface)
-            .map(|at| &self.windows[at].content.tree)
+            .map(|at| &self.windows[at].pane.layer.tree)
     }
 
     /// The surfaces of the app's second windows.

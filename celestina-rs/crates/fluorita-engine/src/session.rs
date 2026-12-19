@@ -302,6 +302,13 @@ impl EngineSession for MpvSession {
         (!self.closed).then(|| self.instance.render_handle())
     }
 
+    fn client(&self) -> Option<Mpv> {
+        if self.closed {
+            return None;
+        }
+        self.instance.client().ok()
+    }
+
     fn request(&mut self, request: PlaybackRequest) -> EngineResult<()> {
         if self.closed {
             return Err(EngineError::WorkerStopped);

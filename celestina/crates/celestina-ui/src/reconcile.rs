@@ -390,6 +390,7 @@ fn measure_changed(old: &ViewKind, new: &ViewKind) -> bool {
         (ViewKind::Marquee { .. }, ViewKind::Marquee { .. }) => false,
         // A drawing is as large as the view makes it, whatever it draws.
         (ViewKind::Draw { .. }, ViewKind::Draw { .. }) => false,
+        (ViewKind::PointerArea(_), ViewKind::PointerArea(_)) => false,
         (ViewKind::Icon { size: a, .. }, ViewKind::Icon { size: b, .. }) => a != b,
         (
             ViewKind::Text {

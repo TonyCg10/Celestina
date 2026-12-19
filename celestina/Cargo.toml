@@ -4,11 +4,13 @@ resolver = "2"
 
 # The one pin of the `image` crate. It decodes hostile files (the wallpaper, a
 # folder of pictures), so it is audited at one release: default features off
-# so only the three accepted formats are compiled (png, jpeg, webp; no AVIF,
-# which would pull a C decoder into the process). `celestina-image` decodes
-# with it; the shell's tests encode fixtures with it.
+# so only the audited formats are compiled: png, jpeg, webp (the wallpaper's)
+# and gif, bmp, ico, tiff (pure Rust; the applications' stills, first frame
+# only). No AVIF, which would pull a C decoder into the process: HEIC, AVIF
+# and JXL go through an `ffmpeg` child instead (`celestina-image::external`).
+# `celestina-image` decodes with it; the shell's tests encode fixtures with it.
 [workspace.dependencies]
-image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff"] }
 rustix = { version = "1", default-features = false, features = ["std"] }
 
 [workspace.package]

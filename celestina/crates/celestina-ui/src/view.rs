@@ -15,6 +15,7 @@ use crate::{
     field::FieldId,
     highlight::Plate,
     key::Key,
+    pointer::PointerSpec,
     slider::Slider,
 };
 
@@ -130,6 +131,11 @@ pub enum ViewKind {
     /// `radius` rounds its focus ring. It measures nothing: the view sizes
     /// the node.
     Draw { parts: Vec<DrawPart>, radius: f32 },
+    /// A node that paints nothing and hands the product its pointer as
+    /// [`crate::UiEvent::Pointer`] (`crate::pointer`); its interactive
+    /// children take their own hits. It measures nothing: the view sizes the
+    /// node.
+    PointerArea(PointerSpec),
 }
 
 /// One shape of a [`ViewKind::Draw`] and the ink it is painted in.
@@ -699,6 +705,16 @@ pub fn shade(key: Key, axis: ShadeAxis, stops: Vec<(f32, Role, f32)>, radius: f3
 /// A drawing does not clip what it holds: `.clip()` works on a box.
 pub fn draw(key: Key, parts: Vec<DrawPart>) -> View {
     View::new(key, ViewKind::Draw { parts, radius: 0.0 })
+}
+
+/// A pointer area asking `spec` of the pointer ([`ViewKind::PointerArea`]):
+/// interactive, and focusable when `spec` says. Size it with `.size(w, h)`
+/// or `.grow()`; its children lay out as a row's.
+pub fn pointer_area(key: Key, spec: PointerSpec) -> View {
+    let focusable = spec.focusable;
+    let mut v = View::new(key, ViewKind::PointerArea(spec)).interactive();
+    v.focusable = focusable;
+    v
 }
 
 /// An uploaded picture of `size` px covering the node, its corners rounded

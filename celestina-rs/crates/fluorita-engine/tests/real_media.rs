@@ -296,6 +296,36 @@ fn a_closed_session_refuses_further_requests() {
     assert!(session.poll(Duration::from_millis(50)).is_none());
 }
 
+#[test]
+fn a_client_handle_outlives_nothing_after_close() {
+    let _descriptors = beside_others();
+    let mut session = MpvEngine::new()
+        .open_session(
+            SessionRequest::new(fixture("clip.mp4"), generation())
+                .silent()
+                .paused(),
+        )
+        .expect("the session opens");
+    let client = session
+        .client()
+        .expect("an open session hands out a client");
+    assert_eq!(
+        client.get_property::<bool>("pause").ok(),
+        Some(true),
+        "the client is a handle on the session's own core"
+    );
+
+    session.close();
+    assert!(
+        session.client().is_none(),
+        "a closed session hands out no client"
+    );
+    drop(session);
+    // The core goes with its last handle: a client taken before the close
+    // (a player's) is still answered, never left dangling.
+    assert!(client.get_property::<bool>("pause").is_ok());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_non_utf8_filename_is_probed_through_a_descriptor_not_a_lossy_name() {

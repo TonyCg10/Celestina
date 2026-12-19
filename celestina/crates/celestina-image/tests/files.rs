@@ -10,7 +10,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use celestina_image::{decode_cover_file, decode_thumbnail_file, DecodeError, Decoded, Placement};
+use celestina_image::{
+    decode_cover_file, decode_fitted_file, decode_full_file, decode_thumbnail_file,
+    measure_still_file, DecodeError, Decoded, Placement,
+};
 use image::{ImageFormat, Rgb, RgbImage};
 
 /// Generous on purpose: the bound is "does not hang", not a benchmark.
@@ -282,4 +285,207 @@ fn the_cover_placement_is_centred() {
     assert_eq!((p.x, p.y, p.w, p.h), (-25.0, 0.0, 100.0, 50.0));
     let p = Placement::cover((100, 200), (50, 50));
     assert_eq!((p.x, p.y, p.w, p.h), (0.0, -25.0, 50.0, 100.0));
+}
+
+/// An 8×4 picture of `px` in `format`; GIF is paletted, so the first of two
+/// frames is `px` and the second blue.
+fn still(format: ImageFormat, px: [u8; 3]) -> Vec<u8> {
+    let image = RgbImage::from_pixel(8, 4, Rgb(px));
+    let mut out = Cursor::new(Vec::new());
+    if format == ImageFormat::Gif {
+        let frame = |px: [u8; 3]| {
+            image::Frame::new(
+                image::DynamicImage::ImageRgb8(RgbImage::from_pixel(8, 4, Rgb(px))).to_rgba8(),
+            )
+        };
+        image::codecs::gif::GifEncoder::new(&mut out)
+            .encode_frames(vec![frame(px), frame([0, 0, 255])])
+            .expect("encode the gif");
+    } else {
+        image::DynamicImage::ImageRgb8(image)
+            .write_to(&mut out, format)
+            .expect("encode the fixture");
+    }
+    out.into_inner()
+}
+
+fn close(px: &[u8], want: [u8; 3]) -> bool {
+    px.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 40)
+}
+
+#[test]
+fn gif_bmp_ico_tiff_decode_first_frame() {
+    let dir = Dir::new();
+    let want = [255, 0, 0];
+    for (name, format) in [
+        ("a.gif", ImageFormat::Gif),
+        ("b.bmp", ImageFormat::Bmp),
+        ("c.ico", ImageFormat::Ico),
+        ("d.tif", ImageFormat::Tiff),
+        ("e.TIFF", ImageFormat::Tiff),
+    ] {
+        let path = dir.file(name, &still(format, want));
+        let thumb = timed(&path, 64).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((thumb.width, thumb.height), (8, 4), "{name}");
+        assert!(
+            close(&thumb.rgba[..3], want),
+            "{name}: {:?}",
+            &thumb.rgba[..4]
+        );
+        let fitted =
+            decode_fitted_file(&path, (100, 100)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((fitted.width, fitted.height), (8, 4), "{name}");
+        assert_eq!(fitted.rgba.len(), 8 * 4 * 4, "{name}");
+        let cover = decode_cover_file(&path, (16, 16)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((cover.width, cover.height), (16, 16), "{name}");
+    }
+}
+
+#[test]
+fn an_ico_holding_a_bitmap_decodes() {
+    // One 2×2 32-bit entry: the bottom row red, the top row blue (bottom-up).
+    let mut dib = Vec::new();
+    for value in [40u32, 2, 4, 1 | (32 << 16), 0, 0, 0, 0, 0, 0] {
+        dib.extend_from_slice(&value.to_le_bytes());
+    }
+    dib.extend_from_slice(&[
+        0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255,
+    ]);
+    dib.extend_from_slice(&[0; 8]);
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+    ico.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&dib);
+    let dir = Dir::new();
+    let thumb = timed(&dir.file("bmp.ico", &ico), 64).expect("decode");
+    assert_eq!((thumb.width, thumb.height), (2, 2));
+    assert!(
+        close(&thumb.rgba[..3], [0, 0, 255]),
+        "{:?}",
+        &thumb.rgba[..4]
+    );
+}
+
+#[test]
+fn hostile_gif_and_bmp_headers_fail_fast() {
+    let dir = Dir::new();
+    let mut gif = b"GIF89a".to_vec();
+    gif.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0x3B]);
+    let mut bmp = b"BM".to_vec();
+    for value in [
+        70_000u32,
+        0,
+        54,
+        40,
+        60_000,
+        60_000,
+        1 | (24 << 16),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        bmp.extend_from_slice(&value.to_le_bytes());
+    }
+    for (name, bytes) in [("g.gif", gif), ("b.bmp", bmp)] {
+        let path = dir.file(name, &bytes);
+        assert!(timed(&path, 64).is_err(), "{name}");
+        assert!(decode_fitted_file(&path, (64, 64)).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn fitted_keeps_aspect_never_enlarges_and_checks_the_target() {
+    let dir = Dir::new();
+    let wide = dir.file("wide.png", &encoded(400, 100, ImageFormat::Png));
+    let size = |max| decode_fitted_file(&wide, max).map(|d| (d.width, d.height));
+    assert_eq!(size((100, 100)).expect("width-limited"), (100, 25));
+    assert_eq!(size((300, 10)).expect("height-limited"), (40, 10));
+    assert_eq!(size((900, 900)).expect("never enlarged"), (400, 100));
+    for max in [(0, 10), (10, 0), (8_193, 10), (8_192, 8_192)] {
+        assert!(
+            matches!(size(max), Err(DecodeError::InvalidTarget { .. })),
+            "{max:?}"
+        );
+    }
+    // The wallpaper's decoder still takes only its three formats.
+    let gif = dir.file("a.gif", &still(ImageFormat::Gif, [255, 0, 0]));
+    assert!(celestina_image::decode_placed(&gif, (8, 4), Placement::whole).is_err());
+}
+
+/// A grey PNG of `w`×`h`: a large picture that stays small on disk.
+fn grey_png(w: u32, h: u32) -> Vec<u8> {
+    let image = image::GrayImage::from_pixel(w, h, image::Luma([90]));
+    let mut out = Cursor::new(Vec::new());
+    image::DynamicImage::ImageLuma8(image)
+        .write_to(&mut out, ImageFormat::Png)
+        .expect("encode the fixture");
+    out.into_inner()
+}
+
+#[test]
+fn a_photo_over_16_mp_still_gets_a_thumbnail_and_a_cover() {
+    // 4100 x 4100 is 16.8 MP: a phone photo is bigger, and the grid shows it.
+    let dir = Dir::new();
+    let path = dir.file("big.png", &grey_png(4_100, 4_100));
+    let thumb = decode_thumbnail_file(&path, 64).expect("thumbnail");
+    assert_eq!((thumb.width, thumb.height), (64, 64));
+    assert_eq!(thumb.source_px, (4_100, 4_100));
+    let cover = decode_cover_file(&path, (320, 180)).expect("cover");
+    assert_eq!((cover.width, cover.height), (320, 180));
+}
+
+#[test]
+fn a_png_in_an_ico_entry_is_never_sniffed_past_its_declared_length() {
+    // The entry declares 0 bytes but points at a PNG: the icon decoder would
+    // read the PNG anyway, outside the PNG bounds.
+    let png = encoded(4, 4, ImageFormat::Png);
+    for declared in [0u32, 3, 7] {
+        let mut ico = vec![0, 0, 1, 0, 1, 0, 4, 4, 0, 0, 1, 0, 32, 0];
+        ico.extend_from_slice(&declared.to_le_bytes());
+        ico.extend_from_slice(&22u32.to_le_bytes());
+        ico.extend_from_slice(&png);
+        let dir = Dir::new();
+        let path = dir.file("short.ico", &ico);
+        let error = decode_thumbnail_file(&path, 64).expect_err("refused");
+        assert!(
+            format!("{error:?}").contains("PNG entry shorter than its signature"),
+            "declared length {declared}: refused by the module, not the icon decoder: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn a_full_decode_keeps_every_pixel_and_goes_past_the_output_buffer_bound() {
+    let dir = Dir::new();
+    // 6000 x 5600 is 33.6 MP: a fitted target of that size is refused
+    // (over an 8K output), the editor's own-size read is not.
+    let path = dir.file("big.png", &grey_png(6_000, 5_600));
+    assert!(matches!(
+        decode_fitted_file(&path, (6_000, 5_600)),
+        Err(DecodeError::InvalidTarget { .. })
+    ));
+    let full = decode_full_file(&path).expect("full");
+    assert_eq!((full.width, full.height), (6_000, 5_600));
+    assert_eq!(full.source_px, (6_000, 5_600));
+    assert_eq!(full.rgba.len(), 6_000 * 5_600 * 4);
+    assert_eq!(&full.rgba[..4], [90, 90, 90, 255]);
+    assert_eq!(measure_still_file(&path).expect("size"), (6_000, 5_600));
+
+    // Every pixel is the file's: no resampling at the identity.
+    let mut image = RgbImage::new(5, 3);
+    for (x, y, pixel) in image.enumerate_pixels_mut() {
+        *pixel = Rgb([(x * 50) as u8, (y * 90) as u8, ((x + y) * 20) as u8]);
+    }
+    let mut png = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image.clone())
+        .write_to(&mut png, ImageFormat::Png)
+        .expect("encode");
+    let full = decode_full_file(&dir.file("p.png", &png.into_inner())).expect("full");
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let at = ((y * 5 + x) * 4) as usize;
+        assert_eq!(&full.rgba[at..at + 4], [pixel[0], pixel[1], pixel[2], 255]);
+    }
 }

@@ -2671,7 +2671,8 @@ impl Island {
             | UiEvent::DropHover { .. }
             | UiEvent::EditorChanged(_)
             | UiEvent::MiddleClick(_)
-            | UiEvent::Dropped { .. } => Vec::new(),
+            | UiEvent::Dropped { .. }
+            | UiEvent::Pointer(..) => Vec::new(),
         }
     }
 
@@ -3026,7 +3027,8 @@ impl Island {
             | UiEvent::DropHover { .. }
             | UiEvent::EditorChanged(_)
             | UiEvent::MiddleClick(_)
-            | UiEvent::Dropped { .. } => return None,
+            | UiEvent::Dropped { .. }
+            | UiEvent::Pointer(..) => return None,
         };
         match self.activate(key, now)? {
             IslandAction::OpenMenu { more, .. } => Some(IslandAction::OpenMenu { more, keyboard }),

@@ -19,6 +19,8 @@ celestina-paint = { path = "../celestina-paint" }
 celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # Views, draw parts and keys.
 celestina-ui = { path = "../celestina-ui" }
+# The media grid and cell the gallery's grid board shows.
+celestina-media = { path = "../celestina-media" }
 # The treemap board lays a fixed folder out with the one layout the product
 # uses (`usage::layout::squarify`), so the board shows real tiles.
 hematita-core = { path = "../../../celestina-rs/crates/hematita-core" }

@@ -299,6 +299,7 @@ impl MenuCore {
             reduced_motion: self.reduced_motion,
             activated: true,
             now,
+            window: None,
             lit: LitKeys::of(&self.tree, self.tree.highlight()),
             motions: &self.motions,
         };

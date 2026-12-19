@@ -245,7 +245,7 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: celestina, cuprita, grafita, hematita, magnetita, selenita", result.stderr)
+        self.assertIn("session-checks: demo has no fast checks; known: celestina, cuprita, fluorita, grafita, hematita, magnetita, selenita", result.stderr)
 
     def runs(self) -> list[dict]:
         path = self.root / "target" / "session-checks-runs.jsonl"
@@ -332,6 +332,19 @@ class SessionChecksFixture(unittest.TestCase):
     def test_grafita_runs_the_same_checks_as_cuprita(self) -> None:
         tool = load_tool()
         self.assertEqual(tool.FAST_CHECKS["grafita"], tool.FAST_CHECKS["cuprita"])
+
+    def test_fluorita_checks_the_rust_build_beside_the_qt_one(self) -> None:
+        tool = load_tool()
+        checks = tool.FAST_CHECKS["fluorita"]
+        self.assertEqual(checks[:3], tool.PACKAGE_CHECKS)
+        self.assertEqual(
+            checks[3:],
+            (
+                ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
+                ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+                ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--workspace", "--locked"),
+            ),
+        )
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()

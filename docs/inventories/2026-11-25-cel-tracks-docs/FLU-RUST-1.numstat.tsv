@@ -1,0 +1,317 @@
+# FLU-RUST-1 exact change inventory
+
+Base revision	4221e00d8e6efcc59bd23fe86a5d2ded027ec128
+Pathspec	celestina-rs/crates/fluorita-engine/src/backend.rs
+Pathspec	celestina-rs/crates/fluorita-engine/src/frame.rs
+Pathspec	celestina-rs/crates/fluorita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/fluorita-engine/src/session.rs
+Pathspec	celestina-rs/crates/fluorita-engine/src/session_worker.rs
+Pathspec	celestina-rs/crates/fluorita-engine/tests/real_media.rs
+Pathspec	celestina-style/icons/circle.svg
+Pathspec	celestina-style/icons/rotate-cw.svg
+Pathspec	celestina-style/icons/square.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/media.rs
+Pathspec	celestina/crates/celestina-app-kit/src/media/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/pictures.rs
+Pathspec	celestina/crates/celestina-app-kit/src/window.rs
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/bench.rs
+Pathspec	celestina/crates/celestina-app/src/controls/mod.rs
+Pathspec	celestina/crates/celestina-app/src/controls/pointer_area.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/windows.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/menu.rs
+Pathspec	celestina/crates/celestina-app/src/surface.rs
+Pathspec	celestina/crates/celestina-gallery/Cargo.toml
+Pathspec	celestina/crates/celestina-gallery/src/lib.rs
+Pathspec	celestina/crates/celestina-image/src/external.rs
+Pathspec	celestina/crates/celestina-image/src/lib.rs
+Pathspec	celestina/crates/celestina-image/tests/files.rs
+Pathspec	celestina/crates/celestina-media/Cargo.toml
+Pathspec	celestina/crates/celestina-media/src/grid.rs
+Pathspec	celestina/crates/celestina-media/src/lib.rs
+Pathspec	celestina/crates/celestina-media/src/media_cell.rs
+Pathspec	celestina/crates/celestina-media/src/media_chrome.rs
+Pathspec	celestina/crates/celestina-media/src/media_stage.rs
+Pathspec	celestina/crates/celestina-media/src/transport.rs
+Pathspec	celestina/crates/celestina-media/tests/it/grid.rs
+Pathspec	celestina/crates/celestina-media/tests/it/main.rs
+Pathspec	celestina/crates/celestina-media/tests/it/media_cell.rs
+Pathspec	celestina/crates/celestina-media/tests/it/media_chrome.rs
+Pathspec	celestina/crates/celestina-media/tests/it/media_stage.rs
+Pathspec	celestina/crates/celestina-media/tests/it/transport.rs
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/icon.rs
+Pathspec	celestina/crates/celestina-paint/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/offscreen.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/theme.rs
+Pathspec	celestina/crates/celestina-paint/tests/painter_contract.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/pointer.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-ui/tests/pointer_area.rs
+Pathspec	celestina/crates/celestina-video/src/player.rs
+Pathspec	celestina/crates/celestina-video/src/player/tests.rs
+Pathspec	celestina/crates/celestina-video/tests/client_render.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/scripts/smoke/appwindow.sh
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/menu.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/pages/mod.rs
+Pathspec	celestina/src/launcher/mod.rs
+Pathspec	celestina/src/osd/popup.rs
+Pathspec	celestina/src/screenshot/mod.rs
+Pathspec	celestina/src/session_menu/mod.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mission.rs
+Pathspec	celestina/src/storage/view.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	docs/evidence/2026-12-18-flu-rust-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/architecture.md
+Pathspec	docs/superpowers/specs/2026-12-18-fluorita-rust-design.md
+Pathspec	fluorita/AGENTS.md
+Pathspec	fluorita/STATUS.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/rust/Cargo.lock
+Pathspec	fluorita/rust/Cargo.toml
+Pathspec	fluorita/rust/edit/Cargo.toml
+Pathspec	fluorita/rust/edit/src/crop.rs
+Pathspec	fluorita/rust/edit/src/desk.rs
+Pathspec	fluorita/rust/edit/src/edit_tests.rs
+Pathspec	fluorita/rust/edit/src/editor_copy.rs
+Pathspec	fluorita/rust/edit/src/image.rs
+Pathspec	fluorita/rust/edit/src/lib.rs
+Pathspec	fluorita/rust/edit/src/marks.rs
+Pathspec	fluorita/rust/edit/src/raster.rs
+Pathspec	fluorita/rust/edit/src/recipes.rs
+Pathspec	fluorita/rust/edit/src/save.rs
+Pathspec	fluorita/rust/edit/src/test_support.rs
+Pathspec	fluorita/rust/edit/src/toolbox.rs
+Pathspec	fluorita/rust/edit/src/tools.rs
+Pathspec	fluorita/rust/edit/src/work.rs
+Pathspec	fluorita/rust/org.celestina.FluoritaRust.desktop
+Pathspec	fluorita/rust/rust-toolchain.toml
+Pathspec	fluorita/rust/src/activation.rs
+Pathspec	fluorita/rust/src/adopt.rs
+Pathspec	fluorita/rust/src/app.rs
+Pathspec	fluorita/rust/src/args.rs
+Pathspec	fluorita/rust/src/batch.rs
+Pathspec	fluorita/rust/src/copy.rs
+Pathspec	fluorita/rust/src/dialog_tests.rs
+Pathspec	fluorita/rust/src/dialogs.rs
+Pathspec	fluorita/rust/src/drop.rs
+Pathspec	fluorita/rust/src/edit_app_tests.rs
+Pathspec	fluorita/rust/src/folders.rs
+Pathspec	fluorita/rust/src/gallery.rs
+Pathspec	fluorita/rust/src/glance.rs
+Pathspec	fluorita/rust/src/lib.rs
+Pathspec	fluorita/rust/src/library.rs
+Pathspec	fluorita/rust/src/library/detail.rs
+Pathspec	fluorita/rust/src/library/project.rs
+Pathspec	fluorita/rust/src/library_tests.rs
+Pathspec	fluorita/rust/src/main.rs
+Pathspec	fluorita/rust/src/menu.rs
+Pathspec	fluorita/rust/src/mpris.rs
+Pathspec	fluorita/rust/src/music.rs
+Pathspec	fluorita/rust/src/pacing.rs
+Pathspec	fluorita/rust/src/player.rs
+Pathspec	fluorita/rust/src/sidebar.rs
+Pathspec	fluorita/rust/src/stage.rs
+Pathspec	fluorita/rust/src/stage_tests.rs
+Pathspec	fluorita/rust/src/states.rs
+Pathspec	fluorita/rust/src/streams.rs
+Pathspec	fluorita/rust/src/test_support.rs
+Pathspec	fluorita/rust/src/tests.rs
+Pathspec	fluorita/rust/src/thumbnails.rs
+Pathspec	fluorita/rust/src/topbar.rs
+Pathspec	fluorita/rust/src/trim.rs
+Pathspec	fluorita/rust/src/trim/host.rs
+Pathspec	fluorita/rust/src/trim/run.rs
+Pathspec	fluorita/rust/src/trim/track.rs
+Pathspec	fluorita/rust/src/trim/view.rs
+Pathspec	fluorita/rust/src/trim_copy.rs
+Pathspec	fluorita/rust/src/trim_tests.rs
+Pathspec	fluorita/rust/src/workers.rs
+Pathspec	fluorita/scripts/run-rust.sh
+Pathspec	magnetita/Cargo.lock
+Pathspec	magnetita/src/mirror.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Pathspec	selenita/Cargo.lock
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	e63474062b85c14e7b12f75ac0fbcb9a8dc52d58e4ee05edfbbf079e57acb638	celestina-rs/crates/fluorita-engine/src/backend.rs
+380	2	71ac13e94ae6644651e2a334fc66b32e9e2469e1fe00476fac41b9712deee8da	celestina-rs/crates/fluorita-engine/src/frame.rs
+3	0	1dd3aae5bc1cbbba5119b584b26852088613e9c655868ff857849ced54ed40cd	celestina-rs/crates/fluorita-engine/src/lib.rs
+7	0	d9bc5c6ed323b95e7ba3cf9d039cba243731c1485521a172ead35bb8c0394c79	celestina-rs/crates/fluorita-engine/src/session.rs
+40	0	7aad87c6b66d6376d3a086c8c07963f08d0d91bfbf034ddfad43719c5fce1841	celestina-rs/crates/fluorita-engine/src/session_worker.rs
+30	0	6eaba43b52bba84154d60db1f764d0b82aacc0851d5d08cb72b45f6faf7c97e8	celestina-rs/crates/fluorita-engine/tests/real_media.rs
+13	0	c88ec627df8f4480350a543732c447368273e8461d475e405ac80d9b46baf8ae	celestina-style/icons/circle.svg
+14	0	24915315e6e6982680ee3a1ca45f4bacc1bf5204ec4565b7e16e9c48d5b7b787	celestina-style/icons/rotate-cw.svg
+13	0	c28b77031dd8f91be3a81448484f40808883005170c9802778a5bbe75b3c2260	celestina-style/icons/square.svg
+2	0	968ec616c86e19c85d0649bb69efff53623244781ff0c876bf0a8888eb9ff25f	celestina-style/scripts/sync-lucide-icons.sh
+56	0	66c3796e3079facb8175f70bacb789fcf6dfe014e36d46191a4981e39dad2a99	celestina/Cargo.lock
+6	4	d6c18bd426b6c664712044a0e1f4f70568898186d5dc342c577e51718aee35e5	celestina/Cargo.toml
+1	0	7f13f69bb7ea6de1c1388279ec1c81dd4ed222be88d2362e9e3926331c80f645	celestina/crates/celestina-app-kit/src/lib.rs
+339	0	b00a348727aaea7976b3e6d2342309b208fba34ad53f30d77d05dbad4f474581	celestina/crates/celestina-app-kit/src/media.rs
+181	0	881fdb51fc86a8719450e1e1b7a06bf5d9f5dc80322fa52d793760ed9d139830	celestina/crates/celestina-app-kit/src/media/tests.rs
+2	1	6133b196d480c0388a08cd2b0f3ccda88294c50db67b932e480bc9c135e4ae9e	celestina/crates/celestina-app-kit/src/pictures.rs
+15	2	f85606219905df0b0c3e324c2d78b17204aa5b52d8bbd574a09b45e802c0b693	celestina/crates/celestina-app-kit/src/window.rs
+73	8	8c82b51da7b2246348ef1d4293285ea8fcf1a03d26edee358f8e7bad206a6755	celestina/crates/celestina-app/src/app.rs
+4	1	a165b91ceeca3b629fecac0683cc61f775c1bce1c662460e2b96f6983f84c6bf	celestina/crates/celestina-app/src/controls/bench.rs
+2	0	b35fc7e921ac1970e6bca394c18daeea73362a8267180fc9d5ef8e46090ab559	celestina/crates/celestina-app/src/controls/mod.rs
+79	0	6651917c2696cd6bcbc3f27378fc30b3ffa1f413747bf09dc7580c354109784f	celestina/crates/celestina-app/src/controls/pointer_area.rs
+118	69	7867f75e3e413be280ac51f2b723ca1eaf7ad601a08aa89f2e68860934cd8191	celestina/crates/celestina-app/src/host.rs
+378	11	7d1b69396d0462b544b724a0d17290d25409e2a6dde72aea377669b90724ccb0	celestina/crates/celestina-app/src/host/window_tests.rs
+167	52	0d07ab2422712024ae540a5714e970fdeb7312364054929efc07dab9e8afd82e	celestina/crates/celestina-app/src/host/windows.rs
+2	1	4064a8c13405ba089e1c1a000c19ec527a58e2f7f8f43ea334ba47b691c7d016	celestina/crates/celestina-app/src/lib.rs
+1	0	acb470a9b820861255a96bee8aed3a7c9f526855ba2fb46c2378a31216f143d3	celestina/crates/celestina-app/src/menu.rs
+6	4	2576645d16a043fcc3e20b5a9c7c02c8cc296b6c1ccee633093926c8ae13db09	celestina/crates/celestina-app/src/surface.rs
+2	0	3dc22220a8d85904f6cda1d5a2713512a366e60bd53f4e6f953e7dc9f5d48eac	celestina/crates/celestina-gallery/Cargo.toml
+442	17	8a4fc27c5fd49d81cc59d4bab235ff5d1f7a8959c4c8f7435c7d25544121d9cc	celestina/crates/celestina-gallery/src/lib.rs
+853	0	5ffc4fa9a45466aa1f3c789cb20864076490079d59414453c348526bc034854b	celestina/crates/celestina-image/src/external.rs
+347	50	3a88037f5f112255b50f74d6b5f9978aadeb1ea4a30ccdbbce88b98be36844d4	celestina/crates/celestina-image/src/lib.rs
+207	1	3e6b4cabb3220f7c4a6af8b172e587f8ab6c57754a8af25a5d7ff74e50c7827a	celestina/crates/celestina-image/tests/files.rs
+34	0	61607a2c606db1cc3ab066dfb63069a684189a07550007d91464a6ab577e5b88	celestina/crates/celestina-media/Cargo.toml
+208	0	eb74509f63d8bebf1a5dc5131db510680a68dbf697565310bbfa0b3ef1f760ad	celestina/crates/celestina-media/src/grid.rs
+10	0	4c0c1a10627f8fa12bfeec525b0f1a727e95565ee7818cf543f11477662c2c4d	celestina/crates/celestina-media/src/lib.rs
+434	0	2fc4e232c5ddc5d89a5222b2493c0977dd00f624ac6a256a341dfeb1283bf060	celestina/crates/celestina-media/src/media_cell.rs
+184	0	68bb7c25e2b7b7eee9c948334fa59b0f3e7d853026514356b1f090e64ddd29ed	celestina/crates/celestina-media/src/media_chrome.rs
+166	0	1d28de51d7c7fa2ab41a8325737af89348a35cb5432e0ca34689d9586442ff22	celestina/crates/celestina-media/src/media_stage.rs
+415	0	f6f4fc5412b683f2ddb875920e9a0285cd78e972324197b224265723e5dd02ba	celestina/crates/celestina-media/src/transport.rs
+190	0	d077287a1b172716926a7c5297c4d45415bfa7dd45bc3863cc7e9f498c35409a	celestina/crates/celestina-media/tests/it/grid.rs
+7	0	ff221ef6e7930b87eb622e68d3691a0fa88c2e43cce8738425858055464e6fde	celestina/crates/celestina-media/tests/it/main.rs
+363	0	91fdfbed10eafbe5ea96c6c57c407aa1af1f725129f057664190e8e2e836199b	celestina/crates/celestina-media/tests/it/media_cell.rs
+92	0	ce4441fb356f922ff6ca6ff6cbac3da6dcd3bc65ab56fdf57e56ac91eba6d8d1	celestina/crates/celestina-media/tests/it/media_chrome.rs
+157	0	e9572e6fbcdce58057455141e9f3f41f413d5eb0eb162e9d8efefaf59eb57fd3	celestina/crates/celestina-media/tests/it/media_stage.rs
+249	0	ca318e26d5756031a785bd4f3ae7a59ff287dfeb779322ba1eb478182e424d2d	celestina/crates/celestina-media/tests/it/transport.rs
+56	1	570a132d5d90e86d425b3837a6850bec99b1400ba23d207d4061355dc2f4bf29	celestina/crates/celestina-paint/src/backend.rs
+22	0	4f60d24dd9ea6df770bf6b44ae5fe3668cd5d9f2807f79c3c2efd7d68befa147	celestina/crates/celestina-paint/src/icon.rs
+2	0	fb11c6c673fb343c71e2f7bd47f1e49b5611ff5e7d4ba6bf457fad6b34584a53	celestina/crates/celestina-paint/src/lib.rs
+186	0	30c17f77d23233259fe912fd15b8730965d79394a3c90dcb89bcbce538d24598	celestina/crates/celestina-paint/src/offscreen.rs
+41	0	e5f8ffd88c7f831ffea264f638116c17eb86da1906a06a7d090d1c2556ef6fc4	celestina/crates/celestina-paint/src/painter.rs
+23	3	90807249b63eda3b39b10a0fdea6adb7b339d70d282ff9da9d140033f14a56a5	celestina/crates/celestina-paint/src/theme.rs
+4	1	72d97ff27a50da7455034d2dbf7dff8a6cc79f65593b5c73bed4c51c4f587e3f	celestina/crates/celestina-paint/tests/painter_contract.rs
+147	27	d1a898c5e5341ebb64ed49d5051c31805d34e2ac5b5695d1d0a2bde8394c101b	celestina/crates/celestina-ui/src/input.rs
+8	0	9f10a582ec5b59df1bd69a457d352349f6779ee37062f27dbc21b25fa3462d6e	celestina/crates/celestina-ui/src/lib.rs
+1	0	6ed0aee1e49a09f0807dc29ffc58356ff6878208dd5847699a8b6c5dde34d060	celestina/crates/celestina-ui/src/paint.rs
+385	0	112455680023abddf1baa03a4b6d1e2e80f7ec1a895c37a1016c8487eea8a3cb	celestina/crates/celestina-ui/src/pointer.rs
+1	0	cb41ea4d02f350a94dcb5b9b99062aa20b22322f2254191d903c95327c8edd9f	celestina/crates/celestina-ui/src/reconcile.rs
+16	0	14c6fa2775d99c556bcb0daf27b17f1e3cd06a1892430b44fc8683724f1d953d	celestina/crates/celestina-ui/src/view.rs
+432	0	f88d9656013438a70dcbc7550659481e2a7825b0f41fbdcd8deba358960deaaa	celestina/crates/celestina-ui/tests/pointer_area.rs
+15	1	c7a026861d194b6ab6ef1c5f13b045c72c6073f9f3f630420b5d3c39085dddd9	celestina/crates/celestina-video/src/player.rs
+42	0	42dc073249517db60145bae62d8ba23ce70f3b3e0e1d3d631737d7efc21282ae	celestina/crates/celestina-video/src/player/tests.rs
+110	0	7fef855e08a7df0f68125e398ab2157e8088948ebd230ffde07f92284ea69644	celestina/crates/celestina-video/tests/client_render.rs
+7	0	de15bcc678bae76fd597eeeb21890a11f695161c74583be29887564c007a73a3	celestina/crates/celestina-wayland/src/input.rs
+35	0	8b9b4f8e4574aadb5fb9ae502e62f3b933ad7114cfba4342cf4213296e0b2c2e	celestina/crates/celestina-wayland/src/runtime.rs
+1	1	73bb116b67cda1b028b6f2b156b25e3f3f399a87e10e0ab0c05c8631c76ef849	celestina/scripts/smoke/appwindow.sh
+2	1	4b2481de91ceffefdba71712a8a5c2814aef647533a6d6cf8226897ce5a22e1a	celestina/src/island/bar_tree.rs
+2	1	39f851617c57bab29c81adce506589c1bd9f427c0d37fbe8827c07af95bbe270	celestina/src/island/menu.rs
+4	2	16d81598bc4118bf2f7e2568d6829bd23f220e35aafacbad299aabd4dab9af99	celestina/src/island/mod.rs
+1	0	eb51201f28975ca4f6213b7389fd5dbf8daf7ce634dca6fe2ae7fad21fc7a199	celestina/src/island/pages/mod.rs
+2	1	66b8e1d8f8c5032e0bf1da4c74b1f3d4a0152e2aae66e17cad0ce8da05b16658	celestina/src/launcher/mod.rs
+2	1	8164d7da934e124804c9d43d079299065c6d6802a0e714798d1042e37bb274cd	celestina/src/osd/popup.rs
+2	1	c3487ac2b32c3977239cb4a8526a938115c28efc3876c23d5187d0c0112acbf7	celestina/src/screenshot/mod.rs
+2	1	cb1dc2af5b09903d5303d353786aacc15ef3dc33dfe8aedfc3156673df88eb6b	celestina/src/session_menu/mod.rs
+6	3	83b9d22cf6f1af17f8b01df4c687fe07bb812f9ef9915d3e0f6ef5e49ed7065f	celestina/src/sheet/body.rs
+2	1	60f4af977002cbf7fbed2ab09d873059a19ea6e4139a2388ed1aab5f99957a45	celestina/src/sheet/mission.rs
+2	1	fbecd844bc0818b04f0255186347657f0268e321c8385e1161d797f39dc0d6f2	celestina/src/storage/view.rs
+42	0	671006061add18d4ccff5315e1bfe3c9559b829d41c1dd21e0366b6d16296c22	cuprita/Cargo.lock
+166	0	6f1a0e70a36f26f58988083d122531606a6136aa879da372bb70a994a41c465d	docs/evidence/2026-12-18-flu-rust-1.md
+317	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-1.numstat.tsv
+1	0	d6f2ba614ad25a4ad3e51492c72f01d43b6da3bcd7c27bc620a92307ec05951b	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	9f4e9eebe347c768a4ad9bf963b2b0cf5afc7305d673e76955922c8fcbca235d	docs/projects.toml
+2	1	34f28c3260d434c1c4c0c763b7af56b213911b7b9f4cba6deb55f204aba82b19	docs/standards/architecture.md
+4	0	dd5e06e8875a4770fb6181da3261e56d0a91b2184ff70f16e6ad29b4ecb8c1c2	docs/superpowers/specs/2026-12-18-fluorita-rust-design.md
+4	0	09fda3b70a4ef12987be285acc2f60ca4a43c56e1ea4892ca8c971ab104a6511	fluorita/AGENTS.md
+11	1	cb7cf9d540a70f769cf945eda8ce05bafa22e7d27839adcfab14bdb62cf67d48	fluorita/STATUS.md
+131	0	9f8b53c2888ed2e51329907f047c43da349c4e2b6ddd1f38b0b15f091fd381fd	fluorita/VALIDATION.md
+2712	0	e8b896eb535b43c95929556e6a6f656a639abba1730805941c57dbdeaa70d600	fluorita/rust/Cargo.lock
+97	0	b6a700e4ad6a52661cedeae862b6cf729ec0e61fe6a1881527c894a9820e98da	fluorita/rust/Cargo.toml
+47	0	48b62844ca98181614411637c360c8ae5d8825fc9160068c7d1fd6afe422a678	fluorita/rust/edit/Cargo.toml
+96	0	252c58535cca02ca34176bc6d8957d16d5ac5009752a0f3f583ffbb247fe5faa	fluorita/rust/edit/src/crop.rs
+410	0	e88aadb0c8b200b0e62f3fd1901d3e51fc09916f81ef49c919708e202ec60ad3	fluorita/rust/edit/src/desk.rs
+598	0	d73fd3bae32d25a3c9c48dbbf1ef7bf4f88cfbc0e516c98059e06d4e7575c491	fluorita/rust/edit/src/edit_tests.rs
+126	0	ed4bb6e5ccb928d3c9498c32f70686f8039da626bffc7f500bf3f85215a273cb	fluorita/rust/edit/src/editor_copy.rs
+219	0	fe4a2a6ed358e25611c8a9155dfd649d9985002489dab6e048c39910811ef8dd	fluorita/rust/edit/src/image.rs
+1374	0	c7695a2ab3368421b9e9fb1ae2373b067f7d322d50ee327a830c3c224af40ba0	fluorita/rust/edit/src/lib.rs
+391	0	513a5a21f22d5f388da338f96da1aadc52f4e37cf4376dac658978c34d5c7b52	fluorita/rust/edit/src/marks.rs
+268	0	ec058cf1747b5bf6acb3f79517e98abb078781c565697fb5972d5e0e8b134b7c	fluorita/rust/edit/src/raster.rs
+373	0	87b995b9065ebafa9654b52e393f8bd09e4dc666c10b899f1ccba67c82cf83f8	fluorita/rust/edit/src/recipes.rs
+162	0	109197625ef226f9cae846dcea9d61eaa8823de81777cb688bc0476522ca773d	fluorita/rust/edit/src/save.rs
+38	0	cbd7f6f669af6cd8f341af7573069cde0af4fd1f8a9ba066a109f508fd5eadac	fluorita/rust/edit/src/test_support.rs
+53	0	b32c0d2f0fcf4b700c38de0abb4c762153adc8677b859dffe192a0645f6ce355	fluorita/rust/edit/src/toolbox.rs
+505	0	84be671958e8434cf9a1564a1bc190015d3937c310e9f1ae53858f38e6757185	fluorita/rust/edit/src/tools.rs
+83	0	2176fca965b8b6fba824511711f8eea0fe6e3d2410b5180395f601b9cf149eec	fluorita/rust/edit/src/work.rs
+16	0	4721a228839de2002f2aa40138a4c5a6a18953fbf384be2d91d985ce460f2b9e	fluorita/rust/org.celestina.FluoritaRust.desktop
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	fluorita/rust/rust-toolchain.toml
+300	0	02d71bedc9e203d0f80faa911b8b592d694e9393bffce107a7026c4180cf799b	fluorita/rust/src/activation.rs
+655	0	7fb0a4d79ef4b01519875941c3cc0d472ae783338767b43a0ed602e7871044d1	fluorita/rust/src/adopt.rs
+2069	0	5ee6e4f833e35627c7064a0b75ff376bf4b164b729a847120c4c40c5c41c815f	fluorita/rust/src/app.rs
+102	0	1cbe98f3a6565f7af37bfbda64464191c7273b8c48a28884c2be9c5c76a2bb71	fluorita/rust/src/args.rs
+464	0	66c7bc5f8f3ec595d1411f70d3ed8546dbbeeb43c5f82d4ff26574ede70e69cc	fluorita/rust/src/batch.rs
+357	0	c8ef292681bf4ff41298f4cfc7051c20c97394cd34e0bda13e2a4f077c8a3754	fluorita/rust/src/copy.rs
+618	0	e29523415edd562a4be3da5cee9bee9575bc0b738944ee3ea6ba52234b50ead3	fluorita/rust/src/dialog_tests.rs
+598	0	80d8a18cb42798218ca8bce8048777fae82565009cf0e3db20e69bc9f63f578f	fluorita/rust/src/dialogs.rs
+118	0	04059fb62e40044926757d931beb62f81a5e4501bd9d4897961114a7d91373ad	fluorita/rust/src/drop.rs
+167	0	28541f7bb49e2f3310bf69832490606195abedd1a111404f471bc82d29684f30	fluorita/rust/src/edit_app_tests.rs
+369	0	806798b788d0c0732eb25b32a2f01291484a8f1f97ba3550b17d05d70bf56078	fluorita/rust/src/folders.rs
+153	0	6f352ae4472cbf73b72fcc7e0ac0c8834803e8f1068ef4c94a1567cd548dabfe	fluorita/rust/src/gallery.rs
+82	0	85f4c8fa1e67454ffae27922c27ebf3258d5a0535071f4fc68d5aa82cd323479	fluorita/rust/src/glance.rs
+53	0	7748969e762f39d6c4548089f656f01f7867b1dbf8a1d93a0ef1121b455c0132	fluorita/rust/src/lib.rs
+761	0	e45438c5c481b0ded42d9fc9f4ba33eaef7afe26d0add7dde22118a33865ef0c	fluorita/rust/src/library.rs
+169	0	82ab11824fbcc6408c015fc689779be5754369d9b691aa50787fccccd32b9c0c	fluorita/rust/src/library/detail.rs
+409	0	6adb4fc16b2f6fa347bdda04accfe64a8384a8ec41e1a1fe0b879e68fd25d69f	fluorita/rust/src/library/project.rs
+733	0	013baf648f92ce70ea8de80c82a8d117393c3689ca65b3b392d0e6b32ba726c4	fluorita/rust/src/library_tests.rs
+105	0	af04a1a9f472d1670983436fb84f43b7498cc47fa550c95e74b153300164dec6	fluorita/rust/src/main.rs
+63	0	f430fb860a687bc0d058bdabc4a96c4b5eeffb5852f03874ab8b78c9d5f9a1f3	fluorita/rust/src/menu.rs
+607	0	6ab3f1e468862561911abd8d8481f4049d37476f9b728e76f840f8d585c002c0	fluorita/rust/src/mpris.rs
+259	0	ee909cd24a5e2e493bdc45be707b92b821d79c7ba43ffa826aee5eff4b28ad72	fluorita/rust/src/music.rs
+212	0	07be947fa1abe7f5f623c6cb0dd02ca9cceb809e9f11b8028b5dcd9aeea89acc	fluorita/rust/src/pacing.rs
+593	0	910c82062f39e0aa8a1a5ea94075919e07d900fe78e675dfb2b74a4ff9431b13	fluorita/rust/src/player.rs
+231	0	c45382d5de744c75a063aa84cb8ee6d40ff7427543a9eb0ba533f17ece4e12ad	fluorita/rust/src/sidebar.rs
+1431	0	4f77ef146bf6e70ee72bf3c4cd961b0e199b45834a17ef5c27577c50275c98bd	fluorita/rust/src/stage.rs
+842	0	7b8ef10c5fa1874cd6e8aac2f45a910f60cf1d44f42b992f6fce2208c57d4ae8	fluorita/rust/src/stage_tests.rs
+102	0	acb3a3e0d96b5e7c4c778a299a0f9527f6666fd3af5c0ff3704062ce9a880e47	fluorita/rust/src/states.rs
+169	0	2eeb8beb872d8fd6379e2a3e8605e5affa0b1a21c7012e66420ed9a339271ef1	fluorita/rust/src/streams.rs
+66	0	f846b5885364e8f501ba523e318b97a6672328584b2d2d29fe4bf4e464e611d5	fluorita/rust/src/test_support.rs
+111	0	76007320522c3928ac9a78841defaf09b8b2e44c57eb9f837a10b4a8730086b2	fluorita/rust/src/tests.rs
+379	0	733901464ae72c685fa2acd228344f2294af943f23b010b46d8d0327d19700cd	fluorita/rust/src/thumbnails.rs
+145	0	302387d3083f05c09ce46ff3bfe963660ea1beb7cbd08aaf25adb9943b9d29f8	fluorita/rust/src/topbar.rs
+560	0	1d57cd087bfd86951fde952b4df67620f1c7c4098911872ecd11fb876c1cfea8	fluorita/rust/src/trim.rs
+549	0	4c17b01f94d5a7c865fdef7b2a66be5335b429b917ccd42a8f5538d339a07ab5	fluorita/rust/src/trim/host.rs
+1124	0	9732ca942507ef3e264a129aec6acd842bebc5aa4b64d238fdcaface1e1fc310	fluorita/rust/src/trim/run.rs
+112	0	8756a12d43636d8cc49d40c9a6ecf72bdd3dc6911712efff74481b73d3003d55	fluorita/rust/src/trim/track.rs
+442	0	65c0f133171b495b1f4050752a019ae5ff7915d838a8d6e8b9e87b1b02410c46	fluorita/rust/src/trim/view.rs
+89	0	06e456c542b17b83e67e2e20eaade59f508208893ac7d08eda4b7e02a2e1ebbe	fluorita/rust/src/trim_copy.rs
+443	0	1ae3c7055547b33856aa83ef985ba5657e88a2ca1d4c8e6aabf51c9d0f55cea1	fluorita/rust/src/trim_tests.rs
+1234	0	a03e7f7cb879aa4d9c691672c41893656baa2f031c23169c4c6b1e733590b05e	fluorita/rust/src/workers.rs
+78	0	f2320e8757867b30c0026b17d8ae4056ea00e24a6acfcf1649e6052a9bdecdb7	fluorita/scripts/run-rust.sh
+42	0	5dcc02bb9134f182813d21cd049b9485b53301f39079bb96059953504479a1e1	magnetita/Cargo.lock
+1	0	6c096bb573af16222ad207d94518ad18f58d88c1f68fd511fab079648d07e43a	magnetita/src/mirror.rs
+12	0	a19d7ec3ea56715fd823ba0c6a9daa14b9a9670c4ea574e2853cd4eddfb84696	scripts/activation_contract.py
+1	0	ebeff1d9b820f8bc7e3675e63ba42687237e715dfe2224fe10be2af93252b02c	scripts/check-lock-alignment.py
+9	2	a929bd712fab2f26d3547cf4e8b53c29e2a408549d56269c9cc036cc61f6f421	scripts/session-checks.py
+15	0	6d59434fe3762d1f438f4853dbcfc55fcbc4b68f7b29a0b4cd6f059019f4a9b7	scripts/test-lock-alignment.py
+14	1	b7a46d5e1b52a7cbd3e774c0998b49213247ad0d062412d905c49e207bdb9ec4	scripts/test-session-checks.py
+42	0	1915510916290b3e2160d45fb9f7f371b4b8f91239cbbb6b931ead7dd40818b6	selenita/Cargo.lock

@@ -202,7 +202,8 @@ impl PageBody {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         BodyOutcome::Keep { changed }
@@ -705,7 +706,8 @@ impl WorkspacesBody {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         let hovered = self
@@ -1258,7 +1260,8 @@ impl TrayOverflowBody {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         BodyOutcome::Keep { changed }

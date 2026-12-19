@@ -29,7 +29,9 @@ use crate::{
     secret::SecretInput,
 };
 
-pub use celestina_app_kit::window::{PointerPhase, RawInput, SecondWindowSpec, WindowId};
+pub use celestina_app_kit::window::{
+    PointerPhase, RawInput, SecondWindowSpec, WindowId, WindowInput,
+};
 
 /// An application: its state, the view of its one window and its handlers.
 pub trait App: 'static {
@@ -49,8 +51,9 @@ pub trait App: 'static {
     }
     /// Before each frame's view is built: advance what moves with time,
     /// from `cx`'s clock rather than per call, since it runs before the
-    /// frame of every surface (the window's and each layer's). The default
-    /// does nothing.
+    /// frame of every surface (the window's and each layer's). A `Controls`
+    /// second window's frame ticks over that window's tree, which
+    /// [`TickCx::window`] names. The default does nothing.
     fn tick(&mut self, _cx: &mut TickCx<'_>) {}
     /// Before each frame, with the window's painter at hand: upload the
     /// pictures the app decoded since the last frame and release the ones it
@@ -91,7 +94,8 @@ pub trait App: 'static {
     /// opens. Once it returns `None` the node that had the focus before
     /// gets it back. The app's shortcuts do not fire while it is open, and a
     /// menu open on the window when it opens closes with no choice. The
-    /// default shows none.
+    /// default shows none. It is asked for each `Controls` second window
+    /// too, with [`ViewCx::window`] naming it.
     fn modal(&self, _cx: &ViewCx<'_>) -> Option<View> {
         None
     }
@@ -114,9 +118,11 @@ pub trait App: 'static {
     }
     /// The view of the second window `id` the app opened
     /// ([`AppCx::open_window`]), asked on each of its frames at its size;
-    /// `None` draws only the window's backdrop. Its nodes take no input:
-    /// the window's input reaches [`App::window_input`] raw. The default
-    /// shows none.
+    /// `None` draws only the window's backdrop. A `Raw` window's nodes take
+    /// no input: it reaches [`App::window_input`]. A `Controls` window's
+    /// reach [`App::window_event`]; the handlers its input runs
+    /// ([`App::shortcut`], [`App::modal_dismissed`], [`App::menu_picked`])
+    /// see it in [`AppCx::window`]. The default shows none.
     fn window_view(&self, _id: WindowId, _cx: &ViewCx<'_>) -> Option<View> {
         None
     }
@@ -124,6 +130,14 @@ pub trait App: 'static {
     /// `id`, unmapped: no focus, controls or shortcuts see it. The default
     /// does nothing.
     fn window_input(&mut self, _id: WindowId, _ev: RawInput, _cx: &mut AppCx<'_>) {}
+    /// What [`App::event`] is for the main window, from the `Controls`
+    /// second window `id`. The default does nothing.
+    fn window_event(&mut self, _id: WindowId, _ev: UiEvent, _cx: &mut AppCx<'_>) {}
+    /// The compositor asked to close the second window `id`: `true` closes
+    /// it and [`App::window_closed`] follows. The default closes it.
+    fn window_close_requested(&mut self, _id: WindowId, _cx: &mut AppCx<'_>) -> bool {
+        true
+    }
     /// The compositor closed the second window `id` (or could not make
     /// it); it is gone once this returns. An app whose main window is
     /// hidden quits here when nothing else is left to show. The default
@@ -170,6 +184,16 @@ impl<'a> ImageCx<'a> {
         }
     }
 
+    /// Draws into a `size` px picture off screen and reads it back
+    /// (`Painter::render_offscreen`).
+    pub fn render_offscreen(
+        &mut self,
+        size: (u32, u32),
+        draw: impl FnMut(&mut Painter),
+    ) -> Result<celestina_paint::Rgba8Image, celestina_paint::PaintError> {
+        self.painter.render_offscreen(size, draw)
+    }
+
     /// Frees an uploaded picture; a tile that still shows it draws nothing.
     /// Releasing the same handle twice is harmless: the second call finds
     /// nothing to free.
@@ -191,6 +215,7 @@ pub struct TickCx<'a> {
     closed: Vec<LayerId>,
     /// The window's scrolls, for the scroll areas.
     scroll: ScrollGesture,
+    window: Option<WindowId>,
 }
 
 impl<'a> TickCx<'a> {
@@ -209,7 +234,14 @@ impl<'a> TickCx<'a> {
             redraw: false,
             closed: Vec::new(),
             scroll: ScrollGesture::default(),
+            window: None,
         }
+    }
+
+    /// A tick of the `Controls` second `window`'s frame.
+    pub(crate) fn in_window(mut self, window: Option<WindowId>) -> Self {
+        self.window = window;
+        self
     }
 
     /// The window's scroll gesture the areas read on this tick.
@@ -241,6 +273,13 @@ impl TickCx<'_> {
         id: celestina_ui::EditorId,
     ) -> Option<&mut celestina_ui::TextEditor> {
         self.tree.editor_mut(id)
+    }
+
+    /// The `Controls` second window whose frame this tick runs before, its
+    /// tree the one [`TickCx::rect_of`] reads; `None` for the main window's
+    /// and the other surfaces'.
+    pub fn window(&self) -> Option<WindowId> {
+        self.window
     }
 
     /// The time of the frame being built.
@@ -318,6 +357,8 @@ pub struct ViewCx<'a> {
     pub activated: bool,
     /// The time of the frame the view is built for.
     pub(crate) now: Instant,
+    /// The second window the view is for; `None` for the main window.
+    pub(crate) window: Option<WindowId>,
     /// The keys the tree's highlight names.
     pub(crate) lit: LitKeys,
     /// The window's gliding values and this view's poses.
@@ -341,6 +382,12 @@ impl celestina_app_kit::animated::Clocked for ViewCx<'_> {
 }
 
 impl ViewCx<'_> {
+    /// The second window this view is built for; `None` for the main window
+    /// and a layer.
+    pub fn window(&self) -> Option<WindowId> {
+        self.window
+    }
+
     /// The pointer and keyboard state of the control keyed `key`, which a
     /// control that draws its own states reads; a pose of this view lies
     /// over it. Keys are the app's to keep unique across the window.
@@ -488,6 +535,9 @@ pub(crate) struct Asks {
     pub drag: Option<crate::drag::DragAsk>,
     /// The file dialog to open once the handler returns, and its tag.
     pub choose: Option<(u32, crate::portal::Ask)>,
+    /// The `Controls` second window whose input or frame is being handled:
+    /// the focus, menu, notice and dialog asked for go to it.
+    pub window: Option<WindowId>,
 }
 
 /// A change of the app's surfaces, applied by the host from its loop, where
@@ -501,6 +551,7 @@ pub(crate) enum SurfaceAsk {
     OpenWindow(WindowId, SecondWindowSpec),
     CloseWindow(WindowId),
     WindowTitle(WindowId, String),
+    RaiseWindow(WindowId),
 }
 
 /// A layer an app opened ([`AppCx::open_layer`]): the name it is drawn and
@@ -796,7 +847,8 @@ impl AppCx<'_> {
     }
 
     /// Closes the second window `id` once the handler returns, without
-    /// [`App::window_closed`]; a window already gone is not an error.
+    /// [`App::window_closed`] or [`App::window_close_requested`]; a window
+    /// already gone is not an error.
     pub fn close_window(&mut self, id: WindowId) {
         self.asks.surfaces.push(SurfaceAsk::CloseWindow(id));
     }
@@ -806,6 +858,19 @@ impl AppCx<'_> {
         self.asks
             .surfaces
             .push(SurfaceAsk::WindowTitle(id, title.to_owned()));
+    }
+
+    /// Asks the compositor to focus the second window `id` once the handler
+    /// returns, as [`AppCx::activate`] does for the main window.
+    pub fn raise_window(&mut self, id: WindowId) {
+        self.asks.surfaces.push(SurfaceAsk::RaiseWindow(id));
+    }
+
+    /// The `Controls` second window whose input this handler answers; `None`
+    /// for the main window's, a `Raw` window's and a worker's. The focus,
+    /// menu and notice asked for here go to that window.
+    pub fn window(&self) -> Option<WindowId> {
+        self.asks.window
     }
 }
 

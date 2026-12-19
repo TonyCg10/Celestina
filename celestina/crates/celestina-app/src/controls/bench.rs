@@ -50,6 +50,7 @@ pub(crate) struct Recorder {
     pub popups: Vec<(Placement, (f32, f32))>,
     /// The popups the host asked to close.
     pub closed: Vec<PopupId>,
+    pub cursors: Vec<CursorShape>,
 }
 
 impl Effects for Recorder {
@@ -70,7 +71,9 @@ impl Effects for Recorder {
     fn set_text_input_rect(&mut self, rect: Rect) {
         self.text_input_rects.push(rect);
     }
-    fn set_cursor(&mut self, _shape: CursorShape) {}
+    fn set_cursor(&mut self, shape: CursorShape) {
+        self.cursors.push(shape);
+    }
     fn open_popup(
         &mut self,
         placement: Placement,

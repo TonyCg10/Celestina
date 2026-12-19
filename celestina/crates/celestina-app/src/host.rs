@@ -40,6 +40,9 @@
 //! asked and sends itself [`HostMessage::Surfaces`]; creating and destroying
 //! go through [`Surfaces`], which the tests record too. Losing every surface
 //! never ends the loop: only [`AppCx::quit`] does.
+//!
+//! A second window opened `Controls` (`windows.rs`) runs this same routing
+//! over a pane of its own, swapped in while its input or frame is handled.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -63,7 +66,7 @@ use celestina_wayland::{
 
 use crate::app::{
     shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, LayerId, LayerOutput, LayerSpec,
-    Shortcut, SurfaceAsk, TickCx, ViewCx, WindowOptions,
+    Shortcut, SurfaceAsk, TickCx, ViewCx, WindowId, WindowInput, WindowOptions,
 };
 use crate::appearance::Reading;
 use crate::drag::DragWatch;
@@ -276,6 +279,8 @@ pub(crate) trait Surfaces {
     fn redraw_surface(&mut self, id: SurfaceId);
     /// Sets the title of the window `id`; nothing by default.
     fn set_surface_title(&mut self, _id: SurfaceId, _title: &str) {}
+    /// Asks the compositor to focus the window `id`; nothing by default.
+    fn raise_surface(&mut self, _id: SurfaceId) {}
 }
 
 impl Surfaces for RuntimeFx<'_, '_> {
@@ -304,6 +309,11 @@ impl Surfaces for RuntimeFx<'_, '_> {
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         if let Some(mut surface) = self.ctl.surface(id) {
             surface.set_title(title);
+        }
+    }
+    fn raise_surface(&mut self, id: SurfaceId) {
+        if let Some(mut surface) = self.ctl.surface(id) {
+            surface.request_activation();
         }
     }
 }
@@ -517,7 +527,7 @@ impl Layer {
     ) -> Option<View> {
         let lit = LitKeys::of(&self.tree, self.tree.highlight());
         self.surface
-            .build_lit(&look.surface, look.activated, lit, now, build)
+            .build_lit(&look.surface, look.activated, lit, now, look.window, build)
     }
 
     /// Applies `view` at `now`; whether it differs from the one before.
@@ -534,17 +544,26 @@ impl Layer {
 }
 
 /// What every view of a frame is built with, but the layer's own state:
-/// a surface's look, and whether the window holds the keyboard focus.
+/// a surface's look, whether the window holds the keyboard focus, and the
+/// second window it is for.
 struct Look<'a> {
     surface: SurfaceLook<'a>,
     activated: bool,
+    window: Option<WindowId>,
 }
 
 impl Look<'_> {
-    /// A frame at logical `size` in `theme`, under `appearance`, the window
-    /// `activated` or not.
-    fn of(theme: &Theme, appearance: Appearance, activated: bool, size: (f32, f32)) -> Look<'_> {
+    /// A frame at logical `size` in `theme`, under `appearance`, of the
+    /// second `window` (`None`: the main one) `activated` or not.
+    fn of(
+        theme: &Theme,
+        appearance: Appearance,
+        activated: bool,
+        size: (f32, f32),
+        window: Option<WindowId>,
+    ) -> Look<'_> {
         Look {
+            window,
             surface: SurfaceLook {
                 theme,
                 size,
@@ -761,6 +780,11 @@ impl<A: App> Host<A> {
                 SurfaceAsk::OpenWindow(id, spec) => self.open_second_window(id, spec, ops),
                 SurfaceAsk::CloseWindow(id) => self.close_second_window(id, ops),
                 SurfaceAsk::WindowTitle(id, title) => self.second_window_title(id, &title, ops),
+                SurfaceAsk::RaiseWindow(id) => {
+                    if let Some(surface) = self.second_window_surface(id) {
+                        ops.raise_surface(surface);
+                    }
+                }
                 SurfaceAsk::CloseLayer(id) => {
                     if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
                         if let Some(surface) = self.layers.remove(at).surface {
@@ -904,14 +928,18 @@ impl<A: App> Host<A> {
     /// a node it does not show waits for a later view). Whether a view
     /// differs from the one before.
     fn rebuild(&mut self, size: (f32, f32), now: Instant, fx: &mut dyn Effects) -> bool {
-        let look = Look::of(&self.theme, self.appearance, self.activated, size);
+        let (activated, window) = (self.activated, self.asks.window);
+        let look = Look::of(&self.theme, self.appearance, activated, size, window);
         let app = &self.app;
         let content = match &mut self.modal {
             Some(open) => &mut open.beneath,
             None => &mut self.layer,
         };
         let mut changed = content
-            .build(&look, now, |cx| Some(app.view(cx)))
+            .build(&look, now, |cx| match window {
+                Some(id) => app.window_view(id, cx),
+                None => Some(app.view(cx)),
+            })
             .is_some_and(|view| content.apply(view, now));
         // Asked over the dialog's own layer once it is open; before that,
         // with no highlight and gliding values that are nobody's.
@@ -922,6 +950,7 @@ impl<A: App> Host<A> {
                 look.activated,
                 LitKeys::default(),
                 now,
+                window,
                 |cx| app.modal(cx),
             ),
         };
@@ -931,7 +960,8 @@ impl<A: App> Host<A> {
                 self.open_modal(now, fx);
                 // Again over the new layer, so its glides, poses and groups
                 // are the layer's own.
-                let look = Look::of(&self.theme, self.appearance, self.activated, size);
+                let (activated, window) = (self.activated, self.asks.window);
+                let look = Look::of(&self.theme, self.appearance, activated, size, window);
                 let app = &self.app;
                 if let Some(dialog) = self.layer.build(&look, now, |cx| app.modal(cx)) {
                     let first = first_focusable(&dialog);
@@ -1250,7 +1280,8 @@ impl<A: App> Host<A> {
             &mut content.tree,
             content.view.as_ref(),
         )
-        .with_scroll(self.scroll_input.gesture());
+        .with_scroll(self.scroll_input.gesture())
+        .in_window(self.asks.window);
         self.app.tick(&mut cx);
         let again = cx.wants_redraw();
         let closed = cx.take_closed();
@@ -1367,7 +1398,7 @@ impl<A: App> Host<A> {
         now: Instant,
         lay_out: impl FnOnce(&mut Tree),
     ) -> bool {
-        let look = Look::of(&self.theme, self.appearance, false, size);
+        let look = Look::of(&self.theme, self.appearance, false, size, None);
         let app = &self.app;
         let layer = &mut self.layers[at];
         let id = layer.id;
@@ -1479,7 +1510,7 @@ impl<A: App> Host<A> {
                     .interaction
                     .pointer(&mut self.layer.tree, &ev, now);
                 let mut events = self.layer.surface.pointer(&ev, &self.layer.tree, events);
-                if let Some(window) = self.window {
+                if let Some(window) = self.input_surface() {
                     let tree = &self.layer.tree;
                     let pressed = tree.highlight().pressed.map(|id| tree.key_of(id));
                     events.extend(self.drag.pointer(window, &ev, pressed));
@@ -1514,7 +1545,7 @@ impl<A: App> Host<A> {
             }
             InputEvent::DragEnded { dropped } => {
                 let ended = self
-                    .window
+                    .input_surface()
                     .and_then(|window| self.drag.ended(window, dropped));
                 let before = self.layer.tree.highlight();
                 self.deliver(ended.into_iter().collect(), before, fx);
@@ -1646,6 +1677,13 @@ impl<A: App> Host<A> {
         let before = self.layer.tree.highlight();
         // Whichever path takes the key, the focus it moves or uses is seen.
         self.layer.interaction.note_key(&mut self.layer.tree, &ev);
+        // Escape ends a pointer area's drag before any shortcut sees it.
+        if let Some(cancel) = self.layer.interaction.cancel_capture(&ev) {
+            self.deliver(vec![cancel], before, fx);
+            let shape = self.cursor();
+            fx.set_cursor(shape);
+            return;
+        }
         let secret = self.focused_secret();
         // An open dialog takes every key: no shortcut fires under it.
         let shortcut = self.shortcut_of(&ev).filter(|_| self.modal.is_none());
@@ -1739,9 +1777,12 @@ impl<A: App> Host<A> {
         }
     }
 
-    /// The pointer's shape: a text cursor over a text or password field,
-    /// the default elsewhere.
+    /// The pointer's shape: a pointer area's own, a text cursor over a text
+    /// or password field, the default elsewhere.
     fn cursor(&mut self) -> CursorShape {
+        if let Some(shape) = self.layer.interaction.cursor(&self.layer.tree) {
+            return shape;
+        }
         let Some(node) = self.layer.tree.highlight().hovered else {
             return CursorShape::Default;
         };
@@ -1809,17 +1850,17 @@ impl<A: App> Host<A> {
     ) {
         let changed = !events.is_empty() || self.layer.tree.highlight() != before;
         // A dialog opens and closes only as a frame builds the views.
-        let modal = self.modal.is_some();
+        let (modal, window) = (self.modal.is_some(), self.asks.window);
         for event in events {
             let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
             // Escape in an open dialog asks the app to dismiss it.
-            if event == UiEvent::Escape && modal {
-                self.app.modal_dismissed(cx);
-            } else {
-                self.app.event(event, cx);
+            match window {
+                _ if event == UiEvent::Escape && modal => self.app.modal_dismissed(cx),
+                Some(id) => self.app.window_event(id, event, cx),
+                None => self.app.event(event, cx),
             }
         }
-        if let Some(window) = self.window {
+        if let Some(window) = self.input_surface() {
             self.start_asked_drag(window, fx);
         }
         self.settle(fx);
@@ -2088,10 +2129,12 @@ impl<A: App> Host<A> {
         let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
         let notice = self.notice.as_mut().map(|layer| &mut layer.tree);
         let layers = self.layers.iter_mut().map(|layer| &mut layer.content.tree);
+        let windows = self.windows.iter_mut().flat_map(|w| w.pane.trees());
         for tree in std::iter::once(&mut self.layer.tree)
             .chain(beneath)
             .chain(notice)
             .chain(layers)
+            .chain(windows)
         {
             tree.set_theme(&self.theme);
             tree.set_reduced_motion(appearance.reduced_motion);
@@ -2229,52 +2272,11 @@ impl<A: App> Host<A> {
         self.layer.tree.paint(painter, now);
         painter.pop_state();
     }
-}
 
-impl<A: App> Shell for Host<A> {
-    type Message = HostMessage<A::Message>;
-
-    fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>) {
-        match ev {
-            OutputEvent::Added(info) | OutputEvent::Changed(info) => {
-                self.outputs.retain(|(id, _)| *id != info.id);
-                self.outputs.push((info.id, info.name));
-            }
-            OutputEvent::Removed(gone) => {
-                self.outputs.retain(|(id, _)| *id != gone);
-                // The runtime destroyed the layers on it; a drag from one of
-                // them ends for the app.
-                let mut lost = Vec::new();
-                for layer in &mut self.layers {
-                    if layer.output == Some(gone) {
-                        lost.extend(layer.surface.take());
-                    }
-                }
-                let mut fx = RuntimeFx {
-                    ctl,
-                    window: self.window,
-                    layers: self.layer_surfaces(),
-                };
-                for surface in lost {
-                    self.surface_gone(surface, &mut fx);
-                }
-                self.wake(false);
-            }
-        }
-    }
-
-    fn frame(&mut self, cx: &mut FrameCx<'_>) {
-        if !self.ensure_painter(cx) {
-            return;
-        }
-        if let Some(at) = self.second_window_at(cx.surface) {
-            self.window_frame(at, cx);
-            return;
-        }
-        if self.window != Some(cx.surface) {
-            self.layer_frame(cx);
-            return;
-        }
+    /// A frame of the main window, or of the `Controls` second window whose
+    /// pane is in ([`Host::in_window`]): the views laid out, the input
+    /// method placed, the backdrop, the layers and the notice painted.
+    fn content_frame(&mut self, cx: &mut FrameCx<'_>) {
         let shared = Rc::clone(&self.painter);
         let Ok(mut slot) = shared.try_borrow_mut() else {
             tracing::warn!("the painter is in use; frame skipped");
@@ -2285,8 +2287,10 @@ impl<A: App> Shell for Host<A> {
             return;
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
-        cx.ctl.set_drop_mime(self.drop_mime);
-        self.video_step(painter, cx, None);
+        if self.asks.window.is_none() {
+            cx.ctl.set_drop_mime(self.drop_mime);
+        }
+        self.video_step(painter, cx, self.asks.window);
         // The pictures the app decoded go up first, so this frame's view
         // can show them.
         self.app.images(&mut ImageCx::new(painter));
@@ -2329,6 +2333,51 @@ impl<A: App> Shell for Host<A> {
             cx.ctl.redraw_after(wait);
         }
     }
+}
+
+impl<A: App> Shell for Host<A> {
+    type Message = HostMessage<A::Message>;
+
+    fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>) {
+        match ev {
+            OutputEvent::Added(info) | OutputEvent::Changed(info) => {
+                self.outputs.retain(|(id, _)| *id != info.id);
+                self.outputs.push((info.id, info.name));
+            }
+            OutputEvent::Removed(gone) => {
+                self.outputs.retain(|(id, _)| *id != gone);
+                // The runtime destroyed the layers on it; a drag from one of
+                // them ends for the app.
+                let mut lost = Vec::new();
+                for layer in &mut self.layers {
+                    if layer.output == Some(gone) {
+                        lost.extend(layer.surface.take());
+                    }
+                }
+                let mut fx = RuntimeFx {
+                    ctl,
+                    window: self.window,
+                    layers: self.layer_surfaces(),
+                };
+                for surface in lost {
+                    self.surface_gone(surface, &mut fx);
+                }
+                self.wake(false);
+            }
+        }
+    }
+
+    fn frame(&mut self, cx: &mut FrameCx<'_>) {
+        if !self.ensure_painter(cx) {
+            return;
+        }
+        match self.second_window_at(cx.surface) {
+            Some(at) if self.windows[at].input == WindowInput::Raw => self.window_frame(at, cx),
+            Some(at) => self.in_window(at, |host| host.content_frame(cx)),
+            None if self.window == Some(cx.surface) => self.content_frame(cx),
+            None => self.layer_frame(cx),
+        }
+    }
 
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) {
         let (surface, now) = (ctl.id(), Instant::now());
@@ -2339,7 +2388,7 @@ impl<A: App> Shell for Host<A> {
         if self.window == Some(surface) {
             self.handle_input(ev, &mut fx, now);
         } else if let Some(at) = self.second_window_at(surface) {
-            self.handle_window_input(at, ev, &mut fx);
+            self.handle_window_input(at, ev, &mut fx, now);
         } else {
             self.handle_layer_input(surface, ev, &mut fx, now);
         }

@@ -44,6 +44,9 @@ ALLOWED_CLAIMS = {
     ("fluorita/src/mpris.rs", "BUS_NAME"):
         "MPRIS2 (`org.mpris.MediaPlayer2.*`), a separate connection beside "
         "Fluorita's activation claim",
+    ("fluorita/rust/src/mpris.rs", "name"):
+        "MPRIS2 (`org.mpris.MediaPlayer2.fluorita_rust`), a separate "
+        "connection beside the Rust build's activation claim",
 }
 
 # (file, literal) -> why that file may spell a suite bus name.
@@ -76,6 +79,15 @@ ALLOWED_LITERALS = {
     ("fluorita/src/adopt.rs", "org.celestina.Selenita1"):
         "client of Selenita's `Adopt`, which the floating editor calls after "
         "saving a copy beside the original; an interface, not a name",
+    ("fluorita/rust/src/activation.rs", "org.celestina.FluoritaRust"):
+        "the Rust build's bus name and app id, beside the Qt build's "
+        "`org.celestina.Fluorita` until the switch (FLU-RUST-2)",
+    ("fluorita/rust/src/activation.rs", "org.celestina.Fluorita1"):
+        "the Rust build's own edit interface (`Edit`), the same as the Qt "
+        "build's, served beside the shared one; an interface, not a name",
+    ("fluorita/rust/src/adopt.rs", "org.celestina.Selenita1"):
+        "client of Selenita's `Adopt`, as in the Qt build; an interface, not "
+        "a name",
 }
 
 

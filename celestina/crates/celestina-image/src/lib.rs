@@ -3,8 +3,14 @@
 //! plan with the Rust applications, whose thumbnails come from the same
 //! bounds. The shell lays a wallpaper with [`decode_placed`]; an application
 //! shows a picture of a folder with [`decode_thumbnail_file`] or, in a
-//! grid of one aspect, [`decode_cover_file`], and a
-//! clipboard image with [`decode_png_thumbnail`].
+//! grid of one aspect, [`decode_cover_file`], a picture at screen size with
+//! [`decode_fitted_file`], an editor's picture at its own size with
+//! [`decode_full_file`], and a clipboard image with [`decode_png_thumbnail`].
+//!
+//! The wallpaper decodes PNG, JPEG and WebP. The three application entry
+//! points also decode, in process, the first frame of GIF, BMP, ICO and TIFF
+//! (`image` features audited at one pin), and HEIC, HEIF, AVIF and JXL
+//! through one bounded `ffmpeg` child ([`external`]).
 //!
 //! Adapted, not copied, from the halted Qt shell's image validation:
 //! `celestina-qt/src/provider_adapter/wallpaper.rs` (`read_validated_source`,
@@ -14,7 +20,7 @@
 //! cannot block the worker), the size/mtime fingerprint that detects a file
 //! changing under the decoder. Changed: the file cap is 128 MiB (was
 //! 256 MiB); the stream is decoded from the open descriptor; the error is
-//! typed instead of a `String`; AVIF is not accepted; the decode is budgeted
+//! typed instead of a `String`; the wallpaper does not accept AVIF; the decode is budgeted
 //! by memory, not only by dimensions; and the result is scaled here to the
 //! output's device size, with EXIF orientation applied while sampling.
 //!
@@ -86,15 +92,21 @@
 //! budget bounds memory, not time: a progressive JPEG with very many scans
 //! still decodes slowly.
 
+pub mod external;
+
 use std::any::Any;
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
+use image::codecs::bmp::BmpDecoder;
+use image::codecs::gif::GifDecoder;
+use image::codecs::ico::IcoDecoder;
 use image::codecs::jpeg::JpegDecoder;
 use image::codecs::png::PngDecoder;
+use image::codecs::tiff::TiffDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::error::{DecodingError, ImageFormatHint};
 use image::metadata::Orientation;
@@ -141,6 +153,20 @@ pub const MAX_TARGET_PIXELS: u64 = 7_680 * 4_320;
 /// also be one of these formats; a PNG named `.jpg` is accepted, because
 /// every accepted decoder is equally bounded.
 pub const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+/// The file extensions the application entry points ([`decode_thumbnail_file`],
+/// [`decode_cover_file`], [`decode_fitted_file`]) accept, compared without
+/// case: [`EXTENSIONS`], GIF, BMP, ICO and TIFF in process, and
+/// [`external::EXTENSIONS`] through the `ffmpeg` child.
+pub const STILL_EXTENSIONS: [&str; 13] = [
+    "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "tif", "tiff", "heic", "heif", "avif", "jxl",
+];
+/// The in-process share of [`STILL_EXTENSIONS`].
+const IN_PROCESS_STILL_EXTENSIONS: [&str; 9] = [
+    "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "tif", "tiff",
+];
+/// The largest PNG an `.ico` entry may hold, in bytes: an icon is at most
+/// 256 pixels a side.
+const MAX_ICO_PNG_BYTES: u64 = 4 * 1024 * 1024;
 /// The colour, opaque, of the bars a [`Placement`] smaller than the buffer
 /// leaves around the image, and of the backdrop translucent pixels are composited
 /// over: black, so a letterboxed wallpaper reads as the compositor's own
@@ -280,6 +306,16 @@ pub enum DecodeError {
     /// The decoder produces a colour type this shell does not scale.
     #[error("unsupported colour type {color:?}: {}", path.display())]
     UnsupportedColor { path: PathBuf, color: ColorType },
+    /// The `ffmpeg` child ran past its time budget and was killed.
+    #[error("the decoder child ran over {after:?}: {}", path.display())]
+    TimedOut { path: PathBuf, after: Duration },
+    /// The decode was cancelled and its child killed.
+    #[error("decode cancelled: {}", path.display())]
+    Cancelled { path: PathBuf },
+    /// The `ffmpeg` child failed, or wrote something other than the picture
+    /// asked for.
+    #[error("the decoder child failed on {}: {detail}", path.display())]
+    Child { path: PathBuf, detail: String },
     /// The file holds more than one frame (an animated PNG or WebP).
     #[error("animated images are not wallpapers: {}", path.display())]
     MultiFrame { path: PathBuf },
@@ -333,26 +369,27 @@ pub fn decode_placed(
 /// Decodes the image at `path` into an opaque RGBA buffer of exactly
 /// `target_px` that it covers, centred and cropped ([`Placement::cover`]):
 /// the tile of a picture grid, whose aspect is the grid's and not the
-/// picture's. The bounds are the thumbnail's ([`THUMBNAIL_MAX_SOURCE_PIXELS`],
-/// [`THUMBNAIL_MAX_DECODE_BYTES`]), not the wallpaper's, so a source over
-/// 16 MP is [`DecodeError::TooManyPixels`] (the caller shows it as unreadable)
-/// and a pool of workers has a small, known peak: [`THUMBNAIL_MAX_DECODE_BYTES`]
-/// each, 96 MiB. A caller that runs several at once should still cap them
-/// (R5: four).
+/// picture's. The source is bounded as a wallpaper is ([`MAX_SOURCE_PIXELS`],
+/// [`MAX_DECODE_BYTES`]): a phone photo is over 16 MP, and the grid shows it.
+/// A caller that runs several at once should cap them (R5: four), since each
+/// may peak at [`MAX_DECODE_BYTES`].
 ///
 /// # Errors
 ///
-/// As [`decode_placed`], with the thumbnail's bounds, and
-/// [`DecodeError::InvalidTarget`] for a side of zero or over [`TILE_MAX_SIDE`].
+/// As [`decode_placed`], and [`DecodeError::InvalidTarget`] for a side of zero
+/// or over [`TILE_MAX_SIDE`].
 pub fn decode_cover_file(path: &Path, target_px: (u32, u32)) -> Result<Decoded, DecodeError> {
     check_tile(target_px)?;
     guarded(path, || {
-        let source = read_file(path, Budget::THUMBNAIL)?;
+        if external::is_external(path) {
+            return external::decode_cover(path, target_px, external::Budget::STILL);
+        }
+        let source = read_file(path, Budget::WALLPAPER, Formats::Stills)?;
         let rect = Placement::cover(source.oriented_size(), target_px);
         let rgba = render(&source, rect, target_px).ok_or_else(|| DecodeError::OverBudget {
             path: path.to_owned(),
             needed: u64::from(target_px.0) * u64::from(target_px.1) * 4,
-            budget: THUMBNAIL_MAX_DECODE_BYTES,
+            budget: MAX_DECODE_BYTES,
         })?;
         Ok(Decoded {
             rgba,
@@ -374,8 +411,8 @@ fn check_tile((width, height): (u32, u32)) -> Result<(), DecodeError> {
 
 /// Decodes the image at `path` into an opaque RGBA thumbnail that fits a
 /// square of `max_side` pixels, keeping the aspect ratio and never enlarging.
-/// The bounds are the thumbnail's, as for [`decode_cover_file`], and the
-/// source is scaled straight into the small buffer.
+/// The bounds are the cover's ([`decode_cover_file`]), and the source is
+/// scaled straight into the small buffer.
 ///
 /// # Errors
 ///
@@ -383,14 +420,17 @@ fn check_tile((width, height): (u32, u32)) -> Result<(), DecodeError> {
 pub fn decode_thumbnail_file(path: &Path, max_side: u32) -> Result<Decoded, DecodeError> {
     check_tile((max_side, max_side))?;
     guarded(path, || {
-        let source = read_file(path, Budget::THUMBNAIL)?;
+        if external::is_external(path) {
+            return external::decode(path, (max_side, max_side), external::Budget::STILL);
+        }
+        let source = read_file(path, Budget::WALLPAPER, Formats::Stills)?;
         let (image_w, image_h) = source.oriented_size();
         let (width, height) = fit_within(image_w, image_h, max_side);
         let rgba = render(&source, Placement::whole((width, height)), (width, height)).ok_or_else(
             || DecodeError::OverBudget {
                 path: path.to_owned(),
                 needed: u64::from(width) * u64::from(height) * 4,
-                budget: THUMBNAIL_MAX_DECODE_BYTES,
+                budget: MAX_DECODE_BYTES,
             },
         )?;
         Ok(Decoded {
@@ -400,6 +440,111 @@ pub fn decode_thumbnail_file(path: &Path, max_side: u32) -> Result<Decoded, Deco
             source_px: (image_w, image_h),
         })
     })
+}
+
+/// Decodes the image at `path` into an opaque RGBA buffer that fits
+/// `max_px` (width, height), keeping the aspect ratio and never enlarging:
+/// the picture of a viewer, decoded once at screen size. Each side is at
+/// most [`MAX_TARGET_DIMENSION`] and the area at most [`MAX_TARGET_PIXELS`].
+/// The source is bounded as a wallpaper is ([`MAX_SOURCE_PIXELS`],
+/// [`MAX_DECODE_BYTES`]); an `ffmpeg` child scales a HEIC, AVIF or JXL itself,
+/// and its result reports the delivered size as `source_px` (see
+/// [`measure_still_file`] for the true size).
+///
+/// # Errors
+///
+/// As [`decode_placed`], and [`DecodeError::InvalidTarget`] for an empty or
+/// over-large `max_px`.
+pub fn decode_fitted_file(path: &Path, max_px: (u32, u32)) -> Result<Decoded, DecodeError> {
+    let (max_w, max_h) = max_px;
+    if max_w == 0
+        || max_h == 0
+        || max_w > MAX_TARGET_DIMENSION
+        || max_h > MAX_TARGET_DIMENSION
+        || u64::from(max_w) * u64::from(max_h) > MAX_TARGET_PIXELS
+    {
+        return Err(DecodeError::InvalidTarget {
+            width: max_w,
+            height: max_h,
+        });
+    }
+    guarded(path, || {
+        if external::is_external(path) {
+            return external::decode(path, max_px, external::Budget::STILL);
+        }
+        let source = read_file(path, Budget::WALLPAPER, Formats::Stills)?;
+        let (image_w, image_h) = source.oriented_size();
+        let (width, height) = fit_box(image_w, image_h, max_w, max_h);
+        let rgba = render(&source, Placement::whole((width, height)), (width, height)).ok_or_else(
+            || DecodeError::OverBudget {
+                path: path.to_owned(),
+                needed: u64::from(width) * u64::from(height) * 4,
+                budget: MAX_DECODE_BYTES,
+            },
+        )?;
+        Ok(Decoded {
+            rgba,
+            width,
+            height,
+            source_px: (image_w, image_h),
+        })
+    })
+}
+
+/// Decodes the image at `path` at its own size, oriented, into an opaque RGBA
+/// buffer: what an editor redraws. The source is bounded as a wallpaper is
+/// ([`MAX_SOURCE_PIXELS`], [`MAX_DECODE_BYTES`]), not by the output-buffer
+/// bounds of [`decode_fitted_file`]: the buffer may hold up to
+/// [`MAX_DECODED_BYTES`]. `source_px` is `(width, height)` and the true size of
+/// the file, a HEIC, AVIF or JXL one included.
+///
+/// # Errors
+///
+/// As [`decode_placed`], and [`DecodeError::Dimensions`] for a HEIC, AVIF or
+/// JXL still with a side over [`MAX_IMAGE_DIMENSION`].
+pub fn decode_full_file(path: &Path) -> Result<Decoded, DecodeError> {
+    guarded(path, || {
+        if external::is_external(path) {
+            let picture = external::decode_whole(path, external::Budget::WHOLE)?;
+            if picture.width > MAX_IMAGE_DIMENSION || picture.height > MAX_IMAGE_DIMENSION {
+                return Err(DecodeError::Dimensions {
+                    path: path.to_owned(),
+                    width: picture.width,
+                    height: picture.height,
+                });
+            }
+            return Ok(picture);
+        }
+        let source = read_file(path, Budget::WALLPAPER, Formats::Stills)?;
+        let (width, height) = source.oriented_size();
+        let rgba = render(&source, Placement::whole((width, height)), (width, height)).ok_or_else(
+            || DecodeError::OverBudget {
+                path: path.to_owned(),
+                needed: u64::from(width) * u64::from(height) * 4,
+                budget: MAX_DECODE_BYTES,
+            },
+        )?;
+        Ok(Decoded {
+            rgba,
+            width,
+            height,
+            source_px: (width, height),
+        })
+    })
+}
+
+/// The size of the still at `path` after its orientation, true for every
+/// format ([`decode_fitted_file`] reports the delivered size for a HEIC,
+/// AVIF or JXL, which an `ffmpeg` child scales).
+///
+/// # Errors
+///
+/// As [`decode_full_file`].
+pub fn measure_still_file(path: &Path) -> Result<(u32, u32), DecodeError> {
+    if external::is_external(path) {
+        return decode_full_file(path).map(|picture| picture.source_px);
+    }
+    decode_fitted_file(path, (16, 16)).map(|picture| picture.source_px)
 }
 
 /// Runs one decode and turns a decoder panic into [`DecodeError::Panicked`].
@@ -578,16 +723,25 @@ fn thumbnail_unguarded(path: &Path, bytes: &[u8], max_side: u32) -> Result<Decod
 /// `width` × `height` scaled down to fit a square of `max_side`, each side at
 /// least one pixel; a smaller image keeps its size.
 fn fit_within(width: u32, height: u32, max_side: u32) -> (u32, u32) {
-    let longest = width.max(height);
-    if longest <= max_side {
+    fit_box(width, height, max_side, max_side)
+}
+
+/// `width` × `height` scaled down to fit `max_w` × `max_h`, each side at
+/// least one pixel; a smaller image keeps its size.
+fn fit_box(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if width <= max_w && height <= max_h {
         return (width, height);
     }
-    let scaled = |side: u32| {
-        let value =
-            (u64::from(side) * u64::from(max_side) + u64::from(longest) / 2) / u64::from(longest);
-        u32::try_from(value).unwrap_or(max_side).clamp(1, max_side)
+    let scaled = |side: u32, num: u32, den: u32, cap: u32| {
+        let value = (u64::from(side) * u64::from(num) + u64::from(den) / 2) / u64::from(den.max(1));
+        u32::try_from(value).unwrap_or(cap).clamp(1, cap)
     };
-    (scaled(width), scaled(height))
+    // The side that overflows its bound the most is the one that sets the scale.
+    if u64::from(max_w) * u64::from(height) <= u64::from(max_h) * u64::from(width) {
+        (max_w, scaled(height, max_w, width, max_h))
+    } else {
+        (scaled(width, max_h, height, max_w), max_h)
+    }
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> String {
@@ -616,7 +770,7 @@ fn decode_unguarded(
             height: target_h,
         });
     }
-    let source = read_file(path, Budget::WALLPAPER)?;
+    let source = read_file(path, Budget::WALLPAPER, Formats::Any)?;
     let rect = place(source.oriented_size());
     let rgba = render(&source, rect, target_px).ok_or_else(|| DecodeError::OverBudget {
         path: path.to_owned(),
@@ -633,14 +787,18 @@ fn decode_unguarded(
 
 /// Reads and validates the file at `path`: the extension, the regular-file
 /// check, every bound of the module, and the fingerprint before and after.
-fn read_file(path: &Path, budget: Budget) -> Result<Source, DecodeError> {
-    if !has_accepted_extension(path) {
+fn read_file(path: &Path, budget: Budget, formats: Formats) -> Result<Source, DecodeError> {
+    let accepted = match formats {
+        Formats::Stills => has_extension(path, &IN_PROCESS_STILL_EXTENSIONS),
+        _ => has_accepted_extension(path),
+    };
+    if !accepted {
         return Err(DecodeError::UnsupportedExtension {
             path: path.to_owned(),
         });
     }
     let (file, expected) = open_regular(path)?;
-    let source = read_source(path, &file, expected.bytes, budget)?;
+    let source = read_source(path, &file, expected.bytes, formats, budget)?;
     let after = file.metadata().map_err(|source| DecodeError::Read {
         path: path.to_owned(),
         source,
@@ -654,9 +812,13 @@ fn read_file(path: &Path, budget: Budget) -> Result<Source, DecodeError> {
 }
 
 fn has_accepted_extension(path: &Path) -> bool {
+    has_extension(path, &EXTENSIONS)
+}
+
+fn has_extension(path: &Path, accepted: &[&str]) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| EXTENSIONS.iter().any(|ok| ok.eq_ignore_ascii_case(ext)))
+        .is_some_and(|ext| accepted.iter().any(|ok| ok.eq_ignore_ascii_case(ext)))
 }
 
 /// Refuses anything but a regular file by `stat` before opening it, opens it
@@ -754,6 +916,7 @@ fn read_source(
     path: &Path,
     file: &File,
     file_bytes: u64,
+    formats: Formats,
     budget: Budget,
 ) -> Result<Source, DecodeError> {
     let reader: Reader<'_> = BufReader::new(Capped {
@@ -761,7 +924,7 @@ fn read_source(
         position: 0,
         end: file_bytes,
     });
-    read_source_from(path, reader, file_bytes, Formats::Any, budget)
+    read_source_from(path, reader, file_bytes, formats, budget)
 }
 
 /// The area and memory one decode may take.
@@ -782,9 +945,8 @@ impl Budget {
         decoded: MAX_DECODED_BYTES,
         total: MAX_DECODE_BYTES,
     };
-    /// A thumbnail: a clipboard image, or a picture of a folder shown in a
-    /// grid. Its peak is [`THUMBNAIL_MAX_DECODE_BYTES`] (96 MiB), so a worker
-    /// pool of eight holds under 800 MiB at worst.
+    /// A clipboard image, which any client may offer. Its peak is
+    /// [`THUMBNAIL_MAX_DECODE_BYTES`] (96 MiB).
     const THUMBNAIL: Self = Self {
         pixels: THUMBNAIL_MAX_SOURCE_PIXELS,
         decoded: THUMBNAIL_MAX_DECODED_BYTES,
@@ -799,6 +961,8 @@ enum Formats {
     Any,
     /// PNG only: the clipboard's `image/png`.
     PngOnly,
+    /// [`Formats::Any`] and GIF, BMP, ICO and TIFF: what an application shows.
+    Stills,
 }
 
 /// Reads the image `reader` holds, `file_bytes` long, through every bound of
@@ -900,11 +1064,141 @@ fn read_source_from<R: BufRead + Seek>(
                 .saturating_add(alpha);
             read_pixels(path, decoder, extra, budget)
         }
+        Some(ImageFormat::Gif) if formats == Formats::Stills => {
+            let mut decoder = GifDecoder::new(reader).map_err(decode_error)?;
+            let (width, height) = decoder.dimensions();
+            check_dimensions(path, width, height, budget)?;
+            // The decoder allocates a frame that does not fill the screen
+            // apart from the image itself; that frame is capped at the image.
+            let image = decoder.total_bytes();
+            decoder
+                .set_limits(still_limits(image))
+                .map_err(decode_error)?;
+            read_pixels(path, decoder, image, budget)
+        }
+        Some(ImageFormat::Bmp) if formats == Formats::Stills => {
+            let decoder = BmpDecoder::new(reader).map_err(decode_error)?;
+            let (width, height) = decoder.dimensions();
+            check_dimensions(path, width, height, budget)?;
+            let image = decoder.total_bytes();
+            read_pixels(path, decoder, image, budget)
+        }
+        Some(ImageFormat::Ico) if formats == Formats::Stills => {
+            if let Some(png) = ico_png_entry(path, &mut reader, file_bytes)? {
+                return read_source_from(
+                    path,
+                    io::Cursor::new(png.as_slice()),
+                    png.len() as u64,
+                    Formats::PngOnly,
+                    budget,
+                );
+            }
+            reader.rewind().map_err(read_error)?;
+            let decoder = IcoDecoder::new(reader).map_err(decode_error)?;
+            let (width, height) = decoder.dimensions();
+            check_dimensions(path, width, height, budget)?;
+            let image = decoder.total_bytes();
+            read_pixels(path, decoder, image, budget)
+        }
+        Some(ImageFormat::Tiff) if formats == Formats::Stills => {
+            let mut decoder = TiffDecoder::new(reader).map_err(decode_error)?;
+            let (width, height) = decoder.dimensions();
+            check_dimensions(path, width, height, budget)?;
+            // The decoder holds the decoded image and an intermediate buffer,
+            // each at most the image's size, besides the one handed to it.
+            let image = decoder.total_bytes();
+            decoder
+                .set_limits(still_limits(image.saturating_mul(2)))
+                .map_err(decode_error)?;
+            read_pixels(path, decoder, image.saturating_mul(2), budget)
+        }
         format => Err(DecodeError::UnsupportedFormat {
             path: path.to_owned(),
             format,
         }),
     }
+}
+
+/// [`dimension_limits`] with the decoder's own allocations capped at `alloc`.
+fn still_limits(alloc: u64) -> Limits {
+    let mut limits = dimension_limits();
+    limits.max_alloc = Some(alloc);
+    limits
+}
+
+/// The PNG an `.ico` holds in the entry the `image` decoder would pick (the
+/// deepest, then the largest, the later of equals losing), if that entry is
+/// PNG-coded: it is decoded here, under the PNG bounds, instead of by the
+/// icon decoder, which hands it to the PNG decoder unbounded. `None` for a
+/// bitmap entry, which the icon decoder reads (at most 256 pixels a side).
+fn ico_png_entry<R: BufRead + Seek>(
+    path: &Path,
+    reader: &mut R,
+    file_bytes: u64,
+) -> Result<Option<Vec<u8>>, DecodeError> {
+    let bad = |what| malformed(path, ImageFormat::Ico, what);
+    let io_bad = |error: io::Error| match error.kind() {
+        io::ErrorKind::UnexpectedEof => bad("truncated ICO"),
+        _ => DecodeError::Read {
+            path: path.to_owned(),
+            source: error,
+        },
+    };
+    reader.rewind().map_err(io_bad)?;
+    let mut header = [0u8; 6];
+    reader.read_exact(&mut header).map_err(io_bad)?;
+    let count = usize::from(u16::from_le_bytes([header[4], header[5]]));
+    if count == 0 {
+        return Err(bad("ICO without entries"));
+    }
+    let mut table = vec![0u8; count * 16];
+    reader.read_exact(&mut table).map_err(io_bad)?;
+    let score = |entry: &[u8]| {
+        let side = |byte: u8| if byte == 0 { 256 } else { u32::from(byte) };
+        (
+            u16::from_le_bytes([entry[6], entry[7]]),
+            side(entry[0]) * side(entry[1]),
+        )
+    };
+    let mut entries = table.chunks_exact(16);
+    let mut best = entries
+        .next_back()
+        .ok_or_else(|| bad("ICO without entries"))?;
+    for entry in entries {
+        if score(entry) > score(best) {
+            best = entry;
+        }
+    }
+    let length = u64::from(u32::from_le_bytes([best[8], best[9], best[10], best[11]]));
+    let offset = u64::from(u32::from_le_bytes([best[12], best[13], best[14], best[15]]));
+    if offset.saturating_add(length) > file_bytes {
+        return Err(bad("ICO entry beyond the file"));
+    }
+    reader.seek(SeekFrom::Start(offset)).map_err(io_bad)?;
+    if offset.saturating_add(8) > file_bytes {
+        return Ok(None);
+    }
+    let mut signature = [0u8; 8];
+    reader.read_exact(&mut signature).map_err(io_bad)?;
+    if signature != *b"\x89PNG\r\n\x1a\n" {
+        return Ok(None);
+    }
+    // The icon decoder sniffs the PNG at the offset whatever the entry says
+    // it holds, and parses it before it looks at the length.
+    if length < 8 {
+        return Err(bad("PNG entry shorter than its signature"));
+    }
+    if length > MAX_ICO_PNG_BYTES {
+        return Err(DecodeError::OverBudget {
+            path: path.to_owned(),
+            needed: length,
+            budget: MAX_ICO_PNG_BYTES,
+        });
+    }
+    reader.seek(SeekFrom::Start(offset)).map_err(io_bad)?;
+    let mut png = vec![0u8; usize::try_from(length).map_err(|_| bad("ICO entry size"))?];
+    reader.read_exact(&mut png).map_err(io_bad)?;
+    Ok(Some(png))
 }
 
 fn dimension_limits() -> Limits {
@@ -1890,38 +2184,41 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_picture_gets_the_thumbnail_budget_not_the_wallpapers() {
-        // 4097 x 4097 is 16.8 MP: a wallpaper may be that big, a tile's
-        // source may not, so a pool of workers has a small, known peak.
+    fn a_folder_picture_gets_the_wallpaper_budget() {
+        // 4097 x 4097 is 16.8 MP: over a clipboard image's bound, within a
+        // phone photo's; the decode starts (and fails on the empty body).
         let path = file_of("over.png", &png_claiming(4_097, 4_097, 8));
+        for error in [
+            decode_cover_file(&path, (320, 180)).expect_err("truncated"),
+            decode_thumbnail_file(&path, 64).expect_err("truncated"),
+        ] {
+            assert!(
+                !matches!(error, DecodeError::TooManyPixels { .. }),
+                "{error:?}"
+            );
+        }
+        // 7000 x 6000 is 42 MP: over the wallpaper's area.
+        let path = file_of("huge.png", &png_claiming(7_000, 6_000, 8));
         for error in [
             decode_cover_file(&path, (320, 180)).expect_err("refused"),
             decode_thumbnail_file(&path, 64).expect_err("refused"),
+            decode_full_file(&path).expect_err("refused"),
         ] {
             assert!(
                 matches!(
                     error,
                     DecodeError::TooManyPixels {
-                        limit: THUMBNAIL_MAX_SOURCE_PIXELS,
+                        limit: MAX_SOURCE_PIXELS,
                         ..
                     }
                 ),
                 "{error:?}"
             );
         }
-        // 3000 x 3000 at 16 bits: within the area, over the decoded bound.
-        let path = file_of("wide.png", &png_claiming(3_000, 3_000, 16));
+        // 6000 x 6000 at 16 bits: within the area, over the decoded bound.
+        let path = file_of("wide.png", &png_claiming(6_000, 6_000, 16));
         let error = decode_cover_file(&path, (320, 180)).expect_err("refused");
-        assert!(
-            matches!(
-                error,
-                DecodeError::OverBudget {
-                    budget: THUMBNAIL_MAX_DECODE_BYTES,
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
+        assert!(matches!(error, DecodeError::OverBudget { .. }), "{error:?}");
     }
 
     #[test]

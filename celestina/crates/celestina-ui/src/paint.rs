@@ -435,6 +435,7 @@ impl Tree {
                 slot.ambient.clock.run_at(now),
             ),
             ViewKind::Draw { parts, .. } => paint_parts(painter, rect, parts),
+            ViewKind::PointerArea(_) => {}
         }
         if let Some((clip, radius)) = clip_of(&slot.kind, slot.clip, rect) {
             painter.push_clip(clip, radius);

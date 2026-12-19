@@ -1,5 +1,5 @@
 //! The second toplevel windows of an app: their ids, what one opens as,
-//! and the raw input it hands the app.
+//! whether it carries controls, and the raw input it hands the app otherwise.
 
 /// A second toplevel window of the app (`AppCx::open_window`, which numbers them): the name
 /// it is drawn, fed and closed by.
@@ -8,13 +8,26 @@ pub struct WindowId(pub u64);
 
 /// What a second window opens as: the main window's app id, with this
 /// title and size (logical px).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SecondWindowSpec {
     pub title: String,
     /// Logical size used until the compositor configures another.
     pub size: (u32, u32),
     /// The smallest logical size the window accepts, if any.
     pub min_size: Option<(u32, u32)>,
+    pub input: WindowInput,
+}
+
+/// How a second window's input reaches the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowInput {
+    /// Unmapped, to `App::window_input` (a phone mirror).
+    #[default]
+    Raw,
+    /// Through its view's controls as the main window's: hover, focus, keys,
+    /// text fields with the input method, and its own dialog, menu and
+    /// notice; its events reach `App::window_event`.
+    Controls,
 }
 
 /// Where the pointer is on a second window.

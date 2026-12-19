@@ -45,7 +45,8 @@ use celestina_app_kit::{drag, glyph, motion, secret};
 
 pub use app::{
     run, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase, RawInput,
-    SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowOptions, DROP_URI_LIST,
+    SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowInput, WindowOptions,
+    DROP_URI_LIST,
 };
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};

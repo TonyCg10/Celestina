@@ -29,6 +29,7 @@ PAIRS = (
     ("celestina/Cargo.lock", "selenita/Cargo.lock"),
     ("celestina/Cargo.lock", "magnetita/Cargo.lock"),
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
+    ("celestina/Cargo.lock", "fluorita/rust/Cargo.lock"),
 )
 
 

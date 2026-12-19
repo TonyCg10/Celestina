@@ -72,6 +72,12 @@ pub struct SessionSnapshot {
 pub trait SessionHost {
     /// The backend handle a surface renders from. Sent once, after opening.
     fn render_handle(&self, address: u64);
+    /// A client handle onto the session's core, for a Rust surface that
+    /// makes its own render context on it. Sent once, after
+    /// [`SessionHost::render_handle`], for a moving picture only; the surface
+    /// asks for `Start` once its context exists, and drops its context and
+    /// then the client before the host sends `Stop`.
+    fn client(&self, _client: crate::Client) {}
     /// A report the model accepted.
     fn snapshot(&self, snapshot: SessionSnapshot);
     /// The session could not open or start; `message` is what a person reads.
@@ -138,6 +144,11 @@ pub fn run_session(
     }
     if let Some(handle) = session.render_handle() {
         host.render_handle(handle.value());
+    }
+    if presenting {
+        if let Some(client) = session.client() {
+            host.client(client);
+        }
     }
 
     let mut last_sample = Instant::now();
@@ -312,6 +323,17 @@ mod tests {
             self.embedded.then(|| RenderHandle::from_address(0x1000))
         }
 
+        fn client(&self) -> Option<libmpv2::Mpv> {
+            // A bare core: no file, no output, nothing read from the user.
+            let core = libmpv2::Mpv::with_initializer(|init| {
+                init.set_property("config", "no")?;
+                init.set_property("vo", "null")?;
+                init.set_property("ao", "null")?;
+                Ok(())
+            });
+            self.embedded.then_some(core.ok()).flatten()
+        }
+
         fn close(&mut self) {
             self.log.push("close");
         }
@@ -320,6 +342,7 @@ mod tests {
     #[derive(Default)]
     struct Host {
         handles: Mutex<Vec<u64>>,
+        clients: Mutex<usize>,
         snapshots: Mutex<Vec<SessionSnapshot>>,
         failures: Mutex<Vec<String>>,
     }
@@ -327,6 +350,10 @@ mod tests {
     impl SessionHost for Host {
         fn render_handle(&self, address: u64) {
             self.handles.lock().expect("host").push(address);
+        }
+
+        fn client(&self, _client: crate::Client) {
+            *self.clients.lock().expect("host") += 1;
         }
 
         fn snapshot(&self, snapshot: SessionSnapshot) {
@@ -375,6 +402,19 @@ mod tests {
 
         assert_eq!(log, vec!["open embedded=true", "start", "close"]);
         assert_eq!(*host.handles.lock().expect("host"), vec![0x1000]);
+    }
+
+    #[test]
+    fn a_film_hands_its_client_to_the_host_and_sound_does_not() {
+        let (_, film) = run(
+            MediaKind::Video,
+            false,
+            &[SessionCommand::Start, SessionCommand::Stop],
+        );
+        let (_, sound) = run(MediaKind::Audio, false, &[SessionCommand::Stop]);
+
+        assert_eq!(*film.clients.lock().expect("host"), 1);
+        assert_eq!(*sound.clients.lock().expect("host"), 0);
     }
 
     #[test]

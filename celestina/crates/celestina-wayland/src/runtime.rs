@@ -1268,6 +1268,13 @@ fn wp_shape(shape: CursorShape) -> wp_cursor_shape_device_v1::Shape {
         CursorShape::Default => wp_cursor_shape_device_v1::Shape::Default,
         CursorShape::Pointer => wp_cursor_shape_device_v1::Shape::Pointer,
         CursorShape::Text => wp_cursor_shape_device_v1::Shape::Text,
+        CursorShape::Grab => wp_cursor_shape_device_v1::Shape::Grab,
+        CursorShape::Grabbing => wp_cursor_shape_device_v1::Shape::Grabbing,
+        CursorShape::Crosshair => wp_cursor_shape_device_v1::Shape::Crosshair,
+        CursorShape::Move => wp_cursor_shape_device_v1::Shape::Move,
+        CursorShape::EwResize => wp_cursor_shape_device_v1::Shape::EwResize,
+        CursorShape::NsResize => wp_cursor_shape_device_v1::Shape::NsResize,
+        CursorShape::NotAllowed => wp_cursor_shape_device_v1::Shape::NotAllowed,
     }
 }
 
@@ -1812,6 +1819,34 @@ impl Targets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shell_cursor_shapes_are_unchanged() {
+        use wp_cursor_shape_device_v1::Shape;
+        assert_eq!(wp_shape(CursorShape::Default), Shape::Default);
+        assert_eq!(wp_shape(CursorShape::Pointer), Shape::Pointer);
+        assert_eq!(wp_shape(CursorShape::Text), Shape::Text);
+    }
+
+    /// Every shape is in the protocol's version 1 at the pinned
+    /// `wayland-protocols`, so none needs a stand-in; without the global
+    /// `set_cursor` sends nothing and the compositor's default stays.
+    #[test]
+    fn missing_shapes_fall_back_to_default() {
+        use wp_cursor_shape_device_v1::Shape;
+        let shapes = [
+            (CursorShape::Grab, Shape::Grab),
+            (CursorShape::Grabbing, Shape::Grabbing),
+            (CursorShape::Crosshair, Shape::Crosshair),
+            (CursorShape::Move, Shape::Move),
+            (CursorShape::EwResize, Shape::EwResize),
+            (CursorShape::NsResize, Shape::NsResize),
+            (CursorShape::NotAllowed, Shape::NotAllowed),
+        ];
+        for (shape, wire) in shapes {
+            assert_eq!(wp_shape(shape), wire, "{shape:?}");
+        }
+    }
 
     #[test]
     fn each_layer_maps_to_its_layer_shell_layer() {

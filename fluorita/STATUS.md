@@ -1,6 +1,6 @@
 # Fluorita status
 
-- **Updated:** 2026-10-10
+- **Updated:** 2026-12-18
 - **Implementation:** `FLU-P2`, Fluorita's part of the suite's preview
   fixes `PRV-2`, is closed and delivered; no checkpoint is active.
   `FLU-P2-A` fixes what the author's first live use of the floating editor
@@ -25,6 +25,16 @@
   added have never been seen on a display — see [VALIDATION.md](VALIDATION.md)
 
 ## Current checkout truth
+
+- `FLU-RUST-1` (suite): Fluorita in Rust lives in `fluorita/rust` as
+  `fluorita-rust` (`org.celestina.FluoritaRust`, MPRIS
+  `org.mpris.MediaPlayer2.fluorita_rust`) beside the Qt build, which stays the
+  installed `fluorita` until the author validates `VAL-FLU-RUST-1` to `-7` and
+  asks for the switch (`FLU-RUST-2`). Install it with `scripts/run-rust.sh`. It
+  runs on `celestina-app` and `celestina-media`, plays through `celestina-video`
+  on a client of the engine's libmpv core, and saves edits through a
+  rasteriser over `celestina-paint`; media rules stay in `fluorita-core` and
+  `fluorita-engine`.
 
 - `FLU-P2-A` (preview fixes, landed as `1.7.1`,
   [evidence](docs/evidence/2026-10-10-editor-fixes.md)): the edit window

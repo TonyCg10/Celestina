@@ -566,6 +566,7 @@ impl App for Mirror {
                         title: self.title(),
                         size,
                         min_size: Some(size),
+                        ..SecondWindowSpec::default()
                     }));
                 }
             }

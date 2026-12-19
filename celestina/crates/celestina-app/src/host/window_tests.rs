@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use celestina_paint::{Rect, TextStyle};
 use celestina_settings::Appearance;
-use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
+use celestina_ui::{view, FieldId, Key, PointerSpec, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
     InputEvent, LayerSpec as ShellLayerSpec, Margin, Modifiers, PopupId, PopupShell, RuntimeError,
     SurfaceId, WindowSpec,
@@ -15,8 +15,10 @@ use celestina_wayland::{
 use super::{Host, Surfaces};
 use crate::app::{
     App, AppCx, Effects, PointerPhase, RawInput, SecondWindowSpec, Shortcut, ViewCx, WindowId,
-    WindowOptions,
+    WindowInput, WindowOptions,
 };
+use crate::menu::{MenuItem, MenuItemKind};
+use crate::notice::{Notice, NoticeKind};
 
 const MIRROR_SIZE: (f32, f32) = (360.0, 780.0);
 
@@ -88,6 +90,9 @@ struct Runtime {
     destroyed: Vec<SurfaceId>,
     redrawn: Vec<SurfaceId>,
     titles: Vec<(SurfaceId, String)>,
+    raised: Vec<SurfaceId>,
+    text_input: Vec<bool>,
+    popups: u32,
     quits: usize,
     next: u32,
 }
@@ -111,6 +116,9 @@ impl Surfaces for Runtime {
     fn set_surface_title(&mut self, id: SurfaceId, title: &str) {
         self.titles.push((id, title.to_owned()));
     }
+    fn raise_surface(&mut self, id: SurfaceId) {
+        self.raised.push(id);
+    }
 }
 
 impl Effects for Runtime {
@@ -124,7 +132,9 @@ impl Effects for Runtime {
         false
     }
     fn paste(&mut self) {}
-    fn set_text_input(&mut self, _enabled: bool) {}
+    fn set_text_input(&mut self, enabled: bool) {
+        self.text_input.push(enabled);
+    }
     fn set_text_input_rect(&mut self, _rect: Rect) {}
     fn set_cursor(&mut self, _shape: celestina_wayland::CursorShape) {}
     fn open_popup(
@@ -133,7 +143,8 @@ impl Effects for Runtime {
         _size: (f32, f32),
         _shell: Box<dyn PopupShell>,
     ) -> Option<PopupId> {
-        None
+        self.popups += 1;
+        Some(PopupId(self.popups))
     }
     fn close_popup(&mut self, _id: PopupId) {}
 }
@@ -143,8 +154,8 @@ fn measure(s: &str, _: &TextStyle, _: Option<f32>) -> (f32, f32) {
     (7.0 * s.chars().count() as f32, 16.0)
 }
 
-fn host(start_hidden: bool, quit_on_close: bool) -> (Host<Probe>, Rc<RefCell<Log>>) {
-    let options = WindowOptions {
+fn options(start_hidden: bool) -> WindowOptions {
+    WindowOptions {
         app_id: "org.celestina.Test",
         title: "Test".to_owned(),
         size: (400, 300),
@@ -156,7 +167,11 @@ fn host(start_hidden: bool, quit_on_close: bool) -> (Host<Probe>, Rc<RefCell<Log
         icon_themes: celestina_paint::IconThemes::SuiteOnly,
         start_hidden,
         drop_mime: None,
-    };
+    }
+}
+
+fn host(start_hidden: bool, quit_on_close: bool) -> (Host<Probe>, Rc<RefCell<Log>>) {
+    let options = options(start_hidden);
     let probe = Probe {
         quit_on_close,
         ..Probe::default()
@@ -184,6 +199,7 @@ fn mirror() -> SecondWindowSpec {
         title: "Espejo · Pixel".to_owned(),
         size: (360, 780),
         min_size: Some((180, 240)),
+        ..SecondWindowSpec::default()
     }
 }
 
@@ -191,7 +207,7 @@ fn mirror() -> SecondWindowSpec {
 fn opened(host: &mut Host<Probe>, rt: &mut Runtime) -> (WindowId, SurfaceId) {
     let id = ask(host, rt, |cx| cx.open_window(mirror()));
     let surface = host.second_windows()[0];
-    host.lay_out_window_measured(surface, MIRROR_SIZE, Instant::now(), measure);
+    host.lay_out_window_measured(surface, MIRROR_SIZE, Instant::now(), rt, measure);
     (id, surface)
 }
 
@@ -270,7 +286,7 @@ fn raw_input_reaches_the_app_unmapped() {
         },
         InputEvent::PointerLeave,
     ] {
-        host.handle_window_input(at, ev, &mut fx);
+        host.handle_window_input(at, ev, &mut fx, Instant::now());
     }
     let got: Vec<RawInput> = log.borrow().input.iter().map(|(_, ev)| *ev).collect();
     assert!(log.borrow().input.iter().all(|(window, _)| *window == id));
@@ -323,7 +339,7 @@ fn closing_the_second_window_reports_it() {
     let (id, surface) = opened(&mut host, &mut rt);
     let at = host.second_window_at(surface).expect("the window is open");
     let mut fx = Runtime::default();
-    host.handle_window_input(at, InputEvent::CloseRequested, &mut fx);
+    host.handle_window_input(at, InputEvent::CloseRequested, &mut fx, Instant::now());
     host.apply_surfaces(&mut rt, Instant::now());
     assert_eq!(log.borrow().closed, vec![id]);
     assert_eq!(rt.destroyed, vec![surface]);
@@ -346,7 +362,358 @@ fn a_hidden_main_with_a_second_window_keeps_running() {
     assert_eq!(rt.quits, 0);
     let at = host.second_window_at(surface).expect("the window is open");
     let mut fx = Runtime::default();
-    host.handle_window_input(at, InputEvent::CloseRequested, &mut fx);
+    host.handle_window_input(at, InputEvent::CloseRequested, &mut fx, Instant::now());
     assert_eq!(log.borrow().closed, vec![id]);
     assert_eq!(fx.quits, 1, "the app quits with its last window");
+}
+
+const FIELD: FieldId = FieldId(1);
+const XKB_KEY_TAB: u32 = 0xff09;
+const XKB_KEY_RETURN: u32 = 0xff0d;
+const XKB_KEY_ESCAPE: u32 = 0xff1b;
+
+fn button() -> Key {
+    Key::named("button")
+}
+
+/// What the desk app saw: each event with the window it came from (`None`
+/// for the main window).
+#[derive(Default)]
+struct DeskLog {
+    events: Vec<(Option<WindowId>, UiEvent)>,
+    raw: Vec<WindowId>,
+    dismissed: Vec<Option<WindowId>>,
+    closed: Vec<WindowId>,
+    /// The second window that shows a dialog.
+    dialog: Option<WindowId>,
+    refuse_close: bool,
+}
+
+impl DeskLog {
+    fn saw(&self, window: Option<WindowId>, ev: UiEvent) -> bool {
+        self.events.contains(&(window, ev))
+    }
+}
+
+/// An app whose windows all show a button and a text field; a click on a
+/// second window's button opens a menu and a notice there.
+#[derive(Default)]
+struct Desk {
+    log: Rc<RefCell<DeskLog>>,
+}
+
+fn desk_view(root: &'static str, size: (f32, f32)) -> View {
+    let style = celestina_paint::TextStyle {
+        size: 14.0,
+        weight: celestina_paint::Weight::Regular,
+        tabular: false,
+        role: celestina_paint::Role::TextHi,
+    };
+    view::col(Key::named(root))
+        .size(size.0, size.1)
+        .child(
+            view::row(button())
+                .size(100.0, 40.0)
+                .interactive()
+                .focusable(),
+        )
+        .child(view::field(Key::named("field"), FIELD, "", style).width(200.0))
+        .child(view::pointer_area(Key::named("area"), PointerSpec::default()).size(100.0, 40.0))
+}
+
+impl App for Desk {
+    type Message = ();
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        desk_view("main", cx.size)
+    }
+    fn event(&mut self, ev: UiEvent, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().events.push((None, ev));
+    }
+    fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
+    fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
+    fn window_view(&self, id: WindowId, cx: &ViewCx<'_>) -> Option<View> {
+        assert_eq!(cx.window(), Some(id));
+        Some(desk_view("second", cx.size))
+    }
+    fn window_event(&mut self, id: WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {
+        assert_eq!(cx.window(), Some(id));
+        if ev == UiEvent::Click(button()) {
+            let item = MenuItem {
+                label: "Uno".to_owned(),
+                kind: MenuItemKind::Action,
+                enabled: true,
+            };
+            cx.open_menu(button(), vec![item]);
+            cx.show_notice(Notice {
+                icon: "info",
+                text: "Hecho".to_owned(),
+                kind: NoticeKind::Info,
+            });
+        }
+        self.log.borrow_mut().events.push((Some(id), ev));
+    }
+    fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        let shown = cx.window().is_some() && cx.window() == self.log.borrow().dialog;
+        shown.then(|| view::row(Key::named("ok")).size(80.0, 30.0).focusable())
+    }
+    fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().dismissed.push(cx.window());
+    }
+    fn window_input(&mut self, id: WindowId, _ev: RawInput, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().raw.push(id);
+    }
+    fn window_close_requested(&mut self, _id: WindowId, _cx: &mut AppCx<'_>) -> bool {
+        !self.log.borrow().refuse_close
+    }
+    fn window_closed(&mut self, id: WindowId, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().closed.push(id);
+    }
+}
+
+fn desk() -> (Host<Desk>, Rc<RefCell<DeskLog>>, Runtime) {
+    let options = options(false);
+    let app = Desk::default();
+    let log = Rc::clone(&app.log);
+    let mut host = Host::new(app, &options, Appearance::default(), None, Rc::default());
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    host.lay_out_measured((400.0, 300.0), Instant::now(), &mut rt, measure);
+    (host, log, rt)
+}
+
+/// Opens a second window taking `input` and lays it out; its id and surface.
+fn open(host: &mut Host<Desk>, rt: &mut Runtime, input: WindowInput) -> (WindowId, SurfaceId) {
+    let spec = SecondWindowSpec { input, ..mirror() };
+    let mut fx = Runtime::default();
+    let id = AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None).open_window(spec);
+    host.apply_surfaces(rt, Instant::now());
+    let surface = *host.second_windows().last().expect("the window opened");
+    lay_out_second(host, surface, rt);
+    (id, surface)
+}
+
+fn lay_out_second(host: &mut Host<Desk>, surface: SurfaceId, fx: &mut Runtime) {
+    host.lay_out_window_measured(surface, MIRROR_SIZE, Instant::now(), fx, measure);
+}
+
+fn feed(host: &mut Host<Desk>, surface: SurfaceId, fx: &mut Runtime, ev: InputEvent) {
+    let at = host.second_window_at(surface).expect("the window is open");
+    host.handle_window_input(at, ev, fx, Instant::now());
+}
+
+fn key(keysym: u32) -> InputEvent {
+    InputEvent::Key {
+        keysym,
+        utf8: None,
+        modifiers: Modifiers::default(),
+        pressed: true,
+        serial: 1,
+    }
+}
+
+fn click(host: &mut Host<Desk>, surface: SurfaceId, fx: &mut Runtime, (x, y): (f32, f32)) {
+    let (button, serial) = (BTN_LEFT, 1);
+    feed(
+        host,
+        surface,
+        fx,
+        InputEvent::PointerPress {
+            x,
+            y,
+            button,
+            serial,
+        },
+    );
+    feed(
+        host,
+        surface,
+        fx,
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button,
+            serial,
+        },
+    );
+}
+
+fn focused(tree: &celestina_ui::Tree) -> Option<Key> {
+    tree.highlight().focused.map(|id| tree.key_of(id))
+}
+
+fn field_at(host: &Host<Desk>, surface: SurfaceId) -> (f32, f32) {
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    let rect = tree
+        .node_by_key(Key::named("field"))
+        .map(|id| tree.rect(id));
+    let rect = rect.expect("the field is laid out");
+    (rect.x + 5.0, rect.y + rect.h / 2.0)
+}
+
+#[test]
+fn a_pointer_area_in_a_controls_window_hears_its_pointer() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    let rect = tree.node_by_key(Key::named("area")).map(|n| tree.rect(n));
+    let rect = rect.expect("the area is laid out");
+    click(
+        &mut host,
+        surface,
+        &mut Runtime::default(),
+        (rect.x + 5.0, rect.y + 5.0),
+    );
+    let phases: Vec<_> = (log.borrow().events.iter())
+        .filter_map(|(w, ev)| match ev {
+            UiEvent::Pointer(_, p) if *w == Some(id) => Some(p.phase),
+            _ => None,
+        })
+        .collect();
+    use celestina_ui::PointerPhase::{Enter, Press, Release};
+    assert_eq!(phases, [Enter, Press, Release]);
+}
+
+#[test]
+fn raw_windows_still_get_raw_input() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::default());
+    let mut fx = Runtime::default();
+    click(&mut host, surface, &mut fx, (10.0, 10.0));
+    feed(&mut host, surface, &mut fx, key(XKB_KEY_TAB));
+    assert_eq!(log.borrow().raw, vec![id; 3]);
+    assert!(log.borrow().events.is_empty());
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(focused(tree), None);
+}
+
+#[test]
+fn controls_window_routes_clicks_to_its_buttons() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    click(&mut host, surface, &mut fx, (10.0, 10.0));
+    assert!(log.borrow().raw.is_empty());
+    assert!(log.borrow().saw(Some(id), UiEvent::Click(button())));
+    assert!(log
+        .borrow()
+        .events
+        .iter()
+        .all(|(window, _)| *window == Some(id)));
+    assert_eq!(fx.popups, 1, "the menu hangs from the second window");
+    assert!(host.menu().is_none(), "the main window has no menu");
+    lay_out_second(&mut host, surface, &mut fx);
+    assert!(
+        host.notice().is_none(),
+        "the notice is not on the main window"
+    );
+    let at = host.second_window_at(surface).expect("the window is open");
+    assert!(host.windows[at].pane.notice.is_some());
+}
+
+#[test]
+fn focus_and_keys_stay_in_their_window() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    feed(&mut host, surface, &mut fx, key(XKB_KEY_TAB));
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(focused(tree), Some(button()));
+    assert_eq!(
+        focused(&host.layer.tree),
+        None,
+        "the main window keeps no focus"
+    );
+    feed(&mut host, surface, &mut fx, key(XKB_KEY_RETURN));
+    assert!(log.borrow().saw(Some(id), UiEvent::Activate(button())));
+}
+
+#[test]
+fn a_field_in_a_second_window_takes_text_and_preedit() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    let at = field_at(&host, surface);
+    click(&mut host, surface, &mut fx, at);
+    assert_eq!(
+        fx.text_input,
+        vec![true],
+        "the input method is on in that window"
+    );
+    assert!(!host.text_input, "and not in the main window");
+    let preedit = InputEvent::Preedit {
+        text: "ho".to_owned(),
+        cursor: 2,
+    };
+    feed(&mut host, surface, &mut fx, preedit);
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(tree.field(FIELD).and_then(|f| f.preedit()), Some("ho"));
+    feed(
+        &mut host,
+        surface,
+        &mut fx,
+        InputEvent::CommitText("hola".to_owned()),
+    );
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(tree.field(FIELD).map(|f| f.text()), Some("hola"));
+    assert_eq!(host.layer.tree.field(FIELD).map(|f| f.text()), Some(""));
+    assert!(log.borrow().saw(Some(id), UiEvent::FieldChanged(FIELD)));
+}
+
+#[test]
+fn a_modal_in_a_second_window_scrims_only_it() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    log.borrow_mut().dialog = Some(id);
+    let mut fx = Runtime::default();
+    lay_out_second(&mut host, surface, &mut fx);
+    host.lay_out_measured((400.0, 300.0), Instant::now(), &mut fx, measure);
+    assert!(host.modal.is_none(), "the main window shows no dialog");
+    let tree = host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(focused(tree), Some(Key::named("ok")));
+    feed(&mut host, surface, &mut fx, key(XKB_KEY_ESCAPE));
+    assert_eq!(log.borrow().dismissed, vec![Some(id)]);
+}
+
+#[test]
+fn close_request_can_be_refused() {
+    let (mut host, log, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    log.borrow_mut().refuse_close = true;
+    let mut fx = Runtime::default();
+    feed(&mut host, surface, &mut fx, InputEvent::CloseRequested);
+    host.apply_surfaces(&mut rt, Instant::now());
+    assert!(rt.destroyed.is_empty());
+    assert!(log.borrow().closed.is_empty());
+    log.borrow_mut().refuse_close = false;
+    feed(&mut host, surface, &mut fx, InputEvent::CloseRequested);
+    host.apply_surfaces(&mut rt, Instant::now());
+    assert_eq!(rt.destroyed, vec![surface]);
+    assert_eq!(log.borrow().closed, vec![id]);
+}
+
+#[test]
+fn raise_and_retitle_reach_the_surface() {
+    let (mut host, _, mut rt) = desk();
+    let (id, surface) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    let mut cx = AppCx::new(&mut fx, &mut host.asks, &mut host.layer.tree, None);
+    cx.raise_window(id);
+    cx.set_window_title(id, "Documento");
+    host.apply_surfaces(&mut rt, Instant::now());
+    assert_eq!(rt.raised, vec![surface]);
+    assert_eq!(rt.titles, vec![(surface, "Documento".to_owned())]);
+}
+
+#[test]
+fn two_controls_windows_keep_separate_focus() {
+    let (mut host, _, mut rt) = desk();
+    let (_, first) = open(&mut host, &mut rt, WindowInput::Controls);
+    let (_, second) = open(&mut host, &mut rt, WindowInput::Controls);
+    let mut fx = Runtime::default();
+    feed(&mut host, first, &mut fx, key(XKB_KEY_TAB));
+    feed(&mut host, second, &mut fx, key(XKB_KEY_TAB));
+    feed(&mut host, second, &mut fx, key(XKB_KEY_TAB));
+    let tree = |surface| host.window_tree(surface).expect("the window has a tree");
+    assert_eq!(focused(tree(first)), Some(button()));
+    assert_eq!(focused(tree(second)), Some(Key::named("field")));
 }

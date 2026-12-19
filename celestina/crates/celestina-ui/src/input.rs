@@ -10,7 +10,7 @@
 use std::time::Instant;
 
 use celestina_paint::Rect;
-use celestina_wayland::{InputEvent, Modifiers};
+use celestina_wayland::{CursorShape, InputEvent, Modifiers};
 
 use crate::{
     curve::{Motion, ONE_UI},
@@ -19,6 +19,7 @@ use crate::{
     field::{EditOp, FieldId},
     highlight::{Highlight, Plate},
     key::Key,
+    pointer::{area_spec, Areas, PointerEvent, PointerPhase},
     tree::{NodeId, Tree},
     view::ViewKind,
 };
@@ -48,6 +49,8 @@ const XKB_KEY_LOWER_A: u32 = 0x61;
 const XKB_KEY_UPPER_A: u32 = 0x41;
 const XKB_KEY_CONTROL_L: u32 = 0xffe3;
 const XKB_KEY_CONTROL_R: u32 = 0xffe4;
+const XKB_KEY_SHIFT_L: u32 = 0xffe1;
+const XKB_KEY_SHIFT_R: u32 = 0xffe2;
 
 /// What the user did, naming the node by its key.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +103,9 @@ pub enum UiEvent {
         key: Key,
         bytes: Vec<u8>,
     },
+    /// The pointer over, or captured by, the pointer area keyed so
+    /// (`view::pointer_area`).
+    Pointer(Key, PointerEvent),
 }
 
 /// The keys a product's list or table answers to when the focused node does
@@ -119,8 +125,8 @@ pub enum ListKey {
     Backspace,
 }
 
-/// The modifiers held with a [`ListKey`]. Alt or Super held means no
-/// [`UiEvent::Key`] at all, so they are not here.
+/// The modifiers held with a [`ListKey`] or a pointer area's event. Alt or
+/// Super held means no [`UiEvent::Key`] at all, so they are not here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyMods {
     pub shift: bool,
@@ -155,6 +161,20 @@ fn list_key(keysym: u32, m: Modifiers) -> Option<(ListKey, KeyMods)> {
     ))
 }
 
+/// The lowercase letter a key event is (or a square bracket, which walks an
+/// editor's marks), unless Ctrl, Alt or Super is held.
+fn letter(keysym: u32, m: Modifiers) -> Option<char> {
+    if m.ctrl || m.alt || m.logo {
+        return None;
+    }
+    match keysym {
+        0x61..=0x7a => char::from_u32(keysym),
+        0x41..=0x5a => char::from_u32(keysym + 0x20),
+        0x5b | 0x5d => char::from_u32(keysym),
+        _ => None,
+    }
+}
+
 /// The pointer and keyboard state of one surface.
 #[derive(Debug, Default)]
 pub struct Interaction {
@@ -166,9 +186,10 @@ pub struct Interaction {
     ring_hidden: bool,
     /// Where the pointer last was over this surface; `None` once it left.
     pointer: Option<(f32, f32)>,
-    /// Ctrl is held: a wheel over an editor is the product's (text size).
-    /// See [`Interaction::track_ctrl`].
-    ctrl: bool,
+    /// Shift and Ctrl held; with Ctrl a wheel over an editor is the
+    /// product's (text size). See [`Interaction::track_mods`].
+    mods: KeyMods,
+    areas: Areas,
 }
 
 impl Interaction {
@@ -187,7 +208,10 @@ impl Interaction {
     /// while it is held drags it (saturating past the track's ends, on or
     /// off the node) and the release sets it where it lands, each emitting
     /// `SliderChanged` when the level changes; a slider neither recoils,
-    /// takes the focus on a press, nor clicks.
+    /// takes the focus on a press, nor clicks. A pointer area neither
+    /// recoils nor clicks either: it hears [`UiEvent::Pointer`], and a press
+    /// of a button it takes captures the pointer until that button's
+    /// release (`crate::pointer`).
     pub fn pointer(&mut self, tree: &mut Tree, ev: &InputEvent, now: Instant) -> Vec<UiEvent> {
         self.sync(tree);
         let mut out = Vec::new();
@@ -199,10 +223,15 @@ impl Interaction {
             InputEvent::PointerLeave => self.pointer = None,
             _ => {}
         }
+        if self.areas.captured(tree, ev, self.mods, &mut out) {
+            self.publish(tree);
+            return out;
+        }
         match *ev {
             InputEvent::PointerMotion { x, y } => {
                 let hit = hit(tree, x, y, now);
                 self.hover(tree, hit, &mut out);
+                self.hover_areas(tree, true, &mut out);
                 if let Some(id) = self.pressed.filter(|&p| is_field(tree, p)) {
                     self.edit_at(tree, id, x, EditOp::PointerDrag, &mut out);
                 }
@@ -216,10 +245,17 @@ impl Interaction {
             InputEvent::PointerPress { x, y, button, .. } => {
                 self.ring_hidden = true;
                 self.hover(tree, hit(tree, x, y, now), &mut out);
-                if button == BTN_MIDDLE {
+                self.hover_areas(tree, false, &mut out);
+                if let Some(id) = press_hit(tree, x, y, now).filter(|&id| is_area(tree, id)) {
+                    if let Some(press) = self.areas.press(tree, id, ev, now, self.mods) {
+                        out.push(press);
+                        if tree.slot(id).is_some_and(|s| s.focusable) {
+                            self.focused = Some(id);
+                        }
+                    }
+                } else if button == BTN_MIDDLE {
                     self.middle = press_hit(tree, x, y, now);
-                }
-                if button == BTN_LEFT && self.pressed.is_none() {
+                } else if button == BTN_LEFT && self.pressed.is_none() {
                     if let Some(id) = press_hit(tree, x, y, now) {
                         self.pressed = Some(id);
                         if is_field(tree, id) {
@@ -239,6 +275,7 @@ impl Interaction {
             }
             InputEvent::PointerRelease { x, y, button, .. } => {
                 self.hover(tree, hit(tree, x, y, now), &mut out);
+                self.hover_areas(tree, false, &mut out);
                 if button == BTN_MIDDLE {
                     if let Some(id) = self.middle.take() {
                         if press_hit(tree, x, y, now) == Some(id) {
@@ -264,6 +301,7 @@ impl Interaction {
             }
             InputEvent::PointerLeave => {
                 self.hover(tree, None, &mut out);
+                self.hover_areas(tree, false, &mut out);
                 self.middle = None;
                 if let Some(id) = self.pressed.take().filter(|&p| !is_slider(tree, p)) {
                     recoil(tree, id, 1.0, Motion::Slow, now);
@@ -274,11 +312,15 @@ impl Interaction {
                 y,
                 horizontal,
                 vertical,
-                ..
+                notches,
             } => {
                 self.hover(tree, hit(tree, x, y, now), &mut out);
+                self.hover_areas(tree, false, &mut out);
                 if let Some(id) = press_hit(tree, x, y, now) {
-                    if is_editor(tree, id) && !self.ctrl {
+                    let turn = (horizontal, vertical, notches);
+                    if let Some(wheel) = self.areas.wheel(tree, id, (x, y), turn, self.mods) {
+                        out.push(wheel);
+                    } else if is_editor(tree, id) && !self.mods.ctrl {
                         let wheel = |_, _| EditorOp::Wheel {
                             dx: horizontal,
                             dy: vertical,
@@ -307,8 +349,44 @@ impl Interaction {
         };
         self.sync(tree);
         self.hover(tree, hit(tree, x, y, now), &mut out);
+        self.hover_areas(tree, false, &mut out);
         self.publish(tree);
         out
+    }
+
+    /// The cursor the pointer areas ask for after the last pointer event:
+    /// the captured area's drag cursor, else the region or cursor of the
+    /// hovered one; `None` over no area, so the surface picks its own.
+    pub fn cursor(&self, tree: &Tree) -> Option<CursorShape> {
+        self.areas.cursor(tree, self.pointer)
+    }
+
+    /// Escape pressed while a pointer area holds a capture: the capture
+    /// ends with [`crate::PointerPhase::Cancel`], which is returned, and the
+    /// key does nothing else. `None` for any other event or with nothing
+    /// captured. A surface whose shortcuts see keys before
+    /// [`Interaction::key`] asks this first.
+    pub fn cancel_capture(&mut self, ev: &InputEvent) -> Option<UiEvent> {
+        let escape = matches!(
+            ev,
+            InputEvent::Key {
+                keysym: XKB_KEY_ESCAPE,
+                pressed: true,
+                ..
+            }
+        );
+        if escape {
+            self.areas.cancel(self.mods)
+        } else {
+            None
+        }
+    }
+
+    /// The pointer areas follow the hovered node; `moved` is a motion.
+    fn hover_areas(&mut self, tree: &Tree, moved: bool, out: &mut Vec<UiEvent>) {
+        let hovered = self.hovered;
+        self.areas
+            .hover(tree, hovered, self.pointer, moved, self.mods, out);
     }
 
     /// Key and focus events only: Tab and Shift+Tab (`ISO_Left_Tab`, or Tab
@@ -344,7 +422,10 @@ impl Interaction {
         if reveals_ring(ev) {
             self.ring_hidden = false;
         }
-        self.track_ctrl(ev);
+        self.track_mods(ev);
+        if let Some(cancel) = self.cancel_capture(ev) {
+            return vec![cancel];
+        }
         let mut out = Vec::new();
         if let Some((id, op)) = editor_edit(tree, self.focused, ev) {
             if let Some(editor) = tree.slot_mut(id).and_then(|s| s.editor.as_deref_mut()) {
@@ -385,11 +466,11 @@ impl Interaction {
                     }
                 }
                 XKB_KEY_ESCAPE => out.push(UiEvent::Escape),
-                _ => self.push_list_key(tree, *keysym, *modifiers, &mut out),
+                _ => self.push_list_key(tree, *keysym, *modifiers, false, &mut out),
             },
             InputEvent::KeyRepeat {
                 keysym, modifiers, ..
-            } => self.push_list_key(tree, *keysym, *modifiers, &mut out),
+            } => self.push_list_key(tree, *keysym, *modifiers, true, &mut out),
             InputEvent::FocusLost => self.focused = None,
             _ => {}
         }
@@ -402,7 +483,7 @@ impl Interaction {
     /// [`Interaction::key`] (its shortcuts, a group's arrows, a slider's
     /// keys): the focus they move or use is then seen.
     pub fn note_key(&mut self, tree: &mut Tree, ev: &InputEvent) {
-        self.track_ctrl(ev);
+        self.track_mods(ev);
         self.sync(tree);
         if reveals_ring(ev) && self.ring_hidden {
             self.ring_hidden = false;
@@ -410,33 +491,68 @@ impl Interaction {
         }
     }
 
-    /// Whether Ctrl is held after `ev`. A key carries the modifiers from
-    /// before it when the compositor sends `wl_keyboard.key` ahead of
-    /// `modifiers` (smithay at Melibea's pin), so Ctrl's own press and
-    /// release decide, and other keys only confirm. Called from `note_key`
-    /// too: a shortcut such as Ctrl+F stops before [`Interaction::key`].
-    fn track_ctrl(&mut self, ev: &InputEvent) {
+    /// Whether Shift and Ctrl are held after `ev`. A key carries the
+    /// modifiers from before it when the compositor sends `wl_keyboard.key`
+    /// ahead of `modifiers` (smithay at Melibea's pin), so a modifier's own
+    /// press and release decide, and other keys only confirm. Called from
+    /// `note_key` too: a shortcut such as Ctrl+F stops before
+    /// [`Interaction::key`].
+    fn track_mods(&mut self, ev: &InputEvent) {
         match ev {
             InputEvent::Key {
                 keysym: XKB_KEY_CONTROL_L | XKB_KEY_CONTROL_R,
                 pressed,
                 ..
-            } => self.ctrl = *pressed,
+            } => self.mods.ctrl = *pressed,
+            InputEvent::Key {
+                keysym: XKB_KEY_SHIFT_L | XKB_KEY_SHIFT_R,
+                pressed,
+                ..
+            } => self.mods.shift = *pressed,
             InputEvent::Modifiers(m)
             | InputEvent::Key { modifiers: m, .. }
-            | InputEvent::KeyRepeat { modifiers: m, .. } => self.ctrl = m.ctrl,
-            InputEvent::FocusLost => self.ctrl = false,
+            | InputEvent::KeyRepeat { modifiers: m, .. } => {
+                self.mods = KeyMods {
+                    shift: m.shift,
+                    ctrl: m.ctrl,
+                }
+            }
+            InputEvent::FocusLost => self.mods = KeyMods::default(),
             _ => {}
         }
     }
 
-    /// Emits [`UiEvent::Key`] for a list key the focused node did not use.
-    fn push_list_key(&self, tree: &Tree, keysym: u32, m: Modifiers, out: &mut Vec<UiEvent>) {
+    /// Emits [`UiEvent::Key`] for a list key the focused node did not use; a
+    /// letter only on the press, never on a `repeat`.
+    fn push_list_key(
+        &self,
+        tree: &Tree,
+        keysym: u32,
+        m: Modifiers,
+        repeat: bool,
+        out: &mut Vec<UiEvent>,
+    ) {
         let Some(id) = self.focused.filter(|&f| tree.is_shown(f)) else {
             return;
         };
         if let Some((key, mods)) = list_key(keysym, m) {
             out.push(UiEvent::Key(tree.key_of(id), key, mods));
+        } else if let Some(letter) = letter(keysym, m).filter(|_| !repeat) {
+            if area_spec(tree, id).is_some() {
+                out.push(UiEvent::Pointer(
+                    tree.key_of(id),
+                    PointerEvent {
+                        phase: PointerPhase::Letter(letter),
+                        pos: (0.0, 0.0),
+                        button: None,
+                        mods: KeyMods {
+                            shift: m.shift,
+                            ctrl: false,
+                        },
+                        clicks: 0,
+                    },
+                ));
+            }
         }
     }
 
@@ -569,6 +685,10 @@ fn reveals_ring(ev: &InputEvent) -> bool {
 /// `ISO_Level5_Shift`, `Mode_switch` and `Num_Lock`.
 fn is_modifier(keysym: u32) -> bool {
     (0xffe1..=0xffee).contains(&keysym) || matches!(keysym, 0xfe03 | 0xfe11 | 0xff7e | 0xff7f)
+}
+
+fn is_area(tree: &Tree, id: NodeId) -> bool {
+    area_spec(tree, id).is_some()
 }
 
 fn is_field(tree: &Tree, id: NodeId) -> bool {

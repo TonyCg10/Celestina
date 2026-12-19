@@ -26,6 +26,10 @@ Fluorita constraints; it cannot relax the root or grant authority.
 - `src/` adapts to CXX-Qt; `qml/` composes Gallery, Music, and player. Siderita
   owns another adapter/modal; neither imports the other's QML or duplicates
   core/engine rules.
+- The Rust window (`fluorita/rust`, until the switch) has no Qt, QML or C++:
+  it renders video with `celestina-video` on a client handle of the engine's
+  core, thumbnails images with `celestina-image` and rasterises edits over
+  `celestina-paint`. The Qt rules here hold for the Qt build until the switch.
 - Gallery and Music project configured local roots; they are not file managers
   and do not authorize scanning the whole system.
 

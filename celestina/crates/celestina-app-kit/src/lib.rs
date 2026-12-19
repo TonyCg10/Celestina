@@ -14,6 +14,7 @@ pub mod glyph;
 pub mod image;
 pub mod label;
 pub mod label_clock;
+pub mod media;
 pub mod mode;
 pub mod motion;
 pub mod nav;

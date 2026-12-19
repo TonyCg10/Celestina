@@ -51,7 +51,8 @@ pub enum VideoEvent {
 type Render<'a> = RenderContext<'a>;
 
 self_cell::self_cell!(
-    /// libmpv and the render context that borrows it; the render context is
+    /// libmpv (a core of its own, or a client handle of an engine's core)
+    /// and the render context that borrows it; the render context is
     /// dropped first.
     struct Session {
         owner: Mpv,
@@ -145,6 +146,19 @@ impl Player {
             }
             Ok(())
         })?;
+        Self::render(mpv, cx)
+    }
+
+    /// Renders the core `client` is a handle of (`Mpv::create_client` on an
+    /// engine's core, which must run with `vo=libmpv`) with a render context
+    /// on the shared GL context. The player holds `client` and frees the
+    /// render context before it; the core stays its owner's and ends with its
+    /// last handle. A core takes one render context: a second attach fails.
+    pub fn attach(client: Mpv, cx: &VideoCx<'_>) -> Result<Player, VideoError> {
+        Self::render(client, cx)
+    }
+
+    fn render(mpv: Mpv, cx: &VideoCx<'_>) -> Result<Player, VideoError> {
         let gl = cx.gl().clone();
         let display = gl.wayland_display();
         let mut session = Session::try_new(mpv, |mpv| {

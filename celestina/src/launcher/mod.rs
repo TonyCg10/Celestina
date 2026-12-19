@@ -1251,7 +1251,8 @@ impl Launcher {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         outcome.changed |= self.stale;

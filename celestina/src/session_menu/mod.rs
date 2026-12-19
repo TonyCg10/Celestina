@@ -589,7 +589,8 @@ impl SessionCore {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         changed |= self.tree.highlight() != before;

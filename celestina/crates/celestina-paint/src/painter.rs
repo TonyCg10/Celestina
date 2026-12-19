@@ -21,6 +21,7 @@ use crate::icon::{
 };
 use crate::lines::TextLines;
 use crate::marquee::by_alpha;
+use crate::offscreen::{render_tiled, Rgba8Image};
 use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
 use crate::text::{TextRun, TextSystem};
@@ -66,6 +67,10 @@ pub enum PaintError {
     },
     #[error("a {width}×{height} RGBA wallpaper cannot be {len} bytes")]
     WallpaperTexels { width: u32, height: u32, len: usize },
+    #[error("a {width}×{height} offscreen picture is empty or too large")]
+    OffscreenSize { width: u32, height: u32 },
+    #[error("a {width}×{height} offscreen tile read back {len} bytes")]
+    OffscreenReadback { width: u32, height: u32, len: usize },
 }
 
 fn gpu(what: &'static str) -> impl FnOnce(GpuError) -> PaintError {
@@ -439,6 +444,42 @@ impl Painter {
             self.alpha.reset();
         }
         self.backend.flush();
+    }
+
+    /// Draws `draw` into a `size` px picture and reads it back, straight
+    /// alpha. Call it outside a frame, with the GL context current (as after
+    /// `end`). A picture longer than the GL texture side is drawn as tiles:
+    /// `draw` runs once per tile, translated so it paints in picture px.
+    /// Drawing is at a dpr of 1 with no compositor blur.
+    pub fn render_offscreen(
+        &mut self,
+        size: (u32, u32),
+        mut draw: impl FnMut(&mut Painter),
+    ) -> Result<Rgba8Image, PaintError> {
+        let saved = (
+            self.dpr,
+            self.blur_available,
+            std::mem::replace(&mut self.alpha, AlphaStack::new()),
+        );
+        self.dpr = 1.0;
+        self.blur_available = false;
+        let picture = render_tiled(size, self.max_texture_side, |tile| {
+            let (w, h) = (tile.w, tile.h);
+            let target = self
+                .backend
+                .begin_picture((w, h), (tile.x as f32, tile.y as f32))
+                .map_err(gpu("create an offscreen picture"))?;
+            draw(self);
+            for _ in 0..self.alpha.saved.len() {
+                self.backend.restore();
+            }
+            self.alpha.reset();
+            self.backend
+                .end_picture(target, (w, h))
+                .map_err(gpu("read back an offscreen picture"))
+        });
+        (self.dpr, self.blur_available, self.alpha) = saved;
+        picture
     }
 
     /// How full the one glyph atlas page is (design §9: the atlas is

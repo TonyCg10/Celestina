@@ -12,8 +12,9 @@
 | App-local CXX-Qt gap | application `cpp/` | no logic Rust/CXX-Qt can cover |
 | Inter-process contract | stable backward-compatible API | no internal QML IDs or types |
 | Wayland, painting and UI tree for the shell and Rust applications | `celestina/crates/celestina-wayland`, `celestina-paint`, `celestina-ui` | no product, no application state; scope closed by ADR 0015 |
-| Bounded decoding and scaling of untrusted image files for the shell and Rust applications | `celestina/crates/celestina-image` | png, jpeg and webp only; no painting, no application state; the toolkit's "async images" (ADR 0015) take its output |
+| Bounded decoding and scaling of untrusted image files for the shell and Rust applications | `celestina/crates/celestina-image` | png, jpeg, webp, gif, bmp, ico and tiff in-process; heic, heif, avif and jxl through one bounded `ffmpeg` child; no painting, no application state; the toolkit's "async images" (ADR 0015) take its output |
 | Window host and shared controls of Rust applications | `celestina/crates/celestina-app` | no product copy, no application workflow; the shell uses only its `controls` module and `ControlSurface` (ADR 0016) |
+| Shared media views of Rust applications: virtual grid, media cell, stage, chrome, transport | `celestina/crates/celestina-media` (over `celestina-app`; host-free maths in `celestina-app-kit` `media`) | no product copy, no application workflow, no decoding or playback |
 | A Rust application's state and views | application `src/` | no extractable domain rules |
 
 Dependencies point from presentation and adapters toward pure contracts, never

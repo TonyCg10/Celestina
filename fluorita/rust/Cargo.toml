@@ -1,0 +1,97 @@
+# Fluorita, the suite's media library and player, written in Rust on
+# `celestina-app`, beside the Qt build until the switch (plan
+# `2026-12-18-fluorita-rust-plan.md`). This package is its own workspace root
+# with its own lockfile.
+[workspace]
+members = [".", "edit"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "fluorita-rust"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Fluorita, the suite's media library and player, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules, so every one is public API its tests exercise
+# and the later chunks extend; the binary only reads its arguments and runs.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "fluorita-rust"
+path = "src/main.rs"
+
+[dependencies]
+# The window host of the suite's Rust applications: the `App` contract, the
+# controls, the drop target and the activation hand-off. With its picture
+# loader (default features): the library shows thumbnails.
+celestina-app = { path = "../../celestina/crates/celestina-app" }
+# The host-free parts of the apps (navigation, window chrome, the media cell).
+celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+# The painter's theme and semantic roles a view is described with.
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+# The video picture: libmpv renders into a texture the painter shows.
+celestina-video = { path = "../../celestina/crates/celestina-video" }
+# Bounded decoding of the still images the library shows.
+celestina-image = { path = "../../celestina/crates/celestina-image" }
+# The media grid and cell the gallery is made of.
+celestina-media = { path = "../../celestina/crates/celestina-media" }
+# The generated style tokens the window's sizes come from.
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
+# The single-instance hand-off (`activation`), the suite's one reading of a
+# `file://` URI and the path-key codec.
+celestina-core = { path = "../../celestina-rs/crates/celestina-core", features = ["activation"] }
+# What a media item is and the catalogue, projections and confirmed state; the
+# same crate the Qt build and Siderita's embedded surface use.
+fluorita-core = { path = "../../celestina-rs/crates/fluorita-core" }
+# Scan, watch, metadata, persistence and playback behind bounded contracts.
+fluorita-engine = { path = "../../celestina-rs/crates/fluorita-engine" }
+# MPRIS and `org.celestina.Fluorita1` over the blocking API on zbus's own
+# async-io thread, as the rest of the workspace uses it.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The freedesktop Trash has one owner in the suite (reserve, rename or
+# copy-verify-remove, roll back); removing an item from the library moves the
+# file there instead of deleting it.
+siderita-ops = { path = "../../celestina-rs/crates/siderita-ops" }
+# The writers of what the library and the editor produce: PNG thumbnails and
+# the edited result in the original's format (`png`, `jpeg`, `webp` lossless,
+# `bmp`, `tiff`; the decode is `celestina-image`'s). The version and the
+# default-off features match the one `celestina-image` already builds.
+image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff"] }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` builds, features as the other apps'.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# An edited copy of a capture joins Selenita's history (`adopt`), by the rule
+# Selenita itself applies.
+selenita-core = { path = "../../celestina-rs/crates/selenita-core" }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+# The image editor, its save and the recipes behind edited copies.
+fluorita-edit = { path = "edit" }
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests
+# only (resolver 2 keeps dev-dependency features out of the normal build).
+celestina-app = { path = "../../celestina/crates/celestina-app", features = ["test-support"] }

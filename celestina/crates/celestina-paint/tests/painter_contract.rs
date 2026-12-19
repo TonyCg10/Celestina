@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use celestina_paint::{
     marquee, silhouette_slices, wave, Color, ColorError, IconKey, PaintError, Painter, PixmapId,
-    Rect, Role, TextError, TextRun, TextStyle, TextSystem, Theme, Weight,
+    Rect, Rgba8Image, Role, TextError, TextRun, TextStyle, TextSystem, Theme, Weight,
 };
 
 /// What `FrameCx::proc_address` is.
@@ -68,6 +68,9 @@ fn frame(p: &mut Painter, run: &TextRun, pixmap: PixmapId) -> Result<(), PaintEr
     p.draw_wallpaper(wallpaper, r);
     p.release_pixmap(wallpaper);
     p.end();
+    let picture: Rgba8Image =
+        p.render_offscreen((4000, 3000), |p| p.fill_rounded(r, 0.0, accent))?;
+    let _: (u32, u32, Vec<u8>) = (picture.width, picture.height, picture.rgba);
     Ok(())
 }
 

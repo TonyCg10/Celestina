@@ -116,7 +116,8 @@ impl std::fmt::Debug for Loader {
 impl Loader {
     /// A loader that decodes up to `decoders` pictures at once (at least
     /// one) with `celestina-image`. `celestina-image` bounds each decode at
-    /// 96 MiB, so this bounds the loader at `decoders` times that.
+    /// `MAX_DECODE_BYTES` (320 MiB), so this bounds the loader at `decoders`
+    /// times that.
     pub fn new(decoders: usize) -> Loader {
         Loader::with_decode(decoders, decode_file)
     }

@@ -50,6 +50,8 @@ icons=(
     phone-call:phone-call qr-code:qr-code hash:hash shield:shield
     # Icon-first actions (2026-09): the verbs the apps used to spell out.
     case-sensitive:case-sensitive chevron-left:chevron-left chevron-up:chevron-up circle-stop:circle-stop corner-down-left:corner-down-left link:link redo:redo-2 replace:replace replace-all:replace-all save:save undo:undo-2 unlink:unlink whole-word:whole-word zoom-in:zoom-in
+    # The Rust Fluorita's edit tools (2026-12).
+    circle:circle rotate-cw:rotate-cw square:square
 )
 
 for mapping in "${icons[@]}"; do

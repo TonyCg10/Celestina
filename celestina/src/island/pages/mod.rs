@@ -617,6 +617,7 @@ mod tests {
                 celestina_ui::ViewKind::Waves { .. } => "waves".to_owned(),
                 celestina_ui::ViewKind::Marquee { text, .. } => format!("marquee {text:?}"),
                 celestina_ui::ViewKind::Draw { .. } => "drawing".to_owned(),
+                celestina_ui::ViewKind::PointerArea(_) => "pointer area".to_owned(),
                 celestina_ui::ViewKind::Editor { .. } => "editor".to_owned(),
             }
         }

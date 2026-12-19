@@ -142,6 +142,17 @@ pub trait EngineSession: Send {
     /// rendering a context that is being torn down.
     fn render_handle(&self) -> Option<RenderHandle>;
 
+    /// A new client handle onto the session's core, for a Rust surface that
+    /// makes its own render context on it (`celestina-video`'s
+    /// `Player::attach`). It is libmpv's own type, the one place the contract
+    /// names the backend: the safe render API takes nothing else.
+    ///
+    /// `None` once the session is closed, and from a backend without one.
+    /// A client taken earlier keeps the core alive until it is dropped.
+    fn client(&self) -> Option<libmpv2::Mpv> {
+        None
+    }
+
     /// Stops playback and releases the backend deterministically.
     fn close(&mut self);
 }

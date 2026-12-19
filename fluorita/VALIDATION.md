@@ -385,6 +385,137 @@ observation.
 
 ## Coverage intentionally outside the current plan
 
+## VAL-FLU-RUST-1 — Rust window: library
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 8, 9), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** `fluorita/scripts/run-rust.sh` run by the author; the real
+  session (niri, scale 1 and 1.5); folders with images, films, music and 600
+  HEIC
+- **Procedure:** start `fluorita-rust` with no folders, add two folders with
+  the add-folder row, pick each folder and the
+  all-items row, search a name and press
+  `Esc`, narrow the window under 720 and to 420×320, remove a folder with
+  `"Dejar de mostrar esta carpeta"`
+- **Pass condition:** the side list shows `"Todo"` then each folder with its
+  count; the summary pluralises as Qt and warns on a truncated scan; search
+  filters after a short pause and `Esc` clears it; under 720 the rail and the
+  search button replace the list and the field; removing a folder deletes no
+  file
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-2 — Rust window: gallery
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 3, 9, 10), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** scroll a folder of 600 HEIC and one of films; hover a film for
+  a second; select cells with `Ctrl`+click and the checkbox, then click while
+  selecting; open the item menu with a right click and the `Menu` key; move the
+  cursor with the arrows, `Home`, `End`, `PageUp`, `PageDown`
+- **Pass condition:** cells are square with radius 12 in every state, films
+  carry the duration pill, missing files are dimmed with their glyph; HEIC cells
+  pulse then fill and scrolling stays smooth with at most one `ffmpeg` child;
+  the glance plays silently in the cell after 700 ms and stops on leave or
+  scroll; selection shows the ring and wash and clicks toggle while anything is
+  selected
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-3 — Rust window: viewer
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 4, 10), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** open a still from its cell, wait 3 s, move the pointer, zoom
+  with `Ctrl`+wheel and a double click, drag while zoomed, step with the arrows
+  and the filmstrip, press `Esc`
+- **Pass condition:** the picture grows from its cell in about 200 ms and
+  shrinks back on `Esc`; the ambient light shows behind it; the chrome hides
+  after 2.5 s and returns on motion; zoom stays anchored under the pointer
+  between 1× and 8× and re-sharpens after it settles; the arrows hide at the
+  ends
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-4 — Rust window: player
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 4, 5, 10), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** play a film and a track; seek on the bar and with the arrows,
+  change the volume and press `M`; open the streams
+  button and
+  pick a speed; save a frame; control playback from the shell's media capsule
+  (MPRIS `org.mpris.MediaPlayer2.fluorita_rust`); toggle the pacing overlay with
+  `Ctrl+Shift+P`
+- **Pass condition:** the transport is a floating capsule at most 680 wide that
+  hides while playing; play and seek show only after the engine confirms (the
+  pending mark holds on a slow file); speeds read with a decimal comma; a track
+  opens on its cover; the shell's capsule follows and drives the Rust player;
+  the frame lands beside the film
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-5 — Rust window: edit
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 1, 2, 7, 12), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** edit a picture from the library and with
+  `fluorita-rust --edit PATH`; rotate, crop by dragging, add text, an arrow and
+  a redaction, move a mark by drag and arrows, undo and redo; close with changes
+  and press `Esc`, then save with each of the three verbs; drag the saved result
+  out to Siderita
+- **Pass condition:** the `--edit` window is titled `"Editar — NAME"` and
+  floats; a second request for the same file raises it; the crop dims outside
+  and shows its size; saved pixels match the marks on screen (text, rotation,
+  colours); `Esc` on the close dialog saves nothing and keeps the window;
+  `"Guardar ambas"` sends the original to the Trash only after the copy exists
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-6 — Rust window: trim
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 5, 13), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** trim a film from the library and with `--edit FILM`; move both
+  handles by drag, by frame and with `Shift`; play the span; save and cancel a
+  save; close with changes
+- **Pass condition:** the track shows twelve stills with the outside dimmed;
+  clocks read `m:ss,mmm`; play stops at the span's end; saving shows progress
+  and `"Cancelar"` leaves no file; the container notice appears where Qt showed
+  it; the film plays in the trim's own window
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
+## VAL-FLU-RUST-7 — Rust window: batch, dialogs, drop, states
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-1` (chunks 11), plan
+  `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
+- **Requires:** as `VAL-FLU-RUST-1`
+- **Procedure:** select several pictures and rotate, flip, strip personal data
+  and trash them, stopping one run; open `"Propiedades"` and
+  `"Datos del archivo"` on an image and a track, save a copy of edited tags;
+  drop local files and a web link on the window; empty a folder, search for
+  nothing, break a folder's permissions
+- **Pass condition:** the batch bar counts `"1 elegido"`/`"N elegidos"` and
+  shows `"N de M"` with a stop; trash goes through the Trash; read-only formats
+  disable the fields with the Qt reason; the drop rim and capsule show and
+  non-local drops raise the Qt notice; each state shows its copy and a scan
+  error keeps the folders
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the window size and scale
+
 An exhaustive codec/hardware matrix, full AT-SPI/reduced-motion review and an
 hours-long idle playback soak are not pending version-1 milestones. If the
 author requests one, add a bounded `VAL-FLU-*` row here; a failure then opens a

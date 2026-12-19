@@ -668,6 +668,28 @@ mod tests {
     }
 
     #[test]
+    fn the_new_icons_parse() {
+        for name in ["circle", "square", "rotate-cw"] {
+            let path = semantic_path(&checkout_icons(), name).expect("the icon is in the checkout");
+            let image = rasterise_file(&path, 48).expect("the icon rasterises");
+            assert!(
+                image
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] > 0),
+                "{name} draws ink"
+            );
+            assert_eq!(
+                &image.rgba[..4],
+                &[0, 0, 0, 0],
+                "{name}: the corner is transparent"
+            );
+        }
+    }
+
+    #[test]
     fn a_png_is_scaled_to_fit_the_device_size() {
         let path = checkout_icons()[0].join("haze-noise.png");
         let image = rasterise_file(&path, 32).expect("the noise PNG decodes");

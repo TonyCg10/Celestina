@@ -50,26 +50,40 @@
 //!
 //! The notice section's two buttons show a notice, an informative one and an
 //! error, over the window's lower edge.
+//!
+//! The dialog section's second button opens a second window with controls: a
+//! text field, a button that opens the select's menu and one that opens the
+//! dialog over that window alone.
 #![forbid(unsafe_code)]
 
 use std::{cell::OnceCell, collections::VecDeque, process::ExitCode, rc::Rc, time::Duration};
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule, icon_button, icon_switch, icon_toggle, row, secret_text_field,
-        section_label, segment_key, segmented, segmented_icons, select, slider, slider_mute_key,
-        spinner, text_editor, text_field, thumbnail, thumbnail_height, treemap, usage_list,
-        ButtonKind, ImageHandle, Label, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph,
-        Tone, UsageRow,
+        button, card, check_capsule, icon_button, icon_switch, icon_toggle, pointer_area, row,
+        secret_text_field, section_label, segment_key, segmented, segmented_icons, select, slider,
+        slider_mute_key, spinner, text_editor, text_field, thumbnail, thumbnail_height, treemap,
+        usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label, PointerSpec,
+        SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone, UsageRow,
     },
     list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, Anchoring, App, AppCx, FieldId, Glide, ImageCx, Key, LayerId, LayerOutput,
-    LayerSpec, Margin, MenuItem, MenuItemKind, Notice, NoticeKind, Pose, ScrollState, SecretInput,
-    Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
+    LayerSpec, Margin, MenuItem, MenuItemKind, Notice, NoticeKind, Pose, ScrollState,
+    SecondWindowSpec, SecretInput, Sender, Shortcut, TickCx, UiEvent, View, ViewCx, WindowId,
+    WindowInput, WindowOptions,
+};
+use celestina_media::{
+    grid::{grid, GridLayout, GridState},
+    media_cell::{cell_event, cell_pointer, media_cell, CellEvent, MediaCell, MediaKind},
+    media_chrome::{
+        arrow_at, chrome_bottom, chrome_top, media_arrow, media_button, media_capsule, Dir,
+    },
+    media_stage::{media_stage, ZoomState},
+    transport::{transport, TransportLabels, TransportModel, HEIGHT},
 };
 use celestina_paint::{shape::monotone, IconKey, Role, TextStyle, Weight};
 use celestina_tokens::{size::WINDOW_MARGIN, spacing};
-use celestina_ui::{view, DrawPart, DrawShape, Ink, KeyMods, ListKey};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, KeyMods, ListKey, PointerEvent, PointerPhase};
 use hematita_core::usage::layout::{squarify, Rect as LayoutRect};
 use taffy::{AlignItems, JustifyContent};
 
@@ -84,7 +98,7 @@ const OPEN_SIZE: (u32, u32) = (880, 640);
 
 /// The sections: the name `--page` and `--focus` take and the label shown,
 /// one per control of the identity direction's section 5.5.
-const SECTIONS: [(&str, &str); 20] = [
+const SECTIONS: [(&str, &str); 23] = [
     ("button", "Capsule button"),
     ("icon-button", "Icon button"),
     ("icon-toggle", "Icon toggle"),
@@ -100,12 +114,20 @@ const SECTIONS: [(&str, &str); 20] = [
     ("spinner", "Spinner"),
     ("thumbnail", "Thumbnail"),
     ("list", "Virtual list"),
+    ("media-grid", "Media grid and cell"),
+    ("media-stage", "Media stage and transport"),
     ("dialog", "Dialog"),
     ("notice", "Notice"),
     ("graph", "Graph"),
     ("usage", "Treemap and usage list"),
     ("editor", "Text editor"),
+    ("pointer-area", "Pointer area"),
 ];
+
+/// The pointer area boards' size and the pan board's dot. No token names
+/// them.
+const POINTER_BOARD: (f32, f32) = (240.0, 160.0);
+const PAN_DOT: f32 = 24.0;
 
 /// The size of the graph's box, and how many samples it shows (one a second:
 /// the last minute). No token names them.
@@ -159,6 +181,19 @@ const PICTURE: (u32, u32) = (320, 180);
 const LIST_ROWS: usize = 10_000;
 const LIST_ROW: f32 = 30.0;
 const LIST_VIEWPORT: f32 = 210.0;
+
+/// The media grid's board: how many cells it holds, its viewport and its
+/// layout (the Fluorita gallery's: cell min 170, gap 8, square). No token
+/// names them.
+const MEDIA_CELLS: usize = 2_000;
+/// The media stage board's size.
+const STAGE_SIZE: (f32, f32) = (720.0, 360.0);
+const MEDIA_VIEWPORT: (f32, f32) = (560.0, 360.0);
+const MEDIA_LAYOUT: GridLayout = GridLayout {
+    min_cell: 170.0,
+    gap: 8.0,
+    aspect: 1.0,
+};
 
 /// The usage board's folder: name and bytes, biggest first, with a tail of
 /// small entries that merge into the remainder tile. No token names it.
@@ -214,6 +249,8 @@ const NAME_FIELD: FieldId = FieldId(1);
 /// The text field of the dialog.
 const DIALOG_FIELD: FieldId = FieldId(3);
 const DISABLED_FIELD: FieldId = FieldId(4);
+/// The text field of the second window.
+const SECOND_FIELD: FieldId = FieldId(5);
 
 /// The levels of the sliders: a volume that goes past its mark, as the
 /// mixer's does.
@@ -250,6 +287,23 @@ fn list_row_key(i: usize) -> Key {
 /// The row of the virtual list that `key` names, if it names one.
 fn list_row_of(key: Key) -> Option<usize> {
     (0..LIST_ROWS).find(|&i| list_row_key(i) == key)
+}
+
+/// The key of cell `i` of the media grid.
+fn media_cell_key(i: usize) -> Key {
+    Key::indexed("gallery-media-cell", i as u64)
+}
+
+/// What the media grid's cells say of `ev`, and which cell.
+fn media_event(ev: &UiEvent) -> Option<(usize, CellEvent)> {
+    (0..MEDIA_CELLS).find_map(|i| cell_event(media_cell_key(i), ev).map(|e| (i, e)))
+}
+
+/// What a pointer event says of the media grid's cells, and which cell.
+fn media_pointer(ev: &UiEvent) -> Option<(usize, CellEvent)> {
+    (0..MEDIA_CELLS).find_map(|i| {
+        cell_pointer(media_cell_key(i), (f32::INFINITY, f32::INFINITY), ev).map(|e| (i, e))
+    })
 }
 
 /// The key of the usage board's tile or row `i`.
@@ -355,6 +409,15 @@ fn usage_rows() -> Vec<UsageRow> {
 fn dialog_field_key() -> Key {
     Key::named("gallery-dialog/field")
 }
+
+/// The second window's controls: its field, its menu button and its dialog
+/// button.
+fn second_key(index: u64) -> Key {
+    Key::indexed("gallery-second/control", index)
+}
+
+/// The second window's logical size.
+const SECOND_SIZE: (u32, u32) = (420, 260);
 
 fn dialog_cancel_key() -> Key {
     Key::named("gallery-dialog/cancel")
@@ -473,6 +536,9 @@ struct Gallery {
     scroll: ScrollState,
     /// The cursor and the scroll of the virtual list's board.
     list: ListState,
+    /// The cursor and scroll of the media grid's board, and the cells chosen.
+    media: GridState,
+    media_chosen: std::collections::BTreeSet<usize>,
     /// The cursor of the usage board's treemap, and the cursor and scroll of
     /// its list.
     map_cursor: Option<usize>,
@@ -515,6 +581,16 @@ struct Gallery {
     layer: Option<LayerId>,
     /// `--drop-demo`: the window takes drops.
     drop_demo: bool,
+    /// The second window with controls, while it is open.
+    second: Option<WindowId>,
+    /// The dialog is shown over the second window.
+    second_dialog: bool,
+    /// The pan board's dot, from the board's top left corner, and while it
+    /// is dragged, where it and the press were.
+    pan: (f32, f32),
+    pan_from: Option<((f32, f32), (f32, f32))>,
+    /// The rubber band's two corners, in the board.
+    band: Option<((f32, f32), (f32, f32))>,
 }
 
 /// A test picture of `w` by `h` pixels, straight RGBA: a warm gradient with
@@ -987,7 +1063,10 @@ impl Gallery {
             "graph" => vec![self.graph_view(name, cx)],
             "thumbnail" => vec![self.thumbnails(name, cx)],
             "list" => vec![self.virtual_list(name, cx)],
+            "media-grid" => vec![self.media_grid(name, cx)],
+            "media-stage" => vec![self.media_stage_board(name, cx)],
             "usage" => self.usage_boards(name, cx),
+            "pointer-area" => vec![self.pointer_boards(name, cx)],
             "editor" => vec![view::col(board_key(name, 0))
                 .size(EDITOR_BOARD.0, EDITOR_BOARD.1)
                 .child(text_editor(
@@ -996,12 +1075,24 @@ impl Gallery {
                     14.0,
                     true,
                 ))],
-            "dialog" => vec![button(
-                control_key(name, 0),
-                "Open dialog",
-                ButtonKind::Normal,
-                true,
-                cx,
+            "dialog" => vec![line(
+                board_key(name, 0),
+                vec![
+                    button(
+                        control_key(name, 0),
+                        "Open dialog",
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    ),
+                    button(
+                        control_key(name, 1),
+                        "Open second window",
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    ),
+                ],
             )],
             "notice" => vec![line(
                 board_key(name, 0),
@@ -1024,6 +1115,90 @@ impl Gallery {
             )],
             _ => Vec::new(),
         }
+    }
+
+    /// A board that drags a dot (left or middle button, Escape puts it back)
+    /// and one that draws a rubber band (Escape drops it).
+    fn pointer_boards(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let (w, h) = POINTER_BOARD;
+        let board = |n: u64, spec: PointerSpec, inside: Option<View>| {
+            let area = pointer_area(control_key(name, n), spec).size(w, h);
+            let frame = view::row(board_key(&format!("{name}/frame"), n))
+                .size(w, h)
+                .stroke(Role::HairlineControl)
+                .radius(cx.theme.radius_md)
+                .clip();
+            frame.child(area.children(inside))
+        };
+        let pan = PointerSpec {
+            cursor: CursorShape::Grab,
+            drag_cursor: Some(CursorShape::Grabbing),
+            buttons: ButtonMask::LEFT | ButtonMask::MIDDLE,
+            ..PointerSpec::default()
+        };
+        let dot = view::row(board_key(&format!("{name}/dot"), 0))
+            .size(PAN_DOT, PAN_DOT)
+            .fill(Role::GlyphAccentBlue)
+            .radius(PAN_DOT / 2.0)
+            .absolute(self.pan.0, self.pan.1);
+        let crosshair = PointerSpec {
+            cursor: CursorShape::Crosshair,
+            ..PointerSpec::default()
+        };
+        let band = self.band.map(|((x0, y0), (x1, y1))| {
+            view::row(board_key(&format!("{name}/band"), 0))
+                .size((x1 - x0).abs(), (y1 - y0).abs())
+                .fill(Role::ControlFill)
+                .stroke(Role::GlyphAccentBlue)
+                .absolute(x0.min(x1), y0.min(y1))
+        });
+        line(
+            board_key(name, 0),
+            vec![
+                shown(name, 1, "pan", board(0, pan, Some(dot)), cx),
+                shown(name, 2, "rubber band", board(1, crosshair, band), cx),
+            ],
+        )
+    }
+
+    /// A pointer event on a board of the pointer area section; whether it
+    /// was one.
+    fn pointer(&mut self, key: Key, p: &PointerEvent) -> bool {
+        let (w, h) = POINTER_BOARD;
+        let inside = |(x, y): (f32, f32)| (x.clamp(0.0, w), y.clamp(0.0, h));
+        if key == control_key("pointer-area", 0) {
+            match p.phase {
+                PointerPhase::Press => self.pan_from = Some((self.pan, p.pos)),
+                PointerPhase::Drag => {
+                    if let Some(((x, y), (px, py))) = self.pan_from {
+                        let (x, y) = (x + p.pos.0 - px, y + p.pos.1 - py);
+                        self.pan = (x.clamp(0.0, w - PAN_DOT), y.clamp(0.0, h - PAN_DOT));
+                    }
+                }
+                PointerPhase::Cancel => {
+                    if let Some((from, _)) = self.pan_from.take() {
+                        self.pan = from;
+                    }
+                }
+                PointerPhase::Release => self.pan_from = None,
+                _ => return false,
+            }
+            return true;
+        }
+        if key != control_key("pointer-area", 1) {
+            return false;
+        }
+        match p.phase {
+            PointerPhase::Press => self.band = Some((inside(p.pos), inside(p.pos))),
+            PointerPhase::Drag => {
+                if let Some((from, _)) = self.band {
+                    self.band = Some((from, inside(p.pos)));
+                }
+            }
+            PointerPhase::Cancel => self.band = None,
+            _ => return false,
+        }
+        true
     }
 
     /// The board of the thumbnail control: the pulse, the unreadable mark, a
@@ -1131,6 +1306,138 @@ impl Gallery {
             .child(caption(board_key("list/caption", 0), &built, cx));
         board.style.align_items = AlignItems::START;
         board
+    }
+
+    /// The board of the media grid: 2,000 cells of which a frame builds the
+    /// rows in view. Every seventh is a film, every eleventh missing, every
+    /// thirteenth still loading; click opens (moves the cursor), the
+    /// checkbox chooses, Tab focuses and the arrows move the cursor in 2-D.
+    fn media_grid(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let picture = self.picture.flatten();
+        let selecting = !self.media_chosen.is_empty();
+        let body = grid(
+            control_key(name, 0),
+            &self.media,
+            MEDIA_CELLS,
+            &MEDIA_LAYOUT,
+            MEDIA_VIEWPORT,
+            |i, size| {
+                let thumb = match picture {
+                    Some(handle) if i % 13 != 0 => ThumbState::Ready(handle),
+                    Some(_) => ThumbState::Loading,
+                    None => ThumbState::Failed,
+                };
+                let missing = (i % 11 == 10).then_some(if i % 7 == 0 {
+                    MediaKind::Film
+                } else {
+                    MediaKind::Image
+                });
+                let cell = MediaCell {
+                    thumb,
+                    duration: (i % 7 == 0).then(|| Duration::from_secs(i as u64 * 7)),
+                    missing,
+                    selected: self.media_chosen.contains(&i),
+                    show_check: selecting,
+                    cursor: false,
+                    glance: None,
+                };
+                media_cell(media_cell_key(i), &cell, size, cx)
+            },
+        );
+        let built = format!("{MEDIA_CELLS} cells; a frame builds only the rows in view");
+        let mut board = view::col(board_key(name, 0))
+            .gap(spacing::XS)
+            .child(body.width(MEDIA_VIEWPORT.0))
+            .child(caption(board_key("media-grid/caption", 0), &built, cx));
+        board.style.align_items = AlignItems::START;
+        board
+    }
+
+    /// A still on its stage with the chrome over it, and the transport of a
+    /// film at a fixed position.
+    fn media_stage_board(&self, name: &str, cx: &ViewCx<'_>) -> View {
+        let stage = STAGE_SIZE;
+        let key = control_key(name, 0);
+        let chrome = vec![
+            chrome_top(
+                control_key(name, 1),
+                stage.0,
+                Some(media_capsule(
+                    control_key(name, 2),
+                    vec![media_button(
+                        control_key(name, 3),
+                        "chevron-left",
+                        "Back",
+                        false,
+                    )],
+                )),
+                Some(media_capsule(
+                    control_key(name, 4),
+                    vec![
+                        media_button(control_key(name, 5), "zoom-in", "Zoom", false),
+                        media_button(control_key(name, 6), "info", "Details", false),
+                    ],
+                )),
+            ),
+            media_arrow(control_key(name, 7), Dir::Right, "Next")
+                .absolute(arrow_at(stage, Dir::Right).0, arrow_at(stage, Dir::Right).1),
+            chrome_bottom(
+                control_key(name, 8),
+                stage,
+                HEIGHT,
+                transport(
+                    control_key(name, 9),
+                    &TransportModel {
+                        position: Duration::from_secs(42),
+                        duration: Duration::from_secs(185),
+                        buffered: Some(Duration::from_secs(120)),
+                        pending_seek: None,
+                        playing: true,
+                        volume: 0.6,
+                        muted: false,
+                        frame_button: true,
+                        streams_open: false,
+                        hover: None,
+                    },
+                    stage.0,
+                    &TransportLabels {
+                        play: "Play",
+                        pause: "Pause",
+                        mute: "Mute",
+                        unmute: "Unmute",
+                        frame: "Save this frame",
+                        streams: "Audio, subtitles and speed",
+                    },
+                ),
+            ),
+        ];
+        let picture = self.picture.flatten();
+        let zoom = ZoomState::default();
+        let mut board = view::col(board_key(name, 0))
+            .gap(spacing::XS)
+            .child(media_stage(
+                key, stage, picture, picture, &zoom, None, chrome, 1.0,
+            ))
+            .child(caption(
+                board_key("media-stage/caption", 0),
+                "stage, capsules, arrow and transport over a still",
+                cx,
+            ));
+        board.style.align_items = AlignItems::START;
+        board
+    }
+
+    /// A list key for the media grid.
+    fn media_key(&mut self, key: ListKey) -> bool {
+        let cols = MEDIA_LAYOUT.columns(MEDIA_VIEWPORT.0);
+        self.media.key(
+            key,
+            cols,
+            MEDIA_CELLS,
+            MEDIA_VIEWPORT.1,
+            &MEDIA_LAYOUT,
+            MEDIA_VIEWPORT.0,
+        ) == ListOutcome::Moved
     }
 
     /// The usage board: the folder laid out by `squarify` in a treemap, and
@@ -1338,6 +1645,22 @@ impl App for Gallery {
             return;
         }
         let changed = match ev {
+            UiEvent::Pointer(..) if media_pointer(&ev).is_some() => {
+                match media_pointer(&ev) {
+                    Some((i, CellEvent::ToggleSelect)) => {
+                        if !self.media_chosen.remove(&i) {
+                            self.media_chosen.insert(i);
+                        }
+                    }
+                    Some((i, CellEvent::Open)) => {
+                        self.media.set_cursor(Some(i));
+                        cx.focus(control_key("media-grid", 0));
+                    }
+                    Some((_, CellEvent::Menu)) | None => {}
+                }
+                true
+            }
+            UiEvent::Pointer(key, ref p) => self.pointer(key, p),
             UiEvent::Scroll(key, _, dy) if list_row_of(key).is_some() => {
                 // Over the virtual list the wheel is the list's.
                 self.list.scroll_mut().wheel(dy)
@@ -1347,7 +1670,28 @@ impl App for Gallery {
             {
                 self.usage.scroll_mut().wheel(dy)
             }
+            UiEvent::Scroll(key, _, dy) if media_event(&UiEvent::Click(key)).is_some() => {
+                self.media.scroll_mut().wheel(dy)
+            }
             UiEvent::Scroll(_, _, dy) => self.scroll.wheel(dy),
+            UiEvent::Key(key, list_key, _) if key == control_key("media-grid", 0) => {
+                self.media_key(list_key)
+            }
+            UiEvent::Click(_) | UiEvent::Activate(_) if media_event(&ev).is_some() => {
+                match media_event(&ev) {
+                    Some((i, CellEvent::ToggleSelect)) => {
+                        if !self.media_chosen.remove(&i) {
+                            self.media_chosen.insert(i);
+                        }
+                    }
+                    Some((i, _)) => {
+                        self.media.set_cursor(Some(i));
+                        cx.focus(control_key("media-grid", 0));
+                    }
+                    None => {}
+                }
+                true
+            }
             UiEvent::Key(key, list_key, mods) if key == control_key("list", 0) => {
                 self.list_key(list_key, mods)
             }
@@ -1377,6 +1721,20 @@ impl App for Gallery {
             }
             UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("dialog", 0) => {
                 self.show_dialog(true, "button", cx);
+                false
+            }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("dialog", 1) => {
+                match self.second {
+                    Some(id) => cx.raise_window(id),
+                    None => {
+                        self.second = Some(cx.open_window(SecondWindowSpec {
+                            title: "Second window".to_owned(),
+                            size: SECOND_SIZE,
+                            min_size: Some(SECOND_SIZE),
+                            input: WindowInput::Controls,
+                        }));
+                    }
+                }
                 false
             }
             UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("notice", 0) => {
@@ -1476,7 +1834,11 @@ impl App for Gallery {
     }
 
     fn modal(&self, cx: &ViewCx<'_>) -> Option<View> {
-        if !self.dialog {
+        let shown = match cx.window() {
+            Some(_) => self.second_dialog,
+            None => self.dialog,
+        };
+        if !shown {
             return None;
         }
         let title = TextStyle {
@@ -1523,7 +1885,56 @@ impl App for Gallery {
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
-        self.show_dialog(false, "escape", cx);
+        if cx.window().is_some() {
+            self.second_dialog = false;
+            cx.redraw();
+        } else {
+            self.show_dialog(false, "escape", cx);
+        }
+    }
+
+    fn window_view(&self, _id: WindowId, cx: &ViewCx<'_>) -> Option<View> {
+        let buttons = line(
+            Key::named("gallery-second/buttons"),
+            vec![
+                button(second_key(1), "Menu", ButtonKind::Normal, true, cx),
+                button(second_key(2), "Dialog", ButtonKind::Normal, true, cx),
+            ],
+        );
+        Some(
+            view::col(Key::named("gallery-second"))
+                .size(cx.size.0, cx.size.1)
+                .padding(WINDOW_MARGIN)
+                .gap(spacing::LG)
+                .child(text_field(
+                    second_key(0),
+                    SECOND_FIELD,
+                    "Name",
+                    None,
+                    true,
+                    cx,
+                ))
+                .child(buttons),
+        )
+    }
+
+    fn window_event(&mut self, _id: WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {
+        let (UiEvent::Click(key) | UiEvent::Activate(key)) = ev else {
+            return;
+        };
+        if key == second_key(1) {
+            cx.open_menu(key, self.menu());
+        } else if key == second_key(2) {
+            self.second_dialog = true;
+        } else if key == dialog_cancel_key() || key == dialog_main_key() {
+            self.second_dialog = false;
+        }
+        cx.redraw();
+    }
+
+    fn window_closed(&mut self, _id: WindowId, _cx: &mut AppCx<'_>) {
+        self.second = None;
+        self.second_dialog = false;
     }
 
     fn menu_picked(&mut self, _anchor: Key, index: usize, cx: &mut AppCx<'_>) {
@@ -1539,6 +1950,10 @@ impl App for Gallery {
     }
 
     fn tick(&mut self, cx: &mut TickCx<'_>) {
+        // The second window's tree holds none of the window's controls.
+        if cx.window().is_some() {
+            return;
+        }
         if !self.editor_filled {
             if let Some(editor) = cx.editor_mut(GALLERY_EDITOR) {
                 editor.set_text(&editor_sample());
@@ -1547,6 +1962,9 @@ impl App for Gallery {
         }
         self.scroll.follow(scroll_key(), cx);
         self.list.scroll_mut().follow(control_key("list", 0), cx);
+        self.media
+            .scroll_mut()
+            .follow(control_key("media-grid", 0), cx);
         self.usage.scroll_mut().follow(control_key("usage", 1), cx);
         // A menu opens on an anchor the window shows: ask for it once the
         // select has been laid out.
@@ -1726,6 +2144,8 @@ pub fn main() -> ExitCode {
     let gallery = Gallery {
         scroll: ScrollState::new(),
         list: ListState::new(),
+        media: GridState::new(),
+        media_chosen: std::collections::BTreeSet::new(),
         map_cursor: None,
         editor_filled: false,
         usage: ListState::new(),
@@ -1752,6 +2172,11 @@ pub fn main() -> ExitCode {
         wake: Rc::clone(&wake),
         layer: None,
         drop_demo: args.drop_demo,
+        second: None,
+        second_dialog: false,
+        pan: (108.0, 68.0),
+        pan_from: None,
+        band: None,
     };
     let focus = args.focus.map(|index| {
         let name = SECTIONS[index].0;

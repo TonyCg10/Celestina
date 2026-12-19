@@ -48,6 +48,13 @@ pub enum CursorShape {
     Default,
     Pointer,
     Text,
+    Grab,
+    Grabbing,
+    Crosshair,
+    Move,
+    EwResize,
+    NsResize,
+    NotAllowed,
 }
 
 /// One input event on one surface.

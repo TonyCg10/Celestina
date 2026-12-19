@@ -738,7 +738,8 @@ impl MissionBody {
                 | UiEvent::DropHover { .. }
                 | UiEvent::EditorChanged(_)
                 | UiEvent::MiddleClick(_)
-                | UiEvent::Dropped { .. } => {}
+                | UiEvent::Dropped { .. }
+                | UiEvent::Pointer(..) => {}
             }
         }
         let hovered = self

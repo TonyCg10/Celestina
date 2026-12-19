@@ -31,6 +31,7 @@ mod key;
 mod layout;
 mod outside;
 mod paint;
+mod pointer;
 mod reconcile;
 mod scroll;
 pub mod scrolling;
@@ -43,6 +44,9 @@ pub mod view;
 
 pub use ambient::{Clock, AMBIENT_FRAME};
 pub use anim::{Animated, Reduced};
+/// The cursor a [`PointerSpec`] asks for, re-exported so a product needs no
+/// Wayland dependency to build one.
+pub use celestina_wayland::CursorShape;
 pub use curve::{
     CubicBezier, Easing, Motion, EXIT, LINEAR, ONE_UI, SINE_IN_OUT_80, SINE_IN_OUT_90,
 };
@@ -55,6 +59,10 @@ pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
 pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use outside::OutsideClick;
+pub use pointer::{
+    ButtonMask, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
+    DOUBLE_CLICK_SLOP,
+};
 pub use scroll::{Glide, Scroll, Velocity};
 pub use secret::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,

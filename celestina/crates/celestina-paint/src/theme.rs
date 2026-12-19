@@ -175,11 +175,13 @@ pub enum Role {
     CodeNumber,
     /// Code comments (the scheme's `code_comment`).
     CodeComment,
+    /// Ink on the media scrim (the scheme's `media_scrim_ink`).
+    MediaScrimInk,
 }
 
 impl Role {
     /// Every role, in declaration order.
-    pub const ALL: [Role; 69] = [
+    pub const ALL: [Role; 70] = [
         Role::Canvas,
         Role::Card,
         Role::TextHi,
@@ -249,6 +251,7 @@ impl Role {
         Role::CodeString,
         Role::CodeNumber,
         Role::CodeComment,
+        Role::MediaScrimInk,
     ];
 }
 
@@ -445,6 +448,8 @@ pub struct Theme {
     pub code_string: Color,
     pub code_number: Color,
     pub code_comment: Color,
+    /// Ink on the media scrim.
+    pub media_scrim_ink: Color,
     /// The dim a modal layer lays over the output.
     pub scrim: Color,
     pub radius_lg: f32,
@@ -576,6 +581,7 @@ impl From<&Scheme> for Theme {
             code_string: color_of(scheme.code_string),
             code_number: color_of(scheme.code_number),
             code_comment: color_of(scheme.code_comment),
+            media_scrim_ink: color_of(scheme.media_scrim_ink),
             scrim: color_of(scheme.scrim),
             radius_lg: radius::LG,
             radius_md: radius::MD,
@@ -705,6 +711,7 @@ impl Theme {
             Role::CodeString => self.code_string,
             Role::CodeNumber => self.code_number,
             Role::CodeComment => self.code_comment,
+            Role::MediaScrimInk => self.media_scrim_ink,
         }
     }
 
@@ -872,7 +879,7 @@ mod tests {
             let c = t.color(role);
             assert!((0.0..=1.0).contains(&c.3), "{role:?} alpha {}", c.3);
         }
-        assert_eq!(Role::ALL.len(), 69);
+        assert_eq!(Role::ALL.len(), 70);
     }
 
     #[test]
@@ -966,6 +973,7 @@ mod tests {
                 Role::CodeString => DARK.code_string,
                 Role::CodeNumber => DARK.code_number,
                 Role::CodeComment => DARK.code_comment,
+                Role::MediaScrimInk => DARK.media_scrim_ink,
             };
             assert_eq!(
                 t.color(role),
@@ -1264,13 +1272,25 @@ mod tests {
     }
 
     #[test]
+    fn the_media_scrim_ink_is_the_token() {
+        use celestina_tokens::DARK;
+        let t = Theme::dark();
+        let ink = DARK.media_scrim_ink;
+        assert_eq!(
+            t.color(Role::MediaScrimInk),
+            Color(ink.r, ink.g, ink.b, ink.a)
+        );
+        assert_eq!(Role::ALL.last(), Some(&Role::MediaScrimInk));
+    }
+
+    #[test]
     fn the_strong_divider_is_the_tokens_hairline() {
         let t = Theme::dark();
         assert_eq!(
             t.color(Role::DividerStrong),
             Color(0xff, 0xff, 0xff, f32::from(0x24_u8) / 255.0)
         );
-        assert_eq!(Role::ALL.len(), 69);
+        assert_eq!(Role::ALL.len(), 70);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
     }

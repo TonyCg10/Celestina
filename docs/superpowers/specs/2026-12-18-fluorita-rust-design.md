@@ -186,6 +186,10 @@ Also shared: icons `circle`, `square`, `rotate-cw` (Lucide, ISC as the set) into
 - **Names until the switch:** MPRIS `org.mpris.MediaPlayer2.fluorita_rust` (the `BUS_NAME` constant becomes a parameter when `mpris.rs` moves), app and activation `org.celestina.FluoritaRust`, `Fluorita1` interface served on that name; the shell and Siderita keep calling `org.celestina.Fluorita` (Qt) until `FLU-RUST-2`.
 - **Landing tier and order:** toolkit chunks first, app after; the battery runs once for the delivery; tier and dependent projects come from `land-unit.py` (BLD-2), settled in the plan.
 
+## Amendment (author, 2026-12-18, during FLU-RUST-1)
+
+- `celestina-app` reached the crate size cap (20,000 lines). The grid, media cell, media stage, chrome capsules and transport live in a new crate `celestina/crates/celestina-media` over `celestina-app` (author: "A, crate nuevo"); consumers import `celestina_media::…`. Shapes are unchanged. `ZoomState`, `IdleClock` and `GrowFrom` stay in `celestina-app-kit` `media`. The pointer area's view lives in `celestina-ui` (`view::pointer_area`), re-exported by `celestina-app` `controls`.
+
 ## Left to the builder
 
 - Private names; grid key handling details beyond the listed keys; filmstrip length; the glance session's size cap; how the stage interpolates the grow; thumbnail sizes per cell (`normal` 128 vs `large` 256 by device px).
