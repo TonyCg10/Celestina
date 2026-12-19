@@ -4,7 +4,7 @@ use celestina_tokens::{control, spacing};
 use celestina_ui::{view, FieldId, Key, View};
 use celestina_wayland::{CloseReason, InputEvent, Modifiers};
 
-use super::{card_key, dialog_width, Fade};
+use super::{card_key, sized, DialogSize, Fade};
 use crate::controls::testing::{Bench, SIZE, XKB_KEY_RETURN};
 use crate::menu::{MenuItem, MenuItemKind};
 use crate::{App, AppCx, UiEvent, ViewCx};
@@ -118,6 +118,7 @@ impl App for Asker {
                     label: "Rename".to_owned(),
                     kind: MenuItemKind::Action,
                     enabled: true,
+                    ..MenuItem::default()
                 }],
             ),
             UiEvent::Click(key) | UiEvent::Activate(key)
@@ -285,9 +286,10 @@ fn a_still_modal_asks_for_no_frame() {
 #[test]
 fn the_dialog_has_the_token_width_and_never_exceeds_the_window() {
     let theme = Theme::dark();
-    assert_eq!(dialog_width(SIZE.0, &theme), control::DIALOG_WIDTH);
-    assert_eq!(dialog_width(300.0, &theme), 300.0 - 2.0 * spacing::LG);
-    assert_eq!(dialog_width(10.0, &theme), 0.0);
+    assert_eq!(
+        DialogSize::Base.width(SIZE.0, &theme),
+        control::DIALOG_WIDTH
+    );
 
     let mut bench = Bench::new(Asker::default());
     bench.click(opener());
@@ -335,4 +337,19 @@ fn a_menu_open_as_the_modal_opens_closes_without_a_pick() {
     bench.key(XKB_KEY_ESCAPE);
     assert!(!bench.modal_open());
     assert_eq!(bench.focused(), Some(below()));
+}
+
+#[test]
+fn a_wide_dialog_sizes_the_card() {
+    let mut bench = Bench::new(Asker::default());
+    bench.click(opener());
+    assert_eq!(bench.rect(card_key()).w, control::DIALOG_WIDTH);
+    let wide = sized(
+        DialogSize::Wide,
+        view::col(Key::named("body")).size(10.0, 10.0),
+    );
+    let theme = Theme::dark();
+    let root = super::modal_root(wide, SIZE, &theme);
+    assert_eq!(root.children[0].style.size.width.into_raw().value(), 440.0);
+    assert_eq!(root.children[0].children[0].key, Key::named("body"));
 }

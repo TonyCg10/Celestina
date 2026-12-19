@@ -13,6 +13,17 @@
 
 ## Current checkout truth
 
+- `SID-RUST-1` (suite): Siderita in Rust lives in `siderita/rust` as
+  `siderita-rust` (`org.celestina.SideritaRust`) beside the Qt build, which
+  stays the installed `siderita`, the portal backend and `FileManager1` until
+  the author validates `VAL-SID-RUST-1` to `-5` and asks for the switch
+  (`SID-RUST-2`, which also opens `VAL-SID-RUST-6`). Install it with
+  `scripts/run-rust.sh`. It is a workspace of three packages: the window and
+  app (`rust/`), the host-free model (`rust/model`) and the window's parts
+  (`rust/parts`), on `celestina-app` and `celestina-media`; file rules stay in
+  the `siderita-*` crates. Until the switch it answers the portal and
+  `FileManager1` only on a private bus given with `--portal-bus`.
+
 - Version 1.12.0 in the checkout (the last delivery, `SID-H1-S`). The
   delivered and committed units, one bullet each, are in
   [the status history](docs/history/status-through-2026-11-25.md).

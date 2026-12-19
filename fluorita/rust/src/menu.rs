@@ -58,6 +58,7 @@ pub fn items(entries: &[Entry]) -> Vec<MenuItem> {
                 MenuItemKind::Action
             },
             enabled: true,
+            ..MenuItem::default()
         })
         .collect()
 }

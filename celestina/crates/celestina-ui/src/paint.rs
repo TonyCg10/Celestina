@@ -569,6 +569,24 @@ fn paint_parts(painter: &mut Painter, rect: Rect, parts: &[DrawPart]) {
             DrawShape::Area { path } => {
                 painter.fill_path(&closed(&shifted(path, origin)), color);
             }
+            DrawShape::EvenOdd { path } => {
+                painter.fill_path_even_odd(&closed(&shifted(path, origin)), color);
+            }
+            DrawShape::Gradient {
+                path,
+                y0,
+                y1,
+                bottom,
+                even_odd,
+            } => {
+                let end = ink_color(|role| painter.color(role), *bottom);
+                painter.fill_path_vertical_gradient(
+                    &closed(&shifted(path, origin)),
+                    (y0 + origin.1, color),
+                    (y1 + origin.1, end),
+                    *even_odd,
+                );
+            }
             DrawShape::Plate { radius } => painter.fill_rounded(rect, *radius, color),
             DrawShape::Rim { radius, width } => {
                 let (edge, radius) = stroke_edge(rect, *radius, *width);
@@ -583,6 +601,9 @@ fn paint_parts(painter: &mut Painter, rect: Rect, parts: &[DrawPart]) {
 fn ink_color(resolve: impl Fn(Role) -> Color, ink: Ink) -> Color {
     // The fields are public: what was set past the builders is bounded here.
     let (t, own) = (unit(ink.mix), unit(ink.alpha));
+    if let Some(color) = ink.literal {
+        return color.with_alpha(color.3 * own);
+    }
     let from = resolve(ink.role);
     if t <= 0.0 || ink.toward == ink.role {
         return from.with_alpha(from.3 * own);
@@ -756,6 +777,17 @@ mod tests {
     use celestina_paint::{IconKey, Role};
 
     use super::*;
+
+    #[test]
+    fn literal_ink_paints_its_colour() {
+        let resolve = |_: Role| Color(1, 2, 3, 1.0);
+        let own = Color(200, 120, 40, 0.8);
+        assert_eq!(ink_color(resolve, Ink::literal(own)), own);
+        assert_eq!(
+            ink_color(resolve, Ink::literal(own).alpha(0.5)),
+            Color(200, 120, 40, 0.4)
+        );
+    }
 
     #[test]
     fn an_ink_mixes_its_roles_premultiplied_and_scales_the_alpha() {

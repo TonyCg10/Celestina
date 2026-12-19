@@ -29,9 +29,8 @@ mod host;
 mod label_popup;
 pub mod list;
 mod menu;
-mod modal;
+pub mod modal;
 mod notice;
-mod portal;
 #[cfg(feature = "pictures")]
 pub use celestina_app_kit::pictures;
 mod scroll;
@@ -40,8 +39,8 @@ pub mod worker;
 
 // The host-free parts live in `celestina-app-kit` (split for the crate size
 // cap); apps keep reaching them through this crate.
-pub use celestina_app_kit::{args, label_clock, mode, nav, qr, topbar};
-use celestina_app_kit::{drag, glyph, motion, secret};
+pub use celestina_app_kit::{args, file_icon, label_clock, mode, nav, qr, topbar};
+use celestina_app_kit::{drag, glyph, motion, portal, secret};
 
 pub use app::{
     run, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase, RawInput,
@@ -51,12 +50,12 @@ pub use app::{
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
-pub use celestina_wayland::{Anchoring, DragIcon, Margin, RuntimeGone};
+pub use celestina_wayland::{Anchoring, DragActions, DragIcon, DropAction, Margin, RuntimeGone};
 pub use error::AppError;
 pub use fields::Fields;
-pub use menu::{MenuItem, MenuItemKind};
+pub use menu::{MenuIcon, MenuItem, MenuItemKind};
 pub use motion::{Glide, Lit, Pose};
 pub use notice::{Notice, NoticeKind};
-pub use scroll::{scroll_area, ScrollState};
+pub use scroll::{scroll_area, wheel_key, ScrollState};
 pub use secret::{secret_field, SecretInput};
 pub use surface::{ControlSurface, SurfaceLook};

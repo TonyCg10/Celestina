@@ -352,6 +352,8 @@ pub struct Surface {
     drop_mime: Option<&'static str>,
     /// A window's xdg-foreign export, when the compositor has the global.
     exported: Option<crate::foreign::Exported>,
+    /// A window's xdg-foreign parent, imported from another app's handle.
+    parent: crate::foreign::ParentLink,
 }
 
 /// User data of the per-surface fractional-scale object.
@@ -366,6 +368,7 @@ pub struct Protocols<'a> {
     pub compositor: &'a CompositorState,
     pub viewporter: &'a WpViewporter,
     pub fractional_scale: &'a WpFractionalScaleManagerV1,
+    pub(crate) importer: Option<&'a crate::foreign::Importer>,
 }
 
 /// The runtime side of `wp_fractional_scale_v1.preferred_scale`.
@@ -421,6 +424,7 @@ impl Surface {
             asked: logical,
             drop_mime: None,
             exported: None,
+            parent: crate::foreign::ParentLink::new(protocols.importer.cloned()),
         };
         if !surface.is_window() {
             surface.send_input_region(protocols.compositor, &[])?;
@@ -461,6 +465,16 @@ impl Surface {
         self.exported
             .as_ref()
             .and_then(crate::foreign::Exported::handle)
+    }
+
+    /// Parents this window to the foreign window `handle` names; `false`
+    /// for another role or without the compositor's global.
+    pub fn set_parent_handle(&mut self, handle: &str) -> bool {
+        if !self.is_window() {
+            return false;
+        }
+        let child = self.role.wl_surface().clone();
+        self.parent.set(handle, &child)
     }
 
     pub fn wl_surface(&self) -> &WlSurface {
@@ -892,6 +906,7 @@ no_events!(
     WpViewport,
     ZwpTextInputManagerV3,
     wayland_protocols::xdg::foreign::zv2::client::zxdg_exporter_v2::ZxdgExporterV2,
+    wayland_protocols::xdg::foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
 );
 
 #[cfg(test)]

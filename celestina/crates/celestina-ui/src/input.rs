@@ -19,7 +19,7 @@ use crate::{
     field::{EditOp, FieldId},
     highlight::{Highlight, Plate},
     key::Key,
-    pointer::{area_spec, Areas, PointerEvent, PointerPhase},
+    pointer::{area_spec, takes, Areas, PointerEvent, PointerPhase, BTN_RIGHT},
     tree::{NodeId, Tree},
     view::ViewKind,
 };
@@ -246,7 +246,9 @@ impl Interaction {
                 self.ring_hidden = true;
                 self.hover(tree, hit(tree, x, y, now), &mut out);
                 self.hover_areas(tree, false, &mut out);
-                if let Some(id) = press_hit(tree, x, y, now).filter(|&id| is_area(tree, id)) {
+                if let Some(id) =
+                    press_hit(tree, x, y, now).and_then(|id| right_area(tree, id, button))
+                {
                     if let Some(press) = self.areas.press(tree, id, ev, now, self.mods) {
                         out.push(press);
                         if tree.slot(id).is_some_and(|s| s.focusable) {
@@ -687,12 +689,40 @@ fn is_modifier(keysym: u32) -> bool {
     (0xffe1..=0xffee).contains(&keysym) || matches!(keysym, 0xfe03 | 0xfe11 | 0xff7e | 0xff7f)
 }
 
+/// The area a press of `button` on `id` is the area's: `id` itself when it
+/// is one; for the right button, which nothing else answers, the nearest
+/// area above an interactive node that takes it (the menu of a row).
+fn right_area(tree: &Tree, id: NodeId, button: u32) -> Option<NodeId> {
+    if is_area(tree, id) {
+        return Some(id);
+    }
+    if button != BTN_RIGHT {
+        return None;
+    }
+    let mut at = tree.parent_of(id);
+    while let Some(up) = at {
+        if area_spec(tree, up).is_some_and(|spec| takes(spec, button)) {
+            return Some(up);
+        }
+        at = tree.parent_of(up);
+    }
+    None
+}
+
 fn is_area(tree: &Tree, id: NodeId) -> bool {
     area_spec(tree, id).is_some()
 }
 
 fn is_field(tree: &Tree, id: NodeId) -> bool {
     tree.slot(id).is_some_and(|s| s.field.is_some())
+}
+
+impl Tree {
+    /// Whether the node holding the keyboard focus is a text field, which
+    /// takes plain letters, Space and the editing keys before a shortcut.
+    pub fn field_focused(&self) -> bool {
+        self.highlight().focused.is_some_and(|f| is_field(self, f))
+    }
 }
 
 /// Edits editor node `id` with `op` at window (`x`, `y`) made node-local.

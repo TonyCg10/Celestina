@@ -577,6 +577,7 @@ fn choice(label: String, current: bool) -> MenuItem {
         label,
         kind: MenuItemKind::Choice { current },
         enabled: true,
+        ..MenuItem::default()
     }
 }
 

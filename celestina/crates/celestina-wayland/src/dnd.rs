@@ -1,6 +1,7 @@
 //! The drag source of the toolkit (unit SEL-RUST-1, ported from the video and
 //! drag spike of 2026-12-05): a surface drags one payload of one type, as a
-//! copy, from the serial of the pointer press that began it.
+//! copy (or, when it asked with `SurfaceCtl::start_drag_with`, as a copy or a move),
+//! from the serial of the pointer press that began it.
 //!
 //! The source is a `wl_data_source` on the clipboard's data device. Each
 //! `send` the target asks for is written by its own worker thread with the
@@ -9,7 +10,9 @@
 //! it asked for, on a surface of its own; without `wl_shm` the drag has no
 //! icon. When the drag is over the origin surface gets
 //! `InputEvent::DragEnded`: a target that took the drop and then cancelled
-//! (kitty never sends `finish`) still ended it normally, with the drop.
+//! (kitty never sends `finish`) still ended it normally, with the drop. The
+//! action the compositor chose last (`wl_data_source.action`) is the drop's
+//! ([`DragEnd`]).
 //!
 //! Offers dragged onto our surfaces go to `drop_target.rs`.
 #![forbid(unsafe_code)]
@@ -43,6 +46,7 @@ use wayland_client::{
 
 use crate::{
     data_device::{write_bounded, CopyWorker, PASTE_DEADLINE},
+    drop_target::DropAction,
     input::InputEvent,
     runtime::{Core, Runtime, Shell, SurfaceId},
 };
@@ -105,6 +109,61 @@ impl DragIcon {
     }
 }
 
+/// What a drag source lets the target do with the payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragActions {
+    pub copy: bool,
+    pub moves: bool,
+}
+
+impl DragActions {
+    pub const COPY: DragActions = DragActions {
+        copy: true,
+        moves: false,
+    };
+
+    /// The protocol's actions; none named is a copy.
+    pub(crate) fn dnd(self) -> DndAction {
+        let mut actions = DndAction::empty();
+        if self.copy {
+            actions |= DndAction::Copy;
+        }
+        if self.moves {
+            actions |= DndAction::Move;
+        }
+        if actions.is_empty() {
+            DndAction::Copy
+        } else {
+            actions
+        }
+    }
+}
+
+impl Default for DragActions {
+    fn default() -> Self {
+        Self::COPY
+    }
+}
+
+/// How a drag ended, for its origin: whether a target took the drop and,
+/// for a drop, the action the compositor chose last (`None` when it named
+/// none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragEnd {
+    pub dropped: bool,
+    pub action: Option<DropAction>,
+}
+
+impl DragEnd {
+    /// The event the origin gets today.
+    pub(crate) fn into_input(self) -> InputEvent {
+        InputEvent::DragEnded {
+            dropped: self.dropped,
+            action: self.action,
+        }
+    }
+}
+
 /// A drag a shell asked for: what `SurfaceCtl::start_drag` recorded.
 #[derive(Clone, PartialEq)]
 pub(crate) struct DragRequest {
@@ -112,6 +171,7 @@ pub(crate) struct DragRequest {
     pub mime: String,
     pub payload: Vec<u8>,
     pub icon: Option<DragIcon>,
+    pub actions: DragActions,
 }
 
 /// Its `Debug` shows the payload's length only.
@@ -122,6 +182,7 @@ impl std::fmt::Debug for DragRequest {
             .field("mime", &self.mime)
             .field("bytes", &self.payload.len())
             .field("icon", &self.icon)
+            .field("actions", &self.actions)
             .finish()
     }
 }
@@ -147,8 +208,18 @@ impl Flight {
             self.origin,
             InputEvent::DragEnded {
                 dropped: self.dropped,
+                action: None,
             },
         )
+    }
+
+    /// How the drag ended, `action` being the compositor's last choice; a
+    /// drag without a drop, or one `cancelled` after it, has no action.
+    pub(crate) fn outcome(self, action: Option<DropAction>, finished: bool) -> DragEnd {
+        DragEnd {
+            dropped: self.dropped,
+            action: action.filter(|_| self.dropped && finished),
+        }
     }
 }
 
@@ -160,6 +231,8 @@ struct Outgoing {
     mime: String,
     payload: Arc<Vec<u8>>,
     icon: Option<(WlSurface, SlotPool)>,
+    /// The compositor's last `action` for this source.
+    action: Option<DropAction>,
 }
 
 /// Dropping the drag destroys its source (`DragSource` does that itself)
@@ -197,7 +270,14 @@ impl<D> Dispatch2<wl_shm::WlShm, D> for ShmFormats {
     }
 }
 
-/// The seat's drag source: `wl_shm` for icons, the drag in flight and the
+impl Drag {
+    /// Whether a drag of this process is under way.
+    pub(crate) fn in_flight(&self) -> bool {
+        self.outgoing.is_some()
+    }
+}
+
+/// The seat's drag source: `wl_shm` for icons, the drag in flight, the
 /// writers of its `send`s.
 pub(crate) struct Drag {
     shm: Option<ShmGlobal>,
@@ -220,6 +300,17 @@ impl Drag {
             shm,
             outgoing: None,
             writers: Vec::new(),
+        }
+    }
+
+    /// The compositor chose `action` for the drag of `source`.
+    pub(crate) fn action_chosen(&mut self, source: &WlDataSource, action: DndAction) {
+        if let Some(out) = self
+            .outgoing
+            .as_mut()
+            .filter(|out| out.source.inner() == source)
+        {
+            out.action = DropAction::from_dnd(action);
         }
     }
 
@@ -333,6 +424,7 @@ impl<S: Shell> Core<S> {
     /// `DragEnded` without a drop at once. For an origin that is gone
     /// nothing starts and nothing is delivered.
     pub(crate) fn start_drag(&mut self, origin: SurfaceId, request: DragRequest) {
+        let actions = request.actions;
         if let Some(old) = self.drag.outgoing.take() {
             self.pending_events.push(old.flight.end());
         }
@@ -358,7 +450,7 @@ impl<S: Shell> Core<S> {
             return;
         }
         let source =
-            manager.create_drag_and_drop_source(&self.qh, [request.mime.as_str()], DndAction::Copy);
+            manager.create_drag_and_drop_source(&self.qh, [request.mime.as_str()], actions.dnd());
         let icon = match (&request.icon, &self.drag.shm) {
             (Some(icon), Some(shm)) => {
                 IconDraft::new(icon, shm, || self.compositor.create_surface(&self.qh))
@@ -388,6 +480,7 @@ impl<S: Shell> Core<S> {
             mime: request.mime,
             payload: Arc::new(request.payload),
             icon,
+            action: None,
         });
     }
 }
@@ -457,8 +550,9 @@ impl IconDraft {
 
 impl<S: Shell> Runtime<S> {
     /// The drag of `source` is over: its origin gets `DragEnded`, and the
-    /// source and the icon are destroyed.
-    pub(crate) fn drag_ended(&mut self, source: &WlDataSource) {
+    /// source and the icon are destroyed. Only `dnd_finished` (`finished`)
+    /// carries the action; `cancelled` means the transfer failed, so no action.
+    pub(crate) fn drag_ended(&mut self, source: &WlDataSource, finished: bool) {
         let Some(out) = self
             .core
             .drag
@@ -467,12 +561,16 @@ impl<S: Shell> Runtime<S> {
         else {
             return;
         };
+        let end = out.flight.outcome(out.action, finished);
         tracing::info!(
             surface = out.flight.origin.0,
-            dropped = out.flight.dropped,
+            dropped = end.dropped,
+            action = ?end.action,
             "drag: ended"
         );
-        self.core.pending_events.push(out.flight.end());
+        self.core
+            .pending_events
+            .push((out.flight.origin, end.into_input()));
         self.flush();
     }
 }

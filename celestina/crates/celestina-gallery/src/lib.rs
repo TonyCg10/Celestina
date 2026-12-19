@@ -1259,11 +1259,13 @@ impl Gallery {
                     current: index == self.output,
                 },
                 enabled: index != last,
+                ..MenuItem::default()
             })
             .chain([MenuItem {
                 label: FORGET.to_owned(),
                 kind: MenuItemKind::Destructive,
                 enabled: true,
+                ..MenuItem::default()
             }])
             .collect()
     }

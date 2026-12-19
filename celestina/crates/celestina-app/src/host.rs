@@ -59,7 +59,7 @@ use celestina_ui::{
     View, ViewKind,
 };
 use celestina_wayland::{
-    CursorShape, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
+    CursorShape, DragActions, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
     LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, Placement, PopupId, PopupShell,
     RuntimeCtl, RuntimeError, Sender as LoopSender, Shell, SurfaceCtl, SurfaceId, WindowSpec,
 };
@@ -196,8 +196,17 @@ impl Effects for SurfaceCtl<'_> {
     fn copy(&mut self, text: String) -> bool {
         self.set_clipboard_text(text)
     }
+    fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
+        self.set_clipboard_typed(offers)
+    }
     fn paste(&mut self) {
         self.request_paste();
+    }
+    fn paste_typed(&mut self, prefer: &[&str]) {
+        self.request_paste_typed(prefer);
+    }
+    fn clipboard_types(&mut self) -> Vec<String> {
+        SurfaceCtl::clipboard_types(self).to_vec()
     }
     fn set_text_input(&mut self, enabled: bool) {
         self.set_text_input_enabled(enabled);
@@ -239,8 +248,9 @@ impl Effects for SurfaceCtl<'_> {
         mime: &str,
         payload: Vec<u8>,
         icon: Option<celestina_wayland::DragIcon>,
+        actions: DragActions,
     ) {
-        SurfaceCtl::start_drag(self, serial, mime, payload, icon);
+        self.start_drag_with(serial, mime, payload, icon, actions);
     }
     fn export_handle(&mut self) -> Option<String> {
         SurfaceCtl::export_handle(self)
@@ -281,6 +291,9 @@ pub(crate) trait Surfaces {
     fn set_surface_title(&mut self, _id: SurfaceId, _title: &str) {}
     /// Asks the compositor to focus the window `id`; nothing by default.
     fn raise_surface(&mut self, _id: SurfaceId) {}
+    /// Makes the window `id` a child of the foreign `handle`; nothing by
+    /// default.
+    fn set_surface_parent(&mut self, _id: SurfaceId, _handle: &str) {}
 }
 
 impl Surfaces for RuntimeFx<'_, '_> {
@@ -316,6 +329,15 @@ impl Surfaces for RuntimeFx<'_, '_> {
             surface.request_activation();
         }
     }
+    fn set_surface_parent(&mut self, id: SurfaceId, handle: &str) {
+        let set = self
+            .ctl
+            .surface(id)
+            .is_some_and(|mut s| s.set_parent_handle(handle));
+        if !set {
+            tracing::info!("second window: parent handle refused");
+        }
+    }
 }
 
 impl Effects for RuntimeFx<'_, '_> {
@@ -349,6 +371,20 @@ impl Effects for RuntimeFx<'_, '_> {
     fn copy(&mut self, text: String) -> bool {
         self.window()
             .is_some_and(|mut window| window.set_clipboard_text(text))
+    }
+    fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
+        self.window()
+            .is_some_and(|mut window| window.set_clipboard_typed(offers))
+    }
+    fn paste_typed(&mut self, prefer: &[&str]) {
+        if let Some(mut window) = self.window() {
+            window.request_paste_typed(prefer);
+        }
+    }
+    fn clipboard_types(&mut self) -> Vec<String> {
+        self.window()
+            .map(|window| window.clipboard_types().to_vec())
+            .unwrap_or_default()
     }
     fn paste(&mut self) {
         if let Some(mut window) = self.window() {
@@ -433,6 +469,15 @@ impl Effects for Watched<'_> {
     fn copy(&mut self, text: String) -> bool {
         self.inner.copy(text)
     }
+    fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
+        self.inner.copy_typed(offers)
+    }
+    fn paste_typed(&mut self, prefer: &[&str]) {
+        self.inner.paste_typed(prefer);
+    }
+    fn clipboard_types(&mut self) -> Vec<String> {
+        self.inner.clipboard_types()
+    }
     fn paste(&mut self) {
         self.inner.paste();
     }
@@ -476,8 +521,9 @@ impl Effects for Watched<'_> {
         mime: &str,
         payload: Vec<u8>,
         icon: Option<celestina_wayland::DragIcon>,
+        actions: DragActions,
     ) {
-        self.inner.start_drag(serial, mime, payload, icon);
+        self.inner.start_drag(serial, mime, payload, icon, actions);
     }
 }
 
@@ -785,6 +831,11 @@ impl<A: App> Host<A> {
                         ops.raise_surface(surface);
                     }
                 }
+                SurfaceAsk::WindowParent(id, handle) => {
+                    if let Some(surface) = self.second_window_surface(id) {
+                        ops.set_surface_parent(surface, &handle);
+                    }
+                }
                 SurfaceAsk::CloseLayer(id) => {
                     if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
                         if let Some(surface) = self.layers.remove(at).surface {
@@ -989,6 +1040,16 @@ impl<A: App> Host<A> {
                 self.asks.focus = None;
             }
         }
+        let tree = &mut self.layer.tree;
+        self.asks
+            .seeds
+            .retain(|(id, text)| match tree.field_mut(*id) {
+                Some(field) => {
+                    field.set_text(text);
+                    false
+                }
+                None => true,
+            });
         self.update_notice(size, now);
         changed
     }
@@ -1318,11 +1379,12 @@ impl<A: App> Host<A> {
             self.surface_gone(surface, fx);
             return;
         }
-        if let InputEvent::DragEnded { dropped } = ev {
+        if let InputEvent::DragEnded { dropped, action } = ev {
             if let Some(event) = self.drag.ended(surface, dropped) {
                 let tree = &mut self.layers[at].content.tree;
-                self.app
-                    .event(event, &mut AppCx::new(fx, &mut self.asks, tree, None));
+                let cx = &mut AppCx::new(fx, &mut self.asks, tree, None);
+                self.app.drag_finished(action, cx);
+                self.app.event(event, cx);
                 self.asks.drag = None;
                 fx.redraw();
             }
@@ -1372,11 +1434,11 @@ impl<A: App> Host<A> {
     /// Starts the drag the app asked for from `surface`, when its press is
     /// still held there.
     fn start_asked_drag(&mut self, surface: SurfaceId, fx: &mut dyn Effects) {
-        let Some(ask) = self.asks.drag.take() else {
+        let Some((ask, actions)) = self.asks.drag.take() else {
             return;
         };
         match self.drag.start(surface, &ask) {
-            Some(serial) => fx.start_drag(serial, ask.mime, ask.bytes, ask.icon),
+            Some(serial) => fx.start_drag(serial, ask.mime, ask.bytes, ask.icon, actions),
             None => tracing::debug!(key = ?ask.key, "drag: the press is gone; not started"),
         }
     }
@@ -1540,32 +1602,61 @@ impl<A: App> Host<A> {
                 // A release or a modifier alone (Shift before a Tab) keeps the label.
                 let released = matches!(ev, InputEvent::Key { pressed: false, .. })
                     || matches!(ev, InputEvent::Key { keysym, .. } if is_modifier(keysym));
+                if let InputEvent::Key {
+                    keysym, modifiers, ..
+                } = ev
+                {
+                    self.asks.key = pressed.then_some((keysym, modifiers));
+                }
                 self.key(ev, fx);
+                self.asks.key = None;
                 self.key_label(focused, pressed, released, now, fx);
             }
-            InputEvent::DragEnded { dropped } => {
+            InputEvent::DragEnded { dropped, action } => {
                 let ended = self
                     .input_surface()
                     .and_then(|window| self.drag.ended(window, dropped));
+                if ended.is_some() {
+                    let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+                    self.app.drag_finished(action, cx);
+                }
                 let before = self.layer.tree.highlight();
                 self.deliver(ended.into_iter().collect(), before, fx);
             }
-            InputEvent::DropMotion { x, y } => {
+            InputEvent::DropMotion { x, y, action } => {
                 let key = self.drop_key_at(x, y, now);
+                if key.is_some() && self.app.drop_moves() {
+                    // Shift may have changed the action: the app hears again.
+                    self.drop_hover = None;
+                }
+                self.asks.drop = Some(((x, y), action));
                 self.drop_hovers(key, fx);
+                self.asks.drop = None;
             }
             InputEvent::DropLeave => self.drop_hovers(None, fx),
-            InputEvent::Dropped { x, y, bytes } => {
+            InputEvent::Dropped {
+                x,
+                y,
+                bytes,
+                action,
+            } => {
                 self.drop_hovers(None, fx);
-                match self.drop_key_at(x, y, now) {
-                    Some(key) => {
-                        let before = self.layer.tree.highlight();
-                        self.deliver(vec![UiEvent::Dropped { key, bytes }], before, fx);
-                    }
-                    None => tracing::info!("a drop on no node that takes it; ignored"),
-                }
+                let Some(key) = self.drop_key_at(x, y, now) else {
+                    tracing::info!("a drop on no node that takes it; ignored");
+                    return;
+                };
+                let before = self.layer.tree.highlight();
+                self.asks.drop = Some(((x, y), Some(action)));
+                self.deliver(vec![UiEvent::Dropped { key, bytes }], before, fx);
+                self.asks.drop = None;
             }
-            InputEvent::Modifiers(_) | InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
+            InputEvent::PasteTyped { mime, bytes } => {
+                let cx = &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal);
+                self.app.pasted_typed(&mime, bytes, cx);
+                self.settle(fx);
+            }
+            InputEvent::Modifiers(mods) => self.asks.mods = mods,
+            InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
         }
     }
 
@@ -1686,7 +1777,9 @@ impl<A: App> Host<A> {
         }
         let secret = self.focused_secret();
         // An open dialog takes every key: no shortcut fires under it.
-        let shortcut = self.shortcut_of(&ev).filter(|_| self.modal.is_none());
+        let shortcut = self
+            .shortcut_of(&ev)
+            .filter(|id| self.modal.is_none() || self.app.shortcut_in_modal(*id));
         if let Some(id) = shortcut {
             if secret.is_some() {
                 discard(ev);
@@ -2289,6 +2382,7 @@ impl<A: App> Host<A> {
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
         if self.asks.window.is_none() {
             cx.ctl.set_drop_mime(self.drop_mime);
+            cx.ctl.set_drop_accepts_moves(self.app.drop_moves());
         }
         self.video_step(painter, cx, self.asks.window);
         // The pictures the app decoded go up first, so this frame's view

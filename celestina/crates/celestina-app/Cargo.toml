@@ -22,7 +22,7 @@ test-support = ["celestina-app-kit/test-support"]
 # The host-free parts of the toolkit (top bar, side list, mode and argument
 # helpers, glyphs, motion, the password field's node, the drag watch), split
 # out to keep this crate under the size cap; re-exported from here.
-celestina-app-kit = { path = "../celestina-app-kit" }
+celestina-app-kit = { path = "../celestina-app-kit", features = ["portal"] }
 # The runtime: the window role (`create_window`, `WindowSpec`), its input,
 # close request and state, the clipboard offer, activation, the blur region
 # and the loop's `Sender`, which the app's workers publish through.
@@ -52,15 +52,14 @@ celestina-tokens = { path = "../../../celestina-rs/crates/celestina-tokens" }
 # (`View::style` is a `taffy::Style`); the version `celestina-ui` lays out
 # with, already in the lockfile.
 taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
-# The file chooser (`portal`): `org.freedesktop.portal.FileChooser` on the
-# session bus, called and awaited on a thread of its own. Same features as
+# The session connection the file chooser (`celestina-app-kit`'s `portal`)
+# is opened on, from the host (`host/chooser.rs`). Same features as
 # `celestina-core`'s activation, so no new runtime joins the graph.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
-# `block_on` and `Timer` for the chooser's wait: the thread polls its cancel
-# flag between bus messages, so closing the window ends it. Already in the
-# lockfile through zbus.
+# `block_on` for the chooser's session connection (`host/chooser.rs`); the
+# chooser itself lives in `celestina-app-kit` (feature `portal`). Already in
+# the lockfile through zbus.
 async-io = "2"
-futures-lite = "2"
 # Diagnostics (a layout fault); the app's binary installs the subscriber, as
 # the toolkit crates log. Already in the lockfile.
 tracing = "0.1"
@@ -68,9 +67,6 @@ tracing = "0.1"
 thiserror = "2"
 
 [dev-dependencies]
-# The chooser's tests talk to a stand-in portal over a socketpair (no bus
-# daemon), as the greeter's power tests do.
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
 # The body of the `gallery` example, kept in its own crate for the
 # crate-size cap. An example only: the toolkit does not depend on it.
 celestina-gallery = { path = "../celestina-gallery" }

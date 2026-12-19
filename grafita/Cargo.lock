@@ -288,7 +288,6 @@ dependencies = [
  "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
- "futures-lite",
  "taffy",
  "thiserror 2.0.21",
  "tracing",
@@ -299,13 +298,17 @@ dependencies = [
 name = "celestina-app-kit"
 version = "0.1.0"
 dependencies = [
+ "async-io",
+ "celestina-core",
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
+ "futures-lite",
  "taffy",
  "thiserror 2.0.21",
  "tracing",
+ "zbus",
 ]
 
 [[package]]

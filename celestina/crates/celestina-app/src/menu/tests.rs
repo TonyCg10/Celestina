@@ -6,13 +6,17 @@ use celestina_wayland::{
     AnchorEdge, CloseReason, Gravity, InputEvent, Modifiers,
 };
 
-use super::{check_key, item_key, label_key, MenuItem, MenuItemKind};
+use celestina_app_kit::menu::{check_key, item_key, label_key};
+
+use super::{MenuItem, MenuItemKind};
 use crate::controls::testing::{Bench, SIZE, XKB_KEY_RETURN, XKB_KEY_SPACE};
 use crate::{App, AppCx, UiEvent, ViewCx};
 
 const XKB_KEY_UP: u32 = 0xff52;
 const XKB_KEY_DOWN: u32 = 0xff54;
 const XKB_KEY_ESCAPE: u32 = 0xff1b;
+const XKB_KEY_LEFT: u32 = 0xff51;
+const XKB_KEY_RIGHT: u32 = 0xff53;
 
 /// Where the anchor sits in the bench window.
 const ANCHOR: Rect = Rect {
@@ -31,6 +35,7 @@ fn item(label: &str, kind: MenuItemKind, enabled: bool) -> MenuItem {
         label: label.to_owned(),
         kind,
         enabled,
+        ..MenuItem::default()
     }
 }
 
@@ -294,7 +299,10 @@ fn the_menu_hangs_under_its_anchor_right_aligned() {
     let (_, core) = bench.menu().expect("a menu is open");
     let core = core.borrow();
     let tree = core.tree();
-    let card = tree.rect(tree.node_by_key(super::menu_key()).expect("the card"));
+    let card = tree.rect(
+        tree.node_by_key(celestina_app_kit::menu::menu_key())
+            .expect("the card"),
+    );
     assert_eq!(card, Rect::whole(popup_size));
     for n in 0..3 {
         let row = tree.rect(tree.node_by_key(item_key(n)).expect("a row"));
@@ -375,4 +383,140 @@ fn a_press_in_the_window_closes_the_menu_with_no_pick_and_reaches_nothing() {
     assert!(!bench.menu_open(), "the menu closed and stayed closed");
     assert!(bench.app().picks.is_empty());
     assert_eq!(bench.focused(), Some(anchor()));
+}
+
+#[test]
+fn arrow_keys_enter_and_leave_a_submenu() {
+    let leaf = |label: &str, enabled| MenuItem {
+        label: label.to_owned(),
+        enabled,
+        ..MenuItem::default()
+    };
+    let parent = MenuItem {
+        label: "Color".to_owned(),
+        submenu: vec![leaf("Rojo", true), leaf("Gris", false), leaf("Azul", true)],
+        ..MenuItem::default()
+    };
+    let mut bench = bench(vec![parent, leaf("Plain", true)]);
+    open_by_keyboard(&mut bench);
+    let entered = |bench: &Bench<Picker>| bench.menu().expect("open").1.borrow().entered();
+    assert_eq!(entered(&bench), None);
+    bench.menu_key(XKB_KEY_RIGHT);
+    assert_eq!(entered(&bench), Some((0, Some(0))));
+    bench.menu_key(XKB_KEY_DOWN);
+    assert_eq!(entered(&bench), Some((0, Some(2))), "skips the disabled");
+    assert_eq!(
+        bench.menu_focused(),
+        Some(item_key(0)),
+        "the row keeps focus"
+    );
+    bench.menu_key(XKB_KEY_LEFT);
+    assert_eq!(entered(&bench), None);
+    // Enter on the row enters instead of picking; a plain row has no submenu.
+    bench.menu_key(XKB_KEY_RETURN);
+    assert!(bench.menu_open() && entered(&bench).is_some());
+    bench.menu_key(XKB_KEY_LEFT);
+    bench.menu_key(XKB_KEY_DOWN);
+    bench.menu_key(XKB_KEY_RIGHT);
+    assert_eq!(entered(&bench), None);
+    assert!(bench.app().picks.is_empty());
+}
+
+#[test]
+fn old_item_lists_still_open() {
+    let mut bench = bench(outputs());
+    open_by_pointer(&mut bench);
+    let (_, core) = bench.menu().expect("a menu is open");
+    assert_eq!(
+        core.borrow().size(),
+        (
+            control::MENU_WIDTH,
+            3.0 * size::CONTROL_HEIGHT + 2.0 * control::MENU_PADDING
+        )
+    );
+}
+
+fn with_submenu() -> Vec<MenuItem> {
+    let leaf = |label: &str| MenuItem {
+        label: label.to_owned(),
+        ..MenuItem::default()
+    };
+    vec![
+        leaf("Abrir"),
+        MenuItem {
+            label: "Color".to_owned(),
+            submenu: vec![leaf("Rojo"), leaf("Azul")],
+            ..MenuItem::default()
+        },
+        leaf("Borrar"),
+    ]
+}
+
+fn laid_out(items: Vec<MenuItem>) -> super::MenuCore {
+    let now = std::time::Instant::now();
+    let theme = celestina_paint::Theme::dark();
+    let mut core = super::MenuCore::new(anchor(), items, &theme, 1.0, true, true);
+    core.lay_out_measured(now, |s, _, _| (7.0 * s.chars().count() as f32, 16.0));
+    core
+}
+
+#[test]
+fn submenu_opens_beside_its_item() {
+    let mut core = laid_out(with_submenu());
+    assert!(core.sub_request().is_none(), "nothing is entered");
+    core.input(&key_down(XKB_KEY_DOWN), std::time::Instant::now());
+    core.input(&key_down(XKB_KEY_RIGHT), std::time::Instant::now());
+    let (row, items, at) = core.sub_request().expect("the submenu opens");
+    let rect = core
+        .tree()
+        .rect(core.tree().node_by_key(item_key(1)).expect("row"));
+    assert_eq!((row, items.len()), (1, 2));
+    assert_eq!(
+        (at.anchor_edge, at.gravity),
+        (AnchorEdge::TopRight, Gravity::BottomRight)
+    );
+    assert_eq!(at.anchor.y, rect.y - control::MENU_PADDING);
+    assert_eq!(at.anchor.w, core.size().0);
+    assert!(core.sub_request().is_none(), "once");
+    // The popup going away without a choice gives the keys back.
+    assert!(!core.sub_closed());
+    assert_eq!(core.entered(), None);
+}
+
+#[test]
+fn submenu_pick_reports_the_child() {
+    let mut core = laid_out(with_submenu());
+    let now = std::time::Instant::now();
+    core.input(&key_down(XKB_KEY_DOWN), now);
+    core.input(&key_down(XKB_KEY_RIGHT), now);
+    core.input(&key_down(XKB_KEY_DOWN), now);
+    // Items count depth first: Abrir 0, Color 1, Rojo 2, Azul 3, Borrar 4.
+    assert_eq!(
+        core.input(&key_down(XKB_KEY_RETURN), now),
+        super::MenuOutcome::Close
+    );
+    assert_eq!(core.take_pick(), Some(3));
+    // A click in the submenu's popup reaches the menu as the child's index.
+    let mut core = laid_out(with_submenu());
+    core.input(&key_down(XKB_KEY_DOWN), now);
+    core.input(&key_down(XKB_KEY_RIGHT), now);
+    core.pick_child(0);
+    assert!(core.sub_closed(), "the menu closes with the child chosen");
+    assert_eq!(core.take_pick(), Some(2));
+    // A row after the submenu keeps counting its children.
+    let mut core = laid_out(with_submenu());
+    core.input(&key_down(XKB_KEY_DOWN), now);
+    core.input(&key_down(XKB_KEY_DOWN), now);
+    core.input(&key_down(XKB_KEY_RETURN), now);
+    assert_eq!(core.take_pick(), Some(4));
+}
+
+fn key_down(keysym: u32) -> InputEvent {
+    InputEvent::Key {
+        keysym,
+        utf8: None,
+        modifiers: Modifiers::default(),
+        pressed: true,
+        serial: 1,
+    }
 }

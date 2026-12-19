@@ -9,20 +9,26 @@
 
 pub mod animated;
 pub mod args;
+pub mod dialog;
 pub mod drag;
+pub mod file_icon;
 pub mod glyph;
 pub mod image;
 pub mod label;
 pub mod label_clock;
 pub mod media;
+pub mod menu;
 pub mod mode;
 pub mod motion;
 pub mod nav;
 pub mod notice;
 #[cfg(feature = "pictures")]
 pub mod pictures;
+#[cfg(feature = "portal")]
+pub mod portal;
 pub mod qr;
 pub mod secret;
 pub mod topbar;
 pub mod video;
 pub mod window;
+pub mod worker;

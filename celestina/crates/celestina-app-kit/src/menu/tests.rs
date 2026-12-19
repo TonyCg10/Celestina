@@ -1,0 +1,128 @@
+//! Tests of the menu rows: focus rules, hints, swatches, submenu geometry.
+use celestina_paint::{Rect, Role, Theme};
+use celestina_ui::{Ink, ViewKind};
+
+use super::*;
+
+fn find(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| find(child, key))
+}
+
+fn build(items: &[MenuItem]) -> View {
+    menu_view(items, Role::GlassTint, &Theme::dark(), &mut |_, _| {
+        Ink::of(Role::SurfaceHover)
+    })
+}
+
+fn named(label: &str) -> MenuItem {
+    MenuItem {
+        label: label.to_owned(),
+        ..MenuItem::default()
+    }
+}
+
+#[test]
+fn separators_and_sections_take_no_focus() {
+    let items = [
+        named("a"),
+        MenuItem::separator(),
+        MenuItem::section("Group"),
+        named("b"),
+    ];
+    assert!(!items[1].selectable() && !items[2].selectable());
+    assert!(items[0].selectable());
+    let tree = build(&items);
+    for index in [1, 2] {
+        let row = find(&tree, item_key(index)).expect("row");
+        assert!(!row.focusable && !row.interactive, "row {index}");
+    }
+    let row = find(&tree, item_key(0)).expect("row");
+    assert!(row.focusable && row.interactive);
+    assert_eq!(menu_size(&items).1, 38.0 * 2.0 + 9.0 + 26.0 + 12.0);
+}
+
+#[test]
+fn key_hints_end_the_row() {
+    let mut item = named("Pegar");
+    item.key = Some("Ctrl+V".to_owned());
+    let tree = build(&[item]);
+    let row = find(&tree, item_key(0)).expect("row");
+    assert_eq!(
+        row.children.last().map(|c| c.key),
+        Some(hint_key(item_key(0)))
+    );
+    let hint = find(&tree, hint_key(item_key(0))).expect("hint");
+    match &hint.kind {
+        ViewKind::Text { text, style, .. } => {
+            assert_eq!(text, "Ctrl+V");
+            assert_eq!(style.role, Role::TextLo);
+        }
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+#[test]
+fn swatch_draws_its_colour() {
+    let mut item = named("Rojo");
+    item.kind = MenuItemKind::Choice { current: true };
+    item.swatch = Some(Rgba {
+        r: 200,
+        g: 30,
+        b: 30,
+        a: 1.0,
+    });
+    let tree = build(&[item]);
+    let key = item_key(0);
+    let swatch = find(&tree, swatch_key(key)).expect("swatch");
+    assert_eq!(swatch.style.size.width.value(), control::MENU_SWATCH_SIZE);
+    let ViewKind::Draw { parts, .. } = &swatch.kind else {
+        panic!("swatch is not drawn: {:?}", swatch.kind);
+    };
+    assert_eq!(
+        parts[0].ink.literal,
+        Some(celestina_paint::Color(200, 30, 30, 1.0)),
+        "the chip is its own colour"
+    );
+    assert!(
+        find(&tree, check_key(key)).is_some(),
+        "check on the current"
+    );
+}
+
+#[test]
+fn submenu_opens_beside_and_flips() {
+    let parent = Rect {
+        x: 100.0,
+        y: 50.0,
+        w: 232.0,
+        h: 200.0,
+    };
+    let row = Rect {
+        x: 106.0,
+        y: 90.0,
+        w: 220.0,
+        h: 38.0,
+    };
+    let ((x, y), flipped) = submenu_origin(row, parent, 232.0, 800.0);
+    assert!(!flipped);
+    assert_eq!((x, y), (332.0, 84.0));
+    let ((x, _), flipped) = submenu_origin(row, parent, 232.0, 500.0);
+    assert!(flipped);
+    assert_eq!(x, 100.0 - 232.0);
+    let mut item = named("Color");
+    item.submenu = vec![named("x")];
+    let tree = build(&[item]);
+    assert!(find(&tree, chevron_key(item_key(0))).is_some());
+}
+
+#[test]
+fn old_item_lists_still_open() {
+    let items = [named("a"), named("b")];
+    assert_eq!(menu_size(&items), (control::MENU_WIDTH, 2.0 * 38.0 + 12.0));
+    let tree = build(&items);
+    let row = find(&tree, item_key(0)).expect("row");
+    assert_eq!(row.children.len(), 1, "label only: no lead slot");
+}

@@ -13,7 +13,8 @@ use std::{
 use celestina_paint::{default_font_dirs, IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_ui::{Field, FieldId, Key, Tree, UiEvent, View};
 use celestina_wayland::{
-    Anchoring, Config, CursorShape, Margin, Placement, PopupId, PopupShell, RuntimeGone, WindowSpec,
+    Anchoring, Config, CursorShape, DragActions, DropAction, Margin, Modifiers, Placement, PopupId,
+    PopupShell, RuntimeGone, WindowSpec,
 };
 use taffy::Display;
 
@@ -82,7 +83,8 @@ pub trait App: 'static {
     fn editor_newline(&self, _id: celestina_ui::EditorId) -> &'static str {
         "\n"
     }
-    /// Item `index` of the menu opened on `anchor` ([`AppCx::open_menu`])
+    /// Item `index` (depth first: submenu items follow their row) of the menu
+    /// opened on `anchor` ([`AppCx::open_menu`])
     /// was chosen. The menu is already closed and the focus is back on
     /// `anchor`. The default does nothing.
     fn menu_picked(&mut self, _anchor: Key, _index: usize, _cx: &mut AppCx<'_>) {}
@@ -114,6 +116,24 @@ pub trait App: 'static {
     /// accepts is hovered (`UiEvent::DropHover`) and gets the drop
     /// (`UiEvent::Dropped`). The default accepts none.
     fn accepts_drop(&self, _key: Key) -> bool {
+        false
+    }
+    /// Whether drops on the window may be moves (Shift preferring one);
+    /// `UiEvent::DropHover` then comes on every motion over a node, so
+    /// [`AppCx::drop_point`] follows the action. The default takes copies
+    /// only.
+    fn drop_moves(&self) -> bool {
+        false
+    }
+    /// A drag the app started ended; `action` is what the drop did (`None`
+    /// when cancelled or unnamed). Comes before its `UiEvent::DragEnded`.
+    fn drag_finished(&mut self, _action: Option<DropAction>, _cx: &mut AppCx<'_>) {}
+    /// The clipboard's bytes of `mime`, read for [`AppCx::paste_typed`].
+    /// The default does nothing.
+    fn pasted_typed(&mut self, _mime: &str, _bytes: Vec<u8>, _cx: &mut AppCx<'_>) {}
+    /// Whether the shortcut `id` fires while a dialog is open; the default
+    /// keeps every shortcut for the window.
+    fn shortcut_in_modal(&self, _id: u16) -> bool {
         false
     }
     /// The view of the second window `id` the app opened
@@ -455,6 +475,17 @@ pub(crate) trait Effects {
     fn activate(&mut self);
     /// Offers `text` to the clipboard; whether the offer was taken.
     fn copy(&mut self, text: String) -> bool;
+    /// Offers bytes per MIME type to the clipboard; whether it was taken.
+    fn copy_typed(&mut self, _offers: Vec<(String, Vec<u8>)>) -> bool {
+        false
+    }
+    /// Reads the clipboard as the first of `prefer` it offers, which
+    /// arrives as `InputEvent::PasteTyped` (or never).
+    fn paste_typed(&mut self, _prefer: &[&str]) {}
+    /// The types the clipboard offers.
+    fn clipboard_types(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Reads the clipboard's text, which arrives later as
     /// `InputEvent::Paste` (or never).
     fn paste(&mut self);
@@ -506,6 +537,7 @@ pub(crate) trait Effects {
         _mime: &str,
         _payload: Vec<u8>,
         _icon: Option<celestina_wayland::DragIcon>,
+        _actions: DragActions,
     ) {
     }
 }
@@ -531,8 +563,16 @@ pub(crate) struct Asks {
     /// The node a left press holds, kept by the host: a drag starts only
     /// from it.
     pub held: Option<Key>,
-    /// The drag to start once the handler returns.
-    pub drag: Option<crate::drag::DragAsk>,
+    /// The drag to start once the handler returns, and what it allows.
+    pub drag: Option<(crate::drag::DragAsk, DragActions)>,
+    /// Texts for fields no view showed yet, set once one does.
+    pub seeds: Vec<(FieldId, String)>,
+    /// The modifiers held now, as the compositor last reported them.
+    pub mods: Modifiers,
+    /// The key press the handler runs for, if one.
+    pub key: Option<(u32, Modifiers)>,
+    /// Where the drag the handler runs for is and what a drop does.
+    pub drop: Option<((f32, f32), Option<DropAction>)>,
     /// The file dialog to open once the handler returns, and its tag.
     pub choose: Option<(u32, crate::portal::Ask)>,
     /// The `Controls` second window whose input or frame is being handled:
@@ -552,6 +592,7 @@ pub(crate) enum SurfaceAsk {
     CloseWindow(WindowId),
     WindowTitle(WindowId, String),
     RaiseWindow(WindowId),
+    WindowParent(WindowId, String),
 }
 
 /// A layer an app opened ([`AppCx::open_layer`]): the name it is drawn and
@@ -617,6 +658,12 @@ impl<'a> AppCx<'a> {
 }
 
 impl AppCx<'_> {
+    /// The modifiers held now (Shift, Ctrl, ...), for a click that means
+    /// more with one: a range, a toggle.
+    pub fn modifiers(&self) -> Modifiers {
+        self.asks.mods
+    }
+
     /// Builds and paints the view again: the app's state changed.
     pub fn redraw(&mut self) {
         self.fx.redraw();
@@ -651,6 +698,24 @@ impl AppCx<'_> {
         self.fx.paste();
     }
 
+    /// Offers `offers` (bytes per MIME type, in order) to the clipboard.
+    /// `false` when refused: no type, a type named twice, bytes over the
+    /// paste bound, or no data device.
+    pub fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
+        self.fx.copy_typed(offers)
+    }
+
+    /// Asks for the clipboard's bytes of the first of `prefer` it offers;
+    /// they arrive in [`App::pasted_typed`].
+    pub fn paste_typed(&mut self, prefer: &[&str]) {
+        self.fx.paste_typed(prefer);
+    }
+
+    /// The types the clipboard offers now (ours too).
+    pub fn clipboard_types(&mut self) -> Vec<String> {
+        self.fx.clipboard_types()
+    }
+
     /// Drags `bytes` out of the window or a layer, offered as `mime` only
     /// and as a copy (`text/uri-list` for files). Only while a left press
     /// holds the node keyed `key`, as after its `UiEvent::DragStart`;
@@ -658,7 +723,18 @@ impl AppCx<'_> {
     /// handler returns, without an icon; its end arrives as
     /// `UiEvent::DragEnded`.
     pub fn start_drag(&mut self, key: Key, mime: &'static str, bytes: Vec<u8>) -> bool {
-        self.ask_drag(key, mime, bytes, None)
+        self.ask_drag(key, mime, bytes, None, DragActions::COPY)
+    }
+
+    /// [`AppCx::start_drag`] offering `actions` (a move, a copy or both).
+    pub fn start_drag_as(
+        &mut self,
+        key: Key,
+        mime: &'static str,
+        bytes: Vec<u8>,
+        actions: DragActions,
+    ) -> bool {
+        self.ask_drag(key, mime, bytes, None, actions)
     }
 
     /// [`AppCx::start_drag`] with an icon under the pointer: `rgba`
@@ -678,7 +754,7 @@ impl AppCx<'_> {
             size,
             opacity: crate::drag::DRAG_ICON_OPACITY,
         };
-        self.ask_drag(key, mime, bytes, Some(icon))
+        self.ask_drag(key, mime, bytes, Some(icon), DragActions::COPY)
     }
 
     fn ask_drag(
@@ -687,17 +763,19 @@ impl AppCx<'_> {
         mime: &'static str,
         bytes: Vec<u8>,
         icon: Option<celestina_wayland::DragIcon>,
+        actions: DragActions,
     ) -> bool {
         if self.asks.held != Some(key) {
             tracing::debug!(?key, "drag: no press held on the node; refused");
             return false;
         }
-        self.asks.drag = Some(crate::drag::DragAsk {
+        let ask = crate::drag::DragAsk {
             key,
             mime,
             bytes,
             icon,
-        });
+        };
+        self.asks.drag = Some((ask, actions));
         true
     }
 
@@ -714,7 +792,8 @@ impl AppCx<'_> {
     }
 
     /// Replaces the text of the text field `id` (as [`AppCx::field_text`]
-    /// finds it) and redraws; `false` when no view showed the field yet.
+    /// finds it) and redraws; `false` when no view showed the field yet,
+    /// whose text is then set once one does.
     pub fn set_field_text(&mut self, id: FieldId, text: &str) -> bool {
         let field = match self.tree.field_mut(id) {
             Some(field) => Some(field),
@@ -724,6 +803,8 @@ impl AppCx<'_> {
                 .and_then(|tree| tree.field_mut(id)),
         };
         let Some(field) = field else {
+            self.asks.seeds.retain(|(seed, _)| *seed != id);
+            self.asks.seeds.push((id, text.to_owned()));
             return false;
         };
         field.set_text(text);
@@ -752,6 +833,27 @@ impl AppCx<'_> {
     pub fn focused(&self) -> Option<Key> {
         let tree = &*self.tree;
         tree.highlight().focused.map(|id| tree.key_of(id))
+    }
+
+    /// Whether a text field has the focus: a shortcut's handler leaves the
+    /// keys the field types or edits with (letters, Space, Ctrl+C) to it.
+    pub fn field_focused(&self) -> bool {
+        self.tree.field_focused()
+    }
+
+    /// The key press (xkb keysym, modifiers) this handler runs for; `None`
+    /// for a pointer's or a worker's. Tells Space, Enter and Ctrl+Enter
+    /// apart in a `UiEvent::Activate`.
+    pub fn key_pressed(&self) -> Option<(u32, Modifiers)> {
+        self.asks.key
+    }
+
+    /// In a `UiEvent::DropHover` or `UiEvent::Dropped` handler: where the
+    /// drag is or landed (logical px of the window) and what the drop does
+    /// (a move only on a window whose [`App::drop_moves`] says so; `None`
+    /// until the compositor tells).
+    pub fn drop_point(&self) -> Option<((f32, f32), Option<DropAction>)> {
+        self.asks.drop
     }
 
     /// Moves the keyboard focus to the focusable node keyed `key`, now when
@@ -864,6 +966,16 @@ impl AppCx<'_> {
     /// returns, as [`AppCx::activate`] does for the main window.
     pub fn raise_window(&mut self, id: WindowId) {
         self.asks.surfaces.push(SurfaceAsk::RaiseWindow(id));
+    }
+
+    /// Makes the second window `id` a child of a foreign window, once the
+    /// handler returns: `handle` is its xdg-foreign handle, with or without
+    /// the `wayland:` prefix (a portal's `parent_window`).
+    pub fn set_window_parent(&mut self, id: WindowId, handle: &str) {
+        let handle = handle.strip_prefix("wayland:").unwrap_or(handle);
+        self.asks
+            .surfaces
+            .push(SurfaceAsk::WindowParent(id, handle.to_owned()));
     }
 
     /// The `Controls` second window whose input this handler answers; `None`

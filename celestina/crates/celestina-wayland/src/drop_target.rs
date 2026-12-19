@@ -9,6 +9,13 @@
 //! `celestina-drop`, bounded to [`MAX_DROP_BYTES`] and [`DROP_DEADLINE`],
 //! never on the loop; the bytes, untouched, arrive as `InputEvent::Dropped`.
 //! A drop over the bound or late arrives as nothing (logged).
+//!
+//! Actions: a surface takes copies only, unless it took moves too
+//! ([`DropTarget::accept_moves`]); then it accepts both and prefers a move
+//! while Shift is held (`wl_data_offer.set_actions`, sent again on each
+//! motion); a drag of our own process prefers a move, a copy while Ctrl is
+//! held ([`internal_actions`]). The compositor's choice (`selected_action`) is the drop's
+//! [`DropAction`]; a copy-only source is never moved.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -37,6 +44,97 @@ pub(crate) const MAX_DROP_BYTES: usize = 1024 * 1024;
 /// How long the drag's source gets to write the drop.
 pub(crate) const DROP_DEADLINE: Duration = Duration::from_secs(2);
 
+pub use crate::input::DropAction;
+
+impl DropAction {
+    /// The protocol's chosen action; `ask` or none is no action.
+    pub(crate) fn from_dnd(action: DndAction) -> Option<Self> {
+        if action.contains(DndAction::Move) {
+            Some(Self::Move)
+        } else if action.contains(DndAction::Copy) {
+            Some(Self::Copy)
+        } else {
+            None
+        }
+    }
+}
+
+/// A drop read: its bytes exactly as the source wrote them, the action
+/// chosen for it, and where it landed, logical px of the surface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DropEvent {
+    pub bytes: Vec<u8>,
+    pub action: DropAction,
+    pub pos: (f32, f32),
+}
+
+impl DropEvent {
+    /// The event the surface gets.
+    pub(crate) fn into_input(self) -> InputEvent {
+        InputEvent::Dropped {
+            x: self.pos.0,
+            y: self.pos.1,
+            bytes: self.bytes,
+            action: self.action,
+        }
+    }
+}
+
+/// The actions a surface accepts and the one it prefers: copy only, or,
+/// when it takes moves, both with a move preferred while Shift is held.
+pub(crate) fn offer_actions(accepts_move: bool, shift: bool) -> (DndAction, DndAction) {
+    match (accepts_move, shift) {
+        (false, _) => (DndAction::Copy, DndAction::Copy),
+        (true, false) => (DndAction::Copy | DndAction::Move, DndAction::Copy),
+        (true, true) => (DndAction::Copy | DndAction::Move, DndAction::Move),
+    }
+}
+
+/// [`offer_actions`] for a drag that started in this process on a surface
+/// that takes moves: a move, unless Ctrl is held.
+pub(crate) fn internal_actions(ctrl: bool) -> (DndAction, DndAction) {
+    let preferred = if ctrl {
+        DndAction::Copy
+    } else {
+        DndAction::Move
+    };
+    (DndAction::Copy | DndAction::Move, preferred)
+}
+
+/// The action the compositor settles on, as `wl_data_offer` describes it:
+/// the preferred one when both sides allow it, else a copy, else a move.
+pub(crate) fn resolve(
+    source: DndAction,
+    accepted: DndAction,
+    preferred: DndAction,
+) -> Option<DropAction> {
+    let both = source & accepted;
+    if !(both & preferred).is_empty() {
+        return DropAction::from_dnd(both & preferred);
+    }
+    [DndAction::Copy, DndAction::Move]
+        .into_iter()
+        .find(|a| both.contains(*a))
+        .and_then(DropAction::from_dnd)
+}
+
+/// The event of a drop read as `done`, with the action chosen for it (a
+/// copy when none is known); nothing for a drop that was not read.
+pub(crate) fn drop_event(
+    done: DropDone,
+    action: Option<DropAction>,
+) -> Option<(SurfaceId, DropEvent)> {
+    let bytes = done.bytes?;
+    Some((
+        done.surface,
+        DropEvent {
+            bytes,
+            action: action.unwrap_or(DropAction::Copy),
+            pos: done.at,
+        },
+    ))
+}
+
 /// What the drop reader hands back to the loop.
 #[derive(Debug)]
 pub(crate) struct DropDone {
@@ -51,14 +149,21 @@ struct Reader {
     handle: JoinHandle<()>,
 }
 
-/// The seat's drop target: the surface an accepted drag is over, and the
-/// drop being read.
+/// The seat's drop target: the surface an accepted drag is over, the drop
+/// being read, and the surfaces that take moves.
 pub(crate) struct DropTarget {
     done: ChannelSender<DropDone>,
     over: Option<SurfaceId>,
     /// The offer of the drop being read; finished once the read is over.
     reading: Option<DragOffer>,
     reader: Option<Reader>,
+    /// Surfaces that accept moves as well as copies.
+    moves: Vec<SurfaceId>,
+    /// The action of the drag over us (the compositor's choice once it
+    /// made one).
+    action: Option<DropAction>,
+    /// The action of the drop being read.
+    reading_action: Option<DropAction>,
 }
 
 /// The type to accept from an offer of `offered` types onto a surface that
@@ -115,13 +220,31 @@ impl DropTarget {
             over: None,
             reading: None,
             reader: None,
+            moves: Vec::new(),
+            action: None,
+            reading_action: None,
         }
+    }
+
+    /// Whether drops onto `surface` may be moves (Shift preferring them)
+    /// from the next drag that enters it; off, the default, copies only.
+    pub(crate) fn accept_moves(&mut self, surface: SurfaceId, on: bool) {
+        self.moves.retain(|s| *s != surface);
+        if on {
+            self.moves.push(surface);
+        }
+    }
+
+    /// The action of the drag over us; `None` while none is.
+    pub(crate) fn action(&self) -> Option<DropAction> {
+        self.action.filter(|_| self.over.is_some())
     }
 
     /// The surface `surface` is being destroyed: a drag over it no longer
     /// is. A drop it is reading still finishes; its bytes go nowhere.
     pub(crate) fn surface_gone(&mut self, surface: SurfaceId) {
         self.over.take_if(|over| *over == surface);
+        self.moves.retain(|s| *s != surface);
     }
 
     /// Stops and joins a read in flight at exit.
@@ -148,8 +271,28 @@ impl<S: Shell> Runtime<S> {
             .and_then(|d| d.data().drag_offer())
     }
 
-    /// `wl_data_device.enter`: the offer is accepted as a copy when it has
-    /// the type `wl_surface` declared, and refused otherwise.
+    /// The offer's actions for surface `id`, from its moves and Shift: sent
+    /// to the compositor, and the action expected noted until it chooses.
+    fn offer_drop_actions(&mut self, offer: &DragOffer, id: SurfaceId) {
+        let accepts_move = self.core.drop_target.moves.contains(&id);
+        let (accepted, preferred) = if accepts_move && self.core.drag.in_flight() {
+            internal_actions(self.core.modifiers.ctrl)
+        } else {
+            offer_actions(accepts_move, self.core.modifiers.shift)
+        };
+        offer.set_actions(accepted, preferred);
+        self.core.drop_target.action = resolve(offer.source_actions, accepted, preferred);
+    }
+
+    /// `wl_data_offer.action`: the compositor's choice for the drag over us.
+    pub(crate) fn drop_action_selected(&mut self, action: DndAction) {
+        if self.core.drop_target.over.is_some() {
+            self.core.drop_target.action = DropAction::from_dnd(action);
+        }
+    }
+
+    /// `wl_data_device.enter`: the offer is accepted when it has the type
+    /// `wl_surface` declared, and refused otherwise.
     pub(crate) fn drop_enter(&mut self, wl_surface: &WlSurface, x: f64, y: f64) {
         let Some(offer) = self.drag_offer() else {
             return;
@@ -167,33 +310,47 @@ impl<S: Shell> Runtime<S> {
             tracing::debug!(?offered, "drop: offer refused");
             return;
         };
-        offer.set_actions(DndAction::Copy, DndAction::Copy);
-        tracing::info!(surface = id.0, "drop: drag entered");
         self.core.drop_target.over = Some(id);
-        self.dispatch_input(
-            id,
-            InputEvent::DropMotion {
-                x: x as f32,
-                y: y as f32,
-            },
-        );
+        self.offer_drop_actions(&offer, id);
+        tracing::info!(surface = id.0, action = ?self.core.drop_target.action, "drop: drag entered");
+        self.drop_motion(x, y);
     }
 
     /// `wl_data_device.motion` over the surface an accepted drag is over.
     pub(crate) fn drop_motion(&mut self, x: f64, y: f64) {
         if let Some(id) = self.core.drop_target.over {
+            // Shift may have changed since the last motion.
+            if self.core.drop_target.moves.contains(&id) {
+                if let Some(offer) = self.drag_offer() {
+                    self.offer_drop_actions(&offer, id);
+                }
+            }
+            let action = self.core.drop_target.action();
             self.dispatch_input(
                 id,
                 InputEvent::DropMotion {
                     x: x as f32,
                     y: y as f32,
+                    action,
                 },
             );
         }
     }
 
+    /// Shift changed: a drag over a surface that takes moves is offered its
+    /// actions again, without waiting for a motion.
+    pub(crate) fn drop_modifiers_changed(&mut self) {
+        let over = self.core.drop_target.over;
+        if let Some(id) = over.filter(|id| self.core.drop_target.moves.contains(id)) {
+            if let Some(offer) = self.drag_offer() {
+                self.offer_drop_actions(&offer, id);
+            }
+        }
+    }
+
     /// `wl_data_device.leave`: the drag left, or was let go elsewhere.
     pub(crate) fn drop_leave(&mut self) {
+        self.core.drop_target.action = None;
         if let Some(id) = self.core.drop_target.over.take() {
             self.dispatch_input(id, InputEvent::DropLeave);
         }
@@ -223,6 +380,8 @@ impl<S: Shell> Runtime<S> {
             return;
         }
         let at = (offer.x as f32, offer.y as f32);
+        let expected = self.core.drop_target.action.take();
+        let action = DropAction::from_dnd(offer.selected_action).or(expected);
         let pipe = match offer.receive(mime.to_owned()) {
             Ok(pipe) => pipe,
             Err(err) => {
@@ -240,6 +399,7 @@ impl<S: Shell> Runtime<S> {
             Ok(reader) => {
                 self.core.drop_target.reader = Some(reader);
                 self.core.drop_target.reading = Some(offer);
+                self.core.drop_target.reading_action = action;
             }
             Err(err) => {
                 tracing::warn!(%err, "drop: cannot start the reader");
@@ -263,17 +423,16 @@ impl<S: Shell> Runtime<S> {
             }
             offer.destroy();
         }
-        match done.bytes {
-            Some(bytes) => {
-                tracing::info!(surface = done.surface.0, bytes = bytes.len(), "drop: read");
-                self.dispatch_input(
-                    done.surface,
-                    InputEvent::Dropped {
-                        x: done.at.0,
-                        y: done.at.1,
-                        bytes,
-                    },
+        let action = target.reading_action.take();
+        match drop_event(done, action) {
+            Some((surface, event)) => {
+                tracing::info!(
+                    surface = surface.0,
+                    bytes = event.bytes.len(),
+                    action = ?event.action,
+                    "drop: read"
                 );
+                self.dispatch_input(surface, event.into_input());
             }
             None => self.flush(),
         }

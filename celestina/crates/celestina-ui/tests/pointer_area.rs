@@ -430,3 +430,48 @@ fn a_held_letter_reports_once() {
         assert!(phases(area(), &out).is_empty(), "{out:?}");
     }
 }
+
+#[test]
+fn a_right_press_on_a_row_under_an_area_reaches_the_area() {
+    let mut tree = Tree::new(false, &Theme::dark());
+    let t0 = Instant::now();
+    let spec = PointerSpec {
+        buttons: ButtonMask::RIGHT,
+        ..PointerSpec::default()
+    };
+    tree.apply(
+        view::col(Key::named("root")).size(200.0, 100.0).child(
+            view::pointer_area(Key::named("menu"), spec)
+                .size(200.0, 40.0)
+                .child(view::row(Key::named("plate")).grow().interactive()),
+        ),
+        t0,
+    );
+    tree.layout_measured((200.0, 100.0), measure);
+    let mut ix = Interaction::new();
+    let out = ix.pointer(&mut tree, &press_button(30.0, 20.0, BTN_RIGHT), t0);
+    let seen = of(Key::named("menu"), &out);
+    assert_eq!(seen.last().map(|p| p.phase), Some(PointerPhase::Press));
+    assert_eq!(
+        seen.last().and_then(|p| p.button),
+        Some(PointerButton::Right)
+    );
+    // The row keeps the left button: a click, and no area event.
+    ix.pointer(
+        &mut tree,
+        &InputEvent::PointerRelease {
+            x: 30.0,
+            y: 20.0,
+            button: BTN_RIGHT,
+            serial: 2,
+        },
+        t0,
+    );
+    let out = ix.pointer(&mut tree, &press(30.0, 20.0), t0);
+    assert!(of(Key::named("menu"), &out).is_empty());
+    let out = ix.pointer(&mut tree, &release(30.0, 20.0), t0);
+    assert!(
+        out.contains(&UiEvent::Click(Key::named("plate"))),
+        "{out:?}"
+    );
+}

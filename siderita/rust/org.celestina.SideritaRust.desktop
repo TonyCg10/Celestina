@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Siderita (Rust)
+GenericName=File manager
+GenericName[es]=Gestor de archivos
+Comment=Browse, open and organise your files
+Comment[es]=Explora, abre y organiza tus archivos
+Exec=siderita-rust %U
+Icon=org.celestina.Siderita
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=files;folders;file manager;siderita;celestina;
+Keywords[es]=archivos;carpetas;gestor de archivos;
+StartupNotify=true
+StartupWMClass=org.celestina.SideritaRust
+# No MimeType and no D-Bus activation: the Qt build keeps "Abrir con" and the
+# portal and FileManager1 names until the switch.

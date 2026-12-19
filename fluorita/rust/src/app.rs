@@ -1602,6 +1602,7 @@ impl App for Fluorita {
                     label: copy::REMOVE_FOLDER.to_owned(),
                     kind: MenuItemKind::Destructive,
                     enabled: true,
+                    ..MenuItem::default()
                 }],
             );
         }

@@ -15,6 +15,9 @@ workspace = true
 test-support = []
 # The picture loader (`pictures`); `celestina-app`'s `pictures` turns it on.
 pictures = ["dep:celestina-image"]
+# The file chooser (`portal`), moved here from `celestina-app` for its size
+# cap; only `celestina-app` turns it on, so no other crate links zbus for it.
+portal = ["dep:zbus", "dep:async-io", "dep:futures-lite", "dep:celestina-core"]
 
 [dependencies]
 # The bounded decoder of untrusted picture files, which `pictures::Loader`
@@ -40,3 +43,14 @@ thiserror = "2"
 # The video context logs a texture the painter refuses, through the
 # toolkit's facade.
 tracing = "0.1"
+# The file chooser (`portal`, feature `portal`): the portal call on the
+# session bus, awaited on its own thread, and the `file://` URI codec. The
+# same versions and features `celestina-app` links.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+async-io = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
+celestina-core = { path = "../../../celestina-rs/crates/celestina-core", optional = true }
+
+[dev-dependencies]
+# The chooser's tests talk to a stand-in portal over a socketpair.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }

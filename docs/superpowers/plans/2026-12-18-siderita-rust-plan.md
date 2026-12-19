@@ -98,6 +98,7 @@ Raise reasoning before model. Evidence records model, reasoning, rounds and defe
 
 - [ ] Failing tests: `folder_parts_follow_the_tokens`, `sheet_only_from_20_px`, `gradient_lifts_and_turns_the_tone`, `out_of_gamut_tones_reduce_chroma`, `emblem_ink_flips_at_the_threshold`, `every_shape_parses`.
 - [ ] Implement; `cargo check -p celestina-app-kit`, filtered tests. Commit `suite-maintenance: Add the filled folder and file icons to the app toolkit`.
+- Amended (coordinator, 2026-12-18): chunk 1 ships the maths and shapes only. The `file_icon(size, &Glyph) -> View` control needs a literal-colour ink, a vertical gradient fill and an even-odd fill in `celestina-ui` and `celestina-paint` (Fluorita's files while `FLU-RUST-1` is open): it moves to chunk 15. Chunks 8–14 draw semantic icons behind one `file_icon` call site in `siderita/rust`, so the swap is one place.
 
 ### Chunk 2: menu
 
@@ -220,6 +221,8 @@ Raise reasoning before model. Evidence records model, reasoning, rounds and defe
 ### Chunk 15: app host API
 
 **Files:** `celestina/crates/celestina-app/src/{app.rs,host.rs}` (+ tests), on Fluorita's API as landed; `celestina-ui` for the `UiEvent` variants. Hooks only: logic stays in the wayland crate (4–6) and in Siderita. Consumes chunks 4, 5, 6. Net `celestina-app` change for the delivery ≤ 0 (chunks 2, 3 freed the room).
+
+**Also (moved from chunks 1 and 2, coordinator 2026-12-18):** additive `celestina-ui`/`celestina-paint` support for a literal-colour `Ink`, a vertical gradient fill on `DrawShape::Area` and an even-odd fill flag; the `file_icon` control over it (chunk 1) and the menu swatch drawn in its colour (chunk 2); the submenu popup drawing and item picking in the host (chunk 2 left them out). Chunks 2 and 3 freed 82 `celestina-app` lines, not 440: before going over net zero, ask the coordinator.
 
 **Interfaces (produced):** `AppCx::copy_typed(offers: Vec<(String, Vec<u8>)>) -> bool`; `AppCx::paste_typed(prefer: &[&str])`; `App::pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, cx)` (default empty); `AppCx::clipboard_types() -> Vec<String>`; `AppCx::start_drag` takes `DragActions` (old calls copy only); `UiEvent::Dropped { bytes, action: DropAction, pos }`, `UiEvent::DropMotion { pos, action }`; `SecondWindowSpec.parent: Option<String>` (a `wayland:` handle, through chunk 6).
 

@@ -35,7 +35,7 @@ const POLL: Duration = Duration::from_millis(200);
 
 /// What the dialog is asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Ask {
+pub enum Ask {
     Open {
         multiple: bool,
     },
@@ -47,7 +47,7 @@ pub(crate) enum Ask {
 
 /// The one dialog a window may have open.
 #[derive(Default)]
-pub(crate) struct Chooser {
+pub struct Chooser {
     flight: Option<Flight>,
 }
 
@@ -62,7 +62,7 @@ impl Chooser {
     /// anything failed). `parent` is the window's xdg-foreign handle. `false`
     /// when a dialog is already open (it stays, this one is refused) or the
     /// thread could not start.
-    pub(crate) fn start(
+    pub fn start(
         &mut self,
         ask: Ask,
         parent: Option<&str>,
@@ -101,7 +101,7 @@ impl Chooser {
     }
 
     /// The answer was delivered: the thread is done and a new dialog may open.
-    pub(crate) fn finished(&mut self) {
+    pub fn finished(&mut self) {
         if let Some(flight) = self.flight.take() {
             if flight.thread.join().is_err() {
                 tracing::warn!("file chooser: the thread panicked");

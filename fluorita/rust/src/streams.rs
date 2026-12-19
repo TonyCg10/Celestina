@@ -136,6 +136,7 @@ pub fn menu(sections: &[Section]) -> (Vec<MenuItem>, Vec<Option<Pick>>) {
             label: section.title.to_owned(),
             kind: MenuItemKind::Action,
             enabled: false,
+            ..MenuItem::default()
         });
         picks.push(None);
         for row in &section.rows {
@@ -145,6 +146,7 @@ pub fn menu(sections: &[Section]) -> (Vec<MenuItem>, Vec<Option<Pick>>) {
                     current: row.current,
                 },
                 enabled: true,
+                ..MenuItem::default()
             });
             picks.push(Some(row.pick));
         }

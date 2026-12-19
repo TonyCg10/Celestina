@@ -19,30 +19,33 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-use celestina_paint::{silhouette_slices_within, Painter, Rect, Role, Theme, Weight};
-use celestina_tokens::{border, control, icon, opacity, radius, size};
-use celestina_ui::{view, Interaction, Key, Tree, UiEvent, View};
-use celestina_wayland::{
-    AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupShell, SurfaceCtl,
+pub(crate) use celestina_app_kit::menu::{glass_blur_region, glass_fill, placement};
+use celestina_app_kit::menu::{
+    item_key, menu_size, menu_view as menu_rows, step_selectable, submenu_entry,
 };
-use taffy::LengthPercentageAuto;
+pub use celestina_app_kit::menu::{MenuIcon, MenuItem, MenuItemKind};
+use celestina_paint::{Painter, Rect, Role, Theme};
+use celestina_tokens::{control, radius};
+use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
+use celestina_wayland::{
+    AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupId, PopupShell,
+    SurfaceCtl,
+};
 
-use crate::controls::field::{centred, ghost_ink, part, plate, text_style};
+use crate::controls::field::ghost_ink;
 use crate::controls::{state_amounts, StateRoles};
 use crate::motion::{LitKeys, Motions};
-use crate::{Lit, ViewCx};
+use crate::ViewCx;
 
 #[cfg(test)]
 mod tests;
 
-/// The tallest slice of the menu's blur region, logical px: the shell's
-/// silhouette step (design §5.2, at most 2 logical px; the Cuprita
-/// prototype's `silhouette_slices_within(…, 2)`). No token names it.
-const BLUR_STEP: f32 = 2.0;
-
 /// `XKB_KEY_Up` and `XKB_KEY_Down`: they move over the enabled items.
 const XKB_KEY_UP: u32 = 0xff52;
 const XKB_KEY_DOWN: u32 = 0xff54;
+/// `XKB_KEY_Left` and `XKB_KEY_Right`: they leave and enter a submenu.
+const XKB_KEY_LEFT: u32 = 0xff51;
+const XKB_KEY_RIGHT: u32 = 0xff53;
 /// `XKB_KEY_Return`, `XKB_KEY_KP_Enter` and `XKB_KEY_space`: they choose.
 const XKB_KEY_RETURN: u32 = 0xff0d;
 const XKB_KEY_KP_ENTER: u32 = 0xff8d;
@@ -50,164 +53,28 @@ const XKB_KEY_SPACE: u32 = 0x20;
 /// `XKB_KEY_Escape`: it closes the menu with no choice.
 const XKB_KEY_ESCAPE: u32 = 0xff1b;
 
-/// What an item of a menu is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuItemKind {
-    /// An action.
-    Action,
-    /// One option of a set; the `current` one is marked with a check and the
-    /// accent.
-    Choice { current: bool },
-    /// An action that destroys something, in the danger tone.
-    Destructive,
-}
-
-/// One item of a menu ([`crate::AppCx::open_menu`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MenuItem {
-    pub label: String,
-    pub kind: MenuItemKind,
-    /// A disabled item is shown dimmed; the keys and the pointer skip it.
-    pub enabled: bool,
-}
-
 /// The window's painter, which a popup's frame borrows too: the window's
 /// frame and a popup's never run at once. `None` until the window's first
 /// frame makes it.
 pub(crate) type SharedPainter = Rc<RefCell<Option<Painter>>>;
 
-/// The menu's card.
-fn menu_key() -> Key {
-    Key::named("app-menu")
-}
-
-/// The row of item `index`.
-pub(crate) fn item_key(index: usize) -> Key {
-    Key::indexed("app-menu-item", index as u64)
-}
-
-/// The check that marks the current choice of the row keyed `row`.
-pub(crate) fn check_key(row: Key) -> Key {
-    part(row, "check")
-}
-
-/// The label of the row keyed `row`.
-pub(crate) fn label_key(row: Key) -> Key {
-    part(row, "label")
-}
-
-/// The logical size of a menu of `count` items: the menu's width, and a row
-/// of the control height per item inside the menu's padding. The popup's
-/// surface is exactly this: it carries no shadow.
-pub(crate) fn menu_size(count: usize) -> (f32, f32) {
-    (
-        control::MENU_WIDTH,
-        count as f32 * size::CONTROL_HEIGHT + 2.0 * control::MENU_PADDING,
-    )
-}
-
-/// The menu hangs from the bottom-right corner of `anchor` (logical px of
-/// the window), growing down and left, the extra-small spacing below it (the
-/// preview's `+ 4`); the compositor may flip and slide it.
-pub(crate) fn placement(anchor: Rect, theme: &Theme) -> Placement {
-    Placement {
-        anchor,
-        anchor_edge: AnchorEdge::BottomRight,
-        gravity: Gravity::BottomLeft,
-        offset: (0, theme.spacing.xs.round() as i32),
-    }
-}
-
-/// The fill of level 3 glass, which the menu and the label share:
-/// `GlassTint` over the compositor's blur, the opaque fallback without it.
-pub(crate) fn glass_fill(blur: bool) -> Role {
-    if blur {
-        Role::GlassTint
-    } else {
-        Role::CompositorGlassFallback
-    }
-}
-
-/// The blur region of a level 3 glass surface covering `whole` at `radius`:
-/// slices that stay inside its rounded corners.
-pub(crate) fn glass_blur_region(whole: Rect, radius: f32) -> Vec<Rect> {
-    silhouette_slices_within(whole, radius, BLUR_STEP)
-}
-
-/// The menu of `items`: level 3 glass (`GlassTint`, or the opaque fallback
-/// when the compositor cannot `blur`) inside the floating hairline, with the
-/// large radius, the menu's padding and one row per item.
+/// The menu of `items` over the glass of `blur`; each selectable row's plate
+/// takes its states from the row's pointer glide.
 fn menu_view(items: &[MenuItem], blur: bool, cx: &ViewCx<'_>) -> View {
-    let (w, h) = menu_size(items.len());
-    view::col(menu_key())
-        .fill(glass_fill(blur))
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(radius::LG)
-        .clip()
-        .size(w, h)
-        .padding(control::MENU_PADDING)
-        .children(
-            items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| item_row(index, item, cx)),
-        )
-}
-
-/// The row of item `index`, the preview's `.mi`: the control height, the
-/// menu-row radius, the label and, on the current choice, a check. Its plate
-/// is nothing at rest and `SurfaceHover` under the pointer, held down
-/// `ControlPressed`; the current choice rests on `BadgeAccentFill` and lifts
-/// to `SurfaceSelected`. A disabled row is dimmed and takes nothing.
-fn item_row(index: usize, item: &MenuItem, cx: &ViewCx<'_>) -> View {
-    let key = item_key(index);
-    let current = item.kind == MenuItemKind::Choice { current: true };
-    let lit = if item.enabled {
-        cx.lit(key)
-    } else {
-        Lit::default()
-    };
-    let ink = if current {
-        StateRoles {
-            rest: Role::BadgeAccentFill,
-            hover: Role::SurfaceSelected,
-            pressed: Role::SurfaceSelected,
+    menu_rows(items, glass_fill(blur), cx.theme, &mut |index, item| {
+        let key = item_key(index);
+        let lit = cx.lit(key);
+        if item.kind == (MenuItemKind::Choice { current: true }) {
+            StateRoles {
+                rest: Role::BadgeAccentFill,
+                hover: Role::SurfaceSelected,
+                pressed: Role::SurfaceSelected,
+            }
+            .ink(state_amounts(cx, key, 0, lit))
+        } else {
+            ghost_ink(cx, key, lit, Role::ControlPressed)
         }
-        .ink(state_amounts(cx, key, 0, lit))
-    } else {
-        ghost_ink(cx, key, lit, Role::ControlPressed)
-    };
-    let tone = if !item.enabled {
-        Role::TextFaint
-    } else {
-        match item.kind {
-            MenuItemKind::Action | MenuItemKind::Choice { current: false } => Role::TextHi,
-            MenuItemKind::Choice { current: true } => Role::AccentLink,
-            MenuItemKind::Destructive => Role::Danger,
-        }
-    };
-    let mut label = view::text(
-        label_key(key),
-        &item.label,
-        text_style(cx.theme.type_scale.body, Weight::Regular, tone),
-    )
-    .grow();
-    label.style.min_size.width = LengthPercentageAuto::length(0.0);
-    let mut row = centred(view::draw(key, plate(control::MENU_ROW_RADIUS, ink)))
-        .radius(control::MENU_ROW_RADIUS)
-        .height(size::CONTROL_HEIGHT)
-        .padding_xy(cx.theme.spacing.md, 0.0)
-        .gap(cx.theme.spacing.sm)
-        .child(label);
-    if current {
-        row = row.child(view::icon(check_key(key), "check", icon::SM).tint(Role::AccentLink));
-    }
-    if item.enabled {
-        row.interactive().focusable()
-    } else {
-        row.opacity(opacity::DISABLED_CONTENT)
-    }
+    })
 }
 
 /// What the menu does with an input event.
@@ -234,6 +101,11 @@ pub(crate) struct MenuCore {
     focus_first: bool,
     /// The item chosen, until the host takes it.
     picked: Option<usize>,
+    /// The row whose submenu has the keys, and the item focused inside it.
+    /// Its popup is [`MenuPopup`]'s.
+    entered: Option<(usize, Option<usize>)>,
+    /// The submenu's popup is open for the entered row.
+    sub_open: bool,
 }
 
 impl MenuCore {
@@ -259,7 +131,77 @@ impl MenuCore {
             motions: Motions::default(),
             focus_first: keyboard,
             picked: None,
+            entered: None,
+            sub_open: false,
         }
+    }
+
+    /// The menu of `items` that is the submenu of this one: the same look,
+    /// the same anchor.
+    fn child(&self, items: Vec<MenuItem>) -> MenuCore {
+        MenuCore::new(
+            self.anchor,
+            items,
+            &self.theme,
+            self.text_scale,
+            self.reduced_motion,
+            false,
+        )
+    }
+
+    /// The index [`App::menu_picked`](crate::App::menu_picked) gets for item
+    /// `child` of the submenu of `row`, or for `row` itself when `child` is
+    /// `None`: items counted depth first, a row with a submenu before its
+    /// children.
+    fn flat_index(&self, row: usize, child: Option<usize>) -> usize {
+        let before: usize = self.items[..row]
+            .iter()
+            .map(|item| 1 + item.submenu.len())
+            .sum();
+        before + child.map_or(0, |child| 1 + child)
+    }
+
+    /// The submenu that should open and has not: its row, its items and
+    /// where it hangs (the row's right, level with its top less the padding;
+    /// the compositor flips it left when it would leave the screen).
+    fn sub_request(&mut self) -> Option<(usize, Vec<MenuItem>, Placement)> {
+        let (row, _) = self.entered.filter(|_| !self.sub_open)?;
+        let at = self.tree.rect(self.tree.node_by_key(item_key(row))?);
+        let anchor = Rect {
+            x: 0.0,
+            y: at.y - control::MENU_PADDING,
+            w: self.size().0,
+            h: at.h,
+        };
+        self.sub_open = true;
+        let placement = Placement {
+            anchor,
+            anchor_edge: AnchorEdge::TopRight,
+            gravity: Gravity::BottomRight,
+            offset: (0, 0),
+        };
+        Some((row, self.items[row].submenu.clone(), placement))
+    }
+
+    /// The submenu's popup is gone (`row` was entered): the keys come back
+    /// to the menu. Whether the menu closes, a child having been chosen.
+    fn sub_closed(&mut self) -> bool {
+        self.sub_open = false;
+        self.entered = self.entered.filter(|_| self.picked.is_some());
+        self.picked.is_some()
+    }
+
+    /// Item `child` of the entered submenu was chosen with the pointer.
+    fn pick_child(&mut self, child: usize) {
+        if let Some((row, _)) = self.entered {
+            self.picked = Some(self.flat_index(row, Some(child)));
+        }
+    }
+
+    /// Focuses item `at` of this (sub)menu, as the keys of its parent move it.
+    fn focus_item(&mut self, at: Option<usize>) -> bool {
+        at.filter(|&index| self.focused() != Some(index))
+            .is_some_and(|index| self.input.focus_key(&mut self.tree, item_key(index)))
     }
 
     /// The node the menu was opened on.
@@ -269,7 +211,7 @@ impl MenuCore {
 
     /// The logical size of the menu, which its popup takes.
     pub(crate) fn size(&self) -> (f32, f32) {
-        menu_size(self.items.len())
+        menu_size(&self.items)
     }
 
     /// The item chosen, once: the host takes it when the popup is gone.
@@ -316,9 +258,9 @@ impl MenuCore {
         self.tree.apply(view, now);
         if std::mem::take(&mut self.focus_first) {
             let current = self.items.iter().position(|item| {
-                item.enabled && item.kind == MenuItemKind::Choice { current: true }
+                item.selectable() && item.kind == MenuItemKind::Choice { current: true }
             });
-            let first = current.or_else(|| self.enabled().next());
+            let first = current.or_else(|| step_selectable(&self.items, None, true));
             if let Some(index) = first {
                 self.input.focus_key(&mut self.tree, item_key(index));
             }
@@ -328,15 +270,6 @@ impl MenuCore {
     /// Whether the tree or a row's plate moves at `now`.
     fn is_animating(&self, now: Instant) -> bool {
         self.tree.is_animating(now) || self.motions.is_animating(now)
-    }
-
-    /// The indices of the enabled items, in order.
-    fn enabled(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
-        self.items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| item.enabled)
-            .map(|(index, _)| index)
     }
 
     /// The index of the item whose row `key` is.
@@ -351,17 +284,36 @@ impl MenuCore {
     }
 
     /// Moves the focus to the next enabled item `down` or up, stopping at
-    /// the ends; with none focused, Down takes the first and Up the last.
-    /// Whether it moved.
+    /// the ends. Whether it moved.
     fn step(&mut self, down: bool) -> bool {
-        let at = self.focused();
-        let next = match (at, down) {
-            (None, true) => self.enabled().next(),
-            (None, false) => self.enabled().next_back(),
-            (Some(at), true) => self.enabled().find(|&index| index > at),
-            (Some(at), false) => self.enabled().rev().find(|&index| index < at),
+        step_selectable(&self.items, self.focused(), down)
+            .is_some_and(|index| self.input.focus_key(&mut self.tree, item_key(index)))
+    }
+
+    /// Gives the keys to the submenu of `row`. Whether it has one.
+    fn enter(&mut self, row: Option<usize>) -> bool {
+        self.entered = row
+            .and_then(|row| submenu_entry(&self.items, row))
+            .or(self.entered);
+        row.is_some_and(|row| self.entered.is_some_and(|(at, _)| at == row))
+    }
+
+    /// Moves inside the entered submenu, stopping at the ends. Whether it moved.
+    fn sub_step(&mut self, down: bool) -> bool {
+        let Some((row, at)) = self.entered else {
+            return false;
         };
-        next.is_some_and(|index| self.input.focus_key(&mut self.tree, item_key(index)))
+        let next = step_selectable(&self.items[row].submenu, at, down);
+        if next.is_some() {
+            self.entered = Some((row, next));
+        }
+        next.is_some()
+    }
+
+    /// The row whose submenu has the keys, and the item focused inside it.
+    #[cfg(test)]
+    pub(crate) fn entered(&self) -> Option<(usize, Option<usize>)> {
+        self.entered
     }
 
     /// Handles one event of the popup. Up and Down (and their repeats) move
@@ -379,15 +331,45 @@ impl MenuCore {
                 keysym: keysym @ (XKB_KEY_UP | XKB_KEY_DOWN),
                 ..
             } => MenuOutcome::Keep {
-                changed: self.step(keysym == XKB_KEY_DOWN),
+                changed: if self.entered.is_some() {
+                    self.sub_step(keysym == XKB_KEY_DOWN)
+                } else {
+                    self.step(keysym == XKB_KEY_DOWN)
+                },
+            },
+            InputEvent::Key {
+                keysym: XKB_KEY_RIGHT,
+                pressed: true,
+                ..
+            } => MenuOutcome::Keep {
+                changed: self.entered.is_none() && self.enter(self.focused()),
+            },
+            InputEvent::Key {
+                keysym: XKB_KEY_LEFT,
+                pressed: true,
+                ..
+            } => MenuOutcome::Keep {
+                changed: self.entered.take().is_some(),
+            },
+            InputEvent::Key {
+                keysym: XKB_KEY_RETURN | XKB_KEY_KP_ENTER | XKB_KEY_SPACE,
+                pressed: true,
+                ..
+            } if self.entered.is_some() => match self.entered {
+                Some((row, Some(child))) => {
+                    self.picked = Some(self.flat_index(row, Some(child)));
+                    MenuOutcome::Close
+                }
+                _ => MenuOutcome::Keep { changed: false },
             },
             InputEvent::Key {
                 keysym: XKB_KEY_RETURN | XKB_KEY_KP_ENTER | XKB_KEY_SPACE,
                 pressed: true,
                 ..
             } => match self.focused() {
+                Some(row) if self.enter(Some(row)) => MenuOutcome::Keep { changed: true },
                 Some(index) => {
-                    self.picked = Some(index);
+                    self.picked = Some(self.flat_index(index, None));
                     MenuOutcome::Close
                 }
                 None => MenuOutcome::Keep { changed: false },
@@ -407,7 +389,10 @@ impl MenuCore {
                 for event in &events {
                     if let UiEvent::Click(key) = *event {
                         if let Some(index) = self.index_of(key) {
-                            self.picked = Some(index);
+                            if self.enter(Some(index)) {
+                                return MenuOutcome::Keep { changed: true };
+                            }
+                            self.picked = Some(self.flat_index(index, None));
                             return MenuOutcome::Close;
                         }
                     }
@@ -454,11 +439,39 @@ impl MenuCore {
 pub(crate) struct MenuPopup {
     core: Rc<RefCell<MenuCore>>,
     painter: SharedPainter,
+    /// The popup of the entered row's submenu, and that row.
+    sub: Option<(PopupId, usize)>,
+    /// The menu this one is the submenu of: it takes the focus its keys
+    /// move and the choice made here.
+    parent: Option<Rc<RefCell<MenuCore>>>,
 }
 
 impl MenuPopup {
     pub(crate) fn new(core: Rc<RefCell<MenuCore>>, painter: SharedPainter) -> MenuPopup {
-        MenuPopup { core, painter }
+        MenuPopup {
+            core,
+            painter,
+            sub: None,
+            parent: None,
+        }
+    }
+
+    /// Opens the submenu popup the core asks for, without a grab: the keys
+    /// stay with this menu and move through the core's `entered`.
+    fn open_sub(&mut self, core: &mut MenuCore, ctl: &mut SurfaceCtl<'_>) {
+        let Some((row, items, placement)) = core.sub_request() else {
+            return;
+        };
+        let sub = core.child(items);
+        let size = sub.size();
+        let shell = MenuPopup {
+            core: Rc::new(RefCell::new(sub)),
+            painter: Rc::clone(&self.painter),
+            sub: None,
+            parent: Some(Rc::clone(&self.core)),
+        };
+        let id = ctl.open_passive_popup(placement, size, Box::new(shell));
+        self.sub = Some((id, row));
     }
 }
 
@@ -480,6 +493,14 @@ impl PopupShell for MenuPopup {
         let (now, dpr) = (cx.now, cx.scale as f32);
         core.set_theme(painter.theme());
         core.build(now, cx.blur_available);
+        let entered = self
+            .parent
+            .as_ref()
+            .and_then(|parent| parent.try_borrow().ok()?.entered)
+            .and_then(|(_, at)| at);
+        if core.focus_item(entered) {
+            cx.ctl.request_redraw();
+        }
         core.tree.layout(cx.size, painter.text(), dpr);
         if let Some(fault) = core.tree.take_fault() {
             tracing::warn!(%fault, "menu: layout fault");
@@ -499,10 +520,36 @@ impl PopupShell for MenuPopup {
     }
 
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) -> PopupAction {
-        let Ok(mut core) = self.core.try_borrow_mut() else {
+        // A handle of its own, so the borrow below leaves `self` free.
+        let mine = Rc::clone(&self.core);
+        let Ok(mut core) = mine.try_borrow_mut() else {
             return PopupAction::Keep;
         };
-        match core.input(&ev, Instant::now()) {
+        if let InputEvent::PopupClosed { id, .. } = ev {
+            if self.sub.is_some_and(|(sub, _)| sub == id) {
+                self.sub = None;
+                if core.sub_closed() {
+                    return PopupAction::Close;
+                }
+                ctl.request_redraw();
+            }
+            return PopupAction::Keep;
+        }
+        let outcome = core.input(&ev, Instant::now());
+        if let (Some(parent), Some(child)) = (&self.parent, core.take_pick()) {
+            if let Ok(mut parent) = parent.try_borrow_mut() {
+                parent.pick_child(child);
+            }
+        }
+        let wanted = core.entered.map(|(row, _)| row);
+        if let Some((id, row)) = self.sub.filter(|&(_, row)| wanted != Some(row)) {
+            ctl.close_popup(id);
+            core.sub_open = false;
+            self.sub = None;
+            tracing::trace!(row, "menu: submenu left");
+        }
+        self.open_sub(&mut core, ctl);
+        match outcome {
             MenuOutcome::Close => PopupAction::Close,
             MenuOutcome::Keep { changed } => {
                 if changed {

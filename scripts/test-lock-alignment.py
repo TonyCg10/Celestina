@@ -67,6 +67,13 @@ class Alignment(unittest.TestCase):
         self.assertEqual(guard.misaligned(base, other), [])
         self.assertEqual(guard.misaligned(other, base), [])
 
+    def test_siderita_holds_zips_crypto_rows_and_only_those(self) -> None:
+        base = self.write("a", lock(("aes", "0.9.0", REGISTRY), ("serde", "1.0.1", REGISTRY)))
+        other = self.write("b", lock(("aes", "0.8.4", REGISTRY), ("serde", "1.0.2", REGISTRY)))
+        self.assertEqual(guard.misaligned(base, other, "siderita/rust/Cargo.lock"), [("serde", "1.0.1", "1.0.2")])
+        self.assertEqual(guard.misaligned(base, other, "cuprita/Cargo.lock")[0][0], "aes")
+        self.assertEqual(len(guard.KNOWN), 10)
+
     def test_a_path_package_is_not(self) -> None:
         base = self.write("a", lock(("cuprita", "1.1.0", None)))
         other = self.write("b", lock(("cuprita", "9.9.9", None)))
@@ -160,6 +167,22 @@ class Alignment(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stderr)
         self.assertEqual(ran.stdout.strip().splitlines(), [
             "fluorita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+        ])
+
+
+    def test_the_siderita_lock_is_checked_when_it_exists(self) -> None:
+        root = self.root
+        (root / "celestina").mkdir()
+        (root / "siderita/rust").mkdir(parents=True)
+        (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
+        (root / "siderita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(ran.returncode, 1, ran.stderr)
+        self.assertEqual(ran.stdout.strip().splitlines(), [
+            "siderita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 
 

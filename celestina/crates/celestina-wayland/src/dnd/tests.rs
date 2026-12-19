@@ -15,7 +15,13 @@ fn a_cancelled_drop_ends_the_drag_normally() {
     flight.dropped = true;
     let (origin, event) = flight.end();
     assert_eq!(origin, SurfaceId(3));
-    assert!(matches!(event, InputEvent::DragEnded { dropped: true }));
+    assert!(matches!(
+        event,
+        InputEvent::DragEnded {
+            dropped: true,
+            action: None
+        }
+    ));
 
     let let_go_over_nothing = Flight {
         origin: SurfaceId(3),
@@ -23,7 +29,10 @@ fn a_cancelled_drop_ends_the_drag_normally() {
     };
     assert!(matches!(
         let_go_over_nothing.end().1,
-        InputEvent::DragEnded { dropped: false }
+        InputEvent::DragEnded {
+            dropped: false,
+            action: None
+        }
     ));
 }
 

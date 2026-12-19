@@ -1,0 +1,411 @@
+# SID-RUST-1 exact change inventory
+
+Base revision	1b0fef47149e20baab4837eada7d7be605a345da
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/crates/celestina-app-kit/Cargo.toml
+Pathspec	celestina/crates/celestina-app-kit/src/dialog.rs
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon.rs
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon/control.rs
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/menu.rs
+Pathspec	celestina/crates/celestina-app-kit/src/menu/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal.rs
+Pathspec	celestina/crates/celestina-app-kit/src/portal/tests.rs
+Pathspec	celestina/crates/celestina-app-kit/src/worker.rs
+Pathspec	celestina/crates/celestina-app/Cargo.toml
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/controls/editor.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/layer_tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-app/src/host/window_tests.rs
+Pathspec	celestina/crates/celestina-app/src/label_popup/tests.rs
+Pathspec	celestina/crates/celestina-app/src/lib.rs
+Pathspec	celestina/crates/celestina-app/src/menu.rs
+Pathspec	celestina/crates/celestina-app/src/menu/tests.rs
+Pathspec	celestina/crates/celestina-app/src/modal.rs
+Pathspec	celestina/crates/celestina-app/src/modal/tests.rs
+Pathspec	celestina/crates/celestina-app/src/portal.rs
+Pathspec	celestina/crates/celestina-app/src/portal/tests.rs
+Pathspec	celestina/crates/celestina-app/src/scroll.rs
+Pathspec	celestina/crates/celestina-app/src/worker.rs
+Pathspec	celestina/crates/celestina-gallery/src/lib.rs
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/pointer.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-ui/tests/pointer_area.rs
+Pathspec	celestina/crates/celestina-wayland/src/data_device.rs
+Pathspec	celestina/crates/celestina-wayland/src/dnd.rs
+Pathspec	celestina/crates/celestina-wayland/src/dnd/tests.rs
+Pathspec	celestina/crates/celestina-wayland/src/drop_target.rs
+Pathspec	celestina/crates/celestina-wayland/src/drop_target/tests.rs
+Pathspec	celestina/crates/celestina-wayland/src/foreign.rs
+Pathspec	celestina/crates/celestina-wayland/src/handlers.rs
+Pathspec	celestina/crates/celestina-wayland/src/input.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/runtime.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	cuprita/Cargo.lock
+Pathspec	cuprita/src/audio/mod.rs
+Pathspec	cuprita/src/bluetooth/mod.rs
+Pathspec	docs/evidence/2026-12-19-sid-rust-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-18-siderita-rust-plan.md
+Pathspec	fluorita/rust/Cargo.lock
+Pathspec	fluorita/rust/src/app.rs
+Pathspec	fluorita/rust/src/menu.rs
+Pathspec	fluorita/rust/src/streams.rs
+Pathspec	grafita/Cargo.lock
+Pathspec	hematita/Cargo.lock
+Pathspec	magnetita/Cargo.lock
+Pathspec	magnetita/src/devices.rs
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Pathspec	selenita/Cargo.lock
+Pathspec	siderita/AGENTS.md
+Pathspec	siderita/STATUS.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/rust/Cargo.lock
+Pathspec	siderita/rust/Cargo.toml
+Pathspec	siderita/rust/model/Cargo.toml
+Pathspec	siderita/rust/model/src/actions.rs
+Pathspec	siderita/rust/model/src/apps.rs
+Pathspec	siderita/rust/model/src/bookmarks.rs
+Pathspec	siderita/rust/model/src/copy.rs
+Pathspec	siderita/rust/model/src/devices.rs
+Pathspec	siderita/rust/model/src/display.rs
+Pathspec	siderita/rust/model/src/drives.rs
+Pathspec	siderita/rust/model/src/entry.rs
+Pathspec	siderita/rust/model/src/favorites.rs
+Pathspec	siderita/rust/model/src/folder_views.rs
+Pathspec	siderita/rust/model/src/format.rs
+Pathspec	siderita/rust/model/src/fsformat.rs
+Pathspec	siderita/rust/model/src/icons.rs
+Pathspec	siderita/rust/model/src/lib.rs
+Pathspec	siderita/rust/model/src/localzone.rs
+Pathspec	siderita/rust/model/src/location.rs
+Pathspec	siderita/rust/model/src/marks.rs
+Pathspec	siderita/rust/model/src/ownicon.rs
+Pathspec	siderita/rust/model/src/pathkey.rs
+Pathspec	siderita/rust/model/src/pendingnav.rs
+Pathspec	siderita/rust/model/src/phones.rs
+Pathspec	siderita/rust/model/src/places.rs
+Pathspec	siderita/rust/model/src/recent.rs
+Pathspec	siderita/rust/model/src/search.rs
+Pathspec	siderita/rust/model/src/settings.rs
+Pathspec	siderita/rust/model/src/shell.rs
+Pathspec	siderita/rust/model/src/sidedata.rs
+Pathspec	siderita/rust/model/src/sorting.rs
+Pathspec	siderita/rust/model/src/suite.rs
+Pathspec	siderita/rust/model/src/trash.rs
+Pathspec	siderita/rust/model/src/usage_session.rs
+Pathspec	siderita/rust/model/src/view_options.rs
+Pathspec	siderita/rust/model/src/volumes.rs
+Pathspec	siderita/rust/org.celestina.SideritaRust.desktop
+Pathspec	siderita/rust/parts/Cargo.toml
+Pathspec	siderita/rust/parts/src/dialogs/batch.rs
+Pathspec	siderita/rust/parts/src/dialogs/compress.rs
+Pathspec	siderita/rust/parts/src/dialogs/conflict.rs
+Pathspec	siderita/rust/parts/src/dialogs/format.rs
+Pathspec	siderita/rust/parts/src/dialogs/icon.rs
+Pathspec	siderita/rust/parts/src/dialogs/mod.rs
+Pathspec	siderita/rust/parts/src/dialogs/name.rs
+Pathspec	siderita/rust/parts/src/dialogs/open_with.rs
+Pathspec	siderita/rust/parts/src/dialogs/password.rs
+Pathspec	siderita/rust/parts/src/dialogs/properties.rs
+Pathspec	siderita/rust/parts/src/dialogs/purge.rs
+Pathspec	siderita/rust/parts/src/dialogs/tests.rs
+Pathspec	siderita/rust/parts/src/editor.rs
+Pathspec	siderita/rust/parts/src/folder.rs
+Pathspec	siderita/rust/parts/src/icon.rs
+Pathspec	siderita/rust/parts/src/lib.rs
+Pathspec	siderita/rust/parts/src/menus.rs
+Pathspec	siderita/rust/parts/src/menus/tests.rs
+Pathspec	siderita/rust/parts/src/message.rs
+Pathspec	siderita/rust/parts/src/navigation.rs
+Pathspec	siderita/rust/parts/src/ops/archive.rs
+Pathspec	siderita/rust/parts/src/ops/clipboard.rs
+Pathspec	siderita/rust/parts/src/ops/clipboard/tests.rs
+Pathspec	siderita/rust/parts/src/ops/disk.rs
+Pathspec	siderita/rust/parts/src/ops/drag.rs
+Pathspec	siderita/rust/parts/src/ops/jobs.rs
+Pathspec	siderita/rust/parts/src/ops/mod.rs
+Pathspec	siderita/rust/parts/src/ops/paste.rs
+Pathspec	siderita/rust/parts/src/ops/paste/tests.rs
+Pathspec	siderita/rust/parts/src/ops/undo.rs
+Pathspec	siderita/rust/parts/src/phone.rs
+Pathspec	siderita/rust/parts/src/pick.rs
+Pathspec	siderita/rust/parts/src/quicklook/media.rs
+Pathspec	siderita/rust/parts/src/quicklook/media/tests.rs
+Pathspec	siderita/rust/parts/src/quicklook/mod.rs
+Pathspec	siderita/rust/parts/src/quicklook/text.rs
+Pathspec	siderita/rust/parts/src/quicklook/usage.rs
+Pathspec	siderita/rust/parts/src/scan.rs
+Pathspec	siderita/rust/parts/src/selection.rs
+Pathspec	siderita/rust/parts/src/thumbnails.rs
+Pathspec	siderita/rust/parts/src/watch.rs
+Pathspec	siderita/rust/rust-toolchain.toml
+Pathspec	siderita/rust/src/activation.rs
+Pathspec	siderita/rust/src/app.rs
+Pathspec	siderita/rust/src/app/context.rs
+Pathspec	siderita/rust/src/app/context/tests.rs
+Pathspec	siderita/rust/src/app/devices.rs
+Pathspec	siderita/rust/src/app/devices/tests.rs
+Pathspec	siderita/rust/src/app/dialogs.rs
+Pathspec	siderita/rust/src/app/dialogs/tests.rs
+Pathspec	siderita/rust/src/app/keys.rs
+Pathspec	siderita/rust/src/app/keys/tests.rs
+Pathspec	siderita/rust/src/app/listing.rs
+Pathspec	siderita/rust/src/app/listing/tests.rs
+Pathspec	siderita/rust/src/app/pick.rs
+Pathspec	siderita/rust/src/app/quick.rs
+Pathspec	siderita/rust/src/app/quick/tests.rs
+Pathspec	siderita/rust/src/app/transfer.rs
+Pathspec	siderita/rust/src/app/transfer/tests.rs
+Pathspec	siderita/rust/src/app/writes.rs
+Pathspec	siderita/rust/src/app/writes/archive_tests.rs
+Pathspec	siderita/rust/src/app/writes/tests.rs
+Pathspec	siderita/rust/src/args.rs
+Pathspec	siderita/rust/src/devicemodel.rs
+Pathspec	siderita/rust/src/devicemodel/tests.rs
+Pathspec	siderita/rust/src/fakes.rs
+Pathspec	siderita/rust/src/folder_tests.rs
+Pathspec	siderita/rust/src/lib.rs
+Pathspec	siderita/rust/src/main.rs
+Pathspec	siderita/rust/src/picker/mod.rs
+Pathspec	siderita/rust/src/picker/rows.rs
+Pathspec	siderita/rust/src/picker/service.rs
+Pathspec	siderita/rust/src/picker/tests.rs
+Pathspec	siderita/rust/src/picker/window.rs
+Pathspec	siderita/rust/src/services.rs
+Pathspec	siderita/rust/src/services/tests.rs
+Pathspec	siderita/rust/src/tests.rs
+Pathspec	siderita/rust/src/window/bar.rs
+Pathspec	siderita/rust/src/window/capsule.rs
+Pathspec	siderita/rust/src/window/card.rs
+Pathspec	siderita/rust/src/window/heading.rs
+Pathspec	siderita/rust/src/window/info.rs
+Pathspec	siderita/rust/src/window/layout.rs
+Pathspec	siderita/rust/src/window/menu_target.rs
+Pathspec	siderita/rust/src/window/mod.rs
+Pathspec	siderita/rust/src/window/side.rs
+Pathspec	siderita/rust/src/window/tabs.rs
+Pathspec	siderita/rust/src/window/tests.rs
+Pathspec	siderita/rust/src/window/views.rs
+Pathspec	siderita/scripts/run-rust.sh
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	1	b00910dca29fc4ba885a2f82bf9012f83160b0f13c4fe4a2429bb3810d8a7800	celestina/Cargo.lock
+14	0	37610f1b6b6c22e81390b9a7abdf4a3e7b5eb7fe8d6b0d29e4bd1d42b23bda47	celestina/crates/celestina-app-kit/Cargo.toml
+237	0	ee38f05b8394626e971349efc65e41edbf52cc431666aa8621b4d2d378815b09	celestina/crates/celestina-app-kit/src/dialog.rs
+465	0	130116f041ae4828e10a8ad7d099f92430907cfd94fb43461e9c08f0d957dc1a	celestina/crates/celestina-app-kit/src/file_icon.rs
+70	0	e5cce900e6f5fd4e22b76569c2224a294dd53693abe3b92b994d4c4a1c3ca915	celestina/crates/celestina-app-kit/src/file_icon/control.rs
+224	0	3624085938934cefabb55c6e6d8f8d3eeaf26b58099f6e8bdd999e981d77facd	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+177	0	34372ce356c30cc27ded70ad879bce700dddda4d17e27ca5e67f7abf3f6a5de3	celestina/crates/celestina-app-kit/src/file_icon/tests.rs
+6	0	e42ad63d3ae6eb10ca2c3912193cd63effb8e03c61d5840fcd6ed6e6321c8f5c	celestina/crates/celestina-app-kit/src/lib.rs
+431	0	cbe1e67f3572d328e6de86317a1234cf190c2127bc7bdc7cce67dee0762bf5b1	celestina/crates/celestina-app-kit/src/menu.rs
+128	0	ec2f790a0f30f4486836f8a88963c8894919aab3764c691b140d02060327ab8d	celestina/crates/celestina-app-kit/src/menu/tests.rs
+263	0	54cff26eab61e6e876a8433fd8288e92b1e9237b418687b1d263801147709afe	celestina/crates/celestina-app-kit/src/portal.rs
+244	0	d1668a25e865f5f455d14851d1b71c9ce9df0a499f04eecd58c13cd200751b6d	celestina/crates/celestina-app-kit/src/portal/tests.rs
+191	0	51771cee1dcb61c86a4d3fa852814072afda75ca310c140943733ce4c88dbcd7	celestina/crates/celestina-app-kit/src/worker.rs
+6	10	085aee9cf171e374e2b0407081b01a5623cd18982d1747987efe4eb22e311a20	celestina/crates/celestina-app/Cargo.toml
+121	9	fb34b290de411e307d1fe778e3f3e70b6366c717244166f9e4956621d5419de6	celestina/crates/celestina-app/src/app.rs
+1	0	bc5316348a646cb775a8fea471585f82c7b3363de083de9b0f9fb21876c3f7a9	celestina/crates/celestina-app/src/controls/editor.rs
+114	20	f7d75a44582fff9228e9a7a52c5d164a359b5b15ea48429dd574d6f5aae7503f	celestina/crates/celestina-app/src/host.rs
+34	3	a4e76beec3ef773493f7c902c9cc0e0df982ceb9acd00cfc434614bb2dffa6f2	celestina/crates/celestina-app/src/host/layer_tests.rs
+219	17	b03d21d26498e43409e3dcc6f44c1bd56c4c322d4aeb70d1423f69cd5348f1c6	celestina/crates/celestina-app/src/host/tests.rs
+17	0	7eb9eb4c6738fa49a456477618e5b2b474704c0f0d5a02b2b69cd8e83b5a8085	celestina/crates/celestina-app/src/host/window_tests.rs
+1	0	ed23e991d9703c2570d819c7b359c9b5f4247436d80894f35c751f91a89bc5dc	celestina/crates/celestina-app/src/label_popup/tests.rs
+6	7	0eb32c2101fdf3573d52f8d435ac7b4b93415f4333f235dc80ad40b4b1e83673	celestina/crates/celestina-app/src/lib.rs
+237	190	79106ed1f0daf278b6b742583b7f6039905bef31ea03f977355ff1c8ff3ee62e	celestina/crates/celestina-app/src/menu.rs
+146	2	f01564598909aedd2f13d89ca6626ae3fc6c3ab29967e257648625c9503fa14a	celestina/crates/celestina-app/src/menu/tests.rs
+20	85	57636448e0d0d0b05a859b88ec31f4023e136b078793b7ea97e8f9e2506d9c0e	celestina/crates/celestina-app/src/modal.rs
+21	4	f12107309ae1cd426e7f2a7fb2e6e4d29df54558cd44a698cee0bf48ea4bf475	celestina/crates/celestina-app/src/modal/tests.rs
+0	263	deleted	celestina/crates/celestina-app/src/portal.rs
+0	244	deleted	celestina/crates/celestina-app/src/portal/tests.rs
+3	2	a7402537d1f1ab0df29d38359a6c512f909755f102b9924e85ec82a703dc5194	celestina/crates/celestina-app/src/scroll.rs
+6	182	57d4a1ff792f2cd3f1abbe05d61663eb1fa367de50156bda24725f02ccb48623	celestina/crates/celestina-app/src/worker.rs
+2	0	cb72c670bb0a170a52ae7f55f35f6cfd32721caf65a9b158a69323f1e2f335a0	celestina/crates/celestina-gallery/src/lib.rs
+48	0	2b30d64c9109b39ef3caac25519a4136423da19307d53b07f4a6b9cb6ab4b1df	celestina/crates/celestina-paint/src/backend.rs
+18	0	c521d56432037fac329683d3eec9e509c429f1ea2a1d5b4ef31522b438223e02	celestina/crates/celestina-paint/src/painter.rs
+32	2	46b61dfaf861f34f499217555919b7e5942f0b726ca160a79f7df2a3f156546c	celestina/crates/celestina-ui/src/input.rs
+32	0	58b57e7a7c62d7d7ebb58128a7b9e41bd1681ade872b7ae4526841b5f484372b	celestina/crates/celestina-ui/src/paint.rs
+6	1	c8231abc541b4124e467cd5ef52295b0305379ac20670018807a0afe0f553d72	celestina/crates/celestina-ui/src/pointer.rs
+27	1	99a053f23b350f2f6df951cfec9ae7387fd8803753b62affe1b48dd45fa751a9	celestina/crates/celestina-ui/src/view.rs
+45	0	bcc8f1cee45e9186cadf21d9ae051b1aa855df3f289248973187d8cf9935e389	celestina/crates/celestina-ui/tests/pointer_area.rs
+344	46	ae39a6bb754ea3ace9e8649c8c0afe340e23a9fa966d2710596bdc4b8018d2b8	celestina/crates/celestina-wayland/src/data_device.rs
+106	8	e27ab8cb6c89539509ee5787095b54c7dce71a09c9c2aec231336020326b030e	celestina/crates/celestina-wayland/src/dnd.rs
+11	2	893f2977b78493892186b99ce9a8fb2b12c82226977d93fe60e6b3bd85d66089	celestina/crates/celestina-wayland/src/dnd/tests.rs
+182	23	0f5aa3f9bf65797b9e22922d29b472b9b392b18fb908855fd09df00642f8e0f4	celestina/crates/celestina-wayland/src/drop_target.rs
+159	0	dffcf86ff48cd6740deb5b4091ca7353d76483174b6d3e75fe5e186b5fac107b	celestina/crates/celestina-wayland/src/drop_target/tests.rs
+181	3	79f641ee382da14ae55a09e0b38629f43bc62ab0c89f44a126304e1711f74949	celestina/crates/celestina-wayland/src/foreign.rs
+1	0	629b3ca07148dd824474258902779df6f412ddc4630a41f8234f3d971c59be99	celestina/crates/celestina-wayland/src/handlers.rs
+81	5	2b866b47e4814182c46d5541df8a45610754a9a3d8c0ed3041fb6335948ac8cd	celestina/crates/celestina-wayland/src/input.rs
+4	2	4e69f1ca5c954b399ab401abc1b4dc8833cc394fb5c4577875cc0d0977ce6d38	celestina/crates/celestina-wayland/src/lib.rs
+74	10	2958ef1e9a4a683935c4e370de63b8b6e02e14e9fae9f591a8a1c554e5ed6c8f	celestina/crates/celestina-wayland/src/runtime.rs
+15	0	8858f0004ff59971cfdd8e1485a24808101b566e9e7c17d512823159f4b1a0eb	celestina/crates/celestina-wayland/src/surface.rs
+4	1	7e61d06cdc4fd97059d8b570ebdcdecf813b7018ad911a0209c645fb65cb0f9b	cuprita/Cargo.lock
+1	0	bd0e50227e1d5bac3ec3b0288e93b278cd23f33e1e92890e1c2756d62270d70c	cuprita/src/audio/mod.rs
+1	0	ec6030c0f2dd35d73c4fa125b67e87bcb06a119ec2caba25969f299c0f87a867	cuprita/src/bluetooth/mod.rs
+185	0	fda3070382f01615166ec26f38227670540c14a4e054f6c508d0d2ada9db1351	docs/evidence/2026-12-19-sid-rust-1.md
+411	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-1.numstat.tsv
+1	0	6927b1eacc14320dfa12be5058706df8f2531d6a5668dac0f463d2f5d85990ca	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	98792e2ffbb07aae712683ae7034b1250451b6db674d3d5192be1635c99d0c66	docs/projects.toml
+3	0	4d0ab6424e5d498d6ad3b0c2e570fdfa1760583104db188d1c7bdce18dc20e40	docs/superpowers/plans/2026-12-18-siderita-rust-plan.md
+4	1	3aed7300055b93d9a0e53ad6f724dc326d970bc292b4a50b7b439b3780d24932	fluorita/rust/Cargo.lock
+1	0	61acb24f9a431c1156551841fb29e0a9fbba528c94fc4a6bd58904b510c730bf	fluorita/rust/src/app.rs
+1	0	872fd122f70427cd77251ac1c79ef9d50a9f328f13d7d0c144df1882e56de448	fluorita/rust/src/menu.rs
+2	0	b9ea88f02654e3b0394055cdc024773da23960d8b0ef29e00e2ae7247145a9cf	fluorita/rust/src/streams.rs
+4	1	c1d7361e42c07dee9e755ddabcd40fd24b650413951eb96516243fbf194b0b22	grafita/Cargo.lock
+4	1	e9f1d12626af1a8e71fccbf154d83f2b296d3d7563c6b7a6d12e371a10b33690	hematita/Cargo.lock
+4	1	fc6c0bb2777ce2779181eee8d89e7550f395646e777116c7e79471b7d1e7d885	magnetita/Cargo.lock
+1	0	5bd2e6a18217b15c812305d08d68220990c73de6141610d861e65eb4014977c0	magnetita/src/devices.rs
+14	0	d6b37abf448892dfcfe049a43e79f772badeabb051881bcfa101135f44ce7aea	scripts/activation_contract.py
+25	3	f142a11599e4770a1191e196b97ebe62a3418187c5174f759b2810e67cf61866	scripts/check-lock-alignment.py
+10	1	51d5e2614fad6606032958fa020d9a9760b734cde5f0bddab6bd9d45ce449696	scripts/session-checks.py
+23	0	ebd87834bc150726df6d5805aa33984d68c01200e053bccefd74e6dcf0b50d77	scripts/test-lock-alignment.py
+14	1	0ace03693d54c65325bfdd891bbff34da09c2bf3c90e173a6f3de36776c7d1c2	scripts/test-session-checks.py
+4	1	2d55a3afe1551ea3b73a2ec4aebff5213c350db42b733d19a4ef67126d111ed0	selenita/Cargo.lock
+10	0	7d0838060ed1e34bc55c3d1035eb8c54d1e5281513f165ecb9ad9a2315712db3	siderita/AGENTS.md
+11	0	4fe27649e6cd9434c28b81113602219bb4f5b6dabe52639893be6a879f1a4b5b	siderita/STATUS.md
+110	0	0897f62ef945b2549453a5340df07a6be72405412f0cc9c4730969520ba31502	siderita/VALIDATION.md
+2934	0	538276f196748aedaee0db10f80d26dfdd84176784c5af16d0c13198f7a42f6e	siderita/rust/Cargo.lock
+107	0	52c4c14caab75cb21c6c64903a7095b3017c2edf0ab7d592715ddacf1f4ac549	siderita/rust/Cargo.toml
+38	0	77fedbc4867383bf61fa476e6bc8f97b1803bc41fd8512cdc3150eb6bf651862	siderita/rust/model/Cargo.toml
+385	0	98703459c8856bda1179657b5891e67a141f37a5d488cb5731c7657b32ff2bc1	siderita/rust/model/src/actions.rs
+634	0	760546b70354568e2e55a57b10b1dbe0e24cd7d2d19c807baa986e2efdec7e16	siderita/rust/model/src/apps.rs
+220	0	aad5245ba48d59f64facf1f157cfff9b759ddb0e0d47311d95c970e1b9d73151	siderita/rust/model/src/bookmarks.rs
+951	0	58153eed8358ecb107f5988aa719e9ca69a984816cba61786acd2e696c389c84	siderita/rust/model/src/copy.rs
+226	0	3fd53c9645dc14a3f8de94055bd9e06f5b658bf1557fe97ed0283215cb838ceb	siderita/rust/model/src/devices.rs
+120	0	5fe3db1ec52b7817f384003acebf2b0592967d82a15333e2a94d172e7040d4db	siderita/rust/model/src/display.rs
+1128	0	a9bd4cdc3b76d61d315332f2ecc6d2ba3006dac8f594475325005f32a692ba42	siderita/rust/model/src/drives.rs
+209	0	fd4cfe4fb8050ed46d89347873aaba27de7152a4595e37038ddbe4cc7e7e4743	siderita/rust/model/src/entry.rs
+137	0	5b8c417ca7f0715c02f969ac964516731691cd073cb3f0d6ac4600673c91627c	siderita/rust/model/src/favorites.rs
+223	0	0e6835dfd9f0db72a9d67a24eeaf0ca70dfedb136bd0a5008281675226c81443	siderita/rust/model/src/folder_views.rs
+128	0	98021bde43f1bbc35220f4dba51284b8effcc810aedb476d4913553380826fc5	siderita/rust/model/src/format.rs
+409	0	ff6f790f494631bd2b1fad8c3de2a449bf7e9ec033495631b2607d6bc4705b17	siderita/rust/model/src/fsformat.rs
+214	0	b018ccbf6f1f18931ab6ad1cf8b96f84289613222fe54fb64d05859ff0dc5f88	siderita/rust/model/src/icons.rs
+42	0	db741166a6a7d996269bef9cb575ed9b1f77dc30b413bc4793d6594a8796599e	siderita/rust/model/src/lib.rs
+95	0	18f9b884e0879b3f7017bdbabf7b7293e368d248789fef1ac2bbf57100aec055	siderita/rust/model/src/localzone.rs
+17	0	91d583ed394d3b1744317ede7ef89ca3c2f735df48daa6388ad1d51b029dbb5e	siderita/rust/model/src/location.rs
+122	0	d585e0ee8f7dec03f251d2b31f66c3f4b026f8f25359fec698a2df46c19a8f62	siderita/rust/model/src/marks.rs
+294	0	124e51997e4ecaabe38c323a43487b0528a7a3707c22a8bda17742ffbac8945b	siderita/rust/model/src/ownicon.rs
+156	0	28736213903c4fab0b4009f9d117f76472d5f42191e312ca8cdcae564a0b3dac	siderita/rust/model/src/pathkey.rs
+44	0	c9118fbad9dd4b80e58ab1ee73644824e503b7d3a4ae6631dc3b81ea1fe29120	siderita/rust/model/src/pendingnav.rs
+51	0	f6fbcf9e576d012fada396c14a4a58048f507248ece1906c7e58692f2cc4b6ee	siderita/rust/model/src/phones.rs
+115	0	780b340c1a8d3c5146c6a401171c585705522fb26212b00d1671045c799dfe79	siderita/rust/model/src/places.rs
+329	0	eb5614fc1f1ba20373a44b8cc2528aaa58c8de135682398e72beae012aead690	siderita/rust/model/src/recent.rs
+192	0	6833dae628fa399844c3aaac1364420943537e7a08746d7e61d7795ed7f63731	siderita/rust/model/src/search.rs
+531	0	e4be13fdb4933ee4c80a83452503399b42c6036301696b727f21102c9f910a4f	siderita/rust/model/src/settings.rs
+116	0	b46b2ae91bfd606a8cd17e7da057bea51f4a375e94346b5ad8bf70ec17b8eb97	siderita/rust/model/src/shell.rs
+134	0	615c43aa3499791a7b50817dfe0aaf79a4274a84e9fbcfc5e5afd3803cf431a0	siderita/rust/model/src/sidedata.rs
+34	0	9a5026eb303f0f6342f764b2dd5697b4ec78d2f78f2686e8ea35bdc6e76627dc	siderita/rust/model/src/sorting.rs
+165	0	2a9f746e654cc8972f45786e0f4bc369d703f5131c825bc7752134d11cd8f706	siderita/rust/model/src/suite.rs
+89	0	6d36d34ebdae6c62fe4ef3fb29462e487c71864efdcc976c550c8680852a564a	siderita/rust/model/src/trash.rs
+541	0	39a24c9b07faf748a88c9d232f73083a80784c74b30df9b889a79c40550134a1	siderita/rust/model/src/usage_session.rs
+129	0	81aec0fc814ea4f47afda30e1134cc8504e42ade90815bc630acecbe766f5b99	siderita/rust/model/src/view_options.rs
+279	0	de426a87b37b798bd846d7b5e35682f7cb37e2e80efb4672f20993948ab35f9e	siderita/rust/model/src/volumes.rs
+17	0	c0f87e7c29486a9b7f3018b1bff0b847def3f6aeed3384e06b33b93ea11588c3	siderita/rust/org.celestina.SideritaRust.desktop
+68	0	8b3d6500c6d5b7c548283185cac648c3e80b8381eee015194d46d9ddd231247c	siderita/rust/parts/Cargo.toml
+331	0	52c23d435d871e07879e822ac459d51bb982e5480eb825743bc252b3e6df1795	siderita/rust/parts/src/dialogs/batch.rs
+223	0	d96b0277a2cc8c2dead6221cb9a7fc3a30dc2510e1c0a42a3120416cbeb8b1d7	siderita/rust/parts/src/dialogs/compress.rs
+138	0	fd3016c6a86c5cd7f02eed3fbd3c5f3b9541b8b871c05b49e376aae3f364daff	siderita/rust/parts/src/dialogs/conflict.rs
+431	0	2cb21aaa5ad94b4516032d7dbd60627328a82d01d5ecdfd9807d78a41857f1fa	siderita/rust/parts/src/dialogs/format.rs
+180	0	6bb003817e765cdbde8073b69eca09de1321d6dc8ae0ea26896797f55f51d27d	siderita/rust/parts/src/dialogs/icon.rs
+383	0	7231ddfcddc029d32fb1a51f760bb2b14a62cf10fdcca2fe497993179a7bdfa4	siderita/rust/parts/src/dialogs/mod.rs
+153	0	dd7075f43b21bc0361cb4095626219030908c156aeeb19722e8c31ca43712845	siderita/rust/parts/src/dialogs/name.rs
+236	0	2555d16adeb35b79ab0f64ca108fafb5c5ae8de59e01dd57bc2420fd4f1fcb28	siderita/rust/parts/src/dialogs/open_with.rs
+131	0	d38a4db77ca91b916b40e0c4c3afeb595e17774468070148bac72689311acd8e	siderita/rust/parts/src/dialogs/password.rs
+503	0	13769e435ee406990cc04b3837b8fc3209696f0fb503ed8abae3be214cd0640d	siderita/rust/parts/src/dialogs/properties.rs
+71	0	568ec384e8595aa0c67923f881e8247e9cffd2498c7b7ac28523bc9fbd3e0c5d	siderita/rust/parts/src/dialogs/purge.rs
+507	0	1984d6408a8ed26ff7da6a0ef025957c993a61ae21b28d1e6f4131121e5dcb18	siderita/rust/parts/src/dialogs/tests.rs
+650	0	c5ef9fcf325380eb0c199f35d159a9eb1617967e9bdd70622dfcf94e7bb2f03a	siderita/rust/parts/src/editor.rs
+310	0	7cc0fdb2f766ea8d1b7d1e750ab6b0d45c3ce40ed43fc4eaa4daca46ebe2e150	siderita/rust/parts/src/folder.rs
+167	0	f21904e518b552be620ef41ccfc993fc4412455e8e4f01c8cf6f8ffc32b44c73	siderita/rust/parts/src/icon.rs
+32	0	05c34797364aad41ad6bac667eba3a8c12b2f242595e6325a05274fd16088857	siderita/rust/parts/src/lib.rs
+754	0	a284416063c892f8ee1d612b78987d7fe85b471d6d5ca441d5e2d98c9e40b697	siderita/rust/parts/src/menus.rs
+490	0	5951b8307f4a4f3691fd81a90270dd6829dd204beaa7653cfa595e22c031e2a6	siderita/rust/parts/src/menus/tests.rs
+67	0	d94558579f3fa7228ea44154684fc339162e57d2f957ad2a790469df06aabcac	siderita/rust/parts/src/message.rs
+161	0	5daa11815efce59f14e8ba8e2349155233165dc476c1516ec8f7b2c920b345c4	siderita/rust/parts/src/navigation.rs
+263	0	1ceec0929884c969087244a50b34ecfadc3ff8debc5651c97c5d4a5f44950a4c	siderita/rust/parts/src/ops/archive.rs
+138	0	bfd8836a1cb972b313e4a91ca30ba3f00f664cb501213a1f83f54139974e401d	siderita/rust/parts/src/ops/clipboard.rs
+93	0	05bc943a50c8e7ce15a5d857024c47bfee4e1fe7e1252ca54330a70a5f12d0d9	siderita/rust/parts/src/ops/clipboard/tests.rs
+125	0	b8f569e54ccf3c32a5772dde82f39042a6cb38616afab7b327b2ef546d21b8fa	siderita/rust/parts/src/ops/disk.rs
+71	0	a89b078130551a9b75f2b1448b8edaa503d90f1cccdd9fd7686bf4bb3ada6f4a	siderita/rust/parts/src/ops/drag.rs
+174	0	5ae69e78d6a21f5840b19e74884ac7ad74b836f3cdd555e4742990fe68d894c9	siderita/rust/parts/src/ops/jobs.rs
+492	0	b6212114f2c1a5317bbd1c9101b83dbf4d99dd9d6918c769f61c073b0e5e7986	siderita/rust/parts/src/ops/mod.rs
+364	0	1a002adb1b01f0334c11be67343c6dfa76f7a4ad97801e70699f63a6ce91204c	siderita/rust/parts/src/ops/paste.rs
+85	0	0d7525ea6591f013fe8f28a332ed2141a47a0228f09cd9b9c35b261e957a29ac	siderita/rust/parts/src/ops/paste/tests.rs
+95	0	ec523350b9e240b547cd2f6cacf693fa469eb13320ff576c423cd2472ef04d78	siderita/rust/parts/src/ops/undo.rs
+246	0	d51e4c24d2bf6ed8d5859487bead098989a4e0b363afae06dfc2f6c23c7c4295	siderita/rust/parts/src/phone.rs
+243	0	5a703aa383c58c43da1e6a9b66e9a698a55d0dd5826bb91e6439d8aa31799006	siderita/rust/parts/src/pick.rs
+839	0	1efc36caef21201e194d438828e5ea3f6ec8fd50fe06ce99c4176042927ecb29	siderita/rust/parts/src/quicklook/media.rs
+337	0	dc7d0b0aea557b424e74892ab0e081a43ac70481b93832c5825edad9efb1a59a	siderita/rust/parts/src/quicklook/media/tests.rs
+365	0	41a467998ade5e18276cdd799281dc7106416216d27ee210b82610741f50f8da	siderita/rust/parts/src/quicklook/mod.rs
+145	0	8bd6b528cc4479826af723830a497dfb61757da926c5639682e4f39c34b32325	siderita/rust/parts/src/quicklook/text.rs
+665	0	b266b06cc3a32e24a7b810642e191db5c73c4a2efbd2a378f6a915a8b8f76cc0	siderita/rust/parts/src/quicklook/usage.rs
+112	0	f985e19b7b9b684980c12b39365327a1545eac8d91b162ca69799bb6ac5ca976	siderita/rust/parts/src/scan.rs
+208	0	3ffdd2c33a6dc885a38d8b518271e0f2b9423aaaaf560ca43a4f6c51cc441929	siderita/rust/parts/src/selection.rs
+549	0	35feab6d18ce9cc60a9d93db07d83cd13ede5093172a34fe57164513de19adb0	siderita/rust/parts/src/thumbnails.rs
+190	0	76c0c77f1d70686c998ae670427b8cf41db78667f36337e386c2f9da725c4540	siderita/rust/parts/src/watch.rs
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	siderita/rust/rust-toolchain.toml
+29	0	253a9c50b6b34482f1203937748cd007a4c70bda507bf2a45ac28cfb29d46aa1	siderita/rust/src/activation.rs
+946	0	8a059391b602bb97ca250b91bc155994bec1a6c31ab82735fb2fdca3e4ec8c83	siderita/rust/src/app.rs
+276	0	8e96bc0dfcb32021bf06d39ca1898dbe5585e9806f45567c17706fd27ac5f131	siderita/rust/src/app/context.rs
+254	0	9b6ec8899c2d99a0dcc6dba8e1c08cb155281171750323995365bfadbbf46ead	siderita/rust/src/app/context/tests.rs
+429	0	ea893da3ae72c5a2221ef68e169ced807bae96e86386938aaefa7cf1e7940a39	siderita/rust/src/app/devices.rs
+274	0	cf43e34eea92cd2cf32fd756c98165719b8dbb444ff27f93ea9a7ace57367f61	siderita/rust/src/app/devices/tests.rs
+262	0	91ffcb03215e8913395aa9c90c6bc905382e97ba8e8394bb8fc248c687a827e6	siderita/rust/src/app/dialogs.rs
+164	0	52b92e82e2ecb9a7c748360cf268425c8c449aed7668f6ed2c1f4a0c3483fb76	siderita/rust/src/app/dialogs/tests.rs
+228	0	6f8f29ed4c1fbe5d2ed1d2db583dc94292b2d3c3996dc951d5e6e16672005548	siderita/rust/src/app/keys.rs
+279	0	fa89f47d751d0001b7111a48c0cf13507b4cb0f8a85670bcee93ce7f0e3be00f	siderita/rust/src/app/keys/tests.rs
+283	0	422466a58bb673f18c9d147ae0a0594a004163d18188e0da825fa58c2cbc593e	siderita/rust/src/app/listing.rs
+392	0	4fdd3dbae1853c97c229bc340cb33027cbef2c71374c234b3975b49ddc1b45ec	siderita/rust/src/app/listing/tests.rs
+225	0	0da9a4ae1cdb1c846ff93bf0862bc51dacba50d0c4aa870cea9c174b56286626	siderita/rust/src/app/pick.rs
+721	0	bc1178d5fb645675dd3dd575e7bc4f3f97ce7a02eeaae9b57b0ae771a5131462	siderita/rust/src/app/quick.rs
+496	0	eabc74e066abfae437c235cf0fd90d4729d7762ee4367b7d5a45bf991ef029ed	siderita/rust/src/app/quick/tests.rs
+248	0	2cfd6dbd633233622dfbf7d8037ea611de6a8c3a98eb3f0e0171a3a1a6c91125	siderita/rust/src/app/transfer.rs
+250	0	9f00cc2372f3fe233f7177343b93a8bd3e28848cffbcdbb9494cd52a872b5de8	siderita/rust/src/app/transfer/tests.rs
+772	0	05aa9f787ef5a9e3e55f555b9f5d638e752b5f84f354ff3d48e341bf002bc9d7	siderita/rust/src/app/writes.rs
+169	0	ba945de62e09ab03893ce8994cea53dd3309f82f8028d839863bcbcdcf607fa6	siderita/rust/src/app/writes/archive_tests.rs
+468	0	e13338a5ceeca049ca290860c4d9060379764116c601485d522f073e042b9db7	siderita/rust/src/app/writes/tests.rs
+101	0	c352f93834a424c2de10b1eaf4996b1fe1b1c28a22b409d82361019045afc802	siderita/rust/src/args.rs
+209	0	ffd05713967b311e40b76314ed0a6970c976873207f8044d263013d2214ca2de	siderita/rust/src/devicemodel.rs
+100	0	27ef325bb2ebf678221172165778b205489ee017975867816c316b61b3819ccc	siderita/rust/src/devicemodel/tests.rs
+330	0	e40436814378d34452ee1b04eed7eb15924e6c9cd470b9151527acec313c173b	siderita/rust/src/fakes.rs
+508	0	7bc848ec90fe23e34932033b7d4185918d61cae719bdc463bad43a3dd9f4b658	siderita/rust/src/folder_tests.rs
+36	0	1f8d8e9ab98a5f4a5844b928c615eff7f5581744814e013df7774bcb518bc9e6	siderita/rust/src/lib.rs
+72	0	00f34a987746b3088abefedbb5371679e823b231a7bacea1a7a3378a9e336868	siderita/rust/src/main.rs
+420	0	7b76cf2be1856008447e79113da6132df41cd813ed9d2bab13b7d008824d1450	siderita/rust/src/picker/mod.rs
+96	0	22140bc203ba2f110752d11beef2195cd57368193d4ad02d00dad32d1187ea65	siderita/rust/src/picker/rows.rs
+283	0	c049297bd0cfb5f0b874b37c5641af154e18854d7f2cf2c6c39825ea7f3c5abc	siderita/rust/src/picker/service.rs
+1025	0	8228804fe2f51b64dff9bc63dc5b78f6dd8e46baea8fb63ab00d76dd90a3a017	siderita/rust/src/picker/tests.rs
+1526	0	e553d417c7523d91c89cae29c60a5081b51418f4f2ca36d96fb53108bf02e9ce	siderita/rust/src/picker/window.rs
+187	0	ece34400ba18f0586cd0ffa8deed80511230760cf2e7afffd94e9ba029a04923	siderita/rust/src/services.rs
+144	0	f5cef953152d7cc1da8432aaafc716b5a3c9d1c4f713cabedc4a1e3530c49d37	siderita/rust/src/services/tests.rs
+155	0	c497eb0becf3f2d7039ddabc444a85f8719441915cbe54285f6f8d8093f0985b	siderita/rust/src/tests.rs
+298	0	1df9908bf1d8be780a6f269757189c8dcc3a511c348e2fb7e3178731c80a7f55	siderita/rust/src/window/bar.rs
+384	0	11dd34f85f5c288c113838869d1ce8dc76984e448b1775f4a5e5b46a1cef0278	siderita/rust/src/window/capsule.rs
+269	0	059beb7b7841cbc0da0ade20b603f58c791f120d02904f95dc6d9afdcf87e581	siderita/rust/src/window/card.rs
+105	0	8c9ea266b307c654d3553bf2d1a81f8216ddc79afcef0c60832150301705e9b2	siderita/rust/src/window/heading.rs
+523	0	f6eaa8b04567a27606521e3363a8dac74dc699370e943b51c4ac8f3dd2f63cc8	siderita/rust/src/window/info.rs
+217	0	24e694144b28671e555b19e012d854226e7b346d776f13049f497df3a74f5cf2	siderita/rust/src/window/layout.rs
+115	0	91eee3d5e445be792451ccbc5ea8e0df89ccbcb472c2942774fd46d0538f147a	siderita/rust/src/window/menu_target.rs
+1209	0	b72275c5dca296746d35ab5b50c43bf7967700db1e975b12d0e4bdcad33d4f90	siderita/rust/src/window/mod.rs
+356	0	23ea76d74c266bb3add21a276c00a186285e6fbce6089bde9ac22497cf007ece	siderita/rust/src/window/side.rs
+127	0	415dafbfd9acbfa8e9045cd5140506ee9e113b37fa3a8f552954bf9f4ae4e237	siderita/rust/src/window/tabs.rs
+733	0	7868142b60beaa5959f42884bf0488f0344d877592f3ee95696edc081903e5cb	siderita/rust/src/window/tests.rs
+812	0	36a4d780e8e96550b1b0c97d9e732938c07125f5b02c98a269f4176339e59e1e	siderita/rust/src/window/views.rs
+79	0	9d2e3f0108e35b21873596ae5f26900445b838f5ed910f5a0baf6a8710b2a430	siderita/scripts/run-rust.sh

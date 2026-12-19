@@ -47,10 +47,17 @@ ALLOWED_CLAIMS = {
     ("fluorita/rust/src/mpris.rs", "name"):
         "MPRIS2 (`org.mpris.MediaPlayer2.fluorita_rust`), a separate "
         "connection beside the Rust build's activation claim",
+    ("siderita/rust/src/services.rs", "name"):
+        "the portal FileChooser backend and FileManager1 of the Rust build, "
+        "claimed only on the private bus given with `--portal-bus` until "
+        "the switch (SID-RUST-2)",
 }
 
 # (file, literal) -> why that file may spell a suite bus name.
 ALLOWED_LITERALS = {
+    ("siderita/rust/src/activation.rs", "org.celestina.SideritaRust"):
+        "the Rust build's bus name and app id, beside the Qt build's shared "
+        "`SIDERITA` constant until the switch (SID-RUST-2)",
     ("siderita/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, which magnetitad owns",
     ("siderita/src/devices.rs", "org.celestina.Devices1"):
@@ -85,6 +92,13 @@ ALLOWED_LITERALS = {
     ("fluorita/rust/src/activation.rs", "org.celestina.Fluorita1"):
         "the Rust build's own edit interface (`Edit`), the same as the Qt "
         "build's, served beside the shared one; an interface, not a name",
+    ("siderita/rust/model/src/devices.rs", "org.celestina.Magnetita"):
+        "client of the Magnetita daemon's name, as in the Qt build",
+    ("siderita/rust/model/src/devices.rs", "org.celestina.Devices1"):
+        "client of the Magnetita daemon's interface, as in the Qt build",
+    ("siderita/rust/src/fakes.rs", "org.celestina.Devices1"):
+        "the test fake of the Magnetita daemon's interface, served on p2p "
+        "pairs only; an interface, not a name",
     ("fluorita/rust/src/adopt.rs", "org.celestina.Selenita1"):
         "client of Selenita's `Adopt`, as in the Qt build; an interface, not "
         "a name",

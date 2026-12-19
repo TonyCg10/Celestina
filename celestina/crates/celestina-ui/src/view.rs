@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use celestina_paint::{IconKey, PixmapId, Rect, Role, ShapePath, TextStyle};
+use celestina_paint::{Color, IconKey, PixmapId, Rect, Role, ShapePath, TextStyle};
 use taffy::{
     prelude::length, Dimension, Display, FlexDirection, LengthPercentage, LengthPercentageAuto,
     Position,
@@ -159,6 +159,19 @@ pub enum DrawShape {
     /// `path` filled with the part's ink, non-zero; a sub-path left open is
     /// closed by a straight line (`Painter::fill_path`): a graph's area.
     Area { path: ShapePath },
+    /// `path` filled even-odd with the part's ink: a sub-path inside another
+    /// is a hole whichever way it runs.
+    EvenOdd { path: ShapePath },
+    /// `path` filled with a vertical gradient, the part's ink at `y0` and
+    /// `bottom` at `y1` (the end colours hold past them), even-odd when
+    /// `even_odd`. A sub-path left open is closed.
+    Gradient {
+        path: ShapePath,
+        y0: f32,
+        y1: f32,
+        bottom: Ink,
+        even_odd: bool,
+    },
     /// The whole node filled, its corners rounded by `radius`: the plate of
     /// a control as wide as its content.
     Plate { radius: f32 },
@@ -171,6 +184,9 @@ pub enum DrawShape {
 /// resolved when the part is painted, so they follow the theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
+    /// A colour that is no theme's: when set, the roles and the mix are
+    /// ignored and only `alpha` applies (a folder's own tone).
+    pub literal: Option<Color>,
     pub role: Role,
     pub toward: Role,
     pub mix: f32,
@@ -181,6 +197,7 @@ impl Ink {
     /// `role` as it is.
     pub fn of(role: Role) -> Ink {
         Ink {
+            literal: None,
             role,
             toward: role,
             mix: 0.0,
@@ -192,10 +209,19 @@ impl Ink {
     /// being none of the way.
     pub fn mixed(from: Role, to: Role, mix: f32) -> Ink {
         Ink {
+            literal: None,
             role: from,
             toward: to,
             mix: unit(mix),
             alpha: 1.0,
+        }
+    }
+
+    /// `color` as it is, in every theme.
+    pub fn literal(color: Color) -> Ink {
+        Ink {
+            literal: Some(color),
+            ..Ink::of(Role::TextHi)
         }
     }
 

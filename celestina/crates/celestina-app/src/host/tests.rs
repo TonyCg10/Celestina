@@ -7,7 +7,7 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 use celestina_paint::{Rect, Role, TextStyle, Weight};
 use celestina_settings::{Appearance, TextScale};
 use celestina_ui::{view, FieldId, Key, SecretFieldState, UiEvent, View, BTN_LEFT};
-use celestina_wayland::{CursorShape, InputEvent, Modifiers};
+use celestina_wayland::{CursorShape, DragActions, DropAction, InputEvent, Modifiers};
 
 use super::*;
 use crate::app::{AppCx, Shortcut, TickCx, ViewCx, WindowOptions};
@@ -38,6 +38,9 @@ fn secret() -> Key {
 }
 
 /// What the probe app saw.
+/// Where a drop landed and the action it asked for, if a drop is over the window.
+type DropPoint = Option<((f32, f32), Option<DropAction>)>;
+
 #[derive(Default)]
 struct Log {
     events: Vec<UiEvent>,
@@ -57,6 +60,12 @@ struct Log {
     show_late: bool,
     /// Each `App::secret_changed`, by key.
     secret_changes: Vec<Key>,
+    moves: bool,
+    typed: Vec<(String, Vec<u8>)>,
+    keys_at_shortcut: Vec<(Option<(u32, Modifiers)>, bool)>,
+    drop_points: Vec<DropPoint>,
+    /// The modifiers each event was handled with.
+    held: Vec<Modifiers>,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -106,6 +115,8 @@ impl App for Probe {
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.log.borrow_mut().events.push(ev);
+        self.log.borrow_mut().drop_points.push(cx.drop_point());
+        self.log.borrow_mut().held.push(cx.modifiers());
         cx.redraw();
     }
 
@@ -115,6 +126,8 @@ impl App for Probe {
         let mut log = self.log.borrow_mut();
         log.shortcuts.push(id);
         log.focused_at_shortcut.push(cx.focused());
+        log.keys_at_shortcut
+            .push((cx.key_pressed(), cx.field_focused()));
         if log.late_focus {
             cx.focus(late());
         }
@@ -127,6 +140,14 @@ impl App for Probe {
 
     fn accepts_drop(&self, key: Key) -> bool {
         key == button()
+    }
+
+    fn drop_moves(&self) -> bool {
+        self.log.borrow().moves
+    }
+
+    fn pasted_typed(&mut self, mime: &str, bytes: Vec<u8>, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().typed.push((mime.to_owned(), bytes));
     }
 
     fn secret_changed(&mut self, key: Key, cx: &mut AppCx<'_>) {
@@ -154,6 +175,7 @@ struct Recorder {
     redraws: usize,
     quits: usize,
     copies: Vec<String>,
+    typed_copies: Vec<Vec<(String, Vec<u8>)>>,
     pastes: usize,
     text_inputs: Vec<bool>,
     carets: Vec<Rect>,
@@ -171,6 +193,10 @@ impl Effects for Recorder {
     fn activate(&mut self) {}
     fn copy(&mut self, text: String) -> bool {
         self.copies.push(text);
+        true
+    }
+    fn copy_typed(&mut self, offers: Vec<(String, Vec<u8>)>) -> bool {
+        self.typed_copies.push(offers);
         true
     }
     fn paste(&mut self) {
@@ -367,6 +393,51 @@ fn a_click_reaches_the_app_as_an_event() {
     );
     assert!(log.borrow().events.contains(&UiEvent::Click(button())));
     assert!(fx.redraws > 0, "a click redraws");
+}
+
+#[test]
+fn click_sees_the_held_modifiers() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let click = |host: &mut Host<Probe>, fx: &mut Recorder| {
+        for ev in [
+            InputEvent::PointerPress {
+                x: 50.0,
+                y: 20.0,
+                button: BTN_LEFT,
+                serial: 1,
+            },
+            InputEvent::PointerRelease {
+                x: 50.0,
+                y: 20.0,
+                button: BTN_LEFT,
+                serial: 2,
+            },
+        ] {
+            send(host, fx, ev);
+        }
+    };
+    send(&mut host, &mut fx, InputEvent::Modifiers(ctrl));
+    click(&mut host, &mut fx);
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::Modifiers(Modifiers::default()),
+    );
+    click(&mut host, &mut fx);
+    let log = log.borrow();
+    let clicks: Vec<Modifiers> = log
+        .events
+        .iter()
+        .zip(&log.held)
+        .filter(|(ev, _)| **ev == UiEvent::Click(button()))
+        .map(|(_, held)| *held)
+        .collect();
+    assert_eq!(clicks, vec![ctrl, Modifiers::default()]);
 }
 
 #[test]
@@ -1027,7 +1098,7 @@ fn hover_follows_the_node_and_clears_on_leave() {
     let mut fx = Recorder::default();
     lay_out(&mut host);
     let (x, y) = centre_of(&host, button());
-    let over = |x, y| InputEvent::DropMotion { x, y };
+    let over = |x, y| InputEvent::DropMotion { x, y, action: None };
     send(&mut host, &mut fx, over(x, y));
     send(&mut host, &mut fx, over(x + 1.0, y));
     send(&mut host, &mut fx, over(390.0, 290.0));
@@ -1052,25 +1123,20 @@ fn dropped_bytes_reach_the_node_exactly() {
     lay_out(&mut host);
     let (x, y) = centre_of(&host, button());
     let bytes = b"file:///tmp/caf%E9%20%FF.txt\r\n\xE9".to_vec();
-    send(&mut host, &mut fx, InputEvent::DropMotion { x, y });
+    let action = DropAction::Copy;
     send(
         &mut host,
         &mut fx,
-        InputEvent::Dropped {
-            x,
-            y,
-            bytes: bytes.clone(),
-        },
+        InputEvent::DropMotion { x, y, action: None },
     );
-    send(
-        &mut host,
-        &mut fx,
-        InputEvent::Dropped {
-            x: 390.0,
-            y: 290.0,
-            bytes: b"x".to_vec(),
-        },
-    );
+    let dropped = |x, y, bytes| InputEvent::Dropped {
+        x,
+        y,
+        bytes,
+        action,
+    };
+    send(&mut host, &mut fx, dropped(x, y, bytes.clone()));
+    send(&mut host, &mut fx, dropped(390.0, 290.0, b"x".to_vec()));
     assert_eq!(
         drop_events(&log),
         vec![
@@ -1084,4 +1150,140 @@ fn dropped_bytes_reach_the_node_exactly() {
             },
         ]
     );
+}
+
+fn cx<'a>(host: &'a mut Host<Probe>, fx: &'a mut Recorder) -> AppCx<'a> {
+    AppCx::new(fx, &mut host.asks, &mut host.layer.tree, None)
+}
+
+#[test]
+fn typed_copy_reaches_the_clipboard() {
+    let (mut host, _) = host();
+    let mut fx = Recorder::default();
+    let offers = vec![(
+        "x-special/gnome-copied-files".to_owned(),
+        b"cut\nfile:///a".to_vec(),
+    )];
+    assert!(cx(&mut host, &mut fx).copy_typed(offers.clone()));
+    assert_eq!(fx.typed_copies, vec![offers]);
+}
+
+#[test]
+fn pasted_typed_reports_the_mime() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    let (mime, bytes) = ("text/uri-list".to_owned(), b"file:///a\r\n".to_vec());
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::PasteTyped {
+            mime: mime.clone(),
+            bytes: bytes.clone(),
+        },
+    );
+    assert_eq!(log.borrow().typed, vec![(mime, bytes)]);
+}
+
+#[test]
+fn old_drags_still_copy() {
+    let (mut host, _) = host();
+    let mut fx = Recorder::default();
+    host.asks.held = Some(button());
+    assert!(cx(&mut host, &mut fx).start_drag(button(), "text/uri-list", b"a".to_vec()));
+    assert_eq!(
+        host.asks.drag.take().map(|(_, a)| a),
+        Some(DragActions::COPY)
+    );
+    let both = DragActions {
+        copy: true,
+        moves: true,
+    };
+    assert!(cx(&mut host, &mut fx).start_drag_as(button(), "text/uri-list", b"a".to_vec(), both));
+    assert_eq!(host.asks.drag.take().map(|(_, a)| a), Some(both));
+}
+
+#[test]
+fn drops_carry_action_and_position() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().moves = true;
+    let (x, y) = centre_of(&host, button());
+    let (copy, moves) = (DropAction::Copy, DropAction::Move);
+    for action in [copy, moves] {
+        let motion = InputEvent::DropMotion {
+            x,
+            y,
+            action: Some(action),
+        };
+        send(&mut host, &mut fx, motion);
+    }
+    let bytes = b"file:///a".to_vec();
+    let action = moves;
+    send(
+        &mut host,
+        &mut fx,
+        InputEvent::Dropped {
+            x,
+            y,
+            bytes: bytes.clone(),
+            action,
+        },
+    );
+    let hover = UiEvent::DropHover {
+        key: Some(button()),
+    };
+    let dropped = UiEvent::Dropped {
+        key: button(),
+        bytes,
+    };
+    let at = |a| Some(((x, y), Some(a)));
+    let log = log.borrow();
+    assert_eq!(
+        log.events,
+        vec![
+            hover.clone(),
+            hover,
+            UiEvent::DropHover { key: None },
+            dropped
+        ]
+    );
+    assert_eq!(log.drop_points, vec![at(copy), at(moves), None, at(moves)]);
+}
+
+#[test]
+fn a_field_set_before_its_first_view_takes_the_text() {
+    let log = Rc::new(RefCell::new(Log::default()));
+    let probe = Probe {
+        log: Rc::clone(&log),
+        secret: SecretInput::new(secret()),
+    };
+    let mut host = Host::new(
+        probe,
+        &options(),
+        Appearance::default(),
+        None,
+        Rc::default(),
+    );
+    let mut fx = Recorder::default();
+    assert!(!cx(&mut host, &mut fx).set_field_text(FIELD, "informe.txt"));
+    lay_out(&mut host);
+    assert_eq!(
+        host.layer.tree.field(FIELD).map(|f| f.text()),
+        Some("informe.txt")
+    );
+}
+
+#[test]
+fn a_shortcut_knows_its_key_and_a_focused_field() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    tab(&mut host, &mut fx, 2);
+    send(&mut host, &mut fx, plain(XKB_KEY_RETURN));
+    let pressed = Some((XKB_KEY_RETURN, Modifiers::default()));
+    assert_eq!(
+        log.borrow().keys_at_shortcut,
+        vec![(pressed, false), (pressed, true)]
+    );
+    assert_eq!(host.asks.key, None);
 }

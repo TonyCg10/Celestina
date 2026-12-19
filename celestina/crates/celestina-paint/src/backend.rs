@@ -105,6 +105,16 @@ pub(crate) fn fv_color(c: Color) -> femtovg::Color {
     )
 }
 
+/// The rule `fill_path_with` fills by: even-odd makes a sub-path inside
+/// another a hole whichever way it runs.
+fn fill_rule(even_odd: bool) -> FillRule {
+    if even_odd {
+        FillRule::EvenOdd
+    } else {
+        FillRule::NonZero
+    }
+}
+
 /// The gradient line of a vertical gradient: down `x` from `y0` to `y1`.
 fn gradient_axis(x: f32, y0: f32, y1: f32) -> (f32, f32, f32, f32) {
     (x, y0, x, y1)
@@ -670,6 +680,37 @@ impl Backend {
         self.canvas.fill_path(&fv_path(path), &paint);
     }
 
+    /// Fills `path` as [`Backend::fill_path`] does, or even-odd when asked.
+    /// An even-odd path keeps its contours as written: the winding that
+    /// [`fv_path`] normalises is what even-odd ignores.
+    pub(crate) fn fill_path_by(&mut self, path: &ShapePath, color: Color, even_odd: bool) {
+        if !even_odd {
+            return self.fill_path(path, color);
+        }
+        let paint = Paint::color(fv_color(color)).with_fill_rule(fill_rule(true));
+        self.canvas.fill_path(&fv_line(path), &paint);
+    }
+
+    /// Fills `path` with a gradient down the line x = 0, y0 (`top`) to y1
+    /// (`bottom`); past either end the end colour holds.
+    pub(crate) fn fill_path_gradient(
+        &mut self,
+        path: &ShapePath,
+        (y0, top): (f32, Color),
+        (y1, bottom): (f32, Color),
+        even_odd: bool,
+    ) {
+        let (x0, y0, x1, y1) = gradient_axis(0.0, y0, y1);
+        let paint = Paint::linear_gradient(x0, y0, x1, y1, fv_color(top), fv_color(bottom))
+            .with_fill_rule(fill_rule(even_odd));
+        let path = if even_odd {
+            fv_line(path)
+        } else {
+            fv_path(path)
+        };
+        self.canvas.fill_path(&path, &paint);
+    }
+
     /// Fills `rect` with a gradient whose line runs down `rect.x` from `y0`
     /// (colour `top`) to `y1` (colour `bottom`); past either end the end
     /// colour holds.
@@ -1089,6 +1130,13 @@ mod tests {
             gradient_axis(rect.x, 52.0, 200.0),
             (10.0, 52.0, 10.0, 200.0)
         );
+    }
+
+    #[test]
+    fn even_odd_names_the_rule_that_leaves_a_hole_and_the_gradient_runs_down() {
+        assert!(matches!(fill_rule(true), FillRule::EvenOdd));
+        assert!(matches!(fill_rule(false), FillRule::NonZero));
+        assert_eq!(gradient_axis(0.0, 3.0, 9.0), (0.0, 3.0, 0.0, 9.0));
     }
 
     #[test]

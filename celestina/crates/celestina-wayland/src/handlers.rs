@@ -421,6 +421,7 @@ impl<S: Shell> KeyboardHandler for Runtime<S> {
         _: u32,
     ) {
         self.core.modifiers = Modifiers::from(&modifiers);
+        self.drop_modifiers_changed();
     }
 }
 

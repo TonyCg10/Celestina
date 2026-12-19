@@ -9,8 +9,8 @@ use celestina_paint::{Rect, TextStyle};
 use celestina_settings::Appearance;
 use celestina_ui::{view, Key, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{
-    Anchoring, InputEvent, KeyboardInteractivity, LayerSpec as ShellLayerSpec, Margin, OutputId,
-    PopupId, PopupShell, RuntimeError, SurfaceId, WindowSpec,
+    Anchoring, DropAction, InputEvent, KeyboardInteractivity, LayerSpec as ShellLayerSpec, Margin,
+    OutputId, PopupId, PopupShell, RuntimeError, SurfaceId, WindowSpec,
 };
 
 use super::{Host, Surfaces};
@@ -29,6 +29,8 @@ fn badge() -> Key {
 #[derive(Default)]
 struct Probe {
     events: Rc<RefCell<Vec<UiEvent>>>,
+    /// What each drag that ended did, in order.
+    finished: Rc<RefCell<Vec<Option<DropAction>>>>,
     /// The layer the next tick closes.
     close_on_tick: Option<LayerId>,
 }
@@ -49,6 +51,10 @@ impl App for Probe {
     }
 
     fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
+
+    fn drag_finished(&mut self, action: Option<DropAction>, _cx: &mut AppCx<'_>) {
+        self.finished.borrow_mut().push(action);
+    }
 
     fn shortcut(&mut self, _id: u16, _cx: &mut AppCx<'_>) {}
 
@@ -131,6 +137,7 @@ impl Effects for Runtime {
         mime: &str,
         payload: Vec<u8>,
         _icon: Option<celestina_wayland::DragIcon>,
+        _actions: celestina_wayland::DragActions,
     ) {
         self.drags.push((serial, mime.to_owned(), payload));
     }
@@ -378,7 +385,10 @@ fn a_press_dragged_off_a_layer_node_starts_a_drag_and_its_end_names_it() {
     for ev in [
         InputEvent::PointerMotion { x: 80.0, y: 20.0 },
         InputEvent::PointerLeave,
-        InputEvent::DragEnded { dropped: true },
+        InputEvent::DragEnded {
+            dropped: true,
+            action: None,
+        },
     ] {
         host.handle_layer_input(surface, ev, &mut fx, Instant::now());
     }
@@ -450,4 +460,25 @@ fn closing_a_layer_mid_drag_ends_the_drag_without_a_drop() {
         key: badge(),
         dropped: false
     }));
+}
+
+#[test]
+fn the_app_hears_what_a_finished_drag_did() {
+    let finished = Rc::new(RefCell::new(Vec::new()));
+    let (mut host, _) = host(true);
+    host.app.finished = Rc::clone(&finished);
+    let mut rt = Runtime::default();
+    ask(&mut host, &mut rt, |cx| {
+        cx.open_layer(bottom_right());
+    });
+    let surface = host.layers()[0];
+    host.lay_out_layer_measured(surface, LAYER_SIZE, Instant::now(), measure);
+    let mut fx = Runtime::default();
+    drag_badge(&mut host, surface, &mut fx);
+    let end = InputEvent::DragEnded {
+        dropped: true,
+        action: Some(DropAction::Move),
+    };
+    host.handle_layer_input(surface, end, &mut fx, Instant::now());
+    assert_eq!(*finished.borrow(), vec![Some(DropAction::Move)]);
 }

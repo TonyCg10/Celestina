@@ -57,6 +57,13 @@ pub enum CursorShape {
     NotAllowed,
 }
 
+/// What a drop does with what it carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropAction {
+    Copy,
+    Move,
+}
+
 /// One input event on one surface.
 ///
 /// `Debug` is written by hand: a key press, the input method's text and the
@@ -162,24 +169,38 @@ pub enum InputEvent {
     /// `dropped`: a target took the drop. A target that cancels after the
     /// drop (kitty sends no `finish`) still counts as a drop and a normal
     /// end; a drag let go over nothing, or stopped with Escape, is not.
+    /// `action`: what the drop did, as the compositor chose it last (`None`
+    /// when it named none or nothing was dropped); a `Move` makes the origin
+    /// delete what it offered.
     DragEnded {
         dropped: bool,
+        action: Option<DropAction>,
     },
     /// A drag offering the type this surface takes
     /// (`SurfaceCtl::set_drop_mime`) entered it or moved over it, at
-    /// (`x`, `y`) logical px of the surface.
+    /// (`x`, `y`) logical px of the surface; `action`, what a drop now
+    /// would do (`None` until known).
     DropMotion {
         x: f32,
         y: f32,
+        action: Option<DropAction>,
     },
     /// That drag left the surface, or was let go on it (the drop then
     /// follows as `Dropped` once it is read).
     DropLeave,
     /// The bytes dropped at (`x`, `y`), exactly as the source wrote them,
-    /// within the drop's bound and deadline.
+    /// within the drop's bound and deadline; a copy unless the surface
+    /// takes moves (`SurfaceCtl::set_drop_accepts_moves`).
     Dropped {
         x: f32,
         y: f32,
+        bytes: Vec<u8>,
+        action: DropAction,
+    },
+    /// The clipboard's bytes of `mime`, read for
+    /// `SurfaceCtl::request_paste_typed`.
+    PasteTyped {
+        mime: String,
         bytes: Vec<u8>,
     },
     /// The compositor closed this layer surface (its output went away, or it
@@ -299,21 +320,34 @@ impl fmt::Debug for InputEvent {
             InputEvent::CloseRequested => f.write_str("CloseRequested"),
             InputEvent::WindowState(state) => f.debug_tuple("WindowState").field(state).finish(),
             InputEvent::LayerClosed => f.write_str("LayerClosed"),
-            InputEvent::DragEnded { dropped } => f
+            InputEvent::DragEnded { dropped, action } => f
                 .debug_struct("DragEnded")
                 .field("dropped", dropped)
+                .field("action", action)
                 .finish(),
-            InputEvent::DropMotion { x, y } => f
+            InputEvent::DropMotion { x, y, action } => f
                 .debug_struct("DropMotion")
                 .field("x", x)
                 .field("y", y)
+                .field("action", action)
                 .finish(),
             InputEvent::DropLeave => f.write_str("DropLeave"),
             // Dropped paths name the user's files: their length only.
-            InputEvent::Dropped { x, y, bytes } => f
+            InputEvent::Dropped {
+                x,
+                y,
+                bytes,
+                action,
+            } => f
                 .debug_struct("Dropped")
                 .field("x", x)
                 .field("y", y)
+                .field("bytes", &bytes.len())
+                .field("action", action)
+                .finish(),
+            InputEvent::PasteTyped { mime, bytes } => f
+                .debug_struct("PasteTyped")
+                .field("mime", mime)
                 .field("bytes", &bytes.len())
                 .finish(),
         }
@@ -525,6 +559,12 @@ pub(crate) enum SeatRequest {
     Clipboard(OfferedText),
     /// Start a drag of the payload.
     StartDrag(crate::dnd::DragRequest),
+    /// Offer the typed data as the clipboard's content.
+    ClipboardTyped(crate::data_device::OfferedData),
+    /// Read the clipboard as the first of these types it offers.
+    PasteTyped(Vec<String>),
+    /// Drops onto the surface may be moves.
+    AcceptMoves(bool),
 }
 
 /// Text offered to the clipboard; its `Debug` shows the length only, so a
@@ -548,6 +588,8 @@ pub(crate) struct SeatRequests {
     /// The compositor has `wl_data_device_manager`, so the clipboard can be
     /// offered text.
     clipboard: bool,
+    /// The types the clipboard's selection offers, as of its last change.
+    pub(crate) offered: Vec<String>,
 }
 
 #[cfg(feature = "gl")]
@@ -558,6 +600,7 @@ impl SeatRequests {
         Self {
             requests: Vec::new(),
             clipboard,
+            offered: Vec::new(),
         }
     }
 
@@ -592,6 +635,22 @@ impl SeatRequests {
             return false;
         }
         self.push(surface, SeatRequest::Clipboard(OfferedText(text)));
+        true
+    }
+
+    /// [`SeatRequests::offer_clipboard`] for typed data (bytes per MIME
+    /// type), refused as `OfferedData::typed` refuses it.
+    pub(crate) fn offer_typed(
+        &mut self,
+        surface: SurfaceId,
+        entries: Vec<(String, Vec<u8>)>,
+    ) -> bool {
+        let Some(data) = crate::data_device::OfferedData::typed(entries).filter(|_| self.clipboard)
+        else {
+            tracing::debug!(surface = surface.0, "clipboard: typed offer refused");
+            return false;
+        };
+        self.push(surface, SeatRequest::ClipboardTyped(data));
         true
     }
 
@@ -918,6 +977,23 @@ mod lock_profile_tests {
             ),
             "PopupClosed { id: PopupId(3), reason: Dismissed }"
         );
+    }
+
+    #[cfg(feature = "gl")]
+    #[test]
+    fn typed_offers_are_queued_only_when_valid_and_never_logged() {
+        let entries = || vec![("text/uri-list".to_owned(), b"file:///secret".to_vec())];
+        assert!(!SeatRequests::new(false).offer_typed(SurfaceId(1), entries()));
+        let mut queue = SeatRequests::new(true);
+        assert!(!queue.offer_typed(SurfaceId(1), Vec::new()));
+        assert!(queue.offer_typed(SurfaceId(1), entries()));
+        let logged = format!("{:?}", queue.take());
+        assert!(logged.contains("14 bytes") && !logged.contains("secret"));
+        let paste = InputEvent::PasteTyped {
+            mime: "text/uri-list".to_owned(),
+            bytes: b"file:///secret".to_vec(),
+        };
+        assert!(!format!("{paste:?}").contains("secret"));
     }
 
     #[test]

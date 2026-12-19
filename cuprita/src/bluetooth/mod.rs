@@ -602,6 +602,7 @@ impl Page {
             label: label.to_owned(),
             kind,
             enabled: true,
+            ..MenuItem::default()
         };
         let address = address.to_owned();
         let (items, picks) = if device.paired {

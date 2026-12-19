@@ -30,7 +30,29 @@ PAIRS = (
     ("celestina/Cargo.lock", "magnetita/Cargo.lock"),
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
     ("celestina/Cargo.lock", "fluorita/rust/Cargo.lock"),
+    ("celestina/Cargo.lock", "siderita/rust/Cargo.lock"),
 )
+
+# `(other lockfile, package, version)` held on purpose. Siderita's archives
+# (`siderita-archive`, zip 2.4.2 with `aes-crypto`, as the Qt lock has it) hold
+# these ten rows the shell's tree lacks. Author approval 2026-12-18: the
+# duplicate build cost is accepted.
+_SIDERITA = "siderita/rust/Cargo.lock"
+KNOWN = {
+    (_SIDERITA, name, version)
+    for name, version in (
+        ("aes", "0.8.4"),
+        ("block-buffer", "0.10.4"),
+        ("cipher", "0.4.4"),
+        ("cpufeatures", "0.2.17"),
+        ("crypto-common", "0.1.7"),
+        ("digest", "0.10.7"),
+        ("hmac", "0.12.1"),
+        ("inout", "0.1.4"),
+        ("getrandom", "0.3.4"),
+        ("r-efi", "5.3.0"),
+    )
+}
 
 
 def versions(lock: Path) -> dict[str, set[str]]:
@@ -42,14 +64,14 @@ def versions(lock: Path) -> dict[str, set[str]]:
     return found
 
 
-def misaligned(base: Path, other: Path) -> list[tuple[str, str, str]]:
+def misaligned(base: Path, other: Path, label: str = "") -> list[tuple[str, str, str]]:
     """`(package, versions in base, versions in other)` for every package both hold
     where `other` has a version `base` lacks, sorted by name."""
     first, second = versions(base), versions(other)
     return [
         (name, ", ".join(sorted(first[name])), ", ".join(sorted(second[name])))
         for name in sorted(first.keys() & second.keys())
-        if second[name] - first[name]
+        if {v for v in second[name] - first[name] if (label, name, v) not in KNOWN}
     ]
 
 
@@ -61,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     for base, other in PAIRS:
         if not (args.root / other).is_file():
             continue
-        for name, in_base, in_other in misaligned(args.root / base, args.root / other):
+        for name, in_base, in_other in misaligned(args.root / base, args.root / other, other):
             print(f"{other} vs {base}: {name} {in_other} against {in_base}")
             status = 1
     return status

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Linux `BTN_RIGHT`.
-const BTN_RIGHT: u32 = 0x111;
+pub(crate) const BTN_RIGHT: u32 = 0x111;
 
 /// The longest wait from one press to the next that still counts it as the
 /// next click of a double (or triple) click.
@@ -173,6 +173,11 @@ pub(crate) struct Areas {
     hovered: Option<(NodeId, Key)>,
     capture: Option<Capture>,
     last_press: Option<LastPress>,
+}
+
+/// Whether the area `spec` takes the button with Linux code `code`.
+pub(crate) fn takes(spec: &PointerSpec, code: u32) -> bool {
+    PointerButton::of(code).is_some_and(|b| spec.buttons.contains(b))
 }
 
 /// The spec of area `id` while it is still the node keyed `key`, shown.

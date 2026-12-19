@@ -293,6 +293,14 @@ impl SurfaceCtl<'_> {
         self.surface.export_handle().map(str::to_owned)
     }
 
+    /// Parents this window to another app's window, named by its xdg-foreign
+    /// handle (`wayland:<handle>` without the scheme), until it closes.
+    /// `false` for another surface, without `zxdg_importer_v2`, or when the
+    /// import is refused.
+    pub fn set_parent_handle(&mut self, handle: &str) -> bool {
+        self.surface.set_parent_handle(handle)
+    }
+
     /// Name of the output this surface was created on (a popup reports its
     /// parent's, as it was when the popup opened). A window reports the
     /// output it entered last and is still on, and `""` while it is on none;
@@ -467,15 +475,57 @@ impl SurfaceCtl<'_> {
         payload: Vec<u8>,
         icon: Option<crate::dnd::DragIcon>,
     ) {
-        self.seat.push(
-            self.surface.id,
-            SeatRequest::StartDrag(crate::dnd::DragRequest {
-                serial,
-                mime: mime.to_owned(),
-                payload,
-                icon,
-            }),
-        );
+        self.start_drag_with(serial, mime, payload, icon, crate::DragActions::COPY);
+    }
+
+    /// [`SurfaceCtl::start_drag`] offering `actions` (a copy, a move or
+    /// both); the end's action is the compositor's last choice.
+    pub fn start_drag_with(
+        &mut self,
+        serial: u32,
+        mime: &str,
+        payload: Vec<u8>,
+        icon: Option<crate::dnd::DragIcon>,
+        actions: crate::DragActions,
+    ) {
+        let request = crate::dnd::DragRequest {
+            serial,
+            mime: mime.to_owned(),
+            payload,
+            icon,
+            actions,
+        };
+        self.seat
+            .push(self.surface.id, SeatRequest::StartDrag(request));
+    }
+
+    /// Lets drops onto this surface be moves from the next drag that enters
+    /// it (Shift preferring a move); off, the default, they are copies.
+    pub fn set_drop_accepts_moves(&mut self, on: bool) {
+        self.seat
+            .push(self.surface.id, SeatRequest::AcceptMoves(on));
+    }
+
+    /// Offers `entries` (bytes per MIME type, in order) as the clipboard's
+    /// content, as [`SurfaceCtl::set_clipboard_text`] offers text. `false`,
+    /// and nothing offered, without the manager, without a type, with a
+    /// type named twice or with bytes of a type over the paste bound.
+    pub fn set_clipboard_typed(&mut self, entries: Vec<(String, Vec<u8>)>) -> bool {
+        self.seat.offer_typed(self.surface.id, entries)
+    }
+
+    /// Reads the clipboard's bytes of the first of `prefer` it offers, as
+    /// `InputEvent::PasteTyped`; nothing arrives as for
+    /// [`SurfaceCtl::request_paste`], or when it offers none of them.
+    pub fn request_paste_typed(&mut self, prefer: &[&str]) {
+        let prefer = prefer.iter().map(|m| (*m).to_owned()).collect();
+        self.seat
+            .push(self.surface.id, SeatRequest::PasteTyped(prefer));
+    }
+
+    /// The types the clipboard offers (ours too), as of its last change.
+    pub fn clipboard_types(&self) -> &[String] {
+        &self.seat.offered
     }
 
     /// Takes drag-and-drop offers of `mime` onto this surface from now on
@@ -752,6 +802,8 @@ pub(crate) struct Core<S: Shell> {
     pub(crate) wm_base: Option<WmBase>,
     /// Optional `zxdg_exporter_v2`: the handle a dialog takes as its parent.
     pub(crate) exporter: Option<crate::foreign::Exporter>,
+    /// Optional `zxdg_importer_v2`: parents a window to another app's.
+    importer: Option<crate::foreign::Importer>,
     pub(crate) viewporter: WpViewporter,
     pub(crate) fractional_scale: WpFractionalScaleManagerV1,
     pub(crate) blur: Blur,
@@ -766,7 +818,7 @@ pub(crate) struct Core<S: Shell> {
     /// Optional `xdg_activation_v1`.
     pub(crate) activation: Activation,
     /// Text-input, paste and activation requests of the running shell call.
-    seat_requests: SeatRequests,
+    pub(crate) seat_requests: SeatRequests,
     shape_device: Option<WpCursorShapeDeviceV1>,
     pending_cursor: Option<CursorShape>,
     current_cursor: Option<CursorShape>,
@@ -907,6 +959,7 @@ impl<S: Shell> Core<S> {
             .inspect_err(|err| tracing::warn!(%err, "no xdg_wm_base: popups and windows disabled"))
             .ok();
         let exporter = crate::foreign::Exporter::bind(globals, qh);
+        let importer = crate::foreign::Importer::bind(globals, qh);
         let cursor_shape = CursorShapeManager::bind(globals, qh)
             .inspect_err(|err| tracing::info!(%err, "no wp_cursor_shape_v1: set_cursor is a no-op"))
             .ok();
@@ -947,6 +1000,7 @@ impl<S: Shell> Core<S> {
             layer_shell,
             wm_base,
             exporter,
+            importer,
             viewporter,
             fractional_scale,
             blur,
@@ -1030,6 +1084,7 @@ impl<S: Shell> Core<S> {
             compositor: &self.compositor,
             viewporter: &self.viewporter,
             fractional_scale: &self.fractional_scale,
+            importer: self.importer.as_ref(),
         }
     }
 
@@ -1202,6 +1257,15 @@ impl<S: Shell> Core<S> {
                     self.clipboard.offer(text.0, serial, &self.qh);
                 }
                 SeatRequest::StartDrag(request) => self.start_drag(id, request),
+                SeatRequest::ClipboardTyped(data) => {
+                    let serial = self.focused_serial();
+                    self.clipboard.offer_data(data, serial, &self.qh);
+                }
+                SeatRequest::PasteTyped(prefer) => {
+                    let prefer: Vec<&str> = prefer.iter().map(String::as_str).collect();
+                    self.clipboard.read_typed(id, &prefer, &self.conn);
+                }
+                SeatRequest::AcceptMoves(on) => self.drop_target.accept_moves(id, on),
                 other => self.text_input.request(id, other),
             }
         }

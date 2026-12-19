@@ -50,6 +50,7 @@ pub fn editor_menu(editor: Option<&TextEditor>, labels: [&str; 4]) -> Vec<MenuIt
             label: label.to_owned(),
             kind: MenuItemKind::Action,
             enabled: selected || matches!(action, EditorAction::Paste | EditorAction::SelectAll),
+            ..MenuItem::default()
         })
         .collect()
 }

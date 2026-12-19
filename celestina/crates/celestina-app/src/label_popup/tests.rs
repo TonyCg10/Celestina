@@ -83,6 +83,7 @@ impl App for Toolbar {
                     label: "Item".to_owned(),
                     kind: MenuItemKind::Action,
                     enabled: true,
+                    ..MenuItem::default()
                 }],
             );
         }

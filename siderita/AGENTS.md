@@ -27,6 +27,16 @@ Siderita constraints; it cannot relax the root or grant authority.
   relative links and explicit registration, never a copy.
 - IO, processes, and D-Bus never block the Qt thread. Workers publish only
   current snapshots and cancel/join deterministically.
+- The Rust build (`rust/`, beside the Qt one until the switch) adapts on
+  `celestina-app`: `rust/` holds the window and app, `rust/parts` the window's
+  pieces, `rust/model` what needs no host; file domain stays in
+  `celestina-rs/crates/siderita-*`. Spanish copy lives only in
+  `rust/model/src/copy.rs`. Each package stays under the crate-size cap. The
+  QML rules above hold for the Qt build until the switch.
+- Until `SID-RUST-2` the Rust build never claims
+  `org.freedesktop.impl.portal.desktop.celestina` or
+  `org.freedesktop.FileManager1` on the session bus and never installs portal
+  files; tests serve them on private p2p buses.
 
 ## Content activation
 

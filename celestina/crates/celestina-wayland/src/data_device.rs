@@ -1,12 +1,17 @@
-//! The clipboard through `wl_data_device`: paste and copy of text.
+//! The clipboard through `wl_data_device`: paste and copy of text, and of
+//! typed data (bytes per MIME type, no knowledge of what they mean).
 //!
 //! Paste: the current selection's `text/plain;charset=utf-8` is read on a
 //! worker thread (never on the loop), bounded to [`MAX_PASTE_BYTES`] and a
 //! deadline, checked as UTF-8, and delivered as `InputEvent::Paste` to the
-//! surface that asked.
+//! surface that asked. A typed read takes the first of the caller's
+//! preferred types the selection offers, on the same worker with the same
+//! bound and deadline, and yields [`ClipboardEvent::Typed`] only for a
+//! complete read.
 //!
 //! Copy: text within the same bound is offered as the selection through a
-//! `wl_data_source` naming [`OFFER_MIME_TYPES`]. Each `send` the compositor
+//! `wl_data_source` naming [`OFFER_MIME_TYPES`]; typed data names its own
+//! types, each within the bound. Each `send` the compositor
 //! forwards is written by its own worker thread with the paste's deadline,
 //! so the loop never writes to a pipe; a reader that never reads is
 //! abandoned at the deadline. A new offer replaces the previous source, and
@@ -71,11 +76,79 @@ pub(crate) const PASTE_DEADLINE: Duration = Duration::from_secs(2);
 pub(crate) const MAX_WRITERS: usize = 4;
 const POLL_SLICE: Duration = Duration::from_millis(50);
 
+/// What the clipboard delivers for a typed read; its Debug prints the
+/// byte count, never the bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum ClipboardEvent {
+    /// The selection's bytes of `mime`, complete and within the bound.
+    Typed { mime: String, bytes: Vec<u8> },
+}
+
+/// Its `Debug` shows the length only: clipboard bytes never reach a log.
+impl std::fmt::Debug for ClipboardEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClipboardEvent::Typed { mime, bytes } => f
+                .debug_struct("Typed")
+                .field("mime", mime)
+                .field("bytes", &bytes.len())
+                .finish(),
+        }
+    }
+}
+
+/// What a paste read is for.
+#[derive(Debug)]
+enum PasteRead {
+    /// `InputEvent::Paste`: UTF-8 text, a character cut by the bound dropped.
+    Text(Option<String>),
+    /// A typed read: complete bytes only.
+    Typed(Option<ClipboardEvent>),
+}
+
 /// What the paste worker hands back to the loop.
 #[derive(Debug)]
 pub(crate) struct PasteDone {
     surface: SurfaceId,
-    text: Option<String>,
+    read: PasteRead,
+}
+
+/// The first of `prefer` that `offered` names, in the caller's order.
+pub(crate) fn first_preferred<'a>(prefer: &[&'a str], offered: &[String]) -> Option<&'a str> {
+    prefer
+        .iter()
+        .copied()
+        .find(|mime| offered.iter().any(|o| o == mime))
+}
+
+/// The event of a typed read of `mime` that ended with `result`: only a
+/// complete, non-empty read within the bound.
+pub(crate) fn complete_typed(
+    mime: &str,
+    result: Result<(Vec<u8>, bool), PasteError>,
+) -> Option<ClipboardEvent> {
+    match result {
+        Ok((bytes, false)) if !bytes.is_empty() => Some(ClipboardEvent::Typed {
+            mime: mime.to_owned(),
+            bytes,
+        }),
+        Ok((_, false)) => {
+            tracing::info!(mime, "paste: the typed data is empty");
+            None
+        }
+        Ok((_, true)) => {
+            tracing::info!(
+                mime,
+                max = MAX_PASTE_BYTES,
+                "paste: typed data over the bound"
+            );
+            None
+        }
+        Err(err) => {
+            tracing::info!(%err, mime, "paste: no typed data read");
+            None
+        }
+    }
 }
 
 /// Why a clipboard transfer (a paste read or a copy write) did not finish.
@@ -199,6 +272,23 @@ pub(crate) fn decode_paste(mut bytes: Vec<u8>, truncated: bool) -> Option<String
     String::from_utf8(bytes).ok().filter(|s| !s.is_empty())
 }
 
+/// The text of a text read that ended with `result`.
+fn text_of(result: Result<(Vec<u8>, bool), PasteError>) -> Option<String> {
+    match result {
+        Ok((bytes, truncated)) => {
+            let text = decode_paste(bytes, truncated);
+            if text.is_none() {
+                tracing::info!("paste: the clipboard text is empty or not UTF-8");
+            }
+            text
+        }
+        Err(err) => {
+            tracing::info!(%err, "paste: no text read");
+            None
+        }
+    }
+}
+
 /// The one paste read in flight.
 struct PasteWorker {
     stop: Arc<AtomicBool>,
@@ -229,11 +319,71 @@ impl CopyWorker {
     }
 }
 
-/// The text we offer as the selection, and the source that offers it
+/// What we offer as the selection: bytes per MIME type, in offer order.
+#[derive(Clone, PartialEq)]
+pub(crate) struct OfferedData {
+    entries: Vec<(String, Arc<[u8]>)>,
+}
+
+impl OfferedData {
+    /// Text, as [`OFFER_MIME_TYPES`], all of them the same bytes.
+    pub(crate) fn text(text: String) -> Self {
+        let bytes: Arc<[u8]> = Arc::from(text.into_bytes());
+        Self {
+            entries: OFFER_MIME_TYPES
+                .iter()
+                .map(|mime| ((*mime).to_owned(), Arc::clone(&bytes)))
+                .collect(),
+        }
+    }
+
+    /// Typed data; `None` without a type, with a type named twice, or with
+    /// bytes of a type over [`MAX_PASTE_BYTES`].
+    pub(crate) fn typed(entries: Vec<(String, Vec<u8>)>) -> Option<Self> {
+        if entries.is_empty() || entries.iter().any(|(_, b)| b.len() > MAX_PASTE_BYTES) {
+            return None;
+        }
+        let repeated = entries
+            .iter()
+            .enumerate()
+            .any(|(i, (mime, _))| entries[..i].iter().any(|(m, _)| m == mime));
+        if repeated {
+            return None;
+        }
+        Some(Self {
+            entries: entries
+                .into_iter()
+                .map(|(mime, bytes)| (mime, Arc::from(bytes)))
+                .collect(),
+        })
+    }
+
+    pub(crate) fn mime_types(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|(mime, _)| mime.as_str())
+    }
+
+    pub(crate) fn bytes_for(&self, mime: &str) -> Option<Arc<[u8]>> {
+        self.entries
+            .iter()
+            .find(|(m, _)| m == mime)
+            .map(|(_, bytes)| Arc::clone(bytes))
+    }
+}
+
+/// Its `Debug` shows the types and the byte count only.
+impl std::fmt::Debug for OfferedData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let total: usize = self.entries.iter().map(|(_, b)| b.len()).sum();
+        let types: Vec<&str> = self.mime_types().collect();
+        write!(f, "OfferedData({types:?}, {total} bytes)")
+    }
+}
+
+/// What we offer as the selection, and the source that offers it
 /// (dropping the source destroys it).
 struct Offer {
     source: CopyPasteSource,
-    text: Arc<str>,
+    data: OfferedData,
 }
 
 /// The seat's clipboard: the manager (if the compositor has one), the data
@@ -246,6 +396,8 @@ pub(crate) struct Clipboard {
     done: ChannelSender<PasteDone>,
     offer: Option<Offer>,
     writers: Vec<CopyWorker>,
+    /// The types the current selection offers, from its last `selection`.
+    pub(crate) offered: Vec<String>,
 }
 
 impl Clipboard {
@@ -274,6 +426,7 @@ impl Clipboard {
             done,
             offer: None,
             writers: Vec::new(),
+            offered: Vec::new(),
         }
     }
 
@@ -290,6 +443,17 @@ impl Clipboard {
     where
         D: Dispatch<WlDataSource, DataSourceData<()>> + 'static,
     {
+        self.offer_data(OfferedData::text(text), serial, qh);
+    }
+
+    pub(crate) fn offer_data<D>(
+        &mut self,
+        data: OfferedData,
+        serial: Option<u32>,
+        qh: &QueueHandle<D>,
+    ) where
+        D: Dispatch<WlDataSource, DataSourceData<()>> + 'static,
+    {
         let (Some(manager), Some(device)) = (&self.manager, &self.device) else {
             tracing::info!("copy: no data device, nothing offered");
             return;
@@ -298,16 +462,23 @@ impl Clipboard {
             tracing::info!("copy: no keyboard focus or press, nothing offered");
             return;
         };
-        let source = manager.create_copy_paste_source(qh, OFFER_MIME_TYPES);
+        let source = manager.create_copy_paste_source(qh, data.mime_types());
         source.set_selection(device, serial);
-        tracing::info!(bytes = text.len(), "copy: text offered");
-        self.offer = Some(Offer {
-            source,
-            text: Arc::from(text),
-        });
+        tracing::info!(?data, "copy: offered");
+        self.offer = Some(Offer { source, data });
     }
 
-    /// A reader asked for our text as `mime`: a worker writes it to `pipe`
+    /// The selection changed: its types are kept for `SurfaceCtl::clipboard_types`.
+    fn selection_changed(&mut self) {
+        self.offered = self
+            .device
+            .as_ref()
+            .and_then(|d| d.data().selection_offer())
+            .map(|offer| offer.with_mime_types(<[String]>::to_vec))
+            .unwrap_or_default();
+    }
+
+    /// A reader asked for our data as `mime`: a worker writes it to `pipe`
     /// with the paste deadline, then closes it. A stale source or a type we
     /// did not offer gets the pipe closed at once.
     fn send(&mut self, source: &WlDataSource, mime: &str, pipe: WritePipe) {
@@ -316,25 +487,24 @@ impl Clipboard {
             tracing::debug!("copy: send for a source we no longer offer");
             return;
         };
-        if !OFFER_MIME_TYPES.contains(&mime) {
+        let Some(bytes) = offer.data.bytes_for(mime) else {
             tracing::debug!(mime, "copy: send for a type we did not offer");
             return;
-        }
+        };
         if self.writers.len() >= MAX_WRITERS {
             tracing::info!("copy: too many sends at once, this one is refused");
             return;
         }
         let mut file = File::from(OwnedFd::from(pipe));
-        let text = Arc::clone(&offer.text);
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let spawned = thread::Builder::new()
             .name("celestina-copy".into())
             .spawn(move || {
                 let deadline = Instant::now() + PASTE_DEADLINE;
-                match write_bounded(&mut file, text.as_bytes(), deadline, &flag) {
-                    Ok(()) => tracing::info!(bytes = text.len(), "copy: text sent"),
-                    Err(err) => tracing::info!(%err, "copy: text not sent"),
+                match write_bounded(&mut file, &bytes, deadline, &flag) {
+                    Ok(()) => tracing::info!(bytes = bytes.len(), "copy: sent"),
+                    Err(err) => tracing::info!(%err, "copy: not sent"),
                 }
             });
         match spawned {
@@ -377,11 +547,25 @@ impl Clipboard {
     /// The keyboard went away; the device is released.
     pub(crate) fn seat_removed(&mut self) {
         self.device = None;
+        self.offered.clear();
     }
 
     /// Starts reading the selection's text for `surface`. Nothing happens
     /// without a device, a text selection, or while a read is in flight.
     pub(crate) fn request(&mut self, surface: SurfaceId, conn: &Connection) {
+        self.start_read(surface, &[TEXT_MIME], false, conn);
+    }
+
+    /// Starts reading, for `surface`, the selection's bytes of the first of
+    /// `prefer` it offers; the result comes back as [`ClipboardEvent::Typed`]
+    /// (as `InputEvent::PasteTyped`) when the read is complete within the
+    /// bound and deadline. Nothing happens without a device, without one of
+    /// the types, or while a read (text or typed) is in flight.
+    pub(crate) fn read_typed(&mut self, surface: SurfaceId, prefer: &[&str], conn: &Connection) {
+        self.start_read(surface, prefer, true, conn);
+    }
+
+    fn start_read(&mut self, surface: SurfaceId, prefer: &[&str], typed: bool, conn: &Connection) {
         if self.worker.is_some() {
             tracing::debug!(
                 surface = surface.0,
@@ -397,11 +581,15 @@ impl Clipboard {
             tracing::debug!(surface = surface.0, "paste: the clipboard is empty");
             return;
         };
-        if !offer.with_mime_types(|types| types.iter().any(|t| t == TEXT_MIME)) {
-            tracing::debug!(surface = surface.0, "paste: no UTF-8 text on the clipboard");
+        let Some(mime) = offer.with_mime_types(|types| first_preferred(prefer, types)) else {
+            tracing::debug!(
+                surface = surface.0,
+                ?prefer,
+                "paste: no wanted type on the clipboard"
+            );
             return;
-        }
-        let pipe = match offer.receive(TEXT_MIME.to_owned()) {
+        };
+        let pipe = match offer.receive(mime.to_owned()) {
             Ok(pipe) => pipe,
             Err(err) => {
                 tracing::warn!(%err, "paste: cannot receive the selection");
@@ -417,25 +605,19 @@ impl Clipboard {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let done = self.done.clone();
+        let mime = mime.to_owned();
         let spawned = thread::Builder::new()
             .name("celestina-paste".into())
             .spawn(move || {
                 let deadline = Instant::now() + PASTE_DEADLINE;
-                let text = match read_bounded(&mut file, MAX_PASTE_BYTES, deadline, &flag) {
-                    Ok((bytes, truncated)) => {
-                        let text = decode_paste(bytes, truncated);
-                        if text.is_none() {
-                            tracing::info!("paste: the clipboard text is empty or not UTF-8");
-                        }
-                        text
-                    }
-                    Err(err) => {
-                        tracing::info!(%err, "paste: no text read");
-                        None
-                    }
+                let result = read_bounded(&mut file, MAX_PASTE_BYTES, deadline, &flag);
+                let read = if typed {
+                    PasteRead::Typed(complete_typed(&mime, result))
+                } else {
+                    PasteRead::Text(text_of(result))
                 };
-                if done.send(PasteDone { surface, text }).is_err() {
-                    tracing::debug!("paste: the loop is gone, text dropped");
+                if done.send(PasteDone { surface, read }).is_err() {
+                    tracing::debug!("paste: the loop is gone, the read dropped");
                 }
             });
         match spawned {
@@ -467,6 +649,7 @@ impl Clipboard {
         }
         self.offer = None;
         self.device = None;
+        self.offered.clear();
     }
 }
 
@@ -475,10 +658,16 @@ impl<S: Shell> Runtime<S> {
     /// it is still there).
     pub(crate) fn paste_done(&mut self, done: PasteDone) {
         self.core.clipboard.finished();
-        if let Some(text) = done.text {
-            self.core
+        match done.read {
+            PasteRead::Text(Some(text)) => self
+                .core
                 .pending_events
-                .push((done.surface, InputEvent::Paste(text)));
+                .push((done.surface, InputEvent::Paste(text))),
+            PasteRead::Typed(Some(ClipboardEvent::Typed { mime, bytes })) => self
+                .core
+                .pending_events
+                .push((done.surface, InputEvent::PasteTyped { mime, bytes })),
+            PasteRead::Text(None) | PasteRead::Typed(None) => {}
         }
         self.flush();
     }
@@ -507,8 +696,12 @@ impl<S: Shell> DataDeviceHandler for Runtime<S> {
         self.drop_motion(x, y);
     }
 
-    /// The offer is kept by the device's data and read on request.
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    /// The offer is kept by the device's data and read on request; its
+    /// types are noted.
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        self.core.clipboard.selection_changed();
+        self.core.seat_requests.offered = self.core.clipboard.offered.clone();
+    }
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         self.drop_received();
@@ -545,7 +738,7 @@ impl<S: Shell> DataSourceHandler for Runtime<S> {
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
         if self.core.drag.owns(source) {
-            self.drag_ended(source);
+            self.drag_ended(source, false);
         } else {
             self.core.clipboard.cancelled(source);
         }
@@ -556,10 +749,18 @@ impl<S: Shell> DataSourceHandler for Runtime<S> {
     }
 
     fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        self.drag_ended(source);
+        self.drag_ended(source, true);
     }
 
-    fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
+    fn action(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &WlDataSource,
+        action: DndAction,
+    ) {
+        self.core.drag.action_chosen(source, action);
+    }
 }
 
 impl<S: Shell> DataOfferHandler for Runtime<S> {
@@ -577,8 +778,9 @@ impl<S: Shell> DataOfferHandler for Runtime<S> {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &mut DragOffer,
-        _: DndAction,
+        action: DndAction,
     ) {
+        self.drop_action_selected(action);
     }
 }
 
@@ -712,6 +914,102 @@ mod tests {
             read_bounded(&mut reader, MAX_PASTE_BYTES, later(1000), &stop).expect("read");
         assert!(!truncated);
         assert_eq!(decode_paste(bytes, truncated).as_deref(), Some(text));
+    }
+
+    #[test]
+    fn typed_offers_serve_each_type() {
+        let data = OfferedData::typed(vec![
+            (
+                "x-special/gnome-copied-files".into(),
+                b"cut\nfile:///a".to_vec(),
+            ),
+            ("text/uri-list".into(), b"file:///a\r\n".to_vec()),
+        ])
+        .expect("within the bound");
+        assert_eq!(
+            data.mime_types().collect::<Vec<_>>(),
+            ["x-special/gnome-copied-files", "text/uri-list"]
+        );
+        assert_eq!(
+            data.bytes_for("x-special/gnome-copied-files").as_deref(),
+            Some(&b"cut\nfile:///a"[..])
+        );
+        assert_eq!(
+            data.bytes_for("text/uri-list").as_deref(),
+            Some(&b"file:///a\r\n"[..])
+        );
+        assert!(data.bytes_for(TEXT_MIME).is_none());
+        // No type, a repeated type or one over the bound: nothing is offered.
+        assert!(OfferedData::typed(Vec::new()).is_none());
+        assert!(OfferedData::typed(vec![
+            ("text/uri-list".into(), b"a".to_vec()),
+            ("text/uri-list".into(), b"b".to_vec()),
+        ])
+        .is_none());
+        assert!(OfferedData::typed(vec![("a/b".into(), vec![0; MAX_PASTE_BYTES + 1])]).is_none());
+        // The bytes a reader gets are exactly the type's.
+        let (mut reader, mut writer) = io::pipe().expect("pipe");
+        let bytes = data.bytes_for("text/uri-list").expect("offered");
+        let stop = AtomicBool::new(false);
+        write_bounded(&mut writer, &bytes, later(1000), &stop).expect("write");
+        drop(writer);
+        let (got, truncated) =
+            read_bounded(&mut reader, MAX_PASTE_BYTES, later(1000), &stop).expect("read");
+        assert_eq!(
+            complete_typed("text/uri-list", Ok((got, truncated))),
+            Some(ClipboardEvent::Typed {
+                mime: "text/uri-list".into(),
+                bytes: b"file:///a\r\n".to_vec(),
+            })
+        );
+    }
+
+    #[test]
+    fn read_typed_takes_the_first_preferred() {
+        let offered = vec![
+            "text/plain;charset=utf-8".to_owned(),
+            "text/uri-list".to_owned(),
+            "x-special/gnome-copied-files".to_owned(),
+        ];
+        let prefer = ["x-special/gnome-copied-files", "text/uri-list"];
+        assert_eq!(
+            first_preferred(&prefer, &offered),
+            Some("x-special/gnome-copied-files")
+        );
+        assert_eq!(
+            first_preferred(&prefer, &offered[..2]),
+            Some("text/uri-list")
+        );
+        assert_eq!(first_preferred(&prefer, &offered[..1]), None);
+        assert_eq!(first_preferred(&[], &offered), None);
+        // A cut or failed read delivers nothing.
+        assert_eq!(
+            complete_typed("text/uri-list", Ok((b"a".to_vec(), true))),
+            None
+        );
+        assert_eq!(
+            complete_typed("text/uri-list", Err(PasteError::TimedOut)),
+            None
+        );
+        assert_eq!(
+            complete_typed("text/uri-list", Ok((Vec::new(), false))),
+            None
+        );
+    }
+
+    #[test]
+    fn text_copy_still_offers_text() {
+        let data = OfferedData::text("hola".into());
+        assert_eq!(data.mime_types().collect::<Vec<_>>(), OFFER_MIME_TYPES);
+        for mime in OFFER_MIME_TYPES {
+            assert_eq!(data.bytes_for(mime).as_deref(), Some(&b"hola"[..]));
+        }
+        assert!(data.bytes_for("text/uri-list").is_none());
+        // The offered bytes never reach a log.
+        assert_eq!(
+            format!("{data:?}"),
+            "OfferedData([\"text/plain;charset=utf-8\", \"text/plain\"], 8 bytes)"
+        );
     }
 
     #[test]

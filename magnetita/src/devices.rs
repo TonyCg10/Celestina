@@ -455,6 +455,7 @@ impl DevicesPage {
             label: label.to_owned(),
             kind: MenuItemKind::Action,
             enabled,
+            ..MenuItem::default()
         };
         (
             vec![

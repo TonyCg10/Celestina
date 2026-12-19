@@ -381,8 +381,9 @@ fn wheel_catcher(key: Key, viewport_height: f32) -> View {
         .interactive()
 }
 
-/// The key of the wheel catcher of the area keyed `key`.
-pub(crate) fn wheel_key(key: Key) -> Key {
+/// The key of the wheel catcher of the area keyed `key`: a
+/// `UiEvent::Scroll` an app sees with it belongs to that area.
+pub fn wheel_key(key: Key) -> Key {
     derived(key, WHEEL_PART)
 }
 

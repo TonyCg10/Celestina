@@ -55,10 +55,12 @@ mod text_input;
 mod window;
 
 #[cfg(feature = "gl")]
-pub use dnd::DragIcon;
+pub use dnd::{DragActions, DragEnd, DragIcon};
+#[cfg(feature = "gl")]
+pub use drop_target::DropEvent;
 pub use geometry::{PixelRect, Rect};
 pub use ids::{CloseReason, PopupId, SurfaceId, WindowState};
-pub use input::{CursorShape, InputEvent, Modifiers};
+pub use input::{CursorShape, DropAction, InputEvent, Modifiers};
 pub use output::{OutputId, OutputInfo};
 #[cfg(feature = "gl")]
 pub use popup::{AnchorEdge, Gravity, Placement, PopupAction};

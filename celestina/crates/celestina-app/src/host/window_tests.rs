@@ -91,6 +91,7 @@ struct Runtime {
     redrawn: Vec<SurfaceId>,
     titles: Vec<(SurfaceId, String)>,
     raised: Vec<SurfaceId>,
+    parents: Vec<(SurfaceId, String)>,
     text_input: Vec<bool>,
     popups: u32,
     quits: usize,
@@ -118,6 +119,9 @@ impl Surfaces for Runtime {
     }
     fn raise_surface(&mut self, id: SurfaceId) {
         self.raised.push(id);
+    }
+    fn set_surface_parent(&mut self, id: SurfaceId, handle: &str) {
+        self.parents.push((id, handle.to_owned()));
     }
 }
 
@@ -442,6 +446,7 @@ impl App for Desk {
                 label: "Uno".to_owned(),
                 kind: MenuItemKind::Action,
                 enabled: true,
+                ..MenuItem::default()
             };
             cx.open_menu(button(), vec![item]);
             cx.show_notice(Notice {
@@ -716,4 +721,16 @@ fn two_controls_windows_keep_separate_focus() {
     let tree = |surface| host.window_tree(surface).expect("the window has a tree");
     assert_eq!(focused(tree(first)), Some(button()));
     assert_eq!(focused(tree(second)), Some(Key::named("field")));
+}
+
+#[test]
+fn a_second_window_takes_its_parent() {
+    let (mut host, _) = host(false, false);
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    let (id, surface) = opened(&mut host, &mut rt);
+    ask(&mut host, &mut rt, |cx| {
+        cx.set_window_parent(id, "wayland:abc")
+    });
+    assert_eq!(rt.parents, vec![(surface, "abc".to_owned())]);
 }

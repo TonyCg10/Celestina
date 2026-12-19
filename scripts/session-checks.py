@@ -5,7 +5,8 @@
 checks from `celestina/` (fmt, clippy, the tests, in the dev profile) and
 `... cuprita`, `... hematita` and `... selenita` the same three from
 `cuprita/`, `hematita/` and `selenita/` (and `... magnetita`, `... grafita` and
-`... fluorita` from `magnetita/`, `grafita/` and `fluorita/`), in the worktree's own
+`... fluorita` and `... siderita` from `magnetita/`, `grafita/`, `fluorita/` and
+`siderita/`), in the worktree's own
 `target/session-checks` and without inherited Rust flags. When every one exits 0 and the inputs did not move while they ran, it writes an
 empty stamp named by the inputs' digest (`production_artifact.stamp_digest`)
 under `$XDG_STATE_HOME/celestina/check-stamps/<project>/`. A small landing
@@ -65,6 +66,14 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     # The Qt build, then the Rust build beside it (`fluorita/rust`, its own
     # workspace: the window and the `edit` package, so `--workspace`).
     "fluorita": PACKAGE_CHECKS + (
+        ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
+        ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
+        ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--workspace", "--locked"),
+    ),
+    # The Qt build, then the Rust build beside it (`siderita/rust`, its own
+    # workspace: the window, the `model` and the `parts` packages, so
+    # `--workspace`).
+    "siderita": PACKAGE_CHECKS + (
         ("cargo", "fmt", "--manifest-path", "rust/Cargo.toml", "--all", "--", "--check"),
         ("cargo", "clippy", "--manifest-path", "rust/Cargo.toml", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--manifest-path", "rust/Cargo.toml", "--workspace", "--locked"),

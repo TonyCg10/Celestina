@@ -540,6 +540,116 @@ and is not a Siderita defect.
 - **Evidence:** dated observations naming the file, the output scale and the
   compositor
 
+## VAL-SID-RUST-1 — Rust window: window, views and selection
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 8, 9, 15, 17), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** `siderita/scripts/run-rust.sh` run by the author; the real session
+  (niri, scale 1 and 1.5) with the Qt `siderita` still installed; a scratch
+  folder with files, folders, hidden entries, images, films and music, and a
+  file named in Latin-1
+- **Procedure:** start `siderita-rust` on the scratch folder; switch list and grid; sort by each
+  column; open, close and reorder tabs; type a path with `Ctrl`+`L`; search with
+  `Ctrl`+`F`; toggle hidden entries with `Ctrl`+`H`; select with a click,
+  `Ctrl`+click, `Shift`+click and a rubber band over empty space in both views;
+  scroll until the heading retires; narrow the window
+- **Pass condition:** the window matches the approved design B; each view keeps its sort and
+  size per folder; tabs keep their own folder and history; the band selects
+  what it crosses and autoscrolls past the edge, `Ctrl` adds; thumbnails appear
+  for images and films and the Latin-1 name shows and opens
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
+## VAL-SID-RUST-2 — Rust window: menus and dialogs
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 10, 11, 15), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** right-click an entry, empty space, a place, a bookmark and a volume; open
+  every submenu; create a folder; rename with F2; open properties for a file,
+  a folder and two entries; batch-rename three files; compress to zip with a
+  password; open with another app
+- **Pass condition:** each menu lists the Qt rows in the approved M2 look, with swatches in their
+  colour and submenus beside their item; each dialog opens at its size, keeps
+  focus inside, and `Esc` closes it; texts are Spanish and match Qt
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
+## VAL-SID-RUST-3 — Rust window: clipboard, drag and operations
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 12, 12b, 16), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** copy and cut files in Siderita and paste in the Qt `siderita` and in another
+  file manager, then the reverse; drag files out to another app and in from it,
+  with and without `Ctrl` and `Shift`; hover a folder while dragging; drop a
+  folder on the side panel; copy a large folder, cancel one, undo a move; extract
+  a password archive
+- **Pass condition:** a cut pasted elsewhere moves once; a drag out as a move leaves the source in
+  the Trash only after the drop finished; hovering opens the folder after 800 ms
+  with the outline; the capsule names the target; the side panel adds a
+  bookmark; progress shows in the info panel (P2) and undo restores
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
+## VAL-SID-RUST-4 — Rust window: devices, phone, trash and errors
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 13, 14), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** plug a USB drive, mount, rename, format a scratch stick and eject; connect
+  the phone paired in Magnetita; trash, restore and purge files; open a folder
+  without read permission and a vanished path
+- **Pass condition:** volumes appear and leave live; the phone section matches Magnetita; Trash
+  restore and purge act on the selection; read errors show the E1 state with
+  the Spanish text
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
+## VAL-SID-RUST-5 — Rust window: quick look, editor, usage and media
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 14, 18), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** press `Space` on a text file, a folder, an image, a song and a film; step with
+  the arrows; press `Enter` and `Ctrl`+`Enter`; open the streams button on a film
+  with two audio tracks; edit and save a text file in the embedded editor; open
+  the usage view of a large folder
+- **Pass condition:** each kind previews as approved; one player plays across steps and stops on
+  close; the first film frame has the film's size; the streams menu lists the
+  tracks and only opens when there is a choice; `Space` typed in a field stays
+  text; the editor saves and the usage view hands off to Hematita
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
+## VAL-SID-RUST-6 — Rust window: portal picker and FileManager1
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-1` (chunks 13, 19, after `SID-RUST-2` claims the names), plan
+  `docs/superpowers/plans/2026-12-18-siderita-rust-plan.md`
+- **Requires:** `SID-RUST-2` landed and the names claimed by `siderita-rust`; the Qt build as
+  rollback
+- **Procedure:** after the switch, open and save files from a GTK app, a Qt app and a
+  Flatpak; pick a folder; filter by type; save over an existing name; close the
+  app's dialog while the picker is open; run `Mostrar en la carpeta` from
+  another app
+- **Pass condition:** the picker opens parented to the app, answers as the Qt backend did, asks
+  before replacing, withdraws on close and keeps the list/grid choice per app;
+  `FileManager1` shows the item in a Rust window
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the
+  scale
+
 ## Closed historical observations
 
 `VAL-SID-BASE`, `VAL-SID-GRAFITA` and `VAL-SID-FLUORITA` are preserved in the

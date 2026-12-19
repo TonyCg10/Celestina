@@ -606,6 +606,24 @@ impl Painter {
         self.backend.fill_path(path, color);
     }
 
+    /// Fills `path` even-odd with `color`, with no haze: a sub-path inside
+    /// another is a hole, whichever way it runs.
+    pub fn fill_path_even_odd(&mut self, path: &ShapePath, color: Color) {
+        self.backend.fill_path_by(path, color, true);
+    }
+
+    /// Fills `path` with a vertical gradient, `top` at y0 to `bottom` at y1
+    /// (the end colours hold past them), non-zero or `even_odd`; no haze.
+    pub fn fill_path_vertical_gradient(
+        &mut self,
+        path: &ShapePath,
+        top: (f32, Color),
+        bottom: (f32, Color),
+        even_odd: bool,
+    ) {
+        self.backend.fill_path_gradient(path, top, bottom, even_odd);
+    }
+
     /// Strokes `path` `width` logical px wide, centred on it, with round
     /// caps and round joins: a drawn glyph's lines. An open sub-path stays
     /// open, and a stroke that crosses itself is drawn once, so a translucent
