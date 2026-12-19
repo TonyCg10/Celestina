@@ -390,10 +390,10 @@ observation.
 - **Status:** pending
 - **Related implementation:** `FLU-RUST-1` (chunks 8, 9), plan
   `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
-- **Requires:** `fluorita/scripts/run-rust.sh` run by the author; the real
+- **Requires:** `scripts/complete-production.sh` (installs the Rust `fluorita`), run by the author; the real
   session (niri, scale 1 and 1.5); folders with images, films, music and 600
   HEIC
-- **Procedure:** start `fluorita-rust` with no folders, add two folders with
+- **Procedure:** start `fluorita` with no folders, add two folders with
   the add-folder row, pick each folder and the
   all-items row, search a name and press
   `Esc`, narrow the window under 720 and to 420×320, remove a folder with
@@ -452,7 +452,7 @@ observation.
   change the volume and press `M`; open the streams
   button and
   pick a speed; save a frame; control playback from the shell's media capsule
-  (MPRIS `org.mpris.MediaPlayer2.fluorita_rust`); toggle the pacing overlay with
+  (MPRIS `org.mpris.MediaPlayer2.fluorita`); toggle the pacing overlay with
   `Ctrl+Shift+P`
 - **Pass condition:** the transport is a floating capsule at most 680 wide that
   hides while playing; play and seek show only after the engine confirms (the
@@ -469,7 +469,7 @@ observation.
   `docs/superpowers/plans/2026-12-18-fluorita-rust-plan.md`
 - **Requires:** as `VAL-FLU-RUST-1`
 - **Procedure:** edit a picture from the library and with
-  `fluorita-rust --edit PATH`; rotate, crop by dragging, add text, an arrow and
+  `fluorita --edit PATH`; rotate, crop by dragging, add text, an arrow and
   a redaction, move a mark by drag and arrows, undo and redo; close with changes
   and press `Esc`, then save with each of the three verbs; drag the saved result
   out to Siderita

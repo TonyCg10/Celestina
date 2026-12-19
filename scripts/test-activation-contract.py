@@ -93,7 +93,7 @@ class ActivationContract(unittest.TestCase):
     def test_fluoritas_mpris_name_is_allowed(self) -> None:
         write(self.root, "fluorita/src/mpris.rs",
               "zbus::blocking::connection::Builder::session()\n"
-              "    .and_then(|builder| builder.name(BUS_NAME));\n")
+              "    .and_then(|builder| builder.name(name));\n")
         self.assertEqual(self.run_in(self.root, "fluorita").returncode, 0)
 
     def test_a_suite_name_spelled_outside_the_crate_is_refused(self) -> None:

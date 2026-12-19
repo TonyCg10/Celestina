@@ -1,0 +1,459 @@
+# FLU-RUST-2 exact change inventory
+
+Base revision	b6231de163e79214127253519b34c336eba8ca7a
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-19-flu-rust-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	fluorita/AGENTS.md
+Pathspec	fluorita/Cargo.lock
+Pathspec	fluorita/Cargo.toml
+Pathspec	fluorita/README.md
+Pathspec	fluorita/STATUS.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/build.rs
+Pathspec	fluorita/cpp/fluorita/imagecanvas.h
+Pathspec	fluorita/cpp/fluorita/imageprobe.h
+Pathspec	fluorita/cpp/imagecanvas.cpp
+Pathspec	fluorita/cpp/imageprobe.cpp
+Pathspec	fluorita/docs/history/roadmap-through-2026-08-03.md
+Pathspec	fluorita/edit/Cargo.toml
+Pathspec	fluorita/edit/src/crop.rs
+Pathspec	fluorita/edit/src/desk.rs
+Pathspec	fluorita/edit/src/edit_tests.rs
+Pathspec	fluorita/edit/src/editor_copy.rs
+Pathspec	fluorita/edit/src/image.rs
+Pathspec	fluorita/edit/src/lib.rs
+Pathspec	fluorita/edit/src/marks.rs
+Pathspec	fluorita/edit/src/raster.rs
+Pathspec	fluorita/edit/src/recipes.rs
+Pathspec	fluorita/edit/src/save.rs
+Pathspec	fluorita/edit/src/test_support.rs
+Pathspec	fluorita/edit/src/toolbox.rs
+Pathspec	fluorita/edit/src/tools.rs
+Pathspec	fluorita/edit/src/work.rs
+Pathspec	fluorita/qml/CelestinaAppearance.qml
+Pathspec	fluorita/qml/CelestinaBackdrop.qml
+Pathspec	fluorita/qml/CelestinaButton.qml
+Pathspec	fluorita/qml/CelestinaCapsule.qml
+Pathspec	fluorita/qml/CelestinaDesignTokens.qml
+Pathspec	fluorita/qml/CelestinaFocusRing.qml
+Pathspec	fluorita/qml/CelestinaIcon.qml
+Pathspec	fluorita/qml/CelestinaIconButton.qml
+Pathspec	fluorita/qml/CelestinaIcons.qml
+Pathspec	fluorita/qml/CelestinaInputShield.qml
+Pathspec	fluorita/qml/CelestinaModalLayer.qml
+Pathspec	fluorita/qml/CelestinaRowHighlight.qml
+Pathspec	fluorita/qml/CelestinaSectionLabel.qml
+Pathspec	fluorita/qml/CelestinaShadow.qml
+Pathspec	fluorita/qml/CelestinaSlider.qml
+Pathspec	fluorita/qml/CelestinaSurface.qml
+Pathspec	fluorita/qml/CelestinaTextField.qml
+Pathspec	fluorita/qml/CelestinaTheme.qml
+Pathspec	fluorita/qml/CelestinaWheelScroll.qml
+Pathspec	fluorita/qml/EditWindow.qml
+Pathspec	fluorita/qml/GlassCard.qml
+Pathspec	fluorita/qml/GlassContextMenu.qml
+Pathspec	fluorita/qml/GlassMenuItem.qml
+Pathspec	fluorita/qml/GlassMenuSection.qml
+Pathspec	fluorita/qml/GlassSurface.qml
+Pathspec	fluorita/qml/Main.qml
+Pathspec	fluorita/qml/components/AmbientLight.qml
+Pathspec	fluorita/qml/components/BatchBar.qml
+Pathspec	fluorita/qml/components/ContentArrows.qml
+Pathspec	fluorita/qml/components/ContentDock.qml
+Pathspec	fluorita/qml/components/ContentNavigator.qml
+Pathspec	fluorita/qml/components/EditCloseQuestion.qml
+Pathspec	fluorita/qml/components/EditObjectLayer.qml
+Pathspec	fluorita/qml/components/EditSurface.qml
+Pathspec	fluorita/qml/components/EditToolbar.qml
+Pathspec	fluorita/qml/components/GalleryGrid.qml
+Pathspec	fluorita/qml/components/ImageView.qml
+Pathspec	fluorita/qml/components/ItemDetailPanel.qml
+Pathspec	fluorita/qml/components/ItemMenu.qml
+Pathspec	fluorita/qml/components/LibrarySidebar.qml
+Pathspec	fluorita/qml/components/LibraryView.qml
+Pathspec	fluorita/qml/components/MetadataPanel.qml
+Pathspec	fluorita/qml/components/MusicList.qml
+Pathspec	fluorita/qml/components/PlayerSurface.qml
+Pathspec	fluorita/qml/components/PlayerTransport.qml
+Pathspec	fluorita/qml/components/SeekBar.qml
+Pathspec	fluorita/qml/components/SidebarRow.qml
+Pathspec	fluorita/qml/components/StreamMenu.qml
+Pathspec	fluorita/qml/components/TrimBar.qml
+Pathspec	fluorita/qml/components/TrimSurface.qml
+Pathspec	fluorita/qml/components/VolumeBar.qml
+Pathspec	fluorita/qml/components/ZoomController.qml
+Pathspec	fluorita/qml/fonts
+Pathspec	fluorita/qml/fonts.qrc
+Pathspec	fluorita/qml/icons
+Pathspec	fluorita/qml/icons.qrc
+Pathspec	fluorita/rust-toolchain.toml
+Pathspec	fluorita/rust/Cargo.lock
+Pathspec	fluorita/rust/Cargo.toml
+Pathspec	fluorita/rust/edit/Cargo.toml
+Pathspec	fluorita/rust/edit/src/crop.rs
+Pathspec	fluorita/rust/edit/src/desk.rs
+Pathspec	fluorita/rust/edit/src/edit_tests.rs
+Pathspec	fluorita/rust/edit/src/editor_copy.rs
+Pathspec	fluorita/rust/edit/src/image.rs
+Pathspec	fluorita/rust/edit/src/lib.rs
+Pathspec	fluorita/rust/edit/src/marks.rs
+Pathspec	fluorita/rust/edit/src/raster.rs
+Pathspec	fluorita/rust/edit/src/recipes.rs
+Pathspec	fluorita/rust/edit/src/save.rs
+Pathspec	fluorita/rust/edit/src/test_support.rs
+Pathspec	fluorita/rust/edit/src/toolbox.rs
+Pathspec	fluorita/rust/edit/src/tools.rs
+Pathspec	fluorita/rust/edit/src/work.rs
+Pathspec	fluorita/rust/org.celestina.FluoritaRust.desktop
+Pathspec	fluorita/rust/rust-toolchain.toml
+Pathspec	fluorita/rust/src/activation.rs
+Pathspec	fluorita/rust/src/adopt.rs
+Pathspec	fluorita/rust/src/app.rs
+Pathspec	fluorita/rust/src/args.rs
+Pathspec	fluorita/rust/src/batch.rs
+Pathspec	fluorita/rust/src/copy.rs
+Pathspec	fluorita/rust/src/dialog_tests.rs
+Pathspec	fluorita/rust/src/dialogs.rs
+Pathspec	fluorita/rust/src/drop.rs
+Pathspec	fluorita/rust/src/edit_app_tests.rs
+Pathspec	fluorita/rust/src/folders.rs
+Pathspec	fluorita/rust/src/gallery.rs
+Pathspec	fluorita/rust/src/glance.rs
+Pathspec	fluorita/rust/src/lib.rs
+Pathspec	fluorita/rust/src/library.rs
+Pathspec	fluorita/rust/src/library/detail.rs
+Pathspec	fluorita/rust/src/library/project.rs
+Pathspec	fluorita/rust/src/library_tests.rs
+Pathspec	fluorita/rust/src/main.rs
+Pathspec	fluorita/rust/src/menu.rs
+Pathspec	fluorita/rust/src/mpris.rs
+Pathspec	fluorita/rust/src/music.rs
+Pathspec	fluorita/rust/src/pacing.rs
+Pathspec	fluorita/rust/src/player.rs
+Pathspec	fluorita/rust/src/sidebar.rs
+Pathspec	fluorita/rust/src/stage.rs
+Pathspec	fluorita/rust/src/stage_tests.rs
+Pathspec	fluorita/rust/src/states.rs
+Pathspec	fluorita/rust/src/streams.rs
+Pathspec	fluorita/rust/src/test_support.rs
+Pathspec	fluorita/rust/src/tests.rs
+Pathspec	fluorita/rust/src/thumbnails.rs
+Pathspec	fluorita/rust/src/topbar.rs
+Pathspec	fluorita/rust/src/trim.rs
+Pathspec	fluorita/rust/src/trim/host.rs
+Pathspec	fluorita/rust/src/trim/run.rs
+Pathspec	fluorita/rust/src/trim/track.rs
+Pathspec	fluorita/rust/src/trim/view.rs
+Pathspec	fluorita/rust/src/trim_copy.rs
+Pathspec	fluorita/rust/src/trim_tests.rs
+Pathspec	fluorita/rust/src/workers.rs
+Pathspec	fluorita/scripts/build-production.sh
+Pathspec	fluorita/scripts/deploy-production.sh
+Pathspec	fluorita/scripts/qml-tests.sh
+Pathspec	fluorita/scripts/run-rust.sh
+Pathspec	fluorita/scripts/run.sh
+Pathspec	fluorita/scripts/smoke.sh
+Pathspec	fluorita/scripts/status-production.sh
+Pathspec	fluorita/scripts/verify-production.sh
+Pathspec	fluorita/src/activation.rs
+Pathspec	fluorita/src/adopt.rs
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/appearance.rs
+Pathspec	fluorita/src/args.rs
+Pathspec	fluorita/src/batch.rs
+Pathspec	fluorita/src/batch/copy.rs
+Pathspec	fluorita/src/copy.rs
+Pathspec	fluorita/src/dialog_tests.rs
+Pathspec	fluorita/src/dialogs.rs
+Pathspec	fluorita/src/drop.rs
+Pathspec	fluorita/src/edit_app_tests.rs
+Pathspec	fluorita/src/editor.rs
+Pathspec	fluorita/src/editor/copy.rs
+Pathspec	fluorita/src/folders.rs
+Pathspec	fluorita/src/gallery.rs
+Pathspec	fluorita/src/glance.rs
+Pathspec	fluorita/src/image.rs
+Pathspec	fluorita/src/lib.rs
+Pathspec	fluorita/src/library.rs
+Pathspec	fluorita/src/library/copy.rs
+Pathspec	fluorita/src/library/detail.rs
+Pathspec	fluorita/src/library/project.rs
+Pathspec	fluorita/src/library/work.rs
+Pathspec	fluorita/src/library_tests.rs
+Pathspec	fluorita/src/main.rs
+Pathspec	fluorita/src/menu.rs
+Pathspec	fluorita/src/metadata.rs
+Pathspec	fluorita/src/metadata/copy.rs
+Pathspec	fluorita/src/mpris.rs
+Pathspec	fluorita/src/music.rs
+Pathspec	fluorita/src/pacing.rs
+Pathspec	fluorita/src/player.rs
+Pathspec	fluorita/src/rasteriser.rs
+Pathspec	fluorita/src/recipes.rs
+Pathspec	fluorita/src/sidebar.rs
+Pathspec	fluorita/src/stage.rs
+Pathspec	fluorita/src/stage_tests.rs
+Pathspec	fluorita/src/states.rs
+Pathspec	fluorita/src/streams.rs
+Pathspec	fluorita/src/test_support.rs
+Pathspec	fluorita/src/tests.rs
+Pathspec	fluorita/src/thumbnails.rs
+Pathspec	fluorita/src/topbar.rs
+Pathspec	fluorita/src/trim.rs
+Pathspec	fluorita/src/trim/copy.rs
+Pathspec	fluorita/src/trim/host.rs
+Pathspec	fluorita/src/trim/run.rs
+Pathspec	fluorita/src/trim/track.rs
+Pathspec	fluorita/src/trim/view.rs
+Pathspec	fluorita/src/trim_copy.rs
+Pathspec	fluorita/src/trim_tests.rs
+Pathspec	fluorita/src/workers.rs
+Pathspec	fluorita/tests/qml/render/MpvVideo.qml
+Pathspec	fluorita/tests/qml/stubs/FluoritaEditor.qml
+Pathspec	fluorita/tests/qml/stubs/FluoritaPlayer.qml
+Pathspec	fluorita/tests/qml/stubs/FluoritaTrim.qml
+Pathspec	fluorita/tests/qml/tst_edit_window.qml
+Pathspec	fluorita/tests/qml/tst_trim.qml
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/language-baseline.tsv
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-activation-contract.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	2	1e38253eb8c9eade00ed0376930dc0b9fa50fcf601dc3e10f70aa02c9719920f	docs/contracts/landing.md
+78	0	f3fa2ce29f23468760392ba9e12604127b78d6973957dad63e579070b5486ab8	docs/evidence/2026-12-19-flu-rust-2.md
+459	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-2.numstat.tsv
+1	0	5e1a4f8e27c5afc79ac8315d0e19a30fbb45003e81160c18f0c5d45dff5b948d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+8	9	0e8f75588ae1c04ba6c7c8e898e2a2c23410d7916bb075bb1bf82955cd692383	docs/projects.toml
+13	13	8baaa659a7a584a158ea504c40dbaeb23d32055750a51f5bc96b3033b7f26643	fluorita/AGENTS.md
+1389	341	cf6e37b2043373485fe3acc79e31943136f5cabeb62fd80d9d7265d02ce68476	fluorita/Cargo.lock
+81	54	ddafc936d61341aefb28a7a89d29b3f6e005842593b6be8b3cbfeef18d59eb6a	fluorita/Cargo.toml
+7	13	a766f20b2a4de145c0e8e7940caaf25e7b718a465dfee549978f6ccaa9006e84	fluorita/README.md
+16	10	d6567412d427cee82d5b4a0e4c0f0c39e647efa1c261a8ed869c85a028947569	fluorita/STATUS.md
+4	4	181f3ab5911cbe6795ce863e53805a8f6b790816fe72d1587b7374f132bc8b22	fluorita/VALIDATION.md
+0	163	deleted	fluorita/build.rs
+0	71	deleted	fluorita/cpp/fluorita/imagecanvas.h
+0	22	deleted	fluorita/cpp/fluorita/imageprobe.h
+0	355	deleted	fluorita/cpp/imagecanvas.cpp
+0	83	deleted	fluorita/cpp/imageprobe.cpp
+2	2	2ff18156115597af742088d823c3a7a4789b35b1360ba81cf22d8386d71efc40	fluorita/docs/history/roadmap-through-2026-08-03.md
+47	0	8f1a6d2dbf7df31c9957dd79ca0f87b157d1f644632ae954e9ad106a2ff20fb5	fluorita/edit/Cargo.toml
+96	0	252c58535cca02ca34176bc6d8957d16d5ac5009752a0f3f583ffbb247fe5faa	fluorita/edit/src/crop.rs
+410	0	e88aadb0c8b200b0e62f3fd1901d3e51fc09916f81ef49c919708e202ec60ad3	fluorita/edit/src/desk.rs
+598	0	d73fd3bae32d25a3c9c48dbbf1ef7bf4f88cfbc0e516c98059e06d4e7575c491	fluorita/edit/src/edit_tests.rs
+126	0	ed4bb6e5ccb928d3c9498c32f70686f8039da626bffc7f500bf3f85215a273cb	fluorita/edit/src/editor_copy.rs
+219	0	fe4a2a6ed358e25611c8a9155dfd649d9985002489dab6e048c39910811ef8dd	fluorita/edit/src/image.rs
+1374	0	c7695a2ab3368421b9e9fb1ae2373b067f7d322d50ee327a830c3c224af40ba0	fluorita/edit/src/lib.rs
+391	0	513a5a21f22d5f388da338f96da1aadc52f4e37cf4376dac658978c34d5c7b52	fluorita/edit/src/marks.rs
+268	0	ec058cf1747b5bf6acb3f79517e98abb078781c565697fb5972d5e0e8b134b7c	fluorita/edit/src/raster.rs
+373	0	87b995b9065ebafa9654b52e393f8bd09e4dc666c10b899f1ccba67c82cf83f8	fluorita/edit/src/recipes.rs
+162	0	109197625ef226f9cae846dcea9d61eaa8823de81777cb688bc0476522ca773d	fluorita/edit/src/save.rs
+38	0	cbd7f6f669af6cd8f341af7573069cde0af4fd1f8a9ba066a109f508fd5eadac	fluorita/edit/src/test_support.rs
+53	0	b32c0d2f0fcf4b700c38de0abb4c762153adc8677b859dffe192a0645f6ce355	fluorita/edit/src/toolbox.rs
+505	0	84be671958e8434cf9a1564a1bc190015d3937c310e9f1ae53858f38e6757185	fluorita/edit/src/tools.rs
+83	0	c00f940a7cda632afac5ac814ecfcb132eb65ade5a57c98265475a18c07ec020	fluorita/edit/src/work.rs
+0	1	deleted	fluorita/qml/CelestinaAppearance.qml
+0	1	deleted	fluorita/qml/CelestinaBackdrop.qml
+0	1	deleted	fluorita/qml/CelestinaButton.qml
+0	1	deleted	fluorita/qml/CelestinaCapsule.qml
+0	1	deleted	fluorita/qml/CelestinaDesignTokens.qml
+0	1	deleted	fluorita/qml/CelestinaFocusRing.qml
+0	1	deleted	fluorita/qml/CelestinaIcon.qml
+0	1	deleted	fluorita/qml/CelestinaIconButton.qml
+0	1	deleted	fluorita/qml/CelestinaIcons.qml
+0	1	deleted	fluorita/qml/CelestinaInputShield.qml
+0	1	deleted	fluorita/qml/CelestinaModalLayer.qml
+0	1	deleted	fluorita/qml/CelestinaRowHighlight.qml
+0	1	deleted	fluorita/qml/CelestinaSectionLabel.qml
+0	1	deleted	fluorita/qml/CelestinaShadow.qml
+0	1	deleted	fluorita/qml/CelestinaSlider.qml
+0	1	deleted	fluorita/qml/CelestinaSurface.qml
+0	1	deleted	fluorita/qml/CelestinaTextField.qml
+0	1	deleted	fluorita/qml/CelestinaTheme.qml
+0	1	deleted	fluorita/qml/CelestinaWheelScroll.qml
+0	341	deleted	fluorita/qml/EditWindow.qml
+0	1	deleted	fluorita/qml/GlassCard.qml
+0	1	deleted	fluorita/qml/GlassContextMenu.qml
+0	1	deleted	fluorita/qml/GlassMenuItem.qml
+0	1	deleted	fluorita/qml/GlassMenuSection.qml
+0	1	deleted	fluorita/qml/GlassSurface.qml
+0	890	deleted	fluorita/qml/Main.qml
+0	85	deleted	fluorita/qml/components/AmbientLight.qml
+0	101	deleted	fluorita/qml/components/BatchBar.qml
+0	114	deleted	fluorita/qml/components/ContentArrows.qml
+0	260	deleted	fluorita/qml/components/ContentDock.qml
+0	88	deleted	fluorita/qml/components/ContentNavigator.qml
+0	94	deleted	fluorita/qml/components/EditCloseQuestion.qml
+0	225	deleted	fluorita/qml/components/EditObjectLayer.qml
+0	672	deleted	fluorita/qml/components/EditSurface.qml
+0	419	deleted	fluorita/qml/components/EditToolbar.qml
+0	366	deleted	fluorita/qml/components/GalleryGrid.qml
+0	164	deleted	fluorita/qml/components/ImageView.qml
+0	136	deleted	fluorita/qml/components/ItemDetailPanel.qml
+0	69	deleted	fluorita/qml/components/ItemMenu.qml
+0	228	deleted	fluorita/qml/components/LibrarySidebar.qml
+0	254	deleted	fluorita/qml/components/LibraryView.qml
+0	225	deleted	fluorita/qml/components/MetadataPanel.qml
+0	215	deleted	fluorita/qml/components/MusicList.qml
+0	232	deleted	fluorita/qml/components/PlayerSurface.qml
+0	116	deleted	fluorita/qml/components/PlayerTransport.qml
+0	41	deleted	fluorita/qml/components/SeekBar.qml
+0	121	deleted	fluorita/qml/components/SidebarRow.qml
+0	150	deleted	fluorita/qml/components/StreamMenu.qml
+0	215	deleted	fluorita/qml/components/TrimBar.qml
+0	365	deleted	fluorita/qml/components/TrimSurface.qml
+0	51	deleted	fluorita/qml/components/VolumeBar.qml
+0	106	deleted	fluorita/qml/components/ZoomController.qml
+0	1	deleted	fluorita/qml/fonts
+0	1	deleted	fluorita/qml/fonts.qrc
+0	1	deleted	fluorita/qml/icons
+0	1	deleted	fluorita/qml/icons.qrc
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	fluorita/rust-toolchain.toml
+0	2715	deleted	fluorita/rust/Cargo.lock
+0	97	deleted	fluorita/rust/Cargo.toml
+0	47	deleted	fluorita/rust/edit/Cargo.toml
+0	96	deleted	fluorita/rust/edit/src/crop.rs
+0	410	deleted	fluorita/rust/edit/src/desk.rs
+0	598	deleted	fluorita/rust/edit/src/edit_tests.rs
+0	126	deleted	fluorita/rust/edit/src/editor_copy.rs
+0	219	deleted	fluorita/rust/edit/src/image.rs
+0	1374	deleted	fluorita/rust/edit/src/lib.rs
+0	391	deleted	fluorita/rust/edit/src/marks.rs
+0	268	deleted	fluorita/rust/edit/src/raster.rs
+0	373	deleted	fluorita/rust/edit/src/recipes.rs
+0	162	deleted	fluorita/rust/edit/src/save.rs
+0	38	deleted	fluorita/rust/edit/src/test_support.rs
+0	53	deleted	fluorita/rust/edit/src/toolbox.rs
+0	505	deleted	fluorita/rust/edit/src/tools.rs
+0	83	deleted	fluorita/rust/edit/src/work.rs
+0	16	deleted	fluorita/rust/org.celestina.FluoritaRust.desktop
+0	5	deleted	fluorita/rust/rust-toolchain.toml
+0	300	deleted	fluorita/rust/src/activation.rs
+0	655	deleted	fluorita/rust/src/adopt.rs
+0	2070	deleted	fluorita/rust/src/app.rs
+0	102	deleted	fluorita/rust/src/args.rs
+0	464	deleted	fluorita/rust/src/batch.rs
+0	357	deleted	fluorita/rust/src/copy.rs
+0	618	deleted	fluorita/rust/src/dialog_tests.rs
+0	598	deleted	fluorita/rust/src/dialogs.rs
+0	118	deleted	fluorita/rust/src/drop.rs
+0	167	deleted	fluorita/rust/src/edit_app_tests.rs
+0	369	deleted	fluorita/rust/src/folders.rs
+0	153	deleted	fluorita/rust/src/gallery.rs
+0	82	deleted	fluorita/rust/src/glance.rs
+0	53	deleted	fluorita/rust/src/lib.rs
+0	761	deleted	fluorita/rust/src/library.rs
+0	169	deleted	fluorita/rust/src/library/detail.rs
+0	409	deleted	fluorita/rust/src/library/project.rs
+0	733	deleted	fluorita/rust/src/library_tests.rs
+0	105	deleted	fluorita/rust/src/main.rs
+0	64	deleted	fluorita/rust/src/menu.rs
+0	607	deleted	fluorita/rust/src/mpris.rs
+0	259	deleted	fluorita/rust/src/music.rs
+0	212	deleted	fluorita/rust/src/pacing.rs
+0	593	deleted	fluorita/rust/src/player.rs
+0	231	deleted	fluorita/rust/src/sidebar.rs
+0	1431	deleted	fluorita/rust/src/stage.rs
+0	842	deleted	fluorita/rust/src/stage_tests.rs
+0	102	deleted	fluorita/rust/src/states.rs
+0	171	deleted	fluorita/rust/src/streams.rs
+0	66	deleted	fluorita/rust/src/test_support.rs
+0	111	deleted	fluorita/rust/src/tests.rs
+0	379	deleted	fluorita/rust/src/thumbnails.rs
+0	145	deleted	fluorita/rust/src/topbar.rs
+0	560	deleted	fluorita/rust/src/trim.rs
+0	549	deleted	fluorita/rust/src/trim/host.rs
+0	1124	deleted	fluorita/rust/src/trim/run.rs
+0	112	deleted	fluorita/rust/src/trim/track.rs
+0	442	deleted	fluorita/rust/src/trim/view.rs
+0	89	deleted	fluorita/rust/src/trim_copy.rs
+0	443	deleted	fluorita/rust/src/trim_tests.rs
+0	1234	deleted	fluorita/rust/src/workers.rs
+4	1	52452521b7b353cb0bfb2e13d0d5b6d13fe7f1cf55c49269923e6c28856b3e6d	fluorita/scripts/build-production.sh
+1	1	d18539bace0c49687a41b0aa87fe54c3e16bdd4849187660a1300890981bab72	fluorita/scripts/deploy-production.sh
+0	84	deleted	fluorita/scripts/qml-tests.sh
+0	78	deleted	fluorita/scripts/run-rust.sh
+0	117	deleted	fluorita/scripts/run.sh
+0	375	deleted	fluorita/scripts/smoke.sh
+3	3	49450d5c5682b3a9b46b0e7bcd7e1aba0b7f7444c4a84d8e1539b853bfcc0e6c	fluorita/scripts/status-production.sh
+29	12	d48591f99fbdb3a7ac1b5c85cca45a2156bc76278d009d620bfbcde96f64e400	fluorita/scripts/verify-production.sh
+188	1120	f63777cdc8ade3c87ddc577b1a126cb42a5ee37ad4ea5a9305d92dd43c25ffa7	fluorita/src/activation.rs
+45	25	7fb0a4d79ef4b01519875941c3cc0d472ae783338767b43a0ed602e7871044d1	fluorita/src/adopt.rs
+2070	0	974a03d9f2c3cca9588a3000cf61d924635c3b6bc9ed5fd3ba1743b346c1be7f	fluorita/src/app.rs
+0	114	deleted	fluorita/src/appearance.rs
+102	0	df96459e2e8d392110f596ddb82303d9fe08b6294c20e353b59509fa95f6db87	fluorita/src/args.rs
+425	239	66c7bc5f8f3ec595d1411f70d3ed8546dbbeeb43c5f82d4ff26574ede70e69cc	fluorita/src/batch.rs
+0	41	deleted	fluorita/src/batch/copy.rs
+321	56	c8ef292681bf4ff41298f4cfc7051c20c97394cd34e0bda13e2a4f077c8a3754	fluorita/src/copy.rs
+618	0	e29523415edd562a4be3da5cee9bee9575bc0b738944ee3ea6ba52234b50ead3	fluorita/src/dialog_tests.rs
+598	0	80d8a18cb42798218ca8bce8048777fae82565009cf0e3db20e69bc9f63f578f	fluorita/src/dialogs.rs
+118	0	04059fb62e40044926757d931beb62f81a5e4501bd9d4897961114a7d91373ad	fluorita/src/drop.rs
+167	0	28541f7bb49e2f3310bf69832490606195abedd1a111404f471bc82d29684f30	fluorita/src/edit_app_tests.rs
+0	1628	deleted	fluorita/src/editor.rs
+0	75	deleted	fluorita/src/editor/copy.rs
+4	5	806798b788d0c0732eb25b32a2f01291484a8f1f97ba3550b17d05d70bf56078	fluorita/src/folders.rs
+153	0	6f352ae4472cbf73b72fcc7e0ac0c8834803e8f1068ef4c94a1567cd548dabfe	fluorita/src/gallery.rs
+82	0	85f4c8fa1e67454ffae27922c27ebf3258d5a0535071f4fc68d5aa82cd323479	fluorita/src/glance.rs
+0	216	deleted	fluorita/src/image.rs
+53	0	7748969e762f39d6c4548089f656f01f7867b1dbf8a1d93a0ef1121b455c0132	fluorita/src/lib.rs
+682	901	e45438c5c481b0ded42d9fc9f4ba33eaef7afe26d0add7dde22118a33865ef0c	fluorita/src/library.rs
+0	126	deleted	fluorita/src/library/copy.rs
+11	11	82ab11824fbcc6408c015fc689779be5754369d9b691aa50787fccccd32b9c0c	fluorita/src/library/detail.rs
+200	356	6adb4fc16b2f6fa347bdda04accfe64a8384a8ec41e1a1fe0b879e68fd25d69f	fluorita/src/library/project.rs
+0	1060	deleted	fluorita/src/library/work.rs
+733	0	013baf648f92ce70ea8de80c82a8d117393c3689ca65b3b392d0e6b32ba726c4	fluorita/src/library_tests.rs
+94	133	8918fc4d6a22bdfbfd9e1feec79dc833c2b129a120f2c472aa2e7c1627317070	fluorita/src/main.rs
+64	0	872fd122f70427cd77251ac1c79ef9d50a9f328f13d7d0c144df1882e56de448	fluorita/src/menu.rs
+0	605	deleted	fluorita/src/metadata.rs
+0	58	deleted	fluorita/src/metadata/copy.rs
+14	9	6ab3f1e468862561911abd8d8481f4049d37476f9b728e76f840f8d585c002c0	fluorita/src/mpris.rs
+259	0	ee909cd24a5e2e493bdc45be707b92b821d79c7ba43ffa826aee5eff4b28ad72	fluorita/src/music.rs
+212	0	07be947fa1abe7f5f623c6cb0dd02ca9cceb809e9f11b8028b5dcd9aeea89acc	fluorita/src/pacing.rs
+474	1323	ee5557da627a36fb1e6de3f5c8da5b8d1ae4f2145f0c8d011e8f210adf5a445b	fluorita/src/player.rs
+0	476	deleted	fluorita/src/rasteriser.rs
+0	365	deleted	fluorita/src/recipes.rs
+231	0	c45382d5de744c75a063aa84cb8ee6d40ff7427543a9eb0ba533f17ece4e12ad	fluorita/src/sidebar.rs
+1431	0	1e10c73fb42ea5894974160440d803eb51c04976315fe9c2260f197ff8d45452	fluorita/src/stage.rs
+841	0	888ff8834543b3fb31e4e080a6c62f2f924c96046e84dcb5cda7875c51764ebd	fluorita/src/stage_tests.rs
+102	0	acb3a3e0d96b5e7c4c778a299a0f9527f6666fd3af5c0ff3704062ce9a880e47	fluorita/src/states.rs
+171	0	b9ea88f02654e3b0394055cdc024773da23960d8b0ef29e00e2ae7247145a9cf	fluorita/src/streams.rs
+26	25	4daf55acbe4964175bb3911812a6b6e0289274a5733985099f3c3fb78c12387f	fluorita/src/test_support.rs
+111	0	a185f1bcd70aa76ebeebd31c8925dc965cc482002b50637930a11a2d6ab54c1b	fluorita/src/tests.rs
+354	172	733901464ae72c685fa2acd228344f2294af943f23b010b46d8d0327d19700cd	fluorita/src/thumbnails.rs
+145	0	302387d3083f05c09ce46ff3bfe963660ea1beb7cbd08aaf25adb9943b9d29f8	fluorita/src/topbar.rs
+506	374	7e35a5d32c82d11e02b9a206337ab2f67e4808b7e47711c37619fb8d100c7793	fluorita/src/trim.rs
+0	73	deleted	fluorita/src/trim/copy.rs
+549	0	a99f578f13094d6e4d4b30be3e5e877ba3737b202da75aeb9b74c3f90793f066	fluorita/src/trim/host.rs
+126	118	9732ca942507ef3e264a129aec6acd842bebc5aa4b64d238fdcaface1e1fc310	fluorita/src/trim/run.rs
+112	0	8756a12d43636d8cc49d40c9a6ecf72bdd3dc6911712efff74481b73d3003d55	fluorita/src/trim/track.rs
+442	0	65c0f133171b495b1f4050752a019ae5ff7915d838a8d6e8b9e87b1b02410c46	fluorita/src/trim/view.rs
+89	0	06e456c542b17b83e67e2e20eaade59f508208893ac7d08eda4b7e02a2e1ebbe	fluorita/src/trim_copy.rs
+443	0	1ae3c7055547b33856aa83ef985ba5657e88a2ca1d4c8e6aabf51c9d0f55cea1	fluorita/src/trim_tests.rs
+1234	0	a03e7f7cb879aa4d9c691672c41893656baa2f031c23169c4c6b1e733590b05e	fluorita/src/workers.rs
+0	33	deleted	fluorita/tests/qml/render/MpvVideo.qml
+0	159	deleted	fluorita/tests/qml/stubs/FluoritaEditor.qml
+0	71	deleted	fluorita/tests/qml/stubs/FluoritaPlayer.qml
+0	112	deleted	fluorita/tests/qml/stubs/FluoritaTrim.qml
+0	351	deleted	fluorita/tests/qml/tst_edit_window.qml
+0	377	deleted	fluorita/tests/qml/tst_trim.qml
+5	17	40613213eebbaa16459706cd9dfcbdb98e6e6b8019590d364bb1224d135101b7	scripts/activation_contract.py
+1	1	211ed85a4d71301828ec27a9d028466558aed1332e42c65452441b276455f6d0	scripts/check-lock-alignment.py
+0	1	207eba264e6e5f1653695c3c07705fefdc5d9adacd11acf5e0d36d2076d72270	scripts/glass-canvas-baseline.tsv
+0	9	23944d4a3059172b6319120cb80972a344a1bec74b45a623dbee7a5db870ef65	scripts/language-baseline.tsv
+0	1	8848c994d7615111d3b01438389cd44902d3d659e18e993f8fceb1fb62a90085	scripts/qmllint-baseline.tsv
+0	1	ef484bf1183e7a7a3b4648b47c8de5619c1203af0f14574d48aa7b34df2f3708	scripts/radius-baseline.tsv
+6	7	e0def66371a3ba62640c3409ba968d491ee5446ee5cff78a0a58d3264fbffbc4	scripts/session-checks.py
+1	1	0d569a8f9474480f9de636374a80210e3c9e452349d8629e587fc341bfda9a9e	scripts/test-activation-contract.py
+3	3	7fe8738eefbf88395ffac0f735d03e588c0b15df95e50488ed57598767382f60	scripts/test-lock-alignment.py
+5	7	909872fdeb64d10d32818e8ab06828acab97e66b242de93fded5e974489464df	scripts/test-session-checks.py

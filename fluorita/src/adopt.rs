@@ -22,7 +22,7 @@
 //!
 //! Adoption never holds up a save. It runs on one long-lived worker fed
 //! through a queue: the bus call waits for at most the hand-off timeout and
-//! the history is file IO, neither of which belongs on the Qt thread or on
+//! the history is file IO, neither of which belongs on the window's thread or on
 //! the save worker the editor joins. A failure is said on stderr and changes
 //! nothing on disk. The usual way a copy gets here — «Guardar ambas» on the
 //! window Selenita's preview opened, then closing it — is also the moment
@@ -318,7 +318,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant, SystemTime};
 
-    use crate::test_support::Scratch;
+    use crate::test_support::{ok, Scratch};
 
     /// A scratch session: its pictures and videos folders, and the folders
     /// Selenita keeps captures and recordings in, named by `selenita_core`.
@@ -373,20 +373,28 @@ mod tests {
         }
 
         fn asked(&self) -> Vec<String> {
-            self.asked.lock().expect("asked").clone()
+            self.asked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
         }
     }
 
     impl Selenita for FakeSelenita {
         fn adopt(&self, key: &str) -> Answer {
-            self.asked.lock().expect("asked").push(key.to_owned());
+            self.asked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(key.to_owned());
             self.answer.clone()
         }
     }
 
     fn touch(path: &Path) {
-        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
-        std::fs::write(path, b"bytes").expect("a file");
+        if let Some(parent) = path.parent() {
+            ok(std::fs::create_dir_all(parent));
+        }
+        ok(std::fs::write(path, b"bytes"));
     }
 
     /// The kind the offline append wrote for `copy`, or `None` when it was
@@ -403,7 +411,7 @@ mod tests {
         );
         match adopted {
             Adopted::InHistory => {
-                let history = History::load(file).expect("the history");
+                let history = ok(History::load(file))?;
                 assert_eq!(history.entries()[0].path, copy);
                 Some(history.entries()[0].kind)
             }
@@ -411,14 +419,14 @@ mod tests {
                 assert!(!file.exists());
                 None
             }
-            other => panic!("unexpected {other:?}"),
+            other => unreachable!("unexpected {other:?}"),
         }
     }
 
     #[test]
-    fn the_folders_are_selenitas_own_names() {
+    fn the_folders_are_selenitas_own_names() -> Result<(), Box<dyn std::error::Error>> {
         let session = Session::new("adopt-places");
-        let folders = session.places().expect("two folders");
+        let folders = session.places().ok_or("two folders")?;
 
         assert_eq!(
             folders.captures,
@@ -428,6 +436,7 @@ mod tests {
             folders.recordings,
             session.videos().join(names::RECORDINGS_FOLDER)
         );
+        Ok(())
     }
 
     #[test]
@@ -475,17 +484,20 @@ mod tests {
     }
 
     #[test]
-    fn without_a_pictures_folder_only_the_recordings_folder_adopts() {
+    fn without_a_pictures_folder_only_the_recordings_folder_adopts(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let session = Session::new("adopt-videos-only");
         let folders =
-            session_folders(None, Some(&session.videos())).expect("the recordings folder");
+            session_folders(None, Some(&session.videos())).ok_or("the recordings folder")?;
 
         assert_eq!(folders.captures, session.recordings());
         assert_eq!(folders.recordings, session.recordings());
+        Ok(())
     }
 
     #[test]
-    fn without_selenita_the_copy_joins_the_history_first() {
+    fn without_selenita_the_copy_joins_the_history_first() -> Result<(), Box<dyn std::error::Error>>
+    {
         let session = Session::new("adopt-history");
         let older = session.captures().join("Captura.png");
         touch(&older);
@@ -497,7 +509,7 @@ mod tests {
             taken_at: SystemTime::UNIX_EPOCH,
             size: 5,
         });
-        history.save().expect("a history");
+        history.save()?;
         let copy = session.captures().join("Captura (editado).png");
         touch(&copy);
         let selenita = FakeSelenita::answering(Answer::NobodyRuns);
@@ -511,15 +523,16 @@ mod tests {
 
         assert_eq!(adopted, Adopted::InHistory);
         assert_eq!(selenita.asked(), [celestina_core::pathkey::encode(&copy)]);
-        let history = History::load(file).expect("the history");
+        let history = History::load(file)?;
         let paths: Vec<&PathBuf> = history.entries().iter().map(|entry| &entry.path).collect();
         assert_eq!(paths, [&copy, &older]);
         assert_eq!(history.entries()[0].kind, EntryKind::Screenshot);
         assert_eq!(history.entries()[0].size, 5);
+        Ok(())
     }
 
     #[test]
-    fn a_session_without_a_bus_still_keeps_the_copy() {
+    fn a_session_without_a_bus_still_keeps_the_copy() -> Result<(), Box<dyn std::error::Error>> {
         let session = Session::new("adopt-no-bus");
         let copy = session.recordings().join("Recording (editado).mp4");
         touch(&copy);
@@ -535,8 +548,9 @@ mod tests {
             ),
             Adopted::InHistory
         );
-        let history = History::load(file).expect("the history");
+        let history = History::load(file)?;
         assert_eq!(history.entries()[0].kind, EntryKind::Recording);
+        Ok(())
     }
 
     #[test]
@@ -602,34 +616,40 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_queued_just_before_the_end_is_still_delivered() {
+    fn a_copy_queued_just_before_the_end_is_still_delivered(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let delivered = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let seen = Arc::clone(&delivered);
         // A hand-off that takes a while, as a bus call does.
         let worker = Worker::start(move |copy: &Path| {
             std::thread::sleep(Duration::from_millis(300));
-            seen.lock().expect("delivered").push(copy.to_path_buf());
-        })
-        .expect("a worker");
+            seen.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(copy.to_path_buf());
+        })?;
         worker.send(Path::new("/p/a.png"));
         worker.send(Path::new("/p/b.png"));
 
         assert!(worker.shutdown(Duration::from_secs(3)));
 
         assert_eq!(
-            *delivered.lock().expect("delivered"),
+            *delivered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
             [PathBuf::from("/p/a.png"), PathBuf::from("/p/b.png")]
         );
+        Ok(())
     }
 
     #[test]
-    fn a_stuck_hand_off_holds_the_end_for_the_bound_only() {
-        let worker =
-            Worker::start(|_: &Path| std::thread::sleep(Duration::from_secs(5))).expect("a worker");
+    fn a_stuck_hand_off_holds_the_end_for_the_bound_only() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let worker = Worker::start(|_: &Path| std::thread::sleep(Duration::from_secs(5)))?;
         worker.send(Path::new("/p/a.png"));
         let started = Instant::now();
 
         assert!(!worker.shutdown(Duration::from_millis(200)));
         assert!(started.elapsed() < Duration::from_secs(2));
+        Ok(())
     }
 }

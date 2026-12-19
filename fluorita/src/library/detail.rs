@@ -9,29 +9,29 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fluorita_core::{MediaRecord, MediaSource, SourceSet};
 
-use super::copy;
+use crate::copy;
 
 /// One item, as the panel shows it. Every field is already a display string.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct ItemDetail {
-    pub(super) name: String,
+pub struct ItemDetail {
+    pub name: String,
     /// Where the item is, as a person reads it. Lossy, and display only: the
     /// panel is opened from a path key and nothing is ever rebuilt from this.
-    pub(super) location: String,
-    pub(super) kind: String,
-    pub(super) size: String,
-    pub(super) modified: String,
+    pub location: String,
+    pub kind: String,
+    pub size: String,
+    pub modified: String,
     /// Empty unless the catalogue learned one; this never starts a probe to
     /// find out.
-    pub(super) duration: String,
+    pub duration: String,
     /// The folder the item was catalogued under, so the panel says where it
     /// came from rather than leaving the user to read it out of the path.
-    pub(super) folder: String,
+    pub folder: String,
     /// Empty while the file is where the catalogue last saw it.
-    pub(super) notice: String,
+    pub notice: String,
 }
 
-pub(super) fn describe(record: &MediaRecord, configured: &SourceSet) -> ItemDetail {
+pub fn describe(record: &MediaRecord, configured: &SourceSet) -> ItemDetail {
     let identity = record.identity();
     ItemDetail {
         name: record.display_name(),

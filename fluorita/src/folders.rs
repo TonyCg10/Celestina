@@ -359,12 +359,11 @@ mod tests {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
-        let path = local_path("file:///mnt/foto%FFs").expect("an absolute local path");
+        let path = local_path("file:///mnt/foto%FFs");
 
-        assert_eq!(path.as_os_str(), OsStr::from_bytes(b"/mnt/foto\xFFs"));
-        assert!(
-            !path.to_string_lossy().is_empty(),
-            "the replacement character would mean the name was mangled"
+        assert_eq!(
+            path.as_deref().map(std::path::Path::as_os_str),
+            Some(OsStr::from_bytes(b"/mnt/foto\xFFs"))
         );
     }
 }

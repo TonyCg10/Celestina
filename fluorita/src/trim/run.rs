@@ -1,7 +1,7 @@
 //! The trim's worker: one `ffmpeg` child, its progress, its cancellation, and
 //! the landing of what it wrote.
 //!
-//! Everything here runs on the trim's own thread, never Qt's. The child gets
+//! Everything here runs on the trim's own thread, never the window's. The child gets
 //! a null standard input (and `-nostdin`), its `-progress pipe:1` lines are
 //! read on a thread of their own and folded by
 //! [`fluorita_core::trim::Progress`], and its standard error is read on a
@@ -501,7 +501,7 @@ fn destination(source: &Path, choice: SaveChoice) -> Option<PathBuf> {
         siderita_ops::next_available(
             directory,
             target.as_os_str(),
-            crate::editor::copy::COPY_MARKER,
+            crate::copy::COPY_MARKER,
             siderita_ops::NameShape::File,
         )
     };
@@ -560,45 +560,36 @@ mod tests {
         }
     }
 
-    fn span(start: f64, end: f64) -> Span {
+    fn span(start: f64, end: f64) -> Result<Span, TrimError> {
         Span::new(
             Duration::from_secs_f64(start),
             Duration::from_secs_f64(end),
             Duration::from_secs(3),
         )
-        .expect("a span of the fixture")
     }
 
     /// The container's duration as `ffprobe` reads it.
-    fn probed_duration(path: &Path) -> f64 {
+    fn probed_duration(path: &Path) -> Result<f64, Box<dyn std::error::Error>> {
         let output = std::process::Command::new("ffprobe")
             .args(["-v", "error", "-show_entries", "format=duration"])
             .args(["-of", "default=noprint_wrappers=1:nokey=1"])
             .arg(path)
             .stdin(std::process::Stdio::null())
-            .output()
-            .expect("ffprobe runs");
-        String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .parse()
-            .expect("a duration")
+            .output()?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim().parse()?)
     }
 
     /// The names in `folder`, sorted, the Trash folder left out.
-    fn names(folder: &Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(folder)
-            .expect("the folder")
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .filter(|name| name != "trash")
-            .collect();
+    fn names(folder: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(folder)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if name != "trash" {
+                names.push(name);
+            }
+        }
         names.sort();
-        names
+        Ok(names)
     }
 
     struct Recorded {
@@ -630,18 +621,19 @@ mod tests {
             recorded
                 .adopted
                 .lock()
-                .expect("adopted")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(copy.to_path_buf())
         };
-        let folder = film.parent().expect("a folder").to_path_buf();
+        let folder = film.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
         let prefix = format!(
             ".{}.trim-",
-            film.file_name().expect("a name").to_string_lossy()
+            film.file_name().unwrap_or_default().to_string_lossy()
         );
         let on_progress = |share: f64| {
             recorded.progress.borrow_mut().push(share);
             let hidden = std::fs::read_dir(&folder)
-                .expect("the folder")
+                .into_iter()
+                .flatten()
                 .filter_map(Result::ok)
                 .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
             if hidden {
@@ -667,34 +659,35 @@ mod tests {
     }
 
     #[test]
-    fn the_fixture_trimmed_to_one_second_lands_beside_it_and_is_adopted() {
+    fn the_fixture_trimmed_to_one_second_lands_beside_it_and_is_adopted(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-copy");
         let film = scratch.video("folder/clip.mp4");
-        let original = std::fs::read(&film).expect("the original");
+        let original = std::fs::read(&film)?;
         let recorded = Recorded::new();
 
         let landed = trim(
             &film,
-            span(1.0, 2.0),
+            span(1.0, 2.0)?,
             VideoEncoder::X264,
             SaveChoice::Copy,
             &scratch.path().join("trash"),
             &recorded,
         )
-        .expect("the trim lands");
+        .map_err(|failure| format!("{failure:?}"))?;
 
         assert_eq!(landed.written, film.with_file_name("clip (editado).mp4"));
         assert!(landed.trashed_original.is_none());
-        let duration = probed_duration(&landed.written);
+        let duration = probed_duration(&landed.written)?;
         eprintln!("x264 trim of [1.000, 2.000): {duration:.6} s");
         assert!((duration - 1.0).abs() <= ONE_FRAME, "{duration}");
-        assert_eq!(std::fs::read(&film).expect("the original"), original);
+        assert_eq!(std::fs::read(&film)?, original);
         assert!(
             *recorded.hidden_seen.borrow(),
             "the child wrote a hidden file first"
         );
         assert_eq!(
-            names(film.parent().expect("a folder")),
+            names(film.parent().ok_or("a folder")?)?,
             vec!["clip (editado).mp4".to_owned(), "clip.mp4".to_owned()],
             "the hidden file took its name; nothing else is left"
         );
@@ -702,60 +695,72 @@ mod tests {
         assert!(progress.iter().all(|share| (0.0..=1.0).contains(share)));
         assert_eq!(progress.last().copied(), Some(1.0));
         assert_eq!(
-            *recorded.adopted.lock().expect("adopted"),
+            *recorded
+                .adopted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
             std::slice::from_ref(&landed.written)
         );
+        Ok(())
     }
 
     #[test]
-    fn the_edited_only_outcome_replaces_the_film_and_trashes_the_original() {
+    fn the_edited_only_outcome_replaces_the_film_and_trashes_the_original(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-replace");
         let film = scratch.video("clip.mp4");
-        let original = std::fs::read(&film).expect("the original");
+        let original = std::fs::read(&film)?;
         let recorded = Recorded::new();
 
         let landed = trim(
             &film,
-            span(0.5, 2.5),
+            span(0.5, 2.5)?,
             VideoEncoder::X264,
             SaveChoice::Replace,
             &scratch.path().join("trash"),
             &recorded,
         )
-        .expect("the trim lands");
+        .map_err(|failure| format!("{failure:?}"))?;
 
         assert_eq!(landed.written, film);
-        let duration = probed_duration(&film);
+        let duration = probed_duration(&film)?;
         assert!((duration - 2.0).abs() <= ONE_FRAME, "{duration}");
         let trashed = landed
             .trashed_original
-            .expect("the original is in the Trash");
-        assert_eq!(std::fs::read(trashed).expect("the original"), original);
-        assert_eq!(names(scratch.path()), vec!["clip.mp4".to_owned()]);
-        assert!(recorded.adopted.lock().expect("adopted").is_empty());
+            .ok_or("the original is in the Trash")?;
+        assert_eq!(std::fs::read(trashed)?, original);
+        assert_eq!(names(scratch.path())?, vec!["clip.mp4".to_owned()]);
+        assert!(recorded
+            .adopted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty());
+        Ok(())
     }
 
     #[test]
-    fn the_suite_rule_trims_the_fixture_on_this_host() {
+    fn the_suite_rule_trims_the_fixture_on_this_host() -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-rule");
         let film = scratch.video("clip.mp4");
-        let encoder = choose_encoder(&Tool::system()).expect("an H.264 encoder on this host");
+        let encoder = choose_encoder(&Tool::system())?;
         let landed = trim(
             &film,
-            span(1.0, 2.0),
+            span(1.0, 2.0)?,
             encoder.clone(),
             SaveChoice::Copy,
             &scratch.path().join("trash"),
             &Recorded::new(),
         )
-        .expect("the trim lands");
-        let duration = probed_duration(&landed.written);
+        .map_err(|failure| format!("{failure:?}"))?;
+        let duration = probed_duration(&landed.written)?;
         eprintln!("{encoder:?} trim of [1.000, 2.000): {duration:.6} s");
         assert!((duration - 1.0).abs() <= ONE_FRAME, "{duration}");
+        Ok(())
     }
 
     #[test]
-    fn a_cancel_mid_run_kills_the_child_and_leaves_no_file() {
+    fn a_cancel_mid_run_kills_the_child_and_leaves_no_file(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
         let scratch = Scratch::new("trim-cancel");
@@ -766,9 +771,8 @@ mod tests {
             &slow,
             "#!/bin/sh\nfor last; do :; done\nprintf partial > \"$last\"\nexec sleep 30\n",
         )
-        .expect("the slow child");
-        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755))
-            .expect("executable");
+        .map_err(|failure| format!("{failure:?}"))?;
+        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755))?;
         let tool = Tool {
             program: slow.into_os_string(),
             search_path: None,
@@ -786,19 +790,19 @@ mod tests {
         let outcome = run(
             &TrimJob {
                 source: film.clone(),
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::X264,
                 choice: SaveChoice::Replace,
             },
             &tool,
             &Seams {
                 bin: &bin,
-                adopt: &|_: &Path| panic!("nothing is adopted"),
+                adopt: &|_: &Path| unreachable!("nothing is adopted"),
             },
             &cancellation,
             &|_| {},
         );
-        cancel_later.join().expect("the canceller");
+        assert!(cancel_later.join().is_ok(), "the canceller");
 
         assert!(matches!(outcome, Err(Failure::Trim(TrimError::Cancelled))));
         assert!(
@@ -806,22 +810,24 @@ mod tests {
             "the child was killed"
         );
         assert_eq!(
-            names(scratch.path()),
+            names(scratch.path())?,
             vec!["clip.mp4".to_owned(), "slow-ffmpeg".to_owned()]
         );
+        Ok(())
     }
 
     #[test]
-    fn a_cancel_before_the_result_takes_its_name_publishes_nothing() {
+    fn a_cancel_before_the_result_takes_its_name_publishes_nothing(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-cancel-late");
         let film = scratch.video("clip.mp4");
-        let original = std::fs::read(&film).expect("the original");
+        let original = std::fs::read(&film)?;
         let cancellation = CancellationToken::new();
         let bin = ScratchBin(scratch.path().join("trash"));
         let outcome = run(
             &TrimJob {
                 source: film.clone(),
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::X264,
                 choice: SaveChoice::Replace,
             },
@@ -836,15 +842,17 @@ mod tests {
         );
 
         assert!(matches!(outcome, Err(Failure::Trim(TrimError::Cancelled))));
-        assert_eq!(names(scratch.path()), vec!["clip.mp4".to_owned()]);
-        assert_eq!(std::fs::read(&film).expect("the original"), original);
+        assert_eq!(names(scratch.path())?, vec!["clip.mp4".to_owned()]);
+        assert_eq!(std::fs::read(&film)?, original);
+        Ok(())
     }
 
     #[test]
-    fn no_ffmpeg_on_the_path_is_a_typed_error_and_the_original_is_untouched() {
+    fn no_ffmpeg_on_the_path_is_a_typed_error_and_the_original_is_untouched(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-missing");
         let film = scratch.video("clip.mp4");
-        let original = std::fs::read(&film).expect("the original");
+        let original = std::fs::read(&film)?;
         let emptied = Tool {
             program: fluorita_core::trim::PROGRAM.into(),
             search_path: Some("".into()),
@@ -855,7 +863,7 @@ mod tests {
         let outcome = run(
             &TrimJob {
                 source: film.clone(),
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::X264,
                 choice: SaveChoice::Replace,
             },
@@ -869,24 +877,26 @@ mod tests {
         );
 
         let Err(Failure::Trim(error)) = outcome else {
-            panic!("not a typed trim error: {outcome:?}");
+            unreachable!("not a typed trim error: {outcome:?}");
         };
         assert_eq!(error, TrimError::ToolMissing);
         assert!(!error.message_es().is_empty());
-        assert_eq!(std::fs::read(&film).expect("the original"), original);
-        assert_eq!(names(scratch.path()), vec!["clip.mp4".to_owned()]);
+        assert_eq!(std::fs::read(&film)?, original);
+        assert_eq!(names(scratch.path())?, vec!["clip.mp4".to_owned()]);
+        Ok(())
     }
 
     #[test]
-    fn a_child_that_fails_reports_its_last_line_and_leaves_no_file() {
+    fn a_child_that_fails_reports_its_last_line_and_leaves_no_file(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-failed");
         let film = scratch.path().join("not-a-film.mp4");
-        std::fs::write(&film, b"plain words, no film").expect("a broken film");
+        std::fs::write(&film, b"plain words, no film")?;
         let bin = ScratchBin(scratch.path().join("trash"));
         let outcome = run(
             &TrimJob {
                 source: film.clone(),
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::X264,
                 choice: SaveChoice::Replace,
             },
@@ -900,23 +910,25 @@ mod tests {
         );
 
         let Err(Failure::Trim(TrimError::Failed { code, detail })) = outcome else {
-            panic!("not a failed child: {outcome:?}");
+            unreachable!("not a failed child: {outcome:?}");
         };
         assert_ne!(code, Some(0));
         assert!(!detail.is_empty());
         assert!(detail.chars().count() <= super::MAX_DETAIL_CHARS);
-        assert_eq!(names(scratch.path()), vec!["not-a-film.mp4".to_owned()]);
+        assert_eq!(names(scratch.path())?, vec!["not-a-film.mp4".to_owned()]);
+        Ok(())
     }
 
     #[test]
-    fn the_hidden_output_sits_beside_the_original_and_stays_a_legal_name() {
+    fn the_hidden_output_sits_beside_the_original_and_stays_a_legal_name(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::ffi::OsStrExt;
 
         let pid = std::process::id();
-        let first = hidden_output(Path::new("/v/clip.mkv")).expect("a name");
+        let first = hidden_output(Path::new("/v/clip.mkv")).ok_or("a name")?;
         let name = first
             .file_name()
-            .expect("a name")
+            .ok_or("a name")?
             .to_string_lossy()
             .into_owned();
         assert!(first.starts_with("/v"));
@@ -934,15 +946,16 @@ mod tests {
         // names that share the 200 bytes kept still get two hidden names.
         let long = format!("/v/{}a.mp4", "\u{e9}".repeat(124));
         let other = format!("/v/{}b.mp4", "\u{e9}".repeat(124));
-        let hidden = hidden_output(Path::new(&long)).expect("a name");
-        assert!(hidden.file_name().expect("a name").as_bytes().len() <= 255);
+        let hidden = hidden_output(Path::new(&long)).ok_or("a name")?;
+        assert!(hidden.file_name().ok_or("a name")?.as_bytes().len() <= 255);
         assert_ne!(hidden_output(Path::new(&other)), Some(hidden));
         assert!(hidden_output(Path::new("/")).is_none());
+        Ok(())
     }
 
     /// A child that stands for an `ffmpeg` whose VA-API encode fails: it
     /// records each call and runs the real `ffmpeg` for anything else.
-    fn failing_vaapi(scratch: &Scratch) -> (Tool, PathBuf) {
+    fn failing_vaapi(scratch: &Scratch) -> Result<(Tool, PathBuf), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
 
         let calls = scratch.path().join("calls");
@@ -954,28 +967,28 @@ mod tests {
                 calls.display()
             ),
         )
-        .expect("the fake child");
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755))
-            .expect("executable");
-        (
+        .map_err(|failure| format!("{failure:?}"))?;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755))?;
+        Ok((
             Tool {
                 program: fake.into_os_string(),
                 search_path: None,
             },
             calls,
-        )
+        ))
     }
 
     #[test]
-    fn a_vaapi_run_that_fails_is_retried_once_with_x264() {
+    fn a_vaapi_run_that_fails_is_retried_once_with_x264() -> Result<(), Box<dyn std::error::Error>>
+    {
         let scratch = Scratch::new("trim-va-fallback");
         let film = scratch.video("films/clip.mp4");
-        let (tool, calls) = failing_vaapi(&scratch);
+        let (tool, calls) = failing_vaapi(&scratch)?;
         let bin = ScratchBin(scratch.path().join("trash"));
         let landed = run(
             &TrimJob {
                 source: film.clone(),
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::Vaapi {
                     device: PathBuf::from("/dev/dri/renderD128"),
                 },
@@ -989,32 +1002,33 @@ mod tests {
             &CancellationToken::new(),
             &|_| {},
         )
-        .expect("x264 lands what VA-API could not");
+        .map_err(|failure| format!("{failure:?}"))?;
 
-        let calls = std::fs::read_to_string(calls).expect("the calls");
+        let calls = std::fs::read_to_string(calls)?;
         let calls: Vec<&str> = calls.lines().collect();
         assert_eq!(calls.len(), 2, "{calls:?}");
         assert!(calls[0].contains("h264_vaapi"));
         assert!(calls[1].contains("libx264"));
-        let duration = probed_duration(&landed.written);
+        let duration = probed_duration(&landed.written)?;
         assert!((duration - 1.0).abs() <= ONE_FRAME, "{duration}");
         assert_eq!(
-            names(film.parent().expect("a folder")),
+            names(film.parent().ok_or("a folder")?)?,
             vec!["clip (editado).mp4".to_owned(), "clip.mp4".to_owned()]
         );
+        Ok(())
     }
 
     #[test]
-    fn an_x264_run_that_fails_is_not_retried() {
+    fn an_x264_run_that_fails_is_not_retried() -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-x264-failed");
         let film = scratch.path().join("not-a-film.mp4");
-        std::fs::write(&film, b"plain words").expect("a broken film");
-        let (tool, calls) = failing_vaapi(&scratch);
+        std::fs::write(&film, b"plain words")?;
+        let (tool, calls) = failing_vaapi(&scratch)?;
         let bin = ScratchBin(scratch.path().join("trash"));
         let outcome = run(
             &TrimJob {
                 source: film,
-                span: span(1.0, 2.0),
+                span: span(1.0, 2.0)?,
                 encoder: VideoEncoder::X264,
                 choice: SaveChoice::Copy,
             },
@@ -1030,17 +1044,13 @@ mod tests {
             outcome,
             Err(Failure::Trim(TrimError::Failed { .. }))
         ));
-        assert_eq!(
-            std::fs::read_to_string(calls)
-                .expect("the calls")
-                .lines()
-                .count(),
-            1
-        );
+        assert_eq!(std::fs::read_to_string(calls)?.lines().count(), 1);
+        Ok(())
     }
 
     #[test]
-    fn a_film_without_sound_trims_to_a_film_without_sound() {
+    fn a_film_without_sound_trims_to_a_film_without_sound() -> Result<(), Box<dyn std::error::Error>>
+    {
         let scratch = Scratch::new("trim-silent");
         let source = scratch.video("source.mp4");
         let silent = scratch.path().join("silent.mp4");
@@ -1050,19 +1060,18 @@ mod tests {
             .args(["-an", "-c", "copy"])
             .arg(&silent)
             .stdin(std::process::Stdio::null())
-            .status()
-            .expect("ffmpeg runs");
+            .status()?;
         assert!(made.success());
         let landed = trim(
             &silent,
-            span(1.0, 2.0),
+            span(1.0, 2.0)?,
             VideoEncoder::X264,
             SaveChoice::Copy,
             &scratch.path().join("trash"),
             &Recorded::new(),
         )
-        .expect("a silent film trims");
-        let duration = probed_duration(&landed.written);
+        .map_err(|failure| format!("{failure:?}"))?;
+        let duration = probed_duration(&landed.written)?;
         assert!((duration - 1.0).abs() <= ONE_FRAME, "{duration}");
         let streams = std::process::Command::new("ffprobe")
             .args([
@@ -1075,17 +1084,17 @@ mod tests {
             ])
             .arg(&landed.written)
             .stdin(std::process::Stdio::null())
-            .output()
-            .expect("ffprobe runs");
+            .output()?;
         assert_eq!(String::from_utf8_lossy(&streams.stdout).trim(), "video");
+        Ok(())
     }
 
     #[test]
-    fn the_probe_gives_the_film_s_frame_and_what_a_trim_leaves_out() {
+    fn the_probe_gives_the_film_s_frame_and_what_a_trim_leaves_out(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("trim-probe");
         let film = scratch.video("clip.mp4");
-        let facts = probe_source(&Tool::probe(), &film, &CancellationToken::new())
-            .expect("the fixture is described");
+        let facts = probe_source(&Tool::probe(), &film, &CancellationToken::new())?;
         assert_eq!(facts.frame(), Some(Duration::from_nanos(33_333_333)));
         assert_eq!(facts.left_out(), 0);
 
@@ -1097,11 +1106,9 @@ mod tests {
             .args(["-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy"])
             .arg(&doubled)
             .stdin(std::process::Stdio::null())
-            .status()
-            .expect("ffmpeg runs");
+            .status()?;
         assert!(made.success());
-        let facts = probe_source(&Tool::probe(), &doubled, &CancellationToken::new())
-            .expect("the copy is described");
+        let facts = probe_source(&Tool::probe(), &doubled, &CancellationToken::new())?;
         assert_eq!(facts.left_out(), 1);
 
         let missing = Tool {
@@ -1112,5 +1119,6 @@ mod tests {
             probe_source(&missing, &film, &CancellationToken::new()),
             Err(TrimError::ToolMissing)
         );
+        Ok(())
     }
 }

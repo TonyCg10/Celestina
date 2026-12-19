@@ -1,3 +1,4 @@
+// language-contract: allow-non-english (tests name a localised music folder, as in the Qt build)
 //! What the rest of the desktop sees while Fluorita plays.
 //!
 //! MPRIS2 is how a shell panel, the media keys and Magnetita's phone link all
@@ -23,9 +24,6 @@ use std::time::Duration;
 use fluorita_core::{PlaybackRequest, PlaybackState, Speed};
 use zbus::zvariant::{ObjectPath, Value};
 
-/// The well-known name the desktop looks for. The suffix must be a valid bus
-/// name element, and it identifies this application rather than the session.
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.fluorita";
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
 /// What the player has confirmed, in the shape MPRIS asks for.
@@ -154,17 +152,19 @@ pub struct Mpris {
 impl Mpris {
     /// Starts publishing on the session bus.
     ///
+    /// `name` is the well-known name the desktop looks for
+    /// (`org.mpris.MediaPlayer2.` and an element naming this build), and
     /// `control` receives every transport request that arrives over the bus.
     /// Returns `None` when there is no session bus or the name is taken —
     /// neither is an error worth showing anyone.
-    pub fn start(control: Control) -> Option<Self> {
+    pub fn start(name: &'static str, control: Control) -> Option<Self> {
         let now = Arc::new(Mutex::new(NowPlaying::default()));
         let served = Arc::clone(&now);
         let (nudge, woken) = std::sync::mpsc::sync_channel(1);
 
         let started = std::thread::Builder::new()
             .name("fluorita-mpris".to_owned())
-            .spawn(move || serve(&served, &control, &woken));
+            .spawn(move || serve(name, &served, &control, &woken));
         started.ok()?;
 
         Some(Self { now, nudge })
@@ -219,7 +219,12 @@ fn announce(
     }
 }
 
-fn serve(now: &Arc<Mutex<NowPlaying>>, control: &Control, woken: &std::sync::mpsc::Receiver<()>) {
+fn serve(
+    name: &str,
+    now: &Arc<Mutex<NowPlaying>>,
+    control: &Control,
+    woken: &std::sync::mpsc::Receiver<()>,
+) {
     let root = Root;
     let player = Player {
         now: Arc::clone(now),
@@ -227,7 +232,7 @@ fn serve(now: &Arc<Mutex<NowPlaying>>, control: &Control, woken: &std::sync::mps
     };
 
     let Ok(connection) = zbus::blocking::connection::Builder::session()
-        .and_then(|builder| builder.name(BUS_NAME))
+        .and_then(|builder| builder.name(name))
         .and_then(|builder| builder.serve_at(OBJECT_PATH, root))
         .and_then(|builder| builder.serve_at(OBJECT_PATH, player))
         .and_then(zbus::blocking::connection::Builder::build)
@@ -470,7 +475,7 @@ impl Player {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_seek, microseconds, rate_request, NowPlaying, Value, BUS_NAME, OBJECT_PATH};
+    use super::{is_seek, microseconds, rate_request, NowPlaying, Value, OBJECT_PATH};
     use fluorita_core::{PlaybackRequest, PlaybackState, Speed};
     use std::path::PathBuf;
     use std::time::Duration;
@@ -563,7 +568,7 @@ mod tests {
 
     #[test]
     fn the_bus_name_and_path_are_the_spec_ones() {
-        assert!(BUS_NAME.starts_with("org.mpris.MediaPlayer2."));
+        assert!(crate::player::MPRIS_NAME.starts_with("org.mpris.MediaPlayer2."));
         assert_eq!(OBJECT_PATH, "/org/mpris/MediaPlayer2");
         assert_eq!(microseconds(Duration::from_millis(1_500)), 1_500_000);
     }

@@ -1,428 +1,560 @@
-//! The Qt half of trimming one video.
-//!
-//! What a trim *is* — the span, the encoder rule, the child's argument list —
-//! lives in `fluorita_core::trim`; running the child and landing its file is
-//! [`run`], on a worker this object owns. This file moves values between
-//! them and QML under the editor's rules:
-//!
-//! - **The GUI thread never encodes, waits or touches a file.** A save starts
-//!   a worker and returns; progress and the outcome arrive through the
-//!   queue.
-//! - **The span is checked by the domain.** QML moves the handles; whether
-//!   the span is one a trim can save, and whether it is the whole film (and
-//!   so saves nothing), is [`Span`]'s answer, published as `edited`. The
-//!   shortest span, and the handles' step, is one frame of the film's own
-//!   rate, which `ffprobe` gives on a worker when the trim opens.
-//! - **What the result leaves out is said before it is saved.** A trim
-//!   writes MP4 with the main video and one audio stream; a film in another
-//!   container, or with more streams than that, gets a notice
-//!   (`container_notice`), as the picture editor says a format change.
-//! - **The two outcomes are the picture editor's** (ADR 0009, `PRV-1`):
-//!   «Guardar ambas» lands a copy beside the original and hands it to
-//!   Selenita's adoption; «Guardar solo la editada» sends the original to the
-//!   Trash, through the same seam, once the result exists. The original is
-//!   never written to, and a failure leaves it as it was.
-//! - **A path is a key, not text** (ADR 0008).
+//! The video trim: one film's span, its track of stills, the handles, the
+//! playback of the kept part and the save, in the library window's stage or
+//! a window of its own. The child and the landing are `trim/run.rs`; the
+//! windows and workers are `trim/host.rs`.
 
-use std::path::PathBuf;
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::{cell::Cell, path::PathBuf, time::Duration};
 
-use celestina_core::{pathkey, CancellationToken};
-use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use celestina_app::controls::ImageHandle;
+use celestina_core::CancellationToken;
+use celestina_ui::{CursorShape, Key, KeyMods, ListKey, PointerButton, PointerEvent, PointerPhase};
 use fluorita_core::trim::{SourceFacts, Span, TrimError, MIN_SPAN};
-use fluorita_core::{MediaKind, SaveChoice};
-use fluorita_engine::DesktopTrash;
+use fluorita_core::{PlaybackRequest, SaveChoice};
+use fluorita_engine::frame::Rgba;
 
-mod copy;
-mod run;
+use crate::edit::tools::Control;
+use crate::trim_copy as words;
+use track::{Geometry, HANDLE};
 
-use run::{choose_encoder, probe_source, run, Failure, Seams, Tool, TrimJob};
+pub mod host;
+pub mod run;
+pub mod track;
+mod view;
 
-/// Whether a film is already an MP4 by its name: a trim always writes one.
-fn is_mp4(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+/// What the top bar leaves above the film, and the block of clocks, track,
+/// notice and play button under it. Token candidates.
+const SIDE: f32 = celestina_tokens::generated::spacing::LG;
+const BOTTOM: f32 = 168.0;
+const CLOCKS_HEIGHT: f32 = 20.0;
+const PLAY: f32 = 44.0;
+const PROGRESS: (f32, f32) = (256.0, 4.0);
+const MIN_WIDTH: u32 = 720;
+/// A handle moves by one second with Shift held.
+const SHIFT_STEP: Duration = Duration::from_secs(1);
+/// Taller stills than the track so they stay sharp on a scaled screen.
+pub const STILL_HEIGHT: u32 = 104;
+
+pub fn track_key() -> Key {
+    Key::named("fluorita-trim-track")
 }
 
-#[cxx_qt::bridge]
-pub mod qobject {
-    unsafe extern "C++" {
-        include!("cxx-qt-lib/qstring.h");
-        type QString = cxx_qt_lib::QString;
-    }
-
-    #[auto_cxx_name]
-    extern "RustQt" {
-        /// The trim of one video, for the edit window.
-        #[qobject]
-        #[qml_element]
-        /// The video's path key, set by `open`.
-        #[qproperty(QString, key)]
-        /// The film's length as the player confirmed it, in seconds; `0`
-        /// until it did.
-        #[qproperty(f64, length_seconds)]
-        /// The span kept, in seconds of the film.
-        #[qproperty(f64, trim_start)]
-        #[qproperty(f64, trim_end)]
-        /// One frame of the film, in seconds: the shortest span a trim
-        /// accepts and the handles' step. A fallback until the film is
-        /// described.
-        #[qproperty(f64, minimum_seconds)]
-        /// Set when the result will not be the original's container or will
-        /// leave streams out; empty when it keeps everything it can hold.
-        #[qproperty(QString, container_notice)]
-        /// True when the span is one a trim can save and is not the whole
-        /// film: a trim with its handles at the ends saves nothing.
-        #[qproperty(bool, edited)]
-        /// True while the child runs or its file lands.
-        #[qproperty(bool, saving)]
-        /// The share of the span written, `0.0..=1.0`, while saving.
-        #[qproperty(f64, progress)]
-        /// What the last save said, or why it was refused; empty otherwise.
-        #[qproperty(QString, notice)]
-        /// The file the last save wrote, as its path key and as a `file://`
-        /// URL for a drag, until the next open. Empty before any save.
-        #[qproperty(QString, saved_key)]
-        #[qproperty(QString, saved_url)]
-        type FluoritaTrim = super::TrimRust;
-
-        /// Starts over on this video, by its path key.
-        #[qinvokable]
-        fn open(self: Pin<&mut FluoritaTrim>, key: &QString);
-
-        /// The length the player confirmed. The first one sets the span to
-        /// the whole film; a later one keeps the span inside it.
-        #[qinvokable]
-        fn set_length(self: Pin<&mut FluoritaTrim>, seconds: f64);
-
-        /// Moves the handles, in seconds; each is kept inside the film.
-        #[qinvokable]
-        fn set_span(self: Pin<&mut FluoritaTrim>, start: f64, end: f64);
-
-        /// Writes the span. `replace` sends the original to the Trash once the
-        /// result exists; otherwise a copy lands beside it. Returns at once.
-        #[qinvokable]
-        fn save_trim(self: Pin<&mut FluoritaTrim>, replace: bool);
-
-        /// Stops a save in flight: the child is killed and its file removed.
-        #[qinvokable]
-        fn cancel(self: Pin<&mut FluoritaTrim>);
-
-        /// Stops whatever runs and forgets the video.
-        #[qinvokable]
-        fn close(self: Pin<&mut FluoritaTrim>);
-    }
-
-    impl cxx_qt::Threading for FluoritaTrim {}
-    impl cxx_qt::Initialize for FluoritaTrim {}
+pub fn play_key() -> Key {
+    Key::named("fluorita-trim-play")
 }
 
+pub fn cancel_key() -> Key {
+    Key::named("fluorita-trim-cancel")
+}
+
+/// One of the two edges of the kept span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    Start,
+    End,
+}
+
+impl Handle {
+    pub fn key(self) -> Key {
+        match self {
+            Handle::Start => Key::named("fluorita-trim-handle-start"),
+            Handle::End => Key::named("fluorita-trim-handle-end"),
+        }
+    }
+
+    pub fn of(key: Key) -> Option<Handle> {
+        [Handle::Start, Handle::End]
+            .into_iter()
+            .find(|handle| handle.key() == key)
+    }
+}
+
+/// What a pointer event of the trim's room landed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Handle(Handle),
+    Track,
+}
+
+impl Target {
+    pub fn of(key: Key) -> Option<Target> {
+        if key == track_key() {
+            Some(Target::Track)
+        } else {
+            Handle::of(key).map(Target::Handle)
+        }
+    }
+}
+
+/// A control the trim has besides the editor's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    Play,
+    Cancel,
+}
+
+pub fn pick_of(key: Key) -> Option<Pick> {
+    if key == play_key() {
+        Some(Pick::Play)
+    } else if key == cancel_key() {
+        Some(Pick::Cancel)
+    } else {
+        None
+    }
+}
+
+/// What the trim asks of the window around it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Write the span, on a worker.
+    Save(SaveChoice),
+    Close,
+    /// A line for the notice; `true` when it is an error.
+    Notice(String, bool),
+    /// A request for the player this trim holds.
+    Transport(PlaybackRequest),
+    FocusRoom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    Handle { handle: Handle, grab: f32 },
+    Scrub,
+}
+
+/// The still frames of the track and what has gone up of them.
 #[derive(Default)]
-pub struct TrimRust {
-    key: QString,
-    length_seconds: f64,
-    trim_start: f64,
-    trim_end: f64,
-    minimum_seconds: f64,
-    container_notice: QString,
-    edited: bool,
+struct Stills {
+    pending: Option<Vec<Rgba>>,
+    shown: Vec<ImageHandle>,
+    stale: Vec<ImageHandle>,
+}
+
+/// One film being trimmed.
+pub struct Trim {
+    id: u64,
+    path: PathBuf,
+    name: String,
+    length: Duration,
+    frame: Duration,
+    fps: Option<u32>,
+    start: Duration,
+    end: Duration,
+    position: Option<Duration>,
+    playing: bool,
+    container_changes: bool,
+    left_out: usize,
+    notice: String,
+    stills: Stills,
     saving: bool,
-    progress: f64,
-    notice: QString,
-    saved_key: QString,
-    saved_url: QString,
-
-    worker: Option<JoinHandle<()>>,
-    cancellation: CancellationToken,
-    /// The film's description in flight, its own cancellation, and which
-    /// open it answers: an answer for a film since closed is dropped.
-    prober: Option<JoinHandle<()>>,
-    probe_cancellation: CancellationToken,
-    opening: u64,
+    share: f32,
+    leaving: bool,
+    drag: Option<Drag>,
+    cancel: CancellationToken,
+    /// The track's width at the last view, which the pointer maths use.
+    width: Cell<f32>,
 }
 
-impl Drop for TrimRust {
-    fn drop(&mut self) {
-        // The child is killed within one poll and its file removed; the join
-        // waits for that, so no thread or child outlives the window.
-        self.cancellation.cancel();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-        self.probe_cancellation.cancel();
-        if let Some(prober) = self.prober.take() {
-            let _ = prober.join();
-        }
-    }
-}
-
-impl cxx_qt::Initialize for qobject::FluoritaTrim {
-    fn initialize(self: std::pin::Pin<&mut Self>) {
-        self.set_minimum_seconds(MIN_SPAN.as_secs_f64());
-    }
-}
-
-/// A number of seconds from QML as a duration; anything that is not one is
-/// zero, which no span accepts as an end.
-fn duration(seconds: f64) -> Duration {
-    fluorita_core::duration_from_seconds(seconds).unwrap_or(Duration::ZERO)
-}
-
-impl qobject::FluoritaTrim {
-    pub fn open(mut self: std::pin::Pin<&mut Self>, key: &QString) {
-        self.as_mut().close();
-        self.as_mut().set_key(key.clone());
-        let Ok(source) = pathkey::decode(&key.to_string()) else {
-            return;
+impl Trim {
+    pub fn new(id: u64, path: PathBuf) -> Trim {
+        let name = fluorita_core::displayed_name(&path);
+        let container_changes = !path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"));
+        let mut trim = Trim {
+            id,
+            path,
+            name,
+            length: Duration::ZERO,
+            frame: MIN_SPAN,
+            fps: None,
+            start: Duration::ZERO,
+            end: Duration::ZERO,
+            position: None,
+            playing: false,
+            container_changes,
+            left_out: 0,
+            notice: String::new(),
+            stills: Stills::default(),
+            saving: false,
+            share: 0.0,
+            leaving: false,
+            drag: None,
+            cancel: CancellationToken::new(),
+            width: Cell::new(0.0),
         };
-        // The container is known from the name, at once; what the film holds
-        // is asked of `ffprobe` on a worker, and refines the notice.
-        let container_changes = !is_mp4(&source);
-        self.as_mut()
-            .set_container_notice(QString::from(&copy::notice(container_changes, 0)));
-        let generation = self.rust().opening;
-        let cancellation = self.rust().probe_cancellation.clone();
-        let qt_thread = self.qt_thread();
-        let prober = std::thread::Builder::new()
-            .name("fluorita-trim-probe".to_owned())
-            .spawn(move || {
-                let facts = match probe_source(&Tool::probe(), &source, &cancellation) {
-                    Ok(facts) => facts,
-                    Err(error) => {
-                        // The save says what is missing; the trim goes on
-                        // with the fallback frame.
-                        eprintln!("fluorita: the film could not be described: {error}");
-                        return;
-                    }
-                };
-                let _ = qt_thread.queue(move |trim| trim.described(generation, facts));
-            });
-        match prober {
-            Ok(handle) => self.as_mut().rust_mut().prober = Some(handle),
-            Err(error) => eprintln!("fluorita: could not describe the film: {error}"),
+        trim.notice = words::notice(trim.container_changes, 0);
+        trim
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn start(&self) -> Duration {
+        self.start
+    }
+
+    pub fn end(&self) -> Duration {
+        self.end
+    }
+
+    pub fn length(&self) -> Duration {
+        self.length
+    }
+
+    pub fn is_saving(&self) -> bool {
+        self.saving
+    }
+
+    pub fn is_leaving(&self) -> bool {
+        self.leaving
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    pub fn position_now(&self) -> Option<Duration> {
+        self.position
+    }
+
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.cancel
+    }
+
+    /// What the result will leave out, said before it is saved.
+    pub fn container_notice(&self) -> &str {
+        &self.notice
+    }
+
+    /// The span the handles hold, as the domain judges it.
+    pub fn span(&self) -> Result<Span, TrimError> {
+        Span::framed(self.start, self.end, self.length, self.frame)
+    }
+
+    /// Whether there is a span a trim can save and it is not the whole film.
+    pub fn is_edited(&self) -> bool {
+        !self.length.is_zero() && self.span().is_ok_and(|span| !span.is_whole(self.length))
+    }
+
+    /// The player confirmed the film's length. The first one sets the span to
+    /// the whole film; a later one keeps the span inside it.
+    pub fn set_length(&mut self, length: Duration) {
+        if self.saving || length.is_zero() {
+            return;
+        }
+        let first = self.length.is_zero();
+        self.length = length;
+        if first {
+            self.start = Duration::ZERO;
+            self.end = length;
+        } else {
+            self.end = self.end.min(length);
+            self.start = self.start.min(self.end);
         }
     }
 
-    /// The film's description landed. Runs on the GUI thread, through the
-    /// queue.
-    fn described(mut self: std::pin::Pin<&mut Self>, generation: u64, facts: SourceFacts) {
-        if generation != self.rust().opening {
-            return;
-        }
-        if let Some(prober) = self.as_mut().rust_mut().prober.take() {
-            let _ = prober.join();
-        }
-        let container_changes = pathkey::decode(&self.key().to_string())
-            .map(|source| !is_mp4(&source))
-            .unwrap_or(false);
-        self.as_mut()
-            .set_container_notice(QString::from(&copy::notice(
-                container_changes,
-                facts.left_out(),
-            )));
+    /// `ffprobe` described the film: its frame, and what a trim leaves out.
+    pub fn described(&mut self, facts: SourceFacts) {
+        self.left_out = facts.left_out();
+        self.notice = words::notice(self.container_changes, self.left_out);
         if let Some(frame) = facts.frame() {
-            self.as_mut().set_minimum_seconds(frame.as_secs_f64());
-            let (start, end) = (*self.trim_start(), *self.trim_end());
-            self.set_span(start, end);
+            self.frame = frame;
+            self.fps = Some((1.0 / frame.as_secs_f64()).round() as u32);
+            self.move_handle(Handle::Start, self.start);
+            self.move_handle(Handle::End, self.end);
         }
     }
 
-    pub fn set_length(mut self: std::pin::Pin<&mut Self>, seconds: f64) {
-        if *self.saving() || !seconds.is_finite() || seconds <= 0.0 {
+    /// The still frames came (or could not).
+    pub fn stills_ready(&mut self, result: Result<Vec<Rgba>, String>) {
+        match result {
+            Ok(frames) => self.stills.pending = Some(frames),
+            Err(error) => eprintln!("fluorita: the trim's stills failed: {error}"),
+        }
+    }
+
+    /// Puts the stills up once; answers the handles to free.
+    pub fn upload(
+        &mut self,
+        mut up: impl FnMut(&[u8], (u32, u32)) -> Option<ImageHandle>,
+    ) -> Vec<ImageHandle> {
+        if let Some(frames) = self.stills.pending.take() {
+            self.stills.stale.append(&mut self.stills.shown);
+            self.stills.shown = frames
+                .iter()
+                .filter_map(|frame| up(&frame.pixels, (frame.width, frame.height)))
+                .collect();
+        }
+        std::mem::take(&mut self.stills.stale)
+    }
+
+    /// Every handle the trim holds, for the end of it.
+    pub fn into_handles(mut self) -> Vec<ImageHandle> {
+        let mut handles = std::mem::take(&mut self.stills.stale);
+        handles.append(&mut self.stills.shown);
+        handles
+    }
+
+    /// Moves an edge, keeping the span at least one frame inside the film.
+    pub fn move_handle(&mut self, handle: Handle, to: Duration) {
+        if self.saving || self.length.is_zero() {
             return;
         }
-        let first = *self.length_seconds() <= 0.0;
-        self.as_mut().set_length_seconds(seconds);
-        let (start, end) = if first {
-            (0.0, seconds)
+        match handle {
+            Handle::Start => {
+                self.start = to.min(self.end.saturating_sub(self.frame));
+            }
+            Handle::End => {
+                self.end = to
+                    .max((self.start + self.frame).min(self.length))
+                    .min(self.length);
+            }
+        }
+    }
+
+    /// A key on a focused handle: one frame, with Shift one second, Home and
+    /// End to the film's ends.
+    pub fn key(&mut self, handle: Handle, key: ListKey, mods: KeyMods) -> Vec<Ask> {
+        if self.saving {
+            return Vec::new();
+        }
+        let step = if mods.shift { SHIFT_STEP } else { self.frame };
+        let now = match handle {
+            Handle::Start => self.start,
+            Handle::End => self.end,
+        };
+        let to = match key {
+            ListKey::Left | ListKey::Down => now.saturating_sub(step),
+            ListKey::Right | ListKey::Up => now + step,
+            ListKey::Home => Duration::ZERO,
+            ListKey::End => self.length,
+            _ => return Vec::new(),
+        };
+        self.move_handle(handle, to);
+        self.seek_to_edge(handle)
+    }
+
+    fn seek_to_edge(&mut self, handle: Handle) -> Vec<Ask> {
+        let edge = match handle {
+            Handle::Start => self.start,
+            Handle::End => self.end,
+        };
+        self.position = Some(edge);
+        vec![Ask::Transport(PlaybackRequest::Seek(edge))]
+    }
+
+    /// Plays only the kept span: from its start when the player is outside
+    /// it, and a second press pauses.
+    pub fn toggle_play(&mut self, at: Option<Duration>) -> Vec<Ask> {
+        if self.saving || self.length.is_zero() {
+            return Vec::new();
+        }
+        if self.playing {
+            self.playing = false;
+            return vec![Ask::Transport(PlaybackRequest::Pause)];
+        }
+        self.playing = true;
+        let inside = at.is_some_and(|at| at >= self.start && at < self.end);
+        if inside {
+            vec![Ask::Transport(PlaybackRequest::Play)]
         } else {
-            (*self.trim_start(), *self.trim_end())
-        };
-        self.set_span(start, end);
+            self.position = Some(self.start);
+            vec![
+                Ask::Transport(PlaybackRequest::Seek(self.start)),
+                Ask::Transport(PlaybackRequest::Play),
+            ]
+        }
     }
 
-    pub fn set_span(mut self: std::pin::Pin<&mut Self>, start: f64, end: f64) {
-        if *self.saving() {
-            return;
+    /// The player's position: the playhead, and the end of the span stops.
+    pub fn position(&mut self, at: Duration) -> Vec<Ask> {
+        self.position = Some(at);
+        if self.playing && at >= self.end {
+            self.playing = false;
+            self.position = Some(self.start);
+            return vec![
+                Ask::Transport(PlaybackRequest::Pause),
+                Ask::Transport(PlaybackRequest::Seek(self.start)),
+            ];
         }
-        let length = *self.length_seconds();
-        let within = |value: f64| {
-            if value.is_finite() {
-                value.clamp(0.0, length.max(0.0))
-            } else {
-                0.0
-            }
-        };
-        self.as_mut().set_trim_start(within(start));
-        self.as_mut().set_trim_end(within(end));
-        let edited = self
-            .span()
-            .is_ok_and(|span| !span.is_whole(duration(length)));
-        self.as_mut().set_edited(edited);
+        Vec::new()
     }
 
-    pub fn save_trim(mut self: std::pin::Pin<&mut Self>, replace: bool) {
-        if *self.saving() {
-            return;
+    /// The player ended or paused by itself.
+    pub fn stopped(&mut self) {
+        self.playing = false;
+    }
+
+    /// A press of the bar, the question or the play button.
+    pub fn press(&mut self, control: Control) -> Vec<Ask> {
+        if self.saving {
+            return Vec::new();
         }
-        let Ok(source) = pathkey::decode(&self.key().to_string()) else {
-            self.as_mut().refuse(&TrimError::NotAVideo);
-            return;
-        };
-        if MediaKind::classify_path(&source) != Some(MediaKind::Video) {
-            self.as_mut().refuse(&TrimError::NotAVideo);
-            return;
+        match control {
+            Control::SaveEdited => self.save(SaveChoice::Replace),
+            Control::SaveBoth => self.save(SaveChoice::Copy),
+            Control::Close => self.close_requested(),
+            Control::Discard => vec![Ask::Close],
+            _ => Vec::new(),
         }
-        let span = match self.span() {
-            Ok(span) if span.is_whole(duration(*self.length_seconds())) => {
-                self.as_mut().refuse(&TrimError::Unchanged);
-                return;
+    }
+
+    pub fn pick(&mut self, pick: Pick) -> Vec<Ask> {
+        match pick {
+            Pick::Play => {
+                let at = self.position;
+                self.toggle_play(at)
             }
-            Ok(span) => span,
-            Err(error) => {
-                self.as_mut().refuse(&error);
-                return;
+            Pick::Cancel => {
+                self.cancel();
+                Vec::new()
             }
-        };
-        let choice = if replace {
-            SaveChoice::Replace
+        }
+    }
+
+    fn save(&mut self, choice: SaveChoice) -> Vec<Ask> {
+        self.leaving = false;
+        match self.span() {
+            Ok(span) if !span.is_whole(self.length) => {}
+            Ok(_) => return vec![Ask::Notice(TrimError::Unchanged.message_es(), true)],
+            Err(error) => return vec![Ask::Notice(error.message_es(), true)],
+        }
+        self.saving = true;
+        self.share = 0.0;
+        let mut asks = Vec::new();
+        if std::mem::take(&mut self.playing) {
+            asks.push(Ask::Transport(PlaybackRequest::Pause));
+        }
+        asks.push(Ask::Save(choice));
+        asks
+    }
+
+    /// The span a save was asked for.
+    pub fn job(&self) -> Option<(PathBuf, Span)> {
+        self.span().ok().map(|span| (self.path.clone(), span))
+    }
+
+    pub fn progress(&mut self, share: f64) {
+        self.share = share.clamp(0.0, 1.0) as f32;
+    }
+
+    pub fn cancel(&mut self) {
+        self.cancel.cancel();
+    }
+
+    /// The save landed (the file and what to say) or did not (what to say).
+    pub fn finished(&mut self, outcome: Result<(PathBuf, String), String>) -> Vec<Ask> {
+        self.saving = false;
+        self.share = 0.0;
+        self.cancel = CancellationToken::new();
+        match outcome {
+            Ok((_, message)) => vec![Ask::Notice(message, false)],
+            Err(message) => vec![Ask::Notice(message, true)],
+        }
+    }
+
+    pub fn close_requested(&mut self) -> Vec<Ask> {
+        if self.saving {
+            return Vec::new();
+        }
+        if self.is_edited() {
+            self.leaving = true;
+            Vec::new()
         } else {
-            SaveChoice::Copy
-        };
-        self.as_mut().start(source, span, choice);
-    }
-
-    pub fn cancel(self: std::pin::Pin<&mut Self>) {
-        // The worker notices within one poll, kills the child and reports the
-        // cancellation through the queue; nothing waits here.
-        self.rust().cancellation.cancel();
-    }
-
-    pub fn close(mut self: std::pin::Pin<&mut Self>) {
-        self.as_mut().stop_worker();
-        self.as_mut().stop_prober();
-        self.as_mut().set_minimum_seconds(MIN_SPAN.as_secs_f64());
-        self.as_mut().set_container_notice(QString::default());
-        self.as_mut().set_key(QString::default());
-        self.as_mut().set_length_seconds(0.0);
-        self.as_mut().set_trim_start(0.0);
-        self.as_mut().set_trim_end(0.0);
-        self.as_mut().set_edited(false);
-        self.as_mut().set_saving(false);
-        self.as_mut().set_progress(0.0);
-        self.as_mut().set_notice(QString::default());
-        self.as_mut().set_saved_key(QString::default());
-        self.as_mut().set_saved_url(QString::default());
-    }
-
-    /// The span the handles hold, as the domain judges it, at the film's
-    /// own frame.
-    fn span(&self) -> Result<Span, TrimError> {
-        let frame = fluorita_core::duration_from_seconds(*self.minimum_seconds())
-            .ok()
-            .filter(|frame| !frame.is_zero())
-            .unwrap_or(MIN_SPAN);
-        Span::framed(
-            duration(*self.trim_start()),
-            duration(*self.trim_end()),
-            duration(*self.length_seconds()),
-            frame,
-        )
-    }
-
-    /// Cancels and joins a description in flight; its answer, if queued, is
-    /// dropped by the generation.
-    fn stop_prober(mut self: std::pin::Pin<&mut Self>) {
-        self.rust().probe_cancellation.cancel();
-        if let Some(prober) = self.as_mut().rust_mut().prober.take() {
-            let _ = prober.join();
+            vec![Ask::Close]
         }
-        let mut trim = self.as_mut().rust_mut();
-        trim.probe_cancellation = CancellationToken::new();
-        trim.opening = trim.opening.wrapping_add(1);
     }
 
-    fn refuse(mut self: std::pin::Pin<&mut Self>, error: &TrimError) {
-        self.as_mut().set_notice(QString::from(&error.message_es()));
-    }
-
-    /// Joins a worker that has finished, or cancels and joins one that has
-    /// not: the child is killed within one poll.
-    fn stop_worker(mut self: std::pin::Pin<&mut Self>) {
-        self.rust().cancellation.cancel();
-        if let Some(worker) = self.as_mut().rust_mut().worker.take() {
-            let _ = worker.join();
+    /// Escape: the question, then the trim.
+    pub fn escape(&mut self) -> Vec<Ask> {
+        if self.saving {
+            return Vec::new();
         }
-        self.as_mut().rust_mut().cancellation = CancellationToken::new();
+        if self.leaving {
+            self.leaving = false;
+            return vec![Ask::FocusRoom];
+        }
+        self.close_requested()
     }
 
-    fn start(mut self: std::pin::Pin<&mut Self>, source: PathBuf, span: Span, choice: SaveChoice) {
-        self.as_mut().stop_worker();
-        self.as_mut().set_saving(true);
-        self.as_mut().set_progress(0.0);
-        self.as_mut().set_notice(QString::default());
+    pub fn dismissed(&mut self) -> Vec<Ask> {
+        self.leaving = false;
+        vec![Ask::FocusRoom]
+    }
 
-        let cancellation = self.rust().cancellation.clone();
-        let qt_thread = self.qt_thread();
-        let worker = std::thread::Builder::new()
-            .name("fluorita-trim".to_owned())
-            .spawn(move || {
-                let tool = Tool::system();
-                let reporter = qt_thread.clone();
-                let on_progress = move |share: f64| {
-                    let _ = reporter.queue(move |trim| trim.set_progress(share));
-                };
-                let outcome = choose_encoder(&tool)
-                    .map_err(Failure::from)
-                    .and_then(|encoder| {
-                        let job = TrimJob {
-                            source,
-                            span,
-                            encoder,
-                            choice,
-                        };
-                        let seams = Seams {
-                            bin: &DesktopTrash,
-                            adopt: &crate::adopt::request,
-                        };
-                        run(&job, &tool, &seams, &cancellation, &on_progress)
+    fn geometry(&self) -> Geometry {
+        Geometry::new(self.width.get(), self.length)
+    }
+
+    /// The pointer on a handle or on the track.
+    pub fn pointer(&mut self, target: Target, ev: &PointerEvent) -> Vec<Ask> {
+        if self.saving || self.length.is_zero() || self.width.get() <= 0.0 {
+            return Vec::new();
+        }
+        let geometry = self.geometry();
+        match ev.phase {
+            PointerPhase::Press if ev.button == Some(PointerButton::Left) => match target {
+                Target::Handle(handle) => {
+                    self.drag = Some(Drag::Handle {
+                        handle,
+                        grab: ev.pos.0,
                     });
-                let (message, written) = match &outcome {
-                    Ok(landed) => (
-                        copy::saved(landed),
-                        Some((
-                            pathkey::encode(&landed.written),
-                            celestina_core::file_uri::from_path(&landed.written)
-                                .unwrap_or_default(),
-                        )),
-                    ),
-                    Err(failure) => {
-                        eprintln!("fluorita: the trim did not land: {}", copy::detail(failure));
-                        (copy::failure(failure), None)
-                    }
-                };
-                let _ = qt_thread.queue(move |mut trim| {
-                    trim.as_mut().set_saving(false);
-                    trim.as_mut().set_notice(QString::from(&message));
-                    if let Some((key, url)) = written {
-                        trim.as_mut().set_progress(1.0);
-                        trim.as_mut().set_saved_key(QString::from(&key));
-                        trim.as_mut().set_saved_url(QString::from(&url));
-                    } else {
-                        trim.as_mut().set_progress(0.0);
-                    }
-                });
-            });
-        match worker {
-            Ok(handle) => self.as_mut().rust_mut().worker = Some(handle),
-            Err(error) => {
-                eprintln!("fluorita: could not start the trim: {error}");
-                self.as_mut().set_saving(false);
-                self.as_mut()
-                    .set_notice(QString::from(crate::copy::WORKER_NOT_STARTED));
+                    Vec::new()
+                }
+                Target::Track => {
+                    self.drag = Some(Drag::Scrub);
+                    self.scrub(geometry.time_at(ev.pos.0))
+                }
+            },
+            PointerPhase::Drag => match self.drag {
+                Some(Drag::Handle { handle, grab }) => {
+                    let rect = match handle {
+                        Handle::Start => geometry.start_handle(self.start),
+                        Handle::End => geometry.end_handle(self.end),
+                    };
+                    let edge = rect.x + ev.pos.0 - grab
+                        + if handle == Handle::Start { HANDLE } else { 0.0 };
+                    self.move_handle(handle, geometry.time_at(edge));
+                    self.seek_to_edge(handle)
+                }
+                Some(Drag::Scrub) => self.scrub(geometry.time_at(ev.pos.0)),
+                None => Vec::new(),
+            },
+            PointerPhase::Release | PointerPhase::Cancel => {
+                self.drag = None;
+                Vec::new()
             }
+            _ => Vec::new(),
         }
+    }
+
+    fn scrub(&mut self, to: Duration) -> Vec<Ask> {
+        self.position = Some(to);
+        vec![Ask::Transport(PlaybackRequest::Seek(to))]
+    }
+
+    fn cursor(&self) -> CursorShape {
+        match self.drag {
+            Some(Drag::Handle { .. }) => CursorShape::EwResize,
+            _ => CursorShape::Default,
+        }
+    }
+}
+
+pub fn spec_for(path: &std::path::Path) -> celestina_app_kit::window::SecondWindowSpec {
+    celestina_app_kit::window::SecondWindowSpec {
+        title: crate::editor_copy::window_title(&fluorita_core::displayed_name(path)),
+        size: crate::edit::OPEN_SIZE,
+        min_size: Some((MIN_WIDTH, crate::edit::MIN_HEIGHT)),
+        input: celestina_app_kit::window::WindowInput::Controls,
     }
 }

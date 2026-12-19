@@ -41,12 +41,9 @@ ALLOWED_CLAIMS = {
     ("siderita/src/portal.rs", '"org.freedesktop.impl.portal.desktop.celestina"'):
         "the xdg-desktop-portal FileChooser backend the portal front-end "
         "activates Siderita for",
-    ("fluorita/src/mpris.rs", "BUS_NAME"):
-        "MPRIS2 (`org.mpris.MediaPlayer2.*`), a separate connection beside "
-        "Fluorita's activation claim",
-    ("fluorita/rust/src/mpris.rs", "name"):
-        "MPRIS2 (`org.mpris.MediaPlayer2.fluorita_rust`), a separate "
-        "connection beside the Rust build's activation claim",
+    ("fluorita/src/mpris.rs", "name"):
+        "MPRIS2 (`org.mpris.MediaPlayer2.fluorita`), a separate connection "
+        "beside Fluorita's activation claim",
     ("siderita/rust/src/services.rs", "name"):
         "the portal FileChooser backend and FileManager1 of the Rust build, "
         "claimed only on the private bus given with `--portal-bus` until "
@@ -84,18 +81,12 @@ ALLOWED_LITERALS = {
         "on the activation connection for Selenita's capture preview; an "
         "interface, not a name",
     ("fluorita/src/adopt.rs", "org.celestina.Selenita1"):
-        "client of Selenita's `Adopt`, which the floating editor calls after "
-        "saving a copy beside the original; an interface, not a name",
+        "client of Selenita's `Adopt`, which the editor calls after saving a "
+        "copy beside the original; an interface, not a name",
     ("calcita/rust/src/activation.rs", "org.celestina.CalcitaRust"):
         "the Rust build's own bus name and app id, distinct from the Qt "
         "build's `CALCITA` until the switch (CAL-RUST-2) renames it; "
         "celestina-core cannot carry it in this unit",
-    ("fluorita/rust/src/activation.rs", "org.celestina.FluoritaRust"):
-        "the Rust build's bus name and app id, beside the Qt build's "
-        "`org.celestina.Fluorita` until the switch (FLU-RUST-2)",
-    ("fluorita/rust/src/activation.rs", "org.celestina.Fluorita1"):
-        "the Rust build's own edit interface (`Edit`), the same as the Qt "
-        "build's, served beside the shared one; an interface, not a name",
     ("siderita/rust/model/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, as in the Qt build",
     ("siderita/rust/model/src/devices.rs", "org.celestina.Devices1"):
@@ -103,9 +94,6 @@ ALLOWED_LITERALS = {
     ("siderita/rust/src/fakes.rs", "org.celestina.Devices1"):
         "the test fake of the Magnetita daemon's interface, served on p2p "
         "pairs only; an interface, not a name",
-    ("fluorita/rust/src/adopt.rs", "org.celestina.Selenita1"):
-        "client of Selenita's `Adopt`, as in the Qt build; an interface, not "
-        "a name",
 }
 
 

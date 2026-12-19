@@ -32,10 +32,6 @@
 16	celestina-style/scripts/sync-phosphor-shapes.sh
 18	celestina-style/tests/tst_icongradient.qml
 2	fluorita/org.celestina.Fluorita.desktop
-5	fluorita/qml/components/SeekBar.qml
-4	fluorita/qml/components/VolumeBar.qml
-3	fluorita/scripts/run.sh
-24	fluorita/scripts/smoke.sh
 1	fluorita/spikes/README.md
 16	fluorita/spikes/measure_closure.py
 28	fluorita/spikes/measure_derived.py
@@ -46,11 +42,6 @@
 5	fluorita/spikes/qt_probe.qml
 13	fluorita/spikes/run_all.py
 17	fluorita/spikes/spikelib.py
-4	fluorita/src/activation.rs
-3	fluorita/src/image.rs
-3	fluorita/src/library/work.rs
-2	fluorita/src/mpris.rs
-1	fluorita/src/player.rs
 3	magnetita/org.celestina.Magnetita.desktop
 5	scripts/test-production-common.sh
 9	siderita/build.rs

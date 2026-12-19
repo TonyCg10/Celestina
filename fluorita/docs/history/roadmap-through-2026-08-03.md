@@ -410,10 +410,10 @@ and it is now the code as well as the claim.
       `asynchronous` (so the window never freezes on a large file) and a
       `sourceSize` cap, which is what makes the reader do a scaled read instead
       of allocating the full surface first.
-- [x] **Bounded before it is decoded.** [`src/image.rs`](../../src/image.rs) judges
+- [x] **Bounded before it is decoded.** `src/image.rs` (Qt build, removed) judges
       every still against two budgets — 256 MiB on disk, 100 megapixels decoded
       — from the file size and a header-only probe
-      ([`cpp/imageprobe.cpp`](../../cpp/imageprobe.cpp), a `QImageReader` that never
+      (`cpp/imageprobe.cpp` (Qt build, removed), a `QImageReader` that never
       decodes, because cxx-qt-lib exposes none). A refusal names *which* budget
       it broke: "no se pudo abrir" for a file that is merely enormous is a lie.
 - [x] **No transport for a still.** The player publishes whether time means

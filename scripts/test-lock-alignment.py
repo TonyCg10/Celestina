@@ -158,10 +158,10 @@ class Alignment(unittest.TestCase):
         root = self.root
         (root / "celestina").mkdir()
         (root / "calcita/rust").mkdir(parents=True)
-        (root / "fluorita/rust").mkdir(parents=True)
+        (root / "fluorita").mkdir(parents=True)
         (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
         (root / "calcita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
-        (root / "fluorita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        (root / "fluorita/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
         ran = subprocess.run(
             [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
             capture_output=True, text=True, check=False,
@@ -169,7 +169,7 @@ class Alignment(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stderr)
         self.assertEqual(ran.stdout.strip().splitlines(), [
             "calcita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
-            "fluorita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+            "fluorita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 
 

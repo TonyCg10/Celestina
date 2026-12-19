@@ -88,8 +88,7 @@ application, plus a bounded image/video/audio surface embedded in Siderita.
 
 Static image thumbnails, video posters and embedded covers use the freedesktop
 PNG cache, and carry the spec's `Thumb::URI` and `Thumb::MTime` keys. Thumbnails
-are automatic: images go through the shared provider in `fluorita-qt` and Qt's
-image reader, and video posters and covers are produced by a bounded,
+are automatic: images go through `celestina-image`, and video posters and covers are produced by a bounded,
 cancellable background pass after each scan. A hover preview is a live, silent,
 bounded session, never a file; showing a row never starts playback.
 
@@ -99,11 +98,9 @@ bounded session, never a file; showing a row never starts playback.
 |---|---|
 | `../celestina-rs/crates/fluorita-core` | Media identity/kind, catalogue projections, capabilities, playback truth, the session/surface handshake and generation-stamped resource contracts; no Qt/decode |
 | `../celestina-rs/crates/fluorita-engine` | Bounded scan/watch, persisted catalogue and edit recipes, metadata, artwork and the libmpv playback session loop |
-| `../celestina-rs/crates/fluorita-qt` | Shared C++/Qt Quick framebuffer/render seam for libmpv and the freedesktop-thumbnail image provider |
-| `src/` | Standalone CXX-Qt adapters, owned workers, the folder-chooser portal client, argv reading, the adapter of the shared single-instance activation (`celestina_core::activation`) with Fluorita's own `Fluorita1` interface, the adoption of an edited capture into Selenita's history, the video trim's `ffmpeg` worker, and MPRIS2 |
-| `qml/` | Source sidebar, Gallery, Music, complete player composition and the floating edit window |
-| `cpp/` | The narrow toolkit seams unavailable through CXX-Qt: the image probe and the edit canvas that draws and encodes a picture |
-| `../siderita/src/media.rs`, `../siderita/qml/dialogs/` | Separate thin adapter and minimal embedded player |
+| `src/` | The window on `celestina-app` (`../celestina/crates/celestina-app`, `celestina-media`, `celestina-video`): sidebar, Gallery, Music, viewer and player, the folder chooser, argv reading, the shared single-instance activation (`celestina_core::activation`) with Fluorita's own `Fluorita1` interface, the adoption of an edited capture into Selenita's history, the video trim and its `ffmpeg` worker, and MPRIS2 |
+| `edit/` | `fluorita-edit`: the image editor, its marks, crop, raster and save |
+| `../siderita/src/media.rs`, `../siderita/qml/dialogs/` | Separate thin adapter and minimal embedded player in Siderita's Qt build, over the same core and engine |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 
 Requests remain pending until the engine confirms them. Scan, extraction,
@@ -112,8 +109,7 @@ replacing a new selection and every host owns deterministic shutdown.
 
 ## Build and use
 
-Fluorita needs Rust, a compatible Qt 6 development environment and libmpv
-development/runtime support. The video trim runs `/usr/bin/ffmpeg` (the
+Fluorita needs Rust and libmpv development/runtime support. The video trim runs `/usr/bin/ffmpeg` (the
 `ffmpeg` package libmpv already depends on); its tests run it and `ffprobe`
 on the committed fixture `tests/fixtures/three-seconds.mp4`, which
 `tests/fixtures/make-three-seconds.sh` wrote once. The canonical production workflow is:
@@ -129,10 +125,8 @@ Build creates the release artifact once; verify exercises that exact artifact
 without replacing the installed binary or registering desktop handlers; status
 reports whether the verification seal still matches the current inputs; deploy
 installs the already verified binary, desktop entry and icons without
-recompiling. `scripts/run.sh` remains a human convenience, not the canonical
-agent verification entry. A change to a shared Fluorita crate also completes
-Siderita because its embedded media surface consumes the same core, engine and
-Qt seam; verifying the second host without completing it would leave the
+recompiling. A change to a shared Fluorita crate also completes
+Siderita because its embedded media surface consumes the same core and engine; verifying the second host without completing it would leave the
 author's installed file manager stale.
 
 Desktop-entry registration can become the effective default for an unpinned

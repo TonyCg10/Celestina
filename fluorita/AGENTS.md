@@ -10,7 +10,6 @@ Fluorita constraints; it cannot relax the root or grant authority.
 - [Content activation](../docs/contracts/content-activation.md)
 - [Production artifacts](../docs/contracts/production-artifacts.md)
 - [Architecture](../docs/standards/architecture.md)
-- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md)
 - [Verification](../docs/standards/verification.md)
 - [Visual design](../celestina-style/DESIGN.md) for visual changes
 
@@ -20,16 +19,15 @@ Fluorita constraints; it cannot relax the root or grant authority.
   capabilities, generations, and confirmed state; it contains no Qt or decode.
 - `fluorita-engine` owns scan, watch, metadata, persistence, artwork, trailers,
   and playback behind bounded contracts.
-- `fluorita-qt` is the shared C++/Qt Quick seam: video rendering and the
-  freedesktop-thumbnail image provider. Manual C++ exists only for concrete
-  CXX-Qt limitations.
-- `src/` adapts to CXX-Qt; `qml/` composes Gallery, Music, and player. Siderita
-  owns another adapter/modal; neither imports the other's QML or duplicates
-  core/engine rules.
-- The Rust window (`fluorita/rust`, until the switch) has no Qt, QML or C++:
-  it renders video with `celestina-video` on a client handle of the engine's
-  core, thumbnails images with `celestina-image` and rasterises edits over
-  `celestina-paint`. The Qt rules here hold for the Qt build until the switch.
+- The window is Rust on `celestina-app` with no Qt, QML or C++: `src/` is the
+  application and `edit/` (`fluorita-edit`, its own package under the
+  crate-size cap) the image editor. It renders video with `celestina-video` on
+  a client handle of the engine's core, thumbnails images with
+  `celestina-image` and rasterises edits over `celestina-paint`.
+- `fluorita-qt` (`celestina-rs/crates/fluorita-qt`) is the C++/Qt Quick render
+  seam of Siderita's Qt build, which still embeds Fluorita; no Fluorita code
+  uses it. Siderita owns its own adapter/modal and duplicates no core/engine
+  rules.
 - Gallery and Music project configured local roots; they are not file managers
   and do not authorize scanning the whole system.
 
@@ -39,7 +37,7 @@ Fluorita constraints; it cannot relax the root or grant authority.
   cancellable, and never published as a standard thumbnail.
 - Navigation does not initialize the playback backend. Playback begins only on
   explicit request and its session closes deterministically. Images are
-  thumbnailed by the Qt image reader, never the media backend; the static
+  thumbnailed by `celestina-image`, never the media backend; the static
   video/audio poster pass runs in the background after a scan settles and when
   new items arrive, bounded and cancellable — the author's decision of
   2026-10-07.
@@ -72,4 +70,6 @@ it also runs `siderita/scripts/complete-production.sh` so both installed
 consumers carry the verified bytes. A docs-only change or audit does not deploy.
 Report any effective handler change. Playback, frame pacing, tearing, focus,
 and real visual perception belong in `VALIDATION.md`. Review ownership, thread
-affinity, libmpv/render lifecycle, QML registration, and both engine consumers.
+affinity, libmpv/render lifecycle and both engine consumers. The fast checks
+are `python3 scripts/session-checks.py fluorita` (the whole workspace: window
+and `edit`).

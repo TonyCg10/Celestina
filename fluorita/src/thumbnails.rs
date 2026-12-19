@@ -1,197 +1,379 @@
-//! The thumbnail provider's seam, and the tests that keep it honest.
-//!
-//! The provider is `fluorita-qt`'s hand-written C++: CXX-Qt cannot subclass a
-//! `QQuickAsyncImageProvider`. This module binds what the application calls —
-//! registering it before the QML loads, draining its pool on quit — and three
-//! helpers that only the tests below use, so the parts that can go wrong
-//! without a window are checked without one: the cache key against its Rust
-//! owner, the path a published key resolves to, and the decode with its
-//! budgets.
-//!
-//! The provider generates image thumbnails only, through Qt's image reader.
-//! Video posters and covers come from the engine's artwork pass, into the
-//! same cache; nothing here starts the media backend.
+//! The freedesktop thumbnail cache, read and written by Rust: a picture's
+//! `large` entry is made here from `celestina-image`'s bounded decode, a
+//! film's poster and a track's cover by the engine's artwork pass. Names and
+//! keys are `fluorita-core`'s (the contract Siderita reads); an entry is
+//! judged by its recorded mtime, never by the cache file's own date.
 
-// The three helpers exist for the tests below; the release binary only
-// registers the provider and drains it.
-#![cfg_attr(not(test), allow(dead_code))]
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
-#[cxx_qt::bridge]
-pub mod ffi {
-    unsafe extern "C++" {
-        include!("cxx-qt-lib/qbytearray.h");
-        type QByteArray = cxx_qt_lib::QByteArray;
-        include!("cxx-qt-lib/qsize.h");
-        type QSize = cxx_qt_lib::QSize;
-        include!("cxx-qt-lib/qqmlapplicationengine.h");
-        type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
+use celestina_app::{
+    controls::{ImageHandle, ThumbState},
+    pictures::{decode_file, Loader},
+};
+use celestina_app_kit::image::Upload;
+use fluorita_core::{
+    thumbnail_keys, with_thumbnail_keys, ArtworkPublication, ArtworkValidity, MediaKind,
+    LARGE_THUMBNAIL_PIXELS,
+};
+use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 
-        include!("fluorita/thumbnailprovider.h");
+/// How much of an entry is read to find its keys: they sit ahead of the image
+/// data, a few hundred bytes in.
+const KEYS_PREFIX_BYTES: u64 = 4 * 1024;
 
-        /// Adds the provider under "thumb". Before the QML that names
-        /// `image://thumb/…` is loaded.
-        #[rust_name = "register_thumbnail_provider"]
-        fn register_fluorita_thumbnail_provider(engine: Pin<&mut QQmlApplicationEngine>);
+/// Why a thumbnail could not be made.
+#[derive(Debug, thiserror::Error)]
+pub enum ThumbError {
+    #[error("the source cannot be inspected")]
+    Source(#[source] std::io::Error),
+    #[error("the source has no canonical file URI")]
+    NoUri,
+    #[error("the source cannot be decoded: {0}")]
+    Decode(String),
+    #[error("the thumbnail cannot be encoded")]
+    Encode,
+    #[error("the thumbnail cannot be written")]
+    Write(#[source] std::io::Error),
+}
 
-        /// Drops the decodes not started and waits at most `milliseconds` for
-        /// the running ones. Once, after the event loop has returned.
-        #[rust_name = "thumbnail_shutdown"]
-        fn fluorita_thumbnail_shutdown(milliseconds: i32);
+/// A decoded picture: RGBA8 and its size.
+pub struct Rgba {
+    pub rgba: Vec<u8>,
+    pub size: (u32, u32),
+}
 
-        /// The cache key the provider computes for these raw path bytes.
-        #[rust_name = "cache_uri"]
-        fn fluorita_thumbnail_cache_uri(path_bytes: &QByteArray) -> QByteArray;
+/// The cache of one root (`$XDG_CACHE_HOME/thumbnails`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thumbs {
+    root: PathBuf,
+}
 
-        /// The path bytes the provider resolves for a published key, reached
-        /// through the same `image://thumb/<key>` URL a delegate writes.
-        #[rust_name = "resolved_path"]
-        fn fluorita_thumbnail_resolved_path(key: &QByteArray) -> QByteArray;
+impl Thumbs {
+    pub fn at(root: PathBuf) -> Thumbs {
+        Thumbs { root }
+    }
 
-        /// The size of the thumbnail the provider would generate, without
-        /// touching the shared cache. Invalid when a guard refuses.
-        #[rust_name = "generated_size"]
-        fn fluorita_thumbnail_generated_size(path_bytes: &QByteArray) -> QSize;
+    /// The user's cache; `None` when there is no `XDG_CACHE_HOME` or `HOME`.
+    pub fn user() -> Option<Thumbs> {
+        celestina_core::xdg::cache_home().map(|cache| Thumbs::at(cache.join("thumbnails")))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The entry of `source` if it exists and still describes it. Reads the
+    /// first bytes of the entry only; makes nothing.
+    pub fn cached(&self, source: &Path) -> Option<PathBuf> {
+        let entry = fluorita_core::large_thumbnail_path(&self.root, source)?;
+        let modified = fs::metadata(source).ok()?.modified().ok()?;
+        let mut prefix = Vec::new();
+        fs::File::open(&entry)
+            .ok()?
+            .take(KEYS_PREFIX_BYTES)
+            .read_to_end(&mut prefix)
+            .ok()?;
+        let keys = thumbnail_keys(&prefix)?;
+        (ArtworkValidity::evaluate(modified, Some(&keys)) == ArtworkValidity::Fresh)
+            .then_some(entry)
+    }
+
+    /// The entry of the picture `source`, made first when it is missing or
+    /// stale. A hit decodes nothing.
+    pub fn ensure(&self, source: &Path) -> Result<PathBuf, ThumbError> {
+        self.ensure_with(source, |path| {
+            celestina_image::decode_thumbnail_file(path, LARGE_THUMBNAIL_PIXELS)
+                .map(|decoded| Rgba {
+                    rgba: decoded.rgba,
+                    size: (decoded.width, decoded.height),
+                })
+                .map_err(|error| ThumbError::Decode(error.to_string()))
+        })
+    }
+
+    /// [`Thumbs::ensure`] over any decode.
+    pub fn ensure_with(
+        &self,
+        source: &Path,
+        decode: impl FnOnce(&Path) -> Result<Rgba, ThumbError>,
+    ) -> Result<PathBuf, ThumbError> {
+        if let Some(entry) = self.cached(source) {
+            return Ok(entry);
+        }
+        let modified = fs::metadata(source)
+            .and_then(|meta| meta.modified())
+            .map_err(ThumbError::Source)?;
+        static UNIQUE: AtomicU64 = AtomicU64::new(0);
+        let uniquifier =
+            (u64::from(std::process::id()) << 32) | UNIQUE.fetch_add(1, Ordering::Relaxed);
+        let plan = ArtworkPublication::prepare(&self.root, source, modified, uniquifier)
+            .ok_or(ThumbError::NoUri)?;
+        let picture = decode(source)?;
+        let png = encode_png(&picture)?;
+        let keyed = with_thumbnail_keys(&png, &plan.thumb_uri, plan.thumb_mtime_seconds)
+            .ok_or(ThumbError::Encode)?;
+        publish(&plan, &keyed).map_err(ThumbError::Write)?;
+        Ok(plan.final_path)
+    }
+
+    /// Where the entry of `source` would be, made or not.
+    pub fn entry_path(&self, source: &Path) -> Option<PathBuf> {
+        fluorita_core::large_thumbnail_path(&self.root, source)
+    }
+}
+
+fn encode_png(picture: &Rgba) -> Result<Vec<u8>, ThumbError> {
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(
+            &picture.rgba,
+            picture.size.0,
+            picture.size.1,
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(|_| ThumbError::Encode)?;
+    Ok(png)
+}
+
+/// Writes `bytes` to the plan's temporary name inside the cache, then renames
+/// it into place: a reader sees the old entry or the whole new one.
+fn publish(plan: &ArtworkPublication, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(plan.parent_directory())?;
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(plan.mode)
+        .open(&plan.temporary_path)
+        .and_then(|mut file| file.write_all(bytes));
+    let renamed = written.and_then(|()| fs::rename(&plan.temporary_path, &plan.final_path));
+    if renamed.is_err() {
+        let _ = fs::remove_file(&plan.temporary_path);
+    }
+    renamed
+}
+
+/// How many pictures decode at once.
+const DECODERS: usize = 2;
+
+/// One picture the window shows: the loader's key, the file, and the size
+/// in px it is covered into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Want {
+    pub key: u64,
+    pub path: PathBuf,
+    pub target: (u32, u32),
+}
+
+/// The pictures of the built cells, decoded lazily: a cell asks when it is
+/// built (or about to be), asks no more when it scrolls away, and its decode
+/// reads the cache entry and writes one only for a picture with none. A film
+/// or a track without a poster has no state of its own here: it waits for the
+/// poster pass.
+pub struct Pictures {
+    loader: Loader,
+    states: HashMap<u64, ThumbState>,
+    wanted: HashSet<u64>,
+}
+
+impl Pictures {
+    /// The window's pictures over the user's cache.
+    pub fn new() -> Pictures {
+        Pictures::with_loader(Loader::with_decode(DECODERS, |path, target| {
+            let thumbs = Thumbs::user()?;
+            let entry = match MediaKind::classify_path(path) {
+                Some(MediaKind::Image) => thumbs.ensure(path).ok()?,
+                _ => thumbs.cached(path)?,
+            };
+            decode_file(&entry, target)
+        }))
+    }
+
+    /// Over any loader: the tests' stand-in.
+    pub fn with_loader(loader: Loader) -> Pictures {
+        Pictures {
+            loader,
+            states: HashMap::new(),
+            wanted: HashSet::new(),
+        }
+    }
+
+    /// Calls `wake` from a worker's thread each time a picture is ready.
+    pub fn set_wake(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        self.loader.set_wake(wake);
+    }
+
+    pub fn state(&self, key: u64) -> ThumbState {
+        self.states
+            .get(&key)
+            .copied()
+            .unwrap_or(ThumbState::Loading)
+    }
+
+    /// How many decodes are asked for and not given out.
+    pub fn pending(&self) -> usize {
+        self.loader.pending()
+    }
+
+    /// The pictures to have now: asks for the new ones, cancels the ones that
+    /// scrolled away, and answers the handles of the pictures dropped, for
+    /// the window to release.
+    pub fn sync(&mut self, want: &[Want]) -> Vec<ImageHandle> {
+        let keep: HashSet<u64> = want.iter().map(|want| want.key).collect();
+        let mut released = Vec::new();
+        for gone in self.wanted.difference(&keep).copied().collect::<Vec<_>>() {
+            self.loader.cancel(gone);
+            self.wanted.remove(&gone);
+            if let Some(ThumbState::Ready(handle)) = self.states.remove(&gone) {
+                released.push(handle);
+            }
+        }
+        for want in want {
+            if self.wanted.insert(want.key) {
+                self.states.insert(want.key, ThumbState::Loading);
+                self.loader
+                    .request(want.key, want.path.clone(), want.target);
+            }
+        }
+        released
+    }
+
+    /// Uploads what decoded since the last frame; true when anything did.
+    pub fn poll(&mut self, up: &mut impl Upload) -> bool {
+        let done = self.loader.poll(up);
+        let any = !done.is_empty();
+        for (key, state) in done {
+            self.states.insert(key, state);
+        }
+        any
+    }
+
+    /// Forgets the unreadable ones so the next sync asks again: a poster the
+    /// engine just wrote is now readable.
+    pub fn retry_failed(&mut self) {
+        let failed: Vec<u64> = self
+            .states
+            .iter()
+            .filter(|(_, state)| matches!(state, ThumbState::Failed))
+            .map(|(key, _)| *key)
+            .collect();
+        for key in failed {
+            self.states.remove(&key);
+            self.wanted.remove(&key);
+        }
+    }
+
+    /// Every handle held, for the window to release; nothing is asked again.
+    pub fn drain(&mut self) -> Vec<ImageHandle> {
+        self.loader.cancel_all();
+        self.wanted.clear();
+        self.states
+            .drain()
+            .filter_map(|(_, state)| match state {
+                ThumbState::Ready(handle) => Some(handle),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl Default for Pictures {
+    fn default() -> Pictures {
+        Pictures::new()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ffi::{cache_uri, generated_size, resolved_path};
-    use celestina_core::{pathkey, percent};
-    use cxx_qt_lib::QByteArray;
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    use std::path::{Path, PathBuf};
+    use std::{cell::Cell, time::SystemTime};
 
-    /// A temporary directory that removes itself.
-    struct Fixture(PathBuf);
+    use super::*;
+    use crate::test_support::Scratch;
 
-    impl Fixture {
-        fn new(label: &str) -> Self {
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock after epoch")
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "fluorita-thumb-{label}-{}-{nonce}",
-                std::process::id()
-            ));
-            std::fs::create_dir(&path).expect("fixture directory");
-            Self(path)
-        }
-
-        /// Writes `contents` under a name given as raw bytes and answers with
-        /// the bytes of the absolute path.
-        fn write(&self, name: &[u8], contents: &[u8]) -> Vec<u8> {
-            let file = self.0.join(OsString::from_vec(name.to_vec()));
-            std::fs::write(&file, contents).expect("fixture file");
-            percent::path_bytes(&file)
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// An uncompressed 24-bit BMP of `width` by `height`, written by hand so
-    /// the fixture needs no encoder. `rows` limits how many pixel rows are
-    /// actually present, so a header can claim more than the file holds.
-    fn bmp(width: u32, height: u32, rows: u32) -> Vec<u8> {
-        let stride = (width * 3).div_ceil(4) * 4;
-        let pixels = stride * height;
-        let mut file = Vec::new();
-        file.extend_from_slice(b"BM");
-        file.extend_from_slice(&(54 + pixels).to_le_bytes());
-        file.extend_from_slice(&[0; 4]);
-        file.extend_from_slice(&54u32.to_le_bytes());
-        file.extend_from_slice(&40u32.to_le_bytes());
-        file.extend_from_slice(&width.to_le_bytes());
-        file.extend_from_slice(&height.to_le_bytes());
-        file.extend_from_slice(&1u16.to_le_bytes());
-        file.extend_from_slice(&24u16.to_le_bytes());
-        file.extend_from_slice(&[0; 4]);
-        file.extend_from_slice(&pixels.to_le_bytes());
-        file.extend_from_slice(&2835u32.to_le_bytes());
-        file.extend_from_slice(&2835u32.to_le_bytes());
-        file.extend_from_slice(&[0; 8]);
-        file.resize(file.len() + (stride * rows) as usize, 0x80);
-        file
-    }
-
-    fn size_of(path: &[u8]) -> (i32, i32) {
-        let size = generated_size(&QByteArray::from(path));
-        (size.width(), size.height())
+    fn one_pixel(_: &Path) -> Result<Rgba, ThumbError> {
+        Ok(Rgba {
+            rgba: vec![10, 20, 30, 255],
+            size: (1, 1),
+        })
     }
 
     #[test]
-    fn the_provider_keys_the_cache_where_the_engine_looks() {
-        // The grid now asks the provider for an image and the projection
-        // still finds video posters by `large_thumbnail_path`; both have to
-        // name the same entry or one of them stops reusing the other's work.
-        for path in [
-            "/home/toni/photo.png",
-            "/home/toni/my photos/photo (1).jpeg",
-            "/home/toni/plus+amp&eq=semi;at@colon:comma,.png",
-            "/home/toni/accented caf\u{e9} \u{f1}.png",
-        ] {
-            let produced = Vec::<u8>::from(&cache_uri(&QByteArray::from(path.as_bytes())));
-            let expected = fluorita_core::file_uri(Path::new(path)).expect("absolute");
-            assert_eq!(produced, expected.into_bytes(), "{path}");
-        }
-        let produced = Vec::<u8>::from(&cache_uri(&QByteArray::from(&b"/m/na\xffme.png"[..])));
-        assert_eq!(produced, b"file:///m/na%FFme.png".to_vec());
+    fn a_miss_decodes_once_and_a_hit_never_decodes() {
+        let scratch = Scratch::new("thumbs");
+        let thumbs = Thumbs::at(scratch.path().join("cache"));
+        let source = scratch.write("photo.png", b"not really a picture");
+        let decodes = Cell::new(0);
+        let counted = |path: &Path| {
+            decodes.set(decodes.get() + 1);
+            one_pixel(path)
+        };
+
+        assert_eq!(thumbs.cached(&source), None);
+        let made = thumbs.ensure_with(&source, counted);
+        assert_eq!(decodes.get(), 1);
+        assert_eq!(made.as_ref().ok(), thumbs.entry_path(&source).as_ref());
+        assert_eq!(thumbs.cached(&source), thumbs.entry_path(&source));
+
+        let again = thumbs.ensure_with(&source, |_| {
+            decodes.set(decodes.get() + 1);
+            Err(ThumbError::Encode)
+        });
+        assert_eq!(decodes.get(), 1, "a fresh entry is not decoded again");
+        assert_eq!(again.ok(), made.ok());
     }
 
     #[test]
-    fn a_published_key_resolves_to_the_bytes_it_was_made_from() {
-        // Qt hands the provider an id it has already PrettyDecoded; an
-        // accented name arrives as characters and a byte that is not UTF-8
-        // arrives still escaped. Both must come back as the file's bytes.
-        for name in [
-            b"/home/toni/photo.png".to_vec(),
-            "/home/toni/Pictures/caf\u{e9} \u{f1}.jpg"
-                .as_bytes()
-                .to_vec(),
-            b"/home/toni/my photos/a (1) #2 100%.png".to_vec(),
-            b"/home/toni/na\xffme.png".to_vec(),
-        ] {
-            let key = pathkey::encode(Path::new(&OsString::from_vec(name.clone())));
-            let resolved = Vec::<u8>::from(&resolved_path(&QByteArray::from(key.as_bytes())));
-            assert_eq!(resolved, name, "{key}");
-        }
+    fn cache_hits_never_decode() {
+        let scratch = Scratch::new("hits");
+        let thumbs = Thumbs::at(scratch.path().to_path_buf());
+        let source = scratch.write("film.mkv", b"x");
+        // An entry another producer left, keyed with the source's mtime.
+        let entry = thumbs.entry_path(&source);
+        let made = thumbs.ensure_with(&source, one_pixel);
+        assert_eq!(made.ok(), entry);
+        let failing = thumbs.ensure_with(&source, |_| Err(ThumbError::Decode("never".into())));
+        assert!(failing.is_ok(), "a hit must not reach the decoder");
     }
 
     #[test]
-    fn a_large_image_is_decoded_down_to_the_thumbnail_box() {
-        let fixture = Fixture::new("downscale");
-        let wide = fixture.write(b"panorama.bmp", &bmp(600, 300, 300));
-        let small = fixture.write(b"na\xffme.bmp", &bmp(40, 20, 20));
-
-        assert_eq!(size_of(&wide), (256, 128), "the long side is the box");
-        assert_eq!(size_of(&small), (40, 20), "a small image is never enlarged");
+    fn an_entry_of_another_mtime_is_stale_and_remade() {
+        let scratch = Scratch::new("stale");
+        let thumbs = Thumbs::at(scratch.path().join("cache"));
+        let source = scratch.write("photo.jpg", b"x");
+        assert!(thumbs.ensure_with(&source, one_pixel).is_ok());
+        // The file is replaced by one with another mtime.
+        let later = SystemTime::now() + std::time::Duration::from_secs(3600);
+        let touched = fs::File::options()
+            .write(true)
+            .open(&source)
+            .and_then(|file| file.set_modified(later));
+        assert!(touched.is_ok());
+        assert_eq!(thumbs.cached(&source), None);
+        let remade = thumbs.ensure_with(&source, one_pixel);
+        assert!(remade.is_ok());
+        assert_eq!(thumbs.cached(&source), thumbs.entry_path(&source));
     }
 
     #[test]
-    fn the_budgets_and_guards_refuse_before_anything_is_decoded() {
-        let fixture = Fixture::new("guards");
-        // A header claiming 400 megapixels over a few bytes: past the budget,
-        // so it is refused from the header alone.
-        let enormous = fixture.write(b"huge.bmp", &bmp(20_000, 20_000, 0));
-        let not_an_image = fixture.write(b"note.txt", b"hello");
-        let directory = percent::path_bytes(&fixture.0);
-        let missing = [directory.as_slice(), b"/absent.png"].concat();
-
-        for (label, bytes) in [
-            ("a claimed surface past the budget", enormous),
-            ("a file that is not an image", not_an_image),
-            ("a directory", directory.clone()),
-            ("a file that is not there", missing),
-            ("a relative path", b"relative.png".to_vec()),
-        ] {
-            let (width, _) = size_of(&bytes);
-            assert!(width <= 0, "{label} was accepted");
-        }
+    fn a_film_without_a_poster_has_no_entry() {
+        let scratch = Scratch::new("poster");
+        let thumbs = Thumbs::at(scratch.path().join("cache"));
+        let source = scratch.write("clip.mkv", b"x");
+        assert_eq!(thumbs.cached(&source), None);
+        let gone = scratch.path().join("gone.png");
+        assert!(matches!(
+            thumbs.ensure_with(&gone, one_pixel),
+            Err(ThumbError::Source(_))
+        ));
     }
 }
