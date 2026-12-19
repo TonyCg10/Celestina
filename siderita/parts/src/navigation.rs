@@ -42,6 +42,9 @@ pub const PICK_HIDDEN: u16 = 12;
 pub const PICK_SEARCH: u16 = 13;
 /// `F5`: the folder on screen is read again.
 pub const REFRESH: u16 = 14;
+/// `Ctrl+A`: every entry on screen is selected; a focused text field keeps
+/// it for its own text (`claims_shortcut`).
+pub const SELECT_ALL: u16 = 15;
 
 const KEY_F2: u32 = 0xffbf;
 const KEY_F5: u32 = 0xffc2;
@@ -97,6 +100,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         alt(PHONE_MEDIA, 'm' as u32),
         ctrl(PICK_HIDDEN, 'h'),
         ctrl(PICK_SEARCH, 'f'),
+        ctrl(SELECT_ALL, 'a'),
         Shortcut {
             id: REFRESH,
             keysym: KEY_F5,

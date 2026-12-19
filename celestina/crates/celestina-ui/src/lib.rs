@@ -60,7 +60,7 @@ pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use outside::OutsideClick;
 pub use pointer::{
-    ButtonMask, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
+    ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
     DOUBLE_CLICK_SLOP,
 };
 pub use scroll::{Glide, Scroll, Velocity};

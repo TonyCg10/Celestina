@@ -6,7 +6,7 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use celestina_app::{
@@ -74,8 +74,6 @@ const NAME_HEIGHT: f32 = 38.0;
 const BOTTOM: f32 = 38.0;
 const SMALL_BUTTON: f32 = 34.0;
 const FILTER_MAX: f32 = 300.0;
-/// Two clicks on a row this close open it.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 pub fn accept_key() -> Key {
     Key::named("sidp-accept")
@@ -156,7 +154,8 @@ pub struct Picker {
     pub filter: usize,
     pub selected: BTreeSet<PathBuf>,
     anchor: Option<PathBuf>,
-    last_click: Option<(PathBuf, Instant)>,
+    /// The last click on an entry, for its double click.
+    clicks: celestina_ui::ClickPair,
     pub name: String,
     /// Text the name field has yet to take (a file clicked, the suggestion).
     pub name_pending: Option<String>,
@@ -215,7 +214,7 @@ impl Picker {
             filter,
             selected: BTreeSet::new(),
             anchor: None,
-            last_click: None,
+            clicks: celestina_ui::ClickPair::default(),
             name_pending: (!name.is_empty()).then(|| name.clone()),
             name,
             overwrite: None,
@@ -1043,14 +1042,9 @@ impl Picker {
             .map(|e| e.path.clone());
         match hit {
             Some(path) => {
-                let twice = self.last_click.as_ref().is_some_and(|(last, at)| {
-                    *last == path && now.duration_since(*at) < DOUBLE_CLICK
-                });
-                if twice {
-                    self.last_click = None;
+                if self.clicks.click(key, now) {
                     return self.open_entry(&path, io, now);
                 }
-                self.last_click = Some((path.clone(), now));
                 self.click_entry(&path, self.held);
                 Fx::redraw()
             }

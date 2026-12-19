@@ -12,6 +12,11 @@ use crate::{
     view::ViewKind,
 };
 
+/// How far, in logical px, a one-line text may pass its box before it is
+/// cut: taffy rounds both edges of a box, so a box fitted to its text can
+/// come out up to 1 px narrower; never a visible overflow.
+const CUT_SLACK: f32 = 1.0;
+
 impl Tree {
     /// Lays every live root out inside `available`, measuring text with
     /// `text` at `dpr`. A no-op while nothing changed since the last
@@ -32,7 +37,34 @@ impl Tree {
         });
         // After the rects: a marquee's cut line follows its box.
         self.shape_marquees(text, dpr);
+        self.cut_texts(text, dpr);
         self.prepare_editors(text, dpr);
+    }
+
+    /// Cuts with an ellipsis every one-line text laid out narrower than
+    /// itself (a flexible label, a name in a fixed cell), so it ends in the
+    /// mark instead of running past its box; a text that fits again drops
+    /// its cut.
+    fn cut_texts(&mut self, text: &mut TextSystem, dpr: f32) {
+        for slot in self.slots.iter_mut().flatten() {
+            let ViewKind::Text {
+                text: line,
+                style,
+                max_width: None,
+            } = &slot.kind
+            else {
+                continue;
+            };
+            let width = slot.rect.w;
+            if width <= 0.0 || text.measure(line, style, None, dpr).0 <= width + CUT_SLACK {
+                slot.cut = None;
+                continue;
+            }
+            if slot.cut.as_ref().is_none_or(|(at, _)| *at != width) {
+                let cut = crate::fit_end(line, width, |s| text.measure(s, style, None, dpr).0);
+                slot.cut = Some((width, text.layout(&cut, style, None, dpr)));
+            }
+        }
     }
 
     /// Lays out the visible lines of every editor for its rect, so a
@@ -172,6 +204,8 @@ impl Tree {
         let at = self.applied_at;
         let reduced = self.spatial();
         let next = self.slide_next.take();
+        // Swapping trees slide only when asked to.
+        let all_jump = self.swaps && next.is_none();
         let (normal, easing) = match &next {
             Some(n) => (n.duration, n.easing),
             None => (self.duration(Motion::Normal), ONE_UI.into()),
@@ -187,7 +221,7 @@ impl Tree {
                 // Out of layout: its frozen rects did not move.
                 continue;
             }
-            let jumps = slot.still || still.contains(&slot.key);
+            let jumps = all_jump || slot.still || still.contains(&slot.key);
             let old = slot.moved_from.take();
             if let Some(old) = old.filter(|_| slot.eases_height) {
                 // Only a shrink lags: a node drawn shorter than its
@@ -204,7 +238,10 @@ impl Tree {
             });
             // A node that jumps carries nothing: its children slide from
             // where they were drawn, measured from its new place.
-            let (moved, own) = if jumps {
+            let (moved, own) = if slot.carries {
+                // It and its subtree jump: a child moved with it is still.
+                (moved, (0.0, 0.0))
+            } else if jumps {
                 ((0.0, 0.0), (0.0, 0.0))
             } else {
                 (moved, (moved.0 - parent_moved.0, moved.1 - parent_moved.1))
@@ -581,6 +618,59 @@ mod tests {
     }
 
     #[test]
+    fn a_swapping_tree_fades_and_blurs_instead_of_sliding() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0, 1, 2].map(row_view)), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        // Row 1 leaves, row 3 enters: row 2 takes row 1's place at once.
+        tree.apply(card([0, 2, 3].map(row_view)), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let fades = |key| {
+            let slot = tree.slot(tree.node_by_key(key).unwrap()).unwrap();
+            (slot.opacity, slot.blur)
+        };
+        assert_eq!(tree.offset(id(&tree, row_key(2)), t0), (0.0, 0.0));
+        let (alpha, blur) = fades(row_key(1));
+        assert_eq!((alpha.value(t0), blur.value(t0)), (1.0, 0.0));
+        assert_eq!((alpha.value(ms(90)), blur.value(ms(90))), (0.0, 8.0));
+        let (alpha, blur) = fades(row_key(3));
+        assert_eq!((alpha.value(ms(60)), blur.value(ms(60))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(300)), blur.value(ms(300))), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_row_back_before_it_left_sharpens_again() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0, 1].map(row_view)), t0);
+        tree.apply(card([0].map(row_view)), t0);
+        tree.apply(card([0, 1].map(row_view)), ms(40));
+        let slot = tree.slot(id(&tree, row_key(1))).unwrap();
+        assert!(!slot.leaving);
+        assert_eq!(slot.blur.value(ms(400)), 0.0);
+        assert_eq!(slot.opacity.value(ms(400)), 1.0);
+    }
+
+    #[test]
+    fn a_tree_that_fades_in_first_opens_fading() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.fade_in_first();
+        tree.apply(card([0].map(row_view)), t0);
+        let root = tree
+            .slot(tree.node_by_key(Key::named("card")).unwrap())
+            .unwrap();
+        assert_eq!((root.opacity.value(t0), root.blur.value(t0)), (0.0, 8.0));
+        assert!(tree.is_animating(t0));
+    }
+
+    #[test]
     fn a_resize_without_apply_does_not_slide() {
         let mut tree = Tree::new(false, &Theme::dark());
         let t0 = Instant::now();
@@ -733,6 +823,42 @@ mod tests {
         assert_eq!(tree.painted_rect(fixed, t1), tree.rect(fixed));
         // The control: without `still` the bar starts from where it was.
         assert_eq!(tree.painted_rect(moving, t1).y, 18.0);
+    }
+
+    #[test]
+    fn a_carrying_node_jumps_with_everything_inside_it() {
+        let (content, row) = (Key::named("content"), Key::named("row"));
+        // A scroll's content at `offset`, a row inside it.
+        let scrolled = |offset: f32, carries: bool| {
+            let column = view::col(content)
+                .absolute(0.0, -offset)
+                .child(view::col(row).size(10.0, 20.0));
+            let column = if carries {
+                column.carries()
+            } else {
+                column.still()
+            };
+            view::col(Key::named("root"))
+                .size(10.0, 100.0)
+                .child(column)
+        };
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_millis(16);
+        for carries in [true, false] {
+            let mut tree = Tree::new(false, &Theme::dark());
+            tree.apply(scrolled(0.0, carries), t0);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            tree.apply(scrolled(60.0, carries), t1);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            let row = id(&tree, row);
+            let drawn = tree.painted_rect(row, t1).y;
+            if carries {
+                assert_eq!(drawn, tree.rect(row).y, "the row moved with its content");
+            } else {
+                // The control: under a plain still node the row lags behind.
+                assert_eq!(drawn, 0.0);
+            }
+        }
     }
 
     #[test]

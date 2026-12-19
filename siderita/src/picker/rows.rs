@@ -72,6 +72,7 @@ pub fn body(frame: &Frame<'_, '_>, body: &Body<'_>, viewport: Rect) -> View {
         dim: &dim,
         renaming: None,
         drop: None,
+        starred: &BTreeSet::new(),
     };
     if body.mode == ViewMode::Grid {
         views::grid_body(

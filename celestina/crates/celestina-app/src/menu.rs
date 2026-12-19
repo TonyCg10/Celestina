@@ -19,7 +19,7 @@
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
-pub(crate) use celestina_app_kit::menu::{glass_blur_region, glass_fill, placement};
+pub(crate) use celestina_app_kit::menu::{glass_blur_region, glass_fill, placement, placement_at};
 use celestina_app_kit::menu::{
     item_key, menu_size, menu_view as menu_rows, step_selectable, submenu_entry,
 };
@@ -86,6 +86,18 @@ pub(crate) enum MenuOutcome {
     Close,
 }
 
+/// How long after it opens a menu's glass is half faded in (0.45 of the
+/// 300 ms swap, whose fade in runs over 0.2..0.7).
+const BLUR_AFTER: std::time::Duration = std::time::Duration::from_millis(135);
+
+/// A menu's tree: it opens fading in sharpening, as app content swaps.
+fn menu_tree(reduced_motion: bool, theme: &Theme) -> Tree {
+    let mut tree = Tree::new(reduced_motion, theme);
+    tree.swap_by_fading();
+    tree.fade_in_first();
+    tree
+}
+
 /// The menu without its surface.
 pub(crate) struct MenuCore {
     anchor: Key,
@@ -106,6 +118,8 @@ pub(crate) struct MenuCore {
     entered: Option<(usize, Option<usize>)>,
     /// The submenu's popup is open for the entered row.
     sub_open: bool,
+    /// When its first frame was built: the menu fades in from then.
+    opened: Option<Instant>,
 }
 
 impl MenuCore {
@@ -126,13 +140,14 @@ impl MenuCore {
             theme: theme.clone(),
             text_scale,
             reduced_motion,
-            tree: Tree::new(reduced_motion, theme),
+            tree: menu_tree(reduced_motion, theme),
             input: Interaction::new(),
             motions: Motions::default(),
             focus_first: keyboard,
             picked: None,
             entered: None,
             sub_open: false,
+            opened: None,
         }
     }
 
@@ -255,6 +270,7 @@ impl MenuCore {
     /// Builds and applies the view at `now`; the first build of a menu
     /// opened from the keyboard focuses its first item.
     fn build(&mut self, now: Instant, blur: bool) {
+        self.opened.get_or_insert(now);
         let view = self.view(now, blur);
         self.tree.apply(view, now);
         if std::mem::take(&mut self.focus_first) {
@@ -476,6 +492,20 @@ impl MenuPopup {
     }
 }
 
+/// After an input of the menu `core`: a submenu hands its pick to its
+/// `parent`; the top menu (no parent) keeps it for the host, which takes it
+/// when the popup closes.
+pub(crate) fn hand_pick_up(core: &mut MenuCore, parent: Option<&Rc<RefCell<MenuCore>>>) {
+    let Some(parent) = parent else {
+        return;
+    };
+    if let Some(child) = core.take_pick() {
+        if let Ok(mut parent) = parent.try_borrow_mut() {
+            parent.pick_child(child);
+        }
+    }
+}
+
 impl PopupShell for MenuPopup {
     fn frame(&mut self, cx: &mut FrameCx<'_>) {
         // Every measure below goes through this borrow of the painter: a
@@ -510,7 +540,9 @@ impl PopupShell for MenuPopup {
         core.tree.paint(painter, now);
         painter.end();
         let whole = Rect::whole(cx.size);
-        if cx.blur_available {
+        // The compositor's blur is all or nothing: it comes once the glass
+        // fading in over it is half there, not as a bare blur first.
+        if cx.blur_available && core.opened.is_some_and(|at| now >= at + BLUR_AFTER) {
             cx.ctl
                 .set_blur_region(&glass_blur_region(whole, radius::LG));
         }
@@ -537,11 +569,7 @@ impl PopupShell for MenuPopup {
             return PopupAction::Keep;
         }
         let outcome = core.input(&ev, Instant::now());
-        if let (Some(parent), Some(child)) = (&self.parent, core.take_pick()) {
-            if let Ok(mut parent) = parent.try_borrow_mut() {
-                parent.pick_child(child);
-            }
-        }
+        hand_pick_up(&mut core, self.parent.as_ref());
         let wanted = core.entered.map(|(row, _)| row);
         if let Some((id, row)) = self.sub.filter(|&(_, row)| wanted != Some(row)) {
             ctl.close_popup(id);

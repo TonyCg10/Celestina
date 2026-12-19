@@ -731,3 +731,95 @@ fn the_grid_footer_is_the_capsules_room_and_no_more() {
     assert_eq!(footer.h, super::layout::FOOTER);
     assert_eq!(footer.y - first.y, (40usize.div_ceil(cols)) as f32 * size.1);
 }
+
+#[test]
+fn a_double_click_opens_an_entry_and_a_click_focuses_the_list() {
+    let mut window = grid_window(3);
+    window.entries.push(folder("/tmp/dir"));
+    let t0 = Instant::now();
+    let key = views::entry_key(std::path::Path::new("/tmp/dir"));
+    window.now = Some(t0);
+    let first = window.handle(&UiEvent::Click(key));
+    assert!(first.focus_list && first.go.is_none());
+    window.now = Some(t0 + Duration::from_millis(200));
+    let second = window.handle(&UiEvent::Click(key));
+    assert!(second.focus_list);
+    assert!(
+        matches!(second.go, Some(super::Go::To(ref p)) if p == std::path::Path::new("/tmp/dir"))
+    );
+    // A file opens instead.
+    let key = views::entry_key(std::path::Path::new("/tmp/f01"));
+    window.now = Some(t0 + Duration::from_secs(2));
+    window.handle(&UiEvent::Click(key));
+    window.now = Some(t0 + Duration::from_millis(2100));
+    let opened = window.handle(&UiEvent::Click(key));
+    assert_eq!(opened.open, Some(PathBuf::from("/tmp/f01")));
+}
+
+#[test]
+fn the_side_panel_owns_the_wheel_between_its_rows() {
+    let window = Window::new();
+    assert!(side::owns(&window.side, side::scroll_key()));
+    assert!(side::owns(
+        &window.side,
+        celestina_app::wheel_key(side::scroll_key())
+    ));
+}
+
+#[test]
+fn a_cursor_past_a_shrunk_listing_comes_back_to_its_last_entry() {
+    for mode in [views::ViewMode::List, views::ViewMode::Grid] {
+        let mut window = grid_window(5);
+        window.mode = mode;
+        window.handle(&key_event(celestina_ui::ListKey::End));
+        window.entries.pop();
+        window.clamp_cursors();
+        assert_eq!(
+            window.cursor_path(),
+            Some(PathBuf::from("/tmp/f03")),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn notices_sit_in_the_card_above_the_capsule() {
+    let layout = Window::new().layout((1120.0, 720.0));
+    let area = super::layout::notice_area(&layout);
+    assert!(area.x >= layout.capsule.x + layout.capsule.w);
+    assert!(area.y + area.h <= layout.capsule.y);
+    assert!(area.x + area.w <= layout.card.x + layout.card.w);
+}
+
+#[test]
+fn favourites_wear_a_star_and_names_order_naturally() {
+    let mut window = Window::new();
+    window.entries = vec![folder("/tmp/Folder 10"), folder("/tmp/Folder 2")];
+    window.side.favorites = vec![side::SideRow {
+        label: "Folder 10".into(),
+        icon: "star",
+        target: Location::Folder(PathBuf::from("/tmp/Folder 10")),
+    }];
+    assert!(window
+        .favorite_paths()
+        .contains(std::path::Path::new("/tmp/Folder 10")));
+    let names: Vec<String> = window.listed().iter().map(|e| e.name()).collect();
+    assert_eq!(names, ["Folder 2", "Folder 10"]);
+    window.size.set((1120.0, 720.0));
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    assert!(has(&tree, Key::named("siderita-star")));
+}
+
+#[test]
+fn a_press_on_the_zoom_button_leaves_the_size_card_to_its_click() {
+    let mut window = Window::new();
+    window.tabs.push(tabs::Tab::default());
+    window.size_card_open = true;
+    window.pressed_outside(capsule::card_key(), &[capsule::zoom_key()]);
+    assert!(window.size_card_open, "the press leaves it open");
+    window.handle(&UiEvent::Click(capsule::zoom_key()));
+    assert!(!window.size_card_open, "the click closes it");
+    window.size_card_open = true;
+    window.pressed_outside(capsule::card_key(), &[]);
+    assert!(!window.size_card_open, "a press elsewhere closes it");
+}

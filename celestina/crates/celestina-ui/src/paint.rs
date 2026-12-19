@@ -41,6 +41,10 @@ pub(crate) const STROKE_WIDTH: f32 = 1.0;
 /// logical px.
 const CARET_WIDTH: f32 = 1.5;
 const UNDERLINE_WIDTH: f32 = 1.0;
+/// The blur of what a frosted box shows behind it: the Haze's sigma.
+const FROST_SIGMA: f32 = celestina_tokens::generated::haze::SIGMA;
+/// Below this sigma, logical px, a swapping node is painted plainly.
+const MIN_SWAP_BLUR: f32 = 0.05;
 
 impl Tree {
     /// Paints the tree in `paint_order` at `now`. Per node: its slide as a
@@ -240,9 +244,30 @@ impl Tree {
                 .map_or((0.0, 0.0), |parent| self.slide_of(parent, now)),
             _ => (0.0, 0.0),
         };
+        let visits = self.without(self.walk(scope), hidden);
+        self.paint_visits(painter, now, &theme, &visits, base, None, false);
+    }
+
+    /// Paints `visits` from the slide `base`. A node swapping in or out
+    /// ([`Slot::blur`]) is painted with its subtree through a blurred layer,
+    /// unless it is `layered`, the one whose layer this walk already is. A
+    /// frosted node first paints the window behind it blurred, unless this
+    /// walk is `frosting`, painting that.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_visits(
+        &self,
+        painter: &mut Painter,
+        now: Instant,
+        theme: &Theme,
+        visits: &[Visit],
+        base: (f32, f32),
+        layered: Option<NodeId>,
+        frosting: bool,
+    ) {
         let mut shifts: Vec<(f32, f32)> = vec![base];
-        for v in self.without(self.walk(scope), hidden) {
-            match v {
+        let mut i = 0;
+        while i < visits.len() {
+            match visits[i] {
                 Visit::Enter(id) => {
                     let base = shifts.last().copied().unwrap_or((0.0, 0.0));
                     let own = self.offset(id, now);
@@ -254,15 +279,78 @@ impl Tree {
                     } else {
                         (base.0 + own.0, base.1 + own.1)
                     };
+                    let sigma = self.slot(id).map_or(0.0, |s| s.blur.value(now));
+                    let end = visits[i..]
+                        .iter()
+                        .position(|v| *v == Visit::Leave(id))
+                        .map(|n| i + n);
+                    if let (Some(end), Some(slot)) = (end, self.slot(id)) {
+                        // A frosted node fades plainly: its frost is a layer
+                        // already, and a layer inside a layer draws plainly.
+                        if layered != Some(id) && sigma >= MIN_SWAP_BLUR && !slot.frosted {
+                            let rect = blur_reach(translated(drawn(slot, now), shift), sigma);
+                            painter.layer(rect, sigma, &mut |p| {
+                                self.paint_visits(
+                                    p,
+                                    now,
+                                    theme,
+                                    &visits[i..=end],
+                                    base,
+                                    Some(id),
+                                    frosting,
+                                );
+                            });
+                            i = end + 1;
+                            continue;
+                        }
+                    }
                     shifts.push(shift);
-                    self.paint_enter(id, painter, &theme, shift, now);
+                    if let Some(slot) = self.slot(id).filter(|s| s.frosted && !frosting) {
+                        self.paint_frost(
+                            painter,
+                            now,
+                            theme,
+                            slot,
+                            translated(drawn(slot, now), shift),
+                        );
+                    }
+                    self.paint_enter(id, painter, theme, shift, now);
                 }
                 Visit::Leave(id) => {
                     let shift = shifts.pop().unwrap_or((0.0, 0.0));
-                    self.paint_leave(id, painter, &theme, shift);
+                    self.paint_leave(id, painter, theme, shift);
                 }
             }
+            i += 1;
         }
+    }
+
+    /// The window behind the frosted `slot`, at `rect`: everything else in
+    /// the tree painted blurred through its rounded rect, over the opaque
+    /// glass so the sharp content under it does not show through.
+    fn paint_frost(
+        &self,
+        painter: &mut Painter,
+        now: Instant,
+        theme: &Theme,
+        slot: &Slot,
+        rect: Rect,
+    ) {
+        let radius = match slot.kind {
+            ViewKind::Box { radius, .. } => radius,
+            _ => 0.0,
+        };
+        let behind = self.without(self.walk(Scope::All), &[slot.key]);
+        let reached = blur_reach(rect, FROST_SIGMA);
+        painter.push_state();
+        painter.opacity(slot.opacity.value(now).max(0.0));
+        painter.push_clip(rect, radius);
+        painter.fill_rounded(rect, radius, painter.color(Role::CompositorGlassFallback));
+        painter.blurred(reached, FROST_SIGMA, &mut |p| {
+            self.paint_visits(p, now, theme, &behind, (0.0, 0.0), None, true);
+        });
+        painter.pop_clip();
+        painter.pop_state();
     }
 
     /// `visits` without the subtrees of the nodes keyed in `hidden`.
@@ -371,7 +459,8 @@ impl Tree {
                 }
             }
             ViewKind::Text { style, .. } => {
-                if let Some(run) = &slot.run {
+                let cut = slot.cut.as_ref().map(|(_, run)| run);
+                if let Some(run) = cut.or(slot.run.as_ref()) {
                     let (x, y) = text_origin(rect, run.size());
                     painter.glyphs(run, x, y, painter.color(style.role));
                 }
@@ -755,6 +844,17 @@ fn drawn(slot: &Slot, now: Instant) -> Rect {
     Rect {
         h: (slot.rect.h + slot.lag_h.value(now)).max(0.0),
         ..slot.rect
+    }
+}
+
+/// `rect` grown by the reach of a `sigma` blur, three sigmas a side.
+fn blur_reach(rect: Rect, sigma: f32) -> Rect {
+    let reach = 3.0 * sigma;
+    Rect {
+        x: rect.x - reach,
+        y: rect.y - reach,
+        w: rect.w + 2.0 * reach,
+        h: rect.h + 2.0 * reach,
     }
 }
 

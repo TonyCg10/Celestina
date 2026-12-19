@@ -264,7 +264,13 @@ impl<A: App> Bench<A> {
         let Some((id, core)) = self.host.menu() else {
             return;
         };
-        let outcome = core.borrow_mut().input(&ev, self.now);
+        let outcome = {
+            let mut core = core.borrow_mut();
+            let outcome = core.input(&ev, self.now);
+            // The popup's own step after an input: the top menu has no parent.
+            crate::menu::hand_pick_up(&mut core, None);
+            outcome
+        };
         if outcome == MenuOutcome::Close {
             self.popup_closed(id, CloseReason::Shell);
         } else {

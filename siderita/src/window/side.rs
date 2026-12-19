@@ -46,7 +46,10 @@ pub fn owns(data: &SideData, key: Key) -> bool {
         (Section::Favorites, data.favorites.len()),
         (Section::Bookmarks, data.bookmarks.len()),
     ];
-    Section::ALL.into_iter().any(|s| section_key(s) == key)
+    // The gaps between rows are the scroll area's own wheel catcher.
+    key == scroll_key()
+        || key == celestina_app::wheel_key(scroll_key())
+        || Section::ALL.into_iter().any(|s| section_key(s) == key)
         || rows
             .into_iter()
             .any(|(s, n)| (0..n).any(|i| row_key(s, i) == key))

@@ -39,10 +39,12 @@ const BURST_GAP: Duration = Duration::from_millis(120);
 /// A rest longer than this starts again at one step.
 const PACE_RESET: Duration = Duration::from_millis(250);
 /// The multiple of [`WHEEL_STEP`] by how many notches the burst has turned.
-const PACE: [f32; 5] = [1.0, 1.5, 2.0, 3.0, 4.0];
+/// The first two are plain, so one flick of the wheel moves about what the
+/// shell's lists do; a long spin reaches twice the step.
+const PACE: [f32; 5] = [1.0, 1.0, 1.25, 1.5, 2.0];
 
 /// The acceleration of a wheel: notches turned in quick succession move
-/// further each, up to four steps. A rest or a turn the other way starts
+/// further each, up to two steps. A rest or a turn the other way starts
 /// again.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WheelPace {
@@ -159,28 +161,39 @@ mod tests {
     fn a_burst_of_notches_speeds_up_to_the_cap() {
         let (mut pace, t0) = (WheelPace::default(), Instant::now());
         let factors: Vec<f32> = (0..7).map(|i| pace.factor(at(t0, i * 50), 1.0)).collect();
-        assert_eq!(factors, [1.0, 1.5, 2.0, 3.0, 4.0, 4.0, 4.0]);
+        assert_eq!(factors, [1.0, 1.0, 1.25, 1.5, 2.0, 2.0, 2.0]);
+    }
+
+    #[test]
+    fn one_flick_moves_little_more_than_the_shell() {
+        // Five notches 20 ms apart, as one quick turn of a wheel: the shell
+        // moves five steps, an application not even seven.
+        let (mut pace, t0) = (WheelPace::default(), Instant::now());
+        let steps: f32 = (0..5).map(|i| pace.factor(at(t0, i * 20), 1.0)).sum();
+        assert!(steps < 7.0, "{steps}");
     }
 
     #[test]
     fn a_rest_or_a_turn_back_starts_again() {
         let (mut pace, t0) = (WheelPace::default(), Instant::now());
         pace.factor(t0, 1.0);
-        assert_eq!(pace.factor(at(t0, 50), 1.0), 1.5);
+        pace.factor(at(t0, 50), 1.0);
+        assert_eq!(pace.factor(at(t0, 100), 1.0), 1.25);
         // A short rest keeps the pace without adding to it.
-        assert_eq!(pace.factor(at(t0, 250), 1.0), 1.5);
-        assert_eq!(pace.factor(at(t0, 600), 1.0), 1.0);
-        assert_eq!(pace.factor(at(t0, 650), 1.0), 1.5);
-        assert_eq!(pace.factor(at(t0, 700), -1.0), 1.0);
+        assert_eq!(pace.factor(at(t0, 300), 1.0), 1.25);
+        assert_eq!(pace.factor(at(t0, 650), 1.0), 1.0);
+        pace.factor(at(t0, 700), 1.0);
+        assert_eq!(pace.factor(at(t0, 750), 1.0), 1.25);
+        assert_eq!(pace.factor(at(t0, 800), -1.0), 1.0);
     }
 
     #[test]
     fn fractions_of_a_notch_count_as_fractions() {
         let (mut pace, t0) = (WheelPace::default(), Instant::now());
-        for i in 0..8 {
+        for i in 0..16 {
             assert_eq!(pace.factor(at(t0, i * 10), 0.125), 1.0);
         }
-        assert_eq!(pace.factor(at(t0, 80), 0.125), 1.5);
+        assert_eq!(pace.factor(at(t0, 160), 0.125), 1.25);
     }
 
     #[test]

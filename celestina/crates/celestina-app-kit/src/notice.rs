@@ -23,7 +23,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{Painter, Role, TextStyle, Theme, Weight};
+use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, icon, motion::NOTICE_DURATION_MS, size, spacing};
 use celestina_ui::{fit_end, view, Key, Tree, View, ONE_UI};
 use taffy::{AlignItems, JustifyContent, LengthPercentage};
@@ -76,18 +76,27 @@ pub fn text_key() -> Key {
 /// max-width:calc(100% - 32px)}`. Its height is the control height and its
 /// padding the medium spacing before the icon and the large after the text,
 /// as `.notice{height:38px;padding:0 var(--s-lg) 0 var(--s-md)}`.
+///
+/// With an `area` (where the app places its notices, logical px of the
+/// window) the capsule sits at that area's lower right corner instead, at
+/// most as wide as it: the notices of a window whose lower edge holds its own
+/// controls, as Siderita's card holds its capsule.
 pub fn notice_root(
     notice: &Notice,
     size: (f32, f32),
     theme: &Theme,
     per_glyph: Option<f32>,
+    area: Option<Rect>,
 ) -> View {
     let tone = match notice.kind {
         NoticeKind::Error => Role::Danger,
         NoticeKind::Info => Role::AccentLink,
     };
     let height = size::CONTROL_HEIGHT;
-    let room = size.0 - 2.0 * size::WINDOW_MARGIN;
+    let room = match area {
+        Some(area) => area.w,
+        None => size.0 - 2.0 * size::WINDOW_MARGIN,
+    };
     let text_room = (room - spacing::MD - spacing::LG - icon::SM - spacing::SM).max(0.0);
     let body = theme.type_scale.body;
     // Until a layout has measured the text there is no cut; then each glyph
@@ -120,9 +129,20 @@ pub fn notice_root(
     capsule.style.padding.left = LengthPercentage::length(spacing::MD);
     capsule.style.padding.right = LengthPercentage::length(spacing::LG);
     let mut layer = view::col(layer_key()).size(size.0, size.1).child(capsule);
-    layer.style.align_items = AlignItems::CENTER;
     layer.style.justify_content = JustifyContent::END;
-    layer.style.padding.bottom = LengthPercentage::length(size::WINDOW_MARGIN);
+    match area {
+        Some(area) => {
+            layer.style.align_items = AlignItems::END;
+            let right = (size.0 - area.x - area.w).max(0.0);
+            let bottom = (size.1 - area.y - area.h).max(0.0);
+            layer.style.padding.right = LengthPercentage::length(right);
+            layer.style.padding.bottom = LengthPercentage::length(bottom);
+        }
+        None => {
+            layer.style.align_items = AlignItems::CENTER;
+            layer.style.padding.bottom = LengthPercentage::length(size::WINDOW_MARGIN);
+        }
+    }
     layer
 }
 
@@ -185,10 +205,11 @@ impl NoticeLayer {
         self.per_glyph
     }
 
-    /// Applies the layer for a window of logical `size`.
-    pub fn apply(&mut self, size: (f32, f32), theme: &Theme, now: Instant) {
-        self.tree
-            .apply(notice_root(&self.notice, size, theme, self.per_glyph), now);
+    /// Applies the layer for a window of logical `size`, in `area` when the
+    /// app places its notices ([`notice_root`]).
+    pub fn apply(&mut self, size: (f32, f32), theme: &Theme, area: Option<Rect>, now: Instant) {
+        let root = notice_root(&self.notice, size, theme, self.per_glyph, area);
+        self.tree.apply(root, now);
     }
 
     /// Reads the text's laid-out width once, as the average width of its

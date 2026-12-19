@@ -18,6 +18,7 @@ use celestina_app::{
 use celestina_media::grid::{grid, GridLayout, GridState};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{fit_end, fit_middle, view, ButtonMask, Plate, PointerSpec};
+use siderita_core::compare_names;
 use siderita_parts::{selection::Placed, thumbnails::Pictures};
 use taffy::LengthPercentageAuto;
 
@@ -163,13 +164,20 @@ pub fn list_key() -> Key {
     Key::named("siderita-list")
 }
 
+/// Natural order of the entries' file names (`compare_names`).
+pub fn by_name(a: &Entry, b: &Entry) -> Ordering {
+    fn name(e: &Entry) -> &std::ffi::OsStr {
+        e.path.file_name().unwrap_or(e.path.as_os_str())
+    }
+    compare_names(name(a), name(b))
+}
+
 /// The indices of `entries` in the order shown: folders first, then by
 /// `sort`, ties by name; hidden ones only when `show_hidden`.
 pub fn order(entries: &[Entry], sort: Sort, show_hidden: bool) -> Vec<usize> {
     let mut shown: Vec<usize> = (0..entries.len())
         .filter(|&i| show_hidden || !entries[i].hidden())
         .collect();
-    let by_name = |a: &Entry, b: &Entry| a.name().to_lowercase().cmp(&b.name().to_lowercase());
     shown.sort_by(|&i, &j| {
         let (a, b) = (&entries[i], &entries[j]);
         let groups = b.is_folder().cmp(&a.is_folder());
@@ -203,6 +211,8 @@ pub struct RowMarks<'a> {
     pub renaming: Option<&'a Path>,
     /// The folder a drag is over.
     pub drop: Option<&'a Path>,
+    /// Favourites: they wear a star on their tile.
+    pub starred: &'a BTreeSet<PathBuf>,
 }
 
 /// The in-place name field of an entry (`F2`).
@@ -230,9 +240,35 @@ pub struct RowState {
     pub dim: bool,
     pub renaming: bool,
     pub drop: bool,
+    pub starred: bool,
     pub details: bool,
     pub width: f32,
     pub utc_offset: i64,
+}
+
+/// The favourite star's disc in a row and in a grid cell (Qt's 13 and 19).
+const ROW_STAR: f32 = 13.0;
+const CELL_STAR: f32 = 19.0;
+
+/// The star a favourite wears in the lower right of its `tile`-wide tile,
+/// `margin` in: a dark disc so it reads over a glyph or a photo alike.
+fn star_badge(diameter: f32, tile: f32, margin: f32) -> View {
+    let at = tile - diameter - margin;
+    let mut disc = view::col(Key::named("siderita-star"))
+        .size(diameter, diameter)
+        .radius(diameter / 2.0)
+        .fill(Role::MediaScrim)
+        .absolute(at, at);
+    disc.style.align_items = taffy::AlignItems::CENTER;
+    disc.style.justify_content = taffy::JustifyContent::CENTER;
+    disc.child(
+        view::icon(
+            Key::named("siderita-star-glyph"),
+            "star",
+            (diameter * 0.72).round(),
+        )
+        .tint(Role::GlyphAccentAmber),
+    )
 }
 
 fn cut_name(name: &str, room: f32) -> String {
@@ -282,6 +318,11 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
             if entry.is_folder() { TILE } else { 20.0 },
             frame.cx.theme,
         ));
+    let tile = if state.starred {
+        tile.child(star_badge(ROW_STAR, TILE, 1.0))
+    } else {
+        tile
+    };
     let mut plate = frame
         .relative(frame.middle(view::row(key)))
         .radius(ROW_RADIUS)
@@ -554,6 +595,7 @@ pub fn body(
                     dim: marks.dim.contains(&ordered[*e].path),
                     renaming: marks.renaming == Some(ordered[*e].path.as_path()),
                     drop: marks.drop == Some(ordered[*e].path.as_path()),
+                    starred: marks.starred.contains(&ordered[*e].path),
                     details: mode == ViewMode::Details,
                     width: viewport.w,
                     utc_offset,
@@ -605,6 +647,7 @@ pub struct CellState {
     pub dim: bool,
     pub renaming: bool,
     pub drop: bool,
+    pub starred: bool,
     pub thumb: ThumbState,
 }
 
@@ -663,6 +706,11 @@ pub fn cell(frame: &Frame<'_, '_>, entry: &Entry, state: CellState, size: (f32, 
             CELL_GLYPH,
             frame.cx.theme,
         )),
+    };
+    let tile = if state.starred {
+        tile.child(star_badge(CELL_STAR, CELL_TILE, 2.0))
+    } else {
+        tile
     };
     let name = entry.name();
     let mut text = view::col(Key::named("siderita-cell-text")).width(room);
@@ -731,6 +779,7 @@ pub fn grid_body(
                     dim: marks.dim.contains(&entry.path),
                     renaming: marks.renaming == Some(entry.path.as_path()),
                     drop: marks.drop == Some(entry.path.as_path()),
+                    starred: marks.starred.contains(&entry.path),
                     thumb: pictures.state(picture_key(&entry.path)),
                 },
                 size,

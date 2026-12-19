@@ -27,7 +27,7 @@ use std::{
     io::{self, ErrorKind},
     path::PathBuf,
     sync::{mpsc, Arc},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use celestina_app::{
@@ -66,10 +66,6 @@ mod tests;
 mod view;
 
 pub use analysis::{DupRow, Ids};
-
-/// Two clicks on one node this close together are a double click (Qt's
-/// default interval). Token candidate.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 /// What the page's workers answer.
 #[derive(Debug)]
@@ -217,8 +213,8 @@ pub struct Storage {
     folder_list: ListState,
     usage_list: ListState,
     duplicate_list: ListState,
-    /// The last click, for a double click.
-    last_click: Option<(Key, Instant)>,
+    /// The last click on a node, for its double click.
+    clicks: celestina_ui::ClickPair,
     /// The height the shown list had at the last frame, for Page Up/Down.
     viewport: Cell<f32>,
 }
@@ -265,7 +261,7 @@ impl Storage {
             folder_list: ListState::new(),
             usage_list: ListState::new(),
             duplicate_list: ListState::new(),
-            last_click: None,
+            clicks: celestina_ui::ClickPair::default(),
             viewport: Cell::new(400.0),
         }
     }
@@ -1140,10 +1136,7 @@ impl Storage {
         }
         match *ev {
             UiEvent::Click(key) => {
-                let double = self
-                    .last_click
-                    .is_some_and(|(last, at)| last == key && now.duration_since(at) < DOUBLE_CLICK);
-                self.last_click = if double { None } else { Some((key, now)) };
+                let double = self.clicks.click(key, now);
                 self.pressed(key, double)
             }
             UiEvent::Activate(key) => self.activated(key),

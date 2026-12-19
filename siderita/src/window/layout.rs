@@ -36,8 +36,6 @@ pub const ROW_GAP: f32 = spacing::SM;
 pub const SEARCH_MAX: f32 = 360.0;
 /// The path pill's narrowest.
 pub const PATH_MIN: f32 = 180.0;
-/// Wheel notch of the content (`compWheelStep`).
-pub const WHEEL_STEP: f32 = 80.0;
 
 /// What the layout depends on.
 #[derive(Clone, Copy, Debug)]
@@ -213,5 +211,26 @@ impl Layout {
             list,
             capsule,
         }
+    }
+}
+
+/// Room between the notices and the card's right edge (`ActivityStack`).
+const NOTICE_INSET: f32 = 12.0;
+/// Room between the notices and the capsule's row under them.
+const NOTICE_LIFT: f32 = 8.0;
+
+/// Where the window's notices sit (`siderita-qt-main-window.md` §8): at the
+/// card's lower right, above the capsule's row, never wider than the room
+/// beside the capsule.
+pub fn notice_area(layout: &Layout) -> Rect {
+    let card = layout.card;
+    let right = card.x + card.w - NOTICE_INSET;
+    let bottom = layout.capsule.y - NOTICE_LIFT;
+    let left = layout.capsule.x + layout.capsule.w + NOTICE_INSET;
+    Rect {
+        x: left,
+        y: card.y,
+        w: (right - left).max(0.0),
+        h: (bottom - card.y).max(0.0),
     }
 }

@@ -188,6 +188,22 @@ pub fn placement(anchor: Rect, theme: &Theme) -> Placement {
     }
 }
 
+/// The placement of a menu hung at `point` (a right click): its top left
+/// corner at the point, the compositor flipping or sliding it near an edge.
+pub fn placement_at(point: (f32, f32)) -> Placement {
+    Placement {
+        anchor: Rect {
+            x: point.0,
+            y: point.1,
+            w: 1.0,
+            h: 1.0,
+        },
+        anchor_edge: AnchorEdge::TopLeft,
+        gravity: Gravity::BottomRight,
+        offset: (0, 0),
+    }
+}
+
 /// The fill of level 3 glass: `GlassTint` over the compositor's blur, the
 /// opaque fallback without it.
 pub fn glass_fill(blur: bool) -> Role {

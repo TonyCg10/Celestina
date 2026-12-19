@@ -252,3 +252,48 @@ fn right_click_opens_the_context_menu() -> Result<(), Box<dyn std::error::Error>
     assert_eq!(anchor, card::card_key());
     Ok(())
 }
+
+#[test]
+fn a_middle_click_on_a_folder_opens_it_in_a_background_tab() -> std::io::Result<()> {
+    let (mut app, temp) = started();
+    let dir = temp.0.join("dir");
+    std::fs::create_dir_all(&dir)?;
+    let window = app.window_mut();
+    window.entries = vec![
+        Entry::new(dir.clone(), views::EntryKind::Folder),
+        Entry::new(temp.0.join("a.txt"), views::EntryKind::File),
+    ];
+    app.handle(
+        &UiEvent::MiddleClick(views::entry_key(&temp.0.join("a.txt"))),
+        Instant::now(),
+    );
+    assert_eq!(app.window_mut().tabs.len(), 1, "a file opens no tab");
+    app.handle(
+        &UiEvent::MiddleClick(views::entry_key(&dir)),
+        Instant::now(),
+    );
+    let window = app.window_mut();
+    assert_eq!(window.tabs.len(), 2);
+    assert_eq!(window.active_tab, 0, "the tab opens behind");
+    Ok(())
+}
+
+#[test]
+fn ctrl_a_selects_every_entry_but_leaves_a_text_field_its_own() {
+    use celestina_app::App;
+    let (mut app, temp) = started();
+    let paths = [temp.0.join("a.txt"), temp.0.join("b.txt")];
+    app.window_mut().entries = paths
+        .iter()
+        .map(|p| Entry::new(p.clone(), views::EntryKind::File))
+        .collect();
+    let id = crate::navigation::SELECT_ALL;
+    assert!(app.claims_shortcut(id, None, None, false));
+    assert!(
+        !app.claims_shortcut(id, None, None, true),
+        "a field selects its text"
+    );
+    app.shortcut_pressed(id, Instant::now());
+    let selected = &app.window_mut().selected;
+    assert!(paths.iter().all(|p| selected.contains(p)), "{selected:?}");
+}

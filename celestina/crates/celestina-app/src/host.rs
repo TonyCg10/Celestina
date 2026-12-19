@@ -555,8 +555,10 @@ struct Layer {
 
 impl Layer {
     fn new(reduced_motion: bool, theme: &Theme) -> Layer {
+        let mut tree = Tree::new(reduced_motion, theme);
+        tree.swap_by_fading();
         Layer {
-            tree: Tree::new(reduced_motion, theme),
+            tree,
             interaction: Interaction::new(),
             surface: ControlSurface::new(),
             view: None,
@@ -1098,8 +1100,9 @@ impl<A: App> Host<A> {
         {
             self.notice = None;
         }
+        let area = self.app.notice_area(size);
         if let Some(layer) = &mut self.notice {
-            layer.apply(size, &self.theme, now);
+            layer.apply(size, &self.theme, area, now);
         }
     }
 
@@ -1187,10 +1190,11 @@ impl<A: App> Host<A> {
         if !hovered.is_empty() {
             self.deliver(hovered, before, fx);
         }
+        let area = self.app.notice_area(size);
         if let Some(layer) = &mut self.notice {
             lay_out(&mut layer.tree);
             if layer.calibrate() {
-                layer.apply(size, &self.theme, now);
+                layer.apply(size, &self.theme, area, now);
                 lay_out(&mut layer.tree);
             }
         }
@@ -1594,6 +1598,16 @@ impl<A: App> Host<A> {
             // client's surface: a press anywhere in this window closes it
             // with no choice and reaches nothing under it.
             InputEvent::PointerPress { .. } if self.menu.is_some() => self.dismiss_menu(fx),
+            InputEvent::PointerPress { button, .. } if nav_button(button).is_some() => {
+                if self.modal.is_none() {
+                    let forward = nav_button(button) == Some(true);
+                    self.app.navigate(
+                        forward,
+                        &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
+                    );
+                    self.settle(fx);
+                }
+            }
             // Recorded above for the scroll areas' coast; nothing to hit.
             InputEvent::AxisStop { .. } => {}
             InputEvent::PointerMotion { .. }
@@ -1601,6 +1615,9 @@ impl<A: App> Host<A> {
             | InputEvent::PointerRelease { .. }
             | InputEvent::PointerLeave
             | InputEvent::Axis { .. } => {
+                if let InputEvent::PointerPress { x, y, .. } = ev {
+                    self.press_outside((x, y), now, fx);
+                }
                 let before = self.layer.tree.highlight();
                 let events = self
                     .layer
@@ -1692,6 +1709,32 @@ impl<A: App> Host<A> {
             }
             InputEvent::Modifiers(mods) => self.asks.mods = mods,
             InputEvent::FocusEnter { .. } | InputEvent::LayerClosed => {}
+        }
+    }
+
+    /// Tells the app of every node it named dismissable that a press at
+    /// `at` landed outside (no dialog open: the dialog's scrim owns that).
+    fn press_outside(&mut self, at: (f32, f32), now: Instant, fx: &mut dyn Effects) {
+        if self.modal.is_some() {
+            return;
+        }
+        let tree = &self.layer.tree;
+        let under = tree.keys_at(at.0, at.1, now);
+        let outside: Vec<Key> = self
+            .app
+            .dismissable()
+            .into_iter()
+            .filter(|&key| {
+                tree.node_by_key(key)
+                    .is_some_and(|id| !tree.rect(id).contains(at.0, at.1))
+            })
+            .collect();
+        for key in outside {
+            self.app.pressed_outside(
+                key,
+                &under,
+                &mut app_cx(fx, &mut self.asks, &mut self.layer, &mut self.modal),
+            );
         }
     }
 
@@ -2017,7 +2060,8 @@ impl<A: App> Host<A> {
             }
         }
         if let Some((anchor, items)) = self.asks.menu.take() {
-            self.open_menu(anchor, items, fx);
+            let at_pointer = std::mem::take(&mut self.asks.menu_at_pointer);
+            self.open_menu(anchor, items, at_pointer, fx);
         }
         if let Some((tag, ask)) = self.asks.choose.take() {
             self.open_chooser(tag, ask, fx);
@@ -2032,7 +2076,13 @@ impl<A: App> Host<A> {
     /// size of the menu. A menu already open is replaced: the runtime closes
     /// it, and its end is not this menu's. Nothing opens for an anchor the
     /// last view did not show or with no items.
-    fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>, fx: &mut dyn Effects) {
+    fn open_menu(
+        &mut self,
+        anchor: Key,
+        items: Vec<MenuItem>,
+        at_pointer: bool,
+        fx: &mut dyn Effects,
+    ) {
         let shown = self
             .layer
             .view
@@ -2059,7 +2109,11 @@ impl<A: App> Host<A> {
         let size = core.size();
         let core = Rc::new(RefCell::new(core));
         let shell = MenuPopup::new(Rc::clone(&core), Rc::clone(&self.painter));
-        let placement = menu::placement(self.layer.tree.rect(node), &self.theme);
+        let pointer = self.layer.interaction.pointer_at().filter(|_| at_pointer);
+        let placement = match pointer {
+            Some(point) => menu::placement_at(point),
+            None => menu::placement(self.layer.tree.rect(node), &self.theme),
+        };
         if let Some(id) = fx.open_popup(placement, size, Box::new(shell)) {
             self.menu = Some(OpenMenu { id, core });
         }
@@ -2590,6 +2644,16 @@ fn is_modifier(keysym: u32) -> bool {
 
 mod chooser;
 mod windows;
+
+/// Linux `BTN_SIDE` and `BTN_BACK` go back; `BTN_EXTRA` and `BTN_FORWARD`
+/// go forward: `Some(forward)`, `None` for any other button.
+fn nav_button(button: u32) -> Option<bool> {
+    match button {
+        0x113 | 0x116 => Some(false),
+        0x114 | 0x115 => Some(true),
+        _ => None,
+    }
+}
 
 #[cfg(test)]
 mod tests;

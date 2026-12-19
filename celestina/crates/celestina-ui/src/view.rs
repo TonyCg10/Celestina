@@ -297,6 +297,11 @@ pub struct View {
     /// inside it: under a sliding ancestor, what it holds would be carried
     /// twice.
     pub still: bool,
+    /// Still, and its whole subtree jumps with it: a child slides only by
+    /// how far it moved inside this node ([`View::carries`]).
+    pub carries: bool,
+    /// A box that blurs the window drawn behind it ([`View::frosted`]).
+    pub frosted: bool,
     /// When a reconciliation shrinks it, it is drawn from its old height to
     /// its new one on the slide's clock ([`View::eases_height`]).
     pub eases_height: bool,
@@ -333,6 +338,8 @@ impl View {
             rotation: 0.0,
             zoom: 1.0,
             still: false,
+            carries: false,
+            frosted: false,
             eases_height: false,
             ring_outset: 0.0,
             ring_on: None,
@@ -516,6 +523,24 @@ impl View {
     /// a meter's fill, then never floats away from its floor.
     pub fn still(mut self) -> View {
         self.still = true;
+        self
+    }
+
+    /// Still ([`View::still`]) with everything inside it: a scroll's content
+    /// moved by a new offset is drawn there at once, and only a child that
+    /// moved inside it slides. Without it every row of a fast scroll would
+    /// lag behind the content and leave the viewport blank.
+    pub fn carries(mut self) -> View {
+        self.still = true;
+        self.carries = true;
+        self
+    }
+
+    /// A box over the window's own content that shows it blurred behind its
+    /// fill, as the compositor blurs what lies under a popup: a card that
+    /// opens inside the window. Its clip is its rounded rect.
+    pub fn frosted(mut self) -> View {
+        self.frosted = true;
         self
     }
 

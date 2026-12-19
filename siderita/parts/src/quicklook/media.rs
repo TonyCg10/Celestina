@@ -42,8 +42,9 @@ use crate::{
 };
 
 /// A picture is decoded to fit this, however large the file (token
-/// candidate).
-pub const DECODE_PX: (u32, u32) = (2560, 1600);
+/// candidate). No side past 2048 px: `ImageCx::upload` refuses larger, and
+/// the sheet would stay empty.
+pub const DECODE_PX: (u32, u32) = (2048, 2048);
 /// A track's cover: the largest square, and the share of the body's height
 /// it may take (token candidates).
 /// How long a film's size may take to probe before it plays.

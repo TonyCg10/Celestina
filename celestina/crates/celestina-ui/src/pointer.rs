@@ -26,6 +26,47 @@ pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// How far, in logical px, the next press of a double click may land.
 pub const DOUBLE_CLICK_SLOP: f32 = 4.0;
 
+/// Double clicks of nodes that only report [`crate::UiEvent::Click`] (a
+/// row, a tile): two clicks on one node within [`DOUBLE_CLICK`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClickPair {
+    last: Option<(Key, Instant)>,
+}
+
+impl ClickPair {
+    /// Records a click on `key` at `now`: `true` when it is the second click
+    /// of a double click, after which the pair starts over (a third click
+    /// is a first one again).
+    pub fn click(&mut self, key: Key, now: Instant) -> bool {
+        let double = self.last.is_some_and(|(last, at)| {
+            last == key && now.saturating_duration_since(at) <= DOUBLE_CLICK
+        });
+        self.last = if double { None } else { Some((key, now)) };
+        double
+    }
+}
+
+#[cfg(test)]
+mod click_pair_tests {
+    use super::*;
+
+    #[test]
+    fn two_clicks_on_one_node_in_time_are_a_double_click_once() {
+        let (a, b) = (Key::named("a"), Key::named("b"));
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut pair = ClickPair::default();
+        assert!(!pair.click(a, t0));
+        assert!(pair.click(a, ms(300)));
+        // A third click starts over.
+        assert!(!pair.click(a, ms(350)));
+        // Too late, or on another node, is a first click.
+        assert!(!pair.click(a, ms(900)));
+        assert!(!pair.click(b, ms(950)));
+        assert!(pair.click(b, ms(1000)));
+    }
+}
+
 /// What a pointer area asks of the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointerSpec {

@@ -320,6 +320,7 @@ pub fn size_card(frame: &Frame<'_, '_>, scales: &SizeScales, capsule: Rect) -> V
         .fill(Role::GlassTint)
         .stroke(Role::HairlineFloating)
         .radius(CARD_RADIUS)
+        .frosted()
         .padding_xy(CARD_PAD, CARD_PAD)
         .gap(CARD_GAP)
         .absolute(capsule.x, capsule.y - CARD_LIFT - card_height());

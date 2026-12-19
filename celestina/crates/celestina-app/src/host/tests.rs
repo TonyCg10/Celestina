@@ -71,6 +71,14 @@ struct Log {
     claims: Vec<(Option<Key>, bool)>,
     /// The scale each view and tick saw.
     scales: Vec<f32>,
+    /// The button is dismissed by a press outside it.
+    dismiss_button: bool,
+    /// Each `App::pressed_outside`, by key.
+    outside: Vec<Key>,
+    /// Each `App::navigate`: forward or back.
+    navigations: Vec<bool>,
+    /// A click on the button opens a menu at the pointer.
+    menu_at_pointer: bool,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -120,6 +128,13 @@ impl App for Probe {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if ev == UiEvent::Click(button()) && self.log.borrow().menu_at_pointer {
+            let item = crate::menu::MenuItem {
+                label: "Uno".to_owned(),
+                ..crate::menu::MenuItem::default()
+            };
+            cx.open_menu_at_pointer(button(), vec![item]);
+        }
         self.log.borrow_mut().events.push(ev);
         self.log.borrow_mut().drop_points.push(cx.drop_point());
         self.log.borrow_mut().held.push(cx.modifiers());
@@ -127,6 +142,22 @@ impl App for Probe {
     }
 
     fn message(&mut self, _msg: (), _cx: &mut AppCx<'_>) {}
+
+    fn dismissable(&self) -> Vec<Key> {
+        if self.log.borrow().dismiss_button {
+            vec![button()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn pressed_outside(&mut self, key: Key, _under: &[Key], _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().outside.push(key);
+    }
+
+    fn navigate(&mut self, forward: bool, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().navigations.push(forward);
+    }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
         let mut log = self.log.borrow_mut();
@@ -199,6 +230,7 @@ struct Recorder {
     text_inputs: Vec<bool>,
     carets: Vec<Rect>,
     cursors: Vec<CursorShape>,
+    popups: Vec<celestina_wayland::Placement>,
 }
 
 impl Effects for Recorder {
@@ -232,10 +264,11 @@ impl Effects for Recorder {
     }
     fn open_popup(
         &mut self,
-        _placement: celestina_wayland::Placement,
+        placement: celestina_wayland::Placement,
         _size: (f32, f32),
         _shell: Box<dyn celestina_wayland::PopupShell>,
     ) -> Option<celestina_wayland::PopupId> {
+        self.popups.push(placement);
         None
     }
     fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
@@ -1334,4 +1367,69 @@ fn a_shortcut_knows_its_key_and_a_focused_field() {
         vec![(pressed, false), (pressed, true)]
     );
     assert_eq!(host.asks.key, None);
+}
+
+fn press(host: &mut Host<Probe>, fx: &mut Recorder, (x, y): (f32, f32), button: u32) {
+    send(host, fx, InputEvent::PointerMotion { x, y });
+    send(
+        host,
+        fx,
+        InputEvent::PointerPress {
+            x,
+            y,
+            button,
+            serial: 1,
+        },
+    );
+    send(
+        host,
+        fx,
+        InputEvent::PointerRelease {
+            x,
+            y,
+            button,
+            serial: 2,
+        },
+    );
+}
+
+#[test]
+fn a_press_outside_a_dismissable_node_reaches_the_app() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().dismiss_button = true;
+    press(&mut host, &mut fx, (50.0, 20.0), BTN_LEFT);
+    assert!(
+        log.borrow().outside.is_empty(),
+        "a press inside is no dismissal"
+    );
+    press(&mut host, &mut fx, (300.0, 300.0), BTN_LEFT);
+    assert_eq!(log.borrow().outside, [button()]);
+}
+
+#[test]
+fn the_side_buttons_navigate_back_and_forward() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    press(&mut host, &mut fx, (300.0, 300.0), 0x113);
+    press(&mut host, &mut fx, (300.0, 300.0), 0x114);
+    assert_eq!(log.borrow().navigations, [false, true]);
+    assert!(
+        !log.borrow()
+            .events
+            .iter()
+            .any(|e| matches!(e, UiEvent::Click(_))),
+        "a side button clicks nothing"
+    );
+}
+
+#[test]
+fn a_menu_opened_at_the_pointer_hangs_from_the_click() {
+    let (mut host, log) = host();
+    let mut fx = Recorder::default();
+    log.borrow_mut().menu_at_pointer = true;
+    press(&mut host, &mut fx, (30.0, 15.0), BTN_LEFT);
+    let placement = fx.popups.last().copied().expect("a menu opened");
+    assert_eq!((placement.anchor.x, placement.anchor.y), (30.0, 15.0));
+    assert_eq!(placement.gravity, celestina_wayland::Gravity::BottomRight);
 }

@@ -23,7 +23,8 @@ use fluorita_core::{MediaKind, PlaybackRequest, PlaybackState, Stream, StreamKin
 use fluorita_engine::{SessionCommand, SessionSnapshot};
 
 use super::{
-    frame_target, stage_key, transport_key, Accepted, Ask, Media, PlayerEvent, Session, Shown, Slot,
+    frame_target, stage_key, transport_key, Accepted, Ask, Media, PlayerEvent, Session, Shown,
+    Slot, DECODE_PX,
 };
 
 const BODY: (f32, f32) = (600.0, 400.0);
@@ -334,4 +335,11 @@ fn the_first_frame_takes_the_video_size() {
         frame_target((600.0, 400.0), 2.0, Some((1920, 1080)), (2240, 1440)),
         (1200, 800)
     );
+}
+
+#[test]
+fn a_still_is_decoded_no_larger_than_the_window_uploads() {
+    // `ImageCx::upload` takes sides up to 2048 px; past that the sheet stays empty.
+    let (w, h) = DECODE_PX;
+    assert!(w <= 2048 && h <= 2048, "{w}×{h}");
 }

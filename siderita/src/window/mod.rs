@@ -89,6 +89,9 @@ pub struct Outcome {
     pub go: Option<Go>,
     /// A tab opened: the app opens it on the active tab's folder.
     pub opened_tab: Option<TabId>,
+    /// The list takes the keyboard focus (a click on an entry or on the
+    /// card's background), so arrows, Space, Enter and Supr reach it.
+    pub focus_list: bool,
     /// A tab closed: its scans and its watch end.
     pub closed_tab: Option<TabId>,
     /// The person changed the view mode or the sort of the folder on screen.
@@ -176,6 +179,11 @@ pub struct Window {
     anchor: Option<PathBuf>,
     /// Shift and Ctrl as held now, fed from `AppCx::modifiers` on each event.
     pub held: KeyMods,
+    /// The last click on an entry, for its double click.
+    pub clicks: celestina_ui::ClickPair,
+    /// When the event being handled happened (set by the app before
+    /// [`Window::handle`]).
+    pub now: Option<Instant>,
     pub side_scroll: celestina_app::ScrollState,
     pub scales: SizeScales,
     pub size_card_open: bool,
@@ -299,6 +307,18 @@ pub fn root_key() -> Key {
 }
 
 impl Window {
+    /// The folders starred as favourites.
+    pub fn favorite_paths(&self) -> BTreeSet<PathBuf> {
+        self.side
+            .favorites
+            .iter()
+            .filter_map(|row| match &row.target {
+                Location::Folder(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn new() -> Window {
         Window {
             tabs: vec![Tab::new(0)],
@@ -313,7 +333,7 @@ impl Window {
     pub fn listed(&self) -> Vec<&Entry> {
         if self.searching() {
             let mut found: Vec<&Entry> = self.entries.iter().collect();
-            found.sort_by_cached_key(|e| (e.section, e.name().to_lowercase()));
+            found.sort_by(|a, b| a.section.cmp(&b.section).then_with(|| views::by_name(a, b)));
             return found;
         }
         let show_hidden = self.show_hidden || self.holds_listing;
@@ -345,7 +365,7 @@ impl Window {
         matches!(self.location, Location::Search { .. })
     }
 
-    fn context(&self) -> Option<card::Context> {
+    pub fn context(&self) -> Option<card::Context> {
         card::context(
             &self.location,
             self.listed().len(),
@@ -489,6 +509,7 @@ impl Window {
                 Some(Renaming::Entry(path)) => Some(path.as_path()),
                 _ => None,
             };
+            let starred = self.favorite_paths();
             let marks = views::RowMarks {
                 selected: &self.selected,
                 cut: &self.cut,
@@ -498,6 +519,7 @@ impl Window {
                     Some(card::DropOver::Folder(path)) => Some(path.as_path()),
                     _ => None,
                 },
+                starred: &starred,
             };
             root = root.child(if self.grid_shown() {
                 views::grid_body(
@@ -656,14 +678,17 @@ impl Window {
 
     fn list_key(&mut self, key: ListKey, mods: celestina_ui::KeyMods) -> Outcome {
         let area = self.layout(self.size.get()).list;
+        // The capsule floats over the list's last FOOTER px: a row the keys
+        // move to is shown above it.
+        let seen = (area.h - layout::FOOTER).max(0.0);
         let moved = if self.grid_shown() {
             let layout = views::grid_layout(area.w);
             let count = self.listed().len();
             self.grid
-                .key(key, layout.columns(area.w), count, area.h, &layout, area.w)
+                .key(key, layout.columns(area.w), count, seen, &layout, area.w)
         } else {
             let tops = views::item_tops(&views::list_items(&self.listed()));
-            self.list.key(key, mods, Rows::Varied(&tops), area.h)
+            self.list.key(key, mods, Rows::Varied(&tops), seen)
         };
         if moved == ListOutcome::Unused {
             return Outcome::default();
@@ -815,6 +840,31 @@ impl Window {
         self.cursor_entry().map(|e| e.path.clone())
     }
 
+    /// A press landed outside the open card or path field `key`, on the
+    /// nodes `under`: it closes, unless the press is on the zoom button,
+    /// whose own click closes the card it opened.
+    pub fn pressed_outside(&mut self, key: Key, under: &[Key]) {
+        if key == capsule::card_key() && !under.contains(&capsule::zoom_key()) {
+            self.size_card_open = false;
+        } else if key == bar::path_pill_key() {
+            self.editing_path = false;
+        }
+    }
+
+    /// Keeps the cursors on an entry once the listing shrank: one past the
+    /// end would ring the footer under the last row.
+    fn clamp_cursors(&mut self) {
+        let listed = self.listed();
+        let (count, items) = (listed.len(), views::list_items(&listed).len());
+        let last = |n: usize| n.checked_sub(1);
+        if let Some(at) = self.grid.cursor() {
+            self.grid.set_cursor(last(count).map(|l| at.min(l)));
+        }
+        if let Some(at) = self.list.cursor() {
+            self.list.set_cursor(last(items).map(|l| at.min(l)));
+        }
+    }
+
     /// The entry the list's cursor stands on; a section header's cursor
     /// belongs to the first entry under it.
     fn cursor_entry(&self) -> Option<&Entry> {
@@ -956,12 +1006,31 @@ impl Window {
             .map(|e| e.path.clone());
         match hit {
             Some(path) => {
-                self.click_entry(&path, self.held);
-                Outcome::redraw()
+                let double = self.now.is_some_and(|now| {
+                    self.clicks.click(key, now) && self.held == KeyMods::default()
+                });
+                let mut outcome = if double {
+                    self.listed()
+                        .into_iter()
+                        .find(|e| e.path == path)
+                        .cloned()
+                        .map(|entry| self.open_entry(&entry))
+                        .unwrap_or_default()
+                } else {
+                    self.click_entry(&path, self.held);
+                    Outcome::default()
+                };
+                outcome.redraw = true;
+                outcome.focus_list = true;
+                outcome
             }
             None if key == card::card_key() => {
                 self.selected.clear();
-                Outcome::redraw()
+                Outcome {
+                    redraw: true,
+                    focus_list: true,
+                    ..Outcome::default()
+                }
             }
             None => Outcome::default(),
         }
@@ -1195,6 +1264,7 @@ impl Window {
         if keep_selection {
             let present: BTreeSet<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
             self.selected.retain(|path| present.contains(path));
+            self.clamp_cursors();
         } else if let Some(path) = landed {
             self.navigate(Location::Folder(path));
         }

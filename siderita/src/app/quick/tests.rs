@@ -172,6 +172,7 @@ fn main_window_shortcuts_match_qt() {
     assert!(has(nav::RENAME, 0xffbf, false, false));
     assert!(has(nav::REFRESH, 0xffc2, false, false));
     assert!(has(nav::PICK_HIDDEN, 'h' as u32, true, false));
+    assert!(has(nav::SELECT_ALL, 'a' as u32, true, false));
     assert!(has(nav::PICK_SEARCH, 'f' as u32, true, false));
     assert!(has(nav::EDIT_PATH, 'l' as u32, true, false));
     for (id, key) in [

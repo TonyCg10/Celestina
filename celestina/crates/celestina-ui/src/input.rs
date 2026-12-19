@@ -193,6 +193,12 @@ pub struct Interaction {
 }
 
 impl Interaction {
+    /// Where the pointer last was over this surface, logical px; `None`
+    /// once it left.
+    pub fn pointer_at(&self) -> Option<(f32, f32)> {
+        self.pointer
+    }
+
     pub fn new() -> Interaction {
         Interaction::default()
     }
@@ -943,7 +949,8 @@ fn visit_under(
         if slot.hidden() || slot.leaving {
             continue;
         }
-        let opacity = parent_opacity * slot.opacity.value(now);
+        // A node fading in answers from its first frame, before it shows.
+        let opacity = parent_opacity * slot.opacity.value(now).max(slot.opacity.target());
         let inside_clip = clip.is_none_or(|c| c.contains(x, y));
         let rect = if tree.hit_painted {
             tree.painted_rect(id, now)

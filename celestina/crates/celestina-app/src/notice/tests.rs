@@ -188,7 +188,9 @@ fn takes_input(view: &View) -> bool {
 fn a_notice_takes_no_focus_and_no_click() {
     let theme = Theme::dark();
     for notice in [info(), error()] {
-        assert!(!takes_input(&notice_root(&notice, SIZE, &theme, None)));
+        assert!(!takes_input(&notice_root(
+            &notice, SIZE, &theme, None, None
+        )));
     }
 
     let mut bench = Bench::new(Toaster::default());
@@ -272,7 +274,7 @@ fn the_notice_floats_centred_over_the_lower_edge() {
 fn an_error_is_told_by_its_icon_and_not_by_colour_alone() {
     let theme = Theme::dark();
     let tint = |notice: &Notice| {
-        let root = notice_root(notice, SIZE, &theme, None);
+        let root = notice_root(notice, SIZE, &theme, None, None);
         match &root.children[0].children[0].kind {
             ViewKind::Icon { key, tint, .. } => (format!("{key:?}"), *tint),
             other => panic!("not an icon: {other:?}"),
@@ -294,7 +296,7 @@ fn a_long_notice_is_cut_to_the_window() {
         kind: NoticeKind::Info,
     };
     let theme = Theme::dark();
-    let root = notice_root(&long, narrow, &theme, Some(theme.type_scale.body));
+    let root = notice_root(&long, narrow, &theme, Some(theme.type_scale.body), None);
     let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
         panic!("the capsule's second child is its text");
     };
@@ -319,14 +321,14 @@ fn a_notice_is_cut_by_what_its_layout_measured() {
         };
         let mut layer = NoticeLayer::new(notice, std::time::Instant::now(), true, &theme);
         let now = std::time::Instant::now();
-        layer.apply(window, &theme, now);
+        layer.apply(window, &theme, None, now);
         layer
             .tree
             .layout_measured(window, |s, _, _| (CHAR * s.chars().count() as f32, 16.0));
         assert!(layer.calibrate(), "the first layout calibrates");
-        layer.apply(window, &theme, now);
+        layer.apply(window, &theme, None, now);
         assert!(!layer.calibrate(), "once");
-        let root = notice_root(layer.notice(), window, &theme, layer.per_glyph());
+        let root = notice_root(layer.notice(), window, &theme, layer.per_glyph(), None);
         let ViewKind::Text { text, .. } = &root.children[0].children[1].kind else {
             panic!("the capsule's second child is its text");
         };
@@ -339,5 +341,31 @@ fn a_notice_is_cut_by_what_its_layout_measured() {
     assert!(
         cut.ends_with('\u{2026}') && cut.chars().count() < 60,
         "{cut}"
+    );
+}
+
+#[test]
+fn a_notice_with_an_area_sits_at_its_lower_right_corner() {
+    let theme = Theme::dark();
+    let area = Rect {
+        x: 100.0,
+        y: 50.0,
+        w: 300.0,
+        h: 250.0,
+    };
+    let mut tree = celestina_ui::Tree::new(true, &theme);
+    tree.apply(
+        notice_root(&info(), SIZE, &theme, None, Some(area)),
+        std::time::Instant::now(),
+    );
+    tree.layout_measured(SIZE, |text, _, _| (text.chars().count() as f32 * 7.0, 17.0));
+    let capsule = tree.rect(tree.node_by_key(capsule_key()).expect("the capsule"));
+    assert!(
+        (capsule.x + capsule.w - (area.x + area.w)).abs() < 0.5,
+        "{capsule:?}"
+    );
+    assert!(
+        (capsule.y + capsule.h - (area.y + area.h)).abs() < 0.5,
+        "{capsule:?}"
     );
 }

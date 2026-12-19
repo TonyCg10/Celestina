@@ -73,6 +73,8 @@ pub struct Effects {
     pub redraw: bool,
     /// The menu to open: the node it hangs under and its items.
     pub menu: Option<(celestina_app::Key, Vec<MenuItem>)>,
+    /// The menu is a right click's: it hangs at the pointer.
+    pub menu_at_pointer: bool,
     /// The path field opened: focus it.
     pub focus_path: bool,
     /// A dialog opened: the node that takes the focus.
@@ -495,12 +497,22 @@ impl Siderita {
                 return;
             }
         }
+        if let UiEvent::MiddleClick(key) = ev {
+            if self.open_in_background(*key, now) {
+                return;
+            }
+        }
         if self.job_pressed(ev) || self.delete_key(ev) || self.device_pressed(ev) {
             return;
         }
         let was_editing = self.window.editing_path;
+        let was_searching = self.window.search.expanded;
+        self.window.now = Some(now);
         let outcome = self.window.handle(ev);
         self.effects.focus_path |= self.window.editing_path && !was_editing;
+        if self.window.search.expanded && !was_searching {
+            self.effects.focus = Some(bar::search_field_key());
+        }
         self.apply(outcome, now);
         self.sync_listing();
     }
@@ -597,6 +609,9 @@ impl Siderita {
             self.window.search.expanded = true;
             self.effects.focus = Some(bar::search_field_key());
             self.effects.redraw = true;
+        } else if id == navigation::SELECT_ALL {
+            self.window.select_all();
+            self.effects.redraw = true;
         } else if id == navigation::REFRESH {
             let tab = self.window.active_tab_id();
             let request = self.window.tab_mut(tab).and_then(|t| t.folder.refresh(now));
@@ -615,6 +630,12 @@ impl Siderita {
         let active = self.window.active_tab_id();
         if let Some(go) = outcome.go {
             self.go(active, go, now);
+        }
+        if let Some(path) = outcome.open {
+            self.launch(crate::actions::Launch::File(path));
+        }
+        if outcome.focus_list && self.effects.focus.is_none() {
+            self.effects.focus = Some(crate::window::views::list_key());
         }
         if let Some(tab) = outcome.opened_tab {
             // A new tab opens on the folder of the tab it came from.
@@ -662,7 +683,11 @@ impl Siderita {
             cx.show_notice(notice);
         }
         if let Some((anchor, items)) = effects.menu {
-            cx.open_menu(anchor, items);
+            if effects.menu_at_pointer {
+                cx.open_menu_at_pointer(anchor, items);
+            } else {
+                cx.open_menu(anchor, items);
+            }
         }
         if effects.focus_path {
             cx.focus(bar::path_field_key());
@@ -682,6 +707,16 @@ impl Siderita {
 
 impl App for Siderita {
     type Message = Message;
+
+    fn claims_shortcut(
+        &self,
+        id: u16,
+        _window: Option<celestina_app::WindowId>,
+        _focused: Option<celestina_app::Key>,
+        text_focused: bool,
+    ) -> bool {
+        !(id == navigation::SELECT_ALL && text_focused)
+    }
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         self.window.view(cx)
@@ -745,6 +780,52 @@ impl App for Siderita {
             _ => {}
         }
         self.handle(&ev, now);
+        self.flush(cx);
+    }
+
+    fn notice_area(&self, size: (f32, f32)) -> Option<celestina_app::Rect> {
+        Some(crate::window::layout::notice_area(
+            &self.window.layout(size),
+        ))
+    }
+
+    fn dismissable(&self) -> Vec<celestina_app::Key> {
+        let mut keys = Vec::new();
+        if self.window.size_card_open {
+            keys.push(capsule::card_key());
+        }
+        if self.window.editing_path {
+            keys.push(bar::path_pill_key());
+        }
+        keys
+    }
+
+    fn pressed_outside(
+        &mut self,
+        key: celestina_app::Key,
+        under: &[celestina_app::Key],
+        cx: &mut AppCx<'_>,
+    ) {
+        self.window.pressed_outside(key, under);
+        cx.redraw();
+    }
+
+    fn navigate(&mut self, forward: bool, cx: &mut AppCx<'_>) {
+        if self.quick.is_some() || self.dialog.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        // Back from a search, the recent files or the Trash leaves it, as
+        // Escape does (`goBackOrLeave`).
+        if !forward && self.window.context().is_some() {
+            let outcome = self
+                .window
+                .handle(&UiEvent::Click(crate::window::card::back_key()));
+            self.apply(outcome, now);
+        } else {
+            let tab = self.window.active_tab_id();
+            self.go(tab, if forward { Go::Forward } else { Go::Back }, now);
+        }
         self.flush(cx);
     }
 

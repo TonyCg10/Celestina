@@ -191,6 +191,26 @@ pub trait App: 'static {
     /// none when the user dismissed it or it failed. The default does
     /// nothing.
     fn chosen(&mut self, _tag: u32, _paths: Vec<std::path::PathBuf>, _cx: &mut AppCx<'_>) {}
+    /// Where the notices of a window of logical `size` sit: at the lower
+    /// right corner of this rect, at most as wide as it. `None` (the
+    /// default) centres them over the window's lower edge.
+    fn notice_area(&self, _size: (f32, f32)) -> Option<Rect> {
+        None
+    }
+    /// The nodes of the main window that close on a press outside them: a
+    /// card or a field open over the window (a popover, a path being
+    /// typed). Asked on each press; the default names none.
+    fn dismissable(&self) -> Vec<Key> {
+        Vec::new()
+    }
+    /// A press of the main window landed outside the shown node `key` that
+    /// [`App::dismissable`] named, on the nodes `under` (topmost first): the
+    /// button that toggles `key` is one to leave to its click. It comes
+    /// before the press reaches what is under it. The default does nothing.
+    fn pressed_outside(&mut self, _key: Key, _under: &[Key], _cx: &mut AppCx<'_>) {}
+    /// The mouse's back (`forward` false) or forward button was pressed over
+    /// the main window. The default does nothing.
+    fn navigate(&mut self, _forward: bool, _cx: &mut AppCx<'_>) {}
 }
 
 /// What an app may do with the window's painter at the start of a frame
@@ -590,6 +610,8 @@ pub(crate) struct Asks {
     pub focus: Option<Key>,
     /// The menu to open: its anchor and its items.
     pub menu: Option<(Key, Vec<MenuItem>)>,
+    /// The menu asked for hangs at the pointer instead of under its anchor.
+    pub menu_at_pointer: bool,
     /// The notice to show.
     pub notice: Option<Notice>,
     /// The surfaces asked for, in order.
@@ -912,6 +934,16 @@ impl AppCx<'_> {
     /// a menu.
     pub fn open_menu(&mut self, anchor: Key, items: Vec<MenuItem>) {
         self.asks.menu = Some((anchor, items));
+        self.asks.menu_at_pointer = false;
+    }
+
+    /// Opens a menu as [`AppCx::open_menu`] does, but hung at the pointer
+    /// (its top left corner there, flipped or slid by the compositor near an
+    /// edge): the menu of a right click. Without a pointer over the window
+    /// (the menu key) it hangs under `anchor`.
+    pub fn open_menu_at_pointer(&mut self, anchor: Key, items: Vec<MenuItem>) {
+        self.asks.menu = Some((anchor, items));
+        self.asks.menu_at_pointer = true;
     }
 
     /// Opens the system's file dialog to choose a file (several when

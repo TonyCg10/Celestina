@@ -89,6 +89,9 @@ pub(crate) struct Slot {
     /// The view's opacity; inserted nodes fade in, leaving ones fade out,
     /// unless [`Slot::at_once`].
     pub opacity: Animated,
+    /// The blur its subtree is painted through, sigma in logical px: only
+    /// while it swaps in or out ([`Tree::swap_by_fading`]).
+    pub blur: Animated,
     /// 1.0 = none; the press recoil animates it about the node's centre.
     pub scale: Animated,
     /// Degrees clockwise about the node's centre: the view's rotation, which
@@ -99,6 +102,11 @@ pub(crate) struct Slot {
     pub zoom: Animated,
     /// The view's [`crate::View::still`]: a move starts no slide.
     pub still: bool,
+    /// The view's [`crate::View::carries`]: a still node whose subtree jumps
+    /// with it.
+    pub carries: bool,
+    /// The view's [`crate::View::frosted`].
+    pub frosted: bool,
     /// The view's [`crate::View::eases_height`].
     pub eases_height: bool,
     /// The view's [`crate::View::ring_outset`].
@@ -134,8 +142,9 @@ pub(crate) struct Slot {
     /// built by the paint walk; the title of a `Marquee`, built by the layout
     /// or the paint walk.
     pub run: Option<TextRun>,
-    /// A reduced-motion `Marquee`'s line cut with an ellipsis, and the width
-    /// it was cut to.
+    /// A reduced-motion `Marquee`'s line, or a one-line `Text` laid out
+    /// narrower than itself, cut with an ellipsis, and the width it was cut
+    /// to.
     pub cut: Option<(f32, TextRun)>,
     /// The motion of a `Waves` or `Marquee` node.
     pub ambient: Ambient,
@@ -149,6 +158,7 @@ pub(crate) struct Slot {
 impl Slot {
     pub(crate) fn is_animating(&self, now: Instant) -> bool {
         self.opacity.is_animating(now)
+            || self.blur.is_animating(now)
             || self.scale.is_animating(now)
             || self.rotation.is_animating(now)
             || self.zoom.is_animating(now)
@@ -230,6 +240,10 @@ pub struct Tree {
     pub(crate) hit_painted: bool,
     /// The next `apply` lets what it removes go at once ([`Tree::cut_exits`]).
     pub(crate) cut_exits: bool,
+    /// Changes swap by fading, nothing slides ([`Tree::swap_by_fading`]).
+    pub(crate) swaps: bool,
+    /// The first view fades in too ([`Tree::fade_in_first`]).
+    pub(crate) fades_first: bool,
 }
 
 /// How the slides the next layout starts run ([`Tree::slide_with`]).
@@ -284,7 +298,24 @@ impl Tree {
             slide_next: None,
             hit_painted: false,
             cut_exits: false,
+            swaps: false,
+            fades_first: false,
         }
+    }
+
+    /// The first view applied fades in as anything inserted later does,
+    /// instead of appearing at once: a popup that opens with its content.
+    pub fn fade_in_first(&mut self) {
+        self.fades_first = true;
+    }
+
+    /// From now on content swaps as the shell's menus do when they change
+    /// (`celestina/src/sheet/motion.rs`, the travel): what leaves fades and
+    /// blurs out where it was, what enters fades in sharpening, and nothing
+    /// slides to make room or to take it; a [`Tree::slide_with`] still
+    /// slides. A slide drawn under a fade put both in one place at once.
+    pub fn swap_by_fading(&mut self) {
+        self.swaps = true;
     }
 
     /// The box keyed `key` is painted (haze, fill, clip) and reported by
@@ -449,6 +480,7 @@ impl Tree {
             slot.offset_x.settle();
             slot.offset_y.settle();
             slot.lag_h.settle();
+            slot.blur.settle();
         }
     }
 

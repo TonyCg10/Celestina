@@ -29,6 +29,7 @@ pub mod pictures;
 #[cfg(feature = "portal")]
 pub mod portal;
 pub mod qr;
+pub mod scroll;
 pub mod secret;
 pub mod topbar;
 pub mod video;

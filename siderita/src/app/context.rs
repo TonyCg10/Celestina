@@ -34,6 +34,24 @@ fn folder_of(location: &Location) -> Option<PathBuf> {
 }
 
 impl Siderita {
+    /// Opens the folder whose row is keyed `key` in a new tab behind the
+    /// active one, as a middle click on it does; `false` for anything else.
+    pub fn open_in_background(&mut self, key: Key, now: Instant) -> bool {
+        let Some(path) = self
+            .window
+            .listed()
+            .into_iter()
+            .find(|e| e.is_folder() && crate::window::views::entry_key(&e.path) == key)
+            .map(|e| e.path.clone())
+        else {
+            return false;
+        };
+        let tab = self.window.add_tab();
+        self.go(tab, Go::To(path), now);
+        self.effects.redraw = true;
+        true
+    }
+
     /// Opens the menu of what the node keyed `key` is, as a right-click or
     /// the menu key on it does; `false` when no menu belongs to it.
     pub fn context(&mut self, key: Key) -> bool {
@@ -64,6 +82,7 @@ impl Siderita {
             return false;
         }
         self.effects.menu = Some((anchor, flat.items.clone()));
+        self.effects.menu_at_pointer = true;
         self.effects.redraw = true;
         self.open_menu = Some(OpenMenu { flat, target });
         true
@@ -82,7 +101,7 @@ impl Siderita {
             })
             .collect();
         let clicked = acting.iter().find(|e| e.path == path);
-        let favorite = clicked.is_some_and(|e| e.favorite);
+        let favorite = clicked.is_some_and(|e| self.window.favorite_paths().contains(&e.path));
         let accent = self
             .accents
             .get(&pathkey::encode(path))

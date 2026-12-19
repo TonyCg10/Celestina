@@ -85,6 +85,12 @@ pub enum Easing {
     /// `f(t) = 1 + (s+1)(t-1)^3 + s(t-1)^2`, `s` the overshoot (the
     /// theme's `overshoot`).
     OutBack(f32),
+    /// Linear between the time fractions `from` and `to`: 0 before, 1 after.
+    /// A fade that starts late or ends early on a longer clock.
+    Ramp {
+        from: f32,
+        to: f32,
+    },
 }
 
 impl Easing {
@@ -102,6 +108,12 @@ impl Easing {
                 }
                 let u = x - 1.0;
                 1.0 + (s + 1.0) * u * u * u + s * u * u
+            }
+            Easing::Ramp { from, to } => {
+                if x.is_nan() || x >= *to {
+                    return 1.0;
+                }
+                ((x - from) / (to - from)).clamp(0.0, 1.0)
             }
         }
     }

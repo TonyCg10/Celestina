@@ -17,6 +17,10 @@ pub struct SearchHit {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    /// Bytes, 0 for a folder or when it could not be read.
+    pub size: u64,
+    /// Seconds since the epoch, when readable.
+    pub modified: Option<i64>,
 }
 
 /// The result of a search, including how far it got — so the UI never implies it
@@ -46,6 +50,8 @@ pub fn hit_entries(outcome: &SearchOutcome, scope: Option<&Path>) -> Vec<crate::
                 EntryKind::File
             };
             let mut entry = Entry::new(&hit.path, kind);
+            entry.size = hit.size;
+            entry.modified = hit.modified;
             let parent = hit.path.parent();
             entry.subtitle = parent.map(|p| p.to_string_lossy().into_owned());
             entry.section = Some(if parent == scope {
@@ -105,10 +111,16 @@ pub fn search(
                     outcome.truncated = true;
                     return outcome;
                 }
+                let meta = entry.metadata().ok();
                 outcome.hits.push(SearchHit {
                     name: name.clone().into_owned(),
                     path: entry.path(),
                     is_dir,
+                    size: meta.as_ref().filter(|m| m.is_file()).map_or(0, |m| m.len()),
+                    modified: meta
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .and_then(|d| i64::try_from(d.as_secs()).ok()),
                 });
             }
 
@@ -165,6 +177,17 @@ mod tests {
         assert_eq!(outcome.hits.len(), 2);
         assert!(outcome.dirs_scanned >= 2, "walked the subdir too");
         assert!(!outcome.truncated);
+        Ok(())
+    }
+
+    #[test]
+    fn hits_carry_their_size_and_date() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = TestDir::new()?;
+        fs::write(dir.0.join("Informe.txt"), b"xyz")?;
+        let out = search(&dir.0, "informe", 10, &CancellationToken::new());
+        let entries = super::hit_entries(&out, Some(&dir.0));
+        assert_eq!(entries[0].size, 3);
+        assert!(entries[0].modified.is_some());
         Ok(())
     }
 
