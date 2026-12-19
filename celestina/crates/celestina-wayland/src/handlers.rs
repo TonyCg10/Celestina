@@ -422,6 +422,10 @@ impl<S: Shell> KeyboardHandler for Runtime<S> {
     ) {
         self.core.modifiers = Modifiers::from(&modifiers);
         self.drop_modifiers_changed();
+        // The focused surface hears it too: a click reads the held Shift or
+        // Ctrl from it (a range or a toggle), and no key event comes with a
+        // click.
+        self.route_key(InputEvent::Modifiers(self.core.modifiers));
     }
 }
 

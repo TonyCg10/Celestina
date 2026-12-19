@@ -59,6 +59,7 @@ pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
 pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use outside::OutsideClick;
+pub use paint::blur_reach;
 pub use pointer::{
     ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
     DOUBLE_CLICK_SLOP,

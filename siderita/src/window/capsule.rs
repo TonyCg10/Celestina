@@ -1,6 +1,5 @@
 //! The bottom capsule (hidden toggle, view menu, size card) and what its
-//! two popups hold (`siderita-qt-main-window.md` §7). Under 820, where no
-//! info panel shows, the ring of the running jobs joins it (spec P2).
+//! two popups hold (`siderita-qt-main-window.md` §7).
 
 use celestina_app::{
     controls::{section_label, slider, Label, SliderSpec},
@@ -11,7 +10,6 @@ use celestina_tokens::generated::{radius, spacing};
 use celestina_ui::view;
 
 use super::{
-    info::{self, JobRow, RingCentre},
     layout::CAPSULE_SIZE,
     views::{Sort, SortField, ViewMode},
     Frame,
@@ -48,37 +46,14 @@ pub fn zoom_key() -> Key {
     Key::named("siderita-capsule-zoom")
 }
 
-/// The jobs' ring in the capsule; its click opens the callout.
-pub fn job_key() -> Key {
-    Key::named("siderita-capsule-job")
-}
-
-/// The jobs' ring (token candidate: 26 in a 30 button).
-const JOB_RING: f32 = 26.0;
-const JOB_BUTTON: f32 = 30.0;
 const GAP: f32 = 2.0;
-
-/// The capsule's width with or without the jobs' ring.
-pub fn width(jobs: bool) -> f32 {
-    if jobs {
-        CAPSULE_SIZE.0 + JOB_BUTTON + GAP
-    } else {
-        CAPSULE_SIZE.0
-    }
-}
 
 pub fn card_key() -> Key {
     Key::named("siderita-size-card")
 }
 
-/// The capsule in `rect`; `jobs` (under 820) puts their ring first.
-pub fn capsule(
-    frame: &Frame<'_, '_>,
-    mode: ViewMode,
-    show_hidden: bool,
-    rect: Rect,
-    jobs: &[JobRow],
-) -> View {
+/// The capsule in `rect`.
+pub fn capsule(frame: &Frame<'_, '_>, mode: ViewMode, show_hidden: bool, rect: Rect) -> View {
     let hidden_label = if show_hidden {
         Label::new(copy::TIP_HIDE_HIDDEN)
     } else {
@@ -90,59 +65,35 @@ pub fn capsule(
         ViewMode::Details => "view-details",
         ViewMode::Grid => "view-grid",
     };
-    let mut node = frame
+    frame
         .middle(view::row(capsule_key()))
-        .size(width(!jobs.is_empty()), CAPSULE_SIZE.1)
+        .size(CAPSULE_SIZE.0, CAPSULE_SIZE.1)
         .haze(CAPSULE_SIZE.1 / 2.0)
         .fill(Role::ControlFill)
         .padding_xy(4.0, 0.0)
         .gap(GAP)
-        .absolute(rect.x, rect.y);
-    if !jobs.is_empty() {
-        let centre = match jobs {
-            [one] => RingCentre::Icon(one.icon),
-            many => RingCentre::Count(many.len()),
-        };
-        node = node.child(
-            frame
-                .centre(view::row(job_key()))
-                .size(JOB_BUTTON, JOB_BUTTON)
-                .radius(JOB_BUTTON / 2.0)
-                .plate(celestina_ui::Plate::Row)
-                .label(info::summary(jobs))
-                .interactive()
-                .focusable()
-                .child(info::ring(
-                    frame,
-                    Key::named("ring"),
-                    JOB_RING,
-                    info::mean_share(jobs),
-                    jobs.iter().all(|j| j.paused),
-                    centre,
-                )),
-        );
-    }
-    node.child(frame.ghost_button(
-        hidden_key(),
-        if show_hidden { "eye" } else { "eye-off" },
-        hidden_label.text(true),
-        30.0,
-        show_hidden,
-    ))
-    .child(frame.ghost_button(
-        view_key(),
-        mode_icon,
-        copy::TIP_VIEW_SORT.to_owned(),
-        30.0,
-        false,
-    ))
-    .child(frame.ghost_button(
-        zoom_key(),
-        "zoom-in",
-        copy::TIP_SIZES.to_owned(),
-        30.0,
-        false,
-    ))
+        .absolute(rect.x, rect.y)
+        .child(frame.ghost_button(
+            hidden_key(),
+            if show_hidden { "eye" } else { "eye-off" },
+            hidden_label.text(true),
+            30.0,
+            show_hidden,
+        ))
+        .child(frame.ghost_button(
+            view_key(),
+            mode_icon,
+            copy::TIP_VIEW_SORT.to_owned(),
+            30.0,
+            false,
+        ))
+        .child(frame.ghost_button(
+            zoom_key(),
+            "zoom-in",
+            copy::TIP_SIZES.to_owned(),
+            30.0,
+            false,
+        ))
 }
 
 /// What a pick of the view menu does.
@@ -321,6 +272,7 @@ pub fn size_card(frame: &Frame<'_, '_>, scales: &SizeScales, capsule: Rect) -> V
         .stroke(Role::HairlineFloating)
         .radius(CARD_RADIUS)
         .frosted()
+        .fades_in()
         .padding_xy(CARD_PAD, CARD_PAD)
         .gap(CARD_GAP)
         .absolute(capsule.x, capsule.y - CARD_LIFT - card_height());

@@ -1205,24 +1205,17 @@ impl Table {
             .size(size::GLYPH_TILE, size::GLYPH_TILE),
             None => view::icon(part(1), "app-window", size::GLYPH_TILE).tint(Role::TextLo),
         };
-        let totals = format!(
-            "{}   {}",
-            percent_text(group.cpu_percent),
-            size_text(group.memory_kib.saturating_mul(1024) as f64)
-        );
-        let totals_width = 150.0;
-        let room = (columns
-            .widths
+        // The lead spans the name, user and PID columns; CPU and memory sit
+        // in their own columns, right-aligned as the process rows' cells, so
+        // each total stands under its title.
+        let lead_width: f32 = columns.widths[..3]
             .iter()
             .zip(columns.shown)
             .filter(|(_, s)| *s)
             .map(|(w, _)| w)
-            .sum::<f32>()
-            - size::GLYPH_TILE
-            - icon::SM
-            - 3.0 * spacing::MD
-            - totals_width)
-            .max(0.0);
+            .sum();
+        let room =
+            (lead_width - spacing::SM - icon::SM - size::GLYPH_TILE - 3.0 * spacing::MD).max(0.0);
         let title_style = text_style(
             theme.type_scale.row_title,
             Weight::Semibold,
@@ -1253,21 +1246,42 @@ impl Table {
                 &copy::application_processes(group.member_indices.len()),
                 count_style,
             ));
-        let totals = view::text(
-            part(5),
-            &totals,
-            text_style(theme.type_scale.body, Weight::Regular, true, Role::TextLo),
-        );
+        let mut lead = view::row(part(6))
+            .width(lead_width)
+            .height(GROUP_ROW)
+            .gap(spacing::MD)
+            .children([chevron, glyph, labels]);
+        lead.style.align_items = AlignItems::CENTER;
+        lead.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
+        let total_style = text_style(theme.type_scale.body, Weight::Regular, true, Role::TextLo);
+        let total = |n: u64, at: usize, text: String| {
+            let mut cell = view::row(part(n))
+                .size(columns.widths[at], GROUP_ROW)
+                .clip();
+            cell.style.align_items = AlignItems::CENTER;
+            cell.style.justify_content = JustifyContent::FLEX_END;
+            cell.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
+            cell.style.padding.right = taffy::LengthPercentage::length(spacing::SM);
+            cell.child(view::text(
+                Key::indexed(self.names.cell, 7_000_000_000 + id % 1_000_000 * 8 + n),
+                &text,
+                total_style,
+            ))
+        };
         let mut node = view::row(self.row_key(id))
             .height(GROUP_ROW)
             .radius(radius::MD)
             .plate(Plate::Row)
-            .gap(spacing::MD)
             .interactive()
             .clip()
-            .children([chevron, glyph, labels, totals]);
+            .child(lead)
+            .child(total(5, 3, percent_text(group.cpu_percent)))
+            .child(total(
+                7,
+                4,
+                size_text(group.memory_kib.saturating_mul(1024) as f64),
+            ));
         node.style.align_items = AlignItems::CENTER;
-        node.style.padding.left = taffy::LengthPercentage::length(spacing::SM);
         if cursor {
             node = node.fill(Role::SurfaceHover);
         }

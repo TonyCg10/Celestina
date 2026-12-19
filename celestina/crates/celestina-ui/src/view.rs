@@ -315,6 +315,9 @@ pub struct View {
     /// fade ([`View::at_once`]). A change of opacity while it stays still
     /// fades, and under a parent that fades it fades with it.
     pub at_once: bool,
+    /// Fades in on a tree that swaps by fading even when nothing leaves as
+    /// it enters ([`View::fades_in`]).
+    pub fades_in: bool,
     /// What an interactive box is to the pointer, which picks the roles its
     /// hover and press lift to ([`View::plate`]).
     pub plate: Plate,
@@ -344,6 +347,7 @@ impl View {
             ring_outset: 0.0,
             ring_on: None,
             at_once: false,
+            fades_in: false,
             plate: Plate::Control,
             children: Vec::new(),
         }
@@ -588,6 +592,15 @@ impl View {
     /// picture over its placeholder.
     pub fn at_once(mut self) -> View {
         self.at_once = true;
+        self
+    }
+
+    /// On a tree that swaps by fading, what enters while nothing leaves
+    /// appears at once: a window opening with its content, a row added, a
+    /// field shown. This node fades in all the same: a card that opens over
+    /// the content, as a menu does.
+    pub fn fades_in(mut self) -> View {
+        self.fades_in = true;
         self
     }
 

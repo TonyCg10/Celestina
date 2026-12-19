@@ -1,5 +1,5 @@
 //! Dialog sizes and the entrance of an app's modal layer: width and sheet
-//! maths, the layer's fade, the card's scale-in. `celestina-app`'s `modal`
+//! maths, the layer's fade, the card's sharpening. `celestina-app`'s `modal`
 //! draws with them.
 #![forbid(unsafe_code)]
 
@@ -15,10 +15,10 @@ pub const WIDE_WIDTH: f32 = 440.0;
 /// Width of [`DialogSize::XWide`], logical px. "token candidate".
 pub const XWIDE_WIDTH: f32 = 540.0;
 
-/// The scale the card grows from as it appears: the preview's
-/// `@keyframes dlg-in{from{opacity:0;transform:scale(.96)}}`. No token names
-/// it (`motion.pressScale` is the same number for another motion).
-const CARD_ENTRY_SCALE: f32 = 0.96;
+/// The blur the card sharpens from as it appears, logical px: the suite's
+/// swap (fade and blur, nothing grows or moves), at the blur of the shell's
+/// menu travel.
+const CARD_ENTRY_BLUR: f32 = 8.0;
 
 /// How big a dialog's card is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,8 +114,8 @@ pub struct Fade {
     pub layer: f32,
     /// The card's own opacity, on top of the layer's.
     pub card: f32,
-    /// The card's scale about its centre.
-    pub scale: f32,
+    /// The card's blur, logical px.
+    pub blur: f32,
 }
 
 impl Fade {
@@ -123,7 +123,7 @@ impl Fade {
     pub const IN: Fade = Fade {
         layer: 1.0,
         card: 1.0,
-        scale: 1.0,
+        blur: 0.0,
     };
 }
 
@@ -159,7 +159,7 @@ impl Entrance {
         Fade {
             layer: share(theme.motion.fast),
             card,
-            scale: CARD_ENTRY_SCALE + (1.0 - CARD_ENTRY_SCALE) * card,
+            blur: CARD_ENTRY_BLUR * (1.0 - card),
         }
     }
 

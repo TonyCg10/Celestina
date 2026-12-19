@@ -82,7 +82,9 @@ fn heading(theme: &Theme, prefix: &str, title: &str, trailing: Option<View>, lef
     let mut heading = view::row(Key::named(&format!("{prefix}-heading")))
         .gap(TITLE_GAP)
         .child(view::text(
-            Key::named(&format!("{prefix}-heading-title")),
+            // Keyed by its words: a new title fades in while the old one
+            // fades out, as the section's page does.
+            Key::named(&format!("{prefix}-heading-title-{title}")),
             title,
             title_style,
         ));

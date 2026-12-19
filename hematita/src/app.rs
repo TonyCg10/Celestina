@@ -209,7 +209,7 @@ impl Hematita {
         let mut main = view::col(main_key())
             .size(main_width, body_height)
             .padding_sides(0.0, size::WINDOW_MARGIN, size::WINDOW_MARGIN)
-            .child(page.grow());
+            .child(nav::section_page(PREFIX, self.section.index(), page.grow()).grow());
         main.style.padding.left = LengthPercentage::length(spacing::SM);
         let body = view::row(Key::named("hematita-body"))
             .height(body_height)

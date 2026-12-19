@@ -2429,7 +2429,7 @@ impl<A: App> Host<A> {
     /// the content through a blur of the `modalBlurSigma` token, the `scrim`
     /// over the whole window and the dialog's layer on top. While the
     /// dialog enters, the blurred layer, the scrim and the card fade in over
-    /// the sharp content, and the card grows to its size.
+    /// the sharp content, and the card sharpens.
     fn paint_layers(&mut self, painter: &mut Painter, size: (f32, f32), now: Instant) {
         let Some(open) = &mut self.modal else {
             self.layer.tree.paint(painter, now);
@@ -2454,11 +2454,15 @@ impl<A: App> Host<A> {
             .tree
             .node_by_key(card_key())
             .map(|id| self.layer.tree.rect(id));
-        if let Some(card) = card.filter(|_| fade != Fade::IN) {
-            painter.opacity(fade.card);
-            painter.scale_about(card.x + card.w / 2.0, card.y + card.h / 2.0, fade.scale);
+        let tree = &mut self.layer.tree;
+        match card.filter(|_| fade != Fade::IN) {
+            Some(card) => {
+                painter.opacity(fade.card);
+                let rect = celestina_ui::blur_reach(card, fade.blur);
+                painter.layer(rect, fade.blur, &mut |painter| tree.paint(painter, now));
+            }
+            None => tree.paint(painter, now),
         }
-        self.layer.tree.paint(painter, now);
         painter.pop_state();
     }
 

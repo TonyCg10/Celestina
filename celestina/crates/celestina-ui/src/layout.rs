@@ -223,7 +223,10 @@ impl Tree {
             }
             let jumps = all_jump || slot.still || still.contains(&slot.key);
             let old = slot.moved_from.take();
-            if let Some(old) = old.filter(|_| slot.eases_height) {
+            // Swapping trees ease no height either: a lagging box is a
+            // slide of its bottom edge, and the clip it carries would let
+            // its rows draw past the box it shrank into.
+            if let Some(old) = old.filter(|_| slot.eases_height && !all_jump) {
                 // Only a shrink lags: a node drawn shorter than its
                 // layout would leave its new children outside its fill.
                 let d = old.h - slot.rect.h;
@@ -595,6 +598,21 @@ mod tests {
     }
 
     #[test]
+    fn a_swapping_tree_draws_a_shrunk_box_at_its_new_height_at_once() {
+        // A scroll area whose viewport shrinks would otherwise clip at its
+        // old height and let its rows draw past the card it now ends in.
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card((0..3).map(row_view)).eases_height(), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(card(vec![row_view(0), row_view(2)]).eases_height(), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let card_id = id(&tree, Key::named("card"));
+        assert_eq!(tree.painted_rect(card_id, t0).h, 120.0);
+    }
+
+    #[test]
     fn a_child_moving_with_its_parent_does_not_slide_twice() {
         let t0 = Instant::now();
         let with_inner = |order: [u64; 3]| {
@@ -635,10 +653,10 @@ mod tests {
         assert_eq!(tree.offset(id(&tree, row_key(2)), t0), (0.0, 0.0));
         let (alpha, blur) = fades(row_key(1));
         assert_eq!((alpha.value(t0), blur.value(t0)), (1.0, 0.0));
-        assert_eq!((alpha.value(ms(90)), blur.value(ms(90))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(72)), blur.value(ms(72))), (0.0, 8.0));
         let (alpha, blur) = fades(row_key(3));
-        assert_eq!((alpha.value(ms(60)), blur.value(ms(60))), (0.0, 8.0));
-        assert_eq!((alpha.value(ms(300)), blur.value(ms(300))), (1.0, 0.0));
+        assert_eq!((alpha.value(ms(48)), blur.value(ms(48))), (0.0, 8.0));
+        assert_eq!((alpha.value(ms(240)), blur.value(ms(240))), (1.0, 0.0));
     }
 
     #[test]
@@ -668,6 +686,31 @@ mod tests {
             .unwrap();
         assert_eq!((root.opacity.value(t0), root.blur.value(t0)), (0.0, 8.0));
         assert!(tree.is_animating(t0));
+    }
+
+    #[test]
+    fn a_swapping_tree_shows_what_enters_beside_nothing_leaving_at_once() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0].map(row_view)), t0);
+        tree.apply(card([0, 1].map(row_view)), t0);
+        let added = tree.slot(id(&tree, row_key(1))).unwrap();
+        assert_eq!((added.opacity.value(t0), added.blur.value(t0)), (1.0, 0.0));
+        tree.apply(card([0, 2].map(row_view)), t0);
+        let swapped = tree.slot(id(&tree, row_key(2))).unwrap();
+        assert_eq!(swapped.opacity.value(t0), 0.0);
+    }
+
+    #[test]
+    fn a_view_that_fades_in_fades_with_nothing_leaving() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0].map(row_view)), t0);
+        tree.apply(card([0, 1].map(|i| row_view(i).fades_in())), t0);
+        let card = tree.slot(id(&tree, row_key(1))).unwrap();
+        assert_eq!((card.opacity.value(t0), card.blur.value(t0)), (0.0, 8.0));
     }
 
     #[test]

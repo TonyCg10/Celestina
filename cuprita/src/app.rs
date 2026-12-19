@@ -204,7 +204,10 @@ impl Cuprita {
                 scroll_key(),
                 &self.scroll,
                 body_height,
-                column::view(vec![page], main_width),
+                column::view(
+                    vec![nav::section_page(PREFIX, self.section.index(), page)],
+                    main_width,
+                ),
             ));
         let body = view::row(Key::named("cuprita-body"))
             .height(body_height)

@@ -183,7 +183,7 @@ pub struct Interaction {
     /// The node a middle press began on.
     middle: Option<NodeId>,
     focused: Option<NodeId>,
-    ring_hidden: bool,
+    ring_shown: bool,
     /// Where the pointer last was over this surface; `None` once it left.
     pointer: Option<(f32, f32)>,
     /// Shift and Ctrl held; with Ctrl a wheel over an editor is the
@@ -249,7 +249,7 @@ impl Interaction {
                 }
             }
             InputEvent::PointerPress { x, y, button, .. } => {
-                self.ring_hidden = true;
+                self.ring_shown = false;
                 self.hover(tree, hit(tree, x, y, now), &mut out);
                 self.hover_areas(tree, false, &mut out);
                 if let Some(id) =
@@ -428,7 +428,7 @@ impl Interaction {
     pub fn key(&mut self, tree: &mut Tree, ev: &InputEvent) -> Vec<UiEvent> {
         self.sync(tree);
         if reveals_ring(ev) {
-            self.ring_hidden = false;
+            self.ring_shown = true;
         }
         self.track_mods(ev);
         if let Some(cancel) = self.cancel_capture(ev) {
@@ -486,15 +486,14 @@ impl Interaction {
         out
     }
 
-    /// Brings the focus ring back when `ev` is a key that is not a
-    /// modifier, for a surface that handles some keys before
-    /// [`Interaction::key`] (its shortcuts, a group's arrows, a slider's
-    /// keys): the focus they move or use is then seen.
+    /// Shows the focus ring when `ev` is Tab or Shift+Tab, for a surface
+    /// that handles some keys before [`Interaction::key`] (its shortcuts, a
+    /// group's arrows, a slider's keys): only Tab makes the focus seen.
     pub fn note_key(&mut self, tree: &mut Tree, ev: &InputEvent) {
         self.track_mods(ev);
         self.sync(tree);
-        if reveals_ring(ev) && self.ring_hidden {
-            self.ring_hidden = false;
+        if reveals_ring(ev) && !self.ring_shown {
+            self.ring_shown = true;
             self.publish(tree);
         }
     }
@@ -628,7 +627,7 @@ impl Interaction {
         self.hovered = h.hovered;
         self.pressed = h.pressed;
         self.focused = h.focused;
-        self.ring_hidden = h.ring_hidden;
+        self.ring_shown = h.ring_shown;
     }
 
     fn hover(&mut self, tree: &Tree, new: Option<NodeId>, out: &mut Vec<UiEvent>) {
@@ -669,13 +668,14 @@ impl Interaction {
             hovered: self.hovered,
             pressed: self.pressed,
             focused: self.focused,
-            ring_hidden: self.ring_hidden,
+            ring_shown: self.ring_shown,
         });
     }
 }
 
-/// Whether key event `ev` brings the focus ring back: any key pressed or
-/// repeating but a modifier held for a shortcut or a click.
+/// Whether key event `ev` shows the focus ring: Tab or Shift+Tab
+/// (`ISO_Left_Tab`) pressed or repeating, and nothing else (the author's
+/// rule of 2026-12-19: Space, arrows, shortcuts and clicks frame nothing).
 fn reveals_ring(ev: &InputEvent) -> bool {
     match ev {
         InputEvent::Key {
@@ -683,16 +683,11 @@ fn reveals_ring(ev: &InputEvent) -> bool {
             pressed: true,
             ..
         }
-        | InputEvent::KeyRepeat { keysym, .. } => !is_modifier(*keysym),
+        | InputEvent::KeyRepeat { keysym, .. } => {
+            matches!(*keysym, XKB_KEY_TAB | XKB_KEY_ISO_LEFT_TAB)
+        }
         _ => false,
     }
-}
-
-/// Keys held for a shortcut or a click, or that only toggle a lock:
-/// `Shift_L` to `Hyper_R`, then AltGr (`ISO_Level3_Shift`),
-/// `ISO_Level5_Shift`, `Mode_switch` and `Num_Lock`.
-fn is_modifier(keysym: u32) -> bool {
-    (0xffe1..=0xffee).contains(&keysym) || matches!(keysym, 0xfe03 | 0xfe11 | 0xff7e | 0xff7f)
 }
 
 /// The area a press of `button` on `id` is the area's: `id` itself when it
@@ -1610,7 +1605,13 @@ mod tests {
         assert!(ia
             .pointer(&mut tree, &release(100.0, 30.0), settled)
             .is_empty());
-        assert_eq!(tree.highlight(), Highlight::default());
+        assert_eq!(
+            tree.highlight(),
+            Highlight {
+                ring_shown: true,
+                ..Highlight::default()
+            }
+        );
     }
 
     #[test]
@@ -1683,9 +1684,9 @@ mod tests {
     }
 
     #[test]
-    fn a_click_hides_the_focus_ring_until_a_key() {
+    fn a_click_hides_the_focus_ring_until_tab() {
         // A list a click hands the focus to keeps it for its arrows but
-        // frames nothing; the next key brings the ring back.
+        // frames nothing; only Tab brings the ring back.
         let (mut tree, mut ia, rows) = setup();
         let t0 = Instant::now();
         ia.key(&mut tree, &key(XKB_KEY_TAB));
@@ -1695,11 +1696,13 @@ mod tests {
         assert!(ia.focus_key(&mut tree, row_key(1)));
         assert_eq!(tree.highlight().focused, Some(rows[1]));
         assert!(!tree.rings(rows[1], row_key(1)), "after a click: no ring");
-        // A modifier held for a shortcut does not bring it back.
-        ia.key(&mut tree, &key(0xffe3));
-        assert!(!tree.rings(rows[1], row_key(1)));
-        ia.key(&mut tree, &key(XKB_KEY_DOWN));
-        assert!(tree.rings(rows[1], row_key(1)), "a key shows it again");
+        // A modifier, Space or an arrow does not bring it back.
+        for k in [0xffe3, 0x20, XKB_KEY_DOWN] {
+            ia.key(&mut tree, &key(k));
+            assert!(!tree.rings(rows[1], row_key(1)), "key {k:#x}: no ring");
+        }
+        ia.key(&mut tree, &key(XKB_KEY_TAB));
+        assert!(tree.rings(rows[2], row_key(2)), "Tab shows it again");
     }
 
     #[test]
@@ -1725,9 +1728,9 @@ mod tests {
     }
 
     #[test]
-    fn a_key_the_surface_handles_first_still_brings_the_ring_back() {
+    fn only_tab_the_surface_handles_first_brings_the_ring_back() {
         // `note_key` stands for a key a host shortcut or a surface takes
-        // before `key` sees it: AltGr does not count, a held arrow does.
+        // before `key` sees it: AltGr and a held arrow do not count, Tab does.
         let (mut tree, mut ia, rows) = setup();
         let t0 = Instant::now();
         ia.pointer(&mut tree, &press(100.0, 70.0), t0);
@@ -1742,7 +1745,9 @@ mod tests {
             serial: 3,
         };
         ia.note_key(&mut tree, &held);
-        assert!(tree.rings(rows[1], row_key(1)), "a held arrow shows it");
+        assert!(!tree.rings(rows[1], row_key(1)), "a held arrow: no ring");
+        ia.note_key(&mut tree, &key(XKB_KEY_ISO_LEFT_TAB));
+        assert!(tree.rings(rows[1], row_key(1)), "Shift+Tab shows it");
     }
 
     #[test]
@@ -1754,6 +1759,8 @@ mod tests {
         let rows = [0, 1, 2].map(|i| id(&tree, row_key(i)));
         let mut ia = Interaction::new();
         assert!(ia.focus_key(&mut tree, row_key(0)));
+        assert!(!tree.rings(rows[2], row_key(2)), "no ring before Tab");
+        ia.note_key(&mut tree, &key(XKB_KEY_TAB));
         assert!(!tree.rings(rows[0], row_key(0)), "not around itself");
         assert!(!tree.rings(rows[1], row_key(1)));
         assert!(tree.rings(rows[2], row_key(2)), "around the node it names");

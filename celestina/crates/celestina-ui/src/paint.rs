@@ -84,13 +84,13 @@ impl Tree {
 
     /// Whether the focus ring is drawn around node `id`, keyed `key`: the
     /// focused node's own ring, or the one it sends to the node keyed its
-    /// [`crate::View::ring_on`]; none while a pointer press hid it. A
-    /// focused field or editor shows its caret instead: it holds the focus
-    /// whenever its surface takes typing, not only after a key.
+    /// [`crate::View::ring_on`]; none until Tab shows it, nor after a pointer
+    /// press. A focused field or editor shows its caret instead: it holds
+    /// the focus whenever its surface takes typing, not only after a key.
     #[must_use]
     pub fn rings(&self, id: NodeId, key: Key) -> bool {
         let h = self.highlight;
-        let Some(focused) = h.focused.filter(|_| !h.ring_hidden) else {
+        let Some(focused) = h.focused.filter(|_| h.ring_shown) else {
             return false;
         };
         let Some(slot) = self.slot(focused) else {
@@ -847,8 +847,9 @@ fn drawn(slot: &Slot, now: Instant) -> Rect {
     }
 }
 
-/// `rect` grown by the reach of a `sigma` blur, three sigmas a side.
-fn blur_reach(rect: Rect, sigma: f32) -> Rect {
+/// `rect` grown by the reach of a `sigma` blur, three sigmas a side: the
+/// layer a blurred drawing of `rect` needs.
+pub fn blur_reach(rect: Rect, sigma: f32) -> Rect {
     let reach = 3.0 * sigma;
     Rect {
         x: rect.x - reach,

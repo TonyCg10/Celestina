@@ -13,8 +13,8 @@
 //! new one; when the pointer leaves the labelled controls the popup draws
 //! nothing and is closed once the grace is over. [`LabelCore`] is what the
 //! popup draws: the menu's level 3 glass, the name in the text role and the
-//! reason and the key muted, fading in over `motion.fast` with a 2 px
-//! settle, whole under reduced motion.
+//! reason and the key muted, fading in over `motion.fast` where it stands
+//! (nothing moves), whole under reduced motion.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -52,8 +52,6 @@ pub(crate) const LABEL_MAX_WIDTH: f32 = 320.0;
 /// The label's padding on each side, logical px (the design's `0 10`).
 /// Token candidate.
 const LABEL_PADDING_X: f32 = 10.0;
-/// How far the label settles downwards as it appears, logical px.
-const LABEL_SETTLE: f32 = 2.0;
 
 /// What a label shows: the name, and the reason and the key after it, each
 /// cut to fit.
@@ -247,7 +245,6 @@ impl PopupShell for LabelPopup {
         painter.begin(cx.size, dpr, cx.blur_available);
         painter.push_state();
         painter.opacity(appeared);
-        painter.translate(0.0, -LABEL_SETTLE * (1.0 - appeared));
         core.tree.paint(painter, now);
         painter.pop_state();
         painter.end();

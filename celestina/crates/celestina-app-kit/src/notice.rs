@@ -16,22 +16,24 @@
 //! meet.
 //!
 //! It stays for the `noticeDuration` token from the frame it first appears,
-//! and the preview's `notice-in` and `notice-out` rules are its motion: it
-//! rises into place over `normal` and fades out over `exit` once its time is
-//! up. Under reduced motion it appears at once and goes at once.
+//! and its motion is the suite's swap (fade and blur, nothing moves): it
+//! fades in sharpening over `normal` where it stands and fades out blurring
+//! over `exit` once its time is up. Under
+//! reduced motion it appears at once and goes at once.
 #![forbid(unsafe_code)]
 
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, icon, motion::NOTICE_DURATION_MS, size, spacing};
-use celestina_ui::{fit_end, view, Key, Tree, View, ONE_UI};
+use celestina_ui::{blur_reach, fit_end, view, Key, Tree, View, ONE_UI};
 use taffy::{AlignItems, JustifyContent, LengthPercentage};
 
-/// How far below its place the notice starts: the preview's
-/// `@keyframes notice-in{from{opacity:0;transform:translateY(8px)}}`. No
-/// token names it.
-pub const RISE: f32 = 8.0;
+/// The blur the notice sharpens from as it comes and reaches as it goes,
+/// logical px: the shell's menu travel's. No token names it.
+pub const BLUR: f32 = 8.0;
+/// Under this blur the capsule is painted plainly, without a layer.
+const MIN_BLUR: f32 = 0.05;
 
 /// What a notice tells, which picks its icon's tone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,7 +151,7 @@ pub fn notice_root(
 /// Where the notice is in its life at one instant.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
-    /// Rising into place; `share` of the way, 0..1.
+    /// Fading in; `share` of the way, 0..1.
     Entering { share: f32 },
     /// In place, `left` before it starts to go.
     Resting { left: Duration },
@@ -164,15 +166,15 @@ pub enum Phase {
 pub struct Look {
     /// The capsule's opacity.
     pub opacity: f32,
-    /// How far below its place it is, logical px.
-    pub rise: f32,
+    /// Its blur, logical px.
+    pub blur: f32,
 }
 
 impl Look {
     /// In place and fully shown.
     pub const REST: Look = Look {
         opacity: 1.0,
-        rise: 0.0,
+        blur: 0.0,
     };
 }
 
@@ -276,14 +278,14 @@ impl NoticeLayer {
                 let eased = ONE_UI.eval(share);
                 Some(Look {
                     opacity: eased,
-                    rise: RISE * (1.0 - eased),
+                    blur: BLUR * (1.0 - eased),
                 })
             }
             Phase::Resting { .. } => Some(Look::REST),
             // `notice-out` is linear.
             Phase::Leaving { share } => Some(Look {
                 opacity: 1.0 - share,
-                rise: 0.0,
+                blur: BLUR * share,
             }),
             Phase::Gone => None,
         }
@@ -294,7 +296,7 @@ impl NoticeLayer {
         self.phase(now, theme, reduced_motion) == Phase::Gone
     }
 
-    /// Whether it rises or fades at `now`.
+    /// Whether it fades in or out at `now`.
     pub fn moving(&self, now: Instant, theme: &Theme, reduced_motion: bool) -> bool {
         matches!(
             self.phase(now, theme, reduced_motion),
@@ -324,8 +326,15 @@ impl NoticeLayer {
         };
         painter.push_state();
         painter.opacity(look.opacity);
-        painter.translate(0.0, look.rise);
-        self.tree.paint(painter, now);
+        let capsule = self.tree.node_by_key(capsule_key());
+        match capsule.filter(|_| look.blur >= MIN_BLUR) {
+            Some(id) => {
+                let rect = blur_reach(self.tree.rect(id), look.blur);
+                let tree = &mut self.tree;
+                painter.layer(rect, look.blur, &mut |p| tree.paint(p, now));
+            }
+            None => self.tree.paint(painter, now),
+        }
         painter.pop_state();
     }
 }

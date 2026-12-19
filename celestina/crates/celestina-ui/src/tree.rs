@@ -244,6 +244,11 @@ pub struct Tree {
     pub(crate) swaps: bool,
     /// The first view fades in too ([`Tree::fade_in_first`]).
     pub(crate) fades_first: bool,
+    /// What this `apply` inserted fading, shown whole at its end unless
+    /// something left ([`crate::View::fades_in`]).
+    pub(crate) entering: Vec<NodeId>,
+    /// This `apply` made a node leave.
+    pub(crate) replaced: bool,
 }
 
 /// How the slides the next layout starts run ([`Tree::slide_with`]).
@@ -300,6 +305,8 @@ impl Tree {
             cut_exits: false,
             swaps: false,
             fades_first: false,
+            entering: Vec::new(),
+            replaced: false,
         }
     }
 

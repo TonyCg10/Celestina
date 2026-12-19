@@ -1,12 +1,12 @@
 //! The info panel under the side panel: a heading by location and
 //! selection, the primary text and detail lines (`siderita-qt-batch3.md` §E),
-//! and while operations run the P2 row (a ring and `Copiando… 42 %`) whose
-//! click opens the callout of the jobs (spec "Side panel and info panel").
+//! and the parts of the running jobs: their rings and the card a job pill
+//! opens into (`pills.rs`).
 
 use celestina_app::{Key, Rect};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
 use celestina_tokens::generated::{radius, spacing};
-use celestina_ui::{fit_end, fit_middle, view, DrawPart, DrawShape, Ink, Plate, View};
+use celestina_ui::{fit_end, fit_middle, view, DrawPart, DrawShape, Ink, View};
 use taffy::{AlignItems, JustifyContent, Position};
 
 use super::{
@@ -105,15 +105,8 @@ fn cut(text: &str, middle: bool) -> String {
     }
 }
 
-/// The panel in `rect`; `jobs` adds the P2 row, lit while its callout is
-/// open.
-pub fn panel(
-    frame: &Frame<'_, '_>,
-    info: &Info,
-    rect: Rect,
-    jobs: &[JobRow],
-    callout_open: bool,
-) -> View {
+/// The panel in `rect`.
+pub fn panel(frame: &Frame<'_, '_>, info: &Info, rect: Rect) -> View {
     let scale = &frame.cx.theme.type_scale;
     let style = |size: f32, weight: Weight, role: Role| TextStyle {
         size,
@@ -141,7 +134,7 @@ pub fn panel(
             style(scale.row_secondary, Weight::Regular, Role::TextLo),
         ));
     }
-    let mut panel = frame
+    frame
         .relative(view::col(key()))
         .size(rect.w, rect.h)
         .fill(Role::Card)
@@ -149,25 +142,9 @@ pub fn panel(
         .radius(PANEL_RADIUS)
         .padding_xy(COLUMN_X, TOP)
         .absolute(rect.x, rect.y)
-        .child(column);
-    if !jobs.is_empty() {
-        panel = panel
-            .child(view::col(Key::named("siderita-info-job-gap")).height(JOB_ROW_TOP))
-            .child(
-                view::col(Key::named("siderita-info-job-divider"))
-                    .size(COLUMN_WIDTH, 1.0)
-                    .fill(Role::Divider),
-            )
-            .child(job_row(frame, jobs, callout_open));
-    }
-    panel
+        .child(column)
 }
 
-/// The P2 row: 32 high under a divider, 6 below the details (token
-/// candidates, `extra3.js` `.q-job`).
-const JOB_ROW_HEIGHT: f32 = 32.0;
-const JOB_ROW_TOP: f32 = 6.0;
-const JOB_RING: f32 = 18.0;
 const RING_WIDTH: f32 = 3.0;
 /// Segments of a full ring's arc.
 const ARC_STEPS: usize = 48;
@@ -178,7 +155,6 @@ const CALLOUT_ONE: f32 = 264.0;
 const CALLOUT_MANY: f32 = 300.0;
 const CALLOUT_PAD: (f32, f32) = (14.0, 12.0);
 const CALLOUT_GAP: f32 = 3.0;
-const CALLOUT_LIFT: f32 = 8.0;
 const CALLOUT_BUTTON: f32 = 28.0;
 const CALLOUT_ROW: f32 = 40.0;
 const CALLOUT_RING: f32 = 26.0;
@@ -186,19 +162,6 @@ const BAR_HEIGHT: f32 = 4.0;
 /// Line heights of the callout's texts (fixed-advance layout).
 const LINE: f32 = 16.0;
 const SMALL_LINE: f32 = 14.0;
-
-/// What the panel adds for the jobs.
-pub fn job_height(jobs: bool) -> f32 {
-    if jobs {
-        JOB_ROW_TOP + 1.0 + JOB_ROW_HEIGHT
-    } else {
-        0.0
-    }
-}
-
-pub fn job_row_key() -> Key {
-    Key::named("siderita-info-job")
-}
 
 pub fn callout_key() -> Key {
     Key::named("siderita-job-callout")
@@ -248,14 +211,6 @@ pub fn mean_share(jobs: &[JobRow]) -> Option<f32> {
         [one] => one.share,
         [] => None,
         many => Some(many.iter().map(|j| j.share.unwrap_or(0.0)).sum::<f32>() / many.len() as f32),
-    }
-}
-
-pub fn tip(jobs: &[JobRow]) -> &'static str {
-    if jobs.len() == 1 {
-        copy::SEE_JOB
-    } else {
-        copy::SEE_JOBS
     }
 }
 
@@ -335,40 +290,6 @@ pub fn ring(
     }
 }
 
-fn job_row(frame: &Frame<'_, '_>, jobs: &[JobRow], lit: bool) -> View {
-    let paused = jobs.iter().all(|j| j.paused);
-    let mut row = frame
-        .middle(view::row(job_row_key()))
-        .size(COLUMN_WIDTH, JOB_ROW_HEIGHT)
-        .gap(spacing::SM)
-        .radius(10.0)
-        .plate(Plate::Row)
-        .label(tip(jobs))
-        .interactive()
-        .focusable()
-        .child(ring(
-            frame,
-            Key::named("siderita-info-job-ring"),
-            JOB_RING,
-            mean_share(jobs),
-            paused,
-            RingCentre::Empty,
-        ))
-        .child(view::text(
-            Key::named("siderita-info-job-label"),
-            &cut(&summary(jobs), false),
-            frame.text(
-                frame.cx.theme.type_scale.row_secondary,
-                Weight::Regular,
-                Role::TextHi,
-            ),
-        ));
-    if lit {
-        row = row.fill(Role::ControlHover);
-    }
-    row
-}
-
 /// The callout's height for `jobs`.
 pub fn callout_height(jobs: &[JobRow]) -> f32 {
     let inner = match jobs {
@@ -385,6 +306,9 @@ pub fn callout_height(jobs: &[JobRow]) -> f32 {
     inner + 2.0 * CALLOUT_PAD.1
 }
 
+/// A job's pause and cancel buttons. Callers put cancel first: the corner
+/// the pill grew from then holds pause, so a second press where the pill was
+/// cannot cancel the job.
 fn callout_buttons(frame: &Frame<'_, '_>, job: &JobRow) -> [View; 2] {
     let (icon, label) = if job.paused {
         ("media-play", copy::JOB_RESUME)
@@ -411,15 +335,20 @@ fn callout_buttons(frame: &Frame<'_, '_>, job: &JobRow) -> [View; 2] {
     ]
 }
 
-/// The callout of the jobs, its bottom edge `CALLOUT_LIFT` over `anchor`
-/// (the info panel, or the capsule under 820).
-pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow], anchor: Rect) -> View {
+/// The callout's size for `jobs`: 264 wide for one job, 300 for several.
+pub fn callout_size(jobs: &[JobRow]) -> (f32, f32) {
     let width = if jobs.len() == 1 {
         CALLOUT_ONE
     } else {
         CALLOUT_MANY
     };
-    let height = callout_height(jobs);
+    (width, callout_height(jobs))
+}
+
+/// What the card a job pill opens into holds for `jobs`, at its full size;
+/// the pill draws the glass around it.
+pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
+    let (width, height) = callout_size(jobs);
     let inner = width - 2.0 * CALLOUT_PAD.0;
     let scale = &frame.cx.theme.type_scale;
     let fit = |text: &str| {
@@ -427,15 +356,12 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow], anchor: Rect) -> View {
             t.chars().count() as f32 * GLYPH_WIDTH
         })
     };
-    let mut node = frame
-        .relative(view::col(callout_key()))
+    let mut node = view::col(callout_key())
         .size(width, height)
-        .fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
-        .radius(radius::LG)
+        .fades_in()
         .padding_xy(CALLOUT_PAD.0, CALLOUT_PAD.1)
-        .gap(CALLOUT_GAP)
-        .absolute(anchor.x, anchor.y - CALLOUT_LIFT - height);
+        .gap(CALLOUT_GAP);
+    node.style.flex_shrink = 0.0;
     if let [job] = jobs {
         node = node
             .child(view::text(
@@ -475,8 +401,8 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow], anchor: Rect) -> View {
         let mut buttons = view::row(Key::named("siderita-job-buttons"))
             .width(inner)
             .gap(4.0)
-            .child(pause)
-            .child(cancel);
+            .child(cancel)
+            .child(pause);
         buttons.style.justify_content = JustifyContent::FLEX_END;
         return node.child(buttons);
     }
@@ -514,8 +440,8 @@ pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow], anchor: Rect) -> View {
                         frame.text(scale.caption, Weight::Regular, Role::TextLo),
                     )),
             )
-            .child(pause)
-            .child(cancel);
+            .child(cancel)
+            .child(pause);
         row.style.align_items = AlignItems::CENTER;
         node = node.child(row);
     }

@@ -118,6 +118,14 @@ pub fn section_of<S: Section>(prefix: &str, sections: &[S], key: Key) -> Option<
         .map(|(_, section)| *section)
 }
 
+/// The page of the section at `index`, under a node keyed by it: a change
+/// of section swaps the whole page (the old one fades and blurs out, the new
+/// one fades in sharpening), even where two sections build nodes of the same
+/// keys, which would otherwise change in place at once.
+pub fn section_page(prefix: &str, index: usize, page: View) -> View {
+    view::col(Key::named(&format!("{prefix}-section-{index}"))).child(page)
+}
+
 /// The list of `sections` for a window `window_width` wide, with `current`
 /// selected: the rail under 720 px, each icon named by a label.
 pub fn side_list<S: Section>(

@@ -15,7 +15,7 @@ use celestina_ui::Tree;
 
 use super::{
     bar, capsule, card,
-    heading::{HeadingTravel, RETIRE_SPAN, RETURN_DELAY},
+    heading::{HeadingTravel, EASE, RETIRE_SPAN, RETURN_DELAY},
     info,
     layout::{search_width, Layout, LayoutInput},
     side, tabs,
@@ -118,9 +118,9 @@ fn the_heading_retires_with_travel_and_returns_late() {
     // A new folder brings it back at once.
     travel.reset();
     assert_eq!(travel.progress(), 0.0);
-    // Easing: 25 ms covers 1 - 1/e of the way; it never overshoots.
+    // Easing: one time constant covers 1 - 1/e of the way; it never overshoots.
     travel.wheel(RETIRE_SPAN);
-    assert!(travel.step(Duration::from_millis(25), false));
+    assert!(travel.step(EASE, false));
     let share = travel.progress();
     assert!((share - 0.632).abs() < 0.01, "eased {share}");
     for _ in 0..40 {

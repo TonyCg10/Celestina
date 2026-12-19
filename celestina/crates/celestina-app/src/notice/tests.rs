@@ -4,7 +4,7 @@ use celestina_paint::{Rect, Role, Theme};
 use celestina_tokens::{icon, motion::NOTICE_DURATION_MS, size};
 use celestina_ui::{view, Key, UiEvent, View, ViewKind};
 
-use super::{capsule_key, icon_key, notice_root, text_key, Look, Notice, NoticeKind, RISE};
+use super::{capsule_key, icon_key, notice_root, text_key, Look, Notice, NoticeKind, BLUR};
 use crate::controls::testing::{Bench, SIZE};
 use crate::{App, AppCx, ViewCx};
 
@@ -234,21 +234,21 @@ fn a_notice_appears_without_motion_under_reduced_motion() {
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());
 
-    // With motion it rises from below and fades in over the normal step.
+    // With motion it fades in sharpening where it stands over the normal step.
     let mut bench = Bench::new(Toaster::default());
     bench.click(show_info());
     assert_eq!(
         bench.notice_look(),
         Some(Look {
             opacity: 0.0,
-            rise: RISE
+            blur: BLUR
         })
     );
     assert!(bench.is_animating());
     bench.advance(normal() / 2);
     let look = bench.notice_look().expect("showing");
     assert!(look.opacity > 0.0 && look.opacity < 1.0, "{look:?}");
-    assert!(look.rise > 0.0 && look.rise < RISE, "{look:?}");
+    assert!(look.blur > 0.0 && look.blur < BLUR, "{look:?}");
     bench.advance(normal());
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());

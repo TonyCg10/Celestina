@@ -2,7 +2,7 @@
 // The tests read the Spanish notices, job labels and error lines the person reads.
 
 //! The file operations through the app: paste, conflicts, replace, undo, the
-//! running jobs in the info panel, the callout and the capsule ring, and the
+//! running jobs as pills and the card a pill opens into, and the
 //! Spanish error lines; on temporary folders, a temporary Trash and inline
 //! workers that run one round per pump.
 
@@ -27,7 +27,11 @@ use crate::{
     copy,
     dialogs::{confirm_key, conflict, second_key, Dialog},
     ops::Failure,
-    window::{capsule, info, info::JobRow, Window},
+    window::{
+        info::{self, JobRow},
+        pills::{self, Pill},
+        Window,
+    },
 };
 
 /// A test's scratch folder (`src`, `dest`, and `xdg` holding its Trash),
@@ -265,25 +269,20 @@ fn undo_reverses_the_last_write() {
 }
 
 #[test]
-fn the_info_panel_shows_running_jobs() {
+fn a_running_job_shows_as_a_pill() {
     let temp = scratch("panel");
     write(&temp.dir.join("src/a.txt"), "x");
     let (mut app, now) = started(&temp);
     paste(&mut app, vec![temp.dir.join("src/a.txt")], false);
     app.pump(now);
     assert_eq!(app.window().jobs.len(), 1, "planned, running, not done");
+    let pill = pills::key(Pill::Job(app.window().jobs[0].id));
     let tree = tree_at((1120.0, 720.0), app.window());
-    assert!(has(&tree, info::job_row_key()));
-    assert!(words((1120.0, 720.0), app.window())
-        .iter()
-        .any(|t| t.starts_with(copy::JOB_COPY)));
+    assert!(has(&tree, pill));
     settle(&mut app, now);
     assert!(app.window().jobs.is_empty());
     let tree = tree_at((1120.0, 720.0), app.window());
-    assert!(
-        !has(&tree, info::job_row_key()),
-        "the row leaves with its job"
-    );
+    assert!(!has(&tree, pill), "the pill leaves with its job");
     assert_eq!(read(&temp.dir.join("dest/a.txt")), "x");
 }
 
@@ -295,8 +294,8 @@ fn the_callout_pauses_and_cancels() {
     paste(&mut app, vec![temp.dir.join("src/a.txt")], false);
     app.pump(now);
     let id = app.window().jobs[0].id;
-    app.handle(&UiEvent::Click(info::job_row_key()), now);
-    assert!(app.window().callout_open);
+    app.handle(&UiEvent::Click(pills::key(Pill::Job(id))), now);
+    assert_eq!(app.window().open_pill, Some(Pill::Job(id)));
     let tree = tree_at((1120.0, 720.0), app.window());
     assert!(has(&tree, info::callout_key()));
     assert!(
@@ -317,8 +316,8 @@ fn the_callout_pauses_and_cancels() {
     settle(&mut app, now);
     assert!(app.window().jobs.is_empty());
     assert!(
-        !app.window().callout_open,
-        "the callout leaves with the last job"
+        app.window().open_pill.is_none(),
+        "the card leaves with its job"
     );
     assert!(notices(&mut app).contains(&copy::CANCELLED.to_owned()));
     assert!(!temp.dir.join("dest/a.txt").exists(), "nothing was copied");
@@ -338,35 +337,25 @@ fn row(id: u64) -> JobRow {
 }
 
 #[test]
-fn under_820_the_ring_joins_the_capsule() {
+fn past_three_jobs_one_pill_counts_them_and_opens_them_all() {
     let mut window = Window::new();
     window.jobs = vec![row(1), row(2)];
-    let narrow = tree_at((760.0, 720.0), &window);
-    assert!(
-        has(&narrow, capsule::job_key()),
-        "the ring is in the capsule"
-    );
-    assert!(!has(&narrow, info::job_row_key()));
-    assert!(
-        words((760.0, 720.0), &window).iter().any(|t| t == "2"),
-        "the count of jobs"
-    );
-    let wide = tree_at((1120.0, 720.0), &window);
-    assert!(!has(&wide, capsule::job_key()));
-    assert!(has(&wide, info::job_row_key()));
-    assert!(words((1120.0, 720.0), &window)
-        .iter()
-        .any(|t| t == "2 operaciones"));
+    let tree = tree_at((760.0, 720.0), &window);
+    assert!(has(&tree, pills::key(Pill::Job(1))) && has(&tree, pills::key(Pill::Job(2))));
 
-    window.jobs = vec![row(1)];
-    assert!(words((1120.0, 720.0), &window)
-        .iter()
-        .any(|t| t == "Copiando… 42 %"));
-    // The capsule's ring opens the same callout.
-    let outcome = window.handle(&UiEvent::Click(capsule::job_key()));
-    assert!(outcome.redraw && window.callout_open);
-    let narrow = tree_at((760.0, 720.0), &window);
-    assert!(has(&narrow, info::callout_key()));
+    window.jobs = (1..=4).map(row).collect();
+    let tree = tree_at((1120.0, 720.0), &window);
+    assert!(has(&tree, pills::key(Pill::Count)));
+    assert!(!has(&tree, pills::key(Pill::Job(1))));
+    assert!(words((1120.0, 720.0), &window).iter().any(|t| t == "4"));
+
+    let outcome = window.handle(&UiEvent::Click(pills::key(Pill::Count)));
+    assert!(outcome.redraw && window.open_pill == Some(Pill::Count));
+    let tree = tree_at((1120.0, 720.0), &window);
+    assert!(has(&tree, info::callout_key()));
+    // The same pill closes its card.
+    window.handle(&UiEvent::Click(pills::key(Pill::Count)));
+    assert_eq!(window.open_pill, None);
 }
 
 #[test]

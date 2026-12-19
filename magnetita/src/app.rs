@@ -550,7 +550,7 @@ impl Magnetita {
         let wrap = column(
             "magnetita-column-wrap",
             "magnetita-column",
-            page,
+            nav::section_page(PREFIX, self.section.index(), page),
             size::WINDOW_MARGIN,
         );
         let main = main.child(scroll_area(scroll_key(), &self.scroll, scrolled, wrap));

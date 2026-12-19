@@ -39,6 +39,9 @@ const TILE: f32 = size::GLYPH_TILE;
 const ROW_RADIUS: f32 = radius::SM;
 /// Where a row's text starts: tile at 14, gap 12.
 const TEXT_X: f32 = 60.0;
+/// A list row's plate pads its cells this much a side; the column titles'
+/// strip pads its own the same.
+const ROW_PLATE_PAD: f32 = 10.0;
 /// The columns of the details table (token candidates).
 const SIZE_COLUMN: f32 = 92.0;
 const DATE_COLUMN: f32 = 150.0;
@@ -328,7 +331,7 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
         .radius(ROW_RADIUS)
         .plate(Plate::Row)
         .interactive()
-        .padding_xy(10.0, 0.0)
+        .padding_xy(ROW_PLATE_PAD, 0.0)
         .gap(COLUMN_GAP)
         .height(ROW_HEIGHT);
     if state.selected {
@@ -407,7 +410,7 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
     // The slot is the area of the row's right-click menu; its plate fills it.
     frame
         .relative(view::pointer_area(slot_key(&entry.path), right_button()))
-        .padding_xy(4.0, 0.0)
+        .padding_xy(super::layout::ROW_SLOT_INSET, 0.0)
         .height(ROW_HEIGHT)
         .opacity(look.opacity)
         .child(plate.grow())
@@ -416,12 +419,13 @@ pub fn row(frame: &Frame<'_, '_>, entry: &Entry, state: RowState) -> View {
 /// The sortable header of the details table.
 pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
     let scale = &frame.cx.theme.type_scale;
-    // The cells start 4 px left of the names; the strip's own padding is 16.
+    // The strip is a row's plate: its padding, the tile's room and the same
+    // gaps, so every title starts where its column's cells start.
     let mut cells = frame
         .middle(view::row(Key::named("siderita-details-cells")))
         .gap(COLUMN_GAP)
         .grow()
-        .child(view::col(Key::named("siderita-details-lead")).width(TEXT_X - 4.0 - 16.0));
+        .child(view::col(Key::named("siderita-details-lead")).width(TILE));
     for field in SortField::ALL {
         let active = field == sort.field;
         let style = TextStyle {
@@ -470,7 +474,7 @@ pub fn details_header(frame: &Frame<'_, '_>, sort: Sort, rect: Rect) -> View {
         .fill(Role::ControlFill)
         .stroke(Role::Divider)
         .radius(ROW_RADIUS)
-        .padding_xy(16.0, 0.0)
+        .padding_xy(ROW_PLATE_PAD, 0.0)
         .absolute(rect.x, rect.y)
         .child(cells)
 }

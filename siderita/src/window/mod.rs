@@ -15,6 +15,7 @@ pub mod heading;
 pub mod info;
 pub mod layout;
 pub mod menu_target;
+pub mod pills;
 pub mod side;
 pub mod tabs;
 pub mod views;
@@ -200,8 +201,8 @@ pub struct Window {
     pub home: Option<PathBuf>,
     /// The running write operations, as the app's job register has them.
     pub jobs: Vec<info::JobRow>,
-    /// The callout of the jobs is open.
-    pub callout_open: bool,
+    /// The job pill grown into its card.
+    pub open_pill: Option<pills::Pill>,
     /// The name being edited in place, if one is.
     pub renaming: Option<Renaming>,
     /// What a drag is over now.
@@ -381,8 +382,7 @@ impl Window {
             tabs: tabs::visible(self.tabs.len()),
             context: self.context().is_some(),
             details: self.mode == ViewMode::Details && !self.searching(),
-            info_height: info::height(self.info().lines.len())
-                + info::job_height(!self.jobs.is_empty()),
+            info_height: info::height(self.info().lines.len()),
             search_expanded: self.search.expanded,
             search_shown: None,
         }
@@ -482,13 +482,7 @@ impl Window {
                 } else {
                     panel
                 })
-                .child(info::panel(
-                    &frame,
-                    &info,
-                    info_rect,
-                    &self.jobs,
-                    self.callout_open,
-                ));
+                .child(info::panel(&frame, &info, info_rect));
         }
         let backdrop = card::card(&frame, layout.card);
         root = root.child(if self.drop_over == Some(card::DropOver::Card) {
@@ -584,11 +578,6 @@ impl Window {
                 self.mode,
                 self.show_hidden,
                 layout.capsule,
-                if layout.info.is_some() {
-                    &[]
-                } else {
-                    &self.jobs
-                },
             ));
         if let (Some(_), Some(note)) = (&self.drop_over, &self.drop_note) {
             root = root.child(card::drop_capsule(&frame, note, layout.card));
@@ -596,9 +585,8 @@ impl Window {
         if self.size_card_open {
             root = root.child(capsule::size_card(&frame, &self.scales, layout.capsule));
         }
-        if self.callout_open && !self.jobs.is_empty() {
-            let anchor = layout.info.unwrap_or(layout.capsule);
-            root = root.child(info::callout(&frame, &self.jobs, anchor));
+        for pill in pills::view(&frame, &self.jobs, self.open_pill, layout.card) {
+            root = root.child(pill);
         }
         root
     }
@@ -662,8 +650,8 @@ impl Window {
             self.renaming = None;
         } else if self.size_card_open {
             self.size_card_open = false;
-        } else if self.callout_open {
-            self.callout_open = false;
+        } else if self.open_pill.is_some() {
+            self.open_pill = None;
         } else if self.editing_path {
             self.editing_path = false;
         } else if self.search.expanded {
@@ -846,6 +834,8 @@ impl Window {
     pub fn pressed_outside(&mut self, key: Key, under: &[Key]) {
         if key == capsule::card_key() && !under.contains(&capsule::zoom_key()) {
             self.size_card_open = false;
+        } else if self.open_pill.is_some_and(|p| pills::key(p) == key) {
+            self.open_pill = None;
         } else if key == bar::path_pill_key() {
             self.editing_path = false;
         }
@@ -976,8 +966,8 @@ impl Window {
                 ..Outcome::default()
             };
         }
-        if key == info::job_row_key() || key == capsule::job_key() {
-            self.callout_open = !self.callout_open;
+        if let Some(pill) = pills::find(key, &self.jobs) {
+            self.open_pill = (self.open_pill != Some(pill)).then_some(pill);
             return Outcome::redraw();
         }
         if key == capsule::zoom_key() {

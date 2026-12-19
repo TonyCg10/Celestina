@@ -804,9 +804,15 @@ impl Performance {
                 (inner_w, graph_h),
             )
         };
-        let mut card = card.child(title).child(body);
+        // The resource's own node: choosing another one swaps the card's
+        // content (fade and blur) instead of changing its words in place.
+        let mut content = view::col(Key::named(&format!("hematita-detail-{}", row.key)))
+            .gap(spacing::LG)
+            .grow()
+            .child(title)
+            .child(body);
         if !notice.is_empty() {
-            card = card.child(view::text(
+            content = content.child(view::text(
                 Key::named("hematita-detail-notice"),
                 &cut(&notice, inner_w, theme.type_scale.body),
                 TextStyle {
@@ -818,14 +824,14 @@ impl Performance {
             ));
         }
         if !facts.is_empty() {
-            card = card.child(self.facts_view(
+            content = content.child(self.facts_view(
                 &facts,
                 columns,
                 theme.type_scale.caption,
                 theme.type_scale.row_title,
             ));
         }
-        card
+        card.child(content)
     }
 
     fn facts_view(

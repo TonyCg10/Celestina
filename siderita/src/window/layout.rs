@@ -26,6 +26,8 @@ pub const CONTEXT_HEIGHT: f32 = 40.0;
 pub const DETAILS_HEIGHT: f32 = 29.0;
 /// List row (token candidate).
 pub const ROW_HEIGHT: f32 = size::ROW_HEIGHT_LG;
+/// A list row's slot pads its plate this much a side.
+pub const ROW_SLOT_INSET: f32 = 4.0;
 /// Room under the list for the capsule (34 + 24).
 pub const FOOTER: f32 = 58.0;
 /// Bottom capsule (token candidate).
@@ -171,10 +173,12 @@ impl Layout {
             w: doc.w,
             h: (doc.y + doc.h - card_y).max(0.0),
         };
+        // As wide as a row's plate (the list's slot pads it 4 a side), so
+        // the column titles stand over the columns.
         let details = input.details.then_some(Rect {
-            x: bar.x,
+            x: card.x + ROW_SLOT_INSET,
             y: card.y + inset,
-            w: inner_w,
+            w: (card.w - 2.0 * ROW_SLOT_INSET).max(0.0),
             h: DETAILS_HEIGHT,
         });
         let list_top = card.y

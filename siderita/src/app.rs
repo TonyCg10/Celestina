@@ -797,6 +797,7 @@ impl App for Siderita {
         if self.window.editing_path {
             keys.push(bar::path_pill_key());
         }
+        keys.extend(self.window.open_pill.map(crate::window::pills::key));
         keys
     }
 

@@ -7,7 +7,9 @@
 //! its hover, press, focus, recoil and slide carry on. Before matching, every
 //! laid-out node records its rect so `layout` can slide the ones that moved.
 //! An unmatched new view is inserted fading in (0 → its opacity, `Normal`,
-//! linear) unless its parent is new too; an unmatched old node is marked
+//! linear) unless its parent is new too; on a tree that swaps by fading it
+//! fades only when something leaves in the same apply (or it asks,
+//! [`View::fades_in`]); an unmatched old node is marked
 //! leaving and fades out (`Exit`, linear) out of layout, then is pruned. A
 //! node whose view says [`View::at_once`] does neither fade: it appears at
 //! its opacity and, removed, is gone.
@@ -38,11 +40,12 @@ const EMPTY: celestina_paint::Rect = celestina_paint::Rect {
     h: 0.0,
 };
 
-/// A swap's clock and its blur, the shell's menu travel: what leaves is gone
-/// by 0.3 of it, what enters fades in over 0.2..0.7 and sharpens over
-/// 0.2..0.8.
-const SWAP: Duration = Duration::from_millis(300);
-const SWAP_OUT: Duration = Duration::from_millis(90);
+/// A swap's clock and its blur, the shell's menu travel in shape: what
+/// leaves is gone by 0.3 of it, what enters fades in over 0.2..0.7 and
+/// sharpens over 0.2..0.8. 240 ms: apps fade a fifth quicker than the
+/// shell's 300.
+const SWAP: Duration = Duration::from_millis(240);
+const SWAP_OUT: Duration = Duration::from_millis(72);
 const SWAP_BLUR: f32 = 8.0;
 const SWAP_IN: Easing = Easing::Ramp { from: 0.2, to: 0.7 };
 const SWAP_SHARPEN: Easing = Easing::Ramp { from: 0.2, to: 0.8 };
@@ -73,6 +76,8 @@ impl Tree {
                 // The first view appears at once; a view replacing a
                 // leaving one fades in over it.
                 let fade = !self.roots.is_empty() || self.fades_first;
+                // A popup's first view fades in as asked, replacing nothing.
+                self.replaced |= fade;
                 if let Some(id) = self.insert(root, None, fade, now) {
                     self.roots.push(id);
                 }
@@ -82,6 +87,19 @@ impl Tree {
         // focus: Enter and Space would activate something not drawn.
         if self.highlight.focused.is_some_and(|f| !self.is_shown(f)) {
             self.highlight.focused = None;
+        }
+        // Only a change that replaces something fades in: with nothing
+        // leaving, what entered (first content, a row, a field) is shown
+        // whole at once.
+        let entered = std::mem::take(&mut self.entering);
+        if !std::mem::take(&mut self.replaced) {
+            for id in entered {
+                if let Some(slot) = self.slot_mut(id) {
+                    let full = slot.opacity.target();
+                    slot.opacity.set(full);
+                    slot.blur.set(0.0);
+                }
+            }
         }
         self.cut_exits = false;
     }
@@ -273,6 +291,7 @@ impl Tree {
             ring_outset,
             ring_on,
             at_once,
+            fades_in,
             plate,
             children,
         } = view;
@@ -293,6 +312,9 @@ impl Tree {
         } else if fade {
             let normal = self.duration(Motion::Normal);
             opacity.animate_to(target, normal, LINEAR, now, Reduced::Opacity);
+        }
+        if fade && self.swaps && !fades_in {
+            self.entering.push(id);
         }
         let ambient = Ambient::new(&kind, self.reduced_motion, now);
         let slot = Slot {
@@ -382,6 +404,9 @@ impl Tree {
     fn leave(&mut self, id: NodeId, now: Instant) {
         let (exit, cut) = (self.duration(Motion::Exit), self.cut_exits);
         let (swaps, reduced) = (self.swaps, self.reduced_motion);
+        self.replaced |= self
+            .slot(id)
+            .is_some_and(|s| !s.leaving && !s.at_once && !cut);
         if let Some(slot) = self.slot_mut(id) {
             slot.leaving = true;
             if cut || slot.at_once {

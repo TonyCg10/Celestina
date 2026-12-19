@@ -623,8 +623,10 @@ impl Siderita {
 
     fn sync_jobs(&mut self) {
         self.window.jobs = self.ops.jobs.rows();
-        if self.window.jobs.is_empty() {
-            self.window.callout_open = false;
+        // The card closes with its job, or when the pills regroup.
+        let pills = crate::window::pills::pills(&self.window.jobs);
+        if self.window.open_pill.is_some_and(|p| !pills.contains(&p)) {
+            self.window.open_pill = None;
         }
         self.effects.redraw = true;
     }

@@ -264,7 +264,7 @@ fn the_modal_appears_without_a_fade_under_reduced_motion() {
     let fade = bench.modal_fade().expect("a dialog");
     assert_eq!(fade.layer, 0.0);
     assert_eq!(fade.card, 0.0);
-    assert!(fade.scale < 1.0);
+    assert!(fade.blur > 0.0, "the card sharpens, it does not grow");
     assert!(bench.is_animating());
     bench.advance(1000);
     assert_eq!(bench.modal_fade(), Some(Fade::IN));

@@ -14,8 +14,10 @@ pub const RETIRE_SPAN: f32 = 120.0;
 /// Travel past the span, which the person must scroll back before the
 /// heading returns (token candidate).
 pub const RETURN_DELAY: f32 = 160.0;
-/// Time constant of the easing of the shown travel (token candidate).
-pub const EASE: Duration = Duration::from_millis(25);
+/// Time constant of the easing of the shown travel (token candidate): 80 ms
+/// settles a flick in about a quarter second, so the heading and the bar
+/// glide rather than jump (25 ms read as a cut).
+pub const EASE: Duration = Duration::from_millis(80);
 /// The heading counts as retired, for the crumb, past this share.
 const RETIRED_FROM: f32 = 0.5;
 /// Under this distance the easing lands.
@@ -92,8 +94,10 @@ pub fn heading(frame: &Frame<'_, '_>, title: &str, rect: Rect, progress: f32) ->
         tabular: false,
         role: Role::TextHi,
     };
+    // Keyed by its words: another folder's title fades in while the old
+    // one fades out, with the folder's entries.
     let text = view::text(
-        Key::named("siderita-heading-text"),
+        Key::named(&format!("siderita-heading-text-{title}")),
         &title.to_uppercase(),
         style,
     );

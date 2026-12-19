@@ -267,6 +267,8 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                         role: Role::TextHi,
                     },
                 )
+                // Its text is there as the pill opens, never blurred in.
+                .at_once()
                 .grow(),
             )
             .child(
