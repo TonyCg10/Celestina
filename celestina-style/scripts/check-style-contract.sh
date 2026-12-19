@@ -34,8 +34,8 @@ while IFS=$'\t' read -r role _identifier _path qml_root; do
     esac
 done <<< "$registry_rows"
 
-if ((${#qml_roots[@]} == 0)) || [[ -z $style_root ]]; then
-    echo "$registry_file declares no QML application or no shared style." >&2
+if [[ -z $style_root ]]; then
+    echo "$registry_file declares no shared style." >&2
     exit 1
 fi
 for root in "${qml_roots[@]}" "$style_root"; do
@@ -91,7 +91,10 @@ else
     failures=1
 fi
 
-if copy_hits=$(python3 "$scanner" style-copies \
+# With no Qt application left (CAL-RUST-2) no consumer can hold a copy.
+if ((${#qml_roots[@]} == 0)); then
+    copy_hits=''
+elif copy_hits=$(python3 "$scanner" style-copies \
     "$style_root" "${qml_roots[@]}"); then
     if [[ -n $copy_hits ]]; then
         printf '%s\n' "$copy_hits"

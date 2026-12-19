@@ -60,19 +60,16 @@ class ActivationContract(unittest.TestCase):
         self.assertIn("hematita/src/elsewhere.rs:1", result.stderr)
 
     def test_sideritas_file_manager_and_portal_are_allowed_their_names_only(self) -> None:
-        write(self.root, "siderita/src/dbus.rs",
-              "c.request_name_with_flags(\"org.freedesktop.FileManager1\", f)?;\n")
-        write(self.root, "siderita/src/portal.rs",
-              "c.request_name_with_flags(\n"
-              "    \"org.freedesktop.impl.portal.desktop.celestina\",\n    f,\n)?;\n")
+        write(self.root, "siderita/src/services.rs",
+              "built.request_name_with_flags(name, flags)?;\n")
         self.assertEqual(self.run_in(self.root, "siderita").returncode, 0)
         # The same file claiming a second name is refused.
-        write(self.root, "siderita/src/dbus.rs",
-              "c.request_name_with_flags(\"org.freedesktop.FileManager1\", f)?;\n"
+        write(self.root, "siderita/src/services.rs",
+              "built.request_name_with_flags(name, flags)?;\n"
               "c.request_name(OTHER)?;\n")
         result = self.run_in(self.root, "siderita")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("siderita/src/dbus.rs:2", result.stderr)
+        self.assertIn("siderita/src/services.rs:2", result.stderr)
 
     def test_a_call_split_across_lines_is_refused(self) -> None:
         write(self.root, "grafita/src/activation.rs",

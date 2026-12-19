@@ -21,7 +21,8 @@ grammar instead of the web browser.
   (check a checkbox);
   on a recent row of the empty window, Enter or Space opens it and the Menu
   key or Shift+F10 opens its menu («Quitar de recientes»).
-- The `application/pdf` handler once the author pins it in `mimeapps.list`.
+- The `application/pdf` handler once the author pins it in `mimeapps.list`
+  (the desktop entry declares the type).
 - Every annotation a document carries is shown (another program's
   highlights, notes and drawings). Ctrl+E or «Editar» adds text boxes,
   highlights over selected text and freehand drawings, and moves,
@@ -35,34 +36,26 @@ grammar instead of the web browser.
   checkboxes with their own on-state); radio buttons, lists and signatures
   are shown but not filled. No signing or printing.
 
-Opening, continuous pages, zoom, the page field, the drop, `Open` and the
-recents are in place (CAL-1-A), and so are search, the outline, selection
-and copy, and links, an external one only after a confirmation (CAL-1-B),
-and the dark reading mode, the recents' menu and the `application/pdf`
-entry (CAL-1-C, 1.0). See the
-[design](../docs/superpowers/specs/2026-10-09-reading-and-capture-design.md).
-Pages are drawn with their annotations, and the annotation model is read
-(CAL-2-A); the edit mode, its three tools and saving (CAL-2-B) and filling
-forms (CAL-2-C) follow, as the
-[editing design](docs/specs/2026-10-11-editing-design.md) says.
+Written in Rust on the suite's toolkit; PDFs are drawn by hayro, not QtPdf.
+See the [design](../docs/superpowers/specs/2026-12-18-calcita-rust-design.md)
+and the [editing design](docs/specs/2026-10-11-editing-design.md).
 
 ## Architecture
 
 | Area | Responsibility |
 |---|---|
-| `../celestina-rs/crates/calcita-core` | Recents, zoom, reading positions, page input, search order; the annotation model and form fields read with `lopdf`, the conversion between PDF user space and the displayed page, the edits with undo and redo, their appearance streams and their writing as an incremental update, and the form: its fields with every widget, the copy that stamps the widgets QtPdf cannot draw, and the values filled (`annot`, `annot::form`); no Qt |
-| `src/` | The CXX-Qt controller (open documents, recents, clipboard, confirmed external links), the per-window `CalcitaDocument` (the annotation model and the form on a worker, the stamped copy and the revision of the file shown), the per-window `CalcitaEditor` (the edit session with its field values, its undo stack and its save worker), the save's landing beside or instead of the original (`saving.rs`), the activation adapter, the appearance follower, the page provider's seam (`pages.rs`) |
-| `cpp/` | The clipboard shim cxx-qt-lib lacks (`QClipboard` on the Qt thread) and the page image provider (`image://calcitapage/<page>/<revision>/<key>`, QtPdf with its annotations flag, one render thread owning its own documents, and the in-memory copy an edit is drawn over) |
-| `qml/` | The empty window, one `DocumentWindow` per document: its bar, its own continuous `PageView` over QtPdf, the search card, the outline card, the link confirmation, the reading mode's layer effect (`shaders/reading.frag`, baked by `build.rs` with Qt's `qsb`), and editing in `qml/edit/` (the bottom toolbar, each page's annotation layer and its items, each page's form layer, the save question) |
-| `tests/` | QML tests over stand-ins and the fixtures `three-pages.pdf`, `outline.pdf`, `many-pages.pdf`, `annotated.pdf`, `rotated.pdf` and `form.pdf` (`scripts/make-fixture-pdf.py`) |
+| `../celestina-rs/crates/calcita-core` | Recents, zoom, reading positions, page input, search order; the annotation model and form fields read with `lopdf`, the conversion between PDF user space and the displayed page, the edits with undo and redo, their appearance streams and their writing as an incremental update, and the form (`annot`, `annot::form`); no window |
+| `../celestina-rs/crates/calcita-render` | Opens a PDF over hayro, draws page tiles, and reads text, outline and links |
+| `src/` | The window on `celestina-app`: the `App`, one window per document, pages drawn from tiles on a worker per document, search, selection, the outline, links, the dark reading mode, editing and forms, saving beside or instead of the original, and the activation adapter |
+| `tests/fixtures/` | The PDFs the tests read (`scripts/make-fixture-pdf.py`) |
 | `docs/specs/` | The CAL-2 editing design and its task plan |
-| `../celestina-style` | Canonical visual tokens, controls and assets, linked |
-| `org.celestina.Calcita.desktop` | Desktop discovery |
+| `../celestina-style` | Canonical visual tokens and assets, linked |
+| `org.celestina.Calcita.desktop` | Desktop discovery and the `application/pdf` entry |
 
 ## Build and use
 
-Calcita needs Rust and a Qt 6 development environment visible to CXX-Qt
-(with QtPdf, the `QtQuick.Pdf` module). The canonical production workflow is:
+Calcita is one Rust package (its own workspace root and lockfile) built on the
+shell's target. The canonical production workflow is:
 
 ```sh
 scripts/build-production.sh

@@ -1,0 +1,385 @@
+# CAL-RUST-2 exact change inventory
+
+Base revision	9844f8c257b50c5a839ed05ddac42a77330aa7ef
+Pathspec	README.md
+Pathspec	calcita/AGENTS.md
+Pathspec	calcita/Cargo.lock
+Pathspec	calcita/Cargo.toml
+Pathspec	calcita/README.md
+Pathspec	calcita/ROADMAP.md
+Pathspec	calcita/STATUS.md
+Pathspec	calcita/VALIDATION.md
+Pathspec	calcita/build.rs
+Pathspec	calcita/cpp/calcita/clipboard.h
+Pathspec	calcita/cpp/calcita/page_provider.h
+Pathspec	calcita/cpp/clipboard.cpp
+Pathspec	calcita/cpp/page_provider.cpp
+Pathspec	calcita/qml/CelestinaAppearance.qml
+Pathspec	calcita/qml/CelestinaBackdrop.qml
+Pathspec	calcita/qml/CelestinaButton.qml
+Pathspec	calcita/qml/CelestinaCapsule.qml
+Pathspec	calcita/qml/CelestinaDesignTokens.qml
+Pathspec	calcita/qml/CelestinaFocusRing.qml
+Pathspec	calcita/qml/CelestinaIcon.qml
+Pathspec	calcita/qml/CelestinaIconButton.qml
+Pathspec	calcita/qml/CelestinaIcons.qml
+Pathspec	calcita/qml/CelestinaInputShield.qml
+Pathspec	calcita/qml/CelestinaModalLayer.qml
+Pathspec	calcita/qml/CelestinaRowHighlight.qml
+Pathspec	calcita/qml/CelestinaScrollBar.qml
+Pathspec	calcita/qml/CelestinaSectionLabel.qml
+Pathspec	calcita/qml/CelestinaShadow.qml
+Pathspec	calcita/qml/CelestinaSlider.qml
+Pathspec	calcita/qml/CelestinaSurface.qml
+Pathspec	calcita/qml/CelestinaSwitch.qml
+Pathspec	calcita/qml/CelestinaTextField.qml
+Pathspec	calcita/qml/CelestinaTheme.qml
+Pathspec	calcita/qml/CelestinaTreemap.qml
+Pathspec	calcita/qml/CelestinaUsageList.qml
+Pathspec	calcita/qml/CelestinaWheelScroll.qml
+Pathspec	calcita/qml/DocumentWindow.qml
+Pathspec	calcita/qml/GlassCard.qml
+Pathspec	calcita/qml/GlassContextMenu.qml
+Pathspec	calcita/qml/GlassMenuItem.qml
+Pathspec	calcita/qml/GlassSurface.qml
+Pathspec	calcita/qml/ListSection.qml
+Pathspec	calcita/qml/Main.qml
+Pathspec	calcita/qml/OutlinePanel.qml
+Pathspec	calcita/qml/SearchCard.qml
+Pathspec	calcita/qml/components/ActivationRoute.qml
+Pathspec	calcita/qml/components/DocumentBar.qml
+Pathspec	calcita/qml/components/EmptyState.qml
+Pathspec	calcita/qml/components/LinkPill.qml
+Pathspec	calcita/qml/components/NoticePill.qml
+Pathspec	calcita/qml/components/PageView.qml
+Pathspec	calcita/qml/components/ReadingEffect.qml
+Pathspec	calcita/qml/components/WindowChrome.qml
+Pathspec	calcita/qml/edit/AnnotationLayer.qml
+Pathspec	calcita/qml/edit/EditToolbar.qml
+Pathspec	calcita/qml/edit/FormLayer.qml
+Pathspec	calcita/qml/edit/HighlightItem.qml
+Pathspec	calcita/qml/edit/InkItem.qml
+Pathspec	calcita/qml/edit/SaveQuestion.qml
+Pathspec	calcita/qml/edit/TextBoxItem.qml
+Pathspec	calcita/qml/fonts
+Pathspec	calcita/qml/fonts.qrc
+Pathspec	calcita/qml/icons
+Pathspec	calcita/qml/icons.qrc
+Pathspec	calcita/qml/shaders/reading.frag
+Pathspec	calcita/rust-toolchain.toml
+Pathspec	calcita/rust/Cargo.lock
+Pathspec	calcita/rust/Cargo.toml
+Pathspec	calcita/rust/org.celestina.CalcitaRust.desktop
+Pathspec	calcita/rust/rust-toolchain.toml
+Pathspec	calcita/rust/src/activation.rs
+Pathspec	calcita/rust/src/app.rs
+Pathspec	calcita/rust/src/args.rs
+Pathspec	calcita/rust/src/bar.rs
+Pathspec	calcita/rust/src/canvas.rs
+Pathspec	calcita/rust/src/canvas_tests.rs
+Pathspec	calcita/rust/src/copy.rs
+Pathspec	calcita/rust/src/doc.rs
+Pathspec	calcita/rust/src/edit.rs
+Pathspec	calcita/rust/src/edit_tests.rs
+Pathspec	calcita/rust/src/empty.rs
+Pathspec	calcita/rust/src/errors.rs
+Pathspec	calcita/rust/src/forms.rs
+Pathspec	calcita/rust/src/forms_tests.rs
+Pathspec	calcita/rust/src/lib.rs
+Pathspec	calcita/rust/src/links.rs
+Pathspec	calcita/rust/src/main.rs
+Pathspec	calcita/rust/src/note.rs
+Pathspec	calcita/rust/src/open.rs
+Pathspec	calcita/rust/src/outline.rs
+Pathspec	calcita/rust/src/paging.rs
+Pathspec	calcita/rust/src/paging_tests.rs
+Pathspec	calcita/rust/src/password.rs
+Pathspec	calcita/rust/src/reading.rs
+Pathspec	calcita/rust/src/recents.rs
+Pathspec	calcita/rust/src/save.rs
+Pathspec	calcita/rust/src/search.rs
+Pathspec	calcita/rust/src/search_tests.rs
+Pathspec	calcita/rust/src/selection.rs
+Pathspec	calcita/rust/src/tests.rs
+Pathspec	calcita/rust/src/tiles.rs
+Pathspec	calcita/rust/src/tools.rs
+Pathspec	calcita/rust/src/window_tests.rs
+Pathspec	calcita/rust/src/windows.rs
+Pathspec	calcita/rust/src/windows_tests.rs
+Pathspec	calcita/rust/src/worker.rs
+Pathspec	calcita/scripts/build-production.sh
+Pathspec	calcita/scripts/deploy-production.sh
+Pathspec	calcita/scripts/qml-tests.sh
+Pathspec	calcita/scripts/run-rust.sh
+Pathspec	calcita/scripts/smoke.sh
+Pathspec	calcita/scripts/status-production.sh
+Pathspec	calcita/scripts/verify-production.sh
+Pathspec	calcita/src/activation.rs
+Pathspec	calcita/src/app.rs
+Pathspec	calcita/src/appearance.rs
+Pathspec	calcita/src/args.rs
+Pathspec	calcita/src/bar.rs
+Pathspec	calcita/src/canvas.rs
+Pathspec	calcita/src/canvas_tests.rs
+Pathspec	calcita/src/controller.rs
+Pathspec	calcita/src/copy.rs
+Pathspec	calcita/src/doc.rs
+Pathspec	calcita/src/document.rs
+Pathspec	calcita/src/edit.rs
+Pathspec	calcita/src/edit_tests.rs
+Pathspec	calcita/src/editor.rs
+Pathspec	calcita/src/empty.rs
+Pathspec	calcita/src/errors.rs
+Pathspec	calcita/src/forms.rs
+Pathspec	calcita/src/forms_tests.rs
+Pathspec	calcita/src/lib.rs
+Pathspec	calcita/src/links.rs
+Pathspec	calcita/src/main.rs
+Pathspec	calcita/src/note.rs
+Pathspec	calcita/src/open.rs
+Pathspec	calcita/src/outline.rs
+Pathspec	calcita/src/pages.rs
+Pathspec	calcita/src/paging.rs
+Pathspec	calcita/src/paging_tests.rs
+Pathspec	calcita/src/password.rs
+Pathspec	calcita/src/reading.rs
+Pathspec	calcita/src/recents.rs
+Pathspec	calcita/src/save.rs
+Pathspec	calcita/src/saving.rs
+Pathspec	calcita/src/search.rs
+Pathspec	calcita/src/search_tests.rs
+Pathspec	calcita/src/selection.rs
+Pathspec	calcita/src/tests.rs
+Pathspec	calcita/src/tiles.rs
+Pathspec	calcita/src/tools.rs
+Pathspec	calcita/src/window_tests.rs
+Pathspec	calcita/src/windows.rs
+Pathspec	calcita/src/windows_tests.rs
+Pathspec	calcita/src/worker.rs
+Pathspec	calcita/tests/qml/stubs/CalcitaActivation.qml
+Pathspec	calcita/tests/qml/stubs/CalcitaController.qml
+Pathspec	calcita/tests/qml/stubs/CalcitaDocument.qml
+Pathspec	calcita/tests/qml/stubs/CalcitaEditor.qml
+Pathspec	calcita/tests/qml/tst_bar.qml
+Pathspec	calcita/tests/qml/tst_document.qml
+Pathspec	calcita/tests/qml/tst_edit.qml
+Pathspec	calcita/tests/qml/tst_edit_tools.qml
+Pathspec	calcita/tests/qml/tst_form.qml
+Pathspec	calcita/tests/qml/tst_keyboard.qml
+Pathspec	calcita/tests/qml/tst_long.qml
+Pathspec	calcita/tests/qml/tst_main.qml
+Pathspec	calcita/tests/qml/tst_outline.qml
+Pathspec	calcita/tests/qml/tst_paper.qml
+Pathspec	calcita/tests/qml/tst_reading_mode.qml
+Pathspec	calcita/tests/qml/tst_recents.qml
+Pathspec	calcita/tests/qml/tst_search.qml
+Pathspec	celestina-style/scripts/check-style-contract.sh
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/evidence/2026-12-19-cal-rust-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CAL-RUST-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	scripts/activation_contract.py
+Pathspec	scripts/architecture_scanners.py
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-lock-alignment.py
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-activation-contract.py
+Pathspec	scripts/test-lock-alignment.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	90196233a944afb71a2150edbdc400a9cff399f09f448ae11a72d6d15098e552	README.md
+15	23	4f3223919b76cc15e3fa5f0881390d914a2528379b90008fa309bb5e45c87762	calcita/AGENTS.md
+1564	314	95a9ca843b5a97d6c8bf73b57b086a9a6fcbc5ba11053283120eda0c23a41ff2	calcita/Cargo.lock
+63	50	489a495eceaf4c1d4b5acc7cc0c5dd549b265e5e9c13a9a36eca479543fae29a	calcita/Cargo.toml
+13	20	46b970df710c02872f5a83a957a5a283c90f92cd5b204d44c6313fe06285c361	calcita/README.md
+6	3	4fe35a6dde5e43935ad4b0f46d8e3cb963cf44ca5664e7e871371cdf59e862a0	calcita/ROADMAP.md
+41	113	c638b29145ab5a6bb23987d6e0081ab16fb8c654d357fda0fb13fca4af1ce311	calcita/STATUS.md
+5	178	1dea1f3cc070a07eb8045b848add1c3ce0f4729646a8cce844cd4f69c19d9460	calcita/VALIDATION.md
+0	224	deleted	calcita/build.rs
+0	7	deleted	calcita/cpp/calcita/clipboard.h
+0	41	deleted	calcita/cpp/calcita/page_provider.h
+0	13	deleted	calcita/cpp/clipboard.cpp
+0	453	deleted	calcita/cpp/page_provider.cpp
+0	1	deleted	calcita/qml/CelestinaAppearance.qml
+0	1	deleted	calcita/qml/CelestinaBackdrop.qml
+0	1	deleted	calcita/qml/CelestinaButton.qml
+0	1	deleted	calcita/qml/CelestinaCapsule.qml
+0	1	deleted	calcita/qml/CelestinaDesignTokens.qml
+0	1	deleted	calcita/qml/CelestinaFocusRing.qml
+0	1	deleted	calcita/qml/CelestinaIcon.qml
+0	1	deleted	calcita/qml/CelestinaIconButton.qml
+0	1	deleted	calcita/qml/CelestinaIcons.qml
+0	1	deleted	calcita/qml/CelestinaInputShield.qml
+0	1	deleted	calcita/qml/CelestinaModalLayer.qml
+0	1	deleted	calcita/qml/CelestinaRowHighlight.qml
+0	1	deleted	calcita/qml/CelestinaScrollBar.qml
+0	1	deleted	calcita/qml/CelestinaSectionLabel.qml
+0	1	deleted	calcita/qml/CelestinaShadow.qml
+0	1	deleted	calcita/qml/CelestinaSlider.qml
+0	1	deleted	calcita/qml/CelestinaSurface.qml
+0	1	deleted	calcita/qml/CelestinaSwitch.qml
+0	1	deleted	calcita/qml/CelestinaTextField.qml
+0	1	deleted	calcita/qml/CelestinaTheme.qml
+0	1	deleted	calcita/qml/CelestinaTreemap.qml
+0	1	deleted	calcita/qml/CelestinaUsageList.qml
+0	1	deleted	calcita/qml/CelestinaWheelScroll.qml
+0	843	deleted	calcita/qml/DocumentWindow.qml
+0	1	deleted	calcita/qml/GlassCard.qml
+0	1	deleted	calcita/qml/GlassContextMenu.qml
+0	1	deleted	calcita/qml/GlassMenuItem.qml
+0	1	deleted	calcita/qml/GlassSurface.qml
+0	1	deleted	calcita/qml/ListSection.qml
+0	250	deleted	calcita/qml/Main.qml
+0	187	deleted	calcita/qml/OutlinePanel.qml
+0	137	deleted	calcita/qml/SearchCard.qml
+0	27	deleted	calcita/qml/components/ActivationRoute.qml
+0	213	deleted	calcita/qml/components/DocumentBar.qml
+0	201	deleted	calcita/qml/components/EmptyState.qml
+0	101	deleted	calcita/qml/components/LinkPill.qml
+0	52	deleted	calcita/qml/components/NoticePill.qml
+0	606	deleted	calcita/qml/components/PageView.qml
+0	14	deleted	calcita/qml/components/ReadingEffect.qml
+0	56	deleted	calcita/qml/components/WindowChrome.qml
+0	242	deleted	calcita/qml/edit/AnnotationLayer.qml
+0	319	deleted	calcita/qml/edit/EditToolbar.qml
+0	330	deleted	calcita/qml/edit/FormLayer.qml
+0	96	deleted	calcita/qml/edit/HighlightItem.qml
+0	100	deleted	calcita/qml/edit/InkItem.qml
+0	88	deleted	calcita/qml/edit/SaveQuestion.qml
+0	230	deleted	calcita/qml/edit/TextBoxItem.qml
+0	1	deleted	calcita/qml/fonts
+0	1	deleted	calcita/qml/fonts.qrc
+0	1	deleted	calcita/qml/icons
+0	1	deleted	calcita/qml/icons.qrc
+0	32	deleted	calcita/qml/shaders/reading.frag
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	calcita/rust-toolchain.toml
+0	3137	deleted	calcita/rust/Cargo.lock
+0	76	deleted	calcita/rust/Cargo.toml
+0	12	deleted	calcita/rust/org.celestina.CalcitaRust.desktop
+0	5	deleted	calcita/rust/rust-toolchain.toml
+0	29	deleted	calcita/rust/src/activation.rs
+0	619	deleted	calcita/rust/src/app.rs
+0	69	deleted	calcita/rust/src/args.rs
+0	315	deleted	calcita/rust/src/bar.rs
+0	569	deleted	calcita/rust/src/canvas.rs
+0	672	deleted	calcita/rust/src/canvas_tests.rs
+0	136	deleted	calcita/rust/src/copy.rs
+0	1262	deleted	calcita/rust/src/doc.rs
+0	742	deleted	calcita/rust/src/edit.rs
+0	673	deleted	calcita/rust/src/edit_tests.rs
+0	232	deleted	calcita/rust/src/empty.rs
+0	112	deleted	calcita/rust/src/errors.rs
+0	404	deleted	calcita/rust/src/forms.rs
+0	299	deleted	calcita/rust/src/forms_tests.rs
+0	57	deleted	calcita/rust/src/lib.rs
+0	307	deleted	calcita/rust/src/links.rs
+0	62	deleted	calcita/rust/src/main.rs
+0	88	deleted	calcita/rust/src/note.rs
+0	129	deleted	calcita/rust/src/open.rs
+0	223	deleted	calcita/rust/src/outline.rs
+0	121	deleted	calcita/rust/src/paging.rs
+0	378	deleted	calcita/rust/src/paging_tests.rs
+0	133	deleted	calcita/rust/src/password.rs
+0	56	deleted	calcita/rust/src/reading.rs
+0	94	deleted	calcita/rust/src/recents.rs
+0	295	deleted	calcita/rust/src/save.rs
+0	243	deleted	calcita/rust/src/search.rs
+0	757	deleted	calcita/rust/src/search_tests.rs
+0	145	deleted	calcita/rust/src/selection.rs
+0	104	deleted	calcita/rust/src/tests.rs
+0	231	deleted	calcita/rust/src/tiles.rs
+0	735	deleted	calcita/rust/src/tools.rs
+0	491	deleted	calcita/rust/src/window_tests.rs
+0	687	deleted	calcita/rust/src/windows.rs
+0	608	deleted	calcita/rust/src/windows_tests.rs
+0	493	deleted	calcita/rust/src/worker.rs
+4	1	dde5dac9f76577a3e7850cb067ce8e3188b18774b357235ccad842f403766b9e	calcita/scripts/build-production.sh
+6	1	c3da86dd5a2c60a2c5f40a731a29bc60f4f552c3d733ef8e225ef587e7702bd7	calcita/scripts/deploy-production.sh
+0	71	deleted	calcita/scripts/qml-tests.sh
+0	78	deleted	calcita/scripts/run-rust.sh
+0	410	deleted	calcita/scripts/smoke.sh
+1	1	6f534f49693a39086d0970e44a4a4e60d6d0e65ad81beb11de99fc2991ed9565	calcita/scripts/status-production.sh
+16	17	6d8283145adcd1b379b73ca5ea43d615dc48d6ac6ba7e974091a79a54bf25f50	calcita/scripts/verify-production.sh
+18	197	ffd2d016515b3c7edc95bb16a0562381c9b67969e4ceb2128fe6d3dd37e211ec	calcita/src/activation.rs
+619	0	675551e7f7a1121cb3250d1c8bd4f395de6f0f60587bc5fd495afef1c97e1b47	calcita/src/app.rs
+0	68	deleted	calcita/src/appearance.rs
+69	0	1b1ed888b021304add506e3e0a7f94d12bd1157c220f93fa5aca60cb22b2cb51	calcita/src/args.rs
+315	0	c5f6bb779ffc5298eb228598174d861467c2e5dae3559496b1813320ad78af5d	calcita/src/bar.rs
+569	0	5c49deef4fdf668f2d637b5d33c54dca46d94bebb9c87b973813ea82fdde1b07	calcita/src/canvas.rs
+650	0	7479b001d3f99b565be7b89e42ce8c4e629113a709089f06617444bd1f37efa6	calcita/src/canvas_tests.rs
+0	664	deleted	calcita/src/controller.rs
+136	0	4ae516ae9eef6c4b917afde0392d1ba147d8c65d588a919a8afa79910a1037d1	calcita/src/copy.rs
+1262	0	f36a1badcdda48fdeda17c15c35a32926277aa1081606d803b8606003f2c61b2	calcita/src/doc.rs
+0	931	deleted	calcita/src/document.rs
+742	0	708ea8103380627ad876e3c808f5374bbb31e0e3277535ce7fbe31de768e4b2e	calcita/src/edit.rs
+672	0	655adf7aacbdeab7feede8e9c85783917f64e80ca6ea8f8b935c845aa5c58344	calcita/src/edit_tests.rs
+0	1170	deleted	calcita/src/editor.rs
+232	0	71cc535534da8c0d935dd4d08d10d4d5b8b4e584d63dc6192d77ab22149f55e9	calcita/src/empty.rs
+112	0	893bedd49b58293e60673ec5df1d9d6f4e91a1a461772c5fa4f655401c69ba98	calcita/src/errors.rs
+404	0	0d97c5049c6a23f06c84f2c5d2a95873927df9c012cfd932fee32de7106e3ff0	calcita/src/forms.rs
+299	0	84142bdf95219176364d9e9d5d6aac388fdf637410cb4bb8e3a261a04d634c7a	calcita/src/forms_tests.rs
+57	0	8ce23eda682b68f383268976a61ceb010375ebf231ade7983804a22415c0b02e	calcita/src/lib.rs
+307	0	6d2c5349ec876dde64a3174c0d88cf6ef6535f1378633cdf3575e3ff89375f7c	calcita/src/links.rs
+58	77	cf946323ca95f0c601c0274ce7b179b83c09b13884aee7b860b675927eeb5c32	calcita/src/main.rs
+88	0	ecaffa9e88538fa4f23542b1a14cc9007a7bc1cd77880289c79c82f129c03a05	calcita/src/note.rs
+129	0	9ae6f9502bfa49a6b931dec43f2480149fc0af86d10b271a68b1db006c32edcc	calcita/src/open.rs
+223	0	5cad4b0ff2b629863af64f4eb93493121852e7a1ad47490af97ff0ef0b9a2c30	calcita/src/outline.rs
+0	56	deleted	calcita/src/pages.rs
+121	0	7328e4a9dec02ce27eccde200f02021cd496c04f4a8884d366560872a615543a	calcita/src/paging.rs
+378	0	325e1fc31675099431441ed2ba0316808057f237c3dbea7f0a353c716f3b5fdd	calcita/src/paging_tests.rs
+133	0	c4fadb4fb125604261d1150efbfca597adee9b3dd03a399f20cd55ab0e8f17d6	calcita/src/password.rs
+56	0	e3079a9036bab2721ae9c5a700579825ce881b5d22ad7939b71110965d8d3ac3	calcita/src/reading.rs
+94	0	dbb5c43d4bd72c2fe9d06dcb4eb2d99890095916e22cdaf2989b54a7368fb864	calcita/src/recents.rs
+295	0	46b942a44c2eb91394c3fd87f7e1ff2b0f395eb22ce1ed99f00a376242ba3589	calcita/src/save.rs
+0	523	deleted	calcita/src/saving.rs
+243	0	b5fe26a3fd0ecf7df76ea323902ecc83dda2f2eea56d72fcbc2fa764b9298d74	calcita/src/search.rs
+757	0	8dd3587c19b7a8a258aed520c252b5763ce6d08b0d05e9e695ef3f791204066e	calcita/src/search_tests.rs
+145	0	071cb7e83969cc74bad40f2a74992ac3e3caebfd54d6faf8776423f0d9f46488	calcita/src/selection.rs
+103	0	28c4be02a045448f370fd971fabf214627008f2e6d9624979730f79f372c5a54	calcita/src/tests.rs
+231	0	152c1a819b5c17590e44095b2292382c396fa71c6deaf48bea9c0e267192bdaf	calcita/src/tiles.rs
+735	0	5708ddc6399dd50db47ba78bf8b16767ba86e363fba94f5c217cf15677911f62	calcita/src/tools.rs
+491	0	9453a8cc5211e5dffcf47842a95f3a4ffc50c76cb56189f6154c021b34be134e	calcita/src/window_tests.rs
+687	0	afacaa6a91e438d1d5f98354317c19499a0b579578cea0b95ac1f16a7038c077	calcita/src/windows.rs
+608	0	a94e1e9360037e982bedf1bbc98a03159882546ebc541e27d5efc5700e3603a1	calcita/src/windows_tests.rs
+493	0	5132cb022336ff44ae708d72b98a46eb4d4cf453b31066aa396f51a4a182a89b	calcita/src/worker.rs
+0	10	deleted	calcita/tests/qml/stubs/CalcitaActivation.qml
+0	120	deleted	calcita/tests/qml/stubs/CalcitaController.qml
+0	136	deleted	calcita/tests/qml/stubs/CalcitaDocument.qml
+0	220	deleted	calcita/tests/qml/stubs/CalcitaEditor.qml
+0	102	deleted	calcita/tests/qml/tst_bar.qml
+0	164	deleted	calcita/tests/qml/tst_document.qml
+0	308	deleted	calcita/tests/qml/tst_edit.qml
+0	281	deleted	calcita/tests/qml/tst_edit_tools.qml
+0	274	deleted	calcita/tests/qml/tst_form.qml
+0	136	deleted	calcita/tests/qml/tst_keyboard.qml
+0	101	deleted	calcita/tests/qml/tst_long.qml
+0	218	deleted	calcita/tests/qml/tst_main.qml
+0	186	deleted	calcita/tests/qml/tst_outline.qml
+0	121	deleted	calcita/tests/qml/tst_paper.qml
+0	127	deleted	calcita/tests/qml/tst_reading_mode.qml
+0	95	deleted	calcita/tests/qml/tst_recents.qml
+0	186	deleted	calcita/tests/qml/tst_search.qml
+6	3	07556d5fc2457872c161d8939400b9b05e19f27c9144d1715e79567dd462b914	celestina-style/scripts/check-style-contract.sh
+3	4	4a623a5a63a87ce619f00cd61d4bceb0abe4ccf8bf80153eeacd34fbb3994a3c	docs/contracts/landing.md
+67	0	ca1b5861cfea3abbc651991ea84cff561e7ccf9e3bc5a0a3ff1a01ac86356ffa	docs/evidence/2026-12-19-cal-rust-2.md
+385	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CAL-RUST-2.numstat.tsv
+1	0	00c962db145d68fd46aa29ac41690004e94355b6fb333f99ee039f5f40fb46ba	docs/plans/active/2026-11-25-cel-tracks-docs.md
+8	9	ba5daa99006b118ba63e3b9cc74569b5041de829787945677d14d7376078ab7a	docs/projects.toml
+0	4	48f5695ddc3c475fcd85307da1c35311c65b1717a83b50e6d13eee4973fa0c45	scripts/activation_contract.py
+3	2	269555aa3bfcef6d48da2d68f436a2ea8f91b40f3306899ae728806717617bbd	scripts/architecture_scanners.py
+8	5	ab548cf8ed1401850d1a80f88b48039d7589bfea83b944ba8d00829803a39c95	scripts/check-architecture-contract.sh
+9	9	c77bca8cb31c3dfed0d4bcada8bd461b66fe68d2c85d80babcd5040ddae234ef	scripts/check-lock-alignment.py
+0	1	050da9057977331f0d604802648483c7e8b3fc3880926c536f70eab9c1bc292d	scripts/glass-canvas-baseline.tsv
+0	5	73b966a64e407d37158230ba4c99ed5aaefd4057282e93281bebf1767b443838	scripts/qmllint-baseline.tsv
+0	1	35209a8ec3b21f28e2f45643cae394a0eab76996e1fa3eb72096db13ce576eff	scripts/radius-baseline.tsv
+3	6	60cf7c051e6f106954aecabda24f994012331bd6e3be61f6e1e68b60d9686369	scripts/session-checks.py
+5	8	173fe99baa1fd7c2fdcb01f522d2597ff613759158485e30ff58361ea56dc2fe	scripts/test-activation-contract.py
+3	3	8c31fde62090cf1ef1cc472891e8b5635282e6e3deaf3b7df99015230da75bb0	scripts/test-lock-alignment.py
+2	9	a040033423be092a4ce3840bd260e14336ce6caae524babb4498604f1a03813a	scripts/test-session-checks.py

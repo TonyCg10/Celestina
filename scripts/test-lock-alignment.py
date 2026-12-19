@@ -157,10 +157,10 @@ class Alignment(unittest.TestCase):
     def test_the_rust_package_locks_are_checked_when_they_exist(self) -> None:
         root = self.root
         (root / "celestina").mkdir()
-        (root / "calcita/rust").mkdir(parents=True)
+        (root / "calcita").mkdir()
         (root / "fluorita").mkdir(parents=True)
         (root / "celestina/Cargo.lock").write_text(lock(("x", "1.0.0", REGISTRY)), encoding="utf-8")
-        (root / "calcita/rust/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
+        (root / "calcita/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
         (root / "fluorita/Cargo.lock").write_text(lock(("x", "1.0.1", REGISTRY)), encoding="utf-8")
         ran = subprocess.run(
             [sys.executable, str(HERE / "check-lock-alignment.py"), "--root", str(root)],
@@ -168,7 +168,7 @@ class Alignment(unittest.TestCase):
         )
         self.assertEqual(ran.returncode, 1, ran.stderr)
         self.assertEqual(ran.stdout.strip().splitlines(), [
-            "calcita/rust/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
+            "calcita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
             "fluorita/Cargo.lock vs celestina/Cargo.lock: x 1.0.1 against 1.0.0",
         ])
 

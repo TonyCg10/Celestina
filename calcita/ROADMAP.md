@@ -2,13 +2,12 @@
 
 - **Status:** idle
 - **Active implementation checkpoint:** none
-- **Related author validation:** VAL-CAL-OPEN, VAL-CAL-SEARCH,
-  VAL-CAL-DARK, VAL-CAL-ANNOT, VAL-CAL-EDIT and VAL-CAL-FORM pending in
+- **Related author validation:** VAL-CAL-RUST-1 to -7 pending in
   [VALIDATION.md](VALIDATION.md) (they do not block)
 
 ## Hypothesis and tangible outcome
 
-A PDF viewer built on QtPdf and the suite's conventions can take reading out
+A PDF viewer built in Rust on the suite's toolkit can take reading out
 of the web browser: one window per document, opened from Siderita, a drop or
 a second launch, with the reading tools a person reaches for every day.
 
@@ -31,6 +30,8 @@ PDF already carries, saved as incremental updates. Its ledger is the
 | CAL-2-A | Every annotation shown; the annotation model and the coordinates |
 | CAL-2-B | The edit mode, the three tools, saving with the two outcomes |
 | CAL-2-C | Forms: shown, text fields and checkboxes filled and saved |
+| CAL-RUST-1 | Calcita in Rust beside the Qt build: render crate over hayro, the window on `celestina-app` |
+| CAL-RUST-2 | The Rust build becomes `calcita`; the Qt build is removed |
 
 ## Exclusions
 
@@ -51,6 +52,8 @@ PDF already carries, saved as incremental updates. Its ledger is the
 | CAL-2-A | done | CAL-1-D | every annotation shown; the model and the coordinates | [evidence](docs/evidence/2026-10-11-annotations-shown.md) |
 | CAL-2-B | done | CAL-2-A | edit mode, the three tools, saving | [evidence](docs/evidence/2026-10-11-editing.md) |
 | CAL-2-C | done | CAL-2-B | forms shown, text fields and checkboxes filled and saved | [evidence](docs/evidence/2026-10-11-forms.md) |
+| CAL-RUST-1 | done | CAL-2-C | Rust window beside the Qt build | [evidence](../docs/evidence/2026-12-19-cal-rust-1.md) |
+| CAL-RUST-2 | done | CAL-RUST-1 | the switch and the Qt removal | [evidence](../docs/evidence/2026-12-19-cal-rust-2.md) |
 
 CAL-1 closed on 2026-10-11 at 1.0.1, after the bug unit CAL-1-D. Its build
 order, exclusions, exit and ledger are in the

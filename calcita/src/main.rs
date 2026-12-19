@@ -1,81 +1,62 @@
-mod activation;
-mod appearance;
-mod controller;
-mod document;
-mod editor;
-mod pages;
-mod saving;
+//! `calcita`: the PDF reader written in Rust (plan
+//! `2026-12-18-calcita-rust-plan.md`). Never run it against the real session
+//! from a development session: use a nested niri.
 
-use std::path::PathBuf;
+use std::process::ExitCode;
 
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
+use calcita::{
+    activation,
+    app::{window_options, Calcita, Message},
+    args::Args,
+};
+use celestina_app::{activation::Handoff, run};
 
-/// The freedesktop application ID. The installed `.desktop` basename, the
-/// icon name and the Wayland `app_id` the compositor matches must all be this
-/// one string, which the suite's activation names own.
-const APP_ID: &str = celestina_core::activation::CALCITA.0;
-
-/// The QML entry point compiled into the binary.
-const MAIN_QML: &str = "qrc:/qt/qml/org/celestina/calcita/qml/Main.qml";
-
-fn main() {
-    // A platform theme routes dialogs through this session's portal; without
-    // one Qt draws its own. An explicit choice in the environment still wins.
-    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
-    }
-
-    // The documents named on the command line (`Exec=calcita %U`), kept as
-    // the bytes they arrived in. Flags are not part of Calcita's interface.
-    let argv_paths: Vec<PathBuf> = std::env::args_os()
-        .skip(1)
-        .filter(|argument| !argument.to_string_lossy().starts_with('-'))
-        .map(PathBuf::from)
-        .collect();
-
-    // Claim the single-instance name before any window exists: a launch that
-    // finds Calcita running hands its paths over and ends here, so two quick
-    // launches never race to build two processes.
-    activation::claim(&argv_paths);
-
-    let mut app = QGuiApplication::new();
-    if let Some(mut app) = app.as_mut() {
-        app.as_mut().set_application_name(&QString::from("Calcita"));
-        app.as_mut()
-            .set_application_display_name(&QString::from("Calcita"));
-        app.as_mut()
-            .set_organization_name(&QString::from("Celestina"));
-        app.as_mut()
-            .set_organization_domain(&QString::from("celestina.org"));
-        QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
-    }
-
-    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        QQuickStyle::set_style(&QString::from("Basic"));
-    }
-
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        // The page view names its pages `image://calcitapage/…`, so the
-        // provider must be on the engine before that QML loads.
-        pages::ffi::register_page_provider(engine.as_mut());
-        // Development only: scripts/qml-dev.sh serves the source QML as an
-        // import tree, so a QML edit needs a restart rather than a build.
-        if let Some(import) = std::env::var_os("CELESTINA_QML_DEV_IMPORT") {
-            engine
-                .as_mut()
-                .add_import_path(&QString::from(import.to_string_lossy().as_ref()));
+fn main() -> ExitCode {
+    let args = match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(problem) => {
+            eprintln!(
+                "calcita: {problem}\nusage: calcita [--exit-after SECONDS] [--metrics] [FILE|URI…]"
+            );
+            return ExitCode::from(2);
         }
-        let main = std::env::var("CELESTINA_QML_DEV_MAIN").unwrap_or_else(|_| MAIN_QML.to_owned());
-        engine.load(&QUrl::from(&QString::from(main.as_str())));
+    };
+    // Absolute paths, so a running window they are handed to reads the same
+    // files whatever its own working directory.
+    let paths: Vec<_> = args
+        .paths
+        .iter()
+        .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+        .collect();
+    // Claim the name before any window exists: a second launch hands its
+    // paths over to the first and exits 0 here.
+    let raise: Handoff<Message> = Handoff::new();
+    let owner = activation::claim(&raise, &paths);
+    // A store that cannot be read lists no recents; the window still opens.
+    let recents = calcita_core::recent::RecentStore::load().unwrap_or_default();
+    let options = window_options(args.common.exit_after, args.common.metrics);
+    let app = Calcita::with_recents(paths, recents);
+    let posts = app.posts();
+    let outcome = run(app, options, |sender| {
+        posts.connect(sender.clone());
+        // The command line's documents open once the loop runs.
+        let _ = sender.send(Message::Start);
+        raise.connect_sender(sender);
+        // Requests that arrived before the loop ran are delivered now.
+        if let Some(owner) = &owner {
+            owner.attach();
+        }
+    });
+    match outcome {
+        Ok(summary) => {
+            if let Some(summary) = summary {
+                eprintln!("{summary}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("calcita: {error}");
+            ExitCode::FAILURE
+        }
     }
-
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
-
-    // A render holds no file open for writing, so a short wait is enough:
-    // what is queued is dropped and the documents the renderer holds are
-    // closed on its thread.
-    pages::ffi::page_provider_shutdown(1000);
 }

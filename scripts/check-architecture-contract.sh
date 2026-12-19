@@ -59,9 +59,9 @@ load_registry_projects() {
         esac
     done <<< "$rows"
 
-    if ((${#application_paths[@]} == 0)) || [[ -z $style_root ]]; then
+    if [[ -z $style_root ]]; then
         printf 'architecture: ERROR: %s\n' \
-            "$registry_file declares no QML application or no shared style" >&2
+            "$registry_file declares no shared style" >&2
         exit 1
     fi
 }
@@ -498,7 +498,8 @@ check_visual_contract() {
             glass_roots+=("$identifier=$qml_root")
         fi
     done < <(python3 scripts/architecture_scanners.py registry-qml-projects "$registry_file")
-    if ! python3 scripts/glass_canvas_contract.py \
+    # No Qt application is left to count (CAL-RUST-2): nothing to inspect.
+    if ((${#glass_roots[@]} > 0)) && ! python3 scripts/glass_canvas_contract.py \
         --baseline scripts/glass-canvas-baseline.tsv \
         "${glass_roots[@]}"; then
         fail "the glass-canvas contract failed"
@@ -526,7 +527,7 @@ check_visual_contract() {
 check_shared_style_links() {
     local app file base canonical resolved_file resolved_canonical
 
-    if ! python3 "$architecture_scanner" shared-style-links \
+    if ((${#qml_roots[@]} > 0)) && ! python3 "$architecture_scanner" shared-style-links \
         "$style_root" "${qml_roots[@]}"; then
         fail "shared QML symlinks do not respect the relative canonical target"
     fi
@@ -571,7 +572,9 @@ check_local_control_ratchet() {
         baseline["$key"]=$maximum
     done < "$baseline_file"
 
-    if ! control_rows=$(python3 "$architecture_scanner" local-controls \
+    if ((${#qml_roots[@]} == 0)); then
+        control_rows=''
+    elif ! control_rows=$(python3 "$architecture_scanner" local-controls \
         --style-root "$style_root" \
         "${qml_roots[@]}"); then
         fail "the local Qt control scanner could not complete its inspection"

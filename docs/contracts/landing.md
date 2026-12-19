@@ -659,10 +659,9 @@ on any other, and its next own landing builds it against the shared code of
 that day. `scripts/agent-context.py` opens the reading order of a path
 a frozen project owns with a `FROZEN:` line.
 
-Frozen since 2026-12-18, each until its Rust replacement becomes the
-installed binary: `calcita`, the Qt application that still waits for one
-(`fluorita` and `siderita` left the list with their switches). Only the author freezes a project or ends a freeze,
-by editing the registry and this list in the same commit.
+No project is frozen now: `siderita`, `fluorita` and `calcita`, frozen since
+2026-12-18, left with their Rust switches. Only the author freezes a project or
+ends a freeze, by editing the registry and this list in the same commit.
 
 ## Text changes
 

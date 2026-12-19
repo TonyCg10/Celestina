@@ -11,8 +11,13 @@ if [ "${1:-}" = "--prefix" ]; then shift; prefix=${1:?--prefix requires a direct
 app_id=org.celestina.Calcita
 production_require_verified "$suite_root" calcita
 production_install_xdg_application \
-    "$project_root/target/release/calcita" calcita "$app_id" \
+    "$suite_root/celestina/target/release/calcita" calcita "$app_id" \
     "$project_root/$app_id.desktop" \
     "$suite_root/celestina-style/icons/apps/$app_id.svg" "$prefix"
+# The Rust build was installed beside the Qt one as `calcita-rust` (CAL-RUST-1);
+# the switch retires that name.
+rm -f "$prefix/bin/calcita-rust" "$prefix/share/applications/org.celestina.CalcitaRust.desktop"
+command -v update-desktop-database >/dev/null 2>&1 &&
+    update-desktop-database "$prefix/share/applications" 2>/dev/null || true
 echo ">> verified Calcita deployed to $prefix without rebuilding"
 

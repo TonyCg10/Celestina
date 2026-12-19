@@ -70,10 +70,6 @@ ALLOWED_LITERALS = {
     ("fluorita/src/adopt.rs", "org.celestina.Selenita1"):
         "client of Selenita's `Adopt`, which the editor calls after saving a "
         "copy beside the original; an interface, not a name",
-    ("calcita/rust/src/activation.rs", "org.celestina.CalcitaRust"):
-        "the Rust build's own bus name and app id, distinct from the Qt "
-        "build's `CALCITA` until the switch (CAL-RUST-2) renames it; "
-        "celestina-core cannot carry it in this unit",
     ("siderita/model/src/devices.rs", "org.celestina.Magnetita"):
         "client of the Magnetita daemon's name, which magnetitad owns",
     ("siderita/model/src/devices.rs", "org.celestina.Devices1"):

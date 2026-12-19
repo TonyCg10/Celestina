@@ -29,7 +29,7 @@ PAIRS = (
     ("celestina/Cargo.lock", "selenita/Cargo.lock"),
     ("celestina/Cargo.lock", "magnetita/Cargo.lock"),
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
-    ("celestina/Cargo.lock", "calcita/rust/Cargo.lock"),
+    ("celestina/Cargo.lock", "calcita/Cargo.lock"),
     ("celestina/Cargo.lock", "fluorita/Cargo.lock"),
     ("celestina/Cargo.lock", "siderita/Cargo.lock"),
 )
@@ -58,14 +58,14 @@ KNOWN = {
         ("r-efi", "5.3.0"),
     )
 } | {
-    ("calcita/rust/Cargo.lock", "nom", "8.0.0"),
-    ("calcita/rust/Cargo.lock", "weezl", "0.2.1"),
-    ("calcita/rust/Cargo.lock", "read-fonts", "0.46.0"),
-    ("calcita/rust/Cargo.lock", "read-fonts", "0.47.0"),
-    ("calcita/rust/Cargo.lock", "skrifa", "0.49.0"),
-    ("calcita/rust/Cargo.lock", "skrifa", "0.50.0"),
-    ("calcita/rust/Cargo.lock", "zune-core", "0.5.5"),
-    ("calcita/rust/Cargo.lock", "zune-jpeg", "0.5.17"),
+    ("calcita/Cargo.lock", "nom", "8.0.0"),
+    ("calcita/Cargo.lock", "weezl", "0.2.1"),
+    ("calcita/Cargo.lock", "read-fonts", "0.46.0"),
+    ("calcita/Cargo.lock", "read-fonts", "0.47.0"),
+    ("calcita/Cargo.lock", "skrifa", "0.49.0"),
+    ("calcita/Cargo.lock", "skrifa", "0.50.0"),
+    ("calcita/Cargo.lock", "zune-core", "0.5.5"),
+    ("calcita/Cargo.lock", "zune-jpeg", "0.5.17"),
 }
 
 
