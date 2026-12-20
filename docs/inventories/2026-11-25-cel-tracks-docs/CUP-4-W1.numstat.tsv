@@ -1,0 +1,25 @@
+# CUP-4-W1 exact change inventory
+
+Base revision	eb9e8c6d9d715cdd26f5eb4bbe2793ebf623e622
+Pathspec	celestina/crates/celestina-image/src/lib.rs
+Pathspec	celestina/src/wallpaper/decode.rs
+Pathspec	celestina/tests/wallpaper_decode.rs
+Pathspec	cuprita/src/appearance/tests.rs
+Pathspec	cuprita/src/appearance/view.rs
+Pathspec	cuprita/src/appearance/wallpaper.rs
+Pathspec	docs/evidence/2026-12-19-cup-4-w1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-W1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+155	16	8627f610a473c6e9af3118a6811a49ef6ebdb82c5ede57cd5f89cf5b7a2e691e	celestina/crates/celestina-image/src/lib.rs
+1	1	559c09948030f652e47c999d79817d854d897c30c6f41630bf984f6131c9c379	celestina/src/wallpaper/decode.rs
+10	10	21324bf7c9e4ab45a1c1814c99ef4b0fd27de4a91667c487892b2508b31f9af3	celestina/tests/wallpaper_decode.rs
+34	4	a57e2249a5a9282d8fe7c0f008f1de11cbfc0db15a9cd799ec2294c01deea75b	cuprita/src/appearance/tests.rs
+4	1	2486ffc6cfdcb70e10b313abb063c78cf30ccc6bcd3cb9f60243d785543381ce	cuprita/src/appearance/view.rs
+19	8	6a9b2c3ec9728fcb15056f4de9d23bf463d9cb88b29637bd0f8e0474685fae47	cuprita/src/appearance/wallpaper.rs
+42	0	d4c4e143349efc27bb34354bd2b77e501757da6d698c6661ffed6046105e7240	docs/evidence/2026-12-19-cup-4-w1.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-W1.numstat.tsv
+1	0	db98d757fe40c377c2e11ce2eeb50f50bfef56afd847a43170e5a5d725bbf126	docs/plans/active/2026-11-25-cel-tracks-docs.md

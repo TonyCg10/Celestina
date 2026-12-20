@@ -122,6 +122,18 @@ pub const MAX_DECODED_BYTES: u64 = 4 * MAX_SOURCE_PIXELS;
 /// The most the decode of one file may need, predicted from its header and
 /// size before any pixel is decoded (the decoded image included).
 pub const MAX_DECODE_BYTES: u64 = 320 * 1024 * 1024;
+/// The widest and tallest source a wallpaper or a picture grid's tile accepts
+/// ([`decode_placed`], [`decode_tile_file`]).
+pub const TILE_MAX_IMAGE_DIMENSION: u32 = 12_288;
+/// The largest source area a wallpaper or tile accepts, in pixels (48 MP).
+pub const TILE_MAX_SOURCE_PIXELS: u64 = 48_000_000;
+/// The largest decoded image a wallpaper or tile accepts, in bytes: 48 MP of 8-bit RGBA.
+pub const TILE_MAX_DECODED_BYTES: u64 = 4 * TILE_MAX_SOURCE_PIXELS;
+/// The most the decode of one wallpaper or tile may need (384 MiB). `image` 0.25.6's JPEG
+/// decoder has no reduced-size mode, so the whole picture is decoded and then
+/// scaled: the bound is the wallpaper's plus 64 MiB, for a 6016 x 6016
+/// progressive 4:4:4 JPEG (349 MB) and the like.
+pub const TILE_MAX_DECODE_BYTES: u64 = 384 * 1024 * 1024;
 /// The most a PNG's ancillary chunks (a decompressed `iCCP` profile
 /// included) may take; an `iCCP` bomb fails here.
 pub const PNG_METADATA_BYTES: u64 = 16 * 1024 * 1024;
@@ -379,17 +391,35 @@ pub fn decode_placed(
 /// As [`decode_placed`], and [`DecodeError::InvalidTarget`] for a side of zero
 /// or over [`TILE_MAX_SIDE`].
 pub fn decode_cover_file(path: &Path, target_px: (u32, u32)) -> Result<Decoded, DecodeError> {
+    cover_with(path, target_px, Budget::WALLPAPER)
+}
+
+/// As [`decode_cover_file`] with the wider bounds of a tile
+/// ([`TILE_MAX_IMAGE_DIMENSION`], [`TILE_MAX_SOURCE_PIXELS`],
+/// [`TILE_MAX_DECODE_BYTES`]): a grid of wallpapers shows a picture the
+/// wallpaper bounds refuse. The wallpaper's own bounds are unchanged. A caller
+/// that runs several at once should cap them: each may peak at
+/// [`TILE_MAX_DECODE_BYTES`].
+///
+/// # Errors
+///
+/// As [`decode_cover_file`].
+pub fn decode_tile_file(path: &Path, target_px: (u32, u32)) -> Result<Decoded, DecodeError> {
+    cover_with(path, target_px, Budget::TILE)
+}
+
+fn cover_with(path: &Path, target_px: (u32, u32), budget: Budget) -> Result<Decoded, DecodeError> {
     check_tile(target_px)?;
     guarded(path, || {
         if external::is_external(path) {
             return external::decode_cover(path, target_px, external::Budget::STILL);
         }
-        let source = read_file(path, Budget::WALLPAPER, Formats::Stills)?;
+        let source = read_file(path, budget, Formats::Stills)?;
         let rect = Placement::cover(source.oriented_size(), target_px);
         let rgba = render(&source, rect, target_px).ok_or_else(|| DecodeError::OverBudget {
             path: path.to_owned(),
             needed: u64::from(target_px.0) * u64::from(target_px.1) * 4,
-            budget: MAX_DECODE_BYTES,
+            budget: budget.total,
         })?;
         Ok(Decoded {
             rgba,
@@ -770,12 +800,12 @@ fn decode_unguarded(
             height: target_h,
         });
     }
-    let source = read_file(path, Budget::WALLPAPER, Formats::Any)?;
+    let source = read_file(path, Budget::TILE, Formats::Any)?;
     let rect = place(source.oriented_size());
     let rgba = render(&source, rect, target_px).ok_or_else(|| DecodeError::OverBudget {
         path: path.to_owned(),
         needed: u64::from(target_w) * u64::from(target_h) * 4,
-        budget: MAX_DECODE_BYTES,
+        budget: Budget::TILE.total,
     })?;
     Ok(Decoded {
         rgba,
@@ -930,6 +960,8 @@ fn read_source(
 /// The area and memory one decode may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Budget {
+    /// The widest and tallest source, in pixels.
+    side: u32,
     /// The largest source area, in pixels.
     pixels: u64,
     /// The largest decoded image, in bytes.
@@ -941,6 +973,7 @@ struct Budget {
 impl Budget {
     /// A wallpaper file.
     const WALLPAPER: Self = Self {
+        side: MAX_IMAGE_DIMENSION,
         pixels: MAX_SOURCE_PIXELS,
         decoded: MAX_DECODED_BYTES,
         total: MAX_DECODE_BYTES,
@@ -948,9 +981,19 @@ impl Budget {
     /// A clipboard image, which any client may offer. Its peak is
     /// [`THUMBNAIL_MAX_DECODE_BYTES`] (96 MiB).
     const THUMBNAIL: Self = Self {
+        side: MAX_IMAGE_DIMENSION,
         pixels: THUMBNAIL_MAX_SOURCE_PIXELS,
         decoded: THUMBNAIL_MAX_DECODED_BYTES,
         total: THUMBNAIL_MAX_DECODE_BYTES,
+    };
+    /// A tile of a picture grid ([`decode_tile_file`]) and the shell's wallpaper
+    /// ([`decode_placed`]): both show a picture reduced to a screen or a tile,
+    /// whatever its size.
+    const TILE: Self = Self {
+        side: TILE_MAX_IMAGE_DIMENSION,
+        pixels: TILE_MAX_SOURCE_PIXELS,
+        decoded: TILE_MAX_DECODED_BYTES,
+        total: TILE_MAX_DECODE_BYTES,
     };
 }
 
@@ -999,7 +1042,7 @@ fn read_source_from<R: BufRead + Seek>(
             })
         }
         Some(ImageFormat::Png) => {
-            let mut limits = dimension_limits();
+            let mut limits = dimension_limits(budget);
             limits.max_alloc = Some(PNG_METADATA_BYTES);
             let decoder = PngDecoder::with_limits(reader, limits).map_err(decode_error)?;
             if decoder.is_apng().map_err(decode_error)? {
@@ -1015,7 +1058,7 @@ fn read_source_from<R: BufRead + Seek>(
             reader.rewind().map_err(read_error)?;
             let mut decoder = JpegDecoder::new(reader).map_err(decode_error)?;
             decoder
-                .set_limits(dimension_limits())
+                .set_limits(dimension_limits(budget))
                 .map_err(decode_error)?;
             read_pixels(
                 path,
@@ -1048,7 +1091,7 @@ fn read_source_from<R: BufRead + Seek>(
                 });
             }
             decoder
-                .set_limits(dimension_limits())
+                .set_limits(dimension_limits(budget))
                 .map_err(decode_error)?;
             let (width, height) = decoder.dimensions();
             let planes = u64::from(width.div_ceil(16) * 16) * u64::from(height.div_ceil(16) * 16);
@@ -1072,7 +1115,7 @@ fn read_source_from<R: BufRead + Seek>(
             // apart from the image itself; that frame is capped at the image.
             let image = decoder.total_bytes();
             decoder
-                .set_limits(still_limits(image))
+                .set_limits(still_limits(budget, image))
                 .map_err(decode_error)?;
             read_pixels(path, decoder, image, budget)
         }
@@ -1108,7 +1151,7 @@ fn read_source_from<R: BufRead + Seek>(
             // each at most the image's size, besides the one handed to it.
             let image = decoder.total_bytes();
             decoder
-                .set_limits(still_limits(image.saturating_mul(2)))
+                .set_limits(still_limits(budget, image.saturating_mul(2)))
                 .map_err(decode_error)?;
             read_pixels(path, decoder, image.saturating_mul(2), budget)
         }
@@ -1120,8 +1163,8 @@ fn read_source_from<R: BufRead + Seek>(
 }
 
 /// [`dimension_limits`] with the decoder's own allocations capped at `alloc`.
-fn still_limits(alloc: u64) -> Limits {
-    let mut limits = dimension_limits();
+fn still_limits(budget: Budget, alloc: u64) -> Limits {
+    let mut limits = dimension_limits(budget);
     limits.max_alloc = Some(alloc);
     limits
 }
@@ -1201,11 +1244,11 @@ fn ico_png_entry<R: BufRead + Seek>(
     Ok(Some(png))
 }
 
-fn dimension_limits() -> Limits {
+fn dimension_limits(budget: Budget) -> Limits {
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    limits.max_image_width = Some(budget.side);
+    limits.max_image_height = Some(budget.side);
+    limits.max_alloc = Some(budget.total);
     limits
 }
 
@@ -1237,7 +1280,7 @@ fn check_dimensions(
     height: u32,
     budget: Budget,
 ) -> Result<(), DecodeError> {
-    if width == 0 || height == 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
+    if width == 0 || height == 0 || width > budget.side || height > budget.side {
         return Err(DecodeError::Dimensions {
             path: path.to_owned(),
             width,
@@ -2219,6 +2262,102 @@ mod tests {
         let path = file_of("wide.png", &png_claiming(6_000, 6_000, 16));
         let error = decode_cover_file(&path, (320, 180)).expect_err("refused");
         assert!(matches!(error, DecodeError::OverBudget { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn a_tile_decodes_a_jpeg_over_the_wallpaper_side_bound() {
+        let mut jpeg = io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            9_000,
+            300,
+            image::Rgb([10, 90, 200]),
+        ))
+        .write_to(&mut jpeg, ImageFormat::Jpeg)
+        .expect("encode a jpeg");
+        let path = file_of("wide.jpg", &jpeg.into_inner());
+        let error = decode_cover_file(&path, (320, 180)).expect_err("refused");
+        assert!(matches!(error, DecodeError::Dimensions { .. }), "{error:?}");
+        let tile = decode_tile_file(&path, (320, 180)).expect("a tile");
+        assert_eq!((tile.width, tile.height), (320, 180));
+        assert_eq!(tile.source_px, (9_000, 300));
+        // The bound is still there, only further out.
+        let mut jpeg = io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            TILE_MAX_IMAGE_DIMENSION + 1,
+            8,
+            image::Rgb([0, 0, 0]),
+        ))
+        .write_to(&mut jpeg, ImageFormat::Jpeg)
+        .expect("encode a jpeg");
+        let path = file_of("wider.jpg", &jpeg.into_inner());
+        let error = decode_tile_file(&path, (320, 180)).expect_err("refused");
+        assert!(matches!(error, DecodeError::Dimensions { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn a_tile_takes_an_area_and_memory_the_wallpaper_refuses() {
+        // 7000 x 6000 is 42 MP: over the wallpaper's area, within a tile's.
+        let path = file_of("tile-area.png", &png_claiming(7_000, 6_000, 8));
+        let error = decode_tile_file(&path, (320, 180)).expect_err("truncated");
+        assert!(
+            !matches!(error, DecodeError::TooManyPixels { .. }),
+            "{error:?}"
+        );
+        // 5000 x 4200 at 16 bits is 168 MB decoded: over the wallpaper's
+        // decoded bound (160 MB), within a tile's (192 MB).
+        let path = file_of("tile-memory.png", &png_claiming(5_000, 4_200, 16));
+        let error = decode_cover_file(&path, (320, 180)).expect_err("refused");
+        assert!(matches!(error, DecodeError::OverBudget { .. }), "{error:?}");
+        let error = decode_tile_file(&path, (320, 180)).expect_err("truncated");
+        assert!(
+            !matches!(error, DecodeError::OverBudget { .. }),
+            "{error:?}"
+        );
+        // Past the tile's area, still refused.
+        let path = file_of("tile-huge.png", &png_claiming(8_000, 6_100, 8));
+        let error = decode_tile_file(&path, (320, 180)).expect_err("refused");
+        assert!(
+            matches!(
+                error,
+                DecodeError::TooManyPixels {
+                    limit: TILE_MAX_SOURCE_PIXELS,
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn the_wallpaper_path_takes_the_two_large_cases() {
+        // Over the side bound the wallpaper used to have: a real JPEG.
+        let mut jpeg = io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            9_000,
+            300,
+            image::Rgb([10, 90, 200]),
+        ))
+        .write_to(&mut jpeg, ImageFormat::Jpeg)
+        .expect("encode a jpeg");
+        let path = file_of("wall-wide.jpg", &jpeg.into_inner());
+        let wall = decode_placed(&path, (160, 90), Placement::whole).expect("a wallpaper");
+        assert_eq!((wall.width, wall.height), (160, 90));
+        assert_eq!(wall.source_px, (9_000, 300));
+        // Over the memory bound it used to have: 168 MB decoded passes the
+        // header checks and fails only on the empty body.
+        let path = file_of("wall-memory.png", &png_claiming(5_000, 4_200, 16));
+        let error = decode_placed(&path, (160, 90), Placement::whole).expect_err("truncated");
+        assert!(
+            !matches!(error, DecodeError::OverBudget { .. }),
+            "{error:?}"
+        );
+        // The bounds are still there.
+        let path = file_of("wall-huge.png", &png_claiming(8_000, 6_100, 8));
+        let error = decode_placed(&path, (160, 90), Placement::whole).expect_err("refused");
+        assert!(
+            matches!(error, DecodeError::TooManyPixels { .. }),
+            "{error:?}"
+        );
     }
 
     #[test]

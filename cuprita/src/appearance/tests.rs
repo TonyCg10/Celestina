@@ -843,7 +843,7 @@ fn choosing_an_image_for_an_output_stages_only_that_output() {
         bench.page.picture_of(fake::OUTPUTS[1]),
         names.get(2).cloned()
     );
-    // The unreadable tile cannot be chosen.
+    // The unreadable picture has no tile to choose.
     let broken = names.iter().position(|n| n == "broken.png");
     assert!(broken.is_some());
     bench.click(tile_key(broken.unwrap_or_default()));
@@ -851,6 +851,35 @@ fn choosing_an_image_for_an_output_stages_only_that_output() {
         bench.page.picture_of(fake::OUTPUTS[1]),
         names.get(2).cloned()
     );
+}
+
+#[test]
+fn a_picture_that_cannot_be_decoded_has_no_tile() {
+    let mut bench = Bench::fake().load();
+    bench.settle();
+    let names = bench.names();
+    let broken = names
+        .iter()
+        .position(|n| n == "broken.png")
+        .unwrap_or(usize::MAX);
+    let (tree, _) = laid_out(&bench.page);
+    assert!(tree.node_by_key(tile_key(broken)).is_none());
+    let shown = (0..names.len())
+        .filter(|index| tree.node_by_key(tile_key(*index)).is_some())
+        .count();
+    assert_eq!(shown, 12);
+}
+
+#[test]
+fn a_folder_of_only_unreadable_pictures_shows_the_empty_state() {
+    let mut bench = Bench::fake();
+    bench.page.grid = grid_with(|_, _| None);
+    let mut bench = bench.load();
+    bench.settle();
+    assert!(says(&bench.page, copy::EMPTY_FOLDER));
+    assert!(!bench.names().is_empty());
+    let (tree, _) = laid_out(&bench.page);
+    assert!(tree.node_by_key(tile_key(0)).is_none());
 }
 
 #[test]
@@ -1757,9 +1786,10 @@ fn the_tiles_have_room_around_them_for_the_focus_ring() {
     bench.settle();
     let (tree, _) = laid_out(&bench.page);
     let grid = rect_of(&tree, Key::named("cuprita-appearance-grid"));
-    let first = rect_of(&tree, tile_key(0));
-    let second = rect_of(&tree, tile_key(1));
-    let below = rect_of(&tree, tile_key(4));
+    // Tile 0 is the unreadable picture and has no node.
+    let first = rect_of(&tree, tile_key(1));
+    let second = rect_of(&tree, tile_key(2));
+    let below = rect_of(&tree, tile_key(5));
     assert!(first.w > 0.0 && first.h > 0.0);
     // The ring is drawn outside the tile (3 px at most): the grid's own
     // padding and its gaps leave room for it on every side.

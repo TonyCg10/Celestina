@@ -39,7 +39,8 @@ pub const MAX_TILES: usize = 256;
 pub const MAX_RAW_ENTRIES: usize = 8192;
 
 /// How many tiles decode at once (the loader's bound). `celestina-image`
-/// bounds each decode at 96 MiB, so this bounds the section at 384 MiB.
+/// bounds each tile decode at 384 MiB (`TILE_MAX_DECODE_BYTES`), so this
+/// bounds the section at 1.5 GiB, reached only by four files at that bound.
 pub const DECODERS: usize = 4;
 
 /// How long the listing may take before the grid gives up.
@@ -170,13 +171,23 @@ pub fn scan(folder: &Path, scan: u64, post: impl Fn(Msg)) {
 /// decode (the fake mode slows it down so the loading tiles can be looked
 /// at).
 pub fn loader(pause: Duration) -> Loader {
-    if pause.is_zero() {
-        return Loader::new(DECODERS);
-    }
     Loader::with_decode(DECODERS, move |path, target| {
-        thread::sleep(pause);
-        pictures::decode_file(path, target)
+        if !pause.is_zero() {
+            thread::sleep(pause);
+        }
+        decode_tile(path, target)
     })
+}
+
+/// A picture of the folder as a tile, within the tile bounds (wider than the
+/// wallpaper's: the grid shows a picture the shell would refuse).
+fn decode_tile(path: &Path, target: (u32, u32)) -> Option<pictures::Decoded> {
+    celestina_image::decode_tile_file(path, target)
+        .ok()
+        .map(|decoded| pictures::Decoded {
+            size: (decoded.width, decoded.height),
+            rgba: decoded.rgba,
+        })
 }
 
 /// What the grid needs of the window's painter at the start of a frame: the
@@ -226,7 +237,7 @@ pub enum Shown {
     Listing,
     /// The folder cannot be read.
     Failed(Failure),
-    /// The folder's pictures, in name order; none is the empty folder.
+    /// The folder's pictures, in name order; none, or only unreadable ones, is the empty folder.
     Ready {
         entries: Vec<Entry>,
         truncated: bool,
@@ -258,7 +269,7 @@ pub struct Grid {
 
 impl Default for Grid {
     fn default() -> Self {
-        Grid::with_loader(Loader::new(DECODERS))
+        Grid::with_loader(loader(Duration::ZERO))
     }
 }
 

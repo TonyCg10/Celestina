@@ -14,7 +14,7 @@ use celestina_shell::wallpaper::placement;
 use celestina_image::{decode_placed, Placement};
 pub use celestina_image::{
     decode_png_thumbnail, open_regular, DecodeError, Decoded, BAR_RGB, EXTENSIONS, MAX_FILE_BYTES,
-    MAX_SOURCE_PIXELS, PNG_METADATA_BYTES,
+    PNG_METADATA_BYTES, TILE_MAX_SOURCE_PIXELS,
 };
 
 /// Decodes the image at `path` and lays it by `mode` into an opaque RGBA

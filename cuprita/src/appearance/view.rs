@@ -412,16 +412,19 @@ fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
             grid_retry_key(),
             cx,
         ),
-        Shown::Ready { entries, .. } if entries.is_empty() => line(
+        Shown::Ready { entries, .. } if entries.iter().all(|e| e.slot == Slot::Failed) => line(
             Key::named("cuprita-appearance-empty-folder"),
             false,
             copy::EMPTY_FOLDER,
             cx,
         ),
         Shown::Ready { entries, truncated } => {
+            // A file no decoder reads has no tile. The key keeps the entry's
+            // own index so `pick_tile` finds the entry the tile stands for.
             let tiles = entries
                 .iter()
                 .enumerate()
+                .filter(|(_, entry)| entry.slot != Slot::Failed)
                 .map(|(index, entry)| {
                     thumbnail(
                         tile_key(index),

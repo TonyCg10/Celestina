@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use celestina::wallpaper::decode::{
-    decode, DecodeError, Decoded, MAX_FILE_BYTES, MAX_SOURCE_PIXELS, PNG_METADATA_BYTES,
+    decode, DecodeError, Decoded, MAX_FILE_BYTES, PNG_METADATA_BYTES, TILE_MAX_SOURCE_PIXELS,
 };
 use celestina_settings::shell_file::Mode;
 use image::{ImageBuffer, ImageFormat, Rgb, Rgba, RgbaImage};
@@ -405,23 +405,23 @@ fn a_png_header_claiming_60000_squared_is_refused_before_its_pixels() {
 #[test]
 fn an_area_over_the_budget_is_refused_by_its_header_in_every_format() {
     let scratch = Scratch::new();
-    // 8192 × 4884 is 40 009 728 pixels: within each side, over the area.
-    const { assert!(8_192 * 4_884 > MAX_SOURCE_PIXELS) };
-    let path = scratch.write("wide.png", &png(8_192, 4_884, 8, 2, &[], &[0u8; 64]));
+    // 8192 × 5862 is 48 021 504 pixels: within each side, over the area.
+    const { assert!(8_192 * 5_862 > TILE_MAX_SOURCE_PIXELS) };
+    let path = scratch.write("wide.png", &png(8_192, 5_862, 8, 2, &[], &[0u8; 64]));
     let err = timed(&path, (64, 64), Mode::Fill).expect_err("png");
     assert!(matches!(err, DecodeError::TooManyPixels { .. }), "{err:?}");
 
-    let path = scratch.write("wide.webp", &truncated_vp8(8_192, 4_884));
+    let path = scratch.write("wide.webp", &truncated_vp8(8_192, 5_862));
     let err = timed(&path, (64, 64), Mode::Fill).expect_err("webp");
     assert!(matches!(err, DecodeError::TooManyPixels { .. }), "{err:?}");
 
-    // The progressive fixture with its frame size patched to 8192 × 4884.
+    // The progressive fixture with its frame size patched to 8192 × 5862.
     let mut jpeg = PROGRESSIVE_JPEG.to_vec();
     let sof = jpeg
         .windows(2)
         .position(|w| w == [0xFF, 0xC2])
         .expect("SOF2");
-    jpeg[sof + 5..sof + 7].copy_from_slice(&4_884u16.to_be_bytes());
+    jpeg[sof + 5..sof + 7].copy_from_slice(&5_862u16.to_be_bytes());
     jpeg[sof + 7..sof + 9].copy_from_slice(&8_192u16.to_be_bytes());
     let path = scratch.write("wide.jpg", &jpeg);
     let err = timed(&path, (64, 64), Mode::Fill).expect_err("jpeg");
@@ -694,10 +694,10 @@ fn an_iccp_bomb_png_is_cut_at_its_metadata_limit() {
 
 #[test]
 fn a_largest_accepted_png_decodes() {
-    // 8192 × 4882 (39.99 MP) 8-bit RGB, all black: the decoded image is at
+    // 8192 × 5859 (48.0 MP) 8-bit RGB, all black: the decoded image is at
     // the area budget and the file is under a megabyte.
-    let (w, h) = (8_192u32, 4_882u32);
-    assert!(u64::from(w) * u64::from(h) <= MAX_SOURCE_PIXELS);
+    let (w, h) = (8_192u32, 5_859u32);
+    assert!(u64::from(w) * u64::from(h) <= TILE_MAX_SOURCE_PIXELS);
     let raw = h as usize * (1 + w as usize * 3);
     let scratch = Scratch::new();
     let path = scratch.write("max.png", &png(w, h, 8, 2, &[], &zlib_zeros(raw)));
