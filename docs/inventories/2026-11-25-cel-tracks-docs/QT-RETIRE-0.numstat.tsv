@@ -1,0 +1,21 @@
+# QT-RETIRE-0 exact change inventory
+
+Base revision	b7d1df207e2e775191af67c8e32878fac252cd45
+Pathspec	docs/evidence/2026-12-20-qt-retire-0.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-0.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/documentation_contract.py
+Pathspec	scripts/test-version-contract.py
+Pathspec	scripts/version_contract.py
+Pathspec	scripts/version_tool.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+34	0	821329970ec9daa5025341b838467c6b067396e7b72e7b4f42fdbb7f913d7f27	docs/evidence/2026-12-20-qt-retire-0.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-0.numstat.tsv
+1	0	c726a9c0d1e1d164d478c10e411f05559d23b05eba1b6c77674d8d71c6a4fb91	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	79454ad55f0c74bcbdcd9bbdb718758a09d5a536b48b73ed71c5f7619b6eaedf	scripts/documentation_contract.py
+27	0	33d148623f273bb5f4d49d8bd8aee643af6acfbbabe1002e6546121f3545d924	scripts/test-version-contract.py
+28	2	a0b58ce5873ab3fcab58f74f35983d99a7c04c2a24a8a3724effc721c2a27c3e	scripts/version_contract.py
+18	0	26ab38566d791ed84aab10ad4e83564723533ec1af8aa76c5707e6cdca756eff	scripts/version_tool.py

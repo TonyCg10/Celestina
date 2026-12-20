@@ -689,6 +689,7 @@ class DocumentationContract:
                         "cargo-package",
                         "cargo-lock",
                         "cmake-project",
+                        "toml-key",
                         "gradle-version-name",
                     }:
                         self.error(
@@ -697,6 +698,8 @@ class DocumentationContract:
                         )
                     if kind == "cmake-project":
                         selector = "project"
+                    elif kind == "toml-key":
+                        selector = "key"
                     elif kind == "gradle-version-name":
                         selector = "application"
                     else:

@@ -156,6 +156,24 @@ def replace_source_version(
         start, end = candidates[0]
         return (text[:start] + replacement + text[end:]).encode("utf-8")
 
+    if spec.kind == "toml-key":
+        # A top-level key sits above the first table header.
+        head = re.search(r"(?m)^\[", text)
+        top = text[: head.start()] if head else text
+        matches = list(
+            re.finditer(
+                rf'(?m)^{re.escape(spec.name or "")}[ \t]*=[ \t]*"(?P<version>[^"]+)"'
+                r"[ \t]*(?:#.*)?$",
+                top,
+            )
+        )
+        if len(matches) != 1:
+            raise VersionSourceError(f'{label}: expected one top-level "{spec.name}" key')
+        match = matches[0]
+        return (
+            text[: match.start("version")] + replacement + text[match.end("version") :]
+        ).encode("utf-8")
+
     project_call_re = re.compile(
         r"^[ \t]*project[ \t]*\([ \t]*"
         r"(?P<name>[A-Za-z0-9_.+\-]+)(?P<body>.*?)\)",

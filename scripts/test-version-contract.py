@@ -307,6 +307,21 @@ class StaticAndSourceTests(unittest.TestCase):
             contract.SemVer(2, 3, 4),
         )
 
+    def test_reads_only_the_top_level_toml_key(self) -> None:
+        key = contract.SourceSpec("toml-key", "style.toml", "version")
+        raw = b'# v\nversion = "2.3.4"\n\n[meta]\nversion = "99.7"\n'
+        self.assertEqual(contract.read_source_version(key, raw, "key"), contract.SemVer(2, 3, 4))
+        with self.assertRaises(contract.VersionSourceError):
+            contract.read_source_version(key, b'[meta]\nversion = "99.7"\n', "key")
+
+    def test_a_toml_key_replacement_keeps_the_tables_below(self) -> None:
+        key = contract.SourceSpec("toml-key", "style.toml", "version")
+        raw = b'# v\nversion = "2.3.4"\n\n[meta]\nversion = "99.7"\n'
+        new = mutation_tool.replace_source_version(
+            key, raw, contract.SemVer(2, 3, 4), contract.SemVer(2, 4, 0), "key"
+        )
+        self.assertEqual(new, b'# v\nversion = "2.4.0"\n\n[meta]\nversion = "99.7"\n')
+
 
 class StagedTransitionTests(unittest.TestCase):
     def test_product_accepts_each_exact_delivery_transition(self) -> None:
@@ -826,6 +841,18 @@ class RenameTests(unittest.TestCase):
         fixture.changed_paths = set()
         fixture.deliver("beta", "milestone", "Add the first checkpoint", unit="B-1")
         fixture.validate("beta-milestone", "milestone", "Add the first checkpoint")
+
+    def test_a_source_move_keeps_every_version(self) -> None:
+        fixture = TransitionFixture()
+        beta = next(p for p in fixture.index_registry["projects"] if p["id"] == "beta")
+        beta["version_source"] = {"kind": "toml-key", "path": "beta/style.toml", "key": "version"}
+        fixture.blobs["INDEX"].pop("beta/CMakeLists.txt")
+        fixture.stage("beta/style.toml", b'version = "2.3.4"\n')
+        fixture.changed_paths.update({"beta/CMakeLists.txt", "docs/projects.toml"})
+        fixture.validate("suite-maintenance", "maintenance", "Move beta source")
+        fixture.stage("beta/style.toml", b'version = "2.4.0"\n')
+        with self.assertRaises(contract.VersionContractError):
+            fixture.validate("suite-maintenance", "maintenance", "Move beta source")
 
     def test_rename_rejections(self) -> None:
         with self.subTest(case="a rename that bumps"):

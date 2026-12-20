@@ -23,7 +23,7 @@ DELIVERY_KINDS = frozenset({"bug", "milestone", "release"})
 COMMIT_KINDS = DELIVERY_KINDS | {"maintenance"}
 NON_REPLAY_WRAPPERS = frozenset({"fixup", "squash", "amend"})
 SOURCE_KINDS = frozenset(
-    {"cargo-package", "cargo-lock", "cmake-project", "gradle-version-name"}
+    {"cargo-package", "cargo-lock", "cmake-project", "toml-key", "gradle-version-name"}
 )
 GRADLE_VERSION_RE = re.compile(
     r'(?m)^[ \t]*versionName[ \t]*=[ \t]*"(?P<version>[^"]+)"[ \t]*(?://.*)?$'
@@ -213,6 +213,8 @@ def parse_source_spec(raw: object, label: str) -> SourceSpec:
     path = _normalized_path(raw.get("path"), f"{label}.path")
     if kind == "cmake-project":
         selector = "project"
+    elif kind == "toml-key":
+        selector = "key"
     elif kind == "gradle-version-name":
         selector = "application"
     else:
@@ -489,6 +491,12 @@ def read_source_version(spec: SourceSpec, raw: bytes | str, label: str) -> SemVe
             )
         return SemVer.parse(versions[0], f"{label} versionName")
 
+    if spec.kind == "toml-key":
+        value = _parse_toml(text, label).get(spec.name)
+        if value is None or isinstance(value, Mapping):
+            raise VersionSourceError(f'{label}: missing top-level key "{spec.name}"')
+        return SemVer.parse(value, f'{label} key "{spec.name}"')
+
     calls: list[tuple[re.Match[str], re.Match[str]]] = []
     for call in PROJECT_CALL_RE.finditer(text):
         if spec.name is not None and call.group("name") != spec.name:
@@ -752,6 +760,10 @@ def _validate_no_delta(
     after: Snapshot,
 ) -> None:
     _assert_normal_config(head, index)
+    _assert_no_data_delta(before, after)
+
+
+def _assert_no_data_delta(before: Snapshot, after: Snapshot) -> None:
     if before.versions != after.versions:
         raise VersionTransitionError("this commit kind must not change project versions")
     if before.history_raw != after.history_raw:
@@ -792,6 +804,7 @@ def _validate_policy_addition(
     retiring: set[str] = set()
     adopted: list[OwnerConfig] = []
     renamed: dict[str, OwnerConfig] = {}
+    moved: set[str] = set()
     for owner, config in head_owners.items():
         after_config = index_owners.get(owner)
         if after_config is None and owner in index_retired and owner not in head_retired:
@@ -835,6 +848,16 @@ def _validate_policy_addition(
             continue
         if after_config == config:
             continue
+        # A versioned owner may move where its version is read (its source or
+        # mirrors); every version must stay as it was.
+        if (
+            after_config is not None
+            and config.versioned
+            and after_config.versioned
+            and replace(after_config, source=config.source, mirrors=config.mirrors) == config
+        ):
+            moved.add(owner)
+            continue
         # An unversioned owner may adopt a version: the only change is the
         # source it now declares, and it needs a baseline like a new owner.
         adopts = (
@@ -859,7 +882,10 @@ def _validate_policy_addition(
             + ", ".join(unexplained)
         )
     if not added and not renamed and not retiring:
-        _validate_no_delta(head, index, before, after)
+        if moved:
+            _assert_no_data_delta(before, after)
+        else:
+            _validate_no_delta(head, index, before, after)
         return
 
     history_path = head.policy.history_file if head.policy is not None else ""
