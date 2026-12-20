@@ -1074,6 +1074,10 @@ impl Window {
 
     /// The pills, tabs and context header.
     fn click_chrome(&mut self, key: Key) -> Option<Outcome> {
+        if key == bar::path_pill_key() {
+            self.editing_path = true;
+            return Some(Outcome::redraw());
+        }
         let crumbs = bar::crumbs(&self.location);
         if let Some(i) = (0..crumbs.len()).find(|i| bar::crumb_key(*i) == key) {
             if i + 1 == crumbs.len() {

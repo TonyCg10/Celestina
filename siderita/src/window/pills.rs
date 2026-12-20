@@ -72,21 +72,35 @@ pub fn jobs_of(pill: Pill, jobs: &[JobRow]) -> &[JobRow] {
 }
 
 /// The pills over `card`, their bottom on the capsule's; the `open` one is
-/// drawn last, at the size it is growing to or shrinking from.
+/// drawn last, at the size it is growing to or shrinking from. The pills left
+/// of a growing one slide aside by what it has grown, so none is covered.
 pub fn view(frame: &Frame<'_, '_>, jobs: &[JobRow], open: Option<Pill>, card: Rect) -> Vec<View> {
     let (left, right) = (card.x + INSET, card.x + card.w - INSET);
     let bottom = card.y + card.h - INSET;
+    let glide = Glide::standard(MORPH);
+    let mut shift = 0.0;
     let mut views: Vec<(bool, View)> = pills(jobs)
         .into_iter()
         .enumerate()
         .filter_map(|(i, pill)| {
             let shown = jobs_of(pill, jobs);
-            let edge = right - i as f32 * (PILL + PILL_GAP);
+            let edge = right - i as f32 * (PILL + PILL_GAP) - shift;
+            let opened = open == Some(pill);
+            let key = key(pill);
+            let (to_w, to_h) = if opened {
+                info::callout_size(shown)
+            } else {
+                (PILL, PILL)
+            };
+            let (w, h) = (
+                frame.cx.glide(key, 0, to_w, glide),
+                frame.cx.glide(key, 1, to_h, glide),
+            );
+            shift += w - PILL;
             (!shown.is_empty()).then(|| {
-                let opened = open == Some(pill);
                 (
                     opened,
-                    one(frame, pill, shown, opened, edge, (left, bottom)),
+                    one(frame, pill, shown, opened, (w, h), edge, (left, bottom)),
                 )
             })
         })
@@ -95,26 +109,18 @@ pub fn view(frame: &Frame<'_, '_>, jobs: &[JobRow], open: Option<Pill>, card: Re
     views.into_iter().map(|(_, v)| v).collect()
 }
 
-/// One pill whose right edge is `right`, open or closed, never left of `left`.
+/// One pill of size `(w, h)` whose right edge is `right`, open or closed,
+/// never left of `left`.
 fn one(
     frame: &Frame<'_, '_>,
     pill: Pill,
     jobs: &[JobRow],
     open: bool,
+    (w, h): (f32, f32),
     right: f32,
     (left, bottom): (f32, f32),
 ) -> View {
     let key = key(pill);
-    let (to_w, to_h) = if open {
-        info::callout_size(jobs)
-    } else {
-        (PILL, PILL)
-    };
-    let glide = Glide::standard(MORPH);
-    let (w, h) = (
-        frame.cx.glide(key, 0, to_w, glide),
-        frame.cx.glide(key, 1, to_h, glide),
-    );
     // The content keeps its full size and stays at the lower right, so the
     // growing glass uncovers it rather than squeezing it.
     let mut node = view::col(key)

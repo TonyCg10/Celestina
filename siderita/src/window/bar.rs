@@ -232,7 +232,10 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
         );
     } else {
         let first = first_visible(input.crumbs, path.w - 2.0 * PILL_PAD);
-        path_pill = path_pill.child(view::col(Key::named("siderita-path-fill")).grow());
+        // The whole pill is the click that edits; the crumbs are the exception.
+        path_pill = path_pill
+            .interactive()
+            .child(view::col(Key::named("siderita-path-fill")).grow());
         for (i, crumb) in input.crumbs.iter().enumerate().skip(first) {
             let last = i + 1 == input.crumbs.len();
             let title = last && input.retired;

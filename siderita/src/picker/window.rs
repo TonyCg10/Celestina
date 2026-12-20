@@ -1016,6 +1016,17 @@ impl Picker {
             self.show(target, io, now);
             return Fx::redraw();
         }
+        if key == bar::path_pill_key() {
+            if self.shown != Shown::Folder {
+                return Fx::default();
+            }
+            self.editing_path = true;
+            return Fx {
+                redraw: true,
+                focus: Some(bar::path_field_key()),
+                ..Fx::default()
+            };
+        }
         let crumbs = bar::crumbs(&self.place());
         if let Some(i) = (0..crumbs.len()).find(|i| bar::crumb_key(*i) == key) {
             if self.shown != Shown::Folder {

@@ -964,3 +964,35 @@ fn the_search_pill_clips_and_keeps_its_box_while_its_contents_leave() {
     assert_eq!(bar_input(false), vec![false, true]);
     assert_eq!(bar_input(true), vec![true, false]);
 }
+
+#[test]
+fn empty_part_of_the_path_pill_edits_the_path() {
+    let mut window = Window::new();
+    window.location = Location::Folder(PathBuf::from("/home/u/docs"));
+    window.handle(&UiEvent::Click(bar::path_pill_key()));
+    assert!(window.editing_path);
+}
+
+#[test]
+fn an_open_job_card_never_covers_the_pills_beside_it() {
+    use super::pills::{key, Pill};
+    let mut window = Window::new();
+    window.jobs = vec![job(1, Some(0.4)), job(2, Some(0.5)), job(3, None)];
+    let size = (1120.0, 720.0);
+    let closed = laid_out(build(size, &window), size);
+    window.open_pill = Some(Pill::Job(1));
+    let tree = laid_out(build(size, &window), size);
+    let card = rect_of(&tree, key(Pill::Job(1)));
+    assert!(card.w > 200.0);
+    for id in [2, 3] {
+        let beside = rect_of(&tree, key(Pill::Job(id)));
+        assert!(beside.x + beside.w + 8.0 <= card.x + 0.01, "pill {id}");
+    }
+    // Opening a pill moves nothing to its right.
+    window.open_pill = Some(Pill::Job(3));
+    let tree = laid_out(build(size, &window), size);
+    assert_eq!(
+        rect_of(&tree, key(Pill::Job(1))).x,
+        rect_of(&closed, key(Pill::Job(1))).x
+    );
+}

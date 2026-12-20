@@ -1,0 +1,23 @@
+# SID-RUST-5 exact change inventory
+
+Base revision	45c1c2784895f2f4fef1b24cafa3de62966831b0
+Pathspec	docs/evidence/2026-12-19-sid-rust-5.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/src/picker/window.rs
+Pathspec	siderita/src/window/bar.rs
+Pathspec	siderita/src/window/mod.rs
+Pathspec	siderita/src/window/pills.rs
+Pathspec	siderita/src/window/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+43	0	d4d6d23778143f28df35f20a499f6000000b02ac5417f3a7075069a96d249ee6	docs/evidence/2026-12-19-sid-rust-5.md
+23	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-5.numstat.tsv
+1	0	adfa8b3340984f488f00dd704d545637e8f8ea97bf1d90c298133f9c3e9a764c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+11	0	8b5ea70854d0f3b6fb7ee86906110e3220ebf88ebb57de41ec52800925618da3	siderita/src/picker/window.rs
+4	1	0dde76aacbadc165f6ee0546c3db464ba559c936bfc972037de8a04f975de68b	siderita/src/window/bar.rs
+4	0	f1b281b84f7f37c43417536a1e73f4343aa4e72a79ff9ff19a26f195aca75bab	siderita/src/window/mod.rs
+21	15	9fd42019c7402a06cada29916b9b19716ded2d979876d47b134eac1dbb1db6be	siderita/src/window/pills.rs
+32	0	d103cfb00c6ffff8124f43888899b6ba1d4a96de3fce10f9bcf577e11ff44300	siderita/src/window/tests.rs
