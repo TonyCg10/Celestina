@@ -607,7 +607,7 @@ fn the_region_has_at_most_64_rects_for_a_capsule_a_window_and_a_neck() {
         // The region holds no more than the paths' bands and the capsules'.
         let capsules = island.shapes(now).len();
         let bands = island.blur_bands(now).len();
-        assert!(bands <= count + capsules * 24, "{label}: {bands} rects");
+        assert!(bands <= count + capsules * 48, "{label}: {bands} rects");
     };
     assert!(open_on(&mut island, volume(), t0));
     for n in (0..=480).step_by(10) {

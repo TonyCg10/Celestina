@@ -6,7 +6,6 @@ use std::{sync::Arc, time::Instant};
 
 use celestina_app::{controls::icon_labels, App, ControlSurface, SurfaceLook};
 use celestina_paint::Theme;
-use celestina_tokens::generated::control;
 use celestina_ui::{Tree, UiEvent, View};
 use hematita_engine::{
     sampler::{Section as Reading, Snapshot, PROCESS_TICKS, SERVICE_TICKS},
@@ -25,7 +24,7 @@ use crate::{
 /// The toolkit's side list as this application builds it: its key prefix and
 /// its sections, so a test names only the section.
 pub(crate) mod nav {
-    pub use celestina_app::nav::{mode, width, NavMode};
+    pub use celestina_app::nav::{mode, plate_width, width, NavMode};
     use celestina_paint::Theme;
     use celestina_ui::{Key, View};
 
@@ -169,14 +168,17 @@ fn width_under_720_shows_the_rail() {
 
     let wide = window(&app, 1000.0);
     let tree = laid_out(wide.clone(), (1000.0, 680.0));
-    assert_eq!(rect_of(&tree, nav::root_key()).w, control::SIDEBAR_WIDTH);
+    assert_eq!(
+        rect_of(&tree, nav::root_key()).w,
+        nav::plate_width(NavMode::List)
+    );
     assert!(texts_of(&wide).contains(&"Almacenamiento".to_owned()));
 
     let narrow = window(&app, 700.0);
     let tree = laid_out(narrow, (700.0, 680.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        control::SIDEBAR_RAIL_WIDTH
+        nav::plate_width(NavMode::Rail)
     );
     // The rail draws icons only: no title is in its view.
     assert!(texts_of(&nav::view(&Theme::dark(), 700.0, Section::Storage)).is_empty());

@@ -1,0 +1,29 @@
+# LIQ-6 exact change inventory
+
+Base revision	ed63cd7ad59d60a32e721db82276a38cee9fea52
+Pathspec	VALIDATION.md
+Pathspec	celestina/crates/celestina-app-kit/src/nav.rs
+Pathspec	celestina/src/bar/silhouette.rs
+Pathspec	celestina/src/island/tests/drop.rs
+Pathspec	cuprita/src/tests.rs
+Pathspec	docs/evidence/2026-12-20-liq-6.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-6.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/src/tests.rs
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+24	0	e2dc46dd39d8e2a20cf12c3b862894d877100ebdbae919601688b3da05f06106	VALIDATION.md
+30	3	0d38d15de5e36aab3db2c00d6363920565c9206fc01d50921110af0ebb526577	celestina/crates/celestina-app-kit/src/nav.rs
+5	1	e1e53a57adcce0ef37302fd44510c23de5e58dd4cc7ec3b16686a8a5b85c828b	celestina/src/bar/silhouette.rs
+1	1	9c5c7beca906d81dc8f343c3b879ae1d75d47e484c90a165d1378ad8206ba71a	celestina/src/island/tests/drop.rs
+6	3	4562110b224b0ab8f3d4ecec07bff738638ef05ea3a391e42174fcc0ffe89385	cuprita/src/tests.rs
+45	0	4a58a63f8cc8820b1802ba85ff08d7d0ec65b65dd5748ddec9ad3f93ae1694e7	docs/evidence/2026-12-20-liq-6.md
+29	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-6.numstat.tsv
+1	0	c894c341c530151ebd598856725563abd9827196fff4769dbb714d0c24fadfa8	docs/plans/active/2026-11-25-cel-tracks-docs.md
+6	4	48caf97fa96d5863ad3aac93a10d6cb1098a250ccf97706a81c0c12c0b41ce18	hematita/src/tests.rs
+3	0	c2ece37ceffa10abeab695425ddf6a85117be6cb4bf2aeaf3254277fe97e4c3d	magnetita/src/app.rs
+6	3	966e8d9005e100074945b18558b8919e66b0ec78fc4e7f2b7c73e231ae37bf40	magnetita/src/tests.rs

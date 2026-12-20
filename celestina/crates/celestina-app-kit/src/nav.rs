@@ -90,6 +90,12 @@ pub const fn width(mode: NavMode) -> f32 {
     }
 }
 
+/// How wide the plate of the list is: [`width`] less the margin between the window's left
+/// edge and the plate, the same 16 px Siderita keeps around its side panel.
+pub const fn plate_width(mode: NavMode) -> f32 {
+    width(mode) - size::WINDOW_MARGIN
+}
+
 /// The key of the whole list of the application keyed `prefix`.
 pub fn root_key(prefix: &str) -> Key {
     Key::named(&format!("{prefix}-nav"))
@@ -165,14 +171,17 @@ pub fn side_list_with_badges<S: Section>(
     // A plate of the window: the host blurs behind it and paints its edge;
     // without the blur it is the card's fill and hairline.
     let mut list = view::col(root_key(prefix))
-        .width(width(mode))
+        .width(plate_width(mode))
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
         .glass_plate()
         .radius(theme.radius_lg)
         .gap(ITEM_GAP)
-        .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN);
+        .padding_sides(spacing::XS, spacing::SM, spacing::XS);
     list.style.position = Position::Relative;
+    // The plate sits off the window's left and bottom edges, as Siderita's side panel does.
+    list.style.margin.left = LengthPercentageAuto::length(size::WINDOW_MARGIN);
+    list.style.margin.bottom = LengthPercentageAuto::length(size::WINDOW_MARGIN);
     if let Some(index) = at {
         list = list.child(marker(theme, prefix, mode, index));
     }
@@ -191,7 +200,7 @@ fn marker(theme: &Theme, prefix: &str, mode: NavMode, index: usize) -> View {
     let y = spacing::XS + index as f32 * (spacing::ROW_HEIGHT + ITEM_GAP);
     view::col(marker_key(prefix))
         .absolute(spacing::SM, y)
-        .size(width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
+        .size(plate_width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
         .radius(theme.radius_md)
         .fill(Role::SurfaceSelected)
         .slides()
@@ -384,6 +393,24 @@ mod tests {
             for item in &view.children[1..] {
                 assert!(matches!(item.kind, ViewKind::Box { fill: None, .. }));
             }
+        }
+    }
+
+    #[test]
+    fn the_plate_keeps_the_window_margin_on_its_left_and_bottom() {
+        for width in [1000.0, 600.0] {
+            let view = list(width);
+            let mode = mode(width);
+            assert_eq!(
+                view.style.margin.left,
+                LengthPercentageAuto::length(size::WINDOW_MARGIN)
+            );
+            assert_eq!(
+                view.style.margin.bottom,
+                LengthPercentageAuto::length(size::WINDOW_MARGIN)
+            );
+            // The margin and the plate fill the list's footprint.
+            assert_eq!(plate_width(mode) + size::WINDOW_MARGIN, self::width(mode));
         }
     }
 

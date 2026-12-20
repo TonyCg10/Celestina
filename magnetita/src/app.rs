@@ -678,6 +678,9 @@ fn foot_line(theme: &Theme, link: &Link, mode: nav::NavMode) -> View {
         spacing::SM,
         size::WINDOW_MARGIN,
     );
+    // Under the list's plate: off the left edge by the same margin, flush with its right edge.
+    foot.style.padding.left = LengthPercentage::length(size::WINDOW_MARGIN);
+    foot.style.padding.right = LengthPercentage::length(0.0);
     foot.style.size.width = Dimension::length(nav::width(mode));
     foot.child(plate)
 }

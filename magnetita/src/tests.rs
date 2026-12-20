@@ -33,7 +33,7 @@ use crate::{
 
 /// The toolkit's side list as this application builds it.
 mod nav {
-    pub use celestina_app::nav::{mode, width, NavMode};
+    pub use celestina_app::nav::{mode, plate_width, width, NavMode};
     use celestina_paint::Theme;
     use celestina_ui::{Key, View};
 
@@ -303,14 +303,17 @@ fn width_under_720_shows_the_rail() {
 
     let wide = window(&app, 1000.0);
     let tree = laid_out(wide.clone(), (1000.0, 800.0));
-    assert_eq!(rect_of(&tree, nav::root_key()).w, control::SIDEBAR_WIDTH);
+    assert_eq!(
+        rect_of(&tree, nav::root_key()).w,
+        nav::plate_width(NavMode::List)
+    );
     assert!(texts_of(&wide).contains(&"Ajustes".to_owned()));
 
     let narrow = window(&app, 700.0);
     let tree = laid_out(narrow, (700.0, 800.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        control::SIDEBAR_RAIL_WIDTH
+        nav::plate_width(NavMode::Rail)
     );
     assert!(texts_of(&nav::view(&Theme::dark(), 700.0, Section::Settings)).is_empty());
 }

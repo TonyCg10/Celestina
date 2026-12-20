@@ -7,6 +7,10 @@ use celestina_paint::{silhouette_slices, silhouette_slices_within, Rect};
 
 use crate::island::state::SILHOUETTE_STEP;
 
+/// The tallest blur band: 1 px keeps the inner stairs of a corner under a pixel tall, where
+/// the input region's 2 px bands (design §5.2) would show as teeth on a light backdrop.
+const BLUR_STEP: f32 = 1.0;
+
 /// A painted rounded rect: its rect and its corner radius.
 pub type Shape = (Rect, f32);
 
@@ -28,7 +32,7 @@ pub fn union(shapes: &[Shape]) -> Vec<Rect> {
 pub fn blur(shapes: &[Shape]) -> Vec<Rect> {
     shapes
         .iter()
-        .flat_map(|&(rect, radius)| silhouette_slices_within(rect, radius, SILHOUETTE_STEP))
+        .flat_map(|&(rect, radius)| silhouette_slices_within(rect, radius, BLUR_STEP))
         .collect()
 }
 

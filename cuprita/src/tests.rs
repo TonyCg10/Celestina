@@ -15,7 +15,7 @@ use crate::{
 /// The toolkit's side list as this application builds it: its key prefix and
 /// its sections, so a test names only the section.
 pub(crate) mod nav {
-    pub use celestina_app::nav::{mode, width, NavMode};
+    pub use celestina_app::nav::{mode, plate_width, width, NavMode};
     use celestina_paint::Theme;
     use celestina_ui::{Key, View};
 
@@ -109,14 +109,17 @@ fn width_under_720_shows_the_rail_not_the_list() {
 
     let wide = window(&app, 880.0);
     let tree = laid_out(wide.clone(), (880.0, 640.0));
-    assert_eq!(rect_of(&tree, nav::root_key()).w, control::SIDEBAR_WIDTH);
+    assert_eq!(
+        rect_of(&tree, nav::root_key()).w,
+        nav::plate_width(NavMode::List)
+    );
     assert!(texts_of(&wide).contains(&Section::Audio.title().to_owned()));
 
     let narrow = window(&app, 622.0);
     let tree = laid_out(narrow.clone(), (622.0, 640.0));
     assert_eq!(
         rect_of(&tree, nav::root_key()).w,
-        control::SIDEBAR_RAIL_WIDTH
+        nav::plate_width(NavMode::Rail)
     );
     // The rail draws icons only: no title is in its view.
     assert!(texts_of(&nav::view(&Theme::dark(), 622.0, Section::Audio)).is_empty());

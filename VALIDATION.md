@@ -160,6 +160,30 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-5](docs/evidence/2026-12-20-liq-5.md)
 
+### VAL-LIQ-6-1 — The capsules' edge has no visible teeth
+
+- **Status:** pending
+- **Related implementation:** LIQ-6
+- **Requires:** LIQ-6 installed, shell restarted, a white or light wallpaper
+- **Procedure:** look at the bar's capsules (left, centre, right) and the Island at rest.
+- **Pass condition:** the edge reads as a smooth curve at normal viewing distance; no grey
+  stair-steps or white dots along the corners.
+- **Result:** not run
+- **Evidence:** [LIQ-6](docs/evidence/2026-12-20-liq-6.md)
+
+### VAL-LIQ-6-2 — The side list keeps the window margin
+
+- **Status:** pending
+- **Related implementation:** LIQ-6
+- **Requires:** LIQ-6 installed
+- **Procedure:** open Hematita, Cuprita and Magnetita next to Siderita; resize to the narrow
+  rail layout.
+- **Pass condition:** the side list's plate sits 16 px off the window's left and bottom edges,
+  as Siderita's side panel; icons and titles fit in both layouts; Magnetita's foot plate lines up
+  under the list.
+- **Result:** not run
+- **Evidence:** [LIQ-6](docs/evidence/2026-12-20-liq-6.md)
+
 ### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
 
 - **Status:** pending
