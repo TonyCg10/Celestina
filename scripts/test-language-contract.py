@@ -106,57 +106,6 @@ class LanguageContractTests(unittest.TestCase):
         )
         self.assertEqual(self.run_guard().returncode, 0)
 
-    def test_qml_product_copy_is_allowed_but_only_inside_qstr(self) -> None:
-        self.write_baseline()
-        (self.root / "src/Surface.qml").write_text(
-            'Text { text: qsTr("Añadir carpeta…") }\n', encoding="utf-8"
-        )
-        self.assertEqual(self.run_guard().returncode, 0)
-
-        # A bare literal in QML is a state token, an icon name or a path — not
-        # something a person reads — so it stays development truth.
-        (self.root / "src/Surface.qml").write_text(
-            'Text { text: qsTr("Añadir carpeta…") }\nText { text: "Imágenes" }\n',
-            encoding="utf-8",
-        )
-        result = self.run_guard()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("new non-English repository text", result.stdout)
-
-    def test_a_wrapped_qstr_call_is_still_product_copy(self) -> None:
-        # The literal sits on the line after `qsTr(`, which a line-by-line
-        # scanner misses; the line numbers it reports must still be right.
-        self.write_baseline()
-        (self.root / "src/Surface.qml").write_text(
-            "Item {\n"
-            "    Accessible.description: qsTr(\n"
-            '        "Quita la carpeta de la biblioteca")\n'
-            "}\n",
-            encoding="utf-8",
-        )
-        self.assertEqual(self.run_guard().returncode, 0)
-
-        (self.root / "src/Surface.qml").write_text(
-            "Item {\n"
-            "    Accessible.description: qsTr(\n"
-            '        "Quita la carpeta de la biblioteca")\n'
-            '    property string token: "Imágenes"\n'
-            "}\n",
-            encoding="utf-8",
-        )
-        result = self.run_guard()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("1 suspicious line", result.stdout)
-
-    def test_qml_comments_are_still_development_truth(self) -> None:
-        self.write_baseline()
-        (self.root / "src/Surface.qml").write_text(
-            '// El agente ejecuta la prueba de la aplicación.\n', encoding="utf-8"
-        )
-        result = self.run_guard()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("new non-English repository text", result.stdout)
-
     def test_marked_source_exempts_literals_and_nothing_else(self) -> None:
         self.write_baseline()
         (self.root / "src/copy.rs").write_text(
@@ -229,9 +178,6 @@ class LanguageContractTests(unittest.TestCase):
         (self.root / "notes").mkdir()
         (self.root / "notes/record.md").write_text(
             "The notice reads `\"Operación cancelada\"` after a cancel.\n\n"
-            "```qml\n"
-            "Text { text: qsTr(\"Añadir carpeta…\") }\n"
-            "```\n\n"
             "```rust\n"
             "assert!(queue.settle(first, \"Carpeta leída\"));\n"
             "```\n",
@@ -256,7 +202,6 @@ class LanguageContractTests(unittest.TestCase):
                 f'The `x flag.\n\nWe said "{sentence}" loudly.\n\nThen `y`.\n', True
             ),
             "unclosed fence": (f'```\n"{sentence}"\nmore\n', True),
-            "qsTr in prose": (f'Call qsTr("{sentence}") please.\n', True),
             "plain prose": (f"{sentence}.\n", True),
         }
         for path in ("notes/record.md", "docs/standards/example.md"):
@@ -271,11 +216,6 @@ class LanguageContractTests(unittest.TestCase):
 
     def test_international_input_fixtures_keep_their_marker(self) -> None:
         self.write_baseline()
-        (self.root / "tests").mkdir()
-        (self.root / "tests/tst_input.qml").write_text(
-            "// language-contract: allow-non-english\nText { text: \"Imágenes\" }\n",
-            encoding="utf-8",
-        )
         (self.root / "src/fold.rs").write_text(
             "// language-contract: allow-non-english\n// `cancion` finds `Canción`.\n",
             encoding="utf-8",

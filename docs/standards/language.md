@@ -40,8 +40,8 @@ Non-English text is permitted only when its purpose requires it:
 - product copy a Markdown record outside the canonical paths cites as a
   string literal inside a closed fenced code block, or inside an inline code
   span that does not cross a blank line, such as the notice text an evidence
-  record quotes; the prose around it, a `qsTr()` call in prose and the text
-  after a fence that never closes are scanned;
+  record quotes; the prose around it and the text after a fence that
+  never closes are scanned;
 - immutable historical records created before this standard, until a dedicated
   translation preserves their meaning and references.
 

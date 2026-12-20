@@ -18,9 +18,9 @@
 //! window — what the first copies did — leaves a gap the width of the QML load
 //! in which both launches see nobody and both open.
 //!
-//! The served object holds no Qt state. A request that arrives before the Qt
+//! The served object holds no UI state. A request that arrives before the UI
 //! side is ready waits in a bounded [`Inbox`]; [`Owner::attach`] replays it
-//! once the application's adapter can queue onto the Qt thread. The served
+//! once the application's adapter can queue onto the UI thread. The served
 //! methods answer at once: the caller is a launcher waiting to exit.
 //!
 //! Reaching the bus is never required. Without a session bus, or with an owner
@@ -33,8 +33,8 @@
 //! document in Grafita — that wants an already running instance to take the
 //! paths and spawns the program itself only when nobody owns the name.
 //!
-//! Everything here blocks and belongs on `main` before Qt starts, or on a
-//! worker thread; never on the Qt thread.
+//! Everything here blocks and belongs on `main` before the UI starts, or on a
+//! worker thread; never on the UI thread.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -113,14 +113,14 @@ impl From<zbus::Error> for ActivationError {
     }
 }
 
-/// What the application side does with a request, on the Qt thread.
+/// What the application side does with a request, on the UI thread.
 ///
 /// Both methods are called from the bus thread (or from [`Owner::attach`])
 /// and must only *queue* the work; they never block.
 pub trait Activatable: Send + 'static {
-    /// Queue a raise of the window to the Qt thread.
+    /// Queue a raise of the window to the UI thread.
     fn activate(&self);
-    /// Queue "open these" to the Qt thread. Never empty: an `Open` whose keys
+    /// Queue "open these" to the UI thread. Never empty: an `Open` whose keys
     /// all fail to decode arrives as [`Activatable::activate`].
     fn open(&self, paths: Vec<PathBuf>);
 }

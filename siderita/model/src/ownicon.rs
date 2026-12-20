@@ -16,7 +16,7 @@
 //! only says that they should, and the thumbnail worker does the reading.
 //!
 //! Everything here blocks on the filesystem and runs on the thumbnail
-//! provider's pool, never on the Qt thread: a delegate only asks
+//! provider's pool, never on the UI thread: a delegate only asks
 //! [`names_its_icon`], which reads nothing. The launcher itself is read through
 //! `celestina_core::desktop_entry::read`, which takes regular files only and a
 //! bounded number of bytes, so a FIFO or a huge file named `x.desktop` neither
@@ -115,7 +115,7 @@ fn cache() -> &'static Mutex<HashMap<String, Option<PathBuf>>> {
 }
 
 /// Whether an entry with this name is a launcher that may name an icon of its
-/// own. Reads nothing, so a delegate may ask it on the Qt thread.
+/// own. Reads nothing, so a delegate may ask it on the UI thread.
 pub fn names_its_icon(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension == "desktop")

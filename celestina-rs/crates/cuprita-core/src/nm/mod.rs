@@ -1,6 +1,6 @@
 //! The NetworkManager client: `Network` over NetworkManager's D-Bus API on the
 //! system bus, plus a watcher that reports its changes. Every call blocks, so
-//! both belong on a worker thread, never on the Qt thread.
+//! both belong on a worker thread, never on the UI thread.
 //!
 //! Reading is unprivileged. Activating, deactivating or deleting a connection
 //! may ask polkit, which prompts in its own window; a refusal comes back as

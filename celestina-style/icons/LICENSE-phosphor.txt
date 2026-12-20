@@ -22,12 +22,12 @@ SOFTWARE.
 
 ---
 
-Applies to the filled content-icon geometry vendored in
-CelestinaIconShapes.qml, which is generated from the Phosphor Icons fill set
-(https://github.com/phosphor-icons/core, tag v2.0.8) by
-scripts/sync-phosphor-shapes.sh. No Phosphor SVG file is shipped: the singleton
-carries only the extracted path data, which is a derivative of that source and
-travels under the same notice.
+Applies to the filled content-icon geometry in
+celestina/crates/celestina-app-kit/src/file_icon/shapes.rs, taken from the
+Phosphor Icons fill set (https://github.com/phosphor-icons/core, tag v2.0.8)
+and maintained by hand. No Phosphor SVG file is shipped: the Rust file carries
+only the extracted path data, which is a derivative of that source and travels
+under the same notice.
 
 The stroke UI glyphs in this directory are Lucide and carry their own notice in
 LICENSE-lucide.txt.

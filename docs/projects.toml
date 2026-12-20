@@ -210,6 +210,7 @@ validation = "siderita/VALIDATION.md"
 active_plans = "siderita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
 source_roots = ["siderita/src", "siderita/model/src", "siderita/parts/src", "siderita/portal", "celestina-rs/crates/siderita-archive", "celestina-rs/crates/siderita-core", "celestina-rs/crates/siderita-ops"]
+# siderita-embedded/ and siderita-qt/ crates are deleted but stay: the documentation contract replays old inventories and commits against these roots, and a retired_projects row cannot take a prefix a live project owns.
 commit_roots = ["siderita/", "celestina-rs/crates/siderita-archive/", "celestina-rs/crates/siderita-core/", "celestina-rs/crates/siderita-ops/", "celestina-rs/crates/siderita-embedded/", "celestina-rs/crates/siderita-qt/"]
 include_workspace_manifests = true
 production_role = "desktop-application"
@@ -366,6 +367,7 @@ validation = "fluorita/VALIDATION.md"
 active_plans = "fluorita/docs/plans/active"
 context_documents = ["celestina-style/DESIGN.md"]
 source_roots = ["fluorita/src", "fluorita/edit/src", "celestina-rs/crates/fluorita-core", "celestina-rs/crates/fluorita-engine"]
+# fluorita-qt/ is deleted but stays, for the same reason as the Siderita roots.
 commit_roots = ["fluorita/", "celestina-rs/crates/fluorita-core/", "celestina-rs/crates/fluorita-engine/", "celestina-rs/crates/fluorita-qt/"]
 include_workspace_manifests = true
 production_role = "desktop-media-application"

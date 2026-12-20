@@ -1,0 +1,49 @@
+# QT-RETIRE-2 exact change inventory
+
+Base revision	01cad31bdb935336b93294e3d3560e96b1b958fa
+Pathspec	celestina-rs/crates/calcita-core/src/annot/mod.rs
+Pathspec	celestina-rs/crates/celestina-core/src/activation.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/lib.rs
+Pathspec	celestina-rs/crates/celestina-tokens/src/niri_colours.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/mod.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/nm/mod.rs
+Pathspec	celestina-rs/crates/hematita-engine/src/lib.rs
+Pathspec	celestina-rs/crates/siderita-core/src/executor.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/icons/LICENSE-phosphor.txt
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+Pathspec	docs/evidence/2026-12-20-qt-retire-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/language.md
+Pathspec	docs/templates/AGENTS.local.md
+Pathspec	magnetita/ROADMAP.md
+Pathspec	scripts/check-language-contract.py
+Pathspec	scripts/test-language-contract.py
+Pathspec	siderita/model/src/ownicon.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	1	2de0989a2cf81f77dac8286ebea67332ed06575be8b604d74a7fba984cc61627	celestina-rs/crates/calcita-core/src/annot/mod.rs
+7	7	daf80d798a78f0bfb538adfcd7e70153332590837f5b2e74d4f86b879a7425b6	celestina-rs/crates/celestina-core/src/activation.rs
+0	3	37ae2aa05c7c28a6a0ba71cfc7d5a925007d275f4fa9c95a6d2a5b497c338b57	celestina-rs/crates/celestina-tokens/src/lib.rs
+0	184	deleted	celestina-rs/crates/celestina-tokens/src/niri_colours.rs
+2	2	219f069f1e98ea56e0b7e0369f90ba77e17e2eb7b870b42d7bb817a58c0a676f	celestina-rs/crates/cuprita-core/src/bluez/mod.rs
+1	1	285926d56754e4925fa6abae65e9f6f3efbfe196f1101ff5700f28fdc24fc2fa	celestina-rs/crates/cuprita-core/src/nm/mod.rs
+2	2	cdef49c858244e700302a6f163d8e220fab7c13cf07f353621505f32670da750	celestina-rs/crates/hematita-engine/src/lib.rs
+1	1	6e69b222444c7802ae34346b2a8315bea430366b90e88551a43df6d62797fdc7	celestina-rs/crates/siderita-core/src/executor.rs
+2	1	f1342137f48914b26289315a93b2a93156cc718af586b83d8c6890eefe7fba2f	celestina-style/DESIGN.md
+6	6	da356aff3e36f760ed81d01e62c29f57c3dacf595f2a229be53acbeb7c43727c	celestina-style/icons/LICENSE-phosphor.txt
+2	1	3c557c9270ff5ac5d072caca3656c5b2bd34c35afaae906fe58cb504db1c16ed	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+68	0	60947ca65e4272fb7986a75b16a9bd4a7c3dfc9036394c92d5e03c1835017df7	docs/evidence/2026-12-20-qt-retire-2.md
+49	0	self	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-2.numstat.tsv
+1	0	4249d75ce67fe9bf1d4a48f3bd5df6ac84c97f188ba11506bca72a6fedd666d4	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	ac91faddc9303560f226258baae1995b82c3e86b9a1697586e1721370d96e5c9	docs/projects.toml
+2	2	6996fd532c3024d91903ae9f5c4233c4fc33613f171e8d072d049f597ed2c672	docs/standards/language.md
+2	2	3cbf65ba3825b8a60d2a718bcc854de47d92db6fa5b1f595aa88b18b06ac655b	docs/templates/AGENTS.local.md
+2	2	490edb794b56f9d40f452756fec94fa22c09abbdb5d6eb355070c3ed08155245	magnetita/ROADMAP.md
+3	16	b6a9c6548d8f82d2843b8cf9a06e278268bc43ce0b67d484c9d05b134b6ca289	scripts/check-language-contract.py
+0	60	69d7f442d76f4ea5cdc48c1fb39affe67811e625d94ac883774c415d27b89b7a	scripts/test-language-contract.py
+2	2	dfa21b44960cd3057d542df26bcbc536ff0f1a05d7491a4159d852d88a893971	siderita/model/src/ownicon.rs

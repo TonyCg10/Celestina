@@ -387,7 +387,8 @@ flat stroke colour. A consumer resolves semantic names; it does not address an
 asset path or draw a competing glyph.
 
 Content icons are filled objects. Folder anatomy is owned in-tree; file-type
-shapes derive from Phosphor's filled set through `CelestinaIconShapes`. Both
+shapes derive from Phosphor's filled set, kept by hand in
+`celestina/crates/celestina-app-kit/src/file_icon/shapes.rs`. Both
 catalogues answer the same semantic names and fall back to the stroke glyph
 rather than disappearing.
 

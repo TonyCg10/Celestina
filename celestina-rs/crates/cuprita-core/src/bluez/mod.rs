@@ -1,7 +1,7 @@
 //! The BlueZ client: `Bluetooth` over BlueZ's D-Bus API on the system bus, the
 //! pairing agent Cuprita exports (`agent`), and a watcher that reports
 //! BlueZ's changes (`watch`). Every call blocks, so all three belong on worker
-//! threads, never on the Qt thread.
+//! threads, never on the UI thread.
 //!
 //! Reading is unprivileged. BlueZ's own D-Bus policy decides who may pair,
 //! connect or forget; a refusal comes back as `BluetoothError::Denied`.
@@ -221,7 +221,7 @@ impl BluezBluetooth {
 
 /// Abandons the pairing under way with `address` (`Device1.CancelPairing`),
 /// on a connection of its own: the client's worker is blocked inside that
-/// pairing's `Pair()`. Blocking: call it off the Qt thread.
+/// pairing's `Pair()`. Blocking: call it off the UI thread.
 pub fn cancel_pairing(address: &str) -> Result<(), BluetoothError> {
     let connection = Connection::system().map_err(map_error)?;
     let objects: ManagedObjects = proxy(&connection, "/", IFACE_OBJECT_MANAGER)?

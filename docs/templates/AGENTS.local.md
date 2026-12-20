@@ -14,7 +14,7 @@ This file inherits the root `AGENTS.md` in full. It only adds constraints for
 ## Local boundary
 
 - Project responsibility and exclusions.
-- Owners of Rust, C++, Qt adaptation, and QML.
+- Owners of the Rust crates and apps.
 - Risks or invariants not already defined by the shared standard.
 
 ## Local verification
@@ -24,5 +24,5 @@ This file inherits the root `AGENTS.md` in full. It only adds constraints for
 - `PROJECT/scripts/complete-production.sh` for deployable bug and milestone exits
 - strictly local additional tests
 
-Act with expert Rust/C++/Qt/QML judgment. Verify does not install or activate;
+Act with expert Rust judgment. Verify does not install or activate;
 complete updates the normal test binary without activating a live surface.

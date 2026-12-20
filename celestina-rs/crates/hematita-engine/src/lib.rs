@@ -6,8 +6,8 @@
 //! ([`publish`]), the one signal path ([`signal`]) and the one unit action
 //! path ([`units`]), the one place anything runs as root ([`privilege`]), and
 //! the storage section's starting points, listings, scan and actions. A
-//! window — the Qt build today, the Rust build next — subscribes, asks, and
-//! shows what comes back; it decides no policy of its own.
+//! window subscribes, asks, and shows what comes back; it decides no policy
+//! of its own.
 //!
 //! Blocking calls here say so; a window runs them off its UI thread. The
 //! storage workers answer through a sink the window gives them

@@ -17,7 +17,7 @@ import repo_git
 
 TEXT_SUFFIXES = {
     ".cc", ".cpp", ".desktop", ".h", ".hh", ".hpp", ".json", ".kdl",
-    ".md", ".py", ".qml", ".rs", ".service", ".sh", ".toml", ".txt",
+    ".md", ".py", ".rs", ".service", ".sh", ".toml", ".txt",
     ".yaml", ".yml",
 }
 ACCENTED_SPANISH = re.compile(r"[áéíóúüñÁÉÍÓÚÜÑ¿¡]")
@@ -29,12 +29,6 @@ SPANISH_WORDS = re.compile(
     re.IGNORECASE,
 )
 LOCALE_DESKTOP = re.compile(r"^[A-Za-z][A-Za-z0-9-]*\[[A-Za-z_@.-]+\]=")
-# Product copy, per ADR 0007. Only these two forms are user-visible text; the
-# comments, identifiers and diagnostics around them are still development truth
-# and are still scanned.
-QSTR_LITERAL = re.compile(
-    r"""qsTr\s*\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""", re.DOTALL
-)
 PRODUCT_COPY_MARKER = "language-contract: product-copy"
 ALLOW_MARKER = "language-contract: allow-non-english"
 STRING_LITERAL = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""")
@@ -48,8 +42,8 @@ DOCUMENT_SUFFIXES = frozenset({".md", ".txt"})
 # A plan or evidence record cites product copy the way code holds it: as a
 # string literal inside a closed fenced block or inside an inline code span
 # that does not cross a blank line. Only those literals are blanked, and never
-# in a canonical path; the prose around them, a qsTr() call in prose and the
-# text after a fence that never closes are scanned like any other line.
+# in a canonical path; the prose around them and the text after a fence that
+# never closes are scanned like any other line.
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 CODE_SPAN = re.compile(r"(`+)((?:[^`\n]|\n(?![ \t]*\n))+?)\1")
 
@@ -213,13 +207,6 @@ def suspicious_lines(text: str, *, suffix: str = "", path: str = "") -> list[int
     # Everything outside a literal in that file is still development truth.
     if suffix == ".md" and not (path and is_canonical(path)):
         text = markdown_without_cited_copy(text)
-    if suffix == ".qml":
-        # Only the argument of qsTr() is product copy. A bare literal in QML is
-        # a state token, an icon name or a path — development truth. Blanked
-        # over the whole text rather than line by line, because a wrapped call
-        # puts the literal on the line after `qsTr(`; the replacement keeps the
-        # newlines so reported line numbers still point at the real source.
-        text = QSTR_LITERAL.sub(lambda m: "\n" * m.group(0).count("\n"), text)
     result: list[int] = []
     for number, line in enumerate(text.splitlines(), 1):
         if LOCALE_DESKTOP.match(line):

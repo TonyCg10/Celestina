@@ -2,7 +2,7 @@
 //!
 //! QtPdf draws a page (with its annotations, through Calcita's page
 //! provider) but exposes none of its annotation objects; this module reads
-//! them with `lopdf`, off the Qt thread, as Calcita's own model, keeps the
+//! them with `lopdf`, off the UI thread, as Calcita's own model, keeps the
 //! edits made to them ([`edit`]) and writes those as an incremental update
 //! with their appearance streams ([`write`], [`appearance`]); [`form`] reads
 //! the form's fields, gives QtPdf a copy that shows its widgets and fills

@@ -17,7 +17,7 @@
 //!   panic that takes the whole file manager down.
 //!
 //! Dropping the executor cancels everything, then waits a bounded time for its
-//! workers to finish: a tab closing on the Qt thread must never wait on a dead
+//! workers to finish: a tab closing on the UI thread must never wait on a dead
 //! mount.
 
 use std::error::Error;
