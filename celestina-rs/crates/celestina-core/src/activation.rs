@@ -51,7 +51,7 @@ pub const INTERFACE: &str = "org.celestina.Application1";
 /// opens its own window: a hung owner must not hang the launch.
 pub const HAND_OFF_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// How many requests wait for the Qt side before it attaches. The window is
+/// How many requests wait for the UI side before it attaches. The window is
 /// seconds away; a peer flooding the name loses its oldest requests instead of
 /// growing memory without bound.
 pub const INBOX_LIMIT: usize = 16;
@@ -237,7 +237,7 @@ pub struct Owner {
 }
 
 impl Owner {
-    /// The Qt side is ready: replay what arrived since the claim and deliver
+    /// The UI side is ready: replay what arrived since the claim and deliver
     /// every later request straight to the served [`Activatable`].
     pub fn attach(&self) {
         lock(&self.inbox).attach();

@@ -1,0 +1,19 @@
+# QT-RETIRE-3 exact change inventory
+
+Base revision	5493788009eb7403d260b8a612fb7fc6177b0f7a
+Pathspec	celestina-rs/crates/calcita-core/src/annot/mod.rs
+Pathspec	celestina-rs/crates/celestina-core/src/activation.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	docs/evidence/2026-12-20-qt-retire-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	10	f68445e3db27f6670ed9bd40936caeeb6a433ab5af898da95930d77472434924	celestina-rs/crates/calcita-core/src/annot/mod.rs
+2	2	ac0af4a8317728c6cdd97b37dd644a9a8429f2a62b36d97e58fe393ec6cc3e8c	celestina-rs/crates/celestina-core/src/activation.rs
+3	3	b7c75d673609b11811ed9f9609cac2b40ded31640051042656ba92757008099b	celestina-style/DESIGN.md
+52	0	37768449712192fb26783fc1aa69a0b1d3a371917875b011d52f2c007619c2c7	docs/evidence/2026-12-20-qt-retire-3.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-3.numstat.tsv
+1	0	1e9823488564b1bb9ba67ec1a3d70773def9eb1c47a9c4a2a7917a8067af0243	docs/plans/active/2026-11-25-cel-tracks-docs.md

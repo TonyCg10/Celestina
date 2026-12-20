@@ -382,9 +382,9 @@ route.
 
 ### 5.6 Iconography
 
-UI glyphs use Lucide through the `CelestinaIcons` semantic-name mapping and one
-flat stroke colour. A consumer resolves semantic names; it does not address an
-asset path or draw a competing glyph.
+UI glyphs use Lucide through semantic names that `celestina-paint` resolves from
+`icons/`, in one flat stroke colour. A consumer resolves semantic names; it
+does not address an asset path or draw a competing glyph.
 
 Content icons are filled objects. Folder anatomy is owned in-tree; file-type
 shapes derive from Phosphor's filled set, kept by hand in

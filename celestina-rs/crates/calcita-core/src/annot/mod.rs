@@ -1,15 +1,14 @@
 //! The annotations and form fields of a PDF, read and edited without Qt.
 //!
-//! QtPdf draws a page (with its annotations, through Calcita's page
-//! provider) but exposes none of its annotation objects; this module reads
-//! them with `lopdf`, off the UI thread, as Calcita's own model, keeps the
-//! edits made to them ([`edit`]) and writes those as an incremental update
-//! with their appearance streams ([`write`], [`appearance`]); [`form`] reads
-//! the form's fields, gives QtPdf a copy that shows its widgets and fills
-//! text fields and checkboxes. The
-//! coordinate conversion between PDF user space and the page QtPdf shows
-//! lives in [`coords`]. [`view::view_copy`] is the copy the renderer draws:
-//! the file with its edits and the appearances other programs left out.
+//! The renderer draws a page (with its annotations) but exposes none of its
+//! annotation objects; this module reads them with `lopdf`, off the UI
+//! thread, as Calcita's own model, keeps the edits made to them ([`edit`]) and
+//! writes those as an incremental update with their appearance streams
+//! ([`write`], [`appearance`]); [`form`] reads the form's fields and fills text
+//! fields and checkboxes. The coordinate conversion between PDF user space and
+//! the displayed page lives in [`coords`]. [`view::view_copy`] is the copy the
+//! renderer draws: the file with its edits and the appearances other programs
+//! left out.
 
 pub mod appearance;
 pub mod coords;
