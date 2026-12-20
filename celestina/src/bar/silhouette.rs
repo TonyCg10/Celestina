@@ -3,7 +3,7 @@
 //! region never covers a pixel no capsule paints and no painted pixel is left
 //! without one (spec §6.1).
 
-use celestina_paint::{silhouette_slices, Rect};
+use celestina_paint::{silhouette_slices, silhouette_slices_within, Rect};
 
 use crate::island::state::SILHOUETTE_STEP;
 
@@ -18,6 +18,17 @@ pub fn union(shapes: &[Shape]) -> Vec<Rect> {
     shapes
         .iter()
         .flat_map(|&(rect, radius)| silhouette_slices(rect, radius, SILHOUETTE_STEP))
+        .collect()
+}
+
+/// The blur bands of the shapes: the mirror of [`union`] that stays inside each rounded
+/// corner, so the compositor's blur never shows as a step outside the painted rim (the
+/// liquid on a light backdrop). Pixels on the rim itself go without blur.
+#[must_use]
+pub fn blur(shapes: &[Shape]) -> Vec<Rect> {
+    shapes
+        .iter()
+        .flat_map(|&(rect, radius)| silhouette_slices_within(rect, radius, SILHOUETTE_STEP))
         .collect()
 }
 
@@ -130,5 +141,25 @@ mod tests {
         assert_eq!(input_region(&shapes, true, surface), [Rect::whole(surface)]);
         assert_eq!(input_region(&shapes, false, surface), union(&shapes));
         assert!(input_region(&[], false, surface).is_empty());
+    }
+
+    #[test]
+    fn the_blur_never_leaves_the_painted_capsule() {
+        let shapes = [
+            (r(16.0, 8.0, 120.0, 40.0), 20.0),
+            (r(300.0, 8.0, 90.0, 40.0), 20.0),
+        ];
+        let bands = blur(&shapes);
+        assert!(!bands.is_empty());
+        for y in 0..60 {
+            for x in 0..420 {
+                if covered(&bands, x, y) {
+                    assert!(
+                        shapes.iter().any(|&s| painted(s, x, y)),
+                        "blur over ({x},{y}) outside the capsules"
+                    );
+                }
+            }
+        }
     }
 }

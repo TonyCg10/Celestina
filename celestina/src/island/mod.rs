@@ -2035,11 +2035,11 @@ impl Island {
     /// The one exception is a window whose glass fades under reduced motion:
     /// below [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
     pub(super) fn blur_bands(&self, now: Instant) -> Vec<Rect> {
-        let mut bands = silhouette::union(&self.shapes(now));
+        let mut bands = silhouette::blur(&self.shapes(now));
         // The recording capsule's label is glass too, but takes no pointer:
         // it is in the blur region and never in the input region.
         if let Some(label) = self.bar.as_ref().and_then(|bar| bar.label_shape(now)) {
-            bands.extend(silhouette::union(&[label]));
+            bands.extend(silhouette::blur(&[label]));
         }
         for p in &self.glass_paths(now) {
             if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {

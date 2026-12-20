@@ -454,7 +454,15 @@ fn glass_at(island: &Island, paths: &[GlassPath], now: Instant, x: i32, y: i32) 
     })
 }
 
-/// Every sampled pixel painted at `now` has a band: every pixel of the
+/// Whether the pixel is glass with glass two pixels around it: the blur stays inside the rim,
+/// so the pixels on the edge itself go without a band.
+fn deep_glass_at(island: &Island, paths: &[GlassPath], now: Instant, x: i32, y: i32) -> bool {
+    [(0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)]
+        .iter()
+        .all(|(dx, dy)| glass_at(island, paths, now, x + dx, y + dy))
+}
+
+/// Every sampled pixel painted at `now`, off the rim, has a band: every pixel of the
 /// neck's rows, one in `stride` elsewhere.
 fn assert_covered(island: &mut Island, now: Instant, label: &str) {
     let paths = frame(island, now);
@@ -469,7 +477,7 @@ fn assert_covered(island: &mut Island, now: Instant, label: &str) {
         }
         let mut x = 0;
         while x < w {
-            if glass_at(island, &paths, now, x, y)
+            if deep_glass_at(island, &paths, now, x, y)
                 && !covers(&bands, (x as f32 + 0.5, y as f32 + 0.5))
             {
                 panic!("{label}: painted ({x},{y}) has no band");
@@ -579,7 +587,7 @@ fn after_the_close_no_region_of_the_old_window_is_left() {
     assert!(!covers(&bands, middle(window)), "the window's region");
     assert_eq!(
         bands,
-        silhouette::union(&island.shapes(after)),
+        silhouette::blur(&island.shapes(after)),
         "only the capsules and the Island are left"
     );
 }

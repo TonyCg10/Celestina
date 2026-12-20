@@ -1,0 +1,21 @@
+# LIQ-4 exact change inventory
+
+Base revision	c825452a5b631ef1be58d0f0080e62a5c6c26b9b
+Pathspec	VALIDATION.md
+Pathspec	celestina/src/bar/silhouette.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/tests/drop.rs
+Pathspec	docs/evidence/2026-12-20-liq-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	047b7fd605ff40cabf93f0b6104995a13fd2d8c5447c17e2f01ef499c8b7a889	VALIDATION.md
+32	1	df0740347023ef8bb33c9b79282b9605271278ec3b7dc1d19e2c756d560327f5	celestina/src/bar/silhouette.rs
+2	2	5e46dbff6741bceab8737c5c28f490d47f4fc4078c27d95b92a61b5d3ebadd24	celestina/src/island/mod.rs
+11	3	b447651ccaeacefb3d4d9a7c2157a2e4987bf8c9d18ddcb4daf7fc6de566e09b	celestina/src/island/tests/drop.rs
+41	0	0aed5ee207e16bb48f351a3cbb49dc783ca779dce55e4595f9a3afb8b6775d26	docs/evidence/2026-12-20-liq-4.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-4.numstat.tsv
+1	0	1e671665c4d55930a7fb0e98f0e6f355b1ce3f3b5082ebc8db0a60fb2966988d	docs/plans/active/2026-11-25-cel-tracks-docs.md

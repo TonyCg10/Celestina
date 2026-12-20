@@ -138,6 +138,17 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-3](docs/evidence/2026-12-20-liq-3.md)
 
+### VAL-LIQ-4-1 — The capsules' edge is smooth on a light wallpaper
+
+- **Status:** pending
+- **Related implementation:** LIQ-4
+- **Requires:** LIQ-4 installed (shell restarted), a white or light wallpaper
+- **Procedure:** look at the bar's capsules and the Island at rest and while it opens.
+- **Pass condition:** no grey stair-steps outside the capsules' lit rim; the rim reads as one
+  smooth line.
+- **Result:** not run
+- **Evidence:** [LIQ-4](docs/evidence/2026-12-20-liq-4.md)
+
 ### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
 
 - **Status:** pending
