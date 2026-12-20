@@ -1,0 +1,695 @@
+# Berilo: security design and threat model
+
+Date 2026-12-20. Step B of [`2026-12-20-berilo-plan.md`](../plans/2026-12-20-berilo-plan.md); covers the
+"Security layer" section of [`2026-12-20-berilo-design.md`](2026-12-20-berilo-design.md). Model Fable 5.2,
+high reasoning. **Status: approved by the author on 2026-12-20, with the recommended answer to D1–D6
+and the new dependencies.**
+
+Inputs: the spec and the plan; engine study §12–§14 and the spike report with its probes
+(`/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md`,
+`/home/toni/CODIGO/docs/estudios/2026-12-20-spike-cef-navegador.md`); the `rbw` audit
+([`2026-12-20-berilo-rbw-audit.md`](../../evidence/2026-12-20-berilo-rbw-audit.md), findings F1–F17);
+`strings` of `/usr/lib/cef/libcef.so` 158.0.7 for switch, feature and preference names; `/proc` of a
+running Chromium renderer on this machine (an Electron app) for what the sandbox probe can read: the
+renderer shows `Seccomp: 2`, `NoNewPrivs: 1` and its own pid, user and network namespaces, readable by
+the parent's user; the GPU and utility processes show `Seccomp: 0` and the parent's namespaces.
+
+Where this document and a chunk of the plan differ, this document wins (plan, "Global Constraints");
+section 9 lists each difference as an amendment.
+
+## 1. Decisions for the author
+
+Each one changes the spec or the plan, or adds work. The author chose the recommended answer for all
+six on 2026-12-20; the rest of the document assumes it.
+
+| Id | Decision | Recommended | Otherwise |
+|---|---|---|---|
+| D1 | Where `rbw` comes from. The Arch package freezes a TLS stack with 2026 advisories and upstream has been silent since 2025-12-30 (audit F1–F3) | The suite builds `rbw` 1.15.0 from the audited commit with its own refreshed lockfile and two patches (require the MAC; KDF floor), installed as `/usr/lib/berilo/rbw` and `rbw-agent` | Arch package plus removing the emSign anchor from the system store by hand: F1 returns with the next advisory, F2 and F3 stay open |
+| D2 | A real item pointed at another host by a hostile server (audit F2, F4, F5) | First fill of an item on a host needs one more click that names the item and the host; Berilo remembers the pair | Fill on one click whenever the URI matches |
+| D3 | Invalid certificate. The spec lets the person continue except on HSTS hosts; CEF does not tell Berilo which hosts those are | Continue only on local hosts (private and loopback addresses, `localhost`, single-label names, `.local`, `.lan`, `.home.arpa`, `.internal`, `.test`); never on a public host | Continue on public hosts too: needs an HSTS source Berilo does not have |
+| D4 | Locking the vault with the session. Celestina's lock publishes nothing another app can see | The lock sets logind's `LockedHint` when it engages and clears it when it ends (new sensitive chunk 22, in BER-1's landing) | Vault locks on idle, sleep and exit only; a manual session lock leaves it open until the timeout |
+| D5 | Copying a password or a one-time code to the system clipboard. The spec's anti-goal keeps a secret in Berilo no longer than one fill | Allowed from the panel on a click; cleared after 30 s if Berilo still owns the selection | No copy: a form Berilo cannot fill has no way out but the web vault |
+| D6 | What a package installed by the person may do. Its scripts run inside the page, so its network use cannot be limited | Explicit hosts only (at most 50), never all sites; the sheet says it can read and send what those pages show. House packages may run on all sites | All-sites packages from any source |
+
+New dependencies, approved with this document: `url` (2.5.9 or later), `psl` (public suffix list),
+`zeroize` and `sha2` (both already in the suite's lockfiles). Berilo needs no other cryptography and no
+HTTP or TLS crate of its own.
+
+Outside Berilo, for the author: `/home` on this machine is not encrypted (`lsblk`, 2026-12-20), so a
+stolen disk gives every signed-in session (T5). Use Argon2id and a long master password in the Bitwarden
+account.
+
+## 2. Assets and boundaries
+
+| Asset | Lives in | Worst case if lost |
+|---|---|---|
+| Master password | The person, `berilo-pinentry` while typed, `rbw-agent` during the KDF | Whole vault |
+| Vault keys | `rbw-agent` memory, locked | Whole vault while the copy of the cache is held |
+| One item's password or code | `rbw` client, Berilo for one fill, the target field | One account |
+| Site sessions (cookies, storage) | Profile cache on disk, renderers | Every signed-in account of that profile |
+| What the person types and reads | Renderers | Per site |
+| The screen (screen share) | The renderer that was granted the share | Everything visible |
+| The person's files and other apps | Outside | Through downloads, uploads, external protocols |
+
+| Process | Trust | Notes |
+|---|---|---|
+| `berilo` | Full: runs as the user, no sandbox | A fault here equals a fault in the engine (study §14). Parses everything in section 8 |
+| Renderers | None: hostile content, sandboxed | Everything they send is input to validate |
+| GPU and network processes | Chromium's | Outside the renderer sandbox in the spike; recorded, not required |
+| `rbw`, `rbw-agent` | Hold the keys | Talk only to Bitwarden's servers |
+| `berilo-pinentry` | Holds the master password while typed | Started by `rbw-agent`, not by Berilo |
+
+Terms used below:
+
+- **Native gesture**: a pointer button or key press from the Wayland seat handled by one of Berilo's own
+  controls or shortcuts. Nothing a page does can produce one.
+- **Real input to a view**: a button or key press from the seat that Berilo forwarded to that view, timed
+  by Berilo. Not what the page reports as user activation.
+- **Committed URL**: the URL the browser process holds for a frame after navigation commits
+  (`OnAddressChange` for the top frame, the browser-side `CefFrame::GetURL()` for any frame). Never a
+  URL carried inside a message, a title or a status text.
+- **Site**: registrable domain by the public suffix list, on ASCII (A-label) lower-case hosts.
+
+## 3. Threats
+
+| Id | Threat | Can | Controls | What remains |
+|---|---|---|---|---|
+| T1 | Malicious page | Run script, open frames and windows, ask for permissions, imitate UI, send any bridge message, try engine bugs | Sandbox on and probed (4.1); timely engine (4.3); every site handler denies by default (5); address bar from the committed URL (5.2); bridge messages are hints, never authority, and nothing secret returns (6.1); fill only after a native gesture into a frame matched by committed URL (7.5) | An engine bug newer than the installed CEF; phishing the person accepts after two warnings; a compromised site stealing its own password at fill |
+| T2 | Tampered or malicious package | Read and change the sites it runs on and send that anywhere those pages can reach | Explicit hosts, permission sheet, no update without a click, file hashes pinned at install, no remote install trigger, never on Bitwarden's sites (6.2) | A package the person approved betrays those hosts |
+| T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
+| T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
+| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions and history of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF |
+| T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; nothing named by vault data is ever fetched (7.5) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
+| T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
+
+## 4. Engine
+
+### 4.1 Start gate
+
+Order at start; any failure shows the native error window of the spec's flow 1 and starts nothing else.
+
+1. `setrlimit(RLIMIT_CORE, 0)`, before any thread; children inherit it.
+2. Remove `SSLKEYLOGFILE`, `CHROME_DEVEL_SANDBOX`, `CHROME_LOG_FILE`, `LD_PRELOAD` and `LD_LIBRARY_PATH`
+   from the process environment.
+3. CEF `api_hash` against the crate (spec).
+4. Sandbox precondition: `/proc/sys/kernel/unprivileged_userns_clone` reads 1 or does not exist, or
+   `/usr/lib/cef/chrome-sandbox` is owned by root with mode 4755.
+5. `CefSettings`: `no_sandbox = false`, `command_line_args_disabled = true`, `remote_debugging_port = 0`,
+   `log_severity = LOGSEVERITY_DISABLE`. The browser process passes CEF
+   only `argv[0]`; Berilo's own arguments never reach Chromium.
+6. Sandbox probe, before the first load of anything but `about:blank`: Berilo creates one hidden view on
+   `about:blank` and walks its own process tree in `/proc`. A renderer is a descendant whose `exe` is
+   Berilo's helper binary and that has the exact argument `--type=renderer`. Each one must show
+   `Seccomp: 2` and `NoNewPrivs: 1` in `status`, and `ns/pid` and `ns/net` links different from
+   Berilo's; an unreadable link is a failure. Zero renderers within 10 s is a failure. The same check
+   runs off the UI thread after each new view; a failure closes every view and shows the error window.
+7. The `Seccomp` value of the GPU and network processes is logged once, not required: on Linux Chromium
+   runs both outside the renderer sandbox.
+
+### 4.2 Switches
+
+Set in `OnBeforeCommandLineProcessing` for the browser process. Every name below exists as a string in
+`libcef.so` 158.0.7 (checked 2026-12-20).
+
+| Pass | Why |
+|---|---|
+| `disable-background-networking` | No background fetches |
+| `disable-component-update` | No component updater at all |
+| `disable-sync`, `disable-default-apps`, `no-first-run` | No account, no bundled apps, no first-run fetch |
+| `disable-domain-reliability`, `metrics-recording-only`, `disable-field-trial-config` | No reliability or metrics upload, no field trial config |
+| `disable-breakpad` | No crash reporter |
+| `no-pings` | No hyperlink auditing |
+| `no-proxy-server` | Proxy variables of the environment are ignored |
+| `disable-features=OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,SegmentationPlatform,HistoryEmbeddings,Prerender2,PushMessaging` | Services that fetch or load without the person asking |
+
+Preferences set on each profile's request context. Every name exists as a string in the same library; a
+name this CEF refuses is a start failure (`prefs_all_accepted`).
+
+| Value | Preferences |
+|---|---|
+| false | `safebrowsing.enabled`, `safebrowsing.enhanced` (Safe Browsing is compiled in and would query Google; Berilo's lists replace it), `credentials_enable_service`, `profile.password_manager_leak_detection`, `autofill.profile_enabled`, `autofill.credit_card_enabled`, `payments.can_make_payment_enabled`, `search.suggest_enabled`, `alternate_error_pages.enabled`, `translate.enabled`, `spellcheck.use_spelling_service`, `url_keyed_anonymized_data_collection.enabled`, `signin.allowed`, `enable_a_ping`, `background_mode.enabled`, `privacy_sandbox.m1.topics_enabled`, `privacy_sandbox.m1.fledge_enabled`, `privacy_sandbox.m1.ad_measurement_enabled` |
+| `off` | `dns_over_https.mode`: the system resolver is the only one |
+| 2 | `net.network_prediction_options`: no preconnect, no prefetch |
+| `default_public_interface_only` | `webrtc.ip_handling_policy` |
+
+Never passed, by Berilo or through its arguments or environment; `no_forbidden_switches` reads every
+child's command line: `no-sandbox`, `disable-gpu-sandbox`, `disable-seccomp-filter-sandbox`,
+`disable-setuid-sandbox`, `disable-namespace-sandbox`, `no-zygote`, `single-process`, `in-process-gpu`,
+`disable-site-isolation-trials`, `renderer-process-limit`, `disable-web-security`,
+`allow-running-insecure-content`, `ignore-certificate-errors`, `ignore-certificate-errors-spki-list`,
+`allow-file-access-from-files`, `unsafely-treat-insecure-origin-as-secure`,
+`use-fake-ui-for-media-stream`, `use-fake-device-for-media-stream`, `remote-debugging-port`,
+`remote-debugging-pipe`, `remote-allow-origins`, `enable-automation`, `load-extension`,
+`disable-popup-blocking`, `enable-logging`, `log-file`, `js-flags`, `host-resolver-rules`,
+`proxy-server`, `user-data-dir`, `test-type`, `disable-ipc-flooding-protection`,
+`explicitly-allowed-ports`, `auto-open-devtools-for-tabs`. The test harness may pass
+`host-resolver-rules`, `ignore-certificate-errors-spki-list` and the two `use-fake-` switches from the
+test binary only; the builder of production switches has no path that adds them.
+
+Proof that nothing phones home (`idle_makes_no_network_request`): the harness maps every name to a local
+listener (`host-resolver-rules`), starts a blank profile, waits 60 s on `about:blank`, opens DevTools,
+waits 30 s more; the listener must have seen no connection.
+
+Cost, stated: with the component updater off, Chromium's revocation set and root store move only with
+the CEF package. That is the price of the anti-goal "no background services" and makes 4.3 matter.
+
+### 4.3 Updates
+
+- Mismatch window as the spec. Besides it: Berilo reads the build date of the installed `cef` package
+  (`/var/lib/pacman/local/cef-*/desc`, `%BUILDDATE%`). Older than 42 days: a standing notice in settings
+  and on the shield, `"Motor sin actualizar desde hace N semanas"`. Not a block.
+- The CEF bump unit also refreshes the `rbw` lockfile (D1) and reads RustSec for both.
+
+### 4.4 Engine calls from Berilo
+
+- `Engine::cdp` takes a closed enum, not a method string. v1 set: `Emulation.setEmulatedMedia`,
+  `Emulation.setAutoDarkModeOverride`, `Page.printToPDF`. Adding one is a change to a sensitive file.
+  Never in production: `Runtime.evaluate`, `WebAuthn.*`, `Browser.grantPermissions`,
+  `Security.setIgnoreCertificateErrors`, `Network.setCookie`, `Target.*`, `Page.setBypassCSP`.
+- The main process never decodes an image, font or media file that a page supplied. Favicons and "copy
+  image" come from `CefBrowserHost::DownloadImage` as bitmaps (favicons capped at 256×256) and are
+  re-encoded by Berilo.
+- `DmabufFrame` from the GPU process: at most 4 planes, size 1 to 16384 per side, format one of `AR24`,
+  `XR24`, `AB24`, `XB24`; anything else is dropped.
+
+### 4.5 Profile isolation
+
+- One `CefRequestContext` per profile with its own `cache_path`; the global context loads no page. A
+  view's context is fixed at creation. Glance, split, DevTools and popups use the context of the tab
+  they come from.
+- Nothing but a URL crosses profiles ("open in the other profile"). Permissions, history, downloads,
+  blocker switches and package storage are per profile. The vault and its first-fill record are one for
+  both.
+- Tests: `profiles_isolated_cookies` extended to local storage, HTTP cache and a permission decision.
+- Cookies at rest: Chromium encrypts them with a key from the session's Secret Service when one exists
+  (`password-store`), otherwise with a fixed key. Chunk 3 records which case holds on Celestina. Either
+  way T5's residual stands without disk encryption.
+
+## 5. What the person sees and the site handlers
+
+### 5.1 Rules for every native prompt
+
+- Drawn by Berilo outside the page plate, anchored to the address bar (5A) or to the page's top edge
+  (sheets). A page cannot position, cover or dismiss one.
+- Names the site of the top frame's committed URL, in the address bar's form.
+- The accepting button is never the default; Enter and Space do not accept. Buttons ignore input for
+  500 ms after the prompt appears.
+- Unanswered is refused: navigation, tab close or 60 s end it as a denial.
+- Any native security prompt, the vault panel and an unlock request first take the page out of
+  fullscreen.
+- Page-controlled text inside a prompt (dialog message, HTTP realm, notification text) is plain text,
+  truncated (1000 characters; realm 100), never markup.
+
+### 5.2 Address bar
+
+Display always derives from the top frame's committed URL; the one exception is a navigation started in
+the bar itself, shown with the loading state and no security mark until it commits.
+
+1. Not focused: host only, the site in bold, subdomains normal; no scheme, path, query, port (unless not
+   default) or user information. When it does not fit, elide on the left; the site is never elided.
+2. Focused: full URL without user information.
+3. Unicode display of a label only when every character is `a`–`z`, a digit, `-`, one of the letters in
+   `"áàâäãéèêëíìîïóòôöõúùûüñç"`, or `"·"` between two `l`. Any other label is shown as punycode with the
+   warning chip. Non-Latin scripts are therefore always punycode. This is stricter
+   than Chromium's IDN policy, on purpose: the author reads Latin-script hosts.
+4. Known sites: the profile's bookmarks and pinned tabs, hosts visited on 3 or more days, and a house
+   list (`berilo-core/data/known-sites.txt`, the first 5000 sites of a public ranking, with its date and
+   source in the file's head; chunk 5 confirms the list's licence).
+5. Skeleton of a site: strip diacritics, then `rn→m`, `vv→w`, `0→o`, `1→l`, `I→l`. A site whose skeleton
+   equals a known site's and that is not that site: punycode when it has non-ASCII characters, and in
+   every case the chip `"Se parece a <site>"`.
+6. `http:` shows the chip `"No seguro"`. A page loaded past a certificate error stays red for the visit.
+7. `about:blank` and `about:srcdoc`, `blob:` and `file:` show their kind (for `blob:`, kind and inner
+   site). Top-level `data:` and `javascript:` do not load.
+8. Input: a bare host loads as `https://`; if that fails and `http://` answers, a native interstitial
+   asks before loading it for the visit. User information typed in a URL is dropped. Typed text leaves
+   the machine only on Enter: no remote suggestions.
+
+Tests add to the plan's: `site_never_elided`, `userinfo_never_shown`, `non_latin_label_is_punycode`,
+`diacritic_lookalike_of_known_site_warns`, `ascii_lookalike_warns`, `bare_host_upgrades_to_https`.
+
+### 5.3 Permissions
+
+Decisions are keyed by the top frame's site and stored only in `permisos.toml`. After every answer
+Berilo sets Chromium's own content setting back to "ask" (`CefRequestContext::SetContentSetting`), and at
+start it resets any content setting Berilo's file does not hold (`once_grant_does_not_persist`).
+
+| Kind | Policy |
+|---|---|
+| Camera, microphone | Ask; once or always; both hooks answer from the same decision; live indicator |
+| Notifications | Ask; once or always |
+| Screen share through CEF's hook (`0xc`) | Always denied; section 6.4 is the only path |
+| Clipboard read asked by a page | Always denied in v1 (6.3) |
+| Geolocation | Denied without asking: Chromium's provider would send nearby networks to Google |
+| MIDI, USB, HID, serial, Bluetooth, NFC, sensors, idle detection, window management, local fonts, keyboard lock, storage access, protected media, payment handler, protocol handler registration, file system write access | Denied without asking |
+| Fullscreen, pointer lock | Only with real input to the view within 5 s; native notice for 3 s naming the site and `"Esc para salir"`; Esc always leaves |
+| Any type not named here | Denied, and logged by number: a new CEF type fails closed |
+
+After three refusals of one kind on one site in a visit, that kind is refused silently for the visit.
+
+### 5.4 Certificates
+
+- Any error cancels the load and shows the interstitial. Subresource errors are never offered.
+- "Continue" exists only behind `"Detalles"`, only for a local host (D3), only for errors of date, name
+  or authority. Revoked, pinned-key and weak-signature errors are final everywhere.
+- An exception is (host, certificate SHA-256), in memory, for that tab, until it leaves the host or
+  closes. Never written.
+- While an exception is active the vault does not fill, and the bar stays red.
+- Tests: plan's `cert_error_blocks`; `hsts_no_bypass` becomes `public_host_never_bypassable`; add
+  `exception_dies_with_tab`, `vault_refuses_on_cert_exception`.
+
+### 5.5 Windows, redirects, dialogs, authentication
+
+- `OnBeforePopup`: only with real input to the view within 1 s, one per input; always a tab of the same
+  profile and space, never an OS window; requested size and position ignored. Otherwise blocked, with a
+  quiet indicator that offers to open it once.
+- Redirect guard and phishing check run on every top-level and frame navigation, redirects included.
+- JavaScript dialogs: sheet on the tab, naming the site; a background tab queues its dialog and marks
+  the tab, it never takes focus; mute after three.
+- HTTP authentication: native sheet with site and realm; nothing stored; a request from a cross-site
+  subresource is cancelled.
+- WebAuthn: the page script makes `navigator.credentials.create` and `get` with `publicKey` reject with
+  `NotAllowedError`, and the two availability probes answer false. A bypass only makes the request hang.
+
+### 5.6 Downloads and external protocols
+
+- Name: from the suggested name keep the last path component; remove control characters and bidi
+  overrides, leading dots, trailing dots and spaces; cap 200 bytes; a collision gets `" (1)"`. Create
+  with `O_EXCL | O_NOFOLLOW`, write a `.part` file, rename. Never overwrite.
+- Class `Executable`: by extension (`.sh .run .bin .AppImage .desktop .py .pl .rb .jar .deb .rpm .apk
+  .exe .msi .bat .cmd .ps1 .scr .vbs` and `.pkg.tar.*`) or by content (ELF magic, `#!`). Saved with mode
+  0644 at most, a warning row, and no "open" action, only "show in folder".
+- Nothing opens by itself. "Open" is a click and goes to the default app for other classes.
+- A second download in a tab without new input asks first.
+- A fixed download folder is refused when it is hidden, inside Berilo's data, `~/.config`,
+  `~/.local/share/applications` or `~/.local/bin`.
+- A URL, or any host of its redirect chain, on the malware list stops the download before a byte is
+  written.
+- External protocols: only from the top frame, only with real input within 1 s, always asked; "remember"
+  skips the prompt, not the input rule. The prompt names the scheme and the app that would open. Never
+  offered: `file`, `javascript`, `data`, `vbscript`, `ssh`, `sftp`, `smb`, `nfs`, `dav`, `davs`, `afp`,
+  `admin`, `trash`, `computer`, `recent`, `network`. The URL is re-serialized, at most 2048 bytes, and
+  passed as one argument.
+- Notifications to the shell: plain text, title 100 and body 300 characters, the site appended by
+  Berilo, at most 10 per minute per site.
+
+### 5.7 Lists
+
+- Sources are fixed `https:` URLs compiled in. Fetched with CEF's network stack in a context without
+  cookies, at most daily. Integrity is TLS only; no list is signed. A list older than 14 days is marked
+  in the shield panel.
+- Caps: 16 MiB per list, 64 MiB in all, 8 KiB per line (longer lines dropped), 500 000 rules per list,
+  30 s of parsing; over a cap, the list is refused and the previous good one stays. Parsed off the UI
+  thread, swapped atomically.
+- Two engines. Blocker: failure lets the request through. Phishing and malware: built only from
+  host-anchored block rules of its own lists; no exception rule and no `badfilter` from any list can
+  touch it. Its interstitial lets the person continue behind `"Detalles"`, because lists are wrong at
+  times.
+- Scriptlets: only those bundled in Berilo at a pinned version, none of uBlock's `trusted-` set. A rule
+  naming another one is dropped. Redirect rules only to bundled neutral resources. `replace` and
+  response-header rules are not supported; `csp` and `removeparam` are.
+- Injected style: plain cosmetic selectors become `display: none !important`. A `:style()` rule is
+  dropped when its declarations contain `url(`, `image-set(`, `@import`, `expression` or a backslash.
+  Selectors over 1024 bytes are dropped.
+- Shortener rules and the timer speed-up are house code, reviewed in the repository, never fetched. A
+  destination they extract must be `http:` or `https:` and passes the phishing check.
+
+## 6. Page bridge, packages, clipboard, screen share
+
+### 6.1 Bridge
+
+Transport and worlds (amends chunk 12 and the probes' proposal of CDP bindings):
+
+- Berilo's code in the renderer (`CefRenderProcessHandler::OnContextCreated`) runs the page script in
+  every frame before any script of the page, and hands it one native function as an argument of its
+  closure. There is no global name. Messages go as CEF process messages; in the browser process the
+  sender is the `CefFrame` CEF attributes the message to, and its committed URL.
+- The script runs in the page's main world. No rule here depends on a page being unable to read, change
+  or imitate it. Isolated worlds were not proven in CEF 158 and are not needed.
+- Every message is a hint from an attacker. None grants anything. Authority comes from native gestures,
+  real input to the view and committed URLs.
+
+Page to Berilo, closed set. Anything else, or a malformed one, is dropped and counted; over 100 messages
+a second from a frame, that frame is ignored until it navigates.
+
+| Message | Carries | Effect | Reply |
+|---|---|---|---|
+| `form` | kind (login, signup, change), field count | Lights the key in the bar | None, ever |
+| `dirty` | bool | Tab not slept on inactivity (at most 24 h) | None |
+| `scroll` | one number | Restored on wake | None |
+| `copy` | text ≤ 8 MiB, HTML ≤ 8 MiB, PNG ≤ 32 MiB | Section 6.3 | None |
+| `display-media`, `display-stop` | wants audio (ignored) | Section 6.4 | Frames or a rejection, after native checks |
+| `form-values` | user and password of the reported form | Only within 2 s of a native `read-form` request to that frame (7.6) | None |
+| `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
+
+Berilo to page: `config` (packages and their settings), `read-form`, `fill` (7.5), `paste` (6.3), screen
+frames (6.4). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
+for the site: the key lights on `form` alone.
+
+Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
+`bridge_sender_is_cef_frame` (a frame claiming another origin in its payload is ignored),
+`bridge_flood_ignored`, `form_values_refused_without_request`.
+
+### 6.2 Packages
+
+- What a script package is: code that runs as the page on the sites it lists. It can read and change
+  those pages, what is typed in them, and send it wherever those pages can connect. The permission sheet
+  says exactly that, per host. The plan's "network only to hosts in the manifest" cannot be enforced and
+  is dropped.
+- Manifest (bounded at 64 KiB, unknown keys refused): id, name, version, author, `sites`,
+  `permissions`, `scripts`, `styles`, `run-at`. `permissions` has one value in v1, `storage` (the
+  bridge storage below); an unknown value refuses the package. `sites` are `https://host/*` or
+  `https://*.site/*`; `http:` only for `localhost`.
+  A package from a file, a link or a development folder lists at most 50 hosts and no pattern for all
+  sites (D6). House packages under `/usr/share/berilo/paquetes/` may run on all sites.
+- No package runs on `bitwarden.com`, `bitwarden.eu` or their subdomains, in DevTools views or on
+  `file:` pages.
+- Styles-only packages are a lower class on the sheet (`"cambia el aspecto"`); their CSS is refused when
+  it contains `url(`, `image-set(` or `@import`.
+- Install: from a file the person picks or an `https:` link the person pastes in settings. A page cannot
+  open the install sheet: no scheme, no MIME type, no bridge message does. Archive: at most 16 MiB
+  packed and unpacked, 256 entries, regular files only, no absolute path, no `..`, no link.
+- At install Berilo records the SHA-256 of each file in the profile's state, outside the package
+  folder. A file that no longer matches at load disables the package with a notice.
+- No automatic update. A new version is installed by the person; new hosts, a new permission, or
+  scripts added to a styles-only package, show the difference and wait
+  (`package_update_waits_for_new_permission`).
+- Storage through the bridge is per package and per site, 1 MiB each. A page on one site cannot read
+  what the package stored on another.
+- Development mode: off by default, per profile; a mark stays in the address bar while a development
+  package is active; hashes are not pinned.
+- Tests add: `user_package_rejects_all_sites`, `archive_rejects_escape_and_links`,
+  `tampered_package_file_disables_it`, `package_storage_partitioned_by_site`,
+  `package_never_runs_on_vault_site`.
+
+### 6.3 Clipboard
+
+- Copy: the page script captures what is copied (the `copy` and `cut` events' data, or the selection as
+  text and HTML when the page set none; the items of `navigator.clipboard.write` and `writeText`) and
+  sends it in `copy`. Berilo publishes it to the system selection only when there was real input to that
+  view within 1 s, with that input's serial. "Copy image" is native and uses `DownloadImage`.
+- Berilo never calls `navigator.clipboard.read()` and a page's request for clipboard read is denied
+  (5.3), so no read grant can stay with a site.
+- Paste: only on a native Ctrl+V, Ctrl+Shift+V, the context menu's paste or a middle click. Berilo reads
+  the system offer off the UI thread (2 s, text 8 MiB, image 32 MiB) and sends `paste` to the focused
+  frame. First a synthetic `paste` event; text not handled falls back to insertion; an image or HTML not
+  handled falls back to loading CEF's internal clipboard and sending a real Ctrl+V.
+- Clipboard content never appears in a log, an error or a metric (probe A's lesson).
+- Tests: plan's three; add `copy_without_input_is_dropped`, `page_clipboard_read_denied`.
+
+### 6.4 Screen share
+
+- The page script replaces `getDisplayMedia` in the top frame and in same-site frames; in a cross-site
+  frame it rejects.
+- On `display-media`, in this order, any failure rejects with `NotAllowedError` and calls no portal:
+  real input to that view within 5 s; the tab is the visible one; the top frame is `https:`; one request
+  pending per tab; the 5A prompt, **every time**, with no "always"; then the ScreenCast portal.
+- After two refusals in a visit, further requests are rejected without a prompt.
+- Frames: raw, through `CefSharedProcessMessageBuilder` to the renderer of the granted frame only; at
+  most 30 a second and 1920×1080; dropped, never queued. No audio in v1.
+- Ends on: `display-stop`, any committed navigation of the top frame, tab close or sleep, renderer
+  crash, the indicator's stop button, session lock, Berilo's exit. Ending closes the portal session and
+  leaves no child process.
+- While any share is active the vault panel shows a one-time code as dots (fill and copy still work).
+- Tests: plan's six; add `display_media_always_prompts`, `session_lock_ends_capture`,
+  `cross_site_frame_cannot_share`.
+
+## 7. Vault
+
+### 7.1 Interface with `rbw`
+
+The command line, not the agent's socket: the socket protocol is internal, tied to the exact version and
+would make Berilo parse `rbw`'s cache file.
+
+- Binaries by absolute path: `/usr/lib/berilo/rbw`, with `RBW_AGENT=/usr/lib/berilo/rbw-agent` (D1).
+  Built without default features (no `arboard`, no clipboard in the agent). `PATH` is never searched.
+- Own profile: `RBW_PROFILE=berilo`, so config, cache, socket and agent are apart from any `rbw` the
+  author uses in a terminal.
+- Environment of every call: cleared, then `HOME`, `XDG_RUNTIME_DIR`, the `XDG_*_HOME` that are set,
+  `WAYLAND_DISPLAY`, `RBW_PROFILE`, `RBW_AGENT`, `PATH=/usr/bin`, `PINENTRY_USER_DATA` (7.3).
+- Standard input closed (except `add`). Output into a fixed, locked, zeroized buffer; standard error
+  captured (4 KiB) and mapped to an error class, never shown or logged.
+
+| Call | When | Output cap | Timeout |
+|---|---|---|---|
+| `--version` | Start of the vault module; must print `rbw 1.15.0` | 64 B | 2 s |
+| `config show`, `config set <key> <value>` | Setup; before every unlock (7.2) | 4 KiB | 2 s |
+| `unlocked` | Before any call below; never starts the agent | — | 2 s |
+| `register`, `login` | Setup, from settings | — | 300 s |
+| `unlock` | Only from the native unlock gesture | — | 120 s |
+| `sync` | After unlock; from the panel | — | 30 s |
+| `list --raw` | Each time the panel opens | 16 MiB | 20 s |
+| `get <uuid> --field password` | One fill or one copy | 4 KiB | 5 s |
+| `code <uuid>` | One code | 64 B | 5 s |
+| `add <name> <user> --uri <origin>` | Save new; password on standard input | — | 30 s |
+| `lock`, `stop-agent`, `purge` | 7.4; "disconnect the vault" | — | 5 s |
+
+No other command. A timeout kills the child Berilo started. Any output that does not parse as expected
+is a failure of that call, shown as `"La bóveda no responde"`; nothing is guessed. A version other than
+the audited one disables the vault with a notice and leaves the browser working.
+
+Because every call but `unlocked` can start a prompt, Berilo calls them only inside a flow a native
+gesture started. Lighting the key never calls `rbw`.
+
+### 7.2 Setup and configuration
+
+- Settings page, native: the account's email; then `config set` of `email`, `pinentry`
+  (`/usr/bin/berilo-pinentry`), `lock_timeout` (setting, 60–3600 s, default 900), `sync_interval`
+  (3600); then `register` (Bitwarden's cloud asks for the personal API key first) and `login`.
+- Server: the official cloud only. `base_url`, `identity_url`, `ui_url`, `notifications_url` and
+  `client_cert_path` must be unset. A test build (cargo feature `harness`) accepts a local Vaultwarden;
+  the production binary has no such switch, argument or variable.
+- Before every unlock Berilo reads `config show` and refuses, with a notice and a reset button, when the
+  email, the pinentry path or any URL differs from what it wrote (audit F7). This catches accidents and
+  slow tampering, not a racing attacker (T4).
+
+### 7.3 `berilo-pinentry`
+
+- Started by `rbw-agent` as `berilo-pinentry --timeout 0 [--ttyname T] [--display D]
+  [--no-global-grab]`; the arguments are accepted and ignored.
+- First act: `setrlimit(RLIMIT_CORE, 0)`, `prctl(PR_SET_DUMPABLE, 0)`, lock the password buffer. It
+  reads no file, writes no log and prints nothing but the protocol.
+- Expected prompt: every `rbw` call gets a fresh random nonce in `PINENTRY_USER_DATA`. Berilo marks a
+  nonce as allowed to prompt only for `unlock`, `register`, `login`, `get` and `code`, only inside a
+  flow a native gesture started, and only while that child process runs. `berilo-pinentry` asks the
+  running Berilo over its single-instance channel, with a check of the peer's user, whether its nonce
+  is allowed. No Berilo, no nonce, a spent nonce or a "no": it answers cancel and shows no window.
+  The agent reuses the environment of its last client for a prompt nobody's call started (its SSH
+  socket, audit F12); that nonce is spent by then, so no dialog appears.
+- Assuan: greeting `OK`; `SETTITLE`, `SETPROMPT`, `SETDESC`, `SETERROR`, `SETOK`, `SETCANCEL`, `OPTION`
+  answer `OK`; `GETPIN` shows the dialog and answers `D <data>` then `OK`, or `ERR 83886179` on cancel;
+  `BYE` answers `OK` and exits; anything else `ERR 536871187`. Input lines over 1000 bytes and more than
+  16 commands end the process. One `GETPIN` per process. In `D`, `%`, CR and LF are percent-encoded.
+- Text from `rbw` is never drawn. Prompt and description select one of a fixed set of Spanish strings
+  (master password, API key id, API key secret, each two-factor provider); `(attempt N/3)` in the error
+  selects `"Contraseña incorrecta (intento N de 3)"`; anything unknown selects a generic line (audit
+  F9).
+- Field: its own control. Bytes go straight into a fixed 1024-byte locked buffer, zeroized on exit and
+  on cancel. It draws dots, exposes no text to accessibility beyond "password field", and has no reveal,
+  selection, copy, cut, paste, drop, undo or input method. Dead keys and compose work (`"ñ"` and
+  accented letters). A
+  Caps Lock mark is shown.
+- Window: an `xdg-toplevel` with app id `org.celestina.Berilo.Pinentry`, focused with an activation
+  token Berilo passes in `PINENTRY_USER_DATA`; Berilo dims its whole window, sidebar included, while the
+  request is pending, which a page cannot imitate. It shows the vault's email. No input for 120 s
+  cancels.
+- Tests: plan's three; add `unexpected_prompt_is_refused`, `rbw_text_never_rendered`,
+  `injected_assuan_line_is_refused`, `second_getpin_refused`, `paste_into_field_ignored`,
+  `buffer_zeroed_after_reply`.
+
+### 7.4 Lock
+
+The vault is locked (`rbw lock`) on each of:
+
+| Event | Source |
+|---|---|
+| Inactivity | `rbw-agent`'s own `lock_timeout`; and Berilo's idle timer (`ext-idle-notify-v1`) with the same value, since the agent's timer restarts on any client's request |
+| Session lock | logind `LockedHint` becoming true (D4, chunk 22) or the session's `Lock` signal |
+| Sleep | logind `PrepareForSleep(true)` |
+| The person | `"Bloquear"` in the panel |
+| Berilo starts | Always: a vault left open by a crash is locked |
+| Last window closes, Berilo exits | `stop-agent` |
+
+If `lock` fails or times out Berilo runs `stop-agent`. If that fails too, it ends the agent named in
+`rbw`'s pid file (`$XDG_RUNTIME_DIR/rbw-berilo/pidfile`): it opens a pidfd for that pid, checks that
+`/proc/<pid>/exe` is `/usr/lib/berilo/rbw-agent` and that the owner is the user, and signals through
+the pidfd. It never signals a pid it derived any other way. A forged lock signal can only lock.
+
+Locked state: the panel offers `"Desbloquear…"` and nothing else; no item name is shown.
+
+### 7.5 Panel, matching and fill
+
+Opening: click on the key or Ctrl+Shift+L (reserved, never sent to the page). The panel is native (3A),
+shows names and user names, never a password.
+
+Target frame: the frame that reported the focused login form, taken from CEF. Fill is possible only when
+all hold:
+
+1. The frame's committed URL is `https:` (or `http:` on `localhost` or a loopback address).
+2. The frame is the top frame, or its site equals the top frame's. A form in a cross-site frame gets the
+   panel's `"Este formulario es de <a> dentro de <b>"` and no fill.
+3. No certificate exception is active for the tab.
+4. The tab is not a DevTools view.
+
+Matching an item to the frame, on ASCII lower-case hosts after IDNA; never on Unicode:
+
+- Only items of type login. An item URI is parsed with `url`; `http:` and `https:` count as the same
+  host; a URI without a scheme is read as a host; other schemes are ignored.
+- Offered: items with a URI whose site equals the frame's. IP hosts and non-default ports must match
+  exactly. Path, query and Bitwarden's own match type are ignored (audit F14).
+- Search over every item is possible; choosing one whose site differs is a first fill with a stronger
+  warning that names both sites, default button cancel.
+
+First fill (D2): Berilo keeps `~/.local/share/berilo/boveda/vistos.toml` (0600): item id, host, date.
+A pair (item, host) not in it needs one more native click on a line that reads
+`"Vas a enviar la contraseña de «<name>» a <host>"`. Then the pair is recorded.
+
+Fill, on the click:
+
+1. `rbw list --raw` again; the item id must still be listed (audit F11).
+2. Re-read the frame: same frame identifier, same committed origin, no navigation committed since the
+   panel opened. Otherwise stop with `"La página ha cambiado"`.
+3. `rbw get <uuid> --field password` into the locked buffer.
+4. One `fill` process message to that frame with the user name and the password. The renderer-side
+   handler sets them in the reported fields, only fields that are visible, and never a field marked
+   `autocomplete="new-password"`.
+5. Zeroize the buffer. The password was in Berilo for one call.
+
+Never: a fill at load, on focus or from a bridge message; a fill of more than one item; a fetch of
+anything named by vault data (no icons from item URIs); a vault string in a log.
+
+Copy (D5): `"Copiar"` on a row puts the password or code on the system selection with the hint
+`x-kde-passwordManagerHint=secret`, never on the primary selection, and clears it after 30 s if Berilo
+still owns it. Held in a locked buffer for that time.
+
+Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_filled`,
+`fill_aborts_if_frame_navigated`, `fill_refused_on_http`, `stale_item_id_refused`,
+`item_uri_never_fetched`, `copied_secret_cleared_after_30s`, `locked_panel_shows_no_item`.
+
+### 7.6 One-time codes, saving, offline
+
+- Code: a second request on the item. `rbw code <uuid>`; filled into a reported one-time-code field of
+  the same frame under the rules of 7.5, or shown in the panel with copy. The seed never leaves `rbw`.
+- Save new: started by the person from the panel (`"Guardar cuenta nueva…"`), never by a page event. A
+  native form with name, user and password; `"Tomar de la página"` sends `read-form` to the target frame
+  and accepts one `form-values` within 2 s. Then `rbw add`, password on standard input. Name, user and
+  origin are visible in the process list for the length of that call; the password is not.
+- Offline: `rbw` works from its encrypted cache; a failed `sync` shows the preview's offline state.
+- Master password reprompt set on an item in Bitwarden is enforced by the agent and shows the pinentry
+  inside the fill flow.
+
+### 7.7 Memory and disk
+
+- Secret type in Berilo and in `berilo-pinentry`: a fixed-capacity buffer, page-aligned, `mlock`ed
+  through `rustix`, wrapped in `zeroize::Zeroizing`, never reallocated, with no `Debug`, `Display` or
+  `Clone`. Used for the password, the code, a copied value and the pinentry field. `mlock` failing is an
+  error, not a warning.
+- The item list (names, user names, URIs) is held while the panel is open, in a zeroized buffer, and
+  dropped when it closes. Not locked: it can exceed the lock limit (8 MiB here).
+- Unavoidable copies, stated: Chromium's own message buffers and the page's field hold the password
+  after a fill; `rbw` holds decrypted fields in plain strings (audit F8).
+- `RLIMIT_CORE` 0 for the whole tree (4.1). `PR_SET_DUMPABLE` 0 on the main process is tried in chunk 3
+  and kept only if the sandbox probe and the site list still pass; with `ptrace_scope` 0 the vault
+  settings show a warning.
+- Disk: nothing from the vault but `vistos.toml` and `rbw`'s own encrypted cache. This machine swaps to
+  zram only.
+- Cryptography in Berilo: none for the vault. `sha2` for package hashes, `zeroize` for buffers, the
+  kernel's random source for nonces. No other crypto crate.
+- The suite's `rbw` build (D1) runs `rbw`'s own tests plus, in Berilo's harness against Vaultwarden:
+  unlock and decrypt with a PBKDF2 account and an Argon2id account, `macless_cipherstring_rejected`,
+  `weak_kdf_refused_at_login`.
+
+## 8. DevTools, files and logs
+
+### 8.1 DevTools
+
+- `ShowDevTools` into an off-screen view Berilo hosts as a tab of the same profile. In process: no TCP
+  port, no pipe, no `DevToolsActivePort` file.
+- A DevTools view is privileged. Its address is a fixed label (`"DevTools · <site>"`), it cannot be
+  navigated, gets no page script, no package, no vault key, no bridge message is accepted from it, and a
+  link clicked in it opens in an ordinary tab. It closes with the inspected tab.
+- `no_remote_debugging` checks, before and after opening DevTools: no listening socket in any process of
+  the tree, no `remote-debugging` in any command line, no `DevToolsActivePort`. The idle network test of
+  4.2 runs with DevTools open.
+
+### 8.2 Files Berilo reads
+
+| Input | From | Rules |
+|---|---|---|
+| Session, profile, permissions, bookmarks, downloads | Berilo, or whoever edited them | 16 MiB; typed `serde` structures, never `serde_json::Value`; at most 100 spaces and 5000 tabs per profile; URL 8 KiB, title 1 KiB |
+| History | Berilo | 64 MiB; bounded lines; tab and newline escaped on write |
+| Zen and Floorp files | Other browsers, possibly hostile | Plan's 256 MiB after decompression, enforced while decompressing, not from the header; typed structures; read-only |
+| Lists, packages | Network, the person | 5.7, 6.2 |
+| URLs from another instance or `xdg-open` | Any app of the user | Peer's user checked |
+
+A tab, bookmark or pinned tab restored, imported or received may only be `http:` or `https:` (and
+`about:blank`); anything else is dropped. `file:` loads only from Berilo's own command line; such a page
+gets no vault, no permission and no package.
+
+Berilo's lockfile needs `serde_json` 1.0.157 or later and `url` 2.5.9 or later (RUSTSEC-2026-0650,
+-0592). Berilo's data directory is 0700, its files 0600.
+
+### 8.3 Logs
+
+- Off by default beyond errors; under `~/.local/state/berilo/`, 0600, 1 MiB by three files.
+- Never in a log, an error text, a metric or a panic message: a URL beyond its origin, a title,
+  clipboard or form content, a bridge payload, `rbw` output, a CDP payload, an item name.
+- `no_secret_in_logs` runs a fill, a copy, a paste, a save-new and a failed unlock with canary strings
+  and then searches the logs, standard error, the state, cache and runtime directories and every child's
+  command line.
+
+## 9. Amendments to the plan
+
+| Where | Change |
+|---|---|
+| Prerequisites | With D1 the author installs only `vaultwarden`; `rbw` is built by the suite |
+| Chunk 1 | Registry gains the `rbw` build (source at commit `e673049e`, the suite's lockfile, two patches, no default features) and its two artifacts under `/usr/lib/berilo/`. New dependencies `url`, `psl` |
+| Chunk 3 (S) | Section 4 whole. `Engine::cdp` takes a closed enum. The engine crate gains the renderer-side handler of 6.1. Tests add `no_forbidden_switches`, `prefs_all_accepted`, `idle_makes_no_network_request`, `argv_never_reaches_cef`; `sandbox_on_at_start` checks 4.1 step 6 |
+| Chunk 4 | Restore drops any URL that is not `http:` or `https:` (8.2) |
+| Chunk 5 (S) | 5.2 replaces "Chromium's IDN policy is the reference": Latin allow-list, known sites, skeleton |
+| Chunk 9 (S) | 5.1, 5.3, 5.4, 5.5. Geolocation and clipboard read denied; the CEF screen-share hook denied; content settings reset; `hsts_no_bypass` becomes `public_host_never_bypassable` |
+| Chunk 10 (S) | 5.6: name rules, content sniffing, `.desktop` as executable, folder rules |
+| Chunk 11 (S) | 5.7: lists fetched through CEF, two engines, scriptlet and style limits, caps of 16 and 64 MiB |
+| Chunk 12 (S) | 6.1 and 6.2: process messages from a native function in the main world; the closed set above; "network only to hosts in the manifest" removed; host limit for user packages; file hashes; storage per site |
+| Chunk 14 (S) | 6.3: copy content travels in `copy`; no `navigator.clipboard.read()`; publish only with recent input; fallback order |
+| Chunk 15 (S) | Section 7: command-line interface, own profile, lock table, first-fill record, matching, frame rules, copy, user-started save |
+| Chunk 16 (S) | 7.3: expected-prompt check, fixed strings, own field control, no paste |
+| Chunk 17 (S) | 8.1 |
+| Chunk 18 | 8.2: scheme filter, cap enforced while decompressing, typed structures |
+| Chunk 19 | Single-instance channel checks the peer's user and carries the pinentry check; URLs filtered as 8.2 |
+| Chunk 20 | The harness holds every test named in this document; `berilo/AGENTS.md` lists the sensitive files and the `rbw` refresh procedure |
+| Chunk 21 (S) | 6.4: main world, native checks in order, prompt every time, no audio, ends on session lock |
+| New chunk 22 (S) | D4: Celestina's lock calls `SetLockedHint(true)` on its session when it engages and `false` when it ends; a failure of the call never delays or blocks the lock. Tests with the fake logind. Model Opus, high; reviewed with the S chunks |
+| Review Focus | Add: first fill asks once per host; a page cannot open the unlock dialog; no request leaves an idle browser; a public host with a bad certificate cannot be passed |
+
+Spec lines this document narrows:
+
+| Spec | Here |
+|---|---|
+| Anti-goal: no secret in the main process longer than one fill | D5: 30 s for a value the person copied |
+| Flow 7: permissions default to ask | 5.3: geolocation, clipboard read and the device kinds are denied without asking |
+| Flow 7: `getDisplayMedia` replaced in an isolated world | 6.4: main world, with every check native |
+| Flow 8: continue past a certificate error, never for HSTS hosts | D3: only on local hosts |
+| Flow 11: paste | 6.3: a page's own paste button (`navigator.clipboard.read`, `readText`) fails in v1; Ctrl+V and the menu work |
+
+## 10. Assumed, unproven, and left
+
+What probe A left open and this design rests on; each is the first thing its chunk checks, and a failure
+goes to the author before more code:
+
+| Assumption | Chunk | If false |
+|---|---|---|
+| `cef` 158.1.1 lets the app run `OnContextCreated` in renderers and send process messages per frame | 3, 12 | Fall back to CDP bindings; 6.1's rules stand, the sender check must be redone |
+| The browser-side `CefFrame::GetURL()` is the committed URL, also for out-of-process frames | 12, 15 | No fill in subframes at all |
+| `SetContentSetting` clears a grant CEF stored | 9 | Camera and microphone grants are "always" only, and said so |
+| `CefSharedProcessMessageBuilder` carries 1080p frames at 30 a second; Meet accepts the generated track | 21 | Author decides: lower rate, or no screen share in v1 |
+| `command_line_args_disabled` holds for every switch of 4.2's forbidden list | 3 | Strip them in `OnBeforeCommandLineProcessing` |
+| Dead keys reach `berilo-pinentry` (the machine has a US layout only) | 16 | Fix before landing: the master password may need them |
+
+Not covered by this model: IME (not installed), DRM, passkeys, sync between machines, a light theme
+(spec non-goals); the security of sites themselves; a compromised kernel, compositor or root.
+
+Residual risks the author accepts by approving: T1 engine bugs between Arch updates; T4 as stated; T5
+without disk encryption; T6 invented items and a first fill confirmed on the wrong host; frozen
+revocation data between CEF updates (4.2); `rsa` timing advisories inside `rbw` with no patched release
+(audit).
