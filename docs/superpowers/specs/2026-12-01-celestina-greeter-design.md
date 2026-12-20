@@ -301,6 +301,11 @@ for that user, and PAM itself.
 4. Way back: from any TTY (Ctrl+Alt+F2 works because greetd only owns VT 1), restore the Noctalia
    line and restart greetd. `noctalia-greeter-git` stays installed until the author removes it.
 
+Since 2026-12-20 (`CEL-I-069`) the way back is greetd's own text login,
+`command = "/usr/bin/agreety --cmd niri-session"`: the author removed Noctalia and its greeter that
+day. Where this design says "the Noctalia line" or "restores Noctalia", read that command; the text
+above stays as written on 2026-12-01.
+
 `deploy-production.sh` keeps installing under the author's prefix; it does not write to `/usr/local`
 or `/etc`. The exact commands, with real paths, are produced by the unit and checked by a script test
 that only prints them.
