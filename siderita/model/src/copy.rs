@@ -206,6 +206,14 @@ pub fn missing_launcher(program: &str) -> String {
     format!("No se encontró «{program}» para abrir el archivo")
 }
 
+pub fn unknown_application(id: &str) -> String {
+    format!("No se encontró la aplicación «{id}»")
+}
+
+pub fn application_without_program(name: &str) -> String {
+    format!("«{name}» no indica qué programa ejecutar")
+}
+
 pub fn open_failed(error: &str) -> String {
     format!("No se pudo abrir el archivo: {error}")
 }

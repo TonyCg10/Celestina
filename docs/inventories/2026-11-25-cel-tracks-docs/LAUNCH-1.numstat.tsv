@@ -1,0 +1,27 @@
+# LAUNCH-1 exact change inventory
+
+Base revision	b77a35970d5f08f1f3848d5e04220e11ffac92ca
+Pathspec	celestina-rs/crates/celestina-core/src/desktop_entry.rs
+Pathspec	celestina/src/launcher/spawn.rs
+Pathspec	docs/evidence/2026-12-20-launch-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LAUNCH-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/ROADMAP.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/apps.rs
+Pathspec	siderita/model/src/copy.rs
+Pathspec	siderita/model/src/suite.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+236	13	5c2b67896a7dcb3d05f13aaab4255c2dc1f859dd60acd979989abb543842c416	celestina-rs/crates/celestina-core/src/desktop_entry.rs
+1	7	cdd53645ad06ce4fc8df997847ff2eee0f20b423ca3f726013bca28e47b81b2a	celestina/src/launcher/spawn.rs
+69	0	01f6508b36e57182bc1fc24223720e6b07cc7ce95198604d78e6749143763096	docs/evidence/2026-12-20-launch-1.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LAUNCH-1.numstat.tsv
+1	0	25a780d81960d092bb61e8c540687477dab5507103d5b8167d6a97635fb6fd18	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	2	1cbf6aec1190d2c23c4bc57afc709041e16f5327ebc1cbce2d3814968cb0058d	siderita/ROADMAP.md
+10	0	8d6c7282bd8b61466bffc6bcf789a67921b6bcd59718246c94961c65d224eabb	siderita/VALIDATION.md
+156	11	471a68372c9804256b8c1736e6369873ab1b8a117af0f7ed455ac56bde2879c3	siderita/model/src/apps.rs
+8	0	ae1a52d50abd21372f053785f58cd30681a8091e7ea0bf238d1dd826ed4676c6	siderita/model/src/copy.rs
+2	2	ce1e260330bde1ef4b006d765176beaa565eaa2a86cfa98d0c664c1b4d62fa02	siderita/model/src/suite.rs

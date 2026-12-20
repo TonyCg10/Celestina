@@ -670,6 +670,16 @@ and is not a Siderita defect.
 - **Result:** not run by hand
 - **Evidence:** what behaved otherwise, with the folder, the window size and the scale
 
+## VAL-SID-LAUNCH-1 — Open with… starts the application from its desktop entry
+
+- **Status:** pending
+- **Related implementation:** `LAUNCH-1`
+- **Requires:** `LAUNCH-1` landed and Siderita restarted; Grafita and Fluorita installed, and an application whose entry has `Terminal=true`
+- **Procedure:** in the real session, «Abrir con…» on a text file with Grafita; on an image with Fluorita; on a file with the `Terminal=true` application; then «Abrir en Hematita» on a folder, with Hematita closed and again with it open
+- **Pass condition:** each application opens on that file or folder; the terminal one starts inside the session's terminal; the suite starts no GTK helper
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the application and the file
+
 ## Closed historical observations
 
 `VAL-SID-BASE`, `VAL-SID-GRAFITA` and `VAL-SID-FLUORITA` are preserved in the

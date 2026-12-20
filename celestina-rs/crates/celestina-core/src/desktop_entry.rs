@@ -49,6 +49,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::atomic_file;
+use crate::file_uri;
 use crate::CancellationToken;
 
 /// One `.desktop` file's entry group.
@@ -86,6 +87,11 @@ pub struct DesktopEntry {
     pub no_display: bool,
     /// `Terminal=true`: the application expects to be started inside one.
     pub terminal: bool,
+    /// `Path=`: the directory the application starts in.
+    pub path: String,
+    /// `DBusActivatable=true`. Read, never acted on: [`launch_argv`] starts
+    /// such an entry through its `Exec`.
+    pub dbus_activatable: bool,
 }
 
 /// The most `Key[tag]` lines the reader keeps per key. A hostile file with
@@ -361,6 +367,8 @@ fn parse_with(id: &str, content: &str, values: Values) -> Option<DesktopEntry> {
             "Hidden" => entry.hidden = value.eq_ignore_ascii_case("true"),
             "NoDisplay" => entry.no_display = value.eq_ignore_ascii_case("true"),
             "Terminal" => entry.terminal = value.eq_ignore_ascii_case("true"),
+            "Path" => entry.path = values.string(value),
+            "DBusActivatable" => entry.dbus_activatable = value.eq_ignore_ascii_case("true"),
             "Categories" => entry.categories = values.list(value),
             "Keywords" => entry.keywords = values.list(value),
             "MimeType" => entry.mimetypes = values.list(value),
@@ -461,30 +469,115 @@ fn split_exec(exec: &str) -> Vec<String> {
 /// or one that is only field codes and quoting.
 #[must_use]
 pub fn exec_argv(entry: &DesktopEntry) -> Option<Vec<String>> {
-    let mut argv = Vec::new();
+    let argv = expand(entry, &[]);
+    // No target means every word came from the entry's own text.
+    (!argv.is_empty()).then(|| {
+        argv.iter()
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect()
+    })
+}
+
+/// The terminal command for an entry with `Terminal=true`, followed by its
+/// option to run a command.
+pub const TERMINAL: [&str; 2] = ["kitty", "-e"];
+
+/// A command ready to start: the program and its arguments, and the directory
+/// to start it in when the entry names one that exists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub argv: Vec<OsString>,
+    pub cwd: Option<PathBuf>,
+}
+
+/// The command that starts `entry` on `targets`, never through a shell.
+///
+/// `%f` and `%u` take the first target as a path and as a `file://` URI;
+/// `%F` and `%U`, written as a word of their own, take every target as one
+/// argument each. An `Exec` with no file code gets no target, and a code with
+/// no target to fill is dropped. A relative target is made absolute first, so
+/// a name starting with `-` never reads as an option, and an empty one is
+/// dropped. The other codes are
+/// those of [`exec_argv`]. `Terminal=true` puts [`TERMINAL`] in front, and
+/// `Path=` becomes the directory when it is one. `DBusActivatable` is not
+/// consulted: the entry starts through its `Exec`.
+///
+/// Returns `None` when the `Exec` names no program: empty, or starting with a
+/// field code.
+#[must_use]
+pub fn launch_argv(entry: &DesktopEntry, targets: &[PathBuf]) -> Option<Launch> {
+    // A first word that is a field code would run a target as the program.
+    let names_program = split_exec(&entry.exec)
+        .first()
+        .is_some_and(|word| !word.starts_with('%') || word.starts_with("%%"));
+    if !names_program {
+        return None;
+    }
+    let targets: Vec<PathBuf> = targets
+        .iter()
+        .filter(|target| !target.as_os_str().is_empty())
+        .map(|target| absolute(target))
+        .collect();
+    let program = expand(entry, &targets);
+    if program.is_empty() {
+        return None;
+    }
+    let terminal: &[&str] = if entry.terminal { &TERMINAL } else { &[] };
+    let argv = terminal.iter().map(OsString::from).chain(program).collect();
+    let cwd = Some(PathBuf::from(&entry.path)).filter(|dir| !entry.path.is_empty() && dir.is_dir());
+    Some(Launch { argv, cwd })
+}
+
+fn absolute(target: &Path) -> PathBuf {
+    std::path::absolute(target).unwrap_or_else(|_| Path::new("/").join(target))
+}
+
+/// `Exec`'s words with field codes filled from `targets` (absolute paths).
+fn expand(entry: &DesktopEntry, targets: &[PathBuf]) -> Vec<OsString> {
+    let uri = |target: &PathBuf| file_uri::from_path(target).map(OsString::from);
+    let mut argv: Vec<OsString> = Vec::new();
 
     for word in split_exec(&entry.exec) {
-        let mut expanded = String::new();
+        match word.as_str() {
+            "%F" => {
+                argv.extend(targets.iter().map(|target| target.as_os_str().to_owned()));
+                continue;
+            }
+            "%U" => {
+                argv.extend(targets.iter().filter_map(uri));
+                continue;
+            }
+            _ => {}
+        }
+        let mut expanded = OsString::new();
         let mut chars = word.chars().peekable();
         while let Some(character) = chars.next() {
             if character != '%' {
-                expanded.push(character);
+                expanded.push(character.to_string());
                 continue;
             }
             match chars.next() {
-                Some('%') => expanded.push('%'),
-                Some('f' | 'F' | 'u' | 'U' | 'k') => {}
-                Some('c') => expanded.push_str(&entry.name),
+                Some('%') => expanded.push("%"),
+                Some('f' | 'F') => {
+                    if let Some(target) = targets.first() {
+                        expanded.push(target);
+                    }
+                }
+                Some('u' | 'U') => {
+                    if let Some(uri) = targets.first().and_then(uri) {
+                        expanded.push(uri);
+                    }
+                }
+                Some('c') => expanded.push(&entry.name),
                 Some('i') if !entry.icon.is_empty() => {
                     if !expanded.is_empty() {
                         argv.push(std::mem::take(&mut expanded));
                     }
-                    argv.push("--icon".to_owned());
-                    argv.push(entry.icon.clone());
+                    argv.push("--icon".into());
+                    argv.push((&entry.icon).into());
                 }
-                Some('i') => {}
-                // An unrecognized code is not one this implementation invents
-                // a meaning for; it is dropped along with its `%`.
+                // `%k` has no file behind a process; an unrecognized code is
+                // not one this implementation invents a meaning for.
                 Some(_) | None => {}
             }
         }
@@ -492,8 +585,7 @@ pub fn exec_argv(entry: &DesktopEntry) -> Option<Vec<String>> {
             argv.push(expanded);
         }
     }
-
-    (!argv.is_empty()).then_some(argv)
+    argv
 }
 
 /// The XDG application directories, most specific first, so a user override of
@@ -767,6 +859,137 @@ mod tests {
             exec: exec.to_owned(),
             ..DesktopEntry::default()
         }
+    }
+
+    fn launch_entry(exec: &str) -> DesktopEntry {
+        DesktopEntry {
+            exec: exec.to_owned(),
+            name: "App".to_owned(),
+            icon: "app-icon".to_owned(),
+            ..DesktopEntry::default()
+        }
+    }
+
+    fn argv_of(entry: &DesktopEntry, targets: &[&str]) -> Option<Vec<String>> {
+        let targets: Vec<PathBuf> = targets.iter().map(PathBuf::from).collect();
+        launch_argv(entry, &targets).map(|launch| {
+            launch
+                .argv
+                .iter()
+                .map(|word| word.to_string_lossy().into_owned())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn path_and_dbus_activatable_are_read() {
+        let entry = parse(
+            "a.desktop",
+            "[Desktop Entry]\nType=Application\nExec=a\nPath=/srv\nDBusActivatable=true\n",
+        )
+        .expect("an entry");
+        assert_eq!(entry.path, "/srv");
+        assert!(entry.dbus_activatable);
+        let plain = parse("b.desktop", "[Desktop Entry]\nExec=b\n").expect("an entry");
+        assert!(plain.path.is_empty() && !plain.dbus_activatable);
+    }
+
+    #[test]
+    fn single_file_codes_take_the_first_target() {
+        let want = Some(vec!["app".to_owned(), "/a/x y".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app %f"), &["/a/x y", "/b"]), want);
+        let uri = Some(vec!["app".to_owned(), "file:///a/x%20y".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app %u"), &["/a/x y", "/b"]), uri);
+    }
+
+    #[test]
+    fn list_codes_take_every_target_as_its_own_argument() {
+        let paths = Some(vec!["app".to_owned(), "/a".to_owned(), "/b c".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app %F"), &["/a", "/b c"]), paths);
+        let uris = Some(vec![
+            "app".to_owned(),
+            "file:///a".to_owned(),
+            "file:///b%20c".to_owned(),
+        ]);
+        assert_eq!(argv_of(&launch_entry("app %U"), &["/a", "/b c"]), uris);
+    }
+
+    #[test]
+    fn a_file_code_with_no_target_is_dropped() {
+        let want = Some(vec!["app".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app %F"), &[]), want);
+        assert_eq!(argv_of(&launch_entry("app %f"), &[]), want);
+    }
+
+    #[test]
+    fn an_exec_without_a_file_code_gets_no_file() {
+        let want = Some(vec!["app".to_owned(), "--flag".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app --flag"), &["/a"]), want);
+    }
+
+    #[test]
+    fn the_other_codes_follow_exec_argv() {
+        let argv = argv_of(&launch_entry("app %i --name=%c 100%% %k %z"), &["/a"]);
+        let want = ["app", "--icon", "app-icon", "--name=App", "100%"];
+        assert_eq!(argv, Some(want.iter().map(|w| (*w).to_owned()).collect()));
+    }
+
+    #[test]
+    fn quoted_exec_words_stay_whole() {
+        let argv = argv_of(&launch_entry("\"/opt/My App/run\" --x %f"), &["/a"]);
+        let want = ["/opt/My App/run", "--x", "/a"];
+        assert_eq!(argv, Some(want.iter().map(|w| (*w).to_owned()).collect()));
+    }
+
+    #[test]
+    fn a_target_never_reads_as_an_option() {
+        let cwd = std::env::current_dir().expect("a working directory");
+        let argv = argv_of(&launch_entry("app %f"), &["-rf"]).expect("a launch");
+        assert_eq!(Path::new(&argv[1]), cwd.join("-rf"));
+        assert!(argv[1].starts_with('/'));
+    }
+
+    #[test]
+    fn an_empty_target_is_dropped() {
+        let want = Some(vec!["app".to_owned()]);
+        assert_eq!(argv_of(&launch_entry("app %f"), &[""]), want);
+    }
+
+    #[test]
+    fn a_terminal_entry_starts_with_the_terminal_words() {
+        let mut entry = launch_entry("htop");
+        entry.terminal = true;
+        let want = ["kitty", "-e", "htop"];
+        assert_eq!(
+            argv_of(&entry, &[]),
+            Some(want.iter().map(|w| (*w).to_owned()).collect())
+        );
+    }
+
+    #[test]
+    fn path_is_the_directory_only_when_it_exists() {
+        let scratch = crate::scratch::Scratch::new("desktop-launch-path");
+        let mut entry = launch_entry("app");
+        entry.path = scratch.path().to_string_lossy().into_owned();
+        let launch = launch_argv(&entry, &[]).expect("a launch");
+        assert_eq!(launch.cwd.as_deref(), Some(scratch.path()));
+
+        entry.path = scratch
+            .path()
+            .join("missing")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(launch_argv(&entry, &[]).expect("a launch").cwd, None);
+        entry.path.clear();
+        assert_eq!(launch_argv(&entry, &[]).expect("a launch").cwd, None);
+    }
+
+    #[test]
+    fn an_exec_that_names_no_program_does_not_launch() {
+        assert_eq!(argv_of(&launch_entry(""), &["/a"]), None);
+        assert_eq!(argv_of(&launch_entry("%F"), &["/a"]), None);
+        assert_eq!(argv_of(&launch_entry("%f --x"), &["/a"]), None);
+        assert_eq!(argv_of(&launch_entry("%u %i"), &["/a"]), None);
     }
 
     #[test]

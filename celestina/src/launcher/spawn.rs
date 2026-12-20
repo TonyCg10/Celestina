@@ -21,16 +21,10 @@ use std::{
     thread,
 };
 
-use celestina_core::desktop_entry::{exec_argv, DesktopEntry};
+use celestina_core::desktop_entry::{exec_argv, DesktopEntry, TERMINAL};
 
 /// The program that detaches the application from the shell's session.
 const SETSID: [&str; 2] = ["setsid", "-f"];
-
-/// The session's terminal for an entry with `Terminal=true`, the same one
-/// the halted launcher used (`celestina-qt/src/provider_adapter/launcher.rs`
-/// at c7fb0b5d8a48ace14d3f7e1184aa4f780d90f413), followed by its option to
-/// run a command.
-const TERMINAL: [&str; 2] = ["kitty", "-e"];
 
 /// The program that opens a URL or a file with its default application.
 const OPENER: &str = "xdg-open";

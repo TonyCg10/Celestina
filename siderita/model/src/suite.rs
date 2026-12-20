@@ -62,8 +62,8 @@ pub fn open(target: Target, paths: Vec<PathBuf>, failed: impl FnOnce(String) + S
         name,
         paths,
         move |paths| match target {
-            // Hematita's program is reached by its desktop id, as
-            // `gtk-launch` finds it; it looks at one folder.
+            // Hematita's program is reached by its desktop id; it looks at
+            // one folder.
             Target::Hematita => paths
                 .first()
                 .map_or(Ok(()), |path| apps::launch_with(name.0, path)),

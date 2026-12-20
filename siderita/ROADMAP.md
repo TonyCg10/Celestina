@@ -195,8 +195,7 @@ prefix at `1.7.0`:
 
 Residuals, recorded in [STATUS.md](STATUS.md): `bytesText` in
 `FolderUsage.qml` is a third copy of the byte formatter, pending a shared
-one; `gtk-launch` fails asynchronously, so a missing Hematita is not
-detected; after a properties takeover the quick look shows the glyph until
+one; `setsid -f` fails asynchronously: a program missing behind an existing entry is not detected, only a missing entry is; after a properties takeover the quick look shows the glyph until
 its entry changes; Space on a focused crumb or footer button presses it
 rather than closing the quick look, by design. The plan is
 [Folder usage](docs/plans/archive/2026-09-25-folder-usage.md) and the

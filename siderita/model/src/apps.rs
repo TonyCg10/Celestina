@@ -21,7 +21,7 @@ use crate::copy;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DesktopApp {
     /// The `.desktop` file name, e.g. `firefox.desktop` — the id `xdg-mime` and
-    /// `gtk-launch` expect.
+    /// the launch expect.
     pub id: String,
     /// The user-facing `Name=`.
     pub name: String,
@@ -140,17 +140,42 @@ pub fn set_default_app(mime: &str, id: &str) -> Result<(), String> {
     }
 }
 
-/// Launches `path` with the application `id`, detached and reaped on a throwaway
-/// thread, via `gtk-launch` (which applies the `.desktop` Exec field codes).
+/// Launches `path` with the application `id`: its `.desktop` entry is found in
+/// the same directories the chooser scans (`id` with or without `.desktop`: the
+/// Hematita hand-off passes it bare), `Exec` is expanded for that file
+/// (`desktop_entry::launch_argv`) and started under `setsid -f`, detached and
+/// reaped on a throwaway thread.
 pub fn launch_with(id: &str, path: &Path) -> Result<(), String> {
-    let child = Command::new("gtk-launch")
-        .arg(id)
-        .arg(path.as_os_str())
+    launch_in(&desktop_entry::application_search_dirs(), id, path)
+}
+
+fn launch_in(dirs: &[PathBuf], id: &str, path: &Path) -> Result<(), String> {
+    start(&launch_for(dirs, id, path)?)
+}
+
+fn launch_for(dirs: &[PathBuf], id: &str, path: &Path) -> Result<desktop_entry::Launch, String> {
+    let file_id = if id.ends_with(".desktop") {
+        id.to_owned()
+    } else {
+        format!("{id}.desktop")
+    };
+    let entry = desktop_entry::find(dirs, &file_id).ok_or_else(|| copy::unknown_application(id))?;
+    desktop_entry::launch_argv(&entry, &[path.to_path_buf()])
+        .ok_or_else(|| copy::application_without_program(&entry.name))
+}
+
+fn start(launch: &desktop_entry::Launch) -> Result<(), String> {
+    let mut command = Command::new("setsid");
+    command
+        .arg("-f")
+        .args(&launch.argv)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    match child {
+        .stderr(Stdio::null());
+    if let Some(cwd) = &launch.cwd {
+        command.current_dir(cwd);
+    }
+    match command.spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
                 let _ = child.wait();
@@ -158,7 +183,7 @@ pub fn launch_with(id: &str, path: &Path) -> Result<(), String> {
             Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(copy::missing_launcher("gtk-launch"))
+            Err(copy::missing_launcher("setsid"))
         }
         Err(error) => Err(copy::open_failed(&error.to_string())),
     }
@@ -387,7 +412,127 @@ mod tests {
     use celestina_core::desktop_entry::{self, DesktopEntry};
     use std::cell::Cell;
 
-    use super::{retain_installed, suite_targets, ItemKind, Target};
+    use super::{launch_for, launch_in, retain_installed, suite_targets, ItemKind, Target};
+    use crate::copy;
+    use std::path::{Path, PathBuf};
+
+    type Test = Result<(), Box<dyn std::error::Error>>;
+
+    /// Writes `entry` into a fresh application directory; the guard removes it.
+    struct Apps(PathBuf);
+
+    impl Apps {
+        fn new(tag: &str, entry: &str, body: &str) -> Result<Self, std::io::Error> {
+            let dir =
+                std::env::temp_dir().join(format!("siderita-launch-{tag}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join(entry), body)?;
+            Ok(Self(dir))
+        }
+
+        fn dirs(&self) -> Vec<PathBuf> {
+            vec![self.0.clone()]
+        }
+    }
+
+    impl Drop for Apps {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_file_reaches_the_program_as_its_argument() -> Test {
+        let apps = Apps::new("run", "fake.desktop", "")?;
+        let out = apps.0.join("args");
+        let script = apps.0.join("run.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.tmp' && mv '{0}.tmp' '{0}'\n",
+                out.display()
+            ),
+        )?;
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        std::fs::write(
+            apps.0.join("fake.desktop"),
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Fake\nExec=\"{}\" --opt %f\n",
+                script.display()
+            ),
+        )?;
+
+        launch_in(&apps.dirs(), "fake.desktop", Path::new("/data/a b.txt"))?;
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let written = loop {
+            if let Ok(text) = std::fs::read_to_string(&out) {
+                break text;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the script never wrote"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(written, "--opt\n/data/a b.txt\n");
+        Ok(())
+    }
+
+    #[test]
+    fn an_id_without_the_suffix_finds_the_same_entry() -> Test {
+        let apps = Apps::new(
+            "suffix",
+            "fakeapp-launch.desktop",
+            "[Desktop Entry]\nType=Application\nName=Fake\nExec=fake %f\n",
+        )?;
+        for id in ["fakeapp-launch", "fakeapp-launch.desktop"] {
+            let launch = launch_for(&apps.dirs(), id, Path::new("/a"))?;
+            assert_eq!(launch.argv, ["fake", "/a"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_unknown_id_is_named() -> Test {
+        let apps = Apps::new("unknown", "other.desktop", "[Desktop Entry]\nExec=x\n")?;
+        assert_eq!(
+            launch_in(&apps.dirs(), "nope.desktop", Path::new("/a")),
+            Err(copy::unknown_application("nope.desktop"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_exec_of_only_codes_is_refused_before_anything_starts() -> Test {
+        let apps = Apps::new(
+            "codes",
+            "codes.desktop",
+            "[Desktop Entry]\nType=Application\nName=Codes\nExec=%f\nDBusActivatable=true\n",
+        )?;
+        assert_eq!(
+            launch_in(&apps.dirs(), "codes.desktop", Path::new("/a")),
+            Err(copy::application_without_program("Codes"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_terminal_entry_is_built_with_the_terminal_words() -> Test {
+        let apps = Apps::new(
+            "term",
+            "term.desktop",
+            "[Desktop Entry]\nType=Application\nName=T\nExec=editor %f\nTerminal=true\n",
+        )?;
+        let launch = launch_for(&apps.dirs(), "term.desktop", Path::new("/a/b"))?;
+        let argv: Vec<_> = launch
+            .argv
+            .iter()
+            .map(|word| word.to_string_lossy())
+            .collect();
+        assert_eq!(argv, ["kitty", "-e", "editor", "/a/b"]);
+        Ok(())
+    }
 
     #[test]
     fn a_text_file_goes_to_grafita_and_the_phone() {
