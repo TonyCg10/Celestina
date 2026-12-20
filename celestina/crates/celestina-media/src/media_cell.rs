@@ -178,7 +178,7 @@ fn pulse(cx: &ViewCx<'_>) -> f32 {
 /// names it with `.label(..)` on the returned view.
 pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>) -> View {
     let (w, h) = size;
-    let round = radius::MD;
+    let round = cx.theme.radius_md;
     let check = check_key(key);
     let hovered = cx.lit(key).hovered || cx.lit(check).hovered;
     let wash = cx.glide(
@@ -255,7 +255,7 @@ pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>)
             let frame = covering(part(key, "glance"), frame, size, round);
             node = node.child(frame.opacity_now(frame_in));
         }
-        node = node.child(progress_line(key, glance.progress, size));
+        node = node.child(progress_line(key, glance.progress, size, round));
         node = node.child(muted_mark(key, size));
     }
 
@@ -402,13 +402,12 @@ fn checkbox(key: Key, selected: bool, w: f32) -> View {
 }
 
 /// The 3 px played line along the cell's foot, inside its rounded corners.
-fn progress_line(key: Key, progress: f32, (w, h): (f32, f32)) -> View {
+fn progress_line(key: Key, progress: f32, (w, h): (f32, f32), inset: f32) -> View {
     let played = if progress.is_finite() {
         progress.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let inset = radius::MD;
     let length = (w - 2.0 * inset).max(0.0);
     let line = |share: f32, role: Role| DrawPart {
         shape: DrawShape::Fill {

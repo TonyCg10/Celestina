@@ -527,6 +527,7 @@ pub fn paint(
 
     painter.opacity(look.presence);
     painter.haze(shape, radius);
+    painter.set_ink(true);
     // Gone by a third of the way, before the content is seen over it.
     let pill = (1.0 - 3.0 * open).max(0.0);
     if pill > 0.0 {

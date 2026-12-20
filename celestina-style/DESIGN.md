@@ -1,9 +1,11 @@
 # CelestinaStyle — design contract
 
 - **Status:** accepted current visual contract
-- **Language:** flat graphite in four levels, with a hairline that grows
-  stronger with the level, for a pointer-driven Niri desktop; no relief, no
-  light, no grain ([ADR 0014](../docs/decisions/0014-suite-identity.md))
+- **Language:** liquid glass for a pointer-driven Niri desktop: a clear liquid
+  base with a lit, refracting rim, and the content of a window on strong
+  untinted frosted plates; no grain
+  ([ADR 0014](../docs/decisions/0014-suite-identity.md); material spec
+  `docs/superpowers/specs/2026-12-20-liquid-glass-material-design.md`)
 - **Scope:** the Qt/QML module was retired on 2026-12-20 (`QT-RETIRE-1`). The
   package is data that Rust reads: `tokens.toml`, `fonts/` and `icons/`. The
   Qt-era component and platform wording below (§3, §6, §8) is the visual
@@ -22,12 +24,11 @@ spelling of `onAccent`); the semantic pairing remains mandatory.
 
 ## 1. Direction
 
-Celestina uses flat graphite neutrals, one restrained interactive accent,
-generously rounded grouped cards and comfortable type under large page
-headers. Surfaces sit on four levels. A higher level has a lighter fill and a
-stronger hairline (§5.2). State is a move between levels. The language has no
-relief, no light and no grain, and a surface never carries a gradient edge or
-a lit rim. Frosted glass belongs to the floating level alone.
+Celestina uses a clear liquid base, one restrained interactive accent that
+means "on", generously rounded plates and comfortable type under large page
+headers. Surfaces are liquid, with plates for the content of a window (§5.2).
+The rim and the refraction are light; the language has no grain and no colour
+tint on the liquid or the plates.
 
 The suite took this direction from One UI 8.5 and left it on 2026-12-06
 ([ADR 0014](../docs/decisions/0014-suite-identity.md)). The rules that carry
@@ -84,13 +85,11 @@ does not claim that a light scheme is implemented.
 
 ### Typography, glass, depth and motion
 
-- Reference type: variable grotesque, weights 400 for body and 600 for titles;
+- Reference type: variable grotesque, weight 500 everywhere (`weightBody`, `weightTitle`);
   expanded header 34→21, row title 17, secondary 13, dialog title 17, body 14,
   buttons 15 and toast 14.
-- Glass: a σ ≈ 12 px blur with the floating tint over it (`#1c1e25` at 0.80)
-  and a 1 px hairline inside the edge (§5.3). No grain, no desaturation, no
-  lit edge. Frosted and matte, not a refractive lens. One surface has a named
-  exception (§5.3).
+- Glass: the liquid material of §5.2 and §5.3, values in `tokens.toml`
+  `[material]`. No grain, no tint. One surface has a named exception (§5.3).
 - Samsung's current visual-depth guidance treats blur and dim as restrained
   hierarchy tools rather than decoration to apply everywhere. Celestina keeps
   that boundary: blur belongs to the window and the floating level. See
@@ -209,20 +208,55 @@ The window corner is 14 (`radius.window`). It is niri's own corner, set in the
 author's compositor configuration outside this repository; the style only
 measures concentric radii inwards from it.
 
-### 5.2 Levels and surfaces
+### 5.2 Liquid, rim, refraction and plates
 
-Surfaces sit on four levels. A higher level has a lighter fill and a stronger
-hairline. Levels differ by fill and edge. They carry no relief, no light and
-no grain.
+Every surface the Rust stack paints is the liquid base or a plate on it. The
+numbers live in `tokens.toml` `[material]`; each is a default a person can
+change in Cuprita.
 
-| Level | What | Fill | Hairline |
-|---|---|---|---|
-| 0 | Window | `compositorGlassTint`: `#101115` at 0.90 over the compositor's blur | `hairlineWindow`, white 6.5 % |
-| 1 | Card | `card`: white 6.7 % | `hairlineCard`, white 7.5 % |
-| 2 | Control at rest | `controlFill` white 13 %; `inputFill` white 10 % for a field; `pillFill` white 13 % for a pill (a pill is a control plate) | `hairlineControl`, white 12 % |
-| 2 | Control under the pointer | `controlHover`: white 19 % | `hairlineControlHover`, white 20 % |
-| 2 | Control pressed | `controlPressed`: white 6 % | none |
-| 3 | Floating: menu, dialog, any `GlassSurface` | `glassTint`: `#1c1e25` at 0.80 over blur | `hairlineFloating`, white 18 % |
+- **Liquid** (windows, bar, island panel, OSD, menus, submenus, popups,
+  notifications, launcher, modal): the compositor blurs the backdrop lightly
+  (`material.liquid.passes` 1, `offset` 1.0, about 2 px), saturation 1.5,
+  brightness 0.78, no tint. A menu or submenu over a window is only liquid,
+  with no fill of its own. The modal and an in-window notice sit on the app's
+  own blur of the window under them, with the rim and no refraction.
+- **Refraction:** along the rounded outline a band `min(30, 0.3 × shorter
+  side)` px wide bends the backdrop, sampling up to 70 px inward with a
+  quadratic fall-off, times 0.4 on surfaces under 60 px tall.
+- **Knee:** per pixel, after brightness, luma above `material.knee.start`
+  (0.30) is compressed towards `material.knee.ceiling` (0.42) with the hue
+  kept. It guarantees 4.5:1 for text `#f7f8fc` on any wallpaper.
+- **Rim**, painted by the app: an inset 1 px line white 14 %, a 1.5 px
+  top-left edge white 42 %, a 1 px bottom-right edge white 16 %, an inner glow
+  20 px deep (12 px on capsules) white 7 %, and a shadow `0 18px 50px` black
+  35 % (capsules `0 10px 28px` 30 %).
+- **Plates** (sidebar, cards: the content of a window): strong compositor blur
+  (`material.plate.passes` 4, `offset` 3.5), saturation 1.35, brightness 0.56
+  over the liquid, radius 20, a hard edge white 13 %. A floating surface has
+  one liquid layer and its rows and controls sit straight on it, with no plate.
+- **Ink:** text and glyphs on the liquid carry `0 1px 1.5px` black 34 % and
+  `0 0 1px` black 28 %. Plates carry none.
+- **Shape:** window radius 32, window inset and gap 12, plate and floating
+  radius 20, plate and floating padding 8, row radius 12. Heights: 28 control,
+  36 floating row, 40 window row and field, 48 title band. A capsule is half
+  its height.
+- **Without the effect** (`blur_available == false`): opaque
+  `compositorGlassFallback`, no rim, no ink.
+
+Control states keep the neutral ladder on a plate or on the liquid:
+
+| What | Fill |
+|---|---|
+| Control at rest | `controlFill` white 13 %; `inputFill` white 10 % for a field; `pillFill` white 13 % for a pill |
+| Control under the pointer | `controlHover` white 19 %, hairline `hairlineControlHover` |
+| Control pressed | `controlPressed` white 6 % |
+| Row or cell under the pointer | `contentHover` white 6.7 % |
+| Piece or ghost control under the pointer | `surfaceHover` white 10 % |
+| Selected | `surfaceSelected` white 10 % |
+
+Hover is always white; no wallpaper tone enters it. The card level
+(`card`, `hairlineCard`, `hairlineWindow`, `glassTint`, `hairlineFloating`)
+remains in the tokens for in-scene glass and the opaque fallback.
 
 The hairline is a plain 1 px stroke inside the shape, all the way round, in
 white at the level's alpha. It has no gradient.
@@ -285,28 +319,29 @@ floating shadows are tokens, for painted surfaces:
 
 The window corner's shadow and the new controls are not built yet.
 
-Compositor glass has separate tint and fallback roles because the scene below
-it is hostile input. `compositorGlassTint` is the window's tint over blur the
-compositor supplies; `compositorGlassFallback` (`#1c1e25` at 0.96) is the
-denser tint when the host cannot arm that blur. The contrast guard composites
-the real stack (the window over black and over white, a card over the window,
-a control over the card, a floating surface over the backdrop) and holds 4.5:1
-for text and 3:1 for meaningful shapes on each painted pair. A real session is
-still required to prove that blur itself is active.
+The scene below the liquid is hostile input, so the contrast guard checks
+the material and not a tint: text `#f7f8fc` against a grey at the knee ceiling
+(0.42, 5.01:1) and against white × plate brightness × liquid brightness
+(0.56 × 0.78, 4.71:1), both held at 4.5:1. It also checks the Cuprita clamps
+as the worst case (`material.clamp`: knee ceiling 0.42, plate brightness
+0.57, which gives 4.57:1; 0.58 would give 4.44:1). The opaque fallback and the
+in-scene glass are composited over black and white as before. Only a real
+session proves that the blur is active.
 
 Known inconsistency: `inputFillFocus` (`#b31a1e25`) did not change, so a
 focused field is darker than a resting one, which is white 10 %.
 
 ### 5.3 Glass
 
-For `InSceneCapture`, the order is: bounded capture at full resolution, a blur
-calibrated to a Gaussian of σ ≈ 12 px, the floating tint `glassTint` at 0.80,
-then a 1 px hairline in `hairlineFloating` over the tint. `ExternalBackdrop`
-omits only the capture and blur passes because the compositor supplies them;
-it keeps the tint and the hairline. There is no grain and no lit edge. There
-is one density: `Strong` is a compatible name that paints the same material.
-Failure to capture or supply an external backdrop degrades to the opaque
-canvas.
+The compositor owns the liquid's blur, brightness, refraction and knee (§5.2);
+the app paints the rim and the ink. For `InSceneCapture` (a surface the
+compositor cannot back) the order is: bounded capture at full resolution, a
+blur calibrated to a Gaussian of σ ≈ 12 px, the floating tint `glassTint` at
+0.80, then a 1 px hairline in `hairlineFloating` over the tint.
+`ExternalBackdrop` omits the capture and blur passes because the compositor
+supplies them. There is no grain. There is one density: `Strong` is a
+compatible name that paints the same material. Failure to capture or supply an
+external backdrop degrades to the opaque canvas.
 
 `StandardMaterial` is the full recipe above. Two opt-in roles remain in
 `GlassSurface` for hosts that need them; no application or shell consumer uses
@@ -354,7 +389,7 @@ the mono face (`CelestinaTheme.monoFamily`), for code only. Roles are:
 `rowTitle 15` · `body 13–14` · `rowSecondary 12–13` · `caption 11` ·
 `mini 10`.
 
-Body uses weight 400 and titles 600. Panel and bar numerics are set in Geist
+Body and titles use weight 500; hierarchy is by size only, and every text tone is `#f7f8fc`. Panel and bar numerics are set in Geist
 with `tnum`, not in the mono face. A component reaches the mono face only
 through `monoFamily`, which falls back to `monospace`.
 
@@ -495,24 +530,12 @@ secondary tone at the disabled opacity.
 the card and a hover that does not rise above its rest. **Content** — the
 files, cards and choices in the middle of a window — turns grey under the
 pointer: its hover is white at `contentHover` (6.7 %), its press white at
-`pressedWash` (10 %), and its selection is the accent wash `surfaceSelected`
-(accent at 20 %; a row's badge uses `badgeAccentFill`, accent at 15 %). The
+`pressedWash` (10 %), and its selection is the white wash `surfaceSelected`
+(white 10 %; a row's badge uses `badgeAccentFill`, accent at 15 %). The
 design asked for 5 % on hover; the guard's 1.2:1 floor for a ghost row,
 measured on the composited stack, needs 6.7 %.
 
-**Wallpaper tint.** While the host passes a wallpaper tone to
-`CelestinaAppearance`, two hover fills take its colour: `contentHover` at
-`tintRowHover` (8 %) and `controlHover` at `tintControlHover` (28 %). Without a
-tone, or with `wallpaper_tint = false`, both are the white values above. Press
-fills take no tone because buttons and rows share `pressedWash`, and neither
-does what shows `surfaceHover` (ghost controls, tabs, menus, sidebar rows).
-
-Known gap: the tinted fills do not keep the 1.2:1 step for every tone. A blue,
-red or magenta tone leaves a hovered tonal button at 1.00 to 1.11:1 against its
-rest, and a hovered row as low as 1.11:1, so the pointer shows by hue alone.
-The contrast guard checks the white values only.
-
-Blue means selected and nothing else. A hover or a press never takes the
+Blue means on (a switch, a check, a slider fill) and nothing else. A hover or a press never takes the
 accent, so a grey plate never turns blue on the click.
 
 Known inconsistency: in the controls family the hover fill and the press fill

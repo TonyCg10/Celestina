@@ -6,7 +6,6 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::Rect;
-use celestina_tokens::generated::radius;
 use celestina_ui::ONE_UI;
 
 /// Width and height in logical px.
@@ -260,8 +259,6 @@ pub const BACKDROP_IN: Duration = Duration::from_millis(240);
 pub const BACKDROP_OUT: Duration = Duration::from_millis(150);
 /// A fade that stays under reduced motion: opacity only.
 pub const REDUCED_FADE: Duration = Duration::from_millis(100);
-/// The corner radius of the cell's end of the grow.
-pub const CELL_RADIUS: f32 = radius::MD;
 
 /// What a [`Reveal`] shows at an instant, each 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -34,8 +34,10 @@ pub enum Message {
     /// The active binding mode, from the author's niri, sent at once; `None`
     /// when there is none, also when the stream ended during one (CEL-D-033).
     NiriMode(Option<String>),
-    /// The suite's appearance file changed: reduced motion and text scale.
-    Appearance(celestina_settings::Appearance),
+    /// The suite's appearance file changed: reduced motion, text scale and
+    /// the liquid material.
+    /// Boxed: the material is the largest payload any message carries.
+    Look(Box<celestina_settings::look::Look>),
     /// A compositor request was refused because the request queue was full or
     /// its worker had stopped; the loop shows the failure instead of queueing.
     NiriRequestRefused(NiriRequest),

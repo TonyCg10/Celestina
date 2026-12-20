@@ -68,6 +68,38 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** none
 
+### VAL-LIQ-1 — The liquid glass material on the shell and a window
+
+- **Status:** pending
+- **Related implementation:** LIQ-1, Melibea U12
+- **Requires:** U12's niri installed, `include "celestina-material.kdl" optional=true` in
+  `config.kdl`, the shell and Cuprita installed from LIQ-1, a new login
+- **Procedure:** with your wallpaper, look at the bar, the Island panel, a
+  menu, a notification, the launcher and Cuprita's window (sidebar and cards);
+  then set a plain white wallpaper and look again; open a dialog in Cuprita.
+- **Pass condition:** every surface is a clear liquid without a coloured tint,
+  with a lit rim at its edge and a refracting band along it; Cuprita's cards
+  sit on darker plates with a thin white edge; text is matte white and reads
+  well on the white wallpaper (the liquid darkens it, still without a tint);
+  blue shows only on switches, checks, slider fills and the focus ring; a
+  dialog blurs the window under it and has the rim. `niri msg` reports no
+  config error.
+- **Result:** not run
+- **Evidence:** [LIQ-1](docs/evidence/2026-12-20-liq-1.md)
+
+### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
+
+- **Status:** pending
+- **Related implementation:** LIQ-1
+- **Requires:** as VAL-LIQ-1
+- **Procedure:** trigger a polkit prompt (for example `pkexec true`) and a
+  keyring unlock prompt; type a wrong password once, then the right one.
+- **Pass condition:** both dialogs read well on your wallpaper and on a white
+  one, the field, the error and the buttons are legible, and they behave as
+  before.
+- **Result:** not run
+- **Evidence:** [LIQ-1](docs/evidence/2026-12-20-liq-1.md)
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

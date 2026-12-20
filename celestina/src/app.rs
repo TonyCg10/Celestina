@@ -21,8 +21,9 @@ use std::{
 use celestina_core::desktop_entry::{DesktopEntry, Locale};
 use celestina_lock_proto::StatusLine;
 use celestina_paint::{Painter, PixmapId, Rect, TextSystem, Theme};
+use celestina_settings::look::Look;
 use celestina_settings::shell_file::{BarLayout, Duties, Duty, Location, Settings};
-use celestina_settings::Appearance;
+use celestina_settings::{Appearance, Material};
 use celestina_shell::notifications::{NoticeSource, Notification};
 use celestina_shell::phone::PhoneState;
 use celestina_shell::session::PowerAction;
@@ -847,6 +848,8 @@ pub struct App {
     /// The one painter, shared with the open menu.
     painter: Option<SharedPainter>,
     appearance: Appearance,
+    /// The liquid material the theme is built from, followed live.
+    material: Material,
     /// The shell's own settings (do-not-disturb, the bar's layout and the
     /// duties), kept in step with the file by its follower.
     settings: ShellSettings,
@@ -1047,6 +1050,7 @@ impl App {
             fonts: Some(fonts),
             painter: None,
             appearance,
+            material: celestina_settings::load_material(),
             settings,
             menu_choice: ChoiceSlot::default(),
             model: None,
@@ -2268,7 +2272,8 @@ impl App {
     }
 
     fn theme(&self) -> Theme {
-        Theme::dark().scaled(self.appearance.text_scale.factor())
+        Theme::with_material(&celestina_app::material_style(&self.material))
+            .scaled(self.appearance.text_scale.factor())
     }
 
     /// The notification state changed: every Island draws it again. The
@@ -2674,37 +2679,6 @@ impl App {
             // only refreshed on frame and input.
             island.set_keyboard_claimed(claimed);
             island.command(&Verb::IslandOpen(page), &mut ctl);
-        }
-    }
-
-    /// The outputs' wallpaper tones the fills take: none while
-    /// `wallpaper_tint` is off.
-    fn tones(&self) -> Vec<(String, [u8; 3])> {
-        if self.appearance.wallpaper_tint {
-            self.wallpapers.tones()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Hands the painter the outputs' wallpaper tones (none while
-    /// `wallpaper_tint` is off) and, when they changed, redraws what paints
-    /// tinted fills: Islands, shelves and keymaps. Popups and the rest show
-    /// the change on their next frame.
-    fn sync_tones(&mut self, ctl: &mut RuntimeCtl<'_>) {
-        let tones = self.tones();
-        let changed = match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
-            Some(Ok(mut painter)) => painter.set_tones(tones),
-            Some(Err(_)) => {
-                tracing::warn!("the painter is in use; the tones wait for the next change");
-                false
-            }
-            None => false,
-        };
-        if changed {
-            self.redraw_all(ctl);
-            self.shelves_follow(ctl);
-            Self::redraw_surfaces(ctl, &self.keymaps.surfaces());
         }
     }
 
@@ -5198,7 +5172,6 @@ impl Shell for App {
                 self.sync_banners(ctl);
             }
         }
-        self.sync_tones(ctl);
     }
 
     fn frame(&mut self, cx: &mut FrameCx<'_>) {
@@ -5209,9 +5182,7 @@ impl Shell for App {
                 return;
             };
             match Painter::new(cx.proc_address, self.theme(), fonts) {
-                Ok(mut painter) => {
-                    // Tones published before the painter existed.
-                    painter.set_tones(self.tones());
+                Ok(painter) => {
                     self.painter = Some(Rc::new(RefCell::new(painter)));
                     // Media published before the painter existed.
                     self.media_sync();
@@ -5226,11 +5197,6 @@ impl Shell for App {
                     return;
                 }
             }
-        }
-        // The surface's wallpaper tone, before anything paints: the tinted
-        // fills follow the surface's output.
-        if let Some(Ok(mut painter)) = self.painter.as_ref().map(|p| p.try_borrow_mut()) {
-            painter.use_output(cx.output);
         }
         self.expire_pending_menu(cx.now);
         let (mut prompt_surface, mut settle) = (false, false);
@@ -5646,11 +5612,16 @@ impl Shell for App {
                     self.sync_banners(ctl);
                 }
             }
-            Message::Appearance(appearance) => {
-                if appearance == self.appearance {
+            Message::Look(look) => {
+                let Look {
+                    appearance,
+                    material,
+                } = *look;
+                if appearance == self.appearance && material == self.material {
                     return;
                 }
                 self.appearance = appearance;
+                self.material = material;
                 let theme = self.theme();
                 let reduced = self.appearance.reduced_motion;
                 if let Some(polkit) = self.polkit.state_mut() {
@@ -5664,7 +5635,6 @@ impl Shell for App {
                     Some(Err(_)) => tracing::warn!("the painter is in use; the theme waits"),
                     None => {}
                 }
-                self.sync_tones(ctl);
                 self.redraw_all(ctl);
                 // A new theme or text size draws every shelf that shows
                 // something.
@@ -5674,7 +5644,6 @@ impl Shell for App {
             Message::NiriRequestRefused(request) => self.refused(request),
             Message::Command(verb) => {
                 self.command(verb, ctl);
-                self.sync_tones(ctl);
                 self.mark_read_if_viewed();
                 // A verb that opened or closed a page: the notices follow.
                 self.watch_pages();
@@ -5771,11 +5740,9 @@ impl Shell for App {
             Message::Wallpaper(event) => {
                 self.wallpapers
                     .message(event, &mut self.settings, ctl, self.painter.as_ref());
-                self.sync_tones(ctl);
             }
             Message::ShellSettings(read) => {
                 self.shell_settings_read(*read, ctl);
-                self.sync_tones(ctl);
             }
             Message::Energy(event) => {
                 event.log();

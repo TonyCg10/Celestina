@@ -719,7 +719,7 @@ impl Services {
         );
         let card = view::col(part(7))
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .children([header, rule, body]);
         view::col(Key::named("hematita-services-page"))
@@ -860,7 +860,7 @@ impl Services {
         let mut node = view::row(Key::indexed("hematita-services-row", id))
             .width(width - 2.0 * spacing::CARD_INSET)
             .height(spacing::ROW_HEIGHT)
-            .radius(radius::MD)
+            .radius(theme.radius_md)
             .plate(Plate::Row)
             .gap(spacing::MD)
             .interactive()

@@ -3,7 +3,7 @@
 
 use celestina_app::{Key, Rect, View};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, radius};
+use celestina_tokens::generated::icon;
 use celestina_ui::view;
 
 use super::{Frame, Location, Tone};
@@ -16,7 +16,6 @@ const PILL_PAD: f32 = 14.0;
 const BUTTON: f32 = 30.0;
 const CONTROLS_INSET: f32 = 8.0;
 const ICON: f32 = icon::SM;
-const CARD_RADIUS: f32 = radius::LG;
 
 pub fn card_key() -> Key {
     Key::named("siderita-card")
@@ -266,6 +265,6 @@ pub fn card(frame: &Frame<'_, '_>, rect: Rect) -> View {
         .size(rect.w, rect.h)
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
-        .radius(CARD_RADIUS)
+        .radius(frame.cx.theme.radius_lg)
         .absolute(rect.x, rect.y)
 }

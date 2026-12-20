@@ -9,7 +9,7 @@ use celestina_media::media_chrome::{
     arrow_at, current_ring, filmstrip, media_arrow, media_button, media_capsule, Dir,
     CAPSULE_HEIGHT, FRAME,
 };
-use celestina_paint::{PixmapId, Role};
+use celestina_paint::{PixmapId, Role, Theme};
 use celestina_ui::ViewKind;
 
 fn find(view: &View, key: Key) -> Option<&View> {
@@ -69,7 +69,7 @@ fn chrome_uses_media_scrim_not_pill_fill() {
     let mut ink = Vec::new();
     tints(&arrow, &mut ink);
     assert_eq!(ink, [Some(Role::MediaScrimInk)]);
-    let strip = filmstrip(Key::named("strip"), &frames(2), 0);
+    let strip = filmstrip(&Theme::dark(), Key::named("strip"), &frames(2), 0);
     assert_eq!(fill_of(&strip), Some(Role::MediaScrim));
 }
 
@@ -82,7 +82,7 @@ fn arrows_sit_16_px_in_from_each_side_centred() {
 #[test]
 fn filmstrip_marks_the_current_frame() {
     let items = frames(5);
-    let strip = filmstrip(Key::named("strip"), &items, 2);
+    let strip = filmstrip(&Theme::dark(), Key::named("strip"), &items, 2);
     for (i, (key, _)) in items.iter().enumerate() {
         let frame = find(&strip, *key).expect("a frame");
         assert_eq!(frame.style.size.width.value(), FRAME.0);

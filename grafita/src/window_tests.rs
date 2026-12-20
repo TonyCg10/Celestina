@@ -125,18 +125,26 @@ fn the_top_bar_holds_tabs_then_actions() -> Check {
 fn a_dirty_tab_shows_a_dot_and_x_on_hover() -> Check {
     let mut tab = Tab::new(1, Some("/tmp/a.txt".into()));
     tab.dirty = true;
-    let at_rest = tab_node(&tab, true, false, 200.0);
+    let at_rest = tab_node(&Theme::dark(), &tab, true, false, 200.0);
     assert!(find(&at_rest, named("dot")).is_some());
     assert!(find(&at_rest, close_key(1)).is_none());
-    let hovered = tab_node(&tab, true, true, 200.0);
+    let hovered = tab_node(&Theme::dark(), &tab, true, true, 200.0);
     assert!(find(&hovered, named("dot")).is_none());
     assert!(found(&hovered, close_key(1))?.interactive);
     // A clean tab: the x on the current one and under the pointer, an empty
     // slot otherwise.
     tab.dirty = false;
-    assert!(find(&tab_node(&tab, true, false, 200.0), close_key(1)).is_some());
-    assert!(find(&tab_node(&tab, false, true, 200.0), close_key(1)).is_some());
-    let idle = tab_node(&tab, false, false, 200.0);
+    assert!(find(
+        &tab_node(&Theme::dark(), &tab, true, false, 200.0),
+        close_key(1)
+    )
+    .is_some());
+    assert!(find(
+        &tab_node(&Theme::dark(), &tab, false, true, 200.0),
+        close_key(1)
+    )
+    .is_some());
+    let idle = tab_node(&Theme::dark(), &tab, false, false, 200.0);
     assert!(find(&idle, close_key(1)).is_none() && find(&idle, named("dot")).is_none());
     assert_eq!(found(&idle, named("slot"))?.children.len(), 0);
     // The tooltip of a tab is its path.

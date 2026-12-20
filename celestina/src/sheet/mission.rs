@@ -335,7 +335,7 @@ fn row_view(
         .radius(theme.radius_button);
     v.style.align_items = AlignItems::FLEX_START;
     if row.active {
-        v = v.fill(Role::AccentSoft).stroke(Role::AccentSoftBorder);
+        v = v.fill(Role::SurfaceSelected);
     }
     v.child(number).child(tiles)
 }
@@ -1068,12 +1068,7 @@ mod tests {
         let active = node(&v, row_key(1));
         assert_eq!(
             paint_of(active),
-            (
-                Some(Role::AccentSoft),
-                Some(Role::AccentSoftBorder),
-                1.0,
-                theme.radius_button
-            )
+            (Some(Role::SurfaceSelected), None, 1.0, theme.radius_button)
         );
         let other = node(&v, row_key(2));
         assert_eq!(paint_of(other), (None, None, 1.0, theme.radius_button));

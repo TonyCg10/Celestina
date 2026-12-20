@@ -12,9 +12,28 @@ fn find(view: &View, key: Key) -> Option<&View> {
 }
 
 fn build(items: &[MenuItem]) -> View {
-    menu_view(items, Role::GlassTint, &Theme::dark(), &mut |_, _| {
+    menu_view(items, &Theme::dark(), &mut |_, _| {
         Ink::of(Role::SurfaceHover)
     })
+}
+
+#[test]
+fn the_menu_is_the_liquid_with_no_fill_of_its_own() {
+    let theme = Theme::dark();
+    let tree = build(&[named("a")]);
+    match tree.kind {
+        ViewKind::Box {
+            fill,
+            stroke,
+            haze,
+            radius,
+            ..
+        } => {
+            assert_eq!((fill, stroke, haze), (None, None, true));
+            assert_eq!(radius, theme.radius_lg);
+        }
+        other => panic!("not a box: {other:?}"),
+    }
 }
 
 fn named(label: &str) -> MenuItem {
@@ -134,4 +153,49 @@ fn a_menu_at_the_pointer_clears_it_by_the_small_spacing() {
     assert_eq!((placement.anchor.x, placement.anchor.y), (120.0, 80.0));
     assert_eq!(placement.anchor_edge, AnchorEdge::TopLeft);
     assert_eq!(placement.gravity, Gravity::BottomRight);
+}
+
+#[test]
+fn a_destructive_item_has_a_red_glyph_and_a_normal_label_unless_the_material_says_otherwise() {
+    let mut item = named("Forget");
+    item.kind = MenuItemKind::Destructive;
+    item.icon = Some(MenuIcon::Semantic("trash"));
+    let roles = |theme: &Theme| {
+        let tree = menu_view(&[item.clone()], theme, &mut |_, _| {
+            Ink::of(Role::SurfaceHover)
+        });
+        let row = item_key(0);
+        let label = match &find(&tree, label_key(row)).expect("label").kind {
+            ViewKind::Text { style, .. } => style.role,
+            other => panic!("not text: {other:?}"),
+        };
+        let glyph = match &find(&tree, part(row, "icon")).expect("icon").kind {
+            ViewKind::Icon { tint, .. } => *tint,
+            other => panic!("not an icon: {other:?}"),
+        };
+        (label, glyph)
+    };
+    assert_eq!(roles(&Theme::dark()), (Role::TextHi, Some(Role::Danger)));
+    let style = celestina_paint::MaterialStyle {
+        danger_glyph_only: false,
+        ..celestina_paint::MaterialStyle::default()
+    };
+    assert_eq!(
+        roles(&Theme::with_material(&style)),
+        (Role::Danger, Some(Role::Danger))
+    );
+}
+
+#[test]
+fn a_destructive_item_without_a_glyph_keeps_its_red_label() {
+    let mut item = named("Forget");
+    item.kind = MenuItemKind::Destructive;
+    let tree = menu_view(&[item], &Theme::dark(), &mut |_, _| {
+        Ink::of(Role::SurfaceHover)
+    });
+    let label = match &find(&tree, label_key(item_key(0))).expect("label").kind {
+        ViewKind::Text { style, .. } => style.role,
+        other => panic!("not text: {other:?}"),
+    };
+    assert_eq!(label, Role::Danger);
 }

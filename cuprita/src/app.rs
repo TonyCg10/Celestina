@@ -13,7 +13,7 @@ use celestina_ui::view;
 use crate::{
     appearance, audio, bluetooth, column, copy,
     fake::Mode,
-    network,
+    material, network,
     section::{Fields, Reaction, Section, SectionMessage, SectionView},
     worker::Workers,
 };
@@ -42,7 +42,7 @@ pub const CONTEXT_MENU_SHIFT_F10: u16 = 11;
 const KEYSYM_MENU: u32 = 0xff67;
 const KEYSYM_F10: u32 = 0xffc7;
 
-/// Ctrl+1 to Ctrl+4, one per section, and the context menu keys.
+/// Ctrl+1 to Ctrl+5, one per section, and the context menu keys.
 pub fn shortcuts() -> Vec<Shortcut> {
     let mut all: Vec<Shortcut> = Section::ALL
         .into_iter()
@@ -87,7 +87,7 @@ fn scroll_key() -> Key {
 pub struct Cuprita {
     section: Section,
     /// One page per section, in the order of [`Section::ALL`].
-    pages: [Box<dyn SectionView>; 4],
+    pages: [Box<dyn SectionView>; 5],
     scroll: ScrollState,
     workers: Workers,
     log_sections: bool,
@@ -128,6 +128,9 @@ impl Cuprita {
             }
             Section::Appearance => {
                 Box::new(appearance::Page::new(mode, workers.clone())) as Box<dyn SectionView>
+            }
+            Section::Material => {
+                Box::new(material::Page::new(mode, workers.clone())) as Box<dyn SectionView>
             }
         });
         Cuprita {

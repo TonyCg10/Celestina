@@ -12,6 +12,7 @@ mod lines;
 pub mod marquee;
 mod offscreen;
 mod painter;
+mod rim;
 mod shadow;
 pub mod shape;
 pub mod soft_edge;
@@ -32,7 +33,9 @@ pub use shadow::{Caster, Shadow};
 pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
 pub use soft_edge::Cuts;
 pub use text::{default_font_dirs, TextError, TextRun, TextStyle, TextSystem, Weight, LINE_HEIGHT};
-pub use theme::{MotionMs, Role, Shadows, Spacing, Theme, TypeScale};
+pub use theme::{
+    InkStyle, MaterialStyle, MotionMs, RimStyle, Role, Shadows, Spacing, Theme, TypeScale,
+};
 pub use tilt::{strip_px, tilt_strips, Strip, Tilt};
 
 /// The directories a style asset `kind` (`fonts`, `icons`) is looked for in,

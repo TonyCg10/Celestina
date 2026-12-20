@@ -1,12 +1,10 @@
 //! The Apariencia page as the approved preview draws it: a card for the
 //! wallpaper (the board of outputs, the grid of pictures, the fit and the
-//! folder), one for the tint, one for the text size and reduced motion.
+//! folder) and one for the text size and reduced motion.
 //!
 //! Built from the base controls only. The one thing that is not the
 //! preview's: the folder is a field in its row, not a button that opens a
-//! dialog (the preview's accepted call: the folder as a typed path), and the
-//! tint row has no swatch of the wallpaper's tone (no role of the theme names
-//! it).
+//! dialog (the preview's accepted call: the folder as a typed path).
 
 use celestina_app::{
     controls::{
@@ -26,7 +24,6 @@ use taffy::{
 
 use super::{
     fit_key, folder_key, grid_retry_key, motion_key, output_key, retry_key, scale_key, tile_key,
-    tint_key,
     wallpaper::{Shown, Slot},
     Page, FITS, FOLDER_FIELD, SCALES,
 };
@@ -89,9 +86,9 @@ fn hash_of(key: Key) -> u64 {
 
 /// A row that holds controls and takes no pointer itself, at least a list
 /// row tall; `separated` draws the divider over it.
-fn plain_row(key: Key, separated: bool, children: Vec<View>) -> View {
+fn plain_row(key: Key, separated: bool, children: Vec<View>, cx: &ViewCx<'_>) -> View {
     let mut node = view::row(key)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::SM, 0.0)
         .gap(spacing::MD)
         .children(children);
@@ -478,6 +475,7 @@ fn folder_row(page: &Page, enabled: bool, cx: &ViewCx<'_>) -> View {
         Key::named("cuprita-appearance-folder-row"),
         true,
         vec![title, field],
+        cx,
     );
     row.style.justify_content = JustifyContent::SPACE_BETWEEN;
     row.style.padding.top = LengthPercentage::length(spacing::XS);
@@ -507,6 +505,7 @@ fn fit_row(page: &Page, cx: &ViewCx<'_>) -> View {
             ),
             segmented(fit_key(), &copy::FIT_OPTIONS, current, cx),
         ],
+        cx,
     )
 }
 
@@ -549,24 +548,6 @@ fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
     section(0, copy::WALLPAPER, rows, cx)
 }
 
-fn tint_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
-    let appearance = page.state.appearance()?;
-    let row = plain_row(
-        Key::named("cuprita-appearance-tint-row"),
-        false,
-        vec![
-            titled(
-                Key::named("cuprita-appearance-tint-text"),
-                copy::TINT_TITLE,
-                Some(copy::TINT_DETAIL),
-                cx,
-            ),
-            check_capsule(tint_key(), appearance.wallpaper_tint, true, cx),
-        ],
-    );
-    Some(section(1, copy::COLOR, vec![row], cx))
-}
-
 fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
     let appearance = page.state.appearance()?;
     let forced = page.state.forced();
@@ -586,6 +567,7 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
             ),
             segmented(scale_key(), &copy::TEXT_SIZE_OPTIONS, current, cx),
         ],
+        cx,
     );
     // At the window's narrowest the four sizes do not fit beside the label:
     // the control goes under it instead of leaving the card.
@@ -610,6 +592,7 @@ fn text_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
                 cx,
             ),
         ],
+        cx,
     );
     Some(section(
         2,
@@ -663,7 +646,6 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         loading_page(page, cx)
     } else {
         let mut sections = vec![wallpaper_section(page, cx)];
-        sections.extend(tint_section(page, cx));
         sections.extend(text_section(page, cx));
         sections
     };

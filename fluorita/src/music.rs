@@ -155,7 +155,7 @@ fn track_row(row: &MusicRow, playing: bool, pictures: &Pictures, cx: &ViewCx<'_>
     spacer.style.min_size.width = LengthPercentageAuto::length(0.0);
     let mut line = view::row(key)
         .height(size::ROW_HEIGHT_LG)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::MD, 0.0)
         .gap(spacing::MD)
         .plate(Plate::Row)

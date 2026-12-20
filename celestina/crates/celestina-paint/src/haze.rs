@@ -13,27 +13,34 @@ use celestina_wayland::Rect;
 /// stroke inside the shape).
 pub(crate) const HAIRLINE_WIDTH: f32 = 1.0;
 
-/// What a Haze rect paints (DESIGN.md §5.3): the `fill` tint over the
-/// compositor blur, or the opaque fallback without it (Review Focus 4); then,
-/// either way, a 1 px hairline in `edge` inside the shape's edge. There is
-/// no grain.
+/// What a Haze rect paints: over the compositor's blur nothing of its own
+/// but the rim ([`Painter::rim`](crate::Painter::rim)); without the blur the
+/// opaque fallback fill and a 1 px hairline in `edge` inside the shape's edge.
+/// No grain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HazePlan {
-    pub fill: Color,
-    pub edge: Color,
+    /// The fallback fill; none over the blur.
+    pub fill: Option<Color>,
+    /// The hairline, fallback only.
+    pub edge: Option<Color>,
+    /// Whether the rim and the ink are drawn.
+    pub rim: bool,
 }
 
 impl HazePlan {
     /// The plan for a surface whose compositor blur is (or is not) armed.
     pub fn for_(theme: &Theme, blur_available: bool) -> HazePlan {
-        let fill = if blur_available {
-            Role::GlassTint
-        } else {
-            Role::GlassFallback
-        };
+        if blur_available {
+            return HazePlan {
+                fill: None,
+                edge: None,
+                rim: true,
+            };
+        }
         HazePlan {
-            fill: theme.color(fill),
-            edge: theme.color(Role::HairlineFloating),
+            fill: Some(theme.color(Role::CompositorGlassFallback)),
+            edge: Some(theme.color(Role::HairlineFloating)),
+            rim: false,
         }
     }
 }
@@ -325,26 +332,30 @@ mod tests {
     }
 
     #[test]
-    fn haze_with_or_without_blur_has_the_floating_hairline() {
+    fn haze_over_the_blur_has_the_rim_and_no_fill() {
         let theme = Theme::dark();
-        let edge = theme.color(Role::HairlineFloating);
         assert_eq!(
             HazePlan::for_(&theme, true),
             HazePlan {
-                fill: theme.color(Role::GlassTint),
-                edge,
+                fill: None,
+                edge: None,
+                rim: true,
             }
         );
+    }
+
+    #[test]
+    fn haze_without_the_blur_is_the_fallback_with_its_hairline_and_no_rim() {
+        let theme = Theme::dark();
         let fallback = HazePlan::for_(&theme, false);
         assert_eq!(
             fallback,
             HazePlan {
-                fill: theme.color(Role::GlassFallback),
-                edge,
-            },
-            "the opaque fallback is still level 3"
+                fill: Some(theme.color(Role::CompositorGlassFallback)),
+                edge: Some(theme.color(Role::HairlineFloating)),
+                rim: false,
+            }
         );
-        assert_eq!(fallback.fill.3, 1.0, "the fallback is opaque");
     }
 
     #[test]

@@ -648,7 +648,7 @@ fn foot_line(theme: &Theme, link: &Link, mode: nav::NavMode) -> View {
     let mut plate = view::row(Key::named("magnetita-foot"))
         .gap(spacing::SM)
         .padding_xy(spacing::SM, spacing::MD)
-        .radius(radius::MD)
+        .radius(theme.radius_md)
         .fill(Role::Card)
         .child(dot);
     plate.style.align_items = AlignItems::CENTER;

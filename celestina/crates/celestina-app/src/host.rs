@@ -20,7 +20,9 @@
 //! focus cycles inside it and a click outside its card finds nothing; Escape
 //! goes to [`App::modal_dismissed`]. The content is drawn through
 //! [`Painter::blurred`] at the `modalBlurSigma` token, then the `scrim`,
-//! then the dialog; the backdrop stays outside the blur.
+//! then the dialog's card (liquid: no fill, its rim); the backdrop stays
+//! outside the blur. The dialog has no subsurface: the blur under the card
+//! is the app's own.
 //!
 //! A notice ([`AppCx::show_notice`]) is a third tree, painted last, over the
 //! dialog's layer: no input is ever routed to it. The host asks for frames
@@ -51,17 +53,18 @@ use std::{
     time::Instant,
 };
 
-use celestina_paint::{Color, IconThemes, Painter, Rect, TextSystem, Theme};
-use celestina_settings::Appearance;
-use celestina_tokens::{border, control, radius};
+use celestina_paint::{Color, IconThemes, MaterialStyle, Painter, Rect, TextSystem, Theme};
+use celestina_settings::{Appearance, Material};
+use celestina_tokens::{border, control};
 use celestina_ui::{
     EditOp, EditorId, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent,
     View, ViewKind,
 };
 use celestina_wayland::{
-    CursorShape, DragActions, FrameCx, InputEvent, KeyboardInteractivity, Layer as ShellLayer,
-    LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, Placement, PopupId, PopupShell,
-    RuntimeCtl, RuntimeError, Sender as LoopSender, Shell, SurfaceCtl, SurfaceId, WindowSpec,
+    CursorShape, DragActions, FrameCx, GlassRect, InputEvent, KeyboardInteractivity,
+    Layer as ShellLayer, LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, Placement,
+    PopupId, PopupShell, RuntimeCtl, RuntimeError, Sender as LoopSender, Shell, SurfaceCtl,
+    SurfaceId, WindowSpec,
 };
 
 use crate::app::{
@@ -72,6 +75,7 @@ use crate::appearance::Reading;
 use crate::drag::DragWatch;
 use crate::error::AppError;
 use crate::label_popup::{LabelLookCx, Labels};
+use crate::look::material_style;
 use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
 use crate::modal::{card_key, first_focusable, modal_root, Entrance, Exit, Fade};
 use crate::motion::LitKeys;
@@ -101,16 +105,17 @@ enum Clip {
     Paste,
 }
 
-/// The window's background, under the tree: a rectangle filled with the
-/// window tint (over the compositor's blur) or the opaque fallback, and the
-/// window's hairline inset half its width at the window radius less that
-/// half, so its outer edge follows the corner niri clips.
+/// The window's background, under the tree. Over the compositor's blur it is
+/// the rim alone, on the window's rounded outline (the compositor clips and
+/// refracts there); without it, the opaque fallback fill and the window's
+/// hairline inset half its width at the window radius less that half, so its
+/// outer edge follows the corner niri clips.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Backdrop {
-    /// The whole window's fill.
-    pub fill: Color,
-    /// The hairline's colour.
-    pub edge: Color,
+    /// The opaque fallback fill; none over the blur.
+    pub fill: Option<Color>,
+    /// The hairline's colour, fallback only.
+    pub edge: Option<Color>,
     /// The rectangle the hairline is centred on.
     pub edge_rect: Rect,
     /// The hairline's width.
@@ -120,63 +125,90 @@ pub(crate) struct Backdrop {
     /// The fill's corner radius: 0 for a window (niri clips its corners),
     /// the plate's for a layer.
     pub fill_radius: f32,
+    /// The rim's rect and radius, over the blur only.
+    pub rim: Option<(Rect, f32)>,
 }
 
 impl Backdrop {
-    /// The backdrop of a window of logical `size`: the tint follows
+    /// The backdrop of a window of logical `size`: the rim follows
     /// `blur_available`, nothing else does.
     pub(crate) fn of(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
-        let width = border::HAIRLINE;
-        let inset = width / 2.0;
-        Backdrop {
-            fill: if blur_available {
-                theme.compositor_glass_tint
-            } else {
-                theme.compositor_glass_fallback
-            },
-            edge: theme.hairline_window,
-            edge_rect: Rect {
-                x: inset,
-                y: inset,
-                w: (size.0 - width).max(0.0),
-                h: (size.1 - width).max(0.0),
-            },
-            width,
-            radius: radius::WINDOW - inset,
-            fill_radius: 0.0,
-        }
+        let round = theme.material.radius_window;
+        Backdrop::over(
+            Rect::whole(size),
+            blur_available,
+            round,
+            0.0,
+            theme.compositor_glass_fallback,
+            theme.hairline_window,
+        )
     }
 
     /// The plate of a glass layer of logical `size` ([`LayerSpec::blur`]):
-    /// level 3 glass, `GlassTint` over the compositor's blur (the opaque
-    /// fallback without it), inside the floating hairline at the large
-    /// radius, as a menu is drawn.
+    /// the liquid with its rim at the floating radius (the opaque fallback
+    /// inside the floating hairline without the blur), as a menu is drawn.
     pub(crate) fn glass(theme: &Theme, blur_available: bool, size: (f32, f32)) -> Backdrop {
+        let round = theme.radius_lg;
+        Backdrop::over(
+            Rect::whole(size),
+            blur_available,
+            round,
+            round,
+            theme.compositor_glass_fallback,
+            theme.hairline_floating,
+        )
+    }
+
+    fn over(
+        whole: Rect,
+        blur_available: bool,
+        round: f32,
+        fill_radius: f32,
+        fallback: Color,
+        edge: Color,
+    ) -> Backdrop {
         let width = border::HAIRLINE;
         let inset = width / 2.0;
         Backdrop {
-            fill: if blur_available {
-                theme.glass_tint
-            } else {
-                theme.compositor_glass_fallback
-            },
-            edge: theme.hairline_floating,
+            fill: (!blur_available).then_some(fallback),
+            edge: (!blur_available).then_some(edge),
             edge_rect: Rect {
-                x: inset,
-                y: inset,
-                w: (size.0 - width).max(0.0),
-                h: (size.1 - width).max(0.0),
+                x: whole.x + inset,
+                y: whole.y + inset,
+                w: (whole.w - width).max(0.0),
+                h: (whole.h - width).max(0.0),
             },
             width,
-            radius: radius::LG - inset,
-            fill_radius: radius::LG,
+            radius: round - inset,
+            fill_radius,
+            rim: blur_available.then_some((whole, round)),
         }
     }
 
     fn paint(&self, painter: &mut Painter, size: (f32, f32)) {
-        painter.fill_rounded(Rect::whole(size), self.fill_radius, self.fill);
-        painter.stroke_rounded(self.edge_rect, self.radius, self.width, self.edge);
+        if let Some(fill) = self.fill {
+            painter.fill_rounded(Rect::whole(size), self.fill_radius, fill);
+        }
+        if let Some(edge) = self.edge {
+            painter.stroke_rounded(self.edge_rect, self.radius, self.width, edge);
+        }
+        if let Some((rect, radius)) = self.rim {
+            painter.rim(rect, radius);
+        }
     }
+}
+
+/// The dark theme of `style`.
+fn themed(style: &MaterialStyle) -> Theme {
+    Theme::with_material(style)
+}
+
+/// The plates of `tree` as the compositor takes them.
+fn glass_rects(plates: Vec<(Rect, f32)>) -> Vec<GlassRect> {
+    plates
+        .into_iter()
+        .map(|(rect, radius)| GlassRect { rect, radius })
+        .collect()
 }
 
 /// The window's effects through the control of its surface.
@@ -685,6 +717,11 @@ pub(crate) struct Host<A: App> {
     app: A,
     spec: WindowSpec,
     shortcuts: Vec<Shortcut>,
+    /// The material as the file last said, and the theme overrides it maps to.
+    material: Material,
+    style: MaterialStyle,
+    /// The compositor makes plates: a plate card paints no fill, only its edge.
+    plates: bool,
     /// The theme at text scale 1.
     base: Theme,
     /// The theme at the appearance's text scale.
@@ -771,7 +808,8 @@ impl<A: App> Host<A> {
         fonts: Option<TextSystem>,
         failure: Rc<Cell<Option<AppError>>>,
     ) -> Host<A> {
-        let base = Theme::dark();
+        let style = MaterialStyle::default();
+        let base = themed(&style);
         let theme = base.scaled(appearance.text_scale.factor());
         Host {
             app,
@@ -781,6 +819,9 @@ impl<A: App> Host<A> {
             modal: None,
             left_modal: None,
             outside: OutsideClick::default(),
+            material: Material::default(),
+            style,
+            plates: false,
             base,
             theme,
             appearance,
@@ -2325,21 +2366,53 @@ impl<A: App> Host<A> {
         Some(view)
     }
 
-    /// The appearance follower read the file: a new text scale or reduced
-    /// motion rescales the theme and redraws; an unreadable file keeps the
-    /// last values.
+    /// The material the file held at the start, before the follower's first
+    /// reading.
+    pub(crate) fn with_material(mut self, material: Material) -> Host<A> {
+        self.style = material_style(&material);
+        self.material = material;
+        self.base = themed(&self.style);
+        self.theme = self.base.scaled(self.appearance.text_scale.factor());
+        self.layer.tree.set_theme(&self.theme);
+        self
+    }
+
+    /// The follower read the file: a new text scale, reduced motion or
+    /// material rebuilds the theme, and relays out and redraws; an unreadable
+    /// file keeps the last values.
     pub(crate) fn appearance(&mut self, reading: Reading, fx: &mut dyn Effects) {
-        let Reading::Read(appearance) = reading else {
+        let Reading::Read(look) = reading else {
             return;
         };
+        let appearance = look.appearance;
         let changed = appearance.text_scale != self.appearance.text_scale
-            || appearance.reduced_motion != self.appearance.reduced_motion;
+            || appearance.reduced_motion != self.appearance.reduced_motion
+            || look.material != self.material;
         self.appearance = appearance;
+        if look.material != self.material {
+            self.style = material_style(&look.material);
+            self.material = look.material;
+        }
         if !changed {
             return;
         }
+        self.retheme();
+        fx.redraw();
+    }
+
+    /// The compositor makes plates (or not): the plate cards change between
+    /// the opaque fill and the plate's edge ([`Host::sync_plate_edge`]).
+    fn follow_plates(&mut self, available: bool) {
+        self.plates = available;
+    }
+
+    /// Builds the theme again from the material and the text
+    /// scale, and hands it to every tree and to the painter. The next layout
+    /// shapes the text again.
+    fn retheme(&mut self) {
         // As the shell does: the dark theme at the file's text scale.
-        self.theme = self.base.scaled(appearance.text_scale.factor());
+        self.base = themed(&self.style);
+        self.theme = self.base.scaled(self.appearance.text_scale.factor());
         self.rescaled = true;
         let beneath = self.modal.as_mut().map(|open| &mut open.beneath.tree);
         let notice = self.notice.as_mut().map(|layer| &mut layer.tree);
@@ -2352,14 +2425,13 @@ impl<A: App> Host<A> {
             .chain(windows)
         {
             tree.set_theme(&self.theme);
-            tree.set_reduced_motion(appearance.reduced_motion);
+            tree.set_reduced_motion(self.appearance.reduced_motion);
         }
         if let Ok(mut slot) = self.painter.try_borrow_mut() {
             if let Some(painter) = slot.as_mut() {
                 painter.set_theme(self.theme.clone());
             }
         }
-        fx.redraw();
     }
 
     /// The painter, made on the first frame. `false` when it cannot be
@@ -2428,12 +2500,13 @@ impl<A: App> Host<A> {
         if layer.spec.blur {
             Backdrop::glass(&self.theme, cx.blur_available, size).paint(painter, size);
         }
+        painter.set_ink(true);
         layer.content.tree.paint(painter, now);
         painter.end();
         let whole = Rect::whole(size);
         if cx.blur_available && layer.spec.blur {
             cx.ctl
-                .set_blur_region(&glass_blur_region(whole, radius::LG));
+                .set_blur_region(&glass_blur_region(whole, self.theme.radius_lg));
         }
         cx.ctl.set_input_region(&[whole]);
         if again || changed || layer.content.is_animating(now) {
@@ -2445,18 +2518,33 @@ impl<A: App> Host<A> {
     }
 
     /// Paints the notice, if one shows, over everything the window drew.
-    fn paint_notice(&mut self, painter: &mut Painter, now: Instant) {
+    /// Over the compositor's blur the capsule's area first repaints the
+    /// layers under it (content, and the dialog if open) through the modal's
+    /// blur: the content is drawn twice, only while a notice shows. Inside
+    /// the dialog's own blur or the notice's fade the inner blur draws plain.
+    fn paint_notice(
+        &mut self,
+        painter: &mut Painter,
+        size: (f32, f32),
+        now: Instant,
+        blur_available: bool,
+    ) {
+        let Some(mut layer) = self.notice.take() else {
+            return;
+        };
         let reduced = self.appearance.reduced_motion;
-        if let Some(layer) = &mut self.notice {
-            layer.paint(painter, now, &self.theme, reduced);
-        }
+        let theme = self.theme.clone();
+        let mut under = |p: &mut Painter| self.paint_layers(p, size, now);
+        let under: Option<&mut dyn FnMut(&mut Painter)> = blur_available.then_some(&mut under);
+        layer.paint(painter, now, &theme, reduced, under);
+        self.notice = Some(layer);
     }
 
     /// Paints the window's content over the backdrop; with a dialog open,
     /// the content through a blur of the `modalBlurSigma` token, the `scrim`
-    /// over the whole window and the dialog's layer on top. While the
-    /// dialog enters or leaves, the blurred layer, the scrim and the card
-    /// fade over the sharp content, and the card sharpens or blurs.
+    /// over the whole window and the dialog's layer on top. While the dialog
+    /// enters or leaves, the blurred layer, the scrim and the card fade over
+    /// the sharp content, and the card sharpens or blurs.
     fn paint_layers(&mut self, painter: &mut Painter, size: (f32, f32), now: Instant) {
         let left = self.left_modal.as_mut();
         let (content, dialog, fade) = match (&mut self.modal, left) {
@@ -2483,7 +2571,7 @@ impl<A: App> Host<A> {
         painter.blurred(whole, control::MODAL_BLUR_SIGMA, &mut |painter| {
             content.paint(painter, now);
         });
-        painter.fill_rounded(whole, 0.0, self.theme.scrim);
+        painter.fill_rounded(whole, self.theme.material.radius_window, self.theme.scrim);
         let card = dialog.node_by_key(card_key()).map(|id| dialog.rect(id));
         match card.filter(|_| fade.blur > 0.0) {
             Some(card) => {
@@ -2493,6 +2581,28 @@ impl<A: App> Host<A> {
             None => dialog.paint(painter, now),
         }
         painter.pop_state();
+    }
+
+    /// Sends the compositor the window's plates (the cards of the content).
+    fn send_glass(&self, ctl: &mut SurfaceCtl<'_>, now: Instant) {
+        let content = match &self.modal {
+            Some(open) => &open.beneath.tree,
+            None => &self.layer.tree,
+        };
+        ctl.set_plates(&glass_rects(content.plates(now)));
+    }
+
+    /// The window's content paints its plates as the compositor's (no fill,
+    /// the plate edge) while plates are on; a dialog over it paints cards.
+    fn sync_plate_edge(&mut self) {
+        let edge = self.plates.then_some(self.style.plate_edge);
+        match self.modal.as_mut() {
+            Some(open) => {
+                open.beneath.tree.set_plate_edge(edge);
+                self.layer.tree.set_plate_edge(None);
+            }
+            None => self.layer.tree.set_plate_edge(edge),
+        }
     }
 
     /// A frame of the main window, or of the `Controls` second window whose
@@ -2537,10 +2647,15 @@ impl<A: App> Host<A> {
         if cx.blur_available {
             cx.ctl.set_blur_region(&[Rect::whole(size)]);
         }
+        self.sync_plate_edge();
+        if cx.glass_available {
+            self.send_glass(&mut cx.ctl, now);
+        }
         painter.begin(size, dpr, cx.blur_available);
         Backdrop::of(&self.theme, cx.blur_available, size).paint(painter, size);
+        painter.set_ink(true);
         self.paint_layers(painter, size, now);
-        self.paint_notice(painter, now);
+        self.paint_notice(painter, size, now, cx.blur_available);
         painter.end();
         if again || self.is_animating(now) {
             cx.ctl.request_redraw();
@@ -2594,6 +2709,7 @@ impl<A: App> Shell for Host<A> {
         if !self.ensure_painter(cx) {
             return;
         }
+        self.follow_plates(cx.glass_available);
         match self.second_window_at(cx.surface) {
             Some(at) if self.windows[at].input == WindowInput::Raw => self.window_frame(at, cx),
             Some(at) => self.in_window(at, |host| host.content_frame(cx)),

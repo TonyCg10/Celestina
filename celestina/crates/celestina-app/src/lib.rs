@@ -9,7 +9,7 @@
 //! with [`secret_field`]; the host hands it its keys ([`App::secret`]). A
 //! context menu opens in a popup under its anchor ([`AppCx::open_menu`]) and
 //! its choice reaches [`App::menu_picked`]. A dialog ([`App::modal`]) sits
-//! in a card over the window's blurred content and keeps the focus inside
+//! in a card of liquid over the window's content and keeps the focus inside
 //! it until it goes. A notice ([`AppCx::show_notice`]) floats over the
 //! window's lower edge for a few seconds and takes no input.
 //! [`run`] opens one `xdg_toplevel` window for it, or none until the app
@@ -28,6 +28,7 @@ mod fields;
 mod host;
 mod label_popup;
 pub mod list;
+mod look;
 mod menu;
 pub mod modal;
 mod notice;
@@ -54,6 +55,7 @@ pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
 pub use celestina_wayland::{Anchoring, DragActions, DragIcon, DropAction, Margin, RuntimeGone};
 pub use error::AppError;
 pub use fields::Fields;
+pub use look::material_style;
 pub use menu::{MenuIcon, MenuItem, MenuItemKind};
 pub use motion::{Glide, Lit, Pose};
 pub use notice::{Notice, NoticeKind};

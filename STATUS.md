@@ -48,6 +48,11 @@ build and test cost of the shell and Cuprita, writes the compile rules for sessi
 the shell and the Rust applications into one workspace under
 [ADR 0017](docs/decisions/0017-one-workspace-and-compile-rules.md).
 
+LIQ-1 (2026-12-20, row of [TRK-1](docs/plans/active/2026-11-25-cel-tracks-docs.md)) replaces the
+tinted glass with the liquid glass material and adds Cuprita's `Material` section. It needs the
+Melibea fork's U12 to show; switching waits for the author
+([the niri notes](celestina/packaging/niri/README.md)).
+
 ## Completed cross-project work
 
 DEV-4 (2026-12-02 to 2026-12-03) made a landing cost what its change costs: its

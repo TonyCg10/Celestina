@@ -173,7 +173,7 @@ pub fn capsule_with(
         } else {
             centred(view::row(Key::named("dots")).gap(DOT_GAP)).children(rows.iter().map(|r| {
                 let (w, role) = if r.active {
-                    (PILL_W, Role::Accent)
+                    (PILL_W, Role::TextHi)
                 } else {
                     (DOT, Role::TextLo)
                 };

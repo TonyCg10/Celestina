@@ -47,7 +47,7 @@ refracting rim, and the content of a window on strong untinted frosted plates.
 | Local knee | Per pixel, after brightness: luma `l = 0.2126 r + 0.7152 g + 0.0722 b` on sRGB values; scale all three channels by `knee(l) / l`, `knee(x) = x` below 0.30, else `0.30 + 0.12 × (1 − e^(−(x − 0.30) / 0.12))` (ceiling 0.42). Keeps hue. Guarantees ≥ 4.5:1 for `#f7f8fc` |
 | Rim | Painted by the app, antialiased: inset 1 px white 14 %, top-left 1.5 px white 42 %, bottom-right 1 px white 16 %, inner glow 20 px white 7 % (12 px on capsules). Shadow `0 18px 50px` black 35 % (capsules `0 10px 28px` 30 %) |
 | Plates (sidebar, cards: content inside a window) | Compositor blur strong (prototype `plate-passes 4`, `plate-offset 3.5`, ≈ 44 px), saturation 1.35, brightness 0.56 over the base (0.44 effective), radius 20, hard edge white 13 %. No knee needed (4.7:1 on pure white) |
-| Surfaces over a window (menu, submenu, modal) | Only the liquid, no own fill |
+| Surfaces over a window (menu, submenu) | Only the liquid, no own fill. The modal: the app's own blur of the window under it, then the rim (Decisions) |
 | Floating surfaces | One layer of liquid; rows and controls straight on it, no plate |
 | Text | Opaque white `#f7f8fc` for every tone (primary, muted, faint); hierarchy by size only; weight 500 everywhere (titles too). Ink behind text and glyphs on the liquid only: `0 1px 1.5px` black 34 % plus `0 0 1px` black 28 % |
 | Radii and spacing (option B) | Window 32, window inset and gap 12, plate and floating 20, plate and floating padding 8, row 12; spacing multiples of 4; heights 28 control / 36 floating row / 40 window row and field / 48 title band. Capsules half their height |
@@ -96,9 +96,12 @@ setting the person can change in Cuprita, applied live.
 ## Decisions
 
 - **Strength by stacking:** a subsurface with a blur region placed **below** its parent gets the
-  plate strength of the parent's rule; one placed **above** gets the liquid strength. The modal and
-  in-window notices become subsurfaces above the window, so the compositor blurs the window under
-  them.
+  plate strength of the parent's rule; one placed **above** gets the liquid strength. Suite windows
+  use only plates.
+- **Modal and in-window notices (amended 2026-12-20, author chose A):** no subsurface. An empty
+  child above the window would make the compositor blur the dialog's own text, which the app paints
+  in the window. The app blurs its own content under the dialog (`Painter::blurred`, as before) and
+  paints the card as liquid with its rim; the modal's edge has no refraction.
 - **Contrast:** the knee replaces the tint as what keeps 4.5:1. `check-contrast-contract.py` checks
   text on the liquid against the knee ceiling (pure white backdrop → 0.42 → 4.5:1) and text on the
   plate against white × 0.56 × 0.78; the old tint checks go.

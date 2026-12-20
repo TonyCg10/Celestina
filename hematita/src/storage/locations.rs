@@ -89,7 +89,7 @@ impl Storage {
         view::col(Key::named("hematita-storage-locations-card"))
             .size(size.0, size.1)
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .child(body)
     }
@@ -170,7 +170,7 @@ fn location_row(at: usize, location: &Location, width: f32, cursor: bool, cx: &V
     let mut node = view::row(row_key(at))
         .width(width)
         .height(size::ROW_HEIGHT_LG)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .plate(Plate::Row)
         .gap(spacing::MD)
         .padding_xy(spacing::MD, 0.0)

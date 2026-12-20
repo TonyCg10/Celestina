@@ -72,3 +72,26 @@ an update produces a patched binary of that same version. If upstream ever
 moves the code the patch touches, the script says so instead of building
 something wrong, and the patch here is the thing to rebase — fifty lines
 against a rule that has been stable.
+
+## The liquid glass material (LIQ-1)
+
+The liquid glass material needs the Melibea fork's `background-effect` options
+`brightness`, `refraction`, `refraction-band`, `refraction-thin`, `knee`,
+`knee-start`, `knee-ceiling` and `plate-*` (fork unit U12). A niri without them
+refuses the included file.
+
+Switching, in this order, on the author's word:
+
+1. Install the fork's niri built from U12 or later and log in again.
+2. Add one line at the end of `~/.config/niri/config.kdl`, so its rules come
+   after the older suite rules: `include "celestina-material.kdl" optional=true`.
+   With `optional=true` niri only warns while the file is missing.
+3. Open Cuprita's `Material` section once: it writes
+   `~/.config/niri/celestina-material.kdl` when it first reads the settings,
+   rewrites it on every change, and niri reloads it.
+4. Remove the older rules the file replaces: the `^celestina-dense-glass$`
+   layer rule (`passes 4`, `offset 6`) and the `background-effect` of the
+   `^org\.celestina\.` window rule. The global `blur` block may stay.
+
+`celestina-material.example.kdl` is the file Cuprita writes for the default
+values. Do not copy it by hand: Cuprita overwrites it.

@@ -649,7 +649,7 @@ impl Performance {
         let panel = view::col(Key::named("hematita-resources-panel"))
             .size(lay.list_w, lay.height)
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::XS)
             .child(list);
         view::row(Key::named("hematita-performance"))
@@ -750,7 +750,7 @@ impl Performance {
         let card = view::col(Key::named("hematita-detail"))
             .size(lay.detail_w, lay.height)
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::XL)
             .gap(spacing::LG);
         let Some(row) = self.selected_row() else {

@@ -31,8 +31,6 @@ use crate::fake::{self, Mode as Backends};
 pub enum Change {
     TextScale(TextScale),
     ReducedMotion(bool),
-    /// Whether the suite's surfaces take the wallpaper's tone.
-    Tint(bool),
     /// How the pictures are laid onto the outputs.
     Mode(Mode),
     /// The folder the pictures are taken from (absolute).
@@ -50,7 +48,6 @@ impl Change {
         match self {
             Change::TextScale(scale) => appearance.text_scale = *scale,
             Change::ReducedMotion(on) => appearance.reduced_motion = *on,
-            Change::Tint(on) => appearance.wallpaper_tint = *on,
             _ => return false,
         }
         true
@@ -205,10 +202,7 @@ impl Backing for Disk {
         // The file as stored, or no change at all: a file the reader does not
         // accept is not rewritten with defaults in place of what it holds.
         let mut stored = None;
-        if matches!(
-            change,
-            Change::TextScale(_) | Change::ReducedMotion(_) | Change::Tint(_)
-        ) {
+        if matches!(change, Change::TextScale(_) | Change::ReducedMotion(_)) {
             stored = Some(load_stored_strict().map_err(|error| {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));
                 match error {

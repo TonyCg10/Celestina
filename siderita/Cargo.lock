@@ -373,6 +373,7 @@ name = "celestina-settings"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+ "celestina-tokens",
  "notify-debouncer-full",
  "rustix",
  "serde",

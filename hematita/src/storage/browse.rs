@@ -9,7 +9,7 @@ use celestina_app::{
     Key, View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::{view, Plate};
 use hematita_core::usage::tree::NodeId;
 use hematita_engine::{analysis_session::lossy, browse::EntryKind};
@@ -113,7 +113,7 @@ impl Storage {
         let card = view::col(Key::named("hematita-storage-folder-card"))
             .size(size.0, size.1)
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET);
         if self.entries.is_empty() {
             let content = if self.reading {
@@ -184,7 +184,7 @@ impl Storage {
         let mut node = view::row(row_key(at))
             .width(width)
             .height(spacing::ROW_HEIGHT)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .plate(Plate::Row)
             .gap(spacing::MD)
             .padding_xy(spacing::MD, 0.0)

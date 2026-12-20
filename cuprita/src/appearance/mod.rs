@@ -1,7 +1,6 @@
 //! The Apariencia section (plan CUP-4, unit R5): the wallpaper (the folder
 //! as a typed path with its grid of thumbnails, an image per output, the fit),
-//! the tint the wallpaper gives the interface, the text size and reduced
-//! motion.
+//! the text size and reduced motion.
 //!
 //! Two files hold what it shows. `appearance.toml` is Cuprita's alone to edit
 //! and `shell.json` is the shell's, written by both: the section reaches each
@@ -76,10 +75,6 @@ pub fn fit_key() -> Key {
 
 pub fn motion_key() -> Key {
     Key::named("cuprita-appearance-motion")
-}
-
-pub fn tint_key() -> Key {
-    Key::named("cuprita-appearance-tint")
 }
 
 pub fn folder_key() -> Key {
@@ -619,10 +614,6 @@ impl Page {
             if !self.state.forced() {
                 self.change(Change::ReducedMotion(!appearance.reduced_motion));
             }
-            return Reaction::Yes;
-        }
-        if key == tint_key() {
-            self.change(Change::Tint(!appearance.wallpaper_tint));
             return Reaction::Yes;
         }
         if let Some(scale) = SCALES

@@ -566,8 +566,8 @@ fn the_window_registers_both_context_menu_keys() {
     assert!(menu.is_some_and(|s| s.keysym == 0xff67 && !s.ctrl && !s.shift && !s.alt));
     let f10 = table.iter().find(|s| s.id == CONTEXT_MENU_SHIFT_F10);
     assert!(f10.is_some_and(|s| s.keysym == 0xffc7 && s.shift && !s.ctrl && !s.alt));
-    // The section shortcuts did not move.
-    assert_eq!(table.len(), 6);
+    // Five section shortcuts and the two menu keys.
+    assert_eq!(table.len(), 7);
 }
 
 // The pairing dialog.

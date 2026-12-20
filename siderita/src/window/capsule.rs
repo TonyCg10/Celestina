@@ -6,7 +6,7 @@ use celestina_app::{
     Key, MenuIcon, MenuItem, MenuItemKind, Rect, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::spacing;
 use celestina_ui::view;
 
 use super::{
@@ -26,7 +26,6 @@ const CARD_LABEL: f32 = 94.0;
 const CARD_VALUE: f32 = 38.0;
 const CARD_GAP: f32 = 6.0;
 const CARD_SECTION: f32 = 14.0;
-const CARD_RADIUS: f32 = radius::LG;
 /// Room between the capsule and the card.
 const CARD_LIFT: f32 = 10.0;
 
@@ -270,7 +269,7 @@ pub fn size_card(frame: &Frame<'_, '_>, scales: &SizeScales, capsule: Rect) -> V
         .size(CARD_ROW_WIDTH + 2.0 * CARD_PAD, card_height())
         .fill(Role::GlassTint)
         .stroke(Role::HairlineFloating)
-        .radius(CARD_RADIUS)
+        .radius(cx.theme.radius_lg)
         .frosted()
         .fades_in()
         .padding_xy(CARD_PAD, CARD_PAD)

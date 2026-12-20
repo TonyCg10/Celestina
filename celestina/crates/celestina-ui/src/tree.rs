@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_paint::{MotionMs, Rect, Role, TextRun, Theme};
+use celestina_paint::{Color, MotionMs, Rect, Role, TextRun, Theme};
 use taffy::{Display, TaffyTree};
 
 use crate::{
@@ -67,6 +67,17 @@ pub enum TreeError {
     },
 }
 
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    Rect {
+        x,
+        y,
+        w: ((a.x + a.w).min(b.x + b.w) - x).max(0.0),
+        h: ((a.y + a.h).min(b.y + b.h) - y).max(0.0),
+    }
+}
+
 const EMPTY: Rect = Rect {
     x: 0.0,
     y: 0.0,
@@ -121,6 +132,8 @@ pub(crate) struct Slot {
     pub at_once: bool,
     /// The view's [`crate::View::plate`].
     pub plate: Plate,
+    /// The view's [`crate::View::glass_plate`].
+    pub glass_plate: bool,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.
@@ -229,6 +242,8 @@ pub struct Tree {
     pub(crate) overshoot: f32,
     /// The theme's slider anatomy, shared by layout, hit-test and paint.
     pub(crate) slider_metrics: SliderMetrics,
+    /// The text weight the shaped text was laid out in.
+    text_weight: u16,
     fault: Option<TreeError>,
     /// Boxes painted, clipped and reported at a rect of their own instead
     /// of their layout rect ([`Tree::set_extent`]).
@@ -238,6 +253,9 @@ pub struct Tree {
     pub(crate) hit_rects: Vec<(Key, Rect)>,
     /// Boxes whose Haze is painted by someone else ([`Tree::set_glassless`]).
     pub(crate) glassless: Vec<Key>,
+    /// The outline of the glass plates the compositor draws
+    /// ([`Tree::set_plate_edge`]).
+    pub(crate) plate_edge: Option<Color>,
     /// Plates painted inside boxes ([`Tree::set_plate`]).
     pub(crate) plates: Vec<(Key, HeldPlate)>,
     /// Nodes held open ([`Tree::set_held`]).
@@ -308,10 +326,12 @@ impl Tree {
             row_press_scale: theme.row_press_scale,
             overshoot: theme.overshoot,
             slider_metrics: SliderMetrics::of(theme),
+            text_weight: theme.material.text_weight,
             fault: None,
             extents: Vec::new(),
             hit_rects: Vec::new(),
             glassless: Vec::new(),
+            plate_edge: None,
             plates: Vec::new(),
             helds: Vec::new(),
             slide_next: None,
@@ -444,12 +464,17 @@ impl Tree {
 
     /// Takes `theme`'s motion ladder and press scale for the animations
     /// started from now on (running ones finish as they were), and its
-    /// slider anatomy, re-measuring every slider when it changed.
+    /// slider anatomy, re-measuring every slider when it changed, and every
+    /// text when the theme's text weight did.
     pub fn set_theme(&mut self, theme: &Theme) {
         self.ladder = theme.motion;
         self.press_scale = theme.press_scale;
         self.row_press_scale = theme.row_press_scale;
         self.overshoot = theme.overshoot;
+        if theme.material.text_weight != self.text_weight {
+            self.text_weight = theme.material.text_weight;
+            self.remeasure_text();
+        }
         let metrics = SliderMetrics::of(theme);
         if metrics != self.slider_metrics {
             self.slider_metrics = metrics;
@@ -542,6 +567,48 @@ impl Tree {
                 Visit::Leave(_) => None,
             })
             .collect()
+    }
+
+    /// The plates of the tree, in paint order: the rect at `now` (slides and
+    /// height eases included) of every [`crate::View::glass_plate`] node and
+    /// its corner radius, cut to what its clipping ancestors show. A plate cut
+    /// to nothing, one that is leaving, one under a hidden node and one drawn
+    /// at no opacity are left out.
+    pub fn plates(&self, now: Instant) -> Vec<(Rect, f32)> {
+        let mut out = Vec::new();
+        let mut stack: Vec<(NodeId, Option<Rect>)> =
+            self.roots.iter().rev().map(|&id| (id, None)).collect();
+        while let Some((id, clip)) = stack.pop() {
+            let Some(slot) = self.slot(id).filter(|s| !s.hidden() && !s.leaving) else {
+                continue;
+            };
+            let painted = self.painted_rect(id, now);
+            let cut = |rect: Rect| clip.map_or(rect, |c| intersect(rect, c));
+            if slot.glass_plate && self.effective_opacity(id, now) > 0.01 {
+                let visible = cut(painted);
+                if let ViewKind::Box { radius, .. } = slot.kind {
+                    if visible.w > 0.0 && visible.h > 0.0 {
+                        out.push((visible, radius));
+                    }
+                }
+            }
+            let inner = if slot.clip { Some(cut(painted)) } else { clip };
+            stack.extend(slot.children.iter().rev().map(|&c| (c, inner)));
+        }
+        out
+    }
+
+    /// The compositor draws the [`crate::View::glass_plate`] boxes as plates:
+    /// with `Some(edge)` they paint no fill and stroke `edge` as their
+    /// outline. `None` paints them as cards.
+    pub fn set_plate_edge(&mut self, edge: Option<Color>) {
+        self.plate_edge = edge;
+    }
+
+    /// The outline set by [`Tree::set_plate_edge`].
+    #[must_use]
+    pub fn plate_edge(&self) -> Option<Color> {
+        self.plate_edge
     }
 
     /// The visible tree in paint order under `scope`, each node entered and

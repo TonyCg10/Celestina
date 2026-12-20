@@ -87,12 +87,12 @@ elevated = "#222831"
 elevatedInk = "#f7f8fc"
 # Primary text: ref.textHi.
 text = "#f7f8fc"
-# Secondary text: ref.textMid.
-textMuted = "#bfc5ce"
-# Labels and metadata, the same tone as secondary text: ref.textMid.
-textFaint = "#bfc5ce"
-# Secondary text on a floating surface: ref.textMid.
-textMutedFloating = "#bfc5ce"
+# Secondary text, the same tone as primary (hierarchy by size only): ref.textHi.
+textMuted = "#f7f8fc"
+# Labels and metadata, the same tone as primary text: ref.textHi.
+textFaint = "#f7f8fc"
+# Secondary text on a floating surface, the same tone as primary text: ref.textHi.
+textMutedFloating = "#f7f8fc"
 # The quiet hairline: ref.divider.
 divider = "#16ffffff"
 # The strong hairline: ref.d4.
@@ -153,11 +153,11 @@ scrim = "#73000000"
 surface = "#d914171c"
 # A stronger translucent state layer.
 surfaceStrong = "#f01a1e25"
-# The pointer lift a ghost control shows on the card; 10 % white, the step the contrast guard enforces.
+# The pointer lift a ghost control or bar piece shows: white at 10 %, the step the contrast guard enforces.
 surfaceHover = "#1affffff"
-# The selected wash: ref.accent at alpha 0.20 (accent.selectedOpacity).
-surfaceSelected = "#333e91ff"
-# A row or cell under the pointer: grey, white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
+# The selected wash: white at 10 %; blue means on, never selected.
+surfaceSelected = "#1affffff"
+# A row or cell under the pointer: white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
 contentHover = "#11ffffff"
 # A row or cell under a press: grey, white at 10 %.
 pressedWash = "#1affffff"
@@ -175,7 +175,7 @@ inputFillFocus = "#b31a1e25"
 inputBorder = "#1fffffff"
 # The neutral control plate (level 2): a tonal button at rest, a switch track, a disabled fill; white at 13 %.
 controlFill = "#21ffffff"
-# The plate under the pointer, one visible step above controlFill: white at 19 %.
+# The plate under the pointer, one visible step above controlFill: white at 19 %, no wallpaper tone.
 controlHover = "#30ffffff"
 # The plate of a pressed control, one step below controlFill: white at 6 %.
 controlPressed = "#0fffffff"
@@ -289,7 +289,11 @@ button = 10
 # Grouped cards, sidebars, dialogs and menus.
 lg = 20
 # The window corner the compositor draws; concentricRadius measures inwards from it.
-window = 14
+window = 32
+# The window inset and the gap between a window and its plates.
+inset = 12
+# A row inside a plate or a floating surface.
+row = 12
 # A full capsule.
 pill = 9999
 
@@ -316,10 +320,10 @@ headerExpanded = 30
 display = 34
 # The tracking of a section label, in px.
 sectionLetterSpacing = 1.4
-# The body weight (regular).
-weightBody = 400
-# The title weight (demi-bold).
-weightTitle = 600
+# The body weight (medium), the same for titles.
+weightBody = 500
+# The title weight (medium): hierarchy by size only.
+weightTitle = 500
 
 # The host's text scale steps (DESIGN.md §5.4): the factor each type role is
 # multiplied by before rounding.
@@ -671,13 +675,148 @@ saturationMin = 0.25
 saturationMax = 0.70
 # The wallpaper mean's sRGB chroma at which the tone reaches its full saturation; below it the saturation fades linearly to grey.
 chromaFull = 0.06
-# A bar piece's tinted fill under the pointer (replaces white at 10 %).
-pieceHover = 0.16
-# A bar piece's tinted fill pressed or open (replaces white at 22 %).
-piecePressed = 0.30
-# A control's tinted fill under the pointer (replaces white at 19 %).
-controlHover = 0.28
-# A row's tinted fill under the pointer (replaces white at 6.7 %).
-rowHover = 0.08
-# A row's tinted fill pressed (replaces white at 10 %).
-rowPressed = 0.15
+
+# The liquid glass material (spec 2026-12-20): every default a person can change in Cuprita.
+[material]
+
+# The liquid base under every window, bar, menu and popup; the compositor reads these.
+[material.liquid]
+# The blur's pass count (the approved 2 px blur is one pass at offset 1.0).
+passes = 1
+# The blur's sampling offset per pass.
+offset = 1.0
+# The backdrop's saturation multiplier.
+saturation = 1.5
+# The backdrop's brightness multiplier.
+brightness = 0.78
+
+# The edge refraction along the rounded outline.
+[material.refraction]
+# The band's widest extent in px.
+band = 30
+# The band's widest extent as a fraction of the surface's shorter side.
+bandFraction = 0.3
+# How far inward the refraction samples, in px.
+reach = 70
+# The factor applied on a surface thinner than thinHeight.
+thinFactor = 0.4
+# The height in px under which a surface counts as thin.
+thinHeight = 60
+
+# The local knee that caps the liquid's brightness so white text keeps 4.5:1.
+[material.knee]
+# Whether the knee runs; when false the compositor skips it.
+enabled = true
+# The luma below which the knee changes nothing.
+start = 0.30
+# The luma the knee approaches and never passes; Cuprita clamps it to clamp.kneeCeiling.
+ceiling = 0.42
+
+# The strong plates under a window's content (sidebar, cards).
+[material.plate]
+# The blur's pass count.
+passes = 4
+# The blur's sampling offset per pass.
+offset = 3.5
+# The backdrop's saturation multiplier.
+saturation = 1.35
+# The brightness multiplier over the already dimmed liquid.
+brightness = 0.56
+# The corner radius in px.
+radius = 20
+# The hard edge: white at 13 %.
+edge = { color = "#ffffff", alpha = 0.13 }
+
+# The rim the app paints on the liquid's edge.
+[material.rim]
+# The inset line's colour: white at 14 %.
+inset = { color = "#ffffff", alpha = 0.14 }
+# The inset line's width in px.
+insetWidth = 1.0
+# The top-left lit edge's colour: white at 42 %.
+lit = { color = "#ffffff", alpha = 0.42 }
+# The top-left lit edge's width in px.
+litWidth = 1.5
+# The bottom-right edge's colour: white at 16 %.
+shade = { color = "#ffffff", alpha = 0.16 }
+# The bottom-right edge's width in px.
+shadeWidth = 1.0
+# The inner glow's colour: white at 7 %.
+glow = { color = "#ffffff", alpha = 0.07 }
+# The inner glow's depth in px.
+glowDepth = 20
+# The inner glow's depth on a capsule in px.
+capsuleGlowDepth = 12
+
+# The drop shadow under the liquid.
+[material.shadow]
+# The shadow's vertical offset in px.
+offsetY = 18
+# The shadow's blur in px.
+blur = 50
+# The shadow's colour: black at 35 %.
+color = { color = "#000000", alpha = 0.35 }
+# A capsule's shadow vertical offset in px.
+capsuleOffsetY = 10
+# A capsule's shadow blur in px.
+capsuleBlur = 28
+# A capsule's shadow colour: black at 30 %.
+capsuleColor = { color = "#000000", alpha = 0.30 }
+
+# The ink behind text and glyphs on the liquid.
+[material.ink]
+# The soft shadow's vertical offset in px.
+softOffsetY = 1
+# The soft shadow's blur in px.
+softBlur = 1.5
+# The soft shadow's colour: black at 34 %.
+soft = { color = "#000000", alpha = 0.34 }
+# The tight shadow's blur in px.
+tightBlur = 1
+# The tight shadow's colour: black at 28 %.
+tight = { color = "#000000", alpha = 0.28 }
+
+# The ceilings Cuprita clamps its sliders to so the contrast guard keeps holding.
+[material.clamp]
+# The most the knee ceiling may be while text is textHi (4.5:1).
+kneeCeiling = 0.42
+# The most the plate brightness may be: 0.57 holds 4.57:1 on white, 0.58 gives 4.44:1.
+plateBrightness = 0.57
+
+# Shape and size (option B), concentric with radius.window.
+[material.layout]
+# The padding inside a plate.
+platePadding = 8
+# The padding inside a floating surface.
+floatingPadding = 8
+# The inset and the gap between a window's edge and its plates.
+inset = 12
+# A control's height.
+controlHeight = 28
+# A row on a floating surface.
+floatingRowHeight = 36
+# A row or field in a window.
+windowRowHeight = 40
+# A window's title band.
+titleBandHeight = 48
+
+# The colours the material fixes (accent, focus, danger) and the accent swatches Cuprita offers.
+[material.colors]
+# Blue on what is on (switch, check, slider fill).
+accent = "#3e91ff"
+# The keyboard focus ring.
+focus = "#6cabff"
+# The red glyph in menus; a dialog's danger button fills with it.
+danger = "#ff746d"
+# The accent swatch: blue (default).
+swatchBlue = "#3e91ff"
+# The accent swatch: violet.
+swatchViolet = "#8b7bff"
+# The accent swatch: green.
+swatchGreen = "#2fbf8f"
+# The accent swatch: amber.
+swatchAmber = "#ff9f43"
+# The accent swatch: pink.
+swatchPink = "#ff6fae"
+# The accent swatch: white.
+swatchWhite = "#f7f8fc"

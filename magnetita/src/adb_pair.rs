@@ -12,7 +12,7 @@ use celestina_app::{
     UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, spacing};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{devices::MirrorSnapshot, pairing as qr_text};
 use taffy::{AlignItems, JustifyContent, Position};
@@ -442,7 +442,7 @@ fn code_boxes(cx: &ViewCx<'_>, typed: &str) -> View {
     for index in 0..CODE_DIGITS {
         let mut cell = centred(view::row(Key::indexed("magnetita-adb-box", index as u64)))
             .size(BOX.0, BOX.1)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .fill(Role::ControlFill);
         cell.style.justify_content = JustifyContent::CENTER;
         if focused && index == digits.len().min(CODE_DIGITS - 1) {

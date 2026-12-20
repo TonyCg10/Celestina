@@ -2,8 +2,8 @@
 //! Cuprita preview's screens): a floating-material capsule with an icon,
 //! centred over the window's lower edge, that goes by itself.
 //!
-//! The capsule is the preview's `.notice.fl`: `GlassTint` inside the
-//! `HairlineFloating` edge, an icon (`circle-alert` in the danger tone for an
+//! The capsule is the preview's `.notice.fl`: the liquid with its rim (the
+//! opaque fallback inside the `HairlineFloating` edge without blur), an icon (`circle-alert` in the danger tone for an
 //! error, `info` for the rest, so an error is told by its glyph and not by its
 //! colour alone) and the text on one line, cut with an ellipsis when the
 //! window is narrower than it.
@@ -26,7 +26,7 @@
 use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
-use celestina_tokens::{border, icon, motion::NOTICE_DURATION_MS, size, spacing};
+use celestina_tokens::{control, icon, motion::NOTICE_DURATION_MS, size, spacing};
 use celestina_ui::{blur_reach, fit_end, view, Key, Tree, View, SWAP, SWAP_IN, SWAP_SHARPEN};
 use taffy::{AlignItems, JustifyContent, LengthPercentage};
 
@@ -111,10 +111,7 @@ pub fn notice_root(
         None => notice.text.clone(),
     };
     let mut capsule = view::row(capsule_key())
-        .fill(Role::GlassTint)
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(height / 2.0)
+        .haze(height / 2.0)
         .height(height)
         .gap(spacing::SM)
         .child(view::icon(icon_key(), notice.icon, icon::SM).tint(tone))
@@ -234,6 +231,12 @@ impl NoticeLayer {
         true
     }
 
+    /// The capsule's rect and corner radius once laid out.
+    fn capsule(&self) -> Option<(Rect, f32)> {
+        let rect = self.tree.rect(self.tree.node_by_key(capsule_key())?);
+        (rect.w > 0.0 && rect.h > 0.0).then_some((rect, rect.h / 2.0))
+    }
+
     /// The notice's life at `now`.
     pub fn phase(&self, now: Instant, theme: &Theme, reduced_motion: bool) -> Phase {
         let elapsed = now.saturating_duration_since(self.appeared);
@@ -311,27 +314,42 @@ impl NoticeLayer {
         }
     }
 
-    /// Paints the capsule as it looks at `now`.
+    /// Paints the capsule as it looks at `now`. With `under` (the compositor
+    /// blurs the window, so nothing blurs its content behind the capsule),
+    /// the capsule's rounded area first erases the sharp content already
+    /// painted and shows what `under` paints, which is the window's content,
+    /// through a blur of the `modalBlurSigma` token, at the notice's opacity
+    /// and outside its fade layer (a blur cannot nest in one); then the
+    /// capsule's own liquid goes over it.
     pub fn paint(
         &mut self,
         painter: &mut Painter,
         now: Instant,
         theme: &Theme,
         reduced_motion: bool,
+        under: Option<&mut dyn FnMut(&mut Painter)>,
     ) {
         let Some(look) = self.look(now, theme, reduced_motion) else {
             return;
         };
         painter.push_state();
         painter.opacity(look.opacity);
-        let capsule = self.tree.node_by_key(capsule_key());
-        match capsule.filter(|_| look.blur >= MIN_BLUR) {
-            Some(id) => {
-                let rect = blur_reach(self.tree.rect(id), look.blur);
-                let tree = &mut self.tree;
-                painter.layer(rect, look.blur, &mut |p| tree.paint(p, now));
-            }
-            None => self.tree.paint(painter, now),
+        let capsule = self.capsule();
+        if let (Some((rect, radius)), Some(under)) = (capsule, under) {
+            painter.push_clip(rect, radius);
+            painter.erase_rounded(rect, radius);
+            let wide = blur_reach(rect, control::MODAL_BLUR_SIGMA);
+            painter.blurred(wide, control::MODAL_BLUR_SIGMA, under);
+            painter.pop_clip();
+        }
+        let reach = capsule
+            .filter(|_| look.blur >= MIN_BLUR)
+            .map(|(rect, _)| blur_reach(rect, look.blur));
+        let tree = &mut self.tree;
+        let mut draw = |p: &mut Painter| tree.paint(p, now);
+        match reach {
+            Some(rect) => painter.layer(rect, look.blur, &mut draw),
+            None => draw(painter),
         }
         painter.pop_state();
     }

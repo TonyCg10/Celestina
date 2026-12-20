@@ -10,7 +10,7 @@ use celestina_app::{
     Key, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::spacing;
 use celestina_ui::{view, KeyMods, ListKey, View};
 
 /// How much of the file is read.
@@ -129,7 +129,7 @@ impl Sample {
         );
         view::col(Key::named("sid-ql-sample"))
             .fill(Role::Card)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .padding(spacing::MD)
             .size(size.0, size.1)
             .clip()

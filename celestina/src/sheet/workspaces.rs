@@ -389,7 +389,7 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
     let label =
         crate::island::pages::activity::truncate_graphemes(&label_of(row), MAX_NAME_GRAPHEMES);
     let label_role = if row.active {
-        Role::Accent
+        Role::TextHi
     } else {
         Role::TextLo
     };
@@ -414,7 +414,7 @@ fn row_view(theme: &Theme, row: &Row, windows: &[Window]) -> View {
         .plate(Plate::Row)
         .focusable();
     if row.active {
-        v = v.fill(Role::AccentSoft).stroke(Role::AccentSoftBorder);
+        v = v.fill(Role::SurfaceSelected);
     }
     v = v.child(label_view);
     let on = window_order(windows, row.id);
@@ -693,8 +693,8 @@ mod tests {
         assert!(matches!(
             current.kind,
             ViewKind::Box {
-                fill: Some(Role::AccentSoft),
-                stroke: Some(Role::AccentSoftBorder),
+                fill: Some(Role::SurfaceSelected),
+                stroke: None,
                 radius,
                 ..
             } if radius == theme.radius_button
@@ -702,7 +702,7 @@ mod tests {
         let label = text_of(&current.children[0]).expect("label");
         assert_eq!(
             (label.0.as_str(), label.1.role, label.1.weight),
-            ("2", Role::Accent, Weight::Semibold)
+            ("2", Role::TextHi, Weight::Semibold)
         );
         let other = find(&v, &row_key(1)).expect("row");
         assert!(matches!(

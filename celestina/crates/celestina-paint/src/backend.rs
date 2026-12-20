@@ -96,6 +96,17 @@ pub(crate) struct GlyphQuad {
     pub t1: f32,
 }
 
+impl GlyphQuad {
+    /// The quad `dy` logical px lower.
+    pub(crate) fn lowered(self, dy: f32) -> GlyphQuad {
+        GlyphQuad {
+            y0: self.y0 + dy,
+            y1: self.y1 + dy,
+            ..self
+        }
+    }
+}
+
 pub(crate) fn fv_color(c: Color) -> femtovg::Color {
     femtovg::Color::rgbaf(
         f32::from(c.0) / 255.0,
@@ -672,6 +683,24 @@ impl Backend {
         self.canvas.restore();
     }
 
+    /// Multiplies what is under `area` and outside the closed outline `path`
+    /// by what the fill does not cover (destination out). `path` must not
+    /// cross itself: the area is taken away even-odd.
+    pub(crate) fn erase_outside_path(&mut self, path: &ShapePath, area: Rect) {
+        let mut both = ShapePath::new();
+        both.move_to(area.x, area.y);
+        both.line_to(area.x + area.w, area.y);
+        both.line_to(area.x + area.w, area.y + area.h);
+        both.line_to(area.x, area.y + area.h);
+        both.close();
+        both.append(path);
+        self.canvas.save();
+        self.canvas
+            .global_composite_operation(CompositeOperation::DestinationOut);
+        self.fill_path_by(&both, Color(0, 0, 0, 1.0), true);
+        self.canvas.restore();
+    }
+
     /// Fills `path` non-zero. Every sub-path is solid whichever way it runs
     /// (see [`fv_path`]): overlapping ones are their union and none cuts a
     /// hole.
@@ -755,6 +784,54 @@ impl Backend {
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
         self.canvas.stroke_path(&fv_line(path), &paint);
+    }
+
+    /// Fills the rounded rect with `color` fading to nothing inwards: half
+    /// strength at the edge, none `depth` px inside it (an inset blur's glow).
+    pub(crate) fn fill_inner_glow(&mut self, rect: Rect, radius: f32, depth: f32, color: Color) {
+        let clear = Color(color.0, color.1, color.2, 0.0);
+        let paint = Paint::box_gradient(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            2.0 * depth,
+            fv_color(clear),
+            fv_color(color),
+        );
+        self.canvas.fill_path(&rounded(rect, radius), &paint);
+    }
+
+    /// Fills what the rounded rect has and the same rect moved by (`dx`, `dy`)
+    /// has not, inside the rounded rect: a crescent that is `dx` wide on the
+    /// side the move leaves and thins to nothing at the two corners.
+    pub(crate) fn fill_crescent(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        (dx, dy): (f32, f32),
+        color: Color,
+    ) {
+        let reach = dx.abs().max(dy.abs()) + 2.0;
+        let mut path = ShapePath::new();
+        path.move_to(rect.x - reach, rect.y - reach);
+        path.line_to(rect.x + rect.w + reach, rect.y - reach);
+        path.line_to(rect.x + rect.w + reach, rect.y + rect.h + reach);
+        path.line_to(rect.x - reach, rect.y + rect.h + reach);
+        path.close();
+        path.rounded_rect(
+            Rect {
+                x: rect.x + dx,
+                y: rect.y + dy,
+                ..rect
+            },
+            radius,
+        );
+        self.canvas.save();
+        self.clip_rounded(rect, radius);
+        self.fill_path_by(&path, color, true);
+        self.canvas.restore();
     }
 
     /// A rounded outline of `width` centred on the rect edge.

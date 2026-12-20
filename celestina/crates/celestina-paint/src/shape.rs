@@ -139,6 +139,26 @@ impl ShapePath {
         path
     }
 
+    /// A copy moved by (`dx`, `dy`).
+    pub fn shifted(&self, dx: f32, dy: f32) -> ShapePath {
+        let moved = |(x, y): (f32, f32)| (x + dx, y + dy);
+        let segs = self
+            .segs
+            .iter()
+            .map(|seg| match *seg {
+                Seg::Move(x, y) => Seg::Move(x + dx, y + dy),
+                Seg::Line(x, y) => Seg::Line(x + dx, y + dy),
+                Seg::Cubic { c1, c2, to } => Seg::Cubic {
+                    c1: moved(c1),
+                    c2: moved(c2),
+                    to: moved(to),
+                },
+                Seg::Close => Seg::Close,
+            })
+            .collect();
+        ShapePath { segs }
+    }
+
     /// The hull of every point and control point, `None` when empty.
     pub fn bounds(&self) -> Option<Rect> {
         let mut hull: Option<(f32, f32, f32, f32)> = None;
@@ -417,6 +437,15 @@ pub fn monotone(points: &[(f32, f32)]) -> ShapePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shifted_copy_moves_every_point_and_keeps_its_shape() {
+        let path = ShapePath::rounded(rect(10.0, 20.0, 100.0, 40.0), 20.0);
+        let moved = path.shifted(1.5, -2.0);
+        assert_eq!(moved.segs().len(), path.segs().len());
+        assert_eq!(moved.bounds(), Some(rect(11.5, 18.0, 100.0, 40.0)));
+        assert!(moved.contains(60.0, 38.0));
+    }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }

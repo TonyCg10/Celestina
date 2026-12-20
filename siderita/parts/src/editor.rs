@@ -15,7 +15,7 @@ use celestina_app::{
     AppCx, Key, TickCx, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::spacing;
 use celestina_ui::{view, EditChange, EditorId, Pos, TextEditor, View};
 use grafita_core::{
     open::Limits,
@@ -493,7 +493,7 @@ impl Embedded {
         }
         let page = view::col(Key::named("sid-ed-card"))
             .fill(Role::ControlFill)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .padding(spacing::MD)
             .grow()
             .child(text_editor(editor_key(), EDITOR_ID, scale.body, true));
@@ -547,7 +547,7 @@ impl Embedded {
 fn prompt(name: &str, room: (f32, f32), cx: &ViewCx<'_>) -> View {
     let mut card = view::col(Key::named("sid-ed-prompt-card"))
         .fill(Role::GlassTint)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .padding(cx.theme.spacing.lg)
         .gap(spacing::LG)
         .width((room.0 - 24.0).clamp(0.0, 420.0));
@@ -585,7 +585,7 @@ fn prompt(name: &str, room: (f32, f32), cx: &ViewCx<'_>) -> View {
     ]);
     let mut layer = view::col(Key::named("sid-ed-prompt"))
         .fill(Role::Scrim)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .size(room.0, room.1)
         .absolute(0.0, 0.0)
         .child(card);

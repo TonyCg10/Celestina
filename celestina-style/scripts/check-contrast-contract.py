@@ -41,12 +41,19 @@ class Tokens:
         self.scheme = data["scheme"]["dark"]
         # Every other scalar section, flattened to `<section><Key>` as the Rust
         # generator names them (`icon.gradientLift` is `iconGradientLift`).
-        self.scalars = {
-            f"{section}{key[0].upper()}{key[1:]}": value
-            for section, table in data.items()
-            if section not in ("ref", "scheme") and isinstance(table, dict)
-            for key, value in table.items()
-        }
+        self.scalars: dict = {}
+
+        def flatten(prefix: str, table: dict) -> None:
+            for key, value in table.items():
+                name = f"{prefix}{key[0].upper()}{key[1:]}" if prefix else key
+                if isinstance(value, dict) and set(value) != {"color", "alpha"}:
+                    flatten(name, value)
+                else:
+                    self.scalars[name] = value
+
+        for section, table in data.items():
+            if section not in ("ref", "scheme") and isinstance(table, dict):
+                flatten(section, table)
 
     @staticmethod
     def colour(value: object) -> RGBA:
@@ -230,26 +237,58 @@ def check(tokens: Tokens) -> list[str]:
         "danger": danger,
         "warning": warning,
     }
-    for tint_name in ("compositorGlassTint", "compositorGlassFallback"):
-        tint = literal(tint_name)
-        for backdrop_name, backdrop in extremes():
-            surface = composite(tint, backdrop)
-            require(f"{tint_name}/{backdrop_name}/outer focus",
-                    focus_ring, surface, 3.0)
-            for ink_name, ink in panel_inks.items():
-                require(
-                    f"{tint_name}/{backdrop_name}/{ink_name}", ink, surface, 4.5
-                )
+    for backdrop_name, backdrop in extremes():
+        surface = composite(literal("compositorGlassFallback"), backdrop)
+        require(f"compositorGlassFallback/{backdrop_name}/outer focus",
+                focus_ring, surface, 3.0)
+        for ink_name, ink in panel_inks.items():
+            require(f"compositorGlassFallback/{backdrop_name}/{ink_name}",
+                    ink, surface, 4.5)
 
-    # The declared surface stack, over each extreme: the window
-    # (compositorGlassTint) over the backdrop, a card over the window, a
+    # The liquid has no tint: the knee caps its brightest pixel at the ceiling,
+    # so text is judged on a grey of that luma (a black backdrop stays black).
+    # A plate is the liquid at its brightest dimmed once more. The clamps are
+    # the worst case Cuprita may set, and must hold too.
+    ceiling = scalar("materialKneeCeiling")
+    plate_brightness = scalar("materialPlateBrightness")
+    liquid_brightness = scalar("materialLiquidBrightness")
+    clamp_ceiling = scalar("materialClampKneeCeiling")
+    clamp_plate = scalar("materialClampPlateBrightness")
+    if ceiling > clamp_ceiling + 1e-9:
+        failures.append(f"material.knee.ceiling {ceiling} is above its clamp {clamp_ceiling}")
+    if plate_brightness > clamp_plate + 1e-9:
+        failures.append(
+            f"material.plate.brightness {plate_brightness} is above its clamp {clamp_plate}"
+        )
+
+    def grey(level: float) -> RGBA:
+        return level, level, level, 1.0
+
+    liquid_cases = {"default": ceiling, "clamp": clamp_ceiling}
+    plate_cases = {
+        "default": plate_brightness * liquid_brightness,
+        "clamp": clamp_plate * liquid_brightness,
+    }
+    for case, level in liquid_cases.items():
+        for ink_name, ink in {"text": text_hi, "secondary text": text_lo,
+                              "faint text": text_faint,
+                              "floating secondary text": literal("textMutedFloating")}.items():
+            require(f"liquid/{case}/{ink_name}", ink, grey(level), 4.5)
+    for case, level in plate_cases.items():
+        for ink_name, ink in {"text": text_hi, "secondary text": text_lo,
+                              "faint text": text_faint}.items():
+            require(f"plate/{case}/{ink_name}", ink, grey(level), 4.5)
+
+    # The declared surface stack, over each extreme, for the opaque fallback
+    # the app paints when the compositor blur is missing (blur_available ==
+    # false): the fallback window over the backdrop, a card over the window, a
     # control plate over the card, and the floating surface (glassTint) over
-    # the backdrop itself. Every check of a card or a control reads its painted
-    # colour from here, so a translucent card is judged where it is painted.
+    # the backdrop itself. Card, control, glyph and hairline checks read their
+    # painted colour from here.
     stacks = {
         backdrop_name: surface_stack(
             backdrop,
-            window=literal("compositorGlassTint"),
+            window=literal("compositorGlassFallback"),
             card=card,
             control=literal("controlFill"),
             floating=literal("glassTint"),

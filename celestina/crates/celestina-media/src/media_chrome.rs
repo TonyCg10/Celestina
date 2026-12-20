@@ -4,7 +4,7 @@
 
 use celestina_app::controls::ThumbState;
 use celestina_app_kit::media::Size;
-use celestina_paint::Role;
+use celestina_paint::{Role, Theme};
 use celestina_tokens::generated::{border, icon, radius};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, LabelText, View};
 use taffy::{AlignItems, JustifyContent};
@@ -129,10 +129,10 @@ pub fn chrome_bottom(key: Key, view: Size, height: f32, child: View) -> View {
 /// around the current one. Each frame is keyed by the app (a click opens
 /// it); the current one carries a 2 px `accent` ring inside its edge, keyed
 /// [`current_ring`].
-pub fn filmstrip(key: Key, frames: &[(Key, ThumbState)], current: usize) -> View {
+pub fn filmstrip(theme: &Theme, key: Key, frames: &[(Key, ThumbState)], current: usize) -> View {
     let mut strip = view::row(key)
         .fill(Role::MediaScrim)
-        .radius(radius::MD)
+        .radius(theme.radius_md)
         .padding(STRIP_PADDING)
         .gap(STRIP_GAP);
     strip.style.align_items = AlignItems::CENTER;

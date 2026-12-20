@@ -2,7 +2,7 @@
 //! favorites and bookmarks (`siderita-qt-main-window.md` §10). The data
 //! comes from the services in later chunks; here it is a plain value.
 
-use celestina_tokens::generated::{icon, radius, size, spacing};
+use celestina_tokens::generated::{icon, size, spacing};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -22,7 +22,6 @@ const ROW_PITCH: f32 = 36.0;
 /// Section header height (`controlHeightXs`).
 pub const HEADER_HEIGHT: f32 = size::CONTROL_HEIGHT_XS;
 const SECTION_GAP: f32 = spacing::MD;
-const PANEL_RADIUS: f32 = radius::LG;
 const ICON: f32 = icon::SM;
 /// Status dot of a phone.
 const DOT: f32 = 7.0;
@@ -336,7 +335,7 @@ pub fn panel(
         .size(rect.w, rect.h)
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
-        .radius(PANEL_RADIUS)
+        .radius(frame.cx.theme.radius_lg)
         .clip()
         .padding_xy(8.0, 8.0)
         .absolute(rect.x, rect.y)

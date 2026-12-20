@@ -51,6 +51,7 @@ use crate::{
         CloseReason, GrabSerial, Placement, PopupAction, PopupEntry, PopupGrab, PopupId,
         PopupQueue, WmBase,
     },
+    subsurface::{GlassEnv, GlassRect},
     surface::{NoEvents, OutputRef, Protocols, Role, Surface},
     text_input::TextInput,
     window::WindowSpec,
@@ -256,6 +257,9 @@ pub struct FrameCx<'a> {
     /// The compositor offers `ext_background_effect_v1`; without it the
     /// painter uses the opaque fallback.
     pub blur_available: bool,
+    /// Plates work: [`SurfaceCtl::set_plates`] makes children. Without it they do
+    /// nothing and the shell paints the single-region look.
+    pub glass_available: bool,
     pub ctl: SurfaceCtl<'a>,
     /// The loop's stop, for [`FrameCx::stop`].
     signal: &'a LoopSignal,
@@ -355,6 +359,16 @@ impl SurfaceCtl<'_> {
     /// frame's commit.
     pub fn set_blur_region(&mut self, rects: &[Rect]) {
         self.surface.pending_regions_mut().set_blur(rects);
+    }
+
+    /// The plates under this surface: empty children placed below it, each
+    /// with its own blur region (the compositor blurs them at the plate
+    /// strength). The whole list replaces the last one; children are reused
+    /// by index, and a list equal to the last one in whole pixels sends
+    /// nothing. Position, size and blur apply with the next frame's commit.
+    /// Nothing happens while [`FrameCx::glass_available`] is false.
+    pub fn set_plates(&mut self, plates: &[GlassRect]) {
+        self.surface.set_plates(plates);
     }
 
     /// Input region in logical px; empty = pass-through. Sent with the next
@@ -807,6 +821,8 @@ pub(crate) struct Core<S: Shell> {
     pub(crate) viewporter: WpViewporter,
     pub(crate) fractional_scale: WpFractionalScaleManagerV1,
     pub(crate) blur: Blur,
+    /// Plates: the subcompositor and the empty buffer.
+    pub(crate) glass: GlassEnv,
     pub(crate) egl: Egl,
     cursor_shape: Option<CursorShapeManager>,
     pub(crate) text_input: TextInput,
@@ -955,6 +971,7 @@ impl<S: Shell> Core<S> {
             .bind::<WpFractionalScaleManagerV1, _, _>(qh, 1..=1, NoEvents)
             .map_err(missing("wp_fractional_scale_manager_v1"))?;
         let blur = Blur::bind(globals, qh);
+        let glass = GlassEnv::bind(globals, qh, &compositor, &viewporter, blur.available());
         let wm_base = WmBase::bind(globals, qh)
             .inspect_err(|err| tracing::warn!(%err, "no xdg_wm_base: popups and windows disabled"))
             .ok();
@@ -1004,6 +1021,7 @@ impl<S: Shell> Core<S> {
             viewporter,
             fractional_scale,
             blur,
+            glass,
             egl,
             cursor_shape,
             text_input,
@@ -1488,6 +1506,7 @@ impl<S: Shell> Runtime<S> {
             popups,
             egl,
             blur,
+            glass,
             compositor,
             qh,
             frames_drawn,
@@ -1532,6 +1551,7 @@ impl<S: Shell> Runtime<S> {
                 gl: egl.handle(),
                 buffer: geometry.buffer(),
                 blur_available: blur.available(),
+                glass_available: glass.available() && !config.no_blur,
                 signal,
                 ctl: SurfaceCtl {
                     surface,
@@ -1549,6 +1569,9 @@ impl<S: Shell> Runtime<S> {
 
         // Regions travel with this frame's commit, never with a bare one.
         surface.apply_pending_regions(compositor, config.no_blur);
+        // The children's requests come after the regions and before the
+        // swap: synchronized, they apply with this frame's commit.
+        surface.apply_glass(glass, blur, compositor, config.no_blur, qh);
         let next_callback = surface.pacing_mut().end_frame();
         if next_callback {
             surface.request_frame_callback(qh);
@@ -1694,6 +1717,7 @@ impl<S: Shell> Runtime<S> {
         self.core.activation.destroy();
         self.core.text_input.destroy();
         self.core.fractional_scale.destroy();
+        self.core.glass.shutdown();
         self.core.viewporter.destroy();
         self.core.egl.shutdown();
         if let Err(err) = self.core.conn.flush() {

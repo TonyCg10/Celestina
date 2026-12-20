@@ -1,14 +1,15 @@
 //! The theme the painter and the UI tree draw with: one colour per semantic
 //! role plus the shape, density, type and motion scalars.
 //!
-//! The theme is built from `celestina_tokens::DARK` and the crate's scalar
+//! The theme is built from `celestina_tokens::DARK`, the crate's scalar
 //! modules (`radius`, `spacing`, `type_scale`, `motion`, `control`,
-//! `opacity`, `shadow`), which are generated from `celestina-style/tokens.toml`; no
-//! value lives here.
+//! `opacity`, `material`), which are generated from `celestina-style/tokens.toml`,
+//! and a [`MaterialStyle`] of overrides (what Cuprita changes); no value lives
+//! here.
 #![forbid(unsafe_code)]
 
 use celestina_tokens::{
-    control, motion, opacity, radius, shadow, spacing, tint, type_scale, Rgba, Scheme,
+    control, material, motion, opacity, radius, spacing, type_scale, Rgba, Scheme,
 };
 
 use crate::color::Color;
@@ -320,9 +321,150 @@ pub struct Shadows {
     pub floating: Shadow,
 }
 
+/// The rim the painter draws on the liquid's edge ([`Painter::rim`]
+/// (crate::Painter::rim)): four strokes and an inner glow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RimStyle {
+    /// The line all round, inside the edge.
+    pub inset: Color,
+    pub inset_width: f32,
+    /// The crescent along the top and left edges.
+    pub lit: Color,
+    pub lit_width: f32,
+    /// The crescent along the bottom and right edges.
+    pub shade: Color,
+    pub shade_width: f32,
+    /// The glow that fades inwards from the edge.
+    pub glow: Color,
+    pub glow_depth: f32,
+    /// The glow's depth on a capsule (a surface whose radius is half its
+    /// short side).
+    pub capsule_glow_depth: f32,
+}
+
+/// The ink behind text and glyphs on the liquid: two shadows, the soft one
+/// lowered and the tight one in place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InkStyle {
+    pub soft: Shadow,
+    pub tight: Shadow,
+    /// Multiplies both shadows' alpha: 0 is no ink.
+    pub strength: f32,
+}
+
+/// What the person changes in Cuprita and the toolkit draws with: the
+/// app-side values of the liquid material. `Default` is the tokens; the
+/// settings crate maps its stored table onto this (paint cannot depend on it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialStyle {
+    pub rim: RimStyle,
+    /// Under a window, a menu or a popup.
+    pub shadow: Shadow,
+    /// Under a capsule.
+    pub capsule_shadow: Shadow,
+    pub ink: InkStyle,
+    /// The weight of every text role, titles too.
+    pub text_weight: u16,
+    pub text_hi: [u8; 3],
+    pub text_lo: [u8; 3],
+    pub text_faint: [u8; 3],
+    pub radius_window: f32,
+    /// Plates and floating surfaces.
+    pub radius_plate: f32,
+    pub radius_row: f32,
+    /// A window's edge to its plates, and the gap between plates.
+    pub inset: f32,
+    pub plate_padding: f32,
+    pub floating_padding: f32,
+    pub control_height: f32,
+    pub floating_row_height: f32,
+    pub window_row_height: f32,
+    pub title_band_height: f32,
+    /// What is on: switch, check, slider fill.
+    pub accent: [u8; 3],
+    pub focus: [u8; 3],
+    pub danger: [u8; 3],
+    /// Multiplies the alpha of the selected fill.
+    pub selected_strength: f32,
+    /// Multiplies the alpha of every hover and press fill.
+    pub hover_strength: f32,
+    /// The hard edge of a plate.
+    pub plate_edge: Color,
+    /// A destructive menu item shows its glyph in the danger tone and its
+    /// label in the normal one; off, the label is red as well.
+    pub danger_glyph_only: bool,
+}
+
+impl Default for MaterialStyle {
+    fn default() -> MaterialStyle {
+        use material::{colors, ink, layout, plate, rim, shadow};
+        let rgb = |c: Rgba| [c.r, c.g, c.b];
+        MaterialStyle {
+            rim: RimStyle {
+                inset: color_of(rim::INSET),
+                inset_width: rim::INSET_WIDTH,
+                lit: color_of(rim::LIT),
+                lit_width: rim::LIT_WIDTH,
+                shade: color_of(rim::SHADE),
+                shade_width: rim::SHADE_WIDTH,
+                glow: color_of(rim::GLOW),
+                glow_depth: rim::GLOW_DEPTH,
+                capsule_glow_depth: rim::CAPSULE_GLOW_DEPTH,
+            },
+            shadow: Shadow {
+                offset_y: shadow::OFFSET_Y,
+                blur: shadow::BLUR,
+                color: color_of(shadow::COLOR),
+            },
+            capsule_shadow: Shadow {
+                offset_y: shadow::CAPSULE_OFFSET_Y,
+                blur: shadow::CAPSULE_BLUR,
+                color: color_of(shadow::CAPSULE_COLOR),
+            },
+            ink: InkStyle {
+                soft: Shadow {
+                    offset_y: ink::SOFT_OFFSET_Y,
+                    blur: ink::SOFT_BLUR,
+                    color: color_of(ink::SOFT),
+                },
+                tight: Shadow {
+                    offset_y: 0.0,
+                    blur: ink::TIGHT_BLUR,
+                    color: color_of(ink::TIGHT),
+                },
+                strength: 1.0,
+            },
+            text_weight: type_scale::WEIGHT_BODY,
+            text_hi: rgb(celestina_tokens::DARK.text),
+            text_lo: rgb(celestina_tokens::DARK.text_muted_floating),
+            text_faint: rgb(celestina_tokens::DARK.text_muted_floating),
+            radius_window: radius::WINDOW,
+            radius_plate: radius::LG,
+            radius_row: radius::ROW,
+            inset: layout::INSET,
+            plate_padding: layout::PLATE_PADDING,
+            floating_padding: layout::FLOATING_PADDING,
+            control_height: layout::CONTROL_HEIGHT,
+            floating_row_height: layout::FLOATING_ROW_HEIGHT,
+            window_row_height: layout::WINDOW_ROW_HEIGHT,
+            title_band_height: layout::TITLE_BAND_HEIGHT,
+            accent: rgb(colors::ACCENT),
+            focus: rgb(colors::FOCUS),
+            danger: rgb(colors::DANGER),
+            selected_strength: 1.0,
+            hover_strength: 1.0,
+            plate_edge: color_of(plate::EDGE),
+            danger_glyph_only: true,
+        }
+    }
+}
+
 /// Colours per role and the shape, density, type and motion scalars.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
+    /// The overrides this theme was built with: the rim, the shadows, the
+    /// ink and the shape the painter and layout read.
+    pub material: MaterialStyle,
     pub canvas: Color,
     pub card: Color,
     pub text_hi: Color,
@@ -492,9 +634,43 @@ fn color_of(c: Rgba) -> Color {
 }
 
 impl From<&Scheme> for Theme {
-    /// The theme of `scheme`; the scalars are the crate's, the same for every
-    /// scheme.
+    /// The theme of `scheme` with the token defaults of the material.
     fn from(scheme: &Scheme) -> Theme {
+        Theme::from_scheme(scheme, &MaterialStyle::default())
+    }
+}
+
+/// `c` with its alpha multiplied by `k`, kept in 0..=1.
+fn strength(c: Color, k: f32) -> Color {
+    Color(c.0, c.1, c.2, (c.3 * k).clamp(0.0, 1.0))
+}
+
+/// `c` with its colour `to` where it was `from`, its alpha kept.
+fn swap_rgb(c: Color, from: [u8; 3], to: [u8; 3]) -> Color {
+    if [c.0, c.1, c.2] == from {
+        Color(to[0], to[1], to[2], c.3)
+    } else {
+        c
+    }
+}
+
+/// `c`, a step from the base `from`, as the same step from `to`.
+fn shift(c: Color, from: [u8; 3], to: [u8; 3]) -> Color {
+    let step = |c: u8, from: u8, to: u8| {
+        u8::try_from((i16::from(to) + i16::from(c) - i16::from(from)).clamp(0, 255)).unwrap_or(to)
+    };
+    Color(
+        step(c.0, from[0], to[0]),
+        step(c.1, from[1], to[1]),
+        step(c.2, from[2], to[2]),
+        c.3,
+    )
+}
+
+impl Theme {
+    /// The theme of `scheme` with `m` laid over it; the scalars not in `m` are
+    /// the crate's, the same for every scheme.
+    pub fn from_scheme(scheme: &Scheme, m: &MaterialStyle) -> Theme {
         let type_base = TypeScale {
             mini: type_scale::MINI,
             caption: type_scale::CAPTION,
@@ -506,7 +682,8 @@ impl From<&Scheme> for Theme {
             header_expanded: type_scale::HEADER_EXPANDED,
             display: type_scale::DISPLAY,
         };
-        Theme {
+        let mut theme = Theme {
+            material: *m,
             canvas: color_of(scheme.canvas),
             card: color_of(scheme.card),
             text_hi: color_of(scheme.text),
@@ -583,13 +760,13 @@ impl From<&Scheme> for Theme {
             code_comment: color_of(scheme.code_comment),
             media_scrim_ink: color_of(scheme.media_scrim_ink),
             scrim: color_of(scheme.scrim),
-            radius_lg: radius::LG,
-            radius_md: radius::MD,
+            radius_lg: m.radius_plate,
+            radius_md: m.radius_row,
             radius_sm: radius::SM,
             radius_xs: radius::XS,
             radius_button: radius::BUTTON,
-            row_height: spacing::ROW_HEIGHT,
-            top_bar: spacing::TOP_BAR_HEIGHT,
+            row_height: m.window_row_height,
+            top_bar: m.title_band_height,
             spacing: Spacing {
                 xs: spacing::XS,
                 sm: spacing::SM,
@@ -616,27 +793,68 @@ impl From<&Scheme> for Theme {
             disabled_opacity: opacity::DISABLED,
             muted_content_opacity: opacity::MUTED_CONTENT,
             shadow: Shadows {
-                capsule: Shadow {
-                    offset_y: shadow::CAPSULE_OFFSET_Y,
-                    blur: shadow::CAPSULE_BLUR,
-                    color: color_of(shadow::CAPSULE),
-                },
-                floating: Shadow {
-                    offset_y: shadow::FLOATING_OFFSET_Y,
-                    blur: shadow::FLOATING_BLUR,
-                    color: color_of(shadow::FLOATING),
-                },
+                capsule: m.capsule_shadow,
+                floating: m.shadow,
             },
             type_base,
-        }
+        };
+        theme.apply(scheme, m);
+        theme
     }
-}
 
-impl Theme {
+    /// Lays `m`'s colours over the scheme's: text tones, accent, focus,
+    /// danger, and the strength of the hover and selected fills. With the
+    /// defaults every line is the identity.
+    fn apply(&mut self, scheme: &Scheme, m: &MaterialStyle) {
+        let tone = |c: [u8; 3], alpha: f32| Color(c[0], c[1], c[2], alpha);
+        self.text_hi = tone(m.text_hi, self.text_hi.3);
+        self.text_lo = tone(m.text_lo, self.text_lo.3);
+        self.text_faint = tone(m.text_faint, self.text_faint.3);
+        let base = |c: Rgba| [c.r, c.g, c.b];
+        let (accent, focus, danger) = (
+            base(scheme.accent),
+            base(scheme.focus_ring),
+            base(scheme.danger),
+        );
+        self.accent = tone(m.accent, self.accent.3);
+        self.accent_hover = shift(self.accent_hover, accent, m.accent);
+        self.accent_pressed = shift(self.accent_pressed, accent, m.accent);
+        for c in [
+            &mut self.accent_soft,
+            &mut self.badge_accent_fill,
+            &mut self.accent_disabled_fill,
+            &mut self.accent_disabled_ink,
+        ] {
+            *c = swap_rgb(*c, accent, m.accent);
+        }
+        self.focus_ring = tone(m.focus, self.focus_ring.3);
+        self.accent_link = swap_rgb(self.accent_link, focus, m.focus);
+        self.accent_soft_border = swap_rgb(self.accent_soft_border, focus, m.focus);
+        self.danger = tone(m.danger, self.danger.3);
+        self.danger_hover = shift(self.danger_hover, danger, m.danger);
+        self.danger_pressed = shift(self.danger_pressed, danger, m.danger);
+        for c in [
+            &mut self.piece_hover,
+            &mut self.piece_pressed,
+            &mut self.row_hover,
+            &mut self.row_pressed,
+            &mut self.control_hover,
+            &mut self.surface_hover,
+        ] {
+            *c = strength(*c, m.hover_strength);
+        }
+        self.surface_selected = strength(self.surface_selected, m.selected_strength);
+    }
+
     /// The dark scheme, the only one Celestina ships until `celestina-settings`
     /// carries a `scheme` key.
     pub fn dark() -> Theme {
-        Theme::from(&celestina_tokens::DARK)
+        Theme::with_material(&MaterialStyle::default())
+    }
+
+    /// The dark scheme with `m` laid over it.
+    pub fn with_material(m: &MaterialStyle) -> Theme {
+        Theme::from_scheme(&celestina_tokens::DARK, m)
     }
 
     /// The colour of `role`.
@@ -715,27 +933,6 @@ impl Theme {
         }
     }
 
-    /// The colour of `role` over a surface whose wallpaper tone is `tone`.
-    ///
-    /// With no tone this is [`Theme::color`]. With one, the five hover and
-    /// pressed fills (`PieceHover`, `PiecePressed`, `ControlHover`, `RowHover`,
-    /// `RowPressed`) become the tone at the token alpha; every other role is
-    /// unchanged. Trees and layout never see the tone, only paint does.
-    pub fn tinted(&self, role: Role, tone: Option<[u8; 3]>) -> Color {
-        let Some([r, g, b]) = tone else {
-            return self.color(role);
-        };
-        let alpha = match role {
-            Role::PieceHover => tint::PIECE_HOVER,
-            Role::PiecePressed => tint::PIECE_PRESSED,
-            Role::ControlHover => tint::CONTROL_HOVER,
-            Role::RowHover => tint::ROW_HOVER,
-            Role::RowPressed => tint::ROW_PRESSED,
-            _ => return self.color(role),
-        };
-        Color(r, g, b, alpha)
-    }
-
     /// This theme at host text scale `text_scale` (DESIGN.md §5.4): every
     /// type role is `round(base × text_scale)` and nothing else changes. A
     /// factor that is not a finite positive number keeps the base ladder.
@@ -763,54 +960,6 @@ mod tests {
         }
     }
 
-    const TONE: [u8; 3] = [161, 176, 206];
-
-    #[test]
-    fn tinted_without_a_tone_is_the_plain_colour() {
-        let t = Theme::dark();
-        for role in Role::ALL {
-            assert_eq!(t.tinted(role, None), t.color(role), "{role:?}");
-        }
-    }
-
-    #[test]
-    fn tinted_hover_and_pressed_roles_take_the_tone_at_their_alpha() {
-        let t = Theme::dark();
-        let [r, g, b] = TONE;
-        for (role, alpha) in [
-            (Role::PieceHover, tint::PIECE_HOVER),
-            (Role::PiecePressed, tint::PIECE_PRESSED),
-            (Role::ControlHover, tint::CONTROL_HOVER),
-            (Role::RowHover, tint::ROW_HOVER),
-            (Role::RowPressed, tint::ROW_PRESSED),
-        ] {
-            assert_eq!(
-                t.tinted(role, Some(TONE)),
-                Color(r, g, b, alpha),
-                "{role:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn tinted_leaves_every_other_role_alone() {
-        // Every role but the five: ControlPressed, ControlFill, Accent,
-        // AccentSoft, GlassTint and the text roles among them.
-        let t = Theme::dark();
-        let tinted = [
-            Role::PieceHover,
-            Role::PiecePressed,
-            Role::ControlHover,
-            Role::RowHover,
-            Role::RowPressed,
-        ];
-        for role in Role::ALL {
-            if !tinted.contains(&role) {
-                assert_eq!(t.tinted(role, Some(TONE)), t.color(role), "{role:?}");
-            }
-        }
-    }
-
     #[test]
     fn the_shadows_are_the_directions() {
         let s = Theme::dark().shadow;
@@ -820,8 +969,8 @@ mod tests {
         };
         assert_eq!((s.capsule.offset_y, s.capsule.blur), (10.0, 28.0));
         black(s.capsule.color, 0.30);
-        assert_eq!((s.floating.offset_y, s.floating.blur), (24.0, 60.0));
-        black(s.floating.color, 0.45);
+        assert_eq!((s.floating.offset_y, s.floating.blur), (18.0, 50.0));
+        black(s.floating.color, 0.35);
     }
 
     #[test]
@@ -848,7 +997,7 @@ mod tests {
         assert_eq!(t.color(Role::Canvas), hex("#101115"));
         assert_eq!(t.color(Role::AccentInk), hex("#050608"));
         assert_eq!(t.color(Role::TextHi), hex("#f7f8fc"));
-        assert_eq!(t.color(Role::TextLo), hex("#bfc5ce"));
+        assert_eq!(t.color(Role::TextLo), hex("#f7f8fc"));
         assert_eq!(
             (t.radius_lg, t.radius_md, t.radius_sm, t.radius_button),
             (20.0, 12.0, 8.0, 10.0)
@@ -1076,7 +1225,7 @@ mod tests {
         assert_eq!(Role::ALL[33..41], material);
         // The shell's quiet text is the floating tone.
         assert_eq!(t.color(Role::TextLo), t.color(Role::TextFaint));
-        assert_eq!(t.color(Role::TextLo), hex("#bfc5ce"));
+        assert_eq!(t.color(Role::TextLo), hex("#f7f8fc"));
     }
 
     #[test]
@@ -1205,8 +1354,6 @@ mod tests {
         for (role, field, token) in controls {
             assert_eq!(t.color(role), c(token), "{role:?}");
             assert_eq!(field, t.color(role), "{role:?}");
-            // None of them takes the wallpaper tone.
-            assert_eq!(t.tinted(role, Some([201, 186, 166])), field, "{role:?}");
         }
         assert_eq!(Role::ALL[43..55], controls.map(|(role, ..)| role));
         // The strong hairline reads 3:1 on a card; under the pointer it is
@@ -1223,11 +1370,6 @@ mod tests {
         let colour = Color(token.r, token.g, token.b, token.a);
         assert_eq!(t.color(Role::BadgeAccentFill), colour);
         assert_eq!(t.badge_accent_fill, colour);
-        // It does not take the wallpaper tone.
-        assert_eq!(
-            t.tinted(Role::BadgeAccentFill, Some([201, 186, 166])),
-            colour
-        );
         assert_eq!(Role::ALL[55], Role::BadgeAccentFill);
     }
 
@@ -1246,8 +1388,6 @@ mod tests {
         for (role, token) in accents {
             let colour = Color(token.r, token.g, token.b, token.a);
             assert_eq!(t.color(role), colour, "{role:?}");
-            // None of them takes the wallpaper tone.
-            assert_eq!(t.tinted(role, Some([201, 186, 166])), colour, "{role:?}");
         }
         assert_eq!(Role::ALL[56..62], accents.map(|(role, _)| role));
     }
@@ -1293,5 +1433,80 @@ mod tests {
         assert_eq!(Role::ALL.len(), 70);
         let held = Role::ALL.iter().filter(|r| **r == Role::DividerStrong);
         assert_eq!(held.count(), 1);
+    }
+
+    #[test]
+    fn the_default_material_is_the_tokens() {
+        use celestina_tokens::material as m;
+        let style = MaterialStyle::default();
+        assert_eq!(Theme::dark().material, style);
+        assert_eq!(style.rim.lit, Color(255, 255, 255, 0.42));
+        assert_eq!((style.rim.lit_width, style.rim.inset_width), (1.5, 1.0));
+        assert_eq!(style.rim.glow_depth, m::rim::GLOW_DEPTH);
+        assert_eq!(style.rim.capsule_glow_depth, 12.0);
+        assert_eq!(style.ink.soft.offset_y, 1.0);
+        assert_eq!(style.ink.tight.offset_y, 0.0);
+        assert_eq!(style.text_weight, 500);
+        assert_eq!(
+            (
+                style.radius_window,
+                style.radius_plate,
+                style.radius_row,
+                style.inset
+            ),
+            (32.0, 20.0, 12.0, 12.0)
+        );
+        assert_eq!(style.plate_edge, Color(255, 255, 255, 0.13));
+        let t = Theme::dark();
+        assert_eq!((t.radius_lg, t.radius_md), (20.0, 12.0));
+        assert_eq!((t.row_height, t.top_bar), (40.0, 48.0));
+        assert_eq!(
+            t.surface_selected, t.surface_hover,
+            "selected is white 10 %"
+        );
+    }
+
+    #[test]
+    fn a_material_overrides_the_colours_and_the_shape() {
+        let style = MaterialStyle {
+            accent: [47, 191, 143],
+            text_hi: [240, 240, 240],
+            hover_strength: 2.0,
+            selected_strength: 0.5,
+            radius_plate: 16.0,
+            ..MaterialStyle::default()
+        };
+        let t = Theme::with_material(&style);
+        let base = Theme::dark();
+        assert_eq!(t.accent, Color(47, 191, 143, 1.0));
+        assert_eq!(t.accent_soft, Color(47, 191, 143, base.accent_soft.3));
+        assert_eq!(t.badge_accent_fill.3, base.badge_accent_fill.3);
+        assert_eq!(
+            t.accent_hover,
+            Color(62, 200, 143, 1.0),
+            "the same step from the new base"
+        );
+        assert_eq!(t.text_hi, Color(240, 240, 240, 1.0));
+        assert_eq!(t.row_hover.3, base.row_hover.3 * 2.0);
+        assert_eq!(t.surface_hover.3, base.surface_hover.3 * 2.0);
+        assert_eq!(t.surface_selected.3, base.surface_selected.3 * 0.5);
+        assert_eq!(t.radius_lg, 16.0);
+        assert_eq!(
+            t.focus_ring, base.focus_ring,
+            "the focus ring stays its token"
+        );
+        let mut same = t.clone();
+        same.material = base.material;
+        same.accent = base.accent;
+        assert_ne!(same, base, "the rest moved too");
+    }
+
+    #[test]
+    fn a_hover_strength_never_passes_opaque() {
+        let t = Theme::with_material(&MaterialStyle {
+            hover_strength: 100.0,
+            ..MaterialStyle::default()
+        });
+        assert_eq!(t.piece_pressed.3, 1.0);
     }
 }

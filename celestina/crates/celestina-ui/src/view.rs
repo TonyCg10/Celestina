@@ -330,6 +330,9 @@ pub struct View {
     /// What an interactive box is to the pointer, which picks the roles its
     /// hover and press lift to ([`View::plate`]).
     pub plate: Plate,
+    /// A card or sidebar: the host reports its rect to the compositor as a
+    /// plate ([`View::glass_plate`]).
+    pub glass_plate: bool,
     pub children: Vec<View>,
 }
 
@@ -361,6 +364,7 @@ impl View {
             opacity_now: false,
             blur_now: None,
             plate: Plate::Control,
+            glass_plate: false,
             children: Vec::new(),
         }
     }
@@ -561,6 +565,14 @@ impl View {
     pub fn carries(mut self) -> View {
         self.still = true;
         self.carries = true;
+        self
+    }
+
+    /// Marks a `Box` as a plate of the window: where the compositor blurs
+    /// strongly behind it ([`crate::Tree::plates`]). It draws a card's fill
+    /// and hairline, which the host's theme turns into the plate's edge.
+    pub fn glass_plate(mut self) -> View {
+        self.glass_plate = true;
         self
     }
 

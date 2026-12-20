@@ -16,9 +16,7 @@ use celestina_app::{
     worker::{Delivery, Posts},
     Glide, Key, Rect, UiEvent, View, ViewCx,
 };
-use celestina_app_kit::media::{
-    IdleClock, Reveal, Shown, Size, Slide, ZoomState, CELL_RADIUS, REDUCED_FADE,
-};
+use celestina_app_kit::media::{IdleClock, Reveal, Shown, Size, Slide, ZoomState, REDUCED_FADE};
 use celestina_image::{DecodeError, Decoded, MAX_TARGET_DIMENSION, MAX_TARGET_PIXELS};
 use celestina_media::{
     media_chrome::{
@@ -32,7 +30,7 @@ use celestina_media::{
     },
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{ambient, radius, spacing, type_scale};
+use celestina_tokens::generated::{ambient, spacing, type_scale};
 use celestina_ui::{view, ListKey};
 use fluorita_core::{Continuation, MediaKind, PlaybackRequest, PlaybackState, Stream};
 use fluorita_engine::{Client, SessionSnapshot};
@@ -1095,7 +1093,7 @@ impl Stage {
             if visible { 1.0 } else { 0.0 },
             Glide::linear(FADE),
         );
-        let chrome = self.chrome(pictures);
+        let chrome = self.chrome(pictures, cx);
         let zoom = self.shown_zoom(entry, cx);
         let pos = self.slide.at(now);
         let lo = pos.floor().max(0.0) as usize;
@@ -1116,7 +1114,7 @@ impl Stage {
                     alpha,
                 });
             }
-            layers.extend(self.layer(item, pos, &shown, &zoom, video));
+            layers.extend(self.layer(item, pos, &shown, &zoom, video, cx));
         }
         let drawn = layers
             .iter()
@@ -1151,6 +1149,7 @@ impl Stage {
         shown: &Shown,
         zoom: &ZoomState,
         video: Option<ImageHandle>,
+        cx: &ViewCx<'_>,
     ) -> Option<Layer> {
         let now = self.now;
         let entry = self.items.get(item)?;
@@ -1196,7 +1195,7 @@ impl Stage {
                 (
                     lerp_rect(cell, rest, g),
                     lerp_rect(cover, rest, g),
-                    CELL_RADIUS * (1.0 - g),
+                    cx.theme.radius_md * (1.0 - g),
                 )
             }
             None => (at(view), at(fitted), 0.0),
@@ -1323,14 +1322,14 @@ impl Stage {
                         Key::named("fluorita-stage-cover"),
                         handle.id,
                         handle.size,
-                        radius::LG,
+                        cx.theme.radius_lg,
                     )
                     .size(cover, cover),
                 ),
                 None => block.child(
                     centred(Key::named("fluorita-stage-cover-none"), (cover, cover))
                         .fill(Role::ControlFill)
-                        .radius(radius::LG)
+                        .radius(cx.theme.radius_lg)
                         .child(
                             view::icon(
                                 Key::named("fluorita-stage-cover-glyph"),
@@ -1374,7 +1373,7 @@ impl Stage {
         })
     }
 
-    fn chrome(&self, pictures: &Pictures) -> Vec<View> {
+    fn chrome(&self, pictures: &Pictures, cx: &ViewCx<'_>) -> Vec<View> {
         let Some(entry) = self.current() else {
             return Vec::new();
         };
@@ -1468,7 +1467,12 @@ impl Stage {
                 Key::named("fluorita-stage-bottom"),
                 self.view,
                 FILMSTRIP_HEIGHT,
-                filmstrip(Key::named("fluorita-stage-strip"), &frames, current),
+                filmstrip(
+                    cx.theme,
+                    Key::named("fluorita-stage-strip"),
+                    &frames,
+                    current,
+                ),
             ));
         }
         out

@@ -85,11 +85,11 @@ fn text(key: &str, index: u64, s: &str, style: TextStyle) -> View {
 }
 
 /// A level 1 surface in the page column.
-fn surface(key: Key) -> View {
+fn surface(key: Key, cx: &ViewCx<'_>) -> View {
     full(
         view::col(key)
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::LG)
             .gap(spacing::MD),
     )
@@ -208,14 +208,14 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
     }
     let banner = full(view::col(Key::named("magnetita-banner")))
         .fill(Role::AccentSoft)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .fades_in();
     Some(if one_row {
         centred(
             full(view::row(Key::named("magnetita-banner")))
                 .height(BANNER_HEIGHT)
                 .fill(Role::AccentSoft)
-                .radius(radius::LG)
+                .radius(cx.theme.radius_lg)
                 .padding_xy(spacing::MD, 0.0)
                 .gap(spacing::SM)
                 .fades_in(),
@@ -235,7 +235,7 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
 
 fn service_down(cx: &ViewCx<'_>) -> View {
     centred(
-        surface(Key::named("magnetita-service-down"))
+        surface(Key::named("magnetita-service-down"), cx)
             .gap(spacing::SM)
             .padding(spacing::LG),
     )
@@ -255,7 +255,7 @@ fn service_down(cx: &ViewCx<'_>) -> View {
 }
 
 fn no_phone(cx: &ViewCx<'_>) -> View {
-    surface(Key::named("magnetita-no-phone"))
+    surface(Key::named("magnetita-no-phone"), cx)
         .child(view::text(
             Key::named("magnetita-no-phone-text"),
             copy::devices::NO_PHONE,
@@ -350,7 +350,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
         view::col(Key::indexed("magnetita-card-tile", at))
             .size(TILE, TILE)
             .fill(Role::ControlFill)
-            .radius(radius::MD),
+            .radius(cx.theme.radius_md),
     );
     tile.style.justify_content = JustifyContent::CENTER;
     let tile = tile.child(
@@ -452,7 +452,7 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     // Narrow windows put the mirror buttons on a line of their own.
     bottom.style.flex_wrap = taffy::FlexWrap::Wrap;
     bottom.style.gap.height = taffy::LengthPercentage::length(spacing::SM);
-    let mut node = surface(keys::card(index))
+    let mut node = surface(keys::card(index), cx)
         .child(top)
         .child(full(
             view::row(Key::indexed("magnetita-card-line", at))
@@ -504,7 +504,7 @@ fn wireless_row(index: usize, cx: &ViewCx<'_>) -> View {
             .height(WIRELESS_ROW)
             .padding_xy(spacing::MD, 0.0)
             .gap(spacing::MD)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .fill(Role::Card),
     )
     .child(
@@ -531,7 +531,7 @@ fn drop_scrim(at: u64, name: &str, cx: &ViewCx<'_>) -> View {
         view::row(Key::indexed("magnetita-card-scrim", at))
             .absolute(0.0, 0.0)
             .fill(Role::Scrim)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .opacity(0.85)
             .fades_in(),
     )
@@ -681,7 +681,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let inner = (width - 2.0 * MEDIA_SIDE).max(0.0);
     let mut card = full(view::col(Key::named("magnetita-media")))
         .height(MEDIA_HEIGHT)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .clip();
     card.style.position = Position::Relative;
     // The cover fills the card; without one, the gradient of the tokens.
@@ -690,7 +690,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
             Key::named("magnetita-media-cover"),
             handle.id,
             handle.size,
-            radius::LG,
+            cx.theme.radius_lg,
         )
         .size(width, MEDIA_HEIGHT)
         .absolute(0.0, 0.0),
@@ -702,7 +702,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
                 (0.55, Role::MediaArtworkMid, 1.0),
                 (1.0, Role::MediaArtworkEnd, 1.0),
             ],
-            radius::LG,
+            cx.theme.radius_lg,
         )
         .size(width, MEDIA_HEIGHT)
         .absolute(0.0, 0.0),
@@ -723,7 +723,7 @@ fn media_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
             VEIL.iter()
                 .map(|&(offset, share)| (offset, Role::MediaScrim, share))
                 .collect(),
-            radius::LG,
+            cx.theme.radius_lg,
         )
         .size(width, MEDIA_HEIGHT)
         .absolute(0.0, 0.0),
@@ -927,7 +927,7 @@ fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>)
 
 fn activity_card(page: &DevicesPage, cx: &ViewCx<'_>) -> View {
     let scale = &cx.theme.type_scale;
-    let mut card = surface(Key::named("magnetita-activity"))
+    let mut card = surface(Key::named("magnetita-activity"), cx)
         .gap(spacing::SM)
         .child(
             full(view::row(Key::named("magnetita-activity-head")))

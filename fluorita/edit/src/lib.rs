@@ -16,7 +16,7 @@ use celestina_app::{
 use celestina_core::CancellationToken;
 use celestina_image::Decoded;
 use celestina_paint::{Rect, Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, radius, size, spacing};
+use celestina_tokens::generated::{border, size, spacing};
 use celestina_ui::{
     view, ButtonMask, CursorShape, DrawPart, DrawShape, FieldId, Ink as Wash, Key, KeyMods,
     ListKey, PointerEvent, PointerPhase, PointerSpec, View,
@@ -1178,7 +1178,7 @@ impl Editor {
             let height = (window.1 - spacing::TOP_BAR_HEIGHT - size::WINDOW_MARGIN * 4.0).max(1.0);
             let fit = (width / base.width as f32).min(height / base.height as f32);
             col = col.child(
-                view::picture(result_key(), shown.id, shown.size, radius::MD)
+                view::picture(result_key(), shown.id, shown.size, cx.theme.radius_md)
                     .size(base.width as f32 * fit, base.height as f32 * fit)
                     .label(words::saved_result(&fluorita_core::displayed_name(
                         &page.written,

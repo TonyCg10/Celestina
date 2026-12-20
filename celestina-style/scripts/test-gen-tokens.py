@@ -30,9 +30,9 @@ RECIPES = {
     "elevated": ("ref", "elevated"),
     "elevatedInk": ("ref", "textHi"),
     "text": ("ref", "textHi"),
-    "textMuted": ("ref", "textMid"),
-    "textFaint": ("ref", "textMid"),
-    "textMutedFloating": ("ref", "textMid"),
+    "textMuted": ("ref", "textHi"),
+    "textFaint": ("ref", "textHi"),
+    "textMutedFloating": ("ref", "textHi"),
     "divider": ("ref", "divider"),
     "dividerStrong": ("ref", "d4"),
     "accent": ("ref", "accent"),
@@ -51,7 +51,7 @@ RECIPES = {
     "codeString": ("ref", "codeString"),
     "codeNumber": ("ref", "codeNumber"),
     "codeKeyword": ("ref", "codeKeyword"),
-    "surfaceSelected": ("alpha", "accent", ("accent", "selectedOpacity")),
+    "surfaceSelected": ("white", 0.10),
     "selectionMarquee": ("alpha", "accent", ("accent", "marqueeOpacity")),
     "badgeAccentFill": ("alpha", "accent", ("accent", "badgeOpacity")),
     "accentSoft": ("alpha", "accent", ("accent", "softOpacity")),
@@ -142,6 +142,8 @@ class GenTokensTest(unittest.TestCase):
                 expected = ref[recipe[1]]
             elif kind == "mix":
                 expected = mix(ref[recipe[1]], ref[recipe[2]], dial(recipe[3]))
+            elif kind == "white":
+                expected = [1.0, 1.0, 1.0, recipe[1]]
             elif kind == "alpha":
                 expected = ref[recipe[1]][:3] + [dial(recipe[2])]
             else:

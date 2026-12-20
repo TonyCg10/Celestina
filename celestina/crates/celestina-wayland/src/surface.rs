@@ -9,33 +9,39 @@ use std::{rc::Rc, time::Instant};
 
 use calloop::RegistrationToken;
 use smithay_client_toolkit::{
-    compositor::{CompositorState, FrameCallbackData},
+    compositor::{CompositorState, FrameCallbackData, SurfaceData},
     dispatch2::Dispatch2,
     error::GlobalError,
+    globals::GlobalData,
     shell::{
         wlr_layer::{self, LayerSurface},
         xdg::{popup::Popup, window::Window},
         WaylandSurface,
     },
+    subcompositor::SubsurfaceData,
 };
 use wayland_client::{
-    protocol::{wl_callback::WlCallback, wl_surface::WlSurface},
+    protocol::{wl_callback::WlCallback, wl_subsurface::WlSubsurface, wl_surface::WlSurface},
     Connection, Dispatch, Proxy, QueueHandle,
 };
-use wayland_protocols::wp::{
-    fractional_scale::v1::client::{
-        wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
-        wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+use wayland_protocols::{
+    ext::background_effect::v1::client::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+    wp::{
+        fractional_scale::v1::client::{
+            wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+            wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+        },
+        text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+        viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
-    text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
-    viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
 };
 
 use crate::{
-    blur::{build_region, BlurSurface, RegionCache},
+    blur::{build_region, Blur, BlurSurface, RegionCache},
     egl::{Egl, EglError, EglWindow},
     geometry::Rect,
     runtime::{layer_resize_request, Anchoring, KeyboardInteractivity, OutputId, SurfaceId},
+    subsurface::{GlassEnv, GlassRect, GlassSet},
     window::{limit_requests, WindowModel, WindowState},
 };
 
@@ -324,6 +330,8 @@ pub struct OutputRef {
 /// Protocol objects for one surface (layer surface, popup or window).
 pub struct Surface {
     pub id: SurfaceId,
+    /// Before the role: the children go before the parent surface.
+    glass: GlassSet,
     role: Role,
     viewport: WpViewport,
     fractional: WpFractionalScaleV1,
@@ -402,6 +410,7 @@ impl Surface {
                 .get_fractional_scale(wl_surface, qh, ScaleData(id));
         let mut surface = Self {
             id,
+            glass: GlassSet::default(),
             role,
             viewport,
             fractional,
@@ -715,6 +724,31 @@ impl Surface {
         }
     }
 
+    /// The plates a shell wants under this surface, sent with the next frame.
+    pub(crate) fn set_plates(&mut self, plates: &[GlassRect]) {
+        self.glass.set(plates);
+    }
+
+    /// Sends the plate changes, right before the frame's swap
+    /// commits this surface (their children are synchronized to it).
+    pub(crate) fn apply_glass<D>(
+        &mut self,
+        env: &GlassEnv,
+        blur: &Blur,
+        compositor: &CompositorState,
+        no_blur: bool,
+        qh: &QueueHandle<D>,
+    ) where
+        D: Dispatch<WlSurface, SurfaceData<()>>
+            + Dispatch<WlSubsurface, SubsurfaceData>
+            + Dispatch<WpViewport, NoEvents>
+            + Dispatch<ExtBackgroundEffectSurfaceV1, GlobalData>
+            + 'static,
+    {
+        let Self { glass, role, .. } = self;
+        glass.apply(env, role.wl_surface(), blur, compositor, no_blur, qh);
+    }
+
     /// Blur region in logical px; empty disables blur. Sent only on change.
     fn send_blur_region(
         &mut self,
@@ -848,6 +882,7 @@ impl Surface {
         if let Some(window) = self.egl_window.take() {
             egl.destroy_window(window);
         }
+        self.glass.clear();
         self.blur = None;
         self.fractional.destroy();
         self.viewport.destroy();

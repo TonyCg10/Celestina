@@ -8,7 +8,7 @@ use celestina_app::{
     ImageCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, spacing};
 use celestina_ui::{view, FieldId, Key};
 use magnetita_client::{
     devices::{CallKind, CallLogEntry, LogEntry},
@@ -376,7 +376,7 @@ impl CallsPage {
             .child(sub)
             .grow();
         let mut node = view::row(Key::indexed("magnetita-call-row", at))
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .padding_xy(spacing::SM, 0.0)
             .gap(spacing::MD)
             .child(avatar(
@@ -454,7 +454,7 @@ impl CallsPage {
             .child(words);
         let mut card = view::col(keys::card())
             .fill(Role::AccentSoft)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::MD)
             .gap(spacing::SM);
         card.style.size.width = Dimension::percent(1.0);

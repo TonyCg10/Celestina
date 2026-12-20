@@ -2004,6 +2004,7 @@ impl Island {
         if capsule {
             painter.haze(rect, radius);
             painter.push_clip(rect, radius);
+            painter.set_ink(true);
             let capsule_opacity = self.state.capsule_opacity(now);
             if capsule_opacity > 0.0 {
                 painter.push_state();
@@ -2020,6 +2021,8 @@ impl Island {
             }
             painter.pop_clip();
         }
+        // The windows lie on the glass paths.
+        painter.set_ink(true);
         self.paint_sheet(painter, now);
         painter.end();
     }

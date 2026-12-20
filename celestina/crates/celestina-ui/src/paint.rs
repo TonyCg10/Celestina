@@ -446,31 +446,42 @@ impl Tree {
         }
         match &slot.kind {
             ViewKind::Box {
+                fill,
                 stroke,
                 stroke_width,
                 radius,
                 ..
             } => {
+                // What lies on the liquid is inked; a filled box is a plate or
+                // a control, and what it holds is not.
                 if self.paints_haze(id) {
                     painter.haze(rect, *radius);
+                    painter.set_ink(true);
+                } else if fill.is_some() {
+                    painter.set_ink(false);
                 }
                 let (shown, wash) = self.box_roles(id);
                 let (fill, wash_ink) = match self.gliding_lift(id, now) {
                     Some(inks) => inks,
                     None => (shown.map(Ink::of), wash.map(Ink::of)),
                 };
-                if let Some(ink) = fill {
+                // The compositor draws a plate: no fill, its hard edge only.
+                let compositor_plate = self.plate_edge.filter(|_| slot.glass_plate);
+                if let Some(ink) = fill.filter(|_| compositor_plate.is_none()) {
                     painter.fill_rounded(plate, *radius, ink_color(|r| painter.color(r), ink));
                 }
-                if let Some(ink) = wash_ink {
-                    let color = if wash_takes_tone(shown) {
-                        ink_color(|r| painter.color(r), ink)
-                    } else {
-                        ink_color(|r| painter.theme().color(r), ink)
-                    };
-                    painter.fill_rounded(plate, *radius, color);
+                if let Some(ink) = wash_ink.filter(|_| compositor_plate.is_none()) {
+                    painter.fill_rounded(plate, *radius, ink_color(|r| painter.color(r), ink));
                 }
-                if let Some(role) = stroke {
+                if let Some(color) = compositor_plate {
+                    let width = if stroke.is_some() {
+                        *stroke_width
+                    } else {
+                        HAIRLINE_WIDTH
+                    };
+                    let (edge, radius) = stroke_edge(plate, *radius, width);
+                    painter.stroke_rounded(edge, radius, width, color);
+                } else if let Some(role) = stroke {
                     let (edge, radius) = stroke_edge(plate, *radius, *stroke_width);
                     painter.stroke_rounded(edge, radius, *stroke_width, painter.color(*role));
                 } else if let Some(role) = self.box_hairline(id) {
@@ -599,27 +610,6 @@ fn scaled_about_centre(rect: Rect, scale: f32) -> Rect {
         w,
         h,
     }
-}
-
-/// Whether a hover or press wash over the box fill `shown` takes the
-/// wallpaper tone: over no fill, a neutral one or a state fill it does; over a fill that
-/// carries meaning (the accent, danger) it stays white, so the tone never
-/// shifts that colour.
-fn wash_takes_tone(shown: Option<Role>) -> bool {
-    matches!(
-        shown,
-        None | Some(
-            Role::ControlFill
-                | Role::Card
-                | Role::Canvas
-                | Role::ControlHover
-                | Role::ControlPressed
-                | Role::PieceHover
-                | Role::PiecePressed
-                | Role::RowHover
-                | Role::RowPressed
-        )
-    )
 }
 
 /// The colours of a shade's `stops` in `theme`: each role's, its alpha
@@ -1000,24 +990,6 @@ mod tests {
         assert!(closed(&ShapePath::new()).is_empty());
     }
 
-    #[test]
-    fn a_wash_takes_the_tone_only_over_a_neutral_fill() {
-        assert!(wash_takes_tone(None));
-        assert!(wash_takes_tone(Some(Role::ControlFill)));
-        assert!(wash_takes_tone(Some(Role::Card)));
-        assert!(wash_takes_tone(Some(Role::Canvas)));
-        // A state fill at rest (the media play button, a held tray row).
-        assert!(wash_takes_tone(Some(Role::ControlHover)));
-        assert!(wash_takes_tone(Some(Role::RowPressed)));
-        for meaning in [
-            Role::Accent,
-            Role::Danger,
-            Role::DangerFill,
-            Role::AccentSoft,
-        ] {
-            assert!(!wash_takes_tone(Some(meaning)), "{meaning:?}");
-        }
-    }
     use crate::view::{ShadeAxis, ViewKind};
 
     const R: Rect = Rect {

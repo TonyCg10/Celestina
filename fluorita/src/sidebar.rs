@@ -8,7 +8,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, radius, size, spacing};
+use celestina_tokens::generated::{border, icon, size, spacing};
 use celestina_ui::{view, Key, Plate, View};
 use fluorita_core::SourceId;
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
@@ -89,7 +89,7 @@ fn row(cx: &ViewCx<'_>, mode: NavMode, spec: Row<'_>) -> View {
     let ink = if current { Role::TextHi } else { Role::TextLo };
     let mut row = view::row(key)
         .height(spacing::ROW_HEIGHT)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .plate(Plate::Piece)
         .ring_outside(border::FOCUS)
         .interactive()

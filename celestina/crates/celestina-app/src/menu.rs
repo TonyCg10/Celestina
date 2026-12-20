@@ -4,9 +4,9 @@
 //! with no drop shadow. The compositor may flip or slide it, and it may leave
 //! the window.
 //!
-//! The menu is level 3 glass: `GlassTint` over the compositor's blur (the
-//! opaque fallback without it) inside the `HairlineFloating` edge, its rows
-//! concentric with it. The popup sends its blur region in slices that stay
+//! The menu is the liquid itself: the compositor's blur with the rim the
+//! painter draws on it (the opaque fallback inside the `HairlineFloating`
+//! edge without the blur), its rows concentric with it. The popup sends its blur region in slices that stay
 //! inside its radius, and its input region over the menu only.
 //!
 //! [`MenuCore`] is the menu without its surface: its own tree, the pointer
@@ -27,13 +27,13 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use celestina_ui::{blur_reach, SWAP_BLUR, SWAP_OUT};
 
-pub(crate) use celestina_app_kit::menu::{glass_blur_region, glass_fill, placement, placement_at};
+pub(crate) use celestina_app_kit::menu::{glass_blur_region, placement, placement_at};
 use celestina_app_kit::menu::{
     item_key, menu_size, menu_view as menu_rows, step_selectable, submenu_entry,
 };
 pub use celestina_app_kit::menu::{MenuIcon, MenuItem, MenuItemKind};
 use celestina_paint::{Painter, Rect, Role, Theme};
-use celestina_tokens::{control, radius};
+use celestina_tokens::control;
 use celestina_ui::{Interaction, Key, Tree, UiEvent, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupId, PopupShell,
@@ -66,10 +66,10 @@ const XKB_KEY_ESCAPE: u32 = 0xff1b;
 /// frame makes it.
 pub(crate) type SharedPainter = Rc<RefCell<Option<Painter>>>;
 
-/// The menu of `items` over the glass of `blur`; each selectable row's plate
-/// takes its states from the row's pointer glide.
-fn menu_view(items: &[MenuItem], blur: bool, cx: &ViewCx<'_>) -> View {
-    menu_rows(items, glass_fill(blur), cx.theme, &mut |index, item| {
+/// The menu of `items` on the liquid; each selectable row's plate takes its
+/// states from the row's pointer glide.
+fn menu_view(items: &[MenuItem], cx: &ViewCx<'_>) -> View {
+    menu_rows(items, cx.theme, &mut |index, item| {
         let key = item_key(index);
         let lit = cx.lit(key);
         if item.kind == (MenuItemKind::Choice { current: true }) {
@@ -285,8 +285,8 @@ impl MenuCore {
         }
     }
 
-    /// The view at `now`, with the material `blur` asks for.
-    fn view(&self, now: Instant, blur: bool) -> View {
+    /// The view at `now`.
+    fn view(&self, now: Instant) -> View {
         let cx = ViewCx {
             theme: &self.theme,
             size: self.size(),
@@ -300,16 +300,16 @@ impl MenuCore {
             motions: &self.motions,
         };
         self.motions.begin();
-        let view = menu_view(&self.items, blur, &cx);
+        let view = menu_view(&self.items, &cx);
         self.motions.end();
         view
     }
 
     /// Builds and applies the view at `now`; the first build of a menu
     /// opened from the keyboard focuses its first item.
-    fn build(&mut self, now: Instant, blur: bool) {
+    fn build(&mut self, now: Instant) {
         self.opened.get_or_insert(now);
-        let view = self.view(now, blur);
+        let view = self.view(now);
         self.tree.apply(view, now);
         if std::mem::take(&mut self.focus_first) {
             let current = self.items.iter().position(|item| {
@@ -468,7 +468,7 @@ impl MenuCore {
         now: Instant,
         measure: impl FnMut(&str, &celestina_paint::TextStyle, Option<f32>) -> (f32, f32),
     ) {
-        self.build(now, true);
+        self.build(now);
         self.tree.layout_measured(self.size(), measure);
     }
 
@@ -477,10 +477,10 @@ impl MenuCore {
         &self.tree
     }
 
-    /// The view the next frame would build at `now`, over the blur.
+    /// The view the next frame would build at `now`.
     #[cfg(test)]
     pub(crate) fn view_at(&self, now: Instant) -> View {
-        self.view(now, true)
+        self.view(now)
     }
 
     /// The key of the row that has the keyboard focus.
@@ -573,7 +573,7 @@ impl PopupShell for MenuPopup {
             core.leaving.get_or_insert(at);
         }
         core.set_theme(painter.theme());
-        core.build(now, cx.blur_available);
+        core.build(now);
         let entered = self
             .parent
             .as_ref()
@@ -607,7 +607,7 @@ impl PopupShell for MenuPopup {
             cx.ctl.set_blur_region(&[]);
         } else if cx.blur_available && core.opened.is_some_and(|at| now >= at + BLUR_AFTER) {
             cx.ctl
-                .set_blur_region(&glass_blur_region(whole, radius::LG));
+                .set_blur_region(&glass_blur_region(whole, painter.theme().radius_lg));
         }
         cx.ctl.set_input_region(&[whole]);
         if let Some((sub, _)) = self.sub.filter(|_| exit.is_some()) {

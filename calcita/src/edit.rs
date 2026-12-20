@@ -14,7 +14,7 @@ use celestina_app::{
     MenuItem, MenuItemKind, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
+use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{view, EditorId, Key, UiEvent, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -711,7 +711,7 @@ pub fn question_view(doc: &DocState, stage: (f32, f32), cx: &ViewCx<'_>) -> Opti
     buttons.style.justify_content = JustifyContent::FLEX_END;
     let card = view::col(question_key())
         .fill(Role::Card)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .padding(spacing::LG)
         .gap(spacing::MD)
         .width(QUESTION_WIDTH.min(stage.0))

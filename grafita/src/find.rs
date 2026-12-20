@@ -6,7 +6,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, control, radius, spacing};
+use celestina_tokens::generated::{border, control, spacing};
 use celestina_ui::{view, FieldId, Key, Mark, MarkKind, TextEditor, View};
 use grafita_core::Query;
 use taffy::{AlignItems, LengthPercentageAuto, Position};
@@ -190,12 +190,12 @@ fn boxed(name: &'static str, field: View, over: Option<View>) -> View {
 /// A card floating over the text: the floating material inside the
 /// floating hairline. Nothing blurs the text under a node of the window, so
 /// it takes the material's opaque fallback, as a menu does without blur.
-fn floating(key: Key, rows: Vec<View>, width: f32, room: f32) -> View {
+fn floating(key: Key, rows: Vec<View>, width: f32, room: f32, cx: &ViewCx<'_>) -> View {
     let mut card = view::col(key)
         .fill(Role::CompositorGlassFallback)
         .stroke(Role::HairlineFloating)
         .stroke_width(border::HAIRLINE)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .children(rows)
         .fades_in()
         .padding(PADDING)
@@ -333,7 +333,13 @@ pub fn view(cx: &ViewCx<'_>, find: &Find, tally: Tally) -> View {
             ],
         ));
     }
-    floating(card_key(), rows, FIND_WIDTH, cx.size.0 - 2.0 * spacing::MD)
+    floating(
+        card_key(),
+        rows,
+        FIND_WIDTH,
+        cx.size.0 - 2.0 * spacing::MD,
+        cx,
+    )
 }
 
 /// The go-to-line card.
@@ -357,5 +363,6 @@ pub fn line_view(cx: &ViewCx<'_>, find: &Find) -> View {
         vec![line],
         LINE_WIDTH,
         cx.size.0 - 2.0 * spacing::MD,
+        cx,
     )
 }

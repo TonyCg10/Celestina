@@ -29,11 +29,11 @@ pub struct Scheme {
     pub elevated_ink: Rgba,
     /// Primary text: ref.textHi.
     pub text: Rgba,
-    /// Secondary text: ref.textMid.
+    /// Secondary text, the same tone as primary (hierarchy by size only): ref.textHi.
     pub text_muted: Rgba,
-    /// Labels and metadata, the same tone as secondary text: ref.textMid.
+    /// Labels and metadata, the same tone as primary text: ref.textHi.
     pub text_faint: Rgba,
-    /// Secondary text on a floating surface: ref.textMid.
+    /// Secondary text on a floating surface, the same tone as primary text: ref.textHi.
     pub text_muted_floating: Rgba,
     /// The quiet hairline: ref.divider.
     pub divider: Rgba,
@@ -95,11 +95,11 @@ pub struct Scheme {
     pub surface: Rgba,
     /// A stronger translucent state layer.
     pub surface_strong: Rgba,
-    /// The pointer lift a ghost control shows on the card; 10 % white, the step the contrast guard enforces.
+    /// The pointer lift a ghost control or bar piece shows: white at 10 %, the step the contrast guard enforces.
     pub surface_hover: Rgba,
-    /// The selected wash: ref.accent at alpha 0.20 (accent.selectedOpacity).
+    /// The selected wash: white at 10 %; blue means on, never selected.
     pub surface_selected: Rgba,
-    /// A row or cell under the pointer: grey, white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
+    /// A row or cell under the pointer: white at 6.7 %; the ghost-row floor of the composited contrast guard needs more than 5 %.
     pub content_hover: Rgba,
     /// A row or cell under a press: grey, white at 10 %.
     pub pressed_wash: Rgba,
@@ -117,7 +117,7 @@ pub struct Scheme {
     pub input_border: Rgba,
     /// The neutral control plate (level 2): a tonal button at rest, a switch track, a disabled fill; white at 13 %.
     pub control_fill: Rgba,
-    /// The plate under the pointer, one visible step above controlFill: white at 19 %.
+    /// The plate under the pointer, one visible step above controlFill: white at 19 %, no wallpaper tone.
     pub control_hover: Rgba,
     /// The plate of a pressed control, one step below controlFill: white at 6 %.
     pub control_pressed: Rgba,
@@ -263,21 +263,21 @@ pub const DARK: Scheme = Scheme {
         a: 1.0,
     },
     text_muted: Rgba {
-        r: 191,
-        g: 197,
-        b: 206,
+        r: 247,
+        g: 248,
+        b: 252,
         a: 1.0,
     },
     text_faint: Rgba {
-        r: 191,
-        g: 197,
-        b: 206,
+        r: 247,
+        g: 248,
+        b: 252,
         a: 1.0,
     },
     text_muted_floating: Rgba {
-        r: 191,
-        g: 197,
-        b: 206,
+        r: 247,
+        g: 248,
+        b: 252,
         a: 1.0,
     },
     divider: Rgba {
@@ -467,10 +467,10 @@ pub const DARK: Scheme = Scheme {
         a: 26.0 / 255.0,
     },
     surface_selected: Rgba {
-        r: 62,
-        g: 145,
+        r: 255,
+        g: 255,
         b: 255,
-        a: 51.0 / 255.0,
+        a: 26.0 / 255.0,
     },
     content_hover: Rgba {
         r: 255,
@@ -1051,7 +1051,13 @@ pub mod radius {
     pub const LG: f32 = 20.0;
 
     /// The window corner the compositor draws; concentricRadius measures inwards from it.
-    pub const WINDOW: f32 = 14.0;
+    pub const WINDOW: f32 = 32.0;
+
+    /// The window inset and the gap between a window and its plates.
+    pub const INSET: f32 = 12.0;
+
+    /// A row inside a plate or a floating surface.
+    pub const ROW: f32 = 12.0;
 
     /// A full capsule.
     pub const PILL: f32 = 9999.0;
@@ -1090,11 +1096,11 @@ pub mod type_scale {
     /// The tracking of a section label, in px.
     pub const SECTION_LETTER_SPACING: f32 = 1.4;
 
-    /// The body weight (regular).
-    pub const WEIGHT_BODY: u16 = 400;
+    /// The body weight (medium), the same for titles.
+    pub const WEIGHT_BODY: u16 = 500;
 
-    /// The title weight (demi-bold).
-    pub const WEIGHT_TITLE: u16 = 600;
+    /// The title weight (medium): hierarchy by size only.
+    pub const WEIGHT_TITLE: u16 = 500;
 
     /// The host's text scale steps (DESIGN.md §5.4): the factor each type role is
     /// multiplied by before rounding.
@@ -1645,19 +1651,305 @@ pub mod tint {
 
     /// The wallpaper mean's sRGB chroma at which the tone reaches its full saturation; below it the saturation fades linearly to grey.
     pub const CHROMA_FULL: f32 = 0.06;
+}
 
-    /// A bar piece's tinted fill under the pointer (replaces white at 10 %).
-    pub const PIECE_HOVER: f32 = 0.16;
+/// The liquid glass material (spec 2026-12-20): every default a person can change in Cuprita.
+pub mod material {
+    /// The liquid base under every window, bar, menu and popup; the compositor reads these.
+    pub mod liquid {
+        /// The blur's pass count (the approved 2 px blur is one pass at offset 1.0).
+        pub const PASSES: f32 = 1.0;
 
-    /// A bar piece's tinted fill pressed or open (replaces white at 22 %).
-    pub const PIECE_PRESSED: f32 = 0.3;
+        /// The blur's sampling offset per pass.
+        pub const OFFSET: f32 = 1.0;
 
-    /// A control's tinted fill under the pointer (replaces white at 19 %).
-    pub const CONTROL_HOVER: f32 = 0.28;
+        /// The backdrop's saturation multiplier.
+        pub const SATURATION: f32 = 1.5;
 
-    /// A row's tinted fill under the pointer (replaces white at 6.7 %).
-    pub const ROW_HOVER: f32 = 0.08;
+        /// The backdrop's brightness multiplier.
+        pub const BRIGHTNESS: f32 = 0.78;
+    }
 
-    /// A row's tinted fill pressed (replaces white at 10 %).
-    pub const ROW_PRESSED: f32 = 0.15;
+    /// The edge refraction along the rounded outline.
+    pub mod refraction {
+        /// The band's widest extent in px.
+        pub const BAND: f32 = 30.0;
+
+        /// The band's widest extent as a fraction of the surface's shorter side.
+        pub const BAND_FRACTION: f32 = 0.3;
+
+        /// How far inward the refraction samples, in px.
+        pub const REACH: f32 = 70.0;
+
+        /// The factor applied on a surface thinner than thinHeight.
+        pub const THIN_FACTOR: f32 = 0.4;
+
+        /// The height in px under which a surface counts as thin.
+        pub const THIN_HEIGHT: f32 = 60.0;
+    }
+
+    /// The local knee that caps the liquid's brightness so white text keeps 4.5:1.
+    pub mod knee {
+        /// Whether the knee runs; when false the compositor skips it.
+        pub const ENABLED: bool = true;
+
+        /// The luma below which the knee changes nothing.
+        pub const START: f32 = 0.3;
+
+        /// The luma the knee approaches and never passes; Cuprita clamps it to clamp.kneeCeiling.
+        pub const CEILING: f32 = 0.42;
+    }
+
+    /// The strong plates under a window's content (sidebar, cards).
+    pub mod plate {
+        use super::super::Rgba;
+
+        /// The blur's pass count.
+        pub const PASSES: f32 = 4.0;
+
+        /// The blur's sampling offset per pass.
+        pub const OFFSET: f32 = 3.5;
+
+        /// The backdrop's saturation multiplier.
+        pub const SATURATION: f32 = 1.35;
+
+        /// The brightness multiplier over the already dimmed liquid.
+        pub const BRIGHTNESS: f32 = 0.56;
+
+        /// The corner radius in px.
+        pub const RADIUS: f32 = 20.0;
+
+        /// The hard edge: white at 13 %.
+        pub const EDGE: Rgba = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 0.13,
+        };
+    }
+
+    /// The rim the app paints on the liquid's edge.
+    pub mod rim {
+        use super::super::Rgba;
+
+        /// The inset line's colour: white at 14 %.
+        pub const INSET: Rgba = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 0.14,
+        };
+
+        /// The inset line's width in px.
+        pub const INSET_WIDTH: f32 = 1.0;
+
+        /// The top-left lit edge's colour: white at 42 %.
+        pub const LIT: Rgba = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 0.42,
+        };
+
+        /// The top-left lit edge's width in px.
+        pub const LIT_WIDTH: f32 = 1.5;
+
+        /// The bottom-right edge's colour: white at 16 %.
+        pub const SHADE: Rgba = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 0.16,
+        };
+
+        /// The bottom-right edge's width in px.
+        pub const SHADE_WIDTH: f32 = 1.0;
+
+        /// The inner glow's colour: white at 7 %.
+        pub const GLOW: Rgba = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 0.07,
+        };
+
+        /// The inner glow's depth in px.
+        pub const GLOW_DEPTH: f32 = 20.0;
+
+        /// The inner glow's depth on a capsule in px.
+        pub const CAPSULE_GLOW_DEPTH: f32 = 12.0;
+    }
+
+    /// The drop shadow under the liquid.
+    pub mod shadow {
+        use super::super::Rgba;
+
+        /// The shadow's vertical offset in px.
+        pub const OFFSET_Y: f32 = 18.0;
+
+        /// The shadow's blur in px.
+        pub const BLUR: f32 = 50.0;
+
+        /// The shadow's colour: black at 35 %.
+        pub const COLOR: Rgba = Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0.35,
+        };
+
+        /// A capsule's shadow vertical offset in px.
+        pub const CAPSULE_OFFSET_Y: f32 = 10.0;
+
+        /// A capsule's shadow blur in px.
+        pub const CAPSULE_BLUR: f32 = 28.0;
+
+        /// A capsule's shadow colour: black at 30 %.
+        pub const CAPSULE_COLOR: Rgba = Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0.3,
+        };
+    }
+
+    /// The ink behind text and glyphs on the liquid.
+    pub mod ink {
+        use super::super::Rgba;
+
+        /// The soft shadow's vertical offset in px.
+        pub const SOFT_OFFSET_Y: f32 = 1.0;
+
+        /// The soft shadow's blur in px.
+        pub const SOFT_BLUR: f32 = 1.5;
+
+        /// The soft shadow's colour: black at 34 %.
+        pub const SOFT: Rgba = Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0.34,
+        };
+
+        /// The tight shadow's blur in px.
+        pub const TIGHT_BLUR: f32 = 1.0;
+
+        /// The tight shadow's colour: black at 28 %.
+        pub const TIGHT: Rgba = Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0.28,
+        };
+    }
+
+    /// The ceilings Cuprita clamps its sliders to so the contrast guard keeps holding.
+    pub mod clamp {
+        /// The most the knee ceiling may be while text is textHi (4.5:1).
+        pub const KNEE_CEILING: f32 = 0.42;
+
+        /// The most the plate brightness may be: 0.57 holds 4.57:1 on white, 0.58 gives 4.44:1.
+        pub const PLATE_BRIGHTNESS: f32 = 0.57;
+    }
+
+    /// Shape and size (option B), concentric with radius.window.
+    pub mod layout {
+        /// The padding inside a plate.
+        pub const PLATE_PADDING: f32 = 8.0;
+
+        /// The padding inside a floating surface.
+        pub const FLOATING_PADDING: f32 = 8.0;
+
+        /// The inset and the gap between a window's edge and its plates.
+        pub const INSET: f32 = 12.0;
+
+        /// A control's height.
+        pub const CONTROL_HEIGHT: f32 = 28.0;
+
+        /// A row on a floating surface.
+        pub const FLOATING_ROW_HEIGHT: f32 = 36.0;
+
+        /// A row or field in a window.
+        pub const WINDOW_ROW_HEIGHT: f32 = 40.0;
+
+        /// A window's title band.
+        pub const TITLE_BAND_HEIGHT: f32 = 48.0;
+    }
+
+    /// The colours the material fixes (accent, focus, danger) and the accent swatches Cuprita offers.
+    pub mod colors {
+        use super::super::Rgba;
+
+        /// Blue on what is on (switch, check, slider fill).
+        pub const ACCENT: Rgba = Rgba {
+            r: 62,
+            g: 145,
+            b: 255,
+            a: 1.0,
+        };
+
+        /// The keyboard focus ring.
+        pub const FOCUS: Rgba = Rgba {
+            r: 108,
+            g: 171,
+            b: 255,
+            a: 1.0,
+        };
+
+        /// The red glyph in menus; a dialog's danger button fills with it.
+        pub const DANGER: Rgba = Rgba {
+            r: 255,
+            g: 116,
+            b: 109,
+            a: 1.0,
+        };
+
+        /// The accent swatch: blue (default).
+        pub const SWATCH_BLUE: Rgba = Rgba {
+            r: 62,
+            g: 145,
+            b: 255,
+            a: 1.0,
+        };
+
+        /// The accent swatch: violet.
+        pub const SWATCH_VIOLET: Rgba = Rgba {
+            r: 139,
+            g: 123,
+            b: 255,
+            a: 1.0,
+        };
+
+        /// The accent swatch: green.
+        pub const SWATCH_GREEN: Rgba = Rgba {
+            r: 47,
+            g: 191,
+            b: 143,
+            a: 1.0,
+        };
+
+        /// The accent swatch: amber.
+        pub const SWATCH_AMBER: Rgba = Rgba {
+            r: 255,
+            g: 159,
+            b: 67,
+            a: 1.0,
+        };
+
+        /// The accent swatch: pink.
+        pub const SWATCH_PINK: Rgba = Rgba {
+            r: 255,
+            g: 111,
+            b: 174,
+            a: 1.0,
+        };
+
+        /// The accent swatch: white.
+        pub const SWATCH_WHITE: Rgba = Rgba {
+            r: 247,
+            g: 248,
+            b: 252,
+            a: 1.0,
+        };
+    }
 }

@@ -8,7 +8,7 @@ use celestina_app::{
     Key, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, radius, spacing};
+use celestina_tokens::generated::{border, icon, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
@@ -35,9 +35,9 @@ pub fn secondary_style(cx: &ViewCx<'_>) -> TextStyle {
 /// A row that holds controls and takes no pointer itself (the preview's
 /// `hv:false` row), at least a list row tall; `separated` draws the divider
 /// over it.
-pub fn plain_row(key: Key, separated: bool, children: Vec<View>) -> View {
+pub fn plain_row(key: Key, separated: bool, children: Vec<View>, cx: &ViewCx<'_>) -> View {
     let mut node = view::row(key)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::SM, 0.0)
         .gap(spacing::MD)
         .children(children);

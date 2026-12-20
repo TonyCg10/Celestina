@@ -24,7 +24,7 @@ use std::{
 };
 
 use celestina_paint::{Rect, Role, TextStyle, Theme, Weight};
-use celestina_tokens::{border, radius};
+use celestina_tokens::radius;
 use celestina_ui::{fit_end, view, Key, Tree, View};
 use celestina_wayland::{
     AnchorEdge, FrameCx, Gravity, InputEvent, Placement, PopupAction, PopupId, PopupShell,
@@ -36,7 +36,7 @@ use celestina_app_kit::label_clock::LabelClock;
 use crate::app::Effects;
 use crate::controls::field::{centred, text_style};
 use crate::controls::label::SEPARATOR;
-use crate::menu::{glass_blur_region, glass_fill, SharedPainter};
+use crate::menu::{glass_blur_region, SharedPainter};
 
 #[cfg(test)]
 mod tests;
@@ -126,20 +126,17 @@ fn label_key() -> Key {
     Key::named("app-label")
 }
 
-/// The capsule of `look`: the menu's glass (the opaque fallback without
-/// blur) inside the floating hairline, the small radius, the name and the
+/// The capsule of `look`: the menu's liquid (the opaque fallback inside the
+/// floating hairline without blur), the small radius, the name and the
 /// muted rest centred across it.
-fn label_view(look: &LabelLook, theme: &Theme, blur: bool) -> View {
+fn label_view(look: &LabelLook, theme: &Theme) -> View {
     let name = view::text(Key::named("app-label/name"), &look.name, name_style(theme));
     let rest = look
         .rest
         .as_deref()
         .map(|rest| view::text(Key::named("app-label/rest"), rest, rest_style(theme)));
     centred(view::row(label_key()))
-        .fill(glass_fill(blur))
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(radius::SM)
+        .haze(radius::SM)
         .clip()
         .size(look.size.0, look.size.1)
         .padding_xy(LABEL_PADDING_X, 0.0)
@@ -236,8 +233,7 @@ impl PopupShell for LabelPopup {
         let theme = painter.theme().clone();
         let appeared = core.appeared(now, &theme);
         core.tree.set_theme(&theme);
-        core.tree
-            .apply(label_view(&look, &theme, cx.blur_available), now);
+        core.tree.apply(label_view(&look, &theme), now);
         core.tree.layout(cx.size, painter.text(), dpr);
         if let Some(fault) = core.tree.take_fault() {
             tracing::warn!(%fault, "label: layout fault");

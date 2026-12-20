@@ -296,7 +296,7 @@ impl Tree {
     }
 
     /// Marks every text node for measuring and shaping again.
-    fn remeasure_text(&mut self) {
+    pub(crate) fn remeasure_text(&mut self) {
         let mut stale = Vec::new();
         for slot in self.slots.iter_mut().flatten() {
             if matches!(

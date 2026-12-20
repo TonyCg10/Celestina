@@ -49,14 +49,15 @@ fn window(app: &Cuprita, width: f32) -> View {
 }
 
 #[test]
-fn nav_lists_the_four_sections_in_order() {
+fn nav_lists_the_five_sections_in_order() {
     assert_eq!(
         Section::ALL,
         [
             Section::Network,
             Section::Bluetooth,
             Section::Audio,
-            Section::Appearance
+            Section::Appearance,
+            Section::Material
         ]
     );
     let list = nav::view(&Theme::dark(), 880.0, Section::Network);
@@ -83,7 +84,7 @@ fn a_click_on_a_nav_item_selects_its_section() {
 }
 
 #[test]
-fn ctrl_1_to_4_select_sections() {
+fn ctrl_1_to_5_select_sections() {
     let mut app = Cuprita::new();
     for (index, section) in Section::ALL.into_iter().enumerate() {
         let id = u16::try_from(index + 1).unwrap_or_default();
@@ -93,11 +94,11 @@ fn ctrl_1_to_4_select_sections() {
         assert_eq!(app.section(), section);
     }
     assert_eq!(Section::from_shortcut(0), None);
-    assert_eq!(Section::from_shortcut(5), None);
-    // Four section keys, then the two context menu keys (R3).
+    assert_eq!(Section::from_shortcut(6), None);
+    // Five section keys, then the two context menu keys (R3).
     let table = crate::app::shortcuts();
-    assert_eq!(table.len(), 6);
-    assert!(table[..4].iter().all(|s| s.ctrl));
+    assert_eq!(table.len(), 7);
+    assert!(table[..5].iter().all(|s| s.ctrl));
 }
 
 #[test]

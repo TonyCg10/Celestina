@@ -57,8 +57,8 @@ pub fn shown_pages() -> Vec<PageId> {
 
 /// One tab per shown page ([`shown_pages`]), in the table's order, in a row
 /// `width` wide, all of equal width with the page's icon in each; the open
-/// page's is an accent pill with its icon in accent ink, the others lift the
-/// control fill.
+/// page's is the selected fill with its icon in primary text, the others lift
+/// the control fill.
 #[must_use]
 pub fn tabs(theme: &Theme, open: PageId, width: f32) -> View {
     let pages = shown_pages();
@@ -67,7 +67,7 @@ pub fn tabs(theme: &Theme, open: PageId, width: f32) -> View {
         .gap(theme.spacing.xs)
         .children(pages.into_iter().map(|page| {
             let (fill, ink) = if page == open {
-                (Role::Accent, Role::AccentInk)
+                (Role::SurfaceSelected, Role::TextHi)
             } else {
                 (Role::ControlFill, Role::TextLo)
             };
@@ -128,7 +128,7 @@ mod tests {
             assert_eq!(keys, want, "one tab per page, in order");
             for (tab, page) in row.children.iter().zip(shown_pages()) {
                 let want = if page == open {
-                    Role::Accent
+                    Role::SurfaceSelected
                 } else {
                     Role::ControlFill
                 };
@@ -175,13 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn the_open_tab_tints_its_icon_accent_ink() {
+    fn the_open_tab_tints_its_icon_primary_text() {
         let theme = Theme::dark();
         let row = tabs(&theme, PageId::CLOCK, 388.0);
         for (tab, page) in row.children.iter().zip(shown_pages()) {
             let (_, _, tint) = icon_of(&tab.children[0]).expect("an icon");
             let want = if page == PageId::CLOCK {
-                Role::AccentInk
+                Role::TextHi
             } else {
                 Role::TextLo
             };

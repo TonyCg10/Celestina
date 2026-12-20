@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use celestina_app::{controls::ButtonKind, Key, ViewCx};
 use celestina_paint::Role;
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::spacing;
 use celestina_ui::{view, View};
 
 use super::{buttons, column, confirm_button, confirm_key, heading, second_key, Answer, Confirmed};
@@ -130,7 +130,7 @@ impl IconDialog {
         self.current = current;
     }
 
-    fn cell(&self, i: usize) -> View {
+    fn cell(&self, i: usize, cx: &ViewCx<'_>) -> View {
         let (name, glyph) = self.options()[i];
         let tone = if self.folder {
             Role::AccentLink
@@ -139,7 +139,7 @@ impl IconDialog {
         };
         let mut cell = view::col(cell_key(i))
             .size(CELL, CELL)
-            .radius(radius::MD)
+            .radius(cx.theme.radius_md)
             .interactive()
             .focusable()
             .label(name)
@@ -160,7 +160,7 @@ impl IconDialog {
                 let last = ((r + 1) * COLUMNS).min(self.options().len());
                 view::row(Key::indexed("sid-icon-line", r as u64))
                     .gap(spacing::SM)
-                    .children((r * COLUMNS..last).map(|i| self.cell(i)))
+                    .children((r * COLUMNS..last).map(|i| self.cell(i, cx)))
             }));
         column(
             "sid-icon",

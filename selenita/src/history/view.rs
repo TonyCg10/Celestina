@@ -131,7 +131,7 @@ fn row_view(history: &History, row: &Row, at: usize, cx: &ViewCx<'_>) -> View {
         .grow();
     let mut node = view::row(row_key(&row.id))
         .height(ROW_HEIGHT)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::SM, 0.0)
         .gap(spacing::MD)
         .plate(Plate::Row)

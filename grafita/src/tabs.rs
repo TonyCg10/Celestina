@@ -4,8 +4,8 @@
 use std::{cell::Cell, path::PathBuf, time::Duration};
 
 use celestina_app::{controls::Label, Glide, ViewCx};
-use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
+use celestina_paint::{Role, TextStyle, Theme, Weight};
+use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{fit_end, view, EditorId, Key, View};
 use taffy::{AlignItems, LengthPercentageAuto, Position};
 
@@ -354,12 +354,12 @@ pub fn strip_view(cx: &ViewCx<'_>, tabs: &Tabs, strip: &Strip) -> View {
 fn tab_view(cx: &ViewCx<'_>, tab: &Tab, current: bool, width: f32) -> View {
     let key = tab_key(tab.id);
     let hovered = cx.lit(key).hovered || cx.lit(close_key(tab.id)).hovered;
-    tab_node(tab, current, hovered, width)
+    tab_node(cx.theme, tab, current, hovered, width)
 }
 
 /// The tab drawn `width` wide, as it looks with the pointer over it
 /// (`hovered`) or not.
-pub fn tab_node(tab: &Tab, current: bool, hovered: bool, width: f32) -> View {
+pub fn tab_node(theme: &Theme, tab: &Tab, current: bool, hovered: bool, width: f32) -> View {
     let key = tab_key(tab.id);
     let size = type_scale::BODY;
     let room = width - 2.0 * PADDING - FILE_ICON - SLOT - 2.0 * INNER_GAP;
@@ -385,7 +385,7 @@ pub fn tab_node(tab: &Tab, current: bool, hovered: bool, width: f32) -> View {
         .size(width, TAB_HEIGHT)
         .padding_xy(PADDING, 0.0)
         .gap(INNER_GAP)
-        .radius(radius::MD)
+        .radius(theme.radius_md)
         .interactive()
         .focusable()
         .child(view::icon(Key::named("icon"), icon, FILE_ICON).tint(Role::TextLo))

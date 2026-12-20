@@ -91,8 +91,8 @@ pub trait App: 'static {
     fn menu_picked(&mut self, _anchor: Key, _index: usize, _cx: &mut AppCx<'_>) {}
     /// The dialog to show over the window, if any: asked on every frame,
     /// after [`App::view`]. While it returns a view the window's content is
-    /// drawn blurred under a scrim and the view sits centred in a floating
-    /// card over it; the keys and the pointer reach only the dialog, Tab
+    /// drawn under a scrim and the view sits centred in a card of liquid
+    /// (blurred behind by the compositor) over it; the keys and the pointer reach only the dialog, Tab
     /// cycles inside it, and its first focusable node takes the focus as it
     /// opens. Once it returns `None` the node that had the focus before
     /// gets it back. The app's shortcuts do not fire while it is open, and a
@@ -684,10 +684,10 @@ pub struct LayerSpec {
     pub margins: Margin,
     /// Logical size.
     pub size: (u32, u32),
-    /// The host draws it as level 3 glass under its view, as a menu is
-    /// drawn: `GlassTint` over the compositor's blur (the opaque fallback
-    /// without it) inside the floating hairline, at the large radius
-    /// (`radius.lg`). Otherwise the view is drawn over nothing.
+    /// The host draws it as the liquid under its view, as a menu is drawn:
+    /// the compositor's blur with the rim at the plate radius (the opaque
+    /// fallback inside the floating hairline without the blur). Otherwise
+    /// the view is drawn over nothing.
     pub blur: bool,
 }
 
@@ -1222,7 +1222,8 @@ pub fn run<A: App>(
         celestina_settings::load(),
         Some(fonts),
         Rc::clone(&failure),
-    );
+    )
+    .with_material(celestina_settings::load_material());
     let config = Config {
         exit_after: options.exit_after,
         metrics: options.metrics,

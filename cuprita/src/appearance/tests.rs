@@ -38,7 +38,7 @@ use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
     fit_key, folder_key, grid_retry_key, motion_key, output_key, outputs, retry_key, scale_key,
-    segment_key, tile_key, tint_key,
+    segment_key, tile_key,
     wallpaper::{
         self, validate_folder, FolderError, Grid, Listing, Pictures, Shown, Slot, DECODERS,
         LISTING_DEADLINE, MAX_TILES,
@@ -462,7 +462,7 @@ fn a_text_size_change_saves_appearance_toml_as_stored() {
     let session = Session::new().forcing();
     session.write(
         &session.appearance_file(),
-        b"reduced_motion = false\ntext_scale = \"normal\"\nwallpaper_tint = true\n",
+        b"reduced_motion = false\ntext_scale = \"normal\"\n",
     );
     let mut bench = Bench::disk(session).load();
     assert!(bench.page.state().forced());
@@ -472,7 +472,6 @@ fn a_text_size_change_saves_appearance_toml_as_stored() {
     let file = bench._session.stored_appearance().unwrap_or_default();
     assert!(file.contains("text_scale = \"large\""), "{file}");
     assert!(file.contains("reduced_motion = false"), "{file}");
-    assert!(file.contains("wallpaper_tint = true"), "{file}");
 }
 
 #[test]
@@ -543,24 +542,6 @@ fn the_switch_saves_reduced_motion_when_nothing_forces_it() {
     bench.click(motion_key());
     let file = bench._session.stored_appearance().unwrap_or_default();
     assert!(file.contains("reduced_motion = true"), "{file}");
-}
-
-#[test]
-fn the_tint_choice_saves_wallpaper_tint() {
-    let mut bench = Bench::disk(Session::new()).load();
-    let before = bench
-        .page
-        .state()
-        .appearance()
-        .map(|a| a.wallpaper_tint)
-        .unwrap_or_default();
-    bench.click(tint_key());
-    let file = bench._session.stored_appearance().unwrap_or_default();
-    assert!(
-        file.contains(&format!("wallpaper_tint = {}", !before)),
-        "{file}"
-    );
-    assert_eq!(load_stored().wallpaper_tint, !before);
 }
 
 #[test]
@@ -1090,7 +1071,6 @@ fn fake_mode_never_writes_a_file() {
     bench.settle();
     bench.click(segment_key(&scale_key(), 3));
     bench.click(motion_key());
-    bench.click(tint_key());
     bench.click(segment_key(&fit_key(), 2));
     bench.click(tile_key(4));
     bench.enter_folder(&fixture("../wallpapers-empty").to_string_lossy());
@@ -1823,7 +1803,6 @@ fn every_state_of_the_page_builds_and_lays_out() {
     let (tree, _) = laid_out(&bench.page);
     assert!(rect_of(&tree, scale_key()).w > 0.0);
     assert!(rect_of(&tree, fit_key()).w > 0.0);
-    assert!(rect_of(&tree, tint_key()).w > 0.0);
     assert!(rect_of(&tree, motion_key()).w > 0.0);
     assert!(rect_of(&tree, output_key(0)).w > 0.0);
     assert!(rect_of(&tree, output_key(1)).w > 0.0);

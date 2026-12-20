@@ -994,7 +994,7 @@ impl Table {
         let body = self.list_view(&columns, viewport, cx.lit(self.list_key()).focused, theme);
         let card = view::col(Key::indexed(self.names.page, 6))
             .fill(Role::Card)
-            .radius(radius::LG)
+            .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .children([header, rule, body]);
         view::col(Key::named(self.names.page))
@@ -1128,7 +1128,7 @@ impl Table {
         ];
         let mut node = view::row(self.row_key(id))
             .height(PROCESS_ROW)
-            .radius(radius::MD)
+            .radius(theme.radius_md)
             .plate(Plate::Row)
             .interactive()
             .clip();
@@ -1270,7 +1270,7 @@ impl Table {
         };
         let mut node = view::row(self.row_key(id))
             .height(GROUP_ROW)
-            .radius(radius::MD)
+            .radius(theme.radius_md)
             .plate(Plate::Row)
             .interactive()
             .clip()

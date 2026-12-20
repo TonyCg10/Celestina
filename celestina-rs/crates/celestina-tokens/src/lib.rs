@@ -53,8 +53,8 @@ mod tests {
             }
         );
         assert_eq!(DARK.glass_tint_strong, DARK.glass_tint);
-        // One secondary text tone: the floating one is the same value.
-        assert_eq!(DARK.text_muted, opaque(191, 197, 206));
+        // One text tone: every tier is the primary white.
+        assert_eq!(DARK.text_muted, DARK.text);
         assert_eq!(DARK.text_faint, DARK.text_muted);
         assert_eq!(DARK.text_muted_floating, DARK.text_muted);
         assert_eq!(haze::GRAIN, 0.0);
@@ -69,7 +69,7 @@ mod tests {
         assert_eq!((motion::FAST_MS, motion::CEILING_MS), (100, 500));
         assert_eq!(type_scale::BODY, 13.0);
         assert_eq!(type_scale::scales::LARGER, 1.3);
-        assert_eq!(type_scale::WEIGHT_TITLE, 600);
+        assert_eq!(type_scale::WEIGHT_TITLE, 500);
         assert_eq!(spacing::XXXL, 32.0);
         assert_eq!(motion::CURVE_STANDARD, [0.22, 0.25, 0.0, 1.0]);
     }

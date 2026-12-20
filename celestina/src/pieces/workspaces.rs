@@ -87,7 +87,7 @@ fn rows_of(cx: &BarCx<'_>) -> Vec<Row> {
 
 fn dot(row: &Row) -> View {
     let (w, role) = if row.active {
-        (PILL_W, Role::Accent)
+        (PILL_W, Role::TextHi)
     } else {
         (DOT, Role::TextLo)
     };
@@ -259,7 +259,7 @@ mod tests {
         assert!(matches!(
             mark.kind,
             ViewKind::Box {
-                fill: Some(Role::Accent),
+                fill: Some(Role::TextHi),
                 ..
             }
         ));

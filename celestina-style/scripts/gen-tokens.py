@@ -167,7 +167,9 @@ def validate(tokens: Tokens, path: tuple[str, ...], table: dict, source) -> None
             rgba(value)
         elif isinstance(value, list):
             curve(value)
-        elif isinstance(value, bool) or not isinstance(value, (int, float)):
+        elif isinstance(value, bool):
+            continue
+        elif not isinstance(value, (int, float)):
             raise TokenError(
                 f"{source}: `{'.'.join(path + (key,))}` is not a colour, number or curve"
             )
@@ -256,6 +258,8 @@ def rust_const(path: tuple[str, ...], key: str, value: object, indent: str) -> s
     name = snake(key).upper()
     if is_colour(value):
         return f"{indent}pub const {name}: Rgba = {rust_colour(value, indent)};"
+    if isinstance(value, bool):
+        return f"{indent}pub const {name}: bool = {str(value).lower()};"
     if isinstance(value, list):
         points = ", ".join(rust_float(point) for point in value)
         return f"{indent}pub const {name}: [f32; 4] = [{points}];"
@@ -266,14 +270,6 @@ def rust_const(path: tuple[str, ...], key: str, value: object, indent: str) -> s
     return f"{indent}pub const {name}: f32 = {rust_float(value)};"
 
 
-def has_colour(table: dict) -> bool:
-    return any(
-        is_colour(value)
-        or (isinstance(value, dict) and not is_colour_table(value) and has_colour(value))
-        for value in table.values()
-    )
-
-
 def rust_module(
     tokens: Tokens, path: tuple[str, ...], table: dict, name: str, indent: str
 ) -> list[str]:
@@ -281,7 +277,8 @@ def rust_module(
     lines = rust_doc(tokens.comment(path, None), indent)
     lines.append(f"{indent}pub mod {name} {{")
     body: list[list[str]] = []
-    if has_colour(table):
+    # Only a module holding a colour itself imports the type; a nested one imports its own.
+    if any(is_colour(value) for value in table.values()):
         body.append([f"{inner}use {'super::' * len(path)}Rgba;"])
     for key, value in table.items():
         if isinstance(value, dict) and not is_colour_table(value):

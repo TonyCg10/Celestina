@@ -2,7 +2,7 @@
 //!
 //! - The suite's appearance file (`celestina-settings`): followed on its own
 //!   thread for as long as the returned [`Follower`] lives, each change
-//!   published as [`Message::Appearance`].
+//!   published as [`Message::Look`].
 //! - The shell's own `shell.json` (do-not-disturb, the bar's layout, the
 //!   duties, the energy switches, the wallpaper): read at start through
 //!   `celestina_settings::shell_file`, followed live by [`follow_shell`] (each new
@@ -33,12 +33,12 @@ use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, Recom
 
 use crate::message::Message;
 
-/// Follows the appearance file, publishing every value (the current one
-/// first) into the loop. Dropping the [`Follower`] stops it.
+/// Follows the appearance file (root keys and `[material]`), publishing every look (the
+/// current one first) into the loop. Dropping the [`Follower`] stops it.
 #[must_use]
 pub fn follow_appearance(sender: Sender<Message>) -> Follower {
-    celestina_settings::follow(move |appearance| {
-        if sender.send(Message::Appearance(appearance)).is_err() {
+    celestina_settings::look::follow_look(move |look| {
+        if sender.send(Message::Look(Box::new(look))).is_err() {
             tracing::debug!("the appearance changed after the loop stopped");
         }
     })

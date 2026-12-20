@@ -1789,18 +1789,18 @@ mod tests {
     }
 
     #[test]
-    fn the_pressed_chip_has_the_accent_soft_fill_and_border() {
+    fn the_pressed_chip_has_the_selected_fill_and_no_border() {
         let snapshot = mixed(2, 1, 3);
         let v = view_with_state(&snapshot, Filter::Flatpak, false, None);
         assert_eq!(
             fill_of(&v, chip_key(Filter::Flatpak)),
-            Some(Role::AccentSoft)
+            Some(Role::SurfaceSelected)
         );
         let ViewKind::Box { stroke, .. } = &find(&v, chip_key(Filter::Flatpak)).expect("chip").kind
         else {
             panic!("a box");
         };
-        assert_eq!(*stroke, Some(Role::AccentSoftBorder));
+        assert_eq!(*stroke, None);
         assert_eq!(fill_of(&v, chip_key(Filter::All)), None);
         assert_eq!(fill_of(&v, chip_key(Filter::Aur)), None);
     }

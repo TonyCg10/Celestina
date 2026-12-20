@@ -6,7 +6,7 @@
 //! applications' trees never share a key.
 
 use celestina_paint::{Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, size, spacing};
+use celestina_tokens::generated::{border, control, icon, size, spacing};
 use celestina_ui::{view, Key, Plate, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto, Position};
 
@@ -162,13 +162,19 @@ pub fn side_list_with_badges<S: Section>(
             badge(*section),
         )
     });
+    // A plate of the window: the host blurs behind it and paints its edge;
+    // without the blur it is the card's fill and hairline.
     let mut list = view::col(root_key(prefix))
         .width(width(mode))
+        .fill(Role::Card)
+        .stroke(Role::HairlineCard)
+        .glass_plate()
+        .radius(theme.radius_lg)
         .gap(ITEM_GAP)
         .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN);
     list.style.position = Position::Relative;
     if let Some(index) = at {
-        list = list.child(marker(prefix, mode, index));
+        list = list.child(marker(theme, prefix, mode, index));
     }
     list.children(items)
 }
@@ -181,12 +187,12 @@ pub fn marker_key(prefix: &str) -> Key {
 /// The selected plate under the item at `index`: one node for the whole
 /// list, so a new choice slides it to its row instead of lighting the row
 /// where it lands.
-fn marker(prefix: &str, mode: NavMode, index: usize) -> View {
+fn marker(theme: &Theme, prefix: &str, mode: NavMode, index: usize) -> View {
     let y = spacing::XS + index as f32 * (spacing::ROW_HEIGHT + ITEM_GAP);
     view::col(marker_key(prefix))
         .absolute(spacing::SM, y)
         .size(width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
-        .radius(radius::MD)
+        .radius(theme.radius_md)
         .fill(Role::SurfaceSelected)
         .slides()
 }
@@ -261,7 +267,7 @@ fn item<S: Section>(
     .tint(if current { Role::AccentLink } else { ink });
     let mut item = view::row(item_key_at(prefix, index))
         .height(spacing::ROW_HEIGHT)
-        .radius(radius::MD)
+        .radius(theme.radius_md)
         .plate(Plate::Piece)
         .ring_outside(border::FOCUS)
         .interactive()
@@ -378,6 +384,19 @@ mod tests {
             for item in &view.children[1..] {
                 assert!(matches!(item.kind, ViewKind::Box { fill: None, .. }));
             }
+        }
+    }
+
+    #[test]
+    fn the_list_is_a_glass_plate_of_the_plate_radius() {
+        let theme = Theme::dark();
+        for width in [1000.0, 600.0] {
+            let view = side_list(&theme, "demo", &PAGES, Page::One, width);
+            assert!(view.glass_plate);
+            assert!(matches!(
+                view.kind,
+                ViewKind::Box { radius, .. } if radius == theme.radius_lg
+            ));
         }
     }
 

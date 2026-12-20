@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, opacity, radius, spacing};
+use celestina_tokens::generated::{border, opacity, spacing};
 use celestina_ui::{fit_end, view, DrawPart, DrawShape, Ink, Key, View};
 
 use super::field::part;
@@ -101,8 +101,8 @@ const LABEL_TALL: f32 = 2.0;
 /// The tiles of a map `size` (width, height) px outer, the tile at index
 /// `cursor` being the one the keyboard is on.
 ///
-/// The panel keeps `radius::MD` and the tiles `radius::SM`, `spacing::SM`
-/// inside it (concentric corners). The tiles span the field plus one gap and
+/// The panel is a plate at the theme's plate radius and the tiles that radius minus
+/// the gap, `spacing::SM` inside it (concentric corners). The tiles span the field plus one gap and
 /// each gives the gap back on its right and bottom, so the outer ones meet
 /// the field's edges and the inner ones stand a gap apart. A tile too small
 /// for its label draws none. A tile's fill is its tone at the `usageTile`
@@ -133,7 +133,8 @@ pub fn treemap(
     }
     view::col(key)
         .fill(Role::Card)
-        .radius(radius::MD)
+        .glass_plate()
+        .radius(cx.theme.radius_lg)
         .padding(GAP)
         .size(size.0, size.1)
         .child(inner)
@@ -145,7 +146,7 @@ fn tile_view(tile: &Tile, current: bool, stop: bool, field: (f32, f32), cx: &Vie
     let place = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     let at = (place(r.x) * span.0, place(r.y) * span.1);
     let (w, h) = ((r.w * span.0 - GAP).max(0.0), (r.h * span.1 - GAP).max(0.0));
-    let round = radius::SM;
+    let round = (cx.theme.radius_lg - GAP).max(0.0);
     let lit = if tile.remainder {
         crate::Lit::default()
     } else {

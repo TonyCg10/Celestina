@@ -268,7 +268,11 @@ fn the_current_choice_is_marked() {
     assert!(core.tree().node_by_key(check_key(item_key(0))).is_some());
     assert_eq!(label_role(&view, item_key(0)), Some(Role::AccentLink));
     assert_eq!(label_role(&view, item_key(1)), Some(Role::TextHi));
-    assert_eq!(label_role(&view, item_key(2)), Some(Role::Danger));
+    assert_eq!(
+        label_role(&view, item_key(2)),
+        Some(Role::Danger),
+        "without a glyph to carry it, the label stays red"
+    );
     assert_eq!(label_role(&view, item_key(3)), Some(Role::TextFaint));
     let disabled = find(&view, item_key(3)).expect("the disabled row");
     assert!(!disabled.interactive && !disabled.focusable);

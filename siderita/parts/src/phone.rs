@@ -195,7 +195,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
     ]);
     let artwork = view::col(Key::named("sid-phone-art"))
         .size(ARTWORK, ARTWORK)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .fill(Role::MediaArtworkMid)
         .child(view::icon(Key::named("sid-phone-art-icon"), "music", 34.0).tint(Role::TextHi));
     let info = view::col(Key::named("sid-phone-info"))
@@ -227,7 +227,7 @@ pub fn view(device: Option<&Device>, cx: &ViewCx<'_>) -> View {
     let mut plate = view::row(Key::named("sid-phone-plate"))
         .size(width, PLATE_HEIGHT)
         .fill(Role::Card)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .gap(spacing::LG)
         .padding(spacing::MD);
     plate.style.align_items = AlignItems::CENTER;

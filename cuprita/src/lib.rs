@@ -16,6 +16,7 @@ pub mod cards;
 pub mod column;
 pub mod copy;
 pub mod fake;
+pub mod material;
 pub mod network;
 pub mod section;
 pub mod worker;

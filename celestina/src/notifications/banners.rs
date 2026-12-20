@@ -1120,6 +1120,8 @@ impl NoticePainter {
                 painter.erase_rounded(c.rect, c.radius);
             }
         }
+        // Everything here lies on the liquid.
+        painter.set_ink(true);
         let Self {
             cards,
             clock,

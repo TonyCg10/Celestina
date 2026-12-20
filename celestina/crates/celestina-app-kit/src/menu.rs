@@ -206,16 +206,6 @@ pub fn placement_at(point: (f32, f32)) -> Placement {
     }
 }
 
-/// The fill of level 3 glass: `GlassTint` over the compositor's blur, the
-/// opaque fallback without it.
-pub fn glass_fill(blur: bool) -> Role {
-    if blur {
-        Role::GlassTint
-    } else {
-        Role::CompositorGlassFallback
-    }
-}
-
 /// The blur region of a level 3 glass surface covering `whole` at `radius`:
 /// slices that stay inside its rounded corners.
 pub fn glass_blur_region(whole: Rect, radius: f32) -> Vec<Rect> {
@@ -254,11 +244,11 @@ fn text_style(size: f32, weight: Weight, role: Role) -> TextStyle {
     }
 }
 
-/// The card of `items` in its glass `fill`, one row each. `ink(index, item)`
+/// The card of `items` on the liquid (its rim over the compositor's blur, the
+/// opaque fallback and hairline without it), one row each. `ink(index, item)`
 /// is the plate of a selectable row: the app owns the pointer glide.
 pub fn menu_view(
     items: &[MenuItem],
-    fill: Role,
     theme: &Theme,
     ink: &mut dyn FnMut(usize, &MenuItem) -> Ink,
 ) -> View {
@@ -274,10 +264,7 @@ pub fn menu_view(
         })
         .collect();
     view::col(menu_key())
-        .fill(fill)
-        .stroke(Role::HairlineFloating)
-        .stroke_width(border::HAIRLINE)
-        .radius(radius::LG)
+        .haze(theme.radius_lg)
         .clip()
         .size(w, h)
         .padding(control::MENU_PADDING)
@@ -341,10 +328,22 @@ fn item_row(
     } else {
         Ink::of(Role::SurfaceHover).alpha(0.0)
     };
+    // White label only where a red glyph carries the danger; an item without
+    // a semantic glyph keeps its red label.
+    let red_glyph = lead && matches!(item.icon, Some(MenuIcon::Semantic(_)));
+    let label_tone = if item.kind == MenuItemKind::Destructive
+        && item.enabled
+        && theme.material.danger_glyph_only
+        && red_glyph
+    {
+        Role::TextHi
+    } else {
+        tone
+    };
     let mut label = view::text(
         label_key(key),
         &item.label,
-        text_style(theme.type_scale.body, Weight::Regular, tone),
+        text_style(theme.type_scale.body, Weight::Regular, label_tone),
     )
     .grow();
     label.style.min_size.width = LengthPercentageAuto::length(0.0);

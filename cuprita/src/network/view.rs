@@ -203,6 +203,7 @@ fn connection_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
                 cx,
             ),
         ],
+        cx,
     );
     node.style.min_size.height = LengthPercentageAuto::length(size::ROW_HEIGHT_LG);
     node
@@ -235,6 +236,7 @@ fn switch_row(key: Key, separated: bool, title: &str, control: View, cx: &ViewCx
             .grow(),
             control,
         ],
+        cx,
     )
 }
 

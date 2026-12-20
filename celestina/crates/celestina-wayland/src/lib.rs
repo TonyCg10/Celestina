@@ -48,6 +48,8 @@ pub mod popup;
 pub mod runtime;
 mod sender;
 #[cfg(feature = "gl")]
+mod subsurface;
+#[cfg(feature = "gl")]
 pub mod surface;
 #[cfg(feature = "gl")]
 mod text_input;
@@ -70,5 +72,7 @@ pub use runtime::{
     PopupShell, RunReport, Runtime, RuntimeCtl, RuntimeError, Shell, SurfaceCtl,
 };
 pub use sender::{RuntimeGone, Sender};
+#[cfg(feature = "gl")]
+pub use subsurface::GlassRect;
 #[cfg(feature = "gl")]
 pub use window::WindowSpec;

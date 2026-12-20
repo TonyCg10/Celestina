@@ -26,7 +26,7 @@ use celestina_media::{
     },
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_tokens::generated::{icon, spacing};
 use celestina_ui::view;
 use fluorita_core::{MediaKind, PlaybackRequest, PlaybackState, Stream, StreamKind};
 use fluorita_engine::{
@@ -412,10 +412,13 @@ impl Media {
         if self.kind == MediaKind::Audio {
             let side = w.min(h * COVER_SHARE).clamp(0.0, COVER_MAX);
             block = block.child(match shown.picture {
-                Some(cover) => {
-                    view::picture(Key::named("sid-ql-cover"), cover.id, cover.size, radius::LG)
-                        .size(side, side)
-                }
+                Some(cover) => view::picture(
+                    Key::named("sid-ql-cover"),
+                    cover.id,
+                    cover.size,
+                    cx.theme.radius_lg,
+                )
+                .size(side, side),
                 None => view::icon(
                     Key::named("sid-ql-cover-none"),
                     "file-music",

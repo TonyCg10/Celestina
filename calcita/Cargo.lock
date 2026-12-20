@@ -280,22 +280,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "calcita-core"
-version = "0.1.0"
-dependencies = [
- "celestina-core",
- "lopdf",
-]
-
-[[package]]
-name = "calcita-render"
-version = "0.1.0"
-dependencies = [
- "calcita-core",
- "hayro",
-]
-
-[[package]]
 name = "calcita"
 version = "1.3.0"
 dependencies = [
@@ -309,6 +293,22 @@ dependencies = [
  "siderita-ops",
  "taffy",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "calcita-core"
+version = "0.1.0"
+dependencies = [
+ "celestina-core",
+ "lopdf",
+]
+
+[[package]]
+name = "calcita-render"
+version = "0.1.0"
+dependencies = [
+ "calcita-core",
+ "hayro",
 ]
 
 [[package]]
@@ -422,6 +422,7 @@ name = "celestina-settings"
 version = "0.1.0"
 dependencies = [
  "celestina-core",
+ "celestina-tokens",
  "notify-debouncer-full",
  "rustix",
  "serde",

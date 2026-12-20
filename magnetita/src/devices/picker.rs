@@ -7,7 +7,7 @@ use celestina_app::{
     View, ViewCx,
 };
 use celestina_paint::{Role, Weight};
-use celestina_tokens::generated::{border, control, icon, radius, spacing};
+use celestina_tokens::generated::{border, control, icon, spacing};
 use celestina_ui::{fit_end, view, FieldId, Key, ListKey};
 use std::cell::Cell;
 
@@ -442,7 +442,7 @@ fn tile(
     let label = label_fit(&entry.label, width - 2.0 * TILE_GAP, scale.caption);
     let mut node = view::col(Key::indexed("magnetita-app-tile", at))
         .size(width, TILE_HEIGHT)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .gap(spacing::XS)
         .label(entry.label.clone())
         .ring_outside(border::FOCUS)

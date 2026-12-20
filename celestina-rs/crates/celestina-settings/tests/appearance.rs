@@ -65,7 +65,6 @@ fn a_missing_file_answers_the_defaults() {
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Normal,
-            wallpaper_tint: true,
         }
     );
 }
@@ -77,17 +76,14 @@ fn both_keys_round_trip() {
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Larger,
-            wallpaper_tint: true,
         },
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Compact,
-            wallpaper_tint: true,
         },
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Large,
-            wallpaper_tint: true,
         },
     ] {
         save(&value).expect("saved");
@@ -95,7 +91,7 @@ fn both_keys_round_trip() {
     }
     assert_eq!(
         read(&home.file()),
-        "reduced_motion = true\ntext_scale = \"large\"\nwallpaper_tint = true\n"
+        "reduced_motion = true\ntext_scale = \"large\"\n"
     );
 }
 
@@ -106,12 +102,11 @@ fn an_unknown_key_and_a_comment_survive_a_save() {
     save(&Appearance {
         reduced_motion: true,
         text_scale: TextScale::Large,
-        wallpaper_tint: true,
     })
     .expect("saved");
     assert_eq!(
         read(&home.file()),
-        "# chosen in Cuprita\naccent = \"teal\"\ntext_scale = \"large\"\nreduced_motion = true\nwallpaper_tint = true\n"
+        "# chosen in Cuprita\naccent = \"teal\"\ntext_scale = \"large\"\nreduced_motion = true\n"
     );
 }
 
@@ -135,7 +130,6 @@ fn the_environment_forces_reduced_motion() {
         Appearance {
             reduced_motion: true,
             text_scale: TextScale::Larger,
-            wallpaper_tint: true,
         }
     );
 }
@@ -150,7 +144,6 @@ fn the_stored_values_ignore_the_environment() {
         Appearance {
             reduced_motion: false,
             text_scale: TextScale::Large,
-            wallpaper_tint: true,
         }
     );
     assert!(load().reduced_motion);
@@ -166,7 +159,7 @@ fn a_read_modify_save_under_the_override_keeps_the_stored_motion() {
     save(&value).expect("saved");
     assert_eq!(
         read(&home.file()),
-        "reduced_motion = false\ntext_scale = \"larger\"\nwallpaper_tint = true\n"
+        "reduced_motion = false\ntext_scale = \"larger\"\n"
     );
 }
 
@@ -187,23 +180,15 @@ fn the_factor_table() {
 }
 
 #[test]
-fn the_wallpaper_tint_defaults_on_and_round_trips_off() {
+fn an_old_wallpaper_tint_key_is_ignored_and_survives_a_save() {
     let home = Home::new("tint");
-    assert!(load().wallpaper_tint);
-    home.write("text_scale = \"large\"\n");
-    assert!(load().wallpaper_tint);
     home.write("wallpaper_tint = false\n");
-    assert!(!load().wallpaper_tint);
-    save(&Appearance {
-        wallpaper_tint: false,
-        ..Appearance::default()
-    })
-    .expect("saved");
+    assert_eq!(load(), Appearance::default());
+    save(&Appearance::default()).expect("saved");
     assert_eq!(
         read(&home.file()),
         "wallpaper_tint = false\nreduced_motion = false\ntext_scale = \"normal\"\n"
     );
-    assert!(!load_stored().wallpaper_tint);
 }
 
 #[test]
@@ -217,7 +202,6 @@ fn the_strict_load_reads_a_good_or_missing_file_and_names_a_damaged_one() {
         Some(Appearance {
             reduced_motion: true,
             text_scale: TextScale::Large,
-            wallpaper_tint: true,
         })
     );
     // Damaged: an error that says where, where `load_stored` says nothing.

@@ -767,7 +767,7 @@ fn chip_view(theme: &Theme, split: Split, chip: Filter, pressed: bool) -> View {
         .focusable();
     view.style.flex_shrink = 0.0;
     if pressed {
-        view = view.fill(Role::AccentSoft).stroke(Role::AccentSoftBorder);
+        view = view.fill(Role::SurfaceSelected);
     }
     view.child(view::text(
         part("label"),

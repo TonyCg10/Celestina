@@ -10,6 +10,7 @@ use cuprita_core::{
 
 use crate::{
     appearance::{wallpaper::FolderError, Failure},
+    material::{self, Group, Knob, Unit},
     section::Section,
 };
 
@@ -23,6 +24,7 @@ pub const fn section_title(section: Section) -> &'static str {
         Section::Bluetooth => "Bluetooth",
         Section::Audio => "Audio",
         Section::Appearance => "Apariencia",
+        Section::Material => "Material",
     }
 }
 
@@ -194,7 +196,6 @@ pub fn password_title(name: &str) -> String {
 // The Apariencia section (R5).
 
 pub const WALLPAPER: &str = "Fondo de pantalla";
-pub const COLOR: &str = "Color";
 pub const TEXT_AND_MOTION: &str = "Texto y movimiento";
 pub const APPEARANCE: &str = "Apariencia";
 pub const READING_APPEARANCE: &str = "Leyendo la apariencia…";
@@ -204,8 +205,6 @@ pub const FIT: &str = "Ajuste";
 pub const FIT_OPTIONS: [&str; 4] = ["Rellenar", "Ajustar", "Estirar", "Centrar"];
 pub const FOLDER: &str = "Carpeta";
 pub const FOLDER_PLACEHOLDER: &str = "/ruta/de/tu/carpeta";
-pub const TINT_TITLE: &str = "Color del fondo en la interfaz";
-pub const TINT_DETAIL: &str = "Tiñe botones y filas al pasar el cursor";
 pub const TEXT_SIZE: &str = "Tamaño del texto";
 /// The four text sizes, in the order of `TextScale`.
 pub const TEXT_SIZE_OPTIONS: [&str; 4] = ["Compacto", "Normal", "Grande", "Muy grande"];
@@ -258,6 +257,99 @@ pub fn appearance_page_failure(failure: &Failure) -> (&'static str, &'static str
     ("No se pudo leer la apariencia", appearance_failure(failure))
 }
 
+// The Material section.
+
+pub const READING_MATERIAL: &str = "Leyendo el material…";
+pub const RESET_ALL: &str = "Restablecer todo";
+pub const WEIGHT_OPTIONS: [&str; 3] = ["400", "500", "600"];
+pub const MATERIAL_UNAVAILABLE_STATUS: &str = "No disponible";
+
+/// The card's title.
+pub const fn group_title(group: Group) -> &'static str {
+    match group {
+        Group::Glass => "VIDRIO",
+        Group::Refraction => "REFRACCIÓN",
+        Group::Contrast => "CONTRASTE",
+        Group::Plates => "PLACAS",
+        Group::Text => "LETRA",
+        Group::Shapes => "FORMAS",
+        Group::Colors => "COLORES",
+    }
+}
+
+/// The note under a card, if it has one.
+pub const fn group_note(group: Group) -> Option<&'static str> {
+    match group {
+        Group::Refraction => Some(
+            "Cuánto desvía: hasta dónde llega hacia dentro la imagen del fondo en el borde. 0 la quita.",
+        ),
+        Group::Contrast => Some(
+            "El techo no sube de 0,42: por encima, el texto bajaría de 4,5:1 sobre un fondo blanco.",
+        ),
+        Group::Shapes => {
+            Some("Enlazados: placa = ventana − margen, fila = placa − relleno.")
+        }
+        _ => None,
+    }
+}
+
+/// A slider's name.
+pub const fn knob_title(knob: Knob) -> &'static str {
+    match knob {
+        Knob::Blur | Knob::PlateBlur => "Desenfoque",
+        Knob::Saturation | Knob::PlateSaturation => "Saturación",
+        Knob::Brightness | Knob::PlateBrightness => "Brillo",
+        Knob::Rim => "Filo de luz",
+        Knob::Reach => "Cuánto desvía",
+        Knob::Band => "Ancho del borde que refracta",
+        Knob::Thin => "En barras finas",
+        Knob::KneeStart => "Empieza en",
+        Knob::KneeCeiling => "Techo",
+        Knob::PlateRadius => "Radio",
+        Knob::Ink => "Tinta detrás",
+        Knob::WindowRadius => "Radio de ventana",
+        Knob::Inset => "Margen",
+        Knob::PlatePadding => "Relleno de placa",
+        Knob::RowRadius => "Radio de fila",
+        Knob::Selected => "Seleccionado",
+        Knob::Hover => "Puntero encima",
+    }
+}
+
+pub const KNEE: &str = "Curva local";
+pub const WEIGHT: &str = "Peso";
+pub const ACCENT: &str = "Acento";
+pub const DANGER_GLYPH: &str = "Borrar: rojo solo en el icono";
+
+/// A slider's value as the person reads it (decimal comma, sign after a space).
+pub fn knob_value(unit: Unit, value: f32) -> String {
+    let comma = |text: String| text.replace('.', ",");
+    match unit {
+        Unit::Px => format!("{value:.0} px"),
+        Unit::Percent => format!("{value:.0} %"),
+        Unit::Times => comma(format!("×{value:.2}")),
+        Unit::Plain => comma(format!("{value:.2}")),
+    }
+}
+
+/// What a failure of the section says in a notice and in the error state.
+pub fn material_failure(failure: &material::Failure) -> &'static str {
+    match failure {
+        material::Failure::Write => "No se pudo guardar el material",
+        material::Failure::Unreadable => "El archivo de apariencia está dañado, así que no se toca",
+        material::Failure::Compositor => {
+            "No se pudo escribir la configuración del compositor en ~/.config/niri"
+        }
+        material::Failure::Busy => "Cuprita está ocupada; inténtalo de nuevo",
+        material::Failure::Worker => "Cuprita no pudo seguir con esta tarea",
+    }
+}
+
+/// The title and the detail the page's error state shows.
+pub fn material_page_failure(failure: &material::Failure) -> (&'static str, &'static str) {
+    ("No se pudo leer el material", material_failure(failure))
+}
+
 /// The names icon controls show in their label popup, with the reason each
 /// gives while it is off.
 pub mod labels {
@@ -285,4 +377,10 @@ pub mod labels {
     pub const WAIT_FOR_IT: &str = "espera a que termine";
     /// A paired device's menu control.
     pub const MORE_OPTIONS: &str = "Más opciones";
+    /// A card's reset control.
+    pub const RESET: &str = "Restablecer";
+    /// The radii link while the radii follow each other.
+    pub const RADII_LINKED: &str = "Radios enlazados";
+    /// The radii link while they move on their own.
+    pub const RADII_FREE: &str = "Radios sueltos";
 }

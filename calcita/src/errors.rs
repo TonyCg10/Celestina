@@ -6,7 +6,7 @@ use celestina_app::{
     ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
+use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
@@ -88,7 +88,7 @@ pub fn window_view(failure: Failure, cx: &ViewCx<'_>) -> View {
     buttons.style.justify_content = JustifyContent::FLEX_END;
     let card = view::col(card_key())
         .fill(Role::Card)
-        .radius(radius::LG)
+        .radius(cx.theme.radius_lg)
         .padding(spacing::LG)
         .gap(spacing::MD)
         .width(CARD_WIDTH.min(cx.size.0))

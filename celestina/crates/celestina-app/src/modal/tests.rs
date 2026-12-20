@@ -378,3 +378,14 @@ fn a_wide_dialog_sizes_the_card() {
     assert_eq!(root.children[0].style.size.width.into_raw().value(), 440.0);
     assert_eq!(root.children[0].children[0].key, Key::named("body"));
 }
+
+#[test]
+fn the_card_is_the_liquid_with_no_fill_of_its_own() {
+    let theme = Theme::dark();
+    let root = super::modal_root(view::col(Key::named("body")), SIZE, &theme);
+    assert!(matches!(
+        root.children[0].kind,
+        celestina_ui::ViewKind::Box { fill: None, stroke: None, haze: true, radius, .. }
+            if radius == theme.radius_lg
+    ));
+}

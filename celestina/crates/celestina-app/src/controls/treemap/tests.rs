@@ -187,3 +187,13 @@ fn a_rect_that_is_not_finite_is_placed_at_the_origin() {
     let left = b.rect(key("left"));
     assert_eq!((left.x - field.x, left.y - field.y), (0.0, 0.0));
 }
+
+#[test]
+fn a_tile_is_concentric_with_the_panel() {
+    let b = bench(halves(), None);
+    let expected = celestina_paint::Theme::dark().radius_lg - GAP;
+    match parts(b.view_of(key("left")).expect("tile"))[0].shape {
+        DrawShape::Plate { radius } => assert_eq!(radius, expected),
+        ref other => panic!("not a plate: {other:?}"),
+    }
+}

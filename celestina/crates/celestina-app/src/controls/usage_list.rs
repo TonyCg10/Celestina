@@ -60,7 +60,8 @@ pub fn usage_list(
 ) -> View {
     let panel = view::col(part(key, "panel"))
         .fill(Role::Card)
-        .radius(radius::MD)
+        .glass_plate()
+        .radius(cx.theme.radius_lg)
         .size(size.0, size.1);
     if rows.is_empty() {
         let style = TextStyle {

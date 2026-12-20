@@ -113,6 +113,7 @@ fn endpoint_section(state: &State, kind: EndpointKind, index: u64, cx: &ViewCx<'
             .grow(),
             select(select_key(kind), &name, !all.is_empty(), cx),
         ],
+        cx,
     );
     let level = plain_row(
         Key::indexed("cuprita-audio-level-row", tag),
@@ -121,6 +122,7 @@ fn endpoint_section(state: &State, kind: EndpointKind, index: u64, cx: &ViewCx<'
             volume_slider(slot, glyph, volume, muted, current.is_some(), cx),
             percent_box(Key::indexed("cuprita-audio-percent", tag), volume, cx),
         ],
+        cx,
     );
     section(index, title, vec![device, level], cx)
 }
@@ -231,6 +233,7 @@ fn profile_section(state: &State, cx: &ViewCx<'_>) -> Option<View> {
                     .grow(),
                     select(profile_key(*card_id), &active, true, cx),
                 ],
+                cx,
             )
         })
         .collect();

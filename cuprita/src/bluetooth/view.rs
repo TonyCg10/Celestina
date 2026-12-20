@@ -11,7 +11,7 @@ use celestina_app::{
     Key, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{border, icon, radius, spacing};
+use celestina_tokens::generated::{border, icon, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use cuprita_core::{
     error::BluetoothError,
@@ -62,9 +62,9 @@ fn divider(of: Key) -> View {
 
 /// A row that holds controls and takes no pointer itself, at least a list
 /// row tall; `separated` draws the divider over it.
-fn plain_row(key: Key, separated: bool, children: Vec<View>) -> View {
+fn plain_row(key: Key, separated: bool, children: Vec<View>, cx: &ViewCx<'_>) -> View {
     let mut node = view::row(key)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::SM, 0.0)
         .gap(spacing::MD)
         .children(children);
@@ -229,6 +229,7 @@ fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
                 cx,
             ),
         ],
+        cx,
     );
     let searching = powered && state.discovering();
     let mut search_children = vec![view::text(
@@ -255,7 +256,12 @@ fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
         powered,
         cx,
     ));
-    let search = plain_row(Key::named("cuprita-bt-search-row"), true, search_children);
+    let search = plain_row(
+        Key::named("cuprita-bt-search-row"),
+        true,
+        search_children,
+        cx,
+    );
     section(0, copy::BLUETOOTH, vec![switch, search], cx)
 }
 

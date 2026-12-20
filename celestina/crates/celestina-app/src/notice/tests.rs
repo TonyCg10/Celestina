@@ -270,6 +270,20 @@ fn the_notice_floats_centred_over_the_lower_edge() {
 }
 
 #[test]
+fn the_capsule_is_the_liquid() {
+    let root = notice_root(&info(), SIZE, &Theme::dark(), None, None);
+    assert!(matches!(
+        root.children[0].kind,
+        ViewKind::Box {
+            fill: None,
+            stroke: None,
+            haze: true,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn an_error_is_told_by_its_icon_and_not_by_colour_alone() {
     let theme = Theme::dark();
     let tint = |notice: &Notice| {

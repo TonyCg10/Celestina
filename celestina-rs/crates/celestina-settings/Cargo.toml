@@ -10,6 +10,8 @@ license.workspace = true
 # state directory (`xdg::ensure_private_dir`), the atomic replace and the
 # bounded read: the suite's one owner of each, reused rather than copied.
 celestina-core.workspace = true
+# The material's defaults, from the generated tokens.
+celestina-tokens = { path = "../celestina-tokens" }
 # Noticing that the appearance file changed. Already the suite's watcher
 # (Siderita's folder view and Fluorita's library use this version, Magnetita
 # carries it through fluorita-engine), so it is no second way to watch a file;

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use celestina_app::{Glide, Key, Rect};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_tokens::generated::{control, radius, size, spacing};
+use celestina_tokens::generated::{control, size, spacing};
 use celestina_ui::{fit_end, fit_middle, view, DrawPart, DrawShape, Ink, View};
 use taffy::{AlignItems, Position};
 
@@ -23,7 +23,6 @@ const COLUMN_X: f32 = 18.0;
 const COLUMN_WIDTH: f32 = 186.0;
 const TOP: f32 = 14.0;
 const GAP: f32 = spacing::XS;
-const PANEL_RADIUS: f32 = radius::LG;
 /// A rough glyph width for the cuts (a view has no measure).
 const GLYPH_WIDTH: f32 = 7.0;
 
@@ -141,7 +140,7 @@ pub fn panel(frame: &Frame<'_, '_>, info: &Info, rect: Rect) -> View {
         .size(rect.w, rect.h)
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
-        .radius(PANEL_RADIUS)
+        .radius(frame.cx.theme.radius_lg)
         .padding_xy(COLUMN_X, TOP)
         .absolute(rect.x, rect.y)
         .child(column)

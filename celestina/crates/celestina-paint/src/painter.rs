@@ -22,6 +22,7 @@ use crate::icon::{
 use crate::lines::TextLines;
 use crate::marquee::by_alpha;
 use crate::offscreen::{render_tiled, Rgba8Image};
+use crate::shadow::Shadow;
 use crate::shape::ShapePath;
 use crate::soft_edge::{self, Cuts, SOFT_SIGMAS};
 use crate::text::{TextRun, TextSystem};
@@ -142,13 +143,17 @@ pub(crate) fn check_wallpaper(
 #[derive(Debug)]
 struct AlphaStack {
     current: f32,
-    saved: Vec<f32>,
+    /// Whether text and glyphs get their ink ([`Painter::set_ink`]); saved
+    /// and restored with the opacity.
+    ink: bool,
+    saved: Vec<(f32, bool)>,
 }
 
 impl AlphaStack {
     fn new() -> Self {
         Self {
             current: 1.0,
+            ink: false,
             saved: Vec::new(),
         }
     }
@@ -158,12 +163,13 @@ impl AlphaStack {
     }
 
     fn push(&mut self) {
-        self.saved.push(self.current);
+        self.saved.push((self.current, self.ink));
     }
 
     fn pop(&mut self) {
-        if let Some(a) = self.saved.pop() {
+        if let Some((a, ink)) = self.saved.pop() {
             self.current = a;
+            self.ink = ink;
         }
     }
 
@@ -299,14 +305,8 @@ impl IconThemes {
 
 /// The one painter of the process.
 pub struct Painter {
-    backend: Backend,
-    theme: Theme,
-    /// The wallpaper tone of each output, by name; empty while tinting is
-    /// off.
-    tones: Vec<(String, [u8; 3])>,
-    /// The tone of the surface being painted ([`Painter::use_output`]).
-    /// Trees and layout never see it; only paint-time colour lookups do.
-    tone: Option<[u8; 3]>,
+    pub(crate) backend: Backend,
+    pub(crate) theme: Theme,
     text: TextSystem,
     atlas: Atlas<GlyphKey, GlyphMeta>,
     atlas_page: ImageHandle,
@@ -322,7 +322,7 @@ pub struct Painter {
     max_texture_side: u32,
     alpha: AlphaStack,
     dpr: f32,
-    blur_available: bool,
+    pub(crate) blur_available: bool,
     /// Whether the missing row images were already warned about.
     row_warned: bool,
     /// Whether the missing blur images were already warned about.
@@ -380,11 +380,11 @@ impl Painter {
         let atlas_page = backend
             .create_atlas(PAGE)
             .map_err(gpu("create the glyph atlas"))?;
+        let mut fonts = fonts;
+        fonts.set_weight(theme.material.text_weight);
         Ok(Painter {
             backend,
             theme,
-            tones: Vec::new(),
-            tone: None,
             text: fonts,
             atlas: Atlas::new(),
             atlas_page,
@@ -496,33 +496,16 @@ impl Painter {
         &self.theme
     }
 
+    /// Swaps the theme. The text weight changes with it: lay text out again
+    /// afterwards, as for a new text scale.
     pub fn set_theme(&mut self, theme: Theme) {
+        self.text.set_weight(theme.material.text_weight);
         self.theme = theme;
     }
 
-    /// Replaces the outputs' wallpaper tones, by output name; empty paints
-    /// every surface untinted. Returns whether they changed. The surface
-    /// being painted picks its own with [`Painter::use_output`].
-    pub fn set_tones(&mut self, tones: Vec<(String, [u8; 3])>) -> bool {
-        let changed = self.tones != tones;
-        self.tones = tones;
-        changed
-    }
-
-    /// Tints the next paints with the tone of `output` (none for an output
-    /// without one). Every surface's frame calls it before painting.
-    pub fn use_output(&mut self, output: &str) {
-        self.tone = self
-            .tones
-            .iter()
-            .find(|(name, _)| name == output)
-            .map(|&(_, tone)| tone);
-    }
-
-    /// The paint-time colour of `role` under the current tone
-    /// ([`Theme::tinted`]). Resolve roles here, not through `theme()`.
+    /// The colour of `role` in the theme.
     pub fn color(&self, role: Role) -> Color {
-        self.theme.tinted(role, self.tone)
+        self.theme.color(role)
     }
 
     pub fn text(&mut self) -> &mut TextSystem {
@@ -577,28 +560,39 @@ impl Painter {
         self.backend.stroke_rounded(rect, radius, width, color);
     }
 
-    /// The Haze material over the rounded rect: the glass tint over the
-    /// compositor blur, or the opaque fallback without it; then the floating
-    /// hairline, 1 px inside the edge (DESIGN.md §5.3). Nothing else: no
-    /// grain, no shadow, and nothing drawn outside the rect.
+    /// The Haze material over the rounded rect. Over the compositor's blur
+    /// the surface is the liquid itself, so only the rim is drawn
+    /// ([`Painter::rim`]); without the blur, the opaque fallback fill and
+    /// the floating hairline 1 px inside the edge. No grain, no shadow, and
+    /// nothing drawn outside the rect.
     pub fn haze(&mut self, rect: Rect, radius: f32) {
         let plan = HazePlan::for_(&self.theme, self.blur_available);
-        self.backend.fill_rounded(rect, radius, plan.fill);
-        if let Some((edge, radius)) = hairline_edge(rect, radius) {
+        if plan.rim {
+            self.rim(rect, radius);
+        }
+        if let Some(fill) = plan.fill {
+            self.backend.fill_rounded(rect, radius, fill);
+        }
+        if let (Some(edge), Some((edge_rect, edge_radius))) =
+            (plan.edge, hairline_edge(rect, radius))
+        {
             self.backend
-                .stroke_rounded(edge, radius, HAIRLINE_WIDTH, plan.edge);
+                .stroke_rounded(edge_rect, edge_radius, HAIRLINE_WIDTH, edge);
         }
     }
 
-    /// The Haze material over `path` (CEL-D-013), filled once non-zero: the
-    /// same tint (or fallback) as [`Painter::haze`], with no hairline. The
-    /// path is the union of contours that overlap (a capsule, the windows
-    /// and drops hanging from it), and a stroke follows each contour, inside
-    /// the union too; the hairline would have to follow the union's outline
-    /// alone and stay inside it, which femtovg cannot clip to.
+    /// The Haze material over `path` (CEL-D-013): over the compositor's blur
+    /// the rim along the outline ([`Painter::rim_path`]); without it the
+    /// fallback fill, filled non-zero. `path` is one outline with what hangs
+    /// from it spliced in, not contours that overlap.
     pub fn haze_path(&mut self, path: &ShapePath) {
         let plan = HazePlan::for_(&self.theme, self.blur_available);
-        self.backend.fill_path(path, plan.fill);
+        if plan.rim {
+            self.rim_path(path);
+        }
+        if let Some(fill) = plan.fill {
+            self.backend.fill_path(path, fill);
+        }
     }
 
     /// Fills `path` non-zero with `color`, with no haze.
@@ -636,8 +630,7 @@ impl Painter {
     pub fn glyphs(&mut self, run: &TextRun, x: f32, y: f32, color: Color) {
         let (coverage, colored) = self.glyph_quads(run, x, y);
         if !coverage.is_empty() || !colored.is_empty() {
-            self.backend
-                .draw_glyphs(self.atlas_page, coverage, colored, color);
+            self.draw_glyph_run(coverage, colored, color);
         }
     }
 
@@ -659,10 +652,56 @@ impl Painter {
         for group in by_alpha(coverage, colored, window, left, right) {
             self.push_state();
             self.opacity(group.alpha);
-            self.backend
-                .draw_glyphs(self.atlas_page, group.coverage, group.colored, color);
+            self.draw_glyph_run(group.coverage, group.colored, color);
             self.pop_state();
         }
+    }
+
+    /// Turns the ink on or off for what is drawn until the enclosing
+    /// `pop_state` (off at the start of a frame). Ink is the pair of dark
+    /// shadows behind text and glyphs that lift them off the liquid: set it
+    /// for what lies on the liquid, not on a plate or a filled control. It
+    /// draws only while the compositor blurs behind the surface.
+    pub fn set_ink(&mut self, on: bool) {
+        self.alpha.ink = on;
+    }
+
+    /// Whether text and glyphs are drawn with their ink now.
+    pub fn inking(&self) -> bool {
+        self.alpha.ink && self.blur_available && self.theme.material.ink.strength > 0.0
+    }
+
+    /// The ink's colour for a shadow of the theme under content drawn in a
+    /// colour of alpha `content`: black at the shadow's alpha, its strength
+    /// and the content's own.
+    fn ink_color(&self, shadow: Shadow, content: f32) -> Color {
+        let Color(r, g, b, a) = shadow.color;
+        Color(
+            r,
+            g,
+            b,
+            (a * self.theme.material.ink.strength * content).clamp(0.0, 1.0),
+        )
+    }
+
+    /// Draws the glyph quads: the ink pass under the coverage glyphs when
+    /// inking (the soft shadow lowered, then the tight one in place), then
+    /// the glyphs. Colour glyphs get no ink.
+    fn draw_glyph_run(&mut self, coverage: Vec<GlyphQuad>, colored: Vec<GlyphQuad>, color: Color) {
+        if self.inking() && !coverage.is_empty() {
+            let ink = self.theme.material.ink;
+            for shadow in [ink.soft, ink.tight] {
+                let quads = coverage
+                    .iter()
+                    .map(|q| q.lowered(shadow.offset_y))
+                    .collect();
+                let tone = self.ink_color(shadow, color.3);
+                self.backend
+                    .draw_glyphs(self.atlas_page, quads, Vec::new(), tone);
+            }
+        }
+        self.backend
+            .draw_glyphs(self.atlas_page, coverage, colored, color);
     }
 
     /// The atlas quads of `run` with its top-left corner at (`x`, `y`): the
@@ -717,8 +756,7 @@ impl Painter {
             }
         }
         for (color, coverage, colored) in groups {
-            self.backend
-                .draw_glyphs(self.atlas_page, coverage, colored, color);
+            self.draw_glyph_run(coverage, colored, color);
         }
     }
 
@@ -847,6 +885,17 @@ impl Painter {
             w: lw,
             h: lh,
         };
+        if self.inking() && matches!(key, IconKey::Semantic(_)) {
+            let ink = self.theme.material.ink;
+            for shadow in [ink.soft, ink.tight] {
+                let tone = self.ink_color(shadow, tint.3);
+                let lowered = Rect {
+                    y: placed.y + shadow.offset_y,
+                    ..placed
+                };
+                self.backend.fill_image(lowered, 0.0, image, lowered, tone);
+            }
+        }
         self.backend.fill_image(placed, 0.0, image, placed, tint);
     }
 
@@ -1188,6 +1237,19 @@ impl Painter {
         filter: Option<(u32, f32)>,
         draw: &mut dyn FnMut(&mut Painter),
     ) {
+        if !self.offscreen_in(rect, filter, draw) {
+            draw(self);
+        }
+    }
+
+    /// [`Painter::offscreen`] that draws nothing and says so when no layer is
+    /// to be had, for what cannot be drawn plainly.
+    pub(crate) fn offscreen_in(
+        &mut self,
+        rect: Rect,
+        filter: Option<(u32, f32)>,
+        draw: &mut dyn FnMut(&mut Painter),
+    ) -> bool {
         let scale = self.dpr / filter.map_or(1, |(k, _)| k) as f32;
         let made = if blur_nested(self.blur_depth) {
             None
@@ -1195,8 +1257,7 @@ impl Painter {
             self.blur_layer(rect, scale)
         };
         let Some((layer, origin)) = made else {
-            draw(self);
-            return;
+            return false;
         };
         self.push_state();
         self.backend.begin_blur(&layer, origin, scale);
@@ -1217,6 +1278,7 @@ impl Painter {
             Some((_, sigma_layer)) => self.backend.draw_blur(&layer, sigma_layer, drawn),
             None => self.backend.draw_layer(&layer, drawn),
         }
+        true
     }
 
     /// The offscreen pair for a layer of `rect` at `scale` buffer px per
@@ -1452,6 +1514,35 @@ mod tests {
         a.reset();
         assert_eq!(a.current, 1.0);
         assert!(a.saved.is_empty());
+    }
+
+    #[test]
+    fn ink_is_scoped_with_the_state_and_off_at_a_frame_start() {
+        let mut a = AlphaStack::new();
+        assert!(!a.ink);
+        a.ink = true;
+        a.push();
+        a.ink = false;
+        a.pop();
+        assert!(a.ink);
+        a.reset();
+        assert!(!a.ink);
+    }
+
+    #[test]
+    fn an_ink_quad_is_the_glyph_quad_lowered() {
+        let q = GlyphQuad {
+            x0: 1.0,
+            y0: 2.0,
+            x1: 3.0,
+            y1: 5.0,
+            s0: 0.1,
+            t0: 0.2,
+            s1: 0.3,
+            t1: 0.4,
+        };
+        let low = q.lowered(1.0);
+        assert_eq!((low.y0, low.y1, low.x0, low.t1), (3.0, 6.0, 1.0, 0.4));
     }
 
     #[test]

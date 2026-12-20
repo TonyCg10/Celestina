@@ -31,8 +31,9 @@ const MONO_FILE: &str = "GeistMono-Variable.ttf";
 /// whole lines sizes its clip with it.
 pub const LINE_HEIGHT: f32 = 1.25;
 
-/// The two weights of the style, 400 for body and 600 for titles, and the
-/// monospaced face at 400 for code, line numbers and paths.
+/// The faces of the style: the text weight of the theme for every proportional
+/// role (titles too, hierarchy is by size), and the monospaced face at 400
+/// for code, line numbers and paths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
     Regular,
@@ -41,10 +42,11 @@ pub enum Weight {
 }
 
 impl Weight {
-    fn wght(self) -> cosmic_text::Weight {
+    /// The weight this face is set in when the text weight is `text`.
+    fn wght(self, text: u16) -> cosmic_text::Weight {
         match self {
-            Weight::Regular | Weight::Mono => cosmic_text::Weight::NORMAL,
-            Weight::Semibold => cosmic_text::Weight::SEMIBOLD,
+            Weight::Mono => cosmic_text::Weight::NORMAL,
+            Weight::Regular | Weight::Semibold => cosmic_text::Weight(text),
         }
     }
 }
@@ -203,6 +205,8 @@ pub struct TextSystem {
     swash: SwashCache,
     /// Geist's family name as the face declares it.
     pub(crate) family: String,
+    /// The weight of proportional text (the theme's).
+    weight: u16,
 }
 
 impl std::fmt::Debug for TextSystem {
@@ -214,7 +218,7 @@ impl std::fmt::Debug for TextSystem {
 }
 
 /// The cosmic-text attributes of a style over `family`.
-pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str) -> Attrs<'a> {
+pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str, weight: u16) -> Attrs<'a> {
     let mut features = FontFeatures::new();
     if style.tabular {
         features.enable(FeatureTag::new(b"tnum"));
@@ -225,7 +229,7 @@ pub(crate) fn attrs_for<'a>(style: &TextStyle, family: &'a str) -> Attrs<'a> {
     };
     Attrs::new()
         .family(family)
-        .weight(style.weight.wght())
+        .weight(style.weight.wght(weight))
         .font_features(features)
 }
 
@@ -275,7 +279,14 @@ impl TextSystem {
             fonts,
             swash: SwashCache::new(),
             family,
+            weight: celestina_tokens::type_scale::WEIGHT_BODY,
         })
+    }
+
+    /// Sets the weight proportional text is laid out in from now on; text
+    /// laid out before keeps the old one until it is laid out again.
+    pub fn set_weight(&mut self, weight: u16) {
+        self.weight = weight.clamp(100, 900);
     }
 
     /// The font system, for the editor's lines (`crate::lines`).
@@ -309,7 +320,7 @@ impl TextSystem {
             Wrap::None
         });
         buffer.set_size(width_px, None);
-        let attrs = attrs_for(style, &self.family);
+        let attrs = attrs_for(style, &self.family, self.weight);
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
@@ -398,9 +409,9 @@ mod tests {
     }
 
     #[test]
-    fn tabular_style_sets_tnum_and_semibold_sets_wght_600() {
-        let attrs = attrs_for(&style(Weight::Semibold, true), "Geist");
-        assert_eq!(attrs.weight, cosmic_text::Weight(600));
+    fn tabular_style_sets_tnum_and_every_proportional_face_takes_the_text_weight() {
+        let attrs = attrs_for(&style(Weight::Semibold, true), "Geist", 500);
+        assert_eq!(attrs.weight, cosmic_text::Weight(500));
         assert_eq!(attrs.family, Family::Name("Geist"));
         let tnum = FeatureTag::new(b"tnum");
         assert!(attrs
@@ -409,8 +420,14 @@ mod tests {
             .iter()
             .any(|f| f.tag == tnum && f.value == 1));
 
-        let attrs = attrs_for(&style(Weight::Regular, false), "Geist");
-        assert_eq!(attrs.weight, cosmic_text::Weight(400));
+        let attrs = attrs_for(&style(Weight::Regular, false), "Geist", 500);
+        assert_eq!(attrs.weight, cosmic_text::Weight(500));
+        let mono = attrs_for(&style(Weight::Mono, false), "Geist", 500);
+        assert_eq!(
+            mono.weight,
+            cosmic_text::Weight(400),
+            "code keeps its weight"
+        );
         assert!(attrs.font_features.features.iter().all(|f| f.tag != tnum));
     }
 

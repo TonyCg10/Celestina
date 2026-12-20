@@ -13,7 +13,7 @@ use std::{
 use celestina_app::{Key, View, ViewCx};
 use celestina_media::media_chrome::{CAPSULE_HEIGHT, INSET};
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing, type_scale};
+use celestina_tokens::generated::{spacing, type_scale};
 use celestina_ui::view;
 use fluorita_core::{PacingCapture, PacingSample, Verdict};
 use fluorita_engine::backend::FrameStats;
@@ -126,7 +126,7 @@ pub fn view(shown: &Shown, cx: &ViewCx<'_>) -> View {
     };
     let mut card = view::col(Key::named("fluorita-pacing"))
         .fill(Role::MediaScrim)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .padding_xy(spacing::MD, spacing::SM)
         .gap(spacing::XS)
         .absolute(INSET, INSET + CAPSULE_HEIGHT + spacing::SM)

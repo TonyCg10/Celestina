@@ -5,13 +5,13 @@
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use celestina_paint::{Rect, Role, TextStyle, Weight};
-use celestina_settings::{Appearance, TextScale};
+use celestina_settings::{Appearance, Material, TextScale};
 use celestina_ui::{view, FieldId, Key, SecretFieldState, UiEvent, View, BTN_LEFT};
 use celestina_wayland::{CursorShape, DragActions, DropAction, InputEvent, Modifiers};
 
 use super::*;
 use crate::app::{AppCx, Shortcut, TickCx, ViewCx, WindowOptions};
-use crate::appearance::{reading, Reading};
+use crate::appearance::{look_of, reading, Reading};
 use crate::scroll::{scroll_area, ScrollState};
 use crate::secret::{secret_field, SecretInput};
 
@@ -818,9 +818,8 @@ fn an_appearance_change_updates_the_view_context_and_redraws() {
     let larger = Appearance {
         reduced_motion: true,
         text_scale: TextScale::Larger,
-        wallpaper_tint: true,
     };
-    host.appearance(Reading::Read(larger), &mut fx);
+    host.appearance(Reading::Read(look_of(larger, Material::default())), &mut fx);
     assert_eq!(fx.redraws, 1);
     lay_out(&mut host);
     // 13 × 1.3 = 16.9 rounds to 17, as the shell's theme scales.
@@ -836,32 +835,33 @@ fn an_unreadable_appearance_file_keeps_the_last_values() {
         text_scale: TextScale::Large,
         ..Appearance::default()
     };
-    host.appearance(Reading::Read(large), &mut fx);
+    host.appearance(Reading::Read(look_of(large, Material::default())), &mut fx);
     host.appearance(Reading::Unreadable, &mut fx);
     assert_eq!(fx.redraws, 1, "nothing to redraw for an unreadable file");
     lay_out(&mut host);
     assert_eq!(log.borrow().viewed, Some((1.15, false, 15.0)));
     // The defaults a malformed read answers are not taken for the file's
     // values: bytes that are not text are an unreadable file.
-    let defaults = Appearance::default();
+    let defaults = look_of(Appearance::default(), Material::default());
     assert!(matches!(
-        reading(defaults, Ok(Some(vec![0xff, 0xfe]))),
+        reading(defaults.clone(), Ok(Some(vec![0xff, 0xfe]))),
         Reading::Unreadable
     ));
     assert!(matches!(
-        reading(defaults, Ok(None)),
+        reading(defaults.clone(), Ok(None)),
         Reading::Read(value) if value == defaults
     ));
 }
 
 #[test]
-fn the_backdrop_is_the_fallback_tint_without_blur() {
+fn the_backdrop_is_the_fallback_without_blur() {
     let theme = Theme::dark();
     let plain = Backdrop::of(&theme, false, (800.0, 600.0));
-    assert_eq!(plain.fill, theme.compositor_glass_fallback);
-    assert_eq!(plain.edge, theme.hairline_window);
+    assert_eq!(plain.fill, Some(theme.compositor_glass_fallback));
+    assert_eq!(plain.edge, Some(theme.hairline_window));
+    assert_eq!(plain.rim, None);
     assert_eq!(plain.width, 1.0);
-    assert_eq!(plain.radius, 13.5);
+    assert_eq!(plain.radius, theme.material.radius_window - 0.5);
     assert_eq!(
         plain.edge_rect,
         Rect {
@@ -871,9 +871,63 @@ fn the_backdrop_is_the_fallback_tint_without_blur() {
             h: 599.0
         }
     );
+}
+
+#[test]
+fn the_backdrop_is_the_rim_alone_over_the_blur() {
+    let theme = Theme::dark();
     let glass = Backdrop::of(&theme, true, (800.0, 600.0));
-    assert_eq!(glass.fill, theme.compositor_glass_tint);
-    assert_eq!((glass.edge, glass.radius), (plain.edge, plain.radius));
+    assert_eq!((glass.fill, glass.edge), (None, None));
+    assert_eq!(
+        glass.rim,
+        Some((Rect::whole((800.0, 600.0)), theme.material.radius_window))
+    );
+    let layer = Backdrop::glass(&theme, true, (300.0, 200.0));
+    assert_eq!(layer.fill, None);
+    assert_eq!(
+        layer.rim,
+        Some((Rect::whole((300.0, 200.0)), theme.radius_lg))
+    );
+    let bare = Backdrop::glass(&theme, false, (300.0, 200.0));
+    assert_eq!(bare.fill, Some(theme.compositor_glass_fallback));
+    assert_eq!(bare.fill_radius, theme.radius_lg);
+}
+
+#[test]
+fn a_new_material_rebuilds_the_theme_and_redraws() {
+    let (mut host, _log) = host();
+    let mut fx = Recorder::default();
+    let mut material = Material::default();
+    material.shapes.window_radius = 24.0;
+    material.plates.radius = 16.0;
+    host.appearance(
+        Reading::Read(look_of(Appearance::default(), material.clone())),
+        &mut fx,
+    );
+    assert_eq!(fx.redraws, 1);
+    assert_eq!(host.theme.material.radius_window, 24.0);
+    assert_eq!(host.theme.radius_lg, 16.0);
+    // The same look again changes nothing.
+    host.appearance(
+        Reading::Read(look_of(Appearance::default(), material)),
+        &mut fx,
+    );
+    assert_eq!(fx.redraws, 1);
+}
+
+#[test]
+fn plates_mark_the_content_tree_only_and_leave_the_theme_alone() {
+    let (mut host, _log) = host();
+    let card = host.theme.card;
+    host.sync_plate_edge();
+    assert_eq!(host.layer.tree.plate_edge(), None);
+    host.follow_plates(true);
+    host.sync_plate_edge();
+    assert_eq!(host.layer.tree.plate_edge(), Some(host.style.plate_edge));
+    assert_eq!(host.theme.card, card, "other cards keep their fill");
+    host.follow_plates(false);
+    host.sync_plate_edge();
+    assert_eq!(host.layer.tree.plate_edge(), None);
 }
 
 #[test]
@@ -997,7 +1051,7 @@ fn a_frame_with_the_same_view_and_size_asks_for_no_more() {
         text_scale: TextScale::Large,
         ..Appearance::default()
     };
-    host.appearance(Reading::Read(large), &mut fx);
+    host.appearance(Reading::Read(look_of(large, Material::default())), &mut fx);
     assert!(host.lay_out_measured(
         (500.0, 300.0),
         Instant::now(),

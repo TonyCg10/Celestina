@@ -66,7 +66,7 @@ pub fn layer(preview: &Preview, cx: &ViewCx<'_>) -> Option<View> {
 fn frame(preview: &Preview, cx: &ViewCx<'_>, (w, h): (f32, f32)) -> View {
     let mut card = view::col(card_key())
         .fill(Role::ControlFill)
-        .radius(radius::MD)
+        .radius(cx.theme.radius_md)
         .clip()
         .interactive()
         .label(copy::PREVIEW);

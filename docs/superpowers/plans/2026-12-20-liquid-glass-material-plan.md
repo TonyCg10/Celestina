@@ -147,7 +147,7 @@ Ledger: one row in TRK-1 (`docs/plans/active/2026-11-25-cel-tracks-docs.md`), id
 **Files:** `celestina/crates/celestina-app/src/{host.rs,host/windows.rs,modal.rs,notice.rs,label_popup.rs,app.rs}`, `celestina/crates/celestina-app-kit/src/menu.rs`, `host/tests.rs`, `app-kit/src/menu/tests.rs`.
 - [ ] `Backdrop::of`/`glass`: with blur, no fill, the rim; without, `compositorGlassFallback` as today.
 - [ ] Plates: cards and sidebars report their rects through layout to the frame; the host sends them as plate subsurfaces (chunk 3). Plates are not painted by the app except their 1 px edge (white 13 %).
-- [ ] Menus, submenus, label popups: liquid only (`glass_fill` → none + rim). Modal and in-window notices: overlay subsurface above the window + rim; the modal keeps the `scrim` over the window, drops `Painter::blurred`.
+- [ ] Menus, submenus, label popups: liquid only (`glass_fill` → none + rim). Modal and in-window notices: the app's own blur of the content under them (`Painter::blurred`) + rim; the modal keeps the `scrim` over the window (amended 2026-12-20: no overlay subsurface, spec "Decisions").
 - [ ] Live material: `follow_look` → rebuild `Theme`, relayout, resend plates and regions.
 - [ ] Fix `host/tests.rs:860-875` and menu tests.
 - [ ] Commit `suite-feature: Build windows, menus and dialogs from the liquid material`.

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use celestina_app::{Glide, Key, Rect, View};
 use celestina_paint::Role;
-use celestina_tokens::generated::radius;
 use celestina_ui::{view, ButtonMask, Plate, PointerSpec};
 use taffy::{AlignItems, JustifyContent};
 
@@ -125,7 +124,7 @@ fn one(
     // growing glass uncovers it rather than squeezing it.
     let mut node = view::col(key)
         .size(w, h)
-        .radius(radius::LG)
+        .radius(frame.cx.theme.radius_lg)
         .fill(Role::GlassTint)
         .stroke(Role::HairlineFloating)
         .frosted()
