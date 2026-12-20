@@ -712,6 +712,11 @@ impl Surface {
     /// `--no-blur` attribution run).
     pub fn apply_pending_regions(&mut self, compositor: &CompositorState, no_blur: bool) {
         let (blur, input) = self.pending.take_for_frame();
+        // A layer surface says "no blur anywhere" on its first commit: with no region
+        // ever sent, the compositor's layer rule blurs the whole surface.
+        let blur = blur.or_else(|| {
+            (matches!(self.role, Role::Layer(_)) && self.blur_cache.is_unset()).then(Vec::new)
+        });
         if let Some(rects) = blur.filter(|_| !no_blur) {
             if let Err(err) = self.send_blur_region(compositor, &rects) {
                 tracing::error!(%err, surface = self.id.0, "cannot build the blur region");
@@ -761,7 +766,7 @@ impl Surface {
         let Some(pixels) = self.blur_cache.update(rects) else {
             return Ok(());
         };
-        if pixels.is_empty() {
+        if pixels.is_empty() && !matches!(self.role, Role::Layer(_)) {
             blur.set_blur_region(None);
         } else {
             let region = build_region(compositor, pixels)?;

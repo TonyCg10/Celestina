@@ -149,6 +149,17 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-4](docs/evidence/2026-12-20-liq-4.md)
 
+### VAL-LIQ-5-1 — No blurred rectangle when a shell surface opens
+
+- **Status:** pending
+- **Related implementation:** LIQ-5
+- **Requires:** LIQ-5 installed, shell restarted, U12's niri
+- **Procedure:** open a menu with a sub-menu, a notification and the launcher.
+- **Pass condition:** no blurred rectangle shows at a corner of the screen before or while the
+  surface appears; the surface's own blur is unchanged.
+- **Result:** not run
+- **Evidence:** [LIQ-5](docs/evidence/2026-12-20-liq-5.md)
+
 ### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
 
 - **Status:** pending

@@ -1,0 +1,19 @@
+# LIQ-5 exact change inventory
+
+Base revision	09881c5f7b7d861acbfafb9898e598aa0fd82fe2
+Pathspec	VALIDATION.md
+Pathspec	celestina/crates/celestina-wayland/src/blur.rs
+Pathspec	celestina/crates/celestina-wayland/src/surface.rs
+Pathspec	docs/evidence/2026-12-20-liq-5.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-5.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	72df4a7c85d6b2296a0f28dc8bf68eea4f55a780bb46497095e81b8bf4a3aea3	VALIDATION.md
+13	0	e32d60e0c820cb268d1f1f5ce33b7a53326de2273c6aacf0104a65bbecf7f9b4	celestina/crates/celestina-wayland/src/blur.rs
+6	1	89cfee53a68ff631107fba3d82e08c60bdda4e248eb6822242324342a76bb3ae	celestina/crates/celestina-wayland/src/surface.rs
+40	0	6b6f146936a2de30129ff7ef25a00c16a4cc631dc1ebe4ef62f10182ad92e95f	docs/evidence/2026-12-20-liq-5.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-5.numstat.tsv
+1	0	27738ba794c9f96f706f49f6df0c494aad51996e43418d93a4aeae254541ce8e	docs/plans/active/2026-11-25-cel-tracks-docs.md

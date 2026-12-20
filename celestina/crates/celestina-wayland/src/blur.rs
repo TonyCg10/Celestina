@@ -24,6 +24,11 @@ pub struct RegionCache {
 }
 
 impl RegionCache {
+    /// Whether no region was ever sent.
+    pub fn is_unset(&self) -> bool {
+        self.last.is_none()
+    }
+
     /// Returns the pixel rectangles to send when they differ from the last
     /// ones sent (the very first call always counts as a change).
     pub fn update(&mut self, rects: &[Rect]) -> Option<&[PixelRect]> {
@@ -158,6 +163,14 @@ mod tests {
         let mut cache = RegionCache::default();
         assert_eq!(cache.update(&[]), Some(&[][..]));
         assert_eq!(cache.update(&[]), None);
+    }
+
+    #[test]
+    fn a_cache_is_unset_until_its_first_region_is_sent() {
+        let mut cache = RegionCache::default();
+        assert!(cache.is_unset());
+        cache.update(&[]);
+        assert!(!cache.is_unset());
     }
 
     #[test]
