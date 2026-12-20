@@ -1,0 +1,21 @@
+# LIQ-3 exact change inventory
+
+Base revision	eba058e3676000fb0fa26f2096b4a43b748df428
+Pathspec	VALIDATION.md
+Pathspec	docs/evidence/2026-12-20-liq-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/storage/analysis.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+12	0	e9684843d40650c8fbfd14c2a4c9c673bf486f605191893f264db5cc354453cc	VALIDATION.md
+37	0	d8d57188b2947bc6cefe490039556150f4ce77aaf30eab8dee3028c5c8b70bb0	docs/evidence/2026-12-20-liq-3.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-3.numstat.tsv
+1	0	14be2fedfb36bff0458e43a37f4d1cd38bdcfe7d9a32c274b2dc0a94f6d4a53c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	912fab2b0e6bd31f17e71602a64c0e6a630f39372852a8240ff045d4004dfc01	hematita/src/performance/mod.rs
+2	2	af1570b6c62bb6224c17c3ed8fb97c7bb542320a3a0ba7e2859f3143aa2fb92e	hematita/src/processes/table.rs
+2	2	2c7aa372fa613b880ec082d88f0dac68c5f379b0a74b92553e3b142213da2433	hematita/src/storage/analysis.rs

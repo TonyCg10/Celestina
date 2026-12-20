@@ -24,7 +24,7 @@ use celestina_app::{
     AppCx, FieldId, Key, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{IconKey, Role, TextStyle, Theme, Weight};
-use celestina_tokens::generated::{control, icon, opacity, radius, size, spacing};
+use celestina_tokens::generated::{control, icon, opacity, size, spacing};
 use celestina_ui::{fit_end, view, ListKey, Plate, ViewKind};
 use hematita_core::process_view::{self, Group, ProcessRow, SortField};
 use hematita_engine::{
@@ -1056,7 +1056,7 @@ impl Table {
             let mut cell = view::row(key)
                 .width(columns.widths[at])
                 .height(HEADER_HEIGHT)
-                .radius(radius::SM)
+                .radius(theme.radius_md)
                 .plate(Plate::Piece)
                 .gap(spacing::XS)
                 .interactive()

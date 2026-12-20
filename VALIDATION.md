@@ -126,6 +126,18 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-2](docs/evidence/2026-12-20-liq-2.md)
 
+### VAL-LIQ-3-1 — Hematita's rows follow the plate
+
+- **Status:** pending
+- **Related implementation:** LIQ-3
+- **Requires:** LIQ-3 installed
+- **Procedure:** open Hematita's performance page, hover and select rows of the resource
+  list; open the process table and the storage analysis duplicates.
+- **Pass condition:** the hovered and selected row corners match the sidebar's rows and sit
+  concentric in the plate, not sharper than it.
+- **Result:** not run
+- **Evidence:** [LIQ-3](docs/evidence/2026-12-20-liq-3.md)
+
 ### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
 
 - **Status:** pending

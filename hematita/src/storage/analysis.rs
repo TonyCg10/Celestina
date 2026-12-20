@@ -13,7 +13,7 @@ use celestina_app::{
     Key, Rect, View, ViewCx,
 };
 use celestina_paint::{IconKey, Role, Theme, Weight};
-use celestina_tokens::generated::{control, icon, radius, spacing};
+use celestina_tokens::generated::{control, icon, spacing};
 use celestina_ui::{view, Plate};
 use hematita_core::usage::tree::NodeId;
 use hematita_engine::analysis_session::{Analysed, MORE_ID};
@@ -438,7 +438,7 @@ impl Storage {
         let mut node = view::row(key)
             .width(width)
             .height(spacing::ROW_HEIGHT)
-            .radius(radius::SM)
+            .radius(theme.radius_md)
             .plate(Plate::Row)
             .gap(spacing::MD)
             .interactive()

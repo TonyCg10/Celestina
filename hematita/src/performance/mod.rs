@@ -15,7 +15,7 @@ use celestina_app::{
     AppCx, Glide, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_tokens::generated::{control, opacity, radius, size, spacing};
+use celestina_tokens::generated::{control, opacity, size, spacing};
 use celestina_ui::{fit_end, view, Key, Plate};
 use hematita_core::history::Ring;
 use hematita_engine::{
@@ -720,7 +720,7 @@ impl Performance {
         labels.style.align_items = AlignItems::START;
         let mut node = view::row(row_key(index))
             .height(size::ROW_HEIGHT_LG)
-            .radius(radius::SM)
+            .radius(cx.theme.radius_md)
             .padding_xy(spacing::MD, 0.0)
             .gap(spacing::MD)
             .plate(Plate::Row)
