@@ -47,6 +47,10 @@ Floorp without losing a daily task.
 | 5 tabs: 857 MiB PSS against Zen's 1369 MiB; idle CPU 0.4 % | Sleeping tabs matter for Floorp-sized sessions |
 | Zen: spaces in `zen-sessions.jsonlz4`; Floorp: `workspaces/*.jsonlz4`, a container bound per space (`floorp-workspace-container-bindings.json`); both: `bookmarkbackups/*.jsonlz4`, history only in `places.sqlite` | Import reads mozlz4 JSON with a pure-Rust lz4 reader; no SQLite, so no history import |
 | `rbw` is not installed; the installed `pinentry` programs are GTK, Qt, curses, tty, emacs | Berilo ships its own pinentry |
+| Probes (spike report, section "Sondas", 2026-12-20): Google sign-in passes with no "unsafe browser" block; real camera and microphone work in Meet after two permission hooks (`OnShowPermissionPrompt`, then `OnRequestMediaAccessPermission`); image paste by a synthetic `paste` event and copy to `wl_data_device` work | Login and clipboard bridge confirmed |
+| Screen share: CEF 158 OSR creates the X11 capturer and never calls the portal; an own capture (portal opened by Berilo, PipeWire frames into a `MediaStreamTrackGenerator` track returned by a replaced `getDisplayMedia`) gave 1920×1080 at 30 fps on the WebRTC sample; base64 over CDP made the renderer peak at 4.6 GB | Screen share is Berilo's own capture, raw frames through shared memory |
+| A passkey request (WebAuthn) hangs Google's sign-in: OSR has no authenticator UI | WebAuthn requests fail fast with `NotAllowedError` in v1 |
+| `clipboard-read` once granted stays with the origin | The bridge never uses `navigator.clipboard.read()` in the page, or revokes it |
 | The vault is on bitwarden.com (author) | rbw talks to the official cloud; tests use a local Vaultwarden with a test account |
 
 ## Goals (v1)
@@ -91,7 +95,8 @@ Floorp without losing a daily task.
 - Sync between machines; history import (needs SQLite); cookie or password import.
 - DRM (Widevine); hardware video decode; printing through CUPS (print = save as PDF, then Calcita).
 - IME (fcitx5/ibus are not installed); xkb compose and dead keys are in scope.
-- Passkeys and FIDO through Bitwarden; WebAuthn with physical keys is Chromium's, untested.
+- Passkeys and FIDO (Bitwarden, physical keys, platform authenticators): a WebAuthn request fails
+  fast with `NotAllowedError` so the site offers another method.
 - A light theme.
 
 ## Anti-goals
@@ -124,6 +129,7 @@ Floorp without losing a daily task.
 | DevTools | v1; later | v1, own tab or window, no remote port |
 | Phishing and malware | local lists; Google Safe Browsing; both | local lists |
 | Unknowns before code | probe in a throwaway spike; probe inside the delivery | spike first: Google sign-in, Meet screen share, image paste bridge |
+| Screen share (CEF does not reach the portal) | own capture in v1; v1 without screen share | own capture in v1 (author, 2026-12-20) |
 
 ## Architecture
 
@@ -200,8 +206,12 @@ Every write: temp file in the same folder, then rename. Files carry `schema = 1`
    scripts inject at document start or end into matching frames; the package bridge offers storage in
    its own folder and nothing else.
 7. **Permissions.** `CefPermissionHandler` and media access → 5A panel; default ask, unanswered =
-   block; decisions per origin; live camera/mic indicator in the tab and the address bar; screen share
-   through the ScreenCast portal (suite's xdpw).
+   block; decisions per origin; live camera/mic indicator in the tab and the address bar. Screen share is
+   Berilo's own: the page's `getDisplayMedia` is replaced in an isolated world; on a user gesture
+   and the 5A permission for the origin Berilo opens the ScreenCast portal (the client Selenita
+   already has), reads the PipeWire node and feeds raw frames through shared memory into a
+   `MediaStreamTrackGenerator` track; when the page stops the track, capture and portal session
+   end; a sharing indicator stays in the tab and the address bar while it runs.
 8. **Certificates.** `OnCertificateError` → native interstitial (6); continue only behind "Detalles",
    never for HSTS hosts, for this visit only; the address bar stays red.
 9. **Dialogs.** `CefJSDialogHandler` → tab-modal sheet (7) naming the origin; after three in a row,
@@ -244,6 +254,9 @@ rounds, and a threat model approved by the author **before any code**. Scope of 
 - profile isolation (request contexts, caches, permission stores) and the parsing of lists, packages,
   imports and session files;
 - DevTools in OSR (own view, same profile), and proof that no remote debugging port or pipe opens.
+- Screen share by own capture: the replaced `getDisplayMedia`, its isolated world, gesture and
+  permission checks before the portal, the frame transport into the renderer, ending the capture.
+- WebAuthn fail-fast and the `clipboard-read` grant left by the bridge.
 
 Threats the model covers at least: malicious page, tampered or malicious package, hostile list or
 import file, another local process of the same user, stolen disk, compromised Bitwarden server, a

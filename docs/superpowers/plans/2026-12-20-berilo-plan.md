@@ -6,7 +6,7 @@
 
 **Architecture:** One branch `unit/suite/BER-1`. Pure domain in `celestina-rs/crates/berilo-core`; app package `berilo/` (own workspace) with the binary `berilo`, the engine seam crate `berilo-engine` (the only one that depends on `cef`) and the binary `berilo-pinentry`. Toolkit gains an external picture fed by a dmabuf. Security and vault parts follow the approved threat model.
 
-**Tech Stack:** Rust (toolchain as `calcita/rust-toolchain.toml`), `celestina-app`, `celestina-app-kit`, `celestina-ui`, `celestina-paint`, `celestina-wayland`, `celestina-core` (activation), `celestina-tokens`, `cef =158.1.1+158.0.7` against `extra/cef` 158.0.7 (`CEF_PATH` as `spikes/cef-navegador/cef-sistema/`), `adblock` (Brave), a public suffix list crate, `lz4_flex`, `zbus` (portals, notifications, logind), `serde`/`serde_json`/`toml`, crypto only as the threat model lists. Host: `rbw` (author installs), `xdg-desktop-portal` (suite's xdpw build for ScreenCast), Calcita (print).
+**Tech Stack:** Rust (toolchain as `calcita/rust-toolchain.toml`), `celestina-app`, `celestina-app-kit`, `celestina-ui`, `celestina-paint`, `celestina-wayland`, `celestina-core` (activation), `celestina-tokens`, `cef =158.1.1+158.0.7` against `extra/cef` 158.0.7 (`CEF_PATH` as `spikes/cef-navegador/cef-sistema/`), `adblock` (Brave), a public suffix list crate, `lz4_flex`, `zbus` (portals, notifications, logind), `serde`/`serde_json`/`toml`, crypto only as the threat model lists. Host: `rbw` (author installs), `xdg-desktop-portal` (suite's xdpw build for ScreenCast), `selenita-engine` (portal client and PipeWire capture, as Selenita records), Calcita (print).
 
 **Spec:** [`docs/superpowers/specs/2026-12-20-berilo-design.md`](../specs/2026-12-20-berilo-design.md). Look: `/home/toni/CODIGO/previews/2026-12-20-berilo/index.html` (v2, approved 2026-12-20). Engine study and spike: `/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md` (§12–§14), `/home/toni/CODIGO/docs/estudios/2026-12-20-spike-cef-navegador.md`, code `/home/toni/CODIGO/spikes/cef-navegador/`. Precedent for package, registry, production scripts and plan shape: [`2026-12-20-pirita-plan.md`](2026-12-20-pirita-plan.md).
 
@@ -55,7 +55,7 @@ Prerequisites the author does by hand before C: `sudo pacman -S rbw vaultwarden`
 
 | Delivery | Chunks | Landings |
 |---|---|---|
-| BER-1 · Berilo complete | 1 registry and scaffold; 2 toolkit dmabuf picture; 3 engine seam and CEF core (S); 4 model and session; 5 URL display and input (S); 6 window and sidebar; 7 tab lifecycle, glance, split; 8 address bar, history, bookmarks; 9 site security handlers (S); 10 downloads, file chooser, drag and drop (S); 11 blocker, phishing lists, shortener guard (S); 12 page bridge and packages (S); 13 dark mode; 14 clipboard bridge (S); 15 vault client and panel (S); 16 `berilo-pinentry` (S); 17 DevTools (S); 18 import from Zen and Floorp; 19 print, notifications, default browser, single instance; 20 security harness, docs and validation | 1 |
+| BER-1 · Berilo complete | 1 registry and scaffold; 2 toolkit dmabuf picture; 3 engine seam and CEF core (S); 4 model and session; 5 URL display and input (S); 6 window and sidebar; 7 tab lifecycle, glance, split; 8 address bar, history, bookmarks; 9 site security handlers (S); 10 downloads, file chooser, drag and drop (S); 11 blocker, phishing lists, shortener guard (S); 12 page bridge and packages (S); 13 dark mode; 14 clipboard bridge (S); 15 vault client and panel (S); 16 `berilo-pinentry` (S); 17 DevTools (S); 18 import from Zen and Floorp; 19 print, notifications, default browser, single instance; 20 security harness, docs and validation; 21 screen share by own capture (S) | 1 |
 
 ## Model table (heuristic estimate)
 
@@ -84,6 +84,7 @@ Prerequisites the author does by hand before C: `sudo pacman -S rbw vaultwarden`
 | 18 import | Sonnet 5.5 (subagent) | high | hostile files |
 | 19 print, notifications | Sonnet 5.5 (subagent) | medium | glue |
 | 20 harness, docs | Opus (session) | high | security tests in the battery |
+| 21 screen share (S) | Opus (session) | high | portal, PipeWire, shared memory into the renderer |
 | `.R` review, S chunks | **Fable 5.2** | high | author's rule; 3 rounds |
 | `.R` review, other chunks | Opus 5.5 for Sonnet's chunks, Sonnet 5.5 for Opus's | high | a model other than the implementer; `/code-review` |
 
@@ -172,12 +173,12 @@ Raise reasoning before model. Evidence records model, reasoning, rounds and defe
 
 **Files:** `berilo/src/security/{permissions.rs,certs.rs,dialogs.rs,popups.rs,protocols.rs,fullscreen.rs,notifications.rs}`, views for 5A, 6, 7.
 
-- Permissions: media, geolocation, notifications, clipboard-read, screen share (ScreenCast portal), MIDI/USB/HID/serial denied without asking; ask with 5A; unanswered = block; decisions per origin in `permisos.toml`; live indicator.
+- Permissions: media (both hooks: `OnShowPermissionPrompt`, then `OnRequestMediaAccessPermission`), geolocation, notifications, clipboard-read, screen share (prompt only; capture is chunk 21), MIDI/USB/HID/serial denied without asking; WebAuthn requests fail fast with `NotAllowedError`; ask with 5A; unanswered = block; decisions per origin in `permisos.toml`; live indicator.
 - Certificates: interstitial 6; continue only behind "Detalles", only for this visit, never HSTS.
 - Dialogs: sheet 7; mute after three; `beforeunload` sheet.
 - Popups and redirects: allow only with a user gesture; redirect guard against the lists' domains.
 - External protocols: ask, remember per site, then `xdg-open` with the URL as one argument.
-- [ ] Tests: `unanswered_permission_blocks`, `cert_error_blocks`, `hsts_no_bypass`, `popup_without_gesture_blocked`, `external_protocol_asks`, `usb_denied_without_prompt`.
+- [ ] Tests: `webauthn_fails_fast`, `unanswered_permission_blocks`, `cert_error_blocks`, `hsts_no_bypass`, `popup_without_gesture_blocked`, `external_protocol_asks`, `usb_denied_without_prompt`.
 - [ ] Commit.
 
 ### Chunk 10 (S): downloads, file chooser, drag and drop
@@ -263,6 +264,19 @@ Raise reasoning before model. Evidence records model, reasoning, rounds and defe
 - `berilo/tests/seguridad/`: the S tests above as one target the battery runs (`session-checks.py berilo` includes it); local HTTPS server with a test CA, local Vaultwarden fixture.
 - `berilo/AGENTS.md`: the CEF update procedure (spec "CEF updates"), the sensitive files list. `STATUS.md`, `ROADMAP.md`, `VALIDATION.md` rows: first run and import; work sites (GitHub, Figma, Linear, Meet with camera and screen share, Canva); personal sites (YouTube Music space, a bank, a clinic, Amazon); vault fill and lock; downloads and blocker on a shortener; clipboard image into Linear; sleep a space; compact mode; DevTools.
 - [ ] Battery, `/simplify`, review rounds, evidence (model, reasoning, rounds, defects per chunk; "no smoke ran"; what nobody saw on screen).
+- [ ] Commit.
+
+### Chunk 21 (S): screen share by own capture
+
+Added 2026-12-20 after the probes (spike report, sections `"Sondas"` and `"Compartir pantalla por inyección propia"`); author: in v1. Depends on chunks 3, 9 and 12. Chunk 20's harness and `VALIDATION.md` rows include it.
+
+**Files:** `berilo/src/screenshare/{mod.rs,capture.rs,transport.rs}`, the injected script under `berilo/src/bridge/`.
+
+- The page's `navigator.mediaDevices.getDisplayMedia` is replaced in an isolated world (`Page.createIsolatedWorld` or the threat model's choice); a call without a user gesture or without the origin's 5A permission rejects with `NotAllowedError` before any portal call.
+- Berilo opens the ScreenCast portal through `selenita-engine`'s client (sources monitor and window, cursor embedded), reads the PipeWire node as Selenita does, and sends raw frames (no JPEG, no base64) into the renderer through shared memory (`CefSharedProcessMessageBuilder`) or the threat model's transport; the renderer builds `VideoFrame`s for a `MediaStreamTrackGenerator` track. 30 fps cap; frames dropped, never queued, when the renderer lags.
+- Track `stop`, tab close, navigation or sleep end the capture and the portal session; no child left (the spike checked no `gst` survived).
+- Sharing indicator in the tab and the address bar while it runs; one click stops it.
+- [ ] Tests: `display_media_requires_gesture`, `display_media_requires_permission`, `track_stop_ends_portal_session`, `navigation_ends_capture`, `lagging_renderer_drops_frames` (fake portal, fake PipeWire source), renderer memory bounded over 60 s of frames.
 - [ ] Commit.
 
 ## After landing
