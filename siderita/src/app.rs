@@ -820,6 +820,7 @@ impl App for Siderita {
             keys.push(bar::path_pill_key());
         }
         keys.extend(self.window.open_pill.map(crate::window::pills::key));
+        keys.extend(self.rename_key());
         keys
     }
 
@@ -829,6 +830,14 @@ impl App for Siderita {
         under: &[celestina_app::Key],
         cx: &mut AppCx<'_>,
     ) {
+        // A press outside a name being edited finishes it as Enter does; the
+        // press then does its own work on what it landed on.
+        if let Some(id) = keys::rename_field(key) {
+            let text = cx.field_text(id).unwrap_or_default().to_owned();
+            self.rename_typed(&text);
+            self.flush(cx);
+            return;
+        }
         self.window.pressed_outside(key, under);
         cx.redraw();
     }

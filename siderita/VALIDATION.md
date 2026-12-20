@@ -660,6 +660,16 @@ and is not a Siderita defect.
 - **Result:** not run by hand
 - **Evidence:** what behaved otherwise, with the folder, the window size and the scale
 
+## VAL-SID-RUST-9 — Rust window: a press outside a name being edited finishes it
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-7`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** open a name with `F2`, type another, click an empty part of the list; again by a slow click, then click another entry; again click the sidebar and the toolbar; again `F2` on a bookmark and click elsewhere; `Escape` still cancels
+- **Pass condition:** each outside press closes the field and renames to the typed text (unchanged or empty text only closes it); the press also does its own action (selects the other entry)
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the scale
+
 ## Closed historical observations
 
 `VAL-SID-BASE`, `VAL-SID-GRAFITA` and `VAL-SID-FLUORITA` are preserved in the

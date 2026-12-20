@@ -1,0 +1,21 @@
+# SID-RUST-7 exact change inventory
+
+Base revision	24e1ca2330d294ea98701ed458544765acad015f
+Pathspec	docs/evidence/2026-12-20-sid-rust-7.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-7.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/src/app.rs
+Pathspec	siderita/src/app/keys.rs
+Pathspec	siderita/src/app/keys/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+41	0	ff280a40c36b3fb15f1a99d9d2f93427db49e0f29ec666ac5fac532baa7fd9b8	docs/evidence/2026-12-20-sid-rust-7.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-7.numstat.tsv
+1	0	8d30537b939715e9d3e23dccb72ba6405fec718c8ccd6a4b7874af64db351977	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	39b103299c4435af87844e5bf4831f82d4ab5f6a482b995c1df53818cd20701e	siderita/VALIDATION.md
+9	0	b830d1cb2811a06af7a058562cf760956d8a2c06609a3d79ca2a7174bc3e5bd7	siderita/src/app.rs
+9	0	557b18a4ff476da95e4f259a9e677c3747108eaf826e0318041ef61022751bd5	siderita/src/app/keys.rs
+11	0	2e93e46a37a25b315ec029ca532b2c48dc6b2a9a939657ac77ff6f73f636db42	siderita/src/app/keys/tests.rs

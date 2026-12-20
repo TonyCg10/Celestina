@@ -137,6 +137,17 @@ fn f2_renames_the_entry_in_place_and_escape_cancels() {
 }
 
 #[test]
+fn a_press_outside_the_name_field_is_asked_for_while_it_is_open() {
+    let temp = scratch("keys-f2-outside");
+    let (mut app, now, _a) = with_a(&temp);
+    assert!(!celestina_app::App::dismissable(&app).contains(&views::rename_key()));
+    app.shortcut_pressed(navigation::RENAME, now);
+    assert!(celestina_app::App::dismissable(&app).contains(&views::rename_key()));
+    app.rename_typed("");
+    assert!(!celestina_app::App::dismissable(&app).contains(&views::rename_key()));
+}
+
+#[test]
 fn enter_on_a_non_utf8_name_renames_nothing() {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let temp = scratch("keys-latin1");

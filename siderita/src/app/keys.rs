@@ -214,6 +214,15 @@ impl Siderita {
         self.flush(cx);
     }
 
+    /// The key of the name field open now, if one: a press outside it ends
+    /// the rename.
+    pub(super) fn rename_key(&self) -> Option<Key> {
+        Some(match self.window.renaming.as_ref()? {
+            Renaming::Entry(_) => views::rename_key(),
+            Renaming::Bookmark(_) | Renaming::Volume(_) => side::rename_key(),
+        })
+    }
+
     pub(super) fn start_rename(&mut self, renaming: Renaming) {
         self.effects.focus = Some(match renaming {
             Renaming::Entry(_) => views::rename_key(),
