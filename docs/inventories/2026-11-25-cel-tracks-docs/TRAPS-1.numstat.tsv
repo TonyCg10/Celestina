@@ -1,0 +1,15 @@
+# TRAPS-1 exact change inventory
+
+Base revision	ece36921b7bbe40a41db9e9973ee21621f62496d
+Pathspec	docs/evidence/2026-12-19-traps-1-reading-trigger.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TRAPS-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+43	0	9db48145d97555d91548839185f0aae3369b0f47a9ea9fa535867aecdb692d42	docs/evidence/2026-12-19-traps-1-reading-trigger.md
+15	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TRAPS-1.numstat.tsv
+1	0	b87e114ce6df64afcb7b2c75e55f92b9ebc5d6cdd82cb48be33e1bee00cc8edd	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	63c97d7dbf4712f35e2d861fae741386fa55f0215adfc47cc8812df6dd9b1b89	docs/projects.toml

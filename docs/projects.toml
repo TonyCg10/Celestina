@@ -23,6 +23,7 @@ shared_rules = [
   "docs/standards/architecture.md",
   "docs/standards/rust-cpp-qt-qml.md",
   "docs/standards/verification.md",
+  "docs/standards/traps.md",
   "docs/standards/language.md",
   "docs/contracts/versioning.md",
   "docs/contracts/landing.md",
@@ -39,6 +40,7 @@ now_rules = ["docs/standards/language.md"]
 "docs/standards/architecture.md" = "when adding a module, a crate, a dependency or a call across projects"
 "docs/standards/rust-cpp-qt-qml.md" = "when writing Rust, C++, Qt or QML code"
 "docs/standards/verification.md" = "before claiming that a change works, and when sizing a unit or a review"
+"docs/standards/traps.md" = "one section, before working in its zone: landing, stacked units, tests under load, signals, D-Bus, drawing"
 "docs/contracts/versioning.md" = "before a landing of kind bug, milestone or release"
 "docs/contracts/landing.md" = "before opening a session worktree or asking for a landing"
 
