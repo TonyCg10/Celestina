@@ -46,7 +46,7 @@ refracting rim, and the content of a window on strong untinted frosted plates.
 | Liquid base: windows, bar, island panel, OSD, menus, submenus, popups, notifications, launcher, modal | Compositor blur 2 px (floating surfaces: 2 px too), saturation 1.5, brightness 0.78, no tint. Edge refraction: band `min(30, 0.3 × shorter side)` px along the rounded outline, sampling up to 70 px inward (the preview's maximum, slider 140), quadratic fall-off, × 0.4 on surfaces under 60 px tall. Local knee on the result (below) |
 | Local knee | Per pixel, after brightness: luma `l = 0.2126 r + 0.7152 g + 0.0722 b` on sRGB values; scale all three channels by `knee(l) / l`, `knee(x) = x` below 0.30, else `0.30 + 0.12 × (1 − e^(−(x − 0.30) / 0.12))` (ceiling 0.42). Keeps hue. Guarantees ≥ 4.5:1 for `#f7f8fc` |
 | Rim | Painted by the app, antialiased: inset 1 px white 14 %, top-left 1.5 px white 42 %, bottom-right 1 px white 16 %, inner glow 20 px white 7 % (12 px on capsules). Shadow `0 18px 50px` black 35 % (capsules `0 10px 28px` 30 %) |
-| Plates (sidebar, cards: content inside a window) | Compositor blur strong (prototype `plate-passes 4`, `plate-offset 3.5`, ≈ 44 px), saturation 1.35, brightness 0.56 over the base (0.44 effective), radius 20, hard edge white 13 %. No knee needed (4.7:1 on pure white) |
+| Plates (every content panel that sits straight on a window's liquid: sidebar, cards, lists, drop zones; a box inside a plate keeps its own fill, plates never stack; the tray menu's card has no fill) | Compositor blur strong (prototype `plate-passes 4`, `plate-offset 3.5`, ≈ 44 px), saturation 1.35, brightness 0.56 over the base (0.44 effective), radius 20, hard edge white 13 %. No knee needed (4.7:1 on pure white) |
 | Surfaces over a window (menu, submenu) | Only the liquid, no own fill. The modal: the app's own blur of the window under it, then the rim (Decisions) |
 | Floating surfaces | One layer of liquid; rows and controls straight on it, no plate |
 | Text | Opaque white `#f7f8fc` for every tone (primary, muted, faint); hierarchy by size only; weight 500 everywhere (titles too). Ink behind text and glyphs on the liquid only: `0 1px 1.5px` black 34 % plus `0 0 1px` black 28 % |
@@ -63,13 +63,16 @@ setting the person can change in Cuprita, applied live.
 | Compositor | Liquid blur, saturation, brightness; refraction band and reach, thin-surface factor; knee on/off, knee start and ceiling; plate blur (passes, offset), saturation, brightness, radius | `~/.config/niri/celestina-material.kdl`, written only by `celestina-settings` (Cuprita); `config.kdl` includes it once (`include "celestina-material.kdl"`, added by the author at the switch). Its `background-effect` window and layer rules match the suite's app-ids and layer namespaces | niri watches included files and reloads on change |
 | App and shell | Rim (four alphas, widths, glow), ink (two shadows), text tones, weight, radii and spacing (window, inset, plate, floating, padding, row), control heights, colours (accent, focus, selected, hovers, danger and where it paints) | New `[material]` table in `~/.config/celestina/appearance.toml` (`celestina-settings`), defaults from `tokens.toml` | `look::follow_look` already delivers changes to every window; `Theme` is rebuilt from tokens + overrides, and layout reads radii and spacing from the theme, not from `radius::*` constants |
 
+- **Shell liquid apart (LIQ-2):** the compositor's liquid values (blur passes and offset, saturation,
+  brightness, refraction reach/band/thin, knee on/off/start/ceiling) exist twice: windows (`window-rule`)
+  and shell (`layer-rule`, keys `shell_*`). Rim, ink, text, plates, shapes and colours stay common.
 - **Guard rails:** Cuprita clamps every value to a range that keeps the rules: the knee ceiling at
   most 0.42 while text is `#f7f8fc` (4.5:1); plate brightness at most what keeps 4.5:1 on white;
   radii follow the concentric rule (inner = outer − gap) unless the person unlinks them. The contrast
   guard checks the defaults and the clamps.
 - **Reset:** each group and the whole page reset to the token defaults.
 - **Cuprita page (approved 2026-12-20, preview v28 §0e, option A):** a section of its own,
-  `Material` (icon `layout-template`), after Apariencia in the sidebar. Seven cards: `"VIDRIO"` (blur,
+  `Material` (icon `layout-template`), after Apariencia in the sidebar. Eight cards: first `"LÍQUIDO"` (segmented `"Ventanas"` / `"Shell"`, page state, picks which liquid the `"VIDRIO"`, `"REFRACCIÓN"` and `"CONTRASTE"` cards edit), then `"VIDRIO"` (blur as eight steps `"1"`…`"7"`, `"Opaco"`,
   saturation, brightness), `"REFRACCIÓN"` (reach `"Cuánto desvía"`, band, thin-surface factor; `"VIDRIO"` also holds rim strength),
   `"CONTRASTE"` (local knee switch, start, ceiling ≤ 0.42 with its note), `"PLACAS"` (blur, saturation,
   brightness ≤ 0.58, radius), `"LETRA"` (weight 400/500/600, ink strength), `"FORMAS"` (window radius,

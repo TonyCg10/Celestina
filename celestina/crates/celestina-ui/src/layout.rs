@@ -214,9 +214,9 @@ impl Tree {
         // Where a sliding node that left was: one of the same key entering
         // elsewhere in the same apply slides on from there.
         let handed = std::mem::take(&mut self.handed);
-        let mut stack: Vec<(NodeId, (f32, f32))> =
-            self.roots.iter().map(|&r| (r, (0.0, 0.0))).collect();
-        while let Some((id, parent_moved)) = stack.pop() {
+        let mut stack: Vec<(NodeId, (f32, f32), bool)> =
+            self.roots.iter().map(|&r| (r, (0.0, 0.0), false)).collect();
+        while let Some((id, parent_moved, carried)) = stack.pop() {
             let Some(slot) = self.slots.get_mut(id).and_then(Option::as_mut) else {
                 continue;
             };
@@ -262,7 +262,10 @@ impl Tree {
                 // It and its subtree jump: a child moved with it is still.
                 (moved, (0.0, 0.0))
             } else if jumps {
-                ((0.0, 0.0), (0.0, 0.0))
+                // Under a carried scroll the displacement is the scroll's, not
+                // a move of this node's own: a sliding node below must not
+                // measure it as its own.
+                (if carried { moved } else { (0.0, 0.0) }, (0.0, 0.0))
             } else {
                 (moved, (moved.0 - parent_moved.0, moved.1 - parent_moved.1))
             };
@@ -273,7 +276,8 @@ impl Tree {
                     axis.animate_to(0.0, normal, easing, at, reduced);
                 }
             }
-            stack.extend(slot.children.iter().map(|&c| (c, moved)));
+            let carried = carried || slot.carries;
+            stack.extend(slot.children.iter().map(|&c| (c, moved, carried)));
         }
         self.forget_moves();
     }
@@ -1043,6 +1047,26 @@ mod tests {
                 assert_eq!(drawn, 0.0);
             }
         }
+    }
+
+    #[test]
+    fn a_sliding_node_under_a_carried_scroll_stays_in_place() {
+        let (content, boxed, marker) = (Key::named("content"), Key::named("box"), Key::named("m"));
+        let scrolled = |offset: f32| {
+            view::col(Key::named("root")).size(10.0, 100.0).child(
+                view::col(content).absolute(0.0, -offset).carries().child(
+                    view::col(boxed).child(view::col(marker).size(10.0, 10.0).slides().at_once()),
+                ),
+            )
+        };
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(scrolled(0.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(scrolled(60.0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(tree.offset(id(&tree, marker), t0), (0.0, 0.0));
     }
 
     #[test]

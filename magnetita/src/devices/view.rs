@@ -89,6 +89,7 @@ fn surface(key: Key, cx: &ViewCx<'_>) -> View {
     full(
         view::col(key)
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::LG)
             .gap(spacing::MD),
@@ -465,6 +466,8 @@ fn card(page: &DevicesPage, index: usize, device: &Device, cx: &ViewCx<'_>) -> V
     }
     node.style.position = Position::Relative;
     if hovered {
+        // The drop highlight is painted by the app: a compositor plate would hide it.
+        node.glass_plate = false;
         node = node
             .fill(Role::AccentSoft)
             .stroke(Role::Accent)

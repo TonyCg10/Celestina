@@ -334,6 +334,7 @@ pub fn panel(
         .relative(view::col(panel_key()))
         .size(rect.w, rect.h)
         .fill(Role::Card)
+        .glass_plate()
         .stroke(Role::HairlineCard)
         .radius(frame.cx.theme.radius_lg)
         .clip()

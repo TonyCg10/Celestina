@@ -254,3 +254,72 @@ fn the_kdl_is_written_atomically_only_when_it_changes_and_only_into_an_existing_
     let leftovers = std::fs::read_dir(&directory).expect("dir").count();
     assert_eq!(leftovers, 1);
 }
+
+#[test]
+fn the_shell_liquid_round_trips_and_an_old_file_reads_its_defaults() {
+    let home = Home::new("shell");
+    let mut value = Material::default();
+    value.shell.passes = 4.0;
+    value.shell.offset = 3.2;
+    value.shell.saturation = 1.1;
+    value.shell.brightness = 0.6;
+    value.shell.refraction.reach = 40.0;
+    value.shell.refraction.band = 12.0;
+    value.shell.refraction.thin_factor = 0.2;
+    value.shell.contrast.knee_enabled = false;
+    value.shell.contrast.knee_start = 0.2;
+    value.shell.contrast.knee_ceiling = 0.3;
+    save_material(&value).expect("saved");
+    assert_eq!(load_material(), value);
+    let text = std::fs::read_to_string(home.file()).expect("file");
+    assert!(text.contains("shell_liquid_passes = 4.0\n"));
+    assert!(text.contains("shell_knee = false\n"));
+
+    std::fs::write(home.file(), "[material]\nliquid_passes = 3\n").expect("written");
+    let old = load_material();
+    assert_eq!(old.glass.passes, 3.0);
+    assert_eq!(old.shell, Material::default().shell);
+}
+
+#[test]
+fn the_shell_values_are_clamped_and_reset_apart() {
+    let home = Home::new("shell-clamp");
+    std::fs::write(
+        home.file(),
+        "[material]\nshell_liquid_passes = 99\nshell_knee_ceiling = 0.9\nshell_liquid_brightness = 0\n",
+    )
+    .expect("written");
+    let mut loaded = load_material();
+    assert_eq!(loaded.shell.passes, range::PASSES.max);
+    assert_eq!(loaded.shell.contrast.knee_ceiling, range::KNEE_CEILING.max);
+    assert_eq!(loaded.shell.brightness, range::BRIGHTNESS.min);
+    loaded.glass.saturation = 1.0;
+    loaded.reset_shell();
+    assert_eq!(loaded.shell, Material::default().shell);
+    assert_eq!(loaded.glass.saturation, 1.0);
+    loaded.shell.offset = 5.0;
+    loaded.reset_all();
+    assert_eq!(loaded, Material::default());
+}
+
+#[test]
+fn the_two_rules_carry_their_own_liquid_and_share_the_plates() {
+    let mut value = Material::default();
+    value.glass.passes = 2.0;
+    value.glass.offset = 2.5;
+    value.shell.passes = 5.0;
+    value.shell.offset = 3.5;
+    value.shell.refraction.reach = 10.0;
+    let text = render_niri_material(&value);
+    let (windows, layers) = text.split_once("layer-rule").expect("two rules");
+    assert!(windows.contains(" passes 2\n") && windows.contains(" offset 2.5\n"));
+    assert!(!windows.contains(" passes 5\n") && !windows.contains(" offset 3.5\n"));
+    assert!(layers.contains(" passes 5\n") && layers.contains(" offset 3.5\n"));
+    assert!(!layers.contains(" offset 2.5\n"));
+    assert!(layers.contains("refraction 10.0\n") && windows.contains("refraction 70.0\n"));
+    let plate = "plate-passes 4\n";
+    assert!(windows.contains(plate) && layers.contains(plate));
+    // Popups follow their rule.
+    assert_eq!(layers.matches(" passes 5\n").count(), 2);
+    assert_eq!(windows.matches(" passes 2\n").count(), 2);
+}

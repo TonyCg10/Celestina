@@ -719,6 +719,7 @@ impl Services {
         );
         let card = view::col(part(7))
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .children([header, rule, body]);

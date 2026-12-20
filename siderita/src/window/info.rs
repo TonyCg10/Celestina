@@ -139,6 +139,7 @@ pub fn panel(frame: &Frame<'_, '_>, info: &Info, rect: Rect) -> View {
         .relative(view::col(key()))
         .size(rect.w, rect.h)
         .fill(Role::Card)
+        .glass_plate()
         .stroke(Role::HairlineCard)
         .radius(frame.cx.theme.radius_lg)
         .padding_xy(COLUMN_X, TOP)

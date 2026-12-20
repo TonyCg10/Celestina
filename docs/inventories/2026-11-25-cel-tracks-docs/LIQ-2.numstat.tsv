@@ -1,0 +1,69 @@
+# LIQ-2 exact change inventory
+
+Base revision	6188a572cc671cbd53c24693295e4a92c4d7c0b8
+Pathspec	VALIDATION.md
+Pathspec	calcita/src/errors.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/material.rs
+Pathspec	celestina-rs/crates/celestina-settings/src/niri_material.rs
+Pathspec	celestina-rs/crates/celestina-settings/tests/material.rs
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina/crates/celestina-ui/src/layout.rs
+Pathspec	celestina/src/sheet/tray_overflow.rs
+Pathspec	cuprita/src/copy.rs
+Pathspec	cuprita/src/material/mod.rs
+Pathspec	cuprita/src/material/tests.rs
+Pathspec	cuprita/src/material/view.rs
+Pathspec	cuprita/src/material/worker.rs
+Pathspec	docs/evidence/2026-12-20-liq-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-20-liquid-glass-material-design.md
+Pathspec	hematita/src/performance/mod.rs
+Pathspec	hematita/src/performance/tests.rs
+Pathspec	hematita/src/processes/table.rs
+Pathspec	hematita/src/services/mod.rs
+Pathspec	hematita/src/storage/analysis.rs
+Pathspec	hematita/src/storage/browse.rs
+Pathspec	hematita/src/storage/locations.rs
+Pathspec	magnetita/src/app.rs
+Pathspec	magnetita/src/devices/view.rs
+Pathspec	magnetita/src/tests.rs
+Pathspec	siderita/src/window/card.rs
+Pathspec	siderita/src/window/info.rs
+Pathspec	siderita/src/window/side.rs
+Pathspec	siderita/src/window/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+39	0	4dfe551d8412b00905d986427f452ff98a700fa2784ef7a044c6f799c4149a1e	VALIDATION.md
+1	0	965ae839c69c1247d5d3760ef10440029625f52ae0051b13f4e89c0dde089c99	calcita/src/errors.rs
+72	2	c0a90f815423c01c28f46111fb343fd86c03fe165779bf8cbae551830185c385	celestina-rs/crates/celestina-settings/src/material.rs
+22	18	074117395c981e364ab1af4fac119303a90436d7c9dd5ee3d2ae898dd0747251	celestina-rs/crates/celestina-settings/src/niri_material.rs
+69	0	841adce9d5ea8b19bbe9f3fb703eff13127dd3a048a305d97225b8607c6b1e07	celestina-rs/crates/celestina-settings/tests/material.rs
+1	1	69849ea40ff3ac2ac367d7863096a0a07069a0a4b13fd231f0211e54e2e3799f	celestina-style/DESIGN.md
+29	5	fd1d9ca0265028e1adc384f1e6bf075385e13840b00c5f48e3584a233f2f4acd	celestina/crates/celestina-ui/src/layout.rs
+14	2	3416bd378e0df2b1f55c984ab580b6daf31590a210436158d4a3c58eebc6c9a6	celestina/src/sheet/tray_overflow.rs
+7	1	55f0954768833f80f139641f7e758dd8c538be9aae150391388c2a828f7fb41e	cuprita/src/copy.rs
+179	39	55929700fdee8968e2563c11deda87c0802dd68470e5b9294a3f61542b1c33f2	cuprita/src/material/mod.rs
+152	24	16d7e56b69f91daee12810429c4cd5e2f9a7830219e5c2d2b05aba7a678cb5e2	cuprita/src/material/tests.rs
+90	18	c987d64f366588b763707192eb0c9345c9a66c5b8837767007eabefe2e6a496e	cuprita/src/material/view.rs
+21	7	84c6e338d8992ed242fd314c34f3d15a87d5a8d3f7fbb8209d7ca996bf061f49	cuprita/src/material/worker.rs
+75	0	df411fff65be908ac3de68e12619dd996c43d18bd3c34e81f16ee182c56dbefe	docs/evidence/2026-12-20-liq-2.md
+69	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LIQ-2.numstat.tsv
+1	0	75f9e43480f104515f9563be8644d155709ecce3923ff4cfca53e670df560f1e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+5	2	242539b143e59c78c4a9df53e7b1f0d233526d7eeb0cc8dd522297f3455d8211	docs/superpowers/specs/2026-12-20-liquid-glass-material-design.md
+2	0	f92ac6056467b312e99e3d728863e84882dda8b26d55e45efab6571822da737c	hematita/src/performance/mod.rs
+12	0	ea4809474257acf7c35584ab842c1d5998a3ef6f4f1cc10ab8f186fdef0a5cba	hematita/src/performance/tests.rs
+1	0	d3321359b3a7350239b80056ef073f0fef77c7172e1096a0dfe83ed7e5376f54	hematita/src/processes/table.rs
+1	0	fc12089188fd87bba8e61c6a9287318d3db3654dd5d5a06b5f1d317d99787e89	hematita/src/services/mod.rs
+6	3	173c74f412742dfd09dbf73630fa7f46d48330e70a51bbcdab45549108d80ed2	hematita/src/storage/analysis.rs
+1	0	6255bd26c7fea0852a04ad54e1d3a672518b31fad75af63629a4ed7203d7c6c9	hematita/src/storage/browse.rs
+1	0	23e6853a06d486351e140c22fb1cabf8bac995ffea671942f8dcb9037312d8aa	hematita/src/storage/locations.rs
+2	1	c79eb9d12c38ce647f5ce60e87ed35e610681f7c73a0e9c652bcb329f622287d	magnetita/src/app.rs
+3	0	b6b029393346e1b40ac8972f45ac1fe0af62eba7ef20b431b83b8803fd8b27bf	magnetita/src/devices/view.rs
+15	0	d21162835bef4ca65abf2fd32cbc0f603c4de492b17622dce5f2aeec93b550b7	magnetita/src/tests.rs
+1	0	3b5d2d746eea68ce6174e74cae86ac7522f1060ae40115387ec6ef982e05ea3a	siderita/src/window/card.rs
+1	0	96f85c02ad5c0d27c6b061ccfe85e6a0fce9147d8b30b8c0769a44667e852b39	siderita/src/window/info.rs
+1	0	f866e4058ec4377b8097885eaec3d8994f8bb28dd2bc2a1d94b516f656810b39	siderita/src/window/side.rs
+15	0	aff8ceedacf38d6f15e7a126b15d43621a8117cd93f006386b1cb4ef01f17c44	siderita/src/window/tests.rs

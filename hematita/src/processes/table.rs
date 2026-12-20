@@ -994,6 +994,7 @@ impl Table {
         let body = self.list_view(&columns, viewport, cx.lit(self.list_key()).focused, theme);
         let card = view::col(Key::indexed(self.names.page, 6))
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .children([header, rule, body]);

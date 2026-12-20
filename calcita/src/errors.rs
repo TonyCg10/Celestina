@@ -88,6 +88,7 @@ pub fn window_view(failure: Failure, cx: &ViewCx<'_>) -> View {
     buttons.style.justify_content = JustifyContent::FLEX_END;
     let card = view::col(card_key())
         .fill(Role::Card)
+        .glass_plate()
         .radius(cx.theme.radius_lg)
         .padding(spacing::LG)
         .gap(spacing::MD)

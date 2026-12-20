@@ -356,3 +356,15 @@ fn a_fresh_sample_runs_in_from_the_right_edge() {
 fn the_one_graph_and_the_cores_have_their_own_root_keys() {
     assert_ne!(graph_key(), cores::grid_key());
 }
+
+#[test]
+fn the_resource_list_and_the_detail_are_plates() {
+    let (page, _, _) = fed(2);
+    let tree = laid_out(&page, WINDOW);
+    let plates = tree.plates(Instant::now());
+    let radius = Theme::dark().radius_lg;
+    assert!(
+        plates.len() >= 2 && plates.iter().all(|(_, r)| *r == radius),
+        "{plates:?}"
+    );
+}

@@ -138,14 +138,13 @@ fn card_slot(theme: &Theme, card: Option<CardView>, last: bool) -> View {
 }
 
 /// The card's box: `box_h` tall and `width` wide (as wide as its place when
-/// `None`), in the card's fill.
+/// `None`), with no fill: the pane painted in it is the surface.
 fn card_box(theme: &Theme, box_h: f32, width: Option<f32>) -> View {
     let sized = view::col(card_key());
     match width {
         Some(w) => sized.size(w, box_h),
         None => sized.height(box_h),
     }
-    .fill(Role::ControlFill)
     .radius(theme.radius_md)
 }
 
@@ -219,6 +218,19 @@ mod tests {
         tree.apply(overflow_view(theme, rows, &titles, None), Instant::now());
         tree.layout_measured((LIST_W, 560.0), measure);
         (tree, titles)
+    }
+
+    #[test]
+    fn the_card_box_has_no_fill_and_keeps_size_and_radius() {
+        let theme = Theme::dark();
+        let view = card_box(&theme, 90.0, Some(264.0));
+        match view.kind {
+            celestina_ui::ViewKind::Box { fill, radius, .. } => {
+                assert_eq!(fill, None);
+                assert_eq!(radius, theme.radius_md);
+            }
+            _ => panic!("the card box is a box"),
+        }
     }
 
     #[test]

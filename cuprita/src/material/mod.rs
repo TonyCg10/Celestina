@@ -16,7 +16,9 @@ use std::{
 };
 
 use celestina_app::{controls::segment_key, Key, Notice, NoticeKind, UiEvent, View, ViewCx};
-use celestina_settings::material::{range, Glass, Material, Range, Text};
+use celestina_settings::material::{
+    range, Contrast, Glass, Liquid, Material, Range, Refraction, Text,
+};
 use celestina_tokens::material as token;
 
 use crate::{
@@ -66,18 +68,122 @@ impl Group {
         self as u64
     }
 
-    /// Puts the group's values back to the token defaults.
-    pub fn reset(self, material: &mut Material) {
-        match self {
-            Group::Glass => material.reset_glass(),
-            Group::Refraction => material.reset_refraction(),
-            Group::Contrast => material.reset_contrast(),
-            Group::Plates => material.reset_plates(),
-            Group::Text => material.reset_text(),
-            Group::Shapes => material.reset_shapes(),
-            Group::Colors => material.reset_colors(),
+    /// Puts the group's values back to the token defaults; the glass,
+    /// refraction and contrast cards reset `target`'s values only.
+    pub fn reset(self, material: &mut Material, target: Target) {
+        match (self, target) {
+            (Group::Glass, Target::Windows) => material.reset_glass(),
+            (Group::Glass, Target::Shell) => {
+                let defaults = Liquid::default();
+                material.shell.passes = defaults.passes;
+                material.shell.offset = defaults.offset;
+                material.shell.saturation = defaults.saturation;
+                material.shell.brightness = defaults.brightness;
+            }
+            (Group::Refraction, Target::Windows) => material.reset_refraction(),
+            (Group::Refraction, Target::Shell) => {
+                material.shell.refraction = Refraction::default();
+            }
+            (Group::Contrast, Target::Windows) => material.reset_contrast(),
+            (Group::Contrast, Target::Shell) => material.shell.contrast = Contrast::default(),
+            (Group::Plates, _) => material.reset_plates(),
+            (Group::Text, _) => material.reset_text(),
+            (Group::Shapes, _) => material.reset_shapes(),
+            (Group::Colors, _) => material.reset_colors(),
         }
     }
+}
+/// Whose liquid the glass, refraction and contrast cards edit. Page state:
+/// it is not saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Target {
+    #[default]
+    Windows,
+    Shell,
+}
+
+impl Target {
+    pub const ALL: [Target; 2] = [Target::Windows, Target::Shell];
+
+    /// The target's liquid values as one `Liquid`.
+    pub fn read(self, m: &Material) -> Liquid {
+        match self {
+            Target::Windows => Liquid {
+                passes: m.glass.passes,
+                offset: m.glass.offset,
+                saturation: m.glass.saturation,
+                brightness: m.glass.brightness,
+                refraction: m.refraction.clone(),
+                contrast: m.contrast.clone(),
+            },
+            Target::Shell => m.shell.clone(),
+        }
+    }
+
+    /// The target's liquid values, to write.
+    pub fn liquid_mut(self, m: &mut Material) -> LiquidMut<'_> {
+        match self {
+            Target::Windows => LiquidMut {
+                passes: &mut m.glass.passes,
+                offset: &mut m.glass.offset,
+                saturation: &mut m.glass.saturation,
+                brightness: &mut m.glass.brightness,
+                refraction: &mut m.refraction,
+                contrast: &mut m.contrast,
+            },
+            Target::Shell => LiquidMut {
+                passes: &mut m.shell.passes,
+                offset: &mut m.shell.offset,
+                saturation: &mut m.shell.saturation,
+                brightness: &mut m.shell.brightness,
+                refraction: &mut m.shell.refraction,
+                contrast: &mut m.shell.contrast,
+            },
+        }
+    }
+}
+
+/// Mutable access to one target's liquid values.
+pub struct LiquidMut<'a> {
+    pub passes: &'a mut f32,
+    pub offset: &'a mut f32,
+    pub saturation: &'a mut f32,
+    pub brightness: &'a mut f32,
+    pub refraction: &'a mut Refraction,
+    pub contrast: &'a mut Contrast,
+}
+
+/// The liquid blur's eight steps as `(passes, offset)`; the last is `"Opaco"`.
+/// A starting table, tuned by eye after landing. A saved pair off the table
+/// shows the step nearest in `offset · 2^passes`, the blur's reach.
+pub const BLUR_STEPS: [(f32, f32); 8] = [
+    (1.0, 1.0),
+    (2.0, 1.6),
+    (2.0, 3.2),
+    (3.0, 2.8),
+    (3.0, 4.7),
+    (4.0, 3.8),
+    (5.0, 3.0),
+    (6.0, 2.4),
+];
+
+fn blur_reach(passes: f32, offset: f32) -> f32 {
+    offset * passes.exp2()
+}
+
+/// The step whose pair is nearest `(passes, offset)`.
+pub fn nearest_blur_step(passes: f32, offset: f32) -> usize {
+    let reach = blur_reach(passes, offset);
+    let mut best = 0;
+    let mut gap = f32::MAX;
+    for (index, (p, o)) in BLUR_STEPS.iter().enumerate() {
+        let d = (blur_reach(*p, *o) - reach).abs();
+        if d < gap {
+            gap = d;
+            best = index;
+        }
+    }
+    best
 }
 
 /// How a slider's value is written.
@@ -96,7 +202,6 @@ const STRENGTH_STEP: f32 = 5.0;
 /// A slider of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
-    Blur,
     Saturation,
     Brightness,
     Rim,
@@ -127,8 +232,7 @@ pub struct Scale {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 20] = [
-        Knob::Blur,
+    pub const ALL: [Knob; 19] = [
         Knob::Saturation,
         Knob::Brightness,
         Knob::Rim,
@@ -157,9 +261,7 @@ impl Knob {
 
     pub fn unit(self) -> Unit {
         match self {
-            Knob::Blur | Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Selected | Knob::Hover => {
-                Unit::Percent
-            }
+            Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Selected | Knob::Hover => Unit::Percent,
             Knob::Reach
             | Knob::Band
             | Knob::PlateRadius
@@ -186,7 +288,7 @@ impl Knob {
             step: STRENGTH_STEP,
         };
         match self {
-            Knob::Blur | Knob::Rim | Knob::PlateBlur | Knob::Ink => strength,
+            Knob::Rim | Knob::PlateBlur | Knob::Ink => strength,
             Knob::Saturation | Knob::PlateSaturation => of(range::SATURATION, 0.05),
             Knob::Brightness => of(range::BRIGHTNESS, 0.01),
             Knob::Reach => of(range::REACH, 1.0),
@@ -227,18 +329,18 @@ impl Knob {
     }
 
     /// The value the material holds, in the slider's units.
-    pub fn get(self, m: &Material) -> f32 {
+    pub fn get(self, m: &Material, target: Target) -> f32 {
         let defaults = Material::default();
+        let liquid = target.read(m);
         match self {
-            Knob::Blur => percent_of_default(&[defaults.glass.offset], &[m.glass.offset]),
-            Knob::Saturation => m.glass.saturation,
-            Knob::Brightness => m.glass.brightness,
+            Knob::Saturation => liquid.saturation,
+            Knob::Brightness => liquid.brightness,
             Knob::Rim => percent_of_default(&rim_alphas(&defaults.glass), &rim_alphas(&m.glass)),
-            Knob::Reach => m.refraction.reach,
-            Knob::Band => m.refraction.band,
-            Knob::Thin => m.refraction.thin_factor,
-            Knob::KneeStart => m.contrast.knee_start,
-            Knob::KneeCeiling => m.contrast.knee_ceiling,
+            Knob::Reach => liquid.refraction.reach,
+            Knob::Band => liquid.refraction.band,
+            Knob::Thin => liquid.refraction.thin_factor,
+            Knob::KneeStart => liquid.contrast.knee_start,
+            Knob::KneeCeiling => liquid.contrast.knee_ceiling,
             Knob::PlateBlur => percent_of_default(&[defaults.plates.offset], &[m.plates.offset]),
             Knob::PlateSaturation => m.plates.saturation,
             Knob::PlateBrightness => m.plates.brightness,
@@ -254,20 +356,23 @@ impl Knob {
     }
 
     /// Puts `value` (in the slider's units) in the material, clamped.
-    pub fn set(self, m: &mut Material, value: f32) {
+    pub fn set(self, m: &mut Material, value: f32, target: Target) {
         let defaults = Material::default();
         match self {
-            Knob::Blur => {
-                m.glass.offset = range::OFFSET.clamp(scaled(&[defaults.glass.offset], value)[0]);
-            }
-            Knob::Saturation => m.glass.saturation = range::SATURATION.clamp(value),
-            Knob::Brightness => m.glass.brightness = range::BRIGHTNESS.clamp(value),
+            Knob::Saturation => *target.liquid_mut(m).saturation = range::SATURATION.clamp(value),
+            Knob::Brightness => *target.liquid_mut(m).brightness = range::BRIGHTNESS.clamp(value),
             Knob::Rim => set_rim(&mut m.glass, value),
-            Knob::Reach => m.refraction.reach = range::REACH.clamp(value),
-            Knob::Band => m.refraction.band = range::BAND.clamp(value),
-            Knob::Thin => m.refraction.thin_factor = range::THIN_FACTOR.clamp(value),
-            Knob::KneeStart => m.contrast.knee_start = range::KNEE_START.clamp(value),
-            Knob::KneeCeiling => m.contrast.knee_ceiling = range::KNEE_CEILING.clamp(value),
+            Knob::Reach => target.liquid_mut(m).refraction.reach = range::REACH.clamp(value),
+            Knob::Band => target.liquid_mut(m).refraction.band = range::BAND.clamp(value),
+            Knob::Thin => {
+                target.liquid_mut(m).refraction.thin_factor = range::THIN_FACTOR.clamp(value);
+            }
+            Knob::KneeStart => {
+                target.liquid_mut(m).contrast.knee_start = range::KNEE_START.clamp(value);
+            }
+            Knob::KneeCeiling => {
+                target.liquid_mut(m).contrast.knee_ceiling = range::KNEE_CEILING.clamp(value);
+            }
             Knob::PlateBlur => {
                 m.plates.offset = range::OFFSET.clamp(scaled(&[defaults.plates.offset], value)[0]);
             }
@@ -385,6 +490,14 @@ pub fn reset_all_key() -> Key {
 
 pub fn knee_key() -> Key {
     Key::named("cuprita-material-knee")
+}
+
+pub fn target_key() -> Key {
+    Key::named("cuprita-material-target")
+}
+
+pub fn blur_key() -> Key {
+    Key::named("cuprita-material-blur")
 }
 
 pub fn weight_key() -> Key {
@@ -592,6 +705,8 @@ pub struct Page {
     link: Option<Link>,
     /// The radii follow each other (inner = outer - gap) until unlinked.
     linked: bool,
+    /// Whose liquid the glass, refraction and contrast cards edit.
+    target: Target,
 }
 
 impl Page {
@@ -609,6 +724,7 @@ impl Page {
             workers,
             link: None,
             linked: true,
+            target: Target::default(),
         }
     }
 
@@ -627,6 +743,10 @@ impl Page {
 
     pub fn is_linked(&self) -> bool {
         self.linked
+    }
+
+    pub fn target(&self) -> Target {
+        self.target
     }
 
     fn start(&mut self) {
@@ -688,6 +808,7 @@ impl Page {
                     knob,
                     value: knob.value_at(*level),
                     linked: self.linked,
+                    target: self.target,
                 });
                 Reaction::Yes
             }
@@ -713,15 +834,34 @@ impl Page {
             return Reaction::Yes;
         }
         if let Some(group) = Group::ALL.into_iter().find(|g| reset_key(*g) == key) {
-            self.change(Change::Reset(group));
+            self.change(Change::Reset(group, self.target));
             return Reaction::Yes;
         }
         if key == knee_key() {
-            self.change(Change::Knee(!material.contrast.knee_enabled));
+            let on = self.target.read(&material).contrast.knee_enabled;
+            self.change(Change::Knee(self.target, !on));
             return Reaction::Yes;
         }
         if key == danger_key() {
             self.change(Change::DangerGlyph(!material.colors.danger_glyph_only));
+            return Reaction::Yes;
+        }
+        if let Some(target) = Target::ALL
+            .into_iter()
+            .enumerate()
+            .find(|(index, _)| key == segment_key(&target_key(), *index))
+            .map(|(_, target)| target)
+        {
+            self.target = target;
+            return Reaction::Yes;
+        }
+        if let Some(step) =
+            (0..BLUR_STEPS.len()).find(|index| key == segment_key(&blur_key(), *index))
+        {
+            self.change(Change::BlurStep {
+                target: self.target,
+                step,
+            });
             return Reaction::Yes;
         }
         if let Some(weight) = range::WEIGHTS

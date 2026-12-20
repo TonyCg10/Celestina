@@ -264,6 +264,7 @@ pub fn card(frame: &Frame<'_, '_>, rect: Rect) -> View {
         .relative(view::col(card_key()))
         .size(rect.w, rect.h)
         .fill(Role::Card)
+        .glass_plate()
         .stroke(Role::HairlineCard)
         .radius(frame.cx.theme.radius_lg)
         .absolute(rect.x, rect.y)

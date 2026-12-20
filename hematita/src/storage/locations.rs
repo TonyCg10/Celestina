@@ -89,6 +89,7 @@ impl Storage {
         view::col(Key::named("hematita-storage-locations-card"))
             .size(size.0, size.1)
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .child(body)

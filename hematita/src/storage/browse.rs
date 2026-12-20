@@ -113,6 +113,7 @@ impl Storage {
         let card = view::col(Key::named("hematita-storage-folder-card"))
             .size(size.0, size.1)
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET);
         if self.entries.is_empty() {

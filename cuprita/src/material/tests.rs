@@ -25,10 +25,11 @@ use celestina_settings::{
 use celestina_ui::{Key, Tree, UiEvent};
 
 use super::{
-    danger_key, keep_concentric, knee_key, link_key, percent_of_default, reset_all_key, reset_key,
-    scaled, set_rim, swatch_key, swatches, weight_key,
+    blur_key, danger_key, keep_concentric, knee_key, link_key, nearest_blur_step,
+    percent_of_default, reset_all_key, reset_key, scaled, set_rim, swatch_key, swatches,
+    target_key, weight_key,
     worker::{serve, Backing, Command, Engine, Memory},
-    Failure, Group, Knob, Link, Msg, Page,
+    Failure, Group, Knob, Link, Msg, Page, Target, BLUR_STEPS,
 };
 use crate::{copy, section::SectionMessage, section::SectionView, worker::Workers};
 
@@ -157,9 +158,9 @@ fn every_slider_spans_the_one_owners_range() {
             "{knob:?}"
         );
         // The defaults sit on a level and read back.
-        let level = knob.level_of(knob.get(&m));
+        let level = knob.level_of(knob.get(&m, Target::Windows));
         assert!(
-            (knob.value_at(level) - knob.get(&m)).abs() <= scale.step,
+            (knob.value_at(level) - knob.get(&m, Target::Windows)).abs() <= scale.step,
             "{knob:?}"
         );
     }
@@ -180,13 +181,13 @@ fn every_slider_spans_the_one_owners_range() {
 #[test]
 fn a_value_past_its_range_is_clamped() {
     let mut m = Material::default();
-    Knob::KneeCeiling.set(&mut m, 0.9);
+    Knob::KneeCeiling.set(&mut m, 0.9, Target::Windows);
     assert!(close(m.contrast.knee_ceiling, range::KNEE_CEILING.max));
-    Knob::PlateBrightness.set(&mut m, 0.9);
+    Knob::PlateBrightness.set(&mut m, 0.9, Target::Windows);
     assert!(close(m.plates.brightness, range::PLATE_BRIGHTNESS.max));
-    Knob::WindowRadius.set(&mut m, 1000.0);
+    Knob::WindowRadius.set(&mut m, 1000.0, Target::Windows);
     assert!(close(m.shapes.window_radius, range::RADIUS.max));
-    Knob::Selected.set(&mut m, -5.0);
+    Knob::Selected.set(&mut m, -5.0, Target::Windows);
     assert!(close(m.colors.selected_strength, 0.0));
     // The page's own state clamps what a slider can send too.
     let mut bench = Bench::new();
@@ -218,8 +219,8 @@ fn rim_strength_scales_the_four_alphas_from_the_defaults() {
     // Widths stay.
     assert!(close(glass.rim_lit_width, defaults.rim_lit_width));
     let mut m = Material::default();
-    Knob::Rim.set(&mut m, 150.0);
-    assert!(Knob::Rim.get(&m) > 100.0);
+    Knob::Rim.set(&mut m, 150.0, Target::Windows);
+    assert!(Knob::Rim.get(&m, Target::Windows) > 100.0);
     assert!(m.glass.rim_lit_alpha <= range::ALPHA.max);
 }
 
@@ -227,24 +228,18 @@ fn rim_strength_scales_the_four_alphas_from_the_defaults() {
 fn ink_strength_scales_both_alphas() {
     let mut m = Material::default();
     let soft = m.text.ink_soft_alpha;
-    Knob::Ink.set(&mut m, 50.0);
+    Knob::Ink.set(&mut m, 50.0, Target::Windows);
     assert!(close(m.text.ink_soft_alpha, soft / 2.0));
-    assert!(close(Knob::Ink.get(&m), 50.0));
-    Knob::Ink.set(&mut m, 100.0);
+    assert!(close(Knob::Ink.get(&m, Target::Windows), 50.0));
+    Knob::Ink.set(&mut m, 100.0, Target::Windows);
     assert_eq!(m.text, Material::default().text);
 }
 
 #[test]
-fn blur_is_a_percent_of_the_default_offset() {
+fn plate_blur_is_a_percent_of_the_default_offset() {
     let mut m = Material::default();
-    assert!(close(Knob::Blur.get(&m), 100.0));
-    assert!(close(Knob::PlateBlur.get(&m), 100.0));
-    Knob::Blur.set(&mut m, 200.0);
-    assert!(close(
-        m.glass.offset,
-        Material::default().glass.offset * 2.0
-    ));
-    Knob::PlateBlur.set(&mut m, 0.0);
+    assert!(close(Knob::PlateBlur.get(&m, Target::Windows), 100.0));
+    Knob::PlateBlur.set(&mut m, 0.0, Target::Windows);
     assert!(close(m.plates.offset, 0.0));
     assert_eq!(percent_of_default(&[0.0], &[3.0]), 100.0);
     assert_eq!(scaled(&[2.0, 4.0], 50.0), vec![1.0, 2.0]);
@@ -347,7 +342,7 @@ fn each_cards_reset_restores_only_its_group() {
         assert_eq!(pick(&after), pick(&defaults), "{group:?}");
         // Everything else is as it was.
         let mut expected = before.clone();
-        group.reset(&mut expected);
+        group.reset(&mut expected, Target::Windows);
         assert_eq!(after, expected, "{group:?}");
     }
 }
@@ -498,6 +493,7 @@ fn the_page_lays_out_every_card_and_control() {
         link_key(),
         reset_all_key(),
         weight_key(),
+        blur_key(),
     ] {
         assert!(rect_of(&tree, key).w > 0.0);
     }
@@ -547,4 +543,136 @@ fn shown_texts_are_the_previews_titles() {
         );
     }
     assert!(texts.iter().any(|t| t == copy::RESET_ALL));
+}
+
+fn pick_target(bench: &mut Bench, target: Target) {
+    let at = Target::ALL.iter().position(|t| *t == target).unwrap_or(0);
+    bench.click(segment_key(&target_key(), at));
+}
+
+#[test]
+fn the_target_starts_on_windows_and_shows_the_other_values() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.page.target(), Target::Windows);
+    bench.slide(Knob::Saturation, 3);
+    bench.slide(Knob::Reach, 10);
+    let windows = bench.shown();
+    let level = Knob::Saturation.level_of(Knob::Saturation.get(&windows, Target::Windows));
+    pick_target(&mut bench, Target::Shell);
+    assert_eq!(bench.page.target(), Target::Shell);
+    // Choosing the target writes nothing.
+    assert_eq!(bench.shown(), windows);
+    bench.slide(Knob::Saturation, level + 4);
+    bench.slide(Knob::Reach, 3);
+    let shown = bench.shown();
+    assert_eq!(shown.glass, windows.glass);
+    assert_eq!(shown.refraction, windows.refraction);
+    assert!(close(
+        shown.shell.saturation,
+        Knob::Saturation.value_at(level + 4)
+    ));
+    assert!(close(shown.shell.refraction.reach, Knob::Reach.value_at(3)));
+    // The page reads the chosen target's values.
+    assert!(close(
+        Knob::Reach.get(&shown, bench.page.target()),
+        Knob::Reach.value_at(3)
+    ));
+    pick_target(&mut bench, Target::Windows);
+    assert!(close(
+        Knob::Reach.get(&bench.shown(), bench.page.target()),
+        Knob::Reach.value_at(10)
+    ));
+    // The knee switch follows the target too.
+    pick_target(&mut bench, Target::Shell);
+    bench.click(knee_key());
+    assert!(!bench.shown().shell.contrast.knee_enabled);
+    assert!(bench.shown().contrast.knee_enabled);
+}
+
+#[test]
+fn a_blur_step_writes_its_pair() {
+    let mut bench = Bench::new();
+    for (step, (passes, offset)) in BLUR_STEPS.into_iter().enumerate() {
+        bench.click(segment_key(&blur_key(), step));
+        let glass = bench.shown().glass;
+        assert!(close(glass.passes, passes), "{step}");
+        assert!(close(glass.offset, offset), "{step}");
+    }
+    pick_target(&mut bench, Target::Shell);
+    bench.click(segment_key(&blur_key(), 7));
+    let shown = bench.shown();
+    assert!(close(shown.shell.passes, 6.0) && close(shown.shell.offset, 2.4));
+    assert!(close(shown.glass.passes, BLUR_STEPS[7].0));
+    assert!(close(Material::default().glass.passes, BLUR_STEPS[0].0));
+}
+
+#[test]
+fn the_blur_table_stays_in_range() {
+    for (passes, offset) in BLUR_STEPS {
+        assert!((range::PASSES.min..=range::PASSES.max).contains(&passes));
+        assert!((range::OFFSET.min..=range::OFFSET.max).contains(&offset));
+    }
+}
+
+#[test]
+fn an_odd_pair_shows_the_nearest_step() {
+    for (step, (passes, offset)) in BLUR_STEPS.into_iter().enumerate() {
+        assert_eq!(nearest_blur_step(passes, offset), step);
+    }
+    // 2 × 2^3 = 16 sits nearest step 3 (3.2 × 4 = 12.8).
+    assert_eq!(nearest_blur_step(3.0, 2.0), 2);
+    assert_eq!(nearest_blur_step(1.0, 0.0), 0);
+    assert_eq!(nearest_blur_step(6.0, 8.0), 7);
+}
+
+#[test]
+fn a_cards_reset_touches_one_target() {
+    for group in [Group::Glass, Group::Refraction, Group::Contrast] {
+        let mut bench = Bench::new();
+        // Disturb both targets.
+        for target in Target::ALL {
+            pick_target(&mut bench, target);
+            bench.slide(Knob::Saturation, 3);
+            bench.slide(Knob::Reach, 10);
+            bench.slide(Knob::KneeCeiling, 5);
+            bench.click(segment_key(&blur_key(), 4));
+        }
+        let before = bench.shown();
+        // The page is on the shell: reset it.
+        bench.click(reset_key(group));
+        let after = bench.shown();
+        assert_eq!(after.glass.passes, before.glass.passes, "{group:?}");
+        assert_eq!(after.refraction, before.refraction, "{group:?}");
+        assert_eq!(after.contrast, before.contrast, "{group:?}");
+        let d = Material::default().shell;
+        match group {
+            Group::Glass => {
+                assert!(close(after.shell.saturation, d.saturation));
+                assert!(close(after.shell.offset, d.offset));
+                assert_eq!(after.shell.refraction, before.shell.refraction);
+            }
+            Group::Refraction => {
+                assert_eq!(after.shell.refraction, d.refraction);
+                assert!(close(after.shell.saturation, before.shell.saturation));
+            }
+            _ => {
+                assert_eq!(after.shell.contrast, d.contrast);
+                assert_eq!(after.shell.refraction, before.shell.refraction);
+            }
+        }
+    }
+}
+
+#[test]
+fn reset_all_touches_both_targets() {
+    let mut bench = Bench::new();
+    for target in Target::ALL {
+        pick_target(&mut bench, target);
+        bench.slide(Knob::Saturation, 3);
+        bench.click(segment_key(&blur_key(), 6));
+    }
+    assert_ne!(bench.shown().shell, Material::default().shell);
+    assert_ne!(bench.shown().glass, Material::default().glass);
+    bench.click(reset_all_key());
+    assert_eq!(bench.shown(), Material::default());
 }

@@ -649,6 +649,7 @@ impl Performance {
         let panel = view::col(Key::named("hematita-resources-panel"))
             .size(lay.list_w, lay.height)
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::XS)
             .child(list);
@@ -750,6 +751,7 @@ impl Performance {
         let card = view::col(Key::named("hematita-detail"))
             .size(lay.detail_w, lay.height)
             .fill(Role::Card)
+            .glass_plate()
             .radius(cx.theme.radius_lg)
             .padding(spacing::XL)
             .gap(spacing::LG);

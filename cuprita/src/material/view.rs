@@ -15,8 +15,8 @@ use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{AlignItems, Dimension, JustifyContent};
 
 use super::{
-    danger_key, knee_key, link_key, reset_all_key, reset_key, retry_key, swatch_key, swatches,
-    weight_key, Group, Knob, Page,
+    blur_key, danger_key, knee_key, link_key, nearest_blur_step, reset_all_key, reset_key,
+    retry_key, swatch_key, swatches, target_key, weight_key, Group, Knob, Page, Target,
 };
 use crate::{
     cards::{failure_card, line, plain_row, section, text_style, title_style},
@@ -65,10 +65,11 @@ fn slider_row(
     group: Group,
     knob: Knob,
     material: &Material,
+    target: Target,
     separated: bool,
     cx: &ViewCx<'_>,
 ) -> View {
-    let value = knob.get(material);
+    let value = knob.get(material, target);
     let spec = SliderSpec {
         level: knob.level_of(value),
         max: knob.levels(),
@@ -120,12 +121,13 @@ fn knobs(
     group: Group,
     list: &[Knob],
     material: &Material,
+    target: Target,
     first: bool,
     cx: &ViewCx<'_>,
 ) -> Vec<View> {
     list.iter()
         .enumerate()
-        .map(|(index, knob)| slider_row(group, *knob, material, !first || index > 0, cx))
+        .map(|(index, knob)| slider_row(group, *knob, material, target, !first || index > 0, cx))
         .collect()
 }
 
@@ -161,19 +163,40 @@ fn note(group: Group, text: &str, cx: &ViewCx<'_>) -> View {
     .padding_xy(spacing::SM, spacing::XS)
 }
 
-fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec<View> {
+fn rows(
+    group: Group,
+    material: &Material,
+    target: Target,
+    linked: bool,
+    cx: &ViewCx<'_>,
+) -> Vec<View> {
     match group {
-        Group::Glass => knobs(
-            group,
-            &[Knob::Blur, Knob::Saturation, Knob::Brightness, Knob::Rim],
-            material,
-            true,
-            cx,
-        ),
+        Group::Glass => {
+            let liquid = target.read(material);
+            let step = nearest_blur_step(liquid.passes, liquid.offset);
+            let mut rows = vec![switch_row(
+                group,
+                0,
+                copy::BLUR,
+                segmented(blur_key(), &copy::BLUR_OPTIONS, step, cx),
+                false,
+                cx,
+            )];
+            rows.extend(knobs(
+                group,
+                &[Knob::Saturation, Knob::Brightness, Knob::Rim],
+                material,
+                target,
+                false,
+                cx,
+            ));
+            rows
+        }
         Group::Refraction => knobs(
             group,
             &[Knob::Reach, Knob::Band, Knob::Thin],
             material,
+            target,
             true,
             cx,
         ),
@@ -182,7 +205,12 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                 group,
                 0,
                 copy::KNEE,
-                check_capsule(knee_key(), material.contrast.knee_enabled, true, cx),
+                check_capsule(
+                    knee_key(),
+                    target.read(material).contrast.knee_enabled,
+                    true,
+                    cx,
+                ),
                 false,
                 cx,
             )];
@@ -190,6 +218,7 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                 group,
                 &[Knob::KneeStart, Knob::KneeCeiling],
                 material,
+                target,
                 false,
                 cx,
             ));
@@ -204,6 +233,7 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                 Knob::PlateRadius,
             ],
             material,
+            target,
             true,
             cx,
         ),
@@ -220,7 +250,7 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                 false,
                 cx,
             )];
-            rows.extend(knobs(group, &[Knob::Ink], material, false, cx));
+            rows.extend(knobs(group, &[Knob::Ink], material, target, false, cx));
             rows
         }
         Group::Shapes => {
@@ -233,6 +263,7 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                     Knob::RowRadius,
                 ],
                 material,
+                target,
                 true,
                 cx,
             );
@@ -264,6 +295,7 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
                 group,
                 &[Knob::Selected, Knob::Hover],
                 material,
+                target,
                 false,
                 cx,
             ));
@@ -281,7 +313,13 @@ fn rows(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> Vec
 }
 
 /// A card with its title and reset button over it, and its note under.
-fn group_card(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) -> View {
+fn group_card(
+    group: Group,
+    material: &Material,
+    target: Target,
+    linked: bool,
+    cx: &ViewCx<'_>,
+) -> View {
     let mut head = view::row(key_of("cuprita-material-head", group, 0));
     head.style.align_items = AlignItems::CENTER;
     head = head
@@ -300,7 +338,7 @@ fn group_card(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) 
             true,
             cx,
         ));
-    let mut body = rows(group, material, linked, cx);
+    let mut body = rows(group, material, target, linked, cx);
     if let Some(text) = copy::group_note(group) {
         body.push(note(group, text, cx));
     }
@@ -308,6 +346,40 @@ fn group_card(group: Group, material: &Material, linked: bool, cx: &ViewCx<'_>) 
         .gap(spacing::SM)
         .child(head)
         .child(card(key_of("cuprita-material-card", group, 0), body, cx))
+}
+
+/// The first card: whose liquid the glass, refraction and contrast cards edit.
+fn liquid_card(target: Target, cx: &ViewCx<'_>) -> View {
+    let chosen = Target::ALL.iter().position(|t| *t == target).unwrap_or(0);
+    let body = vec![
+        plain_row(
+            Key::named("cuprita-material-row-target"),
+            false,
+            vec![
+                grown_title(
+                    Key::named("cuprita-material-title-target"),
+                    copy::LIQUID_TARGET,
+                    cx,
+                ),
+                segmented(target_key(), &copy::TARGET_OPTIONS, chosen, cx),
+            ],
+            cx,
+        ),
+        view::text(
+            Key::named("cuprita-material-note-target"),
+            copy::LIQUID_NOTE,
+            text_style(cx.theme.type_scale.row_secondary, Role::TextLo, false),
+        )
+        .padding_xy(spacing::SM, spacing::XS),
+    ];
+    view::col(Key::named("cuprita-material-group-target"))
+        .gap(spacing::SM)
+        .child(section_label(
+            Key::named("cuprita-material-label-target"),
+            copy::LIQUID_TITLE,
+            cx,
+        ))
+        .child(card(Key::named("cuprita-material-card-target"), body, cx))
 }
 
 fn foot(cx: &ViewCx<'_>) -> View {
@@ -349,9 +421,9 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
             cx,
         ));
     };
-    let mut root = root;
+    let mut root = root.child(liquid_card(page.target, cx));
     for group in Group::ALL {
-        root = root.child(group_card(group, &material, page.linked, cx));
+        root = root.child(group_card(group, &material, page.target, page.linked, cx));
     }
     root.child(foot(cx))
 }

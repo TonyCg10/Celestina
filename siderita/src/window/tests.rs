@@ -1035,3 +1035,18 @@ fn a_slow_click_on_the_only_selected_entry_asks_for_a_rename() {
         None
     );
 }
+
+#[test]
+fn the_side_panel_the_info_card_and_the_list_card_are_plates() {
+    let window = Window::new();
+    let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
+    let plates = tree.plates(Instant::now());
+    let radius = Theme::dark().radius_lg;
+    for key in [side::panel_key(), info::key(), card::card_key()] {
+        let rect = rect_of(&tree, key);
+        assert!(
+            plates.iter().any(|(r, rad)| *r == rect && *rad == radius),
+            "{key:?} is a plate of the window radius"
+        );
+    }
+}

@@ -2704,3 +2704,18 @@ fn each_messages_tab_is_a_list_of_its_own() {
     assert_eq!(list_of(&first), Some(0));
     assert_eq!(list_of(&second), Some(2));
 }
+
+#[test]
+fn the_nav_foot_and_the_page_surfaces_are_plates() {
+    let rig = Rig::started();
+    let mut tree = Tree::new(true, &Theme::dark());
+    let now = Instant::now();
+    tree.apply(rig.view(), now);
+    tree.layout_measured((1000.0, 800.0), |s, _, _| {
+        (7.0 * s.chars().count() as f32, 16.0)
+    });
+    let plates = tree.plates(now);
+    let radius = Theme::dark().radius_lg;
+    assert!(plates.len() >= 3, "{plates:?}");
+    assert!(plates.iter().all(|(_, r)| *r == radius), "{plates:?}");
+}

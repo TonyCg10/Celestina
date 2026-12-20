@@ -262,6 +262,12 @@ pub fn appearance_page_failure(failure: &Failure) -> (&'static str, &'static str
 pub const READING_MATERIAL: &str = "Leyendo el material…";
 pub const RESET_ALL: &str = "Restablecer todo";
 pub const WEIGHT_OPTIONS: [&str; 3] = ["400", "500", "600"];
+pub const LIQUID_TITLE: &str = "LÍQUIDO";
+pub const LIQUID_TARGET: &str = "Ajustar el de";
+pub const TARGET_OPTIONS: [&str; 2] = ["Ventanas", "Shell"];
+pub const LIQUID_NOTE: &str = "Vidrio, refracción y contraste se guardan por separado para las ventanas de las apps y para el shell (barra, isla, menús, avisos). Placas, letra, formas y colores son comunes.";
+pub const BLUR: &str = "Desenfoque";
+pub const BLUR_OPTIONS: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "Opaco"];
 pub const MATERIAL_UNAVAILABLE_STATUS: &str = "No disponible";
 
 /// The card's title.
@@ -296,7 +302,7 @@ pub const fn group_note(group: Group) -> Option<&'static str> {
 /// A slider's name.
 pub const fn knob_title(knob: Knob) -> &'static str {
     match knob {
-        Knob::Blur | Knob::PlateBlur => "Desenfoque",
+        Knob::PlateBlur => "Desenfoque",
         Knob::Saturation | Knob::PlateSaturation => "Saturación",
         Knob::Brightness | Knob::PlateBrightness => "Brillo",
         Knob::Rim => "Filo de luz",

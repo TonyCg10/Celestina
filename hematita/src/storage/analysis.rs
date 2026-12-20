@@ -356,7 +356,8 @@ impl Storage {
         };
         let panel = view::col(part(0))
             .fill(Role::Card)
-            .radius(cx.theme.radius_md)
+            .glass_plate()
+            .radius(cx.theme.radius_lg)
             .size(size.0, size.1);
         if rows.is_empty() {
             let mut panel = panel.child(view::text(
@@ -604,7 +605,8 @@ impl Storage {
         let mut card = view::col(part(0))
             .width(width)
             .fill(Role::Card)
-            .radius(cx.theme.radius_md)
+            .glass_plate()
+            .radius(cx.theme.radius_lg)
             .padding(spacing::CARD_INSET)
             .children([
                 view::text(part(1), &cut_to_width(&name, title.size, room), title),
@@ -655,7 +657,8 @@ impl Storage {
         let mut panel = view::col(part(0))
             .size(size.0, size.1)
             .fill(Role::Card)
-            .radius(cx.theme.radius_md)
+            .glass_plate()
+            .radius(cx.theme.radius_lg)
             .gap(spacing::SM)
             .children([
                 spinner(part(1), cx),

@@ -87,6 +87,45 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LIQ-1](docs/evidence/2026-12-20-liq-1.md)
 
+### VAL-LIQ-2-1 — Every grey panel is a plate; the tray card sits on the liquid
+
+- **Status:** pending
+- **Related implementation:** LIQ-2
+- **Requires:** LIQ-2 installed (apps and shell), U12's niri, a new login
+- **Procedure:** open Siderita (side panel, info card), Hematita (storage, services,
+  processes, performance), Magnetita (devices), Calcita and Grafita; open an app's menu
+  under its row in the shell's tray overflow.
+- **Pass condition:** the grey panels are dark plates with the wallpaper blurred strongly,
+  not translucent grey; the tray menu's card has no grey fill, its rows sit on the liquid;
+  dialogs and drop capsules over content stay filled; a file dragged over a Magnetita device
+  card shows the accent fill and border.
+- **Result:** not run
+- **Evidence:** [LIQ-2](docs/evidence/2026-12-20-liq-2.md)
+
+### VAL-LIQ-2-2 — The shell's liquid is set apart from the windows'
+
+- **Status:** pending
+- **Related implementation:** LIQ-2
+- **Requires:** as VAL-LIQ-2-1
+- **Procedure:** in Cuprita's `Material` page pick `"Shell"` in the liquid-target card and move
+  the blur through its eight steps up to `"Opaco"`; then pick `"Ventanas"`.
+- **Pass condition:** the bar, Island, menus and notices get frostier with each step and
+  `"Opaco"` is near opaque, while app windows do not change; `"Ventanas"` shows the windows'
+  own values and editing them leaves the shell alone.
+- **Result:** not run
+- **Evidence:** [LIQ-2](docs/evidence/2026-12-20-liq-2.md)
+
+### VAL-LIQ-2-3 — The weight control's marker moves with the control
+
+- **Status:** pending
+- **Related implementation:** LIQ-2
+- **Requires:** as VAL-LIQ-2-1
+- **Procedure:** in Cuprita's `Material` page scroll up and down with the wheel and by drag.
+- **Pass condition:** the chosen segment's marker of the `"Letra"` weight control stays in
+  its segment while scrolling, never lagging then sliding.
+- **Result:** not run
+- **Evidence:** [LIQ-2](docs/evidence/2026-12-20-liq-2.md)
+
 ### VAL-LIQ-3 — Polkit and keyring dialogs in the liquid material
 
 - **Status:** pending

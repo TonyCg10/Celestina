@@ -230,7 +230,7 @@ change in Cuprita.
   top-left edge white 42 %, a 1 px bottom-right edge white 16 %, an inner glow
   20 px deep (12 px on capsules) white 7 %, and a shadow `0 18px 50px` black
   35 % (capsules `0 10px 28px` 30 %).
-- **Plates** (sidebar, cards: the content of a window): strong compositor blur
+- **Plates** (every content panel that sits straight on a window's liquid: sidebar, cards, lists, drop zones; a box inside a plate keeps its own fill): strong compositor blur
   (`material.plate.passes` 4, `offset` 3.5), saturation 1.35, brightness 0.56
   over the liquid, radius 20, a hard edge white 13 %. A floating surface has
   one liquid layer and its rows and controls sit straight on it, with no plate.

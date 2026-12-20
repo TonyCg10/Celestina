@@ -5,10 +5,10 @@
 use std::sync::mpsc::Receiver;
 
 use celestina_settings::{
-    load_material, save_material, write_niri_material, Material, SettingsError,
+    load_material, material::range, save_material, write_niri_material, Material, SettingsError,
 };
 
-use super::{keep_concentric, Failure, Group, Knob, Msg};
+use super::{keep_concentric, Failure, Group, Knob, Msg, Target, BLUR_STEPS};
 use crate::fake::Mode as Backends;
 
 /// One change of the material.
@@ -19,12 +19,18 @@ pub enum Change {
         knob: Knob,
         value: f32,
         linked: bool,
+        target: Target,
     },
-    Knee(bool),
+    /// The liquid blur's step `step` (an index of `BLUR_STEPS`) for `target`.
+    BlurStep {
+        target: Target,
+        step: usize,
+    },
+    Knee(Target, bool),
     Weight(u16),
     Accent([u8; 3]),
     DangerGlyph(bool),
-    Reset(Group),
+    Reset(Group, Target),
     ResetAll,
 }
 
@@ -35,17 +41,25 @@ impl Change {
                 knob,
                 value,
                 linked,
+                target,
             } => {
-                knob.set(material, *value);
+                knob.set(material, *value, *target);
                 if *linked {
                     keep_concentric(material, *knob);
                 }
             }
-            Change::Knee(on) => material.contrast.knee_enabled = *on,
+            Change::BlurStep { target, step } => {
+                if let Some((passes, offset)) = BLUR_STEPS.get(*step) {
+                    let liquid = target.liquid_mut(material);
+                    *liquid.passes = range::PASSES.clamp(*passes);
+                    *liquid.offset = range::OFFSET.clamp(*offset);
+                }
+            }
+            Change::Knee(target, on) => target.liquid_mut(material).contrast.knee_enabled = *on,
             Change::Weight(weight) => material.text.weight = *weight,
             Change::Accent(rgb) => material.colors.accent = *rgb,
             Change::DangerGlyph(on) => material.colors.danger_glyph_only = *on,
-            Change::Reset(group) => group.reset(material),
+            Change::Reset(group, target) => group.reset(material, *target),
             Change::ResetAll => material.reset_all(),
         }
     }

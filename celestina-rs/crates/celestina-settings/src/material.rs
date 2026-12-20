@@ -111,6 +111,18 @@ pub struct Contrast {
     pub knee_ceiling: f32,
 }
 
+/// The shell's own liquid (bar, Island, menus, notices): the windows' blur, refraction and
+/// knee, kept apart so each can be tuned alone. The rim and everything else stay common.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Liquid {
+    pub passes: f32,
+    pub offset: f32,
+    pub saturation: f32,
+    pub brightness: f32,
+    pub refraction: Refraction,
+    pub contrast: Contrast,
+}
+
 /// The strong plates under a window's content.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plates {
@@ -149,13 +161,14 @@ pub struct Colors {
 }
 
 /// Every value of the material. The compositor reads `glass` (liquid part),
-/// `refraction`, `contrast`, `plates` and `shapes.window_radius`; the apps read
-/// the rest.
+/// `refraction`, `contrast` for windows, `shell` for layer surfaces, and `plates` and
+/// `shapes.window_radius` for both; the apps read the rest.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Material {
     pub glass: Glass,
     pub refraction: Refraction,
     pub contrast: Contrast,
+    pub shell: Liquid,
     pub plates: Plates,
     pub text: Text,
     pub shapes: Shapes,
@@ -197,6 +210,19 @@ impl Default for Contrast {
             knee_enabled: token::knee::ENABLED,
             knee_start: token::knee::START,
             knee_ceiling: token::knee::CEILING,
+        }
+    }
+}
+
+impl Default for Liquid {
+    fn default() -> Self {
+        Self {
+            passes: token::liquid::PASSES,
+            offset: token::liquid::OFFSET,
+            saturation: token::liquid::SATURATION,
+            brightness: token::liquid::BRIGHTNESS,
+            refraction: Refraction::default(),
+            contrast: Contrast::default(),
         }
     }
 }
@@ -257,6 +283,9 @@ impl Material {
     pub fn reset_contrast(&mut self) {
         self.contrast = Contrast::default();
     }
+    pub fn reset_shell(&mut self) {
+        self.shell = Liquid::default();
+    }
     pub fn reset_plates(&mut self) {
         self.plates = Plates::default();
     }
@@ -288,6 +317,7 @@ impl Material {
         }
         // The compositor takes whole blur passes.
         self.glass.passes = self.glass.passes.round();
+        self.shell.passes = self.shell.passes.round();
         self.plates.passes = self.plates.passes.round();
         self
     }
@@ -379,6 +409,46 @@ const FIELDS: &[(&str, Kind)] = &[
     (
         "knee_ceiling",
         Kind::Float(|m| &mut m.contrast.knee_ceiling, range::KNEE_CEILING),
+    ),
+    (
+        "shell_liquid_passes",
+        Kind::Float(|m| &mut m.shell.passes, range::PASSES),
+    ),
+    (
+        "shell_liquid_offset",
+        Kind::Float(|m| &mut m.shell.offset, range::OFFSET),
+    ),
+    (
+        "shell_liquid_saturation",
+        Kind::Float(|m| &mut m.shell.saturation, range::SATURATION),
+    ),
+    (
+        "shell_liquid_brightness",
+        Kind::Float(|m| &mut m.shell.brightness, range::BRIGHTNESS),
+    ),
+    (
+        "shell_refraction_reach",
+        Kind::Float(|m| &mut m.shell.refraction.reach, range::REACH),
+    ),
+    (
+        "shell_refraction_band",
+        Kind::Float(|m| &mut m.shell.refraction.band, range::BAND),
+    ),
+    (
+        "shell_refraction_thin",
+        Kind::Float(|m| &mut m.shell.refraction.thin_factor, range::THIN_FACTOR),
+    ),
+    (
+        "shell_knee",
+        Kind::Bool(|m| &mut m.shell.contrast.knee_enabled),
+    ),
+    (
+        "shell_knee_start",
+        Kind::Float(|m| &mut m.shell.contrast.knee_start, range::KNEE_START),
+    ),
+    (
+        "shell_knee_ceiling",
+        Kind::Float(|m| &mut m.shell.contrast.knee_ceiling, range::KNEE_CEILING),
     ),
     (
         "plate_passes",
