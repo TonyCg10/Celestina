@@ -490,10 +490,12 @@ handover decisions.
 Decision: superseded on 2026-11-24 for Noctalia's role: the author switched
 the niri session over to the Celestina shell (CEL-2-M, celestina 1.14.0),
 which now owns `org.freedesktop.Notifications`, the tray watcher and the
-session duties, and niri no longer starts Noctalia. The Noctalia package and
-the pre-cutover `config.kdl` copy stay as the rollback of the cutover design's
-§6 (`docs/superpowers/specs/2026-10-23-celestina-cel-2-m-cutover-design.md`);
-removing the package remains pending and is the author's action. Superseded on 2026-10-08 for Blueman
+session duties, and niri no longer starts Noctalia. The author removed
+`noctalia-git` and `noctalia-greeter-git` on 2026-12-20, with their user data
+and `/etc/greetd/config.toml.noctalia`: the rollback of the cutover design's
+§6 (`docs/superpowers/specs/2026-10-23-celestina-cel-2-m-cutover-design.md`)
+now needs both packages reinstalled first, and the greeter's fallback is
+`agreety`. The pre-cutover `config.kdl` copy stays. Superseded on 2026-10-08 for Blueman
 and `nm-applet`, and for Pavucontrol: Cuprita 1.0 (`cuprita/`, registered in
 AUD-1-P and closed in CUP-1-F) holds the network, Bluetooth and audio control
 surfaces — Wi-Fi join with password, forget, airplane and saved VPNs over
@@ -786,8 +788,8 @@ archive VFS. Decision: accepted by the author on 2026-10-08.
 6. Test Flatpak permission reductions one application at a time, beginning with
    VSCodium.
 7. Remove stale Flatpak overrides only after the reinstall-intent check.
-8. Keep Noctalia, Piri, applets, and named services until their explicit
-   workflow or handover conditions change.
+8. Keep Piri, applets, and named services until their explicit workflow or
+   handover conditions change. Noctalia left on 2026-12-20.
 
 Items 2, 3 and 4 are resolved; every other item remains `pending`. This audit
 grants no authority to execute any of the remaining proposals.
