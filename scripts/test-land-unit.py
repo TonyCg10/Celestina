@@ -2270,6 +2270,57 @@ class LandingFunctions(unittest.TestCase):
             landing.unbumped_files(REGISTRY, REGISTRY, reader(base), reader(dependency_only)), {}
         )
 
+    def test_unbumped_files_keep_a_new_owner_s_baseline(self) -> None:
+        """A project the branch registers keeps its baseline row; bumps still drop."""
+        history = "# history\napp\t0.1.0\tbaseline\tFX-0\tAdopt the fixture baseline\n"
+        base = {
+            "app/Cargo.toml": cargo_toml("0.1.0"),
+            "app/Cargo.lock": cargo_lock("0.1.0"),
+            "docs/version-history.tsv": history,
+        }
+        branch = dict(base)
+        branch["docs/version-history.tsv"] = (
+            history
+            + "app\t0.1.1\tbug\tFX-A\tFix it\n"
+            + "new\t0.1.0\tbaseline\tFX-A\tAdopt the new baseline\n"
+        )
+        branch_registry = tomllib.loads(
+            REGISTRY_TOML
+            + '\n[[projects]]\nid = "new"\ncommit_prefix = "new"\n'
+            'version_source = { kind = "cargo-package", path = "new/Cargo.toml", package = "new" }\n'
+        )
+
+        def reader(files: dict[str, str]):
+            return lambda path: files[path].encode("utf-8") if path in files else None
+
+        self.assertEqual(
+            landing.unbumped_files(REGISTRY, branch_registry, reader(base), reader(branch)),
+            {
+                "docs/version-history.tsv": (
+                    history + "new\t0.1.0\tbaseline\tFX-A\tAdopt the new baseline\n"
+                ).encode()
+            },
+        )
+        # A renamed owner's id registered again keeps its new baseline row,
+        # and the former owner's own baseline is not copied a second time.
+        renamed = REGISTRY_TOML.replace(
+            'id = "app"\ncommit_prefix = "app"\n',
+            'id = "app-qt"\ncommit_prefix = "app-qt"\nhistory_owner = "app"\n',
+        )
+        reused = dict(base)
+        reused["docs/version-history.tsv"] = (
+            history + "app\t0.0.1\tbaseline\tFX-A\tAdopt the new app\n"
+        )
+        branch_registry = tomllib.loads(
+            renamed
+            + '\n[[projects]]\nid = "app"\ncommit_prefix = "app"\n'
+            'version_source = { kind = "cargo-package", path = "new/Cargo.toml", package = "app" }\n'
+        )
+        self.assertEqual(
+            landing.unbumped_files(REGISTRY, branch_registry, reader(base), reader(reused)),
+            {},
+        )
+
     def test_unbumped_files_follow_a_renamed_owner(self) -> None:
         """A renamed halted owner is unbumped at its new paths against the former's."""
         history = "# history\napp\t0.1.0\tbaseline\tFX-0\tAdopt the fixture baseline\n"
@@ -2478,6 +2529,15 @@ def load_land_unit() -> types.ModuleType:
 
 
 LAND_UNIT = load_land_unit()
+
+
+class BumpDetection(unittest.TestCase):
+    def test_a_new_owner_s_baseline_is_not_a_bump(self) -> None:
+        head = "--- a/docs/version-history.tsv\n+++ b/docs/version-history.tsv\n@@ -3,0 +4 @@\n"
+        baseline = head + "+new\t0.1.0\tbaseline\tFX-A\tAdopt it\n"
+        self.assertFalse(LAND_UNIT.adds_delivery_row(baseline))
+        self.assertTrue(LAND_UNIT.adds_delivery_row(baseline + "+app\t0.1.1\tbug\tFX-A\tFix it\n"))
+        self.assertFalse(LAND_UNIT.adds_delivery_row(""))
 
 
 class LandUnitFiles(unittest.TestCase):

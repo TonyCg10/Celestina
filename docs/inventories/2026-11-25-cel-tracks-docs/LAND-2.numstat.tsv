@@ -1,0 +1,19 @@
+# LAND-2 exact change inventory
+
+Base revision	9c92fa897eb75ae92794d231d5aaa1c7bacbbc4d
+Pathspec	docs/evidence/2026-12-20-land-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/LAND-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/land-unit.py
+Pathspec	scripts/landing.py
+Pathspec	scripts/test-land-unit.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+39	0	178c1e11ef43d7c952d5cd8857eeea9c093d7d62972bc0c717979a519a30b22e	docs/evidence/2026-12-20-land-2.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/LAND-2.numstat.tsv
+1	0	b8b17d6dbe7ab068a3499bf587997be6a95075fdc13ce495b514b4a4a1328307	docs/plans/active/2026-11-25-cel-tracks-docs.md
+17	5	aeec6742c5ab3e523172a0dfd3eb304a05bbe66a0d9ca28b91f2c1be7a3608fe	scripts/land-unit.py
+27	3	46955d44736f71d7c14f2afb492e30763ae52c4534fe36dda3f5ccf85896b110	scripts/landing.py
+60	0	4ce2e850e39abaa3708424a74fa7d93005501497ce535c2059775c53548842b7	scripts/test-land-unit.py

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
+import collections
 import fnmatch
 import hashlib
 import json
@@ -1892,6 +1893,21 @@ def paired_sources(
     return pairs
 
 
+def adopted_baselines(base: bytes, branch: bytes, known: set[str]) -> bytes:
+    """The `baseline` rows `branch` adds to `base` for owners outside `known`, in order."""
+    left = collections.Counter(base.splitlines())
+    kept = []
+    for line in branch.splitlines():
+        if left[line]:
+            left[line] -= 1
+            continue
+        fields = line.split(b"\t")
+        if len(fields) > 2 and fields[2] == b"baseline":
+            if fields[0].decode("utf-8", "replace") not in known:
+                kept.append(line + b"\n")
+    return b"".join(kept)
+
+
 def unbumped_files(
     main_registry: Mapping[str, object],
     branch_registry: Mapping[str, object],
@@ -1909,7 +1925,8 @@ def unbumped_files(
     main id the branch's owner carried before the rename) is read at its new
     paths against the former owner's at the base, since a rename keeps the
     version; a new owner, including one that takes a renamed owner's id, has
-    no base and nothing to unbump.
+    no base and nothing to unbump. Its baseline row is not a bump: the history
+    keeps the branch's baseline rows of owners main does not list.
     """
     try:
         main_model = parse_registry(main_registry, "origin/main's docs/projects.toml")
@@ -1922,14 +1939,21 @@ def unbumped_files(
     history = main_model.policy.history_file
     base_history = read_base(history)
     branch_history = read_branch(history)
-    if base_history is not None and branch_history != base_history:
-        rewrites[history] = base_history
     main_owners = main_model.owner_map()
     renamed = {
         owner.history_owner: owner
         for owner in branch_model.owners
         if owner.owner not in main_owners and owner.history_owner in main_owners
     }
+    if base_history is not None and branch_history != base_history:
+        # A renamed owner's id may be registered again as a new project.
+        adopted = adopted_baselines(
+            base_history, branch_history or b"", set(main_owners) - set(renamed)
+        )
+        if adopted and not base_history.endswith(b"\n"):
+            adopted = b"\n" + adopted
+        if base_history + adopted != branch_history:
+            rewrites[history] = base_history + adopted
     pairs: list[tuple[SourceSpec, SourceSpec]] = []
     for former in main_model.owners:
         if former.owner in renamed:

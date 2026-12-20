@@ -1072,6 +1072,20 @@ def rebase(ctx: LandContext) -> None:
                 raise LandingError(f"git rebase --continue failed: {continued.stderr.strip()}")
 
 
+def bumped_history(ctx: LandContext, base: str, history: str, landing: Path) -> bool:
+    """Whether HEAD's history adds a row other than a baseline to `base`'s."""
+    diff = run(ctx, "diff", "--no-color", "--unified=0", base, "HEAD", "--", history, cwd=landing)
+    return adds_delivery_row(diff.stdout)
+
+
+def adds_delivery_row(diff: str) -> bool:
+    """Whether a history diff adds a row whose kind is not `baseline`."""
+    rows = [
+        line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")
+    ]
+    return any(row.split("\t")[2:3] != ["baseline"] for row in rows)
+
+
 def bump_version(ctx: LandContext) -> None:
     state = ctx.state
     if state.kind not in VERSIONED_KINDS:
@@ -1079,11 +1093,9 @@ def bump_version(ctx: LandContext) -> None:
     unit = unit_of(ctx)
     landing = ctx.landing_dir
     history = ctx.registry.get("version_policy", {}).get("history_file", "")
-    # Unbump left the tree without a version change, so a history difference
-    # here is the bump commit of an interrupted run.
-    if history and not succeeds(
-        ctx, "diff", "--quiet", state.base, "HEAD", "--", history, cwd=landing
-    ):
+    # Unbump left the tree without a version change (a new owner's baseline
+    # row is not one), so a delivery row here is the bump of an interrupted run.
+    if history and bumped_history(ctx, state.base, history, landing):
         return
     run(ctx, "reset", "--quiet", "--hard", cwd=landing)
     python = program("LAND_UNIT_PYTHON", sys.executable)
