@@ -118,3 +118,27 @@ mod tests {
         assert_eq!(super::display_name(&path), "na\u{fffd}me");
     }
 }
+
+/// Where the name's extension starts, for a name shown to rename: the byte
+/// the part to select ends at. A folder, a name with no dot, a leading dot
+/// only (`.bashrc`) and a trailing dot select all of it.
+pub fn stem_end(name: &str, folder: bool) -> usize {
+    match name.rfind('.') {
+        Some(dot) if !folder && dot > 0 && dot + 1 < name.len() => dot,
+        _ => name.len(),
+    }
+}
+
+#[cfg(test)]
+mod stem_tests {
+    use super::stem_end;
+
+    #[test]
+    fn the_extension_is_left_out_of_a_files_selection() {
+        assert_eq!(stem_end("report.final.pdf", false), 12);
+        assert_eq!(stem_end("notes", false), 5);
+        assert_eq!(stem_end(".bashrc", false), 7);
+        assert_eq!(stem_end("trailing.", false), 9);
+        assert_eq!(stem_end("v1.2", true), 4);
+    }
+}

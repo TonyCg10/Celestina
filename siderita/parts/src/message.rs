@@ -19,6 +19,9 @@ pub enum Message {
     Start,
     /// A tab's scan answered.
     Scanned(TabId, Box<ScanResult>),
+    /// The double-click time after a click on the only selected entry passed
+    /// (the serial the click was given): rename it unless an event came since.
+    RenameDue(u64),
     /// A tab's loading-notice delay passed.
     Reading(TabId),
     /// A watched folder changed; `None` when the watch lost events.

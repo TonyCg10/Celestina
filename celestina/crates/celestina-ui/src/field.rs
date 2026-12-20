@@ -147,6 +147,16 @@ impl Field {
         self.scroll_x = 0.0;
     }
 
+    /// Selects bytes `from..to` (cut back to character boundaries and the
+    /// text's length) with the cursor at `to`.
+    pub fn select_range(&mut self, from: usize, to: usize) {
+        let to = snap(&self.text, to.min(self.text.len()));
+        let from = snap(&self.text, from.min(to));
+        self.anchor = Some(from);
+        self.cursor = to;
+        self.normalise_anchor();
+    }
+
     /// Applies `op`; whether the text, the cursor, the selection or the
     /// composition changed.
     pub fn edit(&mut self, op: EditOp) -> bool {
@@ -631,6 +641,20 @@ mod tests {
         let mut f = typed("one two");
         f.edit(left(true, true));
         assert_eq!(f.selection(), Some(4..7));
+    }
+
+    #[test]
+    fn a_range_is_selected_inside_the_text() {
+        let mut f = typed("informe.pdf");
+        f.select_range(0, 7);
+        assert_eq!((f.selection(), f.cursor()), (Some(0..7), 7));
+        f.select_range(3, 99);
+        assert_eq!(f.selection(), Some(3..11), "cut to the text");
+        f.select_range(4, 4);
+        assert_eq!(f.selection(), None);
+        let mut accent = typed("a\u{f1}o.txt");
+        accent.select_range(0, 2);
+        assert_eq!(accent.selection(), Some(0..1), "never inside a character");
     }
 
     #[test]

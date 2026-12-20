@@ -417,6 +417,9 @@ pub(crate) fn shows(view: &View, key: Key) -> bool {
     view.key == key || view.children.iter().any(|child| shows(child, key))
 }
 
+/// Bytes `from..to` of a field's text, selected.
+pub type Selected = (usize, usize);
+
 /// What a view is built with.
 pub struct ViewCx<'a> {
     /// The theme at the current text scale.
@@ -626,7 +629,7 @@ pub(crate) struct Asks {
     /// The drag to start once the handler returns, and what it allows.
     pub drag: Option<(crate::drag::DragAsk, DragActions)>,
     /// Texts for fields no view showed yet, set once one does.
-    pub seeds: Vec<(FieldId, String)>,
+    pub seeds: Vec<(FieldId, String, Option<Selected>)>,
     /// The modifiers held now, as the compositor last reported them.
     pub mods: Modifiers,
     /// The key press the handler runs for, if one.
@@ -855,6 +858,17 @@ impl AppCx<'_> {
     /// finds it) and redraws; `false` when no view showed the field yet,
     /// whose text is then set once one does.
     pub fn set_field_text(&mut self, id: FieldId, text: &str) -> bool {
+        self.set_field(id, text, None)
+    }
+
+    /// [`AppCx::set_field_text`] with bytes `from..to` of the new text
+    /// selected (cut back to character boundaries), as a name is shown for
+    /// renaming.
+    pub fn set_field_selected(&mut self, id: FieldId, text: &str, from: usize, to: usize) -> bool {
+        self.set_field(id, text, Some((from, to)))
+    }
+
+    fn set_field(&mut self, id: FieldId, text: &str, selected: Option<(usize, usize)>) -> bool {
         let field = match self.tree.field_mut(id) {
             Some(field) => Some(field),
             None => self
@@ -863,11 +877,14 @@ impl AppCx<'_> {
                 .and_then(|tree| tree.field_mut(id)),
         };
         let Some(field) = field else {
-            self.asks.seeds.retain(|(seed, _)| *seed != id);
-            self.asks.seeds.push((id, text.to_owned()));
+            self.asks.seeds.retain(|(seed, ..)| *seed != id);
+            self.asks.seeds.push((id, text.to_owned(), selected));
             return false;
         };
         field.set_text(text);
+        if let Some((from, to)) = selected {
+            field.select_range(from, to);
+        }
         self.fx.redraw();
         true
     }

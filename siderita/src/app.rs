@@ -95,6 +95,9 @@ pub struct Siderita {
     /// The window has not been shown: a process the bus started for
     /// `FileManager1` shows it at the first request that names a folder.
     hidden: bool,
+    /// Counts the events since the last click on a lone selected entry: the
+    /// rename its timer asks for happens only when none came.
+    rename_serial: u64,
     /// Whether [`Message::Start`] reads the person's config and watches
     /// folders (never in tests).
     live: bool,
@@ -199,6 +202,7 @@ impl Siderita {
             views: FolderViews::in_memory(Arrangement::default()),
             hidden: false,
             live: false,
+            rename_serial: 0,
             effects: Effects::default(),
             open_menu: None,
             clipboard: crate::actions::FileClipboard::default(),
@@ -671,6 +675,9 @@ impl Siderita {
         if outcome.stop_search {
             self.stop_search();
         }
+        if let Some(path) = outcome.slow_click {
+            self.ask_slow_rename(&path);
+        }
         if let Some(items) = outcome.menu {
             self.open_menu = None;
             self.effects.menu = Some((capsule::view_key(), items));
@@ -694,6 +701,14 @@ impl Siderita {
             }
         }
         if effects.focus_path {
+            // The field opens holding the folder's path, all selected: it can
+            // be edited, or a part of it selected with the pointer.
+            // Only a field that is not open yet: Ctrl+L on an open one keeps
+            // what was typed.
+            if cx.field_text(bar::PATH_FIELD).is_none() {
+                let path = self.window.path_text();
+                cx.set_field_selected(bar::PATH_FIELD, &path, 0, path.len());
+            }
             cx.focus(bar::path_field_key());
         }
         if let Some(key) = effects.focus {
@@ -727,6 +742,9 @@ impl App for Siderita {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
+        if !matches!(ev, UiEvent::HoverChanged(..)) {
+            self.rename_serial += 1;
+        }
         let now = Instant::now();
         let held = cx.modifiers();
         self.window.held = celestina_ui::KeyMods {
@@ -969,6 +987,7 @@ impl App for Siderita {
             }
             Message::Start => self.start(now),
             Message::Scanned(tab, result) => self.scanned(tab, *result, now),
+            Message::RenameDue(serial) => self.slow_rename(serial, cx),
             Message::Reading(tab) => self.reading(tab, now),
             Message::Changed(folder) => self.changed(folder, now),
             Message::LaunchFailed(text) => self.launch_failed(text),
@@ -1038,6 +1057,7 @@ impl App for Siderita {
     }
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        self.rename_serial += 1;
         if let Some(window) = cx.window() {
             self.pick_shortcut(window, id, cx);
             return;

@@ -650,6 +650,16 @@ and is not a Siderita defect.
 - **Evidence:** what behaved otherwise, with the folder, the window size and the
   scale
 
+## VAL-SID-RUST-8 — Rust window: slow-click rename, path field and archives with a password
+
+- **Status:** pending
+- **Related implementation:** `SID-RUST-6`
+- **Requires:** as `VAL-SID-RUST-1`
+- **Procedure:** click an entry, wait, click it again; press `Escape`; click the path bar and drag over part of the path; drag a band over several entries in the list and the icons; extract three encrypted zips, two with one password and one with another
+- **Pass condition:** the second slow click opens the name written with the extension left out of the selection; a double click still opens; the path bar shows the folder's path selected; the band selects what it crosses; the password is asked once, again only for the zip it does not open
+- **Result:** not run by hand
+- **Evidence:** what behaved otherwise, with the folder, the window size and the scale
+
 ## Closed historical observations
 
 `VAL-SID-BASE`, `VAL-SID-GRAFITA` and `VAL-SID-FLUORITA` are preserved in the

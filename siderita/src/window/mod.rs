@@ -94,6 +94,9 @@ pub struct Outcome {
     pub trash: Option<TrashAsk>,
     /// The stop button of a running search.
     pub stop_search: bool,
+    /// A plain click on the only selected entry that no second click may
+    /// follow in the double-click time: the app renames it when none does.
+    pub slow_click: Option<PathBuf>,
 }
 
 /// What the Trash's header asks of the operations.
@@ -554,10 +557,7 @@ impl Window {
             root = root.child(card::header(&frame, &context, rect));
         }
         let crumbs = bar::crumbs(&self.location);
-        let path_hint = match &self.location {
-            Location::Folder(path) => path.to_string_lossy().into_owned(),
-            _ => String::new(),
-        };
+        let path_hint = self.path_text();
         let [path_pill, search_pill] = bar::pills(
             &frame,
             &bar::BarInput {
@@ -1045,6 +1045,8 @@ impl Window {
                 let double = self.now.is_some_and(|now| {
                     self.clicks.click(key, now) && self.held == KeyMods::default()
                 });
+                let was_alone = self.selected.len() == 1 && self.selected.contains(&path);
+                let plain = self.held == KeyMods::default() && self.renaming.is_none();
                 let mut outcome = if double {
                     self.listed()
                         .into_iter()
@@ -1058,6 +1060,9 @@ impl Window {
                 };
                 outcome.redraw = true;
                 outcome.focus_list = true;
+                if was_alone && plain && !double && self.location != Location::Trash {
+                    outcome.slow_click = Some(path);
+                }
                 outcome
             }
             None if key == card::card_key() => {
@@ -1217,6 +1222,14 @@ impl Window {
     /// crumb), the folder on screen as its placeholder.
     pub fn edit_path(&mut self) {
         self.editing_path = true;
+    }
+
+    /// What the path field starts with: the folder on screen.
+    pub fn path_text(&self) -> String {
+        match &self.location {
+            Location::Folder(path) => path.to_string_lossy().into_owned(),
+            _ => String::new(),
+        }
     }
 
     /// Adds a tab after the others and answers its id.

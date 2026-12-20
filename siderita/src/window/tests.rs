@@ -996,3 +996,42 @@ fn an_open_job_card_never_covers_the_pills_beside_it() {
         rect_of(&closed, key(Pill::Job(1))).x
     );
 }
+
+#[test]
+fn a_slow_click_on_the_only_selected_entry_asks_for_a_rename() {
+    let mut window = grid_window(10);
+    let path = PathBuf::from("/tmp/f03");
+    let click = |window: &mut Window, at: Instant| {
+        window.now = Some(at);
+        window.handle(&UiEvent::Click(views::entry_key(&path)))
+    };
+    let start = Instant::now();
+    assert_eq!(
+        click(&mut window, start).slow_click,
+        None,
+        "the click that selects only selects"
+    );
+    let second = click(&mut window, start + Duration::from_millis(900));
+    assert_eq!(second.slow_click, Some(path.clone()));
+    assert!(
+        second.open.is_none() && second.go.is_none(),
+        "it opens nothing"
+    );
+
+    // A second click inside the double-click time opens and asks nothing.
+    let mut window = grid_window(10);
+    click(&mut window, start);
+    let double = click(&mut window, start + Duration::from_millis(150));
+    assert_eq!(double.slow_click, None);
+    assert!(double.open.is_some(), "a double click still opens");
+
+    // Another entry selected, or Ctrl held, asks nothing.
+    let mut window = grid_window(10);
+    window.click_entry(&PathBuf::from("/tmp/f01"), celestina_ui::KeyMods::default());
+    assert_eq!(click(&mut window, start).slow_click, None);
+    window.held = CTRL;
+    assert_eq!(
+        click(&mut window, start + Duration::from_secs(2)).slow_click,
+        None
+    );
+}

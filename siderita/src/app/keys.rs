@@ -3,8 +3,11 @@
 
 use std::ffi::OsString;
 
+use std::path::Path;
+
 use celestina_app::{AppCx, FieldId, Key, UiEvent};
 use celestina_ui::ListKey;
+use celestina_ui::DOUBLE_CLICK;
 
 use super::Siderita;
 use crate::{
@@ -17,6 +20,7 @@ use crate::{
         views, Location, Renaming,
     },
 };
+use siderita_parts::message::Message;
 
 /// The id of the in-place name field keyed `key`, if it is one.
 pub(super) fn rename_field(key: Key) -> Option<FieldId> {
@@ -158,6 +162,56 @@ impl Siderita {
             .filter(|e| self.window.selected.contains(&e.path))
             .map(|e| e.path.clone())
             .collect()
+    }
+
+    /// A click on the only selected entry: unless an event follows within
+    /// the double-click time, its name opens for editing.
+    pub(super) fn ask_slow_rename(&mut self, path: &Path) {
+        if self.window.listed().iter().all(|e| e.path != path) {
+            return;
+        }
+        let Some(delivery) = self.posts.delivery() else {
+            return;
+        };
+        let serial = self.rename_serial;
+        let wait = DOUBLE_CLICK + std::time::Duration::from_millis(60);
+        let started = celestina_app::worker::run_worker(
+            "siderita-slow-click",
+            move || std::thread::sleep(wait),
+            move |()| Message::RenameDue(serial),
+            move |message| {
+                delivery(message);
+            },
+        );
+        if let Err(error) = started {
+            eprintln!("siderita: no rename timer: {error}");
+        }
+    }
+
+    /// The timer of [`Siderita::ask_slow_rename`] fired: the name opens with
+    /// its text written and the part before the extension selected.
+    pub(super) fn slow_rename(&mut self, serial: u64, cx: &mut AppCx<'_>) {
+        let path = match &self.selected_paths()[..] {
+            [path] => path.clone(),
+            _ => return,
+        };
+        let idle = self.window.renaming.is_none()
+            && !self.window.editing_path
+            && !self.window.search.expanded
+            && self.dialog.is_none()
+            && self.quick.is_none()
+            && self.window.location != Location::Trash;
+        if serial != self.rename_serial || !idle {
+            return;
+        }
+        let Some(entry) = self.window.listed().into_iter().find(|e| e.path == path) else {
+            return;
+        };
+        let (name, folder) = (entry.name(), entry.is_folder());
+        self.start_rename(Renaming::Entry(path));
+        let end = siderita_model::display::stem_end(&name, folder);
+        cx.set_field_selected(views::RENAME_FIELD, &name, 0, end);
+        self.flush(cx);
     }
 
     pub(super) fn start_rename(&mut self, renaming: Renaming) {

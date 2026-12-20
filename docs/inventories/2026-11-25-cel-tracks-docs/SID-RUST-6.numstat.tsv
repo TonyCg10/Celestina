@@ -1,0 +1,37 @@
+# SID-RUST-6 exact change inventory
+
+Base revision	56e83e2920720286546d34cf10222aace54c24c0
+Pathspec	celestina/crates/celestina-app/src/app.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-ui/src/field.rs
+Pathspec	docs/evidence/2026-12-20-sid-rust-6.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-6.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/display.rs
+Pathspec	siderita/parts/src/message.rs
+Pathspec	siderita/parts/src/ops/archive.rs
+Pathspec	siderita/src/app.rs
+Pathspec	siderita/src/app/keys.rs
+Pathspec	siderita/src/app/writes/archive_tests.rs
+Pathspec	siderita/src/window/mod.rs
+Pathspec	siderita/src/window/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+20	3	a96653da4acb19f4ba360ae1d02b707cf398ce986769396339e741d5f7cd62dc	celestina/crates/celestina-app/src/app.rs
+4	1	490aa636852890fb5d0c5d6dd4098357a97a9df6876f2fae391bca2e8ee595c5	celestina/crates/celestina-app/src/host.rs
+24	0	c7dcdc4bdfe0510f17c12254af47852998950bdce79a640d1a181b4e9d84ec6e	celestina/crates/celestina-ui/src/field.rs
+48	0	da7f2aa03f94a7045666f33ff94ed4510fc047d4924773a608001442c24842de	docs/evidence/2026-12-20-sid-rust-6.md
+37	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-RUST-6.numstat.tsv
+1	0	80b049a5993f1afb06d000186842bebadb9bedd23d6f06342f4b69cd6603c70e	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	74230ee0f6202cc73addcec39f67c2069d8441ef1631d73e5cee93a9a2966c10	siderita/VALIDATION.md
+24	0	34650afb9fecfc85d63c0b034758eb2e6d73f0ef0ad7cd8ae39c9ad1ba2688ae	siderita/model/src/display.rs
+3	0	92436ea8603be22385c97d63e9a41db70a6f670c1044a1b61c1d004ae6581002	siderita/parts/src/message.rs
+6	4	136fbd381b03aaac056bac24aae10ee4bc5afe7b0b5cb1e83a323654c3973c53	siderita/parts/src/ops/archive.rs
+20	0	a80b0a73cf3b46797cb47e3f07d87d3e5d7c47dcb0399360f335eea1ea1e4f65	siderita/src/app.rs
+54	0	76ffc9eadf6c17a65f910f474c41e4c9ec43adc622b07d8922418cee484fe974	siderita/src/app/keys.rs
+90	0	5515e4308192deb66934f0fa04b876f55d9114dcd13018678455fa78db67ed02	siderita/src/app/writes/archive_tests.rs
+17	4	1f617f87a8af3a58cc4ce03e625b45dc58454b86c44d651652cd4dec3b275e1d	siderita/src/window/mod.rs
+39	0	39c2e826856dd085584326778b73158e10f6d4c9159acd9bf31e23af193b6a03	siderita/src/window/tests.rs

@@ -170,11 +170,13 @@ pub fn extract(mut batch: Batch, token: CancellationToken, password: Option<Vec<
                 None
             };
             answered = false;
-            let mut tried = first.is_some();
+            // Only a password the person typed for this archive makes the
+            // next question a retry; one carried over from an earlier archive
+            // that fails here is just the first question for this one.
+            let typed_for_this = first.is_some();
             let mut outcome = attempt(emit, &batch, archive, first, &token);
-            if !tried && outcome.as_ref().is_err_and(ArchiveError::needs_password) {
+            if !typed_for_this && outcome.as_ref().is_err_and(ArchiveError::needs_password) {
                 if let Some(secret) = carried.as_ref().and_then(Carried::text) {
-                    tried = true;
                     outcome = attempt(emit, &batch, archive, Some(secret), &token);
                 }
             }
@@ -185,7 +187,7 @@ pub fn extract(mut batch: Batch, token: CancellationToken, password: Option<Vec<
                     batch.archives = archives[index..].to_vec();
                     emit(OpEvent::Password {
                         batch: Box::new(batch),
-                        retry: tried,
+                        retry: typed_for_this,
                     });
                     return;
                 }

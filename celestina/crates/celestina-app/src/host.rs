@@ -1077,9 +1077,12 @@ impl<A: App> Host<A> {
         let tree = &mut self.layer.tree;
         self.asks
             .seeds
-            .retain(|(id, text)| match tree.field_mut(*id) {
+            .retain(|(id, text, selected)| match tree.field_mut(*id) {
                 Some(field) => {
                     field.set_text(text);
+                    if let Some((from, to)) = *selected {
+                        field.select_range(from, to);
+                    }
                     false
                 }
                 None => true,
