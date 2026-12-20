@@ -1,0 +1,35 @@
+# FLU-RUST-3 exact change inventory
+
+Base revision	853ddefa411b31d576673e57c9f586befbc47d27
+Pathspec	celestina/crates/celestina-app-kit/src/media.rs
+Pathspec	celestina/crates/celestina-app-kit/src/media/tests.rs
+Pathspec	celestina/crates/celestina-gallery/src/lib.rs
+Pathspec	celestina/crates/celestina-media/src/media_stage.rs
+Pathspec	celestina/crates/celestina-media/tests/it/media_stage.rs
+Pathspec	docs/evidence/2026-12-19-flu-rust-3.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-3.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/Cargo.lock
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/stage.rs
+Pathspec	fluorita/src/stage_tests.rs
+Pathspec	siderita/parts/src/quicklook/media.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+199	61	d8705107822f6342065cd2b7fc0f1c1a159b90b0daaa28d2c43e740c128d2fd8	celestina/crates/celestina-app-kit/src/media.rs
+105	34	6611ad0461b04d1625668606fe0f17fe6765dc60d69412e4f2b5345fdd668687	celestina/crates/celestina-app-kit/src/media/tests.rs
+3	3	3980637982d2fc67cb22e26a6e57744463b9602c627ad84a57d2d4d80c524a1b	celestina/crates/celestina-gallery/src/lib.rs
+211	97	f4493a7af81e662f57b24a159282f7c052cffc297c8818efc1c359496514a12a	celestina/crates/celestina-media/src/media_stage.rs
+25	11	04d383e44ded3181cfd0eff2cf78aa0dc84b5727528084b2ce805551188d2e88	celestina/crates/celestina-media/tests/it/media_stage.rs
+80	0	134407e4aa032ea507f6ef5c12a5b169e6d29fb18ecaceeeff4bc4f86822723e	docs/evidence/2026-12-19-flu-rust-3.md
+35	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-3.numstat.tsv
+1	0	078f6da58ece6375b4c9de0fcc599b363998b1b54025ddf0d618bb636d6443df	docs/plans/active/2026-11-25-cel-tracks-docs.md
+22	22	9af75cb7d5b9bfa8d763304e1ddbc7af45ed448fc128ca3e9b714a62dd4b0908	fluorita/Cargo.lock
+8	5	7c299321898bd1aa9422d8c50c096297226ddb0535ece1f69f4cd427f7bb363c	fluorita/VALIDATION.md
+56	40	b2818b1c596f3f18a36b343eb1675c64c85e10e813eee54b06afab56a81f8d15	fluorita/src/app.rs
+474	123	1512fd69128c0e38e35b91bdb6c219c1c39934c7ed093542d9e562f1ac46938a	fluorita/src/stage.rs
+185	30	f281bb0ccab9556aae779e9be20f26173f0a673eb03e980e3fb03e6dee0f6809	fluorita/src/stage_tests.rs
+2	3	78f0e13d6f965e6287fd11838f8f62af78b91b3dfdb2fef596998eccbf06fa9b	siderita/parts/src/quicklook/media.rs

@@ -14,7 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use celestina_app::{worker::Delivery, Rect, UiEvent};
+use celestina_app::{controls::ImageHandle, worker::Delivery, Rect, UiEvent};
+use celestina_paint::PixmapId;
 use celestina_ui::ListKey;
 use fluorita_core::{
     Continuation, EngineReport, MediaKind, PlaybackRequest, PlaybackState, ReportKind, Stream,
@@ -31,7 +32,7 @@ use crate::{
     copy, glance,
     glance::Glance,
     player::{self, Plan, PlayerEvent, Purpose, Session, Slot},
-    stage::{self, Ask, Entry, Look, Opening, Stage, TrackLine},
+    stage::{self, Ask, Entry, Light, Look, Opening, Stage, TrackLine},
     streams::{self, Offer},
 };
 
@@ -56,17 +57,17 @@ fn cell() -> Rect {
     }
 }
 
-fn window() -> Rect {
-    Rect {
-        x: 0.0,
-        y: 0.0,
-        w: VIEW.0,
-        h: VIEW.1,
-    }
+/// After the grow and the backdrop's fade in.
+const SETTLED: Duration = Duration::from_millis(480);
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
 }
 
+/// Opens the stage with the poster of its first item already uploaded, so
+/// the reveal begins at `now`.
 fn open(items: Vec<Entry>, index: usize, now: Instant) -> (Stage, Vec<Ask>) {
-    Stage::open(
+    let (mut stage, asks) = Stage::open(
         Opening {
             items,
             index,
@@ -76,7 +77,19 @@ fn open(items: Vec<Entry>, index: usize, now: Instant) -> (Stage, Vec<Ask>) {
         },
         now,
         false,
-    )
+    );
+    let poster = Light {
+        rgba: vec![0; 16],
+        size: (2, 2),
+    };
+    stage.previewed(index, poster.clone(), poster);
+    stage.upload(|_, size| {
+        Some(ImageHandle {
+            id: PixmapId(1),
+            size,
+        })
+    });
+    (stage, asks)
 }
 
 fn snapshot(state: PlaybackState, position: u64, pending: bool) -> SessionSnapshot {
@@ -95,18 +108,29 @@ fn snapshot(state: PlaybackState, position: u64, pending: bool) -> SessionSnapsh
 }
 
 #[test]
-fn opening_grows_from_the_cell() {
+fn opening_grows_from_the_cell_and_then_the_backdrop_fades_in() {
     let now = Instant::now();
     let (stage, asks) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
 
-    assert_eq!(stage.clip(now), Some((cell(), stage::CELL_RADIUS)));
-    assert_eq!(stage.clip(now + stage::GROW), None, "grown: no clip");
+    assert_eq!(stage.revealed(now).grow, 0.0);
+    assert_eq!(stage.revealed(now + ms(240)).grow, 1.0);
+    assert_eq!(stage.revealed(now + ms(240)).backdrop, 0.0);
+    assert_eq!(stage.revealed(now + SETTLED).backdrop, 1.0);
+    assert!(
+        stage.wake_in(now + ms(100)).is_some(),
+        "frames while it moves"
+    );
     assert!(
         asks.iter().any(|ask| matches!(ask, Ask::Decode { .. })),
         "{asks:?}"
     );
+    assert!(
+        asks.iter()
+            .any(|ask| matches!(ask, Ask::Preview { item: 0, .. })),
+        "{asks:?}"
+    );
 
-    let (reduced, _) = Stage::open(
+    let (mut reduced, _) = Stage::open(
         Opening {
             items: vec![entry("/m/a.jpg", MediaKind::Image)],
             index: 0,
@@ -117,26 +141,153 @@ fn opening_grows_from_the_cell() {
         now,
         true,
     );
-    assert_eq!(reduced.clip(now), None, "reduced motion: at once");
+    reduced.tick(now + ms(250));
+    assert_eq!(
+        reduced.revealed(now + ms(250)).grow,
+        1.0,
+        "reduced motion: no grow"
+    );
+    assert_eq!(reduced.revealed(now + ms(350)).backdrop, 1.0);
 }
 
 #[test]
-fn escape_shrinks_back_to_the_cell() {
+fn the_reveal_waits_for_the_first_picture_but_not_for_ever() {
+    let now = Instant::now();
+    let opening = || Opening {
+        items: vec![entry("/m/a.jpg", MediaKind::Image)],
+        index: 0,
+        cell: Some(cell()),
+        view: VIEW,
+        scale: 1.0,
+    };
+    let (mut stage, _) = Stage::open(opening(), now, false);
+    assert_eq!(
+        stage.revealed(now + ms(100)).grow,
+        0.0,
+        "nothing yet to grow"
+    );
+    assert!(stage.wake_in(now + ms(100)).is_some());
+    stage.tick(now + ms(100));
+    let poster = Light {
+        rgba: vec![0; 16],
+        size: (2, 2),
+    };
+    assert!(stage.previewed(0, poster.clone(), poster));
+    stage.upload(|_, size| {
+        Some(ImageHandle {
+            id: PixmapId(1),
+            size,
+        })
+    });
+    // It began when the poster could show, at the last frame's time.
+    assert_eq!(stage.revealed(now + ms(100)).grow, 0.0);
+    assert!(stage.revealed(now + ms(220)).grow > 0.0);
+
+    let (mut slow, _) = Stage::open(opening(), now, false);
+    slow.tick(now + ms(250));
+    assert!(
+        slow.revealed(now + ms(370)).grow > 0.0,
+        "no poster: it opens anyway"
+    );
+}
+
+#[test]
+fn escape_takes_the_backdrop_away_and_shrinks_back_to_the_cell() {
     let now = Instant::now();
     let (mut stage, _) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
-    let grown = now + stage::GROW;
-    assert!(stage.tick(grown).is_empty());
+    let settled = now + SETTLED;
+    assert!(stage.tick(settled).is_empty());
 
-    stage.escape(grown);
+    stage.escape(settled);
 
+    assert!(stage.closing());
+    assert_eq!(stage.revealed(settled).grow, 1.0);
+    assert_eq!(stage.revealed(settled + ms(150)).backdrop, 0.0);
     assert_eq!(
-        stage.clip(grown),
-        Some((window(), 0.0)),
-        "the shrink starts at the window"
+        stage.revealed(settled + ms(150)).grow,
+        1.0,
+        "the shrink waits"
     );
-    let back = grown + stage::GROW;
-    assert_eq!(stage.clip(back), Some((cell(), stage::CELL_RADIUS)));
-    assert_eq!(stage.tick(back), vec![Ask::Closed]);
+    assert_eq!(stage.revealed(settled + ms(390)).grow, 0.0);
+    assert!(stage.tick(settled + ms(389)).is_empty());
+    assert_eq!(stage.tick(settled + ms(390)), vec![Ask::Closed]);
+}
+
+#[test]
+fn escape_with_the_cell_out_of_sight_fades_the_picture_where_it_stands() {
+    let now = Instant::now();
+    let (mut stage, _) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
+    let settled = now + SETTLED;
+    let area = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: VIEW.0,
+        h: 100.0,
+    };
+    // The cell sits (170 px tall) below the 100 px the grid shows.
+    stage.set_cell(Some(cell()), area);
+
+    stage.escape(settled);
+
+    assert_eq!(stage.revealed(settled + ms(150)).picture, 1.0);
+    let mid = stage.revealed(settled + ms(225));
+    assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
+    assert_eq!(stage.tick(settled + ms(300)), vec![Ask::Closed]);
+}
+
+#[test]
+fn the_previews_of_the_item_and_its_neighbours_are_asked_once() {
+    let now = Instant::now();
+    let items = (0..4)
+        .map(|i| entry(&format!("/m/{i}.jpg"), MediaKind::Image))
+        .collect();
+    let (mut stage, asks) = open(items, 1, now);
+    let previews = |asks: &[Ask]| -> Vec<usize> {
+        asks.iter()
+            .filter_map(|ask| match ask {
+                Ask::Preview { item, .. } => Some(*item),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(previews(&asks)[0], 1, "the item first");
+    let mut opened = previews(&asks);
+    opened.sort_unstable();
+    assert_eq!(opened, [0, 1, 2]);
+    let asks = stage.key(ListKey::Right, now + SETTLED);
+    assert_eq!(previews(&asks), [3], "the others were asked");
+    let poster = Light {
+        rgba: vec![0; 16],
+        size: (2, 2),
+    };
+    assert!(stage.previewed(3, poster.clone(), poster.clone()));
+    assert!(!stage.previewed(9, poster.clone(), poster));
+}
+
+#[test]
+fn stepping_slides_one_item_and_holds_the_one_left_until_it_is_gone() {
+    let now = Instant::now();
+    let items = (0..3)
+        .map(|i| entry(&format!("/m/{i}.jpg"), MediaKind::Image))
+        .collect();
+    let (mut stage, _) = open(items, 0, now);
+    let at = now + SETTLED;
+    stage.key(ListKey::Right, at);
+    assert_eq!(stage.index(), 1);
+    assert_eq!(stage.position(at), 0.0);
+    let mid = stage.position(at + ms(100));
+    assert!(mid > 0.0 && mid < 1.0, "{mid}");
+    assert_eq!(stage.position(at + ms(240)), 1.0);
+    assert!(stage.wake_in(at + ms(100)).is_some());
+    // The first tick after it landed lets the old picture go.
+    stage.tick(at + ms(250));
+    assert!(stage
+        .wake_in(at + ms(251))
+        .is_none_or(|d| d > Duration::ZERO));
+    // A close in the middle of a slide is refused to move on.
+    stage.escape(at + ms(300));
+    assert!(stage.key(ListKey::Right, at + ms(310)).is_empty());
+    assert_eq!(stage.index(), 1);
 }
 
 #[test]
@@ -148,7 +299,7 @@ fn arrows_step_stills_and_seek_films() {
         entry("/m/c.mkv", MediaKind::Video),
     ];
     let (mut stage, _) = open(items, 0, now);
-    let grown = now + stage::GROW;
+    let grown = now + SETTLED;
 
     assert!(stage.key(ListKey::Left, grown).is_empty(), "no wrap");
     let asks = stage.key(ListKey::Right, grown);
@@ -158,7 +309,11 @@ fn arrows_step_stills_and_seek_films() {
             .any(|ask| matches!(ask, Ask::Decode { path, .. } if path == Path::new("/m/b.png"))),
         "{asks:?}"
     );
-    assert_eq!(stage.clip(grown), None, "stepping does not grow again");
+    assert_eq!(
+        stage.revealed(grown).grow,
+        1.0,
+        "stepping does not grow again"
+    );
 
     let asks = stage.key(ListKey::Right, grown);
     assert_eq!(stage.index(), 2);
@@ -193,7 +348,7 @@ fn film_at(position: u64) -> (Stage, Instant) {
     let now = Instant::now();
     let (mut stage, _) = open(vec![entry("/m/c.mkv", MediaKind::Video)], 0, now);
     stage.apply(&snapshot(PlaybackState::Playing, position, false));
-    (stage, now + stage::GROW)
+    (stage, now + SETTLED)
 }
 
 fn seek_to(asks: &[Ask]) -> Option<Duration> {
@@ -678,7 +833,7 @@ fn track_opens_with_its_cover() {
         path: PathBuf::from("/m/uno.flac"),
         kind: MediaKind::Audio,
     }));
-    assert!(asks.iter().any(|ask| matches!(ask, Ask::Ambient { .. })));
+    assert!(asks.iter().any(|ask| matches!(ask, Ask::Preview { .. })));
     assert!(!asks.iter().any(|ask| matches!(ask, Ask::Decode { .. })));
 
     let mut stage = stage;

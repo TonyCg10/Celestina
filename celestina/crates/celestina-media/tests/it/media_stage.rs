@@ -2,7 +2,7 @@
 
 use celestina_app::{controls::ImageHandle, Key, Rect, UiEvent, View};
 use celestina_app_kit::media::ZoomState;
-use celestina_media::media_stage::{media_stage, stage_key, stage_pointer};
+use celestina_media::media_stage::{media_stage, stage_key, stage_pointer, Layer, Light};
 use celestina_paint::PixmapId;
 use celestina_ui::{KeyMods, PointerButton, PointerEvent, PointerPhase, ViewKind};
 
@@ -25,15 +25,29 @@ fn pictures(view: &View, out: &mut Vec<PixmapId>) {
     }
 }
 
-fn stage(zoom: &ZoomState, clip: Option<(Rect, f32)>, opacity: f32) -> View {
+fn stage(clip: Option<(Rect, f32)>, opacity: f32) -> View {
+    let (clip, radius) = clip.unwrap_or((Rect::whole(VIEW), 0.0));
+    let layer = Layer {
+        item: 0,
+        poster: handle(2),
+        sharp: None,
+        clip,
+        picture: Rect::whole(VIEW),
+        radius,
+        opacity: 1.0,
+    };
+    let light = Light {
+        item: 0,
+        handle: handle(1),
+        alpha: 1.0,
+    };
     media_stage(
         Key::named("stage"),
-        0,
         VIEW,
-        Some(handle(2)),
-        Some(handle(1)),
-        zoom,
-        clip,
+        1.0,
+        vec![light],
+        vec![layer],
+        true,
         vec![celestina_ui::view::col(Key::named("chrome-piece"))],
         opacity,
     )
@@ -42,7 +56,7 @@ fn stage(zoom: &ZoomState, clip: Option<(Rect, f32)>, opacity: f32) -> View {
 #[test]
 fn ambient_sits_under_the_picture() {
     let mut ids = Vec::new();
-    pictures(&stage(&ZoomState::default(), None, 1.0), &mut ids);
+    pictures(&stage(None, 1.0), &mut ids);
     assert_eq!(ids, [PixmapId(1), PixmapId(2)]);
 }
 
@@ -56,8 +70,8 @@ fn chrome_takes_no_hit_while_it_is_faded_out() {
                 && c.style.display == taffy::Display::None
         })
     };
-    assert!(!hidden(&stage(&ZoomState::default(), None, 1.0)));
-    assert!(hidden(&stage(&ZoomState::default(), None, 0.0)));
+    assert!(!hidden(&stage(None, 1.0)));
+    assert!(hidden(&stage(None, 0.0)));
 }
 
 #[test]
@@ -68,7 +82,7 @@ fn a_clip_wraps_the_picture_with_its_radius() {
         w: 170.0,
         h: 170.0,
     };
-    let view = stage(&ZoomState::default(), Some((rect, 12.0)), 1.0);
+    let view = stage(Some((rect, 12.0)), 1.0);
     let clip = view
         .children
         .iter()

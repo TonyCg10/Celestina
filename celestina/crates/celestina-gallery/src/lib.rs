@@ -78,7 +78,7 @@ use celestina_media::{
     media_chrome::{
         arrow_at, chrome_bottom, chrome_top, media_arrow, media_button, media_capsule, Dir,
     },
-    media_stage::{media_stage, ZoomState},
+    media_stage::{still_stage, ZoomState},
     transport::{transport, TransportLabels, TransportModel, HEIGHT},
 };
 use celestina_paint::{shape::monotone, IconKey, Role, TextStyle, Weight};
@@ -1417,8 +1417,8 @@ impl Gallery {
         let zoom = ZoomState::default();
         let mut board = view::col(board_key(name, 0))
             .gap(spacing::XS)
-            .child(media_stage(
-                key, 0, stage, picture, picture, &zoom, None, chrome, 1.0,
+            .child(still_stage(
+                key, 0, stage, picture, picture, &zoom, chrome, 1.0,
             ))
             .child(caption(
                 board_key("media-stage/caption", 0),

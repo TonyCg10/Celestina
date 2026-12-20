@@ -434,11 +434,14 @@ observation.
 - **Procedure:** open a still from its cell, wait 3 s, move the pointer, zoom
   with `Ctrl`+wheel and a double click, drag while zoomed, step with the arrows
   and the filmstrip, press `Esc`
-- **Pass condition:** the picture grows from its cell in about 200 ms and
-  shrinks back on `Esc`; the ambient light shows behind it; the chrome hides
-  after 2.5 s and returns on motion; zoom stays anchored under the pointer
-  between 1× and 8× and re-sharpens after it settles; the arrows hide at the
-  ends
+- **Pass condition:** the picture grows from its cell's thumbnail in 240 ms
+  and only then does the blurred backdrop fade in; `Esc` fades the backdrop out
+  and then shrinks the picture back into its cell; with the cell scrolled out
+  of view it fades in place; the arrows and the filmstrip slide the whole
+  width in 240 ms with the backdrop cross-fading, also on quick repeated
+  presses and at the ends; a video grows the same way; the chrome hides after
+  2.5 s and returns on motion; zoom stays anchored under the pointer between
+  1× and 8× and re-sharpens after it settles
 - **Result:** not run by hand
 - **Evidence:** what behaved otherwise, with the window size and scale
 

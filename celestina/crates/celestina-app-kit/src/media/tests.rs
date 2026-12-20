@@ -1,5 +1,5 @@
-//! Tests of the zoom, the idle clock and the grow: the anchor maths, the
-//! clamps, the pins and the 200 ms travel.
+//! Tests of the zoom, the idle clock, the reveal and the slide: the anchor
+//! maths, the clamps, the pins and the timelines.
 
 use super::*;
 
@@ -132,50 +132,121 @@ fn motion_brings_chrome_back() {
     assert!(!clock.visible(start + ms(5500)));
 }
 
-fn cell() -> Rect {
-    Rect {
-        x: 100.0,
-        y: 80.0,
-        w: 170.0,
-        h: 170.0,
-    }
-}
-
-fn window() -> Rect {
-    Rect::whole((1000.0, 700.0))
+const fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
 }
 
 #[test]
-fn grow_goes_from_cell_to_window_in_200ms() {
+fn the_picture_grows_first_and_the_backdrop_fades_in_after() {
     let start = t0();
-    let mut grow = GrowFrom::new(cell(), window(), Duration::from_millis(200));
-    grow.begin(start, false);
-    assert_eq!(grow.at(start), (cell(), 12.0));
-    let (mid, radius) = grow.at(start + Duration::from_millis(100));
-    assert!(mid.w > cell().w && mid.w < window().w, "{mid:?}");
-    assert!(radius > 0.0 && radius < 12.0, "{radius}");
-    assert_eq!(grow.at(start + Duration::from_millis(200)), (window(), 0.0));
-    assert!(grow.is_done(start + Duration::from_millis(200)));
-    assert!(!grow.is_done(start + Duration::from_millis(199)));
+    let reveal = Reveal::open(start, true, false);
+    let at = |t| reveal.at(start + ms(t));
+    assert_eq!(at(0).grow, 0.0);
+    assert!(at(120).grow > 0.0 && at(120).grow < 1.0);
+    assert_eq!(at(120).backdrop, 0.0, "the backdrop waits for the grow");
+    assert_eq!(at(240).grow, 1.0);
+    assert!(at(360).backdrop > 0.0 && at(360).backdrop < 1.0);
+    assert_eq!(at(480).backdrop, 1.0);
+    assert!(!reveal.settled(start + ms(479)));
+    assert!(reveal.settled(start + ms(480)));
 }
 
 #[test]
-fn reduced_motion_grows_at_once() {
+fn without_a_cell_the_picture_and_the_backdrop_fade_in_together() {
     let start = t0();
-    let mut grow = GrowFrom::new(cell(), window(), Duration::from_millis(200));
-    grow.begin(start, true);
-    assert_eq!(grow.at(start), (window(), 0.0));
-    assert!(grow.is_done(start));
+    let reveal = Reveal::open(start, false, false);
+    let mid = reveal.at(start + ms(120));
+    assert_eq!(mid.grow, 1.0);
+    assert!(mid.backdrop > 0.0 && mid.picture == mid.backdrop);
+    assert!(reveal.settled(start + ms(240)));
 }
 
 #[test]
-fn reverse_shrinks_from_where_it_is_back_to_the_cell() {
+fn reduced_motion_drops_the_grow_and_keeps_a_short_fade() {
     let start = t0();
-    let ms = Duration::from_millis;
-    let mut grow = GrowFrom::new(cell(), window(), ms(200));
-    grow.begin(start, false);
-    let (here, _) = grow.at(start + ms(100));
-    grow.reverse(start + ms(100));
-    assert_eq!(grow.at(start + ms(100)).0, here);
-    assert_eq!(grow.at(start + ms(300)), (cell(), 12.0));
+    let reveal = Reveal::open(start, true, true);
+    assert_eq!(reveal.at(start).grow, 1.0);
+    assert_eq!(reveal.at(start).backdrop, 0.0);
+    assert_eq!(reveal.at(start + ms(100)).backdrop, 1.0);
+    assert!(reveal.settled(start + ms(100)));
+    let half = reveal.at(start + ms(50)).picture;
+    assert!(
+        half > 0.0 && half < 1.0,
+        "the picture fades, it does not pop"
+    );
+    let mut closing = reveal;
+    closing.close(start + ms(500), true);
+    assert_eq!(closing.at(start + ms(500)).grow, 1.0, "no shrink");
+    assert!(closing.at(start + ms(650)).picture < 1.0);
+    assert!(closing.closed(start + ms(700)));
+}
+
+#[test]
+fn closing_takes_the_backdrop_away_and_then_shrinks_to_the_cell() {
+    let start = t0();
+    let mut reveal = Reveal::open(start, true, false);
+    let shut = start + ms(1000);
+    reveal.close(shut, true);
+    let at = |t| reveal.at(shut + ms(t));
+    assert_eq!((at(0).grow, at(0).backdrop), (1.0, 1.0));
+    assert!(at(75).backdrop > 0.0 && at(75).backdrop < 1.0);
+    assert_eq!((at(75).grow, at(149).grow), (1.0, 1.0), "the shrink waits");
+    assert_eq!(at(150).backdrop, 0.0);
+    assert!(at(270).grow < 1.0 && at(270).grow > 0.0);
+    assert_eq!(at(390).grow, 0.0);
+    assert!(!reveal.closed(shut + ms(389)));
+    assert!(reveal.closed(shut + ms(390)));
+}
+
+#[test]
+fn closing_without_a_visible_cell_fades_the_picture_where_it_stands() {
+    let start = t0();
+    let mut reveal = Reveal::open(start, true, false);
+    let shut = start + ms(1000);
+    reveal.close(shut, false);
+    assert_eq!(reveal.at(shut + ms(150)).picture, 1.0);
+    let mid = reveal.at(shut + ms(225));
+    assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
+    assert!(reveal.closed(shut + ms(300)));
+    assert!(!reveal.closed(shut + ms(299)));
+}
+
+#[test]
+fn closing_in_the_middle_of_the_grow_turns_back_from_there() {
+    let start = t0();
+    let mut reveal = Reveal::open(start, true, false);
+    let here = reveal.at(start + ms(100)).grow;
+    reveal.close(start + ms(100), true);
+    assert_eq!(reveal.at(start + ms(100)).grow, here);
+    assert!(reveal.at(start + ms(150)).grow < here);
+    assert_eq!(reveal.at(start + ms(340)).grow, 0.0);
+    assert!(reveal.closed(start + ms(340)), "no backdrop to wait for");
+}
+
+#[test]
+fn the_slide_glides_one_item_and_never_flies_past_more() {
+    let start = t0();
+    let mut slide = Slide::at_rest(3);
+    assert_eq!(slide.at(start), 3.0);
+    slide.go(4, start, false);
+    let mid = slide.at(start + ms(100));
+    assert!(mid > 3.0 && mid < 4.0 && slide.moving(start + ms(100)));
+    assert_eq!(slide.at(start + ms(240)), 4.0);
+    assert!(!slide.moving(start + ms(240)));
+    // Asked again half way: it turns from where it is.
+    slide.go(5, start + ms(300), false);
+    assert_eq!(slide.at(start + ms(300)), 4.0);
+    slide.go(6, start + ms(300), false);
+    assert_eq!(slide.at(start + ms(300)), 5.0, "at most one item behind");
+    slide.go(2, start + ms(900), false);
+    assert_eq!(slide.at(start + ms(900)), 3.0);
+}
+
+#[test]
+fn reduced_motion_slides_at_once() {
+    let start = t0();
+    let mut slide = Slide::at_rest(0);
+    slide.go(1, start, true);
+    assert_eq!(slide.at(start), 1.0);
+    assert!(!slide.moving(start));
 }

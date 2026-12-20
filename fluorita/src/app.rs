@@ -1234,10 +1234,10 @@ impl Fluorita {
                 } => self
                     .stage_worker
                     .decode(ticket, path, max_px, &self.stage_posts),
-                Ask::Ambient { ticket, path } => {
+                Ask::Preview { item, path } => {
                     let (w, h) = self.viewport.get();
                     let px = ((w * self.scale) as u32, (h * self.scale) as u32);
-                    self.stage_worker.light(ticket, path, px, &self.stage_posts);
+                    self.stage_worker.preview(item, path, px, &self.stage_posts);
                 }
                 Ask::Play { path, kind } => {
                     self.video_picture = None;
@@ -1408,9 +1408,13 @@ impl Fluorita {
                     stage.decoded(ticket, result);
                 }
             }
-            StagePost::Lit { ticket, light } => {
+            StagePost::Previewed {
+                item,
+                poster,
+                light,
+            } => {
                 if let Some(stage) = self.stage.as_mut() {
-                    stage.lit(ticket, light);
+                    stage.previewed(item, poster, light);
                 }
             }
             StagePost::FrameSaved(text) => {
@@ -1466,28 +1470,9 @@ pub(crate) fn content_key(gallery: bool, music: bool, folder: Option<SourceId>) 
     Key::indexed("fluorita-content", hasher.finish())
 }
 
-impl App for Fluorita {
-    type Message = Message;
-
-    fn view(&self, cx: &ViewCx<'_>) -> View {
-        self.viewport.set(cx.size);
-        if let Some(editor) = self.editors.main() {
-            return editor.view(cx);
-        }
-        if let Some(trim) = self.trims.main() {
-            return trim.view(cx, self.video_picture);
-        }
-        if let Some(stage) = &self.stage {
-            let mut stage_view = stage.view(&self.pictures, self.video_picture, cx);
-            if let Some(shown) = self.pacing.shown() {
-                stage_view = stage_view.child(pacing::view(&shown, cx));
-            }
-            return if self.drop_hover {
-                stage_view.child(drop::hover_view(cx))
-            } else {
-                stage_view
-            };
-        }
+impl Fluorita {
+    /// The library: sidebar, top bar, gallery or list, batch bar.
+    fn content_view(&self, cx: &ViewCx<'_>) -> View {
         let layout = self.layout(cx.size);
         let content = match (layout.gallery, layout.music) {
             (None, None) => states::placeholder(&self.library, layout.content, cx),
@@ -1549,6 +1534,35 @@ impl App for Fluorita {
             root = root.child(drop::hover_view(cx));
         }
         root
+    }
+}
+
+impl App for Fluorita {
+    type Message = Message;
+
+    fn view(&self, cx: &ViewCx<'_>) -> View {
+        self.viewport.set(cx.size);
+        if let Some(editor) = self.editors.main() {
+            return editor.view(cx);
+        }
+        if let Some(trim) = self.trims.main() {
+            return trim.view(cx, self.video_picture);
+        }
+        // The window's content stays under the stage, so the picture grows
+        // over it and the backdrop fades in over it.
+        let mut window = view::col(Key::named("fluorita-window"))
+            .size(cx.size.0, cx.size.1)
+            .child(self.content_view(cx));
+        if let Some(stage) = &self.stage {
+            let mut stage_view = stage
+                .view(&self.pictures, self.video_picture, cx)
+                .absolute(0.0, 0.0);
+            if let Some(shown) = self.pacing.shown() {
+                stage_view = stage_view.child(pacing::view(&shown, cx));
+            }
+            window = window.child(stage_view);
+        }
+        window
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
@@ -1762,6 +1776,15 @@ impl App for Fluorita {
         }
         if let Some(stage) = self.stage.as_mut() {
             stage.resize(self.viewport.get(), self.scale);
+            let cell = stage.current().and_then(|entry| {
+                cx.rect_of(gallery::cell_key(&entry.path))
+                    .or_else(|| cx.rect_of(music::track_key(&entry.path)))
+            });
+            let area = cx
+                .rect_of(gallery::grid_key())
+                .or_else(|| cx.rect_of(music::list_key()))
+                .unwrap_or_else(|| celestina_app::Rect::whole(self.viewport.get()));
+            stage.set_cell(cell, area);
             let asks = stage.tick(now);
             let awake = stage.wake_in(now).is_some();
             self.ask(asks);
@@ -1845,20 +1868,6 @@ impl App for Fluorita {
             for handle in stage.upload(|rgba, size| cx.upload(rgba, size)) {
                 cx.release(handle);
             }
-            let wants: Vec<Want> = stage
-                .wanted()
-                .into_iter()
-                .map(|(key, path)| Want {
-                    key,
-                    path,
-                    target: (STAGE_THUMB, STAGE_THUMB),
-                })
-                .collect();
-            for handle in self.pictures.sync(&wants) {
-                cx.release(handle);
-            }
-            self.pictures.poll(cx);
-            return;
         }
         let layout = self.layout(self.viewport.get());
         let mut wants = Vec::new();
@@ -1867,6 +1876,13 @@ impl App for Fluorita {
         }
         if let Some(area) = layout.music {
             wants.extend(music::wants(&self.library, area.1));
+        }
+        if let Some(stage) = &self.stage {
+            wants.extend(stage.wanted().into_iter().map(|(key, path)| Want {
+                key,
+                path,
+                target: (STAGE_THUMB, STAGE_THUMB),
+            }));
         }
         for handle in self.pictures.sync(&wants) {
             cx.release(handle);

@@ -1,5 +1,5 @@
-//! The media stage: the picture fitted and zoomed over its ambient light,
-//! the chrome over it, and the pointer that zooms and pans it.
+//! The media stage: the pictures placed by the caller over a backdrop of
+//! ambient light, the chrome over them, and the pointer that zooms and pans.
 #![forbid(unsafe_code)]
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -31,29 +31,117 @@ pub fn stage_key(stage: Key) -> Key {
     part(stage, "pointer")
 }
 
-/// The stage keyed `key`, `view` (width, height) px, showing `item` (an id
-/// of the file, such as a hash of its path). `picture` is fitted by
-/// `zoom` and, with a `clip` (rect and corner radius, from `GrowFrom`), shows
-/// only inside it; `ambient` is the thumbnail spread behind it. `chrome` is
-/// laid over the whole stage at `chrome_opacity` (each piece placed by
-/// itself: see `media_chrome`), and takes no hit while it is 0.
+/// One picture of the stage, placed by the caller: `picture` is where the
+/// whole picture is (in the stage), `clip` the window it shows through (the
+/// cell's rect while it grows), `radius` the clip's corners. `sharp` is the
+/// decoded picture over the poster, at its own opacity.
+pub struct Layer {
+    pub item: u64,
+    pub poster: ImageHandle,
+    pub sharp: Option<(ImageHandle, f32)>,
+    pub clip: Rect,
+    pub picture: Rect,
+    pub radius: f32,
+    pub opacity: f32,
+}
+
+/// The ambient light of an item and how much of it shows.
+pub struct Light {
+    pub item: u64,
+    pub handle: ImageHandle,
+    pub alpha: f32,
+}
+
+/// What the stage shows over the window's content: the backdrop (canvas,
+/// ambient lights and veil) at `backdrop` opacity, the pictures, the
+/// pointer area and the chrome. It has no fill of its own: the window's
+/// content shows through the stage until the backdrop fades in.
 ///
-/// The ambient light is the thumbnail stretched over the stage under a 30 %
-/// canvas veil, which fades in with the node; the view layer has no blur or
-/// saturation filter, so the σ 12 blur and the -0.20 saturation of the Qt
-/// look are not drawn.
-///
-/// Another `item` swaps the picture as app content swaps (fade and blur);
-/// its light fades without blurring. A sharper picture of the same item (a
-/// poster, then the decoded file) replaces it at once.
+/// Every layer and the backdrop move on the caller's own clock, so they enter
+/// and leave at once ([`View::at_once`]) and take their opacity at once; the
+/// view layer has no blur or saturation filter, so the ambient light's σ 12
+/// blur is made by the caller on the thumbnail.
 pub fn media_stage(
+    key: Key,
+    view: Size,
+    backdrop: f32,
+    lights: Vec<Light>,
+    layers: Vec<Layer>,
+    fit: bool,
+    chrome: Vec<View>,
+    chrome_opacity: f32,
+) -> View {
+    let (w, h) = view;
+    let mut stage = view::col(key).size(w, h).clip().at_once();
+    let shown = backdrop.is_finite() && backdrop > 0.0;
+    let mut floor = view::col(part(key, "backdrop"))
+        .size(w, h)
+        .absolute(0.0, 0.0)
+        .at_once()
+        .opacity_now(backdrop)
+        .hidden(!shown)
+        .child(
+            view::col(part(key, "canvas"))
+                .size(w, h)
+                .absolute(0.0, 0.0)
+                .fill(Role::Canvas)
+                .at_once(),
+        );
+    for light in lights {
+        floor = floor.child(
+            view::picture(
+                item_part(key, "ambient", light.item),
+                light.handle.id,
+                light.handle.size,
+                0.0,
+            )
+            .size(w, h)
+            .blur_now(0.0)
+            .at_once()
+            .opacity_now(light.alpha)
+            .absolute(0.0, 0.0),
+        );
+    }
+    stage = stage.child(
+        floor.child(
+            view::draw(
+                part(key, "veil"),
+                vec![DrawPart {
+                    shape: DrawShape::Plate { radius: 0.0 },
+                    ink: Ink::of(Role::Canvas).alpha(AMBIENT_DIM),
+                }],
+            )
+            .size(w, h)
+            .absolute(0.0, 0.0),
+        ),
+    );
+    for layer in layers {
+        stage = stage.child(picture_layer(key, layer));
+    }
+    stage = stage.child(pointer_layer(key, view, fit));
+    let seen = chrome_opacity.is_finite() && chrome_opacity > 0.0;
+    stage.child(
+        view::col(part(key, "chrome"))
+            .size(w, h)
+            .absolute(0.0, 0.0)
+            .opacity(chrome_opacity)
+            .hidden(!seen)
+            .children(chrome),
+    )
+}
+
+/// A single-file stage on its own canvas: `picture` fitted by `zoom` (the
+/// light `ambient` spread behind it under a veil), `chrome` over it at
+/// `chrome_opacity`. Another `item` swaps the picture as app content swaps
+/// (fade and blur); a sharper picture of the same item replaces it at once.
+/// For stages that do not grow from a cell or slide, such as a quick look.
+pub fn still_stage(
     key: Key,
     item: u64,
     view: Size,
     picture: Option<ImageHandle>,
     ambient: Option<ImageHandle>,
     zoom: &ZoomState,
-    clip: Option<(Rect, f32)>,
     chrome: Vec<View>,
     chrome_opacity: f32,
 ) -> View {
@@ -80,9 +168,21 @@ pub fn media_stage(
             );
     }
     if let Some(shown) = picture {
-        stage = stage.child(picture_layer(key, item, view, shown, zoom, clip));
+        let size = (shown.size.0 as f32, shown.size.1 as f32);
+        let at = zoom.transform(view, size);
+        stage = stage.child(
+            view::col(part(key, "clip"))
+                .size(w, h)
+                .clip()
+                .absolute(0.0, 0.0)
+                .child(
+                    view::picture(item_part(key, "picture", item), shown.id, shown.size, 0.0)
+                        .size(at.w, at.h)
+                        .absolute(at.x, at.y),
+                ),
+        );
     }
-    stage = stage.child(pointer_layer(key, view, zoom));
+    stage = stage.child(pointer_layer(key, view, zoom.is_fit()));
     let seen = chrome_opacity.is_finite() && chrome_opacity > 0.0;
     stage.child(
         view::col(part(key, "chrome"))
@@ -94,42 +194,40 @@ pub fn media_stage(
     )
 }
 
-fn picture_layer(
-    key: Key,
-    item: u64,
-    view: Size,
-    shown: ImageHandle,
-    zoom: &ZoomState,
-    clip: Option<(Rect, f32)>,
-) -> View {
-    let size = (shown.size.0 as f32, shown.size.1 as f32);
-    let at = zoom.transform(view, size);
-    let picture = |origin: (f32, f32)| {
-        view::picture(item_part(key, "picture", item), shown.id, shown.size, 0.0)
-            .size(at.w, at.h)
-            .absolute(at.x - origin.0, at.y - origin.1)
+fn picture_layer(key: Key, layer: Layer) -> View {
+    let Layer {
+        item,
+        poster,
+        sharp,
+        clip,
+        picture,
+        radius,
+        opacity,
+    } = layer;
+    let at = |name: &'static str, handle: ImageHandle, alpha: f32| {
+        view::picture(item_part(key, name, item), handle.id, handle.size, 0.0)
+            .size(picture.w, picture.h)
+            .blur_now(0.0)
+            .at_once()
+            .opacity_now(alpha)
+            .absolute(picture.x - clip.x, picture.y - clip.y)
     };
-    // Always under the same clip: a picture changing parent as the grow ends
-    // would leave and enter again, and the tree would fade it.
-    let (rect, radius) = clip.unwrap_or((
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            w: view.0,
-            h: view.1,
-        },
-        0.0,
-    ));
-    view::col(part(key, "clip"))
-        .size(rect.w, rect.h)
+    let mut layer = view::col(item_part(key, "clip", item))
+        .size(clip.w, clip.h)
         .radius(radius)
         .clip()
-        .absolute(rect.x, rect.y)
-        .child(picture((rect.x, rect.y)))
+        .at_once()
+        .opacity_now(opacity)
+        .absolute(clip.x, clip.y)
+        .child(at("picture", poster, 1.0));
+    if let Some((handle, alpha)) = sharp {
+        layer = layer.child(at("sharp", handle, alpha));
+    }
+    layer
 }
 
-fn pointer_layer(key: Key, (w, h): Size, zoom: &ZoomState) -> View {
-    let cursor = if zoom.is_fit() {
+fn pointer_layer(key: Key, (w, h): Size, fit: bool) -> View {
+    let cursor = if fit {
         CursorShape::Default
     } else {
         CursorShape::Grab
@@ -206,71 +304,87 @@ mod tests {
         }
     }
 
-    fn stage_of(item: u64, picture: u32, light: u32) -> View {
-        clipped(item, picture, light, None)
+    fn rect(x: f32) -> Rect {
+        Rect {
+            x,
+            y: 0.0,
+            w: 800.0,
+            h: 600.0,
+        }
     }
 
-    fn clipped(item: u64, picture: u32, light: u32, clip: Option<(Rect, f32)>) -> View {
-        let zoom = ZoomState::default();
-        let (key, size) = (Key::named("stage"), (800.0, 600.0));
-        let (picture, light) = (Some(handle(picture)), Some(handle(light)));
-        media_stage(
-            key,
+    fn layer(item: u64, x: f32, sharp: Option<u32>) -> Layer {
+        Layer {
             item,
-            size,
-            picture,
-            light,
-            &zoom,
-            clip,
+            poster: handle(item as u32),
+            sharp: sharp.map(|id| (handle(id), 1.0)),
+            clip: rect(x),
+            picture: rect(x),
+            radius: 0.0,
+            opacity: 1.0,
+        }
+    }
+
+    fn stage_of(layers: Vec<Layer>, backdrop: f32) -> View {
+        let lights = layers
+            .iter()
+            .map(|l| Light {
+                item: l.item,
+                handle: handle(9),
+                alpha: 1.0,
+            })
+            .collect();
+        media_stage(
+            Key::named("stage"),
+            (800.0, 600.0),
+            backdrop,
+            lights,
+            layers,
+            true,
             Vec::new(),
             0.0,
         )
     }
 
+    fn node(tree: &Tree, name: &'static str, item: u64) -> Option<celestina_ui::NodeId> {
+        tree.node_by_key(item_part(Key::named("stage"), name, item))
+    }
+
     #[test]
-    fn another_item_swaps_its_picture_and_light_and_a_sharper_one_replaces_it_at_once() {
+    fn a_neighbour_enters_at_once_even_as_another_leaves() {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
         let mut tree = Tree::new(false, &Theme::dark());
         tree.swap_by_fading();
-        let stage = Key::named("stage");
-        let node = |tree: &Tree, name, item| tree.node_by_key(item_part(stage, name, item));
-        tree.apply(stage_of(1, 2, 1), t0);
-        // The decoded file after its poster: the same node, still at once.
-        let poster = node(&tree, "picture", 1).expect("the poster");
-        tree.apply(stage_of(1, 3, 1), ms(10));
-        assert_eq!(node(&tree, "picture", 1), Some(poster));
-        assert_eq!(tree.effective_opacity(poster, ms(10)), 1.0);
-        // The next file: the picture swaps with a blur, the light without.
-        tree.apply(stage_of(2, 4, 5), ms(20));
-        assert_eq!(tree.blur_of(poster, ms(56)), Some((4.0, true)));
-        let old_light = node(&tree, "ambient", 1).expect("the old light");
-        assert_eq!(tree.blur_of(old_light, ms(56)), Some((0.0, true)));
-        let picture = node(&tree, "picture", 2).expect("the new picture");
-        assert_eq!(tree.effective_opacity(picture, ms(20)), 0.0);
-        assert_eq!(tree.blur_of(picture, ms(20)), Some((8.0, false)));
-        let light = node(&tree, "ambient", 2).expect("the new light");
-        assert_eq!(tree.effective_opacity(light, ms(20)), 0.0);
-        assert_eq!(tree.blur_of(light, ms(20)), Some((0.0, false)));
-        assert_eq!(tree.effective_opacity(light, ms(260)), 1.0);
+        tree.apply(stage_of(vec![layer(1, 0.0, None)], 1.0), t0);
+        tree.apply(
+            stage_of(vec![layer(1, -400.0, None), layer(2, 400.0, None)], 1.0),
+            ms(10),
+        );
+        let (old, new) = (node(&tree, "clip", 1), node(&tree, "clip", 2));
+        let new = new.expect("the neighbour");
+        assert_eq!(tree.effective_opacity(new, ms(10)), 1.0);
+        assert_eq!(tree.blur_of(new, ms(10)), Some((0.0, false)));
+        // The one that goes on its way leaves without a fade or a blur.
+        tree.apply(stage_of(vec![layer(2, 0.0, None)], 1.0), ms(300));
+        let old = old.expect("the first one");
+        assert_eq!(tree.effective_opacity(old, ms(300)), 0.0);
+        assert_eq!(tree.effective_opacity(new, ms(300)), 1.0);
     }
 
     #[test]
-    fn the_picture_stays_one_node_as_its_grow_ends() {
+    fn the_sharp_picture_is_a_node_over_the_poster_and_the_backdrop_hides_at_zero() {
         let t0 = Instant::now();
         let mut tree = Tree::new(false, &Theme::dark());
         tree.swap_by_fading();
-        let growing = Rect {
-            x: 100.0,
-            y: 80.0,
-            w: 200.0,
-            h: 150.0,
-        };
-        tree.apply(clipped(1, 2, 1, Some((growing, 12.0))), t0);
-        let key = item_part(Key::named("stage"), "picture", 1);
-        let picture = tree.node_by_key(key).expect("the growing picture");
-        tree.apply(clipped(1, 2, 1, None), t0);
-        assert_eq!(tree.node_by_key(key), Some(picture));
-        assert_eq!(tree.effective_opacity(picture, t0), 1.0);
+        tree.apply(stage_of(vec![layer(1, 0.0, None)], 0.0), t0);
+        let poster = node(&tree, "picture", 1).expect("the poster");
+        assert!(node(&tree, "sharp", 1).is_none());
+        tree.apply(stage_of(vec![layer(1, 0.0, Some(7))], 0.5), t0);
+        assert_eq!(node(&tree, "picture", 1), Some(poster));
+        let sharp = node(&tree, "sharp", 1).expect("the sharp picture");
+        assert_eq!(tree.effective_opacity(sharp, t0), 1.0);
+        let backdrop = tree.node_by_key(part(Key::named("stage"), "backdrop"));
+        assert_eq!(tree.effective_opacity(backdrop.expect("floor"), t0), 0.5);
     }
 }

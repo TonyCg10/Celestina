@@ -693,6 +693,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
+name = "fluorita"
+version = "1.7.1"
+dependencies = [
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-core",
+ "celestina-image",
+ "celestina-media",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "celestina-video",
+ "fluorita-core",
+ "fluorita-edit",
+ "fluorita-engine",
+ "image",
+ "selenita-core",
+ "siderita-ops",
+ "taffy",
+ "thiserror 2.0.21",
+ "zbus",
+]
+
+[[package]]
 name = "fluorita-core"
 version = "0.1.0"
 dependencies = [
@@ -728,30 +752,6 @@ dependencies = [
  "libmpv2",
  "notify-debouncer-full",
  "siderita-ops",
-]
-
-[[package]]
-name = "fluorita"
-version = "1.7.1"
-dependencies = [
- "celestina-app",
- "celestina-app-kit",
- "celestina-core",
- "celestina-image",
- "celestina-media",
- "celestina-paint",
- "celestina-tokens",
- "celestina-ui",
- "celestina-video",
- "fluorita-core",
- "fluorita-edit",
- "fluorita-engine",
- "image",
- "selenita-core",
- "siderita-ops",
- "taffy",
- "thiserror 2.0.21",
- "zbus",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! What the media stage needs from no window: the zoom and pan of a picture,
-//! the idle clock that hides the chrome, and the grow from a cell to the
-//! window.
+//! the idle clock that hides the chrome, and the reveal and the slide of the
+//! stage.
 #![forbid(unsafe_code)]
 
 use std::time::{Duration, Instant};
@@ -251,87 +251,225 @@ impl IdleClock {
     }
 }
 
-/// The picture growing from its cell to the whole window (and back):
-/// the clip's rect and corner radius, on the style's standard curve.
+/// How long the picture takes to grow from its cell, and then the backdrop
+/// to fade in.
+pub const GROW: Duration = Duration::from_millis(240);
+/// The backdrop's fade in, after the grow.
+pub const BACKDROP_IN: Duration = Duration::from_millis(240);
+/// The backdrop's and the chrome's way out, before the shrink.
+pub const BACKDROP_OUT: Duration = Duration::from_millis(150);
+/// A fade that stays under reduced motion: opacity only.
+pub const REDUCED_FADE: Duration = Duration::from_millis(100);
+/// The corner radius of the cell's end of the grow.
+pub const CELL_RADIUS: f32 = radius::MD;
+
+/// What a [`Reveal`] shows at an instant, each 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GrowFrom {
-    cell: Rect,
-    window: Rect,
-    duration: Duration,
-    start: Option<Instant>,
-    reduced: bool,
-    from: (Rect, f32),
-    toward_window: bool,
+pub struct Shown {
+    /// 0 is the picture on its cell, 1 at its size in the window.
+    pub grow: f32,
+    /// The canvas, the ambient light and the chrome.
+    pub backdrop: f32,
+    /// The picture's own opacity (it fades when it has no cell to grow from).
+    pub picture: f32,
 }
 
-impl GrowFrom {
-    /// The corner radius of the cell's end.
-    const CELL_RADIUS: f32 = radius::MD;
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Leaving {
+    at: Instant,
+    from: Shown,
+    /// The picture shrinks to its cell, or fades where it stands.
+    to_cell: bool,
+}
 
-    /// At rest on the cell until [`GrowFrom::begin`].
-    pub fn new(from: Rect, to: Rect, duration: Duration) -> GrowFrom {
-        GrowFrom {
-            cell: from,
-            window: to,
-            duration,
-            start: None,
-            reduced: false,
-            from: (from, Self::CELL_RADIUS),
-            toward_window: true,
+/// The stage opening and closing: the picture grows from its cell, and only
+/// then the backdrop fades in; closing is the reverse, the backdrop first.
+/// Without a cell the picture and the backdrop fade in together and the
+/// picture fades out where it stands. Reduced motion keeps the fades (100 ms)
+/// and drops the grow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reveal {
+    opened: Instant,
+    from_cell: bool,
+    reduced: bool,
+    leaving: Option<Leaving>,
+}
+
+fn ramp(since: Duration, over: Duration) -> f32 {
+    if over.is_zero() {
+        return 1.0;
+    }
+    (since.as_secs_f32() / over.as_secs_f32()).clamp(0.0, 1.0)
+}
+
+impl Reveal {
+    pub fn open(now: Instant, from_cell: bool, reduced: bool) -> Reveal {
+        Reveal {
+            opened: now,
+            from_cell: from_cell && !reduced,
+            reduced,
+            leaving: None,
         }
     }
 
-    /// Starts the grow; with `reduced_motion` it is over at once.
-    pub fn begin(&mut self, now: Instant, reduced_motion: bool) {
-        self.start = Some(now);
-        self.reduced = reduced_motion;
-    }
-
-    /// The clip's rect and radius at `now`.
-    pub fn at(&self, now: Instant) -> (Rect, f32) {
-        let (to, to_radius) = self.target();
-        let e = ONE_UI.eval(self.fraction(now));
-        let (from, from_radius) = self.from;
-        let lerp = |a: f32, b: f32| a + (b - a) * e;
-        (
-            Rect {
-                x: lerp(from.x, to.x),
-                y: lerp(from.y, to.y),
-                w: lerp(from.w, to.w),
-                h: lerp(from.h, to.h),
-            },
-            lerp(from_radius, to_radius),
-        )
-    }
-
-    pub fn is_done(&self, now: Instant) -> bool {
-        self.fraction(now) >= 1.0
-    }
-
-    /// Turns back from where it is, the other way over the same time.
-    pub fn reverse(&mut self, now: Instant) {
-        self.from = self.at(now);
-        self.toward_window = !self.toward_window;
-        self.start = Some(now);
-    }
-
-    fn target(&self) -> (Rect, f32) {
-        if self.toward_window {
-            (self.window, 0.0)
+    fn grow_time(&self) -> Duration {
+        if self.reduced {
+            Duration::ZERO
         } else {
-            (self.cell, Self::CELL_RADIUS)
+            GROW
         }
     }
 
-    fn fraction(&self, now: Instant) -> f32 {
-        let Some(start) = self.start else {
-            return 0.0;
-        };
-        if self.reduced || self.duration.is_zero() {
-            return 1.0;
+    fn fade_in(&self) -> Duration {
+        if self.reduced {
+            REDUCED_FADE
+        } else {
+            BACKDROP_IN
         }
-        (now.saturating_duration_since(start).as_secs_f32() / self.duration.as_secs_f32())
-            .clamp(0.0, 1.0)
+    }
+
+    fn fade_out(&self) -> Duration {
+        if self.reduced {
+            REDUCED_FADE
+        } else {
+            BACKDROP_OUT
+        }
+    }
+
+    /// The backdrop's delay: the grow comes first when there is a cell.
+    fn delay(&self) -> Duration {
+        if self.from_cell {
+            self.grow_time()
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    pub fn at(&self, now: Instant) -> Shown {
+        let Some(leaving) = self.leaving else {
+            let since = now.saturating_duration_since(self.opened);
+            let backdrop = ONE_UI.eval(ramp(since.saturating_sub(self.delay()), self.fade_in()));
+            let grow = if self.from_cell {
+                ONE_UI.eval(ramp(since, self.grow_time()))
+            } else {
+                1.0
+            };
+            return Shown {
+                grow,
+                backdrop,
+                picture: if self.from_cell { 1.0 } else { backdrop },
+            };
+        };
+        let since = now.saturating_duration_since(leaving.at);
+        let from = leaving.from;
+        let first = self.fade_out().mul_f32(from.backdrop);
+        let backdrop = from.backdrop * (1.0 - ramp(since, first));
+        let after = since.saturating_sub(first);
+        if leaving.to_cell {
+            let shrink = ONE_UI.eval(ramp(after, self.grow_time()));
+            Shown {
+                grow: from.grow * (1.0 - shrink),
+                backdrop,
+                picture: from.picture,
+            }
+        } else {
+            Shown {
+                grow: from.grow,
+                backdrop,
+                picture: from.picture * (1.0 - ramp(after, self.fade_out())),
+            }
+        }
+    }
+
+    /// Turns back from where it is: the backdrop goes, then the picture
+    /// shrinks to its cell (`to_cell`) or fades where it stands.
+    pub fn close(&mut self, now: Instant, to_cell: bool) {
+        if self.leaving.is_none() {
+            self.leaving = Some(Leaving {
+                at: now,
+                from: self.at(now),
+                to_cell: to_cell && !self.reduced,
+            });
+        }
+    }
+
+    pub fn closing(&self) -> bool {
+        self.leaving.is_some()
+    }
+
+    /// Open and at rest, or (closing) gone.
+    pub fn settled(&self, now: Instant) -> bool {
+        match self.leaving {
+            None => {
+                let end = self.delay() + self.fade_in();
+                now.saturating_duration_since(self.opened) >= end
+            }
+            Some(_) => self.closed(now),
+        }
+    }
+
+    /// The close is over and the stage can go.
+    pub fn closed(&self, now: Instant) -> bool {
+        let Some(leaving) = self.leaving else {
+            return false;
+        };
+        let first = self.fade_out().mul_f32(leaving.from.backdrop);
+        let tail = if leaving.to_cell {
+            self.grow_time()
+        } else {
+            self.fade_out()
+        };
+        now.saturating_duration_since(leaving.at) >= first + tail
+    }
+}
+
+/// The position of the stage among its items, a whole number at rest: it
+/// glides to another item over [`SLIDE`] on the standard curve, from where it
+/// is when asked again, never from further than one item away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slide {
+    from: f32,
+    to: f32,
+    start: Option<Instant>,
+}
+
+/// One slide from item to item.
+pub const SLIDE: Duration = Duration::from_millis(240);
+
+impl Slide {
+    pub fn at_rest(index: usize) -> Slide {
+        Slide {
+            from: index as f32,
+            to: index as f32,
+            start: None,
+        }
+    }
+
+    /// The position at `now`.
+    pub fn at(&self, now: Instant) -> f32 {
+        match self.start {
+            Some(start) => {
+                let e = ONE_UI.eval(ramp(now.saturating_duration_since(start), SLIDE));
+                self.from + (self.to - self.from) * e
+            }
+            None => self.to,
+        }
+    }
+
+    /// Glide to `index`; with `reduced` the position jumps.
+    pub fn go(&mut self, index: usize, now: Instant, reduced: bool) {
+        let to = index as f32;
+        let here = self.at(now).clamp(to - 1.0, to + 1.0);
+        *self = Slide {
+            from: here,
+            to,
+            start: (!reduced && here != to).then_some(now),
+        };
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        self.start
+            .is_some_and(|start| now.saturating_duration_since(start) < SLIDE)
     }
 }
 

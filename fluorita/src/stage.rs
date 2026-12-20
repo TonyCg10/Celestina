@@ -1,8 +1,10 @@
 //! The viewer and player stage: grow from the cell, poster then bounded decode,
-//! zoom resharpen, ambient light, idle chrome, filmstrip, transport, decode worker.
+//! slide between items, zoom resharpen, ambient light, idle chrome, filmstrip,
+//! transport, decode worker.
 
 use std::{
     cell::Cell,
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex},
     thread::JoinHandle,
@@ -14,14 +16,16 @@ use celestina_app::{
     worker::{Delivery, Posts},
     Glide, Key, Rect, UiEvent, View, ViewCx,
 };
-use celestina_app_kit::media::{GrowFrom, IdleClock, Size, ZoomState};
+use celestina_app_kit::media::{
+    IdleClock, Reveal, Shown, Size, Slide, ZoomState, CELL_RADIUS, REDUCED_FADE,
+};
 use celestina_image::{DecodeError, Decoded, MAX_TARGET_DIMENSION, MAX_TARGET_PIXELS};
 use celestina_media::{
     media_chrome::{
         arrow_at, chrome_bottom, chrome_top, filmstrip, media_arrow, media_button, media_capsule,
         Dir, FILMSTRIP_HEIGHT,
     },
-    media_stage::{media_stage, stage_pointer},
+    media_stage::{media_stage, stage_pointer, Layer, Light as LightLayer},
     transport::{
         self, transport, transport_event, TransportEvent, TransportLabels, TransportModel,
         SEEK_STEP, VOLUME_STEP,
@@ -44,10 +48,16 @@ use crate::{
     thumbnails::{Pictures, Thumbs},
 };
 
-/// The grow from the cell and the shrink back.
-pub const GROW: Duration = Duration::from_millis(200);
-/// The cell's corner the grow starts from.
-pub const CELL_RADIUS: f32 = radius::MD;
+/// The sharp picture's fade over the poster, and a film's first frame's.
+const SHARPEN: Duration = Duration::from_millis(150);
+/// How long the stage waits for a picture to grow before it opens anyway.
+const BEGIN_WITHIN: Duration = Duration::from_millis(250);
+/// How long nothing at all shows before the loading word does.
+const LOADING_AFTER: Duration = Duration::from_millis(400);
+/// A cell this much in view is a place to shrink to; less, the picture fades.
+const CELL_VISIBLE: f32 = 0.4;
+/// Items whose preview (poster and light) waits for a worker at most.
+const PREVIEW_REACH: usize = 1;
 /// The chrome's rest before it fades. Token candidate.
 pub const IDLE: Duration = Duration::from_millis(2500);
 /// A new zoom level is reached over this long, as a wheel notch scrolls.
@@ -165,9 +175,10 @@ pub enum Ask {
         path: PathBuf,
         max_px: (u32, u32),
     },
-    /// Make the ambient light of `path`'s thumbnail on a worker.
-    Ambient {
-        ticket: u64,
+    /// Make the poster (the thumbnail at its true shape) and the ambient
+    /// light of item `item` on a worker.
+    Preview {
+        item: usize,
         path: PathBuf,
     },
     /// Open a session for a film or a track.
@@ -235,6 +246,16 @@ pub struct Light {
     pub size: (u32, u32),
 }
 
+/// An item's poster and ambient light, made from its thumbnail: what shows
+/// while it slides in and before its decode arrives.
+#[derive(Default)]
+struct Preview {
+    asked: bool,
+    arrived: Option<(Light, Light)>,
+    poster: Option<ImageHandle>,
+    light: Option<ImageHandle>,
+}
+
 /// The pictures of the open item: the decode asked, the one that arrived
 /// and waits for upload, the one shown.
 #[derive(Default)]
@@ -245,9 +266,6 @@ struct Pictured {
     /// The best factor asked so far for the item.
     best: f32,
     refused: Option<String>,
-    light_asked: Option<u64>,
-    light_arrived: Option<Light>,
-    light: Option<ImageHandle>,
     /// The picture's px, from its decode: what the zoom fits.
     px: Option<Size>,
 }
@@ -258,8 +276,18 @@ pub struct Stage {
     index: usize,
     view: Size,
     scale: f32,
-    grow: GrowFrom,
-    closing: bool,
+    /// The reveal starts when the first picture can show (so the grow is
+    /// seen), or [`BEGIN_WITHIN`] after the stage opened.
+    reveal: Reveal,
+    begun: bool,
+    opened: Instant,
+    from_cell: bool,
+    slide: Slide,
+    reduced: bool,
+    /// Where the open item's cell is in the window, kept by the window: the
+    /// picture grows from it and shrinks back to it.
+    cell: Option<Rect>,
+    cell_area: Rect,
     zoom: ZoomState,
     /// The zoom level the last view drew, to tell a new level (which
     /// glides) from a pan (which follows the pointer).
@@ -269,6 +297,12 @@ pub struct Stage {
     idle: IdleClock,
     ticket: u64,
     pictured: Pictured,
+    previews: HashMap<usize, Preview>,
+    /// The item just left, held with its sharp picture while it slides out.
+    previous: Option<(usize, Pictured)>,
+    /// When the sharp picture first showed for the item, and a film's frame.
+    sharp_since: Option<Instant>,
+    frame_since: Cell<Option<Instant>>,
     /// Handles the window must release.
     released: Vec<ImageHandle>,
     playback: Option<Playback>,
@@ -289,14 +323,7 @@ pub struct Stage {
 impl Stage {
     /// Opens `opening` at `now`; the asks of its first item.
     pub fn open(opening: Opening, now: Instant, reduced_motion: bool) -> (Stage, Vec<Ask>) {
-        let window = Rect {
-            x: 0.0,
-            y: 0.0,
-            w: opening.view.0,
-            h: opening.view.1,
-        };
-        let mut grow = GrowFrom::new(opening.cell.unwrap_or(window), window, GROW);
-        grow.begin(now, reduced_motion || opening.cell.is_none());
+        let reveal = Reveal::open(now, opening.cell.is_some(), reduced_motion);
         let index = opening.index.min(opening.items.len().saturating_sub(1));
         let mut idle = IdleClock::new(IDLE);
         idle.poke(now);
@@ -305,14 +332,24 @@ impl Stage {
             index,
             view: opening.view,
             scale: opening.scale.max(0.5),
-            grow,
-            closing: false,
+            reveal,
+            begun: false,
+            opened: now,
+            from_cell: opening.cell.is_some(),
+            slide: Slide::at_rest(index),
+            reduced: reduced_motion,
+            cell: opening.cell,
+            cell_area: Rect::whole(opening.view),
             zoom: ZoomState::default(),
             zoom_seen: Cell::new(ZoomState::MIN),
             sharpened: None,
             idle,
             ticket: 0,
             pictured: Pictured::default(),
+            previews: HashMap::new(),
+            previous: None,
+            sharp_since: None,
+            frame_since: Cell::new(None),
             released: Vec::new(),
             playback: None,
             failure: None,
@@ -325,7 +362,7 @@ impl Stage {
             continuation: Continuation::default(),
             now,
         };
-        let asks = stage.enter(false);
+        let asks = stage.enter();
         (stage, asks)
     }
 
@@ -346,7 +383,14 @@ impl Stage {
     }
 
     pub fn closing(&self) -> bool {
-        self.closing
+        self.reveal.closing()
+    }
+
+    /// Where the open item's cell is now (none when it is not built) and
+    /// the area of the window it can be seen in.
+    pub fn set_cell(&mut self, cell: Option<Rect>, area: Rect) {
+        self.cell = cell;
+        self.cell_area = area;
     }
 
     /// The stage's size changed with the window.
@@ -355,17 +399,49 @@ impl Stage {
         self.scale = scale.max(0.5);
     }
 
-    /// The clip of the picture while it grows or shrinks; `None` once grown.
-    pub fn clip(&self, now: Instant) -> Option<(Rect, f32)> {
-        (self.closing || !self.grow.is_done(now)).then(|| self.grow.at(now))
+    /// What the reveal shows at `now`: the grow, the backdrop, the picture.
+    /// Until it begins the stage shows nothing and the cell stays as it is.
+    pub fn revealed(&self, now: Instant) -> Shown {
+        if self.begun {
+            return self.reveal.at(now);
+        }
+        Shown {
+            grow: 0.0,
+            backdrop: 0.0,
+            picture: if self.from_cell { 1.0 } else { 0.0 },
+        }
     }
 
-    /// `Esc` and the back button: shrink back to the cell.
-    pub fn escape(&mut self, now: Instant) {
-        if !self.closing {
-            self.closing = true;
-            self.grow.reverse(now);
+    /// Starts the reveal at `now`, once.
+    fn begin(&mut self, now: Instant) {
+        if !self.begun {
+            self.begun = true;
+            self.reveal = Reveal::open(now, self.from_cell, self.reduced);
         }
+    }
+
+    /// A picture of the open item can show.
+    fn has_base(&self) -> bool {
+        self.previews
+            .get(&self.index)
+            .is_some_and(|p| p.poster.is_some())
+            || self.pictured.shown.is_some()
+    }
+
+    /// The position among the items at `now`: a whole number at rest.
+    pub fn position(&self, now: Instant) -> f32 {
+        self.slide.at(now)
+    }
+
+    /// `Esc` and the back button: the backdrop goes, then the picture
+    /// shrinks back to its cell, or fades where it is when the cell is out
+    /// of sight.
+    pub fn escape(&mut self, now: Instant) {
+        let to_cell = self
+            .cell
+            .is_some_and(|cell| visible_share(cell, self.cell_area) >= CELL_VISIBLE);
+        self.begin(now);
+        self.reveal.close(now, to_cell);
     }
 
     /// A pointer motion, a key or a click: the chrome shows again.
@@ -387,12 +463,18 @@ impl Stage {
     /// after a zoom settled.
     pub fn tick(&mut self, now: Instant) -> Vec<Ask> {
         self.now = now;
-        if self.closing {
-            return if self.grow.is_done(now) {
+        if !self.begun && now.saturating_duration_since(self.opened) >= BEGIN_WITHIN {
+            self.begin(now);
+        }
+        if self.reveal.closing() {
+            return if self.reveal.closed(now) {
                 vec![Ask::Closed]
             } else {
                 Vec::new()
             };
+        }
+        if self.previous.is_some() && !self.slide.moving(now) {
+            self.release_previous();
         }
         let mut asks = Vec::new();
         let still = self
@@ -411,9 +493,20 @@ impl Stage {
         asks
     }
 
-    /// How long until something is due: the grow, the idle fade, a decode.
+    /// How long until something is due: the reveal, a slide, a fade of the
+    /// sharp picture, the idle fade, a decode.
     pub fn wake_in(&self, now: Instant) -> Option<Duration> {
-        if self.closing || !self.grow.is_done(now) {
+        let fading = |since: Option<Instant>| {
+            since.is_some_and(|at| now.saturating_duration_since(at) < self.sharpen())
+        };
+        if !self.begun
+            || self.reveal.closing()
+            || !self.reveal.settled(now)
+            || self.slide.moving(now)
+            || self.previous.is_some()
+            || fading(self.sharp_since)
+            || fading(self.frame_since.get())
+        {
             return Some(Duration::ZERO);
         }
         let idle = self
@@ -436,8 +529,8 @@ impl Stage {
         };
         if !entry.timed() {
             return match key {
-                ListKey::Left => self.step(-1),
-                ListKey::Right => self.step(1),
+                ListKey::Left => self.step(-1, now),
+                ListKey::Right => self.step(1, now),
                 _ => Vec::new(),
             };
         }
@@ -539,10 +632,7 @@ impl Stage {
             .continuation
             .next(entry.kind, self.index, self.items.len())
         {
-            Some(next) => {
-                self.index = next;
-                self.enter(true)
-            }
+            Some(next) => self.jump(next, self.now),
             None => Vec::new(),
         }
     }
@@ -673,13 +763,12 @@ impl Stage {
         true
     }
 
-    /// The ambient light answered.
-    pub fn lit(&mut self, ticket: u64, light: Light) -> bool {
-        if self.pictured.light_asked != Some(ticket) {
+    /// The poster and the ambient light of `item` answered.
+    pub fn previewed(&mut self, item: usize, poster: Light, light: Light) -> bool {
+        let Some(preview) = self.previews.get_mut(&item) else {
             return false;
-        }
-        self.pictured.light_asked = None;
-        self.pictured.light_arrived = Some(light);
+        };
+        preview.arrived = Some((poster, light));
         true
     }
 
@@ -692,15 +781,27 @@ impl Stage {
             if let Some(handle) = upload(&picture.rgba, (picture.width, picture.height)) {
                 if let Some((old, _)) = self.pictured.shown.replace((handle, factor)) {
                     self.released.push(old);
+                } else {
+                    self.sharp_since = Some(self.now);
                 }
             }
         }
-        if let Some(light) = self.pictured.light_arrived.take() {
-            if let Some(handle) = upload(&light.rgba, light.size) {
-                if let Some(old) = self.pictured.light.replace(handle) {
-                    self.released.push(old);
+        for preview in self.previews.values_mut() {
+            let Some((poster, light)) = preview.arrived.take() else {
+                continue;
+            };
+            let mut put = |slot: &mut Option<ImageHandle>, from: &Light| {
+                if let Some(handle) = upload(&from.rgba, from.size) {
+                    if let Some(old) = slot.replace(handle) {
+                        self.released.push(old);
+                    }
                 }
-            }
+            };
+            put(&mut preview.poster, &poster);
+            put(&mut preview.light, &light);
+        }
+        if self.has_base() {
+            self.begin(self.now);
         }
         std::mem::take(&mut self.released)
     }
@@ -767,9 +868,9 @@ impl Stage {
             self.escape(now);
             Vec::new()
         } else if key == arrow_key(Dir::Left) {
-            self.step(-1)
+            self.step(-1, now)
         } else if key == arrow_key(Dir::Right) {
-            self.step(1)
+            self.step(1, now)
         } else if key == zoom_key() {
             let centre = (self.view.0 / 2.0, self.view.1 / 2.0);
             let picture = self.picture_px();
@@ -785,7 +886,7 @@ impl Stage {
             .strip_range()
             .find(|i| self.items.get(*i).is_some_and(|e| frame_key(e) == key))
         {
-            self.jump(index)
+            self.jump(index, now)
         } else {
             Vec::new()
         }
@@ -797,31 +898,51 @@ impl Stage {
         transport_event(transport_key(), ev, &model, self.view.0)
     }
 
-    fn step(&mut self, by: isize) -> Vec<Ask> {
+    fn step(&mut self, by: isize, now: Instant) -> Vec<Ask> {
         let Some(next) = self.index.checked_add_signed(by) else {
             return Vec::new();
         };
-        self.jump(next)
+        self.jump(next, now)
     }
 
-    fn jump(&mut self, index: usize) -> Vec<Ask> {
-        if index >= self.items.len() || index == self.index {
+    /// Moves to `index`: the picture left is held while it slides out.
+    fn jump(&mut self, index: usize, now: Instant) -> Vec<Ask> {
+        if index >= self.items.len() || index == self.index || self.reveal.closing() {
             return Vec::new();
         }
         let was_timed = self.current().is_some_and(Entry::timed);
+        // Turning back to the picture still sliding out keeps its sharp copy.
+        let back = match self.previous.take() {
+            Some((at, held)) if at == index => Some(held),
+            other => {
+                self.previous = other;
+                None
+            }
+        };
+        self.release_previous();
+        let left = std::mem::take(&mut self.pictured);
+        self.previous = Some((self.index, left));
         self.index = index;
-        let mut asks = self.enter(true);
+        self.sharp_since = match back {
+            Some(held) => {
+                let sharp = held.shown.is_some();
+                self.pictured = held;
+                sharp.then(|| self.now.checked_sub(SHARPEN)).flatten()
+            }
+            None => None,
+        };
+        self.frame_since.set(None);
+        self.slide.go(index, now, self.reduced);
+        let mut asks = self.enter();
         if was_timed && !self.current().is_some_and(Entry::timed) {
             asks.insert(0, Ask::Stop);
         }
         asks
     }
 
-    /// Shows the current item afresh: its decode or its session, its light.
-    fn enter(&mut self, stepping: bool) -> Vec<Ask> {
-        if stepping {
-            self.drop_pictures();
-        }
+    /// Shows the current item afresh: its decode or its session, and the
+    /// poster and light of it and its neighbours.
+    fn enter(&mut self) -> Vec<Ask> {
         self.zoom = ZoomState::default();
         self.sharpened = None;
         self.playback = None;
@@ -835,24 +956,63 @@ impl Stage {
             self.failure = Some(copy::FILE_MISSING.to_owned());
             return Vec::new();
         }
-        self.ticket += 1;
-        self.pictured.light_asked = Some(self.ticket);
-        let light = Ask::Ambient {
-            ticket: self.ticket,
-            path: entry.path.clone(),
-        };
+        self.trim_previews();
+        let previews = self.preview_asks();
         if entry.timed() {
             self.playback = Some(Playback::default());
-            return vec![
-                Ask::Play {
-                    path: entry.path,
-                    kind: entry.kind,
-                },
-                light,
-            ];
+            let mut asks = vec![Ask::Play {
+                path: entry.path,
+                kind: entry.kind,
+            }];
+            asks.extend(previews);
+            return asks;
         }
         let mut asks = self.ask_decode(1.0);
-        asks.push(light);
+        asks.extend(previews);
+        asks
+    }
+
+    /// Lets go of the previews far from the item (the one sliding out stays),
+    /// so a long walk does not pile up textures.
+    fn trim_previews(&mut self) {
+        let keep = self.previous.as_ref().map(|(at, _)| *at);
+        let far: Vec<usize> = self
+            .previews
+            .keys()
+            .copied()
+            .filter(|item| item.abs_diff(self.index) > PREVIEW_REACH && Some(*item) != keep)
+            .collect();
+        for item in far {
+            if let Some(preview) = self.previews.remove(&item) {
+                self.released.extend(preview.poster);
+                self.released.extend(preview.light);
+            }
+        }
+    }
+
+    /// The previews of the item and its neighbours that none asked yet, the
+    /// item first. A track has its cover; only its own light is asked.
+    fn preview_asks(&mut self) -> Vec<Ask> {
+        let reach = self.index.saturating_sub(PREVIEW_REACH)
+            ..=(self.index + PREVIEW_REACH).min(self.items.len().saturating_sub(1));
+        let mut order: Vec<usize> = reach.collect();
+        order.sort_by_key(|item| item.abs_diff(self.index));
+        let mut asks = Vec::new();
+        for item in order {
+            let Some(entry) = self.items.get(item) else {
+                continue;
+            };
+            if (entry.kind == MediaKind::Audio && item != self.index) || !entry.available {
+                continue;
+            }
+            let preview = self.previews.entry(item).or_default();
+            if !std::mem::replace(&mut preview.asked, true) {
+                asks.push(Ask::Preview {
+                    item,
+                    path: entry.path.clone(),
+                });
+            }
+        }
         asks
     }
 
@@ -887,7 +1047,26 @@ impl Stage {
     fn drop_pictures(&mut self) {
         let old = std::mem::take(&mut self.pictured);
         self.released.extend(old.shown.map(|(handle, _)| handle));
-        self.released.extend(old.light);
+        self.release_previous();
+        for preview in self.previews.drain().map(|(_, preview)| preview) {
+            self.released.extend(preview.poster);
+            self.released.extend(preview.light);
+        }
+    }
+
+    fn release_previous(&mut self) {
+        if let Some((_, old)) = self.previous.take() {
+            self.released.extend(old.shown.map(|(handle, _)| handle));
+        }
+    }
+
+    /// How long the sharp picture takes to show over the poster.
+    fn sharpen(&self) -> Duration {
+        if self.reduced {
+            REDUCED_FADE
+        } else {
+            SHARPEN
+        }
     }
 
     fn picture_px(&self) -> Size {
@@ -908,16 +1087,9 @@ impl Stage {
         let entry = self.current();
         let poster = entry.and_then(|entry| ready(pictures.state(entry.thumb_key())));
         let still = entry.is_some_and(|entry| entry.kind == MediaKind::Image);
-        let picture = if still {
-            self.pictured.shown.map(|(handle, _)| handle).or(poster)
-        } else if entry.is_some_and(|entry| entry.kind == MediaKind::Video) {
-            video
-        } else {
-            None
-        };
-        let ambient = self.pictured.light;
-        let visible = self.chrome_visible(now) && !self.closing;
-        let opacity = cx.glide(
+        let shown = self.revealed(now);
+        let visible = self.chrome_visible(now) && !self.reveal.closing();
+        let rest = cx.glide(
             stage_root(),
             0,
             if visible { 1.0 } else { 0.0 },
@@ -925,26 +1097,140 @@ impl Stage {
         );
         let chrome = self.chrome(pictures);
         let zoom = self.shown_zoom(entry, cx);
-        let item = entry.map_or(0, |entry| cell_hash(&entry.path));
+        let pos = self.slide.at(now);
+        let lo = pos.floor().max(0.0) as usize;
+        let frac = pos - lo as f32;
+        let upto = if frac > 0.001 { lo + 1 } else { lo };
+        let mut layers = Vec::new();
+        let mut lights = Vec::new();
+        for item in lo..=upto {
+            let Some(entry) = self.items.get(item) else {
+                continue;
+            };
+            let id = cell_hash(&entry.path);
+            if let Some(handle) = self.previews.get(&item).and_then(|p| p.light) {
+                let alpha = if item == lo { 1.0 } else { frac };
+                lights.push(LightLayer {
+                    item: id,
+                    handle,
+                    alpha,
+                });
+            }
+            layers.extend(self.layer(item, pos, &shown, &zoom, video));
+        }
+        let drawn = layers
+            .iter()
+            .any(|layer| layer.item == entry.map_or(0, |e| cell_hash(&e.path)));
         let mut stage = media_stage(
             stage_root(),
-            item,
             self.view,
-            picture,
-            ambient,
-            &zoom,
-            self.clip(now),
+            shown.backdrop,
+            lights,
+            layers,
+            zoom.is_fit(),
             chrome,
-            opacity,
+            rest * shown.backdrop,
         );
-        if let Some(status) = self.status(entry, still, poster, cx) {
+        if let Some(status) = self.status(entry, still, poster, drawn, cx) {
             stage = stage.child(
                 centred(Key::named("fluorita-stage-status"), (w, h))
                     .absolute(0.0, 0.0)
+                    .opacity_now(shown.backdrop)
                     .child(status),
             );
         }
         stage
+    }
+
+    /// The layer of `item` while the stage is at `pos` among its items: where
+    /// it grows from its cell, slides, and what shows over its poster.
+    fn layer(
+        &self,
+        item: usize,
+        pos: f32,
+        shown: &Shown,
+        zoom: &ZoomState,
+        video: Option<ImageHandle>,
+    ) -> Option<Layer> {
+        let now = self.now;
+        let entry = self.items.get(item)?;
+        if entry.kind == MediaKind::Audio {
+            return None;
+        }
+        let current = item == self.index;
+        let held = self.previous.as_ref().filter(|(at, _)| *at == item);
+        let own = if current {
+            Some(&self.pictured)
+        } else {
+            held.map(|(_, pictured)| pictured)
+        };
+        let poster = self.previews.get(&item).and_then(|p| p.poster);
+        let frame = if current && entry.kind == MediaKind::Video {
+            video
+        } else {
+            None
+        };
+        let decoded = own.and_then(|p| p.shown).map(|(handle, _)| handle);
+        let sharp = frame.or(decoded);
+        let base = poster.or(sharp)?;
+        let size = own
+            .and_then(|p| p.px)
+            .filter(|_| decoded.is_some())
+            .unwrap_or((base.size.0 as f32, base.size.1 as f32));
+        let view = Rect::whole(self.view);
+        let fitted = if current {
+            zoom.transform(self.view, size)
+        } else {
+            ZoomState::default().transform(self.view, size)
+        };
+        let shift = (item as f32 - pos) * self.view.0;
+        let at = |r: Rect| Rect {
+            x: r.x + shift,
+            ..r
+        };
+        let (clip, picture, radius) = match self.cell.filter(|_| current && shown.grow < 1.0) {
+            Some(cell) => {
+                let rest = ZoomState::default().transform(self.view, size);
+                let cover = cover_of(cell, size);
+                let g = shown.grow;
+                (
+                    lerp_rect(cell, rest, g),
+                    lerp_rect(cover, rest, g),
+                    CELL_RADIUS * (1.0 - g),
+                )
+            }
+            None => (at(view), at(fitted), 0.0),
+        };
+        let alpha = |since: Option<Instant>| {
+            since.map_or(0.0, |at| {
+                (now.saturating_duration_since(at).as_secs_f32() / self.sharpen().as_secs_f32())
+                    .clamp(0.0, 1.0)
+            })
+        };
+        let sharp = sharp
+            .filter(|handle| Some(*handle) != poster)
+            .map(|handle| {
+                let fade = if frame.is_some() {
+                    if self.frame_since.get().is_none() {
+                        self.frame_since.set(Some(now));
+                    }
+                    alpha(self.frame_since.get())
+                } else if current {
+                    alpha(self.sharp_since)
+                } else {
+                    1.0
+                };
+                (handle, fade)
+            });
+        Some(Layer {
+            item: cell_hash(&entry.path),
+            poster: base,
+            sharp,
+            clip,
+            picture,
+            radius,
+            opacity: shown.picture,
+        })
     }
 
     /// The zoom the picture is drawn at: a new level (a wheel notch, a double
@@ -979,6 +1265,7 @@ impl Stage {
         entry: Option<&Entry>,
         still: bool,
         poster: Option<ImageHandle>,
+        drawn: bool,
         cx: &ViewCx<'_>,
     ) -> Option<View> {
         let entry = entry?;
@@ -1072,8 +1359,9 @@ impl Stage {
             }
             return Some(block);
         }
-        // The poster shows meanwhile; the word stays until the full decode.
-        let loading = still && self.pictured.shown.is_none() && self.pictured.arrived.is_none();
+        // The poster shows meanwhile; the word only when nothing does.
+        let waited = self.now.saturating_duration_since(self.opened) >= LOADING_AFTER;
+        let loading = still && !drawn && waited && self.pictured.arrived.is_none();
         loading.then(|| {
             text(
                 "fluorita-stage-loading",
@@ -1185,6 +1473,38 @@ impl Stage {
         }
         out
     }
+}
+
+/// The rect `size` covers `cell` with, centred: the cell's own crop.
+fn cover_of(cell: Rect, size: Size) -> Rect {
+    let scale = (cell.w / size.0).max(cell.h / size.1);
+    let (w, h) = (size.0 * scale, size.1 * scale);
+    Rect {
+        x: cell.x + (cell.w - w) / 2.0,
+        y: cell.y + (cell.h - h) / 2.0,
+        w,
+        h,
+    }
+}
+
+fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    let lerp = |from: f32, to: f32| from + (to - from) * t;
+    Rect {
+        x: lerp(a.x, b.x),
+        y: lerp(a.y, b.y),
+        w: lerp(a.w, b.w),
+        h: lerp(a.h, b.h),
+    }
+}
+
+/// How much of `rect` lies inside `window`, 0..=1.
+fn visible_share(rect: Rect, window: Rect) -> f32 {
+    let w = (rect.x + rect.w).min(window.x + window.w) - rect.x.max(window.x);
+    let h = (rect.y + rect.h).min(window.y + window.h) - rect.y.max(window.y);
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return 0.0;
+    }
+    (w.max(0.0) * h.max(0.0)) / (rect.w * rect.h)
 }
 
 fn ready(state: ThumbState) -> Option<ImageHandle> {
@@ -1342,25 +1662,31 @@ pub enum StagePost {
         ticket: u64,
         result: Result<Decoded, String>,
     },
-    Lit {
-        ticket: u64,
+    Previewed {
+        item: usize,
+        poster: Light,
         light: Light,
     },
     FrameSaved(String),
 }
 
-/// The newest job of each kind; an older one still waiting is replaced.
+/// The newest decode (an older one still waiting is replaced) and the
+/// previews waiting, oldest first: the stage asks the shown item's first, and
+/// when too many wait the oldest go.
 #[derive(Default)]
 struct Jobs {
     decode: Option<(u64, PathBuf, (u32, u32))>,
-    light: Option<(u64, PathBuf, (u32, u32))>,
+    previews: Vec<(usize, PathBuf, (u32, u32))>,
     quit: bool,
 }
 
+/// How many previews wait at most.
+const PREVIEWS_WAITING: usize = 6;
+
 type Shared = Arc<(Mutex<Jobs>, Condvar)>;
 
-/// The stage's one decode thread: the full picture and the ambient light,
-/// newest first, so stepping fast through a folder decodes only where it
+/// The stage's one decode thread: the previews (poster and ambient light)
+/// first, then the full picture, newest first, so stepping fast through a folder decodes only where it
 /// stops.
 #[derive(Default)]
 pub struct StageWorker {
@@ -1380,15 +1706,21 @@ impl StageWorker {
         self.queue(posts, |jobs| jobs.decode = Some((ticket, path, max_px)));
     }
 
-    /// Queues the ambient light of an item for a stage of `view_px`.
-    pub fn light(
+    /// Queues the poster and the ambient light of item `item` for a stage of
+    /// `view_px`.
+    pub fn preview(
         &mut self,
-        ticket: u64,
+        item: usize,
         path: PathBuf,
         view_px: (u32, u32),
         posts: &Posts<StagePost>,
     ) {
-        self.queue(posts, |jobs| jobs.light = Some((ticket, path, view_px)));
+        self.queue(posts, |jobs| {
+            jobs.previews.push((item, path, view_px));
+            if jobs.previews.len() > PREVIEWS_WAITING {
+                jobs.previews.remove(0);
+            }
+        });
     }
 
     fn queue(&mut self, posts: &Posts<StagePost>, put: impl FnOnce(&mut Jobs)) {
@@ -1423,6 +1755,11 @@ impl Drop for StageWorker {
     }
 }
 
+enum Job {
+    Decode((u64, PathBuf, (u32, u32))),
+    Preview((usize, PathBuf, (u32, u32))),
+}
+
 fn work(shared: &Shared, deliver: &Delivery<StagePost>) {
     let (lock, wake) = &**shared;
     let thumbs = Thumbs::user();
@@ -1435,11 +1772,11 @@ fn work(shared: &Shared, deliver: &Delivery<StagePost>) {
                 if jobs.quit {
                     return;
                 }
-                if let Some(job) = jobs.decode.take() {
-                    break (true, job);
+                if !jobs.previews.is_empty() {
+                    break Job::Preview(jobs.previews.remove(0));
                 }
-                if let Some(job) = jobs.light.take() {
-                    break (false, job);
+                if let Some(job) = jobs.decode.take() {
+                    break Job::Decode(job);
                 }
                 jobs = match wake.wait(jobs) {
                     Ok(jobs) => jobs,
@@ -1448,20 +1785,34 @@ fn work(shared: &Shared, deliver: &Delivery<StagePost>) {
             }
         };
         let post = match job {
-            (true, (ticket, path, max_px)) => StagePost::Decoded {
+            Job::Decode((ticket, path, max_px)) => StagePost::Decoded {
                 ticket,
                 result: decode_still(&path, max_px),
             },
-            (false, (ticket, path, view_px)) => {
-                let Some(light) = thumbs
+            Job::Preview((item, path, view_px)) => {
+                let Some((poster, light)) = thumbs
                     .as_ref()
                     .and_then(|thumbs| thumbs.cached(&path))
                     .and_then(|png| celestina_image::decode_thumbnail_file(&png, LIGHT_SOURCE).ok())
-                    .map(|thumb| ambient_light(&thumb.rgba, (thumb.width, thumb.height), view_px))
+                    .map(|thumb| {
+                        let size = (thumb.width, thumb.height);
+                        let light = ambient_light(&thumb.rgba, size, view_px);
+                        (
+                            Light {
+                                rgba: thumb.rgba,
+                                size,
+                            },
+                            light,
+                        )
+                    })
                 else {
                     continue;
                 };
-                StagePost::Lit { ticket, light }
+                StagePost::Previewed {
+                    item,
+                    poster,
+                    light,
+                }
             }
         };
         if !deliver(post) {

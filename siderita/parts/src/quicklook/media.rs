@@ -20,7 +20,7 @@ use celestina_app::{
 };
 use celestina_core::CancellationToken;
 use celestina_media::{
-    media_stage::{media_stage, stage_pointer, ZoomState},
+    media_stage::{stage_pointer, still_stage, ZoomState},
     transport::{
         seek_hover, transport, transport_event, TransportEvent, TransportLabels, TransportModel,
     },
@@ -371,14 +371,13 @@ impl Media {
         let chrome: Vec<View> = transport_view.into_iter().collect();
         let opacity = if chrome.is_empty() { 0.0 } else { 1.0 };
         // One file per sheet: its pictures replace each other in place.
-        let mut stage = media_stage(
+        let mut stage = still_stage(
             stage_key(),
             0,
             size,
             picture,
             None,
             &self.zoom,
-            None,
             chrome,
             opacity,
         );
