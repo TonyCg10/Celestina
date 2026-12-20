@@ -583,6 +583,9 @@ struct Gallery {
     drop_demo: bool,
     /// The second window with controls, while it is open.
     second: Option<WindowId>,
+    /// Fullscreen was last asked on; the compositor may refuse, and the
+    /// label follows the request.
+    fullscreen: bool,
     /// The dialog is shown over the second window.
     second_dialog: bool,
     /// The pan board's dot, from the board's top left corner, and while it
@@ -1088,6 +1091,17 @@ impl Gallery {
                     button(
                         control_key(name, 1),
                         "Open second window",
+                        ButtonKind::Normal,
+                        true,
+                        cx,
+                    ),
+                    button(
+                        control_key(name, 2),
+                        if self.fullscreen {
+                            "Leave fullscreen"
+                        } else {
+                            "Fullscreen"
+                        },
                         ButtonKind::Normal,
                         true,
                         cx,
@@ -1725,6 +1739,11 @@ impl App for Gallery {
                 self.show_dialog(true, "button", cx);
                 false
             }
+            UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("dialog", 2) => {
+                self.fullscreen = !self.fullscreen;
+                cx.set_fullscreen(self.fullscreen);
+                false
+            }
             UiEvent::Click(key) | UiEvent::Activate(key) if key == control_key("dialog", 1) => {
                 match self.second {
                     Some(id) => cx.raise_window(id),
@@ -2175,6 +2194,7 @@ pub fn main() -> ExitCode {
         layer: None,
         drop_demo: args.drop_demo,
         second: None,
+        fullscreen: false,
         second_dialog: false,
         pan: (108.0, 68.0),
         pan_from: None,

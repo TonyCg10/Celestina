@@ -1,0 +1,541 @@
+// language-contract: product-copy
+//! The words a person reads in Pirita: the one file of product copy
+//! (Spanish). Every other file is English.
+
+/// The application's name, in the window's title.
+pub const APP_NAME: &str = "Pirita";
+
+pub const LIBRARY: &str = "Biblioteca";
+pub const BOTTLES: &str = "BOTELLAS";
+pub const LOOSE: &str = "Sueltos";
+pub const RUNNERS: &str = "Runners";
+pub const COMPONENTS: &str = "Componentes";
+
+pub const SEARCH: &str = "Buscar";
+pub const ADD_PROGRAM: &str = "Añadir programa";
+pub const CONSOLE_MODE: &str = "Modo consola";
+pub const FILTER_ALL: &str = "Todos";
+pub const FILTER_RECENT: &str = "Recientes";
+pub const FILTER_MOST_PLAYED: &str = "Más jugados";
+pub const NO_MATCHES: &str = "Nada coincide con la búsqueda";
+pub const EMPTY_TITLE: &str = "Aún no hay juegos";
+pub const EMPTY_LEAD: &str = "Importa tus botellas de Bottles o añade un programa de Windows.";
+pub const IMPORT_BOTTLES: &str = "Importar de Bottles";
+
+pub const PAUSED: &str = "En pausa";
+pub const PLAYING: &str = "Jugando";
+pub const PLAY: &str = "Jugar";
+pub const NEVER_PLAYED: &str = "sin jugar";
+pub const NOW: &str = "ahora";
+pub const OPEN_FOLDER: &str = "Abrir carpeta";
+pub const MORE_ACTIONS: &str = "Más acciones";
+pub const OPEN_PAGE: &str = "Abrir ficha";
+
+pub const LAUNCH: &str = "Lanzamiento";
+pub const PERFORMANCE: &str = "Rendimiento";
+pub const ADVANCED: &str = "Avanzado";
+pub const LIKE_BOTTLE: &str = "Como la botella";
+pub const OWN: &str = "Propio";
+pub const RESET_TO_BOTTLE: &str = "Volver a como la botella";
+pub const LIKE_LOOSE: &str = "Valor del programa";
+pub const NONE: &str = "Ninguno";
+pub const CHANGE_EXE: &str = "Cambiar ejecutable";
+pub const EDIT_ARGS: &str = "Editar argumentos";
+
+pub const ROW_RUNNER: &str = "Runner";
+pub const ROW_WAYLAND: &str = "Controlador Wayland";
+pub const ROW_EXE: &str = "Ejecutable";
+pub const ROW_ARGS: &str = "Argumentos";
+pub const ROW_GAMESCOPE: &str = "gamescope";
+pub const ROW_MANGOHUD: &str = "MangoHud";
+pub const ROW_GAMEMODE: &str = "gamemode";
+pub const ROW_FRAME_LIMIT: &str = "Límite de fotogramas";
+pub const ROW_GPU: &str = "GPU dedicada";
+pub const ROW_DXVK: &str = "DXVK";
+pub const ROW_VKD3D: &str = "VKD3D-Proton";
+pub const ROW_NVAPI: &str = "dxvk-nvapi (DLSS)";
+pub const ROW_FSR: &str = "FSR";
+pub const ROW_LATENCYFLEX: &str = "LatencyFleX";
+pub const ROW_SYNC: &str = "Sincronización";
+pub const ROW_VIRTUAL_DESKTOP: &str = "Escritorio virtual";
+pub const ROW_ENV: &str = "Variables de entorno";
+pub const ROW_DLL: &str = "Overrides de DLL";
+pub const ADVANCED_DETAIL: &str =
+    "DXVK, VKD3D, NVAPI, FSR, LatencyFleX, sincronización, escritorio virtual, variables, DLL";
+pub const FRAME_LIMIT_OFF: &str = "Sin límite";
+pub const BROKEN: &str = "No se encuentra el ejecutable";
+
+pub const DOWNGRADE_CANCEL: &str = "Cancelar";
+pub const DOWNGRADE_MAKE_LOOSE: &str = "Hacerlo suelto";
+
+pub const PROGRAMS: &str = "PROGRAMAS";
+pub const DEPENDENCIES: &str = "DEPENDENCIAS";
+pub const INSTALL_DEPS: &str = "Instalar dependencias";
+pub const INHERITS_ALL: &str = "Hereda todo";
+pub const NO_DEPS: &str = "Sin dependencias instaladas";
+pub const ALREADY_INSTALLED: &str = "Ya instalada";
+pub const CANCEL: &str = "Cancelar";
+pub const DEPS_SEARCH: &str = "Buscar: vcredist, .NET, DirectX, fuentes…";
+pub const LOADING_VERBS: &str = "Leyendo la lista de winetricks…";
+
+pub const ADD_CHOOSE_FILE: &str = "Elige un instalador o un .exe";
+pub const ADD_EXE_FILTER: &str = "Programas de Windows";
+pub const ADD_INSTALLER: &str = "Es un instalador";
+pub const ADD_INSTALLED: &str = "Ya está instalado";
+pub const ADD_WHERE: &str = "DÓNDE";
+pub const ADD_NEW_LOOSE: &str = "Suelto, con un prefijo limpio";
+pub const ADD_CONFIRM: &str = "Añadir";
+pub const ADD_INSTALLER_RUNNING: &str = "Ejecutando el instalador";
+pub const ADD_INSTALLER_HINT: &str =
+    "Cuando termine, Pirita busca los accesos nuevos del menú Inicio.";
+pub const ADD_INSTALLER_DONE: &str = "Ya terminó";
+pub const ADD_PROPOSE: &str = "Elige el ejecutable";
+pub const ADD_KEEP_INSTALLER: &str = "Dejar el instalador";
+pub const ADD_NO_SHORTCUTS: &str = "El instalador no dejó accesos nuevos";
+
+pub const RUNNERS_SOON: &str = "Los runners llegan en el siguiente trozo";
+pub const COMPONENTS_SOON: &str = "Los componentes llegan en el siguiente trozo";
+
+pub const NOTICE_SAVE_FAILED: &str = "No se pudo guardar el cambio";
+pub const NOTICE_PLAY_FAILED: &str = "No se pudo arrancar el programa";
+pub const NOTICE_ADD_FAILED: &str = "No se pudo añadir el programa";
+pub const NOTICE_LOOSE_FAILED: &str = "No se pudo hacer suelto el programa";
+pub const NOTICE_LOOSE_DONE: &str = "El programa ya es suelto";
+pub const NOTICE_DEP_FAILED: &str = "Falló la instalación de";
+pub const NOTICE_NO_HOME: &str = "No hay carpeta de datos";
+
+pub const KEY_BACK: &str = "Alt+←";
+
+// Runners, components, import and first start.
+pub const REFRESH_VERSIONS: &str = "Buscar versiones nuevas";
+pub const NOT_NOW: &str = "Ahora no";
+pub const UPDATE_COPY_AND_SWITCH: &str = "Copiar prefijos y pasar";
+pub const INSTALLED: &str = "INSTALADOS";
+pub const AVAILABLE: &str = "DISPONIBLES";
+pub const SOURCES: &str = "ORÍGENES";
+pub const DOWNLOAD: &str = "Descargar";
+pub const RETRY: &str = "Reintentar";
+pub const CANCEL_DOWNLOAD: &str = "Cancelar descarga";
+pub const CHECKSUM_FAILED: &str =
+    "No se pudo verificar: el checksum no coincide. No se ha instalado nada.";
+pub const DOWNLOAD_FAILED: &str = "No se pudo descargar. No se ha instalado nada.";
+pub const NOTHING_AVAILABLE: &str = "Pulsa «Buscar versiones nuevas» para leer el catálogo";
+pub const LOADING_CATALOGUE: &str = "Leyendo el catálogo…";
+pub const NO_USERS: &str = "ningún programa";
+pub const FROM_BOTTLES: &str = "traído de Bottles";
+pub const FROM_STEAM: &str = "de Steam";
+pub const FROM_SYSTEM: &str = "del sistema";
+pub const READ_ONLY: &str = "solo lectura";
+pub const SYSTEM_WINE: &str = "Wine del sistema";
+pub const FAMILY_PROTON: &str = "Proton";
+pub const FAMILY_WINE: &str = "Wine";
+pub const COMPONENTS_INSTALLED_EMPTY: &str = "No hay componentes instalados";
+pub const TOOLS_MISSING: &str = "Faltan herramientas";
+pub const TOOLS_MISSING_LEAD: &str = "Sin ellas no se puede descargar ni extraer:";
+pub const WELCOME: &str = "Bienvenido a Pirita";
+pub const FOUND_BOTTLES: &str = "ENCONTRÉ BOTTLES";
+pub const RUNNERS_AND_COMPONENTS: &str = "Runners y componentes";
+pub const BTRFS_NOTE: &str = "Se copian con btrfs: al instante y sin ocupar espacio";
+pub const BOTTLES_UNTOUCHED: &str = "Bottles no se toca. Lo desinstalas tú cuando quieras.";
+pub const SYSTEM_TOOLS: &str = "Herramientas del sistema";
+pub const ALL_PRESENT: &str = "todas presentes";
+pub const ALREADY_IMPORTED: &str = "Ya importada";
+pub const IMPORT_NONE: &str = "No hay botellas de Bottles que importar";
+pub const NO_REFLINK: &str = "Esta carpeta no admite copia instantánea";
+pub const REAL_COPY: &str = "Copiar";
+pub const IMPORTING: &str = "Importando";
+pub const NOTICE_IMPORT_DONE: &str = "Importación terminada";
+pub const NOTICE_IMPORT_FAILED: &str = "No se pudo importar";
+pub const NOTICE_DELETE_FAILED: &str = "No se pudo borrar";
+pub const NOTICE_UPDATE_FAILED: &str = "No se pudo pasar los programas al runner nuevo";
+pub const NOTICE_UPDATE_DONE: &str = "Programas pasados al runner nuevo";
+pub const NOTICE_CATALOGUE_FAILED: &str = "No se pudo leer el catálogo";
+
+/// `"Borrar soda-11.0-10"`.
+pub fn delete_runner(id: &str) -> String {
+    format!("Borrar {id}")
+}
+
+/// `"Proton · 11 programas · traído de Bottles"`.
+pub fn runner_line(
+    family: &str,
+    programs: usize,
+    origin: Option<&str>,
+    size: Option<&str>,
+) -> String {
+    let users = match programs {
+        0 => NO_USERS.to_owned(),
+        1 => "1 programa".to_owned(),
+        n => format!("{n} programas"),
+    };
+    let mut parts = vec![family.to_owned(), users];
+    parts.extend(origin.map(str::to_owned));
+    parts.extend(size.map(str::to_owned));
+    parts.join(" · ")
+}
+
+/// `"Nueva versión. 11 programas usan 11.0-20260703."`.
+pub fn update_line(programs: usize, from: &str) -> String {
+    let who = if programs == 1 {
+        "1 programa usa".to_owned()
+    } else {
+        format!("{programs} programas usan")
+    };
+    format!("Nueva versión. {who} {from}.")
+}
+
+/// `"312 de 540 MB"`.
+pub fn progress_of(done: u64, total: u64) -> String {
+    format!("{} de {}", size_text(done), size_text(total))
+}
+
+/// `"7 programas · Proton-CachyOS · 17 GB"`.
+pub fn bottle_line(programs: usize, runner: &str, bytes: u64) -> String {
+    let users = if programs == 1 {
+        "1 programa".to_owned()
+    } else {
+        format!("{programs} programas")
+    };
+    format!("{users} · {runner} · {}", size_text(bytes))
+}
+
+/// `"Importar 3 botellas"`.
+pub fn import_n(count: usize) -> String {
+    if count == 1 {
+        "Importar 1 botella".to_owned()
+    } else {
+        format!("Importar {count} botellas")
+    }
+}
+
+/// `"cabextract, unzip: faltan"`-style line for the tools plate.
+pub fn tools_line(missing: &[&str]) -> String {
+    missing.join(", ")
+}
+
+/// `"Hay 17 GB que copiar y quedan 120 GB libres"`.
+pub fn ask_line(name: &str, size: u64, free: u64) -> String {
+    format!(
+        "{name}: hay {} que copiar y quedan {} libres.",
+        size_text(size),
+        size_text(free)
+    )
+}
+
+/// `"612 MB"`, `"2,9 GB"`, `"17 GB"` (decimal units, comma).
+pub fn size_text(bytes: u64) -> String {
+    const MB: u64 = 1_000_000;
+    const GB: u64 = 1_000_000_000;
+    if bytes >= 10 * GB {
+        format!("{} GB", bytes / GB)
+    } else if bytes >= GB {
+        format!("{},{} GB", bytes / GB, bytes % GB / (GB / 10))
+    } else if bytes >= MB {
+        format!("{} MB", bytes / MB)
+    } else {
+        format!("{} KB", bytes / 1000)
+    }
+}
+
+/// `"Volver a Juegos"`, the program page's back button.
+pub fn back_to(place: &str) -> String {
+    format!("Volver a {place}")
+}
+
+/// `"Botella Juegos · 8 h 20 min jugadas · última vez ayer"`.
+pub fn program_line(home: &str, played: Option<(u64, &str)>) -> String {
+    match played {
+        Some((secs, when)) => format!(
+            "{home} · {} jugadas · última vez {when}",
+            duration_long(secs)
+        ),
+        None => format!("{home} · {NEVER_PLAYED}"),
+    }
+}
+
+/// `"Botella Juegos"`.
+pub fn home_bottle(name: &str) -> String {
+    format!("Botella {name}")
+}
+
+pub const HOME_LOOSE: &str = "Suelto";
+
+/// `"La botella usa Proton-CachyOS 11.0"`.
+pub fn bottle_uses(runner: &str) -> String {
+    format!("La botella usa {runner}")
+}
+
+/// `"Propio · la botella lo tiene encendido"`.
+pub fn own_but_bottle(on: bool) -> &'static str {
+    if on {
+        "Propio · la botella lo tiene encendido"
+    } else {
+        "Propio · la botella lo tiene apagado"
+    }
+}
+
+/// `"3 de la botella · 1 propia: DXVK_HUD=fps"`.
+pub fn env_detail(from_bottle: usize, own: &[String]) -> String {
+    match own.len() {
+        0 => format!("{from_bottle} de la botella"),
+        1 => format!("{from_bottle} de la botella · 1 propia: {}", own[0]),
+        n => format!("{from_bottle} de la botella · {n} propias"),
+    }
+}
+
+/// `"Hereda todo · también: Victoria 3 Launcher"` and its variants.
+pub fn inherits_all(secondary: &[String]) -> String {
+    if secondary.is_empty() {
+        INHERITS_ALL.to_owned()
+    } else {
+        format!("{INHERITS_ALL} · también: {}", secondary.join(", "))
+    }
+}
+
+/// `"Propio: runner GE-Proton11-17, MangoHud"`.
+pub fn own_summary(parts: &[String]) -> String {
+    format!("Propio: {}", parts.join(", "))
+}
+
+/// `"y 4 más"`.
+pub fn and_more(count: usize) -> String {
+    format!("y {count} más")
+}
+
+/// `"5 instaladas"`.
+pub fn installed_count(count: usize) -> String {
+    if count == 1 {
+        "1 instalada".to_owned()
+    } else {
+        format!("{count} instaladas")
+    }
+}
+
+/// `"Instalando .NET Framework 4.8"`.
+pub fn installing(title: &str) -> String {
+    format!("Instalando {title}")
+}
+
+/// `"1 de 2"`.
+pub fn step_of(done: usize, total: usize) -> String {
+    format!("{done} de {total}")
+}
+
+/// `"Instalar 2"`.
+pub fn install_n(count: usize) -> String {
+    format!("Instalar {count}")
+}
+
+/// `"Ya instalada en Juegos"`.
+pub fn installed_in(place: &str) -> String {
+    format!("Ya instalada en {place}")
+}
+
+/// `"Con winetricks 20260125 y Proton-CachyOS 11.0-20260703"`.
+pub fn deps_footer(winetricks: &str, runner: &str) -> String {
+    format!("Con winetricks {winetricks} y {runner}")
+}
+
+/// The downgrade plate's title: `"Wine del sistema 10.0 es más viejo que el que actualizó el prefijo"`.
+pub fn downgrade_title(chosen: &str) -> String {
+    format!("{chosen} es más viejo que el que actualizó el prefijo")
+}
+
+/// `"Proton-CachyOS 11 tocó Juegos por última vez. Bajar de versión puede romper los otros 6 programas."`.
+pub fn downgrade_body(last: &str, place: &str, others: usize) -> String {
+    match others {
+        0 => format!("{last} tocó {place} por última vez. Bajar de versión puede romper el prefijo."),
+        1 => format!(
+            "{last} tocó {place} por última vez. Bajar de versión puede romper el otro programa."
+        ),
+        n => format!(
+            "{last} tocó {place} por última vez. Bajar de versión puede romper los otros {n} programas."
+        ),
+    }
+}
+
+/// `"Instalador: setup.exe"`, the name of a program added as an installer until a shortcut replaces it.
+pub fn installer_name(file: &str) -> String {
+    format!("Instalador: {file}")
+}
+
+/// `"41 h"`, `"8 h 20 min"` or `"12 min"`: what the tiles and rows say.
+pub fn duration_short(secs: u64) -> String {
+    let hours = secs / 3600;
+    if hours >= 1 {
+        format!("{hours} h")
+    } else {
+        format!("{} min", (secs / 60).max(1))
+    }
+}
+
+/// `"8 h 20 min"`, the program page's line.
+pub fn duration_long(secs: u64) -> String {
+    let (hours, minutes) = (secs / 3600, secs % 3600 / 60);
+    match (hours, minutes) {
+        (0, m) => format!("{} min", m.max(1)),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+/// When something last happened, `days` ago: `"hoy"`, `"ayer"`, `"hace 3 días"`,
+/// `"hace 2 sem."`, `"hace 1 mes"`.
+pub fn days_ago(days: u64) -> String {
+    match days {
+        0 => "hoy".to_owned(),
+        1 => "ayer".to_owned(),
+        2..=6 => format!("hace {days} días"),
+        7..=29 => format!("hace {} sem.", days / 7),
+        30..=59 => "hace 1 mes".to_owned(),
+        _ => format!("hace {} meses", days / 30),
+    }
+}
+
+/// `"Visual C++ 2015–2022"` and the other titles Pirita translates; `None` leaves winetricks' own.
+pub fn verb_title(verb: &str) -> Option<&'static str> {
+    Some(match verb {
+        "vcrun2022" => "Visual C++ 2015–2022",
+        "dotnet48" => ".NET Framework 4.8",
+        "d3dx9" => "DirectX 9 (d3dx9)",
+        "d3dcompiler_47" => "d3dcompiler_47",
+        "xact" => "XAudio y XACT",
+        "corefonts" => "Fuentes básicas de Windows",
+        "vcrun2010" => "Visual C++ 2010",
+        "d3dx11_43" => "DirectX 11 (d3dx11)",
+        _ => return None,
+    })
+}
+
+/// The line under a translated verb's title.
+pub fn verb_detail(verb: &str) -> Option<&'static str> {
+    Some(match verb {
+        "vcrun2022" => "vcrun2022 · lo piden casi todos los juegos nuevos",
+        "dotnet48" => "dotnet48 · launchers y herramientas",
+        "d3dx9" => "d3dx9 · juegos con DirectX 9",
+        "d3dcompiler_47" => "Compilador de sombreadores de DirectX",
+        "xact" => "xact · sonido en juegos antiguos",
+        "corefonts" => "corefonts · Arial, Times, Verdana…",
+        "vcrun2010" => "vcrun2010 · juegos de hace unos años",
+        "d3dx11_43" => "d3dx11_43 · juegos con DirectX 11",
+        _ => return None,
+    })
+}
+
+// Control centre
+
+pub const CENTRE_PAUSED: &str = "EN PAUSA";
+pub const CENTRE_RESUME: &str = "Seguir";
+pub const CENTRE_TIME: &str = "TIEMPO";
+pub const CENTRE_CLOSE_GAME: &str = "Cerrar el juego";
+pub const CENTRE_GO_TO_PIRITA: &str = "Ir a Pirita";
+pub const CENTRE_HINT_MOVE: &str = "Mover";
+pub const CENTRE_HINT_PICK: &str = "Elegir";
+pub const CENTRE_HINT_RESUME: &str = "Seguir jugando";
+pub const CENTRE_KEY_LEFT: &str = "←";
+pub const CENTRE_KEY_RIGHT: &str = "→";
+pub const CENTRE_KEY_ENTER: &str = "Enter";
+pub const CENTRE_KEY_ESCAPE: &str = "Esc";
+pub const CENTRE_FROZEN_NOTE: &str = "El juego está congelado: no gasta CPU ni GPU";
+
+/// `"¿Cerrar Victoria 3? Lo que no hayas guardado se pierde."`.
+pub fn centre_close_question(name: &str) -> String {
+    format!("¿Cerrar {name}? Lo que no hayas guardado se pierde.")
+}
+
+/// `"Juegos · Proton-CachyOS"`, the line under the game's name.
+pub fn centre_bottle_runner(bottle: &str, runner: &str) -> String {
+    format!("{bottle} · {runner}")
+}
+
+/// `"hoy · 41 h en total"`, the line under today's play time.
+pub fn centre_today_total(total_secs: u64) -> String {
+    format!("hoy · {} en total", duration_short(total_secs))
+}
+
+// Console
+
+pub const CONSOLE_TAB_GAMES: &str = "Juegos";
+pub const CONSOLE_TAB_BOTTLES: &str = "Botellas";
+pub const CONSOLE_MANAGE: &str = "Gestionar";
+pub const CONSOLE_OPTIONS: &str = "Opciones";
+pub const CONSOLE_GO_TO_GAME: &str = "Ir al juego";
+pub const CONSOLE_CARD_PLAYED: &str = "TIEMPO JUGADO";
+pub const CONSOLE_CARD_PLAYED_NOTE: &str = "sin contar las pausas";
+pub const CONSOLE_CARD_LAST: &str = "ÚLTIMA VEZ";
+pub const CONSOLE_CARD_BOTTLE: &str = "BOTELLA";
+pub const CONSOLE_KEY_MENU: &str = "Menú";
+pub const CONSOLE_EXIT: &str = "Salir del modo consola";
+pub const CONSOLE_PAD_NOTE: &str = "Con mando: los mismos botones del mando";
+
+/// `"En pausa · Juegos · Proton-CachyOS"`: the game's state when it lives, its bottle and its runner.
+pub fn console_meta(state: Option<&str>, bottle: &str, runner: &str) -> String {
+    match state {
+        Some(state) => format!("{state} · {bottle} · {runner}"),
+        None => format!("{bottle} · {runner}"),
+    }
+}
+
+pub const BOTTLE_YML_UNREADABLE: &str = "no se pudo leer bottle.yml";
+
+pub fn unreadable_line(error: &str) -> String {
+    format!("No se puede importar: {error}")
+}
+
+/// What a screen reader hears for the console's focused tile: its name and
+/// its place on the shelf.
+pub fn tile_position(name: &str, at: usize, of: usize) -> String {
+    format!("{name}, {at} de {of}")
+}
+
+pub const COMPONENT_OFF: &str = "Apagado";
+pub const ARGS_TITLE: &str = "Argumentos";
+pub const ARGS_PLACEHOLDER: &str = "Argumentos que recibe el programa";
+pub const SAVE: &str = "Guardar";
+pub const OPEN_PREFIX: &str = "Abrir carpeta del prefijo";
+pub const MAKE_LOOSE: &str = "Hacer suelto";
+
+/// The generic menu label of a launcher entry.
+pub const OPEN_SECONDARY: &str = "Abrir";
+
+/// `"Abrir Configuración"`, the more-actions entry that starts a secondary executable.
+pub fn open_secondary(name: &str) -> String {
+    format!("Abrir {name}")
+}
+
+pub const ADD_ORIGIN: &str = "Añadir origen";
+pub const ORIGIN_TITLE: &str = "Añadir origen";
+pub const ORIGIN_KIND_PROTON: &str = "Proton";
+pub const ORIGIN_KIND_WINE: &str = "Wine";
+pub const ORIGIN_KIND_DXVK: &str = "DXVK";
+pub const ORIGIN_KIND_VKD3D: &str = "VKD3D";
+pub const ORIGIN_KIND_NVAPI: &str = "dxvk-nvapi";
+pub const ORIGIN_KIND_LATENCYFLEX: &str = "LatencyFleX";
+pub const ORIGIN_NAME: &str = "Nombre";
+pub const ORIGIN_REPO: &str = "Repositorio de GitHub (dueño/nombre)";
+pub const ORIGIN_ASSET: &str = "Patrón del archivo, por ejemplo proton-*.tar.xz";
+pub const ORIGIN_CHECKSUM: &str = "Patrón del checksum (opcional)";
+pub const ORIGIN_ERR_NAME: &str = "Escribe un nombre";
+pub const ORIGIN_ERR_TAKEN: &str = "Ya hay un origen con ese nombre";
+pub const ORIGIN_ERR_REPO: &str = "El repositorio debe ser dueño/nombre";
+pub const ORIGIN_ERR_ASSET: &str = "El patrón del archivo no puede estar vacío ni llevar «/»";
+pub const ORIGIN_ERR_CHECKSUM: &str = "El patrón del checksum no puede llevar «/»";
+pub const ORIGIN_ERR_WRITE: &str = "No se pudo guardar el origen";
+pub const NOTICE_ORIGIN_ADDED: &str = "Origen añadido";
+pub const SOURCES_UNREADABLE: &str =
+    "No se pudo usar todo tu catálogo (catalogue.toml); se usan los orígenes válidos";
+pub const NO_CHECKSUM: &str = "sin checksum";
+
+/// `"github.com/CachyOS/proton-cachyos · sha512"`, or `… · sin checksum`.
+pub fn source_line(forge: &str, repo: &str, checksum: Option<&str>) -> String {
+    format!("{forge}/{repo} · {}", checksum.unwrap_or(NO_CHECKSUM))
+}
+
+/// A side-list entry's accessible name in the icon rail, which shows no count.
+pub fn rail_label(title: &str, count: Option<usize>) -> String {
+    match count {
+        None => title.to_owned(),
+        Some(1) => format!("{title}, 1 programa"),
+        Some(n) => format!("{title}, {n} programas"),
+    }
+}

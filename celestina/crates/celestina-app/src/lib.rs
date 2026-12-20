@@ -44,9 +44,9 @@ pub use celestina_app_kit::{args, file_icon, label_clock, mode, nav, qr, topbar}
 use celestina_app_kit::{drag, glyph, motion, portal, secret};
 
 pub use app::{
-    run, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase, RawInput,
-    SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowInput, WindowOptions,
-    DROP_URI_LIST,
+    run, run_on_layer, App, AppCx, ImageCx, LayerId, LayerOutput, LayerSpec, PointerPhase,
+    RawInput, SecondWindowSpec, Sender, Shortcut, TickCx, ViewCx, WindowId, WindowInput,
+    WindowOptions, DROP_URI_LIST,
 };
 pub use celestina_app_kit::portal::FileFilter;
 pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};

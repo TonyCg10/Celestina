@@ -1,0 +1,603 @@
+//! What the window knows: bottles and loose programs read from disk, play
+//! activity, runners, the edits a program page makes and the move of a
+//! program into its own prefix. Pure but for the loads and `make_loose`.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use celestina_core::CancellationToken;
+use pirita_core::{
+    catalogue::{Family, Runner, RunnerSource},
+    launch::{RunnerLayout, RUNNER_LIB_DIRS},
+    resolve, store, BaseSettings, Bottle, BottleFile, BottleSlug, Effective, Field, Home, Program,
+    ProgramId, ProgramSettings, RunnerId, Setting, StoreError, Sync, Version,
+};
+
+use crate::{
+    copy,
+    io::{
+        copy::{self as copies, CopyError},
+        paths::Dirs,
+    },
+};
+
+/// Folders read from each of the two roots; the rest are ignored.
+pub const MAX_ENTRIES: usize = 256;
+/// The manifest's file name inside a bottle or loose folder.
+pub const MANIFEST: &str = "pirita.toml";
+/// The prefix folder inside a bottle or loose folder.
+pub const PREFIX: &str = "prefix";
+
+/// A bottle's or a loose program's folder and its manifest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub dir: PathBuf,
+    pub file: BottleFile,
+}
+
+impl Entry {
+    pub fn prefix(&self) -> PathBuf {
+        self.dir.join(PREFIX)
+    }
+
+    pub fn manifest(&self) -> PathBuf {
+        self.dir.join(MANIFEST)
+    }
+
+    pub fn is_loose(&self) -> bool {
+        self.file.loose
+    }
+
+    pub fn name(&self) -> &str {
+        &self.file.bottle.name
+    }
+
+    pub fn program(&self, id: &ProgramId) -> Option<&Program> {
+        self.file.programs.iter().find(|p| &p.id == id)
+    }
+}
+
+/// A program with the entry that holds it.
+#[derive(Clone, Copy, Debug)]
+pub struct ProgramRef<'a> {
+    pub entry: &'a Entry,
+    pub program: &'a Program,
+}
+
+impl ProgramRef<'_> {
+    pub fn effective(&self) -> Effective {
+        resolve(&self.entry.file.bottle.base, &self.program.settings)
+    }
+}
+
+/// Everything on disk the library shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Library {
+    pub entries: Vec<Entry>,
+}
+
+impl Library {
+    /// Reads every `pirita.toml` under the bottles and loose roots. A folder
+    /// that cannot be read is named in the second value and left out.
+    pub fn load(dirs: &Dirs) -> (Library, Vec<String>) {
+        let mut entries = Vec::new();
+        let mut problems = Vec::new();
+        for root in [&dirs.bottles, &dirs.loose] {
+            let mut folders: Vec<PathBuf> = fs::read_dir(root)
+                .map(|read| {
+                    read.flatten()
+                        .map(|entry| entry.path())
+                        .filter(|path| path.join(MANIFEST).is_file())
+                        .collect()
+                })
+                .unwrap_or_default();
+            folders.sort();
+            folders.truncate(MAX_ENTRIES);
+            for dir in folders {
+                match store::load(&dir.join(MANIFEST)) {
+                    Ok(file) => entries.push(Entry { dir, file }),
+                    Err(error) => problems.push(error.to_string()),
+                }
+            }
+        }
+        (Library { entries }, problems)
+    }
+
+    /// The bottles, by name.
+    pub fn bottles(&self) -> Vec<&Entry> {
+        let mut bottles: Vec<&Entry> = self.entries.iter().filter(|e| !e.is_loose()).collect();
+        bottles.sort_by_key(|e| e.name().to_lowercase());
+        bottles
+    }
+
+    pub fn bottle(&self, slug: &BottleSlug) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .find(|e| !e.is_loose() && &e.file.bottle.slug == slug)
+    }
+
+    pub fn programs(&self) -> Vec<ProgramRef<'_>> {
+        self.entries
+            .iter()
+            .flat_map(|entry| {
+                entry
+                    .file
+                    .programs
+                    .iter()
+                    .map(move |program| ProgramRef { entry, program })
+            })
+            .collect()
+    }
+
+    pub fn loose_programs(&self) -> Vec<ProgramRef<'_>> {
+        self.programs()
+            .into_iter()
+            .filter(|p| p.entry.is_loose())
+            .collect()
+    }
+
+    pub fn programs_of(&self, slug: &BottleSlug) -> Vec<ProgramRef<'_>> {
+        self.bottle(slug).map_or_else(Vec::new, |entry| {
+            entry
+                .file
+                .programs
+                .iter()
+                .map(|program| ProgramRef { entry, program })
+                .collect()
+        })
+    }
+
+    pub fn program(&self, id: &ProgramId) -> Option<ProgramRef<'_>> {
+        self.programs().into_iter().find(|p| &p.program.id == id)
+    }
+
+    pub fn entry_mut(&mut self, dir: &Path) -> Option<&mut Entry> {
+        self.entries.iter_mut().find(|e| e.dir == dir)
+    }
+}
+
+/// A runner the person can choose, with what a launch needs of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunnerInfo {
+    pub id: RunnerId,
+    pub wine: PathBuf,
+    pub family: Family,
+    pub dir: PathBuf,
+    pub source: RunnerSource,
+}
+
+impl From<&Runner> for RunnerInfo {
+    fn from(runner: &Runner) -> Self {
+        RunnerInfo {
+            id: runner.id.clone(),
+            wine: runner.wine.clone(),
+            family: runner.family,
+            dir: runner.dir.clone(),
+            source: runner.source,
+        }
+    }
+}
+
+impl RunnerInfo {
+    /// The catalogue's view of this runner.
+    pub fn as_runner(&self) -> Runner {
+        Runner {
+            id: self.id.clone(),
+            family: self.family,
+            dir: self.dir.clone(),
+            wine: self.wine.clone(),
+            source: self.source,
+        }
+    }
+}
+
+/// Where a runner's `wine` and libraries are, read from its `wine` path
+/// (`<dist>/bin/wine`).
+pub fn runner_layout(runner: &RunnerInfo) -> RunnerLayout {
+    let dist = runner
+        .wine
+        .parent()
+        .and_then(Path::parent)
+        .map_or_else(PathBuf::new, Path::to_path_buf);
+    let bin = dist.join("bin");
+    RunnerLayout {
+        is_proton: runner.family == Family::Proton,
+        wine: runner.wine.clone(),
+        wineserver: bin.join("wineserver"),
+        lib_dirs: RUNNER_LIB_DIRS
+            .iter()
+            .map(|name| dist.join(name))
+            .filter(|path| path.is_dir())
+            .collect(),
+        dist,
+    }
+}
+
+/// What the watcher's ledger says of one program: its play time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayTotals {
+    pub total_secs: u64,
+    pub today_secs: u64,
+    /// The end of the last session, in seconds since the Unix epoch.
+    pub last_unix: Option<u64>,
+}
+
+/// Whether a program's game is on screen or frozen by the console pause.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Live {
+    Running,
+    Paused,
+}
+
+/// Play totals from `sessions.tsv` and the processes found by the scan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Activity {
+    totals: BTreeMap<ProgramId, PlayTotals>,
+    live: BTreeMap<ProgramId, Live>,
+}
+
+impl Activity {
+    pub fn new(
+        totals: BTreeMap<ProgramId, PlayTotals>,
+        live: BTreeMap<ProgramId, Live>,
+    ) -> Activity {
+        Activity { totals, live }
+    }
+
+    pub fn totals_of(&self, id: &ProgramId) -> PlayTotals {
+        self.totals.get(id).copied().unwrap_or_default()
+    }
+
+    pub fn live_of(&self, id: &ProgramId) -> Option<Live> {
+        self.live.get(id).copied()
+    }
+
+    pub fn any_live(&self) -> bool {
+        !self.live.is_empty()
+    }
+}
+
+/// Where the window gets its [`Activity`]: the watcher's ledger and the scan
+/// for running games. Read on a worker.
+pub trait ActivitySource: Send + std::marker::Sync {
+    fn read(&self) -> Activity;
+}
+
+/// A source with nothing played and nothing running.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoActivity;
+
+impl ActivitySource for NoActivity {
+    fn read(&self) -> Activity {
+        Activity::default()
+    }
+}
+
+/// The badge on a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Badge {
+    Paused,
+    Running,
+}
+
+/// What a tile or row says of a program besides its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub badge: Option<Badge>,
+    /// `"41 h · hoy"`, `"64 h · ahora"` or `"sin jugar"`.
+    pub subtitle: String,
+}
+
+/// The seconds in a day: the unit `days_ago` counts.
+const DAY: u64 = 86_400;
+
+/// When `last` was, as a person says it, `now` being seconds since the epoch.
+pub fn when(now: u64, last: Option<u64>) -> Option<String> {
+    last.map(|last| copy::days_ago(now.saturating_sub(last) / DAY))
+}
+
+/// The badge and subtitle of `id` from the ledger's totals and the scan.
+pub fn card_state(activity: &Activity, id: &ProgramId, now: u64) -> Card {
+    let totals = activity.totals_of(id);
+    let live = activity.live_of(id);
+    let badge = live.map(|live| match live {
+        Live::Running => Badge::Running,
+        Live::Paused => Badge::Paused,
+    });
+    let subtitle = if totals.total_secs == 0 && live.is_none() {
+        copy::NEVER_PLAYED.to_owned()
+    } else {
+        let played = copy::duration_short(totals.total_secs);
+        let when = match live {
+            Some(Live::Running) => copy::NOW.to_owned(),
+            Some(Live::Paused) => copy::days_ago(0),
+            None => when(now, totals.last_unix).unwrap_or_else(|| copy::days_ago(0)),
+        };
+        format!("{played} · {when}")
+    };
+    Card { badge, subtitle }
+}
+
+/// One change a program page asks of a manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// The program takes the bottle's value again.
+    Reset(Field),
+    /// The program's own value of an on/off field.
+    Toggle(Field, bool),
+    Runner(RunnerId),
+    FrameLimit(u16),
+    Sync(Sync),
+    Gamescope(bool),
+    Exe(PathBuf),
+    Args(String),
+    /// DXVK off (`None`) or a version, as the program's own value.
+    Dxvk(Option<Version>),
+    Vkd3d(Option<Version>),
+    /// A virtual desktop on (the bottle's size, else the default) or off.
+    VirtualDesktop(bool),
+    /// The program's own variables are dropped; the bottle's stay.
+    ClearEnv,
+    ClearDllOverrides,
+}
+
+/// Applies `edit` to program `id` of `file`; whether the program was there.
+pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
+    let base = file.bottle.base.clone();
+    let Some(program) = file.programs.iter_mut().find(|p| &p.id == id) else {
+        return false;
+    };
+    let own = &mut program.settings;
+    match edit {
+        Edit::Reset(field) => own.reset(field),
+        Edit::Toggle(field, value) => set_bool(own, field, value),
+        Edit::Runner(runner) => own.runner = Setting::Own(runner),
+        Edit::FrameLimit(limit) => own.frame_rate_limit = Setting::Own(limit),
+        Edit::Sync(sync) => own.sync = Setting::Own(sync),
+        Edit::Gamescope(on) => {
+            let mut gamescope = resolve(&base, own).gamescope;
+            gamescope.on = on;
+            own.gamescope = Setting::Own(gamescope);
+        }
+        Edit::Exe(exe) => {
+            program.cwd = None;
+            program.exe = exe;
+            program.broken = false;
+        }
+        Edit::Args(args) => program.args = args,
+        Edit::Dxvk(version) => own.dxvk = Setting::Own(version),
+        Edit::Vkd3d(version) => own.vkd3d = Setting::Own(version),
+        Edit::VirtualDesktop(on) => {
+            own.virtual_desktop = Setting::Own(on.then(|| {
+                base.virtual_desktop
+                    .unwrap_or(crate::app::program::DEFAULT_VIRTUAL_DESKTOP)
+            }));
+        }
+        Edit::ClearEnv => own.env.clear(),
+        Edit::ClearDllOverrides => own.dll_overrides.clear(),
+    }
+    true
+}
+
+/// One change a bottle page asks of its manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BottleEdit {
+    Runner(RunnerId),
+    Wayland(bool),
+    /// A winetricks verb the bottle now has.
+    Installed(String),
+}
+
+/// Applies `edit` to the bottle of `file`.
+pub fn apply_bottle_edit(file: &mut BottleFile, edit: BottleEdit) {
+    match edit {
+        BottleEdit::Runner(runner) => file.bottle.base.runner = runner,
+        BottleEdit::Wayland(on) => file.bottle.base.wayland = on,
+        BottleEdit::Installed(verb) => {
+            let known = file.bottle.dependencies.iter().any(|d| d.name == verb);
+            if !known {
+                file.bottle.dependencies.push(pirita_core::Dependency {
+                    name: verb,
+                    source: pirita_core::DependencySource::Winetricks,
+                });
+            }
+        }
+    }
+}
+
+fn set_bool(own: &mut ProgramSettings, field: Field, value: bool) {
+    let slot = match field {
+        Field::Wayland => &mut own.wayland,
+        Field::Nvapi => &mut own.nvapi,
+        Field::Latencyflex => &mut own.latencyflex,
+        Field::Fsr => &mut own.fsr,
+        Field::DiscreteGpu => &mut own.discrete_gpu,
+        Field::Gamemode => &mut own.gamemode,
+        Field::Mangohud => &mut own.mangohud,
+        Field::MangohudOnStart => &mut own.mangohud_on_start,
+        _ => return,
+    };
+    *slot = Setting::Own(value);
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StateError {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Copy(#[from] CopyError),
+    #[error("{path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("cannot make the prefix: {0}")]
+    Prefix(String),
+    #[error("program {0:?} is not in its bottle")]
+    NoProgram(String),
+}
+
+/// `root/base`, or `root/base-2`, `-3`… when taken.
+pub fn unique_dir(root: &Path, base: &str) -> PathBuf {
+    let first = root.join(base);
+    if fs::symlink_metadata(&first).is_err() {
+        return first;
+    }
+    (2u32..)
+        .map(|n| root.join(format!("{base}-{n}")))
+        .find(|path| fs::symlink_metadata(path).is_err())
+        .unwrap_or(first)
+}
+
+/// The manifest of a program that leaves its bottle: its own prefix and
+/// settings, every value set to what the program had.
+pub fn loose_file(source: &BottleFile, program: &Program, runner: &RunnerId) -> BottleFile {
+    let mut base: BaseSettings = resolve(&source.bottle.base, &program.settings);
+    base.runner = runner.clone();
+    let mut moved = program.clone();
+    moved.home = Home::Loose;
+    moved.settings = ProgramSettings::default();
+    let mut bottle = Bottle::new(&program.name);
+    bottle.base = base;
+    bottle.windows = source.bottle.windows.clone();
+    bottle.dependencies = source.bottle.dependencies.clone();
+    bottle.last_wine = source.bottle.last_wine.clone();
+    bottle.applied_registry = source.bottle.applied_registry.clone();
+    let mut file = BottleFile::new(bottle);
+    file.loose = true;
+    file.programs = vec![moved];
+    file
+}
+
+/// Where a program made loose went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeLoose {
+    pub dir: PathBuf,
+    /// The bottle's manifest after the program left it.
+    pub source: Entry,
+}
+
+/// Copies the prefix of `source` into a new folder under `dirs.loose`, writes
+/// the program's own manifest there, and only then takes the program out of
+/// the bottle's manifest. A failed copy leaves the new folder removed and the
+/// bottle untouched.
+///
+/// # Errors
+///
+/// [`StateError`] for a program that is not in the bottle, a copy that
+/// fails or cannot be cancelled in time, or a manifest that cannot be saved.
+pub fn make_loose(
+    dirs: &Dirs,
+    source: &Entry,
+    id: &ProgramId,
+    runner: &RunnerId,
+    cancel: &CancellationToken,
+) -> Result<MadeLoose, StateError> {
+    let program = source
+        .program(id)
+        .ok_or_else(|| StateError::NoProgram(id.0.clone()))?;
+    let file = loose_file(&source.file, program, runner);
+    let slug = BottleSlug::from_name(&program.name);
+    fs::create_dir_all(&dirs.loose).map_err(io_at(&dirs.loose))?;
+    let dir = unique_dir(&dirs.loose, slug.as_str());
+    fs::create_dir(&dir).map_err(io_at(&dir))?;
+    let copied = copy_prefix(&source.prefix(), &dir.join(PREFIX), cancel)
+        .map_err(StateError::from)
+        .and_then(|()| store::save(&dir.join(MANIFEST), &file).map_err(StateError::from));
+    if let Err(error) = copied {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(error);
+    }
+    // The copy took minutes: edit what is on disk now, not the copy held in memory.
+    let left = remove_from_manifest(source, id);
+    match left {
+        Ok(left) => Ok(MadeLoose { dir, source: left }),
+        Err(error) => {
+            let _ = fs::remove_dir_all(&dir);
+            Err(error)
+        }
+    }
+}
+
+fn remove_from_manifest(source: &Entry, id: &ProgramId) -> Result<Entry, StateError> {
+    let mut file = store::load(&source.manifest())?;
+    file.programs.retain(|p| &p.id != id);
+    store::save(&source.manifest(), &file)?;
+    Ok(Entry {
+        dir: source.dir.clone(),
+        file,
+    })
+}
+
+/// `file` with the two fields only the run watcher writes taken from the
+/// manifest on disk, so a window save never undoes a launch's marks.
+pub fn keep_run_marks(path: &Path, mut file: BottleFile) -> BottleFile {
+    if let Ok(disk) = store::load(path) {
+        file.bottle.last_wine = disk.bottle.last_wine;
+        file.bottle.applied_registry = disk.bottle.applied_registry;
+    }
+    file
+}
+
+fn io_at(path: &Path) -> impl FnOnce(std::io::Error) -> StateError + '_ {
+    move |source| StateError::Io {
+        path: path.to_owned(),
+        source,
+    }
+}
+
+/// By reflink; a folder that cannot share extents is copied for real.
+fn copy_prefix(src: &Path, dst: &Path, cancel: &CancellationToken) -> Result<(), CopyError> {
+    match copies::reflink_tree(src, dst, &[]) {
+        Ok(_) => Ok(()),
+        Err(CopyError::NotReflinkable { .. }) => {
+            copies::real_tree(src, dst, &[], &mut |_| {}, cancel).map(|_| ())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// The real source: the session ledger and the marks live watchers leave in
+/// `$XDG_RUNTIME_DIR/pirita/live/`. Read on a worker.
+#[derive(Clone, Debug)]
+pub struct RunActivity {
+    pub sessions: PathBuf,
+    pub runtime_dir: Option<PathBuf>,
+}
+
+impl ActivitySource for RunActivity {
+    fn read(&self) -> Activity {
+        let now = crate::run::session::unix_now();
+        let day = crate::run::centre::day_start(now);
+        let totals = crate::run::session::totals(&self.sessions, day)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, sums)| {
+                let totals = PlayTotals {
+                    total_secs: sums.total,
+                    today_secs: sums.today,
+                    last_unix: Some(sums.last).filter(|last| *last > 0),
+                };
+                (id, totals)
+            })
+            .collect();
+        let live = self
+            .runtime_dir
+            .as_deref()
+            .map(|runtime| crate::run::state::read_all(runtime, Path::new("/proc")))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, state)| {
+                let live = match state {
+                    crate::run::state::LiveState::Running => Live::Running,
+                    crate::run::state::LiveState::Paused { .. } => Live::Paused,
+                };
+                (id, live)
+            })
+            .collect();
+        Activity::new(totals, live)
+    }
+}

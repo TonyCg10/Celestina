@@ -1,0 +1,15 @@
+[
+ {
+  "tag_name": "v3.2",
+  "draft": false,
+  "prerelease": false,
+  "tarball_url": "https://api.github.com/repos/HansKristian-Work/vkd3d-proton/tarball/v3.2",
+  "assets": [
+   {
+    "name": "vkd3d-proton-3.2.tar.zst",
+    "browser_download_url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst",
+    "size": 5739576
+   }
+  ]
+ }
+]

@@ -1,0 +1,22 @@
+[package]
+name = "pirita-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Pirita's domain: programs, prefixes, runners and launch plans, without a window"
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+# Pirita's bottle files are TOML; 0.5.11 is the serde-based version the suite lockfile already pins.
+toml = "0.5.11"
+# Typed store errors that keep their source.
+thiserror = "2"
+# Reads Bottles' bottle.yml and library.yml once, at import; nothing writes
+# YAML (approved by the author on 2026-12-20).
+yaml-rust2 = "0.10"
+# The forges' releases API answers JSON (`catalogue::release`).
+serde_json.workspace = true
+
+[lints]
+workspace = true

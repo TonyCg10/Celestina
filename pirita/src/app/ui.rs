@@ -1,0 +1,156 @@
+//! Small view pieces the pages share: texts, the "Propio" pill, centring and
+//! the cover placeholder.
+
+use celestina_app::ViewCx;
+use celestina_paint::{Role, TextStyle, Weight};
+use celestina_tokens::generated::{radius, spacing};
+use celestina_ui::{view, Key, View};
+use taffy::{AlignItems, JustifyContent};
+
+use super::covers::{icon_side, Art};
+
+/// A text of `size` in `weight` and `role`.
+pub fn text(key: Key, words: &str, size: f32, weight: Weight, role: Role) -> View {
+    view::text(
+        key,
+        words,
+        TextStyle {
+            size,
+            weight,
+            tabular: false,
+            role,
+        },
+    )
+}
+
+/// A row's title over its secondary line, as the preview's `.col`.
+pub fn title_over_detail(
+    prefix: &str,
+    index: u64,
+    title: &str,
+    detail: &str,
+    cx: &ViewCx<'_>,
+) -> View {
+    let scale = &cx.theme.type_scale;
+    let mut column = view::col(Key::indexed(&format!("{prefix}-col"), index))
+        .grow()
+        .child(text(
+            Key::indexed(&format!("{prefix}-title"), index),
+            title,
+            scale.body,
+            Weight::Regular,
+            Role::TextHi,
+        ));
+    if !detail.is_empty() {
+        column = column.child(text(
+            Key::indexed(&format!("{prefix}-detail"), index),
+            detail,
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ));
+    }
+    column.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    column
+}
+
+/// The small rounded tag of the preview's `.pill`.
+pub fn pill(key: Key, words: &str, cx: &ViewCx<'_>) -> View {
+    let mut pill = view::row(key)
+        .height(PILL_HEIGHT)
+        .radius(PILL_HEIGHT / 2.0)
+        .fill(Role::ControlFill)
+        .padding_xy(spacing::SM, 0.0)
+        .child(text(
+            Key::named("pill-text"),
+            words,
+            cx.theme.type_scale.mini,
+            Weight::Regular,
+            Role::TextLo,
+        ));
+    pill.style.align_items = AlignItems::CENTER;
+    pill
+}
+
+/// The pill's height. Token candidate.
+pub const PILL_HEIGHT: f32 = 20.0;
+
+/// Centres what `node` holds on both axes.
+pub fn centred(mut node: View) -> View {
+    node.style.align_items = AlignItems::CENTER;
+    node.style.justify_content = JustifyContent::CENTER;
+    node
+}
+
+/// `node`'s children aligned to the cross-axis centre.
+pub fn middle(mut node: View) -> View {
+    node.style.align_items = AlignItems::CENTER;
+    node
+}
+
+/// A cover of `width` × `height` with corners of `corner`: `picture` when the
+/// loader has one, else the placeholder, its fill chosen from the name so a
+/// shelf is not one grey.
+pub fn cover(
+    key: Key,
+    name: &str,
+    size: (f32, f32),
+    corner: f32,
+    show_name: bool,
+    picture: Option<Art>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let (width, height) = size;
+    let mut node = view::col(key)
+        .size(width, height)
+        .radius(corner)
+        .fill(Role::Card)
+        .clip();
+    node.style.justify_content = JustifyContent::CENTER;
+    node.style.align_items = AlignItems::CENTER;
+    node = match picture {
+        Some(Art::Cover(handle)) => {
+            return node.child(
+                view::picture(Key::named("cover-picture"), handle.id, handle.size, corner)
+                    .size(width, height)
+                    .at_once()
+                    .absolute(0.0, 0.0),
+            )
+        }
+        Some(Art::Icon(handle)) => {
+            let side = icon_side(size);
+            node.child(
+                view::picture(Key::named("cover-exe-icon"), handle.id, handle.size, 0.0)
+                    .size(side, side)
+                    .at_once(),
+            )
+        }
+        None => node.child(
+            view::icon(Key::named("cover-icon"), "gamepad-2", COVER_ICON).tint(Role::TextFaint),
+        ),
+    };
+    if show_name {
+        node = node.child(
+            text(
+                Key::named("cover-name"),
+                name,
+                cx.theme.type_scale.body,
+                Weight::Semibold,
+                Role::TextLo,
+            )
+            .padding_xy(spacing::SM, spacing::SM),
+        );
+    }
+    node
+}
+
+/// The corner of a cover on a page. Token candidate.
+pub const COVER_CORNER: f32 = radius::MD;
+
+/// The glyph on a cover with no picture. Token candidate.
+pub const COVER_ICON: f32 = 48.0;
+
+/// The scroll area every page sits in.
+pub fn page_scroll_key() -> Key {
+    Key::named("pirita-page-scroll")
+}

@@ -44,3 +44,10 @@ pub use member::Member;
 pub use read::list;
 pub use stamp::{Utc, Zone};
 pub use tool::{can_read, reader_name};
+
+/// Checks a tree another writer produced (an external `tar`, say): every
+/// link resolves inside `folder` and no file shares its inode with a file
+/// outside it.
+pub fn verify_tree(folder: &std::path::Path) -> Result<(), ArchiveError> {
+    contain::Root::open(folder)?.verify_tree()
+}

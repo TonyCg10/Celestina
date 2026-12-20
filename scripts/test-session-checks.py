@@ -245,7 +245,7 @@ class SessionChecksFixture(unittest.TestCase):
     def test_session_checks_refuses_a_project_without_fast_checks(self) -> None:
         result = self.run_checks(None, expect=2)
 
-        self.assertIn("session-checks: demo has no fast checks; known: calcita, celestina, cuprita, fluorita, grafita, hematita, magnetita, selenita, siderita", result.stderr)
+        self.assertIn("session-checks: demo has no fast checks; known: calcita, celestina, cuprita, fluorita, grafita, hematita, magnetita, pirita, selenita, siderita", result.stderr)
 
     def runs(self) -> list[dict]:
         path = self.root / "target" / "session-checks-runs.jsonl"

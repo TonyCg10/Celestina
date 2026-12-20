@@ -1,0 +1,1659 @@
+//! The window's logic and views: bottle names, play states, inheritance rows,
+//! resets, making a program loose, shortcuts of an installer and the bounded
+//! `.lnk` reader. Folders are scratch directories; nothing runs Wine.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
+    time::Instant,
+};
+
+use celestina_app::{
+    controls::testing::{label_in, texts},
+    ControlSurface, SurfaceLook, ViewCx,
+};
+use celestina_core::CancellationToken;
+use celestina_paint::Theme;
+use celestina_ui::{Tree, View};
+use pirita_core::{
+    store, Bottle, BottleFile, BottleSlug, Dependency, DependencySource, Field, Home, Program,
+    ProgramId, RunnerId, Setting, Version, WineVersion,
+};
+
+use super::{
+    add::{self, Choice, Dest},
+    bottle::{self, BottleData},
+    covers::Covers,
+    deps::{self, DepsModal},
+    library::{self, Filter, GridData, Scope},
+    nav::{self, Page, SideItem},
+    program::{self, ComponentChoice, Downgrade, More, PageData, RowId, RunnerChoice, Section},
+    state::{
+        apply_edit, card_state, keep_run_marks, make_loose, unique_dir, Activity, Badge, Edit,
+        Entry, Library, Live, PlayTotals, MANIFEST, PREFIX,
+    },
+};
+use crate::{copy, io::paths::Dirs, io::winetricks::Verb};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("pirita-app-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn surface_view(size: (f32, f32), build: impl FnOnce(&ViewCx<'_>) -> View) -> View {
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
+}
+
+fn all_texts(view: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    texts(view, &mut out);
+    out
+}
+
+fn program(id: &str, name: &str, home: Home) -> Program {
+    Program {
+        id: ProgramId(id.to_owned()),
+        name: name.to_owned(),
+        exe: PathBuf::from(format!("/games/{name}/{name}.exe")),
+        cwd: None,
+        args: String::new(),
+        cover: None,
+        icon: None,
+        secondary: Vec::new(),
+        home,
+        settings: Default::default(),
+        broken: false,
+    }
+}
+
+fn bottle_file(name: &str, programs: Vec<Program>) -> BottleFile {
+    let mut bottle = Bottle::new(name);
+    bottle.base.runner = RunnerId("proton-cachyos".to_owned());
+    bottle.base.mangohud = true;
+    let mut file = BottleFile::new(bottle);
+    file.programs = programs;
+    file
+}
+
+fn entry(dir: &Path, file: BottleFile) -> Entry {
+    Entry {
+        dir: dir.to_owned(),
+        file,
+    }
+}
+
+fn dep(name: &str) -> Dependency {
+    Dependency {
+        name: name.to_owned(),
+        source: DependencySource::Bottles,
+    }
+}
+
+fn id(text: &str) -> ProgramId {
+    ProgramId(text.to_owned())
+}
+
+#[test]
+fn bottles_names_count_as_installed() -> Result<(), Box<dyn std::error::Error>> {
+    let mut bottle = Bottle::new("Juegos");
+    bottle.dependencies = vec![
+        dep("d3dx9"),
+        dep("vcredist2010"),
+        dep("d3dx11"),
+        dep("arial32"),
+    ];
+    for verb in ["d3dx9", "vcrun2010", "d3dx11_43", "corefonts"] {
+        assert!(deps::is_installed(&bottle, verb), "{verb}");
+    }
+    assert!(!deps::is_installed(&bottle, "vcrun2022"));
+    let verbs = vec![
+        Verb {
+            name: "vcrun2022".into(),
+            title: "Visual C++ 2015-2022 libraries".into(),
+            category: "dlls".into(),
+        },
+        Verb {
+            name: "d3dx9".into(),
+            title: "MS d3dx9 DLLs".into(),
+            category: "dlls".into(),
+        },
+        Verb {
+            name: "gdiplus".into(),
+            title: "MS GDI+".into(),
+            category: "dlls".into(),
+        },
+    ];
+    let shown = deps::entries(&verbs, &bottle, "");
+    let by = |verb: &str| shown.iter().find(|e| e.verb == verb).cloned();
+    let by = |verb: &str| by(verb).ok_or("verb missing");
+    assert_eq!(by("vcrun2022")?.title, "Visual C++ 2015–2022");
+    assert!(!by("vcrun2022")?.installed);
+    assert!(by("d3dx9")?.installed);
+    assert_eq!(by("d3dx9")?.detail, "Ya instalada en Juegos");
+    // The featured verbs come first, then winetricks' own list with its own title.
+    assert_eq!(shown[0].verb, "vcrun2022");
+    assert_eq!(by("gdiplus")?.title, "MS GDI+");
+    assert_eq!(deps::entries(&verbs, &bottle, "net").len(), 0);
+    assert_eq!(
+        deps::entries(&verbs, &bottle, "visual")[0].verb,
+        "vcrun2022"
+    );
+    Ok(())
+}
+
+#[test]
+fn library_states_from_sessions_and_scan() {
+    let totals = BTreeMap::from([
+        (
+            id("victoria"),
+            PlayTotals {
+                total_secs: 41 * 3600,
+                today_secs: 600,
+                last_unix: Some(1_000_000),
+            },
+        ),
+        (
+            id("factorio"),
+            PlayTotals {
+                total_secs: 64 * 3600,
+                today_secs: 0,
+                last_unix: Some(1_000_000),
+            },
+        ),
+        (
+            id("ck3"),
+            PlayTotals {
+                total_secs: 120 * 3600,
+                today_secs: 0,
+                last_unix: Some(1_000_000 - 3 * 86_400),
+            },
+        ),
+    ]);
+    let live = BTreeMap::from([
+        (id("victoria"), Live::Paused),
+        (id("factorio"), Live::Running),
+    ]);
+    let activity = Activity::new(totals, live);
+    let now = 1_000_000;
+    let paused = card_state(&activity, &id("victoria"), now);
+    assert_eq!(paused.badge, Some(Badge::Paused));
+    assert_eq!(paused.subtitle, "41 h · hoy");
+    let running = card_state(&activity, &id("factorio"), now);
+    assert_eq!(running.badge, Some(Badge::Running));
+    assert_eq!(running.subtitle, "64 h · ahora");
+    let idle = card_state(&activity, &id("ck3"), now);
+    assert_eq!(idle.badge, None);
+    assert_eq!(idle.subtitle, format!("120 h · {}", copy::days_ago(3)));
+    assert_eq!(card_state(&activity, &id("new"), now).subtitle, "sin jugar");
+
+    let library = Library {
+        entries: vec![entry(
+            Path::new("/b/juegos"),
+            bottle_file(
+                "Juegos",
+                vec![
+                    program("victoria", "Victoria 3", Home::Loose),
+                    program("factorio", "Factorio", Home::Loose),
+                    program("ck3", "Crusader Kings III", Home::Loose),
+                    program("new", "Nuevo", Home::Loose),
+                ],
+            ),
+        )],
+    };
+    let names = |filter, query: &str| -> Vec<String> {
+        library::visible(&library, &Scope::Everything, &activity, filter, query)
+            .iter()
+            .map(|p| p.program.name.clone())
+            .collect()
+    };
+    assert_eq!(names(Filter::All, "")[0], "Crusader Kings III");
+    assert_eq!(names(Filter::MostPlayed, "")[0], "Crusader Kings III");
+    assert_eq!(names(Filter::Recent, "").len(), 3);
+    assert_eq!(names(Filter::All, "FACT"), ["Factorio"]);
+    // The grid wears both badges.
+    let programs = library.programs();
+    let grid = surface_view((900.0, 700.0), |cx| {
+        library::grid(
+            cx,
+            &GridData {
+                shown: &programs,
+                activity: &activity,
+                now,
+                scroll: &Default::default(),
+                viewport_height: 600.0,
+                covers: &Covers::default(),
+                nothing: false,
+            },
+        )
+    });
+    let found = all_texts(&grid);
+    assert!(found.contains(&"En pausa".to_owned()), "{found:?}");
+    assert!(found.contains(&"Jugando".to_owned()), "{found:?}");
+    assert!(found.contains(&"41 h · hoy".to_owned()), "{found:?}");
+}
+
+#[test]
+fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
+    let mut own = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("Juegos")),
+    );
+    own.settings.runner = Setting::Own(RunnerId("ge-proton".to_owned()));
+    own.settings.mangohud = Setting::Own(false);
+    own.settings.env.insert("DXVK_HUD".into(), "fps".into());
+    let file = bottle_file("Juegos", vec![own.clone()]);
+    let base = &file.bottle.base;
+    let launch = program::rows(Section::Launch, base, &own, true);
+    let runner = launch
+        .iter()
+        .find(|r| r.id == RowId::Runner)
+        .ok_or("runner row missing")?;
+    assert!(runner.own);
+    assert_eq!(runner.detail, "La botella usa proton-cachyos");
+    assert_eq!(
+        runner.control,
+        program::Control::Menu("ge-proton".to_owned())
+    );
+    let wayland = launch
+        .iter()
+        .find(|r| r.id == RowId::Wayland)
+        .ok_or("wayland row missing")?;
+    assert!(!wayland.own);
+    assert_eq!(wayland.detail, "Como la botella");
+    let perf = program::rows(Section::Performance, base, &own, true);
+    let hud = perf
+        .iter()
+        .find(|r| r.id == RowId::Mangohud)
+        .ok_or("mangohud row missing")?;
+    assert!(hud.own);
+    assert_eq!(hud.detail, "Propio · la botella lo tiene encendido");
+    assert_eq!(hud.control, program::Control::Switch(false));
+    let advanced = program::rows(Section::Advanced, base, &own, true);
+    let env = advanced
+        .iter()
+        .find(|r| r.id == RowId::Env)
+        .ok_or("env row missing")?;
+    assert!(env.own);
+    assert_eq!(env.detail, "0 de la botella · 1 propia: DXVK_HUD=fps");
+    // A loose program has no bottle to say "como" about.
+    let loose = program::rows(Section::Launch, base, &own, false);
+    assert!(loose
+        .iter()
+        .all(|r| !r.own && r.detail != "Como la botella"));
+
+    // The page carries the pill, the reset button's name and both buttons.
+    let library = Library {
+        entries: vec![entry(Path::new("/b/juegos"), file.clone())],
+    };
+    let found = library.program(&own.id).ok_or("program missing")?;
+    let page = surface_view((1000.0, 1400.0), |cx| {
+        program::page(
+            cx,
+            &PageData {
+                program: found,
+                activity: &Activity::default(),
+                now: 0,
+                advanced_open: true,
+                warning: None,
+                others: 0,
+                covers: &Covers::default(),
+            },
+        )
+    });
+    let found_texts = all_texts(&page);
+    for words in [
+        "Propio",
+        "Como la botella",
+        "Jugar",
+        "Abrir carpeta",
+        "Endless Legend 2",
+    ] {
+        assert!(
+            found_texts.contains(&words.to_owned()),
+            "{words}: {found_texts:?}"
+        );
+    }
+    assert_eq!(
+        label_in(&page, RowId::Runner.reset_key()).as_deref(),
+        Some("Volver a como la botella")
+    );
+    assert_eq!(label_in(&page, RowId::Wayland.reset_key()), None);
+    assert_eq!(
+        RowId::of_key(RowId::Gamemode.reset_key()),
+        Some((RowId::Gamemode, true))
+    );
+    Ok(())
+}
+
+#[test]
+fn reset_to_inherit_clears_own() -> Result<(), Box<dyn std::error::Error>> {
+    let mut p = program("a", "A", Home::Loose);
+    p.settings.runner = Setting::Own(RunnerId("x".into()));
+    p.settings.wayland = Setting::Own(true);
+    p.settings.env.insert("A".into(), "1".into());
+    let mut file = bottle_file("B", vec![p]);
+    let pid = id("a");
+    assert!(file.programs[0].settings.is_own(Field::Runner));
+    let edit = RowId::Runner
+        .reset_edit()
+        .ok_or("runner has no reset edit")?;
+    assert_eq!(edit, Edit::Reset(Field::Runner));
+    assert!(apply_edit(&mut file, &pid, edit));
+    assert!(!file.programs[0].settings.is_own(Field::Runner));
+    assert!(file.programs[0].settings.is_own(Field::Wayland));
+    assert!(apply_edit(
+        &mut file,
+        &pid,
+        RowId::Env.reset_edit().ok_or("env has no reset edit")?
+    ));
+    assert!(file.programs[0].settings.env.is_empty());
+    assert!(apply_edit(&mut file, &pid, Edit::Toggle(Field::Fsr, true)));
+    assert!(file.programs[0].settings.is_own(Field::Fsr));
+    assert!(apply_edit(&mut file, &pid, Edit::Gamescope(true)));
+    assert!(matches!(&file.programs[0].settings.gamescope, Setting::Own(g) if g.on));
+    assert!(!apply_edit(&mut file, &id("missing"), Edit::ClearEnv));
+    assert_eq!(
+        program::toggle_edit(RowId::Gamemode, true),
+        Some(Edit::Toggle(Field::Gamemode, false))
+    );
+    assert_eq!(program::toggle_edit(RowId::Exe, true), None);
+    Ok(())
+}
+
+#[test]
+fn make_loose_from_warning_copies_then_switches() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("loose")?;
+    let dirs = Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"));
+    let bottle_dir = dirs.bottles.join("juegos");
+    fs::create_dir_all(bottle_dir.join(PREFIX).join("drive_c/windows"))?;
+    fs::write(
+        bottle_dir.join(PREFIX).join("drive_c/windows/a.dll"),
+        b"dll",
+    )?;
+    let mut moved = program(
+        "el2",
+        "Endless Legend 2",
+        Home::Bottle(BottleSlug::from_name("Juegos")),
+    );
+    moved.settings.mangohud = Setting::Own(false);
+    let stays = program(
+        "ck3",
+        "Crusader Kings III",
+        Home::Bottle(BottleSlug::from_name("Juegos")),
+    );
+    let mut file = bottle_file("Juegos", vec![moved, stays]);
+    file.bottle.last_wine = Some(WineVersion::parse("wine-11.0")?);
+    store::save(&bottle_dir.join(MANIFEST), &file)?;
+    let source = entry(&bottle_dir, file);
+
+    // The warning the older runner raises.
+    let older = WineVersion::parse("wine-10.0")?;
+    let RunnerChoice::Warn(Downgrade {
+        chosen, last_wine, ..
+    }) = program::runner_choice(
+        source.file.bottle.last_wine.as_ref(),
+        &RunnerId("system".into()),
+        &older,
+        true,
+    )
+    else {
+        return Err("expected a warning".into());
+    };
+    assert_eq!(chosen, RunnerId("system".into()));
+    assert_eq!(last_wine.text(), "wine-11.0");
+    let newer = WineVersion::parse("wine-11.1")?;
+    assert_eq!(
+        program::runner_choice(source.file.bottle.last_wine.as_ref(), &chosen, &newer, true),
+        RunnerChoice::Apply
+    );
+    assert_eq!(
+        program::runner_choice(
+            source.file.bottle.last_wine.as_ref(),
+            &chosen,
+            &older,
+            false
+        ),
+        RunnerChoice::Apply
+    );
+
+    let made = make_loose(
+        &dirs,
+        &source,
+        &id("el2"),
+        &chosen,
+        &CancellationToken::new(),
+    )?;
+    // Copied: the prefix is in the new folder and the old one is untouched.
+    assert!(made.dir.starts_with(&dirs.loose));
+    assert_eq!(
+        fs::read(made.dir.join(PREFIX).join("drive_c/windows/a.dll"))?,
+        b"dll"
+    );
+    assert!(bottle_dir
+        .join(PREFIX)
+        .join("drive_c/windows/a.dll")
+        .is_file());
+    // Switched: the new manifest holds the program, loose, with the new runner and its own values as base.
+    let loose = store::load(&made.dir.join(MANIFEST))?;
+    assert!(loose.loose);
+    assert_eq!(loose.programs.len(), 1);
+    assert_eq!(loose.programs[0].home, Home::Loose);
+    assert_eq!(loose.programs[0].settings, Default::default());
+    assert_eq!(loose.bottle.base.runner, RunnerId("system".into()));
+    assert!(!loose.bottle.base.mangohud);
+    assert_eq!(
+        loose.bottle.last_wine.as_ref().map(WineVersion::text),
+        Some("wine-11.0")
+    );
+    // The bottle lost the program and kept the other.
+    let left = store::load(&bottle_dir.join(MANIFEST))?;
+    assert_eq!(left.programs.len(), 1);
+    assert_eq!(left.programs[0].id, id("ck3"));
+    assert_eq!(left.bottle.base.runner, RunnerId("proton-cachyos".into()));
+    // And the library reads both back.
+    let (library, problems) = Library::load(&dirs);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(library.loose_programs().len(), 1);
+    assert_eq!(
+        library.programs_of(&BottleSlug::from_name("Juegos")).len(),
+        1
+    );
+    // A failed move leaves the bottle as it was.
+    let again = make_loose(
+        &dirs,
+        &source,
+        &id("nope"),
+        &chosen,
+        &CancellationToken::new(),
+    );
+    assert!(again.is_err());
+    assert_eq!(store::load(&bottle_dir.join(MANIFEST))?.programs.len(), 1);
+    assert_eq!(
+        unique_dir(&dirs.loose, "endless-legend-2")
+            .file_name()
+            .ok_or("no file name")?,
+        "endless-legend-2-2"
+    );
+    Ok(())
+}
+
+/// A `.lnk` with a LinkInfo that holds `base` and `suffix` (ANSI).
+fn lnk(base: &str, suffix: &str) -> Vec<u8> {
+    let mut header = vec![0u8; 0x4c];
+    header[0..4].copy_from_slice(&0x4cu32.to_le_bytes());
+    header[0x14..0x18].copy_from_slice(&2u32.to_le_bytes());
+    let base_at = 0x1cu32;
+    let suffix_at = base_at + base.len() as u32 + 1;
+    let size = suffix_at + suffix.len() as u32 + 1;
+    let mut info = Vec::new();
+    for word in [size, 0x1c, 1, 0, base_at, 0, suffix_at] {
+        info.extend_from_slice(&word.to_le_bytes());
+    }
+    info.extend_from_slice(base.as_bytes());
+    info.push(0);
+    info.extend_from_slice(suffix.as_bytes());
+    info.push(0);
+    header.extend(info);
+    header
+}
+
+#[test]
+fn lnk_target_parse_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    let good = lnk("C:\\Program Files\\Game\\", "game.exe");
+    assert_eq!(
+        add::lnk_target(&good).as_deref(),
+        Some("C:\\Program Files\\Game\\game.exe")
+    );
+    // Too short, wrong magic, no LinkInfo, no local path.
+    assert_eq!(add::lnk_target(&good[..30]), None);
+    let mut wrong = good.clone();
+    wrong[0] = 0;
+    assert_eq!(add::lnk_target(&wrong), None);
+    let mut none = good.clone();
+    none[0x14] = 0;
+    assert_eq!(add::lnk_target(&none), None);
+    let mut remote = good.clone();
+    remote[0x4c + 8] = 0;
+    assert_eq!(add::lnk_target(&remote), None);
+    // Offsets that point outside the LinkInfo, and a LinkInfo larger than the file.
+    let mut out = good.clone();
+    out[0x4c + 16..0x4c + 20].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
+    assert_eq!(add::lnk_target(&out), None);
+    let mut big = good.clone();
+    big[0x4c..0x4c + 4].copy_from_slice(&0x00ff_ffffu32.to_le_bytes());
+    assert_eq!(add::lnk_target(&big), None);
+    // Unterminated strings are refused.
+    let mut open = good.clone();
+    let last = open.len() - 1;
+    open[last] = b'x';
+    assert_eq!(add::lnk_target(&open), None);
+    // Over the bound, whatever it holds.
+    let mut huge = good;
+    huge.resize(add::MAX_LNK_BYTES as usize + 1, 0);
+    assert_eq!(add::lnk_target(&huge), None);
+    // The reader stops at the bound too.
+    let scratch = Scratch::new("lnk-bound")?;
+    let path = scratch.0.join("big.lnk");
+    fs::write(&path, &huge)?;
+    assert_eq!(add::read_lnk(&path), None);
+    Ok(())
+}
+
+#[test]
+fn new_lnk_listed_after_installer() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("installer")?;
+    let prefix = scratch.0.join("prefix");
+    let menu = prefix.join("drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs");
+    let user = prefix
+        .join("drive_c/users/toni/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Juego");
+    fs::create_dir_all(&menu)?;
+    fs::create_dir_all(&user)?;
+    fs::create_dir_all(prefix.join("drive_c/Program Files/Juego"))?;
+    fs::write(prefix.join("drive_c/Program Files/Juego/juego.exe"), b"MZ")?;
+    fs::write(
+        prefix.join("drive_c/Program Files/Juego/unins000.exe"),
+        b"MZ",
+    )?;
+    // Already there before the installer ran.
+    fs::write(
+        menu.join("Old.lnk"),
+        lnk("C:\\Program Files\\Juego\\", "juego.exe"),
+    )?;
+    let before = add::list_lnks(&prefix);
+    assert_eq!(before.len(), 1);
+    // The installer leaves two shortcuts, an uninstaller and one to a missing file.
+    fs::write(
+        user.join("Juego.lnk"),
+        lnk("C:\\PROGRAM FILES\\juego\\", "JUEGO.EXE"),
+    )?;
+    fs::write(
+        user.join("Desinstalar Juego.lnk"),
+        lnk("C:\\Program Files\\Juego\\", "unins000.exe"),
+    )?;
+    fs::write(user.join("Fantasma.lnk"), lnk("C:\\Nada\\", "fantasma.exe"))?;
+    fs::write(user.join("Notes.txt"), b"x")?;
+    let found = add::new_candidates(&prefix, &before);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].name, "Juego");
+    assert_eq!(found[0].windows, "C:\\PROGRAM FILES\\juego\\JUEGO.EXE");
+    assert_eq!(
+        found[0].exe,
+        prefix.join("drive_c/Program Files/Juego/juego.exe")
+    );
+    // Nothing is new when nothing changed.
+    assert!(add::new_candidates(&prefix, &add::list_lnks(&prefix)).is_empty());
+    // Only the C: drive maps, and only to files that exist.
+    assert_eq!(add::windows_to_host(&prefix, "D:\\x.exe"), None);
+    assert_eq!(
+        add::windows_to_host(&prefix, "C:\\Program Files\\Nope.exe"),
+        None
+    );
+    Ok(())
+}
+
+#[test]
+fn the_side_list_and_the_pages_say_their_words() {
+    let a = entry(
+        Path::new("/b/juegos"),
+        bottle_file(
+            "Juegos",
+            vec![
+                program("p1", "Uno", Home::Loose),
+                program("p2", "Dos", Home::Loose),
+            ],
+        ),
+    );
+    let mut loose_file = bottle_file("Suelto", vec![program("p3", "Tres", Home::Loose)]);
+    loose_file.loose = true;
+    let library = Library {
+        entries: vec![a, entry(Path::new("/l/suelto"), loose_file)],
+    };
+    let items = nav::side_items(&library);
+    let titles: Vec<String> = items
+        .iter()
+        .map(|i| match i {
+            SideItem::Heading(h) => (*h).to_owned(),
+            SideItem::Page { title, count, .. } => format!(
+                "{title}{}",
+                count.map_or(String::new(), |c| format!(" {c}"))
+            ),
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Biblioteca",
+            "BOTELLAS",
+            "Juegos 2",
+            "Sueltos 1",
+            "Runners",
+            "Componentes"
+        ]
+    );
+    assert_eq!(
+        nav::lit_page(&Page::Program(id("p3")), &library),
+        Page::Loose
+    );
+    assert!(matches!(
+        nav::lit_page(&Page::Program(id("p1")), &library),
+        Page::Bottle(_)
+    ));
+    let key = nav::item_key(2);
+    assert!(matches!(nav::page_of(&items, key), Some(Page::Bottle(_))));
+    assert_eq!(nav::page_of(&items, nav::item_key(1)), None);
+    assert_eq!(
+        nav::step(&items, &Page::Components, true),
+        Some(Page::Library)
+    );
+
+    let side = surface_view((1200.0, 740.0), |cx| {
+        nav::side_list(cx, &items, &Page::Library, 1200.0)
+    });
+    let found = all_texts(&side);
+    assert!(
+        found.contains(&"Juegos".to_owned()) && found.contains(&"Componentes".to_owned()),
+        "{found:?}"
+    );
+
+    // The bottle page lists programs, dependencies and the install in progress.
+    let juegos = library.bottles()[0].clone();
+    let programs = library.programs_of(&juegos.file.bottle.slug);
+    let page = surface_view((1000.0, 1000.0), |cx| {
+        bottle::page(
+            cx,
+            &BottleData {
+                entry: &juegos,
+                programs: &programs,
+                install: Some(&bottle::InstallProgress {
+                    dir: juegos.dir.clone(),
+                    queue: vec!["dotnet48".into(), "d3dx9".into()],
+                    done: 0,
+                }),
+                tools_ready: true,
+                installing: false,
+                covers: &Covers::default(),
+            },
+        )
+    });
+    let found = all_texts(&page);
+    for words in [
+        "Uno",
+        "Hereda todo",
+        "Instalando .NET Framework 4.8",
+        "1 de 2",
+        "Sin dependencias instaladas",
+    ] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+}
+
+#[test]
+fn the_modals_say_their_words() -> Result<(), Box<dyn std::error::Error>> {
+    let mut juegos = Bottle::new("Juegos");
+    juegos.dependencies = vec![dep("d3dx9")];
+    let mut modal = DepsModal::new(PathBuf::from("/b/juegos"));
+    modal.toggle("vcrun2022");
+    modal.toggle("d3dx9");
+    assert_eq!(modal.queue(&juegos), ["vcrun2022"]);
+    modal.toggle("vcrun2022");
+    assert!(modal.queue(&juegos).is_empty());
+    modal.toggle("dotnet48");
+    let view = surface_view((1000.0, 800.0), |cx| {
+        deps::modal(cx, &modal, &juegos, "proton", "20260125")
+    });
+    let found = all_texts(&view);
+    for words in [
+        "Instalar dependencias",
+        ".NET Framework 4.8",
+        "Ya instalada en Juegos",
+        "Instalar 1",
+        "Con winetricks 20260125 y proton",
+    ] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+
+    let scratch = Scratch::new("choice")?;
+    let library = Library {
+        entries: vec![entry(&scratch.0, bottle_file("Juegos", Vec::new()))],
+    };
+    let choice = Choice::new(PathBuf::from("/x/Setup.exe"), &library);
+    assert!(choice.installer);
+    assert_eq!(choice.dest, Dest::Bottle(BottleSlug::from_name("Juegos")));
+    assert_eq!(
+        Choice::new(PathBuf::from("/x/Game.exe"), &Library::default()).dest,
+        Dest::Loose
+    );
+    let program = choice.program(id("n"), Home::Loose);
+    assert_eq!(program.name, "Instalador: Setup");
+    let view = surface_view((1000.0, 800.0), |cx| {
+        add::choose_modal(cx, &choice, &library)
+    });
+    let found = all_texts(&view);
+    for words in [
+        copy::ADD_PROGRAM,
+        copy::ADD_INSTALLER,
+        copy::ADD_INSTALLED,
+        "Juegos",
+        copy::ADD_NEW_LOOSE,
+    ] {
+        assert!(found.contains(&words.to_owned()), "{words}: {found:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_play_starts_pirita_in_its_own_session() {
+    let argv = super::play_argv(
+        Path::new("/usr/bin/setsid"),
+        Path::new("/usr/bin/pirita"),
+        &id("abc"),
+        None,
+    );
+    let words: Vec<String> = argv
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        words,
+        [
+            "/usr/bin/setsid",
+            "--fork",
+            "/usr/bin/pirita",
+            "--run",
+            "abc"
+        ]
+    );
+}
+
+#[test]
+fn a_secondary_play_adds_its_index() {
+    let argv = super::play_argv(
+        Path::new("/usr/bin/setsid"),
+        Path::new("/usr/bin/pirita"),
+        &id("abc"),
+        Some(1),
+    );
+    let words: Vec<String> = argv
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(&words[3..], ["--run", "abc", "--secundario", "1"]);
+}
+
+#[test]
+fn the_newest_winetricks_script_is_found() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("tools")?;
+    assert_eq!(super::winetricks_script(&scratch.0), None);
+    for name in [
+        "winetricks-20250101",
+        "winetricks-20260125",
+        "other",
+        "winetricks-",
+    ] {
+        fs::write(scratch.0.join(name), b"#!")?;
+    }
+    let (path, version) = super::winetricks_script(&scratch.0).ok_or("no winetricks script")?;
+    assert_eq!(version, "20260125");
+    assert!(path.ends_with("winetricks-20260125"));
+    Ok(())
+}
+
+#[test]
+fn the_texts_of_time_read_as_the_preview() {
+    assert_eq!(copy::duration_long(8 * 3600 + 20 * 60), "8 h 20 min");
+    assert_eq!(copy::duration_short(41 * 3600), "41 h");
+    assert_eq!(copy::days_ago(14), "hace 2 sem.");
+    assert_eq!(copy::days_ago(40), "hace 1 mes");
+    assert_eq!(copy::days_ago(65), "hace 2 meses");
+    let line = copy::program_line("Botella Juegos", Some((8 * 3600 + 20 * 60, "ayer")));
+    assert!(line.starts_with("Botella Juegos · 8 h 20 min "), "{line}");
+    assert!(line.ends_with(" ayer"), "{line}");
+}
+
+// Chunk 12: import, runners, first start. Every folder is a scratch directory.
+
+fn fake_home(scratch: &Scratch) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+    let home = scratch.0.join("home");
+    let root = home.join(".local/share/bottles");
+    let bottle = root.join("bottles/Juegos");
+    fs::create_dir_all(bottle.join("drive_c"))?;
+    fs::create_dir_all(bottle.join("grids"))?;
+    fs::write(bottle.join("drive_c/x.txt"), "prefix data")?;
+    fs::write(bottle.join("grids/cover.png"), "png")?;
+    fs::write(
+        bottle.join("bottle.yml"),
+        "Name: Juegos\nRunner: soda-9\nDXVK: dxvk-2.4\nWindows: win10\n",
+    )?;
+    fs::create_dir_all(root.join("runners/soda-9/bin"))?;
+    fs::write(root.join("runners/soda-9/bin/wine"), "x")?;
+    fs::create_dir_all(root.join("dxvk/dxvk-2.4"))?;
+    fs::write(root.join("dxvk/dxvk-2.4/d3d9.dll"), "x")?;
+    Ok((home, root))
+}
+
+fn pirita_dirs(scratch: &Scratch) -> Dirs {
+    Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"))
+}
+
+#[test]
+fn import_skips_existing_slug() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("import-skip")?;
+    let (home, _) = fake_home(&scratch)?;
+    let dirs = pirita_dirs(&scratch);
+    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
+    let first = super::import::scan(&root, &dirs.bottles).candidates;
+    assert_eq!(first.len(), 1);
+    assert!(!first[0].exists);
+    let existing = dirs.bottles.join(first[0].slug());
+    fs::create_dir_all(&existing)?;
+    fs::write(existing.join("keep"), "mine")?;
+    let again = super::import::scan(&root, &dirs.bottles).candidates;
+    assert!(again[0].exists);
+    let mut state = super::import::ImportState::default();
+    state.load(again.clone());
+    assert!(state.selection().is_empty());
+    let cancel = CancellationToken::new();
+    super::import::import_one(
+        &dirs,
+        &again[0],
+        true,
+        super::import::Mode::Real,
+        &mut |_| {},
+        &cancel,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(fs::read_to_string(existing.join("keep"))?, "mine");
+    assert!(!existing.join(PREFIX).exists());
+    Ok(())
+}
+
+#[test]
+fn two_bottles_with_one_slug_both_import() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("import-dup")?;
+    let (home, root) = fake_home(&scratch)?;
+    let second = root.join("bottles/juegos!");
+    fs::create_dir_all(second.join("drive_c"))?;
+    fs::write(
+        second.join("bottle.yml"),
+        "Name: juegos!\nRunner: soda-9\nExternal_Programs:\n  g1:\n    name: G\n    executable: g.exe\n    path: C:\\\\g.exe\n",
+    )?;
+    let broken = root.join("bottles/rota");
+    fs::create_dir_all(&broken)?;
+    fs::write(broken.join("bottle.yml"), "Name: x\nList: [a, *y]\n")?;
+    let dirs = pirita_dirs(&scratch);
+    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
+    let found = super::import::scan(&root, &dirs.bottles);
+    let slugs: Vec<&str> = found.candidates.iter().map(|c| c.slug()).collect();
+    assert_eq!(slugs.len(), 2, "{slugs:?}");
+    assert_ne!(slugs[0], slugs[1]);
+    assert_eq!(found.unreadable.len(), 1);
+    assert_eq!(found.unreadable[0].name, "rota");
+    let programs: usize = found
+        .candidates
+        .iter()
+        .map(|c| c.imported.programs.len())
+        .sum();
+    assert_eq!(programs, 1);
+    for cand in &found.candidates {
+        let slug = &cand.imported.bottle.slug;
+        assert!(cand
+            .imported
+            .programs
+            .iter()
+            .all(|p| p.home == pirita_core::Home::Bottle(slug.clone())));
+    }
+    Ok(())
+}
+
+#[test]
+fn import_non_btrfs_asks_before_copy() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("import-ask")?;
+    let (home, _) = fake_home(&scratch)?;
+    let dirs = pirita_dirs(&scratch);
+    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
+    let found = super::import::scan(&root, &dirs.bottles).candidates;
+    let cand = &found[0];
+    let cancel = CancellationToken::new();
+    let dest = dirs.bottles.join(cand.slug());
+    match super::import::import_one(
+        &dirs,
+        cand,
+        true,
+        super::import::Mode::Reflink,
+        &mut |_| {},
+        &cancel,
+    ) {
+        Err(super::import::Failure::NeedsRealCopy(ask)) => {
+            assert!(ask.size >= "prefix data".len() as u64);
+            assert!(!dest.exists(), "a refused copy leaves no bottle");
+            assert!(!dirs
+                .bottles
+                .join(format!("{}.importing", cand.slug()))
+                .exists());
+        }
+        Ok(()) => assert!(dest.join(PREFIX).join("drive_c/x.txt").is_file()),
+        Err(other) => return Err(format!("unexpected {other:?}").into()),
+    }
+    if !dest.exists() {
+        super::import::import_one(
+            &dirs,
+            cand,
+            true,
+            super::import::Mode::Real,
+            &mut |_| {},
+            &cancel,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    }
+    assert!(dest.join(PREFIX).join("drive_c/x.txt").is_file());
+    assert!(!dest.join(PREFIX).join("grids").exists());
+    assert!(!dest.join(PREFIX).join("bottle.yml").exists());
+    assert!(dest.join(MANIFEST).is_file());
+    let source = fs::read_to_string(dirs.runners.join("soda-9/source"))?;
+    assert_eq!(source.trim(), "Bottles");
+    assert!(dirs.components.join("dxvk/dxvk-2.4/d3d9.dll").is_file());
+    assert!(dirs.components.join("dxvk/dxvk-2.4/source").is_file());
+    Ok(())
+}
+
+#[test]
+fn update_copies_prefixes_before_switch() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("update")?;
+    let dirs = pirita_dirs(&scratch);
+    let dir = dirs.bottles.join("juegos");
+    fs::create_dir_all(dir.join(PREFIX))?;
+    fs::write(dir.join(PREFIX).join("save.dat"), "data")?;
+    let old = RunnerId("proton-1".to_owned());
+    let new = RunnerId("proton-2".to_owned());
+    let mut file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
+    file.bottle.base.runner = old.clone();
+    file.programs[0].settings.runner = Setting::Own(old.clone());
+    store::save(&dir.join(MANIFEST), &file)?;
+    let cancel = CancellationToken::new();
+    let folders = vec![dir.clone()];
+
+    fs::create_dir_all(dirs.copies.parent().ok_or("no parent")?)?;
+    fs::write(&dirs.copies, "not a folder")?;
+    let blocked =
+        super::runners::update_runner(&dirs, &folders, &old, &new, "20261220-100000", &cancel);
+    assert!(blocked.is_err());
+    let kept = store::load(&dir.join(MANIFEST))?;
+    assert_eq!(kept.bottle.base.runner, old, "no copy, no switch");
+    fs::remove_file(&dirs.copies)?;
+
+    let done =
+        super::runners::update_runner(&dirs, &folders, &old, &new, "20261220-100000", &cancel)?;
+    assert_eq!(done, 1);
+    let parent = dirs.bottles.file_name().ok_or("no name")?.to_string_lossy();
+    let copy_dir = dirs.copies.join(format!("{parent}-juegos-20261220-100000"));
+    assert_eq!(fs::read_to_string(copy_dir.join("save.dat"))?, "data");
+    let switched = store::load(&dir.join(MANIFEST))?;
+    assert_eq!(switched.bottle.base.runner, new);
+    assert_eq!(switched.programs[0].settings.runner, Setting::Own(new));
+    assert_eq!(super::runners::utc_stamp(0), "19700101-000000");
+    Ok(())
+}
+
+#[test]
+fn update_copies_of_same_named_folders_do_not_collide() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("update-same")?;
+    let dirs = pirita_dirs(&scratch);
+    let old = RunnerId("proton-1".to_owned());
+    let new = RunnerId("proton-2".to_owned());
+    let mut folders = Vec::new();
+    for root in [&dirs.bottles, &dirs.loose] {
+        let dir = root.join("x");
+        fs::create_dir_all(dir.join(PREFIX))?;
+        fs::write(
+            dir.join(PREFIX).join("who"),
+            root.to_string_lossy().as_bytes(),
+        )?;
+        let mut file = bottle_file("X", vec![]);
+        file.bottle.base.runner = old.clone();
+        store::save(&dir.join(MANIFEST), &file)?;
+        folders.push(dir);
+    }
+    let cancel = CancellationToken::new();
+    for _ in 0..2 {
+        super::runners::update_runner(&dirs, &folders, &old, &new, "s", &cancel)?;
+    }
+    let names: Vec<String> = fs::read_dir(&dirs.copies)?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    Ok(())
+}
+
+#[test]
+fn a_bottle_without_programs_protects_its_runner() {
+    let runner = RunnerId("soda-10".to_owned());
+    let mut file = bottle_file("Vacia", vec![]);
+    file.bottle.base.runner = runner.clone();
+    let library = Library {
+        entries: vec![entry(Path::new("/b"), file)],
+    };
+    let usage = super::runners::usage_of(&library);
+    assert_eq!(usage.get(&runner), Some(&1));
+}
+
+#[test]
+fn components_in_use_by_a_bottle_or_a_program_are_protected(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use pirita_core::{catalogue::Kind, Version};
+    let installed = |kind, tag: &str| super::runners::Installed {
+        kind,
+        tag: tag.to_owned(),
+        origin: String::new(),
+    };
+    let mut file = bottle_file("Juegos", vec![program("p", "Uno", Home::Loose)]);
+    file.bottle.base.dxvk = Some(Version("dxvk-2.4".into()));
+    file.programs[0].settings.vkd3d = Setting::Own(Some(Version("vkd3d-3".into())));
+    file.programs[0].settings.nvapi = Setting::Own(true);
+    let library = Library {
+        entries: vec![entry(Path::new("/b"), file)],
+    };
+    let uses = |kind, tag| super::runners::component_usage(&library, &installed(kind, tag));
+    assert!(uses(Kind::Dxvk, "dxvk-2.4") > 0);
+    assert_eq!(uses(Kind::Dxvk, "dxvk-9"), 0);
+    assert!(uses(Kind::Vkd3d, "vkd3d-3") > 0);
+    assert!(uses(Kind::Nvapi, "any") > 0);
+    assert_eq!(uses(Kind::LatencyFlex, "any"), 0);
+    let scratch = Scratch::new("component-delete")?;
+    let dirs = pirita_dirs(&scratch);
+    let item = installed(Kind::Dxvk, "dxvk-2.4");
+    let folder = dirs.components.join("dxvk/dxvk-2.4");
+    fs::create_dir_all(&folder)?;
+    assert!(super::components::delete(&dirs, &item, 1).is_err());
+    assert!(folder.is_dir());
+    super::components::delete(&dirs, &item, 0)?;
+    assert!(!folder.exists());
+    Ok(())
+}
+
+#[test]
+fn delete_refused_when_used() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("delete")?;
+    let dirs = pirita_dirs(&scratch);
+    let folder = dirs.runners.join("soda-10");
+    fs::create_dir_all(folder.join("bin"))?;
+    let info = |source| super::state::RunnerInfo {
+        id: RunnerId("soda-10".to_owned()),
+        wine: folder.join("bin/wine"),
+        family: pirita_core::catalogue::Family::Wine,
+        dir: folder.clone(),
+        source,
+    };
+    let mut usage = BTreeMap::new();
+    usage.insert(RunnerId("soda-10".to_owned()), 2usize);
+    let own = info(pirita_core::catalogue::RunnerSource::Pirita);
+    assert!(super::runners::delete_runner(&dirs, &own, &usage).is_err());
+    assert!(folder.is_dir());
+    let steam = info(pirita_core::catalogue::RunnerSource::Steam);
+    assert!(super::runners::delete_runner(&dirs, &steam, &BTreeMap::new()).is_err());
+    assert!(folder.is_dir());
+    super::runners::delete_runner(&dirs, &own, &BTreeMap::new())?;
+    assert!(!folder.exists());
+    Ok(())
+}
+
+#[test]
+fn first_start_opens_import_when_bottles_found() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("first-start")?;
+    let (home, root) = fake_home(&scratch)?;
+    let probe = super::first_start::probe(&home, std::ffi::OsStr::new(""));
+    assert_eq!(probe.bottles_root.as_deref(), Some(root.as_path()));
+    assert!(super::first_start::opens_import(
+        &probe,
+        &Library::default()
+    ));
+    let mut library = Library::default();
+    library.entries.push(entry(
+        Path::new("/x/juegos"),
+        bottle_file("Juegos", Vec::new()),
+    ));
+    assert!(!super::first_start::opens_import(&probe, &library));
+    let empty_home = scratch.0.join("empty");
+    fs::create_dir_all(&empty_home)?;
+    let none = super::first_start::probe(&empty_home, std::ffi::OsStr::new(""));
+    assert!(none.bottles_root.is_none());
+    assert!(!super::first_start::opens_import(
+        &none,
+        &Library::default()
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_second_console_launch_switches_the_window_to_console_mode() {
+    let handoff = celestina_app::activation::Handoff::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    handoff.connect(move |message| {
+        let _ = tx.send(message);
+    });
+    let served = crate::activation::served(&handoff);
+    served.activate();
+    served.open(vec![PathBuf::from("/pirita/consola")]);
+    served.open(vec![PathBuf::from("/tmp/other")]);
+    assert!(matches!(rx.try_recv(), Ok(super::Message::Activate)));
+    assert!(matches!(rx.try_recv(), Ok(super::Message::EnterConsole)));
+    assert!(matches!(rx.try_recv(), Ok(super::Message::Activate)));
+    assert_eq!(crate::activation::NAME.0, super::APP_ID);
+}
+
+#[test]
+fn console_clock_and_keys() {
+    use super::console_mode::{clock_at, keysym_of};
+    use celestina_app::UiEvent;
+    use celestina_ui::{Key, KeyMods, ListKey};
+    let day = 1_700_000_000 - 1_700_000_000 % 86_400;
+    assert_eq!(
+        clock_at(day + 21 * 3600 + 5 * 60 + 59, day),
+        crate::console::Clock {
+            hour: 21,
+            minute: 5
+        }
+    );
+    let any = Key::named("x");
+    assert_eq!(
+        keysym_of(&UiEvent::Key(any, ListKey::Right, KeyMods::default())),
+        Some(0xff53)
+    );
+    assert_eq!(keysym_of(&UiEvent::Escape), Some(0xff1b));
+    assert_eq!(
+        keysym_of(&UiEvent::Activate(crate::console::root_key())),
+        Some(0xff0d)
+    );
+    // A tile or a button is a click, not a key.
+    assert_eq!(keysym_of(&UiEvent::Activate(any)), None);
+}
+
+#[test]
+fn make_loose_edits_the_manifest_on_disk_not_the_stale_copy(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("loose-stale")?;
+    let dirs = Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"));
+    let bottle_dir = dirs.bottles.join("juegos");
+    fs::create_dir_all(bottle_dir.join(PREFIX))?;
+    let home = Home::Bottle(BottleSlug::from_name("Juegos"));
+    let file = bottle_file(
+        "Juegos",
+        vec![program("a", "Uno", home.clone()), program("b", "Dos", home)],
+    );
+    store::save(&bottle_dir.join(MANIFEST), &file)?;
+    let stale = entry(&bottle_dir, file.clone());
+    let mut edited = file;
+    edited.bottle.windows = "win7".to_owned();
+    store::save(&bottle_dir.join(MANIFEST), &edited)?;
+    let made = make_loose(
+        &dirs,
+        &stale,
+        &ProgramId("a".into()),
+        &RunnerId("system".into()),
+        &CancellationToken::new(),
+    )?;
+    let disk = store::load(&bottle_dir.join(MANIFEST))?;
+    assert_eq!(disk.bottle.windows, "win7");
+    assert_eq!(disk.programs.len(), 1);
+    assert_eq!(made.source.file, disk);
+    Ok(())
+}
+
+#[test]
+fn a_window_save_keeps_the_marks_a_launch_wrote() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("marks")?;
+    let path = scratch.0.join(MANIFEST);
+    let mut on_disk = bottle_file("Juegos", vec![]);
+    on_disk.bottle.last_wine = Some(WineVersion::parse("wine-11.0")?);
+    on_disk
+        .bottle
+        .applied_registry
+        .insert("k".to_owned(), "v".to_owned());
+    store::save(&path, &on_disk)?;
+    let window_copy = bottle_file("Juegos", vec![]);
+    let kept = keep_run_marks(&path, window_copy);
+    assert_eq!(kept.bottle.last_wine, on_disk.bottle.last_wine);
+    assert_eq!(
+        kept.bottle.applied_registry,
+        on_disk.bottle.applied_registry
+    );
+    Ok(())
+}
+
+#[test]
+fn the_select_and_action_of_a_row_press_its_row() {
+    assert_eq!(
+        RowId::of_key(RowId::Runner.select_key()),
+        Some((RowId::Runner, false))
+    );
+    assert_eq!(
+        RowId::of_key(RowId::Exe.action_key()),
+        Some((RowId::Exe, false))
+    );
+    assert_eq!(
+        RowId::of_key(celestina_ui::Key::indexed("pirita-row-select", 1)),
+        Some((RowId::ALL[1], false))
+    );
+}
+
+fn edited(file: &mut BottleFile, edit: Edit) -> Program {
+    assert!(apply_edit(file, &id("a"), edit));
+    file.programs[0].clone()
+}
+
+#[test]
+fn args_dxvk_vkd3d_and_virtual_desktop_edit_and_reset() -> Result<(), Box<dyn std::error::Error>> {
+    let mut file = bottle_file("B", vec![program("a", "A", Home::Loose)]);
+    let args = program::clamp_args("  -windowed -fps 60  ");
+    assert_eq!(
+        edited(&mut file, Edit::Args(args)).args,
+        "-windowed -fps 60"
+    );
+    assert_eq!(
+        edited(&mut file, Edit::Args(program::clamp_args(" "))).args,
+        ""
+    );
+
+    let v = || Some(Version("dxvk-2.4".to_owned()));
+    assert_eq!(
+        edited(&mut file, Edit::Dxvk(v())).settings.dxvk,
+        Setting::Own(v())
+    );
+    assert_eq!(
+        edited(&mut file, Edit::Dxvk(None)).settings.dxvk,
+        Setting::Own(None)
+    );
+    assert_eq!(
+        edited(&mut file, Edit::Vkd3d(v())).settings.vkd3d,
+        Setting::Own(v())
+    );
+    for (row, field) in [(RowId::Dxvk, Field::Dxvk), (RowId::Vkd3d, Field::Vkd3d)] {
+        let reset = ComponentChoice::LikeBottle.edit(row);
+        assert_eq!(reset, Some(Edit::Reset(field)));
+        assert_eq!(row.reset_edit(), reset);
+        let back = edited(&mut file, reset.ok_or("no reset")?);
+        assert!(!back.settings.is_own(field));
+    }
+    assert_eq!(
+        ComponentChoice::Off.edit(RowId::Dxvk),
+        Some(Edit::Dxvk(None))
+    );
+    assert_eq!(
+        ComponentChoice::Version(Version("vkd3d-3".into())).edit(RowId::Vkd3d),
+        Some(Edit::Vkd3d(Some(Version("vkd3d-3".into()))))
+    );
+    assert_eq!(ComponentChoice::Off.edit(RowId::Sync), None);
+
+    // On takes the bottle's size, else the default; off is an own "none".
+    assert_eq!(
+        program::toggle_edit(RowId::VirtualDesktop, false),
+        Some(Edit::VirtualDesktop(true))
+    );
+    assert_eq!(
+        edited(&mut file, Edit::VirtualDesktop(true))
+            .settings
+            .virtual_desktop,
+        Setting::Own(Some(program::DEFAULT_VIRTUAL_DESKTOP))
+    );
+    file.bottle.base.virtual_desktop = Some((1920, 1080));
+    assert_eq!(
+        edited(&mut file, Edit::VirtualDesktop(true))
+            .settings
+            .virtual_desktop,
+        Setting::Own(Some((1920, 1080)))
+    );
+    assert_eq!(
+        edited(&mut file, Edit::VirtualDesktop(false))
+            .settings
+            .virtual_desktop,
+        Setting::Own(None)
+    );
+    let back = edited(&mut file, Edit::Reset(Field::VirtualDesktop));
+    assert!(!back.settings.is_own(Field::VirtualDesktop));
+    Ok(())
+}
+
+#[test]
+fn args_are_cut_at_4096_bytes_on_a_character_boundary() {
+    let long = "\u{e9}".repeat(3000);
+    let cut = program::clamp_args(&long);
+    assert_eq!(cut.len(), 4096);
+    assert!(cut.chars().all(|c| c == '\u{e9}'));
+    assert_eq!(program::clamp_args("a b"), "a b");
+}
+
+#[test]
+fn rows_show_the_editable_controls() {
+    let mut p = program("a", "A", Home::Loose);
+    p.args = "-x".into();
+    p.settings.dxvk = Setting::Own(None);
+    let base = bottle_file("B", vec![]).bottle.base;
+    let launch = program::rows(Section::Launch, &base, &p, true);
+    let args = launch.iter().find(|r| r.id == RowId::Args);
+    assert_eq!(
+        args.map(|r| &r.control),
+        Some(&program::Control::Action("pencil", copy::EDIT_ARGS))
+    );
+    let advanced = program::rows(Section::Advanced, &base, &p, true);
+    let control_of = |id| {
+        advanced
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.control.clone())
+    };
+    assert_eq!(
+        control_of(RowId::Dxvk),
+        Some(program::Control::Menu(copy::COMPONENT_OFF.to_owned()))
+    );
+    assert!(matches!(
+        control_of(RowId::Vkd3d),
+        Some(program::Control::Menu(_))
+    ));
+    assert_eq!(
+        control_of(RowId::VirtualDesktop),
+        Some(program::Control::Switch(false))
+    );
+    assert!(advanced.iter().any(|r| r.id == RowId::Dxvk && r.own));
+}
+
+#[test]
+fn component_menu_lists_inherit_off_and_each_installed_version() {
+    let tags = vec!["dxvk-2.4".to_owned(), "dxvk-2.5".to_owned()];
+    let labels = |shared| -> Vec<String> {
+        program::component_entries(shared, &tags)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect()
+    };
+    assert_eq!(
+        labels(true),
+        [
+            copy::LIKE_BOTTLE,
+            copy::COMPONENT_OFF,
+            "dxvk-2.4",
+            "dxvk-2.5"
+        ]
+    );
+    assert_eq!(labels(false), ["Apagado", "dxvk-2.4", "dxvk-2.5"]);
+}
+
+#[test]
+fn more_menus_list_their_actions() {
+    let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
+    assert_eq!(
+        labels(program::more_of_program(true, 0)),
+        [copy::OPEN_PREFIX, copy::MAKE_LOOSE]
+    );
+    assert_eq!(
+        labels(program::more_of_program(false, 0)),
+        [copy::OPEN_PREFIX]
+    );
+    assert_eq!(
+        program::more_of_program(false, 2),
+        [
+            More::OpenSecondary(0),
+            More::OpenSecondary(1),
+            More::OpenPrefix
+        ]
+    );
+    assert_eq!(
+        copy::open_secondary("Config"),
+        format!("{} Config", copy::OPEN_SECONDARY)
+    );
+    assert_eq!(
+        labels(program::more_of_bottle()),
+        [copy::OPEN_PREFIX, copy::INSTALL_DEPS]
+    );
+}
+
+#[test]
+fn the_program_and_bottle_headers_offer_more_actions() {
+    let found_program = program("a", "A", Home::Loose);
+    let e = entry(
+        Path::new("/b/juegos"),
+        bottle_file("Juegos", vec![found_program.clone()]),
+    );
+    let activity = Activity::default();
+    let page = surface_view((1000.0, 1000.0), |cx| {
+        program::page(
+            cx,
+            &PageData {
+                program: super::state::ProgramRef {
+                    entry: &e,
+                    program: &found_program,
+                },
+                activity: &activity,
+                now: 0,
+                advanced_open: false,
+                warning: None,
+                others: 0,
+                covers: &Covers::default(),
+            },
+        )
+    });
+    assert_eq!(
+        label_in(&page, program::more_key()).as_deref(),
+        Some(copy::MORE_ACTIONS)
+    );
+    assert_eq!(
+        label_in(&page, RowId::Args.action_key()).as_deref(),
+        Some("Editar argumentos")
+    );
+}
+
+#[test]
+fn width_under_720_shows_the_rail() {
+    let mut loose_file = bottle_file("Suelto", vec![program("p3", "Tres", Home::Loose)]);
+    loose_file.loose = true;
+    let library = Library {
+        entries: vec![
+            entry(
+                Path::new("/b/juegos"),
+                bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]),
+            ),
+            entry(Path::new("/l/suelto"), loose_file),
+        ],
+    };
+    let items = nav::side_items(&library);
+    assert_eq!(
+        celestina_app::nav::mode(719.0),
+        celestina_app::nav::NavMode::Rail
+    );
+    assert_eq!(
+        celestina_app::nav::mode(720.0),
+        celestina_app::nav::NavMode::List
+    );
+
+    let wide = surface_view((1000.0, 700.0), |cx| {
+        nav::side_list(cx, &items, &Page::Library, 720.0)
+    });
+    let found = all_texts(&wide);
+    assert!(found.contains(&"Juegos".to_owned()) && found.contains(&"BOTELLAS".to_owned()));
+
+    let narrow = surface_view((700.0, 700.0), |cx| {
+        nav::side_list(cx, &items, &Page::Library, 719.0)
+    });
+    assert!(all_texts(&narrow).is_empty(), "{:?}", all_texts(&narrow));
+    // The rail has no count to show, so a bottle's name carries it.
+    for (index, name) in [
+        (0, copy::LIBRARY.to_owned()),
+        (2, copy::rail_label("Juegos", Some(1))),
+        (
+            3,
+            copy::rail_label(copy::LOOSE, Some(library.loose_programs().len())),
+        ),
+        (4, copy::RUNNERS.to_owned()),
+        (5, copy::COMPONENTS.to_owned()),
+    ] {
+        assert_eq!(
+            label_in(&narrow, nav::item_key(index)).as_deref(),
+            Some(name.as_str())
+        );
+    }
+}
+
+#[test]
+fn a_missing_user_catalogue_leaves_the_shipped_sources() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("origin-missing")?;
+    let (sources, unreadable) = super::origin::read_sources(&scratch.0.join("catalogue.toml"));
+    assert_eq!(sources, pirita_core::catalogue::defaults());
+    assert!(!unreadable);
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_user_catalogue_falls_back_and_says_so() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("origin-bad")?;
+    let path = scratch.0.join("catalogue.toml");
+    fs::write(&path, "[[source")?;
+    let (sources, unreadable) = super::origin::read_sources(&path);
+    assert_eq!(sources, pirita_core::catalogue::defaults());
+    assert!(unreadable);
+    Ok(())
+}
+
+#[test]
+fn adding_a_source_creates_the_folder_and_reads_back() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("origin-add")?;
+    let path = scratch
+        .0
+        .join("config")
+        .join("pirita")
+        .join("catalogue.toml");
+    let source =
+        super::origin::build_source(0, " Mine ", "me/fork", "fork-*.tar.xz", "fork-*.sha256sum")
+            .ok_or("no source")?;
+    assert_eq!(
+        source.checksum_kind,
+        pirita_core::catalogue::ChecksumKind::Sha256
+    );
+    let sources = super::origin::add_source(&path, &source).map_err(|e| e.to_owned())?;
+    assert!(sources.contains(&source));
+    let (again, unreadable) = super::origin::read_sources(&path);
+    assert!(!unreadable && again.contains(&source));
+    let leftovers = fs::read_dir(path.parent().ok_or("no parent")?)?.count();
+    assert_eq!(leftovers, 1);
+    assert_eq!(
+        super::origin::add_source(&path, &source),
+        Err(copy::ORIGIN_ERR_TAKEN)
+    );
+    Ok(())
+}
+
+#[test]
+fn adding_a_bad_source_changes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("origin-refuse")?;
+    let path = scratch.0.join("catalogue.toml");
+    let source =
+        super::origin::build_source(2, "X", "not-a-repo", "x-*.tar.gz", "").ok_or("no source")?;
+    assert_eq!(
+        super::origin::add_source(&path, &source),
+        Err(copy::ORIGIN_ERR_REPO)
+    );
+    assert!(!path.exists());
+    Ok(())
+}
+
+#[test]
+fn a_source_line_names_forge_repo_and_checksum() {
+    let with = super::origin::build_source(0, "A", "o/r", "a-*", "a-*.sha512sum");
+    let without = super::origin::build_source(2, "B", "o/r", "b-*", "");
+    assert_eq!(
+        with.as_ref().map(super::origin::source_detail).as_deref(),
+        Some("github.com/o/r \u{b7} sha512")
+    );
+    assert_eq!(
+        without.as_ref().map(super::origin::source_detail),
+        Some(format!("github.com/o/r \u{b7} {}", copy::NO_CHECKSUM))
+    );
+}
+
+#[test]
+fn the_catalogue_lives_in_the_config_folder() {
+    let dirs = Dirs::under(Path::new("/d"), Path::new("/s")).with_config_home(Path::new("/c"));
+    assert_eq!(dirs.catalogue, Path::new("/c/pirita/catalogue.toml"));
+}
+
+fn has_node(view: &View, key: celestina_ui::Key) -> bool {
+    view.key == key || view.children.iter().any(|child| has_node(child, key))
+}
+
+#[test]
+fn a_ready_cover_draws_its_picture_and_any_other_state_the_placeholder() {
+    use super::covers::Art;
+    let handle = celestina_app::controls::ImageHandle {
+        id: celestina_paint::PixmapId(3),
+        size: (149, 224),
+    };
+    let ready = Some(Art::Cover(handle));
+    let draw = |picture| {
+        surface_view((400.0, 400.0), |cx| {
+            super::ui::cover(
+                celestina_ui::Key::named("c"),
+                "Game",
+                (149.0, 224.0),
+                super::ui::COVER_CORNER,
+                true,
+                picture,
+                cx,
+            )
+        })
+    };
+    let with = draw(ready);
+    assert!(has_node(&with, celestina_ui::Key::named("cover-picture")));
+    assert!(!has_node(&with, celestina_ui::Key::named("cover-icon")));
+    // A program with no cover draws its executable's icon instead of the glyph.
+    let icon = draw(Some(Art::Icon(handle)));
+    assert!(has_node(&icon, celestina_ui::Key::named("cover-exe-icon")));
+    assert!(!has_node(&icon, celestina_ui::Key::named("cover-icon")));
+    assert!(!has_node(&icon, celestina_ui::Key::named("cover-picture")));
+    let without = draw(None);
+    assert!(has_node(&without, celestina_ui::Key::named("cover-icon")));
+    assert!(!has_node(
+        &without,
+        celestina_ui::Key::named("cover-picture")
+    ));
+}
+
+#[test]
+fn every_text_field_has_its_own_id() {
+    // The window reads a field's text by id whatever dialog is open.
+    let ids = [
+        super::library::SEARCH_FIELD,
+        super::deps::QUERY_FIELD,
+        program::ARGS_FIELD,
+        super::origin::NAME_FIELD,
+        super::origin::REPO_FIELD,
+        super::origin::ASSET_FIELD,
+        super::origin::CHECKSUM_FIELD,
+    ];
+    for (at, id) in ids.iter().enumerate() {
+        assert!(!ids[at + 1..].contains(id), "{id:?}");
+    }
+}

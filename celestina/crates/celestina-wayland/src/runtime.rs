@@ -434,6 +434,12 @@ impl SurfaceCtl<'_> {
         self.surface.set_title(title);
     }
 
+    /// Windows only; a no-op on a layer surface or a popup. The state the
+    /// compositor grants comes back as `InputEvent::WindowState`.
+    pub fn set_fullscreen(&mut self, on: bool) {
+        self.surface.set_fullscreen(on);
+    }
+
     /// Windows only; a no-op elsewhere. `None` removes a limit. The limits
     /// are in force with the next commit (a frame is requested for it) and
     /// clamp the size of every later configure; a maximum below the minimum

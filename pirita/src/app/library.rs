@@ -1,0 +1,382 @@
+//! The library: what the grid lists for a scope, filter and search, and the
+//! tiles (cover, badge, hover Jugar) and the bar over them.
+
+use celestina_app::{
+    controls::{button_with_icon, icon_button, segmented, text_field, ButtonKind, Label},
+    scroll_area, ScrollState, ViewCx,
+};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::{border, icon, spacing};
+use celestina_ui::{view, FieldId, Key, View};
+use pirita_core::ProgramId;
+use taffy::{FlexWrap, LengthPercentage};
+
+use super::{
+    covers::Covers,
+    nav::Page,
+    state::{card_state, Activity, Badge, Library, ProgramRef},
+    ui,
+};
+use crate::copy;
+
+/// A cover's size in the grid. Token candidate.
+pub const COVER: (f32, f32) = (149.0, 224.0);
+/// The round Jugar button over a hovered cover. Token candidate.
+const PLAY_SIZE: f32 = 48.0;
+/// The grid's gaps, across and down. Token candidate.
+const GAP: (f32, f32) = (12.0, 16.0);
+/// The tile's corner. Token candidate.
+const TILE_RADIUS: f32 = 14.0;
+/// The badge's height. Token candidate.
+const BADGE_HEIGHT: f32 = 24.0;
+/// The glyph in a badge. Token candidate.
+const BADGE_ICON: f32 = 14.0;
+/// The search field's width. Token candidate.
+pub const SEARCH_WIDTH: f32 = 220.0;
+
+pub const SEARCH_FIELD: FieldId = FieldId(0x5049_5202);
+
+/// What the segmented control over the grid picks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    All,
+    Recent,
+    MostPlayed,
+}
+
+impl Filter {
+    pub const ALL: [Filter; 3] = [Filter::All, Filter::Recent, Filter::MostPlayed];
+
+    pub fn index(self) -> usize {
+        Filter::ALL.iter().position(|f| *f == self).unwrap_or(0)
+    }
+
+    pub fn at(index: usize) -> Filter {
+        Filter::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// Which programs a grid draws before filtering.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Everything,
+    Loose,
+}
+
+/// The programs of `scope` that pass `filter` and `query`, in the order the grid shows.
+pub fn visible<'a>(
+    library: &'a Library,
+    scope: &Scope,
+    activity: &Activity,
+    filter: Filter,
+    query: &str,
+) -> Vec<ProgramRef<'a>> {
+    let query = query.trim().to_lowercase();
+    let mut found: Vec<ProgramRef<'a>> = match scope {
+        Scope::Everything => library.programs(),
+        Scope::Loose => library.loose_programs(),
+    }
+    .into_iter()
+    .filter(|p| query.is_empty() || p.program.name.to_lowercase().contains(&query))
+    .collect();
+    match filter {
+        Filter::All => found.sort_by_key(|p| p.program.name.to_lowercase()),
+        Filter::Recent => {
+            found.retain(|p| activity.totals_of(&p.program.id).last_unix.is_some());
+            found.sort_by_key(|p| std::cmp::Reverse(activity.totals_of(&p.program.id).last_unix));
+        }
+        Filter::MostPlayed => {
+            found.retain(|p| activity.totals_of(&p.program.id).total_secs > 0);
+            found.sort_by_key(|p| std::cmp::Reverse(activity.totals_of(&p.program.id).total_secs));
+        }
+    }
+    found
+}
+
+pub fn tile_key(index: usize) -> Key {
+    Key::indexed("pirita-tile", index as u64)
+}
+
+pub fn tile_play_key(index: usize) -> Key {
+    Key::indexed("pirita-tile-play", index as u64)
+}
+
+pub fn grid_key() -> Key {
+    Key::named("pirita-grid")
+}
+
+pub fn filter_key() -> Key {
+    Key::named("pirita-filter")
+}
+
+pub fn search_key() -> Key {
+    Key::named("pirita-search")
+}
+
+pub fn add_key() -> Key {
+    Key::named("pirita-add")
+}
+
+pub fn console_key() -> Key {
+    Key::named("pirita-console")
+}
+
+pub fn import_key() -> Key {
+    Key::named("pirita-import")
+}
+
+pub fn empty_add_key() -> Key {
+    Key::named("pirita-empty-add")
+}
+
+/// What a click on `key` asks of the grid's tiles: the tile's program and whether it was Jugar.
+pub fn tile_of(key: Key, shown: &[ProgramId]) -> Option<(ProgramId, bool)> {
+    shown.iter().enumerate().find_map(|(index, id)| {
+        if tile_key(index) == key {
+            Some((id.clone(), false))
+        } else if tile_play_key(index) == key {
+            Some((id.clone(), true))
+        } else {
+            None
+        }
+    })
+}
+
+fn badge(index: usize, badge: Badge, cx: &ViewCx<'_>) -> View {
+    let (glyph, words, tint) = match badge {
+        Badge::Paused => ("media-pause", copy::PAUSED, Role::TextHi),
+        Badge::Running => ("circle", copy::PLAYING, Role::Success),
+    };
+    ui::middle(
+        view::row(Key::indexed("pirita-tile-badge", index as u64))
+            .height(BADGE_HEIGHT)
+            .radius(BADGE_HEIGHT / 2.0)
+            .fill(Role::GlassTint)
+            .padding_xy(spacing::SM, 0.0)
+            .gap(spacing::XS)
+            .absolute(spacing::SM, spacing::SM)
+            .child(
+                view::icon(
+                    Key::indexed("pirita-tile-badge-icon", index as u64),
+                    glyph,
+                    BADGE_ICON,
+                )
+                .tint(tint),
+            )
+            .child(ui::text(
+                Key::indexed("pirita-tile-badge-text", index as u64),
+                words,
+                cx.theme.type_scale.caption,
+                Weight::Regular,
+                Role::TextHi,
+            )),
+    )
+}
+
+fn tile(
+    cx: &ViewCx<'_>,
+    index: usize,
+    program: &ProgramRef<'_>,
+    activity: &Activity,
+    now: u64,
+    covers: &Covers,
+) -> View {
+    let key = tile_key(index);
+    let card = card_state(activity, &program.program.id, now);
+    let lit = cx.lit(key);
+    let play = cx.lit(tile_play_key(index));
+    let mut cover = ui::cover(
+        Key::indexed("pirita-tile-cover", index as u64),
+        &program.program.name,
+        COVER,
+        ui::COVER_CORNER,
+        true,
+        covers.of(program.program, COVER, cx.scale),
+        cx,
+    );
+    if let Some(state) = card.badge {
+        cover = cover.child(badge(index, state, cx));
+    }
+    if lit.hovered || lit.focused || play.hovered || play.focused {
+        let mut button = ui::centred(
+            view::col(tile_play_key(index))
+                .size(PLAY_SIZE, PLAY_SIZE)
+                .radius(PLAY_SIZE / 2.0)
+                .fill(Role::TextHi)
+                .ring_outside(border::FOCUS)
+                .absolute((COVER.0 - PLAY_SIZE) / 2.0, (COVER.1 - PLAY_SIZE) / 2.0)
+                .label(copy::PLAY)
+                .interactive()
+                .focusable(),
+        )
+        .child(
+            view::icon(
+                Key::indexed("pirita-tile-play-icon", index as u64),
+                "media-play-fill",
+                icon::SM,
+            )
+            .tint(Role::Canvas),
+        );
+        button.style.align_items = taffy::AlignItems::CENTER;
+        cover = cover.child(button);
+    }
+    let scale = &cx.theme.type_scale;
+    view::col(key)
+        .width(COVER.0)
+        .gap(spacing::XS)
+        .radius(TILE_RADIUS)
+        .ring_outside(border::FOCUS)
+        .interactive()
+        .focusable()
+        .child(cover)
+        .child(ui::text(
+            Key::indexed("pirita-tile-name", index as u64),
+            &program.program.name,
+            scale.body,
+            Weight::Regular,
+            Role::TextHi,
+        ))
+        .child(ui::text(
+            Key::indexed("pirita-tile-sub", index as u64),
+            &card.subtitle,
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ))
+}
+
+/// What the grid draws.
+pub struct GridData<'a> {
+    pub shown: &'a [ProgramRef<'a>],
+    pub activity: &'a Activity,
+    pub now: u64,
+    pub scroll: &'a ScrollState,
+    pub viewport_height: f32,
+    pub covers: &'a Covers,
+    /// The library has no programs at all (as opposed to none matching).
+    pub nothing: bool,
+}
+
+/// The grid, or the empty plate.
+pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
+    let scale = &cx.theme.type_scale;
+    if data.shown.is_empty() {
+        let words = if data.nothing {
+            copy::EMPTY_TITLE
+        } else {
+            copy::NO_MATCHES
+        };
+        let mut plate = view::col(Key::named("pirita-library-empty"))
+            .gap(spacing::SM)
+            .child(ui::text(
+                Key::named("pirita-library-empty-title"),
+                words,
+                scale.title,
+                Weight::Semibold,
+                Role::TextHi,
+            ));
+        if data.nothing {
+            plate = plate
+                .child(ui::text(
+                    Key::named("pirita-library-empty-lead"),
+                    copy::EMPTY_LEAD,
+                    scale.body,
+                    Weight::Regular,
+                    Role::TextLo,
+                ))
+                .child(
+                    view::row(Key::named("pirita-library-empty-actions"))
+                        .gap(spacing::SM)
+                        .child(button_with_icon(
+                            import_key(),
+                            "archive-extract",
+                            copy::IMPORT_BOTTLES,
+                            ButtonKind::Normal,
+                            true,
+                            cx,
+                        ))
+                        .child(button_with_icon(
+                            empty_add_key(),
+                            "plus",
+                            copy::ADD_PROGRAM,
+                            ButtonKind::Main,
+                            true,
+                            cx,
+                        )),
+                );
+        }
+        return ui::centred(
+            view::col(Key::named("pirita-library-empty-box"))
+                .grow()
+                .child(plate),
+        );
+    }
+    let tiles: Vec<View> = data
+        .shown
+        .iter()
+        .enumerate()
+        .map(|(index, program)| tile(cx, index, program, data.activity, data.now, data.covers))
+        .collect();
+    let mut wrap = view::row(grid_key()).padding(spacing::SM).children(tiles);
+    wrap.style.flex_wrap = FlexWrap::Wrap;
+    wrap.style.gap = taffy::Size {
+        width: LengthPercentage::length(GAP.0),
+        height: LengthPercentage::length(GAP.1),
+    };
+    scroll_area(
+        ui::page_scroll_key(),
+        data.scroll,
+        data.viewport_height,
+        wrap,
+    )
+}
+
+/// The library's bar: the filter, the search field and the two icon buttons.
+pub fn bar_controls(cx: &ViewCx<'_>, filter: Filter, with_filter: bool) -> Vec<View> {
+    let mut controls = Vec::new();
+    if with_filter {
+        controls.push(segmented(
+            filter_key(),
+            &[
+                copy::FILTER_ALL,
+                copy::FILTER_RECENT,
+                copy::FILTER_MOST_PLAYED,
+            ],
+            filter.index(),
+            cx,
+        ));
+    }
+    controls.push(
+        view::col(Key::named("pirita-search-box"))
+            .width(SEARCH_WIDTH)
+            .child(text_field(
+                search_key(),
+                SEARCH_FIELD,
+                copy::SEARCH,
+                None,
+                true,
+                cx,
+            )),
+    );
+    controls.push(icon_button(
+        add_key(),
+        "plus",
+        Label::new(copy::ADD_PROGRAM),
+        true,
+        cx,
+    ));
+    controls.push(icon_button(
+        console_key(),
+        "gamepad-2",
+        Label::new(copy::CONSOLE_MODE),
+        true,
+        cx,
+    ));
+    controls
+}
+
+/// Whether `page` is drawn by the grid.
+pub fn is_grid(page: &Page) -> bool {
+    matches!(page, Page::Library | Page::Loose)
+}

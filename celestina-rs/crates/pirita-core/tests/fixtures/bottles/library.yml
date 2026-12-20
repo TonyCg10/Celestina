@@ -1,0 +1,29 @@
+11111111-1111-1111-1111-111111111111:
+  id: 11111111-1111-1111-1111-111111111111
+  name: Normal Game
+  thumbnail: grid:normal.png
+  bottle:
+    name: Juegos
+    path: Juegos
+  tags: []
+22222222-2222-2222-2222-222222222222:
+  id: 22222222-2222-2222-2222-222222222222
+  name: Victoria 3
+  thumbnail: null
+  bottle:
+    name: Juegos
+    path: Juegos
+44444444-4444-4444-4444-444444444444:
+  id: 44444444-4444-4444-4444-444444444444
+  name: Old DX9 Game
+  thumbnail: icon:old.png
+  bottle:
+    name: Juegos
+    path: Juegos
+55555555-5555-5555-5555-555555555555:
+  id: 55555555-5555-5555-5555-555555555555
+  name: No Args
+  thumbnail: grid:../escape.png
+  bottle:
+    name: Juegos
+    path: Juegos

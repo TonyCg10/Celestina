@@ -38,7 +38,7 @@
 //!   on what a player says.
 //! - [`nightlight`] — the fixed night-light whitepoint, its bounded transition
 //!   and the gamma ramps a compositor takes.
-//! - [`melibea`] — Melibea's socket protocol and the ordered projection of
+//! - [`melibea`] — re-export of `melibea-client`: Melibea's socket protocol and the ordered projection of
 //!   minimized windows.
 //! - [`phone`] — which device is the phone and what the bar shows of it.
 //! - [`session`] — the two-state switch and the session requests a person
@@ -83,7 +83,6 @@ pub mod launcher;
 pub mod launcher_search;
 pub mod lock;
 pub mod media;
-pub mod melibea;
 pub mod nightlight;
 pub mod notifications;
 pub mod osd;
@@ -101,3 +100,7 @@ pub mod wallpaper;
 pub mod weather;
 pub mod workspace_groups;
 pub mod workspace_map;
+
+/// Melibea's protocol moved into its own crate, shared with Pirita; the old
+/// path keeps every `celestina_shell::melibea::…` caller unchanged.
+pub use melibea_client as melibea;

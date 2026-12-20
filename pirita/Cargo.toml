@@ -1,0 +1,85 @@
+# Pirita, the suite's centre for Windows games and programs outside Steam,
+# written in Rust on `celestina-app`. This package is its own workspace root
+# with its own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "pirita"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pirita, the suite's centre for Windows games and programs outside Steam, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules its tests exercise; the binary only reads its
+# arguments and runs.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pirita"
+path = "src/main.rs"
+
+[dependencies]
+# The shared command line words (`celestina_app::args`): `--exit-after`,
+# `--metrics`. `pictures` is the bounded picture loader (`celestina-image`
+# decodes) for the covers Bottles' import keeps under `art/`; approved by the
+# author on 2026-12-20.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["pictures"] }
+# The control centre runs on an overlay layer over the paused game.
+celestina-app-overlay = { path = "../celestina/crates/celestina-app-overlay" }
+# Pirita's domain: programs, prefixes, runners and launch plans.
+pirita-core = { path = "../celestina-rs/crates/pirita-core" }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+# The painter's theme and semantic roles the views are described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes and spacing come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# Reads gamepads without grabbing them: navigation and the Guide button.
+evdev = "=0.13.2"
+# `inotify` for gamepad hot-plug and `poll` to wait on devices with a timeout;
+# `ioctl_ficlone` and `statvfs` for prefix copies; process-group signals for
+# children that outlive their deadline.
+rustix = { version = "1", features = ["fs", "event", "process"] }
+# XDG folders, atomic replace and the cancellation token the copies share;
+# `activation` is the suite's single-instance name (`celestina-app` already
+# builds it, so nothing new joins the graph).
+celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
+# Melibea's protocol and its socket guard: the watcher subscribes to the
+# suspended list and asks to suspend or resume the game.
+melibea-client = { path = "../celestina-rs/crates/melibea-client" }
+# `verify_tree`: the containment check after the host `tar` extracts a runner.
+siderita-archive = { path = "../celestina-rs/crates/siderita-archive" }
+# SHA-512 and SHA-256 of downloaded runners, at the suite's locked version.
+sha2 = "=0.11.0"
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests
+# only (resolver 2 keeps dev-dependency features out of the normal build).
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

@@ -1,0 +1,147 @@
+//! Bottle file load and save: TOML, schema 1, unknown keys kept, bounded read, atomic write.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{bottle::Bottle, program::Program};
+
+/// The only schema this build reads and writes.
+pub const SCHEMA: u32 = 1;
+/// Largest bottle file read or written.
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// One bottle's file. A loose program is a file with `loose = true`, its
+/// settings in `bottle.base` and a single program whose home is `Loose`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BottleFile {
+    pub schema: u32,
+    #[serde(default)]
+    pub loose: bool,
+    pub bottle: Bottle,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<Program>,
+    /// Keys this build does not know, written back untouched.
+    #[serde(flatten)]
+    pub rest: toml::value::Table,
+}
+
+impl BottleFile {
+    pub fn new(bottle: Bottle) -> Self {
+        Self {
+            schema: SCHEMA,
+            loose: false,
+            bottle,
+            programs: Vec::new(),
+            rest: toml::value::Table::new(),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("cannot access {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{path} is larger than {cap} bytes")]
+    TooLarge { path: PathBuf, cap: u64 },
+    #[error("{path} is not valid UTF-8")]
+    NotUtf8 { path: PathBuf },
+    #[error("cannot read bottle file {path}: {source}")]
+    Decode {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+    #[error("cannot encode bottle file: {0}")]
+    Encode(#[source] toml::ser::Error),
+    #[error("unsupported bottle file schema {found:?} (this build reads {SCHEMA})")]
+    UnsupportedSchema { found: Option<i64> },
+}
+
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> StoreError + '_ {
+    move |source| StoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// Reads at most [`MAX_FILE_BYTES`]; a different schema is an error, not a guess.
+pub fn load(path: &Path) -> Result<BottleFile, StoreError> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(io(path))?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(StoreError::TooLarge {
+            path: path.to_path_buf(),
+            cap: MAX_FILE_BYTES,
+        });
+    }
+    let text = String::from_utf8(bytes).map_err(|_| StoreError::NotUtf8 {
+        path: path.to_path_buf(),
+    })?;
+    let decode = |source| StoreError::Decode {
+        path: path.to_path_buf(),
+        source,
+    };
+    let value: toml::Value = toml::from_str(&text).map_err(decode)?;
+    let found = value.get("schema").and_then(toml::Value::as_integer);
+    if found != Some(i64::from(SCHEMA)) {
+        return Err(StoreError::UnsupportedSchema { found });
+    }
+    value.try_into().map_err(decode)
+}
+
+/// Writes to a temp file beside `path`, syncs it, then renames over `path`.
+pub fn save(path: &Path, file: &BottleFile) -> Result<(), StoreError> {
+    if file.schema != SCHEMA {
+        return Err(StoreError::UnsupportedSchema {
+            found: Some(i64::from(file.schema)),
+        });
+    }
+    // Through `Value` so tables always come after scalars, which toml 0.5 requires.
+    let value = toml::Value::try_from(file).map_err(StoreError::Encode)?;
+    let text = toml::to_string(&value).map_err(StoreError::Encode)?;
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(StoreError::TooLarge {
+            path: path.to_path_buf(),
+            cap: MAX_FILE_BYTES,
+        });
+    }
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    // One name per call: two threads saving the same file must not share a temp.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_file_name(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        });
+    if let Err(source) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(StoreError::Io { path: tmp, source });
+    }
+    fs::rename(&tmp, path).map_err(|source| {
+        let _ = fs::remove_file(&tmp);
+        StoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        }
+    })
+}

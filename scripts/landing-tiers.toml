@@ -181,6 +181,8 @@ shared = [
     "celestina/crates/celestina-lock/",
     "celestina/crates/celestina-lock-verify/",
     "celestina/crates/celestina-greeter/",
+    # Pirita's control centre is its only consumer, and Pirita has no phase.
+    "celestina/crates/celestina-app-overlay/",
     "celestina-rs/crates/celestina-shell/",
     "celestina/Cargo.toml",
     "celestina-style/",

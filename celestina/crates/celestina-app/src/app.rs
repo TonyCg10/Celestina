@@ -532,6 +532,8 @@ pub(crate) trait Effects {
     fn quit(&mut self);
     /// Sets the window's title.
     fn set_title(&mut self, title: &str);
+    /// Asks the compositor for fullscreen on or off; nothing by default.
+    fn set_fullscreen(&mut self, _on: bool) {}
     /// Asks the compositor to focus the window.
     fn activate(&mut self);
     /// Offers `text` to the clipboard; whether the offer was taken.
@@ -740,6 +742,11 @@ impl AppCx<'_> {
     /// Sets the window's title.
     pub fn set_title(&mut self, title: &str) {
         self.fx.set_title(title);
+    }
+
+    /// Asks the compositor for fullscreen on or off.
+    pub fn set_fullscreen(&mut self, on: bool) {
+        self.fx.set_fullscreen(on);
     }
 
     /// Asks the compositor to focus the window. niri raises a window that
@@ -1212,11 +1219,35 @@ pub fn run<A: App>(
     options: WindowOptions,
     setup: impl FnOnce(Sender<A::Message>),
 ) -> Result<Option<String>, AppError> {
+    run_host(app, options, None, setup)
+}
+
+/// [`run`] with the layer surface `layer` as the main surface, shown and
+/// hidden as the window is; no popups, title or fullscreen on it.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_on_layer<A: App>(
+    app: A,
+    options: WindowOptions,
+    layer: celestina_wayland::LayerSpec,
+    setup: impl FnOnce(Sender<A::Message>),
+) -> Result<Option<String>, AppError> {
+    run_host(app, options, Some(layer), setup)
+}
+
+fn run_host<A: App>(
+    app: A,
+    options: WindowOptions,
+    layer: Option<celestina_wayland::LayerSpec>,
+    setup: impl FnOnce(Sender<A::Message>),
+) -> Result<Option<String>, AppError> {
     let fonts = TextSystem::new(&default_font_dirs())?;
     let failure = Rc::new(Cell::new(None));
     // The window's first frame already shows the file's values; the
     // follower's first delivery is the same reading.
-    let host = Host::new(
+    let mut host = Host::new(
         app,
         &options,
         celestina_settings::load(),
@@ -1224,6 +1255,7 @@ pub fn run<A: App>(
         Rc::clone(&failure),
     )
     .with_material(celestina_settings::load_material());
+    host.main_layer = layer;
     let config = Config {
         exit_after: options.exit_after,
         metrics: options.metrics,

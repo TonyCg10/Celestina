@@ -633,6 +633,7 @@ fn shade_stops(resolve: impl Fn(Role) -> Color, stops: &[(f32, Role, f32)]) -> V
 fn shade_line(rect: Rect, axis: ShadeAxis) -> ((f32, f32), (f32, f32)) {
     match axis {
         ShadeAxis::Down => ((rect.x, rect.y), (rect.x, rect.y + rect.h)),
+        ShadeAxis::Right => ((rect.x, rect.y), (rect.x + rect.w, rect.y)),
         ShadeAxis::Diagonal => {
             let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
             let reach = (rect.w + rect.h) / 4.0;
@@ -1046,6 +1047,10 @@ mod tests {
         assert_eq!(
             shade_line(rect, ShadeAxis::Down),
             ((10.0, 20.0), (10.0, 292.0))
+        );
+        assert_eq!(
+            shade_line(rect, ShadeAxis::Right),
+            ((10.0, 20.0), (430.0, 20.0))
         );
         // As a 135 degree CSS gradient: a quarter of width plus height from
         // the centre, both ways.

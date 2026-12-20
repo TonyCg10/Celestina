@@ -1,0 +1,111 @@
+Name: Juegos
+Arch: win64
+Windows: win10
+Runner: Proton-CachyOS Latest
+DXVK: dxvk-3.1.1
+VKD3D: vkd3d-proton-3.1
+NVAPI: dxvk-nvapi-v0.9.0
+LatencyFleX: latencyflex-v0.1.1
+Path: Juegos
+Custom_Path: false
+Environment: Gaming
+Creation_Date: 2026-05-01 10:00:00.000000
+Update_Date: 2026-12-01 10:00:00.000000
+Versioning: false
+State: 1
+Sandbox: false
+Language: sys
+run_in_terminal: false
+session_arguments: ''
+Environment_Variables:
+  MANGOHUD_CONFIG: fps_limit=60
+  WINE_FULLSCREEN_FSR: 1
+DLL_Overrides:
+  dinput8: native,builtin
+Installed_Dependencies:
+  - vcredist2019
+  - d3dx9
+Uninstallers: {}
+Parameters:
+  dxvk: true
+  dxvk_nvapi: false
+  vkd3d: true
+  latencyflex: false
+  mangohud: true
+  mangohud_display_on_game_start: true
+  gamemode: true
+  gamescope: false
+  gamescope_game_width: 1920
+  gamescope_game_height: 1080
+  gamescope_fps: 60
+  gamescope_scaling: false
+  sync: fsync
+  fsr: false
+  fsr_sharpening_strength: 5
+  discrete_gpu: false
+  virtual_desktop: false
+  virtual_desktop_res: 1280x720
+  wayland: true
+  frame_rate_limit: 0
+  custom_dpi: 96
+  renderer: gl
+  sandbox: false
+  versioning_automatic: false
+  lsfg_vk: false
+External_Programs:
+  11111111-1111-1111-1111-111111111111:
+    executable: game.exe
+    name: Normal Game
+    path: /games/Normal/game.exe
+    id: 11111111-1111-1111-1111-111111111111
+    folder: /games/Normal
+    arguments: -windowed
+    dxvk: null
+    vkd3d: null
+    gamescope: null
+    sync: null
+    removed: false
+  22222222-2222-2222-2222-222222222222:
+    executable: victoria3.exe
+    name: Victoria 3
+    path: /games/Victoria3/binaries/victoria3.exe
+    id: 22222222-2222-2222-2222-222222222222
+    folder: /games/Victoria3/binaries
+    arguments: ''
+    removed: false
+  33333333-3333-3333-3333-333333333333:
+    executable: launcher.exe
+    name: Victoria 3 Launcher
+    path: /games/Victoria3/binaries/launcher.exe
+    id: 33333333-3333-3333-3333-333333333333
+    folder: /games/Victoria3/binaries
+    arguments: ''
+    removed: false
+  44444444-4444-4444-4444-444444444444:
+    executable: old.exe
+    name: Old DX9 Game
+    path: /games/Old/old.exe
+    id: 44444444-4444-4444-4444-444444444444
+    folder: /games/Old
+    arguments: ''
+    dxvk: false
+    vkd3d: false
+    removed: false
+    environment:
+      FOO: bar
+  55555555-5555-5555-5555-555555555555:
+    executable: noargs.exe
+    name: No Args
+    path: /games/NoArgs/noargs.exe
+    id: 55555555-5555-5555-5555-555555555555
+    folder: /games/NoArgs
+    arguments: -skipintro
+    arguments_enabled: false
+    removed: false
+  66666666-6666-6666-6666-666666666666:
+    executable: gone.exe
+    name: Gone
+    path: /games/Gone/gone.exe
+    id: 66666666-6666-6666-6666-666666666666
+    folder: /games/Gone
+    removed: true

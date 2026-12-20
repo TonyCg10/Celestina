@@ -247,6 +247,8 @@ pub(crate) fn unit(v: f32) -> f32 {
 pub enum ShadeAxis {
     /// From the top edge to the bottom one.
     Down,
+    /// From the left edge to the right one.
+    Right,
     /// Towards the bottom right at 135 degrees, as a CSS gradient of that
     /// angle: the corners are its two ends.
     Diagonal,

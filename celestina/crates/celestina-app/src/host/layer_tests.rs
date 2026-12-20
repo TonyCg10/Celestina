@@ -482,3 +482,30 @@ fn the_app_hears_what_a_finished_drag_did() {
     host.handle_layer_input(surface, end, &mut fx, Instant::now());
     assert_eq!(*finished.borrow(), vec![Some(DropAction::Move)]);
 }
+
+#[test]
+fn a_layer_host_maps_its_layer_instead_of_a_window() {
+    let (mut host, _) = host(true);
+    let overlay = ShellLayerSpec {
+        output: None,
+        namespace: "test-overlay",
+        layer: celestina_wayland::Layer::Overlay,
+        anchor: Anchoring::Fill,
+        size: (0, 0),
+        exclusive_zone: -1,
+        keyboard: KeyboardInteractivity::Exclusive,
+    };
+    host.main_layer = Some(overlay.clone());
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    ask(&mut host, &mut rt, |cx| cx.show_window());
+    assert_eq!((rt.windows, rt.layers.len()), (0, 1));
+    assert_eq!(rt.layers[0].0, overlay);
+    assert!(host.window().is_some() && host.activated);
+    // Hidden, the loop goes on; shown again, a new layer surface.
+    ask(&mut host, &mut rt, |cx| {
+        cx.hide_window();
+        cx.show_window();
+    });
+    assert_eq!((rt.windows, rt.layers.len(), rt.destroyed.len()), (0, 2, 1));
+}

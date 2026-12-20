@@ -1,0 +1,258 @@
+//! Per-bottle base settings, per-program overrides (inherit or own) and their resolution.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::runner::RunnerId;
+
+/// A component version such as `dxvk-3.1.1`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Version(pub String);
+
+/// Wine synchronisation primitive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sync {
+    #[default]
+    Wine,
+    Esync,
+    Fsync,
+    Ntsync,
+}
+
+/// Gamescope wrapper options; sizes are `(width, height)`, `0` lets gamescope choose.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gamescope {
+    pub on: bool,
+    pub game: (u16, u16),
+    pub window: (u16, u16),
+    pub fps: u16,
+    pub fps_unfocused: u16,
+    pub integer_scaling: bool,
+    pub borderless: bool,
+    pub fullscreen: bool,
+    /// Raw extra arguments appended to the gamescope command.
+    pub extra: String,
+}
+
+/// A program's value for one setting: take the bottle's, or its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Setting<T> {
+    #[default]
+    Inherit,
+    Own(T),
+}
+
+impl<T> Setting<T> {
+    pub fn is_inherit(&self) -> bool {
+        matches!(self, Setting::Inherit)
+    }
+
+    pub fn is_own(&self) -> bool {
+        !self.is_inherit()
+    }
+
+    fn pick<'a>(&'a self, base: &'a T) -> &'a T {
+        match self {
+            Setting::Own(v) => v,
+            Setting::Inherit => base,
+        }
+    }
+}
+
+// `Inherit` is a missing key (see `skip_serializing_if`); `Own(v)` is the bare value.
+impl<T: Serialize> Serialize for Setting<T> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Setting::Own(v) => v.serialize(s),
+            Setting::Inherit => s.serialize_unit(),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Setting<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        T::deserialize(d).map(Setting::Own)
+    }
+}
+
+/// TOML has no null: an `Option<T>` is a list of zero or one element.
+mod opt_seq {
+    use super::*;
+
+    pub fn serialize<T: Serialize, S: Serializer>(v: &Option<T>, s: S) -> Result<S::Ok, S::Error> {
+        v.as_slice_ref().serialize(s)
+    }
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<T>, D::Error> {
+        let mut items = Vec::<T>::deserialize(d)?;
+        if items.len() > 1 {
+            return Err(serde::de::Error::custom("expected at most one element"));
+        }
+        Ok(items.pop())
+    }
+
+    trait AsSliceRef<T> {
+        fn as_slice_ref(&self) -> &[T];
+    }
+
+    impl<T> AsSliceRef<T> for Option<T> {
+        fn as_slice_ref(&self) -> &[T] {
+            match self {
+                Some(v) => std::slice::from_ref(v),
+                None => &[],
+            }
+        }
+    }
+}
+
+/// `opt_seq` over a `Setting<Option<T>>`.
+mod setting_opt_seq {
+    use super::*;
+
+    pub fn serialize<T: Serialize, S: Serializer>(
+        v: &Setting<Option<T>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        match v {
+            Setting::Own(o) => opt_seq::serialize(o, s),
+            Setting::Inherit => s.serialize_unit(),
+        }
+    }
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Setting<Option<T>>, D::Error> {
+        opt_seq::deserialize(d).map(Setting::Own)
+    }
+}
+
+/// A bottle's settings: every program without its own value runs with these.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BaseSettings {
+    pub runner: RunnerId,
+    pub wayland: bool,
+    #[serde(with = "opt_seq")]
+    pub dxvk: Option<Version>,
+    #[serde(with = "opt_seq")]
+    pub vkd3d: Option<Version>,
+    pub nvapi: bool,
+    pub latencyflex: bool,
+    pub fsr: bool,
+    /// 0–20; clamped by `resolve`.
+    pub fsr_sharpness: u8,
+    /// Frames per second cap, 0 = none.
+    pub frame_rate_limit: u16,
+    pub discrete_gpu: bool,
+    pub sync: Sync,
+    pub gamemode: bool,
+    pub mangohud: bool,
+    pub mangohud_on_start: bool,
+    pub gamescope: Gamescope,
+    #[serde(with = "opt_seq")]
+    pub virtual_desktop: Option<(u16, u16)>,
+    pub env: BTreeMap<String, String>,
+    pub dll_overrides: BTreeMap<String, String>,
+    /// Imported keys Pirita does not understand: kept, shown read-only, no effect.
+    pub unmapped: BTreeMap<String, String>,
+}
+
+/// What a program actually runs with.
+pub type Effective = BaseSettings;
+
+const SHARPNESS_MAX: u8 = 20;
+
+macro_rules! program_settings {
+    ($( $field:ident : $ty:ty => $variant:ident $(, with = $with:literal)? ;)*) => {
+        /// A program's overrides. `env` and `dll_overrides` are its own entries and merge by key.
+        #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct ProgramSettings {
+            $(
+                #[serde(skip_serializing_if = "Setting::is_inherit" $(, with = $with)?)]
+                pub $field: Setting<$ty>,
+            )*
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            pub env: BTreeMap<String, String>,
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            pub dll_overrides: BTreeMap<String, String>,
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            pub unmapped: BTreeMap<String, String>,
+        }
+
+        /// One overridable setting, for "is it own?" and "back to inherited".
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Field { $($variant,)* }
+
+        impl Field {
+            /// Every overridable field, in declaration order.
+            pub const ALL: &'static [Field] = &[$(Field::$variant,)*];
+        }
+
+        impl ProgramSettings {
+            pub fn is_own(&self, field: Field) -> bool {
+                match field { $(Field::$variant => self.$field.is_own(),)* }
+            }
+
+            /// Makes the field inherit the bottle's value again.
+            pub fn reset(&mut self, field: Field) {
+                match field { $(Field::$variant => self.$field = Setting::Inherit,)* }
+            }
+        }
+    };
+}
+
+program_settings! {
+    runner: RunnerId => Runner;
+    wayland: bool => Wayland;
+    dxvk: Option<Version> => Dxvk, with = "setting_opt_seq";
+    vkd3d: Option<Version> => Vkd3d, with = "setting_opt_seq";
+    nvapi: bool => Nvapi;
+    latencyflex: bool => Latencyflex;
+    fsr: bool => Fsr;
+    fsr_sharpness: u8 => FsrSharpness;
+    frame_rate_limit: u16 => FrameRateLimit;
+    discrete_gpu: bool => DiscreteGpu;
+    sync: Sync => Sync;
+    gamemode: bool => Gamemode;
+    mangohud: bool => Mangohud;
+    mangohud_on_start: bool => MangohudOnStart;
+    gamescope: Gamescope => Gamescope;
+    virtual_desktop: Option<(u16, u16)> => VirtualDesktop, with = "setting_opt_seq";
+}
+
+/// Program values over bottle values; maps merge by key with the program winning.
+pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
+    let merge = |a: &BTreeMap<String, String>, b: &BTreeMap<String, String>| {
+        let mut m = a.clone();
+        m.extend(b.iter().map(|(k, v)| (k.clone(), v.clone())));
+        m
+    };
+    BaseSettings {
+        runner: own.runner.pick(&base.runner).clone(),
+        wayland: *own.wayland.pick(&base.wayland),
+        dxvk: own.dxvk.pick(&base.dxvk).clone(),
+        vkd3d: own.vkd3d.pick(&base.vkd3d).clone(),
+        nvapi: *own.nvapi.pick(&base.nvapi),
+        latencyflex: *own.latencyflex.pick(&base.latencyflex),
+        fsr: *own.fsr.pick(&base.fsr),
+        fsr_sharpness: (*own.fsr_sharpness.pick(&base.fsr_sharpness)).min(SHARPNESS_MAX),
+        frame_rate_limit: *own.frame_rate_limit.pick(&base.frame_rate_limit),
+        discrete_gpu: *own.discrete_gpu.pick(&base.discrete_gpu),
+        sync: *own.sync.pick(&base.sync),
+        gamemode: *own.gamemode.pick(&base.gamemode),
+        mangohud: *own.mangohud.pick(&base.mangohud),
+        mangohud_on_start: *own.mangohud_on_start.pick(&base.mangohud_on_start),
+        gamescope: own.gamescope.pick(&base.gamescope).clone(),
+        virtual_desktop: *own.virtual_desktop.pick(&base.virtual_desktop),
+        env: merge(&base.env, &own.env),
+        dll_overrides: merge(&base.dll_overrides, &own.dll_overrides),
+        unmapped: merge(&base.unmapped, &own.unmapped),
+    }
+}

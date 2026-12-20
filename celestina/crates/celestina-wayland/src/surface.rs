@@ -862,6 +862,19 @@ impl Surface {
         }
     }
 
+    /// Windows only: asks the compositor to make the window fullscreen on the
+    /// output it chooses, or to leave fullscreen. The configure that follows
+    /// reports the state the compositor granted.
+    pub fn set_fullscreen(&self, on: bool) {
+        if let Role::Window(window) = &self.role {
+            if on {
+                window.set_fullscreen(None);
+            } else {
+                window.unset_fullscreen();
+            }
+        }
+    }
+
     /// Windows only: new size limits, sent as `window::limit_requests` gives them
     /// and in force with the next commit; later configures are clamped to
     /// them. Whether a request was sent (limits already in force send none).

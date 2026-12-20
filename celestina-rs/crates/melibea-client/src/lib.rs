@@ -1,28 +1,38 @@
-// Copied from `celestina-rs/crates/celestina-shell-core/src/melibea.rs` at
-// 5f2a4426, adapted: `MAX_TEXT_UNITS` comes from this crate's `bounded`
-// module instead of the halted crate's `snapshot`. Protocol, projection and
-// tests are unchanged.
+// Moved from `celestina-rs/crates/celestina-shell/src/melibea.rs` (PIR-1) so the
+// shell and Pirita share one Melibea client; v3 (standby) lives in `v3.rs`.
 
-//! Melibea's shell-facing protocol and its ordered minimized-window projection.
+//! Melibea's local socket protocol and its ordered minimized-window projection.
 //!
-//! Melibea and Niri remain authoritative. This module validates one versioned
+//! Melibea and Niri remain authoritative. This crate validates one versioned
 //! line, applies a complete snapshot or one gapless incremental revision, and
-//! builds requests. It owns no socket, thread, Qt type or visual policy.
+//! builds requests. It owns no socket, thread or visual policy. Version 3
+//! (game standby: suspend, resume and the suspended list) is in [`v3`].
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::bounded::MAX_TEXT_UNITS;
+pub mod socket;
+mod v3;
+pub use v3::{encode, BlockedCode, BlockedReason, SuspendedWindow};
+
+/// The longest free text any one field carries, in UTF-16 code units. The
+/// same value as the shell's `bounded::MAX_TEXT_UNITS`, which Melibea's titles
+/// were tested against.
+pub const MAX_TEXT_UNITS: usize = 512;
 
 /// The frozen v1 contract. Every request that needs nothing from v2 still uses it, so a
 /// Melibea that speaks only v1 keeps serving this shell unchanged.
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Adds action-scoped presentation hints. Used only for a request that carries one.
 pub const PROTOCOL_VERSION_V2: u32 = 2;
+/// Adds game standby. Used only for the requests that need it and for a
+/// subscription that wants the suspended list.
+pub const PROTOCOL_VERSION_V3: u32 = 3;
 /// Every version this client can read a reply under, ascending.
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[PROTOCOL_VERSION, PROTOCOL_VERSION_V2];
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] =
+    &[PROTOCOL_VERSION, PROTOCOL_VERSION_V2, PROTOCOL_VERSION_V3];
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 pub const MAX_WINDOWS: usize = 64;
 pub const MAX_CHANGES: usize = 128;
@@ -50,6 +60,11 @@ pub enum Message {
         reason: String,
     },
     Error(ProtocolError),
+    /// v3 only: the complete list of suspended windows, with its own revision.
+    Suspended {
+        revision: u64,
+        windows: Vec<SuspendedWindow>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -88,6 +103,10 @@ pub struct ActionResult {
     pub requested_id: Option<u64>,
     pub window_id: Option<u64>,
     pub status: ActionStatus,
+    /// v3: `<code>: <description>` on a `blocked` result ([`BlockedReason`]).
+    /// Absent from every v1 and v2 reply.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -96,6 +115,11 @@ pub enum Operation {
     Minimize,
     Restore,
     Close,
+    /// v3, and the answer to a v1 `restore` or `close` of a suspended window
+    /// whose resume did not apply.
+    Resume,
+    /// v3 only.
+    Suspend,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -219,6 +243,20 @@ pub enum Request {
     Close {
         window_id: u64,
     },
+    /// v3. A null `window_id` means the focused window, as for a minimize.
+    Suspend {
+        window_id: Option<u64>,
+    },
+    /// v3.
+    Resume {
+        window_id: Option<u64>,
+    },
+    /// v3: suspend or resume, whichever applies.
+    ToggleSuspend {
+        window_id: Option<u64>,
+    },
+    /// v3: answered with one [`Message::Suspended`].
+    ListSuspended,
 }
 
 impl ClientEnvelope {
@@ -285,6 +323,8 @@ impl ClientEnvelope {
                 None => Request::Close { window_id },
                 Some(_) => return None,
             },
+            // Standby is v3 only and takes a nullable window: `ClientEnvelope::v3`.
+            Operation::Resume | Operation::Suspend => return None,
         };
         Some(Self { version, request })
     }
@@ -402,7 +442,9 @@ impl Projection {
                 self.ready = false;
                 Ok(StateEffect::Unavailable)
             }
-            Message::ActionResult(_) | Message::Error(_) => Err(ContractError::NotStateMessage),
+            Message::ActionResult(_) | Message::Error(_) | Message::Suspended { .. } => {
+                Err(ContractError::NotStateMessage)
+            }
         }
     }
 }
@@ -519,6 +561,12 @@ pub fn decode_message(line: &[u8]) -> Result<Message, ContractError> {
     match &envelope.message {
         Message::Error(error) => validate_text(&error.message)?,
         Message::Unavailable { reason, .. } => validate_text(reason)?,
+        Message::ActionResult(result) => {
+            if let Some(reason) = &result.reason {
+                validate_text(reason)?;
+            }
+        }
+        Message::Suspended { windows, .. } => v3::validate_suspended(windows)?,
         _ => {}
     }
     Ok(envelope.message)
@@ -594,7 +642,10 @@ impl fmt::Display for ContractError {
 impl std::error::Error for ContractError {}
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod moved_tests {
     use super::*;
 
     fn window(id: u64, title: &str) -> Window {
@@ -734,9 +785,9 @@ mod tests {
         .is_ok());
         assert_eq!(
             decode_message(
-                br#"{"version":3,"message":{"type":"snapshot","revision":1,"windows":[]}}"#
+                br#"{"version":4,"message":{"type":"snapshot","revision":1,"windows":[]}}"#
             ),
-            Err(ContractError::IncompatibleVersion(3))
+            Err(ContractError::IncompatibleVersion(4))
         );
     }
 

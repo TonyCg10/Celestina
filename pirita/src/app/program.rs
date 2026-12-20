@@ -1,0 +1,989 @@
+//! A program's page: its rows (each says "Como la botella" or carries
+//! "Propio"), the runner choice with its downgrade warning, and the view.
+
+use celestina_app::{
+    controls::{
+        button, button_with_icon, check_capsule_mark, icon_button, row, section_label, select,
+        text_field, ButtonKind, Label,
+    },
+    modal::{sized, DialogSize},
+    ViewCx,
+};
+use celestina_paint::{Role, Weight};
+use celestina_tokens::generated::{icon, radius, spacing};
+use celestina_ui::{view, FieldId, Key, View};
+use pirita_core::{
+    downgrade, resolve, BaseSettings, Field, Program, RunnerId, Setting, Sync, Version, WineVersion,
+};
+
+use super::{
+    covers::Covers,
+    state::{Activity, Edit, ProgramRef},
+    ui,
+};
+use crate::copy;
+
+/// The three plates of the page; the third is folded until asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Launch,
+    Performance,
+    Advanced,
+}
+
+/// One row of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RowId {
+    Runner,
+    Wayland,
+    Exe,
+    Args,
+    Gamescope,
+    Mangohud,
+    Gamemode,
+    FrameLimit,
+    Gpu,
+    Dxvk,
+    Vkd3d,
+    Nvapi,
+    Fsr,
+    Latencyflex,
+    Sync,
+    VirtualDesktop,
+    Env,
+    Dll,
+}
+
+impl RowId {
+    pub const ALL: [RowId; 18] = [
+        RowId::Runner,
+        RowId::Wayland,
+        RowId::Exe,
+        RowId::Args,
+        RowId::Gamescope,
+        RowId::Mangohud,
+        RowId::Gamemode,
+        RowId::FrameLimit,
+        RowId::Gpu,
+        RowId::Dxvk,
+        RowId::Vkd3d,
+        RowId::Nvapi,
+        RowId::Fsr,
+        RowId::Latencyflex,
+        RowId::Sync,
+        RowId::VirtualDesktop,
+        RowId::Env,
+        RowId::Dll,
+    ];
+
+    fn index(self) -> u64 {
+        RowId::ALL.iter().position(|id| *id == self).unwrap_or(0) as u64
+    }
+
+    pub fn key(self) -> Key {
+        Key::indexed("pirita-row", self.index())
+    }
+
+    /// The focusable menu control of a `Menu` row.
+    pub fn select_key(self) -> Key {
+        Key::indexed("pirita-row-select", self.index())
+    }
+
+    /// The focusable button of an `Action` row.
+    pub fn action_key(self) -> Key {
+        Key::indexed("pirita-row-action", self.index())
+    }
+
+    pub fn reset_key(self) -> Key {
+        Key::indexed("pirita-row-reset", self.index())
+    }
+
+    /// The row a click on `key` is in, and whether it was its reset button.
+    pub fn of_key(key: Key) -> Option<(RowId, bool)> {
+        RowId::ALL.into_iter().find_map(|id| {
+            if id.key() == key || id.select_key() == key || id.action_key() == key {
+                Some((id, false))
+            } else if id.reset_key() == key {
+                Some((id, true))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// What the reset button of this row asks; `None` for a row that is never own.
+    pub fn reset_edit(self) -> Option<Edit> {
+        let field = match self {
+            RowId::Runner => Field::Runner,
+            RowId::Wayland => Field::Wayland,
+            RowId::Gamescope => Field::Gamescope,
+            RowId::Mangohud => Field::Mangohud,
+            RowId::Gamemode => Field::Gamemode,
+            RowId::FrameLimit => Field::FrameRateLimit,
+            RowId::Gpu => Field::DiscreteGpu,
+            RowId::Dxvk => Field::Dxvk,
+            RowId::Vkd3d => Field::Vkd3d,
+            RowId::Nvapi => Field::Nvapi,
+            RowId::Fsr => Field::Fsr,
+            RowId::Latencyflex => Field::Latencyflex,
+            RowId::Sync => Field::Sync,
+            RowId::VirtualDesktop => Field::VirtualDesktop,
+            RowId::Env => return Some(Edit::ClearEnv),
+            RowId::Dll => return Some(Edit::ClearDllOverrides),
+            RowId::Exe | RowId::Args => return None,
+        };
+        Some(Edit::Reset(field))
+    }
+}
+
+/// What a row holds at its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Control {
+    Switch(bool),
+    /// A drop-down: the click opens a menu.
+    Menu(String),
+    /// A value shown and not changed here.
+    Shown(String),
+    /// An icon button (`Cambiar ejecutable`).
+    Action(&'static str, &'static str),
+    None,
+}
+
+/// A row of the page, ready to draw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingRow {
+    pub id: RowId,
+    pub title: &'static str,
+    pub detail: String,
+    pub own: bool,
+    pub control: Control,
+}
+
+fn on_off(own: bool, base_value: bool, inherits: bool) -> String {
+    match (inherits, own) {
+        (false, _) => String::new(),
+        (true, false) => copy::LIKE_BOTTLE.to_owned(),
+        (true, true) => copy::own_but_bottle(base_value).to_owned(),
+    }
+}
+
+fn plain(own: bool, inherits: bool, suffix: &str) -> String {
+    let lead = match (inherits, own) {
+        (false, _) => return suffix.to_owned(),
+        (true, false) => copy::LIKE_BOTTLE,
+        (true, true) => copy::OWN,
+    };
+    if suffix.is_empty() {
+        lead.to_owned()
+    } else {
+        format!("{lead} · {suffix}")
+    }
+}
+
+fn version_text(version: &Option<Version>) -> String {
+    version
+        .as_ref()
+        .map_or_else(|| copy::COMPONENT_OFF.to_owned(), |v| v.0.clone())
+}
+
+/// The size a virtual desktop takes when neither the program nor its bottle has one.
+pub const DEFAULT_VIRTUAL_DESKTOP: (u16, u16) = (1280, 720);
+
+/// Most bytes of a program's arguments the window saves.
+pub const MAX_ARGS_BYTES: usize = 4096;
+
+/// `text` as the program's arguments: trimmed, cut at [`MAX_ARGS_BYTES`] on a
+/// character boundary; empty means none.
+pub fn clamp_args(text: &str) -> String {
+    let text = text.trim();
+    let mut end = text.len().min(MAX_ARGS_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end().to_owned()
+}
+
+/// A choice of the DXVK or VKD3D menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComponentChoice {
+    LikeBottle,
+    Off,
+    Version(Version),
+}
+
+impl ComponentChoice {
+    /// The edit this choice asks for `row` (`Dxvk` or `Vkd3d`).
+    pub fn edit(&self, row: RowId) -> Option<Edit> {
+        let field = match row {
+            RowId::Dxvk => Field::Dxvk,
+            RowId::Vkd3d => Field::Vkd3d,
+            _ => return None,
+        };
+        let version = match self {
+            ComponentChoice::LikeBottle => return Some(Edit::Reset(field)),
+            ComponentChoice::Off => None,
+            ComponentChoice::Version(v) => Some(v.clone()),
+        };
+        Some(if row == RowId::Dxvk {
+            Edit::Dxvk(version)
+        } else {
+            Edit::Vkd3d(version)
+        })
+    }
+}
+
+/// The entries of the DXVK or VKD3D menu: inherit for a program in
+/// a bottle, "Apagado", then each installed version.
+pub fn component_entries(shared: bool, installed: &[String]) -> Vec<(String, ComponentChoice)> {
+    let mut out = Vec::new();
+    if shared {
+        out.push((copy::LIKE_BOTTLE.to_owned(), ComponentChoice::LikeBottle));
+    }
+    out.push((copy::COMPONENT_OFF.to_owned(), ComponentChoice::Off));
+    out.extend(
+        installed
+            .iter()
+            .map(|tag| (tag.clone(), ComponentChoice::Version(Version(tag.clone())))),
+    );
+    out
+}
+
+/// An action of the more-actions menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum More {
+    OpenPrefix,
+    MakeLoose,
+    InstallDeps,
+    /// Starts the program's N-th secondary executable.
+    OpenSecondary(usize),
+}
+
+impl More {
+    pub fn label(self) -> &'static str {
+        match self {
+            More::OpenPrefix => copy::OPEN_PREFIX,
+            More::MakeLoose => copy::MAKE_LOOSE,
+            More::InstallDeps => copy::INSTALL_DEPS,
+            More::OpenSecondary(_) => copy::OPEN_SECONDARY,
+        }
+    }
+}
+
+/// The menu of a program's page: one launcher entry per secondary
+/// executable first; only a program in a bottle can be made loose.
+pub fn more_of_program(shared: bool, secondaries: usize) -> Vec<More> {
+    let mut out: Vec<More> = (0..secondaries).map(More::OpenSecondary).collect();
+    out.push(More::OpenPrefix);
+    if shared {
+        out.push(More::MakeLoose);
+    }
+    out
+}
+
+/// The menu of a bottle's page.
+pub fn more_of_bottle() -> Vec<More> {
+    vec![More::OpenPrefix, More::InstallDeps]
+}
+
+fn sync_name(sync: Sync) -> &'static str {
+    match sync {
+        Sync::Wine => "wine",
+        Sync::Esync => "esync",
+        Sync::Fsync => "fsync",
+        Sync::Ntsync => "ntsync",
+    }
+}
+
+/// The names the sync menu lists, in menu order.
+pub const SYNCS: [Sync; 4] = [Sync::Wine, Sync::Esync, Sync::Fsync, Sync::Ntsync];
+
+/// The limits the frame-limit menu lists; 0 is off.
+pub const FRAME_LIMITS: [u16; 7] = [0, 30, 60, 90, 120, 144, 165];
+
+pub fn sync_label(sync: Sync) -> &'static str {
+    sync_name(sync)
+}
+
+pub fn frame_limit_label(limit: u16) -> String {
+    if limit == 0 {
+        copy::FRAME_LIMIT_OFF.to_owned()
+    } else {
+        limit.to_string()
+    }
+}
+
+/// The rows of `section` for `program` in a home whose base settings are
+/// `base`; `inherits` is false for a loose program, which has no bottle to
+/// say "como" about.
+pub fn rows(
+    section: Section,
+    base: &BaseSettings,
+    program: &Program,
+    inherits: bool,
+) -> Vec<SettingRow> {
+    let own = &program.settings;
+    let now = resolve(base, own);
+    let owned = |field: Field| inherits && own.is_own(field);
+    let switch = |id, title, field: Field, value: bool, base_value: bool| SettingRow {
+        id,
+        title,
+        detail: on_off(owned(field), base_value, inherits),
+        own: owned(field),
+        control: Control::Switch(value),
+    };
+    match section {
+        Section::Launch => vec![
+            SettingRow {
+                id: RowId::Runner,
+                title: copy::ROW_RUNNER,
+                detail: if owned(Field::Runner) {
+                    copy::bottle_uses(&base.runner.0)
+                } else {
+                    plain(false, inherits, "")
+                },
+                own: owned(Field::Runner),
+                control: Control::Menu(now.runner.0.clone()),
+            },
+            switch(
+                RowId::Wayland,
+                copy::ROW_WAYLAND,
+                Field::Wayland,
+                now.wayland,
+                base.wayland,
+            ),
+            SettingRow {
+                id: RowId::Exe,
+                title: copy::ROW_EXE,
+                detail: program.exe.display().to_string(),
+                own: false,
+                control: Control::Action("folder-open", copy::CHANGE_EXE),
+            },
+            SettingRow {
+                id: RowId::Args,
+                title: copy::ROW_ARGS,
+                detail: if program.args.is_empty() {
+                    copy::NONE.to_owned()
+                } else {
+                    program.args.clone()
+                },
+                own: false,
+                control: Control::Action("pencil", copy::EDIT_ARGS),
+            },
+        ],
+        Section::Performance => vec![
+            switch(
+                RowId::Gamescope,
+                copy::ROW_GAMESCOPE,
+                Field::Gamescope,
+                now.gamescope.on,
+                base.gamescope.on,
+            ),
+            switch(
+                RowId::Mangohud,
+                copy::ROW_MANGOHUD,
+                Field::Mangohud,
+                now.mangohud,
+                base.mangohud,
+            ),
+            switch(
+                RowId::Gamemode,
+                copy::ROW_GAMEMODE,
+                Field::Gamemode,
+                now.gamemode,
+                base.gamemode,
+            ),
+            SettingRow {
+                id: RowId::FrameLimit,
+                title: copy::ROW_FRAME_LIMIT,
+                detail: plain(owned(Field::FrameRateLimit), inherits, ""),
+                own: owned(Field::FrameRateLimit),
+                control: Control::Menu(frame_limit_label(now.frame_rate_limit)),
+            },
+            switch(
+                RowId::Gpu,
+                copy::ROW_GPU,
+                Field::DiscreteGpu,
+                now.discrete_gpu,
+                base.discrete_gpu,
+            ),
+        ],
+        Section::Advanced => {
+            let menu = |id, title, field: Field, value: String| SettingRow {
+                id,
+                title,
+                detail: plain(owned(field), inherits, ""),
+                own: owned(field),
+                control: Control::Menu(value),
+            };
+            let env_own: Vec<String> = own.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            let from_bottle = base
+                .env
+                .keys()
+                .filter(|k| !own.env.contains_key(*k))
+                .count();
+            let dll_own = own.dll_overrides.len();
+            vec![
+                menu(
+                    RowId::Dxvk,
+                    copy::ROW_DXVK,
+                    Field::Dxvk,
+                    version_text(&now.dxvk),
+                ),
+                menu(
+                    RowId::Vkd3d,
+                    copy::ROW_VKD3D,
+                    Field::Vkd3d,
+                    version_text(&now.vkd3d),
+                ),
+                switch(
+                    RowId::Nvapi,
+                    copy::ROW_NVAPI,
+                    Field::Nvapi,
+                    now.nvapi,
+                    base.nvapi,
+                ),
+                SettingRow {
+                    id: RowId::Fsr,
+                    title: copy::ROW_FSR,
+                    detail: plain(
+                        owned(Field::Fsr),
+                        inherits,
+                        &format!("nitidez {}", now.fsr_sharpness),
+                    ),
+                    own: owned(Field::Fsr),
+                    control: Control::Switch(now.fsr),
+                },
+                switch(
+                    RowId::Latencyflex,
+                    copy::ROW_LATENCYFLEX,
+                    Field::Latencyflex,
+                    now.latencyflex,
+                    base.latencyflex,
+                ),
+                SettingRow {
+                    id: RowId::Sync,
+                    title: copy::ROW_SYNC,
+                    detail: plain(owned(Field::Sync), inherits, ""),
+                    own: owned(Field::Sync),
+                    control: Control::Menu(sync_name(now.sync).to_owned()),
+                },
+                SettingRow {
+                    id: RowId::VirtualDesktop,
+                    title: copy::ROW_VIRTUAL_DESKTOP,
+                    detail: plain(
+                        owned(Field::VirtualDesktop),
+                        inherits,
+                        &now.virtual_desktop
+                            .map_or_else(String::new, |(w, h)| format!("{w}×{h}")),
+                    ),
+                    own: owned(Field::VirtualDesktop),
+                    control: Control::Switch(now.virtual_desktop.is_some()),
+                },
+                SettingRow {
+                    id: RowId::Env,
+                    title: copy::ROW_ENV,
+                    detail: copy::env_detail(from_bottle, &env_own),
+                    own: inherits && !own.env.is_empty(),
+                    control: Control::None,
+                },
+                SettingRow {
+                    id: RowId::Dll,
+                    title: copy::ROW_DLL,
+                    detail: if dll_own == 0 {
+                        copy::NONE.to_owned()
+                    } else {
+                        own.dll_overrides
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    },
+                    own: inherits && dll_own > 0,
+                    control: Control::None,
+                },
+            ]
+        }
+    }
+}
+
+/// The edit a click on a switch row asks: the opposite of what shows now.
+pub fn toggle_edit(id: RowId, current: bool) -> Option<Edit> {
+    let value = !current;
+    Some(match id {
+        RowId::Wayland => Edit::Toggle(Field::Wayland, value),
+        RowId::Gamescope => Edit::Gamescope(value),
+        RowId::Mangohud => Edit::Toggle(Field::Mangohud, value),
+        RowId::Gamemode => Edit::Toggle(Field::Gamemode, value),
+        RowId::Gpu => Edit::Toggle(Field::DiscreteGpu, value),
+        RowId::Nvapi => Edit::Toggle(Field::Nvapi, value),
+        RowId::Fsr => Edit::Toggle(Field::Fsr, value),
+        RowId::Latencyflex => Edit::Toggle(Field::Latencyflex, value),
+        RowId::VirtualDesktop => Edit::VirtualDesktop(value),
+        _ => return None,
+    })
+}
+
+/// A runner whose Wine is older than the one that last touched the prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Downgrade {
+    pub chosen: RunnerId,
+    pub chosen_wine: WineVersion,
+    pub last_wine: WineVersion,
+}
+
+/// What choosing a runner does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunnerChoice {
+    Apply,
+    Warn(Downgrade),
+}
+
+/// A shared prefix whose last Wine is newer than `chosen_wine` asks first;
+/// a loose program's own prefix does not.
+pub fn runner_choice(
+    prefix_last: Option<&WineVersion>,
+    chosen: &RunnerId,
+    chosen_wine: &WineVersion,
+    shared: bool,
+) -> RunnerChoice {
+    match prefix_last {
+        Some(last) if shared && downgrade(last, chosen_wine) => RunnerChoice::Warn(Downgrade {
+            chosen: chosen.clone(),
+            chosen_wine: chosen_wine.clone(),
+            last_wine: last.clone(),
+        }),
+        _ => RunnerChoice::Apply,
+    }
+}
+
+/// What the page needs to draw itself.
+pub struct PageData<'a> {
+    pub program: ProgramRef<'a>,
+    pub activity: &'a Activity,
+    pub now: u64,
+    pub advanced_open: bool,
+    pub warning: Option<&'a Downgrade>,
+    /// The programs the bottle holds besides this one.
+    pub others: usize,
+    pub covers: &'a Covers,
+}
+
+pub fn play_key() -> Key {
+    Key::named("pirita-program-play")
+}
+
+pub fn folder_key() -> Key {
+    Key::named("pirita-program-folder")
+}
+
+pub fn more_key() -> Key {
+    Key::named("pirita-program-more")
+}
+
+pub fn args_cancel_key() -> Key {
+    Key::named("pirita-args-cancel")
+}
+
+pub fn args_save_key() -> Key {
+    Key::named("pirita-args-save")
+}
+
+pub fn args_field_key() -> Key {
+    Key::named("pirita-args-field")
+}
+
+/// The arguments field's id: one modal at a time.
+pub const ARGS_FIELD: FieldId = FieldId(0x5049_5203);
+
+/// The dialog that edits a program's arguments.
+pub fn args_modal(cx: &ViewCx<'_>) -> View {
+    let body = view::col(Key::named("pirita-args-body"))
+        .gap(spacing::MD)
+        .child(ui::text(
+            Key::named("pirita-args-title"),
+            copy::ARGS_TITLE,
+            cx.theme.type_scale.title,
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(text_field(
+            args_field_key(),
+            ARGS_FIELD,
+            copy::ARGS_PLACEHOLDER,
+            None,
+            true,
+            cx,
+        ))
+        .child(
+            view::row(Key::named("pirita-args-buttons"))
+                .gap(spacing::SM)
+                .child(button(
+                    args_cancel_key(),
+                    copy::CANCEL,
+                    ButtonKind::Cancel,
+                    true,
+                    cx,
+                ))
+                .child(button(
+                    args_save_key(),
+                    copy::SAVE,
+                    ButtonKind::Main,
+                    true,
+                    cx,
+                )),
+        );
+    sized(DialogSize::Base, body)
+}
+
+pub fn advanced_key() -> Key {
+    Key::named("pirita-program-advanced")
+}
+
+pub fn warn_cancel_key() -> Key {
+    Key::named("pirita-warn-cancel")
+}
+
+pub fn warn_loose_key() -> Key {
+    Key::named("pirita-warn-loose")
+}
+
+/// The cover's size on the page. Token candidate.
+pub const COVER_SIZE: (f32, f32) = (96.0, 144.0);
+/// The column's width, as the preview's `.colw`. Token candidate.
+pub const COLUMN_WIDTH: f32 = 720.0;
+
+fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow) -> View {
+    let index = row_data.id.index();
+    let key = row_data.id.key();
+    let interactive = matches!(
+        row_data.control,
+        Control::Switch(_) | Control::Menu(_) | Control::Action(..)
+    );
+    let mut children = vec![ui::title_over_detail(
+        "pirita-row",
+        index,
+        row_data.title,
+        &row_data.detail,
+        cx,
+    )];
+    if row_data.own {
+        children.push(ui::pill(
+            Key::indexed("pirita-row-pill", index),
+            copy::OWN,
+            cx,
+        ));
+        children.push(icon_button(
+            row_data.id.reset_key(),
+            "rotate-ccw",
+            Label::new(copy::RESET_TO_BOTTLE),
+            true,
+            cx,
+        ));
+    }
+    match &row_data.control {
+        Control::Switch(on) => children.push(check_capsule_mark(
+            key,
+            Key::indexed("pirita-row-check", index),
+            *on,
+            true,
+            cx,
+        )),
+        Control::Menu(value) => children.push(select(
+            Key::indexed("pirita-row-select", index),
+            value,
+            true,
+            cx,
+        )),
+        Control::Shown(value) => children.push(ui::text(
+            Key::indexed("pirita-row-value", index),
+            value,
+            cx.theme.type_scale.body,
+            Weight::Regular,
+            Role::TextLo,
+        )),
+        Control::Action(glyph, label) => children.push(icon_button(
+            Key::indexed("pirita-row-action", index),
+            glyph,
+            Label::new(label),
+            true,
+            cx,
+        )),
+        Control::None => {}
+    }
+    if interactive {
+        row(key, children, true, cx)
+    } else {
+        ui::middle(
+            view::row(key)
+                .padding_xy(spacing::SM, 0.0)
+                .gap(spacing::MD)
+                .children(children),
+        )
+        .height(spacing::ROW_HEIGHT.max(0.0))
+    }
+}
+
+fn plate(key: &str, label: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
+    view::col(Key::named(&format!("{key}-plate")))
+        .gap(spacing::XS)
+        .child(section_label(
+            Key::named(&format!("{key}-label")),
+            label,
+            cx,
+        ))
+        .child(celestina_app::controls::card(
+            Key::named(&format!("{key}-card")),
+            rows,
+            cx,
+        ))
+}
+
+fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
+    let program = data.program.program;
+    let place = if data.program.entry.is_loose() {
+        copy::HOME_LOOSE.to_owned()
+    } else {
+        copy::home_bottle(data.program.entry.name())
+    };
+    let totals = data.activity.totals_of(&program.id);
+    let played = (totals.total_secs > 0).then(|| {
+        (
+            totals.total_secs,
+            super::state::when(data.now, totals.last_unix).unwrap_or_default(),
+        )
+    });
+    let line = copy::program_line(&place, played.as_ref().map(|(s, w)| (*s, w.as_str())));
+    let scale = &cx.theme.type_scale;
+    let live = data.activity.live_of(&program.id);
+    let play_label = match live {
+        Some(super::state::Live::Paused) => copy::PAUSED,
+        Some(super::state::Live::Running) => copy::PLAYING,
+        None => copy::PLAY,
+    };
+    let info = view::col(Key::named("pirita-program-info"))
+        .grow()
+        .gap(spacing::XS)
+        .child(ui::text(
+            Key::named("pirita-program-name"),
+            &program.name,
+            scale.header_collapsed,
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(ui::text(
+            Key::named("pirita-program-line"),
+            &line,
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ))
+        .child(
+            view::row(Key::named("pirita-program-actions"))
+                .gap(spacing::SM)
+                .padding_xy(0.0, spacing::SM)
+                .child(button_with_icon(
+                    play_key(),
+                    "media-play-fill",
+                    play_label,
+                    ButtonKind::Main,
+                    true,
+                    cx,
+                ))
+                .child(button_with_icon(
+                    folder_key(),
+                    "folder-open",
+                    copy::OPEN_FOLDER,
+                    ButtonKind::Normal,
+                    true,
+                    cx,
+                ))
+                .child(icon_button(
+                    more_key(),
+                    "settings",
+                    Label::new(copy::MORE_ACTIONS),
+                    true,
+                    cx,
+                )),
+        );
+    view::row(Key::named("pirita-program-header"))
+        .gap(spacing::LG)
+        .padding_xy(spacing::SM, spacing::SM)
+        .child(ui::cover(
+            Key::named("pirita-program-cover"),
+            &program.name,
+            COVER_SIZE,
+            ui::COVER_CORNER,
+            false,
+            data.covers.of(program, COVER_SIZE, cx.scale),
+            cx,
+        ))
+        .child(info)
+}
+
+fn warning_plate(cx: &ViewCx<'_>, warning: &Downgrade, data: &PageData<'_>) -> View {
+    let title = copy::downgrade_title(warning.chosen_wine.text());
+    let body = copy::downgrade_body(
+        warning.last_wine.text(),
+        data.program.entry.name(),
+        data.others,
+    );
+    let actions = view::row(Key::named("pirita-warn-actions"))
+        .gap(spacing::SM)
+        .child(celestina_app::controls::button(
+            warn_cancel_key(),
+            copy::DOWNGRADE_CANCEL,
+            ButtonKind::Cancel,
+            true,
+            cx,
+        ))
+        .child(celestina_app::controls::button(
+            warn_loose_key(),
+            copy::DOWNGRADE_MAKE_LOOSE,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ));
+    let scale = &cx.theme.type_scale;
+    let text = view::col(Key::named("pirita-warn-text"))
+        .gap(spacing::XS)
+        .child(ui::text(
+            Key::named("pirita-warn-title"),
+            &title,
+            scale.body,
+            Weight::Semibold,
+            Role::TextHi,
+        ))
+        .child(ui::text(
+            Key::named("pirita-warn-body"),
+            &body,
+            scale.row_secondary,
+            Weight::Regular,
+            Role::TextLo,
+        ));
+    view::row(Key::named("pirita-warn"))
+        .fill(Role::DangerFill)
+        .radius(radius::LG)
+        .padding(spacing::MD)
+        .gap(spacing::MD)
+        .child(
+            view::icon(Key::named("pirita-warn-icon"), "circle-alert", icon::MD)
+                .tint(Role::Warning),
+        )
+        .child(text.grow())
+        .child(actions)
+}
+
+/// The whole page of one program.
+pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
+    let program = data.program.program;
+    let shared = !data.program.entry.is_loose();
+    let base = &data.program.entry.file.bottle.base;
+    let draw = |section: Section| -> Vec<View> {
+        rows(section, base, program, shared)
+            .iter()
+            .map(|r| setting_row(cx, r))
+            .collect()
+    };
+    let mut column = view::col(Key::named("pirita-program-column"))
+        .width(COLUMN_WIDTH)
+        .gap(spacing::MD)
+        .child(header(cx, data))
+        .child(plate(
+            "pirita-launch",
+            copy::LAUNCH,
+            draw(Section::Launch),
+            cx,
+        ))
+        .child(plate(
+            "pirita-performance",
+            copy::PERFORMANCE,
+            draw(Section::Performance),
+            cx,
+        ));
+    let chevron = if data.advanced_open {
+        "chevron-up"
+    } else {
+        "chevron-down"
+    };
+    let fold = row(
+        advanced_key(),
+        vec![
+            ui::title_over_detail(
+                "pirita-advanced",
+                0,
+                copy::ADVANCED,
+                if data.advanced_open {
+                    ""
+                } else {
+                    copy::ADVANCED_DETAIL
+                },
+                cx,
+            ),
+            view::icon(Key::named("pirita-advanced-chevron"), chevron, icon::SM).tint(Role::TextLo),
+        ],
+        true,
+        cx,
+    );
+    let mut advanced_rows = vec![fold];
+    if data.advanced_open {
+        advanced_rows.extend(draw(Section::Advanced));
+    }
+    column = column.child(celestina_app::controls::card(
+        Key::named("pirita-advanced-card"),
+        advanced_rows,
+        cx,
+    ));
+    if let Some(warning) = data.warning {
+        column = column.child(warning_plate(cx, warning, data));
+    }
+    column
+}
+
+/// The name a bottle page's summary gives an own setting.
+fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
+    match field {
+        Field::Runner => match &own.runner {
+            Setting::Own(runner) => format!("runner {}", runner.0),
+            Setting::Inherit => copy::ROW_RUNNER.to_owned(),
+        },
+        Field::Wayland => copy::ROW_WAYLAND.to_owned(),
+        Field::Dxvk => copy::ROW_DXVK.to_owned(),
+        Field::Vkd3d => copy::ROW_VKD3D.to_owned(),
+        Field::Nvapi => copy::ROW_NVAPI.to_owned(),
+        Field::Latencyflex => copy::ROW_LATENCYFLEX.to_owned(),
+        Field::Fsr | Field::FsrSharpness => copy::ROW_FSR.to_owned(),
+        Field::FrameRateLimit => copy::ROW_FRAME_LIMIT.to_owned(),
+        Field::DiscreteGpu => copy::ROW_GPU.to_owned(),
+        Field::Sync => copy::ROW_SYNC.to_owned(),
+        Field::Gamemode => copy::ROW_GAMEMODE.to_owned(),
+        Field::Mangohud | Field::MangohudOnStart => copy::ROW_MANGOHUD.to_owned(),
+        Field::Gamescope => copy::ROW_GAMESCOPE.to_owned(),
+        Field::VirtualDesktop => copy::ROW_VIRTUAL_DESKTOP.to_owned(),
+    }
+}
+
+/// What a bottle page's row says of `program`: "Hereda todo" or what is own.
+pub fn bottle_summary(program: &Program) -> String {
+    let secondary: Vec<String> = program.secondary.iter().map(|s| s.name.clone()).collect();
+    let own = &program.settings;
+    let mut parts: Vec<String> = Vec::new();
+    for field in Field::ALL {
+        if own.is_own(*field) {
+            let title = field_title(*field, own);
+            if !parts.contains(&title) {
+                parts.push(title);
+            }
+        }
+    }
+    if !own.env.is_empty() {
+        parts.push(copy::ROW_ENV.to_owned());
+    }
+    if !own.dll_overrides.is_empty() {
+        parts.push(copy::ROW_DLL.to_owned());
+    }
+    if parts.is_empty() {
+        copy::inherits_all(&secondary)
+    } else {
+        copy::own_summary(&parts)
+    }
+}

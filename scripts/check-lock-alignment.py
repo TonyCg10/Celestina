@@ -30,6 +30,7 @@ PAIRS = (
     ("celestina/Cargo.lock", "magnetita/Cargo.lock"),
     ("celestina/Cargo.lock", "grafita/Cargo.lock"),
     ("celestina/Cargo.lock", "calcita/Cargo.lock"),
+    ("celestina/Cargo.lock", "pirita/Cargo.lock"),
     ("celestina/Cargo.lock", "fluorita/Cargo.lock"),
     ("celestina/Cargo.lock", "siderita/Cargo.lock"),
 )
@@ -42,9 +43,14 @@ PAIRS = (
 # shell's tree holds older lines of each. Siderita's archives (`siderita-archive`,
 # zip 2.4.2 with `aes-crypto`) hold ten rows the shell's
 # tree lacks. Author approval 2026-12-18: the duplicate build cost is accepted.
+# Pirita: `evdev` =0.13.2 (approved with the Pirita plan on 2026-12-20, the
+# version `magnetitad` already uses) needs `nix` 0.29; the shell's tree holds
+# 0.31. Pirita also links `siderita-archive`, so it holds Siderita's ten rows,
+# and `yaml-rust2` (approved the same day) needs `hashbrown` 0.15.
 _SIDERITA = "siderita/Cargo.lock"
 KNOWN = {
-    (_SIDERITA, name, version)
+    (lock, name, version)
+    for lock in (_SIDERITA, "pirita/Cargo.lock")
     for name, version in (
         ("aes", "0.8.4"),
         ("block-buffer", "0.10.4"),
@@ -66,6 +72,8 @@ KNOWN = {
     ("calcita/Cargo.lock", "skrifa", "0.50.0"),
     ("calcita/Cargo.lock", "zune-core", "0.5.5"),
     ("calcita/Cargo.lock", "zune-jpeg", "0.5.17"),
+    ("pirita/Cargo.lock", "nix", "0.29.0"),
+    ("pirita/Cargo.lock", "hashbrown", "0.15.5"),
 }
 
 

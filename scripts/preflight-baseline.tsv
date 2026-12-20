@@ -2,6 +2,7 @@
 # now tier. A row may only go down; to get under it, move closed work out of STATUS.md or shorten AGENTS.md.
 root-agents	16384
 calcita	40960
+pirita	40960
 celestina	40960
 celestina-rs	40960
 celestina-style	40960

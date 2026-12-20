@@ -1,0 +1,465 @@
+//! Watcher tests over a fake `/proc` and cgroup tree, recorded close calls,
+//! and a ledger in a temporary folder.
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use melibea_client::{Request, SuspendedWindow};
+use pirita_core::ids::ProgramId;
+
+use super::close::{self, Host};
+use super::guide::{self, Lock};
+use super::liveness::{scan, Liveness};
+use super::pause::{PauseState, Tracker};
+use super::session::{totals, Ledger, Session, MAX_LINE};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("pirita-run-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const TOKEN: &str = "abc123";
+
+fn process(
+    proc_root: &Path,
+    pid: u32,
+    comm: &str,
+    token: Option<&str>,
+    cgroup: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = proc_root.join(pid.to_string());
+    fs::create_dir_all(&dir)?;
+    let mut environ = b"HOME=/home/u\0PATH=/usr/bin\0".to_vec();
+    if let Some(token) = token {
+        environ.extend_from_slice(format!("PIRITA_RUN={token}\0").as_bytes());
+    }
+    fs::write(dir.join("environ"), environ)?;
+    fs::write(dir.join("comm"), format!("{comm}\n"))?;
+    fs::write(dir.join("cgroup"), format!("0::{cgroup}\n"))?;
+    Ok(())
+}
+
+const APP_SCOPE: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-pirita.scope";
+const GAME_SCOPE: &str =
+    "/user.slice/user-1000.slice/user@1000.service/app.slice/app-melibea-game-42.scope";
+
+#[test]
+fn launcher_exit_keeps_session() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("launcher")?;
+    let proc_root = root.0.join("proc");
+    process(&proc_root, 100, "Launcher.exe", Some(TOKEN), APP_SCOPE)?;
+    process(&proc_root, 200, "Game.exe", Some(TOKEN), APP_SCOPE)?;
+    process(&proc_root, 300, "wineserver", Some(TOKEN), APP_SCOPE)?;
+    process(&proc_root, 400, "firefox", None, APP_SCOPE)?;
+    process(&proc_root, 500, "Other.exe", Some("other"), APP_SCOPE)?;
+    let mut liveness = Liveness::default();
+    let first = scan(&proc_root, &root.0, TOKEN);
+    let mut alive = first.alive.clone();
+    alive.sort_unstable();
+    assert_eq!(alive, [100, 200, 300]);
+    assert!(!liveness.feed(&first));
+    fs::remove_dir_all(proc_root.join("100"))?;
+    for _ in 0..3 {
+        let later = scan(&proc_root, &root.0, TOKEN);
+        assert!(!later.only_wineserver);
+        assert!(!liveness.feed(&later));
+    }
+    Ok(())
+}
+
+#[test]
+fn wineserver_alone_ends_session_after_two_scans() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("wineserver")?;
+    let proc_root = root.0.join("proc");
+    process(&proc_root, 300, "wineserver", Some(TOKEN), APP_SCOPE)?;
+    let mut liveness = Liveness::default();
+    let only = scan(&proc_root, &root.0, TOKEN);
+    assert!(only.only_wineserver);
+    assert!(!liveness.feed(&only));
+    assert!(liveness.feed(&only));
+    // Nothing at all also ends it.
+    let mut fresh = Liveness::default();
+    std::fs::create_dir(root.0.join("nothing"))?;
+    let empty = scan(&root.0.join("nothing"), &root.0, TOKEN);
+    assert!(empty.alive.is_empty() && empty.only_wineserver);
+    assert!(!fresh.feed(&empty));
+    assert!(fresh.feed(&empty));
+    // An unreadable /proc says nothing: it never ends the session.
+    let mut blind = Liveness::default();
+    let unknown = scan(&root.0.join("missing"), &root.0, TOKEN);
+    assert!(unknown.unknown);
+    assert!(!blind.feed(&unknown) && !blind.feed(&unknown));
+    Ok(())
+}
+
+#[test]
+fn frozen_scope_is_read_from_cgroup_events() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new("frozen")?;
+    let proc_root = root.0.join("proc");
+    let cgroup_root = root.0.join("cgroup");
+    process(&proc_root, 200, "Game.exe", Some(TOKEN), GAME_SCOPE)?;
+    let events = cgroup_root.join(GAME_SCOPE.trim_start_matches('/'));
+    fs::create_dir_all(&events)?;
+    fs::write(events.join("cgroup.events"), "populated 1\nfrozen 0\n")?;
+    assert!(!scan(&proc_root, &cgroup_root, TOKEN).frozen);
+    fs::write(events.join("cgroup.events"), "populated 1\nfrozen 1\n")?;
+    assert!(scan(&proc_root, &cgroup_root, TOKEN).frozen);
+    // A frozen cgroup that is not a Melibea game scope does not count.
+    let other = Scratch::new("frozen-other")?;
+    let other_proc = other.0.join("proc");
+    process(&other_proc, 200, "Game.exe", Some(TOKEN), APP_SCOPE)?;
+    let other_events = other.0.join(APP_SCOPE.trim_start_matches('/'));
+    fs::create_dir_all(&other_events)?;
+    fs::write(other_events.join("cgroup.events"), "frozen 1\n")?;
+    assert!(!scan(&other_proc, &other.0, TOKEN).frozen);
+    Ok(())
+}
+
+fn window(id: u64) -> SuspendedWindow {
+    SuspendedWindow {
+        id,
+        app_id: "steam_app_0".into(),
+        title: "Game".into(),
+    }
+}
+
+#[test]
+fn frozen_time_not_counted() {
+    let t0 = Instant::now();
+    let mut tracker = Tracker::new();
+    tracker.on_scan(false, t0);
+    tracker.on_scan(true, t0 + Duration::from_secs(60));
+    assert_eq!(
+        tracker.paused(t0 + Duration::from_secs(60 + 3600)),
+        Duration::from_secs(3600)
+    );
+    tracker.on_scan(false, t0 + Duration::from_secs(60 + 7200));
+    tracker.on_scan(false, t0 + Duration::from_secs(60 + 7300));
+    let paused = tracker.paused(t0 + Duration::from_secs(9000));
+    assert_eq!(paused, Duration::from_secs(7200));
+    let session = Session {
+        program: ProgramId("g".into()),
+        start: 1000,
+        end: 1000 + 9000,
+        paused_secs: paused.as_secs(),
+    };
+    assert_eq!(session.played(), 1800);
+}
+
+#[test]
+fn pause_attributes_new_list_entry() {
+    let t0 = Instant::now();
+    // Freeze seen first, the list change after.
+    let mut tracker = Tracker::new();
+    tracker.on_suspended(1, &[window(7)], t0);
+    tracker.on_scan(true, t0 + Duration::from_secs(60));
+    assert_eq!(tracker.state(), PauseState::Paused { window_id: None });
+    tracker.on_suspended(2, &[window(7), window(9)], t0 + Duration::from_secs(61));
+    assert_eq!(tracker.state(), PauseState::Paused { window_id: Some(9) });
+    // An older revision changes nothing.
+    tracker.on_suspended(1, &[window(3)], t0 + Duration::from_secs(62));
+    assert_eq!(tracker.state(), PauseState::Paused { window_id: Some(9) });
+    tracker.on_scan(false, t0 + Duration::from_secs(70));
+    assert_eq!(tracker.state(), PauseState::Running);
+
+    // The list change first, the freeze in the next scan.
+    let mut other = Tracker::new();
+    other.on_suspended(5, &[window(11)], t0);
+    other.on_scan(true, t0 + Duration::from_secs(2));
+    assert_eq!(
+        other.state(),
+        PauseState::Paused {
+            window_id: Some(11)
+        }
+    );
+}
+
+#[test]
+fn pause_without_attribution_still_counts() {
+    let t0 = Instant::now();
+    let mut tracker = Tracker::new();
+    tracker.on_scan(true, t0);
+    tracker.on_suspended(1, &[window(1), window(2)], t0 + Duration::from_secs(1));
+    assert_eq!(tracker.state(), PauseState::Paused { window_id: None });
+    tracker.on_scan(false, t0 + Duration::from_secs(30));
+    assert_eq!(
+        tracker.paused(t0 + Duration::from_secs(40)),
+        Duration::from_secs(30)
+    );
+}
+
+#[derive(Default)]
+struct Recorded {
+    calls: RefCell<Vec<String>>,
+    alive: RefCell<Vec<u32>>,
+    stubborn: Vec<u32>,
+}
+
+impl Host for &Recorded {
+    fn resume(&mut self, window_id: Option<u64>) {
+        self.calls
+            .borrow_mut()
+            .push(format!("resume {window_id:?}"));
+    }
+    fn alive(&mut self) -> Vec<u32> {
+        self.alive.borrow().clone()
+    }
+    fn terminate(&mut self, pid: u32) {
+        self.calls.borrow_mut().push(format!("term {pid}"));
+        if !self.stubborn.contains(&pid) {
+            self.alive.borrow_mut().retain(|alive| *alive != pid);
+        }
+    }
+    fn kill(&mut self, pid: u32) {
+        self.calls.borrow_mut().push(format!("kill {pid}"));
+        self.alive.borrow_mut().retain(|alive| *alive != pid);
+    }
+    fn kill_wineserver(&mut self) {
+        self.calls.borrow_mut().push("wineserver -k".into());
+    }
+    fn sleep(&mut self, duration: Duration) {
+        std::thread::sleep(duration.min(Duration::from_millis(1)));
+    }
+}
+
+#[test]
+fn close_resumes_before_kill() {
+    let host = Recorded {
+        alive: RefCell::new(vec![200, 201]),
+        stubborn: vec![201],
+        ..Recorded::default()
+    };
+    close::close(
+        &mut &host,
+        PauseState::Paused { window_id: Some(9) },
+        false,
+        Duration::from_millis(20),
+    );
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "resume Some(9)",
+            "term 200",
+            "term 201",
+            "kill 201",
+            "wineserver -k"
+        ]
+    );
+}
+
+#[test]
+fn close_spares_shared_wineserver() {
+    let host = Recorded {
+        alive: RefCell::new(vec![200]),
+        ..Recorded::default()
+    };
+    close::close(
+        &mut &host,
+        PauseState::Paused { window_id: None },
+        true,
+        Duration::from_millis(20),
+    );
+    assert_eq!(*host.calls.borrow(), ["resume None", "term 200"]);
+    // A running game is never sent a resume: without an id it would reach
+    // the focused window.
+    host.calls.borrow_mut().clear();
+    close::close(
+        &mut &host,
+        PauseState::Running,
+        true,
+        Duration::from_millis(20),
+    );
+    assert!(!host
+        .calls
+        .borrow()
+        .iter()
+        .any(|call| call.starts_with("resume")));
+}
+
+#[test]
+fn guide_lock_single_owner() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = Scratch::new("guide")?;
+    let first = Lock::try_acquire(&runtime.0)?;
+    assert!(first.is_some());
+    assert!(Lock::try_acquire(&runtime.0)?.is_none());
+    drop(first);
+    assert!(Lock::try_acquire(&runtime.0)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn guide_resumes_last_paused() {
+    assert_eq!(
+        guide::on_press(Some(9)),
+        Request::Resume { window_id: Some(9) }
+    );
+    assert_eq!(
+        guide::on_press(None),
+        Request::ToggleSuspend { window_id: None }
+    );
+}
+
+#[test]
+fn ledger_skips_corrupt_line() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = Scratch::new("ledger")?;
+    let path = dir.0.join("state/sessions.tsv");
+    let session = |program: &str, start, end, paused_secs| Session {
+        program: ProgramId(program.into()),
+        start,
+        end,
+        paused_secs,
+    };
+    Ledger::append(&path, &session("a", 100, 400, 100))?;
+    let mut text = fs::read_to_string(&path)?;
+    text.push_str("garbage line\nb\t5\t1\t0\n\u{0}\u{1}\n");
+    fs::write(&path, text)?;
+    Ledger::append(&path, &session("a", 1000, 1600, 0))?;
+    Ledger::append(&path, &session("c", 50, 60, 0))?;
+    let sums = totals(&path, 900)?;
+    let a = sums[&ProgramId("a".into())];
+    assert_eq!((a.total, a.today, a.last), (800, 600, 1600));
+    assert!(!sums.contains_key(&ProgramId("b".into())));
+    assert_eq!(sums[&ProgramId("c".into())].today, 0);
+    assert!(totals(&dir.0.join("missing.tsv"), 0)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ledger_line_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = Scratch::new("bounded")?;
+    let path = dir.0.join("sessions.tsv");
+    let long = Session {
+        program: ProgramId("x".repeat(MAX_LINE)),
+        start: 1,
+        end: 2,
+        paused_secs: 0,
+    };
+    assert!(Ledger::append(&path, &long).is_err());
+    let tab = Session {
+        program: ProgramId("a\tb".into()),
+        ..long
+    };
+    assert!(Ledger::append(&path, &tab).is_err());
+    assert!(!path.exists());
+    Ok(())
+}
+
+#[test]
+fn live_marks_are_read_only_from_live_watchers() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{read_all, Ask, LiveState, Marker};
+    let root = Scratch::new("live")?;
+    let runtime = root.0.join("runtime");
+    let proc_root = root.0.join("proc");
+    let me = std::process::id();
+    fs::create_dir_all(proc_root.join(me.to_string()))?;
+    fs::write(
+        proc_root.join(me.to_string()).join("cmdline"),
+        b"/usr/bin/pirita\0--run\0game-1\0",
+    )?;
+    let mut marker = Marker::new(Some(&runtime), &ProgramId("game-1".into()));
+    marker.set(LiveState::Paused { window_id: Some(7) });
+    let live_dir = super::state::live_dir(&runtime);
+    fs::write(live_dir.join("crashed"), "running 999999\n")?;
+    fs::write(live_dir.join("bad name"), format!("running {me}\n"))?;
+    let found = read_all(&runtime, &proc_root);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[&ProgramId("game-1".into())],
+        LiveState::Paused { window_id: Some(7) }
+    );
+    // A window's close request reaches the watcher once.
+    super::state::request(&runtime, &ProgramId("game-1".into()), Ask::Close)?;
+    assert!(!marker.take(Ask::Resume));
+    assert!(marker.take(Ask::Close));
+    assert!(!marker.take(Ask::Close));
+    assert_eq!(read_all(&runtime, &proc_root).len(), 1);
+    drop(marker);
+    assert!(read_all(&runtime, &proc_root).is_empty());
+    // An id that cannot be a file name is never written.
+    let mut odd = Marker::new(Some(&runtime), &ProgramId("../x".into()));
+    odd.set(LiveState::Running);
+    assert!(!root.0.join("runtime/pirita/x").exists());
+    Ok(())
+}
+
+#[test]
+fn a_game_with_a_live_watcher_is_not_started_twice() -> Result<(), Box<dyn std::error::Error>> {
+    use super::state::{LiveState, Marker};
+    let root = Scratch::new("twice")?;
+    let runtime = root.0.join("runtime");
+    let proc_root = root.0.join("proc");
+    let me = std::process::id();
+    fs::create_dir_all(proc_root.join(me.to_string()))?;
+    fs::write(
+        proc_root.join(me.to_string()).join("cmdline"),
+        b"/usr/bin/pirita\0--run\0game-1\0",
+    )?;
+    let id = ProgramId("game-1".into());
+    assert!(!super::is_live(&runtime, &proc_root, &id));
+    let mut marker = Marker::new(Some(&runtime), &id);
+    marker.set(LiveState::Running);
+    assert!(super::is_live(&runtime, &proc_root, &id));
+    assert!(!super::is_live(
+        &runtime,
+        &proc_root,
+        &ProgramId("other".into())
+    ));
+    Ok(())
+}
+
+fn program_with_launchers() -> pirita_core::Program {
+    use pirita_core::{Home, Program, ProgramSettings, Secondary};
+    Program {
+        id: ProgramId("main".into()),
+        name: "Game".into(),
+        exe: PathBuf::from("/games/g/game.exe"),
+        cwd: Some(PathBuf::from("/games/g/bin")),
+        args: "-windowed".into(),
+        cover: None,
+        icon: None,
+        secondary: vec![Secondary {
+            name: "Config".into(),
+            exe: PathBuf::from("/games/g/tools/config.exe"),
+        }],
+        home: Home::Loose,
+        settings: ProgramSettings::default(),
+        broken: false,
+    }
+}
+
+#[test]
+fn a_secondary_replaces_the_executable_and_its_folder() -> Result<(), Box<dyn std::error::Error>> {
+    let swapped = super::with_secondary(program_with_launchers(), 0)?;
+    assert_eq!(swapped.exe, PathBuf::from("/games/g/tools/config.exe"));
+    assert_eq!(swapped.working_dir(), PathBuf::from("/games/g/tools"));
+    assert_eq!(swapped.id.0, "main");
+    assert!(swapped.args.is_empty(), "a launcher gets no game arguments");
+    Ok(())
+}
+
+#[test]
+fn a_missing_secondary_is_an_error() {
+    let result = super::with_secondary(program_with_launchers(), 1);
+    assert!(matches!(
+        result,
+        Err(super::RunError::NoSecondary { index: 1, .. })
+    ));
+}

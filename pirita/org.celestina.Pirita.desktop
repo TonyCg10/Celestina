@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Pirita
+GenericName=Juegos de Windows
+Comment=Juegos y programas de Windows fuera de Steam
+Exec=pirita
+Icon=org.celestina.Pirita
+Terminal=false
+Categories=Game;
+Keywords=juegos;windows;wine;proton;pirita;celestina;
+StartupNotify=true
+StartupWMClass=org.celestina.Pirita
+Actions=consola;
+
+[Desktop Action consola]
+Name=Modo consola
+Exec=pirita --consola

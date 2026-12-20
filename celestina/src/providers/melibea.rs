@@ -49,11 +49,9 @@
 //! that reach the loop are cut to [`MAX_REASON`].
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::io::{self, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -61,6 +59,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use celestina_shell::bounded::bounded;
+pub use celestina_shell::melibea::socket::{
+    check_socket, resolve, GuardError, MelibeaConfig, Resolved, RUNTIME_ENV, SOCKET_ENV,
+    SOCKET_NAME,
+};
+use celestina_shell::melibea::socket::{read_line_bounded, strip, LineRead};
 use celestina_shell::melibea::{
     decode_message, encode_request, ClientEnvelope, ContractError, ErrorCode, Message, Operation,
     Projection, StateEffect, MAX_MESSAGE_BYTES,
@@ -69,12 +72,6 @@ pub use celestina_shell::melibea::{ActionStatus, Window, WindowTransition};
 
 use super::Worker;
 
-/// The variable that names the socket, when absolute.
-pub const SOCKET_ENV: &str = "MELIBEA_SOCKET";
-/// The directory the default socket lives in.
-pub const RUNTIME_ENV: &str = "XDG_RUNTIME_DIR";
-/// The default socket's name inside [`RUNTIME_ENV`].
-pub const SOCKET_NAME: &str = "melibea.sock";
 /// The first wait before connecting again.
 pub const MIN_BACKOFF: Duration = Duration::from_millis(500);
 /// The longest wait before connecting again.
@@ -94,142 +91,6 @@ pub const MAX_PENDING: usize = 8;
 pub const MAX_REASON: usize = 240;
 /// The longest one request write may take; requests are a few hundred bytes.
 const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// Where the socket is looked for. [`MelibeaConfig::from_env`] in production;
-/// tests name a socket in a directory of their own.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MelibeaConfig {
-    /// The value of [`SOCKET_ENV`].
-    pub melibea_socket: Option<OsString>,
-    /// The value of [`RUNTIME_ENV`].
-    pub runtime_dir: Option<OsString>,
-}
-
-impl MelibeaConfig {
-    /// The process environment, read once.
-    #[must_use]
-    pub fn from_env() -> Self {
-        Self {
-            melibea_socket: std::env::var_os(SOCKET_ENV),
-            runtime_dir: std::env::var_os(RUNTIME_ENV),
-        }
-    }
-
-    /// The socket at exactly `path`.
-    #[must_use]
-    pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self {
-            melibea_socket: Some(path.into().into_os_string()),
-            runtime_dir: None,
-        }
-    }
-}
-
-/// The socket path a configuration names, and whether a relative
-/// [`SOCKET_ENV`] was set aside on the way.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Resolved {
-    pub path: Option<PathBuf>,
-    pub ignored_relative: bool,
-}
-
-/// Resolves the socket path: an absolute [`SOCKET_ENV`], else
-/// [`SOCKET_NAME`] in an absolute [`RUNTIME_ENV`], else none.
-#[must_use]
-pub fn resolve(config: &MelibeaConfig) -> Resolved {
-    let absolute = |value: &Option<OsString>| {
-        value
-            .as_ref()
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    let mut ignored_relative = false;
-    if let Some(path) = absolute(&config.melibea_socket) {
-        if path.is_absolute() {
-            return Resolved {
-                path: Some(path),
-                ignored_relative,
-            };
-        }
-        ignored_relative = true;
-    }
-    let path = absolute(&config.runtime_dir)
-        .filter(|directory| directory.is_absolute())
-        .map(|directory| directory.join(SOCKET_NAME));
-    Resolved {
-        path,
-        ignored_relative,
-    }
-}
-
-/// Why a socket path is not used (D2).
-#[derive(Debug, thiserror::Error)]
-pub enum GuardError {
-    #[error("{} does not exist", .0.display())]
-    Missing(PathBuf),
-    #[error("cannot inspect {}", path.display())]
-    Inspect {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("{} is a symbolic link", .0.display())]
-    Symlink(PathBuf),
-    #[error("{} is not a socket", .0.display())]
-    NotSocket(PathBuf),
-    #[error("{} belongs to uid {owner}, not {expected}", path.display())]
-    Owner {
-        path: PathBuf,
-        owner: u32,
-        expected: u32,
-    },
-    #[error("{} is open to group or others (mode {mode:o})", path.display())]
-    Permissions { path: PathBuf, mode: u32 },
-}
-
-/// Accepts `path` only as a socket owned by `uid` and closed to group and
-/// others. The link itself is inspected: a symbolic link is refused rather
-/// than followed out of the runtime directory.
-///
-/// # Errors
-///
-/// [`GuardError`] naming the first property that does not hold.
-pub fn check_socket(path: &Path, uid: u32) -> Result<(), GuardError> {
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return Err(GuardError::Missing(path.to_owned()));
-        }
-        Err(source) => {
-            return Err(GuardError::Inspect {
-                path: path.to_owned(),
-                source,
-            });
-        }
-    };
-    let kind = meta.file_type();
-    if kind.is_symlink() {
-        return Err(GuardError::Symlink(path.to_owned()));
-    }
-    if !kind.is_socket() {
-        return Err(GuardError::NotSocket(path.to_owned()));
-    }
-    if meta.uid() != uid {
-        return Err(GuardError::Owner {
-            path: path.to_owned(),
-            owner: meta.uid(),
-            expected: uid,
-        });
-    }
-    let mode = meta.mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(GuardError::Permissions {
-            path: path.to_owned(),
-            mode,
-        });
-    }
-    Ok(())
-}
 
 /// One queued action, named by the handle that queued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -488,6 +349,10 @@ impl Settles {
         match operation {
             Operation::Minimize => Self::WhenPresent,
             Operation::Restore | Operation::Close => Self::WhenAbsent,
+            // Standby operations (v3): no bubble action names one, and a
+            // resume reported for a restore or close is a refusal, which
+            // watches nothing.
+            Operation::Resume | Operation::Suspend => Self::WhenAbsent,
         }
     }
 
@@ -708,47 +573,6 @@ fn reason(err: &dyn std::error::Error) -> String {
     bounded(&crate::error_chain(err), MAX_REASON)
 }
 
-/// How one bounded read ended.
-#[derive(Debug, PartialEq, Eq)]
-enum LineRead {
-    /// `line` holds one whole line, newline included.
-    Line,
-    /// The read timed out; the partial line is kept for the next read.
-    Pending,
-    /// The peer closed the connection.
-    Closed,
-    /// More than [`MAX_MESSAGE_BYTES`] arrived without a newline.
-    TooLong,
-}
-
-/// Reads up to the next newline into `line`, never letting it grow past
-/// [`MAX_MESSAGE_BYTES`] + 1 bytes. The same shape as the niri stream's
-/// reader, with Melibea's bound instead of niri's.
-fn read_line_bounded(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<LineRead> {
-    let room = (MAX_MESSAGE_BYTES + 1).saturating_sub(line.len());
-    let room = u64::try_from(room).unwrap_or(u64::MAX);
-    match reader.by_ref().take(room).read_until(b'\n', line) {
-        Ok(_) if line.ends_with(b"\n") => Ok(LineRead::Line),
-        Ok(_) if line.len() > MAX_MESSAGE_BYTES => Ok(LineRead::TooLong),
-        Ok(_) => Ok(LineRead::Closed),
-        Err(err)
-            if matches!(
-                err.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-            ) =>
-        {
-            Ok(LineRead::Pending)
-        }
-        Err(err) => Err(err),
-    }
-}
-
-/// `line` without its newline (and a carriage return before it).
-fn strip(line: &[u8]) -> &[u8] {
-    let line = line.strip_suffix(b"\n").unwrap_or(line);
-    line.strip_suffix(b"\r").unwrap_or(line)
-}
-
 fn run_subscription(shared: &Shared, path: Option<&Path>, uid: u32) {
     let mut link = LinkLog::default();
     let mut backoff = MIN_BACKOFF;
@@ -848,6 +672,9 @@ fn handle(
             message: bounded(&error.message, MAX_REASON),
         }),
         Message::ActionResult(_) => Err(SessionError::UnexpectedAction),
+        // Only a v3 subscriber receives the suspended list; the shell
+        // subscribes at v1.
+        Message::Suspended { .. } => Ok(()),
     }
 }
 
@@ -1050,8 +877,10 @@ fn exchange(
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+    use std::io::BufRead;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
 
     use celestina_shell::melibea::BubbleAnchor;
     use serde_json::{json, Value};

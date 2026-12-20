@@ -222,6 +222,9 @@ impl Effects for SurfaceCtl<'_> {
     fn set_title(&mut self, title: &str) {
         SurfaceCtl::set_title(self, title);
     }
+    fn set_fullscreen(&mut self, on: bool) {
+        SurfaceCtl::set_fullscreen(self, on);
+    }
     fn activate(&mut self) {
         self.request_activation();
     }
@@ -392,6 +395,11 @@ impl Effects for RuntimeFx<'_, '_> {
             window.set_title(title);
         }
     }
+    fn set_fullscreen(&mut self, on: bool) {
+        if let Some(mut window) = self.window() {
+            window.set_fullscreen(on);
+        }
+    }
     fn activate(&mut self) {
         if let Some(mut window) = self.window() {
             window.request_activation();
@@ -491,6 +499,9 @@ impl Effects for Watched<'_> {
     }
     fn set_title(&mut self, title: &str) {
         self.inner.set_title(title);
+    }
+    fn set_fullscreen(&mut self, on: bool) {
+        self.inner.set_fullscreen(on);
     }
     fn activate(&mut self) {
         self.inner.activate();
@@ -728,6 +739,8 @@ pub(crate) struct Host<A: App> {
     theme: Theme,
     appearance: Appearance,
     activated: bool,
+    /// The main surface is this layer surface, not a window ([`crate::run_on_layer`]).
+    pub(crate) main_layer: Option<ShellLayerSpec>,
     /// The layer the keys and the pointer reach: the window's content, or
     /// the open dialog's while there is one.
     layer: Layer,
@@ -826,6 +839,7 @@ impl<A: App> Host<A> {
             theme,
             appearance,
             activated: false,
+            main_layer: None,
             asks: Asks::default(),
             menu: None,
             notice: None,
@@ -937,10 +951,16 @@ impl<A: App> Host<A> {
         if self.window.is_some() {
             return;
         }
-        match ops.create_window(self.spec.clone()) {
+        let created = match &self.main_layer {
+            Some(layer) => ops.create_layer(layer.clone(), Margin::default()),
+            None => ops.create_window(self.spec.clone()),
+        };
+        match created {
             Ok(id) => {
                 self.window = Some(id);
                 self.shown = true;
+                // No configure reports a layer's activation.
+                self.activated = self.main_layer.is_some();
             }
             Err(error) if self.start_hidden || self.shown => {
                 tracing::warn!(%error, "cannot create the window");

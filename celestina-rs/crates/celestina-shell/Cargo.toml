@@ -32,6 +32,9 @@ unicode-segmentation = "1"
 # lines it reads, the exit codes it classifies. The crate has no dependency of
 # its own and is the one owner of those numbers (CEL-2-H, design §4.13).
 celestina-lock-proto = { path = "../celestina-lock-proto" }
+# Melibea's socket protocol, re-exported as `melibea`: its one owner, shared
+# with Pirita (PIR-1).
+melibea-client = { path = "../melibea-client" }
 # Reads niri's `config.kdl` for the shortcuts page; the shell never writes that
 # file. niri's config is KDL, so a real parser beats a hand-rolled one.
 # niri still writes KDL v1 (`true`/`false` bare), so the `v1-fallback` feature is

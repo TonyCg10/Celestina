@@ -1,0 +1,19 @@
+[package]
+name = "melibea-client"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Melibea's local socket protocol (v1 to v3): requests, replies and the minimized-window projection"
+
+[dependencies]
+# The protocol is newline-delimited JSON; serde derives the frozen shapes and
+# serde_json is the one reader and writer, as in the shell module this crate
+# was moved out of.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+# `GuardError`, the reason a socket is not trusted, with its source.
+thiserror = "2"
+
+[lints]
+workspace = true

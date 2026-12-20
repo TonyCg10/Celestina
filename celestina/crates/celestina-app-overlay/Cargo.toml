@@ -1,0 +1,18 @@
+[package]
+name = "celestina-app-overlay"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "An app hosted on one full-screen overlay layer surface instead of a window: a pause screen over a game"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The window host it runs on (`run_on_layer`), with the same `App` contract.
+celestina-app = { path = "../celestina-app", default-features = false }
+# The icon themes its options name.
+celestina-paint = { path = "../celestina-paint" }
+# The layer surface it asks for.
+celestina-wayland = { path = "../celestina-wayland" }

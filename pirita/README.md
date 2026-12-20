@@ -1,0 +1,68 @@
+# Pirita
+
+Celestina's centre for Windows games and programs outside Steam: a library,
+prefixes and runners, a console mode for the couch. It replaces Bottles,
+ProtonPlus and a loose winetricks.
+
+Written in Rust on the suite's toolkit. See the
+[design](../docs/superpowers/specs/2026-12-20-pirita-design.md) and the
+[plan](../docs/superpowers/plans/2026-12-20-pirita-plan.md).
+
+## Architecture
+
+| Area | Responsibility |
+|---|---|
+| `../celestina-rs/crates/pirita-core` | The pure domain; no window |
+| `src/` | IO, processes, Wayland, evdev and the views on `celestina-app` |
+| `../celestina-style` | Canonical visual tokens and assets, linked |
+| `org.celestina.Pirita.desktop` | Desktop discovery and the «Modo consola» action |
+
+## What it does
+
+- **Library.** Bottles and loose programs, each with a Wine prefix, a runner
+  and DXVK/VKD3D settings a program can inherit from its bottle or override.
+  The first start offers to import Bottles' bottles. Pirita copies them, by
+  reflink where the filesystem allows, and leaves Bottles' folder as it was.
+- **Runners and components.** Pirita downloads GE-Proton, Proton-CachyOS,
+  DXVK, VKD3D-Proton, dxvk-nvapi and LatencyFleX from their releases and
+  checks the published checksums. You can add your own GitHub sources from
+  the runners page; Pirita keeps them in `~/.config/pirita/catalogue.toml`.
+  It runs Steam's own runners without writing to them, and installs
+  dependencies with its own winetricks.
+- **Play.** `pirita --run <program-id>` (started by the window) prepares the
+  prefix as Bottles does, starts the program, follows it by a token in its
+  environment, and records play time without the time it spent paused.
+  `--secundario N` starts the program's Nth launcher instead.
+- **Pause.** Melibea suspends the focused game (`Mod+B` then `S`, or the
+  gamepad's Guide button); the control centre appears over it with
+  `"Seguir"`, `"Cerrar el juego"` and `"Ir a Pirita"`.
+- **Console mode.** `pirita --consola` shows a full-screen library for the
+  gamepad. A second launch switches the open window to it.
+
+Pirita keeps its data under `~/.local/share/pirita/` and the play sessions in
+`~/.local/state/pirita/sessions.tsv`.
+
+You can bind console mode in your niri config, outside this repository:
+
+```kdl
+Mod+G { spawn "pirita" "--consola"; }
+```
+
+## Build and use
+
+Pirita is one Rust package (its own workspace root and lockfile) built on the
+shell's target:
+
+```sh
+scripts/build-production.sh
+scripts/verify-production.sh
+scripts/status-production.sh
+scripts/complete-production.sh # canonical agent completion; updates ~/.local
+```
+
+## Project documents
+
+- [Current status](STATUS.md)
+- [Implementation roadmap](ROADMAP.md)
+- [Author validation](VALIDATION.md)
+- [Local agent delta](AGENTS.md)
