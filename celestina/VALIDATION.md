@@ -3026,17 +3026,19 @@ None has been run and none is closed by an agent.
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 
-## VAL-CEL-I-020-ROLLBACK — The Noctalia line restores the old greeter
+## VAL-CEL-I-020-ROLLBACK — The text login line is the way back
 
 - **Status:** deferred
 - **Related implementation:** CEL-I-020 (README, "If the greeter does not let
   you in"; `install.sh` step 7)
 - **Requires:** as VAL-CEL-I-020-LIVE
 - **Procedure:** from a TTY (`Ctrl+Alt+F2`), restore
-  `command = "noctalia-greeter-session"` in `/etc/greetd/config.toml`,
-  comment the Celestina line, and `sudo systemctl restart greetd`
-- **Pass condition:** the Noctalia greeter shows on VT 1 and you can log in
-  with it; switching back to the Celestina line works the same way
+  `command = "/usr/bin/agreety --cmd niri-session"` in
+  `/etc/greetd/config.toml`, comment the Celestina line, and
+  `sudo systemctl restart greetd` (Noctalia's greeter left on 2026-12-20,
+  `CEL-I-069`)
+- **Pass condition:** the text login shows on VT 1 and you can log in with
+  it; switching back to the Celestina line works the same way
 - **Result:** deferred, not run: the author deferred every pending row on 2026-12-05 (`CEL-I-056`)
 - **Evidence:** [CEL-I-056](docs/evidence/2026-12-05-cel-i-056-deferred-validations.md)
 

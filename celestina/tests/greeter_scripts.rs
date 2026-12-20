@@ -508,7 +508,7 @@ fn the_greetd_example_names_the_wrapper_and_the_greeter_user() {
     assert!(lines.contains(&"[default_session]"));
     assert!(lines.contains(&"command = \"/usr/local/bin/celestina-greeter-session\""));
     assert!(lines.contains(&"user = \"greeter\""));
-    assert!(text.contains("# command = \"noctalia-greeter-session\""));
+    assert!(text.contains("# command = \"/usr/bin/agreety --cmd niri-session\""));
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +602,8 @@ fn install_sh_only_prints() {
         "niri validate -c /etc/greetd/celestina-greeter.kdl".to_owned(),
         "sudo systemctl restart greetd".to_owned(),
         "command = \"/usr/local/bin/celestina-greeter-session\"".to_owned(),
-        "# command = \"noctalia-greeter-session\"".to_owned(),
+        "# command = \"/usr/bin/agreety --cmd niri-session\"".to_owned(),
+        "#      command = \"/usr/bin/agreety --cmd niri-session\"".to_owned(),
         "ends the graphical session".to_owned(),
         "MISSING".to_owned(),
         "| sudo tee -a /etc/greetd/celestina-greeter.kdl".to_owned(),

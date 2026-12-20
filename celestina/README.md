@@ -720,18 +720,18 @@ sudo chmod 2750 /var/lib/celestina-greeter/backdrop
 #    Close your work first. Have step 7 ready: a TTY is Ctrl+Alt+F2.
 #    In /etc/greetd/config.toml change the one command line of [default_session] to:
 #      command = "/usr/local/bin/celestina-greeter-session"
-#    and keep the old one commented beside it:
-#      # command = "noctalia-greeter-session"
+#    and keep greetd's own text login commented beside it, as the way back:
+#      # command = "/usr/bin/agreety --cmd niri-session"
 #    A copy of the whole file is at /home/toni/CODIGO/CELESTINA/celestina/contrib/greetd/config.toml.example.
 sudoedit /etc/greetd/config.toml
 sudo systemctl restart greetd
 
 # 7. The way back, from any TTY (Ctrl+Alt+F2 works: greetd owns VT 1 only).
-#    Restore the Noctalia line in /etc/greetd/config.toml (comment the Celestina one):
-#      command = "noctalia-greeter-session"
+#    Put greetd's own text login in /etc/greetd/config.toml (comment the Celestina line):
+#      command = "/usr/bin/agreety --cmd niri-session"
 sudoedit /etc/greetd/config.toml
 sudo systemctl restart greetd
-# noctalia-greeter-git stays installed until you remove it.
+# agreety comes with greetd (package greetd-agreety): it asks for a name and a password and starts niri.
 
 # 8. Once: greetd waits for plymouth to let go of the screen. Without it, on a cold boot
 #    greetd can start while plymouth still holds the display, and the greeter's niri
@@ -742,7 +742,7 @@ sudo systemctl daemon-reload
 ```
 
 Step 6 is the switch: it restarts greetd, which ends the graphical session, so
-close your work first. Step 7 is the way back to Noctalia. Step 8 is needed
+close your work first. Step 7 is the way back, to greetd's own text login. Step 8 is needed
 once, for cold boots: it makes greetd wait for plymouth to let go of the
 screen. The greeter's niri and the greeter log to the journal
 (`journalctl -t celestina-greeter`), not to VT 1.
@@ -757,10 +757,10 @@ screen. The greeter's niri and the greeter log to the journal
    greetd runs PAM, and PAM's `pam_faillock` counts refusals: three within
    fifteen minutes lock the account for a while, at a TTY and at `sudo` too.
    Do not try a fourth time.
-3. From the TTY, restore the Noctalia line (step 7 above): in
-   `/etc/greetd/config.toml` comment the Celestina `command` line, uncomment
-   `command = "noctalia-greeter-session"`, then `sudo systemctl restart greetd`.
-   `noctalia-greeter-git` stays installed until you remove it.
+3. From the TTY, switch to greetd's own text login (step 7 above): in
+   `/etc/greetd/config.toml` comment the Celestina `command` line, add or
+   uncomment `command = "/usr/bin/agreety --cmd niri-session"`, then
+   `sudo systemctl restart greetd`. `agreety` comes with greetd.
 4. If the profile does not parse, the wrapper starts `agreety` (a text login)
    and you can still log in; if the greeter crashes, niri quits and greetd
    starts it again, which is the loop step 1 gets you out of.

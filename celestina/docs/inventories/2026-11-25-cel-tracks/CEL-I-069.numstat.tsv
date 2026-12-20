@@ -1,0 +1,23 @@
+# CEL-I-069 exact change inventory
+
+Base revision	d1577dfab8d8e47ef9e13f93e821d34b51683339
+Pathspec	celestina/README.md
+Pathspec	celestina/VALIDATION.md
+Pathspec	celestina/contrib/greetd/config.toml.example
+Pathspec	celestina/contrib/greetd/install.sh
+Pathspec	celestina/docs/evidence/2026-12-20-cel-i-069-greeter-way-back.md
+Pathspec	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-069.numstat.tsv
+Pathspec	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+Pathspec	celestina/tests/greeter_scripts.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	10	05d0f0f9a00da58bbf542dca7bb339e517d289193113ebc4e9b3c44eb64e6235	celestina/README.md
+7	5	8729c3458b1da87eb862a92886b16f26c98d7884a862324b579c1834be2595ff	celestina/VALIDATION.md
+1	1	acccaa9753e886a6f610be8f62968b8bb82d57a826807770c949b29c6d4e02a0	celestina/contrib/greetd/config.toml.example
+5	5	f626d749f5654f35f2fb27c86642f0d4cac60014493e0e97366262ce549e074b	celestina/contrib/greetd/install.sh
+52	0	101f8bdd17a2b7a5932492c41da1dfbc708662471e7aca0ebfc6e7def67e2b8a	celestina/docs/evidence/2026-12-20-cel-i-069-greeter-way-back.md
+23	0	self	celestina/docs/inventories/2026-11-25-cel-tracks/CEL-I-069.numstat.tsv
+1	0	27f7ac8094827ebfafb01d5270e942c870cbcb61c6e71455048aa05dea5f2f42	celestina/docs/plans/active/2026-11-25-cel-tracks.md
+3	2	1f0c81bce03a0c58932780dfba5b1377d4e39891775703d5d9a40185fba4621c	celestina/tests/greeter_scripts.rs
