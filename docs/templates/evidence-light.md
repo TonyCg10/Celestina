@@ -16,6 +16,7 @@ exact command
 
 - **Exit:** one line per command; the line count that keeps the unit light
 - **Review:** rounds, findings fixed, findings deferred
+- **Class:** for a defect fix only: `one-off`, or the kind of failure and where its lesson went
 
 ## Limits
 

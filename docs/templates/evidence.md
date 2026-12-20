@@ -16,6 +16,7 @@ exact command
 
 - **Exit:** code or manual outcome
 - **Observed:** concise facts only
+- **Class:** for a defect fix only: `one-off`, or the kind of failure and where its lesson went (`docs/standards/verification.md`, "Defects")
 
 For component creation or refactoring, also record the canonical owner,
 equivalent recipes searched, old path removed/delegated, dependency direction

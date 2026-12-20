@@ -75,6 +75,31 @@ open for them. A manual failure creates a linked corrective unit.
 - Record skipped checks and the missing precondition.
 - Do not claim behavior from code presence, a build, or a smoke alone.
 
+## Defects
+
+A defect is behaviour that was wrong on `main`, or a failure that stopped a
+landing, a guard or a session. Its fix follows three rules, in a light unit
+too.
+
+1. **A test that fails without the fix.** Where no test can reach the cause
+   (the compositor, hardware, a tool outside the repository), the evidence
+   says why and names the manual row that covers it.
+2. **The class, in one line.** The evidence's `Result` has a `Class` line that
+   answers "can something alike happen elsewhere?": `one-off`, or the kind of
+   failure in a few words and the home its lesson went to.
+3. **The lesson goes to the first home below that can hold it.** Fix the
+   class there, not only the case.
+
+| Home | Holds | Cost to a later session |
+|---|---|---|
+| A guard or a test the landing runs | what a machine can check | none |
+| A rule in a standard or a contract | a duty no machine can check | read under that document's trigger |
+| A line in [traps.md](traps.md) | a fact about a tool or a library that bites again | one section, read only by who touches that zone |
+
+A `one-off` defect leaves its test and its evidence, nothing else. Nothing
+records defects one by one outside the evidence: `traps.md` holds classes and
+has a size cap, stated at its top.
+
 ## Sensitive paths
 
 A change is sensitive when it touches any of these:
