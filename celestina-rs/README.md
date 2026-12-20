@@ -6,10 +6,10 @@ the deliberately contained Magnetita transport/daemon and Fluorita render seam.
 ## User contract
 
 - Applications consume tested Rust contracts instead of duplicating document,
-  media, file-operation, shell or phone-link rules in Qt/QML adapters.
-- Pure cores do not depend on Qt, QML, Niri or application modules.
+  media, file-operation, shell or phone-link rules in application adapters.
+- Pure cores do not depend on Niri or application modules.
 - Network transport, the phone-side protocol stack, multimedia decode and
-  hand-written Qt render integration remain isolated behind narrow contracts.
+  render integration remain isolated behind narrow contracts.
 - This workspace is not a user interface and does not own application layout or
   interaction wording.
 

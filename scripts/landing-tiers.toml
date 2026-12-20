@@ -34,7 +34,6 @@ sensitive = [
     # What a landing runs.
     "**/*-production.sh",
     "**/smoke*.sh",
-    "**/qml-tests.sh",
     "**/scripts/smoke/",
     "celestina/scripts/",
     # The guards and the landing.

@@ -5,20 +5,18 @@ because it verifies relationships across projects.
 
 | Workflow | Triggered by | Evidence |
 |---|---|---|
-| `contracts.yml` | every push/PR | architecture/style, documentation/language, versions, agent context, commit scope, hermetic fixtures |
+| `contracts.yml` | every push/PR | architecture, documentation/language, versions, agent context, commit scope, hermetic fixtures |
 | `celestina-rs.yml` | `celestina-rs/` | Rust workspace formatting, lint, tests, backend coverage |
 | `celestina.yml` | `celestina/`, `celestina-rs/crates/celestina-{shell,tokens}/` | Rust shell workspace formatting, lint and tests |
 
-The CXX-Qt applications and `celestina-style` have no
-workflow. Building them in CI needs Qt, and their registered
-`verify-production.sh` runs the corresponding matrices locally against the
-exact release artifact. Until such workflows exist, their compilation evidence
-is local only; do not read a green `contracts` run as proof that
-Fluorita or the style module
-builds.
+The Rust applications other than the shell and `celestina-style` have no
+workflow; their registered `verify-production.sh` runs the matrices locally
+against the exact release artifact. Until such workflows exist, their
+compilation evidence is local only; do not read a green `contracts` run as proof
+that Fluorita or the style package builds.
 
-`scripts/check-architecture-contract.sh` checks dependency direction, QML
-registration, shared style, and structural debt ratchets. Its scanners have
+`scripts/check-architecture-contract.sh` checks dependency direction, the
+activation contract, production inputs and structural debt ratchets. Its scanners have
 positive and negative fixtures.
 
 The documentation guard checks vendor-neutral rules, project registry,
@@ -35,7 +33,7 @@ the crate selection is tested on them; when the fetch fails, the step is
 allowed to fail and those tests are skipped. Every step
 after the first runs even when an earlier step failed, so one red step does
 not hide the verdict of the others; the job still fails.
-The version contract checks registered Cargo/CMake declarations, mirrors,
+The version contract checks registered Cargo, Gradle and TOML-key declarations, mirrors,
 append-only history fixtures and exact typed-commit SemVer transitions.
 
 ## What the published-history replay does and does not cover
@@ -84,7 +82,7 @@ break another project's shared-style or dependency contract. The Rust
 workflows include their associated `celestina-rs/` inputs because omitting a
 newly added crate would silently stop testing those Rust consumers.
 
-CXX-Qt applications need Qt and, for real acceptance, a Wayland compositor,
+Rust applications need, for real acceptance, a Wayland compositor,
 portals, hardware, and AT-SPI. Registered production scripts build and verify
 locally; CI/offscreen proves compilation and startup, not real interaction,
 appearance, or accessibility. Those checks remain in project `VALIDATION.md`.

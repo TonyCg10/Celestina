@@ -122,10 +122,8 @@ RUST_PROBES = {
 # each one records; `rust` records the RUST_PROBES per build directory.
 TOOLCHAIN_PROBES: dict[str, list[str] | None] = {
     "rust": None,
-    "cmake": ["cmake", "--version"],
-    "cxx": ["c++", "--version"],
-    "qt": ["qtpaths6", "--qt-version"],
     "jdk": ["java", "-version"],
+    "python": ["python3", "--version"],
 }
 
 
@@ -133,8 +131,8 @@ def declared_toolchains(project: dict[str, Any]) -> tuple[str, ...]:
     """The toolchains the project's build uses, as the registry declares them.
 
     A project that declares none is probed for every toolchain, which stales
-    its artifact on any upgrade; declaring the list is what keeps a Qt or
-    CMake upgrade from staling a pure-Rust library or an APK.
+    its artifact on any upgrade; declaring the list is what keeps a Rust
+    upgrade from staling the APK or a data package.
     """
     declared = project.get("toolchains")
     if declared is None:
@@ -169,8 +167,6 @@ def toolchain(root: Path, project: dict[str, Any]) -> dict[str, str]:
                     suffix = f"@{directory.relative_to(root).as_posix() or '.'}"
                 for probe, rust_command in RUST_PROBES.items():
                     probes[f"{probe}{suffix}"] = run_text(rust_command, directory)
-        elif name == "cxx":
-            probes[name] = run_text([os.environ.get("CXX", "c++"), "--version"], directories[0])
         else:
             probes[name] = run_text(command, directories[0])
     return probes
@@ -368,14 +364,7 @@ def digest_paths(
 # edits another project's registry table does not re-verify and redeploy
 # every project (TOOL-9).
 REGISTRY_INPUT = "docs/projects.toml"
-QMLLINT_BASELINE = "scripts/qmllint-baseline.tsv"
-SCOPED_VERIFICATION_INPUTS = (REGISTRY_INPUT, QMLLINT_BASELINE)
-# The shared QML module's verification runs the style guard over every QML
-# root the registry declares, so its registry slice also holds each project's
-# `id`, `kind`, `path` and `source_roots`: the fields that guard derives the
-# roots from (architecture_scanners.registry_qml_projects).
-QML_ROOT_READER_KINDS = frozenset({"qml-module"})
-QML_ROOT_FIELDS = ("id", "kind", "path", "source_roots")
+SCOPED_VERIFICATION_INPUTS = (REGISTRY_INPUT,)
 
 
 # The shared workspace manifests (`commit_policy.workspace_manifests`) count for
@@ -477,9 +466,7 @@ def input_slice(logical: str, raw: bytes, project: dict[str, Any]) -> bytes:
     """The part of a scoped shared input that `project`'s verification reads.
 
     The registry contributes the project's own table and the commit policy
-    that names the ratchets, and for the shared QML module the QML-root fields
-    of every project; the qmllint baseline the project's row.
-    Bytes that cannot be read as that format count whole, so no change hides.
+    that names the ratchets. Bytes that cannot be read as that format count whole, so no change hides.
     """
     try:
         text = raw.decode("utf-8")
@@ -500,23 +487,7 @@ def input_slice(logical: str, raw: bytes, project: dict[str, Any]) -> bytes:
             "project": tables,
             "commit_policy": registry.get("commit_policy"),
         }
-        if project.get("kind") in QML_ROOT_READER_KINDS:
-            scoped["qml_roots"] = [
-                {field: table.get(field) for field in QML_ROOT_FIELDS}
-                for table in registry.get("projects", [])
-                if isinstance(table, dict)
-            ]
         return json.dumps(scoped, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    rows = [line for line in text.splitlines() if line and not line.startswith("#")]
-    if logical == QMLLINT_BASELINE:
-        kept = []
-        for row in rows:
-            cells = row.split("\t")
-            if len(cells) != 2:
-                return raw
-            if cells[1] == project_id:
-                kept.append(row)
-        return "\n".join(kept).encode("utf-8")
     return raw
 
 
@@ -641,12 +612,8 @@ def verification_input_patterns(root: Path, project: dict[str, Any]) -> list[str
     # verifies no project again.
     for path in (
         "scripts/production-common.sh",
-        "scripts/qmllint-cxxqt.sh",
-        # The qmllint verdict depends on the recorded warning ratchet.
-        "scripts/qmllint-baseline.tsv",
         # The project's own table: its entries, inputs and roots.
         "docs/projects.toml",
-        "celestina-style/scripts/check-style-contract.sh",
         "celestina-style/scripts/check-contrast-contract.py",
     ):
         if path and os.path.lexists(root / path):
@@ -841,7 +808,7 @@ def changed_toolchain(recorded: object, current: dict[str, str]) -> list[str]:
     """The declared probes whose value differs from the manifest's.
 
     A probe the manifest records but the project no longer declares, such as
-    the Qt version an older runner recorded for a pure-Rust library, is not
+    a toolchain an older runner recorded for the project, is not
     compared: the build does not use that toolchain.
     """
     if not isinstance(recorded, dict):
@@ -992,7 +959,7 @@ def validate_manifest(
             )
         )
 
-    # An artifact another compiler or Qt produced is another artifact, even
+    # An artifact another compiler produced is another artifact, even
     # from the same sources, so only a rebuild clears this (TOOL-22).
     toolchain_changes = changed_toolchain(
         manifest.get("toolchain"), toolchain(root, project)

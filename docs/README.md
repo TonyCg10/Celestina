@@ -94,7 +94,7 @@ guard scans everything else.
 - [Change and authorization policy](governance/change-policy.md)
 - [Documentation contracts](governance/documentation.md)
 - [Architecture](standards/architecture.md)
-- [Rust, C++, Qt and QML engineering standard](standards/rust-cpp-qt-qml.md)
+- [Rust engineering standard](standards/rust.md)
 - [Verification standard](standards/verification.md)
 - [Repository language standard](standards/language.md)
 - [Content activation contract](contracts/content-activation.md)

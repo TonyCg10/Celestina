@@ -1,5 +1,0 @@
-# Radius-contract debt ratchet. A row may only fall, and it falls in the
-# same commit that earns the reduction. Registered in docs/projects.toml as
-# a shared ratchet file so every project prefix may lower its own row.
-# findings<TAB>project
-0	celestina-style

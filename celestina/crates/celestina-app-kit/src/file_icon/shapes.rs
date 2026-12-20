@@ -1,7 +1,6 @@
-//! Phosphor v2.0.8 filled shapes on a 256 box (MIT, (c) Phosphor Icons), generated from
-//! `celestina-style/CelestinaIconShapes.qml`; geometry only.
+//! Phosphor v2.0.8 filled shapes on a 256 box (MIT, (c) Phosphor Icons); geometry only.
 
-/// A content shape of the catalogue (`CelestinaIconShapes` names).
+/// A content shape of the catalogue (Phosphor names).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FileShape {
     File,

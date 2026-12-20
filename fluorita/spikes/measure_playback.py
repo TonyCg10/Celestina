@@ -92,11 +92,6 @@ def gst_argv(fixture: Path, _mode: str, phase: str, _kind: str) -> list[str]:
     ]
 
 
-def qt_argv(fixture: Path, _mode: str, _phase: str, _kind: str) -> list[str]:
-    probe = Path(__file__).resolve().parent / "qt_probe.qml"
-    return ["qml6", str(probe), "--", str(fixture)]
-
-
 BACKENDS: dict[str, dict] = {
     "libmpv": {
         "argv": mpv_argv,
@@ -118,13 +113,6 @@ BACKENDS: dict[str, dict] = {
         "modes": ("sw", "hw-gpu"),
         "phases": ("first_frame", "throughput", "realtime"),
     },
-    "qt-multimedia": {
-        "argv": qt_argv,
-        "floor": ["qml6", "--version"],
-        # El backend FFmpeg de Qt elige solo; la sonda no expone el conmutador.
-        "modes": ("auto",),
-        "phases": ("realtime",),
-    },
 }
 
 
@@ -132,9 +120,6 @@ def backend_env(name: str, mode: str) -> dict[str, str]:
     env: dict[str, str] = {}
     if name == "gstreamer":
         env["GST_PLUGIN_FEATURE_RANK"] = HW_RANKS if mode.startswith("hw") else SW_RANKS
-    if name == "qt-multimedia":
-        env["QT_QPA_PLATFORM"] = "offscreen"
-        env["QT_ASSUME_STDERR_HAS_CONSOLE"] = "1"
     return env
 
 
@@ -241,7 +226,7 @@ def render(report: dict) -> str:
     ]
     for fixture in sorted({run["fixture"] for run in runs}):
         rows = []
-        for backend in ("libmpv", "ffmpeg", "gstreamer", "qt-multimedia"):
+        for backend in ("libmpv", "ffmpeg", "gstreamer"):
             for mode in ("sw", "hw-copy", "hw-gpu", "auto"):
                 subset = {
                     run["phase"]: run

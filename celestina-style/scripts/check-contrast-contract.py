@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 """Verify contrast floors that depend on compositing Celestina theme tokens.
 
-The QML guard catches literals outside the theme, but a semantic token can still
-be unsafe when it is translucent over wallpaper or album artwork.  This script
-reads the canonical values the theme binds to, from CelestinaDesignTokens.qml (the
-file scripts/gen-tokens.py generates from tokens.toml), and checks the hostile
-black and white backdrop extremes.  No duplicated palette snapshot lives here.
+A semantic token can be unsafe when it is translucent over wallpaper or album
+artwork. This script reads the canonical values from tokens.toml and checks the
+hostile black and white backdrop extremes. No duplicated palette snapshot lives
+here.
 """
 
 from __future__ import annotations
 
 import math
 import pathlib
-import re
 import sys
+import tomllib
 from typing import Iterable
 
 
-TOKENS = pathlib.Path(__file__).resolve().parents[1] / "CelestinaDesignTokens.qml"
+TOKENS = pathlib.Path(__file__).resolve().parents[1] / "tokens.toml"
 RGBA = tuple[float, float, float, float]
 
 
@@ -35,48 +34,41 @@ def hex_rgba(value: str) -> RGBA:
 
 
 class Tokens:
-    """The generated token file, split into the blocks the checks read."""
+    """tokens.toml, split into the tables the checks read."""
 
-    def __init__(self, text: str) -> None:
-        self.ref = self._block(text, "RefTokens")
-        self.scheme = self._block(text, "SchemeDarkTokens")
-        # Everything outside the colour blocks: the scalar and section-colour tokens.
-        self.scalars = text.replace(self.ref, "").replace(self.scheme, "")
+    def __init__(self, data: dict) -> None:
+        self.ref = data["ref"]
+        self.scheme = data["scheme"]["dark"]
+        # Every other scalar section, flattened to `<section><Key>` as the Rust
+        # generator names them (`icon.gradientLift` is `iconGradientLift`).
+        self.scalars = {
+            f"{section}{key[0].upper()}{key[1:]}": value
+            for section, table in data.items()
+            if section not in ("ref", "scheme") and isinstance(table, dict)
+            for key, value in table.items()
+        }
 
     @staticmethod
-    def _block(text: str, component: str) -> str:
-        """The body of one generated colour block (`ref` or a scheme).
+    def colour(value: object) -> RGBA:
+        """A token colour: "#rrggbb", "#aarrggbb" or { color, alpha }."""
+        if isinstance(value, dict):
+            red, green, blue, _ = hex_rgba(value["color"])
+            # The generator rounds a table alpha half-up to a byte.
+            return red, green, blue, int(value["alpha"] * 255 + 0.5) / 255
+        return hex_rgba(value)
 
-        The reference palette and the scheme share names (`card`, `accent`,
-        `danger`), so each read names the block it means.
-        """
-        match = re.search(
-            rf"(?ms)^    component {re.escape(component)}: QtObject \{{\n(.*?)^    \}}$",
-            text,
-        )
-        if not match:
-            raise ValueError(f"no {component} block in {TOKENS.name}")
-        return match.group(1)
-
-    def literal(self, name: str, text: str | None = None) -> RGBA:
-        """A colour token of `text`: by default a role of the dark scheme."""
-        match = re.search(
-            rf"(?m)^\s*(?:readonly\s+property\s+color\s+)?{re.escape(name)}"
-            rf"\s*:\s*\"(#[0-9a-fA-F]{{6}}|#[0-9a-fA-F]{{8}})\"\s*(?://.*)?$",
-            self.scheme if text is None else text,
-        )
-        if not match:
-            raise ValueError(f"no direct literal found for {name}")
-        return hex_rgba(match.group(1))
+    def literal(self, name: str, table: dict | None = None) -> RGBA:
+        """A colour token of `table`: by default a role of the dark scheme."""
+        source = self.scheme if table is None else table
+        if name not in source:
+            raise ValueError(f"no colour found for {name}")
+        return self.colour(source[name])
 
     def scalar(self, name: str) -> float:
-        match = re.search(
-            rf"(?m)^\s*readonly\s+property\s+real\s+{re.escape(name)}\s*:\s*([0-9.]+)",
-            self.scalars,
-        )
-        if not match:
+        value = self.scalars.get(name)
+        if not isinstance(value, (int, float)):
             raise ValueError(f"scalar {name} not found")
-        return float(match.group(1))
+        return float(value)
 
 
 def composite(foreground: RGBA, background: RGBA) -> RGBA:
@@ -447,8 +439,8 @@ def check(tokens: Tokens) -> list[str]:
 
 def main() -> int:
     try:
-        failures = check(Tokens(TOKENS.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as error:
+        failures = check(Tokens(tomllib.loads(TOKENS.read_text(encoding="utf-8"))))
+    except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as error:
         print(f"contrast: ERROR: {error}", file=sys.stderr)
         return 2
     if failures:

@@ -11,8 +11,7 @@ The repository stores two kinds of text. **Development truth is English**:
 rules, documentation, roadmaps, decisions, plans, evidence, identifiers, code
 comments, diagnostics, test names, fixtures, protocol tokens, and commit
 subjects. **Product copy is Spanish**: the words a person reads while using the
-products, declared as the literal arguments of `qsTr()` in QML or the string
-literals of a file whose head says `language-contract: product-copy`. A surface
+products, declared as the string literals of a file whose head says `language-contract: product-copy`. A surface
 is Spanish throughout; a half-translated screen is a defect. Other non-English
 text is allowed only in explicit localization resources or fixtures that test
 international input, and must be labelled as such. Historical material keeps
@@ -91,22 +90,18 @@ is in [CONTRIBUTING.md](CONTRIBUTING.md), and executable project metadata is in
 
 ## Required technical level
 
-Act as an expert in Rust, modern C++, Qt 6, QML, and CXX-Qt. Before deciding,
-verify ownership, lifetimes, thread affinity, signals/models, FFI, QML
-registration, toolchain compatibility, errors, and consumers. If an API or
-version is uncertain, inspect the code and primary documentation; do not guess.
-See [docs/standards/rust-cpp-qt-qml.md](docs/standards/rust-cpp-qt-qml.md).
+Act as an expert in Rust. Before deciding, verify ownership, lifetimes, thread
+affinity, errors, and consumers. If an API or version is uncertain, inspect the
+code and primary documentation; do not guess.
+See [docs/standards/rust.md](docs/standards/rust.md).
 
 ## Architecture direction
 
 | Responsibility | Canonical destination |
 |---|---|
 | Pure domain, protocol, operations, and testable IO | `celestina-rs/` |
-| Reusable Qt/C++ seam that CXX-Qt cannot cover | a future approved exception in `celestina-rs/` |
-| Qt/D-Bus/XDG state and adaptation | application `src/` |
-| Surface presentation | application `qml/` |
+| D-Bus/XDG state and adaptation | application `src/` |
 | Reusable tokens and controls | `celestina-style/` |
-| Concrete CXX-Qt gap | application `cpp/` |
 | Inter-process contract | stable, backward-compatible API |
 | Wayland, painting and UI tree for the shell and Rust applications | `celestina/crates/celestina-wayland`, `celestina-paint`, `celestina-ui` |
 | Bounded decoding and scaling of untrusted image files (png, jpeg, webp) for the shell and Rust applications | `celestina/crates/celestina-image` (no painting, no application state) |
@@ -143,10 +138,8 @@ implementing it. Proximity to the open file does not determine ownership.
 - Pure domain may be extracted with one consumer when it already has a stable,
   tested boundary. An unspecified visual control stays local until two
   consumers prove the same semantics.
-- Shared style QML uses the canonical path and explicit host registration;
-  never copy it.
 - A host coordinates; a coherent region owns a component, state, and lifecycle.
-  A QObject or bridge does not accumulate independent domains. Run
+  A bridge does not accumulate independent domains. Run
   characterization tests before and boundary tests after a refactor.
 - Line count is only a review signal. The baseline only stops known legacy
   coordinators from growing; never raise it to silence CI or replace
@@ -162,7 +155,7 @@ implementing it. Proximity to the open file does not determine ownership.
   or HACK.
 - Typed errors retain context and source. Treat network, filesystem, D-Bus, and
   process input as hostile and bounded.
-- Blocking IO never runs on the Qt thread. Bound or coalesce bursts; workers
+- Blocking IO never runs on the UI thread. Bound or coalesce bursts; workers
   shut down deterministically and publish only current results.
 - A write never removes the source before confirming the destination. A
   best-effort D-Bus failure degrades a feature instead of blocking or crashing
@@ -172,22 +165,12 @@ implementing it. Proximity to the open file does not determine ownership.
 - Justify each dependency in its manifest. Heavy runtimes or frameworks require
   approval.
 
-### Qt, QML, and accessibility
+### Accessibility
 
-- QML presents state; it does not open sockets, launch processes, or decide
-  domain policy.
-- Use typed properties, `required property`, signals, and narrow APIs. A
-  component never reaches parent IDs, and `x: x` injection is forbidden.
-- Register every new QML file through the project's build mechanism.
-- Colors, typography, radii, control anatomy, opacity, and motion come from
-  semantic `CelestinaTheme` tokens; do not hard-code QML colors.
 - Every action works with keyboard and assistive technology. Custom controls
-  expose role, name, state, and action; visible focus uses `visualFocus`.
-- Dialogs contain and restore focus. New or changed motion honors
-  `CelestinaTheme.reducedMotion`. Normal text reaches 4.5:1 contrast and large
-  text 3:1.
-- Manual C++ names the concrete CXX-Qt limitation that requires it, respects
-  RAII and QObject affinity, and delegates pure testable logic to Rust.
+  expose role, name, state, and action; focus is visible.
+- Dialogs contain and restore focus. New or changed motion honors reduced
+  motion. Normal text reaches 4.5:1 contrast and large text 3:1.
 
 ## Visible changes: preview before building
 

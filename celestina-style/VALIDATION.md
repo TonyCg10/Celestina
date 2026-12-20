@@ -6,7 +6,9 @@ perception, input devices or assistive-technology stack. It does not block
 
 ## VAL-STYLE-13 — The wallpaper tint in the applications
 
-- **Status:** pending
+- **Status:** obsolete
+- **Obsolete:** 2026-12-20, `QT-RETIRE-1`: the Qt applications it checked are
+  retired and no Rust app reads this tint
 - **Related implementation:** the suite unit `IDN-7`, recorded in
   [the evidence](../docs/evidence/2026-12-10-idn-7-qt-tint.md)
 - **Requires:** the deployed shell and applications on the real session
@@ -20,7 +22,7 @@ perception, input devices or assistive-technology stack. It does not block
   pressed row and a ghost button take no tone, and with the tint off all
   hovers are grey
 - **Result:** not run by hand
-- **Evidence:** what the author sees
+- **Evidence:** [QT-RETIRE-1](../docs/evidence/2026-12-20-qt-retire-1.md)
 
 ## VAL-STYLE-12 — Geist on the real session
 

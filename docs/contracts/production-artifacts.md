@@ -37,7 +37,7 @@ the author's binary.
   step removes the debug profiles as
   [Pruning after deploy](#pruning-after-deploy) says.
 - Do not create an agent-only target when the canonical target can be deployed.
-- Do not use a parallel Cargo/CMake build as final evidence when it leaves a
+- Do not use a parallel Cargo build as final evidence when it leaves a
   different deployable binary.
 - Build all binaries deployed by the project as one unit without starting
   processes or reloading services.
@@ -58,7 +58,7 @@ helpers invalidates verification and reruns verify without rebuilding release.
 The no-argument `build-production.sh` is the canonical user-facing build entry.
 It delegates to `scripts/production_artifact.py run-build`, which captures the
 production fingerprint and then invokes exactly the registry-declared build
-script once in a reserved internal mode. That child runs the real Cargo or CMake
+script once in a reserved internal mode. That child runs the real Cargo
 steps without writing a manifest. Only after the child exits zero does the
 runner recheck production inputs and artifact stability and write the pending
 manifest. There is no public start/record pair and an internal child cannot seal
@@ -66,12 +66,12 @@ itself. A nonzero child or changed interval leaves no new build seal.
 
 `scripts/production_artifact.py` computes fingerprints from registered
 `production_inputs` and `verification_inputs`. It follows source symlinks so a
-shared QML change invalidates consumers, ignores targets/builds/VCS caches, and
+shared source change invalidates consumers, ignores targets/builds/VCS caches, and
 never uses mtimes for artifact identity.
 
 Two shared verification inputs are hashed by the project's slice, not whole:
 `docs/projects.toml` by the project's own table and `[commit_policy]`, and
-`scripts/qmllint-baseline.tsv` by the project's row. The architecture guard,
+the architecture baselines by the project's row. The architecture guard,
 its scanners and baseline, and this tool with its tests are no verification
 input: the landing runs them once over the whole tree, and no verify entry
 does. Bytes
@@ -142,17 +142,17 @@ invisible input set.
 
 The manifest records the probes of the toolchains the project's build uses,
 which its registry table declares in `toolchains`, drawn from `rust` (`cargo`
-and `rustc`), `cmake`, `cxx` (the C++ compiler), `qt` and `jdk`; a project
-that declares none is probed for all but `jdk`, and the production-input guard
-refuses an unknown name. A Qt or CMake upgrade therefore stales only the
-artifacts built with them, not a pure-Rust library or the APK, and a probe an
+and `rustc`), `python` and `jdk`; a project
+that declares none is probed for all but `python` and `jdk`, and the production-input guard
+refuses an unknown name. A JDK upgrade therefore stales only the
+artifacts built with it, not a pure-Rust library, and a probe an
 older manifest recorded but the project no longer declares is not compared.
 rustup chooses the compiler by the directory Cargo runs in,
 so the Rust probes run in the directory of each declared Cargo manifest, or
 in the project directory when it declares none: Magnetita records its app's
 compiler in `magnetita/` and its daemon's, which `celestina-rs/` pins, as
 `rustc@magnetita` and `rustc@celestina-rs/crates/magnetitad`. Every probe
-has a timeout. `check` compares them: an artifact another compiler or Qt produced is stale
+has a timeout. `check` compares them: an artifact another compiler produced is stale
 and needs a rebuild, not a verification. The manifest also records one digest
 per expanded production and verification input. A failed `check` keeps its
 one-line error, which the landing reads, and prints on the following lines
@@ -177,7 +177,7 @@ testing only a different binary is not.
 
 `deploy-production.sh` consumes only a current verified manifest. It fails when
 relevant input or artifact digest changed. It may accept `--prefix` for explicit
-staging, but never runs Cargo or CMake. `status-production.sh [--prefix DIR]`
+staging, but never runs Cargo. `status-production.sh [--prefix DIR]`
 checks that installed files are byte-for-byte registered and returns nonzero
 for missing or different copies.
 
@@ -190,7 +190,7 @@ active; deploy never enables an inactive service.
 Most of a Cargo build tree is the debug profile that tests, clippy and quick
 runs build: tens of gigabytes per application, none of which the installed
 copy uses. The release profile is the incremental cache the next production
-build reuses: a small change, such as a colour in a QML file, recompiles the
+build reuses: a small change, such as a colour constant, recompiles the
 application crate and relinks instead of rebuilding every dependency.
 `scripts/build_trees.py prune` therefore removes only the debug profiles:
 
@@ -201,11 +201,10 @@ application crate and relinks instead of rebuilding every dependency.
   one level below it, which covers a target triple such as
   `aarch64-linux-android/debug` and a nested target such as
   `celestina-rs/target/workspace/debug`; it never follows a symbolic link;
-- everything else stays, release caches and CMake or Gradle trees included,
+- everything else stays, release caches and Gradle trees included,
   and so does any registered artifact or manifest, so `check`,
   `deploy-production.sh` and `status-production.sh` keep judging the same
-  bytes and a verification still finds the generated sources it reads, such
-  as the release QML module `qmllint-cxxqt.sh` lints.
+  bytes;
 - a project's `test_target`, where its verification builds the tests in the
   dev profile, is not pruned but trimmed to 12 GiB, the members' artifacts
   first and the profile whole only if that is not enough, so the next
@@ -224,42 +223,16 @@ the trim while a build holds Cargo's lock on either profile. The landing runs
 the prune as its last step, and then closes the landed unit's session
 worktree; see [the landing contract](landing.md).
 
-## Development QML
-
-Each application compiles its QML module into the binary (`QmlModule` in
-`build.rs`) and loads `Main.qml` from `qrc:`, so a QML change reaches the
-installed application only through a build. For iteration,
-`scripts/qml-dev.sh APP [--binary PATH] [-- ARGUMENTS...]` runs a binary,
-by default the installed `~/.local/bin/APP`, on the repository's QML:
-
-- `scripts/qmllint-cxxqt.sh --print-module` locates the release module the
-  last build generated, the same module the lint reads;
-- the script lays out `$XDG_RUNTIME_DIR/celestina-qml-dev/APP/<uri path>/`
-  with that module's `qmldir`, without its `prefer` line, its
-  `plugin.qmltypes`, and `qml` linked to `APP/qml`;
-- it starts the binary with `CELESTINA_QML_DEV_IMPORT`, which the
-  application puts first among its import paths, and
-  `CELESTINA_QML_DEV_MAIN`, the file URL of the `Main.qml` it loads instead of
-  the compiled one.
-
-Without those variables an application loads exactly what it always did.
-The tree is never an artifact: no build, verification, deploy or landing reads
-it, and it cannot add a QML file, image or font the build did not register,
-or a Rust or C++ type the binary lacks.
-
 ## Shell special case
 
 Running the shell activates a real surface, so it has a separate activation
-entry. Build produces the Qt host, all required Rust helpers, and the complete
-CelestinaStyle module. Verify chains style verification, lints the generated QML
-response without a build target that recompiles helpers, and runs an offscreen
-host smoke with the built module.
+entry. Build produces the shell binary and all required Rust helpers. Verify
+chains the unit tests without a build target that recompiles helpers.
 
 Deploy updates the normal on-disk bundle. Activate is the only entry that starts
 or replaces the session, and completion never calls it. The bundle installs the
-host, helpers, `libcelestina-style.so`, and `CelestinaStyle/` under
-`libexec/celestina`, with a stable `bin/celestina` launcher. Explicit
-`CELESTINA_STYLE_PATH`, `CELESTINA_NIRI_ADAPTER_PATH`, and
+shell, helpers and data under `libexec/celestina`, with a stable `bin/celestina`
+launcher. Explicit `CELESTINA_NIRI_ADAPTER_PATH` and
 `CELESTINA_PROVIDER_ADAPTER_PATH` select bundle contents while canonical build
 paths remain fallbacks. `activate-production.sh --from-build` can later exercise
 the same verified checkout bytes without rebuilding.

@@ -115,16 +115,16 @@ fi
 # The guard exists to catch a subject whose prefix lies about its paths.
 expect_scope fail 'siderita: update two applications' 'siderita/src/main.rs' 'hematita/src/main.rs'
 expect_scope fail 'grafita: update two applications' 'grafita/src/main.rs' 'fluorita/src/main.rs'
-expect_scope fail 'celestina-style: update a foreign surface' 'celestina-style/qmldir' 'siderita/qml/Main.qml'
+expect_scope fail 'celestina-style: update a foreign surface' 'celestina-style/tokens.toml' 'siderita/src/ui.rs'
 # One core cannot enter through another core's prefix.
 expect_scope fail 'grafita-core: update a foreign core' 'celestina-rs/crates/fluorita-core/src/lib.rs'
 # Original failure case: the entire tree under an arbitrary prefix.
 expect_scope fail 'siderita: collect unrelated changes' \
     'siderita/src/main.rs' 'hematita/src/main.rs' 'grafita/src/main.rs' \
-    'celestina-style/qmldir' 'README.md'
+    'celestina-style/tokens.toml' 'README.md'
 
 # Legitimate changes must remain unobstructed.
-expect_scope pass 'siderita: update one surface' 'siderita/src/main.rs' 'siderita/qml/Main.qml'
+expect_scope pass 'siderita: update one surface' 'siderita/src/main.rs' 'siderita/src/ui.rs'
 expect_scope pass 'suite: align two projects' 'siderita/src/main.rs' 'grafita/src/main.rs'
 # An application and its own core land together.
 expect_scope pass 'magnetita: update its clipboard flow' \
@@ -175,7 +175,7 @@ ratchet_tmp=$(mktemp -d) || {
 if [ -n "$ratchet_tmp" ]; then
     trap 'rm -R -- "$ratchet_tmp"' EXIT
     mkdir -p "$ratchet_tmp/docs/evidence" "$ratchet_tmp/scripts" \
-        "$ratchet_tmp/siderita/qml/views" "$ratchet_tmp/siderita/docs/evidence" \
+        "$ratchet_tmp/siderita/src/views" "$ratchet_tmp/siderita/docs/evidence" \
         "$ratchet_tmp/celestina-rs/crates/siderita-core/src"
     cp "$root/docs/projects.toml" "$ratchet_tmp/docs/projects.toml"
     # This fixture exercises ratchets, not the independently covered version
@@ -212,9 +212,9 @@ TOML
         "$root/scripts/check-staged-units.py" \
         "$root/scripts/documentation_contract.py" \
         "$ratchet_tmp/scripts/"
-    printf '# Temporary architecture debt.\nlines\tsiderita/qml/views/FolderView.qml\t3\nlines\tcelestina-rs/crates/siderita-core/src/lib.rs\t3\ncontrol\tsiderita/qml/views/Controls.qml:IndexOnlyControl\t2\n' \
+    printf '# Temporary architecture debt.\nlines\tsiderita/src/views/FolderView.md\t3\nlines\tcelestina-rs/crates/siderita-core/src/lib.rs\t3\n' \
         > "$ratchet_tmp/scripts/architecture-baseline.tsv"
-    printf '# Temporary language debt.\n2\tsiderita/qml/views/FolderView.qml\n' \
+    printf '# Temporary language debt.\n2\tsiderita/src/views/FolderView.md\n' \
         > "$ratchet_tmp/scripts/language-baseline.tsv"
     # Deliberate non-English fixture data is assembled from fragments so the
     # repository-level detector does not mistake its own negative test for debt.
@@ -229,11 +229,9 @@ TOML
     fixture_debt_one="$fixture_file_word $fixture_test_word"
     fixture_debt_two="$fixture_change_word $fixture_rules_word"
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" 'line three' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
     printf '%s\n' 'line one' 'line two' 'line three' \
         > "$ratchet_tmp/celestina-rs/crates/siderita-core/src/lib.rs"
-    printf '%s\n' 'IndexOnlyControl {' '}' 'IndexOnlyControl {' '}' \
-        > "$ratchet_tmp/siderita/qml/views/Controls.qml"
     git -C "$ratchet_tmp" init -q
     git -C "$ratchet_tmp" config user.name Fixture
     git -C "$ratchet_tmp" config user.email fixture@example.invalid
@@ -262,16 +260,16 @@ TOML
     }
 
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i 's/FolderView.qml\t3/FolderView.qml\t2/' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i 's/FolderView.md\t3/FolderView.md\t2/' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add .
     check_ratchets siderita || fail "an earned architecture reduction was rejected"
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/^lines\tsiderita\/qml\/views\/FolderView.qml\t/d' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/^lines\tsiderita\/src\/views\/FolderView.md\t/d' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add .
     if check_ratchets siderita; then
@@ -280,25 +278,25 @@ TOML
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" 'line changed' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/^lines\tsiderita\/qml\/views\/FolderView.qml\t/d' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/^lines\tsiderita\/src\/views\/FolderView.md\t/d' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     mkdir -p "$ratchet_tmp/siderita/docs/evidence"
     printf '%s\n' '# Architecture resolution' '' \
-        '- **Resolved architecture debt:** `siderita/qml/views/FolderView.qml`' \
+        '- **Resolved architecture debt:** `siderita/src/views/FolderView.md`' \
         > "$ratchet_tmp/siderita/docs/evidence/refactor.md"
     git -C "$ratchet_tmp" add .
     check_ratchets siderita || fail "a documented architecture resolution was rejected"
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" 'line changed' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/^lines\tsiderita\/qml\/views\/FolderView.qml\t/d' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/^lines\tsiderita\/src\/views\/FolderView.md\t/d' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
-    mkdir -p "$ratchet_tmp/siderita/qml/views/docs/evidence"
+    mkdir -p "$ratchet_tmp/siderita/src/views/docs/evidence"
     printf '%s\n' '# Fake nested evidence' '' \
-        '- **Resolved architecture debt:** `siderita/qml/views/FolderView.qml`' \
-        > "$ratchet_tmp/siderita/qml/views/docs/evidence/refactor.md"
+        '- **Resolved architecture debt:** `siderita/src/views/FolderView.md`' \
+        > "$ratchet_tmp/siderita/src/views/docs/evidence/refactor.md"
     git -C "$ratchet_tmp" add .
     if check_ratchets siderita; then
         fail "nested project evidence bypassed the canonical evidence root"
@@ -306,12 +304,12 @@ TOML
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" 'line changed' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/^lines\tsiderita\/qml\/views\/FolderView.qml\t/d' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/^lines\tsiderita\/src\/views\/FolderView.md\t/d' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     mkdir -p "$ratchet_tmp/docs/evidence"
     printf '%s\n' '# Suite architecture resolution' '' \
-        '- **Resolved architecture debt:** `siderita/qml/views/FolderView.qml`' \
+        '- **Resolved architecture debt:** `siderita/src/views/FolderView.md`' \
         > "$ratchet_tmp/docs/evidence/refactor.md"
     git -C "$ratchet_tmp" add .
     check_ratchets suite || fail "canonical suite resolution evidence was rejected"
@@ -332,8 +330,8 @@ TOML
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i 's/FolderView.qml\t3/FolderView.qml\t1/' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i 's/FolderView.md\t3/FolderView.md\t1/' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add .
     if check_ratchets siderita; then
@@ -341,7 +339,7 @@ TOML
     fi
 
     reset_ratchet_fixture
-    sed -i 's/FolderView.qml\t3/FolderView.qml\t2/' \
+    sed -i 's/FolderView.md\t3/FolderView.md\t2/' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add .
     if check_ratchets siderita; then
@@ -350,8 +348,8 @@ TOML
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i 's/FolderView.qml\t3/FolderView.qml\t2/' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i 's/FolderView.md\t3/FolderView.md\t2/' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add .
     if check_ratchets magnetitad; then
@@ -409,29 +407,13 @@ TOML
     # Staged scanner semantics take effect only after the scanner lands. The
     # current commit remains measured by the implementation committed in HEAD.
     reset_ratchet_fixture
-    printf '%s\n' 'IndexOnlyControl {' '}' \
-        > "$ratchet_tmp/siderita/qml/views/Controls.qml"
-    sed -i 's/Controls.qml:IndexOnlyControl\t2/Controls.qml:IndexOnlyControl\t1/' \
-        "$ratchet_tmp/scripts/architecture-baseline.tsv"
-    printf '%s\n' '' \
-        'CONTROL = re.compile(r"^[ \t]*\b(IndexOnlyControl)[ \t\r\n]*\{", re.M)' \
-        >> "$ratchet_tmp/scripts/architecture_scanners.py"
-    git -C "$ratchet_tmp" add scripts/architecture_scanners.py \
-        scripts/architecture-baseline.tsv siderita/qml/views/Controls.qml
-    git -C "$ratchet_tmp" show HEAD:scripts/architecture_scanners.py \
-        > "$ratchet_tmp/scripts/architecture_scanners.py"
-    if check_ratchets suite; then
-        fail "a staged architecture scanner changed current-commit measurement"
-    fi
-
-    reset_ratchet_fixture
     printf '%s\n' 'indexonlyword indexonlyword' \
-        > "$ratchet_tmp/siderita/qml/views/IndexLanguage.qml"
+        > "$ratchet_tmp/siderita/src/views/IndexLanguage.md"
     printf '%s\n' '' \
         'SPANISH_WORDS = re.compile(r"\bindexonlyword\b", re.IGNORECASE)' \
         >> "$ratchet_tmp/scripts/check-language-contract.py"
     git -C "$ratchet_tmp" add scripts/check-language-contract.py \
-        siderita/qml/views/IndexLanguage.qml
+        siderita/src/views/IndexLanguage.md
     git -C "$ratchet_tmp" show HEAD:scripts/check-language-contract.py \
         > "$ratchet_tmp/scripts/check-language-contract.py"
     check_ratchets suite || \
@@ -442,10 +424,10 @@ TOML
     # prose with it and owes no baseline row (the Qt shell's move to celestina-qt).
     # The same prose outside a halted tree is still new debt.
     reset_ratchet_fixture
-    mkdir -p "$ratchet_tmp/relocated/qml"
+    mkdir -p "$ratchet_tmp/relocated/src"
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/relocated/qml/Halted.qml"
-    git -C "$ratchet_tmp" add relocated/qml/Halted.qml
+        > "$ratchet_tmp/relocated/src/Halted.md"
+    git -C "$ratchet_tmp" add relocated/src/Halted.md
     if check_ratchets suite; then
         fail "legacy prose outside a halted tree passed without a baseline row"
     fi
@@ -489,15 +471,15 @@ PYTHON
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" 'line two' 'line three' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
     sed -i 's/^2\t/1\t/' "$ratchet_tmp/scripts/language-baseline.tsv"
     git -C "$ratchet_tmp" add .
     check_ratchets siderita || fail "an earned language reduction was rejected"
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" 'line two' 'line three' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     git -C "$ratchet_tmp" add .
     if check_ratchets siderita; then
         fail "a language row disappeared while staged debt remained"
@@ -505,15 +487,15 @@ PYTHON
 
     reset_ratchet_fixture
     printf '%s\n' 'line one' 'line two' 'line three' \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     git -C "$ratchet_tmp" add .
     check_ratchets siderita || fail "fully translated staged content could not retire its row"
 
     # A scanner migration is the one way a language row falls without the file
     # that holds it: the rule changed, not the file. It takes both halves.
     reset_ratchet_fixture
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     mkdir -p "$ratchet_tmp/siderita/docs/evidence"
     printf '%s\n' '# Language guard migration' '' \
         '- **Resolved language debt:** `scripts/check-language-contract.py`' \
@@ -526,7 +508,7 @@ PYTHON
     # The evidence alone proves nothing: without the scanner in the same commit
     # the measurement did not change and the row is simply being deleted.
     reset_ratchet_fixture
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     mkdir -p "$ratchet_tmp/siderita/docs/evidence"
     printf '%s\n' '# Language guard migration' '' \
         '- **Resolved language debt:** `scripts/check-language-contract.py`' \
@@ -540,7 +522,7 @@ PYTHON
     # And the scanner alone proves nothing either: a migration nobody wrote
     # down is indistinguishable from quietly dropping inconvenient debt.
     reset_ratchet_fixture
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     printf '%s\n' '# migrated scanner' >> "$ratchet_tmp/scripts/check-language-contract.py"
     git -C "$ratchet_tmp" add scripts/language-baseline.tsv \
         scripts/check-language-contract.py
@@ -549,13 +531,13 @@ PYTHON
     fi
 
     reset_ratchet_fixture
-    git -C "$ratchet_tmp" rm -q siderita/qml/views/FolderView.qml
-    sed -i '/^lines\tsiderita\/qml\/views\/FolderView.qml\t/d' \
+    git -C "$ratchet_tmp" rm -q siderita/src/views/FolderView.md
+    sed -i '/^lines\tsiderita\/src\/views\/FolderView.md\t/d' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
-    sed -i '/FolderView.qml/d' "$ratchet_tmp/scripts/language-baseline.tsv"
+    sed -i '/FolderView.md/d' "$ratchet_tmp/scripts/language-baseline.tsv"
     mkdir -p "$ratchet_tmp/siderita/docs/evidence"
     printf '%s\n' '# Architecture resolution' '' \
-        '- **Resolved architecture debt:** `siderita/qml/views/FolderView.qml`' \
+        '- **Resolved architecture debt:** `siderita/src/views/FolderView.md`' \
         > "$ratchet_tmp/siderita/docs/evidence/refactor.md"
     git -C "$ratchet_tmp" add scripts/architecture-baseline.tsv \
         scripts/language-baseline.tsv siderita/docs/evidence/refactor.md
@@ -563,31 +545,31 @@ PYTHON
 
     reset_ratchet_fixture
     printf '%s\n' '// Harmless merge fixture' \
-        > "$ratchet_tmp/siderita/qml/views/MergeFixture.qml"
-    git -C "$ratchet_tmp" add siderita/qml/views/MergeFixture.qml
+        > "$ratchet_tmp/siderita/src/views/MergeFixture.md"
+    git -C "$ratchet_tmp" add siderita/src/views/MergeFixture.md
     check_merge || fail "a merge with current ratchets and sources was rejected"
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    sed -i 's/FolderView.qml\t3/FolderView.qml\t2/' \
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    sed -i 's/FolderView.md\t3/FolderView.md\t2/' \
         "$ratchet_tmp/scripts/architecture-baseline.tsv"
     git -C "$ratchet_tmp" add scripts/architecture-baseline.tsv \
-        siderita/qml/views/FolderView.qml
+        siderita/src/views/FolderView.md
     if check_merge; then
         fail "a merge changed an architecture ratchet"
     fi
 
     reset_ratchet_fixture
     printf '%s\n' "$fixture_debt_one" "$fixture_debt_two" \
-        > "$ratchet_tmp/siderita/qml/views/FolderView.qml"
-    git -C "$ratchet_tmp" add siderita/qml/views/FolderView.qml
+        > "$ratchet_tmp/siderita/src/views/FolderView.md"
+    git -C "$ratchet_tmp" add siderita/src/views/FolderView.md
     if check_merge; then
         fail "a merge source diverged from its INDEX architecture baseline"
     fi
 
     reset_ratchet_fixture
-    git -C "$ratchet_tmp" rm -q siderita/qml/views/FolderView.qml
+    git -C "$ratchet_tmp" rm -q siderita/src/views/FolderView.md
     if check_merge; then
         fail "a merge deleted a source while retaining its INDEX ratchet row"
     fi

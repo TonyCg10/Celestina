@@ -128,18 +128,6 @@ those commits are temporary and never published. A session does not build
 production, deploy, bump a version, set its row to `done` with an inventory
 link, or write an inventory. Those are landing steps.
 
-A session does not run `qmllint-cxxqt.sh`: it lints against the release QML
-module that only `build-production.sh` generates, which a session never runs,
-so it runs inside the project's `verify-production.sh` at landing. It reads the
-module under the target directory that
-`cargo metadata --no-deps --format-version 1 --offline` reports from the
-application's root, or `<application>/target` when Cargo gives no answer, and
-it takes the application's own module: the URI its `build.rs` declares with
-`QmlModule::new`, generated in a build directory of its own package
-(`<package>-<hash>`), the newest when several are. A module of another
-application in a shared target directory is never used; without its own, the
-lint stops.
-
 For the landing to accept the branch, its diff against `origin/main` must
 change exactly one active plan (a Markdown file other than `README.md` directly
 in an owner's registered `active_plans` directory), and that plan must have
@@ -368,13 +356,12 @@ unit landed, 1 when the landing stopped or failed, and 2 on a usage error.
    project's `verification_inputs`, its registered verify, status, activate,
    complete and deploy entries, `scripts/complete-production.py` for a
    deployable project, and the shared paths a verify entry reads:
-   `scripts/production-common.sh`, `scripts/qmllint-cxxqt.sh` and the two
-   style guards. The suite's guards and the artifact tool with its tests are
+   `scripts/production-common.sh` and the style guards. The suite's guards and the artifact tool with its tests are
    no input of any project: step 6 runs them over the whole tree, so a unit
    that changes one verifies no project again. Two shared files count per
    project, for the fingerprint as for this matching: `docs/projects.toml`
-   through the project's own table and the commit policy, and
-   `scripts/qmllint-baseline.tsv` through the project's row. A unit that edits
+   through the project's own table and the commit policy, 
+   and the architecture baselines through the project's row. A unit that edits
    one project's table or lowers one project's ratchet row therefore affects
    that project only, while a change to `production-common.sh` still marks
    every registered project, and each one whose production inputs and

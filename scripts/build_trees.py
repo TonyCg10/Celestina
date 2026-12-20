@@ -5,7 +5,7 @@
     build_trees.py trim-session-target TARGET [--cap-gib N] [--dry-run]
 
 A registered project builds its release artifact into a Cargo `target/` or a
-CMake or Gradle `build/` directory. Most of a Cargo target is the debug
+Gradle `build/` directory. Most of a Cargo target is the debug
 profile that tests, clippy and quick runs build: tens of gigabytes the
 installed copy never uses. The release profile is the incremental cache the
 next production build reuses, so a small change such as a colour recompiles

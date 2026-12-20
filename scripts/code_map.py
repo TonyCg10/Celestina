@@ -36,12 +36,7 @@ HEAD_LINES = 80
 SUFFIX_KINDS = {
     ".rs": "rust",
     ".py": "python",
-    ".qml": "qml",
     ".sh": "shell",
-    ".cpp": "c",
-    ".cc": "c",
-    ".h": "c",
-    ".hpp": "c",
     ".kt": "kotlin",
 }
 SKIPPED_DIRECTORIES = {".git", "target", "build", "node_modules", "__pycache__", "dist", ".landing"}
@@ -51,8 +46,6 @@ PREAMBLE = {
     "rust": re.compile(r"#!\[|#\["),
     "python": re.compile(r"#!|# -\*-|# vim:|# type:|from __future__ "),
     "shell": re.compile(r"#!|set -|# shellcheck |# vim:"),
-    "qml": re.compile(r"import |pragma "),
-    "c": re.compile(r"#pragma |#ifndef |#define |#if |#endif"),
     "kotlin": re.compile(r"package |import |@file:"),
 }
 # A one-line license tag, and the words that open a license paragraph.
@@ -77,15 +70,12 @@ SYMBOL_PATTERNS = {
     ),
     "python": re.compile(r"(?:async\s+)?(def|class)\s+([A-Za-z]\w*)"),
     "shell": re.compile(r"([A-Za-z_][\w-]*)\s*\(\)\s*\{"),
-    "c": re.compile(r"(class|struct)\s+([A-Za-z_]\w*)(?![\w\s]*;)"),
     "kotlin": re.compile(
         r"(?:(?:public|private|internal|protected|data|sealed|abstract|open|enum|annotation"
         r"|inline|value|suspend|override|fun)\s+)*?(class|object|interface|fun)\s+"
         r"(?:<[^>]*>\s*)?([A-Za-z_]\w*)"
     ),
 }
-QML_ROOT = re.compile(r"([A-Z][\w.]*)\s*\{")
-QML_SIGNAL = re.compile(r" {4}signal\s+(\w+)")
 
 
 class MapError(Exception):
@@ -301,12 +291,7 @@ def symbols(path: Path) -> list[str]:
     except OSError:
         return []
     found: list[str] = []
-    if kind == "qml":
-        root = next((m.group(1) for line in lines if (m := QML_ROOT.match(line))), None)
-        found = ([root] if root else []) + [
-            f"signal {m.group(1)}" for line in lines if (m := QML_SIGNAL.match(line))
-        ]
-    elif kind == "shell":
+    if kind == "shell":
         found = [f"{m.group(1)}()" for line in lines if (m := SYMBOL_PATTERNS[kind].match(line))]
     else:
         found = [

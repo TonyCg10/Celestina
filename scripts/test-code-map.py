@@ -78,23 +78,12 @@ class Headers(Files):
         path = self.write("a.sh", "#!/bin/sh\nset -eu\necho hi\n# late comment\n")
         self.assertIsNone(code_map.header(path))
 
-    def test_qml_header_after_imports(self) -> None:
+    def test_kotlin_block_comment(self) -> None:
         path = self.write(
-            "A.qml",
-            "import QtQuick\nimport QtTest 1.3\n\n// Renaming in place in the folder list (SID-H1-S).\n//\n// More.\nItem {\n}\n",
+            "a.kt",
+            "package org.celestina\n/*\n * The pairing model. Owned by Rust.\n */\nclass A\n",
         )
-        self.assertEqual(code_map.header(path), "Renaming in place in the folder list (SID-H1-S).")
-
-    def test_qml_comment_inside_root_is_not_a_header(self) -> None:
-        path = self.write("A.qml", "import QtQuick\n\nItem {\n    // a property\n    width: 2\n}\n")
-        self.assertIsNone(code_map.header(path))
-
-    def test_cpp_block_comment(self) -> None:
-        path = self.write(
-            "a.h",
-            "#pragma once\n/*\n * The bridge to Qt's model. Owned by Rust.\n */\n#include <QObject>\n",
-        )
-        self.assertEqual(code_map.header(path), "The bridge to Qt's model.")
+        self.assertEqual(code_map.header(path), "The pairing model.")
 
     def test_kotlin_header_after_package(self) -> None:
         path = self.write("A.kt", "package org.celestina\n\nimport x.Y\n\n// The phone's pairing screen.\nclass A\n")
@@ -143,10 +132,10 @@ class Headers(Files):
             "a.rs", "//! language-contract: product-copy\n//! The appearance section.\n"
         )
         self.assertEqual(code_map.header(doc_marker), "The appearance section.")
-        qml_marker = self.write(
-            "A.qml", "// language-contract: allow-non-english (fixture)\n// The list section.\nItem {}\n"
+        line_marker = self.write(
+            "c.rs", "// language-contract: allow-non-english (fixture)\n//! The list section.\n"
         )
-        self.assertEqual(code_map.header(qml_marker), "The list section.")
+        self.assertEqual(code_map.header(line_marker), "The list section.")
         attribute = self.write("b.rs", "#![forbid(unsafe_code)] // no unsafe here\n//! Doc.\n")
         self.assertEqual(code_map.header(attribute), "Doc.")
         tagged = self.write("c.py", "# SPDX-License-Identifier: MIT\n# The real header.\n")
@@ -174,26 +163,20 @@ class Headers(Files):
             "gradlew", "#!/bin/sh\n#\n# Licensed under the Apache License, Version 2.0\n#\nexec java\n", 0o755
         )
         self.assertIsNone(code_map.header(gradle))
-        block = self.write("a.cpp", "/*\n * Copyright 2024 Someone\n */\n// The real one. More.\n")
+        block = self.write("a.kt", "/*\n * Copyright 2024 Someone\n */\n// The real one. More.\n")
         self.assertEqual(code_map.header(block), "The real one.")
         theme = self.write(
-            "Theme.qml",
-            "pragma Singleton\nimport QtQuick\n// ─── CelestinaTheme ─────────\n// The token store. More\nQtObject {}\n",
+            "Theme.kt",
+            "package x\n// ─── Theme ─────────\n// The token store. More\nclass A\n",
         )
         self.assertEqual(code_map.header(theme), "The token store.")
-        titled = self.write("Dialog.qml", "import QtQuick\n    // ── Paste conflict dialog ──────\nItem {}\n")
+        titled = self.write("Dialog.kt", "package x\n    // ── Paste conflict dialog ──────\nclass A\n")
         self.assertEqual(code_map.header(titled), "Paste conflict dialog")
 
-    def test_c_commentary_after_include_is_not_a_header(self) -> None:
-        path = self.write("a.cpp", '#include "a.h"\n#include <QObject>\n\n// Threading.\nint x;\n')
-        self.assertIsNone(code_map.header(path))
-
-    def test_byte_order_mark_doc_bang_in_qml_and_abbreviations(self) -> None:
+    def test_byte_order_mark_doc_bang_and_abbreviations(self) -> None:
         bom = self.root / "bom.rs"
         bom.write_bytes("\ufeff//! With a mark.\n".encode("utf-8"))
         self.assertEqual(code_map.header(bom), "With a mark.")
-        bang = self.write("A.qml", "//! A QML header.\nItem {}\n")
-        self.assertEqual(code_map.header(bang), "A QML header.")
         abbreviated = self.write("e.rs", "//! See e.g. Foo and i.e. Bar for the U.S. Army. Next.\n")
         self.assertEqual(code_map.header(abbreviated), "See e.g. Foo and i.e. Bar for the U.S. Army.")
 
@@ -205,9 +188,7 @@ class Headers(Files):
                 ["struct Layout", "fn go", "enum Kind"],
             ),
             "a.py": ("def run():\n    pass\ndef _private():\n    pass\nclass Tool:\n    pass\n", ["def run", "class Tool"]),
-            "A.qml": ("import QtQuick\nRectangle {\n    signal picked(string name)\n    property int x: 1\n}\n", ["Rectangle", "signal picked"]),
             "a.sh": ("#!/bin/sh\nusage() {\n  :\n}\n_helper() { :; }\n", ["usage()", "_helper()"]),
-            "a.cpp": ("class Bridge : public QObject {\n};\nstruct Row {};\n", ["class Bridge", "struct Row"]),
             "A.kt": ("internal data class Pair(val a: Int)\nobject Store\nfun main() {}\n", ["class Pair", "object Store", "fun main"]),
         }
         for name, (text, expected) in cases.items():
@@ -344,11 +325,11 @@ class Guard(Files):
 
     def test_guard_rust_marker_before_doc_and_symlinks(self) -> None:
         self.init_repo()
-        self.write("lib/Real.qml", "// The shared control.\nItem {}\n")
+        self.write("lib/real.rs", "//! The shared control.\n")
         self.commit("one")
         self.write("src/copy.rs", "// language-contract: product-copy\n//! The copy.\n")
         (self.root / "app").mkdir()
-        (self.root / "app/Real.qml").symlink_to("../lib/Real.qml")
+        (self.root / "app/real.rs").symlink_to("../lib/real.rs")
         git(self.root, "add", "--all")
         result = self.guard()
         self.assertEqual(result.returncode, 0, result.stderr)

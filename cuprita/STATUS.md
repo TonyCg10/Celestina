@@ -50,8 +50,7 @@
 - The shell's smoke has a `cuprita` phase that starts the built window in a
   nested niri the way the shell does, drives two sections and a second launch
   (`celestina/scripts/smoke/cuprita.sh`).
-- The Qt build, its QML, its tests and the CXX-Qt dependencies are removed from the tree by `CUP-4-SQ`. The
-  shared QML of `celestina-style` stays while other Qt applications use it.
+- The Qt build, its QML, its tests and the CXX-Qt dependencies are removed from the tree by `CUP-4-SQ`.
 
 ## Blockers
 

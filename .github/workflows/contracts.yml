@@ -1,4 +1,4 @@
-# Cross-suite contracts: architecture, style, documentation, language, versions,
+# Cross-suite contracts: architecture, documentation, language, versions,
 # and Git.
 # This workflow intentionally has no path filter because it verifies relations
 # between projects.
@@ -23,7 +23,7 @@ jobs:
           # Compare baseline debt with the state before the push or the PR base.
           fetch-depth: 0
 
-      - name: Architecture and style contracts
+      - name: Architecture contracts
         env:
           ARCHITECTURE_COMPARE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -59,7 +59,6 @@ jobs:
           bash scripts/test-staged-units.sh
           bash scripts/test-worktree.sh
           bash scripts/test-land-unit.sh
-          bash scripts/test-qmllint-target.sh
 
       # test-affected-crates.py reads the real workspaces with
       # `cargo metadata --offline` and skips them where cargo cannot resolve.
@@ -77,7 +76,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 scripts/test-language-contract.py
-          python3 scripts/test-glass-canvas-contract.py
           python3 scripts/test-preflight-budget.py
           python3 scripts/test-build-trees.py
           python3 scripts/test-check-smoke-paths.py
@@ -85,5 +83,4 @@ jobs:
           python3 scripts/test-session-checks.py
           python3 scripts/test-affected-crates.py
           sh scripts/test-followup-verify.sh
-          sh scripts/test-qml-dev.sh
           sh scripts/test-production-artifacts.sh

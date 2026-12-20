@@ -1,13 +1,2 @@
-# CMake build artifacts
+# The production manifest the build writes
 build/
-cmake-build-*/
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-Makefile
-compile_commands.json
-
-# Qt generated
-*.qmlc
-.qmlls.ini
-qmldir.qmltypes

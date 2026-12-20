@@ -7,7 +7,7 @@ while the executable still advertises an old placeholder version.
 ## Canonical state
 
 `docs/projects.toml` registers how to read each product version. The declared
-number remains in the product's Cargo or CMake manifest; the registry stores the
+number remains in the product's Cargo manifest, Gradle file or TOML key; the registry stores the
 location and format, never a copied current number. Mirrors such as
 `Cargo.lock` must agree with the canonical declaration.
 

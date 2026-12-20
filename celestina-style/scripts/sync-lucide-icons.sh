@@ -12,7 +12,7 @@ trap 'rm -rf -- "$work_dir"' EXIT
 
 # Every shipped filename is reproducibly tied to an upstream Lucide glyph,
 # except `eject.svg`, a hand-drawn glyph that is not synced.
-# Compatibility filenames stay stable for QML and persisted Siderita settings;
+# Compatibility filenames stay stable for persisted Siderita settings;
 # the value after ':' is the canonical filename in the pinned Lucide tag.
 icons=(
     app-window:app-window arrow-down:arrow-down arrow-right:arrow-right
@@ -60,7 +60,7 @@ for mapping in "${icons[@]}"; do
     source_file="$work_dir/$destination.svg"
     curl --fail --silent --show-error --location \
         "$lucide_base/$upstream.svg" --output "$source_file"
-    # Qt's IconImage applies semantic colour reliably to a white source.
+    # The Rust painter tints a white source with the semantic colour.
     sed -i 's/currentColor/#fff/g' "$source_file"
     # Favorites and the media player's controls use the official geometry as a
     # filled semantic variant.

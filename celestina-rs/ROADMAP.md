@@ -50,7 +50,7 @@ converges on the newest request under a deliberately slow scan.
 ## Exclusions
 
 - Public API/versioning policy before an accepted decision exists.
-- A Qt QObject in this workspace; UI adapters remain application-owned.
+- A UI object in this workspace; UI adapters remain application-owned.
 - Transactional dotfiles application or speculative shared config/IPC crates.
 - Real-session interaction, which belongs to Siderita validation.
 

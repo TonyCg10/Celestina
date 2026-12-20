@@ -209,7 +209,8 @@ python3 scripts/check-language-contract.py
 
 No governance blocker is recorded and no project is halted. The Qt/QML
 shell the author halted on 2026-09-27 was removed from the tree on
-2026-10-24 and is registered as retired; its history is in
+2026-10-24 and is registered as retired; the last Qt, QML, C++ and CMake
+remnants (style module, guards, standard) left on 2026-12-20 (`QT-RETIRE-1`). Its history is in
 [Halted projects](AGENTS.md#halted-projects). Product-specific blockers live
 only in their project status documents.
 

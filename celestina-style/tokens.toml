@@ -1,21 +1,22 @@
 # Celestina style tokens: the single source of every colour and number the
 # suite's style holds as a literal (spec 2026-10-14 §5.7).
 #
-# celestina-style/scripts/gen-tokens.py generates two committed files from
-# this one: celestina-style/CelestinaDesignTokens.qml, which CelestinaTheme.qml
-# binds its tokens to, and celestina-rs/crates/celestina-tokens/src/generated.rs.
-# Run it after every edit here; both verifies fail on a stale output.
+# celestina-style/scripts/gen-tokens.py generates one committed file from this
+# one: celestina-rs/crates/celestina-tokens/src/generated.rs. Run it after
+# every edit here; the verify fails on a stale output.
 #
 # Rules the generator relies on:
 # - Every key has a one-line comment directly above it: its definition. A
 #   section's comment sits directly above its header.
-# - A colour is "#rrggbb", "#aarrggbb" (the QML spelling) or
-#   { color = "#rrggbb", alpha = 0.70 }. A number is an integer (QML int) or
-#   a float (QML real). A curve is four bezier control points.
+# - A colour is "#rrggbb", "#aarrggbb" or { color = "#rrggbb", alpha = 0.70 }.
+#   A number is an integer or a float. A curve is four bezier control points.
 # - Relations (one token defined as another, or as arithmetic on others),
-#   strings, enums and functions stay in CelestinaTheme.qml; a scheme role the
-#   theme derives with a recipe is written here as its resolved colour, its
+#   strings, enums and functions stay in the consumer; a scheme role derived
+#   with a recipe is written here as its resolved colour, its
 #   comment names the recipe, and test-gen-tokens.py checks the two agree.
+
+# The package version, read by the version contract (docs/contracts/versioning.md).
+version = "1.15.0"
 
 # ref.*: the primitive colour ramps (RefPalette). Apps never read them; only a
 # scheme maps a primitive onto a role.
@@ -69,8 +70,7 @@ codeNumber = "#f3cf8e"
 # Code keywords.
 codeKeyword = "#c4b5fd"
 
-# The dark scheme: one key per ColorScheme role of CelestinaTheme.qml, in its
-# declaration order. Opaque surfaces carry their ink pair; translucent washes
+# The dark scheme: one key per colour role, in declaration order. Opaque surfaces carry their ink pair; translucent washes
 # take text/textMuted as foreground by contract.
 [scheme.dark]
 # The window canvas: ref.graphite.
@@ -316,9 +316,9 @@ headerExpanded = 30
 display = 34
 # The tracking of a section label, in px.
 sectionLetterSpacing = 1.4
-# The body weight (Font.Normal, CelestinaTheme.weightRegular).
+# The body weight (regular).
 weightBody = 400
-# The title weight (Font.DemiBold, CelestinaTheme.weightDemiBold).
+# The title weight (demi-bold).
 weightTitle = 600
 
 # The host's text scale steps (DESIGN.md §5.4): the factor each type role is
@@ -394,11 +394,11 @@ curveSineInOut90 = [0.33, 0.0, 0.1, 1.0]
 # Haze, the phone's glass (spec 2026-10-14 §5.3): blur, grain, tint and the
 # two shell material strengths.
 [haze]
-# The blur's Gaussian sigma in px (DESIGN.md §5.3; no CelestinaTheme literal, the blur is calibrated by glass.blurMax).
+# The blur's Gaussian sigma in px (DESIGN.md §5.3; the blur is calibrated by glass.blurMax).
 sigma = 12
-# The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity); no surface shows grain.
+# The grain texture's alpha under the tint; no surface shows grain.
 grain = 0.0
-# The floating tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
+# The floating tint's alpha over the blur (DESIGN.md §5.3; scheme.dark.glassTint spells it).
 tint = 0.80
 # The content surface strength of compositor-backed shell glass, measured from the reference crop.
 contentStrength = 0.64
@@ -577,7 +577,7 @@ hairline = 1
 # A focus ring's stroke.
 focus = 2
 
-# Component anatomy shared by every app (the comp* metrics of CelestinaTheme).
+# Component anatomy shared by every app.
 [control]
 # A button's horizontal padding.
 buttonPaddingHorizontal = 14

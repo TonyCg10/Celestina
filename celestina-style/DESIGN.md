@@ -4,8 +4,10 @@
 - **Language:** flat graphite in four levels, with a hairline that grows
   stronger with the level, for a pointer-driven Niri desktop; no relief, no
   light, no grain ([ADR 0014](../docs/decisions/0014-suite-identity.md))
-- **Runtime floor:** Qt 6.9; newer APIs mentioned below are observations, not a
-  silent increase of the declared minimum
+- **Scope:** the Qt/QML module was retired on 2026-12-20 (`QT-RETIRE-1`). The
+  package is data that Rust reads: `tokens.toml`, `fonts/` and `icons/`. The
+  Qt-era component and platform wording below (§3, §6, §8) is the visual
+  reference the Rust controls follow, not a live module
 - **History:** the S1-S6 migration, audits, measurements and dated evidence are
   preserved in the
   [roadmap archive](docs/history/roadmap-through-2026-08-03.md)
@@ -15,8 +17,7 @@ implementation state belongs to [STATUS.md](STATUS.md), implementation work to
 [ROADMAP.md](ROADMAP.md), and compositor/perceptual/assistive-technology checks
 to [VALIDATION.md](VALIDATION.md).
 
-QML reserves `on<Capital>` names for signal handlers. Surface/foreground pairs
-therefore use `<surface>Ink` in the public API (`accentInk` is the accepted
+Surface/foreground pairs use `<surface>Ink` (`accentInk` is the accepted
 spelling of `onAccent`); the semantic pairing remains mandatory.
 
 ## 1. Direction
@@ -105,9 +106,8 @@ does not claim that a light scheme is implemented.
 
 ## 3. Platform contract
 
-The compiled module requires Qt 6.9. The author's Qt 6.11/Niri 26.04
-environment established an upper capability observation, not the portable
-floor.
+Qt-era notes, kept as the reference for the Rust painter (the Qt floor no
+longer applies).
 
 - A layer-shell host may request real compositor glass through
   `ext-background-effect-v1` and render `GlassSurface.ExternalBackdrop` above
@@ -201,10 +201,9 @@ the inner radius plus the inset between them, so a `radiusLg` card holding
 tile holding a `radiusSm` thumbnail insets it `spaceXs` (8 + 4 = 12). Text or
 a glyph that touches a corner sits at least `cornerInset(radius)` from it,
 `ceil(0.3 × radius)`, or the arc clips it. Only a focus ring may enter that
-inset, and nothing crosses the panel edge. The radius guard
-(`scripts/radius_contract.py`) refuses the three violations: an inset below
-`cornerInset`, a non-concentric nested radius, and a numeric margin literal
-inside a rounded surface.
+inset, and nothing crosses the panel edge. A radius guard that refused the three violations (an inset below
+`cornerInset`, a non-concentric nested radius, a numeric margin literal inside a
+rounded surface) was retired with the QML on 2026-12-20.
 
 The window corner is 14 (`radius.window`). It is niri's own corner, set in the
 author's compositor configuration outside this repository; the style only
@@ -247,10 +246,6 @@ accent wash `surfaceSelected` and no hairline.
 State is a move between levels. The pointer raises a control one step, from
 `controlFill` to `controlHover`, and the hairline strengthens with it. A press
 drops the control below rest, to `controlPressed`, and the hairline goes.
-The Qt controls do not paint this yet: `CelestinaButton` has no hairline and
-presses to `pressedWash` (§7), and no Qt component reads `controlPressed` or
-`hairlineControlHover`. The shell reads `controlPressed`; the controls plan
-brings the hairlines.
 
 A surface that lies over something that is not the window (a document's page,
 a photograph) is opaque. `CelestinaSurface` with `overContent` paints the
@@ -288,8 +283,7 @@ floating shadows are tokens, for painted surfaces:
 | `capsuleOffsetY`, `capsuleBlur`, `capsule` | bar capsule | 10, 28, black 30 % |
 | `floatingOffsetY`, `floatingBlur`, `floating` | menu, notification, launcher, indicator | 24, 60, black 45 % |
 
-No Qt component reads them. The window corner's shadow and the new controls are
-not built yet.
+The window corner's shadow and the new controls are not built yet.
 
 Compositor glass has separate tint and fallback roles because the scene below
 it is hostile input. `compositorGlassTint` is the window's tint over blur the
@@ -405,9 +399,8 @@ stroked glyph: resampling makes the stroke fat and jagged.
 
 ## 6. Component contract
 
-`qmldir`, CMake/QRC and every in-tree linked consumer must expose the same
-public type inventory. A public type is version 1.0 until an accepted
-compatibility policy changes that contract.
+A public control is version 1.0 until an accepted compatibility policy
+changes that contract.
 
 ### 6.1 Exported components
 
@@ -450,8 +443,8 @@ not confirmed positions; the consumer owns labels, units and playback wording.
 ### 6.2 Specified, not exported
 
 These are accepted shapes, not an implementation backlog. Add one only with a
-real consumer and update `qmldir`, CMake/QRC, gallery, status and affected
-consumer evidence in the same checkpoint.
+real consumer and update status and affected consumer evidence in the same
+checkpoint.
 
 | Component | Accepted specification |
 |---|---|
@@ -460,8 +453,7 @@ consumer evidence in the same checkpoint.
 | `Toast` | Brief non-modal status that stays `motion.noticeDuration` (4 s), readable without focus theft and announced when semantically important |
 | `Label` | The name of an icon-only control, shown in a floating popup. Only a control that is just an icon has one. The name is an infinitive (`"Reiniciar"`); a power switch says what pressing it will do (`"Apagar Wi-Fi"`). The control's key and, while it is off, the reason follow after " · " in the muted floating text (`"Matar el proceso · elige uno en la lista"`). It shows after the pointer rests 500 ms on the control (`LABEL_DELAY`), at once if another label closed less than 300 ms ago (`LABEL_GRACE`), and at once when keyboard focus lands on the control. It goes at once, without motion, on pointer exit, a press, a key, a scroll, loss of window focus, or a menu or modal opening. One label per window, and it never takes the pointer. Glass level 3 as the menu, 26 high, padding 0 10, `radius.sm`; the name in `type.rowSecondary`, key and reason in `type.caption` muted. One line, at most 320 px (`LABEL_MAX_WIDTH`) with an end ellipsis. It sits 6 px below the control (`LABEL_GAP`), centred, flips above near the output edge and slides sideways to stay on it. It fades in over `motion.fast` with a 2 px settle; under reduced motion it appears whole. These named constants are token candidates. The shell draws no labels: its callers pass a name only as the accessible name |
 
-The app base's controls take their anatomy from `[control]`. No Qt component
-reads these keys.
+The app base's controls take their anatomy from `[control]`.
 
 | Piece | Keys | Size |
 |---|---|---|
@@ -477,8 +469,7 @@ reads these keys.
 A segment's option is `segmentHeight` minus twice `spacing.xs`, 24; it has no
 token of its own. In the app base a destructive button is filled with `danger`
 and written in `dangerInk`, as the main button is filled with the accent; the
-fill is `dangerHover` under the pointer and `dangerPressed` on press. The Qt
-`CelestinaButton` keeps its own destructive fills and reads neither new role.
+fill is `dangerHover` under the pointer and `dangerPressed` on press.
 
 ## 7. States and accessibility
 
@@ -551,20 +542,14 @@ surface and restore focus to the exact invoker.
 
 ## 8. Engineering and verification contract
 
-- `celestina-style/gallery/` is the living review surface for every exported
-  component and applicable state. A style change updates it with the component.
-- `qmldir`, `CMakeLists.txt`, resources and consumer registrations stay in
-  parity. Shared source consumption is by canonical relative link, never copy.
-- `qmlformat --check`, `all_qmllint`, the style contract guard, contrast checks,
-  production build and affected consumers form automated evidence according to
+- `scripts/gen-tokens.py --check` and the contrast checks, then the production
+  build and affected consumers, form automated evidence according to
   [the verification standard](../docs/standards/verification.md).
-- Colour derivation lives in the theme. Outside `CelestinaTheme.qml` the style
-  guard refuses `Qt.rgba`/`darker`/`lighter`/`tint` and any `withAlpha` or
-  `multiplyAlpha` call whose alpha argument starts with a number, across line
-  breaks; the alpha is a theme token, or an expression that starts with one.
-- The exact canonical artifact is produced by `scripts/build-production.sh`
-  and checked by `scripts/verify-production.sh`. CelestinaStyle is not
-  deployable; `scripts/status-production.sh` reports artifact provenance.
+- Colour derivation lives in `tokens.toml`: a derived role is written as its
+  resolved colour and `test-gen-tokens.py` ties it to its recipe.
+- The package is checked by `scripts/build-production.sh` and
+  `scripts/verify-production.sh`. CelestinaStyle is not deployable;
+  `scripts/status-production.sh` reports provenance.
 - Appearance, compositor glass, motion perception, physical keyboard focus and
   AT-SPI are recorded separately in [VALIDATION.md](VALIDATION.md).
 - Components never reach into `ref.*`. Until the compatibility checkpoint is
@@ -594,8 +579,5 @@ Samsung: One UI Design Guidelines and developer guide; SESL mirrors
 `OneUIProject/oneui-core`; Samsung Newsroom and contemporary One UI 8.5/DeX
 coverage for the glass/floating-layer direction.
 
-Qt/Wayland: Qt documentation for MultiEffect, RectangularShadow,
-Shape/PathRectangle, ShaderEffect, text variable axes/features, easing,
-FrameAnimation, QML modules and qmllint; Qt effect/blur guidance; the
-`ext-background-effect-v1` protocol; Niri 26.04 window-effects documentation;
-KWindowSystem's compositor-effect client support.
+Wayland: the `ext-background-effect-v1` protocol; Niri 26.04 window-effects
+documentation; KWindowSystem's compositor-effect client support.

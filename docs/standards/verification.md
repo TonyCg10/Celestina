@@ -50,8 +50,7 @@ chains the full exit and never activates the live shell. See
 | Common architecture | `bash scripts/check-architecture-contract.sh` |
 | `celestina-rs` | fmt, clippy with warnings denied, workspace tests |
 | Application Rust | fmt, clippy, and affected package/crate tests |
-| QML | registration, `qmllint`, build, and safe surface smoke |
-| `celestina-style` | visual guard, automated gallery/lint, affected consumers |
+| `celestina-style` | `gen-tokens.py --check`, contrast guard, affected consumers |
 | Guard or CI | positive and negative fixtures plus normal execution |
 | D-Bus/protocol | producer tests and consumer compatibility |
 | Documentation | schema, inventory, links, and lifecycle |
@@ -121,7 +120,7 @@ A change is sensitive when it touches any of these:
   `celestina/contrib/greetd`;
 - their source guards: `celestina/tests/lock_*.rs` and
   `celestina/tests/polkit_*.rs`;
-- what a landing runs: a `*-production.sh`, `smoke*.sh` or `qml-tests.sh`
+- what a landing runs: a `*-production.sh`, or `smoke*.sh`
   script of any project, every file under a project's `scripts/smoke/`, and
   every file under `celestina/scripts/` (the nest helpers, the probes and the
   fakes the smoke runs);

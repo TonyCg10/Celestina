@@ -47,13 +47,6 @@ session**:
 python3 fluorita/spikes/measure_presentation.py --out /tmp/fluorita-spike --abrir-ventanas
 ```
 
-## A note on `qt_probe.qml`
-
-It is a throwaway measurement probe, deliberately outside any `qml/` tree, and
-it is not registered with a QML module. It is **not** a precedent for landing
-product QML in Fluorita: that still has to arrive together with its guard-list
-additions and negative fixtures, as the roadmap's host milestone records.
-
 ## What it cannot tell you
 
 A headless pass measures decoding, not playing. Frame pacing, tearing, VSync

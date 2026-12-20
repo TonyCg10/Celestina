@@ -2,7 +2,7 @@
 
 Celestina is a personal native desktop suite for a Niri/Wayland session: a
 small shell and focused first-party applications that share Rust domain
-contracts, one Qt/QML visual language and explicit desktop integration.
+contracts, one visual language (the shared tokens) and explicit desktop integration.
 
 The suite optimizes for truthful state, loss-free local work, bounded background
 activity and coherent keyboard-accessible surfaces. It is not a general desktop
@@ -15,13 +15,13 @@ direction is [docs/VISION.md](docs/VISION.md); current work is
 | Project | Current role | Primary stack |
 |---|---|---|
 | [celestina-rs](celestina-rs/) | Pure shared domain, protocol, IO and engine crates | Rust |
-| [celestina-style](celestina-style/) | Shared semantic tokens, assets and QML controls | Qt Quick/QML |
+| [celestina-style](celestina-style/) | Shared semantic tokens and assets, as data | TOML · Python |
 | [celestina](celestina/) | The niri session's shell, in pure Rust: bar and Island, launcher, notifications, tray, and the session duties (idle, lock, polkit, wallpaper, OSD and others) | Rust |
 | [siderita](siderita/) | File manager and desktop file chooser | Rust |
 | [magnetita](magnetita/) | Phone link over its own protocol, daemon and client | Rust |
 | [magnetita-android](magnetita-android/) | The phone side of Magnetita's protocol | Kotlin · Jetpack Compose · Rust (UniFFI) |
 | [grafita](grafita/) | Text editor, standalone and embedded in Siderita | Rust |
-| [fluorita](fluorita/) | Local media library/player, standalone and embedded in Siderita | Rust · C++ · CXX-Qt · QML |
+| [fluorita](fluorita/) | Local media library/player, standalone and embedded in Siderita | Rust |
 | [hematita](hematita/) | Resource monitor: performance, processes, sensors | Rust |
 | [cuprita](cuprita/) | Control centre: network, Bluetooth, audio and appearance | Rust |
 | [calcita](calcita/) | PDF viewer | Rust |
@@ -39,13 +39,13 @@ differ, the registry is right.
 Dependencies point toward pure contracts:
 
 ```text
-QML presentation
+application views (celestina-app, celestina-paint)
       |
-Qt/CXX-Qt application state and adapters
+application state and adapters
       |
 celestina-rs domain, protocol and testable IO
 
-celestina-style ---> every visual host
+celestina-style tokens ---> celestina-tokens ---> every visual host
 ```
 
 Applications reuse domain contracts and narrow native seams; they do not import

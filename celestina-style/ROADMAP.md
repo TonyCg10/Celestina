@@ -105,30 +105,28 @@ It excludes any further gutter content — diff or breakpoint markers, folding, 
 minimap — and any keyboard of the scroll bar's own, because the surfaces it
 reports on already reach every position they can.
 
-## STYLE-M1 — Stable and motion-complete public contract
+## STYLE-M1 — Stable token and icon contract
 
 ## Hypothesis and tangible outcome
 
-A finite public API with an enforced compatibility policy and an auditable
-reduced-motion route can evolve without silently breaking consumers or leaving
-legacy animation outside the accessibility contract. The tangible outcome is a
-versioned QML surface whose inventories, aliases and motion checks fail on drift.
+A finite token and icon vocabulary with an enforced compatibility policy can
+evolve without silently breaking the Rust consumers. The tangible outcome is a
+`tokens.toml` and `icons/` inventory whose renames and removals fail on drift.
+Planned, with no execution plan; the QML-era scope (public types, `qmldir`,
+motion routes) ended with the Qt retirement on 2026-12-20.
 
 ## Scope
 
-- Write and enforce the compatibility/deprecation policy for public QML types,
-  properties, roles and aliases.
-- Inventory every current `Behavior`, `Transition` and spatial/scale animation;
-  add or correct its `CelestinaTheme.reducedMotion` route.
-- Add the narrowest scanner/tests that detect a newly unguarded motion path.
+- Write and enforce the compatibility/deprecation policy for token names, roles
+  and icon filenames.
 - Complete the mono-face and fallback policy without depending on an accidental
   host font.
-- Reconcile public documentation with `qmldir`, CMake, QRC and real consumers.
+- Reconcile public documentation with `tokens.toml`, `icons/` and real
+  consumers.
 
 ## Exclusions
 
 - Building speculative controls without demonstrated reusable demand.
-- An installed module before an external consumer exists.
 - App layout, product workflows or compositor protocol ownership.
 - Manual appearance, blur, keyboard and AT-SPI acceptance.
 
@@ -136,17 +134,16 @@ versioned QML surface whose inventories, aliases and motion checks fail on drift
 
 | Unit | Status | Dependency | Implementation result | Agent evidence |
 |---|---|---|---|---|
-| STYLE-M1-A | planned | none | Public compatibility/deprecation contract and inventory test | Registry/parity guard plus focused negative fixture |
-| STYLE-M1-B | planned | STYLE-M1-A | Complete legacy-motion inventory and reduced route | Style guard, QML tests and negative fixture |
-| STYLE-M1-C | planned | STYLE-M1-A | Explicit mono and fallback contract | Module lint plus affected consumer builds |
-| STYLE-M1-D | planned | STYLE-M1-B, STYLE-M1-C | One verified production module and affected consumers deployed with it | Style production verify plus each affected deployable consumer's registered completion script |
+| STYLE-M1-A | planned | none | Token and icon compatibility/deprecation contract and inventory test | Inventory guard plus a negative fixture |
+| STYLE-M1-C | planned | STYLE-M1-A | Explicit mono and fallback contract | `gen-tokens.py --check` plus affected consumer builds |
+| STYLE-M1-D | planned | STYLE-M1-C | One verified production package and affected consumers deployed with it | Style production verify plus each affected deployable consumer's registered completion script |
 
 ## Implementation exit
 
-Close `STYLE-M1` when public inventory drift and unguarded motion both fail
-automatically, the font contract is explicit, and the canonical module passes
-its `scripts/verify-production.sh` while every affected deployable consumer
-passes its registered `complete-production.sh`, placing those exact bytes in the
+Close `STYLE-M1` when token and icon inventory drift fails automatically, the
+font contract is explicit, and the package passes its
+`scripts/verify-production.sh` while every affected deployable consumer passes
+its registered `complete-production.sh`, placing those exact bytes in the
 author's normal test destination. Real compositor and assistive-technology
 results remain independent validation rows.
 

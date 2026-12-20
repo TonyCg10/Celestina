@@ -1,0 +1,347 @@
+# QT-RETIRE-1 exact change inventory
+
+Base revision	b970fe5778946e7e40f8a4b3914cf7914b7c5b2f
+Pathspec	.github/workflows/README.md
+Pathspec	.github/workflows/contracts.yml
+Pathspec	AGENTS.md
+Pathspec	CONTRIBUTING.md
+Pathspec	README.md
+Pathspec	STATUS.md
+Pathspec	calcita/AGENTS.md
+Pathspec	celestina-rs/AGENTS.md
+Pathspec	celestina-rs/README.md
+Pathspec	celestina-rs/ROADMAP.md
+Pathspec	celestina-rs/STATUS.md
+Pathspec	celestina-rs/crates/celestina-tokens/src/generated.rs
+Pathspec	celestina-style/.gitignore
+Pathspec	celestina-style/AGENTS.md
+Pathspec	celestina-style/CMakeLists.txt
+Pathspec	celestina-style/CelestinaAppearance.qml
+Pathspec	celestina-style/CelestinaBackdrop.qml
+Pathspec	celestina-style/CelestinaButton.qml
+Pathspec	celestina-style/CelestinaCapsule.qml
+Pathspec	celestina-style/CelestinaDesignTokens.qml
+Pathspec	celestina-style/CelestinaFileIcon.qml
+Pathspec	celestina-style/CelestinaFocusRing.qml
+Pathspec	celestina-style/CelestinaFolderIcon.qml
+Pathspec	celestina-style/CelestinaIcon.qml
+Pathspec	celestina-style/CelestinaIconButton.qml
+Pathspec	celestina-style/CelestinaIconShapes.qml
+Pathspec	celestina-style/CelestinaIcons.qml
+Pathspec	celestina-style/CelestinaInputShield.qml
+Pathspec	celestina-style/CelestinaLineGutter.qml
+Pathspec	celestina-style/CelestinaModalLayer.qml
+Pathspec	celestina-style/CelestinaRowHighlight.qml
+Pathspec	celestina-style/CelestinaScrollBar.qml
+Pathspec	celestina-style/CelestinaSectionLabel.qml
+Pathspec	celestina-style/CelestinaSegmentedControl.qml
+Pathspec	celestina-style/CelestinaShadow.qml
+Pathspec	celestina-style/CelestinaSlider.qml
+Pathspec	celestina-style/CelestinaSurface.qml
+Pathspec	celestina-style/CelestinaSwitch.qml
+Pathspec	celestina-style/CelestinaTextField.qml
+Pathspec	celestina-style/CelestinaTheme.qml
+Pathspec	celestina-style/CelestinaTopBar.qml
+Pathspec	celestina-style/CelestinaTreemap.qml
+Pathspec	celestina-style/CelestinaUsageList.qml
+Pathspec	celestina-style/CelestinaWheelScroll.qml
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina-style/GlassCard.qml
+Pathspec	celestina-style/GlassContextMenu.qml
+Pathspec	celestina-style/GlassMenuItem.qml
+Pathspec	celestina-style/GlassMenuSection.qml
+Pathspec	celestina-style/GlassSurface.qml
+Pathspec	celestina-style/ListSection.qml
+Pathspec	celestina-style/README.md
+Pathspec	celestina-style/ROADMAP.md
+Pathspec	celestina-style/STATUS.md
+Pathspec	celestina-style/VALIDATION.md
+Pathspec	celestina-style/fonts.qrc
+Pathspec	celestina-style/gallery/Gallery.qml
+Pathspec	celestina-style/gallery/reference/backdrop.png
+Pathspec	celestina-style/gallery/reference/haze.png
+Pathspec	celestina-style/gallery/run.sh
+Pathspec	celestina-style/icons.qrc
+Pathspec	celestina-style/qmldir
+Pathspec	celestina-style/scripts/build-production.sh
+Pathspec	celestina-style/scripts/check-contrast-contract.py
+Pathspec	celestina-style/scripts/check-style-contract.sh
+Pathspec	celestina-style/scripts/gen-tokens.py
+Pathspec	celestina-style/scripts/glass-reference.py
+Pathspec	celestina-style/scripts/smoke-production.sh
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina-style/scripts/sync-phosphor-shapes.sh
+Pathspec	celestina-style/scripts/test-contrast-contract.py
+Pathspec	celestina-style/scripts/test-gen-tokens.py
+Pathspec	celestina-style/scripts/verify-production.sh
+Pathspec	celestina-style/tests/quicktest_main.cpp
+Pathspec	celestina-style/tests/tst_button.qml
+Pathspec	celestina-style/tests/tst_contextmenu.qml
+Pathspec	celestina-style/tests/tst_glasssurface.qml
+Pathspec	celestina-style/tests/tst_iconcatalog.qml
+Pathspec	celestina-style/tests/tst_icongradient.qml
+Pathspec	celestina-style/tests/tst_inputshield.qml
+Pathspec	celestina-style/tests/tst_linegutter.qml
+Pathspec	celestina-style/tests/tst_listsection.qml
+Pathspec	celestina-style/tests/tst_menuitem.qml
+Pathspec	celestina-style/tests/tst_modal.qml
+Pathspec	celestina-style/tests/tst_scrollbar.qml
+Pathspec	celestina-style/tests/tst_segmented.qml
+Pathspec	celestina-style/tests/tst_slider.qml
+Pathspec	celestina-style/tests/tst_surface.qml
+Pathspec	celestina-style/tests/tst_switch.qml
+Pathspec	celestina-style/tests/tst_textfield.qml
+Pathspec	celestina-style/tests/tst_textscale.qml
+Pathspec	celestina-style/tests/tst_tokendata.qml
+Pathspec	celestina-style/tests/tst_topbar.qml
+Pathspec	celestina-style/tests/tst_treemap.qml
+Pathspec	celestina-style/tests/tst_usagelist.qml
+Pathspec	celestina-style/tests/tst_wallpapertone.qml
+Pathspec	celestina-style/tests/tst_wheelscroll.qml
+Pathspec	celestina-style/tokens.toml
+Pathspec	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+Pathspec	cuprita/AGENTS.md
+Pathspec	cuprita/STATUS.md
+Pathspec	docs/README.md
+Pathspec	docs/VISION.md
+Pathspec	docs/contracts/content-activation.md
+Pathspec	docs/contracts/landing.md
+Pathspec	docs/contracts/production-artifacts.md
+Pathspec	docs/contracts/versioning.md
+Pathspec	docs/evidence/2026-12-20-qt-retire-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/standards/architecture.md
+Pathspec	docs/standards/language.md
+Pathspec	docs/standards/rust-cpp-qt-qml.md
+Pathspec	docs/standards/rust.md
+Pathspec	docs/standards/verification.md
+Pathspec	fluorita/docs/history/roadmap-through-2026-08-03.md
+Pathspec	fluorita/spikes/README.md
+Pathspec	fluorita/spikes/measure_playback.py
+Pathspec	fluorita/spikes/qt_probe.qml
+Pathspec	grafita/AGENTS.md
+Pathspec	grafita/README.md
+Pathspec	hematita/AGENTS.md
+Pathspec	magnetita/AGENTS.md
+Pathspec	magnetita/ROADMAP.md
+Pathspec	scripts/architecture_scanners.py
+Pathspec	scripts/build_trees.py
+Pathspec	scripts/check-architecture-contract.sh
+Pathspec	scripts/check-sealed-colours.py
+Pathspec	scripts/code_map.py
+Pathspec	scripts/commit_scope.py
+Pathspec	scripts/fixtures/architecture/cmake-invalid/CMakeLists.txt
+Pathspec	scripts/fixtures/architecture/cmake-invalid/qml/Panel.qml
+Pathspec	scripts/fixtures/architecture/cmake-invalid/qml/Unregistered.qml
+Pathspec	scripts/fixtures/architecture/cmake-valid/CMakeLists.txt
+Pathspec	scripts/fixtures/architecture/cmake-valid/qml/Panel.qml
+Pathspec	scripts/fixtures/architecture/qml/AutoBinding.qml
+Pathspec	scripts/fixtures/architecture/qml/Clean.qml
+Pathspec	scripts/fixtures/architecture/qml/InlineControls.qml
+Pathspec	scripts/fixtures/architecture/qml/RawControl.qml
+Pathspec	scripts/fixtures/architecture/qml/StyleClean.qml
+Pathspec	scripts/fixtures/architecture/qml/StyleViolations.qml
+Pathspec	scripts/fixtures/architecture/style-copy/RenamedSurface.qml
+Pathspec	scripts/fixtures/architecture/style/CelestinaTheme.qml
+Pathspec	scripts/fixtures/architecture/style/SharedButton.qml
+Pathspec	scripts/fixtures/architecture/style/SharedSurface.qml
+Pathspec	scripts/glass-canvas-baseline.tsv
+Pathspec	scripts/glass_canvas_contract.py
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/language-baseline.tsv
+Pathspec	scripts/production_artifact.py
+Pathspec	scripts/qml-dev.sh
+Pathspec	scripts/qmllint-baseline.tsv
+Pathspec	scripts/qmllint-cxxqt.sh
+Pathspec	scripts/radius-baseline.tsv
+Pathspec	scripts/radius_contract.py
+Pathspec	scripts/test-architecture-scanners.sh
+Pathspec	scripts/test-code-map.py
+Pathspec	scripts/test-commit-scope.sh
+Pathspec	scripts/test-glass-canvas-contract.py
+Pathspec	scripts/test-land-unit.py
+Pathspec	scripts/test-production-artifacts.py
+Pathspec	scripts/test-production-common.sh
+Pathspec	scripts/test-qml-dev.sh
+Pathspec	scripts/test-qmllint-target.sh
+Pathspec	scripts/test-radius-contract.py
+Pathspec	scripts/test-version-contract.py
+Pathspec	scripts/version_contract.py
+Pathspec	selenita/AGENTS.md
+Pathspec	siderita/AGENTS.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	12	477c1c8a99e576d7a530aee05b9a42cbd9d90b5e0db3f9508c14231c7d11efca	.github/workflows/README.md
+2	5	a2f50dd365814f216d7be21740ae1b3d79215f3ea1832ddf00409befc5eae329	.github/workflows/contracts.yml
+12	29	55563c8b20236124ac453cf9ad140334f13eb1fc57098b37ed88c9b994d4b17c	AGENTS.md
+3	13	8edaf8723c0d6e8f914b77810b5ca89a45bc200de9b56e3b8fd75c7265dbca6b	CONTRIBUTING.md
+6	6	7347dfe947f78d97dd10ad93a1da5aadaf9f65bfc87c2344a1b78b6ef5dc4a80	README.md
+2	1	c4ba0f6210435e93009bb20ebea8818b90b4e84efb6049fc6aeb815a3b332ed2	STATUS.md
+1	1	c3d9c5d2784867073fa1f95f601279875e0f9c7f14670d5220f9f6b888037705	calcita/AGENTS.md
+4	4	d5880239219e0705a3da65e535d9f4ce3c68483409928d68de618791b3083479	celestina-rs/AGENTS.md
+3	3	2c9c872863bf9fe441aa5e1622fc550363e05c394c7f75136061a26164e993dd	celestina-rs/README.md
+1	1	cf007b7de30f57a5906cd0fbd45dfaed50ae74f5b5de123d234bf77687efc7d4	celestina-rs/ROADMAP.md
+2	2	5e79ef7bd6c42e8386424b30cbc94635a8189ce8de698ca7dee01a6cbfbbfc53	celestina-rs/STATUS.md
+7	8	48e3feda8834f6925fe474a7bb4a7b64916e35e52c508448c063fd23e0ec45bc	celestina-rs/crates/celestina-tokens/src/generated.rs
+1	12	2138c5680d9129146e2d66928b2b101c258cbfcd67030eba39fa6b5c6fa85bf0	celestina-style/.gitignore
+13	24	39fc63bb99ed52ac9a01b3d60bfdca89940371e4134fb075e8496d606c02641a	celestina-style/AGENTS.md
+0	265	deleted	celestina-style/CMakeLists.txt
+0	35	deleted	celestina-style/CelestinaAppearance.qml
+0	21	deleted	celestina-style/CelestinaBackdrop.qml
+0	190	deleted	celestina-style/CelestinaButton.qml
+0	37	deleted	celestina-style/CelestinaCapsule.qml
+0	762	deleted	celestina-style/CelestinaDesignTokens.qml
+0	85	deleted	celestina-style/CelestinaFileIcon.qml
+0	22	deleted	celestina-style/CelestinaFocusRing.qml
+0	141	deleted	celestina-style/CelestinaFolderIcon.qml
+0	106	deleted	celestina-style/CelestinaIcon.qml
+0	68	deleted	celestina-style/CelestinaIconButton.qml
+0	130	deleted	celestina-style/CelestinaIconShapes.qml
+0	279	deleted	celestina-style/CelestinaIcons.qml
+0	209	deleted	celestina-style/CelestinaInputShield.qml
+0	207	deleted	celestina-style/CelestinaLineGutter.qml
+0	305	deleted	celestina-style/CelestinaModalLayer.qml
+0	78	deleted	celestina-style/CelestinaRowHighlight.qml
+0	188	deleted	celestina-style/CelestinaScrollBar.qml
+0	21	deleted	celestina-style/CelestinaSectionLabel.qml
+0	188	deleted	celestina-style/CelestinaSegmentedControl.qml
+0	52	deleted	celestina-style/CelestinaShadow.qml
+0	259	deleted	celestina-style/CelestinaSlider.qml
+0	90	deleted	celestina-style/CelestinaSurface.qml
+0	66	deleted	celestina-style/CelestinaSwitch.qml
+0	64	deleted	celestina-style/CelestinaTextField.qml
+0	1044	deleted	celestina-style/CelestinaTheme.qml
+0	95	deleted	celestina-style/CelestinaTopBar.qml
+0	177	deleted	celestina-style/CelestinaTreemap.qml
+0	269	deleted	celestina-style/CelestinaUsageList.qml
+0	140	deleted	celestina-style/CelestinaWheelScroll.qml
+26	44	ee57feda03f261a341b2c32b54a6064bab57808843d16ce6f6b60fd54daeecb4	celestina-style/DESIGN.md
+0	29	deleted	celestina-style/GlassCard.qml
+0	152	deleted	celestina-style/GlassContextMenu.qml
+0	174	deleted	celestina-style/GlassMenuItem.qml
+0	28	deleted	celestina-style/GlassMenuSection.qml
+0	304	deleted	celestina-style/GlassSurface.qml
+0	40	deleted	celestina-style/ListSection.qml
+17	35	b241fe8c69a07d0aa07f08fa4a11d1865950a053efc194c67470f377480c6c61	celestina-style/README.md
+17	20	176ae5d8c7a4511cd786bd0842c7025e756c2c1ed22fad9cb8a7c30581c1acc9	celestina-style/ROADMAP.md
+22	230	674b76c5aed5c5bd3dbc8acffd005ac2baed6b5247439b99b28a52f0a8d273b3	celestina-style/STATUS.md
+4	2	56e22e74fecf1a4b72ea524ef77a3c21e3314635ca6b79533748639d7965537c	celestina-style/VALIDATION.md
+0	6	deleted	celestina-style/fonts.qrc
+0	532	deleted	celestina-style/gallery/Gallery.qml
+-	-	deleted	celestina-style/gallery/reference/backdrop.png
+-	-	deleted	celestina-style/gallery/reference/haze.png
+0	38	deleted	celestina-style/gallery/run.sh
+0	149	deleted	celestina-style/icons.qrc
+0	45	deleted	celestina-style/qmldir
+9	5	33c07515326cdef99201ff9a53f573a15970fd2ba15793b17a1c5caeb00ff50d	celestina-style/scripts/build-production.sh
+38	46	72a6c29eded6d38135344411701be17f28bed13de549aee3162ad96730a6d80a	celestina-style/scripts/check-contrast-contract.py
+0	324	deleted	celestina-style/scripts/check-style-contract.sh
+21	113	f317488d811df80a3727b2b69496ee339aa7045316d5bf60b44a16c66c50495c	celestina-style/scripts/gen-tokens.py
+0	76	deleted	celestina-style/scripts/glass-reference.py
+0	52	deleted	celestina-style/scripts/smoke-production.sh
+2	2	0e0d6b07e39ac1e6de32ed7f01d3e735b2f38682c332e239e695586e95bb66e0	celestina-style/scripts/sync-lucide-icons.sh
+0	174	deleted	celestina-style/scripts/sync-phosphor-shapes.sh
+5	7	cfc015342486b37a10edfd2b70f245e250338a6109ed3f580a17ce54010bfdcf	celestina-style/scripts/test-contrast-contract.py
+21	36	80ad8735d09b7b3c51216f7c876630c8c163d1115c318d77ce7f95ff2e7caea8	celestina-style/scripts/test-gen-tokens.py
+3	7	912ce2daf6e674622e362a6a8c7e928771e11030451eb32b08ae62f6d627971d	celestina-style/scripts/verify-production.sh
+0	3	deleted	celestina-style/tests/quicktest_main.cpp
+0	136	deleted	celestina-style/tests/tst_button.qml
+0	327	deleted	celestina-style/tests/tst_contextmenu.qml
+0	260	deleted	celestina-style/tests/tst_glasssurface.qml
+0	90	deleted	celestina-style/tests/tst_iconcatalog.qml
+0	198	deleted	celestina-style/tests/tst_icongradient.qml
+0	136	deleted	celestina-style/tests/tst_inputshield.qml
+0	105	deleted	celestina-style/tests/tst_linegutter.qml
+0	37	deleted	celestina-style/tests/tst_listsection.qml
+0	95	deleted	celestina-style/tests/tst_menuitem.qml
+0	547	deleted	celestina-style/tests/tst_modal.qml
+0	147	deleted	celestina-style/tests/tst_scrollbar.qml
+0	141	deleted	celestina-style/tests/tst_segmented.qml
+0	135	deleted	celestina-style/tests/tst_slider.qml
+0	81	deleted	celestina-style/tests/tst_surface.qml
+0	178	deleted	celestina-style/tests/tst_switch.qml
+0	176	deleted	celestina-style/tests/tst_textfield.qml
+0	69	deleted	celestina-style/tests/tst_textscale.qml
+0	74	deleted	celestina-style/tests/tst_tokendata.qml
+0	103	deleted	celestina-style/tests/tst_topbar.qml
+0	169	deleted	celestina-style/tests/tst_treemap.qml
+0	135	deleted	celestina-style/tests/tst_usagelist.qml
+0	79	deleted	celestina-style/tests/tst_wallpapertone.qml
+0	323	deleted	celestina-style/tests/tst_wheelscroll.qml
+17	17	176ab3abf7ebd3b66e8b904a10bf7b2880c7174fe8474ae3ccd2b1d104f84f7c	celestina-style/tokens.toml
+2	3	a86be7d819484e5e203cc417ce2414bb16cb87ff43f9445608747e548498c5cf	celestina/crates/celestina-app-kit/src/file_icon/shapes.rs
+1	1	611ca4fa1c8a2c6185418380c4b797c98cb25148861b0511a4f077da29d0c21e	cuprita/AGENTS.md
+1	2	8a6c60c0fd09766fc7f5a5aa3de1d34786e9b82d20c8faacecf155347ffb5873	cuprita/STATUS.md
+1	1	9577f4b8e9c3bd73bd72c2808b4f4b92231d5599496a7aa69dd4301ff9be74fb	docs/README.md
+4	6	0df25c6094a6b2e0a806638de2b601c68f22f4108977eae8cb0113eb76595fa6	docs/VISION.md
+1	1	549568852ad5146672d3b1288d9268d8aa1de0fd0d328d44f64ef874e4088573	docs/contracts/content-activation.md
+3	16	0b5a451875f61a177bf4307bd07e17d908986ddef5795249cd797335dc594d59	docs/contracts/landing.md
+17	44	1b99ed235b22ca64387f04bfec9ab8ee0ddf594751ac1d59730cc12d8ab51694	docs/contracts/production-artifacts.md
+1	1	89179d356a3ac6e0f79b8944c7afec3c8a5274e3fa097f95d25602e582ac0f80	docs/contracts/versioning.md
+75	0	fdd784491ac8da74722d1427d7d78c8d03e9404748958cb24a07c9f7acc82b0a	docs/evidence/2026-12-20-qt-retire-1.md
+347	0	self	docs/inventories/2026-11-25-cel-tracks-docs/QT-RETIRE-1.numstat.tsv
+1	0	6cb3c1a4d1445744924f8271dfe3c89a82a37cc3d37f8a4cd621aaf905773c7d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+12	17	088089b294a199acbfcac519772b13a455f0cf18179c4ec5a17bea664d8afd7e	docs/projects.toml
+11	21	0299a7b6ccd9ecee0badabcaa740c07c853dae34d39bd70e00a927b76dfacbbd	docs/standards/architecture.md
+3	4	897a445e301b9dc266702fd8a2971307463d88f158d8788a3733bbb5dad67595	docs/standards/language.md
+0	82	deleted	docs/standards/rust-cpp-qt-qml.md
+53	0	1e5bdabd84ac591f624506c43a92a12f4c9d2b40ccac544559bf62aa3aed4ff3	docs/standards/rust.md
+2	3	d813bb34639ffe3db5fcbe4ea36da722a7feac8025e3a125eec358e56c0a5354	docs/standards/verification.md
+1	1	c11286865994cc257aeb8deccd43bfdf71fb317349598a05937e68f20d749c09	fluorita/docs/history/roadmap-through-2026-08-03.md
+0	7	d368d1ff551c2879afba48465bf36641a1d8d28d610fe32fc949e77df0f88208	fluorita/spikes/README.md
+1	16	7bdf909563057f5c19fce20364717cc7fb6c5c1e566f2ba7ef6addc28e799fbb	fluorita/spikes/measure_playback.py
+0	71	deleted	fluorita/spikes/qt_probe.qml
+1	1	095afdba207d938e179965d5a9222f65b7fa05cc86773405d33bae276351c188	grafita/AGENTS.md
+1	2	bbdfded1f53fe7430ff7093e5bb63fe85e38ac847e38d633944e50b0a823e7c0	grafita/README.md
+1	1	02b7057def80935f21b92bd81612f9cc8b83500d1c81b0ea37d14e97688010d0	hematita/AGENTS.md
+1	1	ea6e7874a64e3e9cb63b0b5e7d0311dba3a43852cf00e4902c9b6c85e482a517	magnetita/AGENTS.md
+1	1	dde91baf989255ca30179709835caa2fd3f980ef7f5e90dd80a2778b360c0027	magnetita/ROADMAP.md
+12	611	02890830a41d051e106d5ddb502f71d512d50d3f54b83d268b32d4fe022e3ac9	scripts/architecture_scanners.py
+1	1	97376829bc4f6df0977701d518562d4fccbcc05b37ca64446f78f65242c5951c	scripts/build_trees.py
+10	500	da4331a6084381c9da5d16a94333b9e0234687d49163adb9194f07a3f59fe835	scripts/check-architecture-contract.sh
+0	124	deleted	scripts/check-sealed-colours.py
+1	16	a720a37d2283f8672acf676a7a70a892086ee48848d6ea7364c1b2a9ea83f4a7	scripts/code_map.py
+7	45	915ff92751283ac60930a43d1806f6219fbbb187b2c41b354783a151188ac0ec	scripts/commit_scope.py
+0	6	deleted	scripts/fixtures/architecture/cmake-invalid/CMakeLists.txt
+0	3	deleted	scripts/fixtures/architecture/cmake-invalid/qml/Panel.qml
+0	3	deleted	scripts/fixtures/architecture/cmake-invalid/qml/Unregistered.qml
+0	5	deleted	scripts/fixtures/architecture/cmake-valid/CMakeLists.txt
+0	3	deleted	scripts/fixtures/architecture/cmake-valid/qml/Panel.qml
+0	9	deleted	scripts/fixtures/architecture/qml/AutoBinding.qml
+0	15	deleted	scripts/fixtures/architecture/qml/Clean.qml
+0	24	deleted	scripts/fixtures/architecture/qml/InlineControls.qml
+0	5	deleted	scripts/fixtures/architecture/qml/RawControl.qml
+0	5	deleted	scripts/fixtures/architecture/qml/StyleClean.qml
+0	13	deleted	scripts/fixtures/architecture/qml/StyleViolations.qml
+0	6	deleted	scripts/fixtures/architecture/style-copy/RenamedSurface.qml
+0	5	deleted	scripts/fixtures/architecture/style/CelestinaTheme.qml
+0	5	deleted	scripts/fixtures/architecture/style/SharedButton.qml
+0	4	deleted	scripts/fixtures/architecture/style/SharedSurface.qml
+0	4	deleted	scripts/glass-canvas-baseline.tsv
+0	145	deleted	scripts/glass_canvas_contract.py
+0	1	59f8a6af412ae786304c5375e851bdeee566e85f38e8bc2cfe3adc2998a3a1fc	scripts/landing-tiers.toml
+0	11	eab483083bed9c023e1eb46d6b8903ec8d0e14d014f2758457ef40e37b5fdf2e	scripts/language-baseline.tsv
+7	40	acda2b04b33ebe8f2f4074541d78d574900fac917d35bdd0b42c5f6dfcd20916	scripts/production_artifact.py
+0	88	deleted	scripts/qml-dev.sh
+0	20	deleted	scripts/qmllint-baseline.tsv
+0	262	deleted	scripts/qmllint-cxxqt.sh
+0	5	deleted	scripts/radius-baseline.tsv
+0	405	deleted	scripts/radius_contract.py
+14	338	7e6f5a1d6f28c3610c54bf62d07a4e0abdedb40b9f815bcf228b07daf86455ae	scripts/test-architecture-scanners.sh
+14	33	185c800e2b2f51a2cd279d28166919a826153e1c7586263f4e8e2360dcd4040c	scripts/test-code-map.py
+52	70	1f7dcee523785191b5886f598996f81c50f1529a1ac93f6d2a71989817783ac2	scripts/test-commit-scope.sh
+0	137	deleted	scripts/test-glass-canvas-contract.py
+2	7	84dda95cb9a018a82e205684f25d47d529a5165290a1df883a245228cef15cce	scripts/test-land-unit.py
+20	49	4e254285f23d5e57fecb0acada0eea7c05706e6ad3fe832d20bb25d63cf67653	scripts/test-production-artifacts.py
+0	88	2a37632fde7a1f849a36876341576f113f03890cff68028c2462179b455d457f	scripts/test-production-common.sh
+0	84	deleted	scripts/test-qml-dev.sh
+0	119	deleted	scripts/test-qmllint-target.sh
+0	366	deleted	scripts/test-radius-contract.py
+25	29	b92589a892342369beee7d8f7c70cc2b65fbcc989298463c70c8f0b1c6412be6	scripts/test-version-contract.py
+1	0	86a09d36692dcbd6b859aa72a35703308ae59cca6c90b93dfcfc9e31ee51c361	scripts/version_contract.py
+1	1	e34f3f28173659509d948797452ec79528b692f698c65a61ccc5e6453bc6de45	selenita/AGENTS.md
+1	1	1063ecec3351171f2b0cb272886e5a1eda8f470dfc6ceba9c5fd3e3b48e9a755	siderita/AGENTS.md

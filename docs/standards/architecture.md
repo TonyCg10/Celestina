@@ -4,13 +4,10 @@
 
 | Responsibility | Canonical destination | Boundary |
 |---|---|---|
-| Pure domain, operations, protocol, and testable IO | core/ops/engine/net crates in `celestina-rs/` | no Qt, QML, or visual composition |
-| Shared Qt/C++ seam CXX-Qt cannot express | a future approved exception in `celestina-rs/` | no domain, QML, or app composition |
-| UI state and Qt/D-Bus/XDG adaptation | application `src/` | no extractable domain rules |
-| Surface presentation | application `qml/` | no IO or domain decisions |
+| Pure domain, operations, protocol, and testable IO | core/ops/engine/net crates in `celestina-rs/` | no visual composition |
+| UI state and D-Bus/XDG adaptation | application `src/` | no extractable domain rules |
 | Common visual tokens and controls | `celestina-style/` | no application state or workflow |
-| App-local CXX-Qt gap | application `cpp/` | no logic Rust/CXX-Qt can cover |
-| Inter-process contract | stable backward-compatible API | no internal QML IDs or types |
+| Inter-process contract | stable backward-compatible API | no internal ids or types |
 | Wayland, painting and UI tree for the shell and Rust applications | `celestina/crates/celestina-wayland`, `celestina-paint`, `celestina-ui` | no product, no application state; scope closed by ADR 0015 |
 | Bounded decoding and scaling of untrusted image files for the shell and Rust applications | `celestina/crates/celestina-image` | png, jpeg, webp, gif, bmp, ico and tiff in-process; heic, heif, avif and jxl through one bounded `ffmpeg` child; no painting, no application state; the toolkit's "async images" (ADR 0015) take its output |
 | Window host and shared controls of Rust applications | `celestina/crates/celestina-app` | no product copy, no application workflow; the shell uses only its `controls` module and `ControlSurface` (ADR 0016) |
@@ -19,8 +16,8 @@
 
 Dependencies point from presentation and adapters toward pure contracts, never
 in reverse. One application does not import another application's UI.
-Integrated consumers share narrow domain and seams while retaining their own Qt
-state and QML composition.
+Integrated consumers share narrow domain and seams while retaining their own
+state and UI composition.
 
 Siderita is such a consumer of `grafita-core`, `fluorita-core` and
 `hematita-core::usage` (the folder scan, tree and layout only; never
@@ -31,10 +28,6 @@ only (the parsers of `/proc` and hwmon text behind its system monitor; never
 BlueZ clients and their traits (`nm`, `bluez`, `network`, `bluetooth`, `model`,
 `error`; the `wpctl` audio client and Cuprita's window never), behind its own
 narrower action type, and never edits them.
-
-[ADR 0005](../decisions/0005-bounded-qt-bridge-crates.md)
-bounds the real Qt exception: it exists only for a stable shared host seam or a
-CXX-Qt gap and never turns `celestina-rs` into presentation.
 
 ## Decide location before writing
 
@@ -95,10 +88,8 @@ Every extraction must satisfy all of these:
 6. Characterization tests protect prior behavior and boundary tests prove the
    extraction.
 
-A host coordinates; a coherent region owns a component. A QObject does not
-accumulate independent domains. A CXX-Qt bridge declares a contract and
-delegates instead of hosting logic. Every new QML file is registered through
-the project build.
+A host coordinates; a coherent region owns a component. A host object does not
+accumulate independent domains.
 
 Reject refactors that merely move lines, create pass-through wrappers, rename a
 monolith to `Manager`, add consumer mode flags, or leave two active paths. The
@@ -152,8 +143,8 @@ protocol decision, and shared control has one canonical owner.
 
 - Compare contract and consumers at the second appearance; extract the real
   intersection or explain the semantic distinction in evidence.
-- Do not copy validation, conversion, state, or domain decisions between QML,
-  adapters, and crates. Layers delegate to the correct owner.
+- Do not copy validation, conversion, state, or domain decisions between
+  adapters and crates. Layers delegate to the correct owner.
 - A shared abstraction does not accept application branches or booleans to
   pretend several behaviors are one.
 - Visual similarity alone does not imply a shared component. Equivalent
@@ -189,8 +180,7 @@ no unit strips comments alone.
 ## Sharing and assets
 
 `celestina-style` is the single style source. Every host declares its supported
-consumption path in the build, such as a relative link or source import, and
-guards verify it. Copying or renaming shared QML is forbidden.
+consumption path in the build. Copying shared style data is forbidden.
 
 Cuprita's production build, clippy and tests use the shell's Cargo target
 (`celestina/target`), so the dependencies the shell compiled are reused. A
@@ -202,7 +192,7 @@ dependency version only Cuprita's `Cargo.lock` holds is compiled twice, and
 - Evolve D-Bus and persisted formats backward-compatibly.
 - A best-effort integration failure degrades the feature instead of blocking UI.
 - Treat network and filesystem input as hostile, bounded, and sanitized.
-- Blocking IO never runs on the Qt thread.
+- Blocking IO never runs on the UI thread.
 - Workers publish only current results and shut down deterministically.
 - A write never destroys the source before confirming the destination.
 

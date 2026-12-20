@@ -31,8 +31,7 @@ silently reinterpreted.
 | `../celestina-rs/crates/grafita-core` | Text probing, byte/newline-preserving document, edit history, search, tabs/session outcomes and safe file IO; no Qt |
 | `src/` | The window on `celestina-app`: tabs, the editor surface, find, the portal chooser, the shared activation (`celestina_core::activation`) and the document worker |
 | `../celestina-rs/crates/celestina-syntax` | Syntax colouring (grammars compiled in), painted from the theme's code colours |
-| `../siderita/src/editor.rs` | Thin Siderita adapter over the same core |
-| `../siderita/qml/dialogs/` | Bounded embedded editing surface |
+| `../siderita/src/editor.rs` | Bounded embedded editing surface |
 | `../celestina-style` | Canonical visual tokens, controls and assets |
 | `org.celestina.Grafita.desktop` | Desktop discovery and `Abrir con`; never text classification |
 

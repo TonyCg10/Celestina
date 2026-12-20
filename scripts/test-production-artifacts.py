@@ -430,8 +430,8 @@ esac
             "deploy_script": "demo/scripts/deploy-production.sh",
             "activate_script": "demo/scripts/activate-production.sh",
             "inputs": expected,
-            # The registry and the lint ratchet count by the project's slice.
-            "scoped": ["docs/projects.toml", "scripts/qmllint-baseline.tsv"],
+            # The registry counts by the project's slice.
+            "scoped": ["docs/projects.toml"],
         }
         self.assertEqual(
             production_artifact.verification_fingerprint(self.root, demo),
@@ -570,11 +570,11 @@ esac
         self.registry.write_text(registered, encoding="utf-8")
 
     def test_symlink_target_content_is_part_of_source_fingerprint(self) -> None:
-        shared = self.root / "shared/value.qml"
-        shared.write_text("Item {}\n", encoding="utf-8")
-        os.symlink("../../shared/value.qml", self.root / "demo/src/value.qml")
+        shared = self.root / "shared/value.txt"
+        shared.write_text("one\n", encoding="utf-8")
+        os.symlink("../../shared/value.txt", self.root / "demo/src/value.txt")
         self.run_build()
-        shared.write_text("Item { enabled: false }\n", encoding="utf-8")
+        shared.write_text("two\n", encoding="utf-8")
         result = self.run_tool("check", "demo", expect=1)
         self.assertIn("production inputs changed", result.stderr)
 
@@ -1013,20 +1013,20 @@ dbg_macro = "warn"
         return {"PATH": f"{tools}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def test_only_the_declared_toolchains_are_compared(self) -> None:
-        # A Qt upgrade staled every artifact, a pure-Rust library's and an
+        # A JDK upgrade staled every artifact, a pure-Rust library's and an
         # APK's included, because every project was probed for every tool.
         self.replace_in_registry(
             'production_inputs = ["demo/src"]',
             'production_inputs = ["demo/src"]\ntoolchains = ["rust"]',
         )
         self.fake_rustc("1.0.0")
-        old_qt = self.fake_tool("qtpaths6", "6.5.0")
-        self.run_tool("run-build", "demo", environment=old_qt)
-        self.run_tool("run-verification", "demo", environment=old_qt)
+        old_jdk = self.fake_tool("java", "17.0.1")
+        self.run_tool("run-build", "demo", environment=old_jdk)
+        self.run_tool("run-verification", "demo", environment=old_jdk)
         manifest = tomllib.loads(self.demo_manifest.read_text(encoding="utf-8"))
         self.assertEqual(sorted(manifest["toolchain"]), ["cargo", "rustc"])
-        new_qt = self.fake_tool("qtpaths6", "6.9.0")
-        self.run_tool("check", "demo", "--require-verified", environment=new_qt)
+        new_jdk = self.fake_tool("java", "21.0.1")
+        self.run_tool("check", "demo", "--require-verified", environment=new_jdk)
         new_rust = self.fake_rustc("2.0.0")
         stale = self.run_tool("check", "demo", "--require-verified", expect=1, environment=new_rust)
         self.assertIn("the toolchain changed since the build", stale.stderr)
@@ -1034,12 +1034,12 @@ dbg_macro = "warn"
         # An older manifest that recorded every probe is judged by the
         # declared ones only.
         undeclared = self.demo_manifest.read_text(encoding="utf-8").replace(
-            "[toolchain]\n", "[toolchain]\nqt = \"6.0.0\"\n"
+            "[toolchain]\n", "[toolchain]\njdk = \"6.0.0\"\n"
         )
         self.demo_manifest.write_text(undeclared, encoding="utf-8")
         self.run_tool("run-build", "demo", environment=new_rust)
         self.run_tool("run-verification", "demo", environment=new_rust)
-        self.run_tool("check", "demo", "--require-verified", environment=new_qt)
+        self.run_tool("check", "demo", "--require-verified", environment=new_jdk)
 
         self.replace_in_registry('toolchains = ["rust"]', 'toolchains = ["bazel"]')
         refused = self.run_tool("check-inputs", expect=1)
@@ -1057,8 +1057,6 @@ dbg_macro = "warn"
             "# debt\nlines\tdemo/src/main.rs\t40\nlines\tlibrary/src/lib.rs\t30\n",
             encoding="utf-8",
         )
-        lint = self.root / "scripts/qmllint-baseline.tsv"
-        lint.write_text("# warnings\n4\tdemo\n2\tlibrary\n", encoding="utf-8")
         self.run_build()
         self.run_verification()
 
@@ -1066,7 +1064,6 @@ dbg_macro = "warn"
             "# debt\nlines\tdemo/src/main.rs\t40\nlines\tlibrary/src/lib.rs\t29\n",
             encoding="utf-8",
         )
-        lint.write_text("# warnings\n4\tdemo\n1\tlibrary\n", encoding="utf-8")
         self.replace_in_registry(
             'verification_inputs = ["library/tests/*.txt"]',
             'verification_inputs = ["library/tests/*.txt", "library/src"]',
@@ -1081,40 +1078,14 @@ dbg_macro = "warn"
         )
         self.run_tool("check", "demo", "--require-verified")
 
-        lint.write_text("# warnings\n3\tdemo\n1\tlibrary\n", encoding="utf-8")
+        # The project's own registry table is its input.
+        self.replace_in_registry(
+            'path = "demo"\ncommit_roots = ["demo/"]\n',
+            'path = "demo"\ncommit_roots = ["demo/", "demo/extra/"]\n',
+        )
         stale = self.run_tool("check", "demo", "--require-verified", expect=1)
         self.assertIn("tests or rules changed", stale.stderr)
-        self.assertIn("changed verification input: scripts/qmllint-baseline.tsv", stale.stderr)
-
-    def test_the_shared_qml_module_reads_every_qml_root(self) -> None:
-        # The style guard the shared module's verification runs derives its
-        # QML roots from every project's table, so a new QML root elsewhere
-        # re-verifies the module, and nothing else of another table does.
-        sys.path.insert(0, str(TOOL.parent))
-        import production_artifact
-
-        style = {"id": "library", "kind": "qml-module"}
-        registry = (
-            'schema_version = 1\n[[projects]]\nid = "library"\nkind = "qml-module"\n'
-            '[[projects]]\nid = "demo"\nkind = "cxx-qt-application"\npath = "demo"\n'
-            'source_roots = ["demo/src"]\nnote = "a"\n'
-        )
-        slice_of = lambda text: production_artifact.input_slice(  # noqa: E731
-            "docs/projects.toml", text.encode(), style
-        )
-        other = {"id": "demo", "kind": "cxx-qt-application"}
-        self.assertNotEqual(
-            slice_of(registry), slice_of(registry.replace('["demo/src"]', '["demo/src", "demo/qml"]'))
-        )
-        self.assertEqual(slice_of(registry), slice_of(registry.replace('note = "a"', 'note = "b"')))
-        self.assertEqual(
-            production_artifact.input_slice("docs/projects.toml", registry.encode(), other),
-            production_artifact.input_slice(
-                "docs/projects.toml",
-                registry.replace('id = "library"\nkind = "qml-module"', 'id = "library"\nkind = "qml-module"\nx = 1').encode(),
-                other,
-            ),
-        )
+        self.assertIn("changed verification input: docs/projects.toml", stale.stderr)
 
     def test_toolchain_change_makes_the_artifact_stale(self) -> None:
         old = self.fake_rustc("1.0.0")

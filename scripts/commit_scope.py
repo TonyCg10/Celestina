@@ -376,7 +376,7 @@ def parse_architecture_ratchet(raw: bytes, source: str) -> dict[tuple[str, str],
         fields = line.split("\t")
         if (
             len(fields) != 3
-            or fields[0] not in {"lines", "control"}
+            or fields[0] != "lines"
             or not fields[2].isdigit()
             or int(fields[2]) <= 0
         ):
@@ -497,38 +497,8 @@ def has_staged_language_migration(
     )
 
 
-def architecture_value(
-    raw: bytes,
-    kind: str,
-    key: str,
-    source: str,
-    architecture_namespace: dict[str, object],
-) -> int:
-    if kind == "lines":
-        return len(raw.splitlines())
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as error:
-        fail(f"{source}: guarded QML is not UTF-8: {error}")
-    control = architecture_namespace.get("CONTROL")
-    strip_comments = architecture_namespace.get("strip_qml_comments")
-    if not hasattr(control, "finditer") or not callable(strip_comments):
-        fail(f"{ARCHITECTURE_SCANNER} does not expose CONTROL and strip_qml_comments")
-    stripped = call_dynamic_rule(
-        f"HEAD:{ARCHITECTURE_SCANNER} strip_qml_comments",
-        strip_comments,
-        text,
-    )
-    matches = call_dynamic_rule(
-        f"HEAD:{ARCHITECTURE_SCANNER} CONTROL.finditer",
-        lambda value: list(control.finditer(value)),
-        stripped,
-    )
-    return sum(
-        1
-        for match in matches
-        if match.group(1) == key.rsplit(":", 1)[1]
-    )
+def architecture_value(raw: bytes) -> int:
+    return len(raw.splitlines())
 
 
 def language_value(
@@ -568,7 +538,7 @@ def validate_architecture_index(
 ) -> None:
     for key in sorted(set(before) | set(after)):
         kind, name = key
-        source = name.rsplit(":", 1)[0] if kind == "control" else name
+        source = name
         if source not in staged and key not in changed_keys(before, after):
             continue
         raw = git_blob(root, "INDEX", source)
@@ -594,16 +564,8 @@ def validate_architecture_index(
                     f"{ARCHITECTURE_RATCHET}: {key} remains after its source was deleted"
                 )
             continue
-        actual = architecture_value(
-            raw, kind, name, source, architecture_namespace
-        )
-        if expected is None:
-            if kind == "control" and actual != 0:
-                fail(
-                    f"{ARCHITECTURE_RATCHET}: removed {key}, but the staged source "
-                    f"still contains {actual} instance(s)"
-                )
-        elif actual != expected:
+        actual = architecture_value(raw)
+        if expected is not None and actual != expected:
             fail(
                 f"{ARCHITECTURE_RATCHET}: {key} records {expected}, but the staged "
                 f"source has {actual}"
@@ -772,7 +734,7 @@ def validate_ratchet_updates(
             ARCHITECTURE_RATCHET,
             architecture_before,
             architecture_after,
-            lambda key: key[1].rsplit(":", 1)[0] if key[0] == "control" else key[1],
+            lambda key: key[1],
         )
     validate_architecture_index(
         root,

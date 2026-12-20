@@ -12,12 +12,12 @@ identifiers, code comments, logs, diagnostics, script output, tests, fixtures,
 protocol tokens, and commit subjects.
 
 **Product copy is Spanish.** This is the text a person reads while using the
-products: the literal arguments of `qsTr()` in QML, the user-visible strings an
+products: the user-visible strings an
 adapter hands to a surface, and locale-qualified desktop-entry fields. A
 surface is Spanish throughout; a half-translated screen is a defect, not a
 milestone.
 
-A string nobody sees is not product copy. State tokens crossing the Rust/QML
+A string nobody sees is not product copy. State tokens crossing a process
 boundary, `eprintln!` diagnostics and error text read by a developer are
 development truth and stay English.
 
@@ -30,8 +30,7 @@ development truth.
 Non-English text is permitted only when its purpose requires it:
 
 - product copy, declared the one mechanical way the guard can check it: the
-  literal arguments of `qsTr()` in QML, and the string literals of a Rust or
-  C++ file whose head declares `language-contract: product-copy`;
+  string literals of a Rust file whose head declares `language-contract: product-copy`;
 - explicit localization resources under `i18n/`, `l10n/`, `locale/`, or
   `translations/`;
 - locale-qualified desktop entries such as `Name[es]=...`;

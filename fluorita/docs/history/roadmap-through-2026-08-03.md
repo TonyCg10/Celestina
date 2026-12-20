@@ -302,7 +302,7 @@ targets by name: QML outside those lists is QML nobody inspects.
       (the QML-registration loop, the shared-style-link scanner and its loop,
       the auto-binding inputs, the local-control inputs and the
       dependency-direction alternation) and the three in
-      [`celestina-style/scripts/check-style-contract.sh`](../../../celestina-style/scripts/check-style-contract.sh).
+      `celestina-style/scripts/check-style-contract.sh` (deleted 2026-12-20).
       The dependency-direction pattern also gained `grafita`, which was missing:
       the style could have imported an application module undetected.
 - [x] **A test that no future list can be forgotten.**

@@ -50,14 +50,10 @@ def cargo_lock(name: str, version: contract.SemVer | str) -> bytes:
     ).encode()
 
 
-def cmake_project(name: str, version: contract.SemVer | str) -> bytes:
+def toml_key(version: contract.SemVer | str) -> bytes:
     return (
-        "cmake_minimum_required(VERSION 3.20)\n"
-        f"project({name} VERSION {version} LANGUAGES CXX)\n\n"
-        f"qt_add_qml_module({name}\n"
-        "    URI Example.Module\n"
-        "    VERSION 99.7\n"
-        ")\n"
+        f'# The package version.\nversion = "{version}"\n\n'
+        '[meta]\nversion = "99.7"\n'
     ).encode()
 
 
@@ -97,9 +93,9 @@ def make_registry() -> dict[str, object]:
                 "id": "beta",
                 "commit_prefix": "beta",
                 "version_source": {
-                    "kind": "cmake-project",
-                    "path": "beta/CMakeLists.txt",
-                    "project": "beta",
+                    "kind": "toml-key",
+                    "path": "beta/style.toml",
+                    "key": "version",
                 },
                 "component_commit_scopes": [],
             },
@@ -124,7 +120,7 @@ class TransitionFixture:
         initial = {
             "alpha/Cargo.toml": cargo_package("alpha", "1.2.3"),
             "alpha/Cargo.lock": cargo_lock("alpha", "1.2.3"),
-            "beta/CMakeLists.txt": cmake_project("beta", "2.3.4"),
+            "beta/style.toml": toml_key("2.3.4"),
             HISTORY_PATH: BASE_HISTORY.encode(),
         }
         self.blobs = {
@@ -165,7 +161,7 @@ class TransitionFixture:
             elif source.kind == "cargo-lock":
                 raw = cargo_lock(source.name or owner, version)
             else:
-                raw = cmake_project(source.name or owner, version)
+                raw = toml_key(version)
             if stage:
                 self.stage(source.path, raw)
             else:
@@ -290,10 +286,10 @@ class StaticAndSourceTests(unittest.TestCase):
                 gradle, raw.replace(b"org.example.app", b"org.other.app"), "gradle"
             )
 
-    def test_reads_cargo_package_lock_and_only_cmake_project_version(self) -> None:
+    def test_reads_cargo_package_lock_and_toml_key(self) -> None:
         package = contract.SourceSpec("cargo-package", "Cargo.toml", "alpha")
         lock = contract.SourceSpec("cargo-lock", "Cargo.lock", "alpha")
-        cmake = contract.SourceSpec("cmake-project", "CMakeLists.txt", "beta")
+        key = contract.SourceSpec("toml-key", "style.toml", "version")
         self.assertEqual(
             contract.read_source_version(package, cargo_package("alpha", "1.2.3"), "package"),
             contract.SemVer(1, 2, 3),
@@ -303,7 +299,7 @@ class StaticAndSourceTests(unittest.TestCase):
             contract.SemVer(1, 2, 3),
         )
         self.assertEqual(
-            contract.read_source_version(cmake, cmake_project("beta", "2.3.4"), "cmake"),
+            contract.read_source_version(key, toml_key("2.3.4"), "key"),
             contract.SemVer(2, 3, 4),
         )
 
@@ -549,7 +545,7 @@ class MutationTests(unittest.TestCase):
             files = {
                 "alpha/Cargo.toml": cargo_package("alpha", "1.2.3"),
                 "alpha/Cargo.lock": cargo_lock("alpha", "1.2.3"),
-                "beta/CMakeLists.txt": cmake_project("beta", "2.3.4"),
+                "beta/style.toml": toml_key("2.3.4"),
                 HISTORY_PATH: BASE_HISTORY.encode(),
             }
             for relative, raw in files.items():
@@ -627,7 +623,7 @@ class PublishedHistoryAuditTests(unittest.TestCase):
                 ).read_bytes(),
                 "alpha/Cargo.toml": cargo_package("alpha", "1.2.3"),
                 "alpha/Cargo.lock": cargo_lock("alpha", "1.2.3"),
-                "beta/CMakeLists.txt": cmake_project("beta", "2.3.4"),
+                "beta/style.toml": toml_key("2.3.4"),
                 HISTORY_PATH: BASE_HISTORY.encode(),
             }
             for relative, raw in files.items():
@@ -787,13 +783,13 @@ class RenameTests(unittest.TestCase):
         beta["commit_prefix"] = "beta-old"
         beta["history_owner"] = "beta"
         beta["version_source"] = {
-            "kind": "cmake-project",
-            "path": "beta-old/CMakeLists.txt",
-            "project": "beta",
+            "kind": "toml-key",
+            "path": "beta-old/style.toml",
+            "key": "version",
         }
-        fixture.blobs["INDEX"].pop("beta/CMakeLists.txt")
-        fixture.stage("beta-old/CMakeLists.txt", cmake_project("beta", "2.3.4"))
-        fixture.changed_paths.update({"beta/CMakeLists.txt", "docs/projects.toml"})
+        fixture.blobs["INDEX"].pop("beta/style.toml")
+        fixture.stage("beta-old/style.toml", toml_key("2.3.4"))
+        fixture.changed_paths.update({"beta/style.toml", "docs/projects.toml"})
         return fixture
 
     def new_beta(self, fixture: TransitionFixture) -> None:
@@ -845,19 +841,19 @@ class RenameTests(unittest.TestCase):
     def test_a_source_move_keeps_every_version(self) -> None:
         fixture = TransitionFixture()
         beta = next(p for p in fixture.index_registry["projects"] if p["id"] == "beta")
-        beta["version_source"] = {"kind": "toml-key", "path": "beta/style.toml", "key": "version"}
-        fixture.blobs["INDEX"].pop("beta/CMakeLists.txt")
-        fixture.stage("beta/style.toml", b'version = "2.3.4"\n')
-        fixture.changed_paths.update({"beta/CMakeLists.txt", "docs/projects.toml"})
+        beta["version_source"] = {"kind": "toml-key", "path": "beta/moved.toml", "key": "version"}
+        fixture.blobs["INDEX"].pop("beta/style.toml")
+        fixture.stage("beta/moved.toml", toml_key("2.3.4"))
+        fixture.changed_paths.update({"beta/style.toml", "docs/projects.toml"})
         fixture.validate("suite-maintenance", "maintenance", "Move beta source")
-        fixture.stage("beta/style.toml", b'version = "2.4.0"\n')
+        fixture.stage("beta/moved.toml", toml_key("2.4.0"))
         with self.assertRaises(contract.VersionContractError):
             fixture.validate("suite-maintenance", "maintenance", "Move beta source")
 
     def test_rename_rejections(self) -> None:
         with self.subTest(case="a rename that bumps"):
             fixture = self.renamed_fixture()
-            fixture.stage("beta-old/CMakeLists.txt", cmake_project("beta", "2.4.0"))
+            fixture.stage("beta-old/style.toml", toml_key("2.4.0"))
             with self.assertRaises(contract.VersionContractError):
                 fixture.validate("suite-maintenance", "maintenance", "Rename beta")
         with self.subTest(case="a rename under a product prefix"):

@@ -15,13 +15,11 @@ semantics.
 ## Engineering direction
 
 - Pure, testable domain and protocol behaviour lives in Rust crates.
-- Qt/CXX-Qt adapters project that behaviour into native application state.
-- QML composes accessible, keyboard-complete interfaces from one shared visual
-  language.
-- C++ is a narrow bridge for Qt capabilities that CXX-Qt cannot express safely
-  or adequately.
+- Application adapters project that behaviour into native application state.
+- Rust views compose accessible, keyboard-complete interfaces from one shared
+  visual language.
 - Cross-process integration uses explicit, backward-compatible contracts rather
-  than QML ids or application internals.
+  than application internals.
 - Applications reuse contracts and assets without importing one another's UI
   trees.
 

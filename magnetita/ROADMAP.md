@@ -81,7 +81,7 @@ private key no other local user can read.
 ## Implementation exit
 
 Close `MAG-S1` when every unit's tests pass alongside format, Clippy, the
-workspace check, QML lint and the architecture contract, **and** the author has
+workspace check and the architecture contract, **and** the author has
 requested the canonical `scripts/complete-production.sh` exit. The corrections
 were authorized without a production build or deployment, so the units stay
 `active` and the installed daemon still carries the uncorrected bytes until

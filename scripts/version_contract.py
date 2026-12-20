@@ -22,6 +22,7 @@ VERSION_KINDS = frozenset({"baseline", "bug", "milestone", "release"})
 DELIVERY_KINDS = frozenset({"bug", "milestone", "release"})
 COMMIT_KINDS = DELIVERY_KINDS | {"maintenance"}
 NON_REPLAY_WRAPPERS = frozenset({"fixup", "squash", "amend"})
+# `cmake-project` stays readable: published registries and the history audit still name it.
 SOURCE_KINDS = frozenset(
     {"cargo-package", "cargo-lock", "cmake-project", "toml-key", "gradle-version-name"}
 )

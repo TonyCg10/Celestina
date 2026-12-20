@@ -10,7 +10,7 @@ Siderita constraints; it cannot relax the root or grant authority.
 - [Content activation](../docs/contracts/content-activation.md)
 - [Production artifacts](../docs/contracts/production-artifacts.md)
 - [Architecture](../docs/standards/architecture.md)
-- [Rust, C++, Qt, and QML](../docs/standards/rust-cpp-qt-qml.md) (its Rust rules)
+- [Rust](../docs/standards/rust.md)
 - [Verification](../docs/standards/verification.md)
 - [Visual design](../celestina-style/DESIGN.md) for visual changes
 

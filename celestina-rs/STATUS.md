@@ -17,10 +17,10 @@
 
 - The workspace contains pure domain cores for the shell, Siderita, Grafita,
   Fluorita and Magnetita, plus the explicitly bounded transport, daemon, media
-  engine and Qt render-seam exceptions described in [AGENTS.md](AGENTS.md).
+  engine exceptions described in [AGENTS.md](AGENTS.md).
 - Siderita consumes the file, Grafita and Fluorita contracts. Standalone
   Grafita and Fluorita consume the same cores through separate adapters.
-- Magnetita's Qt app is a client of the `magnetitad` D-Bus service; protocol and
+- Magnetita's app is a client of the `magnetitad` D-Bus service; protocol and
   network ownership remain in this workspace.
 - `celestina-core` carries dormant owners that no application calls yet: the
   strict `file_uri` parser, `xdg::runtime_dir` (no `/tmp` fallback) and

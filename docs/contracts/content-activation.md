@@ -22,7 +22,7 @@ playback sessions. Siderita owns selection, gesture routing, modal lifecycle and
 fallback reporting.
 
 Embedded and standalone surfaces share pure domain contracts but keep separate
-Qt state and QML composition. Neither application imports the other's UI tree.
+state and UI composition. Neither application imports the other's UI tree.
 
 ## Behavioural invariants
 

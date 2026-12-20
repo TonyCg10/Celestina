@@ -217,8 +217,7 @@ pub struct Scheme {
     pub shadow: Rgba,
 }
 
-/// The dark scheme: one key per ColorScheme role of CelestinaTheme.qml, in its
-/// declaration order. Opaque surfaces carry their ink pair; translucent washes
+/// The dark scheme: one key per colour role, in declaration order. Opaque surfaces carry their ink pair; translucent washes
 /// take text/textMuted as foreground by contract.
 pub const DARK: Scheme = Scheme {
     canvas: Rgba {
@@ -1091,10 +1090,10 @@ pub mod type_scale {
     /// The tracking of a section label, in px.
     pub const SECTION_LETTER_SPACING: f32 = 1.4;
 
-    /// The body weight (Font.Normal, CelestinaTheme.weightRegular).
+    /// The body weight (regular).
     pub const WEIGHT_BODY: u16 = 400;
 
-    /// The title weight (Font.DemiBold, CelestinaTheme.weightDemiBold).
+    /// The title weight (demi-bold).
     pub const WEIGHT_TITLE: u16 = 600;
 
     /// The host's text scale steps (DESIGN.md §5.4): the factor each type role is
@@ -1201,13 +1200,13 @@ pub mod motion {
 /// Haze, the phone's glass (spec 2026-10-14 §5.3): blur, grain, tint and the
 /// two shell material strengths.
 pub mod haze {
-    /// The blur's Gaussian sigma in px (DESIGN.md §5.3; no CelestinaTheme literal, the blur is calibrated by glass.blurMax).
+    /// The blur's Gaussian sigma in px (DESIGN.md §5.3; the blur is calibrated by glass.blurMax).
     pub const SIGMA: f32 = 12.0;
 
-    /// The grain texture's alpha under the tint (CelestinaTheme.glassNoiseOpacity); no surface shows grain.
+    /// The grain texture's alpha under the tint; no surface shows grain.
     pub const GRAIN: f32 = 0.0;
 
-    /// The floating tint's alpha over the blur (DESIGN.md §5.3; QML spells it into scheme.dark.glassTint).
+    /// The floating tint's alpha over the blur (DESIGN.md §5.3; scheme.dark.glassTint spells it).
     pub const TINT: f32 = 0.8;
 
     /// The content surface strength of compositor-backed shell glass, measured from the reference crop.
@@ -1508,7 +1507,7 @@ pub mod border {
     pub const FOCUS: f32 = 2.0;
 }
 
-/// Component anatomy shared by every app (the comp* metrics of CelestinaTheme).
+/// Component anatomy shared by every app.
 pub mod control {
     /// A button's horizontal padding.
     pub const BUTTON_PADDING_HORIZONTAL: f32 = 14.0;

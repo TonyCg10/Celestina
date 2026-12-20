@@ -3,7 +3,6 @@ set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 suite_root=$(CDPATH= cd -- "$project_root/.." && pwd)
-build_dir=$project_root/build
 artifact_tool=$suite_root/scripts/production_artifact.py
 
 if [ "$#" -eq 0 ]; then
@@ -15,8 +14,13 @@ if [ "$#" -ne 1 ] || [ "$1" != "--production-runner-internal" ] || \
     exit 2
 fi
 
-cmake -S "$project_root" -B "$build_dir" \
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build "$build_dir" --parallel
+# celestina-style is data: nothing compiles. The build proves the files the
+# Rust crates embed exist.
+for required in tokens.toml fonts icons scripts/gen-tokens.py; do
+    [ -e "$project_root/$required" ] || {
+        echo "build-production: missing $required" >&2
+        exit 1
+    }
+done
 
-echo ">> release module build steps completed (not installed)"
+echo ">> style data present (nothing to build)"

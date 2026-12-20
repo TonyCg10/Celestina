@@ -21,7 +21,7 @@ shared_rules = [
   "docs/governance/change-policy.md",
   "docs/governance/documentation.md",
   "docs/standards/architecture.md",
-  "docs/standards/rust-cpp-qt-qml.md",
+  "docs/standards/rust.md",
   "docs/standards/verification.md",
   "docs/standards/traps.md",
   "docs/standards/language.md",
@@ -38,7 +38,7 @@ now_rules = ["docs/standards/language.md"]
 "docs/governance/change-policy.md" = "when the request's scope is unclear or the work would grow beyond it"
 "docs/governance/documentation.md" = "when creating, moving or closing a plan, an evidence record or an inventory"
 "docs/standards/architecture.md" = "when adding a module, a crate, a dependency or a call across projects"
-"docs/standards/rust-cpp-qt-qml.md" = "when writing Rust, C++, Qt or QML code"
+"docs/standards/rust.md" = "when writing Rust code"
 "docs/standards/verification.md" = "before claiming that a change works, and when sizing a unit or a review"
 "docs/standards/traps.md" = "one section, before working in its zone: landing, stacked units, tests under load, signals, D-Bus, drawing"
 "docs/contracts/versioning.md" = "before a landing of kind bug, milestone or release"
@@ -53,15 +53,10 @@ workspace_manifests = ["celestina-rs/Cargo.toml", "celestina-rs/Cargo.lock"]
 shared_ratchet_files = [
   "scripts/architecture-baseline.tsv",
   "scripts/language-baseline.tsv",
-  # A QML lint ratchet moves for the same reason the other two do: the commit
-  # that removes a warning is the commit that must lower its floor, or the
-  # revision it publishes is already red.
+  # Retired ratchets, deleted 2026-12-20. Historical inventories still list
+  # them as pathspecs, and the documentation contract checks those against this list.
   "scripts/qmllint-baseline.tsv",
-  # The radius ratchet moves for the same reason: the application unit that
-  # takes its rows off the corner's curve is the one that lowers its floor.
   "scripts/radius-baseline.tsv",
-  # The glass-canvas ratchet moves for the same reason: the application unit
-  # that clears its window is the one that lowers its floor.
   "scripts/glass-canvas-baseline.tsv",
 ]
 
@@ -130,17 +125,17 @@ component_commit_scopes = [
 ]
 
 # `toolchains` names what each build runs (production_artifact.py
-# TOOLCHAIN_PROBES); only those are probed and compared, so a Qt or CMake
-# upgrade stales the artifacts built with them and no others. A project that
+# TOOLCHAIN_PROBES); only those are probed and compared, so an upgrade stales
+# the artifacts built with that toolchain and no others. A project that
 # declares none is probed for every toolchain.
 
 [[projects]]
 id = "celestina-style"
 name = "CelestinaStyle"
 path = "celestina-style"
-kind = "qml-module"
+kind = "data-package"
 commit_prefix = "celestina-style"
-version_source = { kind = "cmake-project", path = "celestina-style/CMakeLists.txt", project = "celestina-style" }
+version_source = { kind = "toml-key", path = "celestina-style/tokens.toml", key = "version" }
 agents = "celestina-style/AGENTS.md"
 readme = "celestina-style/README.md"
 status = "celestina-style/STATUS.md"
@@ -154,13 +149,13 @@ include_workspace_manifests = false
 production_role = "shared-module"
 deployable = false
 build_script = "celestina-style/scripts/build-production.sh"
-toolchains = ["cmake", "cxx", "qt"]
+toolchains = ["python"]
 verify_script = "celestina-style/scripts/verify-production.sh"
 status_script = "celestina-style/scripts/status-production.sh"
 artifact_manifest = "celestina-style/build/production-artifact.toml"
-artifact_paths = ["celestina-style/build/libcelestina-style.so", "celestina-style/build/CelestinaStyle"]
-production_inputs = ["celestina-style/CMakeLists.txt", "celestina-style/*.qml", "celestina-style/qmldir", "celestina-style/fonts", "celestina-style/icons", "celestina-style/fonts.qrc", "celestina-style/icons.qrc", "celestina-style/tokens.toml", "celestina-style/scripts/gen-tokens.py"]
-verification_inputs = ["celestina-style/tests", "celestina-style/gallery", "celestina-style/scripts/check-style-contract.sh", "celestina-style/scripts/check-contrast-contract.py", "celestina-style/scripts/test-contrast-contract.py", "celestina-style/scripts/smoke-production.sh", "celestina-style/scripts/test-gen-tokens.py"]
+artifact_paths = ["celestina-style/tokens.toml", "celestina-style/fonts", "celestina-style/icons"]
+production_inputs = ["celestina-style/tokens.toml", "celestina-style/fonts", "celestina-style/icons", "celestina-style/scripts/gen-tokens.py"]
+verification_inputs = ["celestina-style/scripts/check-contrast-contract.py", "celestina-style/scripts/test-contrast-contract.py", "celestina-style/scripts/test-gen-tokens.py"]
 
 [[projects]]
 id = "celestina-rs"

@@ -1243,7 +1243,6 @@ class LandingFunctions(unittest.TestCase):
                 "scripts/architecture-baseline.tsv": (
                     b"# debt\nlines\tapp/src/main.rs\t40\nlines\tlib/src/lib.rs\t30\n"
                 ),
-                "scripts/qmllint-baseline.tsv": b"# warnings\n4\tapp\n2\tlib\n",
             }
 
             def affected(tip: dict[str, bytes], registry: dict) -> list[str]:
@@ -1262,10 +1261,6 @@ class LandingFunctions(unittest.TestCase):
                 ].replace(b"lib.rs\t30", b"lib.rs\t29")
             }
             self.assertEqual(affected(lib_row, REGISTRY), [])
-            app_lint = {"scripts/qmllint-baseline.tsv": b"# warnings\n3\tapp\n2\tlib\n"}
-            self.assertEqual(affected(app_lint, REGISTRY), ["app"])
-            comment = {"scripts/qmllint-baseline.tsv": b"# lint\n4\tapp\n2\tlib\n"}
-            self.assertEqual(affected(comment, REGISTRY), [])
             edited = REGISTRY_TOML.replace(
                 'production_inputs = ["lib/src"]',
                 'production_inputs = ["lib/src"]\nverification_inputs = ["lib/src"]',
@@ -1282,9 +1277,9 @@ class LandingFunctions(unittest.TestCase):
                 affected({"docs/projects.toml": policy.encode()}, tomllib.loads(policy)),
                 ["app", "lib"],
             )
-            # A scoped input the base lacks, or cannot parse, counts whole.
+            # A scoped input that cannot be parsed counts whole.
             self.assertEqual(
-                affected({"scripts/qmllint-baseline.tsv": b"not\ta\trow\n"}, REGISTRY),
+                affected({"docs/projects.toml": b"not valid toml ["}, REGISTRY),
                 ["app", "lib"],
             )
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
-import re
+import tomllib
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -47,13 +47,11 @@ DANGER_ROLES = {
 
 
 def failures_with(**roles: str) -> list[str]:
-    """check() over the generated file with these dark-scheme roles replaced."""
-    tokens = guard.Tokens(guard.TOKENS.read_text(encoding="utf-8"))
+    """check() over tokens.toml with these dark-scheme roles replaced."""
+    tokens = guard.Tokens(tomllib.loads(guard.TOKENS.read_text(encoding="utf-8")))
     for name, value in roles.items():
-        tokens.scheme, count = re.subn(
-            rf'(\b{name}: )"#[0-9a-fA-F]+"', rf'\g<1>"{value}"', tokens.scheme
-        )
-        assert count == 1, f"no scheme role {name}"
+        assert name in tokens.scheme, f"no scheme role {name}"
+        tokens.scheme[name] = value
     return guard.check(tokens)
 
 

@@ -1,6 +1,0 @@
-<RCC>
-  <qresource prefix="/qt/qml/CelestinaStyle/fonts">
-    <file alias="Geist-Variable.ttf">fonts/Geist-Variable.ttf</file>
-    <file alias="GeistMono-Variable.ttf">fonts/GeistMono-Variable.ttf</file>
-  </qresource>
-</RCC>
