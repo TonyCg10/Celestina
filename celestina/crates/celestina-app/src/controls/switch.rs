@@ -5,36 +5,52 @@
 
 use celestina_paint::Role;
 use celestina_tokens::generated::{control, icon, opacity};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, Motion, Plate, View};
 use taffy::{AlignItems, JustifyContent};
 
-use super::Label;
-use crate::ViewCx;
+use super::{amount, Label, SLOT_OWN};
+use crate::{Glide, ViewCx};
 
 /// A 32 px circle with `icon`; on, it holds the selected plate and the link
-/// accent, off the faint ink. Disabled it is dimmed and answers the pointer
-/// only for its label. `label` names it.
+/// accent, off the faint ink. The plate glides in and out over the fast
+/// step at constant speed; the icon's ink changes at once. Disabled it is
+/// dimmed and answers the pointer only for its label. `label` names it.
 pub fn icon_switch(
     key: Key,
     icon: &'static str,
     label: Label,
     on: bool,
     enabled: bool,
-    _cx: &ViewCx<'_>,
+    cx: &ViewCx<'_>,
 ) -> View {
     let side = control::ICON_BUTTON_SIZE;
+    let fast = Glide::linear(Motion::Fast.duration(&cx.theme.motion));
+    let lit = cx.glide(key, SLOT_OWN, amount(on), fast);
     let ink = if on { Role::AccentLink } else { Role::TextLo };
     let mut node = view::row(key)
         .size(side, side)
         .radius(side / 2.0)
         .plate(Plate::Piece)
-        .label(label.text(enabled))
-        .child(view::icon(Key::named("icon"), icon, icon::SM).tint(ink));
+        .label(label.text(enabled));
+    // Settled on, the plate is the switch's own fill, which keeps its
+    // colour under the pointer's wash; on its way it is a plate beneath
+    // the icon.
+    if lit >= 1.0 {
+        node = node.fill(Role::SurfaceSelected);
+    } else if lit > 0.0 {
+        let plate = view::col(Key::named("plate"))
+            .absolute(0.0, 0.0)
+            .size(side, side)
+            .radius(side / 2.0)
+            .fill(Role::SurfaceSelected)
+            .at_once()
+            .opacity_now(lit);
+        node = node.child(plate);
+    }
+    let mut node = node.child(view::icon(Key::named("icon"), icon, icon::SM).tint(ink));
     node.style.align_items = AlignItems::CENTER;
     node.style.justify_content = JustifyContent::CENTER;
-    if on {
-        node = node.fill(Role::SurfaceSelected);
-    }
+    node.style.position = taffy::Position::Relative;
     if enabled {
         node.interactive().focusable()
     } else {

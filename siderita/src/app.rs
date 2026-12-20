@@ -502,7 +502,11 @@ impl Siderita {
                 return;
             }
         }
-        if self.job_pressed(ev) || self.delete_key(ev) || self.device_pressed(ev) {
+        if self.job_pressed(ev)
+            || self.job_row_keys(ev)
+            || self.delete_key(ev)
+            || self.device_pressed(ev)
+        {
             return;
         }
         let was_editing = self.window.editing_path;

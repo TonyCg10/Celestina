@@ -15,9 +15,17 @@
 //! the popup's input. The menu does not call the app: it leaves the chosen
 //! item in its core and closes, and the host reads it when the window gets
 //! `InputEvent::PopupClosed`.
+//!
+//! A menu that closes (a choice, Escape, a press in the window, its parent
+//! closing) leaves as app content swaps out: its surface stays
+//! [`SWAP_OUT`] while what it shows fades and blurs, without the
+//! compositor's blur and deaf to input, then the popup closes itself. Under
+//! reduced motion, and when the compositor dismisses it, it goes at once.
 #![forbid(unsafe_code)]
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
+
+use celestina_ui::{blur_reach, SWAP_BLUR, SWAP_OUT};
 
 pub(crate) use celestina_app_kit::menu::{glass_blur_region, glass_fill, placement, placement_at};
 use celestina_app_kit::menu::{
@@ -87,8 +95,8 @@ pub(crate) enum MenuOutcome {
 }
 
 /// How long after it opens a menu's glass is half faded in (0.45 of the
-/// 300 ms swap, whose fade in runs over 0.2..0.7).
-const BLUR_AFTER: std::time::Duration = std::time::Duration::from_millis(135);
+/// 240 ms swap, whose fade in runs over 0.2..0.7).
+const BLUR_AFTER: std::time::Duration = std::time::Duration::from_millis(108);
 
 /// A menu's tree: it opens fading in sharpening, as app content swaps.
 fn menu_tree(reduced_motion: bool, theme: &Theme) -> Tree {
@@ -120,6 +128,10 @@ pub(crate) struct MenuCore {
     sub_open: bool,
     /// When its first frame was built: the menu fades in from then.
     opened: Option<Instant>,
+    /// When it started leaving ([`MenuCore::leave`]).
+    leaving: Option<Instant>,
+    /// Its own popup, once open: it closes itself after it left.
+    pub(crate) popup: Option<PopupId>,
 }
 
 impl MenuCore {
@@ -148,7 +160,27 @@ impl MenuCore {
             entered: None,
             sub_open: false,
             opened: None,
+            leaving: None,
+            popup: None,
         }
+    }
+
+    /// Starts leaving at `now`, once; `false` under reduced motion, when it
+    /// has to close at once.
+    pub(crate) fn leave(&mut self, now: Instant) -> bool {
+        if self.reduced_motion {
+            return false;
+        }
+        self.leaving.get_or_insert(now);
+        true
+    }
+
+    /// How far it has left at `now`: its opacity and blur, `None` while it
+    /// does not leave. Its time is up once the opacity is 0.
+    pub(crate) fn exit_at(&self, now: Instant) -> Option<(f32, f32)> {
+        let elapsed = now.saturating_duration_since(self.leaving?);
+        let share = (elapsed.as_secs_f32() / SWAP_OUT.as_secs_f32()).min(1.0);
+        Some((1.0 - share, SWAP_BLUR * share))
     }
 
     /// The menu of `items` that is the submenu of this one: the same look,
@@ -232,6 +264,12 @@ impl MenuCore {
     /// The item chosen, once: the host takes it when the popup is gone.
     pub(crate) fn take_pick(&mut self) -> Option<usize> {
         self.picked.take()
+    }
+
+    /// Chooses item `index`, as a press on it does.
+    #[cfg(test)]
+    pub(crate) fn pick(&mut self, index: usize) {
+        self.picked = Some(index);
     }
 
     /// Forgets the item chosen: the window is closing.
@@ -481,13 +519,17 @@ impl MenuPopup {
         };
         let sub = core.child(items);
         let size = sub.size();
+        let shell_core = Rc::new(RefCell::new(sub));
         let shell = MenuPopup {
-            core: Rc::new(RefCell::new(sub)),
+            core: Rc::clone(&shell_core),
             painter: Rc::clone(&self.painter),
             sub: None,
             parent: Some(Rc::clone(&self.core)),
         };
         let id = ctl.open_passive_popup(placement, size, Box::new(shell));
+        if let Ok(mut sub) = shell_core.try_borrow_mut() {
+            sub.popup = Some(id);
+        }
         self.sub = Some((id, row));
     }
 }
@@ -522,6 +564,14 @@ impl PopupShell for MenuPopup {
             return;
         };
         let (now, dpr) = (cx.now, cx.scale as f32);
+        // A submenu leaves with its menu, which closes it.
+        let parent_leaving = self
+            .parent
+            .as_ref()
+            .and_then(|parent| parent.try_borrow().ok()?.leaving);
+        if let Some(at) = parent_leaving {
+            core.leaving.get_or_insert(at);
+        }
         core.set_theme(painter.theme());
         core.build(now, cx.blur_available);
         let entered = self
@@ -536,19 +586,41 @@ impl PopupShell for MenuPopup {
         if let Some(fault) = core.tree.take_fault() {
             tracing::warn!(%fault, "menu: layout fault");
         }
-        painter.begin(cx.size, dpr, cx.blur_available);
-        core.tree.paint(painter, now);
-        painter.end();
         let whole = Rect::whole(cx.size);
+        painter.begin(cx.size, dpr, cx.blur_available);
+        let exit = core.exit_at(now);
+        match exit {
+            Some((opacity, blur)) => {
+                painter.push_state();
+                painter.opacity(opacity);
+                let tree = &mut core.tree;
+                painter.layer(blur_reach(whole, blur), blur, &mut |p| tree.paint(p, now));
+                painter.pop_state();
+            }
+            None => core.tree.paint(painter, now),
+        }
+        painter.end();
         // The compositor's blur is all or nothing: it comes once the glass
-        // fading in over it is half there, not as a bare blur first.
-        if cx.blur_available && core.opened.is_some_and(|at| now >= at + BLUR_AFTER) {
+        // fading in over it is half there, not as a bare blur first, and it
+        // goes as the menu starts leaving.
+        if exit.is_some() {
+            cx.ctl.set_blur_region(&[]);
+        } else if cx.blur_available && core.opened.is_some_and(|at| now >= at + BLUR_AFTER) {
             cx.ctl
                 .set_blur_region(&glass_blur_region(whole, radius::LG));
         }
         cx.ctl.set_input_region(&[whole]);
-        if core.is_animating(now) {
-            cx.ctl.request_redraw();
+        if let Some((sub, _)) = self.sub.filter(|_| exit.is_some()) {
+            cx.ctl.redraw_popup(sub);
+        }
+        match (exit, core.popup) {
+            (Some((opacity, _)), Some(id)) if opacity <= 0.0 => {
+                if parent_leaving.is_none() {
+                    cx.ctl.close_popup(id);
+                }
+            }
+            _ if exit.is_some() || core.is_animating(now) => cx.ctl.request_redraw(),
+            _ => {}
         }
     }
 
@@ -568,7 +640,11 @@ impl PopupShell for MenuPopup {
             }
             return PopupAction::Keep;
         }
-        let outcome = core.input(&ev, Instant::now());
+        if core.leaving.is_some() {
+            return PopupAction::Keep;
+        }
+        let now = Instant::now();
+        let outcome = core.input(&ev, now);
         hand_pick_up(&mut core, self.parent.as_ref());
         let wanted = core.entered.map(|(row, _)| row);
         if let Some((id, row)) = self.sub.filter(|&(_, row)| wanted != Some(row)) {
@@ -579,6 +655,18 @@ impl PopupShell for MenuPopup {
         }
         self.open_sub(&mut core, ctl);
         match outcome {
+            MenuOutcome::Close if core.leave(now) => {
+                // A submenu's choice closes its menu: both leave together.
+                let parent = self.parent.as_ref().and_then(|p| p.try_borrow_mut().ok());
+                if let Some(mut parent) = parent {
+                    parent.leave(now);
+                    if let Some(id) = parent.popup {
+                        ctl.redraw_popup(id);
+                    }
+                }
+                ctl.request_redraw();
+                PopupAction::Keep
+            }
             MenuOutcome::Close => PopupAction::Close,
             MenuOutcome::Keep { changed } => {
                 if changed {

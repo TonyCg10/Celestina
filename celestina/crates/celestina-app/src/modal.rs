@@ -6,8 +6,8 @@
 //! The host draws the layer; this module holds what it is built from: the
 //! card around the app's view ([`modal_root`]), the card's size
 //! ([`sized`]; the maths is `celestina_app_kit::dialog`), the first node the
-//! dialog focuses ([`first_focusable`]) and the entrance ([`Entrance`]), as
-//! the preview's `.modal` and `.dlg` rules draw them.
+//! dialog focuses ([`first_focusable`]), the entrance ([`Entrance`]) and
+//! the exit ([`Exit`]): the app swap's fade and blur.
 //!
 //! The dialog has a tree of its own, as a menu has: the focus cannot leave
 //! it, because the window's tree is not the one the keys reach, and the
@@ -21,7 +21,7 @@ use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, Display, JustifyContent};
 
 pub use celestina_app_kit::dialog::DialogSize;
-pub(crate) use celestina_app_kit::dialog::{Entrance, Fade};
+pub(crate) use celestina_app_kit::dialog::{Entrance, Exit, Fade};
 
 #[cfg(test)]
 mod tests;

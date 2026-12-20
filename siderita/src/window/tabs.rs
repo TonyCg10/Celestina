@@ -72,6 +72,7 @@ pub fn strip(frame: &Frame<'_, '_>, tabs: &[Tab], active: usize, rect: Rect) -> 
         .middle(view::row(strip_key()))
         .size(rect.w, rect.h)
         .gap(GAP)
+        .fades_in()
         .absolute(rect.x, rect.y);
     for (i, tab) in tabs.iter().enumerate() {
         let current = i == active;

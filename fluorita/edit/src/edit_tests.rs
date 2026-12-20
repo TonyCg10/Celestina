@@ -596,3 +596,59 @@ fn a_webp_is_saved_as_a_png() {
     assert_eq!(save::output_of(&jpg), Some(OutputFormat::Jpeg));
     assert!(!save::changes_container(&jpg));
 }
+
+#[test]
+fn a_turn_puts_up_a_new_picture_node() {
+    use celestina_app_kit::image::ImageHandle;
+    use celestina_paint::PixmapId;
+    let dir = Scratch::new("anim-picture");
+    let path = picture(&dir, "a.png", (64, 48));
+    let mut editor = Editor::new(1, path.clone());
+    let asks = editor.opened(Ok(prepared(&path)));
+    let ticket = asks.iter().find_map(|ask| match ask {
+        Ask::Decode { ticket, .. } => Some(*ticket),
+        _ => None,
+    });
+    let decoded = celestina_image::Decoded {
+        rgba: vec![0; 64 * 48 * 4],
+        width: 64,
+        height: 48,
+        source_px: (64, 48),
+    };
+    editor.decoded(ticket.unwrap_or_default(), Ok(decoded));
+    let mut next = 1;
+    let mut up = |_: &[u8], size: (u32, u32)| {
+        next += 1;
+        Some(ImageHandle {
+            id: PixmapId(next),
+            size,
+        })
+    };
+    editor.upload(&mut up);
+    surface_view(|cx| editor.view(cx));
+    let first = surface_view(|cx| editor.view(cx));
+    editor.press(Control::TurnRight);
+    editor.upload(&mut up);
+    let second = surface_view(|cx| editor.view(cx));
+    let picture_keys = |view: &View| {
+        let mut keys = Vec::new();
+        collect_keys(view, &mut keys);
+        keys.into_iter()
+            .filter(|key| (1..4).any(|n| *key == Key::indexed("fluorita-edit-picture", n)))
+            .collect::<Vec<_>>()
+    };
+    let (before, after) = (picture_keys(&first), picture_keys(&second));
+    assert_eq!(before.len(), 1);
+    assert_eq!(after.len(), 1);
+    assert_ne!(
+        before, after,
+        "a turn is another picture, so it swaps with a fade"
+    );
+}
+
+fn collect_keys(view: &View, out: &mut Vec<Key>) {
+    out.push(view.key);
+    for child in &view.children {
+        collect_keys(child, out);
+    }
+}

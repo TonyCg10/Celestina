@@ -7,12 +7,12 @@
 pub mod cores;
 pub mod graph;
 
-use std::{cell::Cell, collections::HashMap, sync::Arc};
+use std::{cell::Cell, collections::HashMap, sync::Arc, time::Duration};
 
 use celestina_app::{
     controls::{icon_button, Label},
     list::{list, ListOutcome, ListState, Rows},
-    AppCx, TickCx, UiEvent, View, ViewCx,
+    AppCx, Glide, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{control, opacity, radius, size, spacing};
@@ -29,6 +29,9 @@ use crate::{
     copy::{self, performance as words},
     section::{SectionMessage, SectionView},
 };
+
+/// How long a curve takes to run a step left: the sampler's period.
+const RUN: Duration = Duration::from_secs(1);
 
 /// The share of the page the resource list takes (the Qt build's
 /// `listFraction`). Token candidate.
@@ -92,6 +95,9 @@ pub struct Performance {
     list: ListState,
     /// The list's viewport of the last view, which the keys page by.
     viewport: Cell<f32>,
+    /// How many samples the rings took in: the target the curves' run to
+    /// the left glides to, a step for each.
+    advanced: u64,
 }
 
 impl Default for Performance {
@@ -136,6 +142,7 @@ impl Performance {
             show_cores: false,
             list: ListState::new(),
             viewport: Cell::new(0.0),
+            advanced: 0,
         }
     }
 
@@ -169,6 +176,15 @@ impl Performance {
         self.index_of(&self.selected).map(|index| &self.rows[index])
     }
 
+    /// How far of a step the curve keyed `key` still has to run left: 1 when
+    /// a sample has just come in, down to 0 a second later, and 0 under
+    /// reduced motion or before the first sample.
+    fn run(&self, key: Key, cx: &ViewCx<'_>) -> f32 {
+        let target = self.advanced as f32;
+        let shown = cx.glide(key, 0, target, Glide::linear(RUN));
+        (target - shown).clamp(0.0, 1.0)
+    }
+
     /// The minute of every core, oldest first.
     fn core_histories(&self) -> Vec<Vec<f32>> {
         self.core_rings.iter().map(Ring::values).collect()
@@ -186,6 +202,9 @@ impl Performance {
         // Rings advance only from the second snapshot on, so the CPU (which
         // has no rate on the first) and everything else stay aligned.
         let advance = snapshot.generation >= 2;
+        if advance {
+            self.advanced += 1;
+        }
         let mut rows = Vec::new();
         let mut seen: Vec<String> = Vec::new();
 
@@ -706,12 +725,13 @@ impl Performance {
             .plate(Plate::Row)
             .interactive()
             .child(labels)
-            .child(graph::history(
+            .child(graph::scrolled(
                 spark_key(index),
                 &row.history,
                 row.kind,
                 load,
                 SPARK,
+                self.run(spark_key(index), cx),
             ));
         node.style.align_items = AlignItems::CENTER;
         if selected {
@@ -794,14 +814,19 @@ impl Performance {
         let graph_h = (inner_h - taken).max(MIN_GRAPH_HEIGHT);
 
         let body = if self.show_cores && has_cores {
-            cores::grid(&self.core_histories(), row.load, (inner_w, graph_h))
+            let histories = self.core_histories();
+            let runs: Vec<f32> = (0..histories.len())
+                .map(|index| self.run(cores::cell_key(index), cx))
+                .collect();
+            cores::grid(&histories, &runs, row.load, (inner_w, graph_h))
         } else {
-            graph::history(
+            graph::scrolled(
                 graph_key(),
                 &row.history,
                 row.kind,
                 row.load,
                 (inner_w, graph_h),
+                self.run(graph_key(), cx),
             )
         };
         // The resource's own node: choosing another one swaps the card's

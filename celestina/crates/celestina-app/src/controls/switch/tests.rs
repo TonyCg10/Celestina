@@ -78,3 +78,50 @@ fn a_disabled_icon_switch_is_dimmed_hover_only_and_carries_its_label() {
         Some("Copies")
     );
 }
+
+#[test]
+fn the_plate_glides_in_and_out_over_100_ms() {
+    use std::{cell::Cell, rc::Rc};
+    let on = Rc::new(Cell::new(false));
+    let shared = Rc::clone(&on);
+    let mut bench = Bench::new(Stage::new(move |cx| {
+        icon_switch(key(), "copy", Label::new("Copies"), shared.get(), true, cx)
+    }));
+    let plate = |bench: &Bench<Stage>| bench.view_of(Key::named("plate")).map(|v| v.opacity);
+    assert_eq!((fill_of(&bench), plate(&bench)), (None, None));
+    on.set(true);
+    bench.advance(0);
+    bench.advance(50);
+    let half = plate(&bench).expect("the plate on its way");
+    assert!(half > 0.0 && half < 1.0, "{half}");
+    assert_eq!(fill_of(&bench), None);
+    assert_eq!(
+        icon_ink(&bench),
+        Role::AccentLink,
+        "the ink changes at once"
+    );
+    bench.advance(100);
+    assert_eq!(
+        (fill_of(&bench), plate(&bench)),
+        (Some(Role::SurfaceSelected), None)
+    );
+    on.set(false);
+    bench.advance(0);
+    bench.advance(50);
+    assert!(plate(&bench).is_some_and(|o| o > 0.0 && o < 1.0));
+    bench.advance(100);
+    assert_eq!((fill_of(&bench), plate(&bench)), (None, None));
+}
+
+#[test]
+fn the_plate_steps_under_reduced_motion() {
+    use std::{cell::Cell, rc::Rc};
+    let on = Rc::new(Cell::new(false));
+    let shared = Rc::clone(&on);
+    let mut bench = Bench::reduced(Stage::new(move |cx| {
+        icon_switch(key(), "copy", Label::new("Copies"), shared.get(), true, cx)
+    }));
+    on.set(true);
+    bench.advance(0);
+    assert_eq!(fill_of(&bench), Some(Role::SurfaceSelected));
+}

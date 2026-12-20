@@ -2,6 +2,7 @@
 //! zoom resharpen, ambient light, idle chrome, filmstrip, transport, decode worker.
 
 use std::{
+    cell::Cell,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex},
     thread::JoinHandle,
@@ -49,6 +50,8 @@ pub const GROW: Duration = Duration::from_millis(200);
 pub const CELL_RADIUS: f32 = radius::MD;
 /// The chrome's rest before it fades. Token candidate.
 pub const IDLE: Duration = Duration::from_millis(2500);
+/// A new zoom level is reached over this long, as a wheel notch scrolls.
+const ZOOM_GLIDE: Duration = Duration::from_millis(180);
 /// The chrome's fade. Token candidate.
 const FADE: Duration = Duration::from_millis(200);
 /// The largest zoom a decode follows (screen × 4).
@@ -258,6 +261,9 @@ pub struct Stage {
     grow: GrowFrom,
     closing: bool,
     zoom: ZoomState,
+    /// The zoom level the last view drew, to tell a new level (which
+    /// glides) from a pan (which follows the pointer).
+    zoom_seen: Cell<f32>,
     /// The zoom change a decode was last asked for.
     sharpened: Option<Instant>,
     idle: IdleClock,
@@ -302,6 +308,7 @@ impl Stage {
             grow,
             closing: false,
             zoom: ZoomState::default(),
+            zoom_seen: Cell::new(ZoomState::MIN),
             sharpened: None,
             idle,
             ticket: 0,
@@ -738,6 +745,12 @@ impl Stage {
         self.zoom.wheel(notches, anchor, self.view, picture);
     }
 
+    /// The zoom level asked for, the one a glide runs to.
+    #[cfg(test)]
+    pub(crate) fn zoom_level(&self) -> f32 {
+        self.zoom.level
+    }
+
     /// When the zoom last changed.
     pub fn zoom_changed_at(&self) -> Option<Instant> {
         self.zoom.settled_since()
@@ -911,12 +924,15 @@ impl Stage {
             Glide::linear(FADE),
         );
         let chrome = self.chrome(pictures);
+        let zoom = self.shown_zoom(entry, cx);
+        let item = entry.map_or(0, |entry| cell_hash(&entry.path));
         let mut stage = media_stage(
             stage_root(),
+            item,
             self.view,
             picture,
             ambient,
-            &self.zoom,
+            &zoom,
             self.clip(now),
             chrome,
             opacity,
@@ -929,6 +945,31 @@ impl Stage {
             );
         }
         stage
+    }
+
+    /// The zoom the picture is drawn at: a new level (a wheel notch, a double
+    /// click) glides there and takes the point it zooms about with it; a pan
+    /// or a drag at the same level follows the pointer. Each item starts at
+    /// rest, so moving on never zooms out of the last one.
+    pub(crate) fn shown_zoom(&self, entry: Option<&Entry>, cx: &ViewCx<'_>) -> ZoomState {
+        let id = entry.map_or(0, |entry| cell_hash(&entry.path));
+        let key = Key::indexed("fluorita-stage-zoom-glide", id);
+        let level = self.zoom.level;
+        let changed = level != self.zoom_seen.replace(level);
+        let moving = Glide::standard(ZOOM_GLIDE);
+        let shown_level = cx.glide(key, 0, level, moving);
+        let travel = if changed || shown_level != level {
+            moving
+        } else {
+            Glide::standard(Duration::ZERO)
+        };
+        let mut shown = self.zoom;
+        shown.level = shown_level;
+        shown.centre = (
+            cx.glide(key, 1, self.zoom.centre.0, travel),
+            cx.glide(key, 2, self.zoom.centre.1, travel),
+        );
+        shown
     }
 
     /// What shows in the middle of the stage: a track's cover and words,
@@ -956,7 +997,8 @@ impl Stage {
         if let Some(error) = self.error() {
             let mut block = view::col(Key::named("fluorita-stage-error"))
                 .max_width(STATUS_WIDTH)
-                .gap(spacing::SM);
+                .gap(spacing::SM)
+                .fades_in();
             block.style.align_items = AlignItems::CENTER;
             if !still {
                 block = block
@@ -1040,6 +1082,7 @@ impl Stage {
                 Weight::Semibold,
                 Role::TextHi,
             )
+            .fades_in()
         })
     }
 

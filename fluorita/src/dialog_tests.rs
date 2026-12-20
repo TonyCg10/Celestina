@@ -616,3 +616,19 @@ fn batch_on_a_webp_writes_a_png() {
     );
     assert!(webp.exists(), "a copy leaves the original");
 }
+
+#[test]
+fn the_batch_bar_fades_in_over_the_gallery() {
+    let mut app = app_with(both());
+    app.library_mut().toggle(0);
+    let view = view_of(&app, WIDE);
+    let layer = view_node(&view, Key::named("fluorita-batch-layer"));
+    assert!(layer.is_some_and(|layer| layer.fades_in));
+}
+
+fn view_node(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| view_node(child, key))
+}

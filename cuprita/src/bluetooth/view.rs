@@ -108,10 +108,7 @@ fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
         node = node.padding_xy(spacing::SM, 0.0);
     }
     if spin {
-        node = node.child(spinner(
-            Key::indexed("cuprita-bt-spinner", hash_of(key)),
-            cx,
-        ));
+        node = node.child(spinner(Key::indexed("cuprita-bt-spinner", hash_of(key)), cx).fades_in());
     }
     node.child(view::text(
         Key::indexed("cuprita-bt-line-text", hash_of(key)),
@@ -178,7 +175,7 @@ fn device_row(state: &State, device: &BluetoothDevice, cx: &ViewCx<'_>) -> View 
         ));
     }
     if pairing {
-        children.push(spinner(Key::indexed("cuprita-bt-device-spinner", id), cx));
+        children.push(spinner(Key::indexed("cuprita-bt-device-spinner", id), cx).fades_in());
     }
     let (glyph, name) = if !device.paired {
         ("plus", copy::labels::PAIR)
@@ -245,7 +242,7 @@ fn adapter_section(state: &State, cx: &ViewCx<'_>) -> View {
     )
     .grow()];
     if searching {
-        search_children.push(spinner(Key::named("cuprita-bt-search-spinner"), cx));
+        search_children.push(spinner(Key::named("cuprita-bt-search-spinner"), cx).fades_in());
     }
     search_children.push(button(
         search_key(),

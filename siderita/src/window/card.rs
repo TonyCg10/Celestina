@@ -202,6 +202,7 @@ pub fn header(frame: &Frame<'_, '_>, context: &Context, rect: Rect) -> View {
         .size(rect.w, rect.h)
         .padding_xy(CONTROLS_INSET, 0.0)
         .gap(8.0)
+        .fades_in()
         .absolute(rect.x, rect.y)
         .child(pill)
         .child(view::col(Key::named("siderita-context-gap")).grow());
@@ -250,6 +251,7 @@ pub fn drop_capsule(frame: &Frame<'_, '_>, text: &str, card: Rect) -> View {
         .haze(SIZE.1 / 2.0)
         .fill(Role::ControlFill)
         .padding_xy(16.0, 0.0)
+        .fades_in()
         .absolute(
             card.x + (card.w - SIZE.0) / 2.0,
             card.y + card.h - SIZE.1 - 24.0,

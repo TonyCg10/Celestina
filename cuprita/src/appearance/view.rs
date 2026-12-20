@@ -13,8 +13,10 @@ use celestina_app::{
         button, card, check_capsule, section_label, segmented, spinner, text_field, thumbnail,
         thumbnail_height, ButtonKind, ImageHandle, ThumbState,
     },
-    Key, Rect, View, ViewCx,
+    Glide, Key, Rect, View, ViewCx,
 };
+use std::time::Duration;
+
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{border, control, icon, radius, size, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
@@ -33,6 +35,9 @@ use celestina_app::nav;
 
 /// The gap between tiles and the padding of the grid: at least the 3 px a
 /// tile's ring and hairline draw outside its box.
+/// The selection ring fades over this long, as every lighting does.
+const RING_GLIDE: Duration = Duration::from_millis(100);
+
 const GRID_GAP: f32 = spacing::SM;
 
 /// The columns of the grid in a wide card; fewer in a narrow one. The
@@ -148,10 +153,9 @@ fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
         node = node.padding_xy(spacing::SM, 0.0);
     }
     if spin {
-        node = node.child(spinner(
-            Key::indexed("cuprita-appearance-spinner", hash_of(key)),
-            cx,
-        ));
+        node = node.child(
+            spinner(Key::indexed("cuprita-appearance-spinner", hash_of(key)), cx).fades_in(),
+        );
     }
     node.child(view::text(
         Key::indexed("cuprita-appearance-line-text", hash_of(key)),
@@ -285,7 +289,13 @@ fn output_item(
         shape: DrawShape::Plate { radius: round },
         ink: Ink::of(Role::ControlFill),
     }];
-    if selected {
+    let lit = cx.glide(
+        output_key(index),
+        0,
+        if selected { 1.0 } else { 0.0 },
+        Glide::linear(RING_GLIDE),
+    );
+    if lit > 0.0 {
         parts.push(DrawPart {
             shape: DrawShape::Edge {
                 rect: Rect {
@@ -297,7 +307,7 @@ fn output_item(
                 radius: round + ring,
                 width: border::FOCUS,
             },
-            ink: Ink::of(Role::Accent),
+            ink: Ink::of(Role::Accent).alpha(lit),
         });
     }
     let mut node = view::draw(output_key(index), parts)

@@ -64,6 +64,7 @@ pub use pointer::{
     ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
     DOUBLE_CLICK_SLOP,
 };
+pub use reconcile::{SWAP, SWAP_BLUR, SWAP_IN, SWAP_OUT, SWAP_SHARPEN};
 pub use scroll::{Glide, Scroll, Velocity};
 pub use secret::{
     Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,

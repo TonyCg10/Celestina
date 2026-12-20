@@ -73,7 +73,7 @@ use crate::drag::DragWatch;
 use crate::error::AppError;
 use crate::label_popup::{LabelLookCx, Labels};
 use crate::menu::{self, glass_blur_region, MenuCore, MenuItem, MenuPopup, SharedPainter};
-use crate::modal::{card_key, first_focusable, modal_root, Entrance, Fade};
+use crate::modal::{card_key, first_focusable, modal_root, Entrance, Exit, Fade};
 use crate::motion::LitKeys;
 use crate::notice::NoticeLayer;
 use crate::scroll::ScrollInput;
@@ -696,6 +696,9 @@ pub(crate) struct Host<A: App> {
     layer: Layer,
     /// The dialog open on the window, with the window's content beneath it.
     modal: Option<OpenModal>,
+    /// The tree of the dialog that went, drawn while it fades out over the
+    /// content that already takes the input.
+    left_modal: Option<(Tree, Exit)>,
     /// A left click on the scrim around the open dialog's card.
     outside: OutsideClick,
     /// A focus the app asked for that the tree could not take yet, and a
@@ -776,6 +779,7 @@ impl<A: App> Host<A> {
             shortcuts: options.shortcuts.clone(),
             layer: Layer::new(appearance.reduced_motion, &theme),
             modal: None,
+            left_modal: None,
             outside: OutsideClick::default(),
             base,
             theme,
@@ -914,7 +918,7 @@ impl<A: App> Host<A> {
             return;
         };
         self.labels.hide(now, ops);
-        self.dismiss_menu(ops);
+        self.dismiss_menu(true, ops);
         self.menu = None;
         ops.destroy(id);
         self.window = None;
@@ -1060,7 +1064,7 @@ impl<A: App> Host<A> {
                     .apply(modal_root(dialog, size, look.surface.theme), now);
             }
             (None, true) => {
-                self.close_modal(fx);
+                self.close_modal(now, fx);
                 changed = true;
             }
             (None, false) => {}
@@ -1106,14 +1110,22 @@ impl<A: App> Host<A> {
         }
     }
 
-    /// Closes the menu open on the window with no choice, whatever it had
-    /// chosen; its end still returns the focus to its anchor.
-    fn dismiss_menu(&mut self, fx: &mut dyn Effects) {
+    /// Closes the menu open on the window with no choice; its end still
+    /// returns the focus to its anchor. It leaves fading (the popup closes
+    /// itself) unless `at_once`. A menu already leaving keeps what it chose.
+    fn dismiss_menu(&mut self, at_once: bool, fx: &mut dyn Effects) {
         if let Some(menu) = &self.menu {
-            if let Ok(mut core) = menu.core.try_borrow_mut() {
-                core.cancel();
+            let fades = menu.core.try_borrow_mut().is_ok_and(|mut core| {
+                if core.exit_at(Instant::now()).is_none() {
+                    core.cancel();
+                }
+                !at_once && core.leave(Instant::now())
+            });
+            if fades {
+                fx.redraw_popup(menu.id);
+            } else {
+                fx.close_popup(menu.id);
             }
-            fx.close_popup(menu.id);
         }
     }
 
@@ -1123,7 +1135,8 @@ impl<A: App> Host<A> {
     /// open on the window closes with no choice; its anchor gets the focus
     /// once the dialog closes.
     fn open_modal(&mut self, now: Instant, fx: &mut dyn Effects) {
-        self.dismiss_menu(fx);
+        self.dismiss_menu(false, fx);
+        self.left_modal = None;
         let fresh = Layer::new(self.appearance.reduced_motion, &self.theme);
         let mut beneath = std::mem::replace(&mut self.layer, fresh);
         let opener = beneath
@@ -1147,15 +1160,19 @@ impl<A: App> Host<A> {
     }
 
     /// The dialog went: the window's content takes the keys and the pointer
-    /// again, and the node that had the focus as the dialog opened gets it
-    /// back when the content still shows it.
-    fn close_modal(&mut self, fx: &mut dyn Effects) {
+    /// again at once, while the dialog fades out over it, and the node that
+    /// had the focus as the dialog opened gets it back when the content
+    /// still shows it.
+    fn close_modal(&mut self, now: Instant, fx: &mut dyn Effects) {
         let Some(open) = self.modal.take() else {
             return;
         };
         // A menu anchored on the dialog goes with it.
-        self.dismiss_menu(fx);
-        self.layer = open.beneath;
+        self.dismiss_menu(false, fx);
+        let reduced = self.appearance.reduced_motion;
+        let dialog = std::mem::replace(&mut self.layer, open.beneath);
+        self.left_modal =
+            Exit::new(now, open.entrance.at(now, reduced), reduced).map(|exit| (dialog.tree, exit));
         if let Some(key) = open.opener {
             self.layer.interaction.focus_key(&mut self.layer.tree, key);
         }
@@ -1280,10 +1297,12 @@ impl<A: App> Host<A> {
             || self.layer.is_animating(now)
             || self.modal.as_ref().is_some_and(|open| {
                 open.beneath.is_animating(now)
-                    || open
-                        .entrance
-                        .moving(now, &self.theme, self.appearance.reduced_motion)
+                    || open.entrance.moving(now, self.appearance.reduced_motion)
             })
+            || self
+                .left_modal
+                .as_ref()
+                .is_some_and(|(_, exit)| exit.at(now).is_some())
     }
 
     /// The tree the keys reach, as last laid out: the window's, or the open
@@ -1304,13 +1323,15 @@ impl<A: App> Host<A> {
         self.modal.as_ref().map(|open| &open.beneath.tree)
     }
 
-    /// Where the open dialog's entrance is at `now`.
+    /// Where the open dialog's entrance, or the exit of the one that went,
+    /// is at `now`.
     #[cfg(test)]
     pub(crate) fn modal_fade(&self, now: Instant) -> Option<Fade> {
-        self.modal.as_ref().map(|open| {
-            open.entrance
-                .at(now, &self.theme, self.appearance.reduced_motion)
-        })
+        let left = self.left_modal.as_ref().and_then(|(_, exit)| exit.at(now));
+        self.modal
+            .as_ref()
+            .map(|open| open.entrance.at(now, self.appearance.reduced_motion))
+            .or(left)
     }
 
     /// The notice showing, if any.
@@ -1564,7 +1585,7 @@ impl<A: App> Host<A> {
             InputEvent::CloseRequested => {
                 // The menu goes with no choice, whatever it had chosen; its
                 // end still returns the focus to its anchor.
-                self.dismiss_menu(fx);
+                self.dismiss_menu(true, fx);
                 self.app.close_requested(&mut app_cx(
                     fx,
                     &mut self.asks,
@@ -1597,7 +1618,7 @@ impl<A: App> Host<A> {
             // The popup's grab closes a menu only for a press in another
             // client's surface: a press anywhere in this window closes it
             // with no choice and reaches nothing under it.
-            InputEvent::PointerPress { .. } if self.menu.is_some() => self.dismiss_menu(fx),
+            InputEvent::PointerPress { .. } if self.menu.is_some() => self.dismiss_menu(false, fx),
             InputEvent::PointerPress { button, .. } if nav_button(button).is_some() => {
                 if self.modal.is_none() {
                     let forward = nav_button(button) == Some(true);
@@ -2115,6 +2136,9 @@ impl<A: App> Host<A> {
             None => menu::placement(self.layer.tree.rect(node), &self.theme),
         };
         if let Some(id) = fx.open_popup(placement, size, Box::new(shell)) {
+            if let Ok(mut core) = core.try_borrow_mut() {
+                core.popup = Some(id);
+            }
             self.menu = Some(OpenMenu { id, core });
         }
     }
@@ -2428,40 +2452,42 @@ impl<A: App> Host<A> {
     /// Paints the window's content over the backdrop; with a dialog open,
     /// the content through a blur of the `modalBlurSigma` token, the `scrim`
     /// over the whole window and the dialog's layer on top. While the
-    /// dialog enters, the blurred layer, the scrim and the card fade in over
-    /// the sharp content, and the card sharpens.
+    /// dialog enters or leaves, the blurred layer, the scrim and the card
+    /// fade over the sharp content, and the card sharpens or blurs.
     fn paint_layers(&mut self, painter: &mut Painter, size: (f32, f32), now: Instant) {
-        let Some(open) = &mut self.modal else {
-            self.layer.tree.paint(painter, now);
-            return;
+        let left = self.left_modal.as_mut();
+        let (content, dialog, fade) = match (&mut self.modal, left) {
+            (Some(open), _) => {
+                let fade = open.entrance.at(now, self.appearance.reduced_motion);
+                (&mut open.beneath.tree, &mut self.layer.tree, fade)
+            }
+            (None, Some((dialog, exit))) if exit.at(now).is_some() => {
+                let fade = exit.at(now).unwrap_or(Fade::IN);
+                (&mut self.layer.tree, dialog, fade)
+            }
+            (None, _) => {
+                self.left_modal = None;
+                self.layer.tree.paint(painter, now);
+                return;
+            }
         };
-        let fade = open
-            .entrance
-            .at(now, &self.theme, self.appearance.reduced_motion);
         let whole = Rect::whole(size);
         if fade.layer < 1.0 {
-            open.beneath.tree.paint(painter, now);
+            content.paint(painter, now);
         }
         painter.push_state();
         painter.opacity(fade.layer);
-        let beneath = &mut open.beneath.tree;
         painter.blurred(whole, control::MODAL_BLUR_SIGMA, &mut |painter| {
-            beneath.paint(painter, now);
+            content.paint(painter, now);
         });
         painter.fill_rounded(whole, 0.0, self.theme.scrim);
-        let card = self
-            .layer
-            .tree
-            .node_by_key(card_key())
-            .map(|id| self.layer.tree.rect(id));
-        let tree = &mut self.layer.tree;
-        match card.filter(|_| fade != Fade::IN) {
+        let card = dialog.node_by_key(card_key()).map(|id| dialog.rect(id));
+        match card.filter(|_| fade.blur > 0.0) {
             Some(card) => {
-                painter.opacity(fade.card);
                 let rect = celestina_ui::blur_reach(card, fade.blur);
-                painter.layer(rect, fade.blur, &mut |painter| tree.paint(painter, now));
+                painter.layer(rect, fade.blur, &mut |painter| dialog.paint(painter, now));
             }
-            None => tree.paint(painter, now),
+            None => dialog.paint(painter, now),
         }
         painter.pop_state();
     }

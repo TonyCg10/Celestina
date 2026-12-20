@@ -231,6 +231,7 @@ impl Interaction {
         }
         if self.areas.captured(tree, ev, self.mods, &mut out) {
             self.publish(tree);
+            tree.glide_lifts(now);
             return out;
         }
         match *ev {
@@ -342,6 +343,7 @@ impl Interaction {
             _ => {}
         }
         self.publish(tree);
+        tree.glide_lifts(now);
         out
     }
 
@@ -359,6 +361,7 @@ impl Interaction {
         self.hover(tree, hit(tree, x, y, now), &mut out);
         self.hover_areas(tree, false, &mut out);
         self.publish(tree);
+        tree.glide_lifts(now);
         out
     }
 

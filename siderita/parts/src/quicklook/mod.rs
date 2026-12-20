@@ -249,14 +249,22 @@ impl QuickLook {
         } else {
             file_icon_name_of(self.current())
         };
+        // The file is part of the keys of what shows it: next and previous
+        // swap the name and the content by fading.
+        let file = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            self.current().hash(&mut hasher);
+            hasher.finish()
+        };
         let mut header = view::row(Key::named("sid-ql-header"))
             .height(HEADER_HEIGHT)
             .gap(spacing::MD);
         header.style.align_items = AlignItems::CENTER;
         header = header.children([
-            view::icon(Key::named("sid-ql-icon"), glyph, icon::SM).tint(Role::TextLo),
+            view::icon(Key::indexed("sid-ql-icon", file), glyph, icon::SM).tint(Role::TextLo),
             view::text(
-                Key::named("sid-ql-name"),
+                Key::indexed("sid-ql-name", file),
                 &name,
                 TextStyle {
                     size: scale.row_title,
@@ -294,7 +302,11 @@ impl QuickLook {
         let body = view::col(body_key())
             .size(body_size.0, body_size.1)
             .focusable()
-            .child(content);
+            .child(
+                view::col(Key::indexed("sid-ql-content", file))
+                    .size(body_size.0, body_size.1)
+                    .child(content),
+            );
         let hint = if self.is_folder() {
             copy::QL_HINT_FOLDER
         } else {

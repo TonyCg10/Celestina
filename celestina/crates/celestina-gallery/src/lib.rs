@@ -1418,7 +1418,7 @@ impl Gallery {
         let mut board = view::col(board_key(name, 0))
             .gap(spacing::XS)
             .child(media_stage(
-                key, stage, picture, picture, &zoom, None, chrome, 1.0,
+                key, 0, stage, picture, picture, &zoom, None, chrome, 1.0,
             ))
             .child(caption(
                 board_key("media-stage/caption", 0),

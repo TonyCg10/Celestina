@@ -731,3 +731,20 @@ fn pointer_releases_reach_the_library_with_ctrl_and_the_menu() {
     assert!(app.ask_cursor_menu());
     assert_eq!(app.item_menu(), Some(&first));
 }
+
+#[test]
+fn the_content_swaps_when_its_kind_changes_and_stays_when_it_does_not() {
+    use crate::app::content_key;
+    assert_eq!(
+        content_key(true, false, None),
+        content_key(true, false, None)
+    );
+    assert_ne!(
+        content_key(true, false, None),
+        content_key(true, true, None)
+    );
+    assert_ne!(
+        content_key(true, false, None),
+        content_key(false, true, None)
+    );
+}

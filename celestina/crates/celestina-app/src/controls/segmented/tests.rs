@@ -2,7 +2,7 @@ use celestina_paint::{Role, Weight};
 use celestina_tokens::control;
 use celestina_ui::{Ink, Key, UiEvent, ViewKind};
 
-use super::{segment_key, segmented, segmented_icons};
+use super::{segment_key, segmented, segmented_icons, selected_key};
 use crate::controls::field::part;
 use crate::controls::testing::{
     Bench, Stage, XKB_KEY_LEFT, XKB_KEY_RETURN, XKB_KEY_RIGHT, XKB_KEY_SPACE,
@@ -93,7 +93,12 @@ fn segmented_reports_hover_and_press() {
 #[test]
 fn the_selected_segment_keeps_its_fill_under_the_pointer() {
     let mut bench = Bench::new(stage(1));
-    assert_eq!(fill_ink(&bench, 1), Ink::of(Role::SurfaceSelected));
+    assert_eq!(selected_ink(&bench), Ink::of(Role::SurfaceSelected));
+    assert_eq!(
+        bench.rect(selected_key(&key())),
+        bench.rect(segment_key(&key(), 1))
+    );
+    assert_eq!(fill_ink(&bench, 1).alpha, 0.0, "the plate is its child's");
     assert_eq!(label_style(&bench, 1).role, Role::TextHi);
     assert_eq!(label_style(&bench, 1).weight, Weight::Semibold);
     assert_eq!(label_style(&bench, 0).role, Role::TextLo);
@@ -101,7 +106,48 @@ fn the_selected_segment_keeps_its_fill_under_the_pointer() {
     bench.hover(segment_key(&key(), 1));
     bench.press(segment_key(&key(), 1));
     bench.advance(120);
-    assert_eq!(fill_ink(&bench, 1), Ink::of(Role::SurfaceSelected));
+    assert_eq!(fill_ink(&bench, 1).alpha, 0.0);
+    assert_eq!(selected_ink(&bench), Ink::of(Role::SurfaceSelected));
+}
+
+fn selected_ink(bench: &Bench<Stage>) -> Ink {
+    match &bench.view_of(selected_key(&key())).expect("the plate").kind {
+        ViewKind::Draw { parts, .. } => parts[0].ink,
+        other => panic!("not a drawing: {other:?}"),
+    }
+}
+
+#[test]
+fn a_new_choice_slides_the_plate_and_changes_the_labels_at_once() {
+    use std::{cell::Cell, rc::Rc};
+    let selected = Rc::new(Cell::new(0));
+    let shared = Rc::clone(&selected);
+    let mut bench = Bench::new(Stage::new(move |cx| {
+        segmented(key(), &OPTIONS, shared.get(), cx)
+    }));
+    let from = bench.rect(selected_key(&key()));
+    selected.set(2);
+    bench.advance(0);
+    assert_eq!(label_style(&bench, 2).weight, Weight::Semibold);
+    assert_eq!(label_style(&bench, 0).weight, Weight::Regular);
+    let to = bench.rect(segment_key(&key(), 2));
+    let plate = |bench: &Bench<Stage>| {
+        let tree = bench.tree();
+        let node = tree.node_by_key(selected_key(&key())).expect("one plate");
+        tree.painted_rect(node, bench.now())
+    };
+    let start = plate(&bench);
+    assert!((start.x - from.x).abs() < 0.5, "{start:?} from {from:?}");
+    assert!((start.w - from.w).abs() < 0.5, "{start:?} from {from:?}");
+    bench.advance(100);
+    let mid = plate(&bench);
+    assert!(mid.x > from.x && mid.x < to.x, "{mid:?}");
+    bench.advance(150);
+    let end = plate(&bench);
+    assert!(
+        (end.x - to.x).abs() < 0.5 && (end.w - to.w).abs() < 0.5,
+        "{end:?}"
+    );
 }
 
 #[test]

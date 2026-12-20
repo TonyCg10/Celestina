@@ -131,6 +131,9 @@ struct Picture {
     /// The transforms the uploaded copy has applied.
     shown_for: Option<Vec<Transform>>,
     shown: Option<ImageHandle>,
+    /// How many times the preview was put up: a new one is a new node, so
+    /// a turn or a flip swaps the picture with a fade.
+    version: u64,
     stale: Vec<ImageHandle>,
     /// The picture asked for, to tell an answer that is late.
     ticket: u64,
@@ -308,6 +311,7 @@ impl Editor {
                     up(turned.as_raw(), size)
                 });
                 self.pic.shown_for = Some(transforms);
+                self.pic.version += 1;
             }
         }
         std::mem::take(&mut self.pic.stale)
@@ -1072,13 +1076,12 @@ impl Editor {
             if let Some(shown) = self.pic.shown {
                 stage = stage.child(
                     view::picture(
-                        Key::named("fluorita-edit-picture"),
+                        Key::indexed("fluorita-edit-picture", self.pic.version),
                         shown.id,
                         shown.size,
                         0.0,
                     )
                     .size(rect.w, rect.h)
-                    .at_once()
                     .absolute(rect.x, rect.y),
                 );
                 stage = stage.child(

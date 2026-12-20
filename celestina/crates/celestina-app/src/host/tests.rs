@@ -79,6 +79,8 @@ struct Log {
     navigations: Vec<bool>,
     /// A click on the button opens a menu at the pointer.
     menu_at_pointer: bool,
+    /// Each `App::menu_picked`, by index.
+    picks: Vec<usize>,
 }
 
 /// A focusable row the view shows only while `Log::show_late` is set.
@@ -101,6 +103,10 @@ struct Probe {
 
 impl App for Probe {
     type Message = ();
+
+    fn menu_picked(&mut self, _anchor: Key, index: usize, _cx: &mut AppCx<'_>) {
+        self.log.borrow_mut().picks.push(index);
+    }
 
     fn view(&self, cx: &ViewCx<'_>) -> View {
         self.log.borrow_mut().scales.push(cx.scale);
@@ -231,6 +237,8 @@ struct Recorder {
     carets: Vec<Rect>,
     cursors: Vec<CursorShape>,
     popups: Vec<celestina_wayland::Placement>,
+    /// Popups open with an id, as on a compositor.
+    popup_ids: bool,
 }
 
 impl Effects for Recorder {
@@ -269,7 +277,8 @@ impl Effects for Recorder {
         _shell: Box<dyn celestina_wayland::PopupShell>,
     ) -> Option<celestina_wayland::PopupId> {
         self.popups.push(placement);
-        None
+        let id = u32::try_from(self.popups.len()).unwrap_or(u32::MAX);
+        self.popup_ids.then_some(celestina_wayland::PopupId(id))
     }
     fn close_popup(&mut self, _id: celestina_wayland::PopupId) {}
 }
@@ -1432,4 +1441,27 @@ fn a_menu_opened_at_the_pointer_hangs_from_the_click() {
     let placement = fx.popups.last().copied().expect("a menu opened");
     assert_eq!((placement.anchor.x, placement.anchor.y), (30.0, 15.0));
     assert_eq!(placement.gravity, celestina_wayland::Gravity::BottomRight);
+}
+
+#[test]
+fn a_menu_leaving_with_a_choice_keeps_it_when_the_window_dismisses_it() {
+    let (mut host, log) = host();
+    let mut fx = Recorder {
+        popup_ids: true,
+        ..Recorder::default()
+    };
+    log.borrow_mut().menu_at_pointer = true;
+    press(&mut host, &mut fx, (30.0, 15.0), BTN_LEFT);
+    let Some(id) = host.menu.as_ref().map(|menu| menu.id) else {
+        unreachable!("a menu opened");
+    };
+    if let Some(menu) = &host.menu {
+        let mut core = menu.core.borrow_mut();
+        core.pick(0);
+        assert!(core.leave(Instant::now()));
+    }
+    // A press in the window within its 72 ms exit.
+    host.dismiss_menu(false, &mut fx);
+    host.menu_closed(id, &mut fx);
+    assert_eq!(log.borrow().picks, [0]);
 }

@@ -7,7 +7,7 @@ use std::time::Duration;
 use celestina_app::{Glide, Key, Rect, View};
 use celestina_paint::Role;
 use celestina_tokens::generated::radius;
-use celestina_ui::{view, Plate};
+use celestina_ui::{view, ButtonMask, Plate, PointerSpec};
 use taffy::{AlignItems, JustifyContent};
 
 use super::{
@@ -15,7 +15,6 @@ use super::{
     layout::INSET,
     Frame,
 };
-use crate::copy;
 
 /// A pill's diameter and the ring inside it (r 16 with its 3 px stroke).
 pub const PILL: f32 = 40.0;
@@ -31,6 +30,13 @@ const MORPH: Duration = Duration::from_millis(240);
 pub enum Pill {
     Job(u64),
     Count,
+}
+
+fn ring_key(pill: Pill) -> Key {
+    match pill {
+        Pill::Job(id) => Key::indexed("siderita-job-ring", id),
+        Pill::Count => Key::named("siderita-job-ring-count"),
+    }
 }
 
 pub fn key(pill: Pill) -> Key {
@@ -55,7 +61,7 @@ pub fn find(key: Key, jobs: &[JobRow]) -> Option<Pill> {
 }
 
 /// The jobs the card of `pill` lists.
-fn jobs_of(pill: Pill, jobs: &[JobRow]) -> &[JobRow] {
+pub fn jobs_of(pill: Pill, jobs: &[JobRow]) -> &[JobRow] {
     match pill {
         Pill::Count => jobs,
         Pill::Job(id) => jobs
@@ -118,15 +124,25 @@ fn one(
         .stroke(Role::HairlineFloating)
         .frosted()
         .clip()
+        .fades_in()
         // A card wider than the room left of its pill keeps inside the card.
         .absolute((right - w).max(left), bottom - h);
     node.style.align_items = AlignItems::FLEX_END;
     node.style.justify_content = JustifyContent::FLEX_END;
     if open {
-        // A press on the card's free glass closes it, as on the pill.
+        // A menu: its header takes no press and its rows are the controls;
+        // Escape and a press outside close it. The glass under them swallows
+        // presses, with no plate, so none reaches the listing below.
+        let sink = PointerSpec {
+            buttons: ButtonMask::LEFT | ButtonMask::MIDDLE | ButtonMask::RIGHT,
+            ..PointerSpec::default()
+        };
         return node
-            .label(copy::DIALOG_CLOSE)
-            .interactive()
+            .child(
+                view::pointer_area(Key::named("siderita-job-glass"), sink)
+                    .size(w, h)
+                    .absolute(0.0, 0.0),
+            )
             .child(info::callout(frame, jobs));
     }
     let centre = match pill {
@@ -143,7 +159,7 @@ fn one(
                 .size(PILL, PILL)
                 .child(info::ring(
                     frame,
-                    Key::named("ring"),
+                    ring_key(pill),
                     RING,
                     info::mean_share(jobs),
                     jobs.iter().all(|j| j.paused),

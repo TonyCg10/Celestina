@@ -7,8 +7,10 @@ use celestina_app::{
         ButtonKind, Label, EQUALIZER_SIZE,
     },
     qr::qr as qr_modules,
-    View, ViewCx,
+    Glide, View, ViewCx,
 };
+use std::time::Duration;
+
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
 use celestina_tokens::generated::{border, control, icon, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, ShadeAxis, WaveShape};
@@ -36,6 +38,11 @@ const TILE: f32 = 56.0;
 /// The battery ring's side. Token candidate.
 const RING: f32 = 54.0;
 const RING_WIDTH: f32 = 4.0;
+/// The ring runs to a new charge over this long.
+const RING_GLIDE: Duration = Duration::from_millis(200);
+/// The media progress runs to each new position over this long: the
+/// phone reports one a second, so the wave moves on without stopping.
+const PROGRESS_GLIDE: Duration = Duration::from_secs(1);
 /// The media card's height (board `Dispositivos-2`). Token candidate.
 const MEDIA_HEIGHT: f32 = 208.0;
 /// The play and pause disc. Token candidate.
@@ -201,7 +208,8 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
     }
     let banner = full(view::col(Key::named("magnetita-banner")))
         .fill(Role::AccentSoft)
-        .radius(radius::LG);
+        .radius(radius::LG)
+        .fades_in();
     Some(if one_row {
         centred(
             full(view::row(Key::named("magnetita-banner")))
@@ -209,7 +217,8 @@ fn banner(page: &DevicesPage, cx: &ViewCx<'_>) -> Option<View> {
                 .fill(Role::AccentSoft)
                 .radius(radius::LG)
                 .padding_xy(spacing::MD, 0.0)
-                .gap(spacing::SM),
+                .gap(spacing::SM)
+                .fades_in(),
         )
         .child(who)
         .child(row)
@@ -523,7 +532,8 @@ fn drop_scrim(at: u64, name: &str, cx: &ViewCx<'_>) -> View {
             .absolute(0.0, 0.0)
             .fill(Role::Scrim)
             .radius(radius::LG)
-            .opacity(0.85),
+            .opacity(0.85)
+            .fades_in(),
     )
     .child(text(
         "magnetita-card-scrim-text",
@@ -561,7 +571,12 @@ fn ring_path(share: f32) -> ShapePath {
 }
 
 fn battery_ring(at: u64, device: &Device, cx: &ViewCx<'_>) -> View {
-    let share = (device.battery as f32 / 100.0).clamp(0.0, 1.0);
+    let share = cx.glide(
+        Key::indexed("magnetita-card-ring-draw", at),
+        0,
+        (device.battery as f32 / 100.0).clamp(0.0, 1.0),
+        Glide::standard(RING_GLIDE),
+    );
     let mut parts = vec![DrawPart {
         shape: DrawShape::Line {
             path: ring_path(0.9999),
@@ -593,7 +608,8 @@ fn battery_ring(at: u64, device: &Device, cx: &ViewCx<'_>) -> View {
                 "battery-charging",
                 icon::SM,
             )
-            .tint(Role::Success),
+            .tint(Role::Success)
+            .fades_in(),
         );
     }
     stack.child(text(
@@ -865,7 +881,7 @@ fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>)
             Role::MediaProgress,
         )
     };
-    let (elapsed, total, share) = match kind {
+    let (elapsed, total, target) = match kind {
         "finite" => (
             clock(position),
             clock(length),
@@ -874,6 +890,12 @@ fn progress(device: Option<&Device>, playing: bool, width: f32, cx: &ViewCx<'_>)
         "live" => (copy::devices::LIVE.to_owned(), String::new(), 1.0),
         _ => (String::new(), String::new(), 0.0),
     };
+    let share = cx.glide(
+        Key::named("magnetita-media-waves"),
+        0,
+        target,
+        Glide::linear(PROGRESS_GLIDE),
+    );
     let waves = view::waves(
         Key::named("magnetita-media-waves"),
         playing,

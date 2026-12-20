@@ -520,3 +520,21 @@ fn key_down(keysym: u32) -> InputEvent {
         serial: 1,
     }
 }
+
+#[test]
+fn a_closing_menu_fades_and_blurs_out_over_72_ms() {
+    let now = std::time::Instant::now();
+    let ms = |n| now + std::time::Duration::from_millis(n);
+    let theme = celestina_paint::Theme::dark();
+    let mut core = super::MenuCore::new(anchor(), outputs(), &theme, 1.0, false, false);
+    assert_eq!(core.exit_at(now), None);
+    assert!(core.leave(now));
+    assert!(core.leave(ms(30)), "the first start holds");
+    assert_eq!(core.exit_at(now), Some((1.0, 0.0)));
+    assert_eq!(core.exit_at(ms(36)), Some((0.5, 4.0)));
+    assert_eq!(core.exit_at(ms(72)), Some((0.0, 8.0)));
+    // Under reduced motion it closes at once.
+    let mut reduced = laid_out(outputs());
+    assert!(!reduced.leave(now));
+    assert_eq!(reduced.exit_at(now), None);
+}

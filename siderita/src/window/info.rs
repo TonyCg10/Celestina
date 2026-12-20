@@ -3,15 +3,17 @@
 //! and the parts of the running jobs: their rings and the card a job pill
 //! opens into (`pills.rs`).
 
-use celestina_app::{Key, Rect};
+use std::time::Duration;
+
+use celestina_app::{Glide, Key, Rect};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_tokens::generated::{radius, spacing};
+use celestina_tokens::generated::{control, radius, size, spacing};
 use celestina_ui::{fit_end, fit_middle, view, DrawPart, DrawShape, Ink, View};
-use taffy::{AlignItems, JustifyContent, Position};
+use taffy::{AlignItems, Position};
 
 use super::{
     views::{format_date_compact, format_size, Entry},
-    Frame, Location, Tone,
+    Frame, Location,
 };
 use crate::copy;
 pub use siderita_parts::ops::jobs::JobRow;
@@ -153,11 +155,19 @@ const UNKNOWN_SHARE: f32 = 0.25;
 /// The callout: 264 for one job, 300 for several (token candidates).
 const CALLOUT_ONE: f32 = 264.0;
 const CALLOUT_MANY: f32 = 300.0;
-const CALLOUT_PAD: (f32, f32) = (14.0, 12.0);
+/// The callout is a menu: its padding, the header's padding and the row.
+const CALLOUT_PAD: f32 = control::MENU_PADDING;
+const HEADER_PAD: (f32, f32, f32) = (8.0, 12.0, 10.0);
 const CALLOUT_GAP: f32 = 3.0;
-const CALLOUT_BUTTON: f32 = 28.0;
-const CALLOUT_ROW: f32 = 40.0;
-const CALLOUT_RING: f32 = 26.0;
+/// The bar's margins above and below it.
+const BAR_MARGIN: (f32, f32) = (4.0, 2.0);
+/// The menus' separator row.
+const SEPARATOR: f32 = 9.0;
+const ROW_ICON: f32 = 18.0;
+/// The pointer plate's mix, as the suite's menus have it.
+const PLATE_GLIDE: Duration = Duration::from_millis(100);
+/// How a ring's arc and a job's bar follow a new share.
+const SHARE_GLIDE: Duration = Duration::from_millis(200);
 const BAR_HEIGHT: f32 = 4.0;
 /// Line heights of the callout's texts (fixed-advance layout).
 const LINE: f32 = 16.0;
@@ -251,6 +261,7 @@ pub fn ring(
     centre: RingCentre,
 ) -> View {
     let tone = if paused { Role::TextLo } else { Role::Accent };
+    let share = share.map(|share| frame.cx.glide(key, 0, share, Glide::standard(SHARE_GLIDE)));
     let parts = vec![
         DrawPart {
             shape: DrawShape::Line {
@@ -290,49 +301,27 @@ pub fn ring(
     }
 }
 
-/// The callout's height for `jobs`.
-pub fn callout_height(jobs: &[JobRow]) -> f32 {
-    let inner = match jobs {
-        [one] => {
-            let bar = if one.share.is_some() {
-                BAR_HEIGHT + 4.0 + CALLOUT_GAP
-            } else {
-                0.0
-            };
-            LINE + LINE + SMALL_LINE + bar + 6.0 + CALLOUT_BUTTON + 3.0 * CALLOUT_GAP
-        }
-        many => many.len() as f32 * CALLOUT_ROW + (many.len().saturating_sub(1)) as f32,
+/// A job's header: its texts and, when its end is known, the bar.
+fn header_height(job: &JobRow) -> f32 {
+    let bar = if job.share.is_some() {
+        BAR_MARGIN.0 + BAR_HEIGHT + BAR_MARGIN.1 + CALLOUT_GAP
+    } else {
+        0.0
     };
-    inner + 2.0 * CALLOUT_PAD.1
+    HEADER_PAD.0 + LINE + CALLOUT_GAP + LINE + CALLOUT_GAP + bar + SMALL_LINE + HEADER_PAD.2
 }
 
-/// A job's pause and cancel buttons. Callers put cancel first: the corner
-/// the pill grew from then holds pause, so a second press where the pill was
-/// cannot cancel the job.
-fn callout_buttons(frame: &Frame<'_, '_>, job: &JobRow) -> [View; 2] {
-    let (icon, label) = if job.paused {
-        ("media-play", copy::JOB_RESUME)
-    } else {
-        ("media-pause", copy::JOB_PAUSE)
-    };
-    [
-        frame.button(
-            pause_key(job.id),
-            icon,
-            label.to_owned(),
-            CALLOUT_BUTTON,
-            Tone::Ghost,
-            true,
-        ),
-        frame.button(
-            cancel_key(job.id),
-            "x",
-            copy::JOB_CANCEL.to_owned(),
-            CALLOUT_BUTTON,
-            Tone::Ghost,
-            true,
-        ),
-    ]
+/// A job's block: the header, a separator and the two rows.
+fn job_height(job: &JobRow) -> f32 {
+    header_height(job) + SEPARATOR + 2.0 * size::CONTROL_HEIGHT
+}
+
+/// The callout's height for `jobs`: the menu's padding, each job's block and
+/// a separator between them.
+pub fn callout_height(jobs: &[JobRow]) -> f32 {
+    let blocks: f32 = jobs.iter().map(job_height).sum();
+    let between = jobs.len().saturating_sub(1) as f32 * SEPARATOR;
+    blocks + between + 2.0 * CALLOUT_PAD
 }
 
 /// The callout's size for `jobs`: 264 wide for one job, 300 for several.
@@ -345,105 +334,142 @@ pub fn callout_size(jobs: &[JobRow]) -> (f32, f32) {
     (width, callout_height(jobs))
 }
 
+/// The rows of the callout in the order the arrows walk them.
+pub fn row_keys(jobs: &[JobRow]) -> Vec<Key> {
+    jobs.iter()
+        .flat_map(|job| [pause_key(job.id), cancel_key(job.id)])
+        .collect()
+}
+
+fn separator(key: Key, width: f32) -> View {
+    let mut row = view::row(key).size(width, SEPARATOR).padding_xy(12.0, 0.0);
+    row.style.align_items = AlignItems::CENTER;
+    row.style.flex_shrink = 0.0;
+    row.child(
+        view::col(Key::named("siderita-job-rule"))
+            .height(1.0)
+            .grow()
+            .fill(Role::Divider),
+    )
+}
+
+/// A menu row: control height, menu-row radius, its plate the pointer's
+/// state glided over 100 ms (the toolkit's menu row is private).
+fn menu_row(frame: &Frame<'_, '_>, key: Key, icon: &'static str, label: &str) -> View {
+    let cx = frame.cx;
+    let lit = cx.lit(key);
+    let glide = Glide::linear(PLATE_GLIDE);
+    let amount = |on: bool| if on { 1.0 } else { 0.0 };
+    let hover = cx.glide(key, 0, amount(lit.hovered || lit.focused), glide);
+    let press = cx.glide(key, 1, amount(lit.pressed), glide);
+    let ink = Ink::mixed(Role::SurfaceHover, Role::ControlPressed, press).alpha(hover.max(press));
+    let mut row = view::draw(
+        key,
+        vec![DrawPart {
+            shape: DrawShape::Plate {
+                radius: control::MENU_ROW_RADIUS,
+            },
+            ink,
+        }],
+    )
+    .radius(control::MENU_ROW_RADIUS)
+    .height(size::CONTROL_HEIGHT)
+    .padding_xy(cx.theme.spacing.md, 0.0)
+    .gap(cx.theme.spacing.sm)
+    .child(view::icon(Key::named("siderita-job-row-icon"), icon, ROW_ICON).tint(Role::TextHi))
+    .child(view::text(
+        Key::named("siderita-job-row-label"),
+        label,
+        frame.text(cx.theme.type_scale.body, Weight::Regular, Role::TextHi),
+    ))
+    .interactive()
+    .focusable();
+    row.style.align_items = AlignItems::CENTER;
+    row.style.flex_shrink = 0.0;
+    row
+}
+
 /// What the card a job pill opens into holds for `jobs`, at its full size;
-/// the pill draws the glass around it.
+/// the pill draws the glass around it. Each job has a header nobody presses
+/// and two menu rows.
 pub fn callout(frame: &Frame<'_, '_>, jobs: &[JobRow]) -> View {
     let (width, height) = callout_size(jobs);
-    let inner = width - 2.0 * CALLOUT_PAD.0;
+    let inner = width - 2.0 * CALLOUT_PAD;
+    let text_room = inner - 2.0 * HEADER_PAD.1;
     let scale = &frame.cx.theme.type_scale;
     let fit = |text: &str| {
-        fit_end(text, inner, |t: &str| {
+        fit_end(text, text_room, |t: &str| {
             t.chars().count() as f32 * GLYPH_WIDTH
         })
     };
     let mut node = view::col(callout_key())
         .size(width, height)
         .fades_in()
-        .padding_xy(CALLOUT_PAD.0, CALLOUT_PAD.1)
-        .gap(CALLOUT_GAP);
+        .padding(CALLOUT_PAD);
     node.style.flex_shrink = 0.0;
-    if let [job] = jobs {
-        node = node
+    for (i, job) in jobs.iter().enumerate() {
+        if i > 0 {
+            node = node.child(separator(Key::indexed("siderita-job-split", job.id), inner));
+        }
+        let id = job.id;
+        let mut header = view::col(Key::indexed("siderita-job-header", id))
+            .height(header_height(job))
+            .padding_sides(HEADER_PAD.0, HEADER_PAD.1, HEADER_PAD.2)
+            .gap(CALLOUT_GAP)
             .child(view::text(
-                Key::named("siderita-job-verb"),
+                Key::indexed("siderita-job-verb", id),
                 &job.verb,
                 frame.text(scale.row_secondary, Weight::Semibold, Role::TextHi),
             ))
             .child(view::text(
-                Key::named("siderita-job-name"),
+                Key::indexed("siderita-job-name", id),
                 &fit(&job.name),
                 frame.text(scale.row_secondary, Weight::Regular, Role::TextHi),
-            ))
-            .child(view::text(
-                Key::named("siderita-job-detail"),
-                &job.detail,
-                frame.text(scale.caption, Weight::Regular, Role::TextLo),
             ));
         if let Some(share) = job.share {
-            node = node.child(
-                view::row(Key::named("siderita-job-bar"))
-                    .size(inner, BAR_HEIGHT)
-                    .radius(BAR_HEIGHT / 2.0)
-                    .fill(Role::ControlFill)
+            let shown = frame.cx.glide(
+                Key::indexed("siderita-job-bar", id),
+                0,
+                share.clamp(0.0, 1.0),
+                Glide::standard(SHARE_GLIDE),
+            );
+            header = header.child(
+                view::col(Key::indexed("siderita-job-bar-margin", id))
+                    .padding_sides(BAR_MARGIN.0, 0.0, BAR_MARGIN.1)
                     .child(
-                        view::col(Key::named("siderita-job-bar-fill"))
-                            .size(inner * share.clamp(0.0, 1.0), BAR_HEIGHT)
+                        view::row(Key::indexed("siderita-job-bar", id))
+                            .size(text_room, BAR_HEIGHT)
                             .radius(BAR_HEIGHT / 2.0)
-                            .fill(if job.paused {
-                                Role::TextLo
-                            } else {
-                                Role::Accent
-                            }),
+                            .fill(Role::ControlFill)
+                            .child(
+                                view::col(Key::indexed("siderita-job-bar-fill", id))
+                                    .size(text_room * shown, BAR_HEIGHT)
+                                    .radius(BAR_HEIGHT / 2.0)
+                                    .fill(if job.paused {
+                                        Role::TextLo
+                                    } else {
+                                        Role::Accent
+                                    }),
+                            ),
                     ),
             );
         }
-        let [pause, cancel] = callout_buttons(frame, job);
-        let mut buttons = view::row(Key::named("siderita-job-buttons"))
-            .width(inner)
-            .gap(4.0)
-            .child(cancel)
-            .child(pause);
-        buttons.style.justify_content = JustifyContent::FLEX_END;
-        return node.child(buttons);
-    }
-    for (i, job) in jobs.iter().enumerate() {
-        if i > 0 {
-            node = node.child(
-                view::col(Key::indexed("siderita-job-divider", i as u64))
-                    .size(inner, 1.0)
-                    .fill(Role::Divider),
-            );
-        }
-        let [pause, cancel] = callout_buttons(frame, job);
-        let mut row = view::row(Key::indexed("siderita-job-row", job.id))
-            .size(inner, CALLOUT_ROW)
-            .gap(spacing::SM)
-            .child(ring(
-                frame,
-                Key::named("ring"),
-                CALLOUT_RING,
-                job.share,
-                job.paused,
-                RingCentre::Icon(job.icon),
-            ))
-            .child(
-                view::col(Key::named("text"))
-                    .grow()
-                    .child(view::text(
-                        Key::named("verb"),
-                        &job.verb,
-                        frame.text(scale.row_secondary, Weight::Regular, Role::TextHi),
-                    ))
-                    .child(view::text(
-                        Key::named("detail"),
-                        &job.detail,
-                        frame.text(scale.caption, Weight::Regular, Role::TextLo),
-                    )),
-            )
-            .child(cancel)
-            .child(pause);
-        row.style.align_items = AlignItems::CENTER;
-        node = node.child(row);
+        header = header.child(view::text(
+            Key::indexed("siderita-job-detail", id),
+            &job.detail,
+            frame.text(scale.caption, Weight::Regular, Role::TextLo),
+        ));
+        let (icon, label) = if job.paused {
+            ("media-play", copy::JOB_RESUME)
+        } else {
+            ("media-pause", copy::JOB_PAUSE)
+        };
+        header.style.flex_shrink = 0.0;
+        node = node
+            .child(header)
+            .child(separator(Key::indexed("siderita-job-rule-row", id), inner))
+            .child(menu_row(frame, pause_key(id), icon, label))
+            .child(menu_row(frame, cancel_key(id), "x", copy::JOB_CANCEL));
     }
     node
 }

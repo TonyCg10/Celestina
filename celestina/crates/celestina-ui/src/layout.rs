@@ -211,6 +211,9 @@ impl Tree {
             None => (self.duration(Motion::Normal), ONE_UI.into()),
         };
         let still = next.map(|n| n.still).unwrap_or_default();
+        // Where a sliding node that left was: one of the same key entering
+        // elsewhere in the same apply slides on from there.
+        let handed = std::mem::take(&mut self.handed);
         let mut stack: Vec<(NodeId, (f32, f32))> =
             self.roots.iter().map(|&r| (r, (0.0, 0.0))).collect();
         while let Some((id, parent_moved)) = stack.pop() {
@@ -221,8 +224,22 @@ impl Tree {
                 // Out of layout: its frozen rects did not move.
                 continue;
             }
-            let jumps = all_jump || slot.still || still.contains(&slot.key);
-            let old = slot.moved_from.take();
+            let jumps = (all_jump && !slot.slides) || slot.still || still.contains(&slot.key);
+            let mut old = slot.moved_from.take();
+            if slot.slides && old.is_none() {
+                old = handed.iter().find(|(k, _)| *k == slot.key).map(|(_, r)| *r);
+                if let Some(old) = old {
+                    for (lag, d) in [
+                        (&mut slot.lag_w, old.w - slot.rect.w),
+                        (&mut slot.lag_h, old.h - slot.rect.h),
+                    ] {
+                        if d.is_finite() && d != 0.0 {
+                            lag.set(d);
+                            lag.animate_to(0.0, normal, easing, at, reduced);
+                        }
+                    }
+                }
+            }
             // Swapping trees ease no height either: a lagging box is a
             // slide of its bottom edge, and the clip it carries would let
             // its rows draw past the box it shrank into.
@@ -711,6 +728,130 @@ mod tests {
         tree.apply(card([0, 1].map(|i| row_view(i).fades_in())), t0);
         let card = tree.slot(id(&tree, row_key(1))).unwrap();
         assert_eq!((card.opacity.value(t0), card.blur.value(t0)), (0.0, 8.0));
+    }
+
+    #[test]
+    fn a_view_that_fades_in_leaves_fading_and_blurring() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0, 1].map(|i| row_view(i).fades_in())), t0);
+        tree.apply(card([0].map(|i| row_view(i).fades_in())), ms(300));
+        let gone = tree.slot(id(&tree, row_key(1))).unwrap();
+        assert!(gone.leaving);
+        let (alpha, blur) = (gone.opacity, gone.blur);
+        assert_eq!((alpha.value(ms(300)), blur.value(ms(300))), (1.0, 0.0));
+        assert_eq!((alpha.value(ms(336)), blur.value(ms(336))), (0.5, 4.0));
+        assert_eq!((alpha.value(ms(372)), blur.value(ms(372))), (0.0, 8.0));
+    }
+
+    #[test]
+    fn a_node_that_slides_slides_on_a_swapping_tree() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let marker = |y: f32, slides: bool| {
+            let m = view::col(Key::named("marker"))
+                .size(10.0, 10.0)
+                .absolute(0.0, y);
+            card([0].map(row_view)).child(if slides { m.slides() } else { m })
+        };
+        for (reduced, slides) in [(false, true), (false, false), (true, true)] {
+            let mut tree = Tree::new(reduced, &Theme::dark());
+            tree.swap_by_fading();
+            tree.apply(marker(0.0, slides), t0);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            tree.apply(marker(40.0, slides), t0);
+            tree.layout_measured(AVAILABLE, fake_measure);
+            let node = id(&tree, Key::named("marker"));
+            let start = tree.offset(node, t0).1;
+            if slides && !reduced {
+                assert_eq!(start, -40.0);
+                let half = tree.offset(node, ms(100)).1;
+                assert!(half > -40.0 && half < 0.0, "{half}");
+                assert_eq!(tree.offset(node, ms(200)).1, 0.0);
+            } else {
+                assert_eq!(start, 0.0, "reduced {reduced}, slides {slides}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sliding_node_handed_to_another_parent_slides_on_from_it() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let plate = || {
+            let mut p = view::col(Key::named("plate"))
+                .absolute(0.0, 0.0)
+                .slides()
+                .at_once();
+            p.style.inset.right = taffy::LengthPercentageAuto::length(0.0);
+            p.style.inset.bottom = taffy::LengthPercentageAuto::length(0.0);
+            p
+        };
+        let chosen = |at: u64| {
+            card((0..2).map(|i| {
+                let mut row = row_view(i);
+                row.style.position = taffy::Position::Relative;
+                if i == at {
+                    row.child(plate())
+                } else {
+                    row
+                }
+            }))
+        };
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(chosen(0), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        tree.apply(chosen(1), t0);
+        tree.layout_measured(AVAILABLE, fake_measure);
+        let node = id(&tree, Key::named("plate"));
+        let slot = tree.slot(node).unwrap();
+        assert!(!slot.leaving);
+        assert_eq!(slot.opacity.value(t0), 1.0, "it does not fade in");
+        assert_eq!(tree.offset(node, t0), (0.0, -40.0));
+        assert_eq!(tree.offset(node, ms(200)), (0.0, 0.0));
+        // A later layout with no apply starts nothing again.
+        tree.layout_measured(AVAILABLE, fake_measure);
+        assert_eq!(tree.offset(node, ms(200)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_blur_now_is_held_and_no_swap_moves_it() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.swap_by_fading();
+        tree.apply(card([0].map(row_view)), t0);
+        tree.apply(card([0].map(|i| row_view(i).blur_now(3.0))), t0);
+        let blur = |tree: &Tree, key| tree.slot(id(tree, key)).unwrap().blur;
+        assert_eq!(blur(&tree, row_key(0)).value(t0), 3.0);
+        // Swapped in beside one leaving: it fades but does not sharpen.
+        tree.apply(card([1].map(|i| row_view(i).blur_now(0.0))), ms(10));
+        let entering = tree.slot(id(&tree, row_key(1))).unwrap();
+        assert_eq!(entering.opacity.value(ms(10)), 0.0);
+        assert_eq!(entering.blur.value(ms(10)), 0.0);
+        // The one with a held blur leaves without blurring further.
+        let gone = tree.slot(id(&tree, row_key(0))).unwrap();
+        assert!(gone.leaving);
+        assert_eq!(gone.blur.value(ms(80)), 3.0);
+    }
+
+    #[test]
+    fn an_opacity_now_is_reached_at_once() {
+        let t0 = Instant::now();
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(card([0].map(row_view)), t0);
+        tree.apply(card([0].map(|i| row_view(i).opacity_now(0.25))), t0);
+        let row = tree.slot(id(&tree, row_key(0))).unwrap();
+        assert_eq!(row.opacity.value(t0), 0.25);
+        assert!(!row.opacity.is_animating(t0));
+        // A plain opacity still fades.
+        tree.apply(card([0].map(|i| row_view(i).opacity(1.0))), t0);
+        let row = tree.slot(id(&tree, row_key(0))).unwrap();
+        assert_eq!(row.opacity.value(t0), 0.25);
+        assert!(row.opacity.is_animating(t0));
     }
 
     #[test]

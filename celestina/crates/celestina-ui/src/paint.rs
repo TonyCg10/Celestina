@@ -21,8 +21,8 @@ use celestina_paint::{Color, Painter, Rect, Role, Seg, ShapePath, Theme};
 use crate::{
     ambient::{paint_marquee, paint_waves},
     highlight::{
-        box_fill, box_hairline, box_wash, focus_ring, focus_ring_outside, Plate, FOCUS_WIDTH,
-        HAIRLINE_WIDTH,
+        box_fill, box_hairline, box_wash, focus_ring, focus_ring_outside, gliding_inks, Plate,
+        FOCUS_WIDTH, HAIRLINE_WIDTH,
     },
     slider::{self, SliderPaint},
     tree::{NodeId, Scope, Slot, Tree, Visit},
@@ -127,6 +127,22 @@ impl Tree {
             box_fill(*fill, slot.plate, slot.interactive, hovered, pressed),
             box_wash(*fill, slot.plate, slot.interactive, hovered, pressed),
         )
+    }
+
+    /// The fill and wash inks of the interactive box `id` on a swapping
+    /// tree, its lift gliding ([`gliding_inks`]); `None` where
+    /// [`Tree::box_roles`] holds: another tree, a box held quiet, one not
+    /// interactive.
+    fn gliding_lift(&self, id: NodeId, now: Instant) -> Option<(Option<Ink>, Option<Ink>)> {
+        let slot = self.slot(id)?;
+        let ViewKind::Box { fill, .. } = &slot.kind else {
+            return None;
+        };
+        let quiet = self.held_of(slot.key).is_some_and(|held| held.quiet);
+        let amounts = self
+            .lift_at(id, now)
+            .filter(|_| slot.interactive && !quiet)?;
+        Some(gliding_inks(*fill, slot.plate, amounts))
     }
 
     /// The hairline the walk strokes inside the box `id` now
@@ -439,14 +455,18 @@ impl Tree {
                     painter.haze(rect, *radius);
                 }
                 let (shown, wash) = self.box_roles(id);
-                if let Some(role) = shown {
-                    painter.fill_rounded(plate, *radius, painter.color(role));
+                let (fill, wash_ink) = match self.gliding_lift(id, now) {
+                    Some(inks) => inks,
+                    None => (shown.map(Ink::of), wash.map(Ink::of)),
+                };
+                if let Some(ink) = fill {
+                    painter.fill_rounded(plate, *radius, ink_color(|r| painter.color(r), ink));
                 }
-                if let Some(role) = wash {
+                if let Some(ink) = wash_ink {
                     let color = if wash_takes_tone(shown) {
-                        painter.color(role)
+                        ink_color(|r| painter.color(r), ink)
                     } else {
-                        painter.theme().color(role)
+                        ink_color(|r| painter.theme().color(r), ink)
                     };
                     painter.fill_rounded(plate, *radius, color);
                 }
@@ -838,10 +858,12 @@ pub(crate) fn clip_of(kind: &ViewKind, clip: bool, rect: Rect) -> Option<(Rect, 
     }
 }
 
-/// The node's layout rect at the height it is drawn at `now`: taller or
-/// shorter while an [`crate::View::eases_height`] change runs.
+/// The node's layout rect at the size it is drawn at `now`: taller or
+/// shorter while an [`crate::View::eases_height`] change runs, and wider or
+/// narrower while a [`crate::View::slides`] node slides.
 fn drawn(slot: &Slot, now: Instant) -> Rect {
     Rect {
+        w: (slot.rect.w + slot.lag_w.value(now)).max(0.0),
         h: (slot.rect.h + slot.lag_h.value(now)).max(0.0),
         ..slot.rect
     }
@@ -1405,6 +1427,99 @@ mod tests {
         tree.apply(view(crate::Plate::Piece, None), t0);
         assert_eq!(tree.box_hairline(button), None);
         assert_eq!(tree.box_hairline(usize::MAX), None, "a stale id");
+    }
+
+    /// A row under the pointer of `swaps` tree, hovered at `t0` through
+    /// the interaction.
+    fn hovered_row(swaps: bool, t0: Instant) -> (Tree, NodeId) {
+        let mut tree = Tree::new(false, &Theme::dark());
+        if swaps {
+            tree.swap_by_fading();
+        }
+        let key = Key::named("row");
+        let view = crate::view::row(key)
+            .size(60.0, 30.0)
+            .interactive()
+            .plate(crate::Plate::Row);
+        tree.apply(view, t0);
+        tree.layout_measured(crate::testing::AVAILABLE, crate::testing::fake_measure);
+        let mut input = crate::Interaction::new();
+        input.pointer(
+            &mut tree,
+            &celestina_wayland::InputEvent::PointerMotion { x: 10.0, y: 10.0 },
+            t0,
+        );
+        let row = crate::testing::id(&tree, key);
+        (tree, row)
+    }
+
+    #[test]
+    fn an_app_row_glides_to_its_hover_over_the_fast_step() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + std::time::Duration::from_millis(n);
+        let (mut tree, row) = hovered_row(true, t0);
+        assert_eq!(tree.highlight.hovered, Some(row));
+        let fill = |tree: &Tree, at| tree.gliding_lift(row, at).and_then(|(fill, _)| fill);
+        assert_eq!(fill(&tree, t0), Some(Ink::of(Role::RowHover).alpha(0.0)));
+        assert_eq!(
+            fill(&tree, ms(50)),
+            Some(Ink::of(Role::RowHover).alpha(0.5))
+        );
+        assert_eq!(fill(&tree, ms(100)), Some(Ink::of(Role::RowHover)));
+        assert!(tree.is_animating(ms(50)));
+        assert!(!tree.is_animating(ms(100)));
+        // Leaving, it glides back to transparent.
+        let mut input = crate::Interaction::new();
+        input.pointer(
+            &mut tree,
+            &celestina_wayland::InputEvent::PointerMotion { x: 10.0, y: 10.0 },
+            ms(100),
+        );
+        input.pointer(
+            &mut tree,
+            &celestina_wayland::InputEvent::PointerLeave,
+            ms(200),
+        );
+        assert_eq!(
+            fill(&tree, ms(250)),
+            Some(Ink::of(Role::RowHover).alpha(0.5))
+        );
+        assert_eq!(
+            fill(&tree, ms(300)),
+            Some(Ink::of(Role::RowHover).alpha(0.0))
+        );
+    }
+
+    #[test]
+    fn a_shell_row_lifts_at_once() {
+        let t0 = Instant::now();
+        let (tree, row) = hovered_row(false, t0);
+        assert_eq!(tree.gliding_lift(row, t0), None);
+        assert_eq!(tree.box_roles(row), (Some(Role::RowHover), None));
+        assert!(!tree.is_animating(t0));
+    }
+
+    #[test]
+    fn a_gliding_press_mixes_from_the_hover_and_a_coloured_box_keeps_its_fill() {
+        assert_eq!(
+            gliding_inks(None, Plate::Control, (1.0, 0.25)),
+            (
+                Some(Ink::mixed(Role::ControlHover, Role::ControlPressed, 0.25)),
+                None
+            )
+        );
+        assert_eq!(
+            gliding_inks(Some(Role::ControlFill), Plate::Control, (0.5, 0.0)),
+            (
+                Some(Ink::mixed(Role::ControlFill, Role::ControlHover, 0.5)),
+                None
+            )
+        );
+        let (fill, wash) = gliding_inks(Some(Role::BadgeAccentFill), Plate::Control, (0.5, 0.0));
+        assert_eq!(fill, Some(Ink::of(Role::BadgeAccentFill)));
+        assert_eq!(wash, Some(Ink::of(Role::ControlHover).alpha(0.5)));
+        let (_, rest) = gliding_inks(Some(Role::BadgeAccentFill), Plate::Control, (0.0, 0.0));
+        assert_eq!(rest, None);
     }
 
     #[test]

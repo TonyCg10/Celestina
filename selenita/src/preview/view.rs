@@ -4,15 +4,15 @@
 //!
 //! The layer's glass (level 3, the hairline, the large radius) is the
 //! host's: [`LayerSpec::blur`](celestina_app::LayerSpec). The view only
-//! fades and slides its content in and out.
+//! fades its content in and out.
 
 use celestina_app::{
     controls::{icon_button, Label, ThumbState},
     Glide, View, ViewCx,
 };
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_paint::{Rect, Role, TextStyle, Weight};
 use celestina_tokens::generated::{icon, motion, radius, spacing};
-use celestina_ui::{view, Key};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, SWAP_BLUR};
 use selenita_core::poster::clock_text;
 use selenita_core::EntryKind;
 use taffy::{AlignItems, FlexDirection, JustifyContent};
@@ -28,6 +28,8 @@ const INSET: f32 = spacing::SM;
 const LINE_HEIGHT: f32 = 2.0;
 /// The slot of the × button's fade in [`ViewCx::glide`].
 const CLOSE_SLOT: u8 = 0;
+/// The seconds the line counts, for its steps under reduced motion.
+const SECONDS: f32 = 5.0;
 
 const FILM_ICON: &str = "film";
 const CLOSE_ICON: &str = "x";
@@ -42,18 +44,17 @@ pub fn frame_size(height: u32) -> (f32, f32) {
 pub fn layer(preview: &Preview, cx: &ViewCx<'_>) -> Option<View> {
     let height = preview.height()?;
     let (width_in, height_in) = frame_size(height);
-    let progress = preview.progress();
-    // The card comes up from `spacing.lg` below its place as it fades in.
-    let slide = if cx.reduced_motion {
-        0.0
-    } else {
-        spacing::LG * (1.0 - progress)
-    };
-    let frame = frame(preview, cx, (width_in, height_in))
+    // The card fades and sharpens in where it is by the tree's swap; on its
+    // way out it fades and blurs with the exit's own clock, as a notice.
+    let mut frame = frame(preview, cx, (width_in, height_in))
         .size(width_in, height_in)
-        .absolute(INSET, INSET + slide)
-        .opacity(progress)
-        .at_once();
+        .absolute(INSET, INSET)
+        .fades_in();
+    // Whole until it leaves, even before the first tick times its entry.
+    if preview.leaving() {
+        let shown = preview.progress();
+        frame = frame.opacity_now(shown).blur_now(SWAP_BLUR * (1.0 - shown));
+    }
     Some(
         view::col(Key::named("selenita-preview-root"))
             .size(WIDTH, height as f32)
@@ -95,15 +96,38 @@ fn frame(preview: &Preview, cx: &ViewCx<'_>, (w, h): (f32, f32)) -> View {
     }
     card = card.child(overlay(preview, (w, h)));
     if let Some(left) = preview.hold_left() {
-        card = card.child(
-            view::col(Key::named("selenita-preview-line"))
-                .fill(Role::TextHi)
-                .size((w * left).max(0.0), LINE_HEIGHT)
-                .absolute(0.0, 0.0)
-                .at_once(),
-        );
+        card = card.child(countdown(left, w, cx.reduced_motion));
     }
     card.child(close_button(preview, cx, w))
+}
+
+/// The line of the five seconds: drawn at its exact, fractional width, so it
+/// shortens smoothly rather than a pixel at a time. Under reduced motion it
+/// drops a fifth each second instead.
+fn countdown(left: f32, width: f32, reduced: bool) -> View {
+    let left = if reduced {
+        (left * SECONDS).ceil() / SECONDS
+    } else {
+        left
+    };
+    view::draw(
+        Key::named("selenita-preview-line"),
+        vec![DrawPart {
+            shape: DrawShape::Fill {
+                rect: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: (width * left).max(0.0),
+                    h: LINE_HEIGHT,
+                },
+                radius: 0.0,
+            },
+            ink: Ink::of(Role::TextHi),
+        }],
+    )
+    .size(width, LINE_HEIGHT)
+    .absolute(0.0, 0.0)
+    .at_once()
 }
 
 /// The pill of a recording and the error line, at the frame's foot.

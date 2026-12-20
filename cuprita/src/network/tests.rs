@@ -1217,3 +1217,16 @@ fn the_wifi_switch_says_why_it_is_off_in_airplane_mode() {
         "label was {label:?}"
     );
 }
+
+#[test]
+fn the_spinner_of_a_connecting_row_fades_in() {
+    let mut bench = Bench::new().load();
+    assert_eq!(bench.press(join_key("open-cafe")), Reaction::Yes);
+    let view = built(&bench.page);
+    let id = crate::cards::hash_of(super::row_key("open-cafe"));
+    let spinner = find(&view, Key::indexed("cuprita-network-spin", id));
+    assert!(
+        spinner.is_some_and(|spinner| spinner.fades_in),
+        "it opens over the row, so it fades in"
+    );
+}

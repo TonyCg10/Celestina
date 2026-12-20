@@ -2,7 +2,9 @@
 //! its area under it, oldest at the left. The big graph and the sparkline of a
 //! row are the same function at two sizes.
 
-use celestina_paint::{shape::monotone, Rect, Role};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use celestina_paint::{shape::monotone, Role};
 use celestina_tokens::generated::{accent, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use hematita_engine::publish::{self, Kind};
@@ -56,61 +58,94 @@ pub fn trace_role(kind: Kind, load: Load) -> Role {
 /// the curve of `samples` (fractions 0 to 1, oldest first, one per step of
 /// the width) inside an inset of [`spacing::XS`] on every side. Fewer than
 /// two samples draw the plate alone.
-pub fn history(key: Key, samples: &[f32], kind: Kind, load: Load, size: (f32, f32)) -> View {
+///
+/// The curve sits `shift` of a step (0 to 1) to the right
+/// of where its newest sample rests: it runs left as the second goes by, so
+/// a new sample comes in from the edge instead of the whole curve jumping a
+/// step. The inset clips what runs past its sides.
+pub fn scrolled(
+    key: Key,
+    samples: &[f32],
+    kind: Kind,
+    load: Load,
+    size: (f32, f32),
+    shift: f32,
+) -> View {
     let (width, height) = (size.0.max(0.0), size.1.max(0.0));
-    let mut parts = vec![DrawPart {
-        shape: DrawShape::Fill {
-            rect: Rect {
-                x: 0.0,
-                y: 0.0,
-                w: width,
-                h: height,
-            },
-            radius: radius::SM,
-        },
-        ink: Ink::of(Role::InputFill),
-    }];
+    let plate = view::col(key)
+        .size(width, height)
+        .fill(Role::InputFill)
+        .radius(radius::SM)
+        .padding(spacing::XS);
     let (plot_w, plot_h) = (
         (width - 2.0 * spacing::XS).max(0.0),
         (height - 2.0 * spacing::XS).max(0.0),
     );
-    if samples.len() >= 2 && plot_w > 0.0 && plot_h > 0.0 {
-        let step = plot_w / (samples.len() - 1) as f32;
-        let points: Vec<(f32, f32)> = samples
+    if samples.len() < 2 || plot_w <= 0.0 || plot_h <= 0.0 {
+        return plate;
+    }
+    let shift = if shift.is_finite() {
+        shift.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let step = plot_w / (samples.len() - 1) as f32;
+    let at = |fraction: &f32| {
+        let fraction = if fraction.is_finite() {
+            fraction.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        plot_h * (1.0 - fraction)
+    };
+    let mut points: Vec<(f32, f32)> = Vec::with_capacity(samples.len() + 1);
+    if shift > 0.0 {
+        points.push((0.0, at(&samples[0])));
+    }
+    points.extend(
+        samples
             .iter()
             .enumerate()
-            .map(|(index, value)| {
-                let fraction = if value.is_finite() {
-                    value.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (
-                    spacing::XS + index as f32 * step,
-                    spacing::XS + plot_h * (1.0 - fraction),
-                )
-            })
-            .collect();
-        let curve = monotone(&points);
-        let mut area = curve.clone();
-        if let (Some(first), Some(last)) = (points.first(), points.last()) {
-            let floor = spacing::XS + plot_h;
-            area.line_to(last.0, floor);
-            area.line_to(first.0, floor);
-            area.close();
-        }
-        let ink = Ink::of(trace_role(kind, load));
-        parts.push(DrawPart {
+            .map(|(index, value)| ((index as f32 + shift) * step, at(value))),
+    );
+    let curve = monotone(&points);
+    let mut area = curve.clone();
+    if let (Some(first), Some(last)) = (points.first(), points.last()) {
+        area.line_to(last.0, plot_h);
+        area.line_to(first.0, plot_h);
+        area.close();
+    }
+    let ink = Ink::of(trace_role(kind, load));
+    let parts = vec![
+        DrawPart {
             shape: DrawShape::Area { path: area },
             ink: ink.alpha(accent::SOFT_OPACITY),
-        });
-        parts.push(DrawPart {
+        },
+        DrawPart {
             shape: DrawShape::Line {
                 path: curve,
                 width: STROKE,
             },
             ink,
-        });
-    }
-    view::draw(key, parts).size(width, height)
+        },
+    ];
+    // The inner nodes are keyed from the graph's own key: a window holds
+    // many graphs.
+    let id = {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        hasher.finish()
+    };
+    // The clip cuts only what runs past the sides: it reaches half a stroke
+    // above and below the plot, so a curve at 0 or 100 % keeps its width.
+    let trace = view::draw(Key::indexed("hematita-graph-trace", id), parts)
+        .size(plot_w, plot_h)
+        .absolute(0.0, STROKE / 2.0);
+    plate.child(
+        view::col(Key::indexed("hematita-graph-clip", id))
+            .size(plot_w, plot_h + STROKE)
+            .absolute(spacing::XS, spacing::XS - STROKE / 2.0)
+            .clip()
+            .child(trace),
+    )
 }

@@ -297,6 +297,9 @@ pub struct View {
     /// inside it: under a sliding ancestor, what it holds would be carried
     /// twice.
     pub still: bool,
+    /// Slides to where a reconciliation moves it even on a tree that swaps
+    /// by fading ([`View::slides`]).
+    pub slides: bool,
     /// Still, and its whole subtree jumps with it: a child slides only by
     /// how far it moved inside this node ([`View::carries`]).
     pub carries: bool,
@@ -318,6 +321,12 @@ pub struct View {
     /// Fades in on a tree that swaps by fading even when nothing leaves as
     /// it enters ([`View::fades_in`]).
     pub fades_in: bool,
+    /// A change of [`View::opacity`] on a live node takes effect at once
+    /// instead of fading ([`View::opacity_now`]).
+    pub opacity_now: bool,
+    /// The blur its subtree is painted through, sigma in logical px, set at
+    /// once and kept: no swap blurs or sharpens it ([`View::blur_now`]).
+    pub blur_now: Option<f32>,
     /// What an interactive box is to the pointer, which picks the roles its
     /// hover and press lift to ([`View::plate`]).
     pub plate: Plate,
@@ -341,6 +350,7 @@ impl View {
             rotation: 0.0,
             zoom: 1.0,
             still: false,
+            slides: false,
             carries: false,
             frosted: false,
             eases_height: false,
@@ -348,6 +358,8 @@ impl View {
             ring_on: None,
             at_once: false,
             fades_in: false,
+            opacity_now: false,
+            blur_now: None,
             plate: Plate::Control,
             children: Vec::new(),
         }
@@ -530,6 +542,18 @@ impl View {
         self
     }
 
+    /// On a tree that swaps by fading, where nothing else slides, the node
+    /// slides to the place a reconciliation moves it to over the normal
+    /// step on the One UI curve (a step under reduced motion): a selection
+    /// marker travelling to the row chosen. One that enters under another
+    /// parent as one of the same key leaves in the same apply slides on
+    /// from where that one was, its size easing from that one's too; with
+    /// [`View::at_once`] neither fades, so one plate seems to travel.
+    pub fn slides(mut self) -> View {
+        self.slides = true;
+        self
+    }
+
     /// Still ([`View::still`]) with everything inside it: a scroll's content
     /// moved by a new offset is drawn there at once, and only a child that
     /// moved inside it slides. Without it every row of a fast scroll would
@@ -607,6 +631,24 @@ impl View {
     /// Clamped to 0..=1; NaN is fully transparent.
     pub fn opacity(mut self, o: f32) -> View {
         self.opacity = if o.is_nan() { 0.0 } else { o.clamp(0.0, 1.0) };
+        self
+    }
+
+    /// [`View::opacity`], reached at once when the live node had another:
+    /// for an opacity the app moves itself every frame (its own glide), which
+    /// the tree's fade would only trail.
+    pub fn opacity_now(self, o: f32) -> View {
+        let mut view = self.opacity(o);
+        view.opacity_now = true;
+        view
+    }
+
+    /// Paints the node's subtree through a blur of `px` (sigma, logical px;
+    /// negative and NaN are none), reached at once: for a blur the app moves
+    /// itself every frame, as [`View::opacity_now`] for an opacity. The
+    /// swap neither blurs nor sharpens such a node, entering or leaving.
+    pub fn blur_now(mut self, px: f32) -> View {
+        self.blur_now = Some(if px.is_nan() { 0.0 } else { px.max(0.0) });
         self
     }
 

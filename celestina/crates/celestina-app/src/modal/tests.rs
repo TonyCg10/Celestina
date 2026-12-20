@@ -263,11 +263,33 @@ fn the_modal_appears_without_a_fade_under_reduced_motion() {
     open_by_keyboard(&mut bench);
     let fade = bench.modal_fade().expect("a dialog");
     assert_eq!(fade.layer, 0.0);
-    assert_eq!(fade.card, 0.0);
     assert!(fade.blur > 0.0, "the card sharpens, it does not grow");
     assert!(bench.is_animating());
     bench.advance(1000);
     assert_eq!(bench.modal_fade(), Some(Fade::IN));
+}
+
+#[test]
+fn the_modal_fades_out_over_content_that_takes_the_input_at_once() {
+    let mut bench = Bench::new(Asker::default());
+    bench.click(opener());
+    bench.advance(1000);
+    bench.click(cancel());
+    assert!(!bench.modal_open(), "the content takes the input at once");
+    let fade = bench.modal_fade().expect("the dialog fades out");
+    assert_eq!(fade, Fade::IN);
+    bench.advance(36);
+    let fade = bench.modal_fade().expect("still fading");
+    assert!(fade.layer < 1.0 && fade.blur > 0.0);
+    assert!(bench.is_animating());
+    bench.advance(40);
+    assert_eq!(bench.modal_fade(), None);
+
+    // Under reduced motion it goes at once.
+    let mut bench = Bench::reduced(Asker::default());
+    bench.click(opener());
+    bench.click(cancel());
+    assert_eq!(bench.modal_fade(), None);
 }
 
 #[test]
@@ -329,7 +351,10 @@ fn a_menu_open_as_the_modal_opens_closes_without_a_pick() {
     bench.app_mut().open = true;
     bench.frame();
     assert!(bench.modal_open());
-    assert_eq!(bench.fx.closed, vec![id], "the menu was closed");
+    // The menu leaves fading; its popup closes itself once it has.
+    let (_, core) = bench.menu().expect("the menu leaves");
+    assert!(core.borrow().exit_at(now).is_some(), "the menu leaves");
+    assert!(bench.fx.closed.is_empty());
     bench.popup_closed(id, CloseReason::Shell);
     assert!(!bench.menu_open());
     assert!(bench.app().picks.is_empty(), "no choice");

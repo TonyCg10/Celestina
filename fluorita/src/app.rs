@@ -8,6 +8,7 @@
 use std::{
     cell::Cell,
     collections::VecDeque,
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -1456,6 +1457,15 @@ impl Fluorita {
     }
 }
 
+/// The content's own key per kind of content and per folder chosen: another
+/// folder, or a gallery turning into a list, swaps the whole content like a
+/// page, while a refresh of the same folder keeps it.
+pub(crate) fn content_key(gallery: bool, music: bool, folder: Option<SourceId>) -> Key {
+    let mut hasher = DefaultHasher::new();
+    (gallery, music, folder).hash(&mut hasher);
+    Key::indexed("fluorita-content", hasher.finish())
+}
+
 impl App for Fluorita {
     type Message = Message;
 
@@ -1482,13 +1492,17 @@ impl App for Fluorita {
         let content = match (layout.gallery, layout.music) {
             (None, None) => states::placeholder(&self.library, layout.content, cx),
             (g, m) => {
-                let mut col = view::col(Key::named("fluorita-content-split"))
-                    .size(layout.content.0, layout.content.1)
-                    .gap(if g.is_some() && m.is_some() {
-                        spacing::SM
-                    } else {
-                        0.0
-                    });
+                let mut col = view::col(content_key(
+                    g.is_some(),
+                    m.is_some(),
+                    self.library.selected(),
+                ))
+                .size(layout.content.0, layout.content.1)
+                .gap(if g.is_some() && m.is_some() {
+                    spacing::SM
+                } else {
+                    0.0
+                });
                 if let Some(area) = g {
                     let glance = self.glance.running().map(|path| {
                         (

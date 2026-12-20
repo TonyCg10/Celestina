@@ -171,6 +171,19 @@ impl MessagesPage {
         self.searching
     }
 
+    /// The list's own key per tab and per whether a search narrows it: a
+    /// new key swaps the whole list like a page, while typing in the search
+    /// keeps it.
+    fn list_key(&self) -> Key {
+        let tab = match self.tab {
+            Tab::Contacts => 0,
+            Tab::Codes => 1,
+            Tab::Other => 2,
+        };
+        let narrowed = u64::from(!self.query.trim().is_empty());
+        Key::indexed("magnetita-conversations", tab * 2 + narrowed)
+    }
+
     /// Describes every conversation against the contacts and asks for the
     /// photos the rows will show.
     fn rebuild(&mut self) {
@@ -608,7 +621,7 @@ impl Page for MessagesPage {
         if let Some(open) = &self.open {
             return self.thread_view(open, cx);
         }
-        let mut list = view::col(Key::named("magnetita-conversations")).gap(2.0);
+        let mut list = view::col(self.list_key()).gap(2.0);
         list.style.size.width = Dimension::percent(1.0);
         match (&self.device, &self.conversations) {
             (None, _) if self.down => {

@@ -31,8 +31,8 @@ pub fn cell_key(index: usize) -> Key {
 }
 
 /// The grid of `histories` (one series per core) filling `size`, every cell
-/// painted for `load`.
-pub fn grid(histories: &[Vec<f32>], load: Load, size: (f32, f32)) -> View {
+/// painted for `load` and run left by its `runs` (a step's fraction each).
+pub fn grid(histories: &[Vec<f32>], runs: &[f32], load: Load, size: (f32, f32)) -> View {
     let count = histories.len();
     let cols = columns(size.0, count);
     let rows = count.div_ceil(cols).max(1);
@@ -44,12 +44,13 @@ pub fn grid(histories: &[Vec<f32>], load: Load, size: (f32, f32)) -> View {
         let mut line = view::row(Key::indexed("hematita-core-row", row as u64)).gap(gap);
         for (offset, samples) in chunk.iter().enumerate() {
             let index = row * cols + offset;
-            line = line.child(graph::history(
+            line = line.child(graph::scrolled(
                 cell_key(index),
                 samples,
                 Kind::Cpu,
                 load,
                 (cell_w, cell_h),
+                runs.get(index).copied().unwrap_or(0.0),
             ));
         }
         grid = grid.child(line);

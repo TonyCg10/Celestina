@@ -356,6 +356,17 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
     let (_, vh) = doc.viewport();
     let d = doc.dpr();
     let scale = doc.scale() * d;
+    // While a zoom step runs the pages are laid out at the new scale and
+    // drawn shrunk about its anchor, back to the old size, growing to 1.
+    let pose = doc.zoom_pose();
+    let put = |node: View, at: (f32, f32), size: (f32, f32)| match pose {
+        Some((s, (ax, ay))) => placed(
+            node,
+            (ax + (at.0 - ax) * s, ay + (at.1 - ay) * s),
+            (size.0 * s, size.1 * s),
+        ),
+        None => placed(node, at, size),
+    };
     for (index, (page, (x, y, w, h))) in doc.pages.iter().zip(doc.page_rects()).enumerate() {
         if y + h <= sy {
             continue;
@@ -368,10 +379,10 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
             Some(handle) => view::image(paper_key(index, false), handle.id, 1.0),
             None => view::col(paper_key(index, false)).fill(Role::Card),
         };
-        area = area.child(placed(paper, origin, (w, h)));
+        area = area.child(put(paper, origin, (w, h)));
         if let (true, Some(handle)) = (amount > 0.0, doc.paper_of(true)) {
             let paper = view::image(paper_key(index, true), handle.id, amount);
-            area = area.child(placed(paper, origin, (w, h)));
+            area = area.child(put(paper, origin, (w, h)));
         }
         let px = tiles::page_px(page.size, scale);
         let area_px = (
@@ -381,7 +392,9 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
             (sy - y + vh) * d,
         );
         let shown = tiles::tiles_in(index, scale, px, area_px);
-        let complete = shown.iter().all(|t| doc.upload_of(*t, doc.dark).is_some());
+        let complete = shown
+            .iter()
+            .all(|t| doc.upload_of(*t, doc.dark).is_some() && doc.tile_alpha(*t, doc.dark) >= 1.0);
         if let (false, Some(before)) = (complete, doc.previous_scale().map(|b| b * d)) {
             let ratio = scale / before;
             let old_px = tiles::page_px(page.size, before);
@@ -401,7 +414,7 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
                 let r = tile.region(old_px);
                 let k = ratio / d;
                 let at = (origin.0 + r.x as f32 * k, origin.1 + r.y as f32 * k);
-                area = area.child(placed(
+                area = area.child(put(
                     view::image(stand_in_key(tile), handle.id, 1.0),
                     at,
                     (r.w as f32 * k, r.h as f32 * k),
@@ -416,21 +429,32 @@ pub fn canvas(doc: &DocState, cx: &ViewCx<'_>) -> View {
             let dark = doc.upload_of(tile, true);
             if amount < 1.0 || dark.is_none() {
                 if let Some(handle) = plain {
-                    area = area.child(placed(
-                        view::image(tile_key(tile, false), handle.id, 1.0),
+                    area = area.child(put(
+                        view::image(
+                            tile_key(tile, false),
+                            handle.id,
+                            doc.tile_alpha(tile, false),
+                        ),
                         at,
                         size,
                     ));
                 }
             }
             if let (true, Some(handle)) = (amount > 0.0, dark) {
-                area = area.child(placed(
-                    view::image(tile_key(tile, true), handle.id, amount),
+                area = area.child(put(
+                    view::image(
+                        tile_key(tile, true),
+                        handle.id,
+                        amount * doc.tile_alpha(tile, true),
+                    ),
                     at,
                     size,
                 ));
             }
         }
+    }
+    if pose.is_some() {
+        return area;
     }
     area.children(overlays(doc))
 }
@@ -445,28 +469,28 @@ pub fn document_view(doc: &DocState, cx: &ViewCx<'_>) -> View {
     let stage_size = (cx.size.0, (cx.size.1 - bars).max(0.0));
     let mut stage = view::col(stage_key()).grow().child(canvas(doc, cx));
     if let Some(card) = note::card_view(doc) {
-        stage = stage.child(card);
+        stage = stage.child(card.fades_in());
     }
     if let Some(control) = forms::control_view(doc) {
-        stage = stage.child(control);
+        stage = stage.child(control.fades_in());
     }
     if doc.outline.open {
-        stage = stage.child(outline::card_view(doc, cx));
+        stage = stage.child(outline::card_view(doc, cx).fades_in());
     }
     if doc.search.open {
-        stage = stage.child(search::card_view(doc, cx));
+        stage = stage.child(search::card_view(doc, cx).fades_in());
     }
     if let Some(question) = links::question_view(doc, stage_size, cx) {
-        stage = stage.child(question);
+        stage = stage.child(question.fades_in());
     }
     if let Some(question) = edit::question_view(doc, stage_size, cx) {
-        stage = stage.child(question);
+        stage = stage.child(question.fades_in());
     }
     let mut window = view::col(document_key())
         .size(cx.size.0, cx.size.1)
         .child(bar::bar(&doc.bar_state(), cx));
     if editing {
-        window = window.child(tools::row_view(doc, cx.size.0, cx));
+        window = window.child(tools::row_view(doc, cx.size.0, cx).fades_in());
     }
     window.child(stage)
 }

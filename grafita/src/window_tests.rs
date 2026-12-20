@@ -459,3 +459,92 @@ fn the_page_that_asked_takes_the_opened_file() {
     assert_eq!(first, Some((true, Some(PathBuf::from("/tmp/picked.txt")))));
     assert_eq!(app.tabs().len(), 2);
 }
+
+#[test]
+fn the_cards_over_the_text_fade_in() {
+    use crate::{banner, drop, find};
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: WIDE,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let surface = ControlSurface::new();
+    let banner = surface.build(&look, &tree, Instant::now(), |cx| banner::view(cx, "x"));
+    assert!(banner.fades_in);
+    let wash = surface.build(&look, &tree, Instant::now(), drop::hover_view);
+    assert!(wash.fades_in);
+    let line = surface.build(&look, &tree, Instant::now(), |cx| {
+        find::line_view(cx, &find::Find::default())
+    });
+    assert!(line.fades_in);
+}
+
+#[test]
+fn revealing_a_tab_glides_the_strip_over_180_ms() {
+    use std::time::Duration;
+    let names: Vec<String> = (0..12).map(|i| format!("/tmp/f{i}.txt")).collect();
+    let mut app = Grafita::new(names.iter().map(PathBuf::from).collect());
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (700.0, 640.0),
+        text_scale: 1.0,
+        reduced_motion: false,
+    };
+    let surface = ControlSurface::new();
+    let size = (700.0, 640.0);
+    let left = |view: View| rect_of(&laid_out(view, size), tab_key(1)).x;
+    let t0 = Instant::now();
+    let first = surface.build(&look, &tree, t0, |cx| app.view(cx));
+    app.react_event(&UiEvent::Scroll(tab_key(5), 0.0, -100000.0));
+    let started = surface.build(&look, &tree, t0, |cx| app.view(cx));
+    let half = surface.build(&look, &tree, t0 + Duration::from_millis(90), |cx| {
+        app.view(cx)
+    });
+    let done = surface.build(&look, &tree, t0 + Duration::from_millis(400), |cx| {
+        app.view(cx)
+    });
+    let (first, started, half, done) = (left(first), left(started), left(half), left(done));
+    let home = rect_of(&laid_out(window(&app, size), size), named("grafita-tabs")).x;
+    assert!(first < home, "the last tab was brought into view");
+    assert_eq!(started, first, "the scroll starts from where the strip was");
+    assert!(half > first && half < done, "{first} {half} {done}");
+    assert!((done - home).abs() < 0.5, "and lands at the start");
+}
+
+#[test]
+fn a_new_tab_appears_at_once() {
+    use std::time::Duration;
+    let mut app = Grafita::new(Vec::new());
+    let theme = Theme::dark();
+    let mut tree = Tree::new(true, &theme);
+    tree.swap_by_fading();
+    let look = SurfaceLook {
+        theme: &theme,
+        size: WIDE,
+        text_scale: 1.0,
+        reduced_motion: false,
+    };
+    let surface = ControlSurface::new();
+    let t0 = Instant::now();
+    let first = surface.build(&look, &tree, t0, |cx| app.view(cx));
+    tree.apply(first, t0);
+    app.react_event(&UiEvent::Click(Key::named("grafita-new-tab")));
+    let Some(id) = app.tabs().last().map(|t| t.id) else {
+        unreachable!("a second tab");
+    };
+    let second = surface.build(&look, &tree, t0, |cx| app.view(cx));
+    tree.apply(second, t0);
+    let Some(node) = tree.node_by_key(tab_key(id)) else {
+        unreachable!("the new tab");
+    };
+    let shown = tree.effective_opacity(node, t0 + Duration::from_millis(20));
+    assert_eq!(
+        shown, 1.0,
+        "the old tab's x leaves at once, so nothing fades"
+    );
+}

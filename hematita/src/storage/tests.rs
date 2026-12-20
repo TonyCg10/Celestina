@@ -756,3 +756,34 @@ fn pump_scan(page: &mut Storage, rx: &mpsc::Receiver<Msg>) {
     page.scan_here();
     pump(page, rx, |page| page.mode() == Mode::Analysed);
 }
+
+#[test]
+fn each_mode_has_a_body_with_a_root_key_of_its_own() {
+    // What swaps with a fade and a blur is a node whose key is new, so the
+    // four bodies must not share one.
+    let body_keys = |page: &Storage| {
+        let view = built(|cx| page.view(cx));
+        view.children
+            .iter()
+            .map(|child| child.key)
+            .collect::<Vec<_>>()
+    };
+    let (mut page, _recorder, rx) = page();
+    let scratch = sample("swap");
+    let locations = body_keys(&page);
+    browsing(&mut page, &rx, &scratch.0);
+    let folder = body_keys(&page);
+    analysed(&mut page, &rx, &scratch.0);
+    let analysed = body_keys(&page);
+    for (one, other) in [
+        (&locations, &folder),
+        (&folder, &analysed),
+        (&locations, &analysed),
+    ] {
+        let shared = one.iter().filter(|key| other.contains(key)).count();
+        assert!(
+            shared <= 1,
+            "only the bar is the same: {shared} keys shared"
+        );
+    }
+}

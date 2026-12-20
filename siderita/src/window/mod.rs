@@ -26,14 +26,7 @@ pub use siderita_parts::icon;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    cell::Cell,
-    collections::BTreeSet,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
-
-use celestina_tokens::generated::motion;
+use std::{cell::Cell, collections::BTreeSet, path::PathBuf, time::Instant};
 
 use celestina_app::{
     list::{ListOutcome, Rows},
@@ -213,6 +206,9 @@ pub struct Window {
     next_tab: TabId,
     /// The size of the last view built, for the keys' page length.
     size: Cell<(f32, f32)>,
+    /// The search pill's box waits for the contents to leave before it
+    /// shrinks.
+    search_hold: bar::SearchHold,
 }
 
 /// What the pieces are built with: the frame's context and the layout.
@@ -397,12 +393,15 @@ impl Window {
     fn frame_layout(&self, cx: &ViewCx<'_>) -> Layout {
         let input = self.layout_input(cx.size);
         let rest = Layout::new(input);
-        let target = layout::search_width(rest.bar.w, self.search.expanded);
+        let target = layout::search_width(
+            rest.bar.w,
+            self.search_hold.open_width(self.search.expanded),
+        );
         let shown = cx.glide(
             bar::search_pill_key(),
             0,
             target,
-            Glide::standard(Duration::from_millis(u64::from(motion::NORMAL_MS))),
+            Glide::standard(bar::GLIDE),
         );
         Layout::new(LayoutInput {
             search_shown: Some(shown),
@@ -497,7 +496,8 @@ impl Window {
             progress,
         ));
         if listed.is_empty() {
-            root = root.child(views::empty(&frame, layout.list, self.searching()));
+            root = root
+                .child(self.list_swap(&frame, views::empty(&frame, layout.list, self.searching())));
         } else {
             let renaming = match &self.renaming {
                 Some(Renaming::Entry(path)) => Some(path.as_path()),
@@ -515,7 +515,7 @@ impl Window {
                 },
                 starred: &starred,
             };
-            root = root.child(if self.grid_shown() {
+            let body = if self.grid_shown() {
                 views::grid_body(
                     &frame,
                     &listed,
@@ -534,7 +534,8 @@ impl Window {
                     layout.list,
                     self.utc_offset,
                 )
-            });
+            };
+            root = root.child(self.list_swap(&frame, body));
             if let Some(band) = self.band.as_ref().filter(|b| b.live()) {
                 root = root.child(views::band_overlay(
                     band.rect(),
@@ -591,6 +592,22 @@ impl Window {
         root
     }
 
+    /// The list's container, keyed by the folder and the view mode: a new
+    /// folder swaps the whole list by fading, while the rows inside keep
+    /// appearing at once.
+    fn list_swap(&self, frame: &Frame<'_, '_>, body: View) -> View {
+        let place = match &self.location {
+            Location::Folder(path) => format!("folder:{}", path.display()),
+            other => format!("{:?}", std::mem::discriminant(other)),
+        };
+        let key = Key::named(&format!("siderita-list-swap-{place}-{}", self.grid_shown()));
+        frame
+            .relative(view::col(key))
+            .size(frame.cx.size.0, frame.cx.size.1)
+            .absolute(0.0, 0.0)
+            .child(body)
+    }
+
     /// Advances the glides; asks for another frame while one moves.
     pub fn tick(&mut self, cx: &mut TickCx<'_>) {
         self.scroll_mut().follow(views::list_key(), cx);
@@ -604,9 +621,39 @@ impl Window {
         if self.search.pending() {
             cx.redraw();
         }
-        if self.heading.tick(cx.now(), cx.reduced_motion()) {
+        let cap = self.retire_cap();
+        if self.heading.follow(self.scroll().offset(), cap) {
             cx.redraw();
         }
+        if self.search_hold.step(self.search.expanded, cx.now()) {
+            cx.redraw();
+        }
+    }
+
+    /// The most the heading can retire: retiring grows the list's viewport
+    /// by the heading's room and shortens what is left to scroll, so a short
+    /// list stops at the share where offset and room agree.
+    fn retire_cap(&self) -> f32 {
+        let at = |retired: f32| {
+            Layout::new(LayoutInput {
+                retired,
+                ..self.layout_input(self.size.get())
+            })
+            .list
+            .h
+        };
+        let (shown, gone) = (at(0.0), at(1.0));
+        let (width, count) = (self.layout(self.size.get()).list.w, self.listed().len());
+        let content = if self.grid_shown() {
+            let layout = views::grid_layout(width);
+            let rows = count.div_ceil(layout.columns(width).max(1));
+            rows as f32 * layout.cell_size(width).1
+        } else {
+            let tops = views::item_tops(&views::list_items(&self.listed()));
+            tops.last().copied().unwrap_or(0.0)
+        } + layout::FOOTER;
+        let room = (content - shown).max(0.0);
+        room / (heading::RETIRE_SPAN + (gone - shown).max(0.0))
     }
 
     /// Answers one event of the tree. Anything this chunk does not own
@@ -618,10 +665,9 @@ impl Window {
                 ..Outcome::default()
             },
             UiEvent::Scroll(_, _, dy) => {
-                let travelled = self.heading.wheel(*dy);
                 let scrolled = self.scroll_mut().wheel(*dy);
                 Outcome {
-                    redraw: travelled || scrolled,
+                    redraw: scrolled,
                     ..Outcome::default()
                 }
             }

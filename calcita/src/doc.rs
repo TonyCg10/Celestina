@@ -20,7 +20,7 @@ use calcita_render::{OpenError, PageText, Raster};
 use celestina_app::{controls::ImageHandle, TickCx};
 use celestina_tokens::generated::spacing;
 use celestina_ui::{
-    EditorId, FieldId, Glide, Key, PointerButton, PointerEvent, PointerPhase, Scroll,
+    EditorId, FieldId, Glide, Key, PointerButton, PointerEvent, PointerPhase, Scroll, ONE_UI,
 };
 
 use crate::{
@@ -47,6 +47,10 @@ pub const RING: f32 = 256.0;
 pub const WATCHDOG: Duration = Duration::from_secs(2);
 /// The reading mode's cross-fade.
 pub const FADE: Duration = Duration::from_millis(200);
+/// A zoom step runs over this long, as a wheel notch scrolls.
+pub const ZOOM_GLIDE: Duration = Duration::from_millis(180);
+/// A tile that has just been drawn fades in over this long.
+pub const TILE_FADE: Duration = Duration::from_millis(150);
 /// Touchpad px of Ctrl+scroll that make one zoom step.
 const WHEEL_STEP: f32 = 50.0;
 const MIN_SCALE: f32 = 0.05;
@@ -221,6 +225,28 @@ pub struct DocState {
     fade_pending: bool,
     fade_until: Option<Instant>,
     fading: bool,
+    /// The last zoom step still running, drawn as the layout of the new
+    /// scale shrunk back to the old one about the zoom's anchor.
+    zoom_run: Option<ZoomRun>,
+    /// The next rescale is a zoom step the person made: it glides.
+    zoom_glides: bool,
+    /// The scale the layout of the new one is drawn at, 1 at rest.
+    zoom_shown: f32,
+    /// The time of the last frame stepped.
+    clock: Option<Instant>,
+    /// Tiles uploaded since the last step, whose fade starts there.
+    fresh: Vec<(TileKey, bool)>,
+    /// When each tile still fading in began.
+    born: HashMap<(TileKey, bool), Instant>,
+}
+
+/// A zoom step on its way: from `from` (the scale the new layout is drawn
+/// at to look like the old one) to 1, about `anchor` in view px.
+#[derive(Clone, Copy, Debug)]
+struct ZoomRun {
+    from: f32,
+    anchor: (f32, f32),
+    start: Option<Instant>,
 }
 
 impl std::fmt::Debug for DocState {
@@ -286,6 +312,12 @@ impl DocState {
             fade_pending: false,
             fade_until: None,
             fading: false,
+            zoom_run: None,
+            zoom_glides: false,
+            zoom_shown: 1.0,
+            clock: None,
+            fresh: Vec::new(),
+            born: HashMap::new(),
         }
     }
 
@@ -634,7 +666,15 @@ impl DocState {
     fn rescale(&mut self, scale: f32, from: (f32, f32), to: (f32, f32)) {
         let (ox, oy) = self.offset();
         let anchor = self.doc_point((ox + from.0, oy + from.1));
+        let glides = std::mem::take(&mut self.zoom_glides);
         if scale != self.scale {
+            let ratio = scale / self.scale;
+            self.zoom_run = (glides && ratio.is_finite() && ratio > 0.0).then(|| ZoomRun {
+                from: self.zoom_shown / ratio,
+                anchor: to,
+                start: None,
+            });
+            self.zoom_shown = self.zoom_run.map_or(1.0, |run| run.from);
             self.prev_scale = Some(self.scale);
             self.scale = scale;
             self.gen += 1;
@@ -667,6 +707,7 @@ impl DocState {
     /// One step of the ladder from the drawn factor, about the view's centre.
     pub fn zoom_step(&mut self, larger: bool) {
         self.zoom = bar::stepped(self.scale, larger);
+        self.zoom_glides = true;
         let centre = (self.viewport.0 / 2.0, self.viewport.1 / 2.0);
         let scale = self.fit_scale(self.zoom);
         self.rescale(scale, centre, centre);
@@ -686,6 +727,7 @@ impl DocState {
             return false;
         }
         self.zoom = ZoomMode::Free(factor);
+        self.zoom_glides = true;
         self.rescale(factor, at, at);
         true
     }
@@ -782,13 +824,61 @@ impl DocState {
 
     /// Advances the glide and the fade to `now`; whether another frame is due.
     pub fn step(&mut self, now: Instant, reduced: bool) -> bool {
-        let moving = self.x.step(now, reduced) | self.y.step(now, reduced);
+        self.clock = Some(now);
+        let mut moving = self.x.step(now, reduced) | self.y.step(now, reduced);
+        moving |= self.step_zoom(now, reduced);
+        moving |= self.step_tiles(now);
         if self.fade_pending {
             self.fade_pending = false;
             self.fade_until = Some(now + FADE);
         }
         self.fading = !reduced && self.fade_until.is_some_and(|until| now < until);
         moving || self.fading
+    }
+
+    fn step_zoom(&mut self, now: Instant, reduced: bool) -> bool {
+        let Some(mut run) = self.zoom_run else {
+            return false;
+        };
+        let start = *run.start.get_or_insert(now);
+        let done = now.saturating_duration_since(start).as_secs_f32() / ZOOM_GLIDE.as_secs_f32();
+        if reduced || done >= 1.0 {
+            self.zoom_run = None;
+            self.zoom_shown = 1.0;
+            return false;
+        }
+        self.zoom_shown = run.from + (1.0 - run.from) * ONE_UI.eval(done);
+        self.zoom_run = Some(run);
+        true
+    }
+
+    fn step_tiles(&mut self, now: Instant) -> bool {
+        for key in self.fresh.drain(..) {
+            self.born.insert(key, now);
+        }
+        self.born
+            .retain(|_, born| now.saturating_duration_since(*born) < TILE_FADE);
+        !self.born.is_empty()
+    }
+
+    /// The scale the layout is drawn at and the point it grows about, while
+    /// a zoom step runs.
+    pub fn zoom_pose(&self) -> Option<(f32, (f32, f32))> {
+        self.zoom_run.map(|run| (self.zoom_shown, run.anchor))
+    }
+
+    /// How opaque the tile `key` is: a tile just uploaded comes in over
+    /// [`TILE_FADE`].
+    pub fn tile_alpha(&self, key: TileKey, dark: bool) -> f32 {
+        if self.fresh.contains(&(key, dark)) {
+            return 0.0;
+        }
+        match (self.born.get(&(key, dark)), self.clock) {
+            (Some(born), Some(now)) => (now.saturating_duration_since(*born).as_secs_f32()
+                / TILE_FADE.as_secs_f32())
+            .clamp(0.0, 1.0),
+            _ => 1.0,
+        }
     }
 
     /// The canvas's pointer: Ctrl+wheel zooms about the pointer, the wheel
@@ -1185,6 +1275,7 @@ impl DocState {
                 let Some(raster) = self.cpu.get(key) else {
                     continue;
                 };
+                let first = !self.gpu.contains(&(*key, !dark));
                 let uploaded = if dark {
                     gpu.upload(&reading::filtered(&raster.rgba), raster.px)
                 } else {
@@ -1194,6 +1285,9 @@ impl DocState {
                     if let Some(old) = self.gpu.insert((*key, dark), handle, rgba_bytes(raster.px))
                     {
                         gpu.release(old);
+                    }
+                    if first {
+                        self.fresh.push((*key, dark));
                     }
                     any = true;
                 }

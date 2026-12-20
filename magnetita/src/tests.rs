@@ -2658,3 +2658,49 @@ fn without_pick_app_the_picker_stays_closed() {
     rig.pump_for(Duration::from_millis(300));
     assert!(!has_key(&modal_of(&rig), keys::app_cancel()));
 }
+
+#[test]
+fn the_call_banner_fades_in_over_the_page() {
+    let (_, view) = window_with(device("ringing", true));
+    let banner = node_of(&view, Key::named("magnetita-banner"));
+    assert!(banner.is_some_and(|banner| banner.fades_in));
+}
+
+#[test]
+fn the_charging_bolt_fades_in_and_the_ring_keeps_its_key() {
+    let (_, view) = window_with(Device {
+        charging: true,
+        battery: 50,
+        ..fake::phone()
+    });
+    let bolt = node_of(&view, Key::indexed("magnetita-card-charging", 0));
+    assert!(
+        bolt.is_some_and(|bolt| bolt.fades_in),
+        "the bolt comes over the ring"
+    );
+}
+
+#[test]
+fn each_messages_tab_is_a_list_of_its_own() {
+    use crate::messages::keys;
+    let mut rig = opened(Section::Messages);
+    let first = rig.view();
+    assert!(
+        rig.event(UiEvent::Click(celestina_app::controls::segment_key(
+            &keys::tabs(),
+            1
+        )))
+    );
+    let second = rig.view();
+    let list_of = |view: &View| {
+        let mut found = None;
+        (0..6u64).for_each(|n| {
+            if has_key(view, Key::indexed("magnetita-conversations", n)) {
+                found = Some(n);
+            }
+        });
+        found
+    };
+    assert_eq!(list_of(&first), Some(0));
+    assert_eq!(list_of(&second), Some(2));
+}

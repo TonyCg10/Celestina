@@ -20,8 +20,8 @@ use celestina_app::{
 };
 use celestina_app::{Anchoring, Margin};
 use celestina_core::{file_uri, pathkey};
-use celestina_tokens::generated::{motion, spacing};
-use celestina_ui::ONE_UI;
+use celestina_tokens::generated::spacing;
+use celestina_ui::SWAP;
 use selenita_core::EntryKind;
 use selenita_engine::{capture::Report, preview::Preview as Published};
 
@@ -46,6 +46,9 @@ pub const MARGIN: f32 = spacing::XXL;
 /// How long the preview stays with nobody on it. Token candidate: the
 /// approved preview's five seconds.
 pub const HOLD: Duration = Duration::from_secs(5);
+
+/// The exit fades the frame out linearly over this long, as a notice's does.
+pub const LEAVE: Duration = Duration::from_millis(150);
 
 /// What a drag offers: the file, as a copy.
 pub const DRAG_MIME: &str = "text/uri-list";
@@ -230,6 +233,13 @@ impl Preview {
         self.current.as_ref().map_or(0.0, |c| c.progress)
     }
 
+    /// Whether the frame is on its way out.
+    pub fn leaving(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|c| matches!(c.phase, Phase::Leaving(_)))
+    }
+
     /// How the picture is: loading, ready or unreadable. A recording
     /// without a poster is `Failed`: the film glyph stands for it.
     pub fn picture(&self) -> ThumbState {
@@ -348,19 +358,19 @@ impl Preview {
         {
             current.phase = Phase::Leaving(now);
         }
-        let normal = Duration::from_millis(u64::from(motion::NORMAL_MS));
-        let fraction = |since: Instant| {
+        let fraction = |since: Instant, over: Duration| {
             if reduced {
                 1.0
             } else {
-                (now.saturating_duration_since(since).as_secs_f32() / normal.as_secs_f32()).min(1.0)
+                (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0)
             }
         };
         match current.phase {
             Phase::Entering(since) => {
-                let done = fraction(since);
-                current.progress = if reduced { 1.0 } else { ONE_UI.eval(done) };
-                if done >= 1.0 {
+                // The frame fades and sharpens in by the tree's own swap
+                // (`View::fades_in`); this only times when it is in.
+                current.progress = 1.0;
+                if fraction(since, SWAP) >= 1.0 {
                     current.phase = Phase::Shown;
                 }
                 vec![Ask::Redraw]
@@ -374,8 +384,8 @@ impl Preview {
                 }
             }
             Phase::Leaving(since) => {
-                let done = fraction(since);
-                current.progress = 1.0 - ONE_UI.eval(done);
+                let done = fraction(since, LEAVE);
+                current.progress = 1.0 - done;
                 if done >= 1.0 {
                     if let Some(old) = self.current.take() {
                         if let ThumbState::Ready(handle) = old.picture {

@@ -20,6 +20,7 @@ use std::{
 
 use celestina_app::{worker::run_worker, NoticeKind, UiEvent};
 use celestina_core::CancellationToken;
+use celestina_ui::ListKey;
 use siderita_archive::Format;
 
 use super::{Message, Siderita};
@@ -642,6 +643,31 @@ impl Siderita {
             None => return false,
         }
         self.sync_jobs();
+        true
+    }
+
+    /// The arrows, Home and End among the rows of the open job card: the
+    /// focus moves to the next row, and stops at the ends as a menu does.
+    pub(super) fn job_row_keys(&mut self, ev: &UiEvent) -> bool {
+        let UiEvent::Key(key, pressed, _) = ev else {
+            return false;
+        };
+        let Some(pill) = self.window.open_pill else {
+            return false;
+        };
+        let rows = info::row_keys(crate::window::pills::jobs_of(pill, &self.window.jobs));
+        let Some(at) = rows.iter().position(|row| row == key) else {
+            return false;
+        };
+        let to = match pressed {
+            ListKey::Up => at.saturating_sub(1),
+            ListKey::Down => (at + 1).min(rows.len() - 1),
+            ListKey::Home => 0,
+            ListKey::End => rows.len() - 1,
+            _ => return false,
+        };
+        self.effects.focus = Some(rows[to]);
+        self.effects.redraw = true;
         true
     }
 

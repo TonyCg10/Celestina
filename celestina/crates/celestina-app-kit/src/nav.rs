@@ -150,6 +150,7 @@ pub fn side_list_with_badges<S: Section>(
     badge: impl Fn(S) -> u32,
 ) -> View {
     let mode = mode(window_width);
+    let at = sections.iter().position(|section| *section == current);
     let items = sections.iter().enumerate().map(|(index, section)| {
         item(
             theme,
@@ -161,11 +162,33 @@ pub fn side_list_with_badges<S: Section>(
             badge(*section),
         )
     });
-    view::col(root_key(prefix))
+    let mut list = view::col(root_key(prefix))
         .width(width(mode))
         .gap(ITEM_GAP)
-        .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN)
-        .children(items)
+        .padding_sides(spacing::XS, spacing::SM, size::WINDOW_MARGIN);
+    list.style.position = Position::Relative;
+    if let Some(index) = at {
+        list = list.child(marker(prefix, mode, index));
+    }
+    list.children(items)
+}
+
+/// The key of the selection marker of the list keyed by `prefix`.
+pub fn marker_key(prefix: &str) -> Key {
+    Key::named(&format!("{prefix}-nav-marker"))
+}
+
+/// The selected plate under the item at `index`: one node for the whole
+/// list, so a new choice slides it to its row instead of lighting the row
+/// where it lands.
+fn marker(prefix: &str, mode: NavMode, index: usize) -> View {
+    let y = spacing::XS + index as f32 * (spacing::ROW_HEIGHT + ITEM_GAP);
+    view::col(marker_key(prefix))
+        .absolute(spacing::SM, y)
+        .size(width(mode) - 2.0 * spacing::SM, spacing::ROW_HEIGHT)
+        .radius(radius::MD)
+        .fill(Role::SurfaceSelected)
+        .slides()
 }
 
 /// The key of the badge on the item at `index`.
@@ -244,9 +267,6 @@ fn item<S: Section>(
         .interactive()
         .focusable()
         .child(glyph);
-    if current {
-        item = item.fill(Role::SurfaceSelected);
-    }
     item.style.align_items = AlignItems::CENTER;
     item.style.position = Position::Relative;
     match mode {
@@ -336,6 +356,29 @@ mod tests {
 
     fn list(width: f32) -> View {
         side_list(&Theme::dark(), "demo", &PAGES, Page::One, width)
+    }
+
+    #[test]
+    fn one_sliding_marker_sits_under_the_current_item() {
+        for width in [1000.0, 600.0] {
+            let view = side_list(&Theme::dark(), "demo", &PAGES, Page::Three, width);
+            let marker = &view.children[0];
+            assert_eq!(marker.key, marker_key("demo"));
+            assert!(marker.slides && !marker.interactive);
+            assert!(matches!(
+                marker.kind,
+                ViewKind::Box {
+                    fill: Some(Role::SurfaceSelected),
+                    ..
+                }
+            ));
+            let y = marker.style.inset.top.into_raw().value();
+            assert_eq!(y, spacing::XS + 2.0 * (spacing::ROW_HEIGHT + ITEM_GAP));
+            // No item lights itself.
+            for item in &view.children[1..] {
+                assert!(matches!(item.kind, ViewKind::Box { fill: None, .. }));
+            }
+        }
     }
 
     #[test]

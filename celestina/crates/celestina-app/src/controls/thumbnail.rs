@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use celestina_paint::Role;
 use celestina_tokens::generated::{border, icon, radius};
-use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Motion, View};
 use taffy::{AlignItems, JustifyContent};
 
-use super::state_amounts;
+use super::{amount, state_amounts, SLOT_OWN};
 use crate::glyph::{self, Placing};
-use crate::{Lit, Rect, ViewCx};
+use crate::{Glide, Lit, Rect, ViewCx};
 
 #[cfg(test)]
 mod tests;
@@ -108,14 +108,17 @@ pub fn thumbnail(
         });
     }
     let ring = RING_OFFSET + border::FOCUS;
-    if selected {
+    // The choice's ring and badge fade in and out as the other lights do.
+    let fast = Glide::linear(Motion::Fast.duration(&cx.theme.motion));
+    let chosen = cx.glide(key, SLOT_OWN, amount(selected), fast);
+    if chosen > 0.0 {
         parts.push(DrawPart {
             shape: DrawShape::Edge {
                 rect: grown(size, ring),
                 radius: round + ring,
                 width: border::FOCUS,
             },
-            ink: Ink::of(Role::Accent),
+            ink: Ink::of(Role::Accent).alpha(chosen),
         });
     }
 
@@ -145,8 +148,8 @@ pub fn thumbnail(
                 .focusable();
         }
     }
-    if selected {
-        node = node.child(badge(size));
+    if chosen > 0.0 {
+        node = node.child(badge(size).opacity_now(chosen));
     }
     node
 }

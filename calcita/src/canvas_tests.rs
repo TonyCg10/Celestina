@@ -509,6 +509,10 @@ fn uploaded_bench() -> (DocState, FakeGpu, TileKey) {
     feed(&mut doc);
     let mut gpu = FakeGpu::default();
     doc.images(&mut gpu);
+    // Let the first tiles' fade-in run out: these tests are about the others.
+    let now = Instant::now();
+    doc.step(now, false);
+    doc.step(now + Duration::from_secs(1), false);
     let tile = doc.tiles_at(doc.shown(), 0.0)[0];
     (doc, gpu, tile)
 }
@@ -647,4 +651,61 @@ fn the_document_view_is_the_bar_over_the_canvas() {
     let tree = celestina_app::controls::testing::laid_out(view, (800.0, 648.0));
     let paper = celestina_app::controls::testing::rect_of(&tree, canvas::paper_key(4, false));
     assert_eq!((paper.x.fract(), paper.y.fract()), (0.0, 0.0));
+}
+
+#[test]
+fn a_new_tile_fades_in_over_150_ms_and_the_stand_ins_wait_for_it() {
+    let mut doc = bench(3);
+    doc.set_viewport((800.0, 600.0));
+    feed(&mut doc);
+    let mut gpu = FakeGpu::default();
+    doc.images(&mut gpu);
+    let tile = doc.tiles_at(doc.shown(), 0.0)[0];
+    let t0 = Instant::now();
+    assert_eq!(doc.tile_alpha(tile, false), 0.0, "uploaded, not yet drawn");
+    assert!(doc.step(t0, false), "the fade asks for frames");
+    assert_eq!(doc.tile_alpha(tile, false), 0.0);
+    doc.step(t0 + Duration::from_millis(75), false);
+    let half = doc.tile_alpha(tile, false);
+    assert!(half > 0.4 && half < 0.6, "{half}");
+    assert!(!doc.step(t0 + Duration::from_millis(200), false));
+    assert_eq!(doc.tile_alpha(tile, false), 1.0);
+}
+
+#[test]
+fn a_zoom_step_draws_the_new_layout_shrunk_about_its_anchor_and_grows_to_rest() {
+    let (mut doc, _gpu, _tile) = uploaded_bench();
+    let t0 = Instant::now();
+    assert!(doc.zoom_pose().is_none());
+    assert!(doc.zoom_at(1, (400.0, 300.0)));
+    let (start, anchor) = doc.zoom_pose().unwrap_or((1.0, (0.0, 0.0)));
+    assert!(start < 1.0, "a step in starts smaller: {start}");
+    assert_eq!(anchor, (400.0, 300.0));
+    assert!(doc.step(t0, false));
+    doc.step(t0 + Duration::from_millis(90), false);
+    let mid = doc.zoom_pose().map_or(0.0, |(s, _)| s);
+    assert!(mid > start && mid < 1.0, "{start} {mid}");
+    assert!(!doc.step(t0 + Duration::from_millis(300), false));
+    assert!(doc.zoom_pose().is_none());
+    // Reduced motion lands at once; a fit after a resize never glides.
+    assert!(doc.zoom_at(1, (400.0, 300.0)));
+    assert!(!doc.step(t0, true));
+    assert!(doc.zoom_pose().is_none());
+    doc.set_viewport((700.0, 500.0));
+    assert!(doc.zoom_pose().is_none());
+}
+
+#[test]
+fn the_cards_over_the_pages_fade_in() {
+    let mut doc = bench(3);
+    doc.set_viewport((800.0, 600.0));
+    doc.search.open = true;
+    doc.outline.open = true;
+    let view = crate::tests::surface_view((800.0, 648.0), |cx| canvas::document_view(&doc, cx));
+    for key in [crate::search::card_key(), crate::outline::card_key()] {
+        assert!(
+            find(&view, key).is_some_and(|card| card.fades_in),
+            "{key:?}"
+        );
+    }
 }

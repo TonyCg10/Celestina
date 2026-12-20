@@ -15,7 +15,7 @@ use celestina_ui::Tree;
 
 use super::{
     bar, capsule, card,
-    heading::{HeadingTravel, EASE, RETIRE_SPAN, RETURN_DELAY},
+    heading::{HeadingTravel, RETIRE_SPAN},
     info,
     layout::{search_width, Layout, LayoutInput},
     side, tabs,
@@ -92,50 +92,40 @@ fn side_panel_hides_under_820() {
 }
 
 #[test]
-fn the_heading_retires_with_travel_and_returns_late() {
+fn the_heading_follows_the_lists_offset_one_to_one() {
     let mut travel = HeadingTravel::default();
     assert_eq!(travel.progress(), 0.0);
-    // Half the span: half retired, once the easing has landed.
-    assert!(travel.wheel(60.0));
-    travel.step(Duration::ZERO, true);
+    assert!(travel.follow(RETIRE_SPAN / 2.0, 1.0));
     assert_eq!(travel.progress(), 0.5);
     assert!(!travel.retired());
-    travel.wheel(60.0);
-    travel.step(Duration::ZERO, true);
+    assert!(!travel.follow(RETIRE_SPAN / 2.0, 1.0));
+    travel.follow(RETIRE_SPAN * 3.0, 1.0);
     assert_eq!(travel.progress(), 1.0);
     assert!(travel.retired());
-    // The travel runs on to span + delay and stops there.
-    assert!(travel.wheel(500.0));
-    assert!(!travel.wheel(10.0));
-    // Back up by less than the delay: still retired.
-    travel.wheel(-RETURN_DELAY + 1.0);
-    travel.step(Duration::ZERO, true);
-    assert_eq!(travel.progress(), 1.0);
-    // Past it, the title returns.
-    travel.wheel(-60.0);
-    travel.step(Duration::ZERO, true);
-    assert!(travel.progress() < 1.0);
-    // A new folder brings it back at once.
+    // Back near the top: the title returns with no delay.
+    travel.follow(RETIRE_SPAN / 4.0, 1.0);
+    assert_eq!(travel.progress(), 0.25);
+    // A short list holds retiring back so the heading cannot flicker.
+    travel.follow(RETIRE_SPAN, 0.4);
+    assert_eq!(travel.progress(), 0.4);
     travel.reset();
     assert_eq!(travel.progress(), 0.0);
-    // Easing: one time constant covers 1 - 1/e of the way; it never overshoots.
-    travel.wheel(RETIRE_SPAN);
-    assert!(travel.step(EASE, false));
-    let share = travel.progress();
-    assert!((share - 0.632).abs() < 0.01, "eased {share}");
-    for _ in 0..40 {
-        travel.step(Duration::from_millis(25), false);
-        assert!(travel.progress() <= 1.0);
-    }
-    assert_eq!(travel.progress(), 1.0);
-    // The window feeds it from the wheel and drops it on a new folder.
+    // The window drops it on a new folder.
     let mut window = Window::new();
-    let outcome = window.handle(&UiEvent::Scroll(Key::named("x"), 0.0, 120.0));
-    assert!(outcome.redraw);
-    window.heading.step(Duration::ZERO, true);
+    window.heading.follow(RETIRE_SPAN, 1.0);
     assert!(window.heading.retired());
     window.navigate(Location::Folder(PathBuf::from("/tmp")));
     assert_eq!(window.heading.progress(), 0.0);
+}
+
+#[test]
+fn a_short_list_caps_the_heading_and_a_long_one_does_not() {
+    let mut window = Window::new();
+    window.size.set((1120.0, 720.0));
+    window.entries = files(3);
+    assert!(window.retire_cap() <= 0.0);
+    window.entries = files(400);
+    assert!(window.retire_cap() >= 1.0);
 }
 
 #[test]
@@ -164,8 +154,7 @@ fn pills_follow_the_heading() {
         &laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0)),
         bar::path_pill_key(),
     );
-    window.heading.wheel(RETIRE_SPAN);
-    window.heading.step(Duration::ZERO, true);
+    window.heading.follow(RETIRE_SPAN, 1.0);
     let after = rect_of(
         &laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0)),
         bar::path_pill_key(),
@@ -468,10 +457,10 @@ fn the_side_panel_scrolls_over_its_rows() {
     let row = side::row_key(side::Section::Places, 0);
     assert!(side::owns(&window.side, row));
     assert!(!side::owns(&window.side, Key::named("elsewhere")));
-    let before = window.heading.target();
+    let before = window.scroll().offset();
     window.handle(&UiEvent::Scroll(row, 0.0, 80.0));
-    // The heading and the list did not take it.
-    assert_eq!(window.heading.target(), before);
+    // The list did not take it.
+    assert_eq!(window.scroll().offset(), before);
     let tree = laid_out(build((1120.0, 720.0), &window), (1120.0, 720.0));
     assert!(has(&tree, side::scroll_key()));
 }
@@ -822,4 +811,156 @@ fn a_press_on_the_zoom_button_leaves_the_size_card_to_its_click() {
     window.size_card_open = true;
     window.pressed_outside(capsule::card_key(), &[]);
     assert!(!window.size_card_open, "a press elsewhere closes it");
+}
+
+fn job(id: u64, share: Option<f32>) -> info::JobRow {
+    info::JobRow {
+        id,
+        icon: "copy",
+        verb: copy::JOB_COPY.to_owned(),
+        name: "a.txt".to_owned(),
+        detail: "3 de 12".to_owned(),
+        share,
+        paused: false,
+    }
+}
+
+#[test]
+fn the_job_card_is_a_menu_with_a_header_nobody_presses() {
+    let mut window = Window::new();
+    window.jobs = vec![job(1, Some(0.4))];
+    window.open_pill = Some(super::pills::Pill::Job(1));
+    let view = build((1120.0, 720.0), &window);
+    let Some(card) = find(&view, super::pills::key(super::pills::Pill::Job(1))) else {
+        unreachable!("the card");
+    };
+    assert!(!card.interactive && card.label.is_none());
+    // Its glass swallows presses, with no plate and no label.
+    let Some(glass) = find(&view, Key::named("siderita-job-glass")) else {
+        unreachable!("the glass under the rows");
+    };
+    assert!(glass.label.is_none() && !glass.focusable);
+    let Some(pause) = find(&view, info::pause_key(1)) else {
+        unreachable!("pause");
+    };
+    let Some(cancel) = find(&view, info::cancel_key(1)) else {
+        unreachable!("cancel");
+    };
+    for row in [pause, cancel] {
+        assert!(row.interactive && row.focusable);
+    }
+    let Some(header) = find(&view, Key::indexed("siderita-job-header", 1)) else {
+        unreachable!("header");
+    };
+    assert!(!header.interactive && !header.focusable);
+    // The card is as tall as the menu it holds: padding 6, header, 9, two rows.
+    let jobs = &window.jobs;
+    let tree = laid_out(view, (1120.0, 720.0));
+    let rect = rect_of(&tree, info::callout_key());
+    assert_eq!(rect.h, info::callout_height(jobs));
+    let rows = rect_of(&tree, info::pause_key(1));
+    assert_eq!(rows.h, 38.0);
+    assert_eq!(
+        info::row_keys(jobs),
+        vec![info::pause_key(1), info::cancel_key(1)]
+    );
+    // Two jobs: a block each, a separator between them.
+    window.jobs = vec![job(1, None), job(2, Some(0.5))];
+    window.open_pill = Some(super::pills::Pill::Count);
+    let two = info::callout_height(&window.jobs);
+    let one_a = info::callout_height(&window.jobs[..1]);
+    let one_b = info::callout_height(&window.jobs[1..]);
+    assert_eq!(two, one_a + one_b - 12.0 + 9.0);
+}
+
+#[test]
+fn what_enters_over_the_content_fades_in() {
+    let mut window = Window::new();
+    window.tabs.push(tabs::Tab::new(1));
+    window.drop_over = Some(card::DropOver::Card);
+    window.drop_note = Some("Soltar".to_owned());
+    window.jobs = vec![job(1, Some(0.4))];
+    let view = build((1120.0, 720.0), &window);
+    for key in [
+        Key::named("siderita-drop-capsule"),
+        tabs::strip_key(),
+        super::pills::key(super::pills::Pill::Job(1)),
+    ] {
+        assert!(find(&view, key).is_some_and(|v| v.fades_in), "{key:?}");
+    }
+    // The list sits in a container keyed by folder and view mode.
+    window.navigate(Location::Folder(PathBuf::from("/tmp/a")));
+    window.entries = files(2);
+    let first = build((1120.0, 720.0), &window);
+    window.navigate(Location::Folder(PathBuf::from("/tmp/b")));
+    let second = build((1120.0, 720.0), &window);
+    let list_parent = |view: &View| {
+        view.children
+            .iter()
+            .find(|c| find(c, views::list_key()).is_some() && c.key != views::list_key())
+            .map(|c| c.key)
+    };
+    assert!(list_parent(&first).is_some());
+    assert_ne!(list_parent(&first), list_parent(&second));
+}
+
+#[test]
+fn the_search_pill_clips_and_keeps_its_box_while_its_contents_leave() {
+    let mut window = Window::new();
+    window.search.expanded = true;
+    let view = build((1120.0, 720.0), &window);
+    let Some(pill) = find(&view, bar::search_pill_key()) else {
+        unreachable!("pill");
+    };
+    assert!(pill.clip);
+    let Some(field) = find(&view, bar::search_field_key()) else {
+        unreachable!("field");
+    };
+    assert!(field.fades_in && !field.at_once);
+    // The box shrinks only once the contents had their 72 ms.
+    let t0 = Instant::now();
+    let mut hold = bar::SearchHold::default();
+    hold.step(true, t0);
+    assert!(hold.open_width(true));
+    assert!(hold.step(false, t0 + Duration::from_millis(1)));
+    assert!(hold.open_width(false));
+    assert!(!hold.step(false, t0 + Duration::from_millis(80)));
+    assert!(!hold.open_width(false));
+    // The crumb that becomes the title swaps by key.
+    let bar_input = |retired| {
+        let crumbs = vec!["a".to_owned()];
+        let mut keys = Vec::new();
+        let theme = Theme::dark();
+        let tree = Tree::new(true, &theme);
+        let look = SurfaceLook {
+            theme: &theme,
+            size: (1120.0, 720.0),
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let view = ControlSurface::new().build(&look, &tree, Instant::now(), |cx: &ViewCx<'_>| {
+            let layout = Window::new().layout((1120.0, 720.0));
+            let frame = super::Frame::new(cx, &layout);
+            let search = bar::SearchPill::default();
+            let [path, _] = bar::pills(
+                &frame,
+                &bar::BarInput {
+                    crumbs: &crumbs,
+                    editing: false,
+                    path_hint: "",
+                    search: &search,
+                    search_active: false,
+                    retired,
+                },
+                layout.path_pill,
+                layout.search_pill,
+            );
+            path
+        });
+        keys.push(find(&view, Key::indexed("siderita-crumb-title", 0)).is_some());
+        keys.push(find(&view, Key::indexed("siderita-crumb-text", 0)).is_some());
+        keys
+    };
+    assert_eq!(bar_input(false), vec![false, true]);
+    assert_eq!(bar_input(true), vec![true, false]);
 }

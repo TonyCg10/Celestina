@@ -8,6 +8,7 @@ use celestina_app::{FieldId, Key, Rect, View};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Plate};
+use taffy::{JustifyContent, LengthPercentageAuto};
 
 use super::{Frame, Location};
 use crate::copy;
@@ -103,6 +104,40 @@ impl SearchPill {
     }
 }
 
+/// How long the search pill's contents take to leave (the toolkit's swap
+/// exit) before its box shrinks.
+const LEAVE: Duration = Duration::from_millis(72);
+/// The width glide of the search pill.
+pub const GLIDE: Duration = Duration::from_millis(240);
+
+/// Keeps the search pill's box wide while its contents leave.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SearchHold {
+    seen: bool,
+    closed_at: Option<Instant>,
+    wide: bool,
+}
+
+impl SearchHold {
+    /// Called each tick with whether the pill is `open`; true while the
+    /// wait after a close runs, so a frame is due when it ends.
+    pub fn step(&mut self, open: bool, now: Instant) -> bool {
+        if open != self.seen {
+            self.seen = open;
+            self.closed_at = (!open).then_some(now);
+        }
+        self.wide = self
+            .closed_at
+            .is_some_and(|at| now.saturating_duration_since(at) < LEAVE);
+        self.wide
+    }
+
+    /// The width to glide to is the open one.
+    pub fn open_width(&self, open: bool) -> bool {
+        open || self.wide
+    }
+}
+
 /// The crumbs of a location, root first.
 pub fn crumbs(location: &Location) -> Vec<String> {
     match location {
@@ -160,6 +195,12 @@ pub struct BarInput<'a> {
     pub retired: bool,
 }
 
+/// A button that keeps its size when its pill is narrower than its contents.
+fn no_shrink(mut node: View) -> View {
+    node.style.flex_shrink = 0.0;
+    node
+}
+
 fn pill(frame: &Frame<'_, '_>, key: Key, rect: Rect) -> View {
     frame
         .middle(view::row(key))
@@ -205,6 +246,13 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                     .tint(Role::TextLo),
                 );
             }
+            // The title state is part of the key: the crumb that becomes the
+            // title swaps by fading rather than changing case at once.
+            let text_key = if title {
+                Key::indexed("siderita-crumb-title", i as u64)
+            } else {
+                Key::indexed("siderita-crumb-text", i as u64)
+            };
             let text = if title {
                 crumb.to_uppercase()
             } else {
@@ -219,7 +267,7 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                     .interactive()
                     .padding_xy(CRUMB_PAD, 0.0)
                     .child(view::text(
-                        Key::indexed("siderita-crumb-text", i as u64),
+                        text_key,
                         &text,
                         TextStyle {
                             size: small,
@@ -236,27 +284,32 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
         }
     }
 
-    let mut search_pill = pill(frame, search_pill_key(), search);
+    // Clipped, its contents anchored at the lupa on the right: the pill
+    // grows leftwards over them and they never push it wider.
+    let mut search_pill = pill(frame, search_pill_key(), search).clip();
+    search_pill.style.justify_content = JustifyContent::FLEX_END;
     let has_text = !input.search.text.is_empty();
     if input.search.expanded {
         search_pill = search_pill
             .padding_xy(GHOST_INSET, 0.0)
-            .child(
-                frame.ghost_button(
-                    search_clear_key(),
-                    "x",
-                    (if has_text {
-                        copy::SEARCH_CLEAR
-                    } else {
-                        copy::SEARCH_CLOSE
-                    })
-                    .to_owned(),
-                    GHOST,
-                    false,
-                ),
-            )
-            .child(
-                view::field(
+            .child(no_shrink(
+                frame
+                    .ghost_button(
+                        search_clear_key(),
+                        "x",
+                        (if has_text {
+                            copy::SEARCH_CLEAR
+                        } else {
+                            copy::SEARCH_CLOSE
+                        })
+                        .to_owned(),
+                        GHOST,
+                        false,
+                    )
+                    .fades_in(),
+            ))
+            .child({
+                let mut field = view::field(
                     search_field_key(),
                     SEARCH_FIELD,
                     copy::SEARCH_PLACEHOLDER,
@@ -267,11 +320,14 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                         role: Role::TextHi,
                     },
                 )
-                // Its text is there as the pill opens, never blurred in.
-                .at_once()
-                .grow(),
-            )
-            .child(
+                .fades_in()
+                .grow();
+                // Without a floor of its own the placeholder's width would
+                // hold the pill open.
+                field.style.min_size.width = LengthPercentageAuto::length(0.0);
+                field
+            })
+            .child(no_shrink(
                 frame.ghost_button(
                     search_button_key(),
                     "search",
@@ -284,7 +340,7 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
                     GHOST,
                     false,
                 ),
-            );
+            ));
     } else {
         search_pill = search_pill
             .padding_xy(GHOST_INSET, 0.0)

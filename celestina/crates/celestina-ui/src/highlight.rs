@@ -1,9 +1,16 @@
 //! Highlights: which nodes draw hover, pressed and focus feedback, and how.
 #![forbid(unsafe_code)]
 
+use std::time::{Duration, Instant};
+
 use celestina_paint::{Rect, Role};
 
-use crate::tree::NodeId;
+use crate::{
+    anim::{Animated, Reduced},
+    curve::LINEAR,
+    tree::NodeId,
+    view::Ink,
+};
 
 /// Which nodes draw hover, pressed and focus feedback; mirrored into the
 /// tree by `Interaction` so the paint walk needs no other input.
@@ -142,6 +149,91 @@ pub(crate) fn box_hairline(
         Role::ControlFill if interactive => Some(Role::HairlineControl),
         Role::ControlHover if interactive => Some(Role::HairlineControlHover),
         _ => None,
+    }
+}
+
+/// How far one box of a swapping tree is under the pointer and held down,
+/// each 0..=1: an app's plates reach a new state over the fast step at
+/// constant speed, as its controls' own parts do (`state_amounts`), where
+/// the shell's swap at once.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lift {
+    pub id: NodeId,
+    hover: Animated,
+    press: Animated,
+}
+
+impl Lift {
+    /// The amounts at `now`: (hover, press).
+    pub fn at(&self, now: Instant) -> (f32, f32) {
+        (self.hover.value(now), self.press.value(now))
+    }
+
+    fn is_animating(&self, now: Instant) -> bool {
+        self.hover.is_animating(now) || self.press.is_animating(now)
+    }
+}
+
+/// Retargets `lifts` to the highlight `h` at `now` over `fast`: the hovered
+/// and pressed boxes glide up, the others down (in one step under
+/// `reduced`, as a control's glides); a box back at rest is forgotten.
+pub(crate) fn glide_lifts(
+    lifts: &mut Vec<Lift>,
+    h: Highlight,
+    (fast, reduced): (Duration, Reduced),
+    now: Instant,
+) {
+    for id in [h.hovered, h.pressed].into_iter().flatten() {
+        if !lifts.iter().any(|lift| lift.id == id) {
+            lifts.push(Lift {
+                id,
+                hover: Animated::new(0.0),
+                press: Animated::new(0.0),
+            });
+        }
+    }
+    let amount = |on: bool| if on { 1.0 } else { 0.0 };
+    for lift in lifts.iter_mut() {
+        let (hover, press) = (h.hovered == Some(lift.id), h.pressed == Some(lift.id));
+        lift.hover
+            .animate_to(amount(hover), fast, LINEAR, now, reduced);
+        lift.press
+            .animate_to(amount(press), fast, LINEAR, now, reduced);
+    }
+    lifts.retain(|lift| {
+        lift.hover.target() > 0.0 || lift.press.target() > 0.0 || lift.is_animating(now)
+    });
+}
+
+/// Whether a lift of `lifts` still glides at `now`.
+pub(crate) fn lifts_moving(lifts: &[Lift], now: Instant) -> bool {
+    lifts.iter().any(|lift| lift.is_animating(now))
+}
+
+/// The fill and the wash of a box whose lift glides, `hover` and `press` of
+/// the way (0..=1): what [`box_fill`] and [`box_wash`] swap to, mixed in.
+/// A box with no fill lifts from transparent.
+pub(crate) fn gliding_inks(
+    fill: Option<Role>,
+    plate: Plate,
+    (hover, press): (f32, f32),
+) -> (Option<Ink>, Option<Ink>) {
+    let (up, down) = plate.lift();
+    let lift = |rest: Option<Role>| {
+        if press > 0.0 {
+            Ink::mixed(up, down, press)
+        } else {
+            match rest {
+                Some(rest) => Ink::mixed(rest, up, hover),
+                None => Ink::of(up).alpha(hover),
+            }
+        }
+    };
+    if is_plate(fill, plate) {
+        (Some(lift(fill)), None)
+    } else {
+        let wash = (hover > 0.0 || press > 0.0).then(|| lift(None));
+        (fill.map(Ink::of), wash)
     }
 }
 

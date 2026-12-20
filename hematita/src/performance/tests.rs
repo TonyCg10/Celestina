@@ -228,18 +228,28 @@ fn the_graph_keeps_60_samples() {
         reduced_motion: true,
     };
     let view = surface.build(&look, &tree, Instant::now(), |_| {
-        graph::history(
+        graph::scrolled(
             graph_key(),
             &page.rows()[0].history,
             Kind::Cpu,
             Load::Normal,
             (300.0, 100.0),
+            0.0,
         )
     });
-    let ViewKind::Draw { parts, .. } = &view.kind else {
-        unreachable!("the graph is a drawing");
-    };
-    assert_eq!(parts.len(), 3, "plate, area and curve");
+    assert_eq!(trace_parts(&view), 2, "area and curve over the plate");
+}
+
+/// The parts of the drawing inside the graph's clip box.
+fn trace_parts(view: &View) -> usize {
+    view.children
+        .iter()
+        .flat_map(|clip| &clip.children)
+        .map(|trace| match &trace.kind {
+            ViewKind::Draw { parts, .. } => parts.len(),
+            _ => 0,
+        })
+        .sum()
 }
 
 #[test]
@@ -254,9 +264,16 @@ fn a_graph_with_fewer_than_two_samples_draws_the_plate_only() {
         reduced_motion: true,
     };
     let view = surface.build(&look, &tree, Instant::now(), |_| {
-        graph::history(graph_key(), &[0.5], Kind::Disk, Load::Normal, (96.0, 34.0))
+        graph::scrolled(
+            graph_key(),
+            &[0.5],
+            Kind::Disk,
+            Load::Normal,
+            (96.0, 34.0),
+            0.0,
+        )
     });
-    assert!(matches!(&view.kind, ViewKind::Draw { parts, .. } if parts.len() == 1));
+    assert!(view.children.is_empty(), "the plate alone");
 }
 
 #[test]
@@ -268,4 +285,74 @@ fn sizes_read_in_binary_units() {
     assert_eq!(cores::columns(480.0, 8), 3);
     assert_eq!(cores::columns(10.0, 8), 1);
     assert_eq!(cores::columns(2000.0, 4), 4);
+}
+
+fn trace_extent(shift: f32) -> (f32, f32) {
+    let theme = Theme::dark();
+    let surface = ControlSurface::new();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: WINDOW,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let samples: Vec<f32> = (0..60).map(|n| (n % 7) as f32 / 7.0).collect();
+    let view = surface.build(&look, &tree, Instant::now(), |_| {
+        graph::scrolled(
+            graph_key(),
+            &samples,
+            Kind::Cpu,
+            Load::Normal,
+            (300.0, 100.0),
+            shift,
+        )
+    });
+    let clip = &view.children[0];
+    assert!(clip.clip, "what runs past the inset is cut");
+    // Half a stroke of room above and below: a flat curve at 0 keeps its width.
+    let xs = celestina_tokens::generated::spacing::XS;
+    assert_eq!(
+        clip.style.size.height,
+        taffy::Dimension::length(100.0 - 2.0 * xs + 2.0)
+    );
+    assert_eq!(
+        clip.style.inset.top,
+        taffy::LengthPercentageAuto::length(xs - 1.0)
+    );
+    let ViewKind::Draw { parts, .. } = &clip.children[0].kind else {
+        unreachable!("the trace is a drawing");
+    };
+    let celestina_ui::DrawShape::Line { path, .. } = &parts[1].shape else {
+        unreachable!("the curve is a line");
+    };
+    let bounds = path.bounds();
+    let Some(bounds) = bounds else {
+        unreachable!("the curve has points");
+    };
+    (bounds.x, bounds.x + bounds.w)
+}
+
+#[test]
+fn a_fresh_sample_runs_in_from_the_right_edge() {
+    let (rest_left, rest_right) = trace_extent(0.0);
+    let (run_left, run_right) = trace_extent(1.0);
+    assert!(
+        rest_left.abs() < 0.01,
+        "at rest the curve starts at the inset"
+    );
+    assert!(
+        run_right > rest_right + 4.0,
+        "just in, the newest sample waits outside"
+    );
+    assert!(
+        run_left.abs() < 0.01,
+        "the left is filled from the first sample"
+    );
+    assert!(trace_extent(f32::NAN).1 <= rest_right + 0.01);
+}
+
+#[test]
+fn the_one_graph_and_the_cores_have_their_own_root_keys() {
+    assert_ne!(graph_key(), cores::grid_key());
 }

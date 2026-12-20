@@ -1,9 +1,9 @@
 //! The tabs: their state, their order, the strip that scrolls them and the
 //! view of one tab (spec "Window": 32 high, 72 to 220 wide, dot or x slot).
 
-use std::{cell::Cell, path::PathBuf};
+use std::{cell::Cell, path::PathBuf, time::Duration};
 
-use celestina_app::{controls::Label, ViewCx};
+use celestina_app::{controls::Label, Glide, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{radius, spacing, type_scale};
 use celestina_ui::{fit_end, view, EditorId, Key, View};
@@ -89,6 +89,9 @@ pub fn close_key(id: u32) -> Key {
 pub fn editor_key(id: u32) -> Key {
     Key::indexed("grafita-editor", u64::from(id))
 }
+
+/// The strip runs to a new offset over this long, as a wheel notch does.
+const OFFSET_GLIDE: Duration = Duration::from_millis(180);
 
 /// Where the tabs lie in a strip `available` px wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -325,7 +328,12 @@ fn centred(mut node: View) -> View {
 
 /// The strip of `tabs` laid out as `strip` says.
 pub fn strip_view(cx: &ViewCx<'_>, tabs: &Tabs, strip: &Strip) -> View {
-    let offset = tabs.offset_in(strip);
+    let offset = cx.glide(
+        Key::named("grafita-tabs-inner"),
+        0,
+        tabs.offset_in(strip),
+        Glide::standard(OFFSET_GLIDE),
+    );
     let mut inner = view::row(Key::named("grafita-tabs-inner"))
         .gap(TAB_GAP)
         .absolute(-offset, 0.0)
@@ -394,7 +402,8 @@ pub fn tab_node(tab: &Tab, current: bool, hovered: bool, width: f32) -> View {
 
 /// What the slot at a tab's end holds: the dot of unsaved text until the
 /// pointer comes, else the `x` (always on the current tab, on others while
-/// hovered), else nothing.
+/// hovered), else nothing. Both swap in place at once: a fade of either
+/// would make the tree fade whatever enters with it, a new tab included.
 fn slot(tab: &Tab, current: bool, hovered: bool) -> View {
     let show_close = hovered || (current && !tab.dirty);
     let mut slot = view::row(Key::named("slot")).size(SLOT, SLOT);
@@ -406,6 +415,7 @@ fn slot(tab: &Tab, current: bool, hovered: bool) -> View {
             .size(SLOT, SLOT)
             .radius(SLOT / 2.0)
             .interactive()
+            .at_once()
             .label(label)
             .child(view::icon(Key::named("icon"), "x", CLOSE_ICON).tint(Role::TextLo));
         close.style.align_items = AlignItems::CENTER;
@@ -416,7 +426,8 @@ fn slot(tab: &Tab, current: bool, hovered: bool) -> View {
             view::col(Key::named("dot"))
                 .size(DOT, DOT)
                 .radius(DOT / 2.0)
-                .fill(Role::TextHi),
+                .fill(Role::TextHi)
+                .at_once(),
         )
     } else {
         slot

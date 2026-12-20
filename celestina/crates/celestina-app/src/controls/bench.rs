@@ -304,6 +304,11 @@ impl<A: App> Bench<A> {
         self.host.menu()
     }
 
+    /// The bench's clock.
+    pub(crate) fn now(&self) -> Instant {
+        self.now
+    }
+
     /// Moves the clock `ms` on and draws a frame.
     pub(crate) fn advance(&mut self, ms: u64) {
         self.now += Duration::from_millis(ms);

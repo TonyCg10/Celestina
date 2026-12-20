@@ -2,9 +2,11 @@
 //! sound switch; the last recording's line; and the top bar's state while a
 //! recording runs or is paused.
 
+use std::time::Duration;
+
 use celestina_app::{
     controls::{icon_button, icon_switch, Label},
-    View, ViewCx,
+    Glide, View, ViewCx,
 };
 use celestina_paint::{Role, TextStyle, Theme, Weight};
 use celestina_tokens::generated::{icon, spacing};
@@ -18,6 +20,8 @@ use crate::{app, capture::view::divider, copy, round::neutral_round};
 /// candidates: the preview's 12 px mark and 8 px dot; no token names them.
 const MARK: f32 = 12.0;
 const SQUARE_RADIUS: f32 = 2.0;
+/// The mark turns from dot to square over this long.
+const MARK_GLIDE: Duration = Duration::from_millis(200);
 const DOT: f32 = 8.0;
 /// The top bar's dot on the odd seconds: it pulses once a second. Token
 /// candidate, as the shell capsule's.
@@ -60,9 +64,15 @@ fn record_line(recording: &Recording, cx: &ViewCx<'_>) -> View {
 /// recording runs or is paused.
 fn record_button(recording: &Recording, cx: &ViewCx<'_>) -> View {
     let stops = recording.stops();
-    let radius = if stops { SQUARE_RADIUS } else { MARK / 2.0 };
+    let mark_key = Key::named("selenita-record-mark");
+    let radius = cx.glide(
+        mark_key,
+        0,
+        if stops { SQUARE_RADIUS } else { MARK / 2.0 },
+        Glide::standard(MARK_GLIDE),
+    );
     let mark = view::draw(
-        Key::named("selenita-record-mark"),
+        mark_key,
         vec![DrawPart {
             shape: DrawShape::Plate { radius },
             ink: Ink::of(Role::Danger),

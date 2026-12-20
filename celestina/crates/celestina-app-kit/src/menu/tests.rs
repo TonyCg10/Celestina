@@ -126,3 +126,12 @@ fn old_item_lists_still_open() {
     let row = find(&tree, item_key(0)).expect("row");
     assert_eq!(row.children.len(), 1, "label only: no lead slot");
 }
+
+#[test]
+fn a_menu_at_the_pointer_clears_it_by_the_small_spacing() {
+    let placement = placement_at((120.0, 80.0));
+    assert_eq!(placement.offset, (8, 8));
+    assert_eq!((placement.anchor.x, placement.anchor.y), (120.0, 80.0));
+    assert_eq!(placement.anchor_edge, AnchorEdge::TopLeft);
+    assert_eq!(placement.gravity, Gravity::BottomRight);
+}

@@ -24,6 +24,12 @@ use taffy::{AlignItems, JustifyContent};
 /// The first slot of a control's own gliding values (`celestina-app` keeps 0
 /// to 7 for hover and press); the hover wash glides in it.
 const SLOT_WASH: u8 = 8;
+/// The picture and the glance's frame fade in over their own slots.
+const SLOT_PICTURE: u8 = 9;
+const SLOT_GLANCE: u8 = 10;
+/// How long a picture that became ready, or a glance's first frame, takes to
+/// fade in over what the cell showed. Token candidate.
+const ARRIVE: Duration = Duration::from_millis(150);
 /// A full breath of the loading pulse, as the thumbnail's.
 const PULSE_PERIOD: Duration = Duration::from_millis(2_400);
 /// The duration pill: height, distance from the cell's lower left, the gap
@@ -182,9 +188,16 @@ pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>)
         Glide::linear(Motion::Fast.duration(&cx.theme.motion)),
     );
 
+    let arrive = Glide::linear(ARRIVE);
+    let ready = matches!(cell.thumb, ThumbState::Ready(_));
+    // A cell built ready rests at once; one that becomes ready fades it in.
+    let shown = cx.glide(key, SLOT_PICTURE, if ready { 1.0 } else { 0.0 }, arrive);
     let plate = match cell.thumb {
-        ThumbState::Loading => Ink::mixed(Role::ControlPressed, Role::ControlFill, pulse(cx)),
-        ThumbState::Ready(_) | ThumbState::Failed => Ink::of(Role::ControlFill),
+        ThumbState::Ready(_) if shown >= 1.0 => Ink::of(Role::ControlFill),
+        ThumbState::Loading | ThumbState::Ready(_) => {
+            Ink::mixed(Role::ControlPressed, Role::ControlFill, pulse(cx))
+        }
+        ThumbState::Failed => Ink::of(Role::ControlFill),
     };
     let mut node = view::pointer_area(
         key,
@@ -229,14 +242,18 @@ pub fn media_cell(key: Key, cell: &MediaCell, size: (f32, f32), cx: &ViewCx<'_>)
             );
         }
         (None, ThumbState::Ready(handle)) => {
-            node = node.child(covering(part(key, "picture"), handle, size, round));
+            let picture = covering(part(key, "picture"), handle, size, round);
+            node = node.child(picture.opacity_now(shown));
         }
         (None, ThumbState::Loading) => {}
     }
 
+    let framed = cell.glance.is_some_and(|glance| glance.picture.is_some());
+    let frame_in = cx.glide(key, SLOT_GLANCE, if framed { 1.0 } else { 0.0 }, arrive);
     if let Some(glance) = cell.glance {
         if let Some(frame) = glance.picture {
-            node = node.child(covering(part(key, "glance"), frame, size, round));
+            let frame = covering(part(key, "glance"), frame, size, round);
+            node = node.child(frame.opacity_now(frame_in));
         }
         node = node.child(progress_line(key, glance.progress, size));
         node = node.child(muted_mark(key, size));

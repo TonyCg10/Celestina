@@ -28,6 +28,7 @@ fn pictures(view: &View, out: &mut Vec<PixmapId>) {
 fn stage(zoom: &ZoomState, clip: Option<(Rect, f32)>, opacity: f32) -> View {
     media_stage(
         Key::named("stage"),
+        0,
         VIEW,
         Some(handle(2)),
         Some(handle(1)),

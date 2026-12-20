@@ -1,7 +1,9 @@
 //! The tool capsule of the editor: its controls, the swatches, and how a drag
 //! with a tool becomes a mark.
 
-use celestina_app::{controls::Label, Lit, ViewCx};
+use std::time::Duration;
+
+use celestina_app::{controls::Label, Glide, Lit, ViewCx};
 use celestina_paint::{Rect, Role};
 use celestina_tokens::generated::{border, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink as Wash, Key, View};
@@ -226,6 +228,9 @@ pub fn capsule_width() -> f32 {
         + gaps
 }
 
+/// A tool's wash comes and goes over this long, as the kit's do.
+const WASH_GLIDE: Duration = Duration::from_millis(100);
+
 fn divider(at: u64) -> View {
     view::col(Key::indexed("fluorita-edit-divider", at))
         .size(DIVIDER.0, DIVIDER.1)
@@ -244,38 +249,39 @@ fn tool_button(
 ) -> View {
     let key = control.key();
     let lit = if enabled { cx.lit(key) } else { Lit::default() };
-    let plate = if on {
-        Wash::of(Role::AccentSoft)
-    } else if lit.pressed {
-        Wash::of(Role::ControlPressed)
-    } else if lit.hovered {
-        Wash::of(Role::SurfaceHover)
-    } else {
-        Wash::of(Role::SurfaceHover).alpha(0.0)
+    let amount = |on: bool| if on { 1.0 } else { 0.0 };
+    let glide = Glide::linear(WASH_GLIDE);
+    let hover = cx.glide(key, 0, amount(lit.hovered), glide);
+    let press = cx.glide(key, 1, amount(lit.pressed), glide);
+    let plate = |ink: Wash| DrawPart {
+        shape: DrawShape::Plate {
+            radius: BUTTON / 2.0,
+        },
+        ink,
     };
-    let mut node = view::draw(
-        key,
-        vec![DrawPart {
-            shape: DrawShape::Plate {
-                radius: BUTTON / 2.0,
-            },
-            ink: plate,
-        }],
-    )
-    .size(BUTTON, BUTTON)
-    .radius(BUTTON / 2.0)
-    .ring_outside(border::FOCUS)
-    .opacity(if enabled { 1.0 } else { 0.4 })
-    .label(Label::new(label).text(enabled))
-    .child(
-        view::icon(
-            Key::indexed("fluorita-edit-glyph", control.index()),
-            glyph,
-            18.0,
-        )
-        .tint(if on { Role::AccentLink } else { Role::TextHi })
-        .rotate(turn),
-    );
+    let washes = if on {
+        vec![plate(Wash::of(Role::AccentSoft))]
+    } else {
+        vec![
+            plate(Wash::of(Role::SurfaceHover).alpha(hover * (1.0 - press))),
+            plate(Wash::of(Role::ControlPressed).alpha(press)),
+        ]
+    };
+    let mut node = view::draw(key, washes)
+        .size(BUTTON, BUTTON)
+        .radius(BUTTON / 2.0)
+        .ring_outside(border::FOCUS)
+        .opacity(if enabled { 1.0 } else { 0.4 })
+        .label(Label::new(label).text(enabled))
+        .child(
+            view::icon(
+                Key::indexed("fluorita-edit-glyph", control.index()),
+                glyph,
+                18.0,
+            )
+            .tint(if on { Role::AccentLink } else { Role::TextHi })
+            .rotate(turn),
+        );
     node.style.align_items = AlignItems::CENTER;
     node.style.justify_content = taffy::JustifyContent::CENTER;
     if enabled {

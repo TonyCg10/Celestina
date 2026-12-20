@@ -51,6 +51,23 @@ remains historical and remediation is planned as a new unit.
 - **Result:** not run
 - **Evidence:** [LBL-1](docs/evidence/2026-12-14-lbl-1.md)
 
+### VAL-ANIM-1 — The suite's motion in the installed apps
+
+- **Status:** pending
+- **Related implementation:** ANIM-1
+- **Requires:** ANIM-1 landed and the eight apps installed from it
+- **Procedure:** in your session, walk the approved animations preview
+  (linked from `docs/evidence/2026-12-19-anim-1.md`) against the apps: hover
+  and press buttons and rows, open and close menus and dialogs, change
+  sections, scroll Siderita's listing under its heading, open and close its
+  search, open a job card, open and step through pictures in Fluorita, and
+  watch Hematita's graphs and Magnetita's media progress.
+- **Pass condition:** each site moves as its row of the preview says, nothing
+  slides or scales that the preview does not show, content that only arrives
+  appears at once, and Siderita items 38 to 41 behave as their proposal.
+- **Result:** not run
+- **Evidence:** none
+
 ## Closed results
 
 No suite-level author validation has been closed under this system yet.

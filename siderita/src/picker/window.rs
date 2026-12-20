@@ -12,7 +12,7 @@ use std::{
 use celestina_app::{
     controls::{button, ButtonKind},
     list::{ListOutcome, ListState, Rows},
-    FieldId, Key, MenuItem, MenuItemKind, Rect, ScrollState, TickCx, UiEvent, View, ViewCx,
+    FieldId, Glide, Key, MenuItem, MenuItemKind, Rect, ScrollState, TickCx, UiEvent, View, ViewCx,
     WindowId,
 };
 use celestina_core::CancellationToken;
@@ -179,6 +179,7 @@ pub struct Picker {
     listing_pending: bool,
     listing_error: Option<String>,
     pub search: SearchPill,
+    search_hold: bar::SearchHold,
     pub editing_path: bool,
     want_volume: Option<String>,
 }
@@ -236,6 +237,7 @@ impl Picker {
             listing_pending: false,
             listing_error: None,
             search: SearchPill::default(),
+            search_hold: bar::SearchHold::default(),
             editing_path: false,
             want_volume: None,
             request,
@@ -1074,7 +1076,7 @@ impl Picker {
                 self.start_search(query.trim().to_owned(), io);
             }
         }
-        if self.search.pending() {
+        if self.search.pending() || self.search_hold.step(self.search.expanded, cx.now()) {
             cx.redraw();
         }
         if self.grid_shown() {
@@ -1239,7 +1241,15 @@ impl Picker {
         });
         let crumbs = bar::crumbs(&here);
         let bar_rect = geo.path;
-        let search_w = search_width(bar_rect.w, self.search.expanded);
+        let search_w = cx.glide(
+            bar::search_pill_key(),
+            0,
+            search_width(
+                bar_rect.w,
+                self.search_hold.open_width(self.search.expanded),
+            ),
+            Glide::standard(bar::GLIDE),
+        );
         let search_rect = Rect {
             x: bar_rect.x + bar_rect.w - search_w,
             y: bar_rect.y,

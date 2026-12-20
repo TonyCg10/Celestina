@@ -109,10 +109,6 @@ fn exit() -> u64 {
     u64::from(Theme::dark().motion.exit)
 }
 
-fn normal() -> u64 {
-    u64::from(Theme::dark().motion.normal)
-}
-
 fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
@@ -234,7 +230,8 @@ fn a_notice_appears_without_motion_under_reduced_motion() {
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());
 
-    // With motion it fades in sharpening where it stands over the normal step.
+    // With motion it fades in sharpening where it stands over the app
+    // swap's 240 ms and its ramps.
     let mut bench = Bench::new(Toaster::default());
     bench.click(show_info());
     assert_eq!(
@@ -245,11 +242,13 @@ fn a_notice_appears_without_motion_under_reduced_motion() {
         })
     );
     assert!(bench.is_animating());
-    bench.advance(normal() / 2);
+    bench.advance(48);
+    assert_eq!(bench.notice_look().map(|look| look.opacity), Some(0.0));
+    bench.advance(72);
     let look = bench.notice_look().expect("showing");
-    assert!(look.opacity > 0.0 && look.opacity < 1.0, "{look:?}");
-    assert!(look.blur > 0.0 && look.blur < BLUR, "{look:?}");
-    bench.advance(normal());
+    assert!((look.opacity - 0.6).abs() < 1e-3, "{look:?}");
+    assert!((look.blur - 4.0).abs() < 1e-3, "{look:?}");
+    bench.advance(120);
     assert_eq!(bench.notice_look(), Some(Look::REST));
     assert!(!bench.is_animating());
 }

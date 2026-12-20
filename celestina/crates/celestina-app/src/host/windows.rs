@@ -260,7 +260,7 @@ impl<A: App> Host<A> {
                 if !close {
                     return host.handle_input(ev, fx, now);
                 }
-                host.dismiss_menu(fx);
+                host.dismiss_menu(true, fx);
                 host.close_request(id, fx);
                 host.settle(fx);
             });

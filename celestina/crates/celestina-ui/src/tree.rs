@@ -19,7 +19,7 @@ use crate::{
     curve::{Easing, Motion},
     editor::{EditorId, TextEditor},
     field::{Field, FieldId},
-    highlight::{Highlight, Plate},
+    highlight::{glide_lifts, lifts_moving, Highlight, Lift, Plate},
     key::Key,
     slider::{Slider, SliderMetrics},
     view::ViewKind,
@@ -92,6 +92,8 @@ pub(crate) struct Slot {
     /// The blur its subtree is painted through, sigma in logical px: only
     /// while it swaps in or out ([`Tree::swap_by_fading`]).
     pub blur: Animated,
+    /// The view's [`crate::View::blur_now`]: `blur` holds it, no swap moves it.
+    pub blur_now: Option<f32>,
     /// 1.0 = none; the press recoil animates it about the node's centre.
     pub scale: Animated,
     /// Degrees clockwise about the node's centre: the view's rotation, which
@@ -102,6 +104,8 @@ pub(crate) struct Slot {
     pub zoom: Animated,
     /// The view's [`crate::View::still`]: a move starts no slide.
     pub still: bool,
+    /// The view's [`crate::View::slides`].
+    pub slides: bool,
     /// The view's [`crate::View::carries`]: a still node whose subtree jumps
     /// with it.
     pub carries: bool,
@@ -125,6 +129,9 @@ pub(crate) struct Slot {
     /// How much taller than its layout rect an `eases_height` node is drawn
     /// after it shrank, easing to 0 on the slide's clock.
     pub lag_h: Animated,
+    /// How much wider than its layout rect a [`crate::View::slides`] node
+    /// is drawn after its width changed, easing to 0 with its slide.
+    pub lag_w: Animated,
     /// Removed from the view: fading out, out of layout, hit-test and
     /// focus, pruned when the fade settles.
     pub leaving: bool,
@@ -165,6 +172,7 @@ impl Slot {
             || self.offset_x.is_animating(now)
             || self.offset_y.is_animating(now)
             || self.lag_h.is_animating(now)
+            || self.lag_w.is_animating(now)
             || self.ambient.level.is_animating(now)
     }
 
@@ -249,6 +257,12 @@ pub struct Tree {
     pub(crate) entering: Vec<NodeId>,
     /// This `apply` made a node leave.
     pub(crate) replaced: bool,
+    /// The boxes whose pointer lift glides, on a swapping tree only.
+    pub(crate) lifts: Vec<Lift>,
+    /// The keys and rects of the [`crate::View::slides`] nodes the last
+    /// `apply` removed, for one of the same key entering elsewhere to slide
+    /// on from; the next layout takes them.
+    pub(crate) handed: Vec<(Key, Rect)>,
 }
 
 /// How the slides the next layout starts run ([`Tree::slide_with`]).
@@ -307,6 +321,8 @@ impl Tree {
             fades_first: false,
             entering: Vec::new(),
             replaced: false,
+            lifts: Vec::new(),
+            handed: Vec::new(),
         }
     }
 
@@ -487,6 +503,7 @@ impl Tree {
             slot.offset_x.settle();
             slot.offset_y.settle();
             slot.lag_h.settle();
+            slot.lag_w.settle();
             slot.blur.settle();
         }
     }
@@ -687,7 +704,7 @@ impl Tree {
     /// Whether any opacity, scale, slide or wave level is in flight. The
     /// motion of waves and marquees is not counted ([`Tree::ambient_wait`]).
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.slots.iter().flatten().any(|s| s.is_animating(now))
+        self.slots.iter().flatten().any(|s| s.is_animating(now)) || lifts_moving(&self.lifts, now)
     }
 
     pub fn highlight(&self) -> Highlight {
@@ -696,6 +713,28 @@ impl Tree {
 
     pub(crate) fn set_highlight(&mut self, h: Highlight) {
         self.highlight = h;
+    }
+
+    /// On a swapping tree, the pointer lifts glide from `now` towards the
+    /// highlight; the pointer is the only thing that moves them.
+    pub(crate) fn glide_lifts(&mut self, now: Instant) {
+        if self.swaps {
+            let pace = (
+                self.duration(Motion::Fast),
+                Reduced::spatial(self.reduced_motion),
+            );
+            glide_lifts(&mut self.lifts, self.highlight, pace, now);
+        }
+    }
+
+    /// How far the box `id` is lifted at `now` while its lift glides or
+    /// holds: (hover, press). `None` on a tree that does not swap.
+    pub(crate) fn lift_at(&self, id: NodeId, now: Instant) -> Option<(f32, f32)> {
+        if !self.swaps {
+            return None;
+        }
+        let lift = self.lifts.iter().find(|lift| lift.id == id);
+        Some(lift.map_or((0.0, 0.0), |lift| lift.at(now)))
     }
 
     /// The node's opacity at `now` times every ancestor's: what it is drawn
@@ -711,6 +750,12 @@ impl Tree {
             current = slot.parent;
         }
         opacity
+    }
+
+    /// The blur the node's subtree is painted through at `now`, sigma in
+    /// logical px, and whether it is leaving; `None` for a stale id.
+    pub fn blur_of(&self, id: NodeId, now: Instant) -> Option<(f32, bool)> {
+        self.slot(id).map(|s| (s.blur.value(now), s.leaving))
     }
 
     /// The node's own recoil scale at `now`; 1 for a stale id.
@@ -861,6 +906,7 @@ impl Tree {
             removed.push(n);
         }
         self.highlight.forget(|n| removed.contains(&n));
+        self.lifts.retain(|lift| !removed.contains(&lift.id));
         self.free.extend(removed);
         self.dirty = true;
     }

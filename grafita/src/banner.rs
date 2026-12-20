@@ -26,7 +26,9 @@ pub fn view(cx: &ViewCx<'_>, text: &str) -> View {
         .child(view::icon(Key::named("icon"), "circle-alert", ICON).tint(Role::Warning))
         .child(view::text(Key::named("text"), text, style));
     line.style.align_items = AlignItems::CENTER;
-    let mut banner = card(key(), vec![line], cx).absolute(spacing::MD, spacing::MD);
+    let mut banner = card(key(), vec![line], cx)
+        .absolute(spacing::MD, spacing::MD)
+        .fades_in();
     banner.style.inset.right = LengthPercentageAuto::length(spacing::MD);
     banner
 }

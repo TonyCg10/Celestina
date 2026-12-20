@@ -197,6 +197,7 @@ fn floating(key: Key, rows: Vec<View>, width: f32, room: f32) -> View {
         .stroke_width(border::HAIRLINE)
         .radius(radius::LG)
         .children(rows)
+        .fades_in()
         .padding(PADDING)
         .gap(spacing::XS)
         .width(width.min(room));

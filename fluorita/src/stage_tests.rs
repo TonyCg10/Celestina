@@ -839,3 +839,66 @@ fn pacing_toggles_and_shows_its_line() {
     assert!(!flag.load(std::sync::atomic::Ordering::Relaxed));
     assert!(pacing.shown().is_none(), "off: the overlay goes");
 }
+
+fn zoomed_at(
+    stage: &Stage,
+    surface: &celestina_app::ControlSurface,
+    reduced: bool,
+    at: Instant,
+) -> celestina_app_kit::media::ZoomState {
+    let theme = celestina_paint::Theme::dark();
+    let tree = celestina_ui::Tree::new(true, &theme);
+    let look = celestina_app::SurfaceLook {
+        theme: &theme,
+        size: VIEW,
+        text_scale: 1.0,
+        reduced_motion: reduced,
+    };
+    let mut shown = None;
+    surface.build(&look, &tree, at, |cx| {
+        shown = Some(stage.shown_zoom(stage.current(), cx));
+        celestina_ui::view::col(celestina_ui::Key::named("zoom-probe"))
+    });
+    shown.unwrap_or_default()
+}
+
+#[test]
+fn a_new_zoom_level_glides_and_reduced_motion_zooms_at_once() {
+    let now = Instant::now();
+    let (mut stage, _) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
+    let picture = celestina_image::Decoded {
+        rgba: vec![0; 4],
+        width: 1,
+        height: 1,
+        source_px: (4000, 3000),
+    };
+    let ticket = stage.decode_ticket();
+    assert!(stage.decoded(ticket, Ok(picture)));
+    let surface = celestina_app::ControlSurface::new();
+    assert_eq!(zoomed_at(&stage, &surface, false, now).level, 1.0);
+
+    stage.zoom_wheel(5.0, (700.0, 200.0));
+    let target = zoomed_at(&stage, &surface, false, now);
+    assert_eq!(
+        target.level, 1.0,
+        "the glide starts from where the zoom was"
+    );
+    let half = zoomed_at(&stage, &surface, false, now + Duration::from_millis(90));
+    assert!(
+        half.level > 1.0 && half.level < stage.zoom_level(),
+        "{}",
+        half.level
+    );
+    let done = zoomed_at(&stage, &surface, false, now + Duration::from_millis(400));
+    assert_eq!(done.level, stage.zoom_level());
+
+    let other = celestina_app::ControlSurface::new();
+    zoomed_at(&stage, &other, true, now);
+    stage.zoom_wheel(5.0, (300.0, 300.0));
+    let reduced = zoomed_at(&stage, &other, true, now + Duration::from_millis(1));
+    assert_eq!(
+        reduced.level,
+        stage.zoom_level(),
+        "reduced motion zooms at once"
+    );
+}

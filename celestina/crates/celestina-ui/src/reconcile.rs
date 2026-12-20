@@ -43,12 +43,17 @@ const EMPTY: celestina_paint::Rect = celestina_paint::Rect {
 /// A swap's clock and its blur, the shell's menu travel in shape: what
 /// leaves is gone by 0.3 of it, what enters fades in over 0.2..0.7 and
 /// sharpens over 0.2..0.8. 240 ms: apps fade a fifth quicker than the
-/// shell's 300.
-const SWAP: Duration = Duration::from_millis(240);
-const SWAP_OUT: Duration = Duration::from_millis(72);
-const SWAP_BLUR: f32 = 8.0;
-const SWAP_IN: Easing = Easing::Ramp { from: 0.2, to: 0.7 };
-const SWAP_SHARPEN: Easing = Easing::Ramp { from: 0.2, to: 0.8 };
+/// shell's 300. Public so an app's layers (a dialog, a notice, a menu's
+/// exit) enter and leave as its content swaps.
+pub const SWAP: Duration = Duration::from_millis(240);
+/// What leaves goes linearly over this, blurring to [`SWAP_BLUR`].
+pub const SWAP_OUT: Duration = Duration::from_millis(72);
+/// The blur sigma of a swap's far end, logical px.
+pub const SWAP_BLUR: f32 = 8.0;
+/// The opacity of what enters over [`SWAP`].
+pub const SWAP_IN: Easing = Easing::Ramp { from: 0.2, to: 0.7 };
+/// The sharpening of what enters over [`SWAP`].
+pub const SWAP_SHARPEN: Easing = Easing::Ramp { from: 0.2, to: 0.8 };
 
 impl Tree {
     /// Reconciles the tree with `root`, a view of the whole surface, at
@@ -119,12 +124,15 @@ impl Tree {
             rotation,
             zoom,
             still,
+            slides,
             carries,
             frosted,
             eases_height,
             ring_outset,
             ring_on,
             at_once,
+            opacity_now,
+            blur_now,
             plate,
             children,
             ..
@@ -141,8 +149,13 @@ impl Tree {
         // A key that returns while leaving is revived where it is, and
         // sharpens again if it had begun to blur out.
         slot.leaving = false;
-        slot.blur
-            .animate_to(0.0, SWAP_OUT, LINEAR, now, Reduced::Opacity);
+        slot.blur_now = blur_now;
+        match blur_now {
+            Some(px) => slot.blur.set(px),
+            None => slot
+                .blur
+                .animate_to(0.0, SWAP_OUT, LINEAR, now, Reduced::Opacity),
+        }
         let mut relayout = false;
         if slot.kind != kind {
             relayout = measure_changed(&slot.kind, &kind);
@@ -174,6 +187,7 @@ impl Tree {
         slot.label = label;
         slot.clip = clip;
         slot.still = still;
+        slot.slides = slides;
         slot.carries = carries;
         slot.frosted = frosted;
         slot.eases_height = eases_height;
@@ -181,8 +195,12 @@ impl Tree {
         slot.ring_on = ring_on;
         slot.at_once = at_once;
         slot.plate = plate;
-        slot.opacity
-            .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
+        if opacity_now {
+            slot.opacity.set(opacity);
+        } else {
+            slot.opacity
+                .animate_to(opacity, normal, LINEAR, now, Reduced::Opacity);
+        }
         slot.rotation.animate_to(rotation, slow, turn, now, spatial);
         slot.zoom.animate_to(zoom, slow, turn, now, spatial);
         if restyle {
@@ -285,6 +303,7 @@ impl Tree {
             rotation,
             zoom,
             still,
+            slides,
             carries,
             frosted,
             eases_height,
@@ -292,6 +311,8 @@ impl Tree {
             ring_on,
             at_once,
             fades_in,
+            opacity_now: _,
+            blur_now,
             plate,
             children,
         } = view;
@@ -305,13 +326,16 @@ impl Tree {
         let mut blur = Animated::new(0.0);
         if fade && self.swaps {
             opacity.animate_to(target, SWAP, SWAP_IN, now, Reduced::Opacity);
-            if !self.reduced_motion {
+            if !self.reduced_motion && blur_now.is_none() {
                 blur.set(SWAP_BLUR);
                 blur.animate_to(0.0, SWAP, SWAP_SHARPEN, now, Reduced::Opacity);
             }
         } else if fade {
             let normal = self.duration(Motion::Normal);
             opacity.animate_to(target, normal, LINEAR, now, Reduced::Opacity);
+        }
+        if let Some(px) = blur_now {
+            blur.set(px);
         }
         if fade && self.swaps && !fades_in {
             self.entering.push(id);
@@ -328,10 +352,12 @@ impl Tree {
             clip,
             opacity,
             blur,
+            blur_now,
             scale: Animated::new(1.0),
             rotation: Animated::new(rotation),
             zoom: Animated::new(zoom),
             still,
+            slides,
             carries,
             frosted,
             eases_height,
@@ -342,6 +368,7 @@ impl Tree {
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
             lag_h: Animated::new(0.0),
+            lag_w: Animated::new(0.0),
             leaving: false,
             taffy,
             parent,
@@ -407,6 +434,12 @@ impl Tree {
         self.replaced |= self
             .slot(id)
             .is_some_and(|s| !s.leaving && !s.at_once && !cut);
+        if let Some(slot) = self
+            .slot(id)
+            .filter(|s| s.slides && s.laid_out && !s.leaving)
+        {
+            self.handed.push((slot.key, slot.rect));
+        }
         if let Some(slot) = self.slot_mut(id) {
             slot.leaving = true;
             if cut || slot.at_once {
@@ -414,7 +447,7 @@ impl Tree {
             } else if swaps {
                 slot.opacity
                     .animate_to(0.0, SWAP_OUT, LINEAR, now, Reduced::Opacity);
-                if !reduced {
+                if !reduced && slot.blur_now.is_none() {
                     slot.blur
                         .animate_to(SWAP_BLUR, SWAP_OUT, LINEAR, now, Reduced::Opacity);
                 }

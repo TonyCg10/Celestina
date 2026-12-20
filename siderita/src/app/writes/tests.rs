@@ -324,6 +324,33 @@ fn the_callout_pauses_and_cancels() {
     assert!(temp.dir.join("src/a.txt").exists());
 }
 
+#[test]
+fn the_arrows_walk_the_rows_of_the_open_card() {
+    let temp = scratch("callout-arrows");
+    write(&temp.dir.join("src/a.txt"), "x");
+    let (mut app, now) = started(&temp);
+    paste(&mut app, vec![temp.dir.join("src/a.txt")], false);
+    app.pump(now);
+    let id = app.window().jobs[0].id;
+    let key = |k| UiEvent::Key(info::pause_key(id), k, celestina_ui::KeyMods::default());
+    // Closed: the keys are not the card's.
+    app.handle(&key(celestina_ui::ListKey::Down), now);
+    assert_eq!(app.take_effects().focus, None);
+    app.handle(&UiEvent::Click(pills::key(Pill::Job(id))), now);
+    app.handle(&key(celestina_ui::ListKey::Down), now);
+    assert_eq!(app.take_effects().focus, Some(info::cancel_key(id)));
+    // The ends stop the walk.
+    let cancel = UiEvent::Key(
+        info::cancel_key(id),
+        celestina_ui::ListKey::Down,
+        celestina_ui::KeyMods::default(),
+    );
+    app.handle(&cancel, now);
+    assert_eq!(app.take_effects().focus, Some(info::cancel_key(id)));
+    app.handle(&key(celestina_ui::ListKey::Up), now);
+    assert_eq!(app.take_effects().focus, Some(info::pause_key(id)));
+}
+
 fn row(id: u64) -> JobRow {
     JobRow {
         id,

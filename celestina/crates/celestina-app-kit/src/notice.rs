@@ -17,8 +17,9 @@
 //!
 //! It stays for the `noticeDuration` token from the frame it first appears,
 //! and its motion is the suite's swap (fade and blur, nothing moves): it
-//! fades in sharpening over `normal` where it stands and fades out blurring
-//! over `exit` once its time is up. Under
+//! fades in sharpening where it stands as app content swaps in (240 ms,
+//! `celestina_ui::SWAP_IN` and `SWAP_SHARPEN`) and fades out blurring over
+//! `exit` once its time is up. Under
 //! reduced motion it appears at once and goes at once.
 #![forbid(unsafe_code)]
 
@@ -26,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
 use celestina_tokens::{border, icon, motion::NOTICE_DURATION_MS, size, spacing};
-use celestina_ui::{blur_reach, fit_end, view, Key, Tree, View, ONE_UI};
+use celestina_ui::{blur_reach, fit_end, view, Key, Tree, View, SWAP, SWAP_IN, SWAP_SHARPEN};
 use taffy::{AlignItems, JustifyContent, LengthPercentage};
 
 /// The blur the notice sharpens from as it comes and reaches as it goes,
@@ -247,7 +248,7 @@ impl NoticeLayer {
                 Phase::Gone
             };
         }
-        let rise = Duration::from_millis(u64::from(theme.motion.normal));
+        let rise = SWAP;
         let fade = Duration::from_millis(u64::from(theme.motion.exit));
         let share = |elapsed: Duration, total: Duration| {
             if total.is_zero() {
@@ -274,13 +275,10 @@ impl NoticeLayer {
     /// The paint at `now`; `None` once it is gone.
     pub fn look(&self, now: Instant, theme: &Theme, reduced_motion: bool) -> Option<Look> {
         match self.phase(now, theme, reduced_motion) {
-            Phase::Entering { share } => {
-                let eased = ONE_UI.eval(share);
-                Some(Look {
-                    opacity: eased,
-                    blur: BLUR * (1.0 - eased),
-                })
-            }
+            Phase::Entering { share } => Some(Look {
+                opacity: SWAP_IN.eval(share),
+                blur: BLUR * (1.0 - SWAP_SHARPEN.eval(share)),
+            }),
             Phase::Resting { .. } => Some(Look::REST),
             // `notice-out` is linear.
             Phase::Leaving { share } => Some(Look {

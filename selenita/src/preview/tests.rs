@@ -162,30 +162,33 @@ fn a_click_edits_in_fluorita_and_closes() {
 }
 
 #[test]
-fn the_exit_takes_motion_normal_unless_motion_is_reduced() {
+fn the_frame_fades_in_by_the_tree_and_out_over_150_ms_unless_motion_is_reduced() {
     let t0 = Instant::now();
     let mut preview = Preview::default();
     preview.show(picture("/a/b.png", 0.75), t0);
-    // Entering: nothing at 0, in place by 200 ms.
+    // In: the frame is whole from the start; the tree's swap does the fade.
     preview.tick(t0, false);
-    assert!(preview.progress() < 0.01);
-    preview.tick(at(t0, 100), false);
-    assert!(preview.progress() > 0.0 && preview.progress() < 1.0);
+    assert!((preview.progress() - 1.0).abs() < f32::EPSILON);
     preview.tick(at(t0, 250), false);
     assert!((preview.progress() - 1.0).abs() < f32::EPSILON);
 
-    // The ×: the exit runs 200 ms, then the layer closes.
+    // The ×: the exit runs 150 ms linearly, then the layer closes.
     preview.event(&UiEvent::Click(close_key()), at(t0, 300));
-    assert!(!closes(&preview.tick(at(t0, 400), false)));
-    assert!(preview.progress() < 1.0);
-    assert!(closes(&preview.tick(at(t0, 520), false)));
+    assert!(!closes(&preview.tick(at(t0, 300), false)));
+    assert!(!closes(&preview.tick(at(t0, 375), false)));
+    assert!(
+        (preview.progress() - 0.5).abs() < 0.02,
+        "{}",
+        preview.progress()
+    );
+    assert!(closes(&preview.tick(at(t0, 460), false)));
 
-    // The five seconds' own exit runs its 200 ms too, not restarting.
+    // The five seconds' own exit runs its 150 ms too, not restarting.
     let mut timed = Preview::default();
     timed.show(picture("/a/b.png", 0.75), t0);
     timed.tick(at(t0, 5_100), false);
     assert!(!closes(&timed.tick(at(t0, 5_200), false)));
-    assert!(closes(&timed.tick(at(t0, 5_350), false)));
+    assert!(closes(&timed.tick(at(t0, 5_300), false)));
 
     // Reduced: in place at once, gone on the next tick.
     let mut preview = Preview::default();
@@ -356,4 +359,58 @@ fn the_engines_preview_report_opens_the_layer_and_asks_for_the_picture() {
         .iter()
         .any(|effect| matches!(effect, Effect::ShowWindow)));
     assert!(app.preview().is_open());
+}
+
+#[test]
+fn the_frame_fades_in_and_the_countdown_is_drawn_at_its_fractional_width() {
+    use celestina_ui::{DrawShape, Key, ViewKind};
+    let t0 = Instant::now();
+    let mut preview = shown(picture("/a/b.png", 0.75), t0);
+    preview.tick(at(t0, 1_234), true);
+    let view = surface_view(|cx| {
+        view::layer(&preview, cx).unwrap_or_else(|| celestina_ui::view::col(close_key()))
+    });
+    assert!(find(&view, card_key()).is_some());
+    let frame = view.children.first();
+    assert!(frame.is_some_and(|frame| frame.fades_in && !frame.at_once));
+    let line = find(&view, Key::named("selenita-preview-line"));
+    let width = line.and_then(|line| match &line.kind {
+        ViewKind::Draw { parts, .. } => match parts.first().map(|part| &part.shape) {
+            Some(DrawShape::Fill { rect, .. }) => Some(rect.w),
+            _ => None,
+        },
+        _ => None,
+    });
+    // Reduced motion steps by the second: 1.2 s in leaves four fifths.
+    let full = super::view::frame_size(180).0;
+    assert!(
+        width.is_some_and(|w| (w - full * 0.8).abs() < 0.01),
+        "{width:?}"
+    );
+}
+
+#[test]
+fn the_frame_leaves_fading_and_blurring_at_once_with_its_clock() {
+    let t0 = Instant::now();
+    let mut preview = Preview::default();
+    preview.show(picture("/a/b.png", 0.75), t0);
+    preview.tick(at(t0, 300), false);
+    let frame_of = |preview: &Preview| {
+        let root = surface_view(|cx| {
+            view::layer(preview, cx).unwrap_or_else(|| celestina_ui::view::col(close_key()))
+        });
+        root.children[0].clone()
+    };
+    let shown = frame_of(&preview);
+    assert_eq!((shown.opacity, shown.blur_now), (1.0, None));
+    assert!(!shown.opacity_now, "the entry is the tree's");
+    preview.event(&UiEvent::Click(close_key()), at(t0, 400));
+    preview.tick(at(t0, 475), false);
+    let leaving = frame_of(&preview);
+    assert!(leaving.opacity_now);
+    assert!((leaving.opacity - 0.5).abs() < 0.02, "{}", leaving.opacity);
+    let Some(blur) = leaving.blur_now else {
+        unreachable!("a held blur");
+    };
+    assert!((blur - 4.0).abs() < 0.2, "{blur}");
 }

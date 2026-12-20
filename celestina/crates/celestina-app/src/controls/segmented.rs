@@ -5,6 +5,7 @@
 use celestina_paint::{Role, Weight};
 use celestina_tokens::{border, control, icon};
 use celestina_ui::{view, Ink, Key, View};
+use taffy::{LengthPercentageAuto, Position};
 
 use super::field::{centred, ghost_ink, part, plate, text_style};
 use super::Label;
@@ -79,6 +80,27 @@ pub fn segmented_icons(
     })
 }
 
+/// The key of the selected plate of the control keyed `key`.
+pub(crate) fn selected_key(key: &Key) -> Key {
+    part(*key, "selected")
+}
+
+/// The plate of the chosen segment, under its content: one key whichever
+/// segment holds it, so a new choice slides it there from the old one
+/// ([`View::slides`]); the labels change at once.
+fn selected_plate(key: &Key, radius: f32) -> View {
+    let mut plate = view::draw(
+        selected_key(key),
+        plate(radius, Ink::of(Role::SurfaceSelected)),
+    )
+    .absolute(0.0, 0.0)
+    .slides()
+    .at_once();
+    plate.style.inset.right = LengthPercentageAuto::length(0.0);
+    plate.style.inset.bottom = LengthPercentageAuto::length(0.0);
+    plate
+}
+
 /// The card of a segmented control and the plate, focus ring and
 /// neighbours of each of its `count` segments; `fill` puts the content in
 /// segment `index` (`chosen` or not).
@@ -94,19 +116,24 @@ fn card(
     let segments = (0..count).map(|index| {
         let own = segment_key(&key, index);
         let chosen = index == selected;
+        // The chosen segment's plate is its child, which keeps no hover.
         let ink = if chosen {
-            Ink::of(Role::SurfaceSelected)
+            Ink::of(Role::SurfaceSelected).alpha(0.0)
         } else {
             ghost_ink(cx, own, cx.lit(own), Role::RowPressed)
         };
         let before = index.checked_sub(1).map(|i| segment_key(&key, i));
         let after = (index + 1 < count).then(|| segment_key(&key, index + 1));
         cx.neighbours(own, before, after);
-        let segment = centred(view::draw(own, plate(inner, ink)))
+        let mut segment = centred(view::draw(own, plate(inner, ink)))
             .radius(inner)
             .ring_outside(border::FOCUS)
             .interactive()
             .focusable();
+        segment.style.position = Position::Relative;
+        if chosen {
+            segment = segment.child(selected_plate(&key, inner));
+        }
         fill(segment, index, chosen)
     });
     view::row(key)

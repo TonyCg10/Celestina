@@ -638,13 +638,18 @@ fn the_glyph_shows_no_hover_of_its_own_or_of_a_row_beside_it() {
             move |cx| beside_rows(icon_toggle_glyph(key(), glyph, on.get(), icon::MD, cx))
         }));
         assert!(!bench.is_animating(), "{glyph:?} at rest");
-        // The pointer over a row, or over the glyph itself, moves no frame:
-        // the plate under a glyph is its owner's.
-        for over in [other_key(), row_key(), key()] {
+        // The pointer over the glyph moves no frame: the plate under a
+        // glyph is its owner's. A row's own plate glides to its hover and
+        // back, then rests.
+        bench.hover(key());
+        assert!(!bench.is_animating(), "{glyph:?} hovered");
+        for over in [other_key(), row_key()] {
             bench.hover(over);
+            bench.advance(200);
             assert!(!bench.is_animating(), "{glyph:?} hovered");
         }
         bench.leave();
+        bench.advance(200);
         assert!(!bench.is_animating(), "{glyph:?} left");
         assert!(plate_inks(&bench, key()).is_empty(), "{glyph:?}");
         assert_eq!(clicks(&bench), 0, "{glyph:?}");

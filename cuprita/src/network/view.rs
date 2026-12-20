@@ -7,8 +7,10 @@ use celestina_app::{
         button, check_capsule, icon_button, icon_toggle, row, spinner, ButtonKind, Label,
         ToggleGlyph,
     },
-    Key, View, ViewCx,
+    Glide, Key, View, ViewCx,
 };
+use std::time::Duration;
+
 use celestina_paint::Role;
 use celestina_tokens::generated::{icon, opacity, size, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
@@ -32,22 +34,24 @@ use crate::{
 const BAR_WIDTH: f32 = 2.0;
 const BAR_STEP: f32 = 3.75;
 const BARS: u8 = 4;
+/// A bar lights and dims over this long.
+const BAR_GLIDE: Duration = Duration::from_millis(200);
 /// The bars sit this far above the glyph box's lower edge (the preview's
 /// 2.5 px).
 const BARS_LIFT: f32 = 2.5;
 
 /// The glyph a row starts with: signal bars for Wi-Fi, a link for the rest.
-fn leading(row: &Row) -> View {
+fn leading(row: &Row, cx: &ViewCx<'_>) -> View {
     let id = hash_of(row_key(&row.id));
     match (row.kind, row.signal) {
-        (NetworkKind::Wifi, signal) => bars(id, signal_bars(signal.unwrap_or(0))),
+        (NetworkKind::Wifi, signal) => bars(id, signal_bars(signal.unwrap_or(0)), cx),
         _ => view::icon(Key::indexed("cuprita-network-glyph", id), "link", icon::MD)
             .tint(Role::TextHi),
     }
 }
 
 /// `lit` of four bars drawn in a glyph-sized box.
-fn bars(id: u64, lit: u8) -> View {
+fn bars(id: u64, lit: u8, cx: &ViewCx<'_>) -> View {
     let mut node = view::row(Key::indexed("cuprita-network-bars", id))
         .size(icon::MD, icon::MD)
         .gap(spacing::XS);
@@ -56,17 +60,21 @@ fn bars(id: u64, lit: u8) -> View {
     node.style.flex_shrink = 0.0;
     node.style.padding.bottom = LengthPercentage::length(BARS_LIFT);
     for i in 0..BARS {
-        let on = i < lit;
+        let key = Key::indexed("cuprita-network-bar", id.wrapping_add(u64::from(i)));
+        let on = cx.glide(
+            key,
+            0,
+            if i < lit { 1.0 } else { 0.0 },
+            Glide::linear(BAR_GLIDE),
+        );
         node = node.child(
             view::draw(
-                Key::indexed("cuprita-network-bar", id.wrapping_add(u64::from(i))),
+                key,
                 vec![DrawPart {
                     shape: DrawShape::Plate { radius: 0.0 },
-                    ink: Ink::of(Role::TextLo).alpha(if on {
-                        1.0
-                    } else {
-                        opacity::UNAVAILABLE_CONTENT
-                    }),
+                    ink: Ink::of(Role::TextLo).alpha(
+                        opacity::UNAVAILABLE_CONTENT + (1.0 - opacity::UNAVAILABLE_CONTENT) * on,
+                    ),
                 }],
             )
             .size(BAR_WIDTH, BAR_STEP * f32::from(i + 1))
@@ -113,7 +121,7 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
     let mut acts = view::row(Key::indexed("cuprita-network-acts", id)).gap(spacing::XS);
     acts.style.align_items = AlignItems::CENTER;
     if row_data.state == NetworkState::Connecting {
-        acts = acts.child(spinner(Key::indexed("cuprita-network-spin", id), cx));
+        acts = acts.child(spinner(Key::indexed("cuprita-network-spin", id), cx).fades_in());
     }
     let leave = row_data.state == NetworkState::Connected;
     acts = acts.child(icon_button(
@@ -140,7 +148,7 @@ fn network_row(row_data: &Row, cx: &ViewCx<'_>) -> View {
     row(
         row_key(&row_data.id),
         vec![
-            leading(row_data),
+            leading(row_data, cx),
             words(
                 Key::indexed("cuprita-network-words", id),
                 &row_data.name,

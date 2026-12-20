@@ -456,6 +456,7 @@ pub fn view(look: &Look, cx: &ViewCx<'_>) -> View {
     let mut layer = view::col(Key::named("fluorita-batch-layer"))
         .size(cx.size.0, cx.size.1)
         .absolute(0.0, 0.0)
+        .fades_in()
         .child(capsule);
     layer.style.align_items = AlignItems::CENTER;
     layer.style.justify_content = JustifyContent::END;

@@ -361,3 +361,91 @@ fn a_release_off_the_cell_means_nothing() {
     );
     assert_eq!(cell_pointer(key(), SIZE, &off), None);
 }
+
+/// `cell` built at `now` with motion over `surface`.
+fn moving_view(surface: &ControlSurface, cell: &MediaCell, now: Instant) -> View {
+    let theme = Theme::dark();
+    let tree = Tree::new(false, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (400.0, 300.0),
+        text_scale: 1.0,
+        reduced_motion: false,
+    };
+    surface.build(&look, &tree, now, |cx| media_cell(key(), cell, SIZE, cx))
+}
+
+fn opacity_of(view: &View, part: &str) -> Option<f32> {
+    fn walk<'a>(view: &'a View, out: &mut Vec<&'a View>) {
+        out.push(view);
+        view.children.iter().for_each(|c| walk(c, out));
+    }
+    let mut all = Vec::new();
+    walk(view, &mut all);
+    let wanted = match part {
+        "picture" => {
+            |v: &&View| matches!(v.kind, ViewKind::Picture { id, .. } if id == PixmapId(3))
+        }
+        _ => |v: &&View| matches!(v.kind, ViewKind::Picture { id, .. } if id == PixmapId(9)),
+    };
+    all.into_iter().find(wanted).map(|v| v.opacity)
+}
+
+#[test]
+fn a_picture_that_becomes_ready_fades_in_over_150_ms() {
+    let surface = ControlSurface::new();
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let loading = MediaCell {
+        thumb: ThumbState::Loading,
+        ..cell()
+    };
+    assert_eq!(
+        opacity_of(&moving_view(&surface, &loading, t0), "picture"),
+        None
+    );
+    assert_eq!(
+        opacity_of(&moving_view(&surface, &cell(), ms(10)), "picture"),
+        Some(0.0)
+    );
+    let half = opacity_of(&moving_view(&surface, &cell(), ms(85)), "picture").unwrap();
+    assert!((half - 0.5).abs() < 0.02, "{half}");
+    assert_eq!(
+        opacity_of(&moving_view(&surface, &cell(), ms(160)), "picture"),
+        Some(1.0)
+    );
+    // A cell built ready shows its picture at once.
+    let fresh = ControlSurface::new();
+    assert_eq!(
+        opacity_of(&moving_view(&fresh, &cell(), t0), "picture"),
+        Some(1.0)
+    );
+}
+
+#[test]
+fn a_glance_frame_fades_in_over_150_ms() {
+    let surface = ControlSurface::new();
+    let t0 = Instant::now();
+    let ms = |n| t0 + Duration::from_millis(n);
+    let glancing = MediaCell {
+        glance: Some(GlanceLook {
+            picture: Some(ImageHandle {
+                id: PixmapId(9),
+                size: (640, 480),
+            }),
+            progress: 0.0,
+        }),
+        ..cell()
+    };
+    moving_view(&surface, &cell(), t0);
+    assert_eq!(
+        opacity_of(&moving_view(&surface, &glancing, ms(10)), "glance"),
+        Some(0.0)
+    );
+    let half = opacity_of(&moving_view(&surface, &glancing, ms(85)), "glance").unwrap();
+    assert!((half - 0.5).abs() < 0.02, "{half}");
+    assert_eq!(
+        opacity_of(&moving_view(&surface, &glancing, ms(160)), "glance"),
+        Some(1.0)
+    );
+}

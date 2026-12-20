@@ -252,6 +252,11 @@ pub fn panel(
             .gap(ROW_PITCH - ROW_HEIGHT)
             .child(header(frame, section, folded, data));
         if !folded {
+            // Keyed apart from the header: unfolding fades the rows in as one,
+            // while a row arriving in an open section appears at once.
+            let rows = view::col(Key::indexed("siderita-side-rows", section as u64))
+                .gap(ROW_PITCH - ROW_HEIGHT)
+                .fades_in();
             let plain = |rows: &[SideRow], tone: Role, block: View| {
                 rows.iter().enumerate().fold(block, |block, (i, row)| {
                     let editing = (renaming == Some((section, i))).then_some(label_room);
@@ -270,39 +275,35 @@ pub fn panel(
                     ))
                 })
             };
-            block = match section {
-                Section::Places => plain(&data.places, Role::TextLo, block),
-                Section::Favorites => plain(&data.favorites, Role::GlyphAccentAmber, block),
-                Section::Bookmarks => plain(&data.bookmarks, Role::DangerFillInk, block),
-                Section::Devices => data
-                    .volumes
-                    .iter()
-                    .enumerate()
-                    .fold(block, |block, (i, v)| {
-                        let eject = (v.mounted && !data.no_eject).then(|| {
-                            frame.ghost_button(
-                                eject_key(i),
-                                "unplug",
-                                copy::eject(&v.row.label),
-                                30.0,
-                                false,
-                            )
-                        });
-                        block.child(side_row(
-                            frame,
-                            row_key(section, i),
-                            RowLook {
-                                icon: v.row.icon,
-                                tone: Role::GlyphDevice,
-                                label: v.row.label.clone(),
-                                current: v.mounted && v.row.target == *current,
-                                opacity: 1.0,
-                                editing: (renaming == Some((section, i))).then_some(label_room),
-                            },
-                            eject.into_iter().collect(),
-                        ))
-                    }),
-                Section::Phone => data.phones.iter().enumerate().fold(block, |block, (i, p)| {
+            let rows = match section {
+                Section::Places => plain(&data.places, Role::TextLo, rows),
+                Section::Favorites => plain(&data.favorites, Role::GlyphAccentAmber, rows),
+                Section::Bookmarks => plain(&data.bookmarks, Role::DangerFillInk, rows),
+                Section::Devices => data.volumes.iter().enumerate().fold(rows, |block, (i, v)| {
+                    let eject = (v.mounted && !data.no_eject).then(|| {
+                        frame.ghost_button(
+                            eject_key(i),
+                            "unplug",
+                            copy::eject(&v.row.label),
+                            30.0,
+                            false,
+                        )
+                    });
+                    block.child(side_row(
+                        frame,
+                        row_key(section, i),
+                        RowLook {
+                            icon: v.row.icon,
+                            tone: Role::GlyphDevice,
+                            label: v.row.label.clone(),
+                            current: v.mounted && v.row.target == *current,
+                            opacity: 1.0,
+                            editing: (renaming == Some((section, i))).then_some(label_room),
+                        },
+                        eject.into_iter().collect(),
+                    ))
+                }),
+                Section::Phone => data.phones.iter().enumerate().fold(rows, |block, (i, p)| {
                     let dot = view::col(Key::named("siderita-side-dot"))
                         .size(DOT, DOT)
                         .radius(DOT / 2.0)
@@ -326,6 +327,7 @@ pub fn panel(
                     ))
                 }),
             };
+            block = block.child(rows);
         }
         column = column.child(block);
     }

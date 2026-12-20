@@ -122,7 +122,8 @@ pub fn hover_view(cx: &ViewCx<'_>) -> View {
         .stroke(Role::Accent)
         .stroke_width(RIM)
         .child(capsule)
-        .absolute(0.0, 0.0);
+        .absolute(0.0, 0.0)
+        .fades_in();
     wash.style.align_items = AlignItems::CENTER;
     wash.style.justify_content = JustifyContent::CENTER;
     wash

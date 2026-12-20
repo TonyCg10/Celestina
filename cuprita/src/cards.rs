@@ -103,7 +103,7 @@ pub fn line(key: Key, spin: bool, text: &str, cx: &ViewCx<'_>) -> View {
         node = node.padding_xy(spacing::SM, 0.0);
     }
     if spin {
-        node = node.child(spinner(Key::indexed("cuprita-spinner", hash_of(key)), cx));
+        node = node.child(spinner(Key::indexed("cuprita-spinner", hash_of(key)), cx).fades_in());
     }
     node.child(view::text(
         Key::indexed("cuprita-line-text", hash_of(key)),

@@ -370,8 +370,10 @@ impl Media {
         };
         let chrome: Vec<View> = transport_view.into_iter().collect();
         let opacity = if chrome.is_empty() { 0.0 } else { 1.0 };
+        // One file per sheet: its pictures replace each other in place.
         let mut stage = media_stage(
             stage_key(),
+            0,
             size,
             picture,
             None,

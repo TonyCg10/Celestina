@@ -5,7 +5,7 @@
 use celestina_paint::{
     silhouette_slices_within, Color, PixmapId, Rect, Role, TextStyle, Theme, Weight,
 };
-use celestina_tokens::generated::{border, control, icon, opacity, radius, size, Rgba};
+use celestina_tokens::generated::{border, control, icon, opacity, radius, size, spacing, Rgba};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 use celestina_wayland::{AnchorEdge, Gravity, Placement};
 use taffy::{AlignItems, LengthPercentageAuto};
@@ -189,7 +189,9 @@ pub fn placement(anchor: Rect, theme: &Theme) -> Placement {
 }
 
 /// The placement of a menu hung at `point` (a right click): its top left
-/// corner at the point, the compositor flipping or sliding it near an edge.
+/// corner the small spacing right of and below the point, so the pointer
+/// does not cover its first row; the compositor flips or slides it near an
+/// edge.
 pub fn placement_at(point: (f32, f32)) -> Placement {
     Placement {
         anchor: Rect {
@@ -200,7 +202,7 @@ pub fn placement_at(point: (f32, f32)) -> Placement {
         },
         anchor_edge: AnchorEdge::TopLeft,
         gravity: Gravity::BottomRight,
-        offset: (0, 0),
+        offset: (spacing::SM as i32, spacing::SM as i32),
     }
 }
 
