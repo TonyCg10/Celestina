@@ -268,7 +268,7 @@ mod tests {
         let mut b = Bindings::new(Arc::new(actor));
         let d = mouse();
         b.control(&d, ControlEvent::Pressed(vec![GESTURE]));
-        for _ in 0..5 {
+        for _ in 0..12 {
             b.control(&d, ControlEvent::RawXy(0, -30));
         }
         b.control(&d, ControlEvent::Pressed(Vec::new()));

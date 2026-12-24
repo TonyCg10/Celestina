@@ -1,7 +1,8 @@
 //! Gesture recogniser: raw XY deltas while a button is held become press or one of four directions.
 
-/// Raw-XY counts needed to fire at 1000 dpi; scales linearly with dpi.
-pub const THRESHOLD_AT_1000_DPI: i32 = 50;
+/// Raw-XY counts needed to fire at 1000 dpi, about 6 mm of travel; scales
+/// linearly with dpi.
+pub const THRESHOLD_AT_1000_DPI: i32 = 236;
 
 /// Screen coordinates as HID++ reports them: `Up` is negative `dy`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,8 +58,8 @@ impl Recogniser {
         self.fired = false;
     }
 
-    /// The direction, once per press, when the larger axis's sum reaches the threshold.
-    /// A tie between axes counts as horizontal.
+    /// The direction, once per press, when the larger axis's sum reaches the
+    /// threshold and is at least twice the other: a diagonal fires nothing.
     pub fn motion(&mut self, dx: i16, dy: i16) -> Option<Direction> {
         if !self.down || self.fired {
             return None;
@@ -85,7 +86,8 @@ impl Recogniser {
                 },
             )
         };
-        if big.abs() >= self.threshold {
+        let small = if horizontal { self.y } else { self.x };
+        if big.abs() >= self.threshold && big.abs() >= small.abs().saturating_mul(2) {
             self.fired = true;
             Some(dir)
         } else {
@@ -93,9 +95,11 @@ impl Recogniser {
         }
     }
 
-    /// `Some(Press)` only when no direction fired during this press.
+    /// `Some(Press)` only when no direction fired and the pointer stayed
+    /// within half the threshold on both axes.
     pub fn release(&mut self) -> Option<Press> {
-        let press = self.down && !self.fired;
+        let still = self.x.abs().max(self.y.abs()) <= self.threshold / 2;
+        let press = self.down && !self.fired && still;
         self.down = false;
         self.fired = false;
         self.x = 0;
@@ -115,14 +119,20 @@ mod tests {
         let rows: &[Row] = &[
             (&[], &[], true),
             (&[(10, 5)], &[], true),
-            (&[(60, 0)], &[Direction::Right], false),
-            (&[(-60, 0)], &[Direction::Left], false),
-            (&[(0, -60)], &[Direction::Up], false),
-            (&[(0, 60)], &[Direction::Down], false),
-            (&[(30, 0), (30, 0)], &[Direction::Right], false),
-            (&[(40, 55)], &[Direction::Down], false),
-            (&[(55, 40)], &[Direction::Right], false),
-            (&[(60, 0), (-120, 0), (0, 90)], &[Direction::Right], false),
+            // A slip under half the threshold is still a press.
+            (&[(110, 0)], &[], true),
+            (&[(60, 0)], &[], true),
+            (&[(240, 0)], &[Direction::Right], false),
+            (&[(-240, 0)], &[Direction::Left], false),
+            (&[(0, -240)], &[Direction::Up], false),
+            (&[(0, 240)], &[Direction::Down], false),
+            (&[(120, 0), (120, 0)], &[Direction::Right], false),
+            (&[(100, 240)], &[Direction::Down], false),
+            (&[(240, 100)], &[Direction::Right], false),
+            // A diagonal fires nothing, and having moved it is no press.
+            (&[(240, 200)], &[], false),
+            (&[(200, 0)], &[], false),
+            (&[(240, 0), (-480, 0), (0, 360)], &[Direction::Right], false),
         ];
         for (motions, want, press) in rows {
             let mut r = Recogniser::new(1000);
@@ -137,30 +147,33 @@ mod tests {
         // release resets: the next press starts from zero and fires again
         let mut r = Recogniser::new(1000);
         r.press();
-        assert_eq!(r.motion(60, 0), Some(Direction::Right));
+        assert_eq!(r.motion(240, 0), Some(Direction::Right));
         r.release();
         r.press();
         assert_eq!(r.motion(30, 0), None);
-        assert_eq!(r.motion(0, -60), Some(Direction::Up));
+        assert_eq!(r.motion(0, -240), Some(Direction::Up));
         assert!(r.release().is_none());
         assert!(r.release().is_none());
-        assert_eq!(r.motion(60, 0), None);
+        assert_eq!(r.motion(240, 0), None);
     }
 
     #[test]
     fn threshold_scales_with_dpi() {
-        assert_eq!(Recogniser::new(1000).threshold(), 50);
-        assert_eq!(Recogniser::new(2000).threshold(), 100);
-        assert_eq!(Recogniser::new(500).threshold(), 25);
-        assert_eq!(Recogniser::new(8000).threshold(), 400);
+        assert_eq!(Recogniser::new(1000).threshold(), 236);
+        assert_eq!(Recogniser::new(1600).threshold(), 377);
+        assert_eq!(Recogniser::new(2000).threshold(), 472);
+        assert_eq!(Recogniser::new(500).threshold(), 118);
         assert_eq!(Recogniser::new(1).threshold(), 1);
+        let mut still = Recogniser::new(1);
+        still.press();
+        assert!(still.release().is_some(), "a click is a press at any dpi");
         let mut r = Recogniser::new(2000);
         r.press();
-        assert_eq!(r.motion(60, 0), None);
-        assert_eq!(r.motion(60, 0), Some(Direction::Right));
+        assert_eq!(r.motion(240, 0), None);
+        assert_eq!(r.motion(240, 0), Some(Direction::Right));
         r.release();
         r.set_dpi(500);
         r.press();
-        assert_eq!(r.motion(26, 0), Some(Direction::Right));
+        assert_eq!(r.motion(118, 0), Some(Direction::Right));
     }
 }

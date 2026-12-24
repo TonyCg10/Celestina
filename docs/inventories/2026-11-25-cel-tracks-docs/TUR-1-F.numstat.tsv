@@ -1,0 +1,17 @@
+# TUR-1-F exact change inventory
+
+Base revision	3285bb1b224da976da0ea0ab4ffe01f1585751ef
+Pathspec	celestina-rs/crates/turmalina-core/src/gesture.rs
+Pathspec	celestina-rs/crates/turmalinad/src/bindings.rs
+Pathspec	docs/evidence/2026-12-24-tur-1-f.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1-F.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+38	25	9dfcea1e729c83dec9d8c471acb6c603bd672488863dcf98e59509986e7ba208	celestina-rs/crates/turmalina-core/src/gesture.rs
+1	1	ae061d57d70e2522a9ca475fedbe2755df9e795312cb9a1dc5a8eec28feab845	celestina-rs/crates/turmalinad/src/bindings.rs
+60	0	3e44d223c37d5c74ea59730d9beefae121b368b7efd276cdd16812a1f2039a45	docs/evidence/2026-12-24-tur-1-f.md
+17	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1-F.numstat.tsv
+1	0	699abfb6e775d7856ec2ef96268b56acafd4e5664dd92323d55d97f87d33d58d	docs/plans/active/2026-11-25-cel-tracks-docs.md
