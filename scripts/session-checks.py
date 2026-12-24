@@ -74,8 +74,10 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
     # The browser, its engine and its pinentry are one workspace. `fmt` names
     # them: `--all` would also rewrite the path crates with the wrong config.
     # The security harness (CEF and the vault against a local Vaultwarden)
-    # is part of the battery (plan chunk 20).
+    # is part of the battery (plan chunk 20). The CEF header link comes
+    # first: git cannot hold it, and a fresh worktree has none.
     "berilo": (
+        ("scripts/cef-sistema.sh",),
         ("cargo", "fmt", "-p", "berilo", "-p", "berilo-engine", "-p", "berilo-pinentry",
          "-p", "berilo-blocker", "-p", "berilo-bridge", "-p", "berilo-downloads",
          "-p", "berilo-packages", "-p", "berilo-prompts", "-p", "berilo-share",

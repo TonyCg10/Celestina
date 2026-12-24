@@ -839,10 +839,12 @@ mod tests {
                     offsets.as_mut_ptr(),
                 ) != 0;
             let _ = egl.api.destroy_image(egl.display, image);
-            if !exported {
+            let count = usize::try_from(planes).unwrap_or(0);
+            // A software driver (llvmpipe on CI) can report success with no
+            // descriptors.
+            if !exported || fds[..count].iter().any(|&fd| fd < 0) {
                 return None;
             }
-            let count = planes as usize;
             let owned = fds[..count]
                 .iter()
                 .map(|&fd| OwnedFd::from_raw_fd(fd))

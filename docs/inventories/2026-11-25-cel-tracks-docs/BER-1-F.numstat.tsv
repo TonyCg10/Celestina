@@ -1,0 +1,23 @@
+# BER-1-F exact change inventory
+
+Base revision	fe07599cc9651cbb48b1e2dfef97cb86212ce494
+Pathspec	celestina-style/icons/apps/org.celestina.Berilo.svg
+Pathspec	celestina/crates/celestina-wayland/src/egl.rs
+Pathspec	docs/evidence/2026-12-24-ber-1-f.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-1-F.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+15	0	74cddb5eb75a631b4da6be1419a66cedebca21bb5f780a465395d8847706e7c6	celestina-style/icons/apps/org.celestina.Berilo.svg
+4	2	40d91d99906e6a2317fb5af9c077f2b2eefd12a3ac7a0861186a2d2b66b6576e	celestina/crates/celestina-wayland/src/egl.rs
+62	0	fbf8321984b95a8eabe0c485b9c5a9084d63b84059755616821c66a063ef27d1	docs/evidence/2026-12-24-ber-1-f.md
+23	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-1-F.numstat.tsv
+1	0	eac0739e0b12b0333c32acf611477d62e3ccd58c40aeafc51dc1dca2e84c4ff7	docs/plans/active/2026-11-25-cel-tracks-docs.md
+1	1	372ad7a666dc3b6f0a267e17ee1545f356888bbd6d2e4d012ba829a1a2e37a2b	docs/projects.toml
+3	1	5eb64e04f88726834d704b924f046433645ebe772886b86e77c17905dadc37ef	scripts/session-checks.py
+2	1	7214373a127eb4d86d2ad1f7d87effd8db1036adeb52f4cb9c07d507d1c63632	scripts/test-session-checks.py

@@ -362,7 +362,8 @@ class SessionChecksFixture(unittest.TestCase):
     def test_berilo_checks_its_workspace_and_its_security_harness(self) -> None:
         tool = load_tool()
         checks = tool.FAST_CHECKS["berilo"]
-        self.assertEqual(checks[1:3], tool.FAST_CHECKS["siderita"][1:3])
+        self.assertEqual(checks[0], ("scripts/cef-sistema.sh",))
+        self.assertEqual(checks[2:4], tool.FAST_CHECKS["siderita"][1:3])
         self.assertEqual(checks[-1], ("scripts/security-harness.sh",))
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
