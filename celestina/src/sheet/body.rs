@@ -30,6 +30,7 @@ use crate::{
         workspaces::MissionWindow,
     },
     osd::popup::{LevelCore, Outcome},
+    peripherals::view::{self as peripherals_view, PeripheralsCore},
     phone::apps_menu::{self, AppsCore},
     pieces::PageId,
     screenshot::{self, CaptureAction, CaptureCore},
@@ -1486,6 +1487,7 @@ pub enum SheetBody {
     PhoneApps(Box<AppsCore>),
     /// The removable devices' sheet (CEL-I-044).
     Storage(Box<StorageCore>),
+    Peripherals(Box<PeripheralsCore>),
     /// An Island page: its content under the subtitle, with the overflow button.
     Page(Box<PageBody>),
     /// The workspaces list: one row per workspace of the output.
@@ -1526,6 +1528,8 @@ pub enum BodyOutcome {
     /// A device row or its eject button was chosen (CEL-I-044): the Island
     /// hands it on, and closes the sheet for the ones that open a folder.
     Storage(StorageAction),
+    /// The peripherals' sheet asked for Turmalina (TUR-1).
+    Peripherals(crate::peripherals::PeripheralsAction),
     /// A node of a page body was clicked or activated (`keyboard`): the
     /// Island reads it as the page does.
     Activate { key: Key, keyboard: bool },
@@ -1569,6 +1573,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.size(),
             SheetBody::PhoneApps(core) => core.size(),
             SheetBody::Storage(core) => core.size(),
+            SheetBody::Peripherals(core) => core.size(),
             SheetBody::Page(body) => body.size,
             SheetBody::Workspaces(body) => body.size,
             SheetBody::TrayOverflow(body) => body.size,
@@ -1588,6 +1593,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1604,6 +1610,7 @@ impl SheetBody {
             SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1623,6 +1630,7 @@ impl SheetBody {
             SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1640,6 +1648,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.layout_in(lay),
             SheetBody::PhoneApps(core) => core.layout_in(lay),
             SheetBody::Storage(core) => core.layout_in(lay),
+            SheetBody::Peripherals(core) => core.layout_in(lay),
             SheetBody::Page(body) => {
                 let size = body.size;
                 lay(&mut body.tree, size);
@@ -1662,6 +1671,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.paint(painter, now),
             SheetBody::PhoneApps(core) => core.paint(painter, now),
             SheetBody::Storage(core) => core.paint(painter, now),
+            SheetBody::Peripherals(core) => core.paint(painter, now),
             SheetBody::Page(body) => body.tree.paint(painter, now),
             SheetBody::Workspaces(body) => body.paint(painter, now),
             SheetBody::TrayOverflow(body) => body.paint(painter, now),
@@ -1680,6 +1690,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => Some(core.tree()),
             SheetBody::PhoneApps(core) => Some(core.tree()),
             SheetBody::Storage(core) => Some(core.tree()),
+            SheetBody::Peripherals(core) => Some(core.tree()),
             SheetBody::Page(body) => Some(&body.tree),
             SheetBody::Workspaces(body) => Some(&body.tree),
             SheetBody::TrayOverflow(body) => Some(&body.tree),
@@ -1714,6 +1725,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.is_animating(now),
             SheetBody::PhoneApps(core) => core.is_animating(now),
             SheetBody::Storage(core) => core.is_animating(now),
+            SheetBody::Peripherals(core) => core.is_animating(now),
             SheetBody::Page(body) => body.tree.is_animating(now) || body.controls.is_animating(now),
             SheetBody::Workspaces(body) => body.is_animating(now),
             SheetBody::TrayOverflow(body) => body.is_animating(now),
@@ -1735,6 +1747,7 @@ impl SheetBody {
             SheetBody::Session(core) => core.wait(now),
             SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1753,6 +1766,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.node_rect(key),
             SheetBody::PhoneApps(core) => core.node_rect(key),
             SheetBody::Storage(core) => core.node_rect(key),
+            SheetBody::Peripherals(core) => core.node_rect(key),
             SheetBody::Page(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
             SheetBody::Workspaces(body) => body.tree.node_by_key(key).map(|id| body.tree.rect(id)),
             SheetBody::TrayOverflow(body) => {
@@ -1775,7 +1789,10 @@ impl SheetBody {
         match self {
             SheetBody::Level(_) => false,
             SheetBody::Session(core) => core.takes_escape(),
-            SheetBody::Screenshot(_) | SheetBody::PhoneApps(_) | SheetBody::Storage(_) => false,
+            SheetBody::Screenshot(_)
+            | SheetBody::PhoneApps(_)
+            | SheetBody::Storage(_)
+            | SheetBody::Peripherals(_) => false,
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
             SheetBody::Workspaces(body) => body.takes_escape(),
@@ -1795,6 +1812,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
@@ -1813,6 +1831,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1846,6 +1865,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1864,6 +1884,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1880,6 +1901,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1897,6 +1919,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1913,6 +1936,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
             | SheetBody::Mission(_)
@@ -1929,6 +1953,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Mission(_)
@@ -1948,6 +1973,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
@@ -1964,6 +1990,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::TrayOverflow(_)
@@ -1979,6 +2006,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -1995,6 +2023,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -2011,6 +2040,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -2028,6 +2058,7 @@ impl SheetBody {
             | SheetBody::Session(_)
             | SheetBody::Screenshot(_)
             | SheetBody::PhoneApps(_)
+            | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
@@ -2104,6 +2135,11 @@ impl SheetBody {
                 screenshot::Outcome::Close(None) => BodyOutcome::Close,
                 screenshot::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
             },
+            SheetBody::Peripherals(core) => match core.input(ev, now) {
+                peripherals_view::Outcome::Action(action) => BodyOutcome::Peripherals(action),
+                peripherals_view::Outcome::Close => BodyOutcome::Close,
+                peripherals_view::Outcome::Keep { changed } => BodyOutcome::Keep { changed },
+            },
             SheetBody::Storage(core) => match core.input(ev, now) {
                 storage_view::Outcome::Action(action) => BodyOutcome::Storage(action),
                 storage_view::Outcome::Close => BodyOutcome::Close,
@@ -2143,6 +2179,7 @@ impl SheetBody {
             SheetBody::Screenshot(core) => core.set_theme(theme, now),
             SheetBody::PhoneApps(core) => core.set_theme(theme, now),
             SheetBody::Storage(core) => core.sync(theme, now, measure),
+            SheetBody::Peripherals(core) => core.sync(theme, now),
             SheetBody::Page(body) => body.set_theme(theme),
             SheetBody::Workspaces(body) => body.sync(theme, now, measure),
             SheetBody::TrayOverflow(body) => body.sync(theme, now, measure),

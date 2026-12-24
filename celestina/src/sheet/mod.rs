@@ -43,6 +43,7 @@ pub use tray_menu::TrayMenuBody;
 use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
 
 use crate::{
+    peripherals::view::PeripheralsCore,
     pieces::{PageId, SheetKind},
     storage::view::StorageCore,
     tray::{menu::ShellEntry, ItemId, MenuTree},
@@ -404,6 +405,17 @@ impl Sheets {
             .filter(|o| !o.motion.is_closing())
             .and_then(|o| match &mut o.body {
                 SheetBody::Storage(core) => Some(core.as_mut()),
+                _ => None,
+            })
+    }
+
+    /// The open peripherals body (not closing), when the sheet is one.
+    pub fn peripherals_body_mut(&mut self) -> Option<&mut PeripheralsCore> {
+        self.open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| match &mut o.body {
+                SheetBody::Peripherals(core) => Some(core.as_mut()),
                 _ => None,
             })
     }

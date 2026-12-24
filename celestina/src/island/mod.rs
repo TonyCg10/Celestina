@@ -208,6 +208,8 @@ pub enum IslandAction {
     /// A row of the Storage sheet was chosen (CEL-I-044): eject a drive, or
     /// open one drive or every drive in Siderita. The loop acts on it.
     Storage(crate::storage::view::StorageAction),
+    /// The peripherals' sheet asked for Turmalina (TUR-1).
+    Peripherals(crate::peripherals::PeripheralsAction),
 }
 
 /// How long a clear-all waits between one row's leave and the next's.
@@ -257,6 +259,8 @@ pub struct Shared<'a> {
     pub updates: &'a celestina_shell::updates::Snapshot,
     /// Whether the updates worker is running a check (CEL-I-053).
     pub updates_checking: bool,
+    /// Turmalina's peripherals (TUR-1).
+    pub peripherals: &'a [crate::peripherals::Peripheral],
     /// What Selenita last published of its recording.
     pub recording: crate::recording::Published,
 }
@@ -498,6 +502,9 @@ pub struct Island {
     /// The removable devices the bar's Storage piece and its sheet read
     /// (CEL-I-044); empty while the duty is off.
     storage: celestina_shell::storage::StorageState,
+    /// The peripherals the bar's piece and its sheet read (TUR-1); empty
+    /// while Turmalina's daemon is absent.
+    peripherals: Vec<crate::peripherals::Peripheral>,
     /// The space each mounted drive has, as the loop read it (CEL-I-044).
     storage_usage: crate::storage::view::UsageMap,
     /// Whether a polkit prompt holds the keyboard (N-25): nothing opens and
@@ -676,6 +683,7 @@ impl Island {
             updates: celestina_shell::updates::Snapshot::default(),
             updates_checking: false,
             storage: celestina_shell::storage::StorageState::default(),
+            peripherals: Vec::new(),
             storage_usage: crate::storage::view::UsageMap::new(),
             keyboard_claimed: false,
             icons: IconCache::default(),
@@ -818,6 +826,7 @@ impl Island {
             media: &self.media,
             updates: &self.updates,
             storage: &self.storage,
+            peripherals: &self.peripherals,
             recording: self.recording_face,
             controls: None,
         }
@@ -1164,6 +1173,7 @@ impl Island {
             phone_duty,
             updates,
             updates_checking,
+            peripherals,
             recording,
         } = *shared;
         let now = cx.now;
@@ -1233,6 +1243,9 @@ impl Island {
         if *updates != self.updates {
             self.updates.clone_from(updates);
             self.sheets.set_updates(updates, now);
+            seen = true;
+        }
+        if self.set_peripherals(peripherals, now) {
             seen = true;
         }
         if updates_checking != self.updates_checking {

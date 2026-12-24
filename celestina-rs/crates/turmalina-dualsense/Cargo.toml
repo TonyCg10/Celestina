@@ -1,0 +1,10 @@
+[package]
+name = "turmalina-dualsense"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "DualSense output reports (USB and Bluetooth with its CRC-32) and the busy rule"
+
+[lints]
+workspace = true

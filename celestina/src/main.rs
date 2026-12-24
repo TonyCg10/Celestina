@@ -384,6 +384,14 @@ fn shell(cfg: Config) -> ExitCode {
                 }
             }
         }
+        // Turmalina's devices (TUR-1): read-only calls to its daemon. A nest
+        // forbids it through its variable.
+        if providers::turmalina::allowed_in_env() {
+            match providers::turmalina::spawn(sender.clone(), &shutdown) {
+                Ok(started) => workers.extend(started),
+                Err(err) => tracing::warn!(%err, "no peripherals worker; the piece never shows"),
+            }
+        }
         // On unless the file says off (and off for a value that is neither,
         // the clipboard failing closed): with the duty off the history file
         // is deleted (by a reaper thread), with it on the worker loads the

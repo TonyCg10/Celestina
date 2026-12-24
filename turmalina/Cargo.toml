@@ -1,0 +1,68 @@
+# Turmalina, the suite's hub for peripherals, written in Rust on
+# `celestina-app`. The daemon `turmalinad` lives in `celestina-rs`; this
+# package is the window, its own workspace root with its own lockfile.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[package]
+name = "turmalina"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Turmalina, the suite's hub for peripherals, written in Rust on celestina-app"
+publish = false
+
+[lints]
+workspace = true
+
+# A library holds the modules its tests exercise; the binary only reads its
+# arguments and runs.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "turmalina"
+path = "src/main.rs"
+
+[dependencies]
+# The window host: the `App` contract, controls, menus, modals, notices, the
+# worker and the shared command line words. No pictures in this window.
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }
+# The painter's theme and semantic roles the views are described with.
+celestina-paint = { path = "../celestina/crates/celestina-paint" }
+# The keyed view tree and its node builders.
+celestina-ui = { path = "../celestina/crates/celestina-ui" }
+# The generated style tokens the window's sizes and spacing come from.
+celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
+# A node's flex style (`View::style` is a `taffy::Style`): the version
+# `celestina-ui` lays out with, already in the lockfile.
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox"] }
+# `activation` is the suite's single-instance name and content activation
+# (Cuprita's Bluetooth page); `celestina-app` already builds it.
+celestina-core = { path = "../celestina-rs/crates/celestina-core", features = ["activation"] }
+# The devices, their capabilities and the bus contract to the daemon.
+turmalina-core = { path = "../celestina-rs/crates/turmalina-core" }
+turmalina-client = { path = "../celestina-rs/crates/turmalina-client" }
+# Typed errors with their sources, as in the toolkit crates.
+thiserror = "2"
+
+[dev-dependencies]
+# The tests' shared measure and lookups (`controls::testing`); on for tests
+# only (resolver 2 keeps dev-dependency features out of the normal build).
+celestina-app = { path = "../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

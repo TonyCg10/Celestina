@@ -99,7 +99,7 @@ My calls, for the author to correct:
 - Default gestures follow niri: up/down focus the previous/next workspace, left/right the column on that
   side, press toggles the overview.
 - Key injection through `uinput` with `evdev`, as `magnetitad` does.
-- Bus contract `org.celestina.Peripherals1` on the name `org.celestina.Turmalina`.
+- Bus contract `org.celestina.Peripherals1` on the name `org.celestina.Turmalina.Daemon` (the window owns `org.celestina.Turmalina` for activation).
 
 ## Parts
 

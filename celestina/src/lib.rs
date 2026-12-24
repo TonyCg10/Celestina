@@ -29,6 +29,7 @@ pub mod metrics;
 pub mod notifications;
 pub mod osd;
 pub mod overview;
+pub mod peripherals;
 pub mod phone;
 pub mod pieces;
 pub mod polkit;

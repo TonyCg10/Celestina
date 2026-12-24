@@ -25,6 +25,7 @@ use super::{
 };
 use crate::{
     osd::popup::{Kind, LevelCore},
+    peripherals::view::PeripheralsCore,
     phone::apps_menu::AppsCore,
     pieces::{tray as tray_piece, Gesture, PageId, PieceAction, SheetKind},
     screenshot::{CaptureAction, CaptureCore},
@@ -434,6 +435,36 @@ impl Island {
         shown
     }
 
+    /// Turmalina's peripherals changed: the bar's piece and its sheet read
+    /// `list` from now on. An open sheet follows, and closes when the last
+    /// connected one goes. Returns whether this Island shows any of it.
+    pub fn set_peripherals(
+        &mut self,
+        list: &[crate::peripherals::Peripheral],
+        now: Instant,
+    ) -> bool {
+        if *list == self.peripherals {
+            return false;
+        }
+        self.peripherals = list.to_vec();
+        self.invalidate_bar();
+        let mut shown = self.bar.is_some();
+        if self.sheets.kind() == Some(SheetKind::Peripherals) {
+            if crate::peripherals::connected(&self.peripherals)
+                .next()
+                .is_none()
+            {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+            } else if let Some(core) = self.sheets.peripherals_body_mut() {
+                let changed = core.set_state(&self.peripherals, now);
+                self.stale |= changed;
+            }
+            shown = true;
+        }
+        shown
+    }
+
     /// Starts the sheet's close.
     pub(super) fn close_sheet(&mut self, now: Instant) {
         self.page_sheet_ends();
@@ -532,6 +563,18 @@ impl Island {
                         key,
                         SheetKind::Storage,
                         SheetBody::Storage(Box::new(core)),
+                        now,
+                    );
+                }
+                return None;
+            }
+            SheetKind::Peripherals => {
+                let core = PeripheralsCore::new(&self.theme, self.reduced, &self.peripherals, now);
+                if core.devices() > 0 {
+                    self.open_sheet_at(
+                        key,
+                        SheetKind::Peripherals,
+                        SheetBody::Peripherals(Box::new(core)),
                         now,
                     );
                 }
@@ -1374,6 +1417,11 @@ impl Island {
                 self.sheets.drop_queue();
                 self.close_sheet(now);
                 vec![IslandAction::Storage(action)]
+            }
+            BodyOutcome::Peripherals(action) => {
+                self.sheets.drop_queue();
+                self.close_sheet(now);
+                vec![IslandAction::Peripherals(action)]
             }
             BodyOutcome::FocusWorkspace(id) => {
                 self.sheets.drop_queue();

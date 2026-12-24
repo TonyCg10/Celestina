@@ -1,0 +1,906 @@
+//! The window's layout laid out for real with the toolkit's tree and a
+//! fixed-advance measure, over the preview's devices: no window, no bus.
+
+use std::time::Instant;
+
+use celestina_app::{
+    controls::testing::{laid_out, rect_of, texts},
+    mode::Mode,
+    ControlSurface, SurfaceLook, UiEvent, ViewCx,
+};
+use celestina_paint::{Role, Theme};
+use celestina_tokens::generated::opacity;
+use celestina_ui::{Key, Tree, View, ViewKind};
+use turmalina_client::fake;
+use turmalina_core::{Capability, Connection, Device, DeviceId, Kind, Note};
+
+use crate::{
+    app::{Turmalina, Workers},
+    copy,
+    page::{self, Group},
+    pages::{empty, generic},
+    side,
+    source::{source_of, Link, Reading},
+};
+
+const WINDOW: (f32, f32) = (1200.0, 740.0);
+
+/// `build`'s view through the real control surface.
+fn surface_view<R>(size: (f32, f32), build: impl FnOnce(&ViewCx<'_>) -> R) -> R {
+    let theme = Theme::dark();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), build)
+}
+
+fn texts_of(view: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    texts(view, &mut out);
+    out
+}
+
+fn find(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| find(child, key))
+}
+
+fn named(name: &str) -> Device {
+    fake::devices()
+        .into_iter()
+        .find(|device| device.name == name)
+        .unwrap_or_else(|| {
+            Device::new(
+                DeviceId::usb(0, 0, None),
+                name,
+                Kind::Other,
+                Connection::Usb,
+            )
+        })
+}
+
+fn app_with(devices: Vec<Device>) -> Turmalina {
+    let mut app = Turmalina::new(Workers::new(source_of(Mode::Fake)));
+    app.apply(Reading {
+        seq: 1,
+        devices: Ok(devices),
+    });
+    app
+}
+
+#[test]
+fn side_list_orders_connected_first() {
+    let mut devices = fake::devices();
+    devices.reverse();
+    let names: Vec<&str> = side::order(&devices)
+        .into_iter()
+        .map(|device| device.name.as_str())
+        .collect();
+    let connected = devices.iter().filter(|device| device.connected).count();
+    assert!(side::order(&devices)[..connected]
+        .iter()
+        .all(|d| d.connected));
+    assert!(side::order(&devices)[connected..]
+        .iter()
+        .all(|d| !d.connected));
+    assert_eq!(names.len(), devices.len());
+
+    let app = app_with(fake::devices());
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    let shown = texts_of(&view);
+    let at = |words: &str| shown.iter().position(|text| text == words);
+    let connected_label = at(copy::CONNECTED);
+    let offline_label = at(copy::OFFLINE);
+    assert!(connected_label < offline_label && connected_label.is_some());
+    assert!(at("MX Master 3S") < offline_label);
+    assert!(at("DualSense") > offline_label, "{shown:?}");
+    assert!(at(copy::ADD_DEVICE) > at("DualSense"));
+    // The first device is shown on selection.
+    assert_eq!(app.selected(), Some(&fake::devices()[0].id));
+}
+
+#[test]
+fn low_battery_is_warning() {
+    let keyboard = named("MX Keys S");
+    let mouse = named("MX Master 3S");
+    let devices = vec![mouse.clone(), keyboard.clone()];
+    let app = app_with(devices);
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    let role_of = |id: &DeviceId| match find(&view, side::battery_key(id)).map(|v| &v.kind) {
+        Some(ViewKind::Text { style, .. }) => Some(style.role),
+        _ => None,
+    };
+    assert_eq!(role_of(&keyboard.id), Some(Role::Warning));
+    assert_ne!(role_of(&mouse.id), Some(Role::Warning));
+    assert!(role_of(&mouse.id).is_some());
+    assert!(side::is_low(20) && !side::is_low(21));
+}
+
+#[test]
+fn a_missing_capability_draws_nothing() {
+    let mouse = named("MX Master 3S");
+    assert!(page::groups(&mouse).contains(&Group::Wheel));
+    let mut without = mouse.clone();
+    without
+        .capabilities
+        .retain(|capability| !matches!(capability, Capability::Wheel { .. }));
+    assert!(!page::groups(&without).contains(&Group::Wheel));
+    let pointer = page::Shown {
+        tab: page::Tab::Pointer,
+        ..page::Shown::default()
+    };
+    let view = surface_view(WINDOW, |cx| page::build_with(&without, &pointer, cx));
+    assert!(find(&view, page::plate_key(Group::Wheel)).is_none());
+    assert!(!texts_of(&view).iter().any(|text| text == copy::GROUP_WHEEL));
+    // A neighbour the device has is still there.
+    assert!(find(&view, page::plate_key(Group::ThumbWheel)).is_some());
+    // A device with no capability but its battery has the head only.
+    let mut bare = mouse;
+    bare.capabilities
+        .retain(|capability| matches!(capability, Capability::Battery { .. }));
+    assert!(page::groups(&bare).is_empty());
+    let view = surface_view(WINDOW, |cx| page::build(&bare, cx));
+    assert!(Group::ALL
+        .iter()
+        .all(|group| find(&view, page::plate_key(*group)).is_none()));
+}
+
+#[test]
+fn no_driver_page_has_three_facts() {
+    let device = named("FIIO Snowsky Tiny B");
+    assert_eq!(device.note, Some(Note::NoDriver));
+    let view = surface_view(WINDOW, |cx| page::build(&device, cx));
+    let shown = texts_of(&view);
+    for fact in [
+        copy::FACT_MAKER,
+        "FIIO",
+        copy::FACT_CONNECTION,
+        copy::VIA_USB,
+        copy::FACT_IDENTIFIER,
+        "2972:0149",
+        copy::NO_DRIVER_TITLE,
+    ] {
+        assert!(
+            shown.iter().any(|text| text == fact),
+            "missing {fact}: {shown:?}"
+        );
+    }
+    assert!(find(&view, generic::plate_key()).is_some());
+    // USB: nothing to open in Cuprita.
+    assert!(find(&view, page::cuprita_key()).is_none());
+    // A Bluetooth device with no driver offers Cuprita.
+    let touch = named("2.4G + BT5.2 Touch");
+    let view = surface_view(WINDOW, |cx| page::build(&touch, cx));
+    assert!(find(&view, page::cuprita_key()).is_some());
+}
+
+#[test]
+fn empty_state_has_two_buttons() {
+    let app = app_with(Vec::new());
+    assert_eq!(app.link(), &Link::Up(Vec::new()));
+    let view = surface_view(WINDOW, |cx| app.window(cx));
+    assert!(find(&view, empty::add_key()).is_some());
+    assert!(find(&view, page::cuprita_key()).is_some());
+    let shown = texts_of(&view);
+    for words in [copy::EMPTY_TITLE, copy::EMPTY_DETAIL, copy::EMPTY_BAR] {
+        assert!(shown.iter().any(|text| text == words), "missing {words}");
+    }
+    let tree = laid_out(view, WINDOW);
+    let add = rect_of(&tree, empty::add_key());
+    let open = rect_of(&tree, page::cuprita_key());
+    assert!(add.x + add.w <= open.x, "side by side, add first");
+    assert!(add.y < WINDOW.1 && open.y < WINDOW.1);
+}
+
+#[test]
+fn offline_page_is_dimmed() {
+    let pad = named("DualSense");
+    assert!(!pad.connected);
+    let view = surface_view(WINDOW, |cx| page::build(&pad, cx));
+    let plates = page::groups(&pad);
+    assert!(!plates.is_empty());
+    for group in plates {
+        let plate = find(&view, page::plate_key(group));
+        assert_eq!(plate.map(|plate| plate.opacity), Some(opacity::DISABLED));
+    }
+    assert!(texts_of(&view)
+        .iter()
+        .any(|text| text == copy::STATE_OFFLINE));
+    assert!(find(&view, page::cuprita_key()).is_some());
+    // The same device online dims nothing.
+    let mut online = pad;
+    online.connected = true;
+    let view = surface_view(WINDOW, |cx| page::build(&online, cx));
+    for group in page::groups(&online) {
+        assert_eq!(
+            find(&view, page::plate_key(group)).map(|p| p.opacity),
+            Some(1.0)
+        );
+    }
+}
+
+#[test]
+fn a_click_on_a_row_selects_its_device() {
+    let mut app = app_with(fake::devices());
+    let keyboard = named("MX Keys S");
+    assert!(app.on_event(&UiEvent::Click(side::row_key(&keyboard.id))));
+    assert_eq!(app.selected(), Some(&keyboard.id));
+    assert!(!app.on_event(&UiEvent::Click(side::row_key(&keyboard.id))));
+    // A device that leaves hands the selection to the first one listed.
+    assert!(app.apply_one(&keyboard.id, None));
+    assert_eq!(app.selected(), Some(&fake::devices()[0].id));
+}
+
+mod mouse {
+    use celestina_app::{MenuItem, MenuItemKind};
+    use celestina_tokens::generated::opacity;
+    use taffy::LengthPercentage;
+    use turmalina_core::{
+        action::{Chord, NiriAction},
+        profile::{Field, Profile, WheelSettings},
+        Action, AppId, ControlId, KeyName, SetValue,
+    };
+
+    use super::*;
+    use crate::{
+        action_menu::{self, Pick, Target},
+        app::{Message, Undo, Write},
+        dialogs::{self, Captured, ChordDialog, CommandDialog},
+        look,
+        page::{Shown, Tab},
+        pages::parts::{Gesture, Part, Slot},
+        profiles::{self, Profiles, Scope},
+    };
+
+    fn row_key(part: Part) -> Key {
+        Key::indexed("turmalina-row", part.code())
+    }
+
+    fn mouse() -> Device {
+        named("MX Master 3S")
+    }
+
+    fn pointer_tab() -> Shown {
+        Shown {
+            tab: Tab::Pointer,
+            ..Shown::default()
+        }
+    }
+
+    fn blender() -> Result<Scope, turmalina_core::profile::AppIdError> {
+        AppId::new("blender").map(Scope::App)
+    }
+
+    fn with_wheel(device: &mut Device, auto: bool) {
+        for capability in &mut device.capabilities {
+            if let Capability::Wheel { auto_free_spin, .. } = capability {
+                *auto_free_spin = auto;
+            }
+        }
+    }
+
+    fn flat(items: &[MenuItem]) -> Vec<&MenuItem> {
+        items
+            .iter()
+            .flat_map(|item| std::iter::once(item).chain(item.submenu.iter()))
+            .collect()
+    }
+
+    #[test]
+    fn gesture_control_has_five_nested_rows() -> Result<(), Box<dyn std::error::Error>> {
+        let device = mouse();
+        let control = ControlId(0xc3);
+        assert!(matches!(
+            super::super::pages::buttons::base_binding(&device, control),
+            Action::Gestures(_)
+        ));
+        let view = surface_view(WINDOW, |cx| {
+            page::build_with(&device, &Shown::default(), cx)
+        });
+        let inset = LengthPercentage::length(look::NESTED_INSET);
+        for which in Gesture::ALL {
+            let row = find(&view, row_key(Part::Binding(control, Slot::Gesture(which))));
+            let row = row.ok_or("a nested row")?;
+            assert_eq!(row.style.padding.left, inset);
+        }
+        let own = find(&view, row_key(Part::Binding(control, Slot::Whole))).ok_or("the row")?;
+        assert_ne!(own.style.padding.left, inset);
+        // A control that is not bound to gestures has none.
+        let plain = find(
+            &view,
+            row_key(Part::Binding(ControlId(0x52), Slot::Gesture(Gesture::Up))),
+        );
+        assert!(plain.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn menu_checks_the_current_action() -> Result<(), Box<dyn std::error::Error>> {
+        let target = Target {
+            natural: copy::natural_action(0x52),
+            gestures: false,
+        };
+        let current = Action::Niri(NiriAction::FocusWorkspaceUp);
+        let menu = action_menu::build(&current, target, false);
+        let items = flat(&menu.items);
+        assert_eq!(items.len(), menu.picks.len());
+        let checked: Vec<&str> = items
+            .iter()
+            .filter(|item| item.kind == (MenuItemKind::Choice { current: true }))
+            .map(|item| item.label.as_str())
+            .collect();
+        assert_eq!(checked, [copy::WORKSPACE_UP]);
+        let sub = menu
+            .items
+            .iter()
+            .find(|item| item.label == copy::SUB_WORKSPACE)
+            .ok_or("the submenu")?;
+        assert!(sub
+            .submenu
+            .iter()
+            .any(|item| item.label == copy::WORKSPACE_UP));
+        let at = items
+            .iter()
+            .position(|item| item.label == copy::WORKSPACE_UP)
+            .ok_or("the item")?;
+        assert_eq!(menu.picks[at], Some(Pick::Set(current)));
+        // The device's own meaning is checked when nothing else is.
+        let menu = action_menu::build(&Action::Default, target, false);
+        let checked: Vec<&MenuItem> = flat(&menu.items)
+            .into_iter()
+            .filter(|item| item.kind == (MenuItemKind::Choice { current: true }))
+            .collect();
+        assert_eq!(checked.len(), 1);
+        assert_eq!(checked[0].label, copy::BUTTON_MIDDLE);
+        Ok(())
+    }
+
+    #[test]
+    fn chord_dialog_keeps_at_most_four() -> Result<(), Box<dyn std::error::Error>> {
+        let mut dialog = ChordDialog::default();
+        assert!(dialog.chord().is_none());
+        dialog.press(&[
+            KeyName::CtrlLeft,
+            KeyName::ShiftLeft,
+            KeyName::AltLeft,
+            KeyName::A,
+            KeyName::B,
+        ]);
+        assert_eq!(dialog.keys().len(), 4);
+        assert_eq!(dialog.keys()[3], KeyName::A);
+        assert_eq!(dialog.chord().map(|chord| chord.keys().len()), Some(4));
+        // The next chord replaces it.
+        dialog.press(&[KeyName::F5]);
+        assert_eq!(dialog.chord(), Chord::new(vec![KeyName::F5]).ok());
+        // Every shortcut of the table is a chord of at most four keys, and a
+        // key `keys.rs` lacks says so.
+        let shortcuts = dialogs::shortcuts();
+        let mut unknown = 0;
+        for shortcut in &shortcuts {
+            match dialogs::captured(shortcut.id) {
+                Some(Captured::Keys(keys)) => assert!((1..=4).contains(&keys.len())),
+                Some(Captured::Unknown) => unknown += 1,
+                None => return Err(format!("shortcut {} has no meaning", shortcut.id).into()),
+            }
+        }
+        assert!(unknown > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn command_field_splits_quoted_arguments() {
+        let split = dialogs::split_argv;
+        assert_eq!(
+            split(r#"firefox --new-window "a b" c"#),
+            ["firefox", "--new-window", "a b", "c"]
+        );
+        assert_eq!(split("  one   two  "), ["one", "two"]);
+        // Nothing is expanded.
+        assert_eq!(split("echo $HOME *.txt ~"), ["echo", "$HOME", "*.txt", "~"]);
+        assert_eq!(split(r#"say "open"quote"#), ["say", "openquote"]);
+        assert_eq!(split(r#"a "" b"#), ["a", "", "b"]);
+        assert!(split("   ").is_empty());
+        let dialog = CommandDialog {
+            text: r#"notify-send "hello world""#.to_owned(),
+        };
+        assert_eq!(
+            dialog.argv().map(|argv| argv.args().to_vec()).ok(),
+            Some(vec!["notify-send".to_owned(), "hello world".to_owned()])
+        );
+        assert!(CommandDialog::default().argv().is_err());
+    }
+
+    #[test]
+    fn own_mark_only_on_changed_rows() -> Result<(), Box<dyn std::error::Error>> {
+        let device = mouse();
+        let base = profiles::base_wheel(&device).ok_or("a wheel")?;
+        let overlay = Field::Own(WheelSettings {
+            threshold: 20,
+            ..base.clone()
+        });
+        let own = profiles::wheel_own(&base, &overlay);
+        assert_eq!(
+            own,
+            profiles::WheelOwn {
+                threshold: true,
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            profiles::wheel_own(&base, &Field::Inherit),
+            profiles::WheelOwn::default()
+        );
+        let mut profiles = Profiles::new();
+        profiles.insert(
+            AppId::new("blender")?,
+            Profile {
+                wheel: overlay,
+                ..Profile::default()
+            },
+        );
+        let shown = Shown {
+            tab: Tab::Pointer,
+            scope: blender()?,
+            profiles,
+            ..Shown::default()
+        };
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &shown, cx));
+        let words = texts_of(&view);
+        let marks = words.iter().filter(|text| *text == copy::OWN).count();
+        assert_eq!(marks, 1, "{words:?}");
+        let inherited = words.iter().filter(|text| *text == copy::AS_IN_ALL).count();
+        assert!(inherited >= 4, "{words:?}");
+        // In "Todas las aplicaciones" nothing is marked.
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &pointer_tab(), cx));
+        assert!(!texts_of(&view).iter().any(|text| text == copy::OWN));
+        Ok(())
+    }
+
+    #[test]
+    fn threshold_is_dimmed_when_auto_is_off() {
+        let mut device = mouse();
+        with_wheel(&mut device, true);
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &pointer_tab(), cx));
+        let on = find(&view, row_key(Part::Threshold)).map(|row| row.opacity);
+        assert_eq!(on, Some(1.0));
+        with_wheel(&mut device, false);
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &pointer_tab(), cx));
+        let off = find(&view, row_key(Part::Threshold)).map(|row| row.opacity);
+        assert_eq!(off, Some(opacity::DISABLED));
+    }
+
+    #[test]
+    fn failed_set_restores_the_value() {
+        let mut app = app_with(fake::devices());
+        let id = mouse().id;
+        let speed = |app: &Turmalina| {
+            app.devices()
+                .iter()
+                .find(|device| device.id == id)
+                .and_then(profiles::base_speed)
+        };
+        assert_eq!(speed(&app), Some(800));
+        let undo = app.begin(&id, &Write::Set(SetValue::PointerSpeed(1600)));
+        assert_eq!(speed(&app), Some(1600));
+        assert!(matches!(undo, Undo::Capabilities(_)));
+        let (changed, notice) =
+            app.update(Message::Written(id.clone(), undo, Err("busy".into()), None));
+        assert!(changed);
+        assert_eq!(speed(&app), Some(800));
+        assert_eq!(
+            notice.map(|notice| notice.text),
+            Some(copy::SET_FAILED.to_owned())
+        );
+        // An answer that is fine leaves what was shown.
+        let undo = app.begin(&id, &Write::Set(SetValue::PointerSpeed(1200)));
+        let (_, notice) = app.update(Message::Written(id.clone(), undo, Ok(()), None));
+        assert!(notice.is_none());
+        assert_eq!(speed(&app), Some(1200));
+    }
+}
+
+mod hardware {
+    use celestina_app::controls::segment_key;
+    use turmalina_client::contract::{Candidate, PairingState, Side};
+    use turmalina_core::{Action, Control, ControlId, NoiseMode, Rgb};
+
+    use super::*;
+    use crate::{
+        app::Message,
+        colour::{self, ColourDialog},
+        dialogs, look,
+        pages::parts::{Node, Part, Slot},
+        pairing,
+        source::{Fake, Source},
+    };
+
+    fn keyboard() -> Device {
+        named("MX Keys S")
+    }
+
+    fn with_caps(mut device: Device, count: u16) -> Device {
+        device.capabilities.push(Capability::Controls {
+            controls: (0..count)
+                .map(|at| Control {
+                    id: ControlId(0x100 + at),
+                    name: None,
+                    gestures: false,
+                    binding: Action::Default,
+                })
+                .collect(),
+        });
+        device
+    }
+
+    fn current_host(app: &Turmalina, device: &Device) -> Option<u8> {
+        app.devices()
+            .iter()
+            .find(|candidate| candidate.id == device.id)?
+            .capabilities
+            .iter()
+            .find_map(|capability| match capability {
+                Capability::Hosts { current, .. } => Some(*current),
+                _ => None,
+            })
+    }
+
+    fn main_key(part: Part) -> Key {
+        part.key(Node::Main)
+    }
+
+    fn row_of(part: Part) -> Key {
+        Key::indexed("turmalina-row", part.code())
+    }
+
+    #[test]
+    fn top_row_shows_seventeen_caps() {
+        let device = with_caps(keyboard(), 17);
+        let view = surface_view(WINDOW, |cx| page::build(&device, cx));
+        let tree = laid_out(view.clone(), WINDOW);
+        for at in 0..17u8 {
+            let cap = rect_of(&tree, main_key(Part::Cap(at)));
+            assert!((cap.w - look::KEY_CAP).abs() < 0.5, "cap {at}: {}", cap.w);
+            assert!((cap.h - look::KEY_CAP).abs() < 0.5, "cap {at}: {}", cap.h);
+        }
+        assert!(find(&view, main_key(Part::Cap(17))).is_none());
+        // The chosen cap's row stands under the caps; the others have none.
+        let row = |at: u16| row_of(Part::Binding(ControlId(0x100 + at), Slot::Whole));
+        assert!(find(&view, row(0)).is_some());
+        assert!(find(&view, row(6)).is_none());
+        let shown = page::Shown {
+            top_key: 6,
+            ..page::Shown::default()
+        };
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &shown, cx));
+        assert!(find(&view, row(6)).is_some());
+        assert!(find(&view, row(0)).is_none());
+        assert!(texts_of(&view).contains(&copy::top_key_detail(7)));
+        // A keyboard that publishes no controls has no caps at all.
+        let bare = keyboard();
+        let view = surface_view(WINDOW, |cx| page::build(&bare, cx));
+        assert!(find(&view, main_key(Part::Cap(0))).is_none());
+        // A click on a cap chooses it.
+        let mut app = app_with(vec![device.clone()]);
+        assert!(app.on_event(&UiEvent::Click(main_key(Part::Cap(3)))));
+        let view = surface_view(WINDOW, |cx| page::build_with(&device, &app.shown(), cx));
+        assert!(find(&view, row(3)).is_some());
+    }
+
+    #[test]
+    fn empty_host_cannot_be_chosen() {
+        let device = keyboard();
+        let view = surface_view(WINDOW, |cx| page::build(&device, cx));
+        let words = texts_of(&view);
+        assert_eq!(words.iter().filter(|text| *text == copy::IN_USE).count(), 1);
+        let empty = find(&view, main_key(Part::Host(2)));
+        let paired = find(&view, main_key(Part::Host(1)));
+        assert_eq!(empty.map(|button| button.interactive), Some(false));
+        assert_eq!(paired.map(|button| button.interactive), Some(true));
+        let mut app = app_with(vec![device.clone()]);
+        assert!(!app.on_event(&UiEvent::Click(main_key(Part::Host(2)))));
+        assert_eq!(current_host(&app, &device), Some(0));
+        // The head's segment obeys the same rule.
+        let head = segment_key(&page::hosts_key(), 2);
+        assert!(!app.on_event(&UiEvent::Click(head)));
+        assert_eq!(current_host(&app, &device), Some(0));
+        // A paired slot is chosen.
+        assert!(app.on_event(&UiEvent::Click(main_key(Part::Host(1)))));
+        assert_eq!(current_host(&app, &device), Some(1));
+    }
+
+    fn mode_of(app: &Turmalina, device: &Device) -> Option<NoiseMode> {
+        app.devices()
+            .iter()
+            .find(|candidate| candidate.id == device.id)?
+            .capabilities
+            .iter()
+            .find_map(|capability| match capability {
+                Capability::NoiseControl { mode, .. } => Some(*mode),
+                _ => None,
+            })
+    }
+
+    fn with_mode(device: &Device, to: NoiseMode) -> Device {
+        let mut device = device.clone();
+        for capability in &mut device.capabilities {
+            if let Capability::NoiseControl { mode, .. } = capability {
+                *mode = to;
+            }
+        }
+        device
+    }
+
+    #[test]
+    fn ambient_level_follows_the_mode() {
+        let buds = named("Buds4 Pro");
+        let level = row_of(Part::AmbientLevel);
+        let opacity_of = |device: &Device| {
+            let view = surface_view(WINDOW, |cx| page::build(device, cx));
+            find(&view, level).map(|row| row.opacity)
+        };
+        assert_eq!(buds.kind, Kind::Earbuds);
+        assert_eq!(
+            opacity_of(&with_mode(&buds, NoiseMode::Anc)),
+            Some(opacity::DISABLED)
+        );
+        assert_eq!(opacity_of(&with_mode(&buds, NoiseMode::Ambient)), Some(1.0));
+        // Choosing "Sonido ambiente" lights the row.
+        let mut app = app_with(vec![with_mode(&buds, NoiseMode::Anc)]);
+        let ambient = segment_key(&main_key(Part::NoiseMode), 1);
+        assert!(app.on_event(&UiEvent::Click(ambient)));
+        assert_eq!(mode_of(&app, &buds), Some(NoiseMode::Ambient));
+        let now = app.devices()[0].clone();
+        assert_eq!(opacity_of(&now), Some(1.0));
+        // A capability the daemon did not publish has no row.
+        let mut plain = buds.clone();
+        plain.capabilities.retain(|capability| {
+            !matches!(
+                capability,
+                Capability::Equaliser { .. }
+                    | Capability::WearPause { .. }
+                    | Capability::Find { .. }
+            )
+        });
+        for capability in &mut plain.capabilities {
+            if let Capability::NoiseControl {
+                conversation_detect,
+                ..
+            } = capability
+            {
+                *conversation_detect = None;
+            }
+        }
+        let view = surface_view(WINDOW, |cx| page::build(&plain, cx));
+        for part in [
+            Part::Conversation,
+            Part::Equaliser,
+            Part::WearPause,
+            Part::Find,
+        ] {
+            assert!(find(&view, main_key(part)).is_none(), "{part:?}");
+        }
+        assert!(find(&view, page::plate_key(Group::Sound)).is_none());
+        assert!(find(&view, page::plate_key(Group::Other)).is_none());
+        assert!(find(&view, main_key(Part::VolumeSwipe)).is_some());
+    }
+
+    #[test]
+    fn busy_gamepad_dims_three_plates() {
+        let mut pad = named("DualSense");
+        pad.connected = true;
+        let plates = [Group::Light, Group::Triggers, Group::Vibration];
+        let view = surface_view(WINDOW, |cx| page::build(&pad, cx));
+        for group in plates {
+            let plate = find(&view, page::plate_key(group));
+            assert_eq!(plate.map(|plate| plate.opacity), Some(1.0), "{group:?}");
+        }
+        assert!(!texts_of(&view).contains(&copy::BUSY_ELSEWHERE.to_owned()));
+        pad.note = Some(Note::BusyElsewhere);
+        let view = surface_view(WINDOW, |cx| page::build(&pad, cx));
+        for group in plates {
+            let plate = find(&view, page::plate_key(group));
+            assert_eq!(
+                plate.map(|plate| plate.opacity),
+                Some(opacity::DISABLED),
+                "{group:?}"
+            );
+        }
+        assert!(texts_of(&view).contains(&copy::BUSY_ELSEWHERE.to_owned()));
+        // The head is not dimmed.
+        assert_eq!(
+            find(&view, page::head_key()).map(|head| head.opacity),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn hex_field_rejects_other_text() {
+        let green = Rgb {
+            r: 0x3e,
+            g: 0x91,
+            b: 0xff,
+        };
+        assert_eq!(colour::parse_hex("#3e91ff"), Some(green));
+        assert_eq!(colour::parse_hex("3E91FF"), Some(green));
+        for bad in [
+            "",
+            "#",
+            "#3e91f",
+            "#3e91ffa",
+            "#gggggg",
+            " #3e91ff",
+            "#3e91f\u{f1}",
+            "##3e91ff",
+        ] {
+            assert_eq!(colour::parse_hex(bad), None, "{bad:?}");
+        }
+        let mut dialog = ColourDialog::new(green);
+        assert!(!dialog.typed("#12"));
+        assert_eq!(dialog.colour(), None);
+        assert_eq!(dialog.rgb, green, "the last good colour stays");
+        assert!(dialog.typed("#102030"));
+        assert_eq!(
+            dialog.colour(),
+            Some(Rgb {
+                r: 0x10,
+                g: 0x20,
+                b: 0x30
+            })
+        );
+        assert!(!dialog.typed("#10203"));
+        assert_eq!(dialog.colour(), None);
+        // The dialog's own view says what is wrong and holds "Aceptar" back.
+        let view = surface_view(WINDOW, |cx| colour::view(&dialog, cx));
+        assert!(texts_of(&view).contains(&copy::COLOUR_HEX_BAD.to_owned()));
+        let accept = find(&view, dialogs::accept_key());
+        assert_eq!(accept.map(|button| button.interactive), Some(false));
+    }
+
+    fn dialog_texts(app: &Turmalina) -> Option<Vec<String>> {
+        surface_view(WINDOW, |cx| app.dialog_view(cx)).map(|view| texts_of(&view))
+    }
+
+    #[test]
+    fn pairing_modal_walks_its_states() {
+        let mut app = app_with(fake::devices());
+        assert!(dialog_texts(&app).is_none());
+        assert!(app.on_event(&UiEvent::Click(side::add_key())));
+        let searching = dialog_texts(&app).unwrap_or_default();
+        for words in [
+            copy::PAIR_TITLE,
+            copy::PAIR_DETAIL,
+            copy::PAIR_SEARCHING,
+            copy::OPEN_CUPRITA,
+            copy::CANCEL,
+        ] {
+            assert!(
+                searching.iter().any(|text| text == words),
+                "{words}: {searching:?}"
+            );
+        }
+        let found = PairingState::Found {
+            devices: vec![Candidate {
+                name: "MX Keys Mini".to_owned(),
+                kind: Kind::Keyboard,
+                address: "aabbcc".to_owned(),
+            }],
+        };
+        app.update(Message::Pairing(found));
+        let words = dialog_texts(&app).unwrap_or_default();
+        assert!(words.contains(&"MX Keys Mini".to_owned()), "{words:?}");
+        assert!(words.contains(&copy::PAIR_FOUND.to_owned()));
+        assert!(!words.contains(&copy::PAIR_SEARCHING.to_owned()));
+        let view = surface_view(WINDOW, |cx| app.dialog_view(cx));
+        assert!(view.is_some_and(|view| find(&view, pairing::candidate_key(0)).is_some()));
+        let digits = PairingState::Passkey {
+            digits: Some("481516".to_owned()),
+            clicks: None,
+        };
+        app.update(Message::Pairing(digits));
+        let words = dialog_texts(&app).unwrap_or_default();
+        assert!(words.contains(&copy::PAIR_DIGITS.to_owned()), "{words:?}");
+        let typed: String = words
+            .iter()
+            .filter(|text| text.len() == 1 && text.as_bytes()[0].is_ascii_digit())
+            .cloned()
+            .collect();
+        assert_eq!(typed, "481516");
+        let clicks = PairingState::Passkey {
+            digits: None,
+            clicks: Some(vec![Side::Left, Side::Right]),
+        };
+        app.update(Message::Pairing(clicks));
+        let words = dialog_texts(&app).unwrap_or_default();
+        for expected in [copy::PAIR_CLICKS, copy::SIDE_LEFT, copy::SIDE_RIGHT] {
+            assert!(
+                words.iter().any(|text| text == expected),
+                "{expected}: {words:?}"
+            );
+        }
+        app.update(Message::Pairing(PairingState::Done { slot: 2 }));
+        let words = dialog_texts(&app).unwrap_or_default();
+        assert!(words.contains(&copy::pair_done(2)), "{words:?}");
+        assert!(words.contains(&copy::DONE.to_owned()));
+        app.update(Message::Pairing(PairingState::Failed {
+            reason: "timeout".to_owned(),
+        }));
+        let words = dialog_texts(&app).unwrap_or_default();
+        for expected in [copy::PAIR_FAILED, "timeout", copy::RETRY, copy::CLOSE] {
+            assert!(
+                words.iter().any(|text| text == expected),
+                "{expected}: {words:?}"
+            );
+        }
+        // "Reintentar" searches again; "Cancelar" and "Cerrar" close it.
+        assert!(app.on_event(&UiEvent::Click(pairing::retry_key())));
+        let words = dialog_texts(&app).unwrap_or_default();
+        assert!(
+            words.contains(&copy::PAIR_SEARCHING.to_owned()),
+            "{words:?}"
+        );
+        assert!(app.on_event(&UiEvent::Click(dialogs::cancel_key())));
+        assert!(dialog_texts(&app).is_none());
+        // The empty state's button opens it too.
+        let mut empty = app_with(Vec::new());
+        assert!(empty.on_event(&UiEvent::Click(empty::add_key())));
+        assert!(dialog_texts(&empty).is_some());
+    }
+
+    #[test]
+    fn solaar_plate_only_with_the_note() {
+        let mut mouse = named("MX Master 3S");
+        let view = surface_view(WINDOW, |cx| page::build(&mouse, cx));
+        assert!(find(&view, page::solaar_key()).is_none());
+        assert!(find(&view, page::recheck_key()).is_none());
+        mouse.note = Some(Note::SolaarHoldsIt);
+        let view = surface_view(WINDOW, |cx| page::build(&mouse, cx));
+        assert!(find(&view, page::solaar_key()).is_some());
+        let button = find(&view, page::recheck_key());
+        assert_eq!(button.map(|button| button.interactive), Some(true));
+        let words = texts_of(&view);
+        for expected in [copy::SOLAAR_TITLE, copy::SOLAAR_DETAIL, copy::RECHECK] {
+            assert!(words.iter().any(|text| text == expected), "{expected}");
+        }
+        // The plates are there, dimmed; the head is not.
+        let plate = find(&view, page::plate_key(Group::Buttons));
+        assert_eq!(plate.map(|plate| plate.opacity), Some(opacity::DISABLED));
+        assert_eq!(
+            find(&view, page::head_key()).map(|head| head.opacity),
+            Some(1.0)
+        );
+        // The plate stands above the head.
+        let tree = laid_out(view, WINDOW);
+        assert!(rect_of(&tree, page::solaar_key()).y < rect_of(&tree, page::head_key()).y);
+        // "Volver a comprobar" is the daemon's `Recheck()`.
+        let fake = Fake::new();
+        assert!(fake.recheck().is_ok());
+        assert_eq!(fake.calls(), vec!["recheck".to_owned()]);
+    }
+}
+
+#[test]
+fn a_dragged_slider_sends_one_write_at_a_time() -> Result<(), &'static str> {
+    use crate::app::{Lane, Lanes, Undo, Write};
+    use turmalina_core::SetValue;
+    let id = DeviceId::logitech(0xb034, 1);
+    let speed = |v| Write::Set(SetValue::PointerSpeed(v));
+    let undo = || Undo::Capabilities(Vec::new());
+    let lane = Lane::of(&id, &speed(0)).ok_or("a set has a lane")?;
+    let mut lanes = Lanes::default();
+    let first = lanes.start(lane.clone(), speed(900), undo());
+    assert_eq!(first.map(|(w, _)| w), Some(speed(900)));
+    assert!(lanes.start(lane.clone(), speed(1000), undo()).is_none());
+    assert!(lanes.start(lane.clone(), speed(1100), undo()).is_none());
+    // The answer to 900 sends only the newest, 1100; its answer ends the lane.
+    assert_eq!(lanes.finish(&lane).map(|(w, _)| w), Some(speed(1100)));
+    assert!(lanes.finish(&lane).is_none());
+    let again = lanes.start(lane, speed(1200), undo());
+    assert_eq!(again.map(|(w, _)| w), Some(speed(1200)));
+    Ok(())
+}

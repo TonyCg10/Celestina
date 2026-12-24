@@ -1,0 +1,383 @@
+# TUR-1 exact change inventory
+
+Base revision	f1f959d1296eabd3cd4995ebb3331d3f293c1132
+Pathspec	README.md
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-core/src/activation.rs
+Pathspec	celestina-rs/crates/turmalina-buds/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-buds/src/crc.rs
+Pathspec	celestina-rs/crates/turmalina-buds/src/frame.rs
+Pathspec	celestina-rs/crates/turmalina-buds/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-buds/src/set.rs
+Pathspec	celestina-rs/crates/turmalina-buds/src/status.rs
+Pathspec	celestina-rs/crates/turmalina-buds/tests/fixtures/recorded_stream.hex
+Pathspec	celestina-rs/crates/turmalina-buds/tests/recorded.rs
+Pathspec	celestina-rs/crates/turmalina-client/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-client/src/contract.rs
+Pathspec	celestina-rs/crates/turmalina-client/src/fake.rs
+Pathspec	celestina-rs/crates/turmalina-client/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-client/src/proxy.rs
+Pathspec	celestina-rs/crates/turmalina-core/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-core/src/action.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/bounded.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/capability.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/device.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/gesture.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/id.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/keys.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/kind.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/profile.rs
+Pathspec	celestina-rs/crates/turmalina-core/src/settings.rs
+Pathspec	celestina-rs/crates/turmalina-dualsense/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-dualsense/src/busy.rs
+Pathspec	celestina-rs/crates/turmalina-dualsense/src/crc.rs
+Pathspec	celestina-rs/crates/turmalina-dualsense/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-dualsense/src/report.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/backlight.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/battery.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/controls.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/device.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/dpi.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/error.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/fn_inversion.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/hosts.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/link.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/message.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/names.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/pairing.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/receiver.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/root.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/testing.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/thumb_wheel.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/transport.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/src/wheel.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/fixtures/mx_keys_s.txt
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/fixtures/mx_master_3s.txt
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/base.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/keyboard.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/main.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/mouse.rs
+Pathspec	celestina-rs/crates/turmalina-hidpp/tests/hidpp/pairing.rs
+Pathspec	celestina-rs/crates/turmalina-niri/Cargo.toml
+Pathspec	celestina-rs/crates/turmalina-niri/src/events.rs
+Pathspec	celestina-rs/crates/turmalina-niri/src/lib.rs
+Pathspec	celestina-rs/crates/turmalina-niri/src/request.rs
+Pathspec	celestina-rs/crates/turmalinad/Cargo.toml
+Pathspec	celestina-rs/crates/turmalinad/src/act/app.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/command.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/input.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/mod.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/niri.rs
+Pathspec	celestina-rs/crates/turmalinad/src/act/tests.rs
+Pathspec	celestina-rs/crates/turmalinad/src/bindings.rs
+Pathspec	celestina-rs/crates/turmalinad/src/buds.rs
+Pathspec	celestina-rs/crates/turmalinad/src/bus.rs
+Pathspec	celestina-rs/crates/turmalinad/src/copy.rs
+Pathspec	celestina-rs/crates/turmalinad/src/daemon.rs
+Pathspec	celestina-rs/crates/turmalinad/src/discover/bluez.rs
+Pathspec	celestina-rs/crates/turmalinad/src/discover/hidraw.rs
+Pathspec	celestina-rs/crates/turmalinad/src/discover/mod.rs
+Pathspec	celestina-rs/crates/turmalinad/src/discover/power.rs
+Pathspec	celestina-rs/crates/turmalinad/src/discover/run.rs
+Pathspec	celestina-rs/crates/turmalinad/src/driver.rs
+Pathspec	celestina-rs/crates/turmalinad/src/focus.rs
+Pathspec	celestina-rs/crates/turmalinad/src/gamepad.rs
+Pathspec	celestina-rs/crates/turmalinad/src/generic.rs
+Pathspec	celestina-rs/crates/turmalinad/src/lock.rs
+Pathspec	celestina-rs/crates/turmalinad/src/log.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/device.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/mod.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/receiver.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/solaar.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/tests.rs
+Pathspec	celestina-rs/crates/turmalinad/src/logitech/transport.rs
+Pathspec	celestina-rs/crates/turmalinad/src/main.rs
+Pathspec	celestina-rs/crates/turmalinad/src/notices.rs
+Pathspec	celestina-rs/crates/turmalinad/src/registry.rs
+Pathspec	celestina-rs/crates/turmalinad/src/shutdown.rs
+Pathspec	celestina-rs/crates/turmalinad/src/store.rs
+Pathspec	celestina-rs/crates/turmalinad/src/testbus.rs
+Pathspec	celestina-style/icons/apps/org.celestina.Turmalina.svg
+Pathspec	celestina-style/icons/headphones.svg
+Pathspec	celestina-style/icons/keyboard.svg
+Pathspec	celestina-style/icons/mouse.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	celestina/Cargo.lock
+Pathspec	celestina/Cargo.toml
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/bar/view.rs
+Pathspec	celestina/src/copy.rs
+Pathspec	celestina/src/island/bar_tree.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/sheets.rs
+Pathspec	celestina/src/lib.rs
+Pathspec	celestina/src/main.rs
+Pathspec	celestina/src/message.rs
+Pathspec	celestina/src/peripherals/mod.rs
+Pathspec	celestina/src/peripherals/view.rs
+Pathspec	celestina/src/pieces/brightness.rs
+Pathspec	celestina/src/pieces/clipboard.rs
+Pathspec	celestina/src/pieces/clock.rs
+Pathspec	celestina/src/pieces/media.rs
+Pathspec	celestina/src/pieces/mod.rs
+Pathspec	celestina/src/pieces/notifications.rs
+Pathspec	celestina/src/pieces/peripherals.rs
+Pathspec	celestina/src/pieces/phone.rs
+Pathspec	celestina/src/pieces/sysmon.rs
+Pathspec	celestina/src/pieces/tray.rs
+Pathspec	celestina/src/pieces/volume.rs
+Pathspec	celestina/src/pieces/weather.rs
+Pathspec	celestina/src/pieces/workspaces.rs
+Pathspec	celestina/src/providers/mod.rs
+Pathspec	celestina/src/providers/turmalina.rs
+Pathspec	celestina/src/sheet/body.rs
+Pathspec	celestina/src/sheet/mod.rs
+Pathspec	docs/evidence/2026-12-24-tur-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2026-12-24-turmalina-plan.md
+Pathspec	docs/superpowers/specs/2026-12-24-turmalina-design.md
+Pathspec	docs/version-history.tsv
+Pathspec	scripts/landing-tiers.toml
+Pathspec	scripts/preflight-baseline.tsv
+Pathspec	scripts/session-checks.py
+Pathspec	turmalina/AGENTS.md
+Pathspec	turmalina/Cargo.lock
+Pathspec	turmalina/Cargo.toml
+Pathspec	turmalina/README.md
+Pathspec	turmalina/ROADMAP.md
+Pathspec	turmalina/STATUS.md
+Pathspec	turmalina/VALIDATION.md
+Pathspec	turmalina/docs/plans/active/README.md
+Pathspec	turmalina/docs/plans/archive/README.md
+Pathspec	turmalina/org.celestina.Turmalina.desktop
+Pathspec	turmalina/rust-toolchain.toml
+Pathspec	turmalina/scripts/build-production.sh
+Pathspec	turmalina/scripts/complete-production.sh
+Pathspec	turmalina/scripts/deploy-production.sh
+Pathspec	turmalina/scripts/status-production.sh
+Pathspec	turmalina/scripts/verify-production.sh
+Pathspec	turmalina/src/action_menu.rs
+Pathspec	turmalina/src/app.rs
+Pathspec	turmalina/src/colour.rs
+Pathspec	turmalina/src/copy.rs
+Pathspec	turmalina/src/dialogs.rs
+Pathspec	turmalina/src/lib.rs
+Pathspec	turmalina/src/look.rs
+Pathspec	turmalina/src/main.rs
+Pathspec	turmalina/src/page.rs
+Pathspec	turmalina/src/pages/buttons.rs
+Pathspec	turmalina/src/pages/earbuds.rs
+Pathspec	turmalina/src/pages/empty.rs
+Pathspec	turmalina/src/pages/gamepad.rs
+Pathspec	turmalina/src/pages/generic.rs
+Pathspec	turmalina/src/pages/keyboard.rs
+Pathspec	turmalina/src/pages/mod.rs
+Pathspec	turmalina/src/pages/offline.rs
+Pathspec	turmalina/src/pages/parts.rs
+Pathspec	turmalina/src/pages/pointer.rs
+Pathspec	turmalina/src/pages/rows.rs
+Pathspec	turmalina/src/pairing.rs
+Pathspec	turmalina/src/profiles.rs
+Pathspec	turmalina/src/side.rs
+Pathspec	turmalina/src/source.rs
+Pathspec	turmalina/src/tests.rs
+Pathspec	turmalina/turmalinad.service
+Pathspec	turmalina/udev/70-turmalina.rules
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	fedfda650513c51a9a74003029f033bb6b8dda7718fb940cb400c7b885eb2130	README.md
+64	0	2b49497cc8817401f79f362d863f09682ca1980d1635b5440a0feb46bbad11f2	celestina-rs/Cargo.lock
+7	0	95dff570205869e7e65c6915ce7805553fd3683bb48d789243c1b64cf426edf0	celestina-rs/Cargo.toml
+1	0	0f83a17e3a3c09a1811b4c799bcb19ad18f7157d6a587bfe95d63fafe748fe3a	celestina-rs/crates/celestina-core/src/activation.rs
+10	0	837e73f501b4ace63b0bffb8ac87e87753181a5aa22b65b654f3cf44c53bb0b2	celestina-rs/crates/turmalina-buds/Cargo.toml
+22	0	1a63a4bfd690d4d351816a0ab3364fbae1bfe9b9493283395780c925ae00249f	celestina-rs/crates/turmalina-buds/src/crc.rs
+170	0	1a036bfe77b5fcae5ed9e6f018946c546971cf3fc1865a0c10c6ea2a96466f89	celestina-rs/crates/turmalina-buds/src/frame.rs
+10	0	27d5ee89eba257d1b65de9167f8cb8acf949ef9ec4be1d3d8eaad0ba446fae28	celestina-rs/crates/turmalina-buds/src/lib.rs
+115	0	28af4ec3011f37fdc18c43225e08eba53e8474e8af98e5b3df80f29b5ec32f52	celestina-rs/crates/turmalina-buds/src/set.rs
+203	0	91b58cfe45b1140030bec4a982f720ffbbe53fa5fe805a92ecff89592bbc4184	celestina-rs/crates/turmalina-buds/src/status.rs
+6	0	d32f7b35b79920d1d54f7ba93d0b30c48c9f51d1d9601b31d52610f5432737f5	celestina-rs/crates/turmalina-buds/tests/fixtures/recorded_stream.hex
+62	0	a11ed13bbab42992f7c06ed45a79b942e3c5438c3436c3df86eff23ea7e18e3f	celestina-rs/crates/turmalina-buds/tests/recorded.rs
+24	0	5b08d6de6fee9e5a356a87a2a33e7ea27295cbd09b468bc15a7077c390578afe	celestina-rs/crates/turmalina-client/Cargo.toml
+382	0	c8155834b3ab03d6403567417136dccfe4e5ab6aa4d0ed059662d241f6977d69	celestina-rs/crates/turmalina-client/src/contract.rs
+280	0	f0a79c036f4aea89093ced03de3711a1b7ab7f3c8b9473848bba846c5eda8a58	celestina-rs/crates/turmalina-client/src/fake.rs
+13	0	74bdcac3c5313660a3db1a4f2f61b5d969ab1f4163bc1d6e248ed3d046892108	celestina-rs/crates/turmalina-client/src/lib.rs
+422	0	488fff87974fa97cec17e8b52393793a63b6ff4361c9b7fbfa40e557397938e8	celestina-rs/crates/turmalina-client/src/proxy.rs
+21	0	e12eb7ffd2beed4dda507ed8f657588c69c8122a64c5b30cfd1b7aaa2ceaf3de	celestina-rs/crates/turmalina-core/Cargo.toml
+336	0	13a4f2885845681c2dadd0e013b32897f237703bbc68795330dd7d348b226a9f	celestina-rs/crates/turmalina-core/src/action.rs
+28	0	6974548d3d1111d8936b8fc6c7708b7064d1685e9ed9fa2548596278d04dfaeb	celestina-rs/crates/turmalina-core/src/bounded.rs
+509	0	e2b864249cb52c0bbb4ed20d2348b1b78ef132a3982c8029d16791b006693646	celestina-rs/crates/turmalina-core/src/capability.rs
+153	0	bc7e75964f5a2d52f90713add31db9769390eb6349ce1491defe0656cbc0ff59	celestina-rs/crates/turmalina-core/src/device.rs
+166	0	3ec705ef0308b3287351c64ea80ad8a228e470f3c801835db4c3f9784a9e5c99	celestina-rs/crates/turmalina-core/src/gesture.rs
+171	0	659cd1eaeb9e006c13b7f09048ca098ed9ab35a0aa0bf617569b728895ca1f13	celestina-rs/crates/turmalina-core/src/id.rs
+92	0	8310b0e108a9597fa7a1e98369f83ff8ee39908d794bf13f3bc4c7302e5eb8cb	celestina-rs/crates/turmalina-core/src/keys.rs
+12	0	678c23f27931f52b6e2b9e53782d0da63e80c1e25b622ff09f01ec37d710550d	celestina-rs/crates/turmalina-core/src/kind.rs
+34	0	f61ce321c26f0f33426ad1e90fa52441ed60adb58674061354b0a636367e41bc	celestina-rs/crates/turmalina-core/src/lib.rs
+318	0	a2bcb8cfa518c266d55cdb41b737ddd519d1713720d3571cf8445f8f0beaa26a	celestina-rs/crates/turmalina-core/src/profile.rs
+164	0	6e7445cf8f2c853866ecfaffccd80cb6dca708f81a2c49fb266bcb2c9b31f3dc	celestina-rs/crates/turmalina-core/src/settings.rs
+10	0	8ae4f23e5b247cb33a38b2db440408574a51b05890a1eb24b02c49528adf3032	celestina-rs/crates/turmalina-dualsense/Cargo.toml
+71	0	0ae46af381d7a2f0fd9292fbcc6d4f5352c19172e62ac414284ad6ef2d298edf	celestina-rs/crates/turmalina-dualsense/src/busy.rs
+22	0	bdf3566c7faa779f08b14f0a2317252c05c0c6a22444103dc52cbb49dcab008f	celestina-rs/crates/turmalina-dualsense/src/crc.rs
+9	0	759667b2123dbaeed0dd12ed32458c6d51858e3dd143218b1c44e1db984351a1	celestina-rs/crates/turmalina-dualsense/src/lib.rs
+294	0	04efcbbfd8845b952a0fa782516f1082802f384801a4c5cce4d42ac8327a409e	celestina-rs/crates/turmalina-dualsense/src/report.rs
+22	0	ad0443018573244ea00998807e580937122a13d480484e9013a47aa614a94f91	celestina-rs/crates/turmalina-hidpp/Cargo.toml
+97	0	2d3ba68c5a9d1014ada10450219202baf7e5e0e0591139361706a696917b1a14	celestina-rs/crates/turmalina-hidpp/src/backlight.rs
+99	0	1fe2c5621b8b28f7fd947f3e9c0c3297db35e416da40c3903834256b2be74fff	celestina-rs/crates/turmalina-hidpp/src/battery.rs
+121	0	f9a7de603f6af7365cfa25874ee46528464c88715fe589e0b62287a2be66354e	celestina-rs/crates/turmalina-hidpp/src/controls.rs
+87	0	deb065aa5917bc605fac9108937c19e7f1601aa7bba6e778682cb2f54d56e7d5	celestina-rs/crates/turmalina-hidpp/src/device.rs
+113	0	62dc2782ae0efbc090d325e75c0618303c13559b31ce837f8af590194c1faca9	celestina-rs/crates/turmalina-hidpp/src/dpi.rs
+38	0	dd9bb229ede5c33fd4a670c64ec86ca373530888611f806269d03ecfeebb647c	celestina-rs/crates/turmalina-hidpp/src/error.rs
+53	0	538aa98e018665911237e224a066604dcaf8095c239711c9c7645141aa9343c0	celestina-rs/crates/turmalina-hidpp/src/fn_inversion.rs
+99	0	1263c575b0023f4f558a4a817b35401fc99f3b67c9a144edc0ee5808e4f3e207	celestina-rs/crates/turmalina-hidpp/src/hosts.rs
+29	0	1e04a5e8bc521d3012691cffd9155a22ddc014bc13c9e3cde28f181d967c6461	celestina-rs/crates/turmalina-hidpp/src/lib.rs
+176	0	9c5aa200b4532bab05559aec0199b0c30a9d32d6f7f1d68ed0b6b502290d042d	celestina-rs/crates/turmalina-hidpp/src/link.rs
+107	0	5b11970eba1682847ac4c2717a4857ad2c7b1c1f5cf25c5071c2c2d509c357dd	celestina-rs/crates/turmalina-hidpp/src/message.rs
+38	0	be81ec9e8c5ca4aca0c2ab94d619f603b235b7137ce859c32c87fe815ccae785	celestina-rs/crates/turmalina-hidpp/src/names.rs
+328	0	42b6a4d8bf6c4a1bf76b0b6d73f8a6d5b6b196c44e3e7a0bba3417b85ad481fc	celestina-rs/crates/turmalina-hidpp/src/pairing.rs
+99	0	e5c2a95ee78df3fa24421713d6bbad44c6e8ba741fdfcf3673434b07410eb400	celestina-rs/crates/turmalina-hidpp/src/receiver.rs
+88	0	5a78c8d36adf37ddf93d1fb0d01da9a8ff04875487887c3830128df77c2fe6a4	celestina-rs/crates/turmalina-hidpp/src/root.rs
+217	0	74539d48d82fe44429b02cb2610f8d9573805261d40faaa097f521cab0ca14ed	celestina-rs/crates/turmalina-hidpp/src/testing.rs
+55	0	7009501a53b1f4c62427882b014b4e3c752a1e3df6cf69ac76a64bc6709f912e	celestina-rs/crates/turmalina-hidpp/src/thumb_wheel.rs
+13	0	97cc1b3aabdff867eebc139359e729d1f7eb78160b74a10ad3d35422bae0309f	celestina-rs/crates/turmalina-hidpp/src/transport.rs
+96	0	4ef62ef89189b9a557177aa534bf5d042832c1f468bf36f1a99a40dcf79b0256	celestina-rs/crates/turmalina-hidpp/src/wheel.rs
+65	0	c3f6e2cffab1d435609925dd7479c0f53ef15826986068e5e7f764d0f51e97a1	celestina-rs/crates/turmalina-hidpp/tests/fixtures/mx_keys_s.txt
+59	0	0c36b5c6b20871099519b539e743b46d584313ed7c123be5a75d8a595a71718c	celestina-rs/crates/turmalina-hidpp/tests/fixtures/mx_master_3s.txt
+162	0	6282a1b5cbd4fccf01f1712fb5b446afca1bdd616ee891ef1d5bd73fb709e126	celestina-rs/crates/turmalina-hidpp/tests/hidpp/base.rs
+158	0	25d4c68c211669399e97200876f72b093674cd34731bd32c266a58b1166d244d	celestina-rs/crates/turmalina-hidpp/tests/hidpp/keyboard.rs
+8	0	98c3297eb22ef29996332d3abc4a2ece040127fd6dd261edc105e23acdaf7931	celestina-rs/crates/turmalina-hidpp/tests/hidpp/main.rs
+217	0	38e5ab254f009458c2d1ceea523b2f261481e63a4f54b7118ffda292f7201eaa	celestina-rs/crates/turmalina-hidpp/tests/hidpp/mouse.rs
+155	0	47bed7e536a560c334e4c0770c426815d34a400b26bccdcd91aeaec4adccbcb1	celestina-rs/crates/turmalina-hidpp/tests/hidpp/pairing.rs
+14	0	84b4f00d1ff2f1178b202d4ba6866e7747fc8ecfe971cbe67ddcc6b25333f47c	celestina-rs/crates/turmalina-niri/Cargo.toml
+276	0	3c4bcc8a0abfefd8a2fcb6f2ab9682db00ef690deaa4db96a4ea50c8c3e464fe	celestina-rs/crates/turmalina-niri/src/events.rs
+122	0	5d1cf701282241e6074729c940b8a2f277f67d8a94bd655b64abc1cdfa5fdb0b	celestina-rs/crates/turmalina-niri/src/lib.rs
+155	0	c5002045b5d49d05d681162a6ed05d89bc9d037fdff2813d1b2b8e8c383f2b1f	celestina-rs/crates/turmalina-niri/src/request.rs
+48	0	fa817134199cfc30e52b1517fc7b1cebef36a0df56c0cce134de61c2ea3290ed	celestina-rs/crates/turmalinad/Cargo.toml
+23	0	ffe8c8595f44c647f67da04bee3e1fb55c8747e4807c302a56a4dc4b361c49b8	celestina-rs/crates/turmalinad/src/act/app.rs
+153	0	246c6472e32757feb2eba2874f7e36ffa7da2462dc30373cc7538db94a58e88e	celestina-rs/crates/turmalinad/src/act/command.rs
+136	0	cd06c954bade6968240f5ce6d210d526ac6c8dfae7531ed43998b55fb1be71c8	celestina-rs/crates/turmalinad/src/act/input.rs
+102	0	0e1c0f4a0b1060f427c926e3ea2db5708830c14c4eb0fa54bb3b278feb10ebb5	celestina-rs/crates/turmalinad/src/act/mod.rs
+39	0	de82a86336f55cfcdc6223e1890aee8bd10e6ba93982268b645901dca84f8e81	celestina-rs/crates/turmalinad/src/act/niri.rs
+104	0	356423099ae4450caf1aebd2bd7f85406a6062bfa3438ccfe37193ff512a4830	celestina-rs/crates/turmalinad/src/act/tests.rs
+278	0	5bb1e19f0e07a747d7ba962a40c325ae6d88f6371a36d6817da35c1ffd19235a	celestina-rs/crates/turmalinad/src/bindings.rs
+631	0	f4f8bd993fbd01c48ebd3021e593ed0655bed765523127d4bc107f661e915142	celestina-rs/crates/turmalinad/src/buds.rs
+303	0	bdfb80f8d860851f9b598e1e584ef2ac0de7778d2eaa74ca6f989073658f1c8c	celestina-rs/crates/turmalinad/src/bus.rs
+25	0	b69380c6ca7d8294b634147513bdc91eb4fc0ffcbd947769c4d8f848682d6937	celestina-rs/crates/turmalinad/src/copy.rs
+309	0	2a2f56aed06cef2b1652ef0216c216558489d50c304112fdb0977d0ef9b9c4fb	celestina-rs/crates/turmalinad/src/daemon.rs
+203	0	c7141e7a08303bdbb91909ee629131d56692bafba4995e7c36811885ed9f7674	celestina-rs/crates/turmalinad/src/discover/bluez.rs
+332	0	759f9db980e50ea8b69833cbc3e169f535de1d941ec946426edbc1cde6ca4222	celestina-rs/crates/turmalinad/src/discover/hidraw.rs
+20	0	a021bfbc87d41cdb2d5e17a653b9b35a5ce21073d8351f30cf33c06b084dc954	celestina-rs/crates/turmalinad/src/discover/mod.rs
+133	0	f4f77e433057b4febd1b5eb5433492773184143f5867368eaf80f76fe29b1ae1	celestina-rs/crates/turmalinad/src/discover/power.rs
+118	0	d0dcff580d49613ef9fc739db0a25e8116f333448c420779664061ca6080716a	celestina-rs/crates/turmalinad/src/discover/run.rs
+32	0	11d9c4ae65891e3b574ae877a4be239c2df8e0605890dad7a4759d536225dfa5	celestina-rs/crates/turmalinad/src/driver.rs
+272	0	91a2cbf586c07877eab49d4780ee96109a58c5e5ed8f5a576a7d612e786ab860	celestina-rs/crates/turmalinad/src/focus.rs
+448	0	b5286619d47fd2c099f21e5385d355fbf7b8a610ae25a3f0a884b796ca183423	celestina-rs/crates/turmalinad/src/gamepad.rs
+141	0	b32ff2219be766c19d5b844f4ebe6364e7c799dde00aefaf38f454ba8be14f29	celestina-rs/crates/turmalinad/src/generic.rs
+15	0	c77f66593c18129f6f34cbf0cf2c5b37b3b71693dad006bd379a8edcaf2f261a	celestina-rs/crates/turmalinad/src/lock.rs
+31	0	6e9e035e0de5527e74e27568e5be2ce545f6199ad3bc399b9852a94066f67cb3	celestina-rs/crates/turmalinad/src/log.rs
+298	0	6ed3406d52b0aa620ac64be0719ba454074c11c138871b41aeff109dad618720	celestina-rs/crates/turmalinad/src/logitech/device.rs
+196	0	ad30d06f6eea8c583f72ccd7e3150a983373305c7f7483a796ac547cdec3ae15	celestina-rs/crates/turmalinad/src/logitech/mod.rs
+589	0	e92c0647c7b2cc256dd5ffa8179d7ed973022e2c1072c214ebb8d4c2eb8261cd	celestina-rs/crates/turmalinad/src/logitech/receiver.rs
+49	0	c790a16881a46bee0856952e984946244c305494c64f3f76742adb379a3b7b2e	celestina-rs/crates/turmalinad/src/logitech/solaar.rs
+286	0	4086ef7244290698c792157725af7d8572e57dbad7b326077492d4542573a3b7	celestina-rs/crates/turmalinad/src/logitech/tests.rs
+116	0	35797609ff3a22750a8fb059e49e2fd367940b185b6b5e65d4c1e7e0939725aa	celestina-rs/crates/turmalinad/src/logitech/transport.rs
+134	0	409fd8969b9fcc82a263ee4800ba33e7bfd597fcb527a37c2795fa28e5cc4753	celestina-rs/crates/turmalinad/src/main.rs
+250	0	98807f3a26eafb7b3fa02423a3ce68d36d9f19d1cbd9fda3eb6ee4af4113f414	celestina-rs/crates/turmalinad/src/notices.rs
+371	0	784f0ea0ca219897dd5fa820a90a47cae7c51b4a34dbc96bfafe6e6529f8c0a8	celestina-rs/crates/turmalinad/src/registry.rs
+46	0	014d5741d026d14e044ec88448187afe97caea8ffc8adbcf1077b68875865247	celestina-rs/crates/turmalinad/src/shutdown.rs
+118	0	deb9bbac089eb462d71d33869f9446bfcf48b01df1cd2b14020c4035658f0d62	celestina-rs/crates/turmalinad/src/store.rs
+25	0	90b172968a1a546c8bdf7d53195610ccdf4782c1cf876815f0a026afabf13d00	celestina-rs/crates/turmalinad/src/testbus.rs
+7	0	6b44fb0186bd1cf46fbbba8a949d477cf41751c890767536549d81c42bab01bf	celestina-style/icons/apps/org.celestina.Turmalina.svg
+13	0	abe3a780a57ceb7cbe3c5beee6d1889318e35674fa0e8baaa2ca485eaeeafa86	celestina-style/icons/headphones.svg
+21	0	91c69fe6ea2d782ea4de99b20e05eb92723d8d390443b239a0498cfc0e50c178	celestina-style/icons/keyboard.svg
+14	0	99a75870730d6ef1983623d20ff080325420cdafd48062859d60ef025fe90664	celestina-style/icons/mouse.svg
+2	0	7cef87ff81e67d1b04e240cfc8f6f898710678c461d34ac7e09601b6b88476d6	celestina-style/scripts/sync-lucide-icons.sh
+29	0	b8dcf67dd9f334449421d5b7f96132ece7401634e10838d1a622f753a7588987	celestina/Cargo.lock
+6	0	809ad5cca6ca9199bc097eea43940bb52ee5798d2b5718b5443f5af79faa674a	celestina/Cargo.toml
+34	0	9aa618cf1e0ae8ac67482332fb66ba8345ce7c52a1f60975e89b6024e3dda4d3	celestina/src/app.rs
+1	0	d0b33515c1b3360e3d7e735e60f307110223461e2d216096fc95e3f01dcd778b	celestina/src/bar/view.rs
+54	0	598e96b37a8c866354d163fc4fa39936bce83783e88e66dfb831b573e7bb2684	celestina/src/copy.rs
+1	0	e094bc2609601e75c4ab4b43a401e8b5a77b7441a47a52dfd47ca5a555a022ca	celestina/src/island/bar_tree.rs
+13	0	37e0f1acdacd5a87d41e7aed28ea9db0d18f76c17f796117d11acc9c529c0f6a	celestina/src/island/mod.rs
+48	0	498246dfd8035b2cdc5253bc906be9e06c50f9d50746de78428ebf815788d488	celestina/src/island/sheets.rs
+1	0	c2c4825e42c2da8e83220a06bc4424f2088abd46c5dfbafc7ad73e8df451314d	celestina/src/lib.rs
+8	0	82da4ed54f994417a83452d5f960e7a2b56a03faad826df50d8c814eaee23b04	celestina/src/main.rs
+3	0	a7d02682b91d7b07b16aa3469804f70c2631201714f08345061ebe538d5f8262	celestina/src/message.rs
+175	0	4c522caa38cedfdc4be8144ec18676d8c9695f3e44eb7134736f41804d061df3	celestina/src/peripherals/mod.rs
+515	0	16cb8dea3b1ef0abc4031cf06f7cf99722ef2e74d33e0822b55335afec432a6a	celestina/src/peripherals/view.rs
+1	0	36d34e0db7bdc2ab0f213a8b86a90d991d58a8b766d3cc89a43c5cc67ef4d3ea	celestina/src/pieces/brightness.rs
+1	0	e3356509ecc045d64f254c1bad61ab60d722d4e98776526ad6108436f1de7093	celestina/src/pieces/clipboard.rs
+1	0	488b8e6604be99041ac8b48621fdda00795a4a9bceba68bd1ec65b1672dc2c05	celestina/src/pieces/clock.rs
+1	0	fd2159b8512917cf6034fa34be3d504d8fafb2d3cbbd776f4e1876ec790a0f3c	celestina/src/pieces/media.rs
+21	0	7a37485aeab55f7aecc9a8d128a974247118b31442729dc91d6ee582afe83b4d	celestina/src/pieces/mod.rs
+1	0	b45f605dd8a64157e1a5149854103e01ea05bb06b137fd7177e6d4382edff70e	celestina/src/pieces/notifications.rs
+227	0	757ae9bb77718d4c6709a758c25f2790f194cb6d9ce879e31059ccee2494958b	celestina/src/pieces/peripherals.rs
+1	0	44f85c45bae626dc94432f6f96a67e283f5b63e2b7605f08671036811b12c0d9	celestina/src/pieces/phone.rs
+1	0	5c78dfeeaa6353a7697e67c802693cd0b42c2c96553ac1255422441dcc3650ab	celestina/src/pieces/sysmon.rs
+1	0	99c61a370ec5e91f95fd479c624f917abce1e1cd059ea568b32f35ff954571cf	celestina/src/pieces/tray.rs
+1	0	181aada38ce85a4837a796122e40d1d51acdce33cbf106e9544432c06a2edcc2	celestina/src/pieces/volume.rs
+1	0	5831c6b5f7339e3426428b6f653bd604521ac4fd77554651af96fdc136ffab48	celestina/src/pieces/weather.rs
+1	0	64c55e8e5bb4bd617ef4f6c8ceac52cb42f65e240b5e86e49d0ab91839cc12e4	celestina/src/pieces/workspaces.rs
+1	0	5fb00372ffa317347258e114953da8a64929ffbb71ae44f3740483f7125cdb6c	celestina/src/providers/mod.rs
+143	0	83361ff58a2239cf0005c9925ffd041c0905ae0cfa197f9cc889f6993551d836	celestina/src/providers/turmalina.rs
+38	1	86f3145e71051831fa462611311db3a3083ba23743e923f374015c3f49ab337f	celestina/src/sheet/body.rs
+12	0	4ae9cf7b51b3779016e791ebdf8f3377ea47f9bebbb9ae53ede4aa52c513e90c	celestina/src/sheet/mod.rs
+192	0	d4a98e9119708d8ec5378b37b137ad66b23996ef12b975bec4b22a202a285e66	docs/evidence/2026-12-24-tur-1.md
+383	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TUR-1.numstat.tsv
+1	0	3b627873713dfdc28894118d5fd95585a66072be3f63e1f67bd609b1589c934a	docs/plans/active/2026-11-25-cel-tracks-docs.md
+44	1	2f7a2288d25b5bff206f8e63db62dcb86dd62ea0767e581433c58c789b50fc46	docs/projects.toml
+3	3	792e4047b3c6ed8b2d7f304bff78a9b3363b0de9be773d0f737a149a8f87174b	docs/superpowers/plans/2026-12-24-turmalina-plan.md
+1	1	591b064d6c02c96174cab703f512d98cb693c5b9d6c0038dcfb364b726ef439b	docs/superpowers/specs/2026-12-24-turmalina-design.md
+1	0	8de9144c808c7e35b03b601c8b15f6c5f88e4224bfda28f152d422a1df75b7b6	docs/version-history.tsv
+2	0	01bbf2a05cf52a1d4f49bc9fd31960eacdbc667dbe6452cc356563505f506faf	scripts/landing-tiers.toml
+1	0	d9c17e6ced0ea8da78e75ef3eb182ca55921a09c0bd2c8fa9711bfea6b1bdbb7	scripts/preflight-baseline.tsv
+4	2	834ec6a2cc2d1eac4a417bd53e9b31d63d14b3b582f7edf2cc6ed4a092b4235e	scripts/session-checks.py
+42	0	92ad68dff05b0c942d844f1a900bd271f53c586203ed9ebbcd29b39e7a15b884	turmalina/AGENTS.md
+2422	0	9b4451d5eb0930f91c60d7f24dbf3554e95ed197277323cd3184de16983a0a0a	turmalina/Cargo.lock
+68	0	da42dc5c884c7b9e6fa1ae31e6f4be416b45ac819de824e521dd49a448028592	turmalina/Cargo.toml
+49	0	f1237afaba1c9da03a3da402f0db98b3efb0f2e0d4d47c0687f0b9a3357d4924	turmalina/README.md
+35	0	932c10c494325d440e412bc2a387d0dc87a14aca1cea3c4947dddb534ec5744f	turmalina/ROADMAP.md
+9	0	4918228384fdf725d11c72f5d4cc7eb68812e50713d80136e07b5149a65a6b91	turmalina/STATUS.md
+133	0	dd39d74dd40a70b14106c02441a7bc59a05f0839e73a11d657da2df50d784a87	turmalina/VALIDATION.md
+9	0	51b2519ece7c8a6cd82f1435e429807fa6fd67d2230cd3035f399b2133e2759b	turmalina/docs/plans/active/README.md
+3	0	7a120d69cc47b034d86f69f1ab1584bde469391b513be3bc98a9b0b773785a11	turmalina/docs/plans/archive/README.md
+15	0	ebd3e237b27e852b3bf8d3dc5973f53e0fcb83535bd70b52314bba6e763d9ee4	turmalina/org.celestina.Turmalina.desktop
+5	0	da4fa49758e2d8da0f35f79049581134c98b02db0176e515e62367bf9242047c	turmalina/rust-toolchain.toml
+25	0	75e763295bd2cb80b8efeaff4323e7cfec7e3145b34d19bf4f3db2bde2af31e3	turmalina/scripts/build-production.sh
+5	0	ec3ea65f5a0dd3cf561ee48db9d63e22b246a18a115c8824ec6f851b154c3839	turmalina/scripts/complete-production.sh
+68	0	5957e397f8f2064cca32aead22a78b87a18459a0aefd2c859702f4b199420efa	turmalina/scripts/deploy-production.sh
+13	0	f60c42e0db8c4fb9af74f65bc478c9def0ed8f7c1b5dc58fd9ebcff0f0f645d8	turmalina/scripts/status-production.sh
+49	0	6fc65b124ea222ade3039cec4bab182fdcf6209ee097d911876dc2d22a27b38e	turmalina/scripts/verify-production.sh
+258	0	4e9acddaa4a00a470af084f99cdac4a41c066a77c6f473bd85fa72bae735536f	turmalina/src/action_menu.rs
+1667	0	a7786c788627d4ef9e56382467c3410aa7059e9a4cc2c5bf1d755cf08cbc6e91	turmalina/src/app.rs
+172	0	5a455dcc32db08380d25363741c22ca0baefd397c84fe26ec8075d44759a6d72	turmalina/src/colour.rs
+442	0	e90808c1fb69472d60a7164fa58986d6b3bc899c2fbb223db30c14f2751b7172	turmalina/src/copy.rs
+345	0	75a136355db13ec7d7060e611f65bf1f77cbf809b9f43c5ca217a288033d522d	turmalina/src/dialogs.rs
+24	0	1870e9b843528655ee9ab91d942ff3d59174294cdddb7dd2f3766d182ad424cf	turmalina/src/lib.rs
+231	0	4bfcade2a1102dc17d1661bba406b598500f4c5b2a1ce6a7b61311ac3bc36d76	turmalina/src/look.rs
+51	0	a323df553af6e282a8db5bf4391085e0e225ba8388db368e841cd9f45b608fc2	turmalina/src/main.rs
+550	0	b8a841d21775d9e966edc52696af6c9c97f6305dbe34c4d7bffacb838955a3b9	turmalina/src/page.rs
+198	0	afdf1a6c8fa9f28c5ea1223da20bd6ead1d2c6a7dffbdb274f7012f4c00e82cd	turmalina/src/pages/buttons.rs
+334	0	7af51db5278624a93cc05f358d4b7241797b83d727aa56270de1f898effab3ae	turmalina/src/pages/earbuds.rs
+93	0	647e28d4526b3cfdc18e99db4f5b665a8ab7f6bb4f75dda4dfbd6ddaef973c66	turmalina/src/pages/empty.rs
+347	0	35ff97728b4b7055de383f32cbe1b363e5ad11684a6bc0979540d1411fd5bef6	turmalina/src/pages/gamepad.rs
+86	0	c0d880b1986aa9e7a3b42d8e1c2b6a906ad3effd1c9697e140bfed3192cd86df	turmalina/src/pages/generic.rs
+359	0	aa496f60e99e7244bf66d9b21f3df58cbf66970f7c98c49a87b1c9002f69e9f3	turmalina/src/pages/keyboard.rs
+25	0	098d1ef9e735b771b164ce9fcf55c9ea7d60c2f2b446ab4a5ac946d285b14fb6	turmalina/src/pages/mod.rs
+25	0	386deed612afc9021eaeb1b9452c442215d661070e8ba78e8b01416f6fad1b39	turmalina/src/pages/offline.rs
+218	0	15931aabf54ea1041b2249a9359b8172a44065cd0f2e70b993969ac17c1ad488	turmalina/src/pages/parts.rs
+237	0	8a2fa320b945863a469d0e374598902ebff1f86fd0eb7ad350bdae30d16d956f	turmalina/src/pages/pointer.rs
+168	0	d5b22a205b67735e1e803a2a50565b0ac4ac6cf246e446181cf865f2ac508d6f	turmalina/src/pages/rows.rs
+246	0	e3dc243166bd214e20e1a4c15eac3fcf4cb8d06ba9e2abe6424b053baca90ac8	turmalina/src/pairing.rs
+172	0	ca67c4bc407d6ddf7499f8b2a4448ca136ea4ab565f36a5d969cdc43638b89ab	turmalina/src/profiles.rs
+195	0	18af9e9ad0c59161bf9dc2fd6c8d91bc47fabe0def57499844aafc2add133418	turmalina/src/side.rs
+491	0	54c0667850ac91b8de0016825f63fd150aa80b4b2df0ebfe3ec38be13f57e094	turmalina/src/source.rs
+906	0	331b4d25e74a9f2fd8c27241622291a86d2f584cb88c947dc8cfa1c0016bb1ad	turmalina/src/tests.rs
+27	0	304ce438827777cfd897f45efa9acd1e9ca1eca76d822b02914adb189664a6ab	turmalina/turmalinad.service
+17	0	93278e313727ebc015141e07443f07c3b6f74259d9ed1d231c88bd57cdc90a5c	turmalina/udev/70-turmalina.rules

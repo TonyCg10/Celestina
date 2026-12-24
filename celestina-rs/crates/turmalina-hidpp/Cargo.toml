@@ -1,0 +1,22 @@
+[package]
+name = "turmalina-hidpp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "Logitech HID++ 1.0/2.0 messages, features, receiver slots and Bolt pairing over a byte transport"
+
+[dependencies]
+# The device kind and the battery capability the driver builds.
+turmalina-core = { path = "../turmalina-core" }
+
+[features]
+# The scripted transport (`testing`) the daemon's tests drive its driver with.
+testing = []
+
+[dev-dependencies]
+# This crate's own tests use the scripted transport too.
+turmalina-hidpp = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

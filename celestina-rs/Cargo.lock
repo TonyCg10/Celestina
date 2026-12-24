@@ -3432,6 +3432,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "turmalina-buds"
+version = "0.1.0"
+
+[[package]]
+name = "turmalina-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "turmalina-core",
+ "zbus",
+]
+
+[[package]]
+name = "turmalina-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "turmalina-dualsense"
+version = "0.1.0"
+
+[[package]]
+name = "turmalina-hidpp"
+version = "0.1.0"
+dependencies = [
+ "turmalina-core",
+ "turmalina-hidpp",
+]
+
+[[package]]
+name = "turmalina-niri"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "turmalinad"
+version = "0.1.0"
+dependencies = [
+ "async-signal",
+ "blocking",
+ "celestina-core",
+ "evdev",
+ "futures-lite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "turmalina-buds",
+ "turmalina-client",
+ "turmalina-core",
+ "turmalina-dualsense",
+ "turmalina-hidpp",
+ "turmalina-niri",
+ "zbus",
+]
+
+[[package]]
 name = "two-face"
 version = "0.5.2+bat-0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3658,6 +3721,7 @@ version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf3923a6f5c4c6382e0b653c4117f48d631ea17f38ed86e2a828e6f7412f5239"
 dependencies = [
+ "getrandom 0.4.3",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

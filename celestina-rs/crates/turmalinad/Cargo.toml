@@ -1,0 +1,48 @@
+[package]
+name = "turmalinad"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "Turmalina's resident daemon: discovery, device drivers, actions, profiles and the bus"
+
+[[bin]]
+name = "turmalinad"
+path = "src/main.rs"
+
+[dependencies]
+turmalina-core = { path = "../turmalina-core" }
+turmalina-hidpp = { path = "../turmalina-hidpp" }
+turmalina-dualsense = { path = "../turmalina-dualsense" }
+turmalina-buds = { path = "../turmalina-buds" }
+turmalina-client = { path = "../turmalina-client" }
+turmalina-niri = { path = "../turmalina-niri" }
+# XDG folders, the atomic replace and content activation (`OpenApp`, the
+# notice's default action).
+celestina-core = { workspace = true, features = ["activation"] }
+# The bus (Peripherals1, BlueZ, notifications) with the blocking API: the
+# daemon is thread-based, one owned thread per device.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+# The virtual device for keys, media keys, mouse buttons and the thumb wheel's
+# horizontal scroll, at the version magnetitad locks.
+evdev = "=0.13.2"
+# inotify on /dev for hidraw nodes, poll with a timeout on device reads, and
+# process signals for a Command child past its deadline.
+rustix = { version = "1.1.4", features = ["fs", "event", "process"] }
+# SIGTERM and SIGINT end the daemon in order instead of killing it, with no
+# `unsafe`: zbus's async-io stack already builds both crates (async-process).
+async-signal = "0.2.14"
+futures-lite = "2.6.1"
+# Bus calls that wait on a device thread run off zbus's executor, so one slow
+# device does not stall the other callers; zbus already builds it.
+blocking = "1.7.0"
+
+[dev-dependencies]
+# The HID++ emulator of the dump fixtures.
+turmalina-hidpp = { path = "../turmalina-hidpp", features = ["testing"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+
+[lints]
+workspace = true

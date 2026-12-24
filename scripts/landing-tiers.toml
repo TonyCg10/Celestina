@@ -166,6 +166,8 @@ shared = [
     "celestina/src/message.rs",
     "celestina/src/metrics.rs",
     "celestina/src/providers/",
+    # The bar piece and its sheet; drawn only on low battery, no phase drives it.
+    "celestina/src/peripherals/",
     "celestina/src/sheet/",
     # Modules every surface or several phases use; no phase owns them alone.
     "celestina/src/island/",

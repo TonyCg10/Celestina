@@ -1,0 +1,21 @@
+[package]
+name = "turmalina-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "Turmalina's pure model: device identity, capabilities, actions, gestures, profiles and the settings file's shape"
+
+[dependencies]
+# Capabilities, actions and settings cross the bus as JSON and live in a TOML
+# file; derive keeps both shapes in one place.
+serde = { workspace = true, features = ["derive"] }
+# The settings file (`devices.toml`); the version pirita-core already locks.
+toml = "0.5.11"
+
+[dev-dependencies]
+# The capability round-trip tests read and write the bus's JSON.
+serde_json.workspace = true
+
+[lints]
+workspace = true

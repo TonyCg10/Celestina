@@ -52,6 +52,8 @@ icons=(
     case-sensitive:case-sensitive chevron-left:chevron-left chevron-up:chevron-up circle-stop:circle-stop corner-down-left:corner-down-left link:link redo:redo-2 replace:replace replace-all:replace-all save:save undo:undo-2 unlink:unlink whole-word:whole-word zoom-in:zoom-in
     # The Rust Fluorita's edit tools (2026-12).
     circle:circle rotate-cw:rotate-cw square:square
+    # Turmalina's device kinds (2026-12).
+    headphones:headphones keyboard:keyboard mouse:mouse
 )
 
 for mapping in "${icons[@]}"; do

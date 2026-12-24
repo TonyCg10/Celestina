@@ -82,6 +82,7 @@ use crate::{
         slot::{NotAsked, Slot as OverviewSlot},
         Mode as OverviewMode, Overview, OverviewAction,
     },
+    peripherals::PeripheralsAction,
     phone::{self, PhoneHandle, PhoneNews},
     pieces::PageId,
     polkit::{
@@ -732,6 +733,10 @@ const MAGNETITA: &str = "magnetita";
 const MAGNETITA_ID: &str = "org.celestina.Magnetita";
 const MAGNETITA_DESKTOP: &str = "org.celestina.Magnetita.desktop";
 
+/// Turmalina's window app id and its desktop id (TUR-1).
+const TURMALINA_ID: &str = "org.celestina.Turmalina";
+const TURMALINA_DESKTOP: &str = "org.celestina.Turmalina.desktop";
+
 /// How long an empty menu root waits for the `LayoutUpdated` that fills it.
 const MENU_LATE_LAYOUT: Duration = Duration::from_millis(500);
 
@@ -960,6 +965,9 @@ pub struct App {
     /// The pending updates as the worker last published them; empty while
     /// none was published or `checkupdates` is not there.
     updates: celestina_shell::updates::Snapshot,
+    /// Turmalina's peripherals as the worker last read them; empty while
+    /// its daemon is absent (TUR-1).
+    peripherals: Vec<crate::peripherals::Peripheral>,
     /// The clipboard duty's worker, set once the loop runs.
     clipboard: Rc<OnceCell<ClipboardDuty>>,
     /// The latest rows the clipboard worker published: previews only, empty
@@ -1098,6 +1106,7 @@ impl App {
             paru_missing: false,
             updates_checking: false,
             updates: celestina_shell::updates::Snapshot::default(),
+            peripherals: Vec::new(),
             clipboard: Rc::new(OnceCell::new()),
             clipboard_state: ClipboardState::default(),
             connectivity: ConnectivityState::default(),
@@ -2162,6 +2171,21 @@ impl App {
         match window {
             Some(id) => self.request(NiriRequest::FocusWindow(id)),
             None => self.open_app(MAGNETITA_DESKTOP),
+        }
+    }
+
+    /// Focuses Turmalina's window when niri lists one, else starts it.
+    fn open_turmalina(&mut self) {
+        let window = self.model.as_ref().and_then(|model| {
+            model
+                .windows
+                .iter()
+                .find(|w| w.app_id.as_deref() == Some(TURMALINA_ID))
+                .map(|w| w.id)
+        });
+        match window {
+            Some(id) => self.request(NiriRequest::FocusWindow(id)),
+            None => self.open_app(TURMALINA_DESKTOP),
         }
     }
 
@@ -3258,6 +3282,9 @@ impl App {
                     }
                 }
                 IslandAction::Storage(action) => self.storage_action(&action),
+                IslandAction::Peripherals(PeripheralsAction::OpenTurmalina) => {
+                    self.open_turmalina();
+                }
                 IslandAction::OpenMenu { more, keyboard } => {
                     let Ok(painter) = shared.try_borrow() else {
                         tracing::warn!("the painter is in use; the menu is not opened");
@@ -5407,6 +5434,7 @@ impl Shell for App {
             phone_duty: self.settings.current().duties.phone == Duty::On,
             updates: &self.updates,
             updates_checking: self.updates_checking,
+            peripherals: &self.peripherals,
             recording: self.recording_state,
         };
         island.set_keyboard_claimed(claimed);
@@ -5879,6 +5907,12 @@ impl Shell for App {
             Message::Weather(reading) => self.weather_read(reading, ctl),
             Message::Places(answer) => self.places_found(&answer, ctl),
             Message::Updates(event) => self.updates_event(event, ctl),
+            Message::Peripherals(list) => {
+                if self.peripherals != list {
+                    self.peripherals = list;
+                    self.redraw_all(ctl);
+                }
+            }
             Message::PlaceChosen(place) => self.place_chosen(place, ctl),
             Message::Clipboard(message) => self.clipboard_event(message, ctl),
             Message::Connectivity(event) => self.connectivity_event(&event, ctl),

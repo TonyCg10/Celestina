@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Repo `/home/toni/CODIGO/CELESTINA`. One session, one worktree: `sh scripts/worktree.sh open suite TUR-1`. Never edit the canonical checkout. `python3 scripts/agent-context.py PATH` and `code-map PATH` before an area, then `rg`.
-- Ledger: one row in TRK-1 (`docs/plans/active/2026-11-25-cel-tracks-docs.md`), id `TUR-1`, prefix `suite:`, born `active`, evidence `docs/evidence/2026-12-DD-tur-1.md`; columns as the `PIR-1` row. Subjects `suite-milestone:`. Landing is the author's: `python3 scripts/land-unit.py unit/suite/TUR-1 --kind milestone --summary "..."`; the session never lands or pushes.
+- Ledger: one row in TRK-1 (`docs/plans/active/2026-11-25-cel-tracks-docs.md`), id `TUR-1`, prefix `suite:`, born `active`, evidence `docs/evidence/2026-12-24-tur-1.md`; columns as the `PIR-1` row. Subjects `suite-milestone:`. Landing is the author's: `python3 scripts/land-unit.py unit/suite/TUR-1 --kind milestone --summary "..."`; the session never lands or pushes.
 - Deliveries (`docs/standards/verification.md`, "Deliveries"): a chunk is a commit checked only with `cargo check` and filtered tests of what it touched. Battery (`cargo fmt`, then `python3 scripts/session-checks.py turmalina`, plus `celestina` for the shell piece), `/simplify`, review, landing: once, all chunks done. Any extra landing: ask the author first.
 - **No smoke, no nest, no screenshots, nothing in the background** (author, 2026-12-17). Evidence says no smoke ran and lists what nobody saw on screen.
 - **Hardware.** A test never opens `/dev/hidraw*`, `/dev/uinput`, a Bluetooth socket, the session or system bus, `$NIRI_SOCKET`, `/sys` or `/proc`. Protocol crates take a transport trait; the daemon's discovery and the busy rule take a root path (a temporary tree in tests); buses are p2p `zbus` pairs; niri is a socket pair. The session never runs `turmalinad` or `turmalina` (not even `--help`) against the real session and never writes to a device. The one run on real hardware is the author's, at the hardware check after chunk 15.
@@ -178,7 +178,7 @@ Read `celestina-rs/crates/selenita-core/src/niri.rs` (the request exchange) and 
 
 **Files:** `turmalina-client/src/{lib.rs,contract.rs,proxy.rs,fake.rs}` + tests.
 
-Name `org.celestina.Turmalina`, path `/org/celestina/Peripherals`, interface `org.celestina.Peripherals1`. Methods: `Snapshot() -> s` (JSON of `Vec<Device>`, version field 1); `Set(device s, value s)`; `SetBinding(device s, app s, control s, action s)` (empty app = base); `SetProfileField(device s, app s, field s)`; `AddProfile(device s, app s)`; `RemoveProfile(device s, app s)`; `OpenApps() -> as`; `Hide(device s, hidden b)`; `Recheck()`; `PairStart() -> s`, `PairChoose(address s)`, `PairCancel()`; `TestVibration(device s)`; `Find(device s, on b)`. Signals: `Changed(device s)`, `Pairing(state s)`. Every string argument is bounded by the server (device id 64, JSON 16 KiB). `proxy::Client` (blocking) with typed wrappers; `fake::devices()` returns the preview's seven devices with their values.
+Name `org.celestina.Turmalina.Daemon` (not the window's activation name), path `/org/celestina/Peripherals`, interface `org.celestina.Peripherals1`. Methods: `Snapshot() -> s` (JSON of `Vec<Device>`, version field 1); `Set(device s, value s)`; `SetBinding(device s, app s, control s, action s)` (empty app = base); `SetProfileField(device s, app s, field s)`; `AddProfile(device s, app s)`; `RemoveProfile(device s, app s)`; `OpenApps() -> as`; `Profiles(device s) -> s` (JSON map of app id to profile); `Hide(device s, hidden b)`; `Recheck()`; `PairStart() -> s`, `PairChoose(address s)`, `PairCancel()`; `TestVibration(device s)`; `Find(device s, on b)`. Signals: `Changed(device s)`, `Pairing(state s)`. Every string argument is bounded by the server (device id 64, JSON 16 KiB). `proxy::Client` (blocking) with typed wrappers; `fake::devices()` returns the preview's seven devices with their values.
 
 - [ ] Tests first (p2p pair with a stub server): `snapshot_decodes`, `set_carries_the_typed_value`, `unknown_version_is_an_error`, `fake_matches_the_preview` (names, 70 / 20 / 100, 800 dpi).
 - [ ] Commit `suite-milestone: Add Turmalina's bus contract`.
@@ -262,7 +262,7 @@ Provider: `turmalina-client` on a worker thread, a snapshot reduced to `Vec<Peri
 
 ### Chunk 20: docs and production
 
-**Files:** `turmalina/{README.md,STATUS.md,ROADMAP.md,VALIDATION.md,AGENTS.md}`; `turmalina/scripts/*`; `docs/evidence/2026-12-DD-tur-1.md`; registry checks.
+**Files:** `turmalina/{README.md,STATUS.md,ROADMAP.md,VALIDATION.md,AGENTS.md}`; `turmalina/scripts/*`; `docs/evidence/2026-12-24-tur-1.md`; registry checks.
 
 Deploy: installs `turmalina`, `turmalinad`, the desktop file, the icon and `turmalinad.service` (enable and restart, as Magnetita's `restore_running_service`); prints one line if `/etc/udev/rules.d/70-turmalina.rules` is missing, with the two `sudo` commands; installs nothing under `/etc`. VALIDATION: VAL-TUR-1..9 of the spec. README: the udev step, adding `peripherals` to `bar.end` in the author's `shell.json`, removing Solaar and its autostart from his niri config (his files, not this repo), and that Unifying pairing and keyboard profiles are in the ROADMAP.
 

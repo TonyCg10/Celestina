@@ -351,6 +351,7 @@ mod tests {
         let owners = NameOwner::default();
         let cx = BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            peripherals: &[],
             controls: None,
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             theme: &theme,

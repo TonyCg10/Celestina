@@ -155,6 +155,9 @@ pub enum Message {
     /// The updates worker's new snapshot of the pending updates, or that
     /// `checkupdates` is not there (CEL-I-043).
     Updates(crate::providers::updates::UpdatesEvent),
+    /// Turmalina's devices as the peripherals worker last read them; empty
+    /// while the daemon is absent (TUR-1).
+    Peripherals(Vec<crate::peripherals::Peripheral>),
     /// The place search worker's answer to a search the Island asked for.
     Places(crate::providers::places::Answer),
     /// The place picked on the Island (or none: the place removed): the

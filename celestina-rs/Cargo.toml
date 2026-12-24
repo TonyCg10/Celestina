@@ -33,6 +33,13 @@ members = [
     "crates/magnetita-peer",
     "crates/magnetita-mobile",
     "crates/magnetitad",
+    "crates/turmalina-core",
+    "crates/turmalina-hidpp",
+    "crates/turmalina-dualsense",
+    "crates/turmalina-buds",
+    "crates/turmalina-client",
+    "crates/turmalina-niri",
+    "crates/turmalinad",
 ]
 resolver = "2"
 

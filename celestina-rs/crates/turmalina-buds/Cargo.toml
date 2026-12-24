@@ -1,0 +1,10 @@
+[package]
+name = "turmalina-buds"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "Samsung Galaxy Buds frame codec, status messages and set messages"
+
+[lints]
+workspace = true

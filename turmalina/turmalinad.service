@@ -1,0 +1,27 @@
+# turmalinad, Turmalina's peripherals daemon, as a systemd *user* service: it
+# finds the machine's peripherals, applies their settings, runs gestures and
+# button actions, and serves org.celestina.Peripherals1.
+#
+# Installed by scripts/deploy-production.sh (never enabled by it); ExecStart
+# is rewritten there to the deployed binary. Watch it with:
+#   journalctl --user -u turmalinad -f
+
+[Unit]
+Description=Turmalina, the Celestina peripherals daemon
+# Started with the compositor's session, so NIRI_SOCKET is in the
+# environment it reads once, and stopped with it.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/turmalinad
+Restart=on-failure
+RestartSec=5
+# Apps a binding opens live in this unit's cgroup: a stop or a deploy must
+# not take them down. The daemon kills its own timed commands.
+KillMode=process
+SyslogIdentifier=turmalinad
+
+[Install]
+WantedBy=graphical-session.target

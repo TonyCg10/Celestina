@@ -116,6 +116,12 @@ celestina-settings = { path = "../celestina-rs/crates/celestina-settings" }
 # the palette file; already in the graph through `celestina-paint`.
 celestina-tokens = { path = "../celestina-rs/crates/celestina-tokens" }
 celestina-shell = { path = "../celestina-rs/crates/celestina-shell" }
+# TUR-1: the peripherals provider asks Turmalina's daemon over the session bus
+# (`turmalina-client`, the bus contract and a blocking proxy) and reads the
+# device model (`turmalina-core`). Path dependencies into the suite workspace;
+# both are already built for `turmalina`, and zbus and serde are the shell's own.
+turmalina-client = { path = "../celestina-rs/crates/turmalina-client" }
+turmalina-core = { path = "../celestina-rs/crates/turmalina-core" }
 # CEL-2-H: the vocabulary the shell shares with `celestina-lock` and
 # `celestina-lock-verify` (status lines, exit codes, the backdrop bundle and
 # the PAM service files). The supervisor reads the lock's lines and writes the

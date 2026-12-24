@@ -1795,6 +1795,45 @@ pub const STORAGE_EJECTING: &str = "Expulsando…";
 pub const STORAGE_OPEN: &str = "Abrir";
 pub const STORAGE_OPEN_ALL: &str = "Todas las unidades en Siderita";
 
+/// The Peripherals piece's accessible name, and its sheet's subtitle (TUR-1).
+pub const PIECE_PERIPHERALS: &str = "Periféricos";
+/// The peripherals sheet's button, which opens the Turmalina window.
+pub const PERIPHERALS_OPEN: &str = "Abrir Turmalina";
+/// The cells of a device with more than one battery, in the sheet's detail
+/// line, and what separates them.
+pub const PERIPHERAL_CELL_MAIN: &str = "Batería";
+pub const PERIPHERAL_CELL_LEFT: &str = "Izq.";
+pub const PERIPHERAL_CELL_RIGHT: &str = "Der.";
+pub const PERIPHERAL_CELL_CASE: &str = "Estuche";
+pub const PERIPHERAL_CELL_SEP: &str = " · ";
+/// How a peripheral connects, when the sheet's detail line says so.
+pub const PERIPHERAL_USB: &str = "USB";
+pub const PERIPHERAL_BLUETOOTH: &str = "Bluetooth";
+
+/// A peripheral behind the receiver `name` ("Receiver Bolt").
+#[must_use]
+pub fn peripheral_via_receiver(name: &str) -> String {
+    format!("Receptor {name}")
+}
+
+/// The foot's line naming the peripherals that are off ("DualSense, no
+/// connection").
+#[must_use]
+pub fn peripherals_offline(names: &[&str]) -> String {
+    format!("{} sin conexión", names.join(", "))
+}
+
+/// A peripheral's accessible name in the bar: its charge, and whether it
+/// charges.
+#[must_use]
+pub fn peripheral_piece_name(name: &str, percent: u8, charging: bool) -> String {
+    if charging {
+        format!("{name}, cargando, {}", charge_percent(percent))
+    } else {
+        format!("{name}, batería al {}", charge_percent(percent))
+    }
+}
+
 /// What a device nobody named is called in a notice.
 pub const STORAGE_FALLBACK_NAME: &str = "Disco";
 /// The app name of the storage notices.
@@ -2609,6 +2648,21 @@ mod tests {
         assert_eq!(
             storage_row_tail(Kind::Disk, 1_000_204_886_016),
             " · Disco externo · 1 TB"
+        );
+    }
+
+    #[test]
+    fn peripheral_texts_read_as_the_preview_does() {
+        assert_eq!(PIECE_PERIPHERALS, "Periféricos");
+        assert_eq!(PERIPHERALS_OPEN, "Abrir Turmalina");
+        assert_eq!(peripheral_via_receiver("Bolt"), "Receptor Bolt");
+        assert_eq!(
+            peripherals_offline(&["DualSense"]),
+            "DualSense sin conexión"
+        );
+        assert_eq!(
+            peripheral_piece_name("MX Keys S", 14, true),
+            "MX Keys S, cargando, 14\u{a0}%"
         );
     }
 

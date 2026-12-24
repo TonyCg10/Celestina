@@ -1,0 +1,24 @@
+[package]
+name = "turmalina-client"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+description = "Turmalina's bus contract (org.celestina.Peripherals1): types, a blocking proxy and the preview's fake devices"
+
+[dependencies]
+# The device model the snapshot carries.
+turmalina-core = { path = "../turmalina-core" }
+# The session bus, with the blocking API the window's worker and the shell's
+# provider call from their own threads; the stack celestina-core already uses.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The snapshot and the set values travel as JSON strings.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# A peer-to-peer connection pair stands in for the session bus in tests.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+
+[lints]
+workspace = true

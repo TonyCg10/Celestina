@@ -59,6 +59,7 @@ mod level;
 pub mod media;
 pub mod network;
 pub mod notifications;
+pub mod peripherals;
 pub mod phone;
 pub mod power_profile;
 pub mod screenshot;
@@ -218,6 +219,9 @@ pub struct BarCx<'a> {
     /// The removable devices (CEL-I-044); empty while the `storage` duty is
     /// off or nothing is plugged in.
     pub storage: &'a StorageState,
+    /// The peripherals Turmalina's daemon lists (TUR-1); empty while the
+    /// daemon is absent.
+    pub peripherals: &'a [crate::peripherals::Peripheral],
     /// What the recording capsule shows, while Selenita records; `None`
     /// draws no capsule.
     pub recording: Option<crate::recording::view::CapsuleFace>,
@@ -297,6 +301,8 @@ pub enum SheetKind {
     Screenshot,
     /// The removable devices' sheet (CEL-I-044).
     Storage,
+    /// The peripherals' sheet (TUR-1).
+    Peripherals,
     /// An Island page, with its overflow button: what a bar piece that asked
     /// for a page opens.
     Page(PageId),
@@ -489,6 +495,7 @@ pub static PIECES: &[&dyn Piece] = &[
     &media::Media,
     &screenshot::Screenshot,
     &storage::Storage,
+    &peripherals::Peripherals,
     &session::Session,
 ];
 
@@ -561,6 +568,7 @@ mod tests {
                 "media",
                 "screenshot",
                 "storage",
+                "peripherals",
                 "session"
             ]
         );
@@ -704,6 +712,7 @@ mod tests {
         let owners = NameOwner::default();
         let cx = BarCx {
             storage: &crate::pieces::NO_STORAGE,
+            peripherals: &[],
             controls: None,
             theme: &theme,
             output: "DP-1",
@@ -944,6 +953,7 @@ mod key_tests {
                     "media",
                     "screenshot",
                     "storage",
+                    "peripherals",
                     "session"
                 ]
             );
@@ -1058,6 +1068,7 @@ pub(crate) mod tests_support {
             updates: &crate::pieces::NO_UPDATES,
             recording: None,
             storage: &NO_STORAGE,
+            peripherals: &[],
             controls: None,
         })
     }
@@ -1191,6 +1202,7 @@ pub(crate) mod tests_support {
         phone: PhoneState,
         media: MediaState,
         storage: celestina_shell::storage::StorageState,
+        peripherals: Vec<crate::peripherals::Peripheral>,
     }
 
     impl Everything {
@@ -1225,6 +1237,14 @@ pub(crate) mod tests_support {
                     )],
                     ..Default::default()
                 },
+                peripherals: vec![crate::peripherals::Peripheral {
+                    glyph: "keyboard",
+                    name: "MX Keys S".to_owned(),
+                    detail: String::new(),
+                    percent: Some(14),
+                    charging: false,
+                    connected: true,
+                }],
             }
         }
 
@@ -1252,6 +1272,7 @@ pub(crate) mod tests_support {
                     phone: &self.phone,
                     media: &self.media,
                     storage: &self.storage,
+                    peripherals: &self.peripherals,
                     ..*base
                 })
             })
