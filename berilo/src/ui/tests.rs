@@ -912,6 +912,18 @@ mod settings_page {
         (ui, p)
     }
 
+    /// BER-3: Ajustes drew as a small card at the plate's corner; it fills
+    /// the plate beside the profile's line.
+    #[test]
+    fn the_page_fills_the_plate() {
+        let (ui, p) = opened();
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let page = rect_of(&tree, Key::named("settings-page"));
+        let plate = rect_of(&tree, Key::named("page-frame"));
+        assert_eq!((page.w, page.h), (plate.w - PROFILE_LINE, plate.h));
+        assert!(plate.h > SIZE.1 - 3.0 * window::PAGE_INSET, "{plate:?}");
+    }
+
     fn shown_texts(ui: &Ui, p: &Profile) -> Vec<String> {
         texts_of(&window_of(ui, p))
     }
@@ -1755,4 +1767,128 @@ mod sidebar_width {
         assert!(ui.escape());
         assert!(!has_key(&window_of(&ui, &p), Key::named("rail-address")));
     }
+}
+
+/// BER-3: the engine's area filled no width (0 × 266), so every page was
+/// drawn 1 px wide and nothing showed, and the sidebar stopped at its
+/// content's height.
+#[test]
+fn page_area_fills_the_plate() {
+    let p = profile(2);
+    let ui = Ui::new(&p);
+    let page = view::raw_area(Key::named("page-area")).grow();
+    let tree = laid_out(build(|cx| window::frame(&ui, &p, page, cx)), SIZE);
+    let area = rect_of(&tree, Key::named("page-area"));
+    let plate = rect_of(&tree, Key::named("page-frame"));
+    let sidebar = rect_of(&tree, k_sidebar());
+    // The sidebar took its content's height too (the bar beside it).
+    assert_eq!(sidebar.h, SIZE.1);
+    assert!(
+        area.w > SIZE.0 - sidebar.w - 3.0 * window::PAGE_INSET,
+        "{area:?}"
+    );
+    assert_eq!(area.h, plate.h);
+    assert!(plate.h > SIZE.1 - 3.0 * window::PAGE_INSET, "{plate:?}");
+}
+
+fn find(v: &View, key: Key) -> Option<&View> {
+    if v.key == key {
+        return Some(v);
+    }
+    v.children.iter().find_map(|c| find(c, key))
+}
+
+/// BER-3: the menus were compositor plates, which blur only what lies
+/// behind the window, so over the sidebar they showed it unblurred.
+#[test]
+fn menus_frost_the_window_under_them() -> Result<(), String> {
+    let mut p = profile(2);
+    let mut ui = Ui::new(&p);
+    for opener in [k_header(), k_profile()] {
+        ui.click(opener, &mut p);
+        let view = window_of(&ui, &p);
+        let card = find(&view, k_popover()).ok_or("no popover")?;
+        assert!(card.frosted && !card.glass_plate, "{opener:?}");
+        assert!(ui.escape());
+    }
+    Ok(())
+}
+
+/// BER-3: the "+" sat at the left of its hover circle.
+#[test]
+fn the_new_space_icon_is_centred_in_its_circle() {
+    let p = profile(2);
+    let ui = Ui::new(&p);
+    let tree = laid_out(window_of(&ui, &p), SIZE);
+    let circle = rect_of(&tree, k_add_space());
+    let icon = rect_of(&tree, Key::named("add-icon"));
+    assert_eq!(icon.x + icon.w / 2.0, circle.x + circle.w / 2.0);
+    assert_eq!(icon.y + icon.h / 2.0, circle.y + circle.h / 2.0);
+}
+
+/// BER-3: Back and Forward stayed live with no history to walk.
+#[test]
+fn back_and_forward_follow_the_history() -> Result<(), String> {
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let live = |ui: &Ui, p: &Profile, key: Key| -> Result<bool, String> {
+        let view = window_of(ui, p);
+        Ok(find(&view, key).ok_or("no button")?.interactive)
+    };
+    assert!(!live(&ui, &p, k_back())? && !live(&ui, &p, k_forward())?);
+    assert!(ui.click(k_back(), &mut p).is_empty());
+    assert!(ui.set_history(true, false));
+    assert!(!ui.set_history(true, false));
+    assert!(live(&ui, &p, k_back())? && !live(&ui, &p, k_forward())?);
+    assert_eq!(ui.click(k_back(), &mut p), vec![Effect::Back]);
+    assert!(ui.click(k_forward(), &mut p).is_empty());
+    ui.mode = SidebarMode::Rail;
+    assert!(live(&ui, &p, k_back())?);
+    Ok(())
+}
+
+/// BER-3: a tab row showed the globe even once its page had an icon.
+#[test]
+fn a_tab_shows_its_page_icon_once_it_arrived() -> Result<(), String> {
+    use celestina_app::controls::ImageHandle;
+    use celestina_ui::ViewKind;
+    let mut p = profile(1);
+    let mut ui = Ui::new(&p);
+    let _ = ui.click(k_new_tab(), &mut p);
+    let tab = p.spaces[0].tabs.last().map(|t| t.id).ok_or("no tab")?;
+    let icon_of = |ui: &Ui, p: &Profile| -> Result<bool, String> {
+        let view = window_of(ui, p);
+        let row = find(&view, k_tab(tab)).ok_or("no row")?;
+        let icon = find(row, Key::named("tab-icon")).ok_or("no icon")?;
+        Ok(matches!(icon.kind, ViewKind::Picture { .. }))
+    };
+    assert!(!icon_of(&ui, &p)?, "the globe before any icon");
+    let mut next = 0;
+    let mut upload = |_: &[u8], size| {
+        next += 1;
+        Some(ImageHandle {
+            id: celestina_paint::PixmapId(next),
+            size,
+        })
+    };
+    let live = |t| t == tab;
+    ui.favicons.arrived(tab, vec![0; 16 * 16 * 4], (16, 16));
+    assert!(ui.favicons.upload(live, &mut upload).is_empty());
+    assert!(icon_of(&ui, &p)?);
+    // A newer icon replaces the old one, which is released.
+    ui.favicons.arrived(tab, vec![0; 16 * 16 * 4], (16, 16));
+    let released = ui.favicons.upload(live, &mut upload);
+    assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![1]);
+    // A page with no icon brings the globe back and releases the old one.
+    ui.favicons.forget(tab);
+    assert!(!icon_of(&ui, &p)?);
+    let released = ui.favicons.upload(live, &mut upload);
+    assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![2]);
+    ui.favicons.arrived(tab, vec![0; 16 * 16 * 4], (16, 16));
+    assert!(ui.favicons.upload(live, &mut upload).is_empty());
+    // A closed tab's icon is released too.
+    let released = ui.favicons.upload(|_| false, &mut upload);
+    assert_eq!(released.iter().map(|i| i.id.0).collect::<Vec<_>>(), vec![3]);
+    assert!(ui.favicons.of(tab).is_none());
+    Ok(())
 }

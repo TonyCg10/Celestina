@@ -111,15 +111,15 @@ pub fn bottom_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     row = if hidden > 0 {
         row.child(overflow_chip(hidden, cx))
     } else {
-        row.child(
-            centred(view::row(k_add_space()))
-                .size(SPACE_CHIP, SPACE_CHIP)
-                .radius(SPACE_CHIP / 2.0)
-                .interactive()
-                .focusable()
-                .label(copy::NEW_SPACE)
-                .child(glyph(Key::named("add-icon"), "plus", 16.0, Role::TextLo)),
-        )
+        let mut add = centred(view::row(k_add_space()))
+            .size(SPACE_CHIP, SPACE_CHIP)
+            .radius(SPACE_CHIP / 2.0)
+            .interactive()
+            .focusable()
+            .label(copy::NEW_SPACE)
+            .child(glyph(Key::named("add-icon"), "plus", 16.0, Role::TextLo));
+        add.style.justify_content = taffy::JustifyContent::CENTER;
+        row.child(add)
     };
     row.child(view::row(Key::named("bottom-fill")).grow())
         .child(super::panels::downloads_button(ui, false, cx))
@@ -152,9 +152,7 @@ pub fn overflow_chip(hidden: usize, cx: &ViewCx<'_>) -> View {
 /// The full list: name, tabs and how many sleep, the actions on the row under
 /// the pointer, and "Nuevo espacio".
 pub fn list_popover(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, at: (f32, f32)) -> View {
-    let mut card = view::col(k_popover())
-        .fill(Role::Card)
-        .glass_plate()
+    let mut card = super::floating_card(view::col(k_popover()))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .width(POPOVER_WIDTH)

@@ -119,9 +119,7 @@ impl Ui {
 /// The picker: each profile with where it is open, "Nuevo perfil" and, for
 /// the others, a button that opens them in a new window.
 pub fn picker(ui: &Ui, cx: &ViewCx<'_>, at: (f32, f32)) -> View {
-    let mut card = view::col(k_popover())
-        .fill(Role::Card)
-        .glass_plate()
+    let mut card = super::floating_card(view::col(k_popover()))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .width(300.0)

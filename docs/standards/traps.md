@@ -130,3 +130,8 @@ Keeping it small:
   `slide_with(Duration::ZERO, ..)`.
 - A closure that borrows the painter mutably fails silently inside a frame,
   which already holds it. Pass the frame's measure in.
+- A node with no definite size takes its content's: a root's `grow()` means
+  nothing and a pane of absolute children is 0 px wide. Size the root with
+  `cx.size` and test the page's rect against the window.
+- `glass_plate()` is blurred by the compositor, which sees only what lies
+  behind the window. A card over the window's own content is `frosted()`.

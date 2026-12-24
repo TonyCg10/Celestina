@@ -2,6 +2,7 @@
 
 pub mod address;
 pub mod compact;
+pub mod favicons;
 pub mod import;
 pub mod panels;
 pub mod pins;
@@ -318,6 +319,10 @@ pub struct Slept {
 
 pub struct Ui {
     pub(crate) space: SpaceId,
+    /// Whether the page in front can go back and forward.
+    pub(crate) history: (bool, bool),
+    /// The pages' icons, per tab.
+    pub(crate) favicons: favicons::Favicons,
     pub(crate) mode: SidebarMode,
     /// The full sidebar's width: the live one while it is dragged, else the
     /// last one (the compact overlay and a return from the rail use it).
@@ -350,6 +355,8 @@ impl Ui {
     pub fn new(profile: &Profile) -> Self {
         Self {
             space: profile.spaces.first().map_or(SpaceId(0), |s| s.id),
+            history: (false, false),
+            favicons: favicons::Favicons::default(),
             mode: SidebarMode::Full,
             width: DEFAULT_WIDTH,
             back: SidebarMode::Full,
@@ -721,10 +728,18 @@ impl Ui {
             return effects;
         }
         if key == k_back() {
-            return vec![Effect::Back];
+            return if self.history.0 {
+                vec![Effect::Back]
+            } else {
+                Vec::new()
+            };
         }
         if key == k_forward() {
-            return vec![Effect::Forward];
+            return if self.history.1 {
+                vec![Effect::Forward]
+            } else {
+                Vec::new()
+            };
         }
         if key == k_reload() {
             return vec![Effect::Reload];
@@ -1158,6 +1173,15 @@ impl Shortcut {
 pub fn centred(mut node: View) -> View {
     node.style.align_items = taffy::AlignItems::CENTER;
     node
+}
+
+/// A card over the window's own content: the card fill, the floating edge
+/// and the window blurred behind it (not a compositor plate, which sees
+/// only what lies behind the window).
+pub fn floating_card(node: View) -> View {
+    node.fill(Role::Card)
+        .stroke(Role::HairlineFloating)
+        .frosted()
 }
 
 /// A glyph in `role`'s ink.

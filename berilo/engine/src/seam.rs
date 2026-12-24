@@ -7,6 +7,21 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ViewId(pub u64);
 
+/// The largest favicon side Berilo takes, in pixels (threat model 4.4).
+pub const FAVICON_MAX: u32 = 256;
+
+/// `data` as a favicon of `width` × `height` RGBA pixels: `None` unless
+/// each side is 1 to [`FAVICON_MAX`] and `data` holds exactly those pixels.
+pub fn favicon_pixels(width: i32, height: i32, data: Vec<u8>) -> Option<(Vec<u8>, (u32, u32))> {
+    let side = |px: i32| {
+        u32::try_from(px)
+            .ok()
+            .filter(|px| (1..=FAVICON_MAX).contains(px))
+    };
+    let (w, h) = (side(width)?, side(height)?);
+    (data.len() == w as usize * h as usize * 4).then_some((data, (w, h)))
+}
+
 /// One profile's data: cookies, storage, cache and permissions live under
 /// its folder, and no view of another profile sees them (threat model 4.5).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +204,17 @@ pub enum EngineEvent {
     Title {
         view: ViewId,
         title: String,
+    },
+    /// The page's icon, as straight RGBA pixels of `size` (each side 1 to
+    /// [`FAVICON_MAX`]): a bitmap CEF decoded, never the page's file (4.4).
+    Favicon {
+        view: ViewId,
+        rgba: Vec<u8>,
+        size: (u32, u32),
+    },
+    /// The page in front declares no icon Berilo fetches: the last one goes.
+    FaviconGone {
+        view: ViewId,
     },
     /// The top frame's committed URL.
     Url {
@@ -505,4 +531,26 @@ pub trait Engine {
     fn cancel_download(&mut self, _id: DownloadId) {}
     /// What happened since the last call, oldest first.
     fn drain(&mut self) -> Vec<EngineEvent>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_favicon_is_taken_only_within_its_bounds() {
+        let px = |w: usize, h: usize| vec![0; w * h * 4];
+        assert_eq!(
+            favicon_pixels(16, 16, px(16, 16)).map(|f| f.1),
+            Some((16, 16))
+        );
+        assert_eq!(
+            favicon_pixels(256, 1, px(256, 1)).map(|f| f.1),
+            Some((256, 1))
+        );
+        assert!(favicon_pixels(257, 1, px(257, 1)).is_none());
+        assert!(favicon_pixels(0, 16, Vec::new()).is_none());
+        assert!(favicon_pixels(-1, 16, px(1, 16)).is_none());
+        assert!(favicon_pixels(16, 16, px(16, 15)).is_none());
+    }
 }

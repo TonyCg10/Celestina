@@ -54,11 +54,11 @@ pub fn tab_row(ui: &Ui, profile: &Profile, id: TabId, cx: &ViewCx<'_>) -> Option
         .radius(TAB_RADIUS)
         .padding_xy(10.0, 0.0)
         .gap(8.0)
-        .child(glyph(
+        .child(super::favicons::tab_icon(
+            ui,
             Key::named("tab-icon"),
-            "globe",
-            ICON_SIZE,
-            Role::TextLo,
+            id,
+            super::favicons::ROW_FAVICON,
         ));
     if let Some(role) = plate {
         row = row.fill(role);

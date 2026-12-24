@@ -83,7 +83,9 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     } else {
         PAGE_INSET
     };
-    let mut root = view::row(Key::named("window")).grow();
+    // A root is laid out at its content's size unless it is given the
+    // window's: `grow` means nothing without a parent.
+    let mut root = view::row(Key::named("window")).size(cx.size.0, cx.size.1);
     if !compact {
         root = root.child(slot(ui, profile, cx));
     }
@@ -163,9 +165,7 @@ pub fn frame(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
 
 /// The "tabs slept" notice with its undo button, at the lower left for 5 s.
 fn undo_notice(count: usize, cx: &ViewCx<'_>, height: f32) -> View {
-    centred(view::row(k_notice()))
-        .fill(Role::Card)
-        .glass_plate()
+    super::floating_card(centred(view::row(k_notice())))
         .radius(POPOVER_RADIUS)
         .padding_xy(14.0, 8.0)
         .gap(10.0)

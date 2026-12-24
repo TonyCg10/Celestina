@@ -11,6 +11,8 @@ members = [
     "packages",
     "prompts",
     "share",
+    "settings-io",
+    "print",
 ]
 resolver = "2"
 
@@ -67,6 +69,10 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 rustix = { version = "1", features = ["fs", "process", "net"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+# The engine's `tracing` records (a failed sandbox probe, a frame that would
+# not import) printed to stderr; the version the shell already locks.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 # The engine seam (`Engine`, `ViewId`, `EngineEvent`) the tab lifecycle drives.
 berilo-engine = { path = "engine" }
 # Leaf domains kept in their own packages (crate size cap); `src/lib.rs` re-exports
@@ -77,6 +83,8 @@ berilo-downloads = { path = "downloads" }
 berilo-packages = { path = "packages" }
 berilo-prompts = { path = "prompts" }
 berilo-share = { path = "share" }
+berilo-settings-io = { path = "settings-io" }
+berilo-print = { path = "print" }
 # Parses the addresses the bar shows (`url_display` takes a `Url`); the
 # version `berilo-core` locks.
 # Typed `rbw` output and `boveda/vistos.toml` (threat model 7.1, 7.5); the

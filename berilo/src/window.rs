@@ -17,7 +17,8 @@ use berilo_core::{
 };
 use berilo_engine::{CdpCall, EngineEvent, InputEvent, ViewId, ViewSize};
 use celestina_app::{
-    App, AppCx, AreaInput, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx, WindowOptions,
+    App, AppCx, AreaInput, ImageCx, Key, Sender, TickCx, UiEvent, VideoCx, View, ViewCx,
+    WindowOptions,
 };
 use celestina_ui::view;
 
@@ -211,12 +212,17 @@ pub struct Browser<E: Host> {
     profile: Profile,
     active: Option<TabId>,
     pictures: HashMap<ViewId, Adopted>,
+    /// Whether each view can go back and forward, from its last load.
+    history: HashMap<ViewId, (bool, bool)>,
     /// A page's copy to publish at the next pass with the loop's context.
     pending_copy: Option<(String, String, Vec<u8>)>,
     /// The view a native paste is for, until the system answers.
     paste_for: Option<ViewId>,
     clock: Option<PumpClock>,
     gl_attached: bool,
+    /// The page area was laid out with no room, logged once until it has
+    /// room again.
+    page_starved: bool,
     clicks: Clicks,
     /// The view whose cursor the window shows (under the pointer).
     hovered: Option<ViewId>,
@@ -321,10 +327,12 @@ impl<E: Host> Browser<E> {
             profile,
             active: None,
             pictures: HashMap::new(),
+            history: HashMap::new(),
             pending_copy: None,
             paste_for: None,
             clock: None,
             gl_attached: false,
+            page_starved: false,
             clicks: Clicks::default(),
             hovered: None,
         }
@@ -821,6 +829,18 @@ impl<E: Host> Browser<E> {
                 EngineEvent::Cursor { view, cursor } if Some(view) == self.hovered => {
                     cx.set_area_cursor(page_input::cursor_shape(cursor));
                 }
+                EngineEvent::Favicon { view, rgba, size } => {
+                    if let Some(tab) = self.tabs.tab_of(view) {
+                        self.ui.favicons.arrived(tab, rgba, size);
+                        redraw = true;
+                    }
+                }
+                EngineEvent::FaviconGone { view } => {
+                    if let Some(tab) = self.tabs.tab_of(view) {
+                        self.ui.favicons.forget(tab);
+                        redraw = true;
+                    }
+                }
                 EngineEvent::Title { view, title } => {
                     self.record_visit(view, &title);
                     redraw = true;
@@ -834,8 +854,17 @@ impl<E: Host> Browser<E> {
                     redraw = true;
                 }
                 EngineEvent::Url { .. } => redraw = true,
-                EngineEvent::Loading { .. } => redraw = true,
+                EngineEvent::Loading {
+                    view,
+                    can_back,
+                    can_forward,
+                    ..
+                } => {
+                    self.history.insert(view, (can_back, can_forward));
+                    redraw = true;
+                }
                 EngineEvent::Closed { view } => {
+                    self.history.remove(&view);
                     if self.vault.panel_view() == Some(view) {
                         self.close_vault_panel();
                     }
@@ -1066,7 +1095,7 @@ impl<E: Host> Browser<E> {
             sender,
             move || {
                 (
-                    crate::settings_io::read_default_browser(),
+                    crate::settings_io::read_default_browser(crate::DESKTOP_ENTRY),
                     crate::settings_io::engine_notice_weeks(now_secs()),
                 )
             },
@@ -1082,7 +1111,7 @@ impl<E: Host> Browser<E> {
         let _ = celestina_app::worker::spawn_worker(
             "berilo-default-browser",
             sender,
-            crate::settings_io::set_default_browser,
+            || crate::settings_io::set_default_browser(crate::DESKTOP_ENTRY),
             Message::DefaultBrowser,
         );
     }
@@ -1498,6 +1527,10 @@ impl<E: Host> Browser<E> {
         changed |= self
             .ui
             .set_sharing(sharing_tabs, view.is_some_and(|v| sharing.contains(&v)));
+        let (back, forward) = view
+            .and_then(|v| self.history.get(&v).copied())
+            .unwrap_or_default();
+        changed |= self.ui.set_history(back, forward);
         changed |= self
             .ui
             .set_shield(view.and_then(|v| self.guard.shield_info(v)));
@@ -1823,11 +1856,32 @@ impl<E: Host + 'static> App for Browser<E> {
             cx.redraw();
         }
         if let Some(rect) = cx.rect_of(page_key()) {
+            let starved = rect.w < 2.0 || rect.h < 2.0;
+            if starved && !self.page_starved {
+                tracing::warn!(
+                    rect.w,
+                    rect.h,
+                    "the page area has no room; pages draw nothing"
+                );
+            }
+            self.page_starved = starved;
             self.tabs.resize(ViewSize {
                 width: rect.w.max(1.0).round() as u32,
                 height: rect.h.max(1.0).round() as u32,
                 scale: cx.scale(),
             });
+        }
+    }
+
+    fn images(&mut self, cx: &mut ImageCx<'_>) {
+        let profile = &self.profile;
+        let live = |tab| profile.tab(tab).is_some();
+        for image in self
+            .ui
+            .favicons
+            .upload(live, |rgba, size| cx.upload(rgba, size))
+        {
+            cx.release(image);
         }
     }
 

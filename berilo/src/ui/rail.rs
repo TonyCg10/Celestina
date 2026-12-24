@@ -74,11 +74,11 @@ fn tab_tile(ui: &Ui, profile: &Profile, id: TabId, pinned: bool, cx: &ViewCx<'_>
     } else if hovered {
         plate = plate.fill(Role::RowHover);
     }
-    plate = plate.child(glyph(
+    plate = plate.child(super::favicons::tab_icon(
+        ui,
         Key::named("rail-tab-icon"),
-        "globe",
-        ICON_SIZE,
-        Role::TextLo,
+        id,
+        super::favicons::TILE_FAVICON,
     ));
     if ui.is_sharing(id) {
         plate = plate.child(
@@ -213,7 +213,13 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
         .child(slot(
             "rail-back",
             TAB_ROW,
-            icon_button(k_back(), "chevron-left", beside(copy::BACK), true, cx),
+            icon_button(
+                k_back(),
+                "chevron-left",
+                beside(copy::BACK),
+                ui.history.0,
+                cx,
+            ),
         ))
         .child(slot(
             "rail-reload",
@@ -267,9 +273,7 @@ pub fn column(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
 /// the shield; its suggestions hang under it.
 pub fn floating_address(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let (x, y) = float_origin();
-    view::col(Key::named("rail-address"))
-        .fill(Role::Card)
-        .glass_plate()
+    super::floating_card(view::col(Key::named("rail-address")))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .width(FLOAT_WIDTH)

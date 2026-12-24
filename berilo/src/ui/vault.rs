@@ -189,9 +189,7 @@ pub fn panel(shown: &PanelShown, at: (f32, f32), cx: &ViewCx<'_>) -> View {
                 .size(28.0, 28.0),
         );
     }
-    let mut col = view::col(Key::named("vault-panel"))
-        .fill(Role::Card)
-        .glass_plate()
+    let mut col = super::floating_card(view::col(Key::named("vault-panel")))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .gap(6.0)

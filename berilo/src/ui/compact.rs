@@ -2,7 +2,6 @@
 
 use berilo_core::Profile;
 use celestina_app::{Glide, Key, ViewCx};
-use celestina_paint::Role;
 use celestina_ui::{view, View};
 
 use super::{sidebar::sidebar, Ui, COMPACT_IN, COMPACT_OUT};
@@ -38,9 +37,7 @@ pub fn overlay(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> Option<View> {
         return None;
     }
     let height = (cx.size.1 - 2.0 * OVERLAY_INSET).max(0.0);
-    let mut plate = view::col(Key::named("compact-overlay"))
-        .fill(Role::Card)
-        .glass_plate()
+    let mut plate = super::floating_card(view::col(Key::named("compact-overlay")))
         .radius(super::POPOVER_RADIUS)
         .size(ui.width(), height)
         .hover_only()

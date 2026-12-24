@@ -68,17 +68,13 @@ pub fn page_rect(ui: &Ui, size: (f32, f32)) -> PageRect {
 }
 
 fn card(key: Key) -> View {
-    view::col(key)
-        .fill(Role::Card)
-        .glass_plate()
+    super::floating_card(view::col(key))
         .radius(POPOVER_RADIUS)
         .fades_in()
 }
 
 fn card_row(key: Key) -> View {
-    centred(view::row(key))
-        .fill(Role::Card)
-        .glass_plate()
+    super::floating_card(centred(view::row(key)))
         .radius(POPOVER_RADIUS)
         .fades_in()
 }

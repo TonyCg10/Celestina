@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 pub const FILE: &str = "ajustes.toml";
 const MAX_FILE_BYTES: u64 = 16 * 1024;
-use crate::DESKTOP_ENTRY;
 const XDG_SETTINGS: &str = "/usr/bin/xdg-settings";
 const XDG_TIMEOUT: Duration = Duration::from_secs(5);
 const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
@@ -117,10 +116,11 @@ pub fn save(data: &Path, settings: &Settings) -> std::io::Result<()> {
     berilo_core::store::write_private(&path(data), text.as_bytes())
 }
 
-/// The whole command line of `xdg-settings` for reading or setting the default browser.
-pub fn default_browser_argv(set: bool) -> Vec<&'static str> {
+/// The whole command line of `xdg-settings` for reading or setting the
+/// default browser to the desktop entry `entry`.
+pub fn default_browser_argv(set: bool, entry: &'static str) -> Vec<&'static str> {
     if set {
-        vec![XDG_SETTINGS, "set", "default-web-browser", DESKTOP_ENTRY]
+        vec![XDG_SETTINGS, "set", "default-web-browser", entry]
     } else {
         vec![XDG_SETTINGS, "get", "default-web-browser"]
     }
@@ -156,19 +156,19 @@ fn run(argv: &[&str]) -> Option<String> {
     status.success().then_some(out)
 }
 
-/// Whether Berilo is the default browser; `None` when it could not be read.
-pub fn read_default_browser() -> Option<bool> {
-    run(&default_browser_argv(false)).map(|out| is_default(&out))
+/// Whether `entry` is the default browser; `None` when it could not be read.
+pub fn read_default_browser(entry: &'static str) -> Option<bool> {
+    run(&default_browser_argv(false, entry)).map(|out| is_default(&out, entry))
 }
 
-pub fn is_default(output: &str) -> bool {
-    output.trim() == DESKTOP_ENTRY
+pub fn is_default(output: &str, entry: &str) -> bool {
+    output.trim() == entry
 }
 
-/// Makes Berilo the default browser, then reads it back.
-pub fn set_default_browser() -> Option<bool> {
-    run(&default_browser_argv(true))?;
-    read_default_browser()
+/// Makes `entry` the default browser, then reads it back.
+pub fn set_default_browser(entry: &'static str) -> Option<bool> {
+    run(&default_browser_argv(true, entry))?;
+    read_default_browser(entry)
 }
 
 /// The `%BUILDDATE%` of a pacman `desc` file, in seconds since the epoch.
@@ -284,21 +284,17 @@ mod tests {
 
     #[test]
     fn the_default_browser_command_lines_are_exact() {
+        const ENTRY: &str = "browser.desktop";
         assert_eq!(
-            default_browser_argv(true),
-            [
-                "/usr/bin/xdg-settings",
-                "set",
-                "default-web-browser",
-                DESKTOP_ENTRY
-            ]
+            default_browser_argv(true, ENTRY),
+            ["/usr/bin/xdg-settings", "set", "default-web-browser", ENTRY]
         );
         assert_eq!(
-            default_browser_argv(false),
+            default_browser_argv(false, ENTRY),
             ["/usr/bin/xdg-settings", "get", "default-web-browser"]
         );
-        assert!(is_default(&format!("{DESKTOP_ENTRY}\n")));
-        assert!(!is_default("firefox.desktop\n"));
+        assert!(is_default(&format!("{ENTRY}\n"), ENTRY));
+        assert!(!is_default("firefox.desktop\n", ENTRY));
     }
 
     #[test]

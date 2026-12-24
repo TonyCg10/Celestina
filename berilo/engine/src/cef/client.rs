@@ -13,7 +13,7 @@ use celestina_wayland::{
 
 use super::requests::{self, Held};
 use super::state::{self, Pictures};
-use crate::seam::{CertError, Cursor, EngineEvent, Request};
+use crate::seam::{CertError, Cursor, EngineEvent, Request, FAVICON_MAX};
 
 /// A dialog's message, origin and default text are cut to this many
 /// characters before Berilo sees them.
@@ -214,7 +214,13 @@ wrap_render_handler! {
                     state::with(|s| s.events.push(EngineEvent::Frame { view, popup }));
                 }
                 Some((_, false)) => {
-                    state::with(|s| s.failures += 1);
+                    let first = state::with(|s| {
+                        s.failures += 1;
+                        s.failures == 1
+                    });
+                    if first == Some(true) {
+                        tracing::warn!("a page frame did not import; the page shows nothing");
+                    }
                 }
                 None => {}
             }
@@ -254,6 +260,41 @@ wrap_render_handler! {
     }
 }
 
+/// The favicon size asked of CEF: twice the 18 px row icon, for 2× screens.
+const FAVICON_REQUEST: u32 = 64;
+
+wrap_download_image_callback! {
+    pub struct FaviconReady {
+        browser: i32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
+            let Some(image) = image else { return };
+            let (mut width, mut height) = (0, 0);
+            let Some(bitmap) = image.as_bitmap(
+                1.0,
+                ColorType::RGBA_8888,
+                AlphaType::POSTMULTIPLIED,
+                Some(&mut width),
+                Some(&mut height),
+            ) else {
+                return;
+            };
+            let len = bitmap.size();
+            if len > (FAVICON_MAX * FAVICON_MAX * 4) as usize {
+                return;
+            }
+            let mut data = vec![0; len];
+            let copied = bitmap.data(Some(&mut data), 0);
+            data.truncate(copied);
+            if let Some((rgba, size)) = crate::seam::favicon_pixels(width, height, data) {
+                state::emit(self.browser, |view| EngineEvent::Favicon { view, rgba, size });
+            }
+        }
+    }
+}
+
 wrap_display_handler! {
     pub struct Display;
 
@@ -275,6 +316,24 @@ wrap_display_handler! {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title: String = title.map(CefString::to_string).unwrap_or_default().chars().take(1024).collect();
             state::emit(id(browser), |view| EngineEvent::Title { view, title });
+        }
+
+        /// The first http(s) icon is fetched by CEF and decoded there into a
+        /// bitmap (4.4); a later change replaces it.
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let Some(browser) = browser else { return };
+            let Some(url) = icon_urls
+                .map(|list| list.clone())
+                .into_iter()
+                .flatten()
+                .find(|url| url.starts_with("https://") || url.starts_with("http://"))
+            else {
+                state::emit(browser.identifier(), |view| EngineEvent::FaviconGone { view });
+                return;
+            };
+            let Some(host) = browser.host() else { return };
+            let mut callback = FaviconReady::new(browser.identifier());
+            host.download_image(Some(&url.as_str().into()), 1, FAVICON_REQUEST, 0, Some(&mut callback));
         }
 
         fn on_cursor_change(

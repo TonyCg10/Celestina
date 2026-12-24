@@ -207,6 +207,14 @@ impl Ui {
         self.safety.ring
     }
 
+    /// Whether the page in front can go back and forward; `true` when that
+    /// changed.
+    pub fn set_history(&mut self, back: bool, forward: bool) -> bool {
+        let changed = self.history != (back, forward);
+        self.history = (back, forward);
+        changed
+    }
+
     pub fn set_shield(&mut self, info: Option<ShieldInfo>) -> bool {
         let changed = self.safety.shield != info;
         self.safety.shield = info;

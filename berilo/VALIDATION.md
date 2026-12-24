@@ -135,6 +135,47 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-2](../docs/evidence/2026-12-24-ber-2.md)
 
+### VAL-BER-3-1 — Pages draw and fill the window
+
+- **Status:** pending
+- **Related implementation:** BER-3
+- **Requires:** VAL-BER-1-1
+- **Procedure:** open Berilo, load `https://example.org`, then open Ajustes,
+  then resize the window.
+- **Pass condition:** the page fills the plate beside the sidebar and follows
+  the resize; Ajustes fills the same plate; the sidebar runs the window's full
+  height, with only the profile's thin line on the plate's left edge.
+- **Result:** not run
+- **Evidence:** [BER-3](../docs/evidence/2026-12-24-ber-3.md)
+
+### VAL-BER-3-2 — Menus, plus and history buttons
+
+- **Status:** pending
+- **Related implementation:** BER-3
+- **Requires:** VAL-BER-3-1
+- **Procedure:** open the space menu and the profile menu over the sidebar;
+  hover the "+" at the bottom; in a new tab look at Back and Forward, follow a
+  link, then go back.
+- **Pass condition:** each menu is a frosted card: the sidebar under it is
+  blurred, not readable; the hover circle is centred on the "+"; Back and
+  Forward are dimmed until there is somewhere to go, Back lights after the
+  link and Forward after going back.
+- **Result:** not run
+- **Evidence:** [BER-3](../docs/evidence/2026-12-24-ber-3.md)
+
+### VAL-BER-3-3 — Page icons on tabs
+
+- **Status:** pending
+- **Related implementation:** BER-3
+- **Requires:** VAL-BER-3-1
+- **Procedure:** open a few sites in new tabs, pin one, switch to the icon
+  column.
+- **Pass condition:** each tab row shows the site's icon (16 px, rounded) in
+  place of the globe once the page loaded; the pin and the column's tile show
+  it at 20 px; a site without an icon keeps the globe.
+- **Result:** not run
+- **Evidence:** [BER-3](../docs/evidence/2026-12-24-ber-3.md)
+
 ## Closed results
 
 None yet.

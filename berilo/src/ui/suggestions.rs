@@ -216,9 +216,7 @@ pub fn suggest(
 
 /// The card under the address bar: the rows and the hint line.
 pub fn card(items: &[Suggestion], selected: usize, at: (f32, f32), cx: &ViewCx<'_>) -> View {
-    let mut card = view::col(Key::named("suggestions"))
-        .fill(Role::Card)
-        .glass_plate()
+    let mut card = super::floating_card(view::col(Key::named("suggestions")))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .width(WIDTH)

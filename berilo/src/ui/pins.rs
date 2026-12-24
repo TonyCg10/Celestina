@@ -5,9 +5,7 @@ use celestina_app::{Key, ViewCx};
 use celestina_paint::Role;
 use celestina_ui::{view, View};
 
-use super::{
-    centred, glyph, k_pin, tabs::row_spec, Ui, ICON_SIZE, PIN_COLUMNS, PIN_HEIGHT, TAB_RADIUS,
-};
+use super::{centred, k_pin, tabs::row_spec, Ui, PIN_COLUMNS, PIN_HEIGHT, TAB_RADIUS};
 
 /// The grid, or nothing when no tab is pinned. The favicon is a globe until
 /// favicons are fetched.
@@ -37,11 +35,11 @@ pub fn pin_grid(ui: &Ui, profile: &Profile, _cx: &ViewCx<'_>) -> Option<View> {
             if let Some(role) = role {
                 plate = plate.fill(role);
             }
-            plate = plate.child(glyph(
+            plate = plate.child(super::favicons::tab_icon(
+                ui,
                 Key::named("pin-icon"),
-                "globe",
-                ICON_SIZE,
-                Role::TextLo,
+                tab.id,
+                super::favicons::TILE_FAVICON,
             ));
             row = row.child(view::pointer_area(key, row_spec()).grow().child(plate));
         }

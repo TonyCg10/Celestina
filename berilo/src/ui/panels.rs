@@ -39,9 +39,7 @@ const RING_RADIUS: f32 = 13.0;
 const RING_WIDTH: f32 = 2.0;
 
 fn panel(width: f32) -> View {
-    view::col(k_panel())
-        .fill(Role::Card)
-        .glass_plate()
+    super::floating_card(view::col(k_panel()))
         .radius(POPOVER_RADIUS)
         .padding(POPOVER_PAD)
         .width(width)

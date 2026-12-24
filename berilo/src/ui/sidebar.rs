@@ -40,7 +40,6 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             16.0,
             Role::TextFaint,
         ));
-    let _ = ui;
     centred(view::row(Key::named("top-row")))
         .height(TOP_ROW)
         .child(chip)
@@ -49,14 +48,14 @@ fn top_row(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
             k_back(),
             "chevron-left",
             Label::new(copy::BACK),
-            true,
+            ui.history.0,
             cx,
         ))
         .child(icon_button(
             k_forward(),
             "chevron-right",
             Label::new(copy::FORWARD),
-            true,
+            ui.history.1,
             cx,
         ))
         .child(icon_button(
